@@ -1,0 +1,20 @@
+# Evenbooks overlay for docker-compose.prod.yml: runs locally built Evenbooks images instead of upstream's.
+#
+#   git archive HEAD | docker build -f packages/server/Dockerfile -t evenbooks/server:dev -
+#   git archive HEAD | docker build -f packages/webapp/Dockerfile -t evenbooks/webapp:dev -
+#   docker compose -f docker-compose.prod.yml -f docker-compose.evenbooks.yml up -d \
+#     redis mysql garage clickhouse gotenberg database_migration server webapp proxy
+#
+# Never start the upstream `auto-update` (watchtower) service: it would replace these images with upstream's.
+# TODO(phase 4): database_migration still builds FROM bigcapitalhq/server:latest. Point it at evenbooks/server
+# before the first Evenbooks schema migration lands.
+
+services:
+  server:
+    image: ${EVENBOOKS_SERVER_IMAGE:-evenbooks/server:dev}
+    labels:
+      - "com.centurylinklabs.watchtower.enable=false"
+  webapp:
+    image: ${EVENBOOKS_WEBAPP_IMAGE:-evenbooks/webapp:dev}
+    labels:
+      - "com.centurylinklabs.watchtower.enable=false"

@@ -1,0 +1,12 @@
+Evenbooks
+Copyright (C) 2026 Evenbooks contributors
+
+This product is a fork of Bigcapital (https://github.com/bigcapitalhq/bigcapital),
+Copyright (C) Bigcapital Technologies and contributors, licensed under the
+GNU Affero General Public License v3.0. Evenbooks is distributed under the same licence.
+
+Modifications made by Evenbooks are recorded in the git history and summarised in
+docs/evenbooks/UPSTREAM_DIFF.md.
+
+"Bigcapital" is a name of its respective owner. "QuickBooks" is a trademark of Intuit Inc.
+Evenbooks is not affiliated with or endorsed by either.

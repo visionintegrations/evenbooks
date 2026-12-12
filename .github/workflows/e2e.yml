@@ -12,6 +12,7 @@ on:
       - '.nvmrc'
       - 'pnpm-lock.yaml'
       - '.github/workflows/e2e.yml'
+      - 'scripts/evenbooks/**'
   pull_request:
     paths:
       - '**.ts'
@@ -20,6 +21,7 @@ on:
       - '.nvmrc'
       - 'pnpm-lock.yaml'
       - '.github/workflows/e2e.yml'
+      - 'scripts/evenbooks/**'
 
 defaults:
   run:
@@ -145,6 +147,12 @@ jobs:
           sleep 10
         env:
           NODE_ENV: production
+
+      # Evenbooks: accounting invariants against the live API (see docs/evenbooks/UPSTREAM_DIFF.md).
+      - name: Evenbooks accounting invariants
+        run: |
+          curl --silent --retry 30 --retry-connrefused --retry-delay 2 -o /dev/null http://localhost:3000/
+          python3 scripts/evenbooks/accounting_invariants.py http://localhost:3000 test-results/invariants
 
       - name: Start webapp in background
         run: |
