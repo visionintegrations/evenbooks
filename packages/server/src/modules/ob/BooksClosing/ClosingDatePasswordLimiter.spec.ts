@@ -22,32 +22,75 @@ describe('ClosingDatePasswordLimiter (A1)', () => {
     expect(await limiter.isLocked('k')).toBe(false);
   });
 
-  it('uses redis INCR with a 15-minute expiry when redis is ready', async () => {
+  it('sets the expiry and increments atomically in one MULTI (no separate EXPIRE)', async () => {
     const data = new Map<string, number>();
+    const cmds: any[][] = [];
     const redis: any = {
       status: 'ready',
-      incr: jest.fn(async (k: string) => {
-        data.set(k, (data.get(k) ?? 0) + 1);
-        return data.get(k);
+      multi: jest.fn(() => {
+        const queued: any[][] = [];
+        const tx: any = {
+          set: (...a: any[]) => (queued.push(['set', ...a]), tx),
+          incr: (...a: any[]) => (queued.push(['incr', ...a]), tx),
+          exec: async () => {
+            cmds.push(...queued);
+            return queued.map(([op, k]) => {
+              if (op === 'set' && !data.has(k)) data.set(k, 0);
+              if (op === 'incr') data.set(k, (data.get(k) ?? 0) + 1);
+              return [null, data.get(k)];
+            });
+          },
+        };
+        return tx;
       }),
-      expire: jest.fn(async () => 1),
+      incr: jest.fn(),
+      expire: jest.fn(),
       get: jest.fn(async (k: string) =>
         data.has(k) ? String(data.get(k)) : null,
       ),
-      del: jest.fn(async (k: string) => data.delete(k)),
+      del: jest.fn(),
     };
     const limiter = new ClosingDatePasswordLimiter({
       getOrNil: () => redis,
     } as any);
     for (let i = 0; i < 5; i++) await limiter.recordFailure('org1:7');
-    expect(redis.expire).toHaveBeenCalledWith('ob:closing-date-pw:org1:7', 900);
+    expect(redis.incr).not.toHaveBeenCalled();
+    expect(redis.expire).not.toHaveBeenCalled();
+    expect(cmds.slice(0, 2)).toEqual([
+      ['set', 'ob:closing-date-pw:org1:7', 0, 'EX', 900, 'NX'],
+      ['incr', 'ob:closing-date-pw:org1:7'],
+    ]);
     expect(await limiter.isLocked('org1:7')).toBe(true);
+  });
+
+  it('caps the in-memory fallback: sweeps expired entries, then evicts the oldest', async () => {
+    let now = 0;
+    const limiter = new ClosingDatePasswordLimiter(undefined, () => now);
+    (limiter as any).maxMemoryKeys = 3;
+    await limiter.recordFailure('a');
+    await limiter.recordFailure('b');
+    now = 15 * 60 * 1000 + 1; // a and b expired
+    await limiter.recordFailure('c');
+    await limiter.recordFailure('d');
+    await limiter.recordFailure('e'); // full: sweep drops a and b
+    expect((limiter as any).memory.size).toBe(3);
+    await limiter.recordFailure('f'); // full, nothing expired: evict oldest (c)
+    expect((limiter as any).memory.size).toBe(3);
+    expect([...(limiter as any).memory.keys()]).toEqual(['d', 'e', 'f']);
   });
 
   it('falls back to memory when redis errors', async () => {
     const redis: any = {
       status: 'ready',
-      incr: jest.fn().mockRejectedValue(new Error('down')),
+      multi: () => ({
+        set() {
+          return this;
+        },
+        incr() {
+          return this;
+        },
+        exec: jest.fn().mockRejectedValue(new Error('down')),
+      }),
       get: jest.fn().mockRejectedValue(new Error('down')),
       expire: jest.fn(),
       del: jest.fn().mockRejectedValue(new Error('down')),

@@ -15,6 +15,7 @@ export const CLOSING_DATE_LIMITER_CLOCK = 'OB_CLOSING_DATE_LIMITER_CLOCK';
 @Injectable()
 export class ClosingDatePasswordLimiter {
   private readonly memory = new Map<string, { count: number; until: number }>();
+  private readonly maxMemoryKeys = 10_000;
 
   constructor(
     @Optional() private readonly redisService?: RedisService,
@@ -29,6 +30,16 @@ export class ClosingDatePasswordLimiter {
       return r?.status === 'ready' ? r : null;
     } catch {
       return null;
+    }
+  }
+
+  /** Bounds the in-memory fallback: sweep expired entries, then evict the oldest. */
+  private makeRoom() {
+    if (this.memory.size < this.maxMemoryKeys) return;
+    const now = this.now();
+    for (const [k, v] of this.memory) if (v.until <= now) this.memory.delete(k);
+    while (this.memory.size >= this.maxMemoryKeys) {
+      this.memory.delete(this.memory.keys().next().value);
     }
   }
 
@@ -57,21 +68,31 @@ export class ClosingDatePasswordLimiter {
     const redis = this.redis();
     if (redis) {
       try {
-        const count = await redis.incr(PREFIX + key);
-        if (count === 1)
-          await redis.expire(PREFIX + key, PASSWORD_WINDOW_SECONDS);
+        // One MULTI: create the key with its expiry if absent, then count. The key can
+        // never exist without a TTL, so a failure can't leave a permanent lockout.
+        const k = PREFIX + key;
+        const res = await redis
+          .multi()
+          .set(k, 0, 'EX', PASSWORD_WINDOW_SECONDS, 'NX')
+          .incr(k)
+          .exec();
+        const err = res?.find((r: any) => r?.[0])?.[0];
+        if (!res || err) throw err ?? new Error('redis MULTI aborted');
         return;
       } catch {
         /* fall back to memory */
       }
     }
     const e = this.memoryEntry(key);
-    if (e) e.count += 1;
-    else
-      this.memory.set(key, {
-        count: 1,
-        until: this.now() + PASSWORD_WINDOW_SECONDS * 1000,
-      });
+    if (e) {
+      e.count += 1;
+      return;
+    }
+    this.makeRoom();
+    this.memory.set(key, {
+      count: 1,
+      until: this.now() + PASSWORD_WINDOW_SECONDS * 1000,
+    });
   }
 
   async reset(key: string): Promise<void> {
