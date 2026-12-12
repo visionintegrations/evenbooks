@@ -301,6 +301,28 @@ def a4_checks():
     a4_expect_error("A4 unknown invoice term rejected", "PAYMENT_TERM_NOT_FOUND", "POST", "/sale-invoices",
                     {"customerId": parent, "invoiceDate": d, "paymentTermId": 999999,
                      "entries": [{"index": 1, "itemId": item_id, "rate": 1, "quantity": 1}]})
+    # Edits: no due date and nothing changed keeps it; a moved date recomputes; null clears the term.
+    inv = a4_invoice(parent, 7)
+    inv_id, entries = a4_get(inv, "id"), [{"index": 1, "itemId": item_id, "rate": 7, "quantity": 1}]
+    call("PUT", f"/sale-invoices/{inv_id}", {"customerId": parent, "invoiceDate": d, "entries": entries}, auth)
+    inv = call("GET", f"/sale-invoices/{inv_id}", auth=auth)
+    check("A4 edit without changes keeps due date and term",
+          a4_due(inv) == a4_add_days(d, 30) and a4_get(inv, "payment_term_id") == by_term["Net 30"],
+          f"due={a4_due(inv)} term={a4_get(inv, 'payment_term_id')}")
+    call("PUT", f"/sale-invoices/{inv_id}", {"customerId": parent, "invoiceDate": a4_add_days(d, 1),
+                                              "entries": entries}, auth)
+    inv = call("GET", f"/sale-invoices/{inv_id}", auth=auth)
+    check("A4 edit moving invoice date recomputes due date", a4_due(inv) == a4_add_days(d, 31), f"due={a4_due(inv)}")
+    call("PUT", f"/sale-invoices/{inv_id}", {"customerId": parent, "invoiceDate": a4_add_days(d, 1),
+                                              "paymentTermId": None, "entries": entries}, auth)
+    inv = call("GET", f"/sale-invoices/{inv_id}", auth=auth)
+    check("A4 edit with null clears the term", a4_get(inv, "payment_term_id") is None and
+          a4_due(inv) == a4_add_days(d, 31), f"due={a4_due(inv)} term={a4_get(inv, 'payment_term_id')}")
+    call("DELETE", f"/sale-invoices/{inv_id}", auth=auth)
+    inactive = call("POST", "/ob/payment-terms", {"name": "Net 90 (old)", "dueDays": 90, "active": False}, auth)
+    a4_expect_error("A4 inactive term rejected on new invoice", "PAYMENT_TERM_INACTIVE", "POST", "/sale-invoices",
+                    {"customerId": parent, "invoiceDate": d, "paymentTermId": a4_get(inactive, "id"),
+                     "entries": [{"index": 1, "itemId": item_id, "rate": 1, "quantity": 1}]})
     inv = a4_invoice(other, 25)
     check("A4 no terms: due on invoice date", a4_due(inv) == d, f"got {a4_due(inv)}")
 

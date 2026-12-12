@@ -46,10 +46,15 @@ A side table keeps the upstream `contacts` table and customer DTOs untouched.
 | GET            | `/ob/reports/customer-balance-summary?asDate=`                                | balances (A/R ledger) nested parent → sub-customers with roll-up totals                                           |
 | GET            | `/ob/reports/receivable-aging-summary?asDate=&agingDaysBefore=&agingPeriods=` | engine aging buckets per customer, nested with roll-up totals                                                     |
 
-`POST/PUT /sale-invoices` gain optional `payment_term_id`, and `due_date` becomes optional. When `due_date` is
-absent the due date is computed from: the invoice's `payment_term_id` → (edit) the invoice's stored term →
-the customer's term → the company default term → (edit) the old due date → the invoice date. The resolved term
-is stored on the invoice. An explicit `due_date` always wins.
+`POST/PUT /sale-invoices` gain optional `payment_term_id` (a number sets it, `null` clears it, omitted keeps
+it) and `due_date` becomes optional. The invoice's term is the one sent; else on edit the term already on the
+invoice; else on create the customer's active term, then the active company default. A newly chosen term must
+be active. Without `due_date`, create computes it from the term (no term: the invoice date). An edit keeps the
+existing due date unless the invoice date or the term changed, and only then recomputes. An explicit
+`due_date` always wins. On create it then stores only a term the client sent, because an inferred term did not
+drive the date. On edit the invoice keeps its term, like QuickBooks' Terms field. If a tenant has not run the
+migration, the subscriber falls back to engine behaviour and refuses an explicit term
+(`PAYMENT_TERMS_UNAVAILABLE`); `database_migration` now runs from the Evenbooks image.
 
 Errors: `PAYMENT_TERM_NOT_FOUND`, `PAYMENT_TERM_NAME_EXISTS`, `PAYMENT_TERM_IN_USE`, `PAYMENT_TERM_INVALID`,
 `PARENT_CUSTOMER_NOT_FOUND`, `PARENT_CUSTOMER_SELF`, `PARENT_CUSTOMER_CYCLE`, `SUB_CUSTOMER_DEPTH_EXCEEDED`,
