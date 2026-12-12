@@ -5,7 +5,8 @@
 import { Global, Module } from '@nestjs/common';
 import { SettingsModule } from '@/modules/Settings/Settings.module';
 import { AuditLogsModule } from '@/modules/EE/AuditLogs/AuditLogs.module';
-import { TransactionsLockingService } from '@/modules/TransactionsLocking/commands/CommandTransactionsLockingService';
+import { APP_INTERCEPTOR } from '@nestjs/core';
+import { TransactionsLockingPermissionInterceptor } from './TransactionsLockingPermission.interceptor';
 import { TransactionsLockingRepository } from '@/modules/TransactionsLocking/TransactionsLockingRepository';
 import { AuthorizationGuard } from '@/modules/Roles/Authorization.guard';
 import { PermissionGuard } from '@/modules/Roles/Permission.guard';
@@ -20,7 +21,10 @@ import { CLOSING_DATE_OVERRIDE } from './ClosingDateOverride';
   providers: [
     ClosingDateService,
     { provide: CLOSING_DATE_OVERRIDE, useExisting: ClosingDateService },
-    TransactionsLockingService,
+    {
+      provide: APP_INTERCEPTOR,
+      useClass: TransactionsLockingPermissionInterceptor,
+    },
     TransactionsLockingRepository,
     AuthorizationGuard,
     PermissionGuard,

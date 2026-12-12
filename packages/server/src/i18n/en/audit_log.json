@@ -64,6 +64,11 @@
   "action.closing_date_override": "Closing date override",
   "action.closing_date_override_failed": "Closing date override failed",
   "action.closing_date_override_denied": "Closing date override denied",
+  "action.transactions_locking_lock": "Transactions locked",
+  "action.transactions_locking_cancel_lock": "Transactions lock canceled",
+  "action.transactions_locking_unlock_partial": "Transactions partially unlocked",
+  "action.transactions_locking_cancel_unlock_partial": "Partial unlock canceled",
+  "action.transactions_locking_denied": "Transactions locking change denied",
 
   "metadata.bill_with_amount": "Bill {billNumber} - {amount} {currencyCode}",
   "metadata.bill": "Bill {billNumber}",

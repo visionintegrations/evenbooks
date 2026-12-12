@@ -12,9 +12,13 @@ import * as moment from 'moment';
 import { TENANCY_DB_CONNECTION } from '@/modules/Tenancy/TenancyDB/TenancyDB.constants';
 import { ServiceError } from '@/modules/Items/ServiceError';
 import { AuditLogService } from '@/modules/EE/AuditLogs/AuditLog.service';
-import { TransactionsLockingService } from '@/modules/TransactionsLocking/commands/CommandTransactionsLockingService';
 import { TransactionsLockingRepository } from '@/modules/TransactionsLocking/TransactionsLockingRepository';
-import { TransactionsLockingGroup } from '@/modules/TransactionsLocking/types/TransactionsLocking.types';
+import { SettingsStore } from '@/modules/Settings/SettingsStore';
+import { SETTINGS_PROVIDER } from '@/modules/Settings/Settings.types';
+import {
+  TransactionsLockingGroup,
+  TransactionsLockingType,
+} from '@/modules/TransactionsLocking/types/TransactionsLocking.types';
 import { AuthorizationGuard } from '@/modules/Roles/Authorization.guard';
 import { AbilitySubject } from '@/modules/Roles/Roles.types';
 import { PreferencesAction } from '@/modules/Settings/Settings.types';
@@ -63,7 +67,10 @@ export class ClosingDateService implements ClosingDateOverrideHook {
     @Inject(TENANCY_DB_CONNECTION)
     private readonly tenantKnex: () => Knex,
     private readonly auditLog: AuditLogService,
-    private readonly lockingService: TransactionsLockingService,
+    @Inject(SETTINGS_PROVIDER)
+    private readonly settingsStore: (
+      trx?: Knex.Transaction,
+    ) => Promise<SettingsStore>,
     private readonly lockingRepo: TransactionsLockingRepository,
     private readonly authorizationGuard: AuthorizationGuard,
   ) {}
@@ -137,23 +144,20 @@ export class ClosingDateService implements ClosingDateOverrideHook {
       updatedBy: this.cls.get<number>('userId') ?? null,
       updatedAt: moment().format('YYYY-MM-DD HH:mm:ss'),
     };
-    const knex = this.tenantKnex();
-    await knex.transaction(async (trx) => {
+    // The Evenbooks row and the engine lock settings commit together or not at all.
+    await this.tenantKnex().transaction(async (trx) => {
       const current = await trx(CLOSING_DATE_TABLE).first('id');
       if (current) {
         await trx(CLOSING_DATE_TABLE).where('id', current.id).update(row);
       } else {
         await trx(CLOSING_DATE_TABLE).insert(row);
       }
-    });
-    await this.lockingService.commandTransactionsLocking(
-      TransactionsLockingGroup.All,
-      {
-        module: TransactionsLockingGroup.All,
-        lockToDate: input.closingDate as any,
+      await this.saveEngineLock(trx, {
+        active: true,
+        lockToDate: input.closingDate,
         reason: 'Closing date',
-      } as any,
-    );
+      });
+    });
     await this.auditLog.record({
       action: 'closing_date_set',
       subject: CLOSING_DATE_AUDIT_SUBJECT,
@@ -169,23 +173,56 @@ export class ClosingDateService implements ClosingDateOverrideHook {
 
   public async clearClosingDate() {
     const existing = await this.getConfig();
-    if (existing) {
-      await this.tenantKnex()(CLOSING_DATE_TABLE).update({
-        closingDate: null,
-        updatedBy: this.cls.get<number>('userId') ?? null,
-        updatedAt: moment().format('YYYY-MM-DD HH:mm:ss'),
+    await this.tenantKnex().transaction(async (trx) => {
+      if (existing) {
+        await trx(CLOSING_DATE_TABLE).update({
+          closingDate: null,
+          updatedBy: this.cls.get<number>('userId') ?? null,
+          updatedAt: moment().format('YYYY-MM-DD HH:mm:ss'),
+        });
+      }
+      await this.saveEngineLock(trx, {
+        active: false,
+        reason: 'Closing date cleared',
       });
-    }
-    await this.lockingService.cancelTransactionLocking(
-      TransactionsLockingGroup.All,
-      { reason: 'Closing date cleared' } as any,
-    );
+    });
     await this.auditLog.record({
       action: 'closing_date_cleared',
       subject: CLOSING_DATE_AUDIT_SUBJECT,
       metadata: { previousClosingDate: existing?.closingDate ?? null },
     });
     return this.getClosingDate();
+  }
+
+  /**
+   * Writes the engine's `all` transactions lock settings (the same keys
+   * TransactionsLockingRepository uses) inside the given transaction.
+   */
+  private async saveEngineLock(
+    trx: Knex.Transaction,
+    lock: { active: boolean; lockToDate?: string; reason: string },
+  ) {
+    const store = await this.settingsStore(trx);
+    const group = 'transactions-locking';
+    const all = TransactionsLockingGroup.All;
+    store.set({ group, key: `${all}.active`, value: lock.active });
+    if (lock.active) {
+      // Already validated as YYYY-MM-DD; stored as-is (no timezone shift).
+      store.set({ group, key: `${all}.lock_to_date`, value: lock.lockToDate });
+      store.set({ group, key: `${all}.lock_reason`, value: lock.reason });
+    } else {
+      store.set({ group, key: `${all}.unlock_from_date`, value: '' });
+      store.set({ group, key: `${all}.unlock_to_date`, value: '' });
+      store.set({ group, key: `${all}.unlock_reason`, value: lock.reason });
+    }
+    store.set({
+      group,
+      key: 'locking-type',
+      value: lock.active
+        ? TransactionsLockingType.All
+        : TransactionsLockingType.Partial,
+    });
+    await store.save(trx);
   }
 
   /** Hook consulted by the engine's TransactionsLockingGuard. */
