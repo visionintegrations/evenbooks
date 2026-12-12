@@ -1,0 +1,110 @@
+# A6 Platform: global search and integration API
+
+Gap rows: [X2] global search, [X1] integration API (`GAP_ANALYSIS.md`).
+
+## Problem
+
+- There is no search endpoint (`GET /api/search` is 404). The upstream `modules/Search/` is an unused model plugin.
+- External systems (an operations portal, a shop, a CRM) cannot keep a stable link between their record and ours,
+  and cannot safely retry creates. `Idempotency-Key` works on 9 create routes, but not on customer, vendor, item
+  or estimate create.
+
+## How QuickBooks Online behaves
+
+`UX_PARITY_SPEC.md` (top bar, "Search"): one global search box across customers, vendors and transactions, matching
+by number, amount, date and name, with typed results. The API side has no QuickBooks equivalent we copy. QuickBooks
+integrations keep their own ID map; we offer one built in.
+
+## Search
+
+`GET /api/search?q=<text>&types=<csv>&limit=<n>` (pure read, tenant-scoped through the normal guard chain).
+
+- Types: `customer, vendor, item, account, invoice, bill, estimate, receipt, payment_received, bill_payment, expense,
+credit_note, manual_journal`. Omit `types` to search every type.
+- Permission-aware: a type is searched only when the caller's role `can('View', <subject>)`. The subject is the same
+  one the engine's list route for that type checks. Types the caller cannot view are skipped and listed in
+  `skipped_types`. No type-level permission is needed to call the endpoint itself.
+- Matching (case-insensitive `LIKE`, with `%`/`_` escaped):
+  - Contacts: display name, company name, email.
+  - Items: name, SKU (`code`).
+  - Accounts: name, code.
+  - Documents: number, reference, and the contact's display name.
+  - Amount: if `q` parses as a number (`$1,234.50` is accepted), documents and contacts whose amount (or balance)
+    equals it to the cent also match.
+- Ranking: exact number/name 100, prefix 75, contains 50, amount 40; ties go to the newer date, then the higher id.
+  Each type fetches at most `limit` candidates; results are merged, ranked and cut to `limit`.
+- `q`: 1-100 chars after trimming. `limit`: default 20, max 50.
+- Result: `{ type, id, title, subtitle, amount, date, matched_on, score }`. Response:
+  `{ query, results, searched_types, skipped_types }`.
+
+## Integration API
+
+### Data model (tenant migration `ob_external_ids`)
+
+| column        | type               | notes                                       |
+| ------------- | ------------------ | ------------------------------------------- |
+| `id`          | increments         |                                             |
+| `entity_type` | string(40)         | one of the search types above               |
+| `entity_id`   | int unsigned, null | null only while a create holds the lock row |
+| `source`      | string(100)        | the external system, e.g. `shop`            |
+| `external_id` | string(255)        | the record's id in that system              |
+| timestamps    |                    |                                             |
+
+Unique `(entity_type, source, external_id)`: one external id maps to one record. Unique
+`(entity_type, entity_id, source)`: one record has at most one id per source. The tenant DB is per organization, so
+"unique per tenant" is implicit.
+
+### Endpoints (`/api/integrations`)
+
+| Method   | Path                                                                                                   | Permission (per `entity_type`) |
+| -------- | ------------------------------------------------------------------------------------------------------ | ------------------------------ |
+| `PUT`    | `/external-ids` `{entity_type, entity_id, source, external_id}`                                        | Edit                           |
+| `GET`    | `/external-ids?entity_type=&entity_id=`                                                                | View                           |
+| `GET`    | `/external-ids/lookup?entity_type=&source=&external_id=`                                               | View                           |
+| `DELETE` | `/external-ids/:id`                                                                                    | Edit                           |
+| `PUT`    | `/{customers,vendors,items,invoices,estimates}/upsert?source=&external_id=` (body = engine create DTO) | Create and Edit                |
+
+- Set: idempotent. It replaces that record's id for the source. If the external id already maps to another record,
+  it fails with `400 EXTERNAL_ID_TAKEN`. Unknown records fail with `404 ENTITY_NOT_FOUND`.
+- Upsert: in one transaction, insert-or-lock the `(type, source, external_id)` row. If it maps to a live record,
+  run the engine's edit with the body (re-validated as the edit DTO). Otherwise run the engine's create in the same
+  transaction and store the mapping. Response: `{ entity_type, id, created, source, external_id }`. Two concurrent
+  upserts for the same key serialize on the row lock, so the second sees the first's record and edits it. A
+  mapping whose record was deleted is replaced. Delete events for the five upsert types also remove their mappings.
+- Upsert routes are also `@Idempotent()`.
+- `Idempotency-Key` is extended to `POST /customers`, `/vendors`, `/items`, `/sale-estimates` (invoices already had it).
+
+## Accounting entries
+
+There are no new entry types. An upsert that creates an invoice posts exactly what `POST /sale-invoices` posts:
+Dr A/R, Cr income. An upsert that edits an invoice goes through the engine's edit, which reverses and re-posts.
+
+Worked example: upserting invoice `shop/9001` for 1 x 100.00 posts Dr A/R 100, Cr Sales 100. Upserting the same key
+again with 2 x 100.00 edits the invoice, so the GL holds Dr A/R 200, Cr Sales 200 (not 300). Replaying the
+first request with the same `Idempotency-Key` returns the stored response and posts nothing.
+
+## Edge cases
+
+- Empty or whitespace `q` gives 400. LIKE wildcards in `q` are matched literally.
+- An external id longer than 255 chars, or a source over 100 chars, gives 400.
+- Upsert of an invoice that has payments: the engine's edit rules apply (for example, it cannot drop below the paid
+  amount).
+- Upsert create that fails validation rolls back the lock row, so nothing is mapped.
+
+## Test plan
+
+- Jest: search helpers (amount parsing, LIKE escaping, scoring, type parsing), permission filtering, result
+  ranking; external-id validation; upsert orchestration (create then edit, stale mapping, taken id).
+- Invariants script: search finds the seeded invoice by number and amount, and the customer by name; upsert twice
+  yields one customer and one invoice (and the GL reflects only the edit); external-id lookup round-trip; an
+  `Idempotency-Key` replay on customer create returns the same id and creates one record; trial balance still
+  balances.
+
+## Upstream files touched
+
+- `App/App.module.ts`: register `ObSearchModule`, `ObIntegrationsModule`.
+- `Customers/Customers.controller.ts`, `Vendors/Vendors.controller.ts`, `Items/Item.controller.ts`,
+  `SaleEstimates/SaleEstimates.controller.ts`: `@Idempotent()` and pass the idempotency transaction.
+- `Customers/CustomersApplication.service.ts`, `Items/ItemsApplication.service.ts`,
+  `SaleEstimates/SaleEstimates.application.ts`: forward `trx`.
+- `Customers`, `Vendors`, `Items`, `SaleInvoices`, `SaleEstimates` modules: export their application service.
