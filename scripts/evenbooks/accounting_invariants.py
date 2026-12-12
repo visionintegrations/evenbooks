@@ -373,6 +373,153 @@ def a4_checks():
 a4_checks()
 # --- end A4 ---
 
+# --- A5 --- Undeposited funds, bank deposits, unapplied payments ----------------------------------------------
+# Runs last; it only adds documents, so earlier totals are untouched. Worked examples: docs/evenbooks/design/a5-*.md.
+def a5_unwrap(resp):
+    return resp.get("data", resp) if isinstance(resp, dict) and "data" in resp else resp
+
+
+def a5_balance(account_id):
+    return float(a4_get(call("GET", f"/accounts/{account_id}", auth=auth), "amount") or 0)
+
+
+def a5_recon(label):
+    rec = a5_unwrap(call("GET", "/ob/undeposited-funds/reconciliation", auth=auth))
+    check(f"A5 undeposited funds ledger == undeposited items ({label})", near(float(a4_get(rec, "difference")), 0),
+          f"ledger={a4_get(rec, 'ledger_balance')} items={a4_get(rec, 'items_total')} n={a4_get(rec, 'items_count')}")
+    return rec
+
+
+def a5_payment(customer_id, amount, entries, uf_id, no):
+    res = call("POST", "/payments-received", {"customerId": customer_id, "paymentDate": d, "depositAccountId": uf_id,
+                                              "paymentReceiveNo": no, "amount": amount, "entries": entries}, auth)
+    return res.get("id") or res.get("data", {}).get("id")
+
+
+def a5_checks():
+    uf = a5_unwrap(call("GET", "/ob/undeposited-funds", auth=auth))
+    uf_id = a4_get(uf, "id")
+    accts = call("GET", "/accounts", auth=auth)
+    accts = accts.get("accounts", accts.get("data", accts))
+    check("A5 exactly one Undeposited Funds account (seeded)",
+          [a["id"] for a in accts if a.get("slug") == "undeposited-funds"] == [uf_id], f"id={uf_id}")
+    a5_recon("fresh org")
+
+    cust_a5 = call("POST", "/customers", {"customerType": "business", "displayName": "Harbor Lane Bakery",
+                                          "currencyCode": "USD"}, auth)
+    c5 = cust_a5.get("id") or cust_a5.get("data", {}).get("id")
+    inv_a = a4_invoice(c5, 300)
+    inv_b = a4_invoice(c5, 100)
+    p300 = a5_payment(c5, 300, [{"invoiceId": a4_get(inv_a, "id"), "paymentAmount": 300}], uf_id, "A5-P1")
+    p150 = a5_payment(c5, 150, [{"invoiceId": a4_get(inv_b, "id"), "paymentAmount": 100}], uf_id, "A5-P2")
+    p200 = a5_payment(c5, 200, [], uf_id, "A5-P3")
+    rc = call("POST", "/sale-receipts", {"customerId": c5, "receiptDate": d, "depositAccountId": uf_id,
+                                         "receiptNumber": "A5-SR1", "closed": True,
+                                         "entries": [{"index": 1, "itemId": item_id, "rate": 120, "quantity": 1}]},
+              auth)
+    r120 = rc.get("id") or rc.get("data", {}).get("id")
+    a4_expect_error("A5 payment with no invoice needs an amount", "PAYMENT_AMOUNT_REQUIRED", "POST",
+                    "/payments-received", {"customerId": c5, "paymentDate": d, "depositAccountId": uf_id,
+                                           "entries": []})
+    a4_expect_error("A5 amount below applied total rejected", "PAYMENT_AMOUNT_LESS_THAN_APPLIED", "POST",
+                    "/payments-received", {"customerId": c5, "paymentDate": d, "depositAccountId": uf_id,
+                                           "amount": 10, "entries": [{"invoiceId": a4_get(a4_invoice(c5, 50), "id"),
+                                                                      "paymentAmount": 50}]})
+    items = a5_unwrap(call("GET", "/ob/undeposited-funds/items", auth=auth))
+    mine = {(i["type"], i["id"]): float(i["amount"]) for i in items}
+    check("A5 undeposited items listed", mine == {("payment_received", p300): 300.0, ("payment_received", p150): 150.0,
+                                                  ("payment_received", p200): 200.0, ("sale_receipt", r120): 120.0},
+          str(mine))
+    rec = a5_recon("payments in")
+    check("A5 undeposited funds holds 770.00", near(float(a4_get(rec, "ledger_balance")), 770.0))
+
+    bank_before = a5_balance(bank["id"])
+    fees_before = a5_balance(acct("Bank Fees and Charges"))
+    dep = a5_unwrap(call("POST", "/ob/bank-deposits", {
+        "depositAccountId": bank["id"], "depositDate": d, "referenceNo": "DEP-A5",
+        "items": [{"type": "payment_received", "id": p300}, {"type": "sale_receipt", "id": r120}],
+        "lines": [{"accountId": acct("Other Income"), "amount": 5, "description": "Interest"}],
+        "cashBackAccountId": acct("Bank Fees and Charges"), "cashBackAmount": 25}, auth))
+    dep_id = a4_get(dep, "id")
+    check("A5 deposit total = 300 + 120 + 5 - 25", near(float(a4_get(dep, "total")), 400.0), str(a4_get(dep, "total")))
+    check("A5 bank up by deposit total", near(a5_balance(bank["id"]) - bank_before, 400.0))
+    check("A5 cash back posted", near(a5_balance(acct("Bank Fees and Charges")) - fees_before, 25.0))
+    rec = a5_recon("after deposit")
+    check("A5 undeposited funds down by deposited items", near(float(a4_get(rec, "ledger_balance")), 350.0))
+    gl = call("GET", f"/reports/general-ledger{q}", auth=auth)
+    tb3 = call("GET", "/reports/trial-balance-sheet" + q, auth=auth)["data"]["total"]
+    check("A5 trial balance balances after deposit", near(tb3["debit"], tb3["credit"]))
+    check("A5 general ledger report renders", bool(gl))
+
+    a4_expect_error("A5 payment cannot be deposited twice", "UNDEPOSITED_ITEM_ALREADY_DEPOSITED", "POST",
+                    "/ob/bank-deposits", {"depositAccountId": bank["id"], "depositDate": d,
+                                          "items": [{"type": "payment_received", "id": p300}]})
+    a4_expect_error("A5 cannot deposit into Undeposited Funds", "DEPOSIT_ACCOUNT_INVALID", "POST", "/ob/bank-deposits",
+                    {"depositAccountId": uf_id, "depositDate": d, "items": [{"type": "payment_received", "id": p150}]})
+    a4_expect_error("A5 deposited payment cannot be deleted", "TRANSACTION_DEPOSITED", "DELETE",
+                    f"/payments-received/{p300}")
+    a4_expect_error("A5 deposited payment amount cannot change", "TRANSACTION_DEPOSITED", "PUT",
+                    f"/payments-received/{p300}",
+                    {"customerId": c5, "paymentDate": d, "depositAccountId": uf_id, "paymentReceiveNo": "A5-P1",
+                     "amount": 350, "entries": [{"invoiceId": a4_get(inv_a, "id"), "paymentAmount": 300}]})
+    a4_expect_error("A5 deposited receipt cannot be deleted", "TRANSACTION_DEPOSITED", "DELETE",
+                    f"/sale-receipts/{r120}")
+
+    v = a5_unwrap(call("POST", f"/ob/bank-deposits/{dep_id}/void", {"reason": "invariants"}, auth))
+    check("A5 void keeps the deposit as voided", a4_get(v, "status") == "voided")
+    check("A5 void restores bank balance", near(a5_balance(bank["id"]), bank_before))
+    check("A5 void restores cash back account", near(a5_balance(acct("Bank Fees and Charges")), fees_before))
+    rec = a5_recon("after void")
+    check("A5 void returns payments to undeposited funds", near(float(a4_get(rec, "ledger_balance")), 770.0) and
+          a4_get(rec, "items_count") >= 4)
+    a4_expect_error("A5 void twice rejected", "BANK_DEPOSIT_ALREADY_VOIDED", "POST", f"/ob/bank-deposits/{dep_id}/void",
+                    {})
+    call("DELETE", f"/ob/bank-deposits/{dep_id}", auth=auth)
+    listed = a5_unwrap(call("GET", "/ob/bank-deposits", auth=auth))
+    check("A5 deleted deposit hidden from list", all(a4_get(x, "id") != dep_id for x in listed))
+
+    dep2 = a5_unwrap(call("POST", "/ob/bank-deposits", {
+        "depositAccountId": bank["id"], "depositDate": d,
+        "items": [{"type": "payment_received", "id": p} for p in (p300, p150, p200)] +
+                 [{"type": "sale_receipt", "id": r120}]}, auth))
+    check("A5 redeposit after void", near(float(a4_get(dep2, "total")), 770.0) and
+          near(a5_balance(bank["id"]) - bank_before, 770.0))
+    rec = a5_recon("all deposited")
+    check("A5 undeposited funds empty once all deposited", near(float(a4_get(rec, "ledger_balance")), 0.0))
+
+    cr = a5_unwrap(call("GET", f"/ob/customers/{c5}/credits", auth=auth))
+    check("A5 unapplied credit = overpayment 50 + prepayment 200", near(float(a4_get(cr, "total")), 250.0),
+          str(a4_get(cr, "total")))
+    aging = lambda: call("GET", f"/reports/receivable-aging-summary?asDate={d}",
+                         auth=auth)["data"]["total"]["total"]["amount"]
+    ar_acct = next(a["id"] for a in accts if a.get("account_type") == "accounts-receivable")
+    inv_c = a4_invoice(c5, 500)
+    ar_ledger_before, aging_before = a5_balance(ar_acct), aging()
+    applied = a5_unwrap(call("POST", "/ob/customer-credits/apply",
+                             {"paymentReceivedId": p200, "entries": [{"invoiceId": a4_get(inv_c, "id"),
+                                                                      "amount": 200}]}, auth))
+    check("A5 applying credit leaves the A/R ledger unchanged", near(a5_balance(ar_acct), ar_ledger_before),
+          f"before={ar_ledger_before} after={a5_balance(ar_acct)}")
+    check("A5 applying credit cuts open invoices (aging) by the amount", near(aging_before - aging(), 200.0))
+    inv_c2 = call("GET", f"/sale-invoices/{a4_get(inv_c, 'id')}", auth=auth)
+    check("A5 applied credit reduces invoice due", near(float(a4_get(inv_c2, "due_amount") or 0), 300.0),
+          str(a4_get(inv_c2, "due_amount")))
+    cr2 = a5_unwrap(call("GET", f"/ob/customers/{c5}/credits", auth=auth))
+    check("A5 credit remaining after apply", near(float(a4_get(cr2, "total")), 50.0) and
+          near(float(a4_get(applied, "remaining")), 0.0))
+    a4_expect_error("A5 cannot apply more than unapplied", "CREDIT_EXCEEDS_UNAPPLIED", "POST",
+                    "/ob/customer-credits/apply", {"paymentReceivedId": p150,
+                                                   "entries": [{"invoiceId": a4_get(inv_c, "id"), "amount": 50.01}]})
+    rec = a5_recon("after credit applied to a deposited payment")
+    tb4 = call("GET", "/reports/trial-balance-sheet" + q, auth=auth)["data"]["total"]
+    check("A5 trial balance balances at end", near(tb4["debit"], tb4["credit"]))
+    bs4 = call("GET", "/reports/balance-sheet" + q, auth=auth)["data"]
+    check("A5 balance sheet balances at end", near(row_total(bs4, "ASSETS"), row_total(bs4, "LIABILITY_EQUITY")))
+
+
+a5_checks()
+# --- end A5 ---
+
 if os.environ.get("EVENBOOKS_SHOW_CREDENTIALS"):
     print("\ncredentials for UI login:", email, pw)
 passed = sum(ok for _, ok, _ in results)
