@@ -123,9 +123,13 @@ lines read `rate 0`. The trial balance still balances (200 = 200 in the GL detai
 Payment PR-1 of 60 on 03-15 against INV-2 (Dr Bank 60 / Cr A/R 60). Void: Dr A/R 60 / Cr Bank 60 on 03-15, and
 INV-2 `payment_amount` goes 60 → 0, so INV-2 is open again for its full amount.
 
-Inventory invoice: the rows written by the cost job (`costable`, COGS/Inventory) are **not** reversed. The invoice's
-inventory transactions are removed through the engine service, which re-runs the cost job, and that rewrites COGS
-without the voided sale. Stock returns.
+Cost rows (`costable`: invoice COGS/Inventory, and the cash-basis cost rows a payment writes) are reversed like any
+other row, and the reversal keeps `costable`. This is safe with the engine's cost recompute: it deletes every
+costable row from a date onward, which removes an original and its reversal (same date) together, then rewrites from
+the zeroed documents. So the voided document nets to zero both before and after any recompute. For an inventory
+invoice the inventory transactions are also removed through the engine service, which re-runs the cost job; stock
+returns. For a payment, the cash-basis COGS it recognised is gone immediately (live invariant: cash-basis COGS
+returns to its pre-payment value).
 
 ## Edge cases
 
@@ -135,12 +139,21 @@ without the voided sale. Stock returns.
   everything runs in one transaction.
 - Multi-currency: reversal rows copy the original currency and exchange rate.
 - Tracking categories on ledger rows are copied onto the reversal rows, so class/location reports net to zero.
-- The engine's own lock endpoints (`/transactions-locking`) still work. If one of them moves the `all` lock date
-  away from the stored closing date, the override stops applying until `/closing-date` is set again.
+- The engine's own lock endpoints (`PUT /transactions-locking/lock|cancel-lock|unlock-partial|cancel-unlock-partial`)
+  had no permission check. An `ob` interceptor keyed on the route now requires Preferences/Mutate and audit-logs each
+  change (`transactions_locking_*`) and each denial. If one of them moves the `all` lock date away from the stored
+  closing date, the override stops applying until `/closing-date` is set again.
+- Setting or clearing the closing date writes the `ob_closing_date` row and the engine's lock settings in one
+  database transaction.
+- Void-vs-edit race: an `ob` subscriber on each engine `onEditing` event locks the document row (FOR UPDATE, the same
+  lock the void takes) inside the edit transaction and rejects the edit with `DOCUMENT_VOIDED` if a void exists.
+- Bills: a void is blocked while landed cost from another bill or expense is allocated to the bill
+  (`bill_located_costs.bill_id`) or while this bill's landed cost is allocated elsewhere (`allocated_cost_amount`).
+  An unallocated landed-cost line does not block the void.
 
 ## Test plan
 
-- Jest (colocated): the reversal builder (swap, same date, skip costable, keep tracking categories, balance check),
+- Jest (colocated): the reversal builder (swap, same date, costable rows reversed and kept costable, tracking categories, balance check),
   the descriptor table (posted predicates, dependants), the override decision (modes, headers, bcrypt), and the
   delete/void route matcher.
 - `accounting_invariants.py` `# --- A1 ---` section, run against the live stack:
@@ -150,6 +163,7 @@ without the voided sale. Stock returns.
   - set a password closing date: a backdated write fails without the password, succeeds with it, and an
     override row appears in the audit log
   - the invoice void appears in the audit log
+  - pay an inventory invoice and void the payment: cash-basis COGS returns to its pre-payment value
 
 ## Upstream files touched
 

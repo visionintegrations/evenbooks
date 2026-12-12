@@ -36,6 +36,7 @@ def call(method, path, body=None, auth=None):
 
 
 def check(name, ok, detail=""):
+    ok = bool(ok)
     results.append((name, ok, detail))
     print(f"[{'PASS' if ok else 'FAIL'}] {name} {detail}")
 
@@ -992,7 +993,7 @@ def a1_check_closing_date():
           f"status={st} type={a1_error_type(r)}")
     st, r = a1_call("POST", "/expenses", exp, {"x-closing-date-password": pw})
     exp_id = r.get("id") or r.get("data", {}).get("id")
-    check("A1: write in closed period succeeds with the password", st in (200, 201) and bool(exp_id), f"status={st}")
+    check("A1: write in closed period succeeds with the password", st in (200, 201) and exp_id, f"status={st}")
     st, r = a1_call("POST", f"/expenses/{exp_id}/void", {})
     check("A1: void in closed period needs the password", st == 400 and a1_error_type(r) == "CLOSING_DATE_PASSWORD_REQUIRED",
           f"status={st} type={a1_error_type(r)}")
@@ -1031,10 +1032,60 @@ def a1_check_audit_log(inv2_id):
     check("A1: closing date set/cleared are in the audit log", {"closing_date_set", "closing_date_cleared"} <= names)
 
 
+def a1_cogs(basis):
+    pl = call("GET", f"/reports/profit-loss-sheet{q}&basis={basis}", auth=auth)["data"]
+    return row_total(pl, "COST_OF_SALES") or 0
+
+
+def a1_wait(fn, want, tries=30):
+    got = None
+    for _ in range(tries):
+        got = fn()
+        if near(got, want):
+            break
+        time.sleep(2)
+    return got
+
+
+def a1_check_cash_basis_payment_void():
+    """Voiding a payment removes its cash-basis COGS (costable rows written with the payment)."""
+    item = call("POST", "/items", {"name": "Folding table", "type": "inventory", "sellable": True, "purchasable": True,
+                                   "sellPrice": 30, "costPrice": 10, "sellAccountId": acct("Sales of Product Income"),
+                                   "costAccountId": acct("Cost of Goods Sold"),
+                                   "inventoryAccountId": acct("Inventory Asset")}, auth)
+    inv_item = item.get("id") or item.get("data", {}).get("id")
+    accrual0 = a1_cogs("accrual")
+    call("POST", "/bills", {"vendorId": vend_id, "billDate": d, "dueDate": d, "billNumber": "B-INV", "exchangeRate": 1,
+                            "open": True, "entries": [{"index": 1, "itemId": inv_item, "rate": 10, "quantity": 10}]}, auth)
+    inv = call("POST", "/sale-invoices", {"customerId": cust_id, "invoiceDate": d, "dueDate": d, "delivered": True,
+                                          "invoiceNo": "INV-CASH",
+                                          "entries": [{"index": 1, "itemId": inv_item, "rate": 30, "quantity": 4}]}, auth)
+    inv_id = inv.get("id") or inv.get("data", {}).get("id")
+    # 4 x 10 = 40 COGS once the cost job has run.
+    got = a1_wait(lambda: a1_cogs("accrual"), accrual0 + 40)
+    check("A1: inventory sale COGS computed (accrual +40)", near(got, accrual0 + 40), f"got {got} want {accrual0 + 40}")
+    cash_before = a1_cogs("cash")
+    pay = call("POST", "/payments-received", {"customerId": cust_id, "paymentDate": d, "depositAccountId": bank["id"],
+                                              "paymentReceiveNo": "PR-CASH",
+                                              "entries": [{"invoiceId": inv_id, "paymentAmount": 120}]}, auth)
+    pay_id = pay.get("id") or pay.get("data", {}).get("id")
+    cash_paid = a1_wait(lambda: a1_cogs("cash"), cash_before + 40)
+    check("A1: cash-basis COGS recognised on payment (+40)", near(cash_paid, cash_before + 40),
+          f"before={cash_before} after={cash_paid}")
+    st, r = a1_call("POST", f"/payments-received/{pay_id}/void", {"reason": "Bounced"})
+    check("A1: void inventory invoice payment", st == 200, f"status={st} body={str(r)[:200]}")
+    cash_after = a1_cogs("cash")
+    check("A1: cash-basis COGS back to its pre-payment value after the void", near(cash_after, cash_before),
+          f"before={cash_before} after_void={cash_after}")
+    tbv = call("GET", "/reports/trial-balance-sheet" + q, auth=auth)["data"]["total"]
+    check("A1: trial balance balances after the payment void", near(tbv["debit"], tbv["credit"]))
+
+
 a1_inv2_id = a1_check_void_invoice()
 a1_check_void_payment()
 a1_check_closing_date()
 a1_check_audit_log(a1_inv2_id)
+a1_check_cash_basis_payment_void()
 # --- end A1 ---
 
 if os.environ.get("EVENBOOKS_SHOW_CREDENTIALS"):
