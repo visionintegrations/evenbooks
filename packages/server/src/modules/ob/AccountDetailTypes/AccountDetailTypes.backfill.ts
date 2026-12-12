@@ -1,10 +1,12 @@
 import type { Knex } from 'knex';
 import { resolveDefaultDetailType } from './AccountDetailTypes.catalogue';
 
+/** The tenant knex maps result columns to camelCase; accept both spellings. */
 export interface BackfillAccountRow {
   id: number;
   slug: string | null;
-  account_type: string;
+  accountType?: string;
+  account_type?: string;
 }
 
 /** Groups account ids by the default detail type they should get. Unknown account types are skipped. */
@@ -13,7 +15,10 @@ export function planDetailTypeBackfill(
 ): Map<string, number[]> {
   const plan = new Map<string, number[]>();
   for (const row of rows) {
-    const detailType = resolveDefaultDetailType(row.account_type, row.slug);
+    const detailType = resolveDefaultDetailType(
+      row.accountType ?? row.account_type,
+      row.slug,
+    );
     if (!detailType) continue;
     plan.set(detailType, [...(plan.get(detailType) || []), row.id]);
   }

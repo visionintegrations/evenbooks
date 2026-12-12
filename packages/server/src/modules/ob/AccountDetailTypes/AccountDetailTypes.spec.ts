@@ -145,6 +145,13 @@ describe('planDetailTypeBackfill', () => {
     expect(plan.get('savings')).toEqual([2]);
     expect([...plan.values()].flat()).not.toContain(4);
   });
+
+  it('reads camel-cased rows (the tenant knex maps column names to camelCase)', () => {
+    const plan = planDetailTypeBackfill([
+      { id: 9, slug: 'retained-earnings', accountType: 'equity' },
+    ]);
+    expect(plan.get('retained_earnings')).toEqual([9]);
+  });
 });
 
 describe('AccountDetailTypesSubscriber', () => {
