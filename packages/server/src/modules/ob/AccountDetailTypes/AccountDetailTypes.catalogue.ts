@@ -729,6 +729,7 @@ export const DEFAULT_DETAIL_TYPE_BY_SLUG: Record<string, string> = {
   'retained-earnings': 'retained_earnings',
   'opening-balance-equity': 'opening_balance_equity',
   'owner-equity': 'owners_equity',
+  drawings: 'partner_distributions',
   'cost-of-goods-sold': 'supplies_materials_cogs',
   'office-expenses': 'office_general_administrative_expenses',
   rent: 'rent_or_lease_of_buildings',

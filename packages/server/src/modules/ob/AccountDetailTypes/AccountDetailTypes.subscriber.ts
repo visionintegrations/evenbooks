@@ -24,11 +24,11 @@ export class AccountDetailTypesSubscriber {
 
   /**
    * The engine forbids changing the account type, so validate against the stored type.
-   * The engine writes the DTO after this event, so an explicit null becomes the default here.
+   * The engine writes the DTO after this event, so an explicit null or "" becomes the default here.
    */
   @OnEvent(events.accounts.onEditing, { suppressErrors: false })
   async validateOnEditing({ oldAccount, accountDTO }: AccountEditingPayload) {
-    if (accountDTO.detailType === null) {
+    if (accountDTO.detailType === null || accountDTO.detailType === '') {
       accountDTO.detailType = resolveDefaultDetailType(
         oldAccount.accountType,
         oldAccount.slug,

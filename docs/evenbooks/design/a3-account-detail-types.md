@@ -39,7 +39,11 @@ Non-US detail types (VAT, GST) are out of scope.
   `depreciation` is also allowed on `expense` (the engine's Depreciation Expense is type `expense`).
 - Defaults: one per engine type (e.g. bank → `checking`, expense → `other_business_expenses`), with slug overrides
   for the engine's predefined accounts (e.g. `saving-bank-account` → `savings`, `retained-earnings` →
-  `retained_earnings`, `rent` → `rent_or_lease_of_buildings`).
+  `retained_earnings`, `rent` → `rent_or_lease_of_buildings`, equity `drawings` → `partner_distributions`). Slug
+  overrides also apply to user-created accounts whose name slugifies to one of those slugs (e.g. a new bank account
+  named "Saving Bank Account" defaults to `savings`), and only when the override fits the account type; otherwise
+  the type default applies (the engine seeds `owner-drawings` as a liability, so it keeps the liability default).
+- An empty string `detailType` is treated as absent (the default applies), on create and edit.
 
 ## API
 

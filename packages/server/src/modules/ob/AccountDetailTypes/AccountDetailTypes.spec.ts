@@ -95,6 +95,16 @@ describe('account detail type catalogue', () => {
     );
   });
 
+  it('maps the equity drawings account to partner distributions', () => {
+    expect(resolveDefaultDetailType('equity', 'drawings')).toBe(
+      'partner_distributions',
+    );
+    // The engine seeds owner-drawings as a liability, so it keeps the liability default.
+    expect(
+      resolveDefaultDetailType('other-current-liability', 'owner-drawings'),
+    ).toBe('other_current_liabilities');
+  });
+
   it('falls back to the type default when a slug override does not fit', () => {
     expect(resolveDefaultDetailType('expense', 'saving-bank-account')).toBe(
       'other_business_expenses',
@@ -112,6 +122,7 @@ describe('validateDetailTypeOrThrow', () => {
       null,
     );
     expect(errorType(() => validateDetailTypeOrThrow(null, 'bank'))).toBe(null);
+    expect(errorType(() => validateDetailTypeOrThrow('', 'bank'))).toBe(null);
   });
 
   it('accepts an allowed detail type', () => {
@@ -190,6 +201,15 @@ describe('AccountDetailTypesSubscriber', () => {
       accountDTO: dto as never,
     });
     expect(dto.detailType).toBe('checking');
+
+    const blank = { accountType: 'bank', detailType: '' } as never as {
+      detailType: string | null;
+    };
+    await sub.validateOnEditing({
+      oldAccount: { accountType: 'bank', slug: 'b' } as never,
+      accountDTO: blank as never,
+    });
+    expect(blank.detailType).toBe('checking');
   });
 });
 

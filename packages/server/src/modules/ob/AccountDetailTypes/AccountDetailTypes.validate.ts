@@ -11,13 +11,15 @@ export const ACCOUNT_DETAIL_TYPE_ERRORS = {
 
 /**
  * Throws when the detail type is unknown or not allowed for the account type.
- * An absent detail type is valid: the account gets its default on insert.
+ * An absent (null, undefined or empty) detail type is valid: the account gets its default on insert.
  */
 export function validateDetailTypeOrThrow(
   detailType: string | null | undefined,
   accountType: string,
 ): void {
-  if (detailType === null || detailType === undefined) return;
+  // Empty means absent (form selects often send "").
+  if (detailType === null || detailType === undefined || detailType === '')
+    return;
 
   if (!getAccountDetailType(detailType)) {
     throw new ServiceError(
