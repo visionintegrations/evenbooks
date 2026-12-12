@@ -992,7 +992,7 @@ def a1_check_closing_date():
           f"status={st} type={a1_error_type(r)}")
     st, r = a1_call("POST", "/expenses", exp, {"x-closing-date-password": pw})
     exp_id = r.get("id") or r.get("data", {}).get("id")
-    check("A1: write in closed period succeeds with the password", st in (200, 201) and exp_id, f"status={st}")
+    check("A1: write in closed period succeeds with the password", st in (200, 201) and bool(exp_id), f"status={st}")
     st, r = a1_call("POST", f"/expenses/{exp_id}/void", {})
     check("A1: void in closed period needs the password", st == 400 and a1_error_type(r) == "CLOSING_DATE_PASSWORD_REQUIRED",
           f"status={st} type={a1_error_type(r)}")
