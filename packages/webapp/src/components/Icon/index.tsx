@@ -19,7 +19,15 @@ import { Classes, Props } from '@blueprintjs/core';
 import classNames from 'classnames';
 import PropTypes from 'prop-types';
 import * as React from 'react';
+import { EvenbooksWordmark } from '@/components/Icons/EvenbooksWordmark';
 import IconSvgPaths from '@/static/json/icons';
+
+// Evenbooks: upstream brand icons are rendered as the Evenbooks wordmark (see docs/evenbooks/UPSTREAM_DIFF.md).
+const EVENBOOKS_BRAND_ICONS = {
+  bigcapital: false,
+  'bigcapital-alt': false,
+  'mini-bigcapital': true,
+};
 
 export interface IconProps extends Props {
   color?: string;
@@ -59,6 +67,23 @@ export class Icon extends React.Component<IconProps> {
       tagName = 'span',
       ...htmlprops
     } = this.props;
+
+    if (Object.prototype.hasOwnProperty.call(EVENBOOKS_BRAND_ICONS, icon)) {
+      return React.createElement(
+        tagName,
+        {
+          ...htmlprops,
+          className: classNames(Classes.ICON, className),
+          title: htmlTitle,
+        },
+        <EvenbooksWordmark
+          markOnly={EVENBOOKS_BRAND_ICONS[icon]}
+          width={width || iconSize}
+          height={height || iconSize}
+          style={color ? { color } : undefined}
+        />,
+      );
+    }
 
     // choose which pixel grid is most appropriate for given icon size
     const pixelGridSize =

@@ -79,7 +79,7 @@ test("bank accounts show feed status, logos, balances, and account-specific acti
     "Status",
     "Type",
     "Bank balance",
-    "Bigcapital Balance",
+    "Evenbooks Balance",
   ]);
   await expect(
     table.locator(

@@ -12,6 +12,7 @@ on:
       - '.nvmrc'
       - 'pnpm-lock.yaml'
       - '.github/workflows/e2e.yml'
+      - 'scripts/evenbooks/**'
   pull_request:
     paths:
       - '**.ts'
@@ -20,6 +21,10 @@ on:
       - '.nvmrc'
       - 'pnpm-lock.yaml'
       - '.github/workflows/e2e.yml'
+      - 'scripts/evenbooks/**'
+
+permissions:
+  contents: read
 
 defaults:
   run:
@@ -81,6 +86,8 @@ jobs:
         run: pnpm build
         env:
           VITE_REACT_QUERY_DEVTOOLS: 'false'
+          # Evenbooks: private-repo runners hit Node's default heap limit during the monorepo build.
+          NODE_OPTIONS: '--max-old-space-size=6144'
 
       - name: Create server .env file
         run: |
@@ -140,6 +147,7 @@ jobs:
         run: pnpm system:migrate:latest
 
       - name: Start server in background
+        id: start_server
         run: |
           cd packages/server && pnpm start &
           sleep 10
@@ -159,6 +167,11 @@ jobs:
         env:
           PLAYWRIGHT_TEST_API_URL: http://localhost:3000
           PLAYWRIGHT_TEST_BASE_URL: http://localhost:4000
+
+      # Evenbooks: accounting invariants against the live API (see docs/evenbooks/UPSTREAM_DIFF.md).
+      - name: Evenbooks accounting invariants
+        if: ${{ !cancelled() && steps.start_server.outcome == 'success' }}
+        run: python3 scripts/evenbooks/accounting_invariants.py http://localhost:3000 test-results/invariants
 
       - uses: actions/upload-artifact@v4
         if: always()
