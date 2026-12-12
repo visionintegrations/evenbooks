@@ -86,6 +86,8 @@ jobs:
         run: pnpm build
         env:
           VITE_REACT_QUERY_DEVTOOLS: 'false'
+          # Evenbooks: private-repo runners hit Node's default heap limit during the monorepo build.
+          NODE_OPTIONS: '--max-old-space-size=6144'
 
       - name: Create server .env file
         run: |
@@ -145,6 +147,7 @@ jobs:
         run: pnpm system:migrate:latest
 
       - name: Start server in background
+        id: start_server
         run: |
           cd packages/server && pnpm start &
           sleep 10
@@ -167,7 +170,7 @@ jobs:
 
       # Evenbooks: accounting invariants against the live API (see docs/evenbooks/UPSTREAM_DIFF.md).
       - name: Evenbooks accounting invariants
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.start_server.outcome == 'success' }}
         run: python3 scripts/evenbooks/accounting_invariants.py http://localhost:3000 test-results/invariants
 
       - uses: actions/upload-artifact@v4

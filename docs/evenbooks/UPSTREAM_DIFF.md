@@ -21,7 +21,7 @@ files are not listed.
 | 2026-12-12 | 22 files (webapp lang JSON, `index.html`, `constants/app.tsx`, `routes.ts`, `footerLinks.tsx`; server two-factor/Plaid config defaults, auth/invite mail subjects, `static/mail/*.html`; shared email/PDF sample company names) | User-visible "Bigcapital" text becomes "Evenbooks", and docs/community links point to the Evenbooks repo | Rebrand, applied by `scripts/evenbooks/rebrand.py` |
 | 2026-12-12 | `packages/server/src/modules/Auth/two-factor/WebAuthn.service.ts` | Passkey relying-party fallback name becomes Evenbooks (via `rebrand.py`) | Shown in browser passkey prompts |
 | 2026-12-12 | `e2e/cashflow-accounts.spec.ts` | Expected column header follows the rebranded translation (via `rebrand.py`) | Keeps e2e green after the rebrand |
-| 2026-12-12 | `.github/workflows/e2e.yml` | Added `permissions: contents: read` | Least-privilege token |
+| 2026-12-12 | `.github/workflows/e2e.yml` | Added `permissions: contents: read`; `NODE_OPTIONS=--max-old-space-size=6144` on the build step; `id: start_server` | Least-privilege token; the build OOMs on private-repo runners; invariants run only when the server started |
 | 2026-12-12 | `packages/webapp/src/components/Icon/index.tsx` | Brand icon names (`bigcapital`, `bigcapital-alt`, `mini-bigcapital`) render the new `EvenbooksWordmark` component | One interception point for every logo usage |
 | 2026-12-12 | `packages/webapp/src/components/Icons/BigcapitalAlt.tsx` | Body replaced with `EvenbooksWordmark` (export name kept) | Logo on the auth pages |
 | 2026-12-12 | `packages/webapp/public/manifest.json` | App name set to Evenbooks (via `rebrand.py`) | PWA install name |
