@@ -12,6 +12,7 @@ import {
   ObRuleError,
   creditCheck,
   validateParentAssignment,
+  ancestorsOf,
 } from './ObCustomers.utils';
 import { EditCustomerProfileDto } from './dtos/ObCustomers.dto';
 
@@ -48,10 +49,20 @@ export class CustomerProfilesService {
   }
 
   /** customer id → parent id for every customer with a profile. */
-  public async getParentsMap(trx?: Knex.Transaction) {
-    const rows = await this.profileModel()
+  /**
+   * customer id → parent id for every customer with a profile. `lock` takes
+   * FOR UPDATE row and gap locks on the whole table, which serialises concurrent
+   * reparenting so two edits cannot both pass the cycle check.
+   */
+  public async getParentsMap(
+    trx?: Knex.Transaction,
+    options: { lock?: boolean } = {},
+  ) {
+    const query = this.profileModel()
       .query(trx)
       .select('customerId', 'parentCustomerId');
+    if (options.lock) query.forUpdate();
+    const rows = await query;
     return new Map<number, number | null>(
       rows.map((r) => [r.customerId, r.parentCustomerId || null]),
     );
@@ -96,8 +107,7 @@ export class CustomerProfilesService {
     const rollup = round(
       subtree.reduce((s, id) => s + (balances.get(id) || 0), 0),
     );
-    let depth = 0;
-    for (let p = parents.get(customerId); p; p = parents.get(p)) depth += 1;
+    const depth = ancestorsOf(customerId, parents).ids.length;
     const creditLimit =
       row?.creditLimit === null || row?.creditLimit === undefined
         ? null
@@ -139,6 +149,8 @@ export class CustomerProfilesService {
         next.paymentTermId = dto.paymentTermId || null;
       }
       if (has('parentCustomerId')) {
+        // Lock first so the cycle check and the write are atomic.
+        const parents = await this.getParentsMap(trx, { lock: true });
         if (dto.parentCustomerId) {
           const parent = await this.customerModel()
             .query(trx)
@@ -149,7 +161,6 @@ export class CustomerProfilesService {
               'The parent customer was not found.',
             );
           }
-          const parents = await this.getParentsMap(trx);
           const currencies = new Map([
             [customer.id, customer.currencyCode],
             [parent.id, parent.currencyCode],
@@ -210,15 +221,7 @@ export class CustomerProfilesService {
   public async creditCheck(customerId: number, amount = 0) {
     await this.getCustomerOrThrow(customerId);
     const parents = await this.getParentsMap();
-    const chainIds: number[] = [];
-    for (
-      let id: number | null | undefined = customerId;
-      id;
-      id = parents.get(id)
-    ) {
-      if (chainIds.includes(id)) break;
-      chainIds.push(id);
-    }
+    const chainIds = [customerId, ...ancestorsOf(customerId, parents).ids];
     const allIds = [
       ...new Set(chainIds.flatMap((id) => this.subtreeIds(id, parents))),
     ];

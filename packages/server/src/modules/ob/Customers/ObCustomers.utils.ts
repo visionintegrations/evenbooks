@@ -184,27 +184,53 @@ export function resolveInvoiceDueDate(input: ResolveDueDateInput): {
   };
 }
 
-/** Depth of a customer: 0 for top level. */
-function depthOf(id: number, parents: Map<number, number | null>): number {
-  let depth = 0;
+/** Hard cap on any parent-chain walk (the real limit is MAX_SUB_CUSTOMER_DEPTH). */
+export const MAX_CHAIN_WALK = 64;
+
+/**
+ * Ancestors of a customer, nearest first. Stops at a loop (`cyclic`) or after
+ * MAX_CHAIN_WALK steps, so corrupt data can never hang a request.
+ */
+export function ancestorsOf(
+  id: number,
+  parents: Map<number, number | null>,
+): { ids: number[]; cyclic: boolean } {
+  const ids: number[] = [];
+  const seen = new Set<number>([id]);
   let cur = parents.get(id);
-  const seen = new Set<number>();
-  while (cur && !seen.has(cur)) {
+  while (cur && ids.length < MAX_CHAIN_WALK) {
+    if (seen.has(cur)) return { ids, cyclic: true };
     seen.add(cur);
-    depth += 1;
+    ids.push(cur);
     cur = parents.get(cur);
   }
-  return depth;
+  return { ids, cyclic: false };
+}
+
+/** Depth of a customer: 0 for top level. A looped chain is rejected. */
+function depthOf(id: number, parents: Map<number, number | null>): number {
+  const { ids, cyclic } = ancestorsOf(id, parents);
+  if (cyclic) throw new ObRuleError(ObCustomersError.PARENT_CUSTOMER_CYCLE);
+  return ids.length;
 }
 
 /** Height of the sub-tree below a customer: 0 when it has no sub-customers. */
-function heightOf(id: number, parents: Map<number, number | null>): number {
+function heightOf(
+  id: number,
+  parents: Map<number, number | null>,
+  visiting: Set<number> = new Set(),
+): number {
+  if (visiting.has(id) || visiting.size >= MAX_CHAIN_WALK) {
+    throw new ObRuleError(ObCustomersError.PARENT_CUSTOMER_CYCLE);
+  }
+  visiting.add(id);
   let height = 0;
   for (const [child, parent] of parents) {
     if (parent === id && child !== id) {
-      height = Math.max(height, 1 + heightOf(child, parents));
+      height = Math.max(height, 1 + heightOf(child, parents, visiting));
     }
   }
+  visiting.delete(id);
   return height;
 }
 

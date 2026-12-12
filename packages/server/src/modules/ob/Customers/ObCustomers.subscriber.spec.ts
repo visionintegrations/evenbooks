@@ -1,5 +1,8 @@
 import { EVENT_LISTENER_METADATA } from '@nestjs/event-emitter/dist/constants';
-import { ObCustomersSubscriber } from './ObCustomers.subscriber';
+import {
+  ObCustomersSubscriber,
+  isMissingTableError,
+} from './ObCustomers.subscriber';
 
 const terms: Record<number, any> = {
   1: { id: 1, type: 'days', dueDays: 0, active: true },
@@ -9,7 +12,11 @@ const terms: Record<number, any> = {
 };
 const noTable = () =>
   Object.assign(new Error('no such table'), {
-    nativeError: { code: 'ER_NO_SUCH_TABLE' },
+    nativeError: {
+      code: 'ER_NO_SUCH_TABLE',
+      sqlMessage:
+        "Table 'bigcapital_tenant_x.OB_CUSTOMER_PROFILES' doesn't exist",
+    },
   });
 
 const makeSubscriber = (profile: any, defaultTerm: any = null) => {
@@ -179,5 +186,58 @@ describe('ObCustomersSubscriber edits and fallbacks', () => {
     await expect(
       unmigrated().preventDeletingParent({ customerId: 1 } as any),
     ).resolves.toBeUndefined();
+  });
+});
+
+describe('isMissingTableError', () => {
+  const err = (code: string, sqlMessage: string) =>
+    Object.assign(new Error(sqlMessage), { nativeError: { code, sqlMessage } });
+
+  it('matches only a missing ob_ table', () => {
+    expect(
+      isMissingTableError(
+        err(
+          'ER_NO_SUCH_TABLE',
+          "Table 'tenant.ob_payment_terms' doesn't exist",
+        ),
+      ),
+    ).toBe(true);
+    expect(
+      isMissingTableError(
+        err(
+          'ER_NO_SUCH_TABLE',
+          "Table 'tenant.OB_CUSTOMER_PROFILES' doesn't exist",
+        ),
+      ),
+    ).toBe(true);
+  });
+
+  it('does not match other tables, unknown columns or other errors', () => {
+    expect(
+      isMissingTableError(
+        err('ER_NO_SUCH_TABLE', "Table 'tenant.sales_invoices' doesn't exist"),
+      ),
+    ).toBe(false);
+    expect(
+      isMissingTableError(
+        err('ER_BAD_FIELD_ERROR', "Unknown column 'ob_x.payment_term_id'"),
+      ),
+    ).toBe(false);
+    expect(isMissingTableError(new Error('boom'))).toBe(false);
+  });
+
+  it('logs the fallback at error level', async () => {
+    const sub = makeSubscriber(null);
+    (sub as any).profiles.getProfileRow = jest.fn(async () => {
+      throw noTable();
+    });
+    const error = jest.spyOn((sub as any).logger, 'error').mockImplementation();
+    const warn = jest.spyOn((sub as any).logger, 'warn').mockImplementation();
+    await sub.applyPaymentTerms({
+      customer: { id: 9 } as any,
+      saleInvoiceDTO: { invoiceDate: '2026-01-02' } as any,
+    });
+    expect(error).toHaveBeenCalled();
+    expect(warn).not.toHaveBeenCalled();
   });
 });

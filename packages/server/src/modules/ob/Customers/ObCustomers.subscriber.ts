@@ -28,11 +28,15 @@ const RULE_MESSAGES: Record<string, string> = {
   PAYMENT_TERM_INACTIVE: 'The payment term is inactive.',
 };
 
-/** MySQL "table doesn't exist" / "unknown column", as raised by knex/objection. */
-export const isMissingTableError = (e: any) =>
-  ['ER_NO_SUCH_TABLE', 'ER_BAD_FIELD_ERROR'].includes(
-    e?.nativeError?.code || e?.code,
-  );
+/**
+ * True only for MySQL "table doesn't exist" on an Evenbooks `ob_` table, i.e. a
+ * tenant whose A4 migration has not run. Anything else is a real error.
+ */
+export const isMissingTableError = (e: any) => {
+  const code = e?.nativeError?.code || e?.code;
+  const message = String(e?.nativeError?.sqlMessage || e?.message || '');
+  return code === 'ER_NO_SUCH_TABLE' && /[.`'\s]ob_/i.test(message);
+};
 
 const ymd = (d: unknown) => (d ? moment(d as any).format('YYYY-MM-DD') : null);
 
@@ -115,7 +119,7 @@ export class ObCustomersSubscriber {
         'Payment terms are not set up for this company yet (tenant migrations pending).',
       );
     }
-    this.logger.warn(
+    this.logger.error(
       'ob_* tables missing; invoice saved without payment terms',
     );
     delete saleInvoiceDTO.paymentTermId;

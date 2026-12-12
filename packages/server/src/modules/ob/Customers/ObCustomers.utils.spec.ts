@@ -4,6 +4,7 @@ import {
   resolveInvoiceDueDate,
   validateParentAssignment,
   creditCheck,
+  ancestorsOf,
   ObCustomersError,
 } from './ObCustomers.utils';
 
@@ -284,5 +285,49 @@ describe('creditCheck', () => {
     expect(r.blocked).toBe(false);
     expect(r.warnings.map((w) => w.customerId)).toEqual([2]);
     expect(r.warnings[0].overBy).toBeCloseTo(30, 5);
+  });
+});
+
+describe('parent-chain walks never loop', () => {
+  // 1 -> 2 -> 1 is a loop that a race could have written.
+  const looped = new Map<number, number | null>([
+    [1, 2],
+    [2, 1],
+    [3, null],
+  ]);
+
+  it('ancestorsOf stops at a loop and reports it', () => {
+    expect(ancestorsOf(3, looped)).toEqual({ ids: [], cyclic: false });
+    const r = ancestorsOf(1, looped);
+    expect(r.cyclic).toBe(true);
+    expect(r.ids).toEqual([2]);
+  });
+
+  it('ancestorsOf is capped on a very long chain', () => {
+    const long = new Map<number, number | null>();
+    for (let i = 1; i <= 500; i++) long.set(i, i + 1);
+    expect(ancestorsOf(1, long).ids.length).toBeLessThanOrEqual(64);
+  });
+
+  it('validateParentAssignment rejects parenting under a looped chain', () => {
+    expect(() =>
+      validateParentAssignment({
+        customerId: 3,
+        parentId: 1,
+        parents: looped,
+        currency: () => 'USD',
+      }),
+    ).toThrow(ObCustomersError.PARENT_CUSTOMER_CYCLE);
+  });
+
+  it('validateParentAssignment terminates when the customer sits in a loop', () => {
+    expect(() =>
+      validateParentAssignment({
+        customerId: 1,
+        parentId: 3,
+        parents: looped,
+        currency: () => 'USD',
+      }),
+    ).toThrow(ObCustomersError.PARENT_CUSTOMER_CYCLE);
   });
 });
