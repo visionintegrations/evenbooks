@@ -77,12 +77,17 @@ credit, but it avoids inventing a credit document the engine doesn't have. A5 ca
   `DOCUMENT_ALREADY_VOIDED`, `DOCUMENT_HAS_DEPENDANTS`, `DOCUMENT_RECONCILED`, `DOCUMENT_MATCHED_TO_BANK`,
   `DOCUMENT_FROM_BANK_FEED`, `VOID_LEDGER_UNBALANCED`, plus the closing-date errors below. A missing document returns
   404 `DOCUMENT_NOT_FOUND`.
-- `GET /api/<document route>/:id/void` returns the void record, or 404. `GET /api/voids?document_type=&ids=` lists
-  them (the web app's "Voided" status reads this until the list transformers expose it).
+- `GET /api/<document route>/:id/void` returns the void record, or 404, and needs the type's **View** permission.
+  `GET /api/voids?document_type=&ids=` lists them, filtered to the types the user can view (the web app's "Voided"
+  status reads this until the list transformers expose it).
 - `GET /api/closing-date` returns `{closing_date, mode, has_password}`.
   `PUT /api/closing-date {closing_date, mode, password?}` sets it. `DELETE /api/closing-date` clears it. Both need
   Preferences/Mutate, and both are audit-logged as `closing_date_set` / `closing_date_cleared`.
-- Override on any write dated on or before the closing date: in `warn` mode send header
+- Override, **only** for the closing-date lock: the engine lock that fired must be the `all` lock, its
+  `lock_to_date` must equal the stored closing date, and the transaction must be dated on or before it. Module locks
+  and locks set through `/transactions-locking` keep the engine's hard `TRANSACTIONS_DATE_LOCKED` error. Using the
+  override also needs Preferences/Mutate (QuickBooks: admin only). Without it the request fails with 403
+  `CLOSING_DATE_OVERRIDE_FORBIDDEN`, audit-logged as `closing_date_override_denied`. In `warn` mode send header
   `x-closing-date-acknowledge: true`; in `password` mode send `x-closing-date-password: <password>`. Without the
   header the request fails with `CLOSING_DATE_WARNING`, `CLOSING_DATE_PASSWORD_REQUIRED` or
   `CLOSING_DATE_PASSWORD_INVALID`, and the payload carries the closing date so the UI can prompt. Each accepted
@@ -92,7 +97,9 @@ credit, but it avoids inventing a credit document the engine doesn't have. A5 ca
   `POSTED_DOCUMENT_CANNOT_BE_DELETED` ("Void it instead"). Drafts still delete. `validate-bulk-delete` reports posted
   ids as non-deletable. `bulk-delete` with `skip_undeletable` drops them. Every other write to a voided document
   (edit, deliver, publish, write-off, refund, apply) returns `DOCUMENT_VOIDED`. Internal engine flows such as
-  uncategorizing a bank line are not affected, because the block is an HTTP interceptor.
+  uncategorizing a bank line are not affected, because the block is an HTTP interceptor. The interceptor fails closed:
+  a document id or bulk id that is not a plain decimal integer returns 400 `INVALID_DOCUMENT_ID`, and the handler
+  receives exactly the normalised ids it checked.
 
 ## Worked examples
 
@@ -128,8 +135,8 @@ without the voided sale. Stock returns.
   everything runs in one transaction.
 - Multi-currency: reversal rows copy the original currency and exchange rate.
 - Tracking categories on ledger rows are copied onto the reversal rows, so class/location reports net to zero.
-- The engine's own lock endpoints (`/transactions-locking`) still work. The override applies to any engine lock once
-  a closing date has been configured through `/closing-date`.
+- The engine's own lock endpoints (`/transactions-locking`) still work. If one of them moves the `all` lock date
+  away from the stored closing date, the override stops applying until `/closing-date` is set again.
 
 ## Test plan
 

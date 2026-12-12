@@ -23,6 +23,7 @@ import { VoidDocumentService } from './VoidDocument.service';
 import {
   VOID_DOCUMENTS,
   VOID_DOCUMENTS_BY_ROUTE,
+  VOID_DOCUMENTS_BY_TYPE,
   VoidDocumentDescriptor,
 } from './VoidDocuments.registry';
 import { VoidDocumentDto } from './Void.dto';
@@ -31,6 +32,7 @@ const VOID_PATHS = VOID_DOCUMENTS.map((d) => `${d.route}/:id/void`);
 
 /** Void replaces delete, so it needs the document type's Delete permission. */
 const VOID_ACTION = 'Delete';
+const VIEW_ACTION = 'View';
 
 function descriptorFromRequest(req: Request): VoidDocumentDescriptor {
   const path: string = (req as any).route.path
@@ -40,13 +42,31 @@ function descriptorFromRequest(req: Request): VoidDocumentDescriptor {
   return VOID_DOCUMENTS_BY_ROUTE.get(route);
 }
 
-function assertCanVoid(req: Request, descriptor: VoidDocumentDescriptor) {
+/** Throws 403 unless the request's CASL ability allows `action` on the type. */
+export function assertAbility(
+  req: Request,
+  action: string,
+  descriptor: VoidDocumentDescriptor,
+) {
   const ability = (req as any).ability;
-  if (!ability || !ability.can(VOID_ACTION, descriptor.abilitySubject)) {
+  if (
+    !descriptor ||
+    !ability ||
+    !ability.can(action, descriptor.abilitySubject)
+  ) {
     throw new ForbiddenException(
-      `You do not have permission to void ${descriptor.abilitySubject}`,
+      `You do not have permission to ${action.toLowerCase()} ${descriptor?.abilitySubject ?? 'this document'}`,
     );
   }
+}
+
+/** Document types whose void records the user may read (the type's View ability). */
+export function viewableTypes(req: Request): string[] {
+  const ability = (req as any).ability;
+  if (!ability) return [];
+  return VOID_DOCUMENTS.filter((d) =>
+    ability.can(VIEW_ACTION, d.abilitySubject),
+  ).map((d) => d.type);
 }
 
 @Controller()
@@ -68,7 +88,7 @@ export class VoidController {
     @Body() dto: VoidDocumentDto,
   ) {
     const descriptor = descriptorFromRequest(req);
-    assertCanVoid(req, descriptor);
+    assertAbility(req, VOID_ACTION, descriptor);
     const data = await this.voids.voidDocument(descriptor, id, dto?.reason);
     return { message: 'The transaction has been voided.', data };
   }
@@ -76,7 +96,9 @@ export class VoidController {
   @Get(VOID_PATHS)
   @ApiOperation({ summary: 'Get the void record of a transaction.' })
   async getVoid(@Req() req: Request, @Param('id', ParseIntPipe) id: number) {
-    return { data: await this.voids.getVoid(descriptorFromRequest(req), id) };
+    const descriptor = descriptorFromRequest(req);
+    assertAbility(req, VIEW_ACTION, descriptor);
+    return { data: await this.voids.getVoid(descriptor, id) };
   }
 
   @Get('voids')
@@ -84,6 +106,7 @@ export class VoidController {
     summary: 'List voided transactions, optionally by document type and ids.',
   })
   async listVoids(
+    @Req() req: Request,
     @Query('document_type') documentType?: string,
     @Query('documentType') documentTypeCamel?: string,
     @Query('ids') ids?: string,
@@ -91,11 +114,16 @@ export class VoidController {
     const idList = ids
       ? String(ids).split(',').map(Number).filter(Number.isInteger)
       : undefined;
-    return {
-      data: await this.voids.listVoids(
-        documentType ?? documentTypeCamel,
-        idList,
-      ),
-    };
+    const type = documentType ?? documentTypeCamel;
+    if (type) {
+      const descriptor = VOID_DOCUMENTS_BY_TYPE.get(type);
+      // Unknown types fall through to the service's DOCUMENT_TYPE_INVALID error.
+      if (descriptor) assertAbility(req, VIEW_ACTION, descriptor);
+      return { data: await this.voids.listVoids(type, idList) };
+    }
+    // No type given: only the types the user can view.
+    const allowed = viewableTypes(req);
+    if (!allowed.length) return { data: [] };
+    return { data: await this.voids.listVoids(undefined, idList, allowed) };
   }
 }

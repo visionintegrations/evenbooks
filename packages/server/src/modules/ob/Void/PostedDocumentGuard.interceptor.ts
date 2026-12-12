@@ -23,7 +23,8 @@ import {
   matchDocumentRoute,
   VoidDocumentDescriptor,
 } from './VoidDocuments.registry';
-import { VoidDocumentService } from './VoidDocument.service';
+import { isMissingTable } from '../BooksClosing/ClosingDate.service';
+import { VOIDS_TABLE } from './VoidDocument.service';
 
 const POSTED_DELETE_MESSAGE =
   'Posted transactions cannot be deleted. Void the transaction instead.';
@@ -33,7 +34,6 @@ export class PostedDocumentGuardInterceptor implements NestInterceptor {
   constructor(
     @Inject(TENANCY_DB_CONNECTION)
     private readonly tenantKnex: () => Knex,
-    private readonly voids: VoidDocumentService,
   ) {}
 
   async intercept(
@@ -50,8 +50,9 @@ export class PostedDocumentGuardInterceptor implements NestInterceptor {
     const { descriptor, kind } = match;
 
     if (kind === 'delete' || kind === 'mutate') {
-      const id = Number(req.params?.[match.paramName]);
-      if (!Number.isInteger(id)) return next.handle();
+      // Fail closed: the handler must see exactly the id this guard checked.
+      const id = parseDocumentId(req.params?.[match.paramName]);
+      req.params[match.paramName] = String(id);
 
       if (kind === 'delete') {
         const doc = await this.findDocument(descriptor, id);
@@ -63,7 +64,7 @@ export class PostedDocumentGuardInterceptor implements NestInterceptor {
           );
         }
       }
-      if (await this.voids.isVoided(descriptor, id)) {
+      if (await this.isVoided(descriptor, id)) {
         throw new ServiceError(
           'DOCUMENT_VOIDED',
           'The transaction is voided and can no longer be changed.',
@@ -73,7 +74,8 @@ export class PostedDocumentGuardInterceptor implements NestInterceptor {
       return next.handle();
     }
 
-    const ids: number[] = (req.body?.ids ?? []).map(Number);
+    const ids = parseBulkIds(req.body?.ids);
+    req.body.ids = ids;
     const postedIds = await this.findPostedIds(descriptor, ids);
 
     if (kind === 'bulk-delete') {
@@ -102,6 +104,26 @@ export class PostedDocumentGuardInterceptor implements NestInterceptor {
       .pipe(map((res) => adjustValidateBulkDelete(res, postedIds)));
   }
 
+  /**
+   * Reads the void record directly: this interceptor must only depend on static
+   * providers (VoidDocumentService is request-scoped through the ledger
+   * repositories, which would leave a global interceptor without its dependencies).
+   */
+  private async isVoided(
+    descriptor: VoidDocumentDescriptor,
+    id: number,
+  ): Promise<boolean> {
+    try {
+      const row = await this.tenantKnex()(VOIDS_TABLE)
+        .where({ documentType: descriptor.type, documentId: id })
+        .first('id');
+      return !!row;
+    } catch (e) {
+      if (isMissingTable(e)) return false;
+      throw e;
+    }
+  }
+
   private findDocument(descriptor: VoidDocumentDescriptor, id: number) {
     return this.tenantKnex()(descriptor.table).where('id', id).first();
   }
@@ -110,13 +132,35 @@ export class PostedDocumentGuardInterceptor implements NestInterceptor {
     descriptor: VoidDocumentDescriptor,
     ids: number[],
   ): Promise<number[]> {
-    const valid = ids.filter(Number.isInteger);
-    if (!valid.length) return [];
-    const rows = await this.tenantKnex()(descriptor.table).whereIn('id', valid);
+    if (!ids.length) return [];
+    const rows = await this.tenantKnex()(descriptor.table).whereIn('id', ids);
     return rows
       .filter((r) => isDocumentPosted(descriptor, r))
       .map((r) => Number(r.id));
   }
+}
+
+const INVALID_ID_MESSAGE = 'The document id must be a positive integer.';
+
+/** Accepts only canonical decimal ids (digits only, safe integer); otherwise 400. */
+export function parseDocumentId(raw: unknown): number {
+  const text = typeof raw === 'number' ? String(raw) : raw;
+  if (typeof text !== 'string' || !/^\d+$/.test(text)) {
+    throw new ServiceError('INVALID_DOCUMENT_ID', INVALID_ID_MESSAGE);
+  }
+  const id = Number(text);
+  if (!Number.isSafeInteger(id)) {
+    throw new ServiceError('INVALID_DOCUMENT_ID', INVALID_ID_MESSAGE);
+  }
+  return id;
+}
+
+/** Bulk ids: a non-empty array of canonical ids, normalised to numbers; otherwise 400. */
+export function parseBulkIds(raw: unknown): number[] {
+  if (!Array.isArray(raw) || raw.length === 0) {
+    throw new ServiceError('INVALID_DOCUMENT_ID', INVALID_ID_MESSAGE);
+  }
+  return raw.map(parseDocumentId);
 }
 
 /** Works on camelCase or snake_case responses (interceptor order is not guaranteed). */

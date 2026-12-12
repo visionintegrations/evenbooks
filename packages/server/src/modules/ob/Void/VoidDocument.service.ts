@@ -296,6 +296,7 @@ export class VoidDocumentService {
   public async listVoids(
     documentType?: string,
     ids?: number[],
+    allowedTypes?: string[],
   ): Promise<DocumentVoid[]> {
     if (documentType && !VOID_DOCUMENTS_BY_TYPE.has(documentType)) {
       throw new ServiceError(
@@ -306,6 +307,7 @@ export class VoidDocumentService {
     const q = this.tenantKnex()(VOIDS_TABLE).orderBy('id', 'desc');
     if (documentType) q.where('documentType', documentType);
     if (ids?.length) q.whereIn('documentId', ids);
+    if (allowedTypes) q.whereIn('documentType', allowedTypes);
     return (await q).map(toDocumentVoid);
   }
 
