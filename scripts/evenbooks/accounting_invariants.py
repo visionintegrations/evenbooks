@@ -319,7 +319,8 @@ def a4_checks():
     inv = call("GET", f"/sale-invoices/{inv_id}", auth=auth)
     check("A4 edit with null clears the term", a4_get(inv, "payment_term_id") is None and
           a4_due(inv) == a4_add_days(d, 31), f"due={a4_due(inv)} term={a4_get(inv, 'payment_term_id')}")
-    call("DELETE", f"/sale-invoices/{inv_id}", auth=auth)
+    # A1: posted invoices are voided, not deleted.
+    call("POST", f"/sale-invoices/{inv_id}/void", {"reason": "A4 cleanup"}, auth)
     inactive = call("POST", "/ob/payment-terms", {"name": "Net 90 (old)", "dueDays": 90, "active": False}, auth)
     a4_expect_error("A4 inactive term rejected on new invoice", "PAYMENT_TERM_INACTIVE", "POST", "/sale-invoices",
                     {"customerId": parent, "invoiceDate": d, "paymentTermId": a4_get(inactive, "id"),
@@ -941,8 +942,8 @@ def a1_check_void_invoice():
     b = a1_books("void_invoice")
     # INV-1002 = 3 x 45.10 = 135.30 leaves income, A/R and assets; equity drops by the same amount.
     check("A1: after invoice void, trial balance balances", b["tb_ok"])
-    check("A1: after invoice void, income drops by 135.30", near(b["income"], 1935.30 - 135.30), f"got {b['income']}")
-    check("A1: after invoice void, A/R drops by 135.30", near(b["ar"], 935.30 - 135.30), f"got {b['ar']}")
+    check("A1: after invoice void, income drops by 135.30", near(b["income"], a1_base["income"] - 135.30), f"got {b['income']}")
+    check("A1: after invoice void, A/R drops by 135.30", near(b["ar"], a1_base["ar"] - 135.30), f"got {b['ar']}")
     check("A1: after invoice void, assets == L+E", near(b["assets"], b["le"]) and near(b["assets"], a1_base["assets"] - 135.30),
           f"assets={b['assets']} L+E={b['le']}")
     inv = call("GET", f"/sale-invoices/{inv2_id}", auth=auth)
@@ -967,9 +968,9 @@ def a1_check_void_payment():
     st, r = a1_call("POST", f"/payments-received/{pr['id']}/void", {"reason": "Bounced"})
     check("A1: void payment received", st == 200, f"status={st} body={str(r)[:200]}")
     b = a1_books("void_payment")
-    # The payment unapplies: INV-1001 (1,800) is fully open again; the bank loses the 1,000.
-    check("A1: after payment void, A/R reopens to 1,800", near(b["ar"], 1800.00), f"got {b['ar']}")
-    check("A1: after payment void, income unchanged", near(b["income"], 1800.00), f"got {b['income']}")
+    # The payment unapplies: INV-1001 (1,800) is fully open again (A/R +1,000); the bank loses the 1,000.
+    check("A1: after payment void, A/R reopens to 1,800", near(b["ar"], a1_base["ar"] - 135.30 + 1000.00), f"got {b['ar']}")
+    check("A1: after payment void, income unchanged", near(b["income"], a1_base["income"] - 135.30), f"got {b['income']}")
     check("A1: after payment void, assets == L+E", b["tb_ok"] and near(b["assets"], b["le"]),
           f"assets={b['assets']} L+E={b['le']}")
     inv = call("GET", f"/sale-invoices/{inv1_id}", auth=auth)
