@@ -7,6 +7,7 @@ import {
   redirect,
 } from '@tanstack/react-router';
 import { getSession } from '@/lib/auth/session';
+import { safeRedirect } from '@/lib/safe-redirect';
 import { ShellStateProvider } from '@/app/shell-state';
 import { AppShell, FormLayout } from '@/app/AppShell';
 import { LoginPage } from '@/features/auth/LoginPage';
@@ -25,7 +26,7 @@ const loginRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/login',
   validateSearch: (s: Record<string, unknown>): { redirect?: string } =>
-    typeof s.redirect === 'string' ? { redirect: s.redirect } : {},
+    typeof s.redirect === 'string' ? { redirect: safeRedirect(s.redirect) } : {},
   beforeLoad: () => {
     if (getSession()) throw redirect({ to: '/dashboard' });
   },

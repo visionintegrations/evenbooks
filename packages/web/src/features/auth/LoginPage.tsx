@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Input, Label } from '@/components/ui/input';
 import { DEMO_SESSION, setSession } from '@/lib/auth/session';
 import { signin, SigninError } from '@/lib/auth/signin';
+import { safeRedirect } from '@/lib/safe-redirect';
 
 export const loginSchema = z.object({
   email: z.string().trim().min(1, 'Enter your email').email('Enter a valid email'),
@@ -28,10 +29,8 @@ export function LoginPage() {
     defaultValues: { email: '', password: '' },
   });
 
-  const goNext = () =>
-    void navigate({
-      to: search.redirect && search.redirect.startsWith('/') ? search.redirect : '/dashboard',
-    });
+  // Re-check at navigation time too: never trust the query string (open-redirect guard).
+  const goNext = () => void navigate({ to: safeRedirect(search.redirect) });
 
   const onSubmit = handleSubmit(async (values) => {
     setServerError(null);
