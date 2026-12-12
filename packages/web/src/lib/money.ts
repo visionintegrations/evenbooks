@@ -3,7 +3,8 @@
  *
  * Amounts in the web app are integer **cents** (never floats). The engine is the source of truth for every
  * posted figure; these helpers only format values and compute live previews on forms (line amounts,
- * subtotals, tax) the same way the engine rounds them: half away from zero, per line.
+ * subtotals, tax). Rounding is half away from zero, per line, as in the engine. The totals order is NOT the
+ * engine's: see `computeInvoiceTotals`.
  */
 
 export type Cents = number;
@@ -29,8 +30,14 @@ export function roundHalfAway(n: number): number {
 export function parseMoney(input: string): Cents | null {
   const trimmed = input.trim();
   if (trimmed === '') return null;
-  const negative = /^\(.*\)$/.test(trimmed) || trimmed.startsWith('-');
-  const cleaned = trimmed.replace(/[()$,\s-]/g, '');
+  // One sign at most: a leading "-" or wrapping parentheses. A "-" anywhere else ("1-2") is junk.
+  const parens = /^\((.*)\)$/.exec(trimmed);
+  const unwrapped = parens ? parens[1]!.trim() : trimmed;
+  const minus = unwrapped.startsWith('-');
+  const body = minus ? unwrapped.slice(1) : unwrapped;
+  if (body.includes('-') || body.includes('(') || body.includes(')') || (parens && minus)) return null;
+  const negative = parens !== null || minus;
+  const cleaned = body.replace(/[$,\s]/g, '');
   if (!/^\d*(\.\d*)?$/.test(cleaned) || cleaned === '' || cleaned === '.') return null;
   const [whole = '0', frac = ''] = cleaned.split('.');
   const fracPadded = (frac + '000').slice(0, 3);
@@ -102,6 +109,11 @@ export interface InvoiceTotals {
 /**
  * Totals block in QBO order: Subtotal · Discount · Taxable subtotal · Sales tax · Shipping · Total ·
  * Deposit · Balance due. Discount is applied before tax and spread proportionally over taxable lines.
+ *
+ * This is the QuickBooks order and the parity target. It diverges from the engine today, which taxes each
+ * line on its pre-discount amount and computes total = subtotal - discount + tax, so with a discount the
+ * engine's tax (and total) is higher than this preview. Tracked in docs/evenbooks/KNOWN_ISSUES.md; the
+ * engine changes when Milestone 3 wires invoices to the API.
  */
 export function computeInvoiceTotals(input: InvoiceTotalsInput): InvoiceTotals {
   const items = input.lines.filter((l) => !l.isSubtotal);

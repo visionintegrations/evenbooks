@@ -30,6 +30,10 @@ describe('parseMoney', () => {
     expect(parseMoney('abc')).toBeNull();
     expect(parseMoney('')).toBeNull();
     expect(parseMoney('1.2.3')).toBeNull();
+    expect(parseMoney('1-2')).toBeNull();
+    expect(parseMoney('12-')).toBeNull();
+    expect(parseMoney('--12')).toBeNull();
+    expect(parseMoney('-(12)')).toBeNull();
   });
 });
 

@@ -18,3 +18,8 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
 - Converting an estimate to an invoice never marks the estimate as converted (roadmap B2).
 - Unknown request fields are dropped silently, e.g. tracking categories on invoice lines (roadmap A2).
 - "Not found" returns HTTP 400 with a typed error, not 404. The web client must handle this.
+- Invoice discount and tax are in the wrong order for QuickBooks parity. The engine taxes each line on its
+  pre-discount amount and computes total = subtotal - discount + tax. QuickBooks applies the discount before tax,
+  and so does the web app's live totals preview (`packages/web/src/lib/money.ts`, `computeInvoiceTotals`). With a
+  discount, the engine's posted tax and total come out higher than the preview. The engine must apply the
+  discount before tax. Fix this when Milestone 3 wires invoices to the API.
