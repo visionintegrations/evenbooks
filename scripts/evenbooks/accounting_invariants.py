@@ -137,6 +137,96 @@ assets, le = row_total(bs, "ASSETS"), row_total(bs, "LIABILITY_EQUITY")
 check("balance sheet: assets == liabilities + equity", near(assets, le), f"assets={assets} L+E={le}")
 check("balance sheet: assets total", near(assets, EXPECT["assets"]), f"got {assets} want {EXPECT['assets']}")
 
+# --- A3 --- account detail types and sub-accounts (docs/evenbooks/design/a3-account-detail-types.md)
+def a3_id(resp):
+    return resp.get("id") or resp.get("data", {}).get("id")
+
+
+def a3_get_account(auth, account_id):
+    a = call("GET", f"/accounts/{account_id}", auth=auth)
+    return a.get("account", a.get("data", a))
+
+
+def a3_find_node(nodes, node_id):
+    for n in nodes or []:
+        if n.get("id") == node_id:
+            return n
+        found = a3_find_node(n.get("children"), node_id)
+        if found:
+            return found
+    return None
+
+
+def a3_detail_types_seeded(auth):
+    """Every account of a fresh company has a detail type allowed for its engine account type."""
+    cat = call("GET", "/ob/account-detail-types", auth=auth)
+    allowed = {d["key"]: d["account_types"] for d in cat["detail_types"]}
+    accts = call("GET", "/accounts", auth=auth)
+    accts = accts.get("accounts", accts.get("data", accts))
+    bad = [(a["name"], a["account_type"], a.get("detail_type")) for a in accts
+           if a["account_type"] not in allowed.get(a.get("detail_type"), [])]
+    check("A3 every account has a valid detail type", not bad, f"{len(accts)} accounts, bad={bad[:3]}")
+    by_slug = {a["slug"]: a.get("detail_type") for a in accts}
+    check("A3 seeded savings account is 'savings'", by_slug.get("saving-bank-account") == "savings",
+          f"got {by_slug.get('saving-bank-account')}")
+    bank_only = call("GET", "/ob/account-detail-types?account_type=bank", auth=auth)["detail_types"]
+    check("A3 catalogue filters by account type", bank_only and all("bank" in d["account_types"] for d in bank_only),
+          f"{len(bank_only)} bank detail types of {len(allowed)}")
+
+
+def a3_detail_type_rules(auth):
+    """Create with a detail type, reject a mismatched one, assign and reset via the ob endpoint."""
+    acc_id = a3_id(call("POST", "/accounts", {"name": "Reserve Savings", "accountType": "bank",
+                                               "detailType": "savings"}, auth))
+    check("A3 create keeps explicit detail type", a3_get_account(auth, acc_id).get("detail_type") == "savings")
+    plain_id = a3_id(call("POST", "/accounts", {"name": "Field Kit Costs", "accountType": "expense"}, auth))
+    got = a3_get_account(auth, plain_id).get("detail_type")
+    check("A3 create without detail type gets the type default", got == "other_business_expenses", f"got {got}")
+    try:
+        call("POST", "/accounts", {"name": "Wrong Detail Co", "accountType": "bank", "detailType": "travel"}, auth)
+        check("A3 mismatched detail type rejected", False, "create succeeded")
+    except RuntimeError as e:
+        check("A3 mismatched detail type rejected", "ACCOUNT_DETAIL_TYPE_NOT_ALLOWED" in str(e), str(e)[:120])
+    call("PUT", f"/ob/accounts/{acc_id}/detail-type", {"detailType": "money_market"}, auth)
+    got = a3_get_account(auth, acc_id).get("detail_type")
+    check("A3 assign detail type to existing account", got == "money_market", f"got {got}")
+    call("PUT", f"/ob/accounts/{acc_id}/detail-type", {"detailType": None}, auth)
+    got = a3_get_account(auth, acc_id).get("detail_type")
+    check("A3 null resets to the default", got == "checking", f"got {got}")
+
+
+def a3_subaccount_rollup(auth, d, q, bank_id):
+    """Expense 40.00 on a sub-account: parent row rolls it up, section total rises by exactly 40.00."""
+    pl_before = call("GET", "/reports/profit-loss-sheet" + q, auth=auth)["data"]
+    exp_before = row_total(pl_before, "EXPENSES")
+    parent_id = a3_id(call("POST", "/accounts", {"name": "Vehicle Costs", "accountType": "expense"}, auth))
+    child_id = a3_id(call("POST", "/accounts", {"name": "Vehicle Fuel", "accountType": "expense",
+                                                 "parentAccountId": parent_id, "detailType": "auto"}, auth))
+    try:
+        call("POST", "/accounts", {"name": "Bad Child", "accountType": "bank", "parentAccountId": parent_id}, auth)
+        check("A3 sub-account must share parent's type", False, "create succeeded")
+    except RuntimeError as e:
+        check("A3 sub-account must share parent's type", " 400" in str(e) or "-> 4" in str(e), str(e)[:100])
+    call("POST", "/expenses", {"referenceNo": "EXP-A3", "paymentDate": d, "paymentAccountId": bank_id, "publish": True,
+                               "categories": [{"index": 1, "expenseAccountId": child_id, "amount": 40}]}, auth)
+    pl = save("a3_profit_loss", call("GET", "/reports/profit-loss-sheet" + q, auth=auth))["data"]
+    parent = a3_find_node(pl, parent_id)
+    got = parent["total"]["amount"] if parent else None
+    check("A3 P&L parent rolls up sub-account", near(got, 40), f"parent total={got}")
+    got = row_total(pl, "EXPENSES")
+    check("A3 P&L expenses not double counted", near(got, exp_before + 40), f"before={exp_before} after={got}")
+    tb = save("a3_trial_balance", call("GET", "/reports/trial-balance-sheet" + q, auth=auth))["data"]
+    check("A3 trial balance ties with sub-accounts", near(tb["total"]["debit"], tb["total"]["credit"]),
+          f"debit={tb['total']['debit']} credit={tb['total']['credit']}")
+    bs = call("GET", "/reports/balance-sheet" + q, auth=auth)["data"]
+    check("A3 balance sheet balances", near(row_total(bs, "ASSETS"), row_total(bs, "LIABILITY_EQUITY")))
+
+
+a3_detail_types_seeded(auth)
+a3_detail_type_rules(auth)
+a3_subaccount_rollup(auth, d, q, bank["id"])
+# --- end A3 ---
+
 if os.environ.get("EVENBOOKS_SHOW_CREDENTIALS"):
     print("\ncredentials for UI login:", email, pw)
 passed = sum(ok for _, ok, _ in results)
