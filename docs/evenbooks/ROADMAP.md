@@ -31,7 +31,7 @@ Status: ☐ todo · ◐ in progress · ☑ done
 - ☐ **A3 Account detail types and sub-accounts** [C2]: QuickBooks-style detail types mapped onto engine account types.
 - ☐ **A4 Customers** [S1]: payment terms (net 15/30/60, due on receipt, custom) that drive due dates;
   sub-customers/jobs; tax exemption; credit limit.
-- ☐ **A5 Undeposited funds and bank deposits** [B5]: receive payment into Undeposited Funds, a bank-deposit
+- ☑ **A5 Undeposited funds and bank deposits** [B5]: receive payment into Undeposited Funds, a bank-deposit
   document grouping payments, transfers, and unapplied payments (customer credit).
 - ☐ **A6 Platform**: global search endpoint [X2]; integration API with stable external IDs and idempotent
   creates/upserts [X1].
