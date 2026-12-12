@@ -1,0 +1,93 @@
+# Evenbooks roadmap (execution order)
+
+This file turns `PLAN.md` phases and `GAP_ANALYSIS.md` rows (IDs in brackets) into workstreams that agents
+can pick up.
+
+Each workstream follows the same process:
+
+1. Write a short design note under `docs/evenbooks/design/`.
+2. Implement on its own branch, test-first.
+3. Open a PR and get CI green. No new e2e failures are allowed beyond `KNOWN_ISSUES.md`. The invariants must pass.
+4. An independent agent reviews the PR, then it is merged.
+
+Server work lives in `packages/server/src/modules/ob/` unless it must extend an engine module (log those edits in
+UPSTREAM_DIFF). Every new accounting rule adds checks to `scripts/evenbooks/accounting_invariants.py`.
+
+Status: ☐ todo · ◐ in progress · ☑ done
+
+## Milestone 1: UX foundation (Phase 1)
+
+- ☑ QuickBooks Online UX parity spec (`UX_PARITY_SPEC.md`)
+- ☑ Engine API inventory and gap analysis
+- ◐ `packages/web`: stack, design system, app shell, "+ New", auth, 5 mockup screens (ADR-0002)
+
+## Milestone 2: engine foundations (parallel workstreams)
+
+- ☐ **A1 Void and reversal** [X3, C6]: void for every posted document type, reversing entries, a closing date with
+  password override, and every override logged in the audit log. Replace hard delete of posted documents.
+- ☐ **A2 Class and Location dimensions** [C5]: extend tracking categories to every transaction line and every
+  report filter and grouping. Per-company setting to enable Classes, Locations or both, with QuickBooks naming.
+  Stop silently dropping unknown line fields.
+- ☐ **A3 Account detail types and sub-accounts** [C2]: QuickBooks-style detail types mapped onto engine account types.
+- ☐ **A4 Customers** [S1]: payment terms (net 15/30/60, due on receipt, custom) that drive due dates;
+  sub-customers/jobs; tax exemption; credit limit.
+- ☐ **A5 Undeposited funds and bank deposits** [B5]: receive payment into Undeposited Funds, a bank-deposit
+  document grouping payments, transfers, and unapplied payments (customer credit).
+- ☐ **A6 Platform**: global search endpoint [X2]; integration API with stable external IDs and idempotent
+  creates/upserts [X1].
+
+## Milestone 3: web app core screens (Phase 2, can run alongside milestone 2)
+
+Wire the mockup screens to the real API, then build the rest of the spec's top-15:
+
+- ☐ Invoices
+- ☐ Customers
+- ☐ Receive payment
+- ☐ Expense / Check
+- ☐ Bill / Pay bills
+- ☐ Chart of accounts
+- ☐ Products and services
+- ☐ Sales and expense lists
+- ☐ Journal entry
+- ☐ Settings
+
+Each screen ships with Playwright e2e tests.
+
+## Milestone 4: sales completeness
+
+- ☐ **B1 Deposits and retainers** [S4], using A5
+- ☐ **B2 Estimates**: e-acceptance and correct conversion [S2]; progress invoicing [S3]
+- ☐ **B3 Delayed charges and credits** [S7]; statements [S10]
+- ☐ **B4 Recurring transactions for every type** [C4]; fiscal year and year-end close [C10]
+
+## Milestone 5: banking, tax, reports (Phase 3)
+
+- ☐ **C1 Bank feed**: For review / Categorized / Excluded with match, add, transfer and split [B2]; reconcile screen.
+- ☐ **C2 Sales tax**: agencies, combined rates, liability report, filing periods, tax payments [T1, T2]
+- ☐ **C3 Reports**: the QuickBooks standard report set and report centre [R1]; drill-down everywhere [R3];
+  customise panel; saved reports.
+
+## Milestone 6: QuickBooks migration (Phase 5)
+
+- ☐ **M1 Importer**: QuickBooks Online API (OAuth, needs an Intuit developer app) plus CSV fallback [M1]
+- ☐ **M2 Opening-balance wizard** [M2]
+- ☐ **M3 Tie-out report** comparing TB, P&L, BS, A/R and A/P against QuickBooks [M3]
+
+## Milestone 7: customer-facing and P1 features (Phase 6)
+
+- ☐ Customer portal and online payments [S11]
+- ☐ Projects, time tracking, labor cost
+- ☐ Purchase orders, 1099s, mileage, billable expenses with markup
+- ☐ Custom fields, bill approvals, budgets UI, custom report builder and scheduled reports
+
+## Milestone 8: production readiness and v1.0 (Phases 7–8)
+
+- ☐ Security review, MFA, backup/restore scripts, upgrade path, GHCR images, install docs
+- ☐ Remove `packages/webapp` (classic) once `packages/web` covers everything
+- ☐ Design-partner parallel run, then make the repo public
+
+## Needs a human (tracked, not blocking other work)
+
+- An Intuit developer account and app credentials (M1). A real QuickBooks company to import (M3).
+- Stripe and Plaid production keys (only operators need these. Development uses sandbox).
+- An experienced QuickBooks user to review UX once the core screens work.

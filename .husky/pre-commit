@@ -1,5 +1,9 @@
 #!/usr/bin/env sh
 . "$(dirname -- "$0")/_/husky.sh"
 
-npm run format
-git add -A
+# Evenbooks: format ONLY the staged files and re-stage only those.
+# (Upstream ran `npm run format` + `git add -A`, which reformatted the whole repo and staged every untracked file.)
+files=$(git diff --cached --name-only --diff-filter=ACMR | grep -E '\.(ts|tsx|js|jsx|mjs|cjs|css|scss|json|md|yml|yaml)$' | grep -v '^pnpm-lock\.yaml$')
+[ -z "$files" ] && exit 0
+echo "$files" | tr '\n' '\0' | xargs -0 node_modules/.bin/prettier --write --ignore-unknown --log-level warn || exit 1
+echo "$files" | tr '\n' '\0' | xargs -0 git add --

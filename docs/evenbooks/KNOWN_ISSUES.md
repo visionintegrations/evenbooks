@@ -1,0 +1,20 @@
+# Known issues
+
+## Upstream e2e failures (inherited)
+
+These Playwright tests also fail on upstream `bigcapitalhq/bigcapital` `develop`. That was checked on 2026-12-12
+against upstream's own E2E runs, which show the same 8 failures with 223 passing. Evenbooks PRs are judged on "no
+new failures". Fix these when we rebuild the affected screens, or pick up upstream's fix during a sync.
+
+| Spec                                  | Tests                                                                                    | Symptom                                                                       |
+| ------------------------------------- | ---------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `e2e/bank-rules.spec.ts`              | create, create all-accounts, edit, drag priority, delete                                 | `getByRole('menuitem', { name: /Deposit/ })` matches 2 elements (strict mode) |
+| `e2e/dashboard-bank-accounts.spec.ts` | loads selected bank account details and saves widget changes                             | 60 s timeout                                                                  |
+| `e2e/workspace-invites.spec.ts`       | invites teammates and retries failed invitations; requires a role when no default exists | timeout / text mismatch                                                       |
+
+## Engine behaviours to replace (from `GAP_ANALYSIS.md`)
+
+- Posted documents are hard-deleted, along with their ledger entries. There is no void yet (roadmap A1).
+- Converting an estimate to an invoice never marks the estimate as converted (roadmap B2).
+- Unknown request fields are dropped silently, e.g. tracking categories on invoice lines (roadmap A2).
+- "Not found" returns HTTP 400 with a typed error, not 404. The web client must handle this.
