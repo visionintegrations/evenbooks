@@ -16,6 +16,7 @@ import { AuthorizationGuard } from '@/modules/Roles/Authorization.guard';
 import { VoidDocumentService } from './VoidDocument.service';
 import { VoidController } from './Void.controller';
 import { PostedDocumentGuardInterceptor } from './PostedDocumentGuard.interceptor';
+import { VoidedDocumentEditGuardSubscriber } from './VoidedDocumentEditGuard.subscriber';
 
 @Module({
   imports: [
@@ -28,6 +29,7 @@ import { PostedDocumentGuardInterceptor } from './PostedDocumentGuard.intercepto
   controllers: [VoidController],
   providers: [
     VoidDocumentService,
+    VoidedDocumentEditGuardSubscriber,
     TransactionsLockingGuard,
     TransactionsLockingRepository,
     AuthorizationGuard,
