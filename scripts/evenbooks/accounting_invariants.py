@@ -943,7 +943,7 @@ def a1_check_void_invoice():
     check("A1: after invoice void, trial balance balances", b["tb_ok"])
     check("A1: after invoice void, income drops by 135.30", near(b["income"], 1935.30 - 135.30), f"got {b['income']}")
     check("A1: after invoice void, A/R drops by 135.30", near(b["ar"], 935.30 - 135.30), f"got {b['ar']}")
-    check("A1: after invoice void, assets == L+E", near(b["assets"], b["le"]) and near(b["assets"], 1601.97 - 135.30),
+    check("A1: after invoice void, assets == L+E", near(b["assets"], b["le"]) and near(b["assets"], a1_base["assets"] - 135.30),
           f"assets={b['assets']} L+E={b['le']}")
     inv = call("GET", f"/sale-invoices/{inv2_id}", auth=auth)
     inv = inv.get("data", inv)
@@ -1002,7 +1002,7 @@ def a1_check_closing_date():
     st, r = a1_call("DELETE", "/closing-date")
     check("A1: clear closing date", st == 200 and r.get("data", {}).get("closing_date") is None, f"status={st}")
     b = a1_books("closing")
-    check("A1: voided backdated expense leaves the books unchanged", b["tb_ok"] and near(b["net_income"], 1800.00 - 312.50 - 333.33),
+    check("A1: voided backdated expense leaves the books unchanged", b["tb_ok"] and near(b["net_income"], a1_base["net_income"] - 135.30),
           f"net_income={b['net_income']}")
 
 
@@ -1081,6 +1081,8 @@ def a1_check_cash_basis_payment_void():
     check("A1: trial balance balances after the payment void", near(tbv["debit"], tbv["credit"]))
 
 
+# Baseline after earlier sections (e.g. A3) so A1 checks are relative to it.
+a1_base = a1_books("a1_start")
 a1_inv2_id = a1_check_void_invoice()
 a1_check_void_payment()
 a1_check_closing_date()
