@@ -67,6 +67,17 @@ export class CreateAccountDTO {
   })
   parentAccountId?: number;
 
+  // Evenbooks A3: validated in modules/ob/AccountDetailTypes.
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  @ApiProperty({
+    description: 'Detail type key (GET /ob/account-detail-types)',
+    example: 'checking',
+    required: false,
+  })
+  detailType?: string | null;
+
   @IsOptional()
   @IsBoolean()
   @ApiProperty({

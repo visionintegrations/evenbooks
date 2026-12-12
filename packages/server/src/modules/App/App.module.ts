@@ -119,6 +119,7 @@ import { AppThrottleModule } from './AppThrottle.module';
 import { IdempotencyInterceptor } from '../Idempotency/Idempotency.interceptor';
 import { IdempotencyService } from '../Idempotency/Idempotency.service';
 import { IdempotencyRetentionModule } from '../Idempotency/IdempotencyRetention.module';
+import { AccountDetailTypesModule } from '../ob/AccountDetailTypes/AccountDetailTypes.module';
 
 @Module({
   imports: [
@@ -284,6 +285,7 @@ import { IdempotencyRetentionModule } from '../Idempotency/IdempotencyRetention.
     AiAssistantModule,
     ExchangeRatesModule,
     WebhooksModule,
+    AccountDetailTypesModule,
   ],
   controllers: [AppController],
   providers: [
