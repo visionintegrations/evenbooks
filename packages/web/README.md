@@ -30,8 +30,9 @@ with `EVENBOOKS_API_URL`) or click **Explore with sample data** (no server neede
 | `test`                    | Vitest once (`test:watch` to watch)                    |
 | `format` / `format:check` | Prettier                                               |
 
-Environment: `VITE_SHOW_PLANNED=false` hides "+ New" items the engine does not support yet (spec 2.3). Phase 1
-shows them with a "Soon" tag so reviewers see the full QBO layout.
+Environment: "+ New" items the engine does not support yet are hidden by default (spec 2.3). Set
+`VITE_SHOW_PLANNED=true` (e.g. `VITE_SHOW_PLANNED=true pnpm dev`) to show them with a "Soon" tag, as in the Phase 1
+mockups and screenshots, so reviewers see the full QBO layout.
 
 ## Architecture
 

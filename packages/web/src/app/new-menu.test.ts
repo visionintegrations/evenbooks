@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NEW_MENU, visibleNewMenu } from './new-menu';
+import { NEW_MENU, showPlannedFrom, visibleNewMenu } from './new-menu';
 
 const labels = (cols: ReturnType<typeof visibleNewMenu>) => cols.map((c) => c.items.map((i) => i.label));
 
@@ -46,5 +46,15 @@ describe('+ New menu', () => {
     expect(v[0]).toEqual(['Credit memo', 'Delayed credit']);
     expect(v[1]).toEqual(['Vendor credit', 'Credit card credit']);
     expect(v[3]).toEqual(['Pay down credit card']);
+  });
+});
+
+describe('showPlannedFrom (VITE_SHOW_PLANNED)', () => {
+  it.each([undefined, '', 'false', 'TRUE', '1', 'yes'])('hides planned items for %j', (v) =>
+    expect(showPlannedFrom(v)).toBe(false),
+  );
+
+  it('shows planned items only for the exact string "true"', () => {
+    expect(showPlannedFrom('true')).toBe(true);
   });
 });

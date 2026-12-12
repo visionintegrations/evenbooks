@@ -1,7 +1,7 @@
 /**
  * "+ New" menu (spec section 2.1 / 2.3): classic four-column layout and order.
  * `compact` = shown in the "Show less" view. `available: false` = the engine does not support it yet; such
- * items are hidden unless planned features are shown (VITE_SHOW_PLANNED, on for Phase 1 mockups).
+ * items are hidden unless planned features are shown (VITE_SHOW_PLANNED=true, off by default; set it for mockups and screenshots).
  */
 export interface NewMenuItem {
   label: string;
@@ -79,7 +79,12 @@ export const NEW_MENU: NewMenuColumn[] = [
   },
 ];
 
-export const SHOW_PLANNED: boolean = (import.meta.env.VITE_SHOW_PLANNED ?? 'true') !== 'false';
+/** Planned items are opt-in: only `VITE_SHOW_PLANNED=true` shows them. Anything else hides them. */
+export function showPlannedFrom(value: string | undefined): boolean {
+  return value === 'true';
+}
+
+export const SHOW_PLANNED: boolean = showPlannedFrom(import.meta.env.VITE_SHOW_PLANNED);
 
 /** Items visible for a given view: compact/full × planned on/off × search text. Pure, for tests. */
 export function visibleNewMenu(
