@@ -298,6 +298,9 @@ def a4_checks():
     check("A4 invoice term beats customer term", a4_due(inv) == a4_add_days(d, 15), f"got {a4_due(inv)}")
     inv = a4_invoice(parent, 10, dueDate=a4_add_days(d, 3))
     check("A4 explicit due date wins", a4_due(inv) == a4_add_days(d, 3), f"got {a4_due(inv)}")
+    a4_expect_error("A4 unknown invoice term rejected", "PAYMENT_TERM_NOT_FOUND", "POST", "/sale-invoices",
+                    {"customerId": parent, "invoiceDate": d, "paymentTermId": 999999,
+                     "entries": [{"index": 1, "itemId": item_id, "rate": 1, "quantity": 1}]})
     inv = a4_invoice(other, 25)
     check("A4 no terms: due on invoice date", a4_due(inv) == d, f"got {a4_due(inv)}")
 

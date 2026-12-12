@@ -1,3 +1,4 @@
+import { EVENT_LISTENER_METADATA } from '@nestjs/event-emitter/dist/constants';
 import { ObCustomersSubscriber } from './ObCustomers.subscriber';
 
 const terms: Record<number, any> = {
@@ -82,4 +83,19 @@ describe('ObCustomersSubscriber.applyPaymentTerms', () => {
       }),
     ).rejects.toMatchObject({ errorType: 'PAYMENT_TERM_NOT_FOUND' });
   });
+});
+
+describe('ObCustomersSubscriber listeners', () => {
+  // The event loader swallows listener errors unless suppressErrors is false;
+  // a swallowed rule error lets the write through (or ends in a DB 500).
+  it.each(['applyPaymentTerms', 'preventDeletingParent'])(
+    '%s propagates its errors',
+    (method) => {
+      const meta = Reflect.getMetadata(
+        EVENT_LISTENER_METADATA,
+        ObCustomersSubscriber.prototype[method],
+      );
+      expect(meta?.[0]?.options?.suppressErrors).toBe(false);
+    },
+  );
 });

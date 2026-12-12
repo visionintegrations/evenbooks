@@ -33,7 +33,7 @@ export class ObCustomersSubscriber {
     private readonly profiles: CustomerProfilesService,
   ) {}
 
-  @OnEvent(events.saleInvoice.onTransformingDTO)
+  @OnEvent(events.saleInvoice.onTransformingDTO, { suppressErrors: false })
   async applyPaymentTerms({
     customer,
     saleInvoiceDTO,
@@ -75,7 +75,7 @@ export class ObCustomersSubscriber {
     }
   }
 
-  @OnEvent(events.customers.onDeleting)
+  @OnEvent(events.customers.onDeleting, { suppressErrors: false })
   async preventDeletingParent({ customerId }: ICustomerDeletingPayload) {
     await this.profiles.assertNoSubCustomers(customerId);
   }
