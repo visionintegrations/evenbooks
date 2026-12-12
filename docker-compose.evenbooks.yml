@@ -6,10 +6,24 @@
 #     redis mysql garage clickhouse gotenberg database_migration server webapp proxy
 #
 # Never start the upstream `auto-update` (watchtower) service: it would replace these images with upstream's.
-# TODO(phase 4): database_migration still builds FROM bigcapitalhq/server:latest. Point it at evenbooks/server
-# before the first Evenbooks schema migration lands.
+# database_migration runs the system + tenant migrations from the same Evenbooks server image as `server`, so
+# every existing company gets Evenbooks schema changes (e.g. the ob_* tables). Run it after each server image
+# change: `docker compose ... run --rm database_migration`.
 
 services:
+  database_migration:
+    image: ${EVENBOOKS_SERVER_IMAGE:-evenbooks/server:dev}
+    build: !reset null
+    working_dir: /app/packages/server
+    # mysql may still be starting: retry the system migration for up to ~2 minutes.
+    command:
+      - sh
+      - -c
+      - >-
+        for i in $$(seq 1 40); do node dist/cli.js system:migrate:latest && break; echo "waiting for mysql ($$i)"; sleep 3; done &&
+        node dist/cli.js tenants:migrate:latest
+    labels:
+      - "com.centurylinklabs.watchtower.enable=false"
   server:
     image: ${EVENBOOKS_SERVER_IMAGE:-evenbooks/server:dev}
     labels:

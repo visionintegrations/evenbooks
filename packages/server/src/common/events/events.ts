@@ -182,6 +182,9 @@ export const events = {
 
     onPdfViewed: 'onSaleInvoicePdfViewed',
 
+    // Evenbooks (A4): emitted before the create/edit DTO is mapped to the model.
+    onTransformingDTO: 'onSaleInvoiceTransformingDTO',
+
     onCreate: 'onSaleInvoiceCreate',
     onCreating: 'onSaleInvoiceCreating',
     onCreated: 'onSaleInvoiceCreated',

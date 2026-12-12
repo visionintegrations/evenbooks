@@ -1,4 +1,6 @@
 import { Injectable } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { events } from '@/common/events/events';
 import type { Knex } from 'knex';
 import { omit, sumBy } from 'lodash';
 import * as R from 'ramda';
@@ -45,6 +47,7 @@ export class CommandSaleInvoiceDTOTransformer {
     private taxDTOTransformer: ItemEntriesTaxTransactions,
     private brandingTemplatesTransformer: BrandingTemplateDTOTransformer,
     private tenancyContext: TenancyContext,
+    private eventPublisher: EventEmitter2,
   ) {}
 
   /**
@@ -59,6 +62,13 @@ export class CommandSaleInvoiceDTOTransformer {
     oldSaleInvoice?: SaleInvoice,
     trx?: Knex.Transaction,
   ): Promise<SaleInvoice> {
+    // Evenbooks (A4): lets payment terms fill the due date before mapping.
+    await this.eventPublisher.emitAsync(events.saleInvoice.onTransformingDTO, {
+      customer,
+      saleInvoiceDTO,
+      oldSaleInvoice,
+      trx,
+    });
     const entriesModels = this.transformDTOEntriesToModels(saleInvoiceDTO);
     const amount = this.getDueBalanceItemEntries(entriesModels);
 
