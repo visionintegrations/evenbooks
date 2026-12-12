@@ -15,6 +15,7 @@ import {
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { ItemLinkDto } from '@/modules/Items/dtos/ItemLink.dto';
+import { TrackingCategoryAssignmentDto } from '@/modules/TrackingCategories/dtos/TrackingCategory.dto';
 
 export class ItemEntryBatchDto {
   @IsNotEmpty()
@@ -38,6 +39,18 @@ export class ItemEntryBatchDto {
 }
 
 export class ItemEntryDto {
+  // Evenbooks A2: Class/Location (tracking categories) on the line.
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => TrackingCategoryAssignmentDto)
+  @ApiProperty({
+    description: 'Tracking category options (Class, Location) of the line',
+    type: [TrackingCategoryAssignmentDto],
+    required: false,
+  })
+  trackingCategories?: TrackingCategoryAssignmentDto[];
+
   @IsInt()
   @IsOptional()
   @ApiProperty({

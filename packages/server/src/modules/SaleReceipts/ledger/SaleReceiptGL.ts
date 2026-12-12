@@ -1,4 +1,8 @@
 import * as R from 'ramda';
+import {
+  commonTrackingCategories,
+  lineTrackingCategories,
+} from '@/modules/ob/Dimensions/dimensions.utils';
 import { ILedger } from '@/modules/Ledger/types/Ledger.types';
 import { AccountNormal } from '@/modules/Accounts/Accounts.types';
 import { ILedgerEntry } from '@/modules/Ledger/types/Ledger.types';
@@ -60,6 +64,8 @@ export class SaleReceiptGL {
 
       userId: this.saleReceipt.userId,
       branchId: this.saleReceipt.branchId,
+      // Evenbooks A2: header entries carry the tags every line shares.
+      trackingCategories: commonTrackingCategories(this.saleReceipt.entries),
     };
   };
 
@@ -82,6 +88,7 @@ export class SaleReceiptGL {
         note: entry.description,
         index: index + 2,
         itemId: entry.itemId,
+        trackingCategories: lineTrackingCategories(entry),
         // itemQuantity: entry.quantity,
         accountNormal: AccountNormal.CREDIT,
       };

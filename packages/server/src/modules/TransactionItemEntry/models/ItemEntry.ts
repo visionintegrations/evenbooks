@@ -14,6 +14,10 @@ export class ItemEntry extends BaseModel {
   public index: number;
   public itemId: number | null;
   public description: string;
+  public trackingCategories?: Array<{
+    categoryId: number;
+    optionId: number;
+  }> | null;
 
   public sellAccountId: number;
   public costAccountId: number;
@@ -53,6 +57,13 @@ export class ItemEntry extends BaseModel {
    */
   get timestamps() {
     return ['createdAt', 'updatedAt'];
+  }
+
+  /**
+   * JSON columns (Evenbooks A2: Class/Location on the line).
+   */
+  static get jsonAttributes() {
+    return ['trackingCategories'];
   }
 
   /**

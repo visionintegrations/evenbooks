@@ -15,6 +15,7 @@ import {
   MaxLength,
   ValidateNested,
 } from 'class-validator';
+import { TrackingCategoryAssignmentDto } from '@/modules/TrackingCategories/dtos/TrackingCategory.dto';
 
 class AttachmentDto {
   @IsString()
@@ -22,6 +23,18 @@ class AttachmentDto {
 }
 
 export class ExpenseCategoryDto {
+  // Evenbooks A2: Class/Location (tracking categories) on the line.
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => TrackingCategoryAssignmentDto)
+  @ApiProperty({
+    description: 'Tracking category options (Class, Location) of the line',
+    type: [TrackingCategoryAssignmentDto],
+    required: false,
+  })
+  trackingCategories?: TrackingCategoryAssignmentDto[];
+
   @IsInt()
   @IsNotEmpty()
   @ApiProperty({ example: 1, description: 'The index of the expense category' })

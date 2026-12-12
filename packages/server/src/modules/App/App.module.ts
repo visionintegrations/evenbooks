@@ -109,6 +109,7 @@ import { BankingCategorizeModule } from '../BankingCategorize/BankingCategorize.
 import { ExchangeRatesModule } from '../ExchangeRates/ExchangeRates.module';
 import { WebhooksModule } from '../Webhooks/Webhooks.module';
 import { ObCustomersModule } from '../ob/Customers/ObCustomers.module';
+import { ObDimensionsModule } from '../ob/Dimensions/Dimensions.module';
 import { TenantModelsInitializeModule } from '../Tenancy/TenantModelsInitialize.module';
 import { SocketModule } from '../Socket/Socket.module';
 import { NotificationsModule } from '../Notifications/Notifications.module';
@@ -290,6 +291,7 @@ import { ObBankDepositsModule } from '../ob/BankDeposits/BankDeposits.module';
     AccountDetailTypesModule,
     ObCustomersModule,
     ObBankDepositsModule,
+    ObDimensionsModule,
   ],
   controllers: [AppController],
   providers: [
