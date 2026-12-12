@@ -1,0 +1,346 @@
+/**
+ * Evenbooks (A1): voids a posted document, the QuickBooks way. The document is kept with
+ * zeroed amounts (originals in a snapshot) and its ledger rows are reversed on the original
+ * date, so nothing posted is ever deleted. See docs/evenbooks/design/a1-void-and-closing-date.md.
+ */
+import { HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { ClsService } from 'nestjs-cls';
+import { Knex } from 'knex';
+import * as moment from 'moment';
+import { UnitOfWork } from '@/modules/Tenancy/TenancyDB/UnitOfWork.service';
+import { TENANCY_DB_CONNECTION } from '@/modules/Tenancy/TenancyDB/TenancyDB.constants';
+import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
+import { AccountTransaction } from '@/modules/Accounts/models/AccountTransaction.model';
+import { LedgerStorageService } from '@/modules/Ledger/LedgerStorage.service';
+import { Ledger } from '@/modules/Ledger/Ledger';
+import { InventoryTransactionsService } from '@/modules/InventoryCost/commands/InventoryTransactions.service';
+import { TransactionsLockingGuard } from '@/modules/TransactionsLocking/guards/TransactionsLockingGuard';
+import { AuditLogService } from '@/modules/EE/AuditLogs/AuditLog.service';
+import { ServiceError } from '@/modules/Items/ServiceError';
+import { isMissingTable } from '../BooksClosing/ClosingDate.service';
+import {
+  VoidDocumentDescriptor,
+  VOID_DOCUMENTS_BY_TYPE,
+  isDocumentPosted,
+} from './VoidDocuments.registry';
+import { buildVoidReversal, isBalanced, ledgerTotalsMilli } from './VoidLedger';
+
+export const VOIDS_TABLE = 'obDocumentVoids';
+export const OB_DOCUMENT_VOIDED_EVENT = 'ob.document.voided';
+
+export interface DocumentVoid {
+  id: number;
+  documentType: string;
+  documentId: number;
+  documentDate: string;
+  voidedAt: string;
+  voidedBy: number | null;
+  reason: string | null;
+  reversedEntries: number;
+}
+
+@Injectable()
+export class VoidDocumentService {
+  constructor(
+    private readonly uow: UnitOfWork,
+    @Inject(TENANCY_DB_CONNECTION)
+    private readonly tenantKnex: () => Knex,
+    @Inject(AccountTransaction.name)
+    private readonly accountTransactionModel: TenantModelProxy<
+      typeof AccountTransaction
+    >,
+    private readonly ledgerStorage: LedgerStorageService,
+    private readonly inventoryTransactions: InventoryTransactionsService,
+    private readonly lockingGuard: TransactionsLockingGuard,
+    private readonly auditLog: AuditLogService,
+    private readonly cls: ClsService,
+    private readonly eventEmitter: EventEmitter2,
+  ) {}
+
+  public async voidDocument(
+    descriptor: VoidDocumentDescriptor,
+    documentId: number,
+    reason?: string | null,
+  ): Promise<DocumentVoid> {
+    return this.uow.withTransaction(async (trx) => {
+      const id = Number(documentId);
+      const doc = await trx(descriptor.table)
+        .where('id', id)
+        .forUpdate()
+        .first();
+      if (!doc) {
+        throw new ServiceError(
+          'DOCUMENT_NOT_FOUND',
+          'The document was not found.',
+          null,
+          HttpStatus.NOT_FOUND,
+        );
+      }
+      const existing = await trx(VOIDS_TABLE)
+        .where({ documentType: descriptor.type, documentId: id })
+        .first('id');
+      if (existing) {
+        throw new ServiceError(
+          'DOCUMENT_ALREADY_VOIDED',
+          'The document is already voided.',
+        );
+      }
+      if (!isDocumentPosted(descriptor, doc)) {
+        throw new ServiceError(
+          'DOCUMENT_NOT_POSTED',
+          'Only posted documents can be voided. Delete the draft instead.',
+        );
+      }
+      const blocked = descriptor.dependants?.(doc);
+      if (blocked) {
+        throw new ServiceError('DOCUMENT_HAS_DEPENDANTS', blocked);
+      }
+      const documentDate = doc[descriptor.dateColumn];
+
+      // Closing date / transactions lock (the override hook applies here too).
+      await this.lockingGuard.transactionsLockingGuard(
+        documentDate,
+        descriptor.lockGroup,
+      );
+      await this.validateBankLinks(descriptor, id, trx);
+
+      // Ledger rows of the document, locked.
+      const glRows = await this.accountTransactionModel()
+        .query(trx)
+        .whereIn('referenceType', descriptor.glTypes)
+        .where('referenceId', id)
+        .forUpdate()
+        .withGraphFetched('account');
+      const glIds = glRows.map((r) => r.id);
+
+      if (glIds.length) {
+        const reconciled = await trx('bankReconciliationTransactions')
+          .whereIn('accountTransactionId', glIds)
+          .first('reconciliationId');
+        if (reconciled) {
+          throw new ServiceError(
+            'DOCUMENT_RECONCILED',
+            'The document belongs to a bank reconciliation. Undo the reconciliation first.',
+            { reconciliationId: reconciled.reconciliationId },
+          );
+        }
+      }
+      const tracking = glIds.length
+        ? await trx('accountTransactionTrackingCategories').whereIn(
+            'accountTransactionId',
+            glIds,
+          )
+        : [];
+      const userId = this.cls.get<number>('userId') ?? null;
+      const reversal = buildVoidReversal(glRows as any, tracking, userId);
+
+      if (!isBalanced(reversal)) {
+        throw new ServiceError(
+          'VOID_LEDGER_UNBALANCED',
+          'The document ledger entries do not balance; the void was not applied.',
+          ledgerTotalsMilli(reversal),
+        );
+      }
+      // Snapshot before mutating anything.
+      const lines = {};
+      for (const line of descriptor.lines) {
+        lines[line.table] = await trx(line.table)
+          .where(line.foreignKey, id)
+          .where(line.where ?? {});
+      }
+      const snapshot = {
+        document: doc,
+        lines,
+        ledger: glRows.map(({ account: _account, ...row }: any) => row),
+      };
+
+      // 1. Reverse the ledger (adjusts account and contact balances).
+      if (reversal.length) {
+        await this.ledgerStorage.commit(new Ledger(reversal), trx);
+      }
+      // 2. Return stock; the engine re-runs the cost job, rewriting COGS.
+      if (descriptor.inventoryType) {
+        await this.inventoryTransactions.deleteInventoryTransactions(
+          id,
+          descriptor.inventoryType,
+          trx,
+        );
+      }
+      // 3. Unapply payments / refunds.
+      await this.unapply(descriptor, doc, id, trx);
+
+      // 4. Zero the document and its lines.
+      if (descriptor.zeroColumns.length) {
+        await trx(descriptor.table)
+          .where('id', id)
+          .update(zeroed(descriptor.zeroColumns));
+      }
+      for (const line of descriptor.lines) {
+        await trx(line.table)
+          .where(line.foreignKey, id)
+          .where(line.where ?? {})
+          .update(zeroed(line.zeroColumns));
+      }
+      // 5. Record the void.
+      const voidRow = {
+        documentType: descriptor.type,
+        documentId: id,
+        documentDate: moment(documentDate).format('YYYY-MM-DD'),
+        voidedAt: moment().format('YYYY-MM-DD HH:mm:ss'),
+        voidedBy: userId,
+        reason: reason ?? null,
+        reversedEntries: reversal.length,
+        snapshot: JSON.stringify(snapshot),
+      };
+      const [voidId] = await trx(VOIDS_TABLE).insert(voidRow);
+
+      await this.auditLog.record({
+        trx,
+        action: 'voided',
+        subject: descriptor.abilitySubject,
+        subjectId: id,
+        metadata: {
+          documentType: descriptor.type,
+          number: descriptor.numberColumn ? doc[descriptor.numberColumn] : null,
+          amount: descriptor.amountColumn ? doc[descriptor.amountColumn] : null,
+          documentDate: voidRow.documentDate,
+          reversedEntries: reversal.length,
+          reason: reason ?? null,
+        },
+      });
+      const result = toDocumentVoid({ id: voidId, ...voidRow });
+      await this.eventEmitter.emitAsync(OB_DOCUMENT_VOIDED_EVENT, {
+        descriptor,
+        documentId: id,
+        void: result,
+        trx,
+      });
+      return result;
+    });
+  }
+
+  private async validateBankLinks(
+    descriptor: VoidDocumentDescriptor,
+    id: number,
+    trx: Knex.Transaction,
+  ) {
+    const matched = await trx('matchedBankTransactions')
+      .whereIn('referenceType', descriptor.glTypes)
+      .where('referenceId', id)
+      .first('id');
+    if (matched) {
+      throw new ServiceError(
+        'DOCUMENT_MATCHED_TO_BANK',
+        'The document is matched to a bank transaction. Unmatch it first.',
+      );
+    }
+    const categorized = await trx('uncategorizedCashflowTransactions')
+      .whereIn('categorizeRefType', descriptor.glTypes)
+      .where('categorizeRefId', id)
+      .first('id');
+    if (categorized) {
+      throw new ServiceError(
+        'DOCUMENT_FROM_BANK_FEED',
+        'The document was created from a bank-feed line. Uncategorize it instead.',
+      );
+    }
+  }
+
+  private async unapply(
+    descriptor: VoidDocumentDescriptor,
+    doc: Record<string, any>,
+    id: number,
+    trx: Knex.Transaction,
+  ) {
+    const lines = descriptor.unapplyLines;
+    if (lines) {
+      const rows = await trx(lines.table).where(lines.foreignKey, id);
+      for (const row of rows) {
+        const amount = Number(row[lines.amountColumn] || 0);
+        if (!amount) continue;
+        await trx(lines.targetTable)
+          .where('id', row[lines.targetForeignKey])
+          .decrement(lines.targetColumn, amount);
+      }
+    }
+    const parent = descriptor.unapplyParent;
+    if (parent) {
+      const amount = Number(doc[parent.amountColumn] || 0);
+      if (amount) {
+        await trx(parent.targetTable)
+          .where('id', doc[parent.parentKey])
+          .decrement(parent.targetColumn, amount);
+      }
+    }
+  }
+
+  public async getVoid(
+    descriptor: VoidDocumentDescriptor,
+    documentId: number,
+  ): Promise<DocumentVoid> {
+    const row = await this.tenantKnex()(VOIDS_TABLE)
+      .where({ documentType: descriptor.type, documentId: Number(documentId) })
+      .first();
+    if (!row) {
+      throw new ServiceError(
+        'DOCUMENT_NOT_VOIDED',
+        'The document is not voided.',
+        null,
+        HttpStatus.NOT_FOUND,
+      );
+    }
+    return toDocumentVoid(row);
+  }
+
+  public async listVoids(
+    documentType?: string,
+    ids?: number[],
+  ): Promise<DocumentVoid[]> {
+    if (documentType && !VOID_DOCUMENTS_BY_TYPE.has(documentType)) {
+      throw new ServiceError(
+        'DOCUMENT_TYPE_INVALID',
+        `Unknown document type ${documentType}.`,
+      );
+    }
+    const q = this.tenantKnex()(VOIDS_TABLE).orderBy('id', 'desc');
+    if (documentType) q.where('documentType', documentType);
+    if (ids?.length) q.whereIn('documentId', ids);
+    return (await q).map(toDocumentVoid);
+  }
+
+  /** Whether the document is voided; false on tenants without the A1 tables. */
+  public async isVoided(
+    descriptor: VoidDocumentDescriptor,
+    documentId: number,
+  ): Promise<boolean> {
+    try {
+      const row = await this.tenantKnex()(VOIDS_TABLE)
+        .where({
+          documentType: descriptor.type,
+          documentId: Number(documentId),
+        })
+        .first('id');
+      return !!row;
+    } catch (e) {
+      if (isMissingTable(e)) return false;
+      throw e;
+    }
+  }
+}
+
+const zeroed = (columns: string[]) =>
+  Object.fromEntries(columns.map((c) => [c, 0]));
+
+function toDocumentVoid(row: Record<string, any>): DocumentVoid {
+  return {
+    id: row.id,
+    documentType: row.documentType,
+    documentId: row.documentId,
+    documentDate: moment(row.documentDate).format('YYYY-MM-DD'),
+    voidedAt: moment(row.voidedAt).format('YYYY-MM-DD HH:mm:ss'),
+    voidedBy: row.voidedBy ?? null,
+    reason: row.reason ?? null,
+    reversedEntries: row.reversedEntries,
+  };
+}

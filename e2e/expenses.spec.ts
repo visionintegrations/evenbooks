@@ -1,11 +1,11 @@
-import { test, expect, type Locator, type Page } from '@playwright/test';
-import { faker } from '@faker-js/faker';
+import { test, expect, type Locator, type Page } from "@playwright/test";
+import { faker } from "@faker-js/faker";
 import {
   createExpense,
   fillNewExpenseForm,
   waitForExpensesPage,
   waitForExpenseFormPage,
-} from './_expenses';
+} from "./_expenses";
 
 const referenceNo = () => `EXP-${faker.string.alphanumeric(6).toUpperCase()}`;
 
@@ -17,26 +17,26 @@ const expenseAmount = () => faker.number.int({ min: 1000, max: 50000 });
  * table holds a single row.
  */
 async function filterExpensesByRef(page: Page, refNo: string) {
-  await page.getByRole('button', { name: /filter|filters applied/i }).click();
+  await page.getByRole("button", { name: /filter|filters applied/i }).click();
   await Promise.all([
     page.waitForResponse((response) => {
       const url = new URL(response.url());
       return (
-        url.pathname === '/api/expenses' &&
+        url.pathname === "/api/expenses" &&
         Boolean(
-          url.searchParams.get('stringified_filter_roles')?.includes(refNo),
+          url.searchParams.get("stringified_filter_roles")?.includes(refNo),
         ) &&
         response.ok()
       );
     }),
-    page.getByPlaceholder('Value').first().fill(refNo),
+    page.getByPlaceholder("Value").first().fill(refNo),
   ]);
 
-  const rows = page.getByTestId('expense-row');
+  const rows = page.getByTestId("expense-row");
   await expect(rows).toHaveCount(1);
 
   // Close the filter popover before interacting with the table.
-  await page.keyboard.press('Escape');
+  await page.keyboard.press("Escape");
 
   return rows.first();
 }
@@ -46,50 +46,50 @@ async function filterExpensesByRef(page: Page, refNo: string) {
  * success toast.
  */
 async function deleteExpenseViaRow(page: Page, row: Locator) {
-  await row.click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'Delete Expense' }).click();
+  await row.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Delete Expense" }).click();
 
-  await expect(page.getByTestId('expense-delete-alert')).toBeVisible();
+  await expect(page.getByTestId("expense-delete-alert")).toBeVisible();
   await page
-    .getByRole('alertdialog')
-    .filter({ has: page.getByTestId('expense-delete-alert') })
-    .getByRole('button', { name: 'Delete' })
+    .getByRole("alertdialog")
+    .filter({ has: page.getByTestId("expense-delete-alert") })
+    .getByRole("button", { name: "Delete" })
     .click();
 
   await expect(
-    page.getByText('The expense has been deleted successfully'),
+    page.getByText("The expense has been deleted successfully"),
   ).toBeVisible({ timeout: 15_000 });
 }
 
-test.describe('expenses', () => {
+test.describe("expenses", () => {
   test.beforeEach(async ({ page }) => {
-    await page.goto('/expenses');
+    await page.goto("/expenses");
   });
 
-  test('should show the expenses page.', async ({ page }) => {
+  test("should show the expenses page.", async ({ page }) => {
     await waitForExpensesPage(page);
 
     await expect(
-      page.getByRole('button', { name: 'New Expense' }).first(),
+      page.getByRole("button", { name: "New Expense" }).first(),
     ).toBeVisible();
   });
 
-  test('should validate the required fields of the new expense form.', async ({
+  test("should validate the required fields of the new expense form.", async ({
     page,
   }) => {
     await waitForExpensesPage(page);
 
-    await page.getByRole('button', { name: 'New Expense' }).first().click();
-    await waitForExpenseFormPage(page, 'New Expense');
+    await page.getByRole("button", { name: "New Expense" }).first().click();
+    await waitForExpenseFormPage(page, "New Expense");
 
-    await page.getByRole('button', { name: 'Save and Publish' }).click();
+    await page.getByRole("button", { name: "Save and Publish" }).click();
 
     await expect(
-      page.getByText('Payment account is a required field'),
+      page.getByText("Payment account is a required field"),
     ).toBeVisible({ timeout: 15_000 });
   });
 
-  test('should create an expense successfully.', async ({ page }) => {
+  test("should create an expense successfully.", async ({ page }) => {
     await waitForExpensesPage(page);
 
     const ref = referenceNo();
@@ -99,22 +99,22 @@ test.describe('expenses', () => {
     await filterExpensesByRef(page, ref);
   });
 
-  test('reuses the expense submission when the first response is lost', async ({
+  test("reuses the expense submission when the first response is lost", async ({
     page,
   }) => {
     const ref = referenceNo();
     const attempts: { key?: string; status: number; id?: number }[] = [];
 
-    await page.route('**/api/expenses', async (route) => {
+    await page.route("**/api/expenses", async (route) => {
       const request = route.request();
-      if (request.method() !== 'POST') {
+      if (request.method() !== "POST") {
         await route.fallback();
         return;
       }
 
       const response = await route.fetch();
       attempts.push({
-        key: request.headers()['idempotency-key'],
+        key: request.headers()["idempotency-key"],
         status: response.status(),
         id: (await response.json()).id,
       });
@@ -131,7 +131,7 @@ test.describe('expenses', () => {
       referenceNo: ref,
       amount: expenseAmount(),
     });
-    const save = page.getByRole('button', { name: 'Save and Publish' });
+    const save = page.getByRole("button", { name: "Save and Publish" });
     await save.click();
 
     await expect.poll(() => attempts.length).toBe(1);
@@ -150,7 +150,7 @@ test.describe('expenses', () => {
     await filterExpensesByRef(page, ref);
   });
 
-  test('should edit an expense successfully.', async ({ page }) => {
+  test("should edit an expense successfully.", async ({ page }) => {
     await waitForExpensesPage(page);
 
     const ref = referenceNo();
@@ -160,17 +160,17 @@ test.describe('expenses', () => {
     await createExpense(page, { referenceNo: ref, amount });
 
     const row = await filterExpensesByRef(page, ref);
-    await row.click({ button: 'right' });
-    await page.getByRole('menuitem', { name: 'Edit Expense' }).click();
+    await row.click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Edit Expense" }).click();
 
-    await waitForExpenseFormPage(page, 'Edit Expense');
-    await expect(page.getByTestId('expense-reference-no-input')).toHaveValue(
+    await waitForExpenseFormPage(page, "Edit Expense");
+    await expect(page.getByTestId("expense-reference-no-input")).toHaveValue(
       ref,
       { timeout: 30_000 },
     );
 
-    await page.getByTestId('expense-reference-no-input').fill(newRef);
-    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await page.getByTestId("expense-reference-no-input").fill(newRef);
+    await page.getByRole("button", { name: "Save", exact: true }).click();
 
     await expect(
       page.getByText(/The expense #\d+ has been edited successfully\./),
@@ -181,25 +181,31 @@ test.describe('expenses', () => {
     await filterExpensesByRef(page, newRef);
 
     // The previous reference no should no longer match any expense.
-    await page.getByRole('button', { name: /filter|filters applied/i }).click();
-    await page.getByPlaceholder('Value').first().fill(ref);
-    await expect(page.getByTestId('expense-row')).toHaveCount(0, {
+    await page.getByRole("button", { name: /filter|filters applied/i }).click();
+    await page.getByPlaceholder("Value").first().fill(ref);
+    await expect(page.getByTestId("expense-row")).toHaveCount(0, {
       timeout: 15_000,
     });
   });
 
-  test('should delete an expense successfully.', async ({ page }) => {
+  test("should delete an expense successfully.", async ({ page }) => {
     await waitForExpensesPage(page);
 
     const ref = referenceNo();
     const amount = expenseAmount();
 
-    await createExpense(page, { referenceNo: ref, amount });
+    // Evenbooks (A1): posted expenses are voided, not deleted, so delete a draft.
+    await fillNewExpenseForm(page, { referenceNo: ref, amount });
+    await page.getByRole("button", { name: "Save as Draft" }).click();
+    await expect(
+      page.getByText(/The expense #\d+ has been created successfully\./),
+    ).toBeVisible({ timeout: 15_000 });
+    await waitForExpensesPage(page);
 
     const row = await filterExpensesByRef(page, ref);
     await deleteExpenseViaRow(page, row);
 
-    await expect(page.getByTestId('expense-row')).toHaveCount(0, {
+    await expect(page.getByTestId("expense-row")).toHaveCount(0, {
       timeout: 15_000,
     });
   });
