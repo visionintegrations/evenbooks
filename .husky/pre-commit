@@ -1,9 +1,13 @@
 #!/usr/bin/env sh
 . "$(dirname -- "$0")/_/husky.sh"
 
-# Evenbooks: format ONLY the staged files and re-stage only those.
+# Evenbooks: format ONLY fully-staged files and re-stage only those.
 # (Upstream ran `npm run format` + `git add -A`, which reformatted the whole repo and staged every untracked file.)
-files=$(git diff --cached --name-only --diff-filter=ACMR | grep -E '\.(ts|tsx|js|jsx|mjs|cjs|css|scss|json|md|yml|yaml)$' | grep -v '^pnpm-lock\.yaml$')
+# Files with unstaged changes are skipped (re-adding them would stage the unstaged hunks too).
+staged=$(git -c core.quotepath=false diff --cached --name-only --diff-filter=ACMR)
+unstaged=$(git -c core.quotepath=false diff --name-only)
+files=$(printf '%s\n' "$staged" | grep -E '\.(ts|tsx|js|jsx|mjs|cjs|css|scss|json|md|yml|yaml)$' | grep -v '^pnpm-lock\.yaml$' | grep -vxF -e "$unstaged" -e '' || true)
+[ -z "$unstaged" ] && files=$(printf '%s\n' "$staged" | grep -E '\.(ts|tsx|js|jsx|mjs|cjs|css|scss|json|md|yml|yaml)$' | grep -v '^pnpm-lock\.yaml$' || true)
 [ -z "$files" ] && exit 0
-echo "$files" | tr '\n' '\0' | xargs -0 node_modules/.bin/prettier --write --ignore-unknown --log-level warn || exit 1
-echo "$files" | tr '\n' '\0' | xargs -0 git add --
+printf '%s\n' "$files" | tr '\n' '\0' | xargs -0 node_modules/.bin/prettier --write --ignore-unknown --log-level warn || exit 1
+printf '%s\n' "$files" | tr '\n' '\0' | xargs -0 git add --
