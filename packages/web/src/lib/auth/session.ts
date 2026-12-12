@@ -1,0 +1,73 @@
+import { useSyncExternalStore } from 'react';
+
+/**
+ * The signed-in session.
+ *
+ * `mode: 'api'` comes from a real sign-in against the engine (POST /api/auth/signin).
+ * `mode: 'demo'` is the "Explore with sample data" entry on the login page: no backend, every screen reads
+ * the in-repo fixtures. Screens read data through `src/mocks` in Phase 1 regardless of mode (see README).
+ *
+ * Stored in localStorage so a reload keeps you signed in. Phase 2 moves the token to an httpOnly cookie
+ * once the engine supports it (localStorage is readable by any script on the origin).
+ */
+export interface Session {
+  mode: 'api' | 'demo';
+  token: string;
+  organizationId: string;
+  tenantId?: number;
+  userId?: number;
+  email: string;
+}
+
+const KEY = 'evenbooks.session';
+const listeners = new Set<() => void>();
+let cached: Session | null | undefined;
+
+function read(): Session | null {
+  if (cached !== undefined) return cached;
+  try {
+    const raw = localStorage.getItem(KEY);
+    const parsed = raw ? (JSON.parse(raw) as Session) : null;
+    cached = parsed && parsed.token && parsed.organizationId ? parsed : null;
+  } catch {
+    cached = null;
+  }
+  return cached;
+}
+
+export function getSession(): Session | null {
+  return read();
+}
+
+export function setSession(session: Session | null): void {
+  cached = session;
+  try {
+    if (session) localStorage.setItem(KEY, JSON.stringify(session));
+    else localStorage.removeItem(KEY);
+  } catch {
+    /* ignore */
+  }
+  listeners.forEach((l) => l());
+}
+
+export function signOut(): void {
+  setSession(null);
+}
+
+export function useSession(): Session | null {
+  return useSyncExternalStore(
+    (cb) => {
+      listeners.add(cb);
+      return () => listeners.delete(cb);
+    },
+    read,
+    () => null,
+  );
+}
+
+export const DEMO_SESSION: Session = {
+  mode: 'demo',
+  token: 'demo',
+  organizationId: 'demo-org',
+  email: 'alex.morgan@example.com',
+};

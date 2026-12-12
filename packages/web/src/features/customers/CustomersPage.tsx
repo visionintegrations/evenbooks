@@ -1,0 +1,354 @@
+import { useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
+import type { ColumnDef, RowSelectionState, VisibilityState } from '@tanstack/react-table';
+import { ChevronDown, Download, Filter, Printer, Search, Settings2 } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { DataTable } from '@/components/ui/data-table';
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Label, Select } from '@/components/ui/input';
+import { Money } from '@/components/ui/misc';
+import { useToast } from '@/components/ui/toast';
+import { q } from '@/data/queries';
+import { cn } from '@/lib/cn';
+import { formatMoney } from '@/lib/money';
+import type { Customer } from '@/mocks/fixtures/customers';
+import { MoneyBar, type MoneyBarSegment } from './MoneyBar';
+
+type Segment = 'estimates' | 'unbilled' | 'overdue' | 'open' | 'paid';
+
+export const SEGMENT_FILTERS: Record<Segment, (c: Customer) => boolean> = {
+  estimates: (c) => c.estimates > 0,
+  unbilled: (c) => c.unbilled > 0,
+  overdue: (c) => c.overdueBalance > 0,
+  open: (c) => c.openBalance > 0,
+  paid: (c) => c.recentlyPaid > 0,
+};
+
+/** Customers list (spec 4.0 + 4.1). */
+export function CustomersPage() {
+  const { data: customers = [] } = useQuery(q.customers());
+  const toast = useToast();
+  const [segment, setSegment] = useState<Segment | null>(null);
+  const [search, setSearch] = useState('');
+  const [status, setStatus] = useState<'active' | 'inactive' | 'all'>('active');
+  const [selection, setSelection] = useState<RowSelectionState>({});
+  const [compact, setCompact] = useState(false);
+  const [visibility, setVisibility] = useState<VisibilityState>({
+    email: false,
+    address: false,
+    customerType: false,
+    currency: false,
+  });
+
+  const rows = useMemo(() => {
+    const s = search.trim().toLowerCase();
+    return customers.filter(
+      (c) =>
+        (status === 'all' || (status === 'active' ? c.active : !c.active)) &&
+        (!segment || SEGMENT_FILTERS[segment](c)) &&
+        (!s ||
+          c.displayName.toLowerCase().includes(s) ||
+          c.company?.toLowerCase().includes(s) ||
+          c.email?.toLowerCase().includes(s) ||
+          c.phone?.includes(s)),
+    );
+  }, [customers, search, status, segment]);
+
+  const sum = (pred: (c: Customer) => boolean, f: (c: Customer) => number) =>
+    customers.filter(pred).reduce((s, c) => s + f(c), 0);
+  const count = (pred: (c: Customer) => boolean) => customers.filter(pred).length;
+
+  const segments: MoneyBarSegment<Segment>[] = [
+    {
+      id: 'estimates',
+      group: 'Unbilled',
+      label: 'Estimates',
+      amount: 455_000,
+      count: count(SEGMENT_FILTERS.estimates),
+      tone: 'info',
+    },
+    {
+      id: 'unbilled',
+      group: 'Unbilled',
+      label: 'Unbilled income',
+      amount: 318_200,
+      count: count(SEGMENT_FILTERS.unbilled),
+      tone: 'primary',
+    },
+    {
+      id: 'overdue',
+      group: 'Unpaid',
+      label: 'Overdue invoices',
+      amount: sum(SEGMENT_FILTERS.overdue, (c) => c.overdueBalance),
+      count: count(SEGMENT_FILTERS.overdue),
+      tone: 'danger',
+    },
+    {
+      id: 'open',
+      group: 'Unpaid',
+      label: 'Open invoices and credits',
+      amount: sum(SEGMENT_FILTERS.open, (c) => c.openBalance),
+      count: count(SEGMENT_FILTERS.open),
+      tone: 'warning',
+    },
+    {
+      id: 'paid',
+      group: 'Paid',
+      label: 'Recently paid',
+      amount: 2_744_910,
+      count: count(SEGMENT_FILTERS.paid),
+      tone: 'positive',
+    },
+  ];
+
+  const selectedCount = Object.values(selection).filter(Boolean).length;
+
+  const columns = useMemo<ColumnDef<Customer, unknown>[]>(
+    () => [
+      {
+        id: 'name',
+        header: 'Customer/Company',
+        accessorFn: (c) => c.displayName,
+        cell: ({ row: { original: c } }) => (
+          <div>
+            <span className="font-medium text-primary">{c.displayName}</span>
+            {c.company && c.company !== c.displayName ? (
+              <div className="text-xs text-muted">{c.company}</div>
+            ) : null}
+            {!c.active ? <div className="text-xs text-subtle">(deleted)</div> : null}
+          </div>
+        ),
+      },
+      {
+        id: 'phone',
+        header: 'Phone',
+        accessorFn: (c) => c.phone ?? '',
+        cell: (i) => <span className="num">{String(i.getValue())}</span>,
+      },
+      { id: 'email', header: 'Email', accessorFn: (c) => c.email ?? '' },
+      { id: 'address', header: 'Billing address', accessorFn: (c) => c.billingAddress.replace('\n', ', ') },
+      { id: 'customerType', header: 'Customer type', accessorFn: (c) => c.customerType ?? '' },
+      { id: 'currency', header: 'Currency', accessorFn: (c) => c.currency },
+      {
+        id: 'openBalance',
+        header: 'Open balance',
+        accessorFn: (c) => c.openBalance,
+        meta: { align: 'right', width: '150px' },
+        cell: ({ row: { original: c } }) => (
+          <Money className={cn(c.overdueBalance > 0 && 'text-danger')}>
+            {formatMoney(c.openBalance, { symbol: true })}
+          </Money>
+        ),
+      },
+      {
+        id: 'action',
+        header: 'Action',
+        enableSorting: false,
+        meta: { align: 'right', width: '190px' },
+        cell: ({ row: { original: c } }) => <RowAction customer={c} />,
+      },
+    ],
+    [],
+  );
+
+  return (
+    <div className="mx-auto max-w-[1280px] px-6 py-5">
+      <div className="flex items-center justify-between">
+        <h1 className="text-2xl font-semibold tracking-tight">Customers</h1>
+        <div className="flex">
+          <Button
+            variant="primary"
+            className="rounded-r-none"
+            onClick={() => toast('New customer form arrives in Phase 2.', 'info')}
+          >
+            New customer
+          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="primary"
+                className="rounded-l-none border-l border-white/25 px-2"
+                aria-label="More new customer options"
+              >
+                <ChevronDown />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem>Import customers</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      </div>
+
+      <MoneyBar className="mt-4" segments={segments} active={segment} onSelect={setSegment} />
+
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button disabled={selectedCount === 0}>
+              Batch actions <ChevronDown />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent>
+            <DropdownMenuItem onSelect={() => toast(`Email queued for ${selectedCount} customers (sample).`)}>
+              Email
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onSelect={() => toast(`Statements prepared for ${selectedCount} customers (sample).`)}
+            >
+              Send statements
+            </DropdownMenuItem>
+            <DropdownMenuItem>Make inactive</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <label className="relative">
+          <span className="sr-only">Search customers</span>
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-subtle" />
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search"
+            className="h-8 w-64 rounded-sm border border-border-strong bg-surface pl-8 pr-2 text-sm outline-none focus:border-primary"
+          />
+        </label>
+        <Popover>
+          <PopoverTrigger asChild>
+            <Button>
+              <Filter /> Filter
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent className="w-60">
+            <Label htmlFor="cust-status">Status</Label>
+            <Select
+              id="cust-status"
+              value={status}
+              onChange={(e) => setStatus(e.target.value as typeof status)}
+            >
+              <option value="active">Active</option>
+              <option value="inactive">Inactive</option>
+              <option value="all">All</option>
+            </Select>
+          </PopoverContent>
+        </Popover>
+        {segment ? (
+          <button
+            type="button"
+            className="text-sm text-primary hover:underline"
+            onClick={() => setSegment(null)}
+          >
+            Clear filter
+          </button>
+        ) : null}
+        <div className="ml-auto flex items-center gap-1">
+          <Button variant="ghost" size="icon" aria-label="Print list">
+            <Printer />
+          </Button>
+          <Button variant="ghost" size="icon" aria-label="Export to spreadsheet">
+            <Download />
+          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon" aria-label="Table settings">
+                <Settings2 />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-52">
+              <DropdownMenuLabel>Columns</DropdownMenuLabel>
+              {(
+                [
+                  ['email', 'Email'],
+                  ['address', 'Address'],
+                  ['customerType', 'Customer type'],
+                  ['currency', 'Currency'],
+                ] as const
+              ).map(([id, label]) => (
+                <DropdownMenuCheckboxItem
+                  key={id}
+                  checked={visibility[id] !== false}
+                  onSelect={(e) => e.preventDefault()}
+                  onCheckedChange={(v) => setVisibility({ ...visibility, [id]: v })}
+                >
+                  {label}
+                </DropdownMenuCheckboxItem>
+              ))}
+              <DropdownMenuSeparator />
+              <DropdownMenuCheckboxItem
+                checked={status === 'all'}
+                onSelect={(e) => e.preventDefault()}
+                onCheckedChange={(v) => setStatus(v ? 'all' : 'active')}
+              >
+                Include inactive
+              </DropdownMenuCheckboxItem>
+              <DropdownMenuCheckboxItem
+                checked={compact}
+                onSelect={(e) => e.preventDefault()}
+                onCheckedChange={setCompact}
+              >
+                Compact
+              </DropdownMenuCheckboxItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      </div>
+
+      <div className="mt-3">
+        <DataTable
+          ariaLabel="Customers"
+          data={rows}
+          columns={columns}
+          getRowId={(c) => c.id}
+          selectable
+          rowSelection={selection}
+          onRowSelectionChange={setSelection}
+          columnVisibility={visibility}
+          compact={compact}
+          emptyMessage="No customers match this view."
+        />
+      </div>
+    </div>
+  );
+}
+
+function RowAction({ customer }: { customer: Customer }) {
+  const primary = customer.openBalance > 0 ? 'Receive payment' : 'Create invoice';
+  return (
+    <div className="inline-flex items-center justify-end" onClick={(e) => e.stopPropagation()}>
+      <Link
+        to={customer.openBalance > 0 ? '/new/$type' : '/invoices/new'}
+        params={customer.openBalance > 0 ? { type: 'receive-payment' } : undefined}
+        className="text-sm font-medium text-primary hover:underline"
+      >
+        {primary}
+      </Link>
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          className="ml-1 rounded-sm p-1 text-muted hover:bg-surface-hover"
+          aria-label={`More actions for ${customer.displayName}`}
+        >
+          <ChevronDown className="size-4" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          {customer.openBalance > 0 ? <DropdownMenuItem>Create invoice</DropdownMenuItem> : null}
+          <DropdownMenuItem>Create sales receipt</DropdownMenuItem>
+          <DropdownMenuItem>Create estimate</DropdownMenuItem>
+          <DropdownMenuItem>Create charge</DropdownMenuItem>
+          <DropdownMenuItem>Create time activity</DropdownMenuItem>
+          <DropdownMenuItem>Create statement</DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem>Make inactive</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
+  );
+}

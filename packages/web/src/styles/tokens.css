@@ -1,0 +1,130 @@
+/*
+ * Evenbooks design tokens.
+ *
+ * Identity: deep indigo (primary) + teal (accent) on cool neutrals. Deliberately far from any green brand
+ * colour used by other accounting products. Every text/background pair below meets WCAG AA (4.5:1 for body
+ * text, 3:1 for large text and UI borders that carry meaning); ratios noted where they are close to the line.
+ *
+ * Components never use raw colours: they use these variables through the Tailwind theme in index.css
+ * (bg-surface, text-muted, border-border, bg-primary, ...).
+ */
+
+:root {
+  /* Surfaces */
+  --bg: #f4f5fa; /* app background */
+  --surface: #ffffff; /* cards, tables, forms */
+  --surface-2: #f8f9fc; /* table header, subtle fills */
+  --surface-hover: #eef0f8;
+  --border: #dcdfeb;
+  --border-strong: #b9bed3;
+
+  /* Text */
+  --text: #181b2c; /* 16.9:1 on surface */
+  --text-muted: #555b73; /* 6.6:1 on surface */
+  --text-subtle: #6b7089; /* 4.9:1 on surface, for meta text only */
+
+  /* Brand */
+  --primary: #3730a3; /* indigo-800; white text 9.9:1 */
+  --primary-hover: #2e2888;
+  --primary-soft: #e9e8fb;
+  --primary-fg: #ffffff;
+  --accent: #0f766e; /* teal-700; white text 5.5:1 */
+  --accent-soft: #e0f2ef;
+  /* Call-to-action: "+ New" and the primary save button on the dark form footer. White text 5.7:1. */
+  --cta: #7c3aed;
+  --cta-hover: #6d28d9;
+  --cta-fg: #ffffff;
+  --ring: #6366f1;
+
+  /* Status (text colours pass 4.5:1 on surface and on their soft fill) */
+  --danger: #b42318;
+  --danger-soft: #fdeceb;
+  --warning: #8a4b00;
+  --warning-soft: #fdf1dc;
+  --positive: #0f6b5f;
+  --positive-soft: #ddf3ee;
+  --info: #2f5bb7;
+  --info-soft: #e7eefb;
+
+  /* Chrome */
+  --sidebar: #1b1d45; /* deep indigo rail */
+  --sidebar-fg: #d9dbf2; /* 11.5:1 on sidebar */
+  --sidebar-muted: #a4a8d0; /* 6.6:1 on sidebar */
+  --sidebar-active: #2d3070;
+  --sidebar-hover: #25285c;
+  --topbar: #ffffff;
+  --footer-bar: #1f2238; /* sticky form footer */
+  --footer-bar-fg: #eef0fa;
+
+  /* Charts (categorical, colour-blind-aware order) */
+  --chart-1: #4f46e5;
+  --chart-2: #0d9488;
+  --chart-3: #d97706;
+  --chart-4: #db2777;
+  --chart-5: #64748b;
+  --chart-6: #7c3aed;
+
+  /* Shape and density */
+  --radius: 8px;
+  --radius-sm: 5px;
+  --row-h: 36px; /* dense table row */
+  --font-sans: 'Inter', 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: 'JetBrains Mono', 'Cascadia Mono', Consolas, ui-monospace, monospace;
+  --shadow-sm: 0 1px 2px rgb(16 18 40 / 0.06);
+  --shadow-md: 0 4px 16px rgb(16 18 40 / 0.1), 0 1px 3px rgb(16 18 40 / 0.08);
+  --shadow-lg: 0 16px 40px rgb(16 18 40 / 0.18);
+}
+
+.dark {
+  --bg: #0e1020;
+  --surface: #161930;
+  --surface-2: #1b1f3a;
+  --surface-hover: #22274a;
+  --border: #2b3056;
+  --border-strong: #3d4475;
+
+  --text: #e8eaf6; /* 14.6:1 on surface */
+  --text-muted: #a9aecb; /* 7.9:1 */
+  --text-subtle: #8c92b4; /* 5.4:1 */
+
+  --primary: #8e8cf8; /* on dark surfaces; dark text on it */
+  --primary-hover: #a5a3fb;
+  --primary-soft: #262a5a;
+  --primary-fg: #0e1020;
+  --accent: #3cc4b3;
+  --accent-soft: #123b39;
+  --cta: #a78bfa; /* dark text on it: 7.6:1 */
+  --cta-hover: #c4b5fd;
+  --cta-fg: #0e1020;
+  --ring: #a5b4fc;
+
+  --danger: #ff8a80;
+  --danger-soft: #3a1b1f;
+  --warning: #f5b955;
+  --warning-soft: #3a2c14;
+  --positive: #5fd3bf;
+  --positive-soft: #12332f;
+  --info: #8cb2ff;
+  --info-soft: #1b2a4d;
+
+  --sidebar: #0a0c1a;
+  --sidebar-fg: #d4d7f0;
+  --sidebar-muted: #9196bd;
+  --sidebar-active: #22265a;
+  --sidebar-hover: #181b3d;
+  --topbar: #12152a;
+  --footer-bar: #0a0c1a;
+  --footer-bar-fg: #e8eaf6;
+
+  --chart-1: #8e8cf8;
+  --chart-2: #3cc4b3;
+  --chart-3: #f5b955;
+  --chart-4: #f472b6;
+  --chart-5: #94a3b8;
+  --chart-6: #c4b5fd;
+
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
+  --shadow-md: 0 4px 16px rgb(0 0 0 / 0.45);
+  --shadow-lg: 0 16px 40px rgb(0 0 0 / 0.55);
+  color-scheme: dark;
+}

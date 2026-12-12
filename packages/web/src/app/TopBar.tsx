@@ -1,0 +1,304 @@
+import { useMemo, useRef, useState } from 'react';
+import { Link, useNavigate } from '@tanstack/react-router';
+import { useQuery } from '@tanstack/react-query';
+import {
+  Bell,
+  Building2,
+  Check,
+  ChevronDown,
+  CircleHelp,
+  Keyboard,
+  LogOut,
+  Moon,
+  Search,
+  ShieldCheck,
+  Sun,
+  UserRound,
+} from 'lucide-react';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover';
+import { Badge, Kbd } from '@/components/ui/misc';
+import { q } from '@/data/queries';
+import { signOut, useSession } from '@/lib/auth/session';
+import { useTheme } from '@/lib/theme';
+import { useShortcutHandler } from '@/lib/shortcuts/provider';
+import { CURRENT_USER } from '@/mocks/fixtures/company';
+import { HUBS } from './nav';
+import { useShell } from './shell-state';
+import { GearMenu } from './GearMenu';
+
+const iconBtn =
+  'relative inline-flex size-9 items-center justify-center rounded-full text-muted hover:bg-surface-hover hover:text-fg';
+
+export function TopBar() {
+  return (
+    <header className="flex h-14 shrink-0 items-center gap-3 border-b border-border bg-topbar px-4">
+      <CompanySwitcher />
+      <GlobalSearch />
+      <div className="ml-auto flex items-center gap-1">
+        <Badge tone="warning" className="mr-2" title="Screens read in-repo fixtures, not the engine">
+          Sample data
+        </Badge>
+        <GearMenu />
+        <HelpButton />
+        <Notifications />
+        <UserMenu />
+      </div>
+    </header>
+  );
+}
+
+function CompanySwitcher() {
+  const session = useSession();
+  const { data: orgs = [] } = useQuery(q.organizations());
+  const [currentId, setCurrentId] = useState(session?.organizationId ?? 'demo-org');
+  const current = orgs.find((o) => o.id === currentId) ?? orgs[0];
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger className="flex max-w-[260px] items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-surface-hover">
+        <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-primary-soft text-primary">
+          <Building2 className="size-4" />
+        </span>
+        <span className="truncate text-[15px] font-semibold">{current?.name ?? 'Your company'}</span>
+        <ChevronDown className="size-4 shrink-0 text-muted" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="w-72">
+        <DropdownMenuLabel>Switch company</DropdownMenuLabel>
+        {orgs.map((o) => (
+          <DropdownMenuItem key={o.id} onSelect={() => setCurrentId(o.id)}>
+            <Building2 />
+            <span className="flex-1">{o.name}</span>
+            {o.id === current?.id ? <Check className="!text-primary" /> : null}
+          </DropdownMenuItem>
+        ))}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem disabled>Add a company…</DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+interface SearchResult {
+  group: 'Contacts' | 'Pages' | 'Reports';
+  label: string;
+  sub?: string;
+  to: string;
+}
+
+const REPORT_RESULTS: SearchResult[] = [
+  { group: 'Reports', label: 'Profit and Loss', to: '/reports/profit-and-loss' },
+  { group: 'Reports', label: 'Balance Sheet', to: '/reports' },
+  { group: 'Reports', label: 'Accounts receivable aging summary', sub: 'A/R aging', to: '/reports' },
+];
+
+function GlobalSearch() {
+  const [text, setText] = useState('');
+  const [open, setOpen] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const navigate = useNavigate();
+  const { data: customers = [] } = useQuery(q.customers());
+
+  useShortcutHandler('search', () => inputRef.current?.focus());
+
+  const results = useMemo<SearchResult[]>(() => {
+    const s = text.trim().toLowerCase();
+    if (!s) return [];
+    const contacts = customers
+      .filter((c) => c.displayName.toLowerCase().includes(s) || c.company?.toLowerCase().includes(s))
+      .slice(0, 5)
+      .map<SearchResult>((c) => ({
+        group: 'Contacts',
+        label: c.displayName,
+        sub: 'Customer',
+        to: '/customers',
+      }));
+    const pages = HUBS.flatMap((h) => h.links.map((l) => ({ ...l, hub: h.label })))
+      .filter((l) => l.label.toLowerCase().includes(s))
+      .slice(0, 5)
+      .map<SearchResult>((l) => ({ group: 'Pages', label: l.label, sub: l.hub, to: l.to }));
+    const reports = REPORT_RESULTS.filter(
+      (r) => r.label.toLowerCase().includes(s) || r.sub?.toLowerCase().includes(s),
+    );
+    return [...contacts, ...pages, ...reports];
+  }, [text, customers]);
+
+  const groups = ['Contacts', 'Pages', 'Reports'] as const;
+
+  return (
+    <Popover open={open && text.trim().length > 0} onOpenChange={setOpen}>
+      <PopoverAnchor asChild>
+        <div className="relative w-full max-w-md">
+          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-subtle" />
+          <input
+            ref={inputRef}
+            type="search"
+            role="combobox"
+            aria-expanded={open && results.length > 0}
+            aria-controls="global-search-results"
+            aria-label="Search"
+            value={text}
+            onChange={(e) => {
+              setText(e.target.value);
+              setOpen(true);
+            }}
+            onFocus={() => setOpen(true)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && results[0]) {
+                void navigate({ to: results[0].to });
+                setOpen(false);
+              }
+            }}
+            placeholder="Search transactions, contacts, reports"
+            className="h-9 w-full rounded-full border border-border bg-surface-2 pl-9 pr-16 text-sm outline-none focus:border-primary focus:bg-surface"
+          />
+          <span className="pointer-events-none absolute right-3 top-1/2 hidden -translate-y-1/2 gap-0.5 lg:flex">
+            <Kbd>Ctrl</Kbd>
+            <Kbd>Alt</Kbd>
+            <Kbd>F</Kbd>
+          </span>
+        </div>
+      </PopoverAnchor>
+      <PopoverContent
+        id="global-search-results"
+        className="w-[var(--radix-popover-trigger-width)] min-w-[28rem] p-1"
+        onOpenAutoFocus={(e) => e.preventDefault()}
+      >
+        {results.length === 0 ? (
+          <p className="px-3 py-2 text-sm text-muted">No matches. Try a name, number or report.</p>
+        ) : (
+          groups.map((g) => {
+            const items = results.filter((r) => r.group === g);
+            if (!items.length) return null;
+            return (
+              <div key={g} className="py-1">
+                <p className="px-3 py-1 text-xs font-semibold uppercase tracking-wide text-subtle">{g}</p>
+                {items.map((r) => (
+                  <Link
+                    key={`${g}-${r.label}`}
+                    to={r.to}
+                    onClick={() => setOpen(false)}
+                    className="flex items-center justify-between rounded-sm px-3 py-1.5 text-sm hover:bg-primary-soft"
+                  >
+                    <span>{r.label}</span>
+                    {r.sub ? <span className="text-xs text-subtle">{r.sub}</span> : null}
+                  </Link>
+                ))}
+              </div>
+            );
+          })
+        )}
+        <div className="border-t border-border px-3 py-1.5">
+          <Link
+            to="/$"
+            params={{ _splat: 'search' }}
+            className="text-sm text-primary hover:underline"
+            onClick={() => setOpen(false)}
+          >
+            Advanced search
+          </Link>
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function HelpButton() {
+  const { setHelpOpen } = useShell();
+  useShortcutHandler('help', () => setHelpOpen(true));
+  return (
+    <button
+      type="button"
+      className={iconBtn}
+      aria-label="Help"
+      title="Help (Ctrl+Alt+H)"
+      onClick={() => setHelpOpen(true)}
+    >
+      <CircleHelp className="size-5" />
+    </button>
+  );
+}
+
+function Notifications() {
+  const { data = [] } = useQuery(q.notifications());
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger className={iconBtn} aria-label={`Notifications (${data.length})`}>
+        <Bell className="size-5" />
+        {data.length ? (
+          <span className="absolute right-1 top-1 flex size-4 items-center justify-center rounded-full bg-danger text-[10px] font-bold text-white">
+            {data.length}
+          </span>
+        ) : null}
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-80">
+        <DropdownMenuLabel>Notifications</DropdownMenuLabel>
+        {data.map((n) => (
+          <DropdownMenuItem key={n.id} className="flex-col items-start gap-0.5">
+            <span>{n.text}</span>
+            <span className="text-xs text-subtle">{n.when}</span>
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function UserMenu() {
+  const session = useSession();
+  const [theme, , toggle] = useTheme();
+  const { setShortcutsOpen } = useShell();
+  const navigate = useNavigate();
+  const initials = `${CURRENT_USER.firstName[0]}${CURRENT_USER.lastName[0]}`;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        className="ml-1 flex size-9 items-center justify-center rounded-full bg-primary text-sm font-semibold text-primary-fg"
+        aria-label="Your profile"
+      >
+        {initials}
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-64">
+        <div className="px-2 py-2">
+          <p className="font-semibold">
+            {CURRENT_USER.firstName} {CURRENT_USER.lastName}
+          </p>
+          <p className="text-xs text-muted">{session?.email ?? CURRENT_USER.email}</p>
+        </div>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={() => void navigate({ to: '/$', params: { _splat: 'profile' } })}>
+          <UserRound /> Profile
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => void navigate({ to: '/$', params: { _splat: 'profile' } })}>
+          <ShieldCheck /> Sign-in and security (MFA)
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onSelect={(e) => {
+            e.preventDefault();
+            toggle();
+          }}
+        >
+          {theme === 'dark' ? <Sun /> : <Moon />} {theme === 'dark' ? 'Light theme' : 'Dark theme'}
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => setShortcutsOpen(true)}>
+          <Keyboard /> Keyboard shortcuts
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          onSelect={() => {
+            signOut();
+            void navigate({ to: '/login' });
+          }}
+        >
+          <LogOut /> Sign out
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
