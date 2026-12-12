@@ -33,7 +33,7 @@ Status: ☐ todo · ◐ in progress · ☑ done
   sub-customers/jobs; tax exemption; credit limit.
 - ☑ **A5 Undeposited funds and bank deposits** [B5]: receive payment into Undeposited Funds, a bank-deposit
   document grouping payments, transfers, and unapplied payments (customer credit).
-- ☐ **A6 Platform**: global search endpoint [X2]; integration API with stable external IDs and idempotent
+- ☑ **A6 Platform**: global search endpoint [X2]; integration API with stable external IDs and idempotent
   creates/upserts [X1].
 
 ## Milestone 3: web app core screens (Phase 2, can run alongside milestone 2)
