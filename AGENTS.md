@@ -9,15 +9,15 @@ without learning a new product.** It is a fork of Bigcapital.
 
 ## Layout and ownership
 
-| Path                                           | Owner           | Notes                                                                                          |
-| ---------------------------------------------- | --------------- | ---------------------------------------------------------------------------------------------- |
-| `packages/server`                              | upstream engine | NestJS API. Edit upstream files only when unavoidable.                                         |
-| `packages/server/src/modules/ob/`              | **Evenbooks**   | New server modules (create it when the first module lands).                                    |
-| `packages/web`                                 | **Evenbooks**   | New QuickBooks-familiar web app (Phase 2, not created yet).                                    |
-| `packages/webapp`                              | upstream        | Old UI. It moves to `/classic`, then is removed at 1.0. Don't invest in it beyond the rebrand. |
-| `scripts/evenbooks/`                           | **Evenbooks**   | `rebrand.py` (idempotent; re-run after upstream syncs), `accounting_invariants.py`.            |
-| `docs/evenbooks/`                              | **Evenbooks**   | Plan, ADRs, upstream diff log, parity spec.                                                    |
-| `docs/evenbooks/upstream/AGENTS.bigcapital.md` | upstream        | **Read this for engine dev setup, commands and conventions.**                                  |
+| Path                                           | Owner           | Notes                                                                                                                      |
+| ---------------------------------------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `packages/server`                              | upstream engine | NestJS API. Edit upstream files only when unavoidable.                                                                     |
+| `packages/server/src/modules/ob/`              | **Evenbooks**   | New server modules (create it when the first module lands).                                                                |
+| `packages/web`                                 | **Evenbooks**   | New QuickBooks-familiar web app (`@evenbooks/web`; Phase 1 shell + mockups on sample data). Read `packages/web/README.md`. |
+| `packages/webapp`                              | upstream        | Old UI. It moves to `/classic`, then is removed at 1.0. Don't invest in it beyond the rebrand.                             |
+| `scripts/evenbooks/`                           | **Evenbooks**   | `rebrand.py` (idempotent; re-run after upstream syncs), `accounting_invariants.py`.                                        |
+| `docs/evenbooks/`                              | **Evenbooks**   | Plan, ADRs, upstream diff log, parity spec.                                                                                |
+| `docs/evenbooks/upstream/AGENTS.bigcapital.md` | upstream        | **Read this for engine dev setup, commands and conventions.**                                                              |
 
 ## Non-negotiable rules
 
