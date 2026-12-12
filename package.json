@@ -38,6 +38,7 @@
     "@commitlint/config-lerna-scopes": "^17.4.2",
     "@faker-js/faker": "^8.0.2",
     "@playwright/test": "^1.32.3",
+    "@types/react": "18.3.4",
     "husky": "^8.0.3",
     "lerna": "^8.1.2",
     "pnpm": "^9.0.5"
@@ -52,5 +53,19 @@
   },
   "dependencies": {
     "tsup": "^8.3.0"
+  },
+  "pnpm": {
+    "overrides": {
+      "@mdx-js/react>@types/react": "18.3.4",
+      "@types/hoist-non-react-statics>@types/react": "18.3.4",
+      "@types/react-body-classname>@types/react": "18.3.4",
+      "@types/react-helmet>@types/react": "18.3.4",
+      "@types/react-redux>@types/react": "18.3.4",
+      "@types/react-router>@types/react": "18.3.4",
+      "@types/react-router-dom>@types/react": "18.3.4",
+      "@types/react-table>@types/react": "18.3.4",
+      "@types/react-transition-group>@types/react": "18.3.4",
+      "@types/styled-components>@types/react": "18.3.4"
+    }
   }
 }
