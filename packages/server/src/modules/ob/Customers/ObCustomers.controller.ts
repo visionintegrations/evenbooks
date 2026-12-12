@@ -12,7 +12,11 @@ import {
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ApiCommonHeaders } from '@/common/decorators/ApiCommonHeaders';
-import { RequirePermission } from '@/modules/Roles/RequirePermission.decorator';
+import {
+  RequirePermission,
+  RequirePermissions,
+} from '@/modules/Roles/RequirePermission.decorator';
+import { ReportsAction } from '@/modules/FinancialStatements/types/Report.types';
 import { PermissionGuard } from '@/modules/Roles/Permission.guard';
 import { AuthorizationGuard } from '@/modules/Roles/Authorization.guard';
 import { AbilitySubject } from '@/modules/Roles/Roles.types';
@@ -127,14 +131,28 @@ export class ObCustomerProfilesController {
 export class ObCustomerReportsController {
   constructor(private readonly reports: CustomerRollupReportsService) {}
 
+  // Same Report permission as the engine's report, plus customer view (the
+  // roll-up also exposes the customer hierarchy).
   @Get('customer-balance-summary')
-  @RequirePermission(CustomerAction.View, AbilitySubject.Customer)
+  @RequirePermissions(
+    {
+      ability: ReportsAction.READ_CUSTOMERS_SUMMARY_BALANCE,
+      subject: AbilitySubject.Report,
+    },
+    { ability: CustomerAction.View, subject: AbilitySubject.Customer },
+  )
   customerBalanceSummary(@Query() query: RollupReportQueryDto) {
     return this.reports.customerBalanceSummary(query);
   }
 
   @Get('receivable-aging-summary')
-  @RequirePermission(CustomerAction.View, AbilitySubject.Customer)
+  @RequirePermissions(
+    {
+      ability: ReportsAction.READ_AR_AGING_SUMMARY,
+      subject: AbilitySubject.Report,
+    },
+    { ability: CustomerAction.View, subject: AbilitySubject.Customer },
+  )
   receivableAgingSummary(@Query() query: RollupReportQueryDto) {
     return this.reports.receivableAgingSummary(query);
   }
