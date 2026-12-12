@@ -58,13 +58,16 @@ describe('buildVoidReversal (A1)', () => {
     expect(net(20)).toBe(0);
   });
 
-  it('skips costable rows (the inventory cost job rewrites them)', () => {
+  it('reverses costable rows and keeps them costable (the cost job deletes originals and reversals together)', () => {
     const out = buildVoidReversal([
       ...invoice,
-      row({ id: 3, accountId: 30, debit: 60, costable: true }),
-      row({ id: 4, accountId: 40, credit: 60, costable: 1 }),
+      row({ id: 3, accountId: 30, debit: 60, costable: true, basis: 'cash' }),
+      row({ id: 4, accountId: 40, credit: 60, costable: 1, basis: 'cash' }),
     ] as any);
-    expect(out.map((e) => e.accountId)).toEqual([10, 20]);
+    expect(out.map((e) => e.accountId)).toEqual([10, 20, 30, 40]);
+    expect(out.map((e) => e.costable)).toEqual([false, false, true, true]);
+    expect(out[2]).toMatchObject({ credit: 60, debit: 0, basis: 'cash' });
+    expect(isBalanced(out)).toBe(true);
   });
 
   it('copies tracking categories onto the reversal row', () => {

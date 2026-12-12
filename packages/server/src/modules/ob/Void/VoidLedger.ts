@@ -1,9 +1,11 @@
 /**
  * Evenbooks (A1): builds the reversing ledger entries for a voided document.
  * Reversal rows keep the original reference, date, currency, contact and tracking
- * categories, swap debit and credit, and carry the note `Voided`. Rows written by the
- * inventory cost job (`costable`) are skipped: the cost job rewrites them once the
- * document's inventory transactions are removed.
+ * categories, swap debit and credit, and carry the note `Voided`. Cost rows (`costable`,
+ * e.g. COGS and cash-basis payment cost) are reversed too and the reversal stays
+ * `costable`: the engine's cost recompute deletes every costable row from a date onward,
+ * so it removes an original and its reversal (same date) together, then rewrites from the
+ * zeroed document. Before and after any recompute the voided document nets to zero.
  */
 import type { ILedgerEntry } from '@/modules/Ledger/types/Ledger.types';
 
@@ -52,7 +54,6 @@ export function buildVoidReversal(
   userId?: number | null,
 ): ILedgerEntry[] {
   return rows
-    .filter((r) => !r.costable)
     .filter((r) => toMilli(r.debit) !== 0 || toMilli(r.credit) !== 0)
     .map((r) => {
       const trackingCategories = tracking
@@ -83,7 +84,7 @@ export function buildVoidReversal(
         taxRateId: r.taxRateId ?? undefined,
         taxRate: r.taxRate == null ? undefined : Number(r.taxRate),
         basis: r.basis ?? null,
-        costable: false,
+        costable: !!r.costable,
         trackingCategories: trackingCategories.length
           ? trackingCategories
           : undefined,
