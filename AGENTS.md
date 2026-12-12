@@ -37,6 +37,9 @@ without learning a new product.** It is a fork of Bigcapital.
    unless an operator sets keys.
 6. **Git:** feature branches and PRs into `main`. Never commit directly to `main`. Never `git add -A` blindly:
    untracked files may be the maintainer's. Commit identity for this repo is the `visionintegrations` noreply address.
+7. **Commits:** Conventional Commits (`feat:`, `fix:`, `docs:`, `test:`, `chore:`, `refactor:`, optional scope), checked by
+   commitlint. The pre-commit hook runs Prettier on staged files only, so run `pnpm install` once per checkout first.
+   Never bypass hooks.
 
 ## Known gotchas
 
