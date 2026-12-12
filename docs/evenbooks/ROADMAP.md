@@ -73,9 +73,9 @@ Each screen ships with Playwright e2e tests.
 - ☐ **M2 Opening-balance wizard** [M2]
 - ☐ **M3 Tie-out report** comparing TB, P&L, BS, A/R and A/P against QuickBooks [M3]
 
-## Milestone 7: customer-facing and P1 features (Phase 6)
+## Milestone 7: customer portal (P0) and P1 features (Phase 6)
 
-- ☐ Customer portal and online payments [S11]
+- ☐ Customer portal and online payments [S11, P0: required before cut-over even though it is scheduled late]
 - ☐ Projects, time tracking, labor cost
 - ☐ Purchase orders, 1099s, mileage, billable expenses with markup
 - ☐ Custom fields, bill approvals, budgets UI, custom report builder and scheduled reports
