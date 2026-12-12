@@ -61,6 +61,10 @@ env:
   BULLBOARD_USERNAME: ''
   BULLBOARD_PASSWORD: ''
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   generate-openapi:
     name: Generate OpenAPI and SDK Types

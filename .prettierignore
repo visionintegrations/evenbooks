@@ -1,0 +1,2 @@
+# Evenbooks: keep upstream CI workflow files byte-identical apart from intended edits (eases upstream syncs).
+.github/workflows/
