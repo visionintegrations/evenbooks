@@ -96,6 +96,7 @@ export class VoidDocumentService {
       if (blocked) {
         throw new ServiceError('DOCUMENT_HAS_DEPENDANTS', blocked);
       }
+      await assertNoDependantRows(descriptor, id, trx);
       const documentDate = doc[descriptor.dateColumn];
 
       // Closing date / transactions lock (the override hook applies here too).
@@ -327,6 +328,20 @@ export class VoidDocumentService {
     } catch (e) {
       if (isMissingTable(e)) return false;
       throw e;
+    }
+  }
+}
+
+/** Throws DOCUMENT_HAS_DEPENDANTS when a declared dependant row references the document. */
+export async function assertNoDependantRows(
+  descriptor: VoidDocumentDescriptor,
+  id: number,
+  trx: Knex.Transaction,
+): Promise<void> {
+  for (const dep of descriptor.dependantRows ?? []) {
+    const row = await trx(dep.table).where(dep.foreignKey, id).first('id');
+    if (row) {
+      throw new ServiceError('DOCUMENT_HAS_DEPENDANTS', dep.message);
     }
   }
 }

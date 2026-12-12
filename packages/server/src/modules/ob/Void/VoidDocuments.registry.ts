@@ -50,6 +50,8 @@ export interface VoidDocumentDescriptor {
   lines: VoidLineTable[];
   unapplyLines?: VoidUnapplyLines;
   unapplyParent?: VoidUnapplyParent;
+  /** Rows in other tables whose presence blocks the void (checked in the void transaction). */
+  dependantRows?: Array<{ table: string; foreignKey: string; message: string }>;
   /** Returns a reason when dependants block the void, else null. */
   dependants?: (doc: Record<string, any>) => string | null;
 }
@@ -183,13 +185,21 @@ export const VOID_DOCUMENTS: VoidDocumentDescriptor[] = [
     inventoryType: 'Bill',
     zeroColumns: ['amount', 'discount', 'adjustment', 'taxAmountWithheld'],
     lines: [itemEntries('Bill')],
+    dependantRows: [
+      {
+        table: 'billLocatedCosts',
+        foreignKey: 'billId',
+        message:
+          'Landed costs from another bill or expense are allocated to this bill. Remove them first.',
+      },
+    ],
     dependants: (d) =>
       positive(d.paymentAmount)
         ? 'The bill has payments applied. Void the payments first.'
         : positive(d.creditedAmount)
           ? 'The bill has vendor credits applied. Remove the credits first.'
-          : positive(d.allocatedCostAmount) || positive(d.landedCostAmount)
-            ? 'The bill has landed costs allocated. Remove them first.'
+          : positive(d.allocatedCostAmount)
+            ? 'Landed costs from this bill are allocated to other bills. Remove them first.'
             : positive(d.invoicedAmount)
               ? 'The bill has been billed to a customer.'
               : null,

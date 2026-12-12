@@ -49,11 +49,26 @@ describe('void document registry (A1)', () => {
     expect(dep({ paymentAmount: '0.000', creditedAmount: 0 })).toBeNull();
   });
 
-  it('blocks voiding bills with payments or landed costs', () => {
+  it('blocks voiding bills with payments or allocated landed costs', () => {
     const dep = d('Bill').dependants;
     expect(dep({ paymentAmount: 1 })).toMatch(/payments/);
-    expect(dep({ allocatedCostAmount: 1 })).toMatch(/landed/);
+    expect(dep({ allocatedCostAmount: 1 })).toMatch(/landed/i);
     expect(dep({})).toBeNull();
+  });
+
+  it('still voids a bill whose landed-cost line is not allocated yet', () => {
+    expect(
+      d('Bill').dependants({ landedCostAmount: 50, allocatedCostAmount: 0 }),
+    ).toBeNull();
+  });
+
+  it('declares landed cost allocated TO a bill as a blocking dependant row', () => {
+    expect(d('Bill').dependantRows).toEqual([
+      expect.objectContaining({
+        table: 'billLocatedCosts',
+        foreignKey: 'billId',
+      }),
+    ]);
   });
 
   it('blocks voiding bank transactions created from the bank feed', () => {
