@@ -53,7 +53,7 @@ export class ObRuleError extends Error {
 
 export interface TermLike {
   id?: number;
-  active?: boolean;
+  active?: boolean | number;
   type: 'days' | 'day_of_month' | string;
   dueDays?: number | null;
   dayOfMonth?: number | null;
@@ -101,7 +101,7 @@ export interface ResolveDueDateInput {
   oldDueDate?: string | null;
   customerTermId?: number | null;
   defaultTermId?: number | null;
-  findTerm: (id: number) => (TermLike & { active?: boolean }) | null;
+  findTerm: (id: number) => TermLike | null;
 }
 
 /**
@@ -120,6 +120,10 @@ export interface ResolveDueDateInput {
  * date or the term changed; then (and on create) the term sets it. With no term the
  * date is manual: the existing due date, else the invoice date.
  */
+/** MySQL returns booleans as 0/1, so compare loosely; undefined means active. */
+const isInactive = (t: TermLike) =>
+  t.active !== undefined && t.active !== null && !t.active;
+
 export function resolveInvoiceDueDate(input: ResolveDueDateInput): {
   dueDate: string;
   paymentTermId: number | null;
@@ -127,16 +131,13 @@ export function resolveInvoiceDueDate(input: ResolveDueDateInput): {
   const { isEdit, findTerm } = input;
   const usable = (id?: number | null) => {
     const t = id ? findTerm(id) : null;
-    return t && t.active !== false ? id : null;
+    return t && !isInactive(t) ? id : null;
   };
 
   if (typeof input.dtoTermId === 'number') {
     const t = findTerm(input.dtoTermId);
     if (!t) throw new ObRuleError(ObCustomersError.PAYMENT_TERM_NOT_FOUND);
-    if (
-      t.active === false &&
-      !(isEdit && input.dtoTermId === input.oldTermId)
-    ) {
+    if (isInactive(t) && !(isEdit && input.dtoTermId === input.oldTermId)) {
       throw new ObRuleError(ObCustomersError.PAYMENT_TERM_INACTIVE);
     }
   }

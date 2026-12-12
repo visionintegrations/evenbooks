@@ -120,6 +120,18 @@ describe('resolveInvoiceDueDate', () => {
       );
     });
 
+    it('treats a MySQL 0 as inactive', () => {
+      const dbFind = (id: number) =>
+        id === 191 ? { ...net(90), id: 191, active: 0 } : find(id);
+      expect(() =>
+        resolveInvoiceDueDate({
+          invoiceDate: '2026-01-01',
+          dtoTermId: 191,
+          findTerm: dbFind as any,
+        }),
+      ).toThrow(ObCustomersError.PAYMENT_TERM_INACTIVE);
+    });
+
     it('skips an inactive customer term', () => {
       expect(create({ customerTermId: 190, defaultTermId: 115 })).toEqual({
         dueDate: '2026-01-16',
