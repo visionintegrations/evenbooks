@@ -16,7 +16,7 @@ test.describe('authentication', () => {
     await authPage.close();
   });
   test.afterEach(async ({ context }) => {
-    context.clearCookies();
+    await context.clearCookies();
     await clearLocalStorage(authPage);
   });
 
