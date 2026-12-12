@@ -123,6 +123,8 @@ import { IdempotencyService } from '../Idempotency/Idempotency.service';
 import { IdempotencyRetentionModule } from '../Idempotency/IdempotencyRetention.module';
 import { AccountDetailTypesModule } from '../ob/AccountDetailTypes/AccountDetailTypes.module';
 import { ObBankDepositsModule } from '../ob/BankDeposits/BankDeposits.module';
+import { ObSearchModule } from '../ob/Search/ObSearch.module';
+import { ObIntegrationsModule } from '../ob/Integrations/Integrations.module';
 
 @Module({
   imports: [
@@ -292,6 +294,8 @@ import { ObBankDepositsModule } from '../ob/BankDeposits/BankDeposits.module';
     ObCustomersModule,
     ObBankDepositsModule,
     ObDimensionsModule,
+    ObSearchModule,
+    ObIntegrationsModule,
   ],
   controllers: [AppController],
   providers: [

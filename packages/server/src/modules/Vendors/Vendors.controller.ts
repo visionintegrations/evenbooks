@@ -1,3 +1,8 @@
+import type { Knex } from 'knex';
+import {
+  Idempotent,
+  IdempotencyTransaction,
+} from '@/modules/Idempotency/Idempotency.decorator';
 import {
   Body,
   Controller,
@@ -69,6 +74,7 @@ export class VendorsController {
   }
 
   @Post()
+  @Idempotent()
   @RequirePermission(VendorAction.Create, AbilitySubject.Vendor)
   @ApiOperation({ summary: 'Create a new vendor.' })
   @ApiResponse({
@@ -76,8 +82,11 @@ export class VendorsController {
     description: 'The vendor has been successfully created.',
     schema: { $ref: getSchemaPath(VendorResponseDto) },
   })
-  createVendor(@Body() vendorDTO: CreateVendorDto) {
-    return this.vendorsApplication.createVendor(vendorDTO);
+  createVendor(
+    @Body() vendorDTO: CreateVendorDto,
+    @IdempotencyTransaction() trx?: Knex.Transaction,
+  ) {
+    return this.vendorsApplication.createVendor(vendorDTO, trx);
   }
 
   @Put(':id')

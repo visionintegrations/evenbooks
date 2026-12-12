@@ -107,6 +107,7 @@ import { SendSaleEstimateMailProcess } from './processes/SendSaleEstimateMail.pr
     SendSaleEstimateMailProcess,
   ],
   exports: [
+    SaleEstimatesApplication,
     SaleEstimatesExportable,
     SaleEstimatesImportable,
     GetSaleEstimateMailStateService,

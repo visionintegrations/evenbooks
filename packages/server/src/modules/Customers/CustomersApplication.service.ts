@@ -1,3 +1,4 @@
+import type { Knex } from 'knex';
 import { Injectable } from '@nestjs/common';
 import { GetCustomerService } from './queries/GetCustomer.service';
 import { CreateCustomer } from './commands/CreateCustomer.service';
@@ -38,8 +39,11 @@ export class CustomersApplication {
    * @param {ICustomerNewDTO} customerDTO - Create customer dto.
    * @returns {Promise<ICustomer>}
    */
-  public createCustomer = (customerDTO: CreateCustomerDto) => {
-    return this.createCustomerService.createCustomer(customerDTO);
+  public createCustomer = (
+    customerDTO: CreateCustomerDto,
+    trx?: Knex.Transaction,
+  ) => {
+    return this.createCustomerService.createCustomer(customerDTO, trx);
   };
 
   /**

@@ -1,3 +1,8 @@
+import type { Knex } from 'knex';
+import {
+  Idempotent,
+  IdempotencyTransaction,
+} from '@/modules/Idempotency/Idempotency.decorator';
 import {
   Body,
   Controller,
@@ -69,6 +74,7 @@ export class CustomersController {
   }
 
   @Post()
+  @Idempotent()
   @RequirePermission(CustomerAction.Create, AbilitySubject.Customer)
   @ApiOperation({ summary: 'Create a new customer.' })
   @ApiResponse({
@@ -76,8 +82,11 @@ export class CustomersController {
     description: 'The customer has been successfully created.',
     schema: { $ref: getSchemaPath(CustomerResponseDto) },
   })
-  createCustomer(@Body() customerDTO: CreateCustomerDto) {
-    return this.customersApplication.createCustomer(customerDTO);
+  createCustomer(
+    @Body() customerDTO: CreateCustomerDto,
+    @IdempotencyTransaction() trx?: Knex.Transaction,
+  ) {
+    return this.customersApplication.createCustomer(customerDTO, trx);
   }
 
   @Put(':id')

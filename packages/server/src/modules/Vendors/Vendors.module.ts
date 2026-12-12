@@ -51,5 +51,6 @@ import { VendorsWriteGLOpeningSubscriber } from './subscribers/VendorGLEntriesSu
     VendorGLEntriesStorage,
     VendorsWriteGLOpeningSubscriber,
   ],
+  exports: [VendorsApplication],
 })
 export class VendorsModule {}
