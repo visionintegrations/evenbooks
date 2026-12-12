@@ -17,3 +17,5 @@ e2e/.auth/
 
 
 .pnpm-store
+# Evenbooks: agent worktrees
+.claude/worktrees/

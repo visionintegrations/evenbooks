@@ -23,6 +23,7 @@ name, logo, colors and icons. Mention "QuickBooks" only in factual statements su
 ## Strategy: fork Bigcapital's engine, build a new QuickBooks-familiar front end (ADR-001)
 
 See `PLAN.md` for the evidence and the options weighed. In short:
+
 - Fork **Bigcapital** (`github.com/bigcapitalhq/bigcapital`, AGPL-3.0) with full history.
 - **Keep its server**: NestJS, about 90 modules, a verified double-entry engine, 20+ reports, banking, reconciliation,
   recurring invoices, budgets, audit logs, webhooks.
@@ -35,6 +36,7 @@ See `PLAN.md` for the evidence and the options weighed. In short:
   fork today, so we own it from here on.
 
 Alternatives considered and rejected:
+
 - Akaunting: core modules are paywalled.
 - Frappe Books: single-user desktop app.
 - ERPNext / Odoo: too heavy.
@@ -49,8 +51,8 @@ Alternatives considered and rejected:
    "+ New" menu groups, each form's fields and order, list columns and filters, report center and report names,
    banking tabs, settings, keyboard shortcuts, terminology). Map each item to an Evenbooks route and server API, and
    mark any server gap.
-3. Write `docs/GAP_ANALYSIS.md`: one row per feature in the catalogue below. Columns: *Bigcapital has it?
-   (yes / partial / no)*, *evidence (file or screen)*, *work needed*, *priority (P0–P3)*. Verify every "yes" by
+3. Write `docs/GAP_ANALYSIS.md`: one row per feature in the catalogue below. Columns: _Bigcapital has it?
+   (yes / partial / no)_, _evidence (file or screen)_, _work needed_, _priority (P0–P3)_. Verify every "yes" by
    using the feature, not by reading the README.
 4. Write `docs/ARCHITECTURE.md`: how `ob/` modules plug into the NestJS server, the tenancy model, job queue, PDF
    pipeline, and the new web app's API client generation. Include the upstream-sync strategy.
@@ -59,6 +61,7 @@ Alternatives considered and rejected:
 ## Feature catalogue (target = QuickBooks Online Advanced parity, minus payroll)
 
 **Core accounting**
+
 - Double-entry general ledger. Chart of accounts with QuickBooks-style account types/detail types and sub-accounts.
 - Journal entries, including recurring and reversing entries.
 - Recurring templates for invoices, bills, expenses and journals (scheduled, reminder-only, or auto-send).
@@ -70,6 +73,7 @@ Alternatives considered and rejected:
 - Fiscal-year settings and year-end close (retained earnings roll).
 
 **Sales / accounts receivable**
+
 - Customers and sub-customers (jobs), with contacts, terms, tax exemptions, credit limit, notes and attachments.
 - Estimates/quotes with e-acceptance (customer signs online) → convert to invoice. **Progress invoicing** (% or line amounts against an estimate).
 - **Deposits / retainers**: request a deposit on acceptance and apply it to the final invoice. Critical for events.
@@ -81,6 +85,7 @@ Alternatives considered and rejected:
 - Batch actions: send, print and receive multiple payments.
 
 **Purchases / accounts payable**
+
 - Vendors with 1099 eligibility, default expense account and terms.
 - Purchase orders → bills (partial receipt), bills, bill payments (check, ACH or card record), vendor credits, expenses, checks with check printing (MICR layout optional).
 - Billable expenses: mark expense lines billable to a customer/job, with markup, and pull them onto the next invoice.
@@ -88,6 +93,7 @@ Alternatives considered and rejected:
 - Approval workflow for bills over a threshold.
 
 **Banking**
+
 - Bank and credit-card feeds via **Plaid** (or a pluggable provider). Manual import of CSV/OFX/QFX/QBO files.
 - "For Review" queue: match to existing transactions, add, transfer or split.
 - **Bank rules** with conditions, auto-categorize, auto-add.
@@ -96,22 +102,26 @@ Alternatives considered and rejected:
 - **Receipt capture**: upload or photograph a receipt → OCR (Claude vision) extracts vendor, date, total, tax and category → match to a feed transaction or create an expense.
 
 **Products, services & inventory**
+
 - Service, non-inventory, inventory and bundle items. Price levels/rules per customer.
 - FIFO inventory, quantity on hand, reorder points, inventory adjustments and valuation reports.
 - **Rental assets** (rental-business extension, P1): fixed-asset register for rental equipment with depreciation schedules (straight-line/MACRS) and per-asset revenue and utilization roll-up.
 
 **Projects, time & job costing**
+
 - Projects tied to customers: budget vs. actual income, costs, labor and profitability.
 - Time tracking (timesheet + timer). Billable time flows to invoices at the employee/service rate.
 - Labor cost rates per worker so project profitability includes labor.
 - Mileage tracking (manual + IRS rate table), billable or deductible.
 
 **Sales tax**
+
 - Tax agencies, rates and combined rates. Taxable/non-taxable items and customers.
 - Sales-tax liability report, filing periods, record payment to agency.
 - Pluggable automatic rate lookup by address (P2). Start with manual rates for <STATE(S)>.
 
 **Reporting & analytics**
+
 - Standard reports: P&L (plus by month, by class, by location, by customer, by project, vs. budget, vs. prior year), balance sheet (plus comparative), statement of cash flows, trial balance, general ledger, journal, transaction list, AR/AP aging summary + detail, open invoices, customer/vendor balance, sales by customer/item, expenses by vendor, inventory valuation, 1099 summary, sales-tax liability, audit log, reconciliation reports.
 - **Custom report builder**: choose columns, filters, grouping, date range and basis. Save, schedule and email (PDF/XLSX/CSV).
 - Every number drills down to the transactions behind it.
@@ -120,6 +130,7 @@ Alternatives considered and rejected:
 - Cash-flow forecast (90 days, from open AR/AP + recurring).
 
 **Users, security & administration**
+
 - Multi-organization (one install, many companies), with a company switcher.
 - Roles: Admin, Standard (custom granular permissions), Reports-only, Time-tracking-only, and **Accountant** (external accountant invite).
 - MFA (TOTP), session management, password policy.
@@ -130,11 +141,13 @@ Alternatives considered and rejected:
 - Public REST API with API keys + webhooks (invoice.created, payment.received, and so on). OpenAPI spec published.
 
 **Migration from QuickBooks (P0, without it nobody can switch)**
+
 - Importer for QuickBooks Online: chart of accounts, customers, vendors, items, open invoices/bills, and historical transactions as journal entries or native transactions where mappable. Sources: the QBO API (OAuth) if a developer app is available, otherwise QBO report/CSV exports. Map classes, locations, tax codes and attachments where possible.
 - Opening-balance wizard as a fallback ("start fresh on <date>" using trial-balance import).
 - **Validation step:** after import, Evenbooks's trial balance, P&L and balance sheet for the same dates must match the QuickBooks reports to the cent. Generate a diff report.
 
 **AI assistant (Claude, optional, P2)**
+
 - Auto-categorize bank feed transactions (learns from history and rules), with a confidence score. Low-confidence items stay in review.
 - Natural-language report questions ("what did we make on events in October by customer?") → generated report definition, never raw SQL against prod.
 - Draft invoices from an email or text description, and draft overdue-payment follow-ups.
@@ -150,8 +163,8 @@ Alternatives considered and rejected:
 
 ## UX standard
 
-QuickBooks-level usability with our own visual identity: a global **+ New** menu, a left nav (Dashboard, Banking,
-Sales, Expenses, Projects, Reports, Taxes, Accounting), global search across all entities, keyboard shortcuts,
+QuickBooks-level usability with our own visual identity: a global **+ New** menu, the left navigation recommended in
+`UX_PARITY_SPEC.md` section 0.1 (QuickBooks Online's current app-based navigation, with sections expanded), global search across all entities, keyboard shortcuts,
 inline line-item editing, and drill-down everywhere. Fully responsive. Installable PWA for receipt capture,
 invoicing and time entry on a phone. Dark mode. Design the whole information architecture and get mockups approved
 **before** building screens. Do not bolt screens on piecemeal.

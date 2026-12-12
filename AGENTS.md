@@ -9,15 +9,15 @@ without learning a new product.** It is a fork of Bigcapital.
 
 ## Layout and ownership
 
-| Path | Owner | Notes |
-|---|---|---|
-| `packages/server` | upstream engine | NestJS API. Edit upstream files only when unavoidable. |
-| `packages/server/src/modules/ob/` | **Evenbooks** | New server modules (create it when the first module lands). |
-| `packages/web` | **Evenbooks** | New QuickBooks-familiar web app (Phase 2, not created yet). |
-| `packages/webapp` | upstream | Old UI. It moves to `/classic`, then is removed at 1.0. Don't invest in it beyond the rebrand. |
-| `scripts/evenbooks/` | **Evenbooks** | `rebrand.py` (idempotent; re-run after upstream syncs), `accounting_invariants.py`. |
-| `docs/evenbooks/` | **Evenbooks** | Plan, ADRs, upstream diff log, parity spec. |
-| `docs/evenbooks/upstream/AGENTS.bigcapital.md` | upstream | **Read this for engine dev setup, commands and conventions.** |
+| Path                                           | Owner           | Notes                                                                                          |
+| ---------------------------------------------- | --------------- | ---------------------------------------------------------------------------------------------- |
+| `packages/server`                              | upstream engine | NestJS API. Edit upstream files only when unavoidable.                                         |
+| `packages/server/src/modules/ob/`              | **Evenbooks**   | New server modules (create it when the first module lands).                                    |
+| `packages/web`                                 | **Evenbooks**   | New QuickBooks-familiar web app (Phase 2, not created yet).                                    |
+| `packages/webapp`                              | upstream        | Old UI. It moves to `/classic`, then is removed at 1.0. Don't invest in it beyond the rebrand. |
+| `scripts/evenbooks/`                           | **Evenbooks**   | `rebrand.py` (idempotent; re-run after upstream syncs), `accounting_invariants.py`.            |
+| `docs/evenbooks/`                              | **Evenbooks**   | Plan, ADRs, upstream diff log, parity spec.                                                    |
+| `docs/evenbooks/upstream/AGENTS.bigcapital.md` | upstream        | **Read this for engine dev setup, commands and conventions.**                                  |
 
 ## Non-negotiable rules
 
@@ -37,13 +37,16 @@ without learning a new product.** It is a fork of Bigcapital.
    unless an operator sets keys.
 6. **Git:** feature branches and PRs into `main`. Never commit directly to `main`. Never `git add -A` blindly:
    untracked files may be the maintainer's. Commit identity for this repo is the `visionintegrations` noreply address.
+7. **Commits:** Conventional Commits (`feat:`, `fix:`, `docs:`, `test:`, `chore:`, `refactor:`, optional scope), checked by
+   commitlint. The pre-commit hook runs Prettier on staged files only, so run `pnpm install` once per checkout first.
+   Never bypass hooks.
 
 ## Known gotchas
 
-- **Case-colliding paths (Windows/macOS):** upstream tracks both `packages/server/src/modules/EE/` and
-  `packages/server/src/modules/ee/Workspaces/`. Case-insensitive filesystems merge them, so a server build from the
-  working tree fails with `Cannot find module '../ee/Workspaces/...'`. Build Docker images from `git archive HEAD`
-  (see README), or develop the server under WSL/Linux. Don't "fix" this by renaming without an UPSTREAM_DIFF entry.
+- **Case-colliding paths:** upstream tracks `modules/ee/Workspaces/` beside `modules/EE/`. Evenbooks moved it into
+  `modules/EE/Workspaces/` (see UPSTREAM_DIFF) so Windows/macOS checkouts build. After an upstream sync, check
+  again with `git ls-files | tr A-Z a-z | sort | uniq -d` (and the same check on directories).
+- **Known upstream e2e failures:** see `docs/evenbooks/KNOWN_ISSUES.md`. Don't spend time on them unless your change touches that area.
 
 ## Quick commands
 
