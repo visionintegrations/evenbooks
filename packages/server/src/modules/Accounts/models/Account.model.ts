@@ -15,6 +15,7 @@ import { InjectModelMeta } from '@/modules/Tenancy/TenancyModels/decorators/Inje
 import { ImportableModel } from '@/modules/Import/decorators/Import.decorator';
 import { InjectModelDefaultViews } from '@/modules/Views/decorators/InjectModelDefaultViews.decorator';
 import { AccountDefaultViews } from '../constants';
+import { resolveDefaultDetailType } from '@/modules/ob/AccountDetailTypes/AccountDetailTypes.catalogue';
 
 @ExportableModel()
 @ImportableModel()
@@ -38,6 +39,19 @@ export class Account extends TenantBaseModel {
   public isFeedsActive!: boolean;
   public isSyncingOwner!: boolean;
   public plaidItem!: PlaidItem;
+  /** Evenbooks: QuickBooks-style detail type (modules/ob/AccountDetailTypes). */
+  public detailType!: string | null;
+
+  /**
+   * Evenbooks: every insert path (API, import, on-demand system accounts) gets a default detail type.
+   */
+  $beforeInsert(context) {
+    const result = super.$beforeInsert(context);
+    if (!this.detailType) {
+      this.detailType = resolveDefaultDetailType(this.accountType, this.slug);
+    }
+    return result;
+  }
 
   /**
    * Table name.
