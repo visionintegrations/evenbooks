@@ -133,7 +133,7 @@ export class EditCustomerProfileDto {
 export class CreditCheckQueryDto {
   @IsOptional()
   @ToNumber()
-  @IsNumber()
+  @IsNumber({ maxDecimalPlaces: 3 })
   @Min(0)
   amount?: number;
 }

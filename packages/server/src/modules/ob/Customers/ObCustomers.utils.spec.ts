@@ -51,61 +51,138 @@ describe('computeTermDueDate', () => {
 });
 
 describe('resolveInvoiceDueDate', () => {
-  const terms = { 30: net(30), 15: net(15), 60: net(60) } as any;
-  const find = (id: number) => terms[id - 100] || null;
-
-  it('an explicit due date always wins', () => {
-    const r = resolveInvoiceDueDate({
+  // ids: 115 = Net 15, 130 = Net 30, 160 = Net 60, 190 = inactive Net 90
+  const terms = {
+    115: { ...net(15), active: true },
+    130: { ...net(30), active: true },
+    160: { ...net(60), active: true },
+    190: { ...net(90), id: 190, active: false },
+  } as any;
+  const find = (id: number) => terms[id] || null;
+  const create = (extra: any) =>
+    resolveInvoiceDueDate({
       invoiceDate: '2026-01-01',
-      dueDate: '2026-01-05',
-      dtoTermId: 130,
       findTerm: find,
+      ...extra,
     });
-    expect(r).toEqual({ dueDate: '2026-01-05', paymentTermId: 130 });
-  });
+  const edit = (extra: any) =>
+    resolveInvoiceDueDate({
+      isEdit: true,
+      invoiceDate: '2026-01-01',
+      oldInvoiceDate: '2026-01-01',
+      oldTermId: 130,
+      oldDueDate: '2026-01-31',
+      customerTermId: 160,
+      findTerm: find,
+      ...extra,
+    });
 
-  it('uses the invoice term, then the stored term, then customer, then company default', () => {
-    const base = { invoiceDate: '2026-01-01', findTerm: find };
-    expect(
-      resolveInvoiceDueDate({ ...base, dtoTermId: 115, customerTermId: 160 }),
-    ).toEqual({ dueDate: '2026-01-16', paymentTermId: 115 });
-    expect(
-      resolveInvoiceDueDate({ ...base, oldTermId: 160, customerTermId: 115 }),
-    ).toEqual({ dueDate: '2026-03-02', paymentTermId: 160 });
-    expect(
-      resolveInvoiceDueDate({
-        ...base,
-        customerTermId: 130,
-        defaultTermId: 115,
-      }),
-    ).toEqual({ dueDate: '2026-01-31', paymentTermId: 130 });
-    expect(resolveInvoiceDueDate({ ...base, defaultTermId: 115 })).toEqual({
-      dueDate: '2026-01-16',
-      paymentTermId: 115,
+  describe('create', () => {
+    it('uses the invoice term, then the customer term, then the company default', () => {
+      expect(create({ dtoTermId: 115, customerTermId: 160 })).toEqual({
+        dueDate: '2026-01-16',
+        paymentTermId: 115,
+      });
+      expect(create({ customerTermId: 130, defaultTermId: 115 })).toEqual({
+        dueDate: '2026-01-31',
+        paymentTermId: 130,
+      });
+      expect(create({ defaultTermId: 115 })).toEqual({
+        dueDate: '2026-01-16',
+        paymentTermId: 115,
+      });
+    });
+
+    it('with no term the invoice is due on its date', () => {
+      expect(create({})).toEqual({
+        dueDate: '2026-01-01',
+        paymentTermId: null,
+      });
+    });
+
+    it('an explicit due date wins and only a chosen term is stored', () => {
+      expect(create({ dueDate: '2026-01-05', customerTermId: 130 })).toEqual({
+        dueDate: '2026-01-05',
+        paymentTermId: null,
+      });
+      expect(create({ dueDate: '2026-01-05', dtoTermId: 130 })).toEqual({
+        dueDate: '2026-01-05',
+        paymentTermId: 130,
+      });
+    });
+
+    it('rejects unknown and inactive terms', () => {
+      expect(() => create({ dtoTermId: 999 })).toThrow(
+        ObCustomersError.PAYMENT_TERM_NOT_FOUND,
+      );
+      expect(() => create({ dtoTermId: 190 })).toThrow(
+        ObCustomersError.PAYMENT_TERM_INACTIVE,
+      );
+    });
+
+    it('skips an inactive customer term', () => {
+      expect(create({ customerTermId: 190, defaultTermId: 115 })).toEqual({
+        dueDate: '2026-01-16',
+        paymentTermId: 115,
+      });
     });
   });
 
-  it('falls back to the old due date, then the invoice date', () => {
-    expect(
-      resolveInvoiceDueDate({
-        invoiceDate: '2026-01-01',
-        oldDueDate: '2026-02-01',
-        findTerm: find,
-      }),
-    ).toEqual({ dueDate: '2026-02-01', paymentTermId: null });
-    expect(
-      resolveInvoiceDueDate({ invoiceDate: '2026-01-01', findTerm: find }),
-    ).toEqual({ dueDate: '2026-01-01', paymentTermId: null });
-  });
+  describe('edit', () => {
+    it('keeps the due date when neither invoice date nor term changed', () => {
+      expect(edit({ oldDueDate: '2026-02-20' })).toEqual({
+        dueDate: '2026-02-20',
+        paymentTermId: 130,
+      });
+      expect(edit({ oldDueDate: '2026-02-20', dtoTermId: 130 })).toEqual({
+        dueDate: '2026-02-20',
+        paymentTermId: 130,
+      });
+    });
 
-  it('rejects an unknown invoice term', () => {
-    expect(() =>
-      resolveInvoiceDueDate({
-        invoiceDate: '2026-01-01',
-        dtoTermId: 999,
-        findTerm: find,
-      }),
-    ).toThrow(ObCustomersError.PAYMENT_TERM_NOT_FOUND);
+    it('recomputes when the invoice date changes', () => {
+      expect(edit({ invoiceDate: '2026-03-01' })).toEqual({
+        dueDate: '2026-03-31',
+        paymentTermId: 130,
+      });
+    });
+
+    it('recomputes when the term changes', () => {
+      expect(edit({ dtoTermId: 115 })).toEqual({
+        dueDate: '2026-01-16',
+        paymentTermId: 115,
+      });
+    });
+
+    it('null clears the term and keeps the due date', () => {
+      expect(edit({ dtoTermId: null, invoiceDate: '2026-03-01' })).toEqual({
+        dueDate: '2026-01-31',
+        paymentTermId: null,
+      });
+    });
+
+    it('does not pick up the customer term on an invoice without one', () => {
+      expect(edit({ oldTermId: null, oldDueDate: '2026-01-09' })).toEqual({
+        dueDate: '2026-01-09',
+        paymentTermId: null,
+      });
+    });
+
+    it('an inactive term already on the invoice may stay; a new one may not', () => {
+      expect(
+        edit({ oldTermId: 190, dtoTermId: 190, invoiceDate: '2026-01-02' }),
+      ).toEqual({ dueDate: '2026-04-02', paymentTermId: 190 });
+      expect(() => edit({ dtoTermId: 190 })).toThrow(
+        ObCustomersError.PAYMENT_TERM_INACTIVE,
+      );
+    });
+
+    it('an explicit due date wins and keeps the term', () => {
+      expect(edit({ dueDate: '2026-05-05' })).toEqual({
+        dueDate: '2026-05-05',
+        paymentTermId: 130,
+      });
+    });
   });
 });
 
@@ -158,6 +235,20 @@ describe('buildRollupTree', () => {
     expect(parent.total).toBeCloseTo(160.25, 5);
     expect(parent.children[0].total).toBeCloseTo(60.25, 5);
     expect(parent.children[0].children[0].depth).toBe(2);
+  });
+
+  it('noneZero keeps a parent whose children offset to zero', () => {
+    const r = buildRollupTree(
+      [
+        { id: 1, displayName: 'P', parentId: null },
+        { id: 2, displayName: 'J1', parentId: 1 },
+        { id: 3, displayName: 'J2', parentId: 1 },
+      ],
+      (id) => ({ 1: 0, 2: 40, 3: -40 })[id],
+      { noneZero: true },
+    );
+    expect(r.nodes.map((n) => n.id)).toEqual([1]);
+    expect(r.nodes[0].children.map((n) => n.id)).toEqual([2, 3]);
   });
 
   it('can drop zero branches', () => {

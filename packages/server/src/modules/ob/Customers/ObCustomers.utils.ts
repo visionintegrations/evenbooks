@@ -9,6 +9,7 @@ export enum ObCustomersError {
   PAYMENT_TERM_NAME_EXISTS = 'PAYMENT_TERM_NAME_EXISTS',
   PAYMENT_TERM_IN_USE = 'PAYMENT_TERM_IN_USE',
   PAYMENT_TERM_INVALID = 'PAYMENT_TERM_INVALID',
+  PAYMENT_TERM_INACTIVE = 'PAYMENT_TERM_INACTIVE',
   PARENT_CUSTOMER_NOT_FOUND = 'PARENT_CUSTOMER_NOT_FOUND',
   PARENT_CUSTOMER_SELF = 'PARENT_CUSTOMER_SELF',
   PARENT_CUSTOMER_CYCLE = 'PARENT_CUSTOMER_CYCLE',
@@ -21,7 +22,7 @@ export enum ObCustomersError {
 /** QuickBooks allows four levels of sub-customers below a top-level customer. */
 export const MAX_SUB_CUSTOMER_DEPTH = 4;
 
-/** Tax-exempt reasons, mirroring the fixed list QuickBooks Online offers. */
+/** Tax-exempt reason codes, modelled on the categories QuickBooks offers (our own wording). */
 export const TAX_EXEMPT_REASONS = [
   'federal_government',
   'state_government',
@@ -52,6 +53,7 @@ export class ObRuleError extends Error {
 
 export interface TermLike {
   id?: number;
+  active?: boolean;
   type: 'days' | 'day_of_month' | string;
   dueDays?: number | null;
   dayOfMonth?: number | null;
@@ -87,46 +89,87 @@ export function computeTermDueDate(
 }
 
 export interface ResolveDueDateInput {
+  /** True when editing an existing invoice. */
+  isEdit?: boolean;
   invoiceDate: string;
+  /** Due date sent by the client; wins when given. */
   dueDate?: string | null;
+  /** Term sent by the client: a number sets it, null clears it, undefined keeps/infers it. */
   dtoTermId?: number | null;
+  oldInvoiceDate?: string | null;
   oldTermId?: number | null;
+  oldDueDate?: string | null;
   customerTermId?: number | null;
   defaultTermId?: number | null;
-  oldDueDate?: string | null;
-  findTerm: (id: number) => TermLike | null;
+  findTerm: (id: number) => (TermLike & { active?: boolean }) | null;
 }
 
 /**
- * Resolves an invoice's due date and the term it records. An explicit due date wins
- * (QuickBooks lets the user override it); otherwise the first term found in the order
- * invoice term → stored invoice term → customer term → company default sets it.
+ * Resolves an invoice's due date and the term stored on it.
+ *
+ * Term on the invoice: the client's term (null clears it); else, on edit, the term
+ * already on the invoice; else, on create, the customer's active term, then the active
+ * company default. A newly chosen term must exist and be active (an inactive term that
+ * is already on the invoice may stay).
+ *
+ * Due date: an explicit due date always wins (QuickBooks lets you override it). On
+ * create it then stores only a term the client chose, since an inferred customer term
+ * did not drive the date. On edit the term on the invoice is kept with it, as the
+ * invoice's Terms field stays as the user left it.
+ * Without an explicit due date, an edit keeps the existing due date unless the invoice
+ * date or the term changed; then (and on create) the term sets it. With no term the
+ * date is manual: the existing due date, else the invoice date.
  */
 export function resolveInvoiceDueDate(input: ResolveDueDateInput): {
   dueDate: string;
   paymentTermId: number | null;
 } {
-  if (input.dtoTermId && !input.findTerm(input.dtoTermId)) {
-    throw new ObRuleError(ObCustomersError.PAYMENT_TERM_NOT_FOUND);
-  }
-  const candidates = [
-    input.dtoTermId,
-    input.oldTermId,
-    input.customerTermId,
-    input.defaultTermId,
-  ];
-  let termId: number | null = null;
-  let term: TermLike | null = null;
-  for (const id of candidates) {
-    const found = id ? input.findTerm(id) : null;
-    if (found) {
-      termId = id;
-      term = found;
-      break;
+  const { isEdit, findTerm } = input;
+  const usable = (id?: number | null) => {
+    const t = id ? findTerm(id) : null;
+    return t && t.active !== false ? id : null;
+  };
+
+  if (typeof input.dtoTermId === 'number') {
+    const t = findTerm(input.dtoTermId);
+    if (!t) throw new ObRuleError(ObCustomersError.PAYMENT_TERM_NOT_FOUND);
+    if (
+      t.active === false &&
+      !(isEdit && input.dtoTermId === input.oldTermId)
+    ) {
+      throw new ObRuleError(ObCustomersError.PAYMENT_TERM_INACTIVE);
     }
   }
+
+  let termId: number | null;
+  let chosen = false;
+  if (input.dtoTermId === null) {
+    termId = null;
+    chosen = true;
+  } else if (typeof input.dtoTermId === 'number') {
+    termId = input.dtoTermId;
+    chosen = true;
+  } else if (isEdit) {
+    termId = input.oldTermId || null;
+  } else {
+    termId =
+      usable(input.customerTermId) || usable(input.defaultTermId) || null;
+  }
+
   if (input.dueDate) {
-    return { dueDate: input.dueDate, paymentTermId: termId };
+    return {
+      dueDate: input.dueDate,
+      paymentTermId: isEdit || chosen ? termId : null,
+    };
+  }
+  const changed =
+    !isEdit ||
+    input.invoiceDate !== input.oldInvoiceDate ||
+    termId !== (input.oldTermId || null);
+  const term = termId ? findTerm(termId) : null;
+
+  if (isEdit && !changed && input.oldDueDate) {
+    return { dueDate: input.oldDueDate, paymentTermId: termId };
   }
   if (term) {
     return {
@@ -247,7 +290,13 @@ export function buildRollupTree(
           children,
         };
       })
-      .filter((n) => !options.noneZero || n.total !== 0 || n.own !== 0);
+      .filter(
+        (n) =>
+          !options.noneZero ||
+          n.total !== 0 ||
+          n.own !== 0 ||
+          n.children.length > 0,
+      );
   const nodes = build(null, 0);
   const total = round(nodes.reduce((s, n) => s + n.total, 0));
   return { nodes, total };

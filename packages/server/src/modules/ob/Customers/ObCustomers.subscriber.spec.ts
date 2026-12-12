@@ -2,17 +2,19 @@ import { EVENT_LISTENER_METADATA } from '@nestjs/event-emitter/dist/constants';
 import { ObCustomersSubscriber } from './ObCustomers.subscriber';
 
 const terms: Record<number, any> = {
-  1: { id: 1, type: 'days', dueDays: 0 },
-  3: { id: 3, type: 'days', dueDays: 30 },
-  4: { id: 4, type: 'days', dueDays: 60 },
+  1: { id: 1, type: 'days', dueDays: 0, active: true },
+  3: { id: 3, type: 'days', dueDays: 30, active: true },
+  4: { id: 4, type: 'days', dueDays: 60, active: true },
+  9: { id: 9, type: 'days', dueDays: 90, active: false },
 };
+const noTable = () =>
+  Object.assign(new Error('no such table'), {
+    nativeError: { code: 'ER_NO_SUCH_TABLE' },
+  });
 
 const makeSubscriber = (profile: any, defaultTerm: any = null) => {
   const paymentTerms = {
-    getTerm: jest.fn(async (id: number) => {
-      if (!terms[id]) throw new Error('not found');
-      return terms[id];
-    }),
+    findTerm: jest.fn(async (id: number) => terms[id] || null),
     getDefaultTerm: jest.fn(async () => defaultTerm),
   };
   const profiles = {
@@ -68,7 +70,11 @@ describe('ObCustomersSubscriber.applyPaymentTerms', () => {
     await sub.applyPaymentTerms({
       customer: { id: 9 } as any,
       saleInvoiceDTO: dto,
-      oldSaleInvoice: { paymentTermId: 3, dueDate: '2026-02-01' } as any,
+      oldSaleInvoice: {
+        paymentTermId: 3,
+        invoiceDate: '2026-01-02',
+        dueDate: '2026-02-01',
+      } as any,
     });
     expect(dto.dueDate).toBe('2026-05-31');
   });
@@ -98,4 +104,80 @@ describe('ObCustomersSubscriber listeners', () => {
       expect(meta?.[0]?.options?.suppressErrors).toBe(false);
     },
   );
+});
+
+describe('ObCustomersSubscriber edits and fallbacks', () => {
+  const old = {
+    paymentTermId: 3,
+    invoiceDate: '2026-01-02',
+    dueDate: '2026-02-20',
+  } as any;
+
+  it('keeps the due date on an edit that changes neither date nor term', async () => {
+    const sub = makeSubscriber({ paymentTermId: 4 });
+    const dto: any = { invoiceDate: '2026-01-02' };
+    await sub.applyPaymentTerms({
+      customer: { id: 9 } as any,
+      saleInvoiceDTO: dto,
+      oldSaleInvoice: old,
+    });
+    expect(dto).toMatchObject({ dueDate: '2026-02-20', paymentTermId: 3 });
+  });
+
+  it('null clears the term on edit', async () => {
+    const sub = makeSubscriber(null);
+    const dto: any = { invoiceDate: '2026-01-02', paymentTermId: null };
+    await sub.applyPaymentTerms({
+      customer: { id: 9 } as any,
+      saleInvoiceDTO: dto,
+      oldSaleInvoice: old,
+    });
+    expect(dto).toMatchObject({ dueDate: '2026-02-20', paymentTermId: null });
+  });
+
+  it('rejects an inactive term on a new invoice', async () => {
+    const sub = makeSubscriber(null);
+    await expect(
+      sub.applyPaymentTerms({
+        customer: { id: 9 } as any,
+        saleInvoiceDTO: { invoiceDate: '2026-01-02', paymentTermId: 9 } as any,
+      }),
+    ).rejects.toMatchObject({ errorType: 'PAYMENT_TERM_INACTIVE' });
+  });
+
+  const unmigrated = () => {
+    const sub = makeSubscriber(null);
+    (sub as any).profiles.getProfileRow = jest.fn(async () => {
+      throw noTable();
+    });
+    (sub as any).profiles.assertNoSubCustomers = jest.fn(async () => {
+      throw noTable();
+    });
+    return sub;
+  };
+
+  it('without ob tables an invoice still saves the engine way', async () => {
+    const dto: any = { invoiceDate: '2026-01-02', paymentTermId: null };
+    await unmigrated().applyPaymentTerms({
+      customer: { id: 9 } as any,
+      saleInvoiceDTO: dto,
+    });
+    expect(dto.dueDate).toBe('2026-01-02');
+    expect('paymentTermId' in dto).toBe(false);
+  });
+
+  it('without ob tables a requested term is refused, not dropped', async () => {
+    await expect(
+      unmigrated().applyPaymentTerms({
+        customer: { id: 9 } as any,
+        saleInvoiceDTO: { invoiceDate: '2026-01-02', paymentTermId: 3 } as any,
+      }),
+    ).rejects.toMatchObject({ errorType: 'PAYMENT_TERMS_UNAVAILABLE' });
+  });
+
+  it('without ob tables deleting a customer is not blocked', async () => {
+    await expect(
+      unmigrated().preventDeletingParent({ customerId: 1 } as any),
+    ).resolves.toBeUndefined();
+  });
 });

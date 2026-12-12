@@ -55,6 +55,14 @@ export class PaymentTermsService {
     return term;
   }
 
+  /** The term or null (no error). */
+  public findTerm(id: number, trx?: Knex.Transaction) {
+    return this.termModel()
+      .query(trx)
+      .findById(id)
+      .then((t) => t || null);
+  }
+
   public getDefaultTerm(trx?: Knex.Transaction) {
     return this.termModel()
       .query(trx)
