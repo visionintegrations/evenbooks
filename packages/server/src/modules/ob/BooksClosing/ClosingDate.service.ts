@@ -1,0 +1,248 @@
+/**
+ * Evenbooks (A1): QuickBooks-style "Close the books". The closing date is the engine's
+ * transactions lock (module `all`); this service adds the warn/password mode, the
+ * password hash and the audit trail, and implements the override hook the engine's
+ * TransactionsLockingGuard consults.
+ */
+import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
+import { ClsService, CLS_REQ } from 'nestjs-cls';
+import { Knex } from 'knex';
+import * as bcrypt from 'bcrypt';
+import * as moment from 'moment';
+import { TENANCY_DB_CONNECTION } from '@/modules/Tenancy/TenancyDB/TenancyDB.constants';
+import { ServiceError } from '@/modules/Items/ServiceError';
+import { AuditLogService } from '@/modules/EE/AuditLogs/AuditLog.service';
+import { TransactionsLockingService } from '@/modules/TransactionsLocking/commands/CommandTransactionsLockingService';
+import { TransactionsLockingRepository } from '@/modules/TransactionsLocking/TransactionsLockingRepository';
+import { TransactionsLockingGroup } from '@/modules/TransactionsLocking/types/TransactionsLocking.types';
+import {
+  ClosingDateConfig,
+  ClosingDateMode,
+  ClosingDateOverrideHook,
+  decideClosingDateOverride,
+} from './ClosingDateOverride';
+
+export const CLOSING_DATE_TABLE = 'obClosingDate';
+export const CLOSING_DATE_AUDIT_SUBJECT = 'ClosingDate';
+
+const MESSAGES = {
+  CLOSING_DATE_WARNING:
+    'This transaction is dated on or before the closing date. Confirm to save it anyway.',
+  CLOSING_DATE_PASSWORD_REQUIRED:
+    'This transaction is dated on or before the closing date. Enter the closing date password to save it.',
+  CLOSING_DATE_PASSWORD_INVALID: 'The closing date password is incorrect.',
+};
+
+/** MySQL "table doesn't exist": tenants created before the A1 migration. */
+export const isMissingTable = (e: any) =>
+  e?.errno === 1146 || e?.code === 'ER_NO_SUCH_TABLE';
+
+export interface SetClosingDateInput {
+  closingDate: string;
+  mode: ClosingDateMode;
+  password?: string;
+}
+
+@Injectable()
+export class ClosingDateService implements ClosingDateOverrideHook {
+  private readonly logger = new Logger(ClosingDateService.name);
+
+  constructor(
+    private readonly cls: ClsService,
+    @Inject(TENANCY_DB_CONNECTION)
+    private readonly tenantKnex: () => Knex,
+    private readonly auditLog: AuditLogService,
+    private readonly lockingService: TransactionsLockingService,
+    private readonly lockingRepo: TransactionsLockingRepository,
+  ) {}
+
+  /** Reads the stored configuration; null when none (or table missing). */
+  public async getConfig(): Promise<ClosingDateConfig | null> {
+    try {
+      const row = await this.tenantKnex()(CLOSING_DATE_TABLE).first();
+      if (!row) return null;
+      return {
+        closingDate: row.closingDate
+          ? moment(row.closingDate).format('YYYY-MM-DD')
+          : null,
+        mode: row.mode,
+        passwordHash: row.passwordHash ?? null,
+      };
+    } catch (e) {
+      if (isMissingTable(e)) return null;
+      throw e;
+    }
+  }
+
+  public async getClosingDate() {
+    const config = await this.getConfig();
+    const lock = await this.lockingRepo.getTransactionsLocking(
+      TransactionsLockingGroup.All,
+    );
+    const enabled = !!(config?.closingDate && lock?.isEnabled);
+    return {
+      closingDate: enabled ? config.closingDate : null,
+      mode: config?.mode ?? 'warn',
+      hasPassword: !!config?.passwordHash,
+      isEnabled: enabled,
+    };
+  }
+
+  public async setClosingDate(input: SetClosingDateInput) {
+    if (!moment(input.closingDate, 'YYYY-MM-DD', true).isValid()) {
+      throw new ServiceError(
+        'CLOSING_DATE_INVALID',
+        'closing_date must be a YYYY-MM-DD date.',
+      );
+    }
+    if (!['warn', 'password'].includes(input.mode)) {
+      throw new ServiceError(
+        'CLOSING_DATE_MODE_INVALID',
+        'mode must be "warn" or "password".',
+      );
+    }
+    const existing = await this.getConfig();
+    let passwordHash = existing?.passwordHash ?? null;
+    if (input.password) {
+      if (input.password.length < 6) {
+        throw new ServiceError(
+          'CLOSING_DATE_PASSWORD_TOO_SHORT',
+          'The closing date password must be at least 6 characters.',
+        );
+      }
+      passwordHash = await bcrypt.hash(input.password, 10);
+    }
+    if (input.mode === 'password' && !passwordHash) {
+      throw new ServiceError(
+        'CLOSING_DATE_PASSWORD_REQUIRED_TO_SET',
+        'Set a closing date password to use password mode.',
+      );
+    }
+    const row = {
+      closingDate: input.closingDate,
+      mode: input.mode,
+      passwordHash,
+      updatedBy: this.cls.get<number>('userId') ?? null,
+      updatedAt: moment().format('YYYY-MM-DD HH:mm:ss'),
+    };
+    const knex = this.tenantKnex();
+    await knex.transaction(async (trx) => {
+      const current = await trx(CLOSING_DATE_TABLE).first('id');
+      if (current) {
+        await trx(CLOSING_DATE_TABLE).where('id', current.id).update(row);
+      } else {
+        await trx(CLOSING_DATE_TABLE).insert(row);
+      }
+    });
+    await this.lockingService.commandTransactionsLocking(
+      TransactionsLockingGroup.All,
+      {
+        module: TransactionsLockingGroup.All,
+        lockToDate: input.closingDate as any,
+        reason: 'Closing date',
+      } as any,
+    );
+    await this.auditLog.record({
+      action: 'closing_date_set',
+      subject: CLOSING_DATE_AUDIT_SUBJECT,
+      metadata: {
+        closingDate: input.closingDate,
+        previousClosingDate: existing?.closingDate ?? null,
+        mode: input.mode,
+        passwordChanged: !!input.password,
+      },
+    });
+    return this.getClosingDate();
+  }
+
+  public async clearClosingDate() {
+    const existing = await this.getConfig();
+    if (existing) {
+      await this.tenantKnex()(CLOSING_DATE_TABLE).update({
+        closingDate: null,
+        updatedBy: this.cls.get<number>('userId') ?? null,
+        updatedAt: moment().format('YYYY-MM-DD HH:mm:ss'),
+      });
+    }
+    await this.lockingService.cancelTransactionLocking(
+      TransactionsLockingGroup.All,
+      { reason: 'Closing date cleared' } as any,
+    );
+    await this.auditLog.record({
+      action: 'closing_date_cleared',
+      subject: CLOSING_DATE_AUDIT_SUBJECT,
+      metadata: { previousClosingDate: existing?.closingDate ?? null },
+    });
+    return this.getClosingDate();
+  }
+
+  /** Hook consulted by the engine's TransactionsLockingGuard. */
+  public async tryOverride({
+    transactionDate,
+    lockingGroup,
+  }: {
+    transactionDate: unknown;
+    lockingGroup: string;
+  }): Promise<boolean> {
+    let req: any;
+    try {
+      req = this.cls.get(CLS_REQ);
+    } catch {
+      req = null;
+    }
+    const config = await this.getConfig();
+    const decision = await decideClosingDateOverride(
+      config,
+      req?.headers,
+      (plain, hash) => bcrypt.compare(plain, hash),
+    );
+    if (decision.outcome === 'engine') return false;
+
+    const date = moment(transactionDate as any).format('YYYY-MM-DD');
+    const metadata = {
+      closingDate: config?.closingDate,
+      transactionDate: date,
+      lockingGroup,
+      method: req?.method,
+      route: req?.originalUrl ?? req?.url,
+    };
+    if (decision.outcome === 'allow') {
+      // One audit row per request, group and date (the guard may run several times).
+      const key = `${lockingGroup}:${date}`;
+      const seen: Set<string> =
+        this.cls.get('obClosingOverrides') ?? new Set<string>();
+      if (!seen.has(key)) {
+        seen.add(key);
+        this.cls.set('obClosingOverrides', seen);
+        // No trx: the override is logged even if the business change later rolls back.
+        await this.auditLog.record({
+          action: 'closing_date_override',
+          subject: CLOSING_DATE_AUDIT_SUBJECT,
+          metadata: { ...metadata, overrideMethod: decision.method },
+        });
+      }
+      return true;
+    }
+    if (decision.error === 'CLOSING_DATE_PASSWORD_INVALID') {
+      await this.auditLog
+        .record({
+          action: 'closing_date_override_failed',
+          subject: CLOSING_DATE_AUDIT_SUBJECT,
+          metadata,
+        })
+        .catch((e) => this.logger.error(e));
+    }
+    throw new ServiceError(
+      decision.error,
+      MESSAGES[decision.error],
+      {
+        closingDate: config?.closingDate,
+        mode: config?.mode,
+        transactionDate: date,
+      },
+      decision.error === 'CLOSING_DATE_PASSWORD_INVALID'
+        ? HttpStatus.FORBIDDEN
+        : HttpStatus.BAD_REQUEST,
+    );
+  }
+}

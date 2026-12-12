@@ -1,15 +1,23 @@
 import * as moment from 'moment';
 import { MomentInput } from 'moment';
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { TransactionsLockingGroup } from '../types/TransactionsLocking.types';
 import { TransactionsLockingRepository } from '../TransactionsLockingRepository';
 import { ERRORS } from '../constants';
 import { ServiceError } from '@/modules/Items/ServiceError';
+// Evenbooks (A1): closing-date password override hook.
+import {
+  CLOSING_DATE_OVERRIDE,
+  ClosingDateOverrideHook,
+} from '@/modules/ob/BooksClosing/ClosingDateOverride';
 
 @Injectable()
 export class TransactionsLockingGuard {
   constructor(
     private readonly transactionsLockingRepo: TransactionsLockingRepository,
+    @Optional()
+    @Inject(CLOSING_DATE_OVERRIDE)
+    private readonly closingDateOverride?: ClosingDateOverrideHook,
   ) {}
 
   /**
@@ -57,6 +65,15 @@ export class TransactionsLockingGuard {
     );
 
     if (isLocked) {
+      // Evenbooks (A1): the override hook may accept (and audit) or reject the write.
+      if (
+        await this.closingDateOverride?.tryOverride({
+          transactionDate,
+          lockingGroup,
+        })
+      ) {
+        return;
+      }
       await this.throwTransactionsLockError(lockingGroup);
     }
   };
