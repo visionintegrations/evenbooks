@@ -63,40 +63,64 @@ describe('ClosingDatePasswordLimiter (A1)', () => {
     expect(await limiter.isLocked('org1:7')).toBe(true);
   });
 
-  it('caps the in-memory fallback: sweeps expired entries, then evicts the oldest', async () => {
+  const lock = async (l: ClosingDatePasswordLimiter, k: string) => {
+    for (let i = 0; i < 5; i++) await l.recordFailure(k);
+  };
+  const keys = (l: any, org: string) => [...(l.memory.get(org)?.keys() ?? [])];
+
+  it('caps each org partition: sweeps expired entries, then evicts the oldest unlocked', async () => {
     let now = 0;
     const limiter = new ClosingDatePasswordLimiter(undefined, () => now);
-    (limiter as any).maxMemoryKeys = 3;
-    await limiter.recordFailure('a');
-    await limiter.recordFailure('b');
+    (limiter as any).maxKeysPerOrg = 3;
+    await limiter.recordFailure('o1:a');
+    await limiter.recordFailure('o1:b');
     now = 15 * 60 * 1000 + 1; // a and b expired
-    await limiter.recordFailure('c');
-    await limiter.recordFailure('d');
-    await limiter.recordFailure('e'); // full: sweep drops a and b
-    expect((limiter as any).memory.size).toBe(3);
-    await limiter.recordFailure('f'); // full, nothing expired: evict oldest (c)
-    expect((limiter as any).memory.size).toBe(3);
-    expect([...(limiter as any).memory.keys()]).toEqual(['d', 'e', 'f']);
+    await limiter.recordFailure('o1:c');
+    await limiter.recordFailure('o1:d');
+    await limiter.recordFailure('o1:e'); // full: sweep drops a and b
+    expect(keys(limiter, 'o1')).toEqual(['o1:c', 'o1:d', 'o1:e']);
+    await limiter.recordFailure('o1:f'); // nothing expired: evict oldest unlocked (c)
+    expect(keys(limiter, 'o1')).toEqual(['o1:d', 'o1:e', 'o1:f']);
   });
 
-  it('never evicts a locked entry; when full of locked entries a new key fails closed', async () => {
+  it('never evicts a locked entry; a partition full of locks fails closed only for that org', async () => {
     const limiter = new ClosingDatePasswordLimiter(undefined, () => 0);
-    (limiter as any).maxMemoryKeys = 3;
-    for (let i = 0; i < 5; i++) await limiter.recordFailure('locked1');
-    await limiter.recordFailure('open1');
-    for (let i = 0; i < 5; i++) await limiter.recordFailure('locked2');
-    await limiter.recordFailure('new1'); // evicts open1, not the older locked1
-    expect([...(limiter as any).memory.keys()]).toEqual([
-      'locked1',
-      'locked2',
-      'new1',
+    (limiter as any).maxKeysPerOrg = 3;
+    await lock(limiter, 'o1:locked1');
+    await limiter.recordFailure('o1:open1');
+    await lock(limiter, 'o1:locked2');
+    await limiter.recordFailure('o1:new1'); // evicts open1, not the older locked1
+    expect(keys(limiter, 'o1')).toEqual([
+      'o1:locked1',
+      'o1:locked2',
+      'o1:new1',
     ]);
-    for (let i = 0; i < 4; i++) await limiter.recordFailure('new1'); // now locked too
-    expect(await limiter.isLocked('locked1')).toBe(true);
-    expect(await limiter.isLocked('stranger')).toBe(true);
-    await limiter.recordFailure('stranger');
-    expect((limiter as any).memory.has('stranger')).toBe(false);
-    expect((limiter as any).memory.size).toBe(3);
+    await lock(limiter, 'o1:new1');
+    expect(await limiter.isLocked('o1:stranger')).toBe(true);
+    await limiter.recordFailure('o1:stranger');
+    expect(keys(limiter, 'o1')).not.toContain('o1:stranger');
+    // Another org is unaffected.
+    expect(await limiter.isLocked('o2:user')).toBe(false);
+    await limiter.recordFailure('o2:user');
+    expect(keys(limiter, 'o2')).toEqual(['o2:user']);
+  });
+
+  it('at the global guard, evicts the soonest-expiring entry of the largest org and never fails closed across orgs', async () => {
+    let now = 0;
+    const limiter = new ClosingDatePasswordLimiter(undefined, () => now);
+    (limiter as any).maxKeysPerOrg = 10;
+    (limiter as any).maxMemoryKeys = 4;
+    await lock(limiter, 'big:u1'); // t=0, soonest to expire
+    now = 1000;
+    await lock(limiter, 'big:u2');
+    await lock(limiter, 'big:u3');
+    await lock(limiter, 'small:u1');
+    now = 2000;
+    expect(await limiter.isLocked('other:u1')).toBe(false);
+    await limiter.recordFailure('other:u1');
+    expect(keys(limiter, 'big')).toEqual(['big:u2', 'big:u3']);
+    expect(keys(limiter, 'small')).toEqual(['small:u1']);
+    expect(keys(limiter, 'other')).toEqual(['other:u1']);
   });
 
   it('falls back to memory when redis errors', async () => {
