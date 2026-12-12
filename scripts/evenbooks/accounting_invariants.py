@@ -1005,15 +1005,22 @@ def a1_check_closing_date():
           f"net_income={b['net_income']}")
 
 
-def a1_check_audit_log(inv2_id):
-    st, r = a1_call("GET", "/audit-logs?page=1&page_size=200")
+def a1_audit_rows(subject):
+    st, r = a1_call("GET", f"/audit-logs?subject={subject}&page=1&page_size=100")
     rows = r.get("data") or r.get("audit_logs") or r.get("logs") or []
     if isinstance(rows, dict):
         rows = rows.get("data") or []
-    actions = {(x.get("action"), x.get("subject"), x.get("subject_id")) for x in rows}
-    check("A1: invoice void is in the audit log", ("voided", "SaleInvoice", inv2_id) in actions, f"status={st}")
+    return st, rows
+
+
+def a1_check_audit_log(inv2_id):
+    st, rows = a1_audit_rows("SaleInvoice")
+    actions = {(x.get("action"), x.get("subject_id")) for x in rows}
+    check("A1: invoice void is in the audit log", ("voided", inv2_id) in actions, f"status={st}")
+    st, rows = a1_audit_rows("ClosingDate")
     names = {x.get("action") for x in rows}
-    check("A1: closing-date override is in the audit log", "closing_date_override" in names, f"actions={sorted(n for n in names if n)}")
+    check("A1: closing-date override is in the audit log", "closing_date_override" in names,
+          f"status={st} actions={sorted(n for n in names if n)}")
     check("A1: failed override attempt is in the audit log", "closing_date_override_failed" in names)
     check("A1: closing date set/cleared are in the audit log", {"closing_date_set", "closing_date_cleared"} <= names)
 
