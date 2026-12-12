@@ -240,6 +240,114 @@ a3_detail_type_rules(auth)
 a3_subaccount_rollup(auth, d, q, bank["id"])
 # --- end A3 ---
 
+
+# --- A4 --- Customers: payment terms, sub-customers, tax exemption, credit limit ------------------------------
+# Runs after the base checks so the seed above keeps its hand-calculated totals.
+def a4_get(obj, key):
+    """Reads a response key in snake_case or camelCase, unwrapping a `data` envelope."""
+    if isinstance(obj, dict) and "data" in obj and isinstance(obj["data"], dict) and key not in obj:
+        obj = obj["data"]
+    camel = key.split("_")[0] + "".join(w.title() for w in key.split("_")[1:])
+    return obj.get(key, obj.get(camel)) if isinstance(obj, dict) else None
+
+
+def a4_expect_error(name, err_type, method, path, body=None):
+    try:
+        call(method, path, body, auth)
+        check(name, False, "request succeeded")
+    except RuntimeError as e:
+        check(name, err_type in str(e), str(e)[:160])
+
+
+def a4_add_days(day, n):
+    return time.strftime("%Y-%m-%d", time.gmtime(time.mktime(time.strptime(day, "%Y-%m-%d")) + n * 86400 + 43200))
+
+
+def a4_invoice(customer_id, rate, **extra):
+    body = {"customerId": customer_id, "invoiceDate": d, "delivered": True,
+            "entries": [{"index": 1, "itemId": item_id, "rate": rate, "quantity": 1}], **extra}
+    res = call("POST", "/sale-invoices", body, auth)
+    inv_id = res.get("id") or res.get("data", {}).get("id")
+    return call("GET", f"/sale-invoices/{inv_id}", auth=auth)
+
+
+def a4_due(invoice):
+    return str(a4_get(invoice, "due_date") or "")[:10]
+
+
+def a4_checks():
+    terms = call("GET", "/ob/payment-terms", auth=auth)
+    terms = terms if isinstance(terms, list) else terms.get("data", [])
+    by_term = {t["name"]: t["id"] for t in terms}
+    check("A4 terms list seeded", {"Due on receipt", "Net 15", "Net 30", "Net 60"} <= set(by_term), str(sorted(by_term)))
+
+    mk = lambda name: (lambda r: r.get("id") or r.get("data", {}).get("id"))(
+        call("POST", "/customers", {"customerType": "business", "displayName": name, "currencyCode": "USD"}, auth))
+    parent, job, other = mk("Harbor Events Group"), mk("Harbor Gala 2026"), mk("Lakeside Reunion")
+    call("PUT", f"/ob/customers/{parent}/profile", {"paymentTermId": by_term["Net 30"], "creditLimit": 1000}, auth)
+    prof = call("PUT", f"/ob/customers/{job}/profile", {"parentCustomerId": parent, "billWithParent": True}, auth)
+    check("A4 sub-customer saved", a4_get(prof, "parent_customer_id") == parent and a4_get(prof, "depth") == 1,
+          f"parent={a4_get(prof, 'parent_customer_id')} depth={a4_get(prof, 'depth')}")
+
+    # Terms drive the due date only when no due date is given.
+    inv = a4_invoice(parent, 500)
+    check("A4 customer Net 30 sets due date", a4_due(inv) == a4_add_days(d, 30), f"got {a4_due(inv)}")
+    check("A4 invoice records its term", a4_get(inv, "payment_term_id") == by_term["Net 30"],
+          str(a4_get(inv, "payment_term_id")))
+    inv = a4_invoice(parent, 10, paymentTermId=by_term["Net 15"])
+    check("A4 invoice term beats customer term", a4_due(inv) == a4_add_days(d, 15), f"got {a4_due(inv)}")
+    inv = a4_invoice(parent, 10, dueDate=a4_add_days(d, 3))
+    check("A4 explicit due date wins", a4_due(inv) == a4_add_days(d, 3), f"got {a4_due(inv)}")
+    inv = a4_invoice(other, 25)
+    check("A4 no terms: due on invoice date", a4_due(inv) == d, f"got {a4_due(inv)}")
+
+    # Credit limit warns (parent open 520 incl. job, limit 1000) but never blocks.
+    cc = call("GET", f"/ob/customers/{job}/credit-check?amount=900", auth=auth)
+    warn = a4_get(cc, "warnings") or []
+    check("A4 credit limit warns on ancestor", len(warn) == 1 and near(a4_get(warn[0], "over_by"), 420.0),
+          json.dumps(cc)[:200])
+    inv = a4_invoice(job, 900)
+    check("A4 over-limit invoice still posts", near(float(a4_get(inv, "total") or 0), 900.0), str(a4_get(inv, "total")))
+
+    # Roll-up reports: parent total = own + sub-customers; grand totals tie to the engine's flat reports.
+    roll = call("GET", f"/ob/reports/customer-balance-summary?asDate={d}", auth=auth)["data"]
+    pnode = next(n for n in roll["nodes"] if n["id"] == parent)
+    check("A4 parent roll-up = own + sub-customers",
+          near(pnode["total"], pnode["own"] + sum(c["total"] for c in pnode["children"]))
+          and near(pnode["total"], 1420.0) and pnode["children"][0]["id"] == job,
+          f"own={pnode['own']} total={pnode['total']}")
+    flat = call("GET", f"/reports/customer-balance-summary?asDate={d}", auth=auth)["data"]["total"]
+    flat_total = flat.get("total", flat).get("amount") if isinstance(flat.get("total", flat), dict) else None
+    check("A4 balance roll-up grand total == engine customer balance summary", near(roll["total"], flat_total),
+          f"rollup={roll['total']} engine={flat_total}")
+    aging = call("GET", f"/ob/reports/receivable-aging-summary?asDate={d}", auth=auth)["data"]
+    engine_aging = call("GET", f"/reports/receivable-aging-summary?asDate={d}", auth=auth)["data"]["total"]["total"]["amount"]
+    check("A4 aging roll-up total == engine A/R aging", near(aging["total"], engine_aging) and
+          near(sum(aging["buckets"]), engine_aging), f"rollup={aging['total']} engine={engine_aging}")
+
+    # Hierarchy and tax-exemption rules.
+    a4_expect_error("A4 cycle rejected", "PARENT_CUSTOMER_CYCLE", "PUT", f"/ob/customers/{parent}/profile",
+                    {"parentCustomerId": job})
+    lodge, annex = mk("Pine Lodge"), mk("Pine Lodge Annex")
+    call("PUT", f"/ob/customers/{annex}/profile", {"parentCustomerId": lodge}, auth)
+    a4_expect_error("A4 parent with sub-customers cannot be deleted", "CUSTOMER_HAS_SUB_CUSTOMERS", "DELETE",
+                    f"/customers/{lodge}")
+    a4_expect_error("A4 tax exempt needs a reason", "TAX_EXEMPT_REASON_REQUIRED", "PUT", f"/ob/customers/{other}/profile",
+                    {"taxExempt": True})
+    te = call("PUT", f"/ob/customers/{other}/profile", {"taxExempt": True, "taxExemptReason": "resale",
+                                                         "taxExemptionDetails": "RS-0001"}, auth)
+    check("A4 tax exemption saved", a4_get(te, "tax_exempt") is True and a4_get(te, "tax_exempt_reason") == "resale")
+    a4_expect_error("A4 used term cannot be deleted", "PAYMENT_TERM_IN_USE", "DELETE",
+                    f"/ob/payment-terms/{by_term['Net 30']}")
+
+    tb2 = call("GET", "/reports/trial-balance-sheet" + q, auth=auth)["data"]["total"]
+    check("A4 trial balance still balances", near(tb2["debit"], tb2["credit"]),
+          f"debit={tb2['debit']} credit={tb2['credit']}")
+
+
+a4_checks()
+# --- end A4 ---
+
 if os.environ.get("EVENBOOKS_SHOW_CREDENTIALS"):
     print("\ncredentials for UI login:", email, pw)
 passed = sum(ok for _, ok, _ in results)
