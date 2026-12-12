@@ -54,10 +54,22 @@ class CommandSaleInvoiceDto {
   @ApiProperty({ description: 'Invoice date', example: '2023-01-01' })
   invoiceDate: Date;
 
+  // Evenbooks (A4): optional; payment terms fill it when omitted.
+  @IsOptional()
   @IsDateString()
-  @IsNotEmpty()
-  @ApiProperty({ description: 'Due date', example: '2023-01-15' })
-  dueDate: Date;
+  @ApiProperty({
+    description: 'Due date (defaults from payment terms when omitted)',
+    example: '2023-01-15',
+    required: false,
+  })
+  dueDate?: Date;
+
+  // Evenbooks (A4): payment term used on this invoice.
+  @IsOptional()
+  @ToNumber()
+  @IsInt()
+  @ApiProperty({ description: 'Payment term ID', required: false, example: 3 })
+  paymentTermId?: number;
 
   @IsOptional()
   @IsString()

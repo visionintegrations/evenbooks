@@ -1,0 +1,287 @@
+/**
+ * Evenbooks A4: pure rules for payment terms, the sub-customer hierarchy, roll-up
+ * reports and credit-limit warnings. No I/O here, so every rule is unit-tested.
+ */
+import * as moment from 'moment';
+
+export enum ObCustomersError {
+  PAYMENT_TERM_NOT_FOUND = 'PAYMENT_TERM_NOT_FOUND',
+  PAYMENT_TERM_NAME_EXISTS = 'PAYMENT_TERM_NAME_EXISTS',
+  PAYMENT_TERM_IN_USE = 'PAYMENT_TERM_IN_USE',
+  PAYMENT_TERM_INVALID = 'PAYMENT_TERM_INVALID',
+  PARENT_CUSTOMER_NOT_FOUND = 'PARENT_CUSTOMER_NOT_FOUND',
+  PARENT_CUSTOMER_SELF = 'PARENT_CUSTOMER_SELF',
+  PARENT_CUSTOMER_CYCLE = 'PARENT_CUSTOMER_CYCLE',
+  SUB_CUSTOMER_DEPTH_EXCEEDED = 'SUB_CUSTOMER_DEPTH_EXCEEDED',
+  SUB_CUSTOMER_CURRENCY_MISMATCH = 'SUB_CUSTOMER_CURRENCY_MISMATCH',
+  TAX_EXEMPT_REASON_REQUIRED = 'TAX_EXEMPT_REASON_REQUIRED',
+  CUSTOMER_HAS_SUB_CUSTOMERS = 'CUSTOMER_HAS_SUB_CUSTOMERS',
+}
+
+/** QuickBooks allows four levels of sub-customers below a top-level customer. */
+export const MAX_SUB_CUSTOMER_DEPTH = 4;
+
+/** Tax-exempt reasons, mirroring the fixed list QuickBooks Online offers. */
+export const TAX_EXEMPT_REASONS = [
+  'federal_government',
+  'state_government',
+  'local_government',
+  'tribal_government',
+  'charitable_organization',
+  'religious_organization',
+  'educational_organization',
+  'hospital',
+  'resale',
+  'direct_pay_permit',
+  'multiple_points_of_use',
+  'direct_mail',
+  'agricultural_production',
+  'industrial_production',
+  'foreign_diplomat',
+  'other',
+] as const;
+
+export class ObRuleError extends Error {
+  constructor(
+    public readonly errorType: ObCustomersError,
+    message?: string,
+  ) {
+    super(errorType + (message ? `: ${message}` : ''));
+  }
+}
+
+export interface TermLike {
+  id?: number;
+  type: 'days' | 'day_of_month' | string;
+  dueDays?: number | null;
+  dayOfMonth?: number | null;
+  dueNextMonthWithinDays?: number | null;
+}
+
+const fmt = (m: moment.Moment) => m.format('YYYY-MM-DD');
+
+/**
+ * Due date a term gives for an invoice date (YYYY-MM-DD in, YYYY-MM-DD out).
+ * - days: invoice date + N days (0 = due on receipt).
+ * - day_of_month: day N of this month (clamped to month length); if the invoice date is
+ *   past it or fewer than `dueNextMonthWithinDays` days before it, day N of next month.
+ */
+export function computeTermDueDate(
+  term: TermLike,
+  invoiceDate: string,
+): string {
+  const date = moment.utc(invoiceDate, 'YYYY-MM-DD');
+  if (term.type === 'day_of_month') {
+    const day = term.dayOfMonth || 1;
+    const within = term.dueNextMonthWithinDays || 0;
+    const dayIn = (m: moment.Moment) =>
+      m.clone().date(Math.min(day, m.daysInMonth()));
+    let due = dayIn(date.clone().startOf('month'));
+    const daysUntil = due.diff(date, 'days');
+    if (daysUntil < 0 || daysUntil < within) {
+      due = dayIn(date.clone().startOf('month').add(1, 'month'));
+    }
+    return fmt(due);
+  }
+  return fmt(date.add(term.dueDays || 0, 'days'));
+}
+
+export interface ResolveDueDateInput {
+  invoiceDate: string;
+  dueDate?: string | null;
+  dtoTermId?: number | null;
+  oldTermId?: number | null;
+  customerTermId?: number | null;
+  defaultTermId?: number | null;
+  oldDueDate?: string | null;
+  findTerm: (id: number) => TermLike | null;
+}
+
+/**
+ * Resolves an invoice's due date and the term it records. An explicit due date wins
+ * (QuickBooks lets the user override it); otherwise the first term found in the order
+ * invoice term → stored invoice term → customer term → company default sets it.
+ */
+export function resolveInvoiceDueDate(input: ResolveDueDateInput): {
+  dueDate: string;
+  paymentTermId: number | null;
+} {
+  if (input.dtoTermId && !input.findTerm(input.dtoTermId)) {
+    throw new ObRuleError(ObCustomersError.PAYMENT_TERM_NOT_FOUND);
+  }
+  const candidates = [
+    input.dtoTermId,
+    input.oldTermId,
+    input.customerTermId,
+    input.defaultTermId,
+  ];
+  let termId: number | null = null;
+  let term: TermLike | null = null;
+  for (const id of candidates) {
+    const found = id ? input.findTerm(id) : null;
+    if (found) {
+      termId = id;
+      term = found;
+      break;
+    }
+  }
+  if (input.dueDate) {
+    return { dueDate: input.dueDate, paymentTermId: termId };
+  }
+  if (term) {
+    return {
+      dueDate: computeTermDueDate(term, input.invoiceDate),
+      paymentTermId: termId,
+    };
+  }
+  return {
+    dueDate: input.oldDueDate || input.invoiceDate,
+    paymentTermId: null,
+  };
+}
+
+/** Depth of a customer: 0 for top level. */
+function depthOf(id: number, parents: Map<number, number | null>): number {
+  let depth = 0;
+  let cur = parents.get(id);
+  const seen = new Set<number>();
+  while (cur && !seen.has(cur)) {
+    seen.add(cur);
+    depth += 1;
+    cur = parents.get(cur);
+  }
+  return depth;
+}
+
+/** Height of the sub-tree below a customer: 0 when it has no sub-customers. */
+function heightOf(id: number, parents: Map<number, number | null>): number {
+  let height = 0;
+  for (const [child, parent] of parents) {
+    if (parent === id && child !== id) {
+      height = Math.max(height, 1 + heightOf(child, parents));
+    }
+  }
+  return height;
+}
+
+/**
+ * Validates making `parentId` the parent of `customerId`.
+ * @param parents current customer → parent map (null for top level).
+ */
+export function validateParentAssignment(input: {
+  customerId: number;
+  parentId: number;
+  parents: Map<number, number | null>;
+  currency: (id: number) => string;
+}) {
+  const { customerId, parentId, parents } = input;
+  if (customerId === parentId) {
+    throw new ObRuleError(ObCustomersError.PARENT_CUSTOMER_SELF);
+  }
+  // The new parent must not sit below the customer.
+  let cur: number | null | undefined = parentId;
+  const seen = new Set<number>();
+  while (cur && !seen.has(cur)) {
+    if (cur === customerId) {
+      throw new ObRuleError(ObCustomersError.PARENT_CUSTOMER_CYCLE);
+    }
+    seen.add(cur);
+    cur = parents.get(cur);
+  }
+  const newDepth = depthOf(parentId, parents) + 1;
+  if (newDepth + heightOf(customerId, parents) > MAX_SUB_CUSTOMER_DEPTH) {
+    throw new ObRuleError(ObCustomersError.SUB_CUSTOMER_DEPTH_EXCEEDED);
+  }
+  if (input.currency(customerId) !== input.currency(parentId)) {
+    throw new ObRuleError(ObCustomersError.SUB_CUSTOMER_CURRENCY_MISMATCH);
+  }
+}
+
+export interface RollupCustomer {
+  id: number;
+  displayName: string;
+  parentId: number | null;
+}
+
+export interface RollupNode<T = number> {
+  id: number;
+  displayName: string;
+  parentId: number | null;
+  depth: number;
+  own: T;
+  total: T;
+  children: RollupNode<T>[];
+}
+
+const round = (n: number) => Math.round(n * 1000) / 1000;
+
+/**
+ * Nests customers under their parents. `total` = own + all sub-customers' totals.
+ * The grand total sums each customer's own amount once.
+ */
+export function buildRollupTree(
+  customers: RollupCustomer[],
+  ownAmount: (id: number) => number,
+  options: { noneZero?: boolean } = {},
+): { nodes: RollupNode[]; total: number } {
+  const ids = new Set(customers.map((c) => c.id));
+  const byParent = new Map<number | null, RollupCustomer[]>();
+  for (const c of customers) {
+    // A parent missing from the list (filtered out) makes the child top level.
+    const key = c.parentId && ids.has(c.parentId) ? c.parentId : null;
+    byParent.set(key, [...(byParent.get(key) || []), c]);
+  }
+  const build = (parentId: number | null, depth: number): RollupNode[] =>
+    (byParent.get(parentId) || [])
+      .map((c) => {
+        const children = depth < 32 ? build(c.id, depth + 1) : [];
+        const own = round(ownAmount(c.id) || 0);
+        const total = round(own + children.reduce((s, n) => s + n.total, 0));
+        return {
+          id: c.id,
+          displayName: c.displayName,
+          parentId: c.parentId,
+          depth,
+          own,
+          total,
+          children,
+        };
+      })
+      .filter((n) => !options.noneZero || n.total !== 0 || n.own !== 0);
+  const nodes = build(null, 0);
+  const total = round(nodes.reduce((s, n) => s + n.total, 0));
+  return { nodes, total };
+}
+
+export interface CreditChainEntry {
+  id: number;
+  displayName: string;
+  creditLimit: number | null;
+  /** Open balance including sub-customers. */
+  openBalance: number;
+}
+
+/**
+ * Credit-limit check for adding `amount` to the first customer in `chain` (the customer,
+ * then its ancestors). Returns warnings only: QuickBooks warns, it does not block.
+ */
+export function creditCheck(input: {
+  chain: CreditChainEntry[];
+  amount: number;
+}) {
+  const warnings = input.chain
+    .filter((c) => c.creditLimit !== null && c.creditLimit !== undefined)
+    .map((c) => {
+      const projected = round(c.openBalance + input.amount);
+      return {
+        customerId: c.id,
+        displayName: c.displayName,
+        creditLimit: c.creditLimit,
+        openBalance: round(c.openBalance),
+        projectedBalance: projected,
+        overBy: round(projected - (c.creditLimit as number)),
+      };
+    })
+    .filter((w) => w.overBy > 0);
+  return { blocked: false, warnings };
+}
