@@ -666,6 +666,173 @@ def a2_checks():
 a2_checks()
 # --- end A2 ---
 
+# --- A6 --- Platform: global search, external ids, upsert-by-external-id, Idempotency-Key -------------------
+def a6_call(method, path, body=None, headers=None):
+    """Like call(), plus extra headers. Returns (status, json)."""
+    h = {"content-type": "application/json", "accept": "application/json",
+         "authorization": f"Bearer {auth['token']}", "organization-id": str(auth["org"]), **(headers or {})}
+    req = urllib.request.Request(API + path, method=method, headers=h,
+                                 data=json.dumps(body).encode() if body is not None else None)
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            txt = r.read().decode()
+            return r.status, (json.loads(txt) if txt else {})
+    except urllib.error.HTTPError as e:
+        txt = e.read().decode()
+        try:
+            return e.code, json.loads(txt)
+        except ValueError:
+            return e.code, {"raw": txt[:300]}
+
+
+def a6_list(resp, *keys):
+    for k in keys:
+        if isinstance(resp, dict) and isinstance(resp.get(k), list):
+            return resp[k]
+    return resp if isinstance(resp, list) else []
+
+
+def a6_count_customers(name):
+    res = call("GET", "/customers?page_size=500", auth=auth)
+    return sum(1 for c in a6_list(res, "customers", "data") if a4_get(c, "display_name") == name)
+
+
+def a6_ar():
+    res = call("GET", f"/reports/receivable-aging-summary?asDate={d}", auth=auth)
+    return res["data"]["total"]["total"]["amount"]
+
+
+def a6_search(qs):
+    st, res = a6_call("GET", "/search?" + qs)
+    return st, res, res.get("results", []) if isinstance(res, dict) else []
+
+
+def a6_checks():
+    from urllib.parse import quote
+    tag = secrets.token_hex(3)
+
+    # Search
+    st, res, hits = a6_search("q=INV-1001")
+    top = hits[0] if hits else {}
+    check("A6 search finds invoice by number (top hit)", st == 200 and top.get("type") == "invoice"
+          and top.get("id") == inv1_id and top.get("matched_on") == "number", str(top)[:160])
+    st, res, hits = a6_search("q=" + quote("$1,800.00") + "&types=invoice")
+    check("A6 search finds invoice by amount", any(h.get("id") == inv1_id for h in hits), f"{len(hits)} hits")
+    st, res, hits = a6_search("q=smith&types=customer,vendor")
+    check("A6 search finds customer by name", any(h.get("type") == "customer" and h.get("id") == cust_id
+                                                    for h in hits), str(hits)[:160])
+    check("A6 search honours types filter", all(h.get("type") in ("customer", "vendor") for h in hits))
+    st, res, hits = a6_search("q=Tent&types=bill")
+    check("A6 search finds bill by vendor name", any(h.get("type") == "bill" for h in hits), str(hits)[:160])
+    st, res, hits = a6_search("q=%25")
+    check("A6 search treats LIKE wildcards literally", st == 200 and not hits, f"{len(hits)} hits")
+    st, res, _ = a6_search("q=x&types=widget")
+    check("A6 search rejects unknown type", st == 400 and "SEARCH_TYPE_UNKNOWN" in json.dumps(res), str(res)[:160])
+    st, res, _ = a6_search("q=%20%20")
+    check("A6 search rejects empty query", st == 400, str(res)[:160])
+
+    # Upsert customer twice -> one record, second call edits it
+    name = f"Harbor Lights {tag}"
+    key = f"source=shop&external_id=C-{tag}"
+    st1, c1 = a6_call("PUT", f"/integrations/customers/upsert?{key}",
+                      {"customerType": "business", "displayName": name, "currencyCode": "USD"})
+    st2, c2 = a6_call("PUT", f"/integrations/customers/upsert?{key}",
+                      {"customerType": "business", "displayName": name, "currencyCode": "USD",
+                       "companyName": "Harbor Lights Events"})
+    up_cust = c1.get("id")
+    check("A6 customer upsert creates then edits the same record",
+          st1 == 200 and st2 == 200 and c1.get("created") is True and c2.get("created") is False
+          and c2.get("id") == up_cust, f"{st1} {c1} / {st2} {c2}"[:200])
+    check("A6 customer upsert twice yields one customer", a6_count_customers(name) == 1)
+    got = call("GET", f"/customers/{up_cust}", auth=auth)
+    check("A6 customer upsert applied the edit", a4_get(got, "company_name") == "Harbor Lights Events",
+          str(a4_get(got, "company_name")))
+
+    # Lookup / list / set / taken / delete
+    st, lk = a6_call("GET", f"/integrations/external-ids/lookup?entity_type=customer&{key}")
+    check("A6 external id lookup returns the record", st == 200 and lk.get("entity_id") == up_cust, str(lk)[:160])
+    st, lk = a6_call("GET", "/integrations/external-ids/lookup?entity_type=customer&source=shop&external_id=nope")
+    check("A6 unknown external id is 404", st == 404 and "EXTERNAL_ID_NOT_FOUND" in json.dumps(lk), str(lk)[:120])
+    st, sv = a6_call("PUT", "/integrations/external-ids", {"entity_type": "vendor", "entity_id": vend_id,
+                                                           "source": "erp", "external_id": f"V-{tag}"})
+    st2, sv2 = a6_call("PUT", "/integrations/external-ids", {"entity_type": "vendor", "entity_id": vend_id,
+                                                             "source": "erp", "external_id": f"V-{tag}"})
+    check("A6 set external id is idempotent", st == 200 and st2 == 200 and sv.get("id") == sv2.get("id"),
+          f"{sv} {sv2}"[:160])
+    st, taken = a6_call("PUT", "/integrations/external-ids", {"entity_type": "customer", "entity_id": cust_id,
+                                                              "source": "shop", "external_id": f"C-{tag}"})
+    check("A6 external id cannot link two records", st == 400 and "EXTERNAL_ID_TAKEN" in json.dumps(taken),
+          str(taken)[:160])
+    st, nf = a6_call("PUT", "/integrations/external-ids", {"entity_type": "vendor", "entity_id": 999999,
+                                                           "source": "erp", "external_id": "x"})
+    check("A6 set external id on a missing record is 404", st == 404, str(nf)[:120])
+    st, lst = a6_call("GET", f"/integrations/external-ids?entity_type=vendor&entity_id={vend_id}")
+    check("A6 list external ids of a record", st == 200 and len(a6_list(lst, "data")) == 1, str(lst)[:160])
+    st, _ = a6_call("DELETE", f"/integrations/external-ids/{sv.get('id')}")
+    st2, _ = a6_call("GET", f"/integrations/external-ids/lookup?entity_type=vendor&source=erp&external_id=V-{tag}")
+    check("A6 delete external id link", st == 200 and st2 == 404, f"{st} {st2}")
+
+    # Upsert invoice twice: GL reflects only the edit; Idempotency-Key replay posts nothing
+    ar0 = a6_ar()
+    inv_key = f"source=shop&external_id=INV-{tag}"
+    body = {"customerId": up_cust, "invoiceDate": d, "dueDate": d, "delivered": True, "invoiceNo": f"SHOP-{tag}",
+            "entries": [{"index": 1, "itemId": item_id, "rate": 100, "quantity": 1}]}
+    idem = {"Idempotency-Key": f"a6-inv-{tag}"}
+    st1, i1 = a6_call("PUT", f"/integrations/invoices/upsert?{inv_key}", body, idem)
+    st1b, i1b = a6_call("PUT", f"/integrations/invoices/upsert?{inv_key}", body, idem)
+    ar1 = a6_ar()
+    check("A6 invoice upsert replay with Idempotency-Key returns the stored response",
+          st1 == 200 and st1b == 200 and i1 == i1b and i1.get("created") is True, f"{i1} / {i1b}"[:200])
+    check("A6 idempotent replay does not double-post", near(ar1 - ar0, 100), f"A/R delta {ar1 - ar0}")
+    body2 = {**body, "entries": [{"index": 1, "itemId": item_id, "rate": 100, "quantity": 2}]}
+    st2, i2 = a6_call("PUT", f"/integrations/invoices/upsert?{inv_key}", body2)
+    ar2 = a6_ar()
+    inv = call("GET", f"/sale-invoices/{i1.get('id')}", auth=auth)
+    check("A6 invoice upsert edits the same invoice", st2 == 200 and i2.get("id") == i1.get("id")
+          and i2.get("created") is False and near(float(a4_get(inv, "total") or 0), 200), f"{i2} total={a4_get(inv, 'total')}"[:200])
+    check("A6 invoice upsert twice: A/R moves by the final total only", near(ar2 - ar0, 200), f"A/R delta {ar2 - ar0}")
+    st, conflict = a6_call("PUT", f"/integrations/invoices/upsert?{inv_key}", body2, idem)
+    check("A6 Idempotency-Key reused with a different body is 409", st == 409, str(conflict)[:120])
+
+    # Idempotency-Key on engine create routes
+    cname = f"Idem Co {tag}"
+    ik = {"Idempotency-Key": f"a6-cust-{tag}"}
+    cb = {"customerType": "business", "displayName": cname, "currencyCode": "USD"}
+    s1, r1 = a6_call("POST", "/customers", cb, ik)
+    s2, r2 = a6_call("POST", "/customers", cb, ik)
+    check("A6 POST /customers honours Idempotency-Key", s1 == s2 and r1.get("id") == r2.get("id")
+          and a6_count_customers(cname) == 1, f"{s1} {s2} {r1.get('id')} {r2.get('id')}")
+    s3, _ = a6_call("POST", "/customers", {**cb, "displayName": cname + " 2"}, ik)
+    check("A6 POST /customers key reuse with new body is 409", s3 == 409, str(s3))
+    for path, body in (("/vendors", {"displayName": f"Idem Vendor {tag}", "currencyCode": "USD"}),
+                       ("/items", {"name": f"Idem Item {tag}", "type": "service", "sellable": True,
+                                   "sellPrice": 10, "sellAccountId": acct("Sales of Product Income")}),
+                       ("/sale-estimates", {"customerId": cust_id, "estimateDate": d, "expirationDate": d,
+                                            "entries": [{"index": 1, "itemId": item_id, "rate": 5, "quantity": 1}]})):
+        k = {"Idempotency-Key": f"a6{path.replace('/', '-')}-{tag}"}
+        s1, r1 = a6_call("POST", path, body, k)
+        s2, r2 = a6_call("POST", path, body, k)
+        rid = lambda r: r.get("id") or (r.get("data") or {}).get("id")
+        check(f"A6 POST {path} honours Idempotency-Key", s1 in (200, 201) and s1 == s2 and rid(r1) == rid(r2),
+              f"{s1} {s2} {rid(r1)} {rid(r2)}")
+
+    # Deleting a record removes its external ids
+    st, it = a6_call("PUT", f"/integrations/items/upsert?source=shop&external_id=I-{tag}",
+                     {"name": f"Upsert Item {tag}", "type": "service", "sellable": True, "sellPrice": 12,
+                      "sellAccountId": acct("Sales of Product Income")})
+    a6_call("DELETE", f"/items/{it.get('id')}")
+    st2, _ = a6_call("GET", f"/integrations/external-ids/lookup?entity_type=item&source=shop&external_id=I-{tag}")
+    check("A6 deleted record loses its external id", st == 200 and it.get("created") is True and st2 == 404,
+          f"{st} {it} {st2}"[:160])
+
+    tb3 = call("GET", "/reports/trial-balance-sheet" + q, auth=auth)["data"]["total"]
+    check("A6 trial balance still balances", near(tb3["debit"], tb3["credit"]),
+          f"debit={tb3['debit']} credit={tb3['credit']}")
+
+
+a6_checks()
+# --- end A6 ---
+
 if os.environ.get("EVENBOOKS_SHOW_CREDENTIALS"):
     print("\ncredentials for UI login:", email, pw)
 passed = sum(ok for _, ok, _ in results)
