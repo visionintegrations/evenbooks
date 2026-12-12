@@ -1,0 +1,98 @@
+/**
+ * "+ New" menu (spec section 2.1 / 2.3): classic four-column layout and order.
+ * `compact` = shown in the "Show less" view. `available: false` = the engine does not support it yet; such
+ * items are hidden unless planned features are shown (VITE_SHOW_PLANNED, on for Phase 1 mockups).
+ */
+export interface NewMenuItem {
+  label: string;
+  to: string;
+  compact?: boolean;
+  available: boolean;
+  shortcut?: string; // registry id
+}
+
+export interface NewMenuColumn {
+  heading: 'Customers' | 'Vendors' | 'Employees' | 'Other';
+  items: NewMenuItem[];
+}
+
+const n = (
+  label: string,
+  slug: string,
+  available: boolean,
+  extra: Partial<NewMenuItem> = {},
+): NewMenuItem => ({
+  label,
+  to: `/new/${slug}`,
+  available,
+  ...extra,
+});
+
+export const NEW_MENU: NewMenuColumn[] = [
+  {
+    heading: 'Customers',
+    items: [
+      n('Invoice', 'invoice', true, { to: '/invoices/new', compact: true, shortcut: 'new-invoice' }),
+      n('Receive payment', 'receive-payment', true, { compact: true, shortcut: 'receive-payment' }),
+      n('Statement', 'statement', false),
+      n('Estimate', 'estimate', true, { compact: true, shortcut: 'new-estimate' }),
+      n('Credit memo', 'credit-memo', true),
+      n('Sales receipt', 'sales-receipt', true, { compact: true }),
+      n('Refund receipt', 'refund-receipt', true),
+      n('Delayed credit', 'delayed-credit', false),
+      n('Delayed charge', 'delayed-charge', false),
+      n('Add customer', 'customer', true),
+    ],
+  },
+  {
+    heading: 'Vendors',
+    items: [
+      n('Expense', 'expense', true, { compact: true, shortcut: 'new-expense' }),
+      n('Check', 'check', true, { compact: true, shortcut: 'new-check' }),
+      n('Bill', 'bill', true, { compact: true }),
+      n('Pay bills', 'pay-bills', true),
+      n('Purchase order', 'purchase-order', false),
+      n('Vendor credit', 'vendor-credit', true),
+      n('Credit card credit', 'credit-card-credit', false),
+      n('Print checks', 'print-checks', false),
+      n('Add vendor', 'vendor', true),
+    ],
+  },
+  {
+    heading: 'Employees',
+    items: [
+      n('Single time activity', 'time-activity', false, { compact: true }),
+      n('Weekly timesheet', 'weekly-timesheet', false),
+      n('Add contractor', 'contractor', false),
+    ],
+  },
+  {
+    heading: 'Other',
+    items: [
+      n('Bank deposit', 'bank-deposit', false, { compact: true }),
+      n('Transfer', 'transfer', true, { compact: true }),
+      n('Journal entry', 'journal-entry', true, { compact: true }),
+      n('Inventory qty adjustment', 'inventory-adjustment', true),
+      n('Pay down credit card', 'pay-down-credit-card', false),
+      n('Add product/service', 'product', true),
+    ],
+  },
+];
+
+export const SHOW_PLANNED: boolean = (import.meta.env.VITE_SHOW_PLANNED ?? 'true') !== 'false';
+
+/** Items visible for a given view: compact/full × planned on/off × search text. Pure, for tests. */
+export function visibleNewMenu(
+  columns: NewMenuColumn[],
+  opts: { full: boolean; showPlanned: boolean; search: string },
+): NewMenuColumn[] {
+  const s = opts.search.trim().toLowerCase();
+  return columns.map((col) => ({
+    heading: col.heading,
+    items: col.items.filter((i) => {
+      if (!i.available && !opts.showPlanned) return false;
+      if (s) return i.label.toLowerCase().includes(s);
+      return opts.full || i.compact;
+    }),
+  }));
+}
