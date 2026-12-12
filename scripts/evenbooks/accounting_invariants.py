@@ -1013,12 +1013,18 @@ def a1_audit_rows(subject):
     return st, rows
 
 
+def a1_action(row):
+    """The API returns the translated label (e.g. "Closing date set"); map it back to the key."""
+    a = (row.get("action") or "").replace("audit_log.action.", "")
+    return a.strip().lower().replace(" ", "_")
+
+
 def a1_check_audit_log(inv2_id):
     st, rows = a1_audit_rows("SaleInvoice")
-    actions = {(x.get("action"), x.get("subject_id")) for x in rows}
+    actions = {(a1_action(x), x.get("subject_id")) for x in rows}
     check("A1: invoice void is in the audit log", ("voided", inv2_id) in actions, f"status={st}")
     st, rows = a1_audit_rows("ClosingDate")
-    names = {x.get("action") for x in rows}
+    names = {a1_action(x) for x in rows}
     check("A1: closing-date override is in the audit log", "closing_date_override" in names,
           f"status={st} actions={sorted(n for n in names if n)}")
     check("A1: failed override attempt is in the audit log", "closing_date_override_failed" in names)
