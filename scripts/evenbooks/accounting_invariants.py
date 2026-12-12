@@ -892,6 +892,138 @@ def a6_checks():
 a6_checks()
 # --- end A6 ---
 
+
+# --- A1 --- Void and reversal, closing date with password override (docs/evenbooks/design/a1-void-and-closing-date.md)
+def a1_call(method, path, body=None, headers=None):
+    """Like call(), with extra headers, returning (status, json) instead of raising on 4xx."""
+    h = {"content-type": "application/json", "accept": "application/json",
+         "authorization": f"Bearer {auth['token']}", "organization-id": str(auth["org"])}
+    h.update(headers or {})
+    req = urllib.request.Request(API + path, method=method, headers=h,
+                                 data=json.dumps(body).encode() if body is not None else None)
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            txt = r.read().decode()
+            return r.status, (json.loads(txt) if txt else {})
+    except urllib.error.HTTPError as e:
+        txt = e.read().decode()
+        try:
+            return e.code, json.loads(txt)
+        except ValueError:
+            return e.code, {"raw": txt[:600]}
+
+
+def a1_error_type(resp):
+    errs = resp.get("errors") or []
+    return errs[0].get("type") if errs else None
+
+
+def a1_books(tag):
+    """Re-reads the core tie-out figures after an A1 action."""
+    tb = save(f"a1_{tag}_trial_balance", call("GET", "/reports/trial-balance-sheet" + q, auth=auth))["data"]["total"]
+    ar = call("GET", f"/reports/receivable-aging-summary?asDate={d}", auth=auth)["data"]["total"]["total"]["amount"]
+    pl = call("GET", "/reports/profit-loss-sheet" + q, auth=auth)["data"]
+    bs = call("GET", "/reports/balance-sheet" + q, auth=auth)["data"]
+    return {"tb_ok": near(tb["debit"], tb["credit"]), "ar": ar, "income": row_total(pl, "INCOME"),
+            "net_income": row_total(pl, "NET_INCOME"), "assets": row_total(bs, "ASSETS"),
+            "le": row_total(bs, "LIABILITY_EQUITY")}
+
+
+def a1_check_void_invoice():
+    inv2_id = inv2.get("id") or inv2.get("data", {}).get("id")
+    st, r = a1_call("DELETE", f"/sale-invoices/{inv2_id}")
+    check("A1: deleting a posted invoice is refused", st == 400 and a1_error_type(r) == "POSTED_DOCUMENT_CANNOT_BE_DELETED",
+          f"status={st} type={a1_error_type(r)}")
+    st, r = a1_call("POST", f"/sale-invoices/{inv2_id}/void", {"reason": "Entered twice"})
+    check("A1: void posted invoice", st == 200 and r.get("data", {}).get("reversed_entries", 0) >= 2,
+          f"status={st} body={str(r)[:200]}")
+    b = a1_books("void_invoice")
+    # INV-1002 = 3 x 45.10 = 135.30 leaves income, A/R and assets; equity drops by the same amount.
+    check("A1: after invoice void, trial balance balances", b["tb_ok"])
+    check("A1: after invoice void, income drops by 135.30", near(b["income"], 1935.30 - 135.30), f"got {b['income']}")
+    check("A1: after invoice void, A/R drops by 135.30", near(b["ar"], 935.30 - 135.30), f"got {b['ar']}")
+    check("A1: after invoice void, assets == L+E", near(b["assets"], b["le"]) and near(b["assets"], 1601.97 - 135.30),
+          f"assets={b['assets']} L+E={b['le']}")
+    inv = call("GET", f"/sale-invoices/{inv2_id}", auth=auth)
+    inv = inv.get("data", inv)
+    total = inv.get("total") if inv.get("total") is not None else inv.get("balance")
+    check("A1: voided invoice is kept with zero amount", inv.get("id") == inv2_id and near(float(total or 0), 0),
+          f"total={total}")
+    st, r = a1_call("GET", f"/sale-invoices/{inv2_id}/void")
+    check("A1: void record readable", st == 200 and r.get("data", {}).get("document_type") == "SaleInvoice", f"status={st}")
+    st, r = a1_call("POST", f"/sale-invoices/{inv2_id}/void", {})
+    check("A1: voiding twice is refused", st == 400 and a1_error_type(r) == "DOCUMENT_ALREADY_VOIDED", f"type={a1_error_type(r)}")
+    st, r = a1_call("PUT", f"/sale-invoices/{inv2_id}", {"customerId": cust_id})
+    check("A1: editing a voided invoice is refused", st == 400 and a1_error_type(r) == "DOCUMENT_VOIDED",
+          f"status={st} type={a1_error_type(r)}")
+    return inv2_id
+
+
+def a1_check_void_payment():
+    payments = call("GET", "/payments-received", auth=auth)
+    rows = payments.get("payment_receives") or payments.get("data") or []
+    pr = next(p for p in rows if p.get("payment_receive_no") == "PR-1")
+    st, r = a1_call("POST", f"/payments-received/{pr['id']}/void", {"reason": "Bounced"})
+    check("A1: void payment received", st == 200, f"status={st} body={str(r)[:200]}")
+    b = a1_books("void_payment")
+    # The payment unapplies: INV-1001 (1,800) is fully open again; the bank loses the 1,000.
+    check("A1: after payment void, A/R reopens to 1,800", near(b["ar"], 1800.00), f"got {b['ar']}")
+    check("A1: after payment void, income unchanged", near(b["income"], 1800.00), f"got {b['income']}")
+    check("A1: after payment void, assets == L+E", b["tb_ok"] and near(b["assets"], b["le"]),
+          f"assets={b['assets']} L+E={b['le']}")
+    inv = call("GET", f"/sale-invoices/{inv1_id}", auth=auth)
+    inv = inv.get("data", inv)
+    check("A1: invoice payment amount back to 0", near(float(inv.get("payment_amount") or 0), 0),
+          f"payment_amount={inv.get('payment_amount')}")
+
+
+def a1_check_closing_date():
+    pw = "Close-" + secrets.token_urlsafe(8)
+    st, r = a1_call("PUT", "/closing-date", {"closing_date": d, "mode": "password", "password": pw})
+    check("A1: set closing date (password mode)", st == 200 and r.get("data", {}).get("closing_date") == d,
+          f"status={st} body={str(r)[:200]}")
+    exp = {"referenceNo": "EXP-LOCK", "paymentDate": d, "paymentAccountId": bank["id"], "publish": True,
+           "categories": [{"index": 1, "expenseAccountId": acct("Rent"), "amount": 10}]}
+    st, r = a1_call("POST", "/expenses", exp)
+    check("A1: write in closed period needs the password", st == 400 and a1_error_type(r) == "CLOSING_DATE_PASSWORD_REQUIRED",
+          f"status={st} type={a1_error_type(r)}")
+    st, r = a1_call("POST", "/expenses", exp, {"x-closing-date-password": "wrong-password"})
+    check("A1: wrong closing date password is refused", st == 403 and a1_error_type(r) == "CLOSING_DATE_PASSWORD_INVALID",
+          f"status={st} type={a1_error_type(r)}")
+    st, r = a1_call("POST", "/expenses", exp, {"x-closing-date-password": pw})
+    exp_id = r.get("id") or r.get("data", {}).get("id")
+    check("A1: write in closed period succeeds with the password", st in (200, 201) and exp_id, f"status={st}")
+    st, r = a1_call("POST", f"/expenses/{exp_id}/void", {})
+    check("A1: void in closed period needs the password", st == 400 and a1_error_type(r) == "CLOSING_DATE_PASSWORD_REQUIRED",
+          f"status={st} type={a1_error_type(r)}")
+    st, r = a1_call("POST", f"/expenses/{exp_id}/void", {}, {"x-closing-date-password": pw})
+    check("A1: void in closed period succeeds with the password", st == 200, f"status={st} body={str(r)[:200]}")
+    st, r = a1_call("DELETE", "/closing-date")
+    check("A1: clear closing date", st == 200 and r.get("data", {}).get("closing_date") is None, f"status={st}")
+    b = a1_books("closing")
+    check("A1: voided backdated expense leaves the books unchanged", b["tb_ok"] and near(b["net_income"], 1800.00 - 312.50 - 333.33),
+          f"net_income={b['net_income']}")
+
+
+def a1_check_audit_log(inv2_id):
+    st, r = a1_call("GET", "/audit-logs?page=1&page_size=200")
+    rows = r.get("data") or r.get("audit_logs") or r.get("logs") or []
+    if isinstance(rows, dict):
+        rows = rows.get("data") or []
+    actions = {(x.get("action"), x.get("subject"), x.get("subject_id")) for x in rows}
+    check("A1: invoice void is in the audit log", ("voided", "SaleInvoice", inv2_id) in actions, f"status={st}")
+    names = {x.get("action") for x in rows}
+    check("A1: closing-date override is in the audit log", "closing_date_override" in names, f"actions={sorted(n for n in names if n)}")
+    check("A1: failed override attempt is in the audit log", "closing_date_override_failed" in names)
+    check("A1: closing date set/cleared are in the audit log", {"closing_date_set", "closing_date_cleared"} <= names)
+
+
+a1_inv2_id = a1_check_void_invoice()
+a1_check_void_payment()
+a1_check_closing_date()
+a1_check_audit_log(a1_inv2_id)
+# --- end A1 ---
+
 if os.environ.get("EVENBOOKS_SHOW_CREDENTIALS"):
     print("\ncredentials for UI login:", email, pw)
 passed = sum(ok for _, ok, _ in results)
