@@ -143,6 +143,10 @@ returns to its pre-payment value).
   had no permission check. An `ob` interceptor keyed on the route now requires Preferences/Mutate and audit-logs each
   change (`transactions_locking_*`) and each denial. If one of them moves the `all` lock date away from the stored
   closing date, the override stops applying until `/closing-date` is set again.
+- The override checks Preferences/Mutate before it looks at any password, and a user without it gets the same
+  `CLOSING_DATE_OVERRIDE_FORBIDDEN` whatever was sent, so the error is not a password oracle. Wrong passwords are
+  limited per tenant and user: 5 failures in 15 minutes return `CLOSING_DATE_PASSWORD_LOCKED` (429) until the window
+  expires (Redis, with an in-memory fallback). Failures, lockouts and denials are audit-logged.
 - Setting or clearing the closing date writes the `ob_closing_date` row and the engine's lock settings in one
   database transaction.
 - Void-vs-edit race: an `ob` subscriber on each engine `onEditing` event locks the document row (FOR UPDATE, the same

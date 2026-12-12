@@ -11,6 +11,7 @@ import { TransactionsLockingRepository } from '@/modules/TransactionsLocking/Tra
 import { AuthorizationGuard } from '@/modules/Roles/Authorization.guard';
 import { PermissionGuard } from '@/modules/Roles/Permission.guard';
 import { ClosingDateService } from './ClosingDate.service';
+import { ClosingDatePasswordLimiter } from './ClosingDatePasswordLimiter';
 import { ClosingDateController } from './ClosingDate.controller';
 import { CLOSING_DATE_OVERRIDE } from './ClosingDateOverride';
 
@@ -20,6 +21,7 @@ import { CLOSING_DATE_OVERRIDE } from './ClosingDateOverride';
   controllers: [ClosingDateController],
   providers: [
     ClosingDateService,
+    ClosingDatePasswordLimiter,
     { provide: CLOSING_DATE_OVERRIDE, useExisting: ClosingDateService },
     {
       provide: APP_INTERCEPTOR,

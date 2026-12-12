@@ -9,6 +9,7 @@ function build(opts: {
   canMutatePreferences?: boolean;
   lockToDate?: string;
   abilityOnRequest?: boolean;
+  lockedOut?: boolean;
 }) {
   const passwordHash = bcrypt.hashSync('s3cret-pw', 4);
   const row = {
@@ -46,6 +47,13 @@ function build(opts: {
   const authorizationGuard = {
     getAbilityForUser: jest.fn().mockResolvedValue(ability),
   };
+  const limiter = {
+    isLocked: jest.fn().mockResolvedValue(!!opts.lockedOut),
+    recordFailure: jest.fn().mockResolvedValue(undefined),
+    reset: jest.fn().mockResolvedValue(undefined),
+  };
+  store.set('organizationId', 'org1');
+  store.set('userId', 7);
   const service = new ClosingDateService(
     cls,
     () => knex,
@@ -53,8 +61,9 @@ function build(opts: {
     (async () => ({})) as any,
     lockingRepo as any,
     authorizationGuard as any,
+    limiter as any,
   );
-  return { service, auditLog, authorizationGuard };
+  return { service, auditLog, authorizationGuard, limiter };
 }
 
 const actions = (auditLog: { record: jest.Mock }) =>
@@ -125,6 +134,69 @@ describe('ClosingDateService.tryOverride (A1)', () => {
   });
 });
 
+describe('ClosingDateService.tryOverride password hardening (A1)', () => {
+  const args = { transactionDate: '2026-03-10', lockingGroup: 'all' };
+
+  it('gives a user without permission the same error for a right and a wrong password, without checking it', async () => {
+    const compare = jest.spyOn(bcrypt, 'compare');
+    compare.mockClear();
+    const errs = [];
+    for (const pw of ['s3cret-pw', 'nope-nope']) {
+      const { service, limiter } = build({
+        mode: 'password',
+        headers: { 'x-closing-date-password': pw },
+        canMutatePreferences: false,
+      });
+      const e: any = await service.tryOverride(args).catch((x) => x);
+      errs.push([e.errorType, e.message, e.status ?? e.httpStatus]);
+      expect(limiter.recordFailure).not.toHaveBeenCalled();
+    }
+    expect(errs[0]).toEqual(errs[1]);
+    expect(errs[0][0]).toBe('CLOSING_DATE_OVERRIDE_FORBIDDEN');
+    expect(compare).not.toHaveBeenCalled();
+    compare.mockRestore();
+  });
+
+  it('records a failed attempt for the tenant and user', async () => {
+    const { service, limiter } = build({
+      mode: 'password',
+      headers: { 'x-closing-date-password': 'nope-nope' },
+      canMutatePreferences: true,
+    });
+    await expect(service.tryOverride(args)).rejects.toMatchObject({
+      errorType: 'CLOSING_DATE_PASSWORD_INVALID',
+    });
+    expect(limiter.recordFailure).toHaveBeenCalledWith('org1:7');
+  });
+
+  it('refuses (429) and audits while locked out, even with the right password', async () => {
+    const compare = jest.spyOn(bcrypt, 'compare');
+    compare.mockClear();
+    const { service, auditLog } = build({
+      mode: 'password',
+      headers: { 'x-closing-date-password': 's3cret-pw' },
+      canMutatePreferences: true,
+      lockedOut: true,
+    });
+    await expect(service.tryOverride(args)).rejects.toMatchObject({
+      errorType: 'CLOSING_DATE_PASSWORD_LOCKED',
+    });
+    expect(compare).not.toHaveBeenCalled();
+    expect(actions(auditLog)).toEqual(['closing_date_override_locked']);
+    compare.mockRestore();
+  });
+
+  it('clears failures after a correct password', async () => {
+    const { service, limiter } = build({
+      mode: 'password',
+      headers: { 'x-closing-date-password': 's3cret-pw' },
+      canMutatePreferences: true,
+    });
+    await expect(service.tryOverride(args)).resolves.toBe(true);
+    expect(limiter.reset).toHaveBeenCalledWith('org1:7');
+  });
+});
+
 describe('ClosingDateService.setClosingDate (A1)', () => {
   function build(saveFails: boolean) {
     const writes: string[] = [];
@@ -163,6 +235,7 @@ describe('ClosingDateService.setClosingDate (A1)', () => {
       auditLog as any,
       settingsStore as any,
       lockingRepo as any,
+      {} as any,
       {} as any,
     );
     return {

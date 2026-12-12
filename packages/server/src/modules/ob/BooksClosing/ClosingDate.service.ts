@@ -20,13 +20,16 @@ import {
   TransactionsLockingType,
 } from '@/modules/TransactionsLocking/types/TransactionsLocking.types';
 import { AuthorizationGuard } from '@/modules/Roles/Authorization.guard';
+import { ClosingDatePasswordLimiter } from './ClosingDatePasswordLimiter';
 import { AbilitySubject } from '@/modules/Roles/Roles.types';
 import { PreferencesAction } from '@/modules/Settings/Settings.types';
 import {
   ClosingDateConfig,
   ClosingDateMode,
   ClosingDateOverrideHook,
+  CLOSING_DATE_PASSWORD_HEADER,
   decideClosingDateOverride,
+  isClosingDateLock,
 } from './ClosingDateOverride';
 
 export const CLOSING_DATE_TABLE = 'obClosingDate';
@@ -40,6 +43,8 @@ const MESSAGES = {
   CLOSING_DATE_PASSWORD_INVALID: 'The closing date password is incorrect.',
   CLOSING_DATE_OVERRIDE_FORBIDDEN:
     'You do not have permission to change transactions on or before the closing date.',
+  CLOSING_DATE_PASSWORD_LOCKED:
+    'Too many incorrect closing date passwords. Try again in 15 minutes.',
 };
 
 /** Same permission as setting the closing date (Preferences/Mutate). */
@@ -73,6 +78,7 @@ export class ClosingDateService implements ClosingDateOverrideHook {
     ) => Promise<SettingsStore>,
     private readonly lockingRepo: TransactionsLockingRepository,
     private readonly authorizationGuard: AuthorizationGuard,
+    private readonly passwordLimiter: ClosingDatePasswordLimiter,
   ) {}
 
   /** Reads the stored configuration; null when none (or table missing). */
@@ -247,19 +253,14 @@ export class ClosingDateService implements ClosingDateOverrideHook {
     const activeLock =
       await this.lockingRepo.getTransactionsLocking(lockingGroup);
     const date = toDay(transactionDate);
-    const decision = await decideClosingDateOverride(
-      config,
-      {
-        lockingGroup,
-        transactionDate: date,
-        activeLockToDate: activeLock?.isEnabled
-          ? toDay(activeLock.lockToDate)
-          : null,
-      },
-      req.headers,
-      (plain, hash) => bcrypt.compare(plain, hash),
-    );
-    if (decision.outcome === 'engine') return false;
+    const lock = {
+      lockingGroup,
+      transactionDate: date,
+      activeLockToDate: activeLock?.isEnabled
+        ? toDay(activeLock.lockToDate)
+        : null,
+    };
+    if (!isClosingDateLock(config, lock)) return false;
 
     const metadata = {
       closingDate: config.closingDate,
@@ -268,16 +269,44 @@ export class ClosingDateService implements ClosingDateOverrideHook {
       method: req.method,
       route: req.originalUrl ?? req.url,
     };
+    // Permission first, before any password check, and one answer whatever was sent:
+    // otherwise the error would tell a user without permission whether a guess was right.
+    if (!(await this.canOverride(req))) {
+      await this.recordQuietly('closing_date_override_denied', metadata);
+      throw new ServiceError(
+        'CLOSING_DATE_OVERRIDE_FORBIDDEN',
+        MESSAGES.CLOSING_DATE_OVERRIDE_FORBIDDEN,
+        { closingDate: config.closingDate, transactionDate: date },
+        HttpStatus.FORBIDDEN,
+      );
+    }
+    const limiterKey = `${this.cls.get('organizationId') ?? '-'}:${
+      this.cls.get('userId') ?? '-'
+    }`;
+    const sentPassword =
+      config.mode === 'password' &&
+      typeof req.headers[CLOSING_DATE_PASSWORD_HEADER] === 'string' &&
+      req.headers[CLOSING_DATE_PASSWORD_HEADER].length > 0;
+    if (sentPassword && (await this.passwordLimiter.isLocked(limiterKey))) {
+      await this.recordQuietly('closing_date_override_locked', metadata);
+      throw new ServiceError(
+        'CLOSING_DATE_PASSWORD_LOCKED',
+        MESSAGES.CLOSING_DATE_PASSWORD_LOCKED,
+        { closingDate: config.closingDate, transactionDate: date },
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+    const decision = await decideClosingDateOverride(
+      config,
+      lock,
+      req.headers,
+      (plain, hash) => bcrypt.compare(plain, hash),
+    );
+    if (decision.outcome === 'engine') return false;
+
     if (decision.outcome === 'allow') {
-      // Changing closed books is an admin action (QuickBooks: admin only).
-      if (!(await this.canOverride(req))) {
-        await this.recordQuietly('closing_date_override_denied', metadata);
-        throw new ServiceError(
-          'CLOSING_DATE_OVERRIDE_FORBIDDEN',
-          MESSAGES.CLOSING_DATE_OVERRIDE_FORBIDDEN,
-          { closingDate: config.closingDate, transactionDate: date },
-          HttpStatus.FORBIDDEN,
-        );
+      if (decision.method === 'password') {
+        await this.passwordLimiter.reset(limiterKey);
       }
       // One audit row per request, group and date (the guard may run several times).
       const key = `${lockingGroup}:${date}`;
@@ -296,6 +325,7 @@ export class ClosingDateService implements ClosingDateOverrideHook {
       return true;
     }
     if (decision.error === 'CLOSING_DATE_PASSWORD_INVALID') {
+      await this.passwordLimiter.recordFailure(limiterKey);
       await this.recordQuietly('closing_date_override_failed', metadata);
     }
     throw new ServiceError(
