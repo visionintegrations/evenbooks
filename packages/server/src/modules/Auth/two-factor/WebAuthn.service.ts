@@ -172,7 +172,7 @@ export class WebAuthnService {
     const rpName =
       this.configService.get<string>('twoFactor.webauthnRpName') ||
       this.configService.get<string>('twoFactor.issuer') ||
-      'Bigcapital';
+      'Evenbooks';
     const configuredRpId = (
       this.configService.get<string>('twoFactor.webauthnRpId') || ''
     ).trim();

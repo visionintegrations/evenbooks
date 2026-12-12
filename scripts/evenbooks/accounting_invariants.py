@@ -1,6 +1,7 @@
 """Evenbooks accounting invariants: seed a fresh demo company through the public API, then assert the books tie out.
 
 Usage: python scripts/evenbooks/accounting_invariants.py [api_base] [out_dir]
+  Set EVENBOOKS_SHOW_CREDENTIALS=1 to print the throwaway login for manual UI checks.
   api_base defaults to http://localhost:8088 (the docker-compose proxy); CI passes http://localhost:3000.
 Exits non-zero if any invariant fails. Report JSON is written to out_dir (default ./test-results/invariants).
 Add a check here for every accounting rule Evenbooks adds.
@@ -38,25 +39,6 @@ def check(name, ok, detail=""):
     results.append((name, ok, detail))
     print(f"[{'PASS' if ok else 'FAIL'}] {name} {detail}")
 
-
-def find_num(obj, keys):
-    """Depth-first search for the first numeric value under any of the given keys."""
-    if isinstance(obj, dict):
-        for k, v in obj.items():
-            if k in keys and isinstance(v, (int, float)):
-                return v
-            if k in keys and isinstance(v, dict) and isinstance(v.get("amount"), (int, float)):
-                return v["amount"]
-        for v in obj.values():
-            r = find_num(v, keys)
-            if r is not None:
-                return r
-    elif isinstance(obj, list):
-        for v in obj:
-            r = find_num(v, keys)
-            if r is not None:
-                return r
-    return None
 
 
 email = f"eval-{secrets.token_hex(4)}@example.com"
@@ -111,29 +93,52 @@ call("POST", "/bills", {"vendorId": vend_id, "billDate": d, "dueDate": d, "billN
 call("POST", "/expenses", {"referenceNo": "EXP-1", "paymentDate": d, "paymentAccountId": bank["id"], "publish": True,
                            "categories": [{"index": 1, "expenseAccountId": acct("Rent"), "amount": 333.33}]}, auth)
 
-# Expected: AR = 1800 + 135.30 - 1000 = 935.30 ; AP = 312.50 ; income = 1935.30
+# Hand-calculated expectations for the seed above:
+#   invoices 40 x 45.00 + 3 x 45.10 = 1,935.30 income; payment 1,000 -> A/R 935.30
+#   bill 12.5 x 25 = 312.50 (COGS) -> A/P 312.50; expense 333.33 (Rent)
+#   net income 1,935.30 - 312.50 - 333.33 = 1,289.47; bank 1,000 - 333.33 = 666.67
+#   assets 935.30 + 666.67 = 1,601.97 = liabilities 312.50 + equity (net income) 1,289.47
+EXPECT = {"ar": 935.30, "ap": 312.50, "income": 1935.30, "cogs": 312.50, "expenses": 333.33,
+          "net_income": 1289.47, "assets": 1601.97}
 q = f"?fromDate={d[:4]}-01-01&toDate={d}"
-tb = call("GET", "/reports/trial-balance-sheet" + q, auth=auth)
-json.dump(tb, open(os.path.join(OUT, "trial_balance.json"), "w"), indent=1)
-tot = tb.get("data", {}).get("total") or tb.get("total") or {}
-dr, cr = tot.get("debit"), tot.get("credit")
-check("trial balance debits == credits", dr is not None and abs(dr - cr) < 0.005, f"debit={dr} credit={cr}")
 
-ar = call("GET", "/reports/receivable-aging-summary" + f"?asDate={d}", auth=auth)
-json.dump(ar, open(os.path.join(OUT, "ar_aging.json"), "w"), indent=1)
-ar_total = find_num(ar.get("data", ar).get("total", ar), {"total"})
-check("AR aging total == 935.30", ar_total is not None and abs(ar_total - 935.30) < 0.005, f"got {ar_total}")
 
-pl = call("GET", "/reports/profit-loss-sheet" + q, auth=auth)
-json.dump(pl, open(os.path.join(OUT, "profit_loss.json"), "w"), indent=1)
-bs = call("GET", "/reports/balance-sheet" + q, auth=auth)
-json.dump(bs, open(os.path.join(OUT, "balance_sheet.json"), "w"), indent=1)
-ap = call("GET", "/reports/payable-aging-summary" + f"?asDate={d}", auth=auth)
-json.dump(ap, open(os.path.join(OUT, "ap_aging.json"), "w"), indent=1)
-ap_total = find_num(ap.get("data", ap).get("total", ap), {"total"})
-check("AP aging total == 312.50", ap_total is not None and abs(ap_total - 312.50) < 0.005, f"got {ap_total}")
+def save(name, obj):
+    with open(os.path.join(OUT, f"{name}.json"), "w") as fh:
+        json.dump(obj, fh, indent=1)
+    return obj
 
-print("\ncredentials for UI login:", email, pw)
+
+def near(a, b):
+    return a is not None and abs(a - b) < 0.005
+
+
+def row_total(rows, row_id):
+    row = next((r for r in rows if r.get("id") == row_id), None)
+    return row["total"]["amount"] if row else None
+
+
+tb = save("trial_balance", call("GET", "/reports/trial-balance-sheet" + q, auth=auth))["data"]["total"]
+check("trial balance: debits == credits", near(tb["debit"], tb["credit"]), f"debit={tb['debit']} credit={tb['credit']}")
+
+ar = save("ar_aging", call("GET", f"/reports/receivable-aging-summary?asDate={d}", auth=auth))["data"]["total"]["total"]["amount"]
+check("A/R aging total", near(ar, EXPECT["ar"]), f"got {ar} want {EXPECT['ar']}")
+
+ap = save("ap_aging", call("GET", f"/reports/payable-aging-summary?asDate={d}", auth=auth))["data"]["total"]["total"]["amount"]
+check("A/P aging total", near(ap, EXPECT["ap"]), f"got {ap} want {EXPECT['ap']}")
+
+pl = save("profit_loss", call("GET", "/reports/profit-loss-sheet" + q, auth=auth))["data"]
+for key, row_id in (("income", "INCOME"), ("cogs", "COST_OF_SALES"), ("expenses", "EXPENSES"), ("net_income", "NET_INCOME")):
+    got = row_total(pl, row_id)
+    check(f"P&L {row_id}", near(got, EXPECT[key]), f"got {got} want {EXPECT[key]}")
+
+bs = save("balance_sheet", call("GET", "/reports/balance-sheet" + q, auth=auth))["data"]
+assets, le = row_total(bs, "ASSETS"), row_total(bs, "LIABILITY_EQUITY")
+check("balance sheet: assets == liabilities + equity", near(assets, le), f"assets={assets} L+E={le}")
+check("balance sheet: assets total", near(assets, EXPECT["assets"]), f"got {assets} want {EXPECT['assets']}")
+
+if os.environ.get("EVENBOOKS_SHOW_CREDENTIALS"):
+    print("\ncredentials for UI login:", email, pw)
 passed = sum(ok for _, ok, _ in results)
 print(f"{passed}/{len(results)} checks passed")
 sys.exit(0 if passed == len(results) else 1)

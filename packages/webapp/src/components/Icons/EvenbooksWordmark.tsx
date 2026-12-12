@@ -5,10 +5,19 @@ interface EvenbooksWordmarkProps extends React.SVGProps<SVGSVGElement> {
   markOnly?: boolean;
 }
 
-export function EvenbooksWordmark({ markOnly, ...props }: EvenbooksWordmarkProps) {
+export function EvenbooksWordmark({
+  markOnly,
+  ...props
+}: EvenbooksWordmarkProps) {
   if (markOnly) {
     return (
-      <svg data-icon="evenbooks-mark" viewBox="0 0 44 44" width="44" height="44" {...props}>
+      <svg
+        data-icon="evenbooks-mark"
+        viewBox="0 0 44 44"
+        width="44"
+        height="44"
+        {...props}
+      >
         <desc>Evenbooks</desc>
         <rect x="4" y="12" width="36" height="7" rx="3.5" fill="currentColor" />
         <rect x="4" y="25" width="36" height="7" rx="3.5" fill="currentColor" />
@@ -16,7 +25,13 @@ export function EvenbooksWordmark({ markOnly, ...props }: EvenbooksWordmarkProps
     );
   }
   return (
-    <svg data-icon="evenbooks" viewBox="0 0 250 44" width="214" height="37" {...props}>
+    <svg
+      data-icon="evenbooks"
+      viewBox="0 0 250 44"
+      width="214"
+      height="37"
+      {...props}
+    >
       <desc>Evenbooks</desc>
       <rect x="2" y="12" width="36" height="7" rx="3.5" fill="currentColor" />
       <rect x="2" y="25" width="36" height="7" rx="3.5" fill="currentColor" />

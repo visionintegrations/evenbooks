@@ -52,6 +52,15 @@ sub_file("packages/webapp/src/constants/footerLinks.tsx", [
 
 # 3. Server-side defaults and outgoing mail.
 sub_file("packages/server/src/common/config/two-factor.ts", [("'Bigcapital'", "'Evenbooks'")])
+sub_file("packages/server/src/modules/Auth/two-factor/WebAuthn.service.ts", [("      'Bigcapital';", "      'Evenbooks';")])
+# e2e specs assert on translated UI text, so they must follow the rebrand of the language files.
+for spec in (ROOT / "e2e").glob("*.spec.ts"):
+    rel = str(spec.relative_to(ROOT))
+    t = spec.read_text(encoding="utf-8")
+    n = re.sub(r'(["\'])([^"\'/.]*?)Bigcapital([^"\'/.]*?)\1', lambda m: m.group(1) + m.group(2) + "Evenbooks" + m.group(3) + m.group(1), t)
+    if n != t:
+        spec.write_text(n, encoding="utf-8", newline="")
+        changed.append(rel)
 sub_file("packages/server/src/common/config/plaid.ts", [("|| 'Bigcapital'", "|| 'Evenbooks'")])
 sub_file("packages/server/src/modules/Auth/AuthMailMessages.esrvice.ts", [
     ("'Bigcapital - Password Reset'", "'Evenbooks - Password Reset'"),

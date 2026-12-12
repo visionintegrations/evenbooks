@@ -23,6 +23,9 @@ on:
       - '.github/workflows/e2e.yml'
       - 'scripts/evenbooks/**'
 
+permissions:
+  contents: read
+
 defaults:
   run:
     shell: 'bash'
@@ -148,12 +151,6 @@ jobs:
         env:
           NODE_ENV: production
 
-      # Evenbooks: accounting invariants against the live API (see docs/evenbooks/UPSTREAM_DIFF.md).
-      - name: Evenbooks accounting invariants
-        run: |
-          curl --silent --retry 30 --retry-connrefused --retry-delay 2 -o /dev/null http://localhost:3000/
-          python3 scripts/evenbooks/accounting_invariants.py http://localhost:3000 test-results/invariants
-
       - name: Start webapp in background
         run: |
           cd packages/webapp && pnpm exec vite preview --port 4000 --strictPort &
@@ -167,6 +164,11 @@ jobs:
         env:
           PLAYWRIGHT_TEST_API_URL: http://localhost:3000
           PLAYWRIGHT_TEST_BASE_URL: http://localhost:4000
+
+      # Evenbooks: accounting invariants against the live API (see docs/evenbooks/UPSTREAM_DIFF.md).
+      - name: Evenbooks accounting invariants
+        if: ${{ !cancelled() }}
+        run: python3 scripts/evenbooks/accounting_invariants.py http://localhost:3000 test-results/invariants
 
       - uses: actions/upload-artifact@v4
         if: always()
