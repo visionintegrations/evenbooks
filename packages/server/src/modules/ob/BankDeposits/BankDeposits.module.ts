@@ -1,0 +1,53 @@
+import { Module } from '@nestjs/common';
+import { TenancyModule } from '@/modules/Tenancy/Tenancy.module';
+import { RegisterTenancyModel } from '@/modules/Tenancy/TenancyModels/Tenancy.module';
+import { LedgerModule } from '@/modules/Ledger/Ledger.module';
+import { SettingsModule } from '@/modules/Settings/Settings.module';
+import { PaymentsReceivedModule } from '@/modules/PaymentReceived/PaymentsReceived.module';
+import { TransactionsLockingGuard } from '@/modules/TransactionsLocking/guards/TransactionsLockingGuard';
+import { TransactionsLockingRepository } from '@/modules/TransactionsLocking/TransactionsLockingRepository';
+import { ObBankDeposit } from './models/ObBankDeposit.model';
+import { ObBankDepositLine } from './models/ObBankDepositLine.model';
+import { BankDepositsService } from './BankDeposits.service';
+import { UndepositedFundsService } from './UndepositedFunds.service';
+import { CustomerCreditsService } from './CustomerCredits.service';
+import { DepositedTransactionGuardSubscriber } from './DepositedTransactionGuard.subscriber';
+import {
+  ObBankDepositsController,
+  ObCustomerCreditsController,
+  ObUndepositedFundsController,
+} from './BankDeposits.controller';
+
+const models = [
+  RegisterTenancyModel(ObBankDeposit),
+  RegisterTenancyModel(ObBankDepositLine),
+];
+
+/**
+ * Evenbooks A5: Undeposited Funds, bank deposits and unapplied customer payments.
+ * See docs/evenbooks/design/a5-undeposited-funds.md.
+ */
+@Module({
+  imports: [
+    TenancyModule,
+    LedgerModule,
+    SettingsModule,
+    PaymentsReceivedModule,
+    ...models,
+  ],
+  controllers: [
+    ObUndepositedFundsController,
+    ObBankDepositsController,
+    ObCustomerCreditsController,
+  ],
+  providers: [
+    BankDepositsService,
+    UndepositedFundsService,
+    CustomerCreditsService,
+    DepositedTransactionGuardSubscriber,
+    TransactionsLockingGuard,
+    TransactionsLockingRepository,
+  ],
+  exports: [UndepositedFundsService, DepositedTransactionGuardSubscriber],
+})
+export class ObBankDepositsModule {}

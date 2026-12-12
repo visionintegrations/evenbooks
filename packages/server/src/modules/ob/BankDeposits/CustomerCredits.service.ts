@@ -1,0 +1,103 @@
+import { Inject, Injectable } from '@nestjs/common';
+import * as moment from 'moment';
+import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
+import { PaymentReceived } from '@/modules/PaymentReceived/models/PaymentReceived';
+import { PaymentReceivesApplication } from '@/modules/PaymentReceived/PaymentReceived.application';
+import {
+  BankDepositError,
+  depositError,
+  fromMilli,
+  mergeCreditEntries,
+  unappliedMilli,
+} from './BankDeposits.utils';
+import { ApplyCustomerCreditDto } from './dtos/BankDeposit.dto';
+
+/**
+ * Evenbooks A5: unapplied customer payments (credit held on A/R) and applying them to
+ * invoices. Applying adds invoice lines to the original payment through the engine's edit
+ * path, so the engine's invoice checks and GL rewrite apply unchanged.
+ */
+@Injectable()
+export class CustomerCreditsService {
+  constructor(
+    private readonly paymentsApp: PaymentReceivesApplication,
+
+    @Inject(PaymentReceived.name)
+    private readonly paymentModel: TenantModelProxy<typeof PaymentReceived>,
+  ) {}
+
+  public async getCredits(customerId: number) {
+    const payments = await this.paymentModel()
+      .query()
+      .where('customer_id', customerId)
+      .withGraphFetched('entries')
+      .orderBy([
+        { column: 'payment_date', order: 'asc' },
+        { column: 'id', order: 'asc' },
+      ]);
+    const credits = payments
+      .map((p) => {
+        const unapplied = unappliedMilli(p);
+        return {
+          paymentReceivedId: p.id,
+          paymentReceiveNo: p.paymentReceiveNo,
+          paymentDate: moment(p.paymentDate).format('YYYY-MM-DD'),
+          currencyCode: p.currencyCode,
+          amount: Number(p.amount),
+          applied: fromMilli(Math.round(Number(p.amount) * 1000) - unapplied),
+          unapplied: fromMilli(unapplied),
+        };
+      })
+      .filter((c) => c.unapplied > 0);
+    return {
+      customerId,
+      credits,
+      total: fromMilli(
+        credits.reduce((a, c) => a + Math.round(c.unapplied * 1000), 0),
+      ),
+    };
+  }
+
+  public async applyCredit(dto: ApplyCustomerCreditDto) {
+    const payment = await this.paymentModel()
+      .query()
+      .findById(dto.paymentReceivedId)
+      .withGraphFetched('[entries, attachments]');
+    if (!payment) {
+      throw depositError(BankDepositError.CUSTOMER_CREDIT_NOT_FOUND);
+    }
+    const entries = mergeCreditEntries(
+      (payment.entries || []).map((e) => ({
+        id: e.id,
+        invoiceId: e.invoiceId,
+        paymentAmount: e.paymentAmount,
+        index: e.index,
+      })),
+      dto.entries.map((e) => ({ invoiceId: e.invoiceId, amount: e.amount })),
+      payment.amount,
+    );
+    await this.paymentsApp.editPaymentReceive(payment.id, {
+      customerId: payment.customerId,
+      paymentDate: moment(payment.paymentDate).format('YYYY-MM-DD'),
+      amount: Number(payment.amount),
+      exchangeRate: Number(payment.exchangeRate) || 1,
+      referenceNo: payment.referenceNo || undefined,
+      depositAccountId: payment.depositAccountId,
+      paymentReceiveNo: payment.paymentReceiveNo,
+      statement: payment.statement || undefined,
+      branchId: payment.branchId || undefined,
+      entries: entries as any,
+      attachments: ((payment as any).attachments || []).map((a: any) => ({
+        key: a.key,
+      })),
+    } as any);
+    const credits = await this.getCredits(payment.customerId);
+    return {
+      paymentReceivedId: payment.id,
+      applied: entries,
+      remaining:
+        credits.credits.find((c) => c.paymentReceivedId === payment.id)
+          ?.unapplied ?? 0,
+    };
+  }
+}

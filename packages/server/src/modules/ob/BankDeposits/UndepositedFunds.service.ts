@@ -1,0 +1,162 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { Knex } from 'knex';
+import * as moment from 'moment';
+import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
+import { TenancyContext } from '@/modules/Tenancy/TenancyContext.service';
+import { Account } from '@/modules/Accounts/models/Account.model';
+import { AccountTransaction } from '@/modules/Accounts/models/AccountTransaction.model';
+import { PaymentReceived } from '@/modules/PaymentReceived/models/PaymentReceived';
+import { SaleReceipt } from '@/modules/SaleReceipts/models/SaleReceipt';
+import { ObBankDepositLine } from './models/ObBankDepositLine.model';
+import { fromMilli, toMilli } from './BankDeposits.utils';
+
+export const UNDEPOSITED_FUNDS_SLUG = 'undeposited-funds';
+
+export interface UndepositedItem {
+  type: 'payment_received' | 'sale_receipt';
+  id: number;
+  date: string;
+  number: string | null;
+  referenceNo: string | null;
+  customerId: number;
+  customerName: string | null;
+  currencyCode: string;
+  /** Base-currency amount held in Undeposited Funds. */
+  amount: number;
+}
+
+/** Evenbooks A5: the Undeposited Funds account and the payments waiting in it. */
+@Injectable()
+export class UndepositedFundsService {
+  constructor(
+    private readonly tenancyContext: TenancyContext,
+
+    @Inject(Account.name)
+    private readonly accountModel: TenantModelProxy<typeof Account>,
+
+    @Inject(AccountTransaction.name)
+    private readonly accountTransactionModel: TenantModelProxy<
+      typeof AccountTransaction
+    >,
+
+    @Inject(PaymentReceived.name)
+    private readonly paymentModel: TenantModelProxy<typeof PaymentReceived>,
+
+    @Inject(SaleReceipt.name)
+    private readonly receiptModel: TenantModelProxy<typeof SaleReceipt>,
+
+    @Inject(ObBankDepositLine.name)
+    private readonly lineModel: TenantModelProxy<typeof ObBankDepositLine>,
+  ) {}
+
+  /** Finds the Undeposited Funds account, creating it (as the seed does) if missing. */
+  public async getAccount(trx?: Knex.Transaction): Promise<Account> {
+    const found = await this.accountModel()
+      .query(trx)
+      .findOne('slug', UNDEPOSITED_FUNDS_SLUG);
+    if (found) return found;
+
+    const meta = await this.tenancyContext.getTenantMetadata();
+    const codeTaken = await this.accountModel()
+      .query(trx)
+      .findOne('code', '10003');
+    return this.accountModel()
+      .query(trx)
+      .insertAndFetch({
+        name: 'Undeposited Funds',
+        slug: UNDEPOSITED_FUNDS_SLUG,
+        accountType: 'cash',
+        code: codeTaken ? null : '10003',
+        description: '',
+        active: true,
+        index: 1,
+        predefined: true,
+        currencyCode: meta?.baseCurrency,
+      } as any);
+  }
+
+  /** Source ids already held by a live deposit, per type. */
+  private async depositedIds(trx?: Knex.Transaction) {
+    const rows = await this.lineModel()
+      .query(trx)
+      .whereNotNull('active_source_key')
+      .select('type', 'source_id');
+    const ids = {
+      payment_received: new Set<number>(),
+      sale_receipt: new Set<number>(),
+    };
+    rows.forEach((r) => ids[r.type]?.add(r.sourceId));
+    return ids;
+  }
+
+  /** Payments received and closed sales receipts in Undeposited Funds and not in a live deposit. */
+  public async getItems(trx?: Knex.Transaction): Promise<UndepositedItem[]> {
+    const account = await this.getAccount(trx);
+    const deposited = await this.depositedIds(trx);
+
+    const payments = await this.paymentModel()
+      .query(trx)
+      .where('deposit_account_id', account.id)
+      .withGraphFetched('customer');
+    const receipts = await this.receiptModel()
+      .query(trx)
+      .where('deposit_account_id', account.id)
+      .whereNotNull('closed_at')
+      .withGraphFetched('[customer, entries]');
+
+    const items: UndepositedItem[] = [
+      ...payments
+        .filter((p) => !deposited.payment_received.has(p.id))
+        .map((p) => ({
+          type: 'payment_received' as const,
+          id: p.id,
+          date: moment(p.paymentDate).format('YYYY-MM-DD'),
+          number: p.paymentReceiveNo || null,
+          referenceNo: p.referenceNo || null,
+          customerId: p.customerId,
+          customerName: (p as any).customer?.displayName || null,
+          currencyCode: p.currencyCode,
+          amount: fromMilli(toMilli(p.localAmount)),
+        })),
+      ...receipts
+        .filter((r) => !deposited.sale_receipt.has(r.id))
+        .map((r) => ({
+          type: 'sale_receipt' as const,
+          id: r.id,
+          date: moment(r.receiptDate).format('YYYY-MM-DD'),
+          number: r.receiptNumber || null,
+          referenceNo: r.referenceNo || null,
+          customerId: r.customerId,
+          customerName: (r as any).customer?.displayName || null,
+          currencyCode: r.currencyCode,
+          amount: fromMilli(toMilli(r.totalLocal)),
+        })),
+    ];
+    return items
+      .filter((i) => toMilli(i.amount) !== 0)
+      .sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id);
+  }
+
+  /** Undeposited Funds ledger balance (accrual basis) vs. the sum of undeposited items. */
+  public async getReconciliation() {
+    const account = await this.getAccount();
+    const rows = await this.accountTransactionModel()
+      .query()
+      .where('account_id', account.id)
+      .where((q) => q.whereNull('basis').orWhere('basis', 'accrual'))
+      .select('debit', 'credit');
+    const ledger = rows.reduce(
+      (a, r: any) => a + toMilli(r.debit) - toMilli(r.credit),
+      0,
+    );
+    const items = await this.getItems();
+    const itemsTotal = items.reduce((a, i) => a + toMilli(i.amount), 0);
+    return {
+      accountId: account.id,
+      ledgerBalance: fromMilli(ledger),
+      itemsTotal: fromMilli(itemsTotal),
+      itemsCount: items.length,
+      difference: fromMilli(ledger - itemsTotal),
+    };
+  }
+}

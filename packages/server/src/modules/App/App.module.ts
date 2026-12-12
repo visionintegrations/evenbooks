@@ -121,6 +121,7 @@ import { IdempotencyInterceptor } from '../Idempotency/Idempotency.interceptor';
 import { IdempotencyService } from '../Idempotency/Idempotency.service';
 import { IdempotencyRetentionModule } from '../Idempotency/IdempotencyRetention.module';
 import { AccountDetailTypesModule } from '../ob/AccountDetailTypes/AccountDetailTypes.module';
+import { ObBankDepositsModule } from '../ob/BankDeposits/BankDeposits.module';
 
 @Module({
   imports: [
@@ -288,6 +289,7 @@ import { AccountDetailTypesModule } from '../ob/AccountDetailTypes/AccountDetail
     WebhooksModule,
     AccountDetailTypesModule,
     ObCustomersModule,
+    ObBankDepositsModule,
   ],
   controllers: [AppController],
   providers: [

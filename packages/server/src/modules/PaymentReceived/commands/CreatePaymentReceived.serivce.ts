@@ -120,11 +120,14 @@ export class CreatePaymentReceivedService {
       baseCurrency,
     );
     // Validate payment receive invoices IDs existance (locks the invoice rows).
-    await this.validators.validateInvoicesIDsExistance(
-      paymentReceiveDTO.customerId,
-      paymentReceiveDTO.entries,
-      trx,
-    );
+    // Evenbooks A5: a payment with no invoice lines is an unapplied payment (customer credit).
+    if (paymentReceiveDTO.entries.length > 0) {
+      await this.validators.validateInvoicesIDsExistance(
+        paymentReceiveDTO.customerId,
+        paymentReceiveDTO.entries,
+        trx,
+      );
+    }
     // Validate invoice payment amount against the locked rows.
     await this.validators.validateInvoicesPaymentsAmount(
       paymentReceiveDTO.entries,
