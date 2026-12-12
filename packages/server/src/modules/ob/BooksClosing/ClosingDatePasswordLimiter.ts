@@ -33,14 +33,20 @@ export class ClosingDatePasswordLimiter {
     }
   }
 
-  /** Bounds the in-memory fallback: sweep expired entries, then evict the oldest. */
-  private makeRoom() {
-    if (this.memory.size < this.maxMemoryKeys) return;
+  /**
+   * Bounds the in-memory fallback: drop expired entries, then the oldest entries below
+   * the lock threshold. Locked entries are never evicted. Returns false when the map is
+   * full of live locked entries (callers then fail closed).
+   */
+  private makeRoom(): boolean {
+    if (this.memory.size < this.maxMemoryKeys) return true;
     const now = this.now();
     for (const [k, v] of this.memory) if (v.until <= now) this.memory.delete(k);
-    while (this.memory.size >= this.maxMemoryKeys) {
-      this.memory.delete(this.memory.keys().next().value);
+    for (const [k, v] of this.memory) {
+      if (this.memory.size < this.maxMemoryKeys) break;
+      if (v.count < MAX_PASSWORD_FAILURES) this.memory.delete(k);
     }
+    return this.memory.size < this.maxMemoryKeys;
   }
 
   private memoryEntry(key: string) {
@@ -61,7 +67,10 @@ export class ClosingDatePasswordLimiter {
         /* fall back to memory */
       }
     }
-    return (this.memoryEntry(key)?.count ?? 0) >= MAX_PASSWORD_FAILURES;
+    const e = this.memoryEntry(key);
+    if (e) return e.count >= MAX_PASSWORD_FAILURES;
+    // Full of locked entries: an untracked key fails closed.
+    return !this.makeRoom();
   }
 
   async recordFailure(key: string): Promise<void> {
@@ -88,7 +97,8 @@ export class ClosingDatePasswordLimiter {
       e.count += 1;
       return;
     }
-    this.makeRoom();
+    // Full of locked entries: don't track (isLocked already fails closed).
+    if (!this.makeRoom()) return;
     this.memory.set(key, {
       count: 1,
       until: this.now() + PASSWORD_WINDOW_SECONDS * 1000,

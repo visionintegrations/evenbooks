@@ -79,6 +79,26 @@ describe('ClosingDatePasswordLimiter (A1)', () => {
     expect([...(limiter as any).memory.keys()]).toEqual(['d', 'e', 'f']);
   });
 
+  it('never evicts a locked entry; when full of locked entries a new key fails closed', async () => {
+    const limiter = new ClosingDatePasswordLimiter(undefined, () => 0);
+    (limiter as any).maxMemoryKeys = 3;
+    for (let i = 0; i < 5; i++) await limiter.recordFailure('locked1');
+    await limiter.recordFailure('open1');
+    for (let i = 0; i < 5; i++) await limiter.recordFailure('locked2');
+    await limiter.recordFailure('new1'); // evicts open1, not the older locked1
+    expect([...(limiter as any).memory.keys()]).toEqual([
+      'locked1',
+      'locked2',
+      'new1',
+    ]);
+    for (let i = 0; i < 4; i++) await limiter.recordFailure('new1'); // now locked too
+    expect(await limiter.isLocked('locked1')).toBe(true);
+    expect(await limiter.isLocked('stranger')).toBe(true);
+    await limiter.recordFailure('stranger');
+    expect((limiter as any).memory.has('stranger')).toBe(false);
+    expect((limiter as any).memory.size).toBe(3);
+  });
+
   it('falls back to memory when redis errors', async () => {
     const redis: any = {
       status: 'ready',
