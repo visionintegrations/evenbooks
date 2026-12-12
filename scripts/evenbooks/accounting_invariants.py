@@ -193,6 +193,18 @@ def a3_detail_type_rules(auth):
     call("PUT", f"/ob/accounts/{acc_id}/detail-type", {"detailType": None}, auth)
     got = a3_get_account(auth, acc_id).get("detail_type")
     check("A3 null resets to the default", got == "checking", f"got {got}")
+    # The engine's own edit path (PUT /accounts/:id) applies the same rules.
+    form = {"name": "Reserve Savings", "accountType": "bank"}
+    try:
+        call("PUT", f"/accounts/{acc_id}", {**form, "detailType": "travel"}, auth)
+        check("A3 engine edit rejects mismatched detail type", False, "edit succeeded")
+    except RuntimeError as e:
+        check("A3 engine edit rejects mismatched detail type",
+              "-> 400" in str(e) and "ACCOUNT_DETAIL_TYPE_NOT_ALLOWED" in str(e), str(e)[:120])
+    call("PUT", f"/accounts/{acc_id}", {**form, "detailType": "savings"}, auth)
+    call("PUT", f"/accounts/{acc_id}", {**form, "detailType": None}, auth)
+    got = a3_get_account(auth, acc_id).get("detail_type")
+    check("A3 engine edit with null resets to the default", got == "checking", f"got {got}")
 
 
 def a3_subaccount_rollup(auth, d, q, bank_id):
@@ -206,7 +218,8 @@ def a3_subaccount_rollup(auth, d, q, bank_id):
         call("POST", "/accounts", {"name": "Bad Child", "accountType": "bank", "parentAccountId": parent_id}, auth)
         check("A3 sub-account must share parent's type", False, "create succeeded")
     except RuntimeError as e:
-        check("A3 sub-account must share parent's type", " 400" in str(e) or "-> 4" in str(e), str(e)[:100])
+        check("A3 sub-account must share parent's type",
+              "-> 400" in str(e) and '"type":"parent_has_different_type"' in str(e), str(e)[:100])
     call("POST", "/expenses", {"referenceNo": "EXP-A3", "paymentDate": d, "paymentAccountId": bank_id, "publish": True,
                                "categories": [{"index": 1, "expenseAccountId": child_id, "amount": 40}]}, auth)
     pl = save("a3_profit_loss", call("GET", "/reports/profit-loss-sheet" + q, auth=auth))["data"]
