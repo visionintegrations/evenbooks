@@ -454,6 +454,9 @@ def a5_checks():
     a4_expect_error("A5 payment cannot be deposited twice", "UNDEPOSITED_ITEM_ALREADY_DEPOSITED", "POST",
                     "/ob/bank-deposits", {"depositAccountId": bank["id"], "depositDate": d,
                                           "items": [{"type": "payment_received", "id": p300}]})
+    a4_expect_error("A5 deposit cannot be dated before its payments", "DEPOSIT_DATE_BEFORE_ITEM", "POST",
+                    "/ob/bank-deposits", {"depositAccountId": bank["id"], "depositDate": a4_add_days(d, -1),
+                                          "items": [{"type": "payment_received", "id": p150}]})
     a4_expect_error("A5 cannot deposit into Undeposited Funds", "DEPOSIT_ACCOUNT_INVALID", "POST", "/ob/bank-deposits",
                     {"depositAccountId": uf_id, "depositDate": d, "items": [{"type": "payment_received", "id": p150}]})
     a4_expect_error("A5 deposited payment cannot be deleted", "TRANSACTION_DEPOSITED", "DELETE",
@@ -475,7 +478,7 @@ def a5_checks():
     a4_expect_error("A5 void twice rejected", "BANK_DEPOSIT_ALREADY_VOIDED", "POST", f"/ob/bank-deposits/{dep_id}/void",
                     {})
     call("DELETE", f"/ob/bank-deposits/{dep_id}", auth=auth)
-    listed = a5_unwrap(call("GET", "/ob/bank-deposits", auth=auth))
+    listed = call("GET", "/ob/bank-deposits?page=1&page_size=200", auth=auth)["deposits"]
     check("A5 deleted deposit hidden from list", all(a4_get(x, "id") != dep_id for x in listed))
 
     dep2 = a5_unwrap(call("POST", "/ob/bank-deposits", {
@@ -510,6 +513,25 @@ def a5_checks():
     a4_expect_error("A5 cannot apply more than unapplied", "CREDIT_EXCEEDS_UNAPPLIED", "POST",
                     "/ob/customer-credits/apply", {"paymentReceivedId": p150,
                                                    "entries": [{"invoiceId": a4_get(inv_c, "id"), "amount": 50.01}]})
+    # Review repro: P2 = 150 (100 on inv_b, 50 unapplied); new invoice with 20 due.
+    inv_d = a4_invoice(c5, 20)
+    a4_expect_error("A5 apply cannot over-apply an invoice", "CREDIT_EXCEEDS_INVOICE_DUE", "POST",
+                    "/ob/customer-credits/apply", {"paymentReceivedId": p150,
+                                                   "entries": [{"invoiceId": a4_get(inv_d, "id"), "amount": 50}]})
+    a4_expect_error("A5 engine edit cannot over-apply an invoice", "INVALID_PAYMENT_AMOUNT", "PUT",
+                    f"/payments-received/{p150}",
+                    {"customerId": c5, "paymentDate": d, "depositAccountId": uf_id, "paymentReceiveNo": "A5-P2",
+                     "amount": 150, "entries": [{"invoiceId": a4_get(inv_b, "id"), "paymentAmount": 100},
+                                                {"invoiceId": a4_get(inv_d, "id"), "paymentAmount": 50}]})
+    inv_d2 = call("GET", f"/sale-invoices/{a4_get(inv_d, 'id')}", auth=auth)
+    check("A5 over-applied invoice untouched", near(float(a4_get(inv_d2, "due_amount") or 0), 20.0),
+          str(a4_get(inv_d2, "due_amount")))
+    ok = a5_unwrap(call("POST", "/ob/customer-credits/apply",
+                        {"paymentReceivedId": p150, "entries": [{"invoiceId": a4_get(inv_d, "id"), "amount": 20}]},
+                        auth))
+    inv_d3 = call("GET", f"/sale-invoices/{a4_get(inv_d, 'id')}", auth=auth)
+    check("A5 apply up to the due amount pays the invoice", near(float(a4_get(inv_d3, "due_amount") or 0), 0.0) and
+          near(float(a4_get(ok, "remaining")), 30.0), f"due={a4_get(inv_d3, 'due_amount')} rem={a4_get(ok, 'remaining')}")
     rec = a5_recon("after credit applied to a deposited payment")
     tb4 = call("GET", "/reports/trial-balance-sheet" + q, auth=auth)["data"]["total"]
     check("A5 trial balance balances at end", near(tb4["debit"], tb4["credit"]))
