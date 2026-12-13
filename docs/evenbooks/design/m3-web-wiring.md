@@ -31,12 +31,16 @@ nothing they save reaches the ledger.
 - **Errors.** `lib/api/errors.ts` turns both engine error shapes (`{errors:[{type}]}` service errors and
   class-validator `{message:[{property,constraints}]}`) into an `ApiError` with a user message and per-field
   messages, which the forms show under the field (react-hook-form `setError`) or in a form-level alert.
-- **Terms (A4).** `GET /api/ob/payment-terms` is feature-detected (404 → A4 not deployed). With A4 the form sends
-  `paymentTermId` and an explicit `dueDate`; the client computes the date with the same rule as the engine
+- **Terms (A4).** `GET /api/ob/payment-terms` is feature-detected. Only a 404 means "A4 not installed" (cached).
+  A 5xx means "unavailable" (not cached): profile fields are hidden behind a notice and never written, the
+  detail page shows "Profile details are unavailable", and terms fall back to the built-in list for display
+  only. With A4 the form sends `paymentTermId` (the customer's or company's terms or the user's choice, else
+  `null`; never an invented Net 30) and an explicit `dueDate`; the client computes the date with the same rule as the engine
   (`lib/terms.ts` mirrors `computeTermDueDate`), and an explicit due date always wins server-side. Without A4 the
   built-in Due on receipt / Net 15 / 30 / 60 list drives the date client-side and no term is sent. Customer
   profile fields (terms, parent, bill-with-parent, tax exempt, credit limit) are saved with
-  `PUT /api/ob/customers/:id/profile` after the customer itself; they are hidden when A4 is absent.
+  `PUT /api/ob/customers/:id/profile` after the customer itself, whenever the form showed them (decided by the
+  form, not a fresh probe). If that PUT fails the form stays open with the error and no success toast.
 - **Invoice mapping.** Lines → `entries` (`itemId`, `quantity`, `rate`, `description`, `taxRateId` when the line is
   taxable and a rate is chosen). Discount → `discount` + `discountType` (`percentage` | `amount`). P.O. number →
   `referenceNo`; Message on invoice → `invoiceMessage`; `delivered: true` (QBO posts on save). A blank Invoice no.
@@ -61,7 +65,10 @@ against the invoice, 250.00 unapplied credit).
 - Creating a customer then failing the profile PUT leaves the customer saved; the sheet stays open in edit mode with
   the field error.
 - Customers list: the engine returns active and inactive customers in separate queries; both are fetched for
-  "All". Overdue amounts come from open invoices (one list call, page size 1000).
+  "All". Overdue amounts come from open invoices (one list call, page size 1000). When the engine reports more
+  rows than that, the list pages show "Showing the first 1,000 …".
+- Editing an invoice whose lines use different tax rates collapses them to one invoice-level rate (the form has
+  one tax selector). Documented gap until per-line tax lands.
 
 ## Extension points (not built here)
 

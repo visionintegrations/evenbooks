@@ -126,6 +126,7 @@ Sign-in with two-step verification is not supported yet (the user gets a clear m
 - Dashboard, bank transactions and reports still use sample data.
 - Invoices: Tags, Sales rep, Cc/Bcc, Message on statement and attachments are hidden for signed-in users (no
   engine field yet); sending email and share links are not wired; Void waits for A1, Class/Location for A2.
+- Editing an invoice whose lines carry different tax rates collapses them to the single invoice-level rate.
 - With a discount and a non-zero tax rate the engine taxes pre-discount amounts, so the saved total can differ
   from the form preview (the form warns; see `lib/money.ts`).
 - Receive payment: Find by invoice no., payment method, credits grid and editing a saved payment are not built;
