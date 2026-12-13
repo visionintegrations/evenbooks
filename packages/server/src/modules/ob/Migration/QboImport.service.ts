@@ -29,6 +29,7 @@ import { toEditDto as validateDto } from '../Integrations/IntegrationsUpsert.ser
 import { runGated } from '../Integrations/UpsertGate';
 import { PaymentTermsService } from '../Customers/PaymentTerms.service';
 import { CustomerProfilesService } from '../Customers/CustomerProfiles.service';
+import { ObCustomersError } from '../Customers/ObCustomers.utils';
 import { QboResource } from './qbo/QboColumns';
 import { readQboSheet } from './qbo/QboSheet';
 import {
@@ -40,7 +41,7 @@ import {
   commitOrder,
   planQboRows,
 } from './qbo/QboPlanner';
-import { centsToAmount } from './qbo/QboValues';
+import { centsToAmount, parseQboDate } from './qbo/QboValues';
 import { runWithOpeningBalanceLines } from './OpeningBalanceLines.context';
 import {
   ParsedAccount,
@@ -67,6 +68,54 @@ export interface ImportOptions {
 }
 
 const lower = (s: string) => s.trim().toLowerCase();
+
+/** Raw mysql2 errors carry the code; objection wraps them (UniqueViolationError + nativeError). */
+const isDuplicateKeyError = (error: any): boolean => {
+  const e = error?.nativeError ?? error;
+  return (
+    e?.code === 'ER_DUP_ENTRY' ||
+    e?.errno === 1062 ||
+    error?.name === 'UniqueViolationError' ||
+    // The loser may instead see the winner's committed row in the service's own name check.
+    error?.errorType === ObCustomersError.PAYMENT_TERM_NAME_EXISTS
+  );
+};
+
+/**
+ * Normalises the conversion date to YYYY-MM-DD (it accepts the same formats as the
+ * opening-balance endpoint). Open invoices and bills credit/debit Opening Balance Equity,
+ * so they need the date: without it nothing stops post-conversion documents.
+ */
+export function normaliseConversionDate(
+  resource: QboResource,
+  value: unknown,
+): string | undefined {
+  const text = typeof value === 'string' ? value.trim() : value;
+  if (text === undefined || text === null || text === '') {
+    if (resource === 'invoices' || resource === 'bills') {
+      throw new ServiceError(
+        'CONVERSION_DATE_REQUIRED',
+        'conversion_date is required to import open invoices and bills (the last day of the books in QuickBooks).',
+        null,
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+    return undefined;
+  }
+  const date =
+    typeof text === 'string' || typeof text === 'number'
+      ? parseQboDate(text)
+      : null;
+  if (!date) {
+    throw new ServiceError(
+      'CONVERSION_DATE_INVALID',
+      'conversion_date must be a date (YYYY-MM-DD or MM/DD/YYYY).',
+      null,
+      HttpStatus.BAD_REQUEST,
+    );
+  }
+  return date;
+}
 const idOf = (record: any): number =>
   typeof record === 'number' ? record : Number(record?.id);
 
@@ -248,6 +297,10 @@ export class QboImportService {
   /** Parses the file and plans every row against the company's current data. */
   async plan(resource: QboResource, buffer: Buffer, options: ImportOptions) {
     const source = (options.source || DEFAULT_MIGRATION_SOURCE).trim();
+    const conversionDate = normaliseConversionDate(
+      resource,
+      options.conversionDate,
+    );
     const sheet = readQboSheet(resource, buffer);
     if (sheet.missing.length) {
       throw new ServiceError(
@@ -257,9 +310,7 @@ export class QboImportService {
       );
     }
     const index = await this.buildIndex(resource, source);
-    const rows = planQboRows(resource, sheet.rows, index, {
-      conversionDate: options.conversionDate,
-    });
+    const rows = planQboRows(resource, sheet.rows, index, { conversionDate });
     return { source, sheet, rows };
   }
 
@@ -352,14 +403,29 @@ export class QboImportService {
       if (r.errors.length || !r.createTerm) continue;
       const name = lower(r.createTerm.name);
       if (ids.has(name)) continue;
-      const term: any = await this.paymentTerms.createTerm({
-        name: r.createTerm.name,
-        type: 'days',
-        dueDays: r.createTerm.dueDays,
-      } as any);
-      ids.set(name, idOf(term));
+      ids.set(name, await this.createTerm(r.createTerm));
     }
     return ids;
+  }
+
+  /** Creates a term; if a parallel import created the same name first, reuses that one. */
+  private async createTerm(term: { name: string; dueDays: number }) {
+    try {
+      return idOf(
+        await this.paymentTerms.createTerm({
+          name: term.name,
+          type: 'days',
+          dueDays: term.dueDays,
+        } as any),
+      );
+    } catch (e) {
+      if (!isDuplicateKeyError(e)) throw e;
+      const existing = await this.db()('obPaymentTerms')
+        .where('name', term.name.trim())
+        .first('id');
+      if (!existing) throw e;
+      return idOf(existing);
+    }
   }
 
   private resolveRef(

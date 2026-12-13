@@ -16,7 +16,7 @@ const baseIndex = (over: Partial<MigrationIndex> = {}): MigrationIndex => ({
   ...over,
 });
 
-function makeImport(index: MigrationIndex) {
+function makeImport(index: MigrationIndex, knex: any = () => ({})) {
   const externalIds = {
     upsert: jest.fn(async (key, ops) => {
       const id = await ops.create();
@@ -32,7 +32,7 @@ function makeImport(index: MigrationIndex) {
   const paymentTerms = { createTerm: jest.fn(async () => ({ id: 77 })) };
   const tenancy = { getTenantMetadata: async () => ({ baseCurrency: 'USD' }) };
   const svc = new QboImportService(
-    (() => ({})) as any,
+    knex as any,
     tenancy as any,
     externalIds as any,
     {} as any,
@@ -116,6 +116,117 @@ describe('QboImportService', () => {
       parentCustomerId: 101,
       paymentTermId: 77,
     });
+  });
+
+  describe('conversion date', () => {
+    const invoices = (date: string) =>
+      csv([
+        'Date,Transaction type,Num,Customer,Due date,Amount,Open balance',
+        `${date},Invoice,1001,Acme Events,${date},100.00,100.00`,
+      ]);
+    const codes = (out: any) => out.rows[0].errors.map((e: any) => e.code);
+
+    it('normalises a non-padded date before comparing', async () => {
+      const { svc } = makeImport(baseIndex());
+      const out = await svc.dryRun('invoices', invoices('07/01/2025'), {
+        conversionDate: '2025-6-30',
+      });
+      expect(codes(out)).toEqual(['DATE_AFTER_CONVERSION']);
+    });
+
+    it('accepts the QuickBooks MM/DD/YYYY format', async () => {
+      const { svc } = makeImport(baseIndex());
+      const out = await svc.dryRun('invoices', invoices('12/15/2025'), {
+        conversionDate: '12/31/2025',
+      });
+      expect(codes(out)).toEqual([]);
+      const late = await svc.dryRun('invoices', invoices('01/02/2026'), {
+        conversionDate: '12/31/2025',
+      });
+      expect(codes(late)).toEqual(['DATE_AFTER_CONVERSION']);
+    });
+
+    it('rejects a conversion date that is not a date with 400', async () => {
+      const { svc } = makeImport(baseIndex());
+      for (const resource of ['invoices', 'customers'] as const) {
+        await expect(
+          svc.dryRun(resource, invoices('12/15/2025'), {
+            conversionDate: 'not-a-date',
+          }),
+        ).rejects.toMatchObject({
+          errorType: 'CONVERSION_DATE_INVALID',
+          httpStatus: 400,
+        });
+      }
+    });
+
+    it('is required for invoices and bills, and only for them', async () => {
+      const { svc, externalIds } = makeImport(baseIndex());
+      for (const resource of ['invoices', 'bills'] as const) {
+        for (const conversionDate of [undefined, '', '  ']) {
+          await expect(
+            svc.commit(resource, invoices('12/15/2025'), { conversionDate }),
+          ).rejects.toMatchObject({
+            errorType: 'CONVERSION_DATE_REQUIRED',
+            httpStatus: 400,
+          });
+        }
+      }
+      expect(externalIds.upsert).not.toHaveBeenCalled();
+      const out = await svc.dryRun(
+        'customers',
+        csv(['Customer', 'New Co']),
+        {},
+      );
+      expect(out.errorRows).toBe(0);
+    });
+  });
+
+  it('reuses a payment term another request created first (unique name race)', async () => {
+    const lookups: any[] = [];
+    const knex = () => (table: string) => {
+      const q: any = {
+        where: jest.fn((...args: any[]) => {
+          lookups.push([table, ...args]);
+          return q;
+        }),
+        first: jest.fn(async () => ({ id: 88, name: 'Net 45' })),
+      };
+      return q;
+    };
+    const { svc, profiles, paymentTerms } = makeImport(baseIndex(), knex);
+    paymentTerms.createTerm.mockRejectedValueOnce(
+      Object.assign(new Error('Duplicate entry'), {
+        name: 'UniqueViolationError',
+        nativeError: { code: 'ER_DUP_ENTRY', errno: 1062 },
+      }),
+    );
+    const out = await svc.commit(
+      'customers',
+      csv(['Customer,Terms', 'Blue Door Studio,Net 45']),
+      {},
+    );
+    expect(out).toMatchObject({ created: 1, failed: 0 });
+    expect(lookups).toEqual([['obPaymentTerms', 'name', 'Net 45']]);
+    expect(profiles.editProfile).toHaveBeenCalledWith(101, {
+      paymentTermId: 88,
+    });
+  });
+
+  it('still fails when creating a term fails for another reason', async () => {
+    const knex = () => () => {
+      const q: any = { where: () => q, first: async () => undefined };
+      return q;
+    };
+    const { svc, paymentTerms } = makeImport(baseIndex(), knex);
+    paymentTerms.createTerm.mockRejectedValueOnce(new Error('db down'));
+    await expect(
+      svc.commit(
+        'customers',
+        csv(['Customer,Terms', 'Blue Door Studio,Net 45']),
+        {},
+      ),
+    ).rejects.toThrow('db down');
   });
 
   it('builds Parent:Child full names', () => {

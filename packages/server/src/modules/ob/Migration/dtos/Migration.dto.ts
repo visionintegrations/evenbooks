@@ -40,7 +40,7 @@ export class QboImportBodyDto {
   @ApiProperty({
     required: false,
     description:
-      'YYYY-MM-DD. Open invoices/bills must be dated on or before it.',
+      'YYYY-MM-DD or MM/DD/YYYY. Required for invoices and bills: open items must be dated on or before it.',
   })
   @IsOptional()
   @IsString()

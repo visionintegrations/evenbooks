@@ -365,11 +365,15 @@ function parseOpenItem(
   const dueDate = dueDateText ? parseQboDate(cells.dueDate) : date;
   if (dueDateText && !dueDate)
     errors.push(err('DATE_INVALID', 'Due date is not a date.', 'dueDate'));
-  if (date && options.conversionDate && date > options.conversionDate) {
+  // Compare normalised YYYY-MM-DD strings only (raw input such as "2025-6-30" sorts wrongly).
+  const cutoff = options.conversionDate
+    ? parseQboDate(options.conversionDate)
+    : null;
+  if (date && cutoff && date > cutoff) {
     errors.push(
       err(
         'DATE_AFTER_CONVERSION',
-        `The date is after the conversion date ${options.conversionDate}.`,
+        `The date is after the conversion date ${cutoff}.`,
         'date',
       ),
     );
