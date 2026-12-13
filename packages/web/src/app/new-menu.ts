@@ -33,7 +33,11 @@ export const NEW_MENU: NewMenuColumn[] = [
     heading: 'Customers',
     items: [
       n('Invoice', 'invoice', true, { to: '/invoices/new', compact: true, shortcut: 'new-invoice' }),
-      n('Receive payment', 'receive-payment', true, { compact: true, shortcut: 'receive-payment' }),
+      n('Receive payment', 'receive-payment', true, {
+        to: '/receive-payment',
+        compact: true,
+        shortcut: 'receive-payment',
+      }),
       n('Statement', 'statement', false),
       n('Estimate', 'estimate', true, { compact: true, shortcut: 'new-estimate' }),
       n('Credit memo', 'credit-memo', true),

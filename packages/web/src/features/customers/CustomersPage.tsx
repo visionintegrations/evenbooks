@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { Link } from '@tanstack/react-router';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import type { ColumnDef, RowSelectionState, VisibilityState } from '@tanstack/react-table';
 import { ChevronDown, Download, Filter, Printer, Search, Settings2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -16,12 +16,19 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Label, Select } from '@/components/ui/input';
-import { Money } from '@/components/ui/misc';
+import { Badge, Money } from '@/components/ui/misc';
+import { Loading, LoadError } from '@/components/ui/query-state';
+import { ListLimitNotice } from '@/components/ui/list-limit-notice';
 import { useToast } from '@/components/ui/toast';
 import { q } from '@/data/queries';
+import { ds } from '@/data/source';
+import type { Customer } from '@/data/types';
+import { useIsSampleData } from '@/data/use-sample-data';
+import { errorMessage } from '@/lib/api/errors';
 import { cn } from '@/lib/cn';
 import { formatMoney } from '@/lib/money';
-import type { Customer } from '@/mocks/fixtures/customers';
+import { addDays, todayIso } from '@/lib/dates';
+import { CustomerFormSheet } from './CustomerFormSheet';
 import { MoneyBar, type MoneyBarSegment } from './MoneyBar';
 
 type Segment = 'estimates' | 'unbilled' | 'overdue' | 'open' | 'paid';
@@ -36,8 +43,30 @@ export const SEGMENT_FILTERS: Record<Segment, (c: Customer) => boolean> = {
 
 /** Customers list (spec 4.0 + 4.1). */
 export function CustomersPage() {
-  const { data: customers = [] } = useQuery(q.customers());
+  const customersQuery = useQuery(q.customers());
+  const customers = useMemo(() => customersQuery.data ?? [], [customersQuery.data]);
   const toast = useToast();
+  const sample = useIsSampleData();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const { data: payments = [] } = useQuery({ ...q.payments(), enabled: !sample });
+  const since = addDays(todayIso(), -30);
+  const recentlyPaidAmount = payments.filter((p) => p.paymentDate >= since).reduce((t, p) => t + p.amount, 0);
+  const search0 = useSearch({ strict: false }) as { new?: '1' };
+  const [formOpen, setFormOpen] = useState(search0.new === '1');
+  const setActive = useMutation({
+    mutationFn: async ({ ids, active }: { ids: string[]; active: boolean }) => {
+      for (const id of ids) await ds().setCustomerActive(id, active);
+    },
+    onSuccess: (_d, { ids, active }) => {
+      toast(
+        `${ids.length} ${ids.length === 1 ? 'customer' : 'customers'} made ${active ? 'active' : 'inactive'}.`,
+      );
+      setSelection({});
+      void queryClient.invalidateQueries({ queryKey: ['customers'] });
+    },
+    onError: (err) => toast(errorMessage(err), 'info'),
+  });
   const [segment, setSegment] = useState<Segment | null>(null);
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<'active' | 'inactive' | 'all'>('active');
@@ -68,7 +97,7 @@ export function CustomersPage() {
     customers.filter(pred).reduce((s, c) => s + f(c), 0);
   const count = (pred: (c: Customer) => boolean) => customers.filter(pred).length;
 
-  const segments: MoneyBarSegment<Segment>[] = [
+  const allSegments: MoneyBarSegment<Segment>[] = [
     {
       id: 'estimates',
       group: 'Unbilled',
@@ -110,6 +139,12 @@ export function CustomersPage() {
       tone: 'positive',
     },
   ];
+  // Estimates, unbilled income and the paid amount are sample-only until the engine reports them (later M3/M4).
+  const segments = sample
+    ? allSegments
+    : allSegments
+        .filter((sg) => sg.id !== 'estimates' && sg.id !== 'unbilled')
+        .map((sg) => (sg.id === 'paid' ? { ...sg, amount: recentlyPaidAmount } : sg));
 
   const selectedCount = Object.values(selection).filter(Boolean).length;
 
@@ -155,22 +190,23 @@ export function CustomersPage() {
         header: 'Action',
         enableSorting: false,
         meta: { align: 'right', width: '190px' },
-        cell: ({ row: { original: c } }) => <RowAction customer={c} />,
+        cell: ({ row: { original: c } }) => (
+          <RowAction customer={c} onActive={(active) => setActive.mutate({ ids: [c.id], active })} />
+        ),
       },
     ],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
   );
 
   return (
     <div className="mx-auto max-w-[1280px] px-6 py-5">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-semibold tracking-tight">Customers</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">
+          Customers {sample ? <Badge tone="warning">Sample data</Badge> : null}
+        </h1>
         <div className="flex">
-          <Button
-            variant="primary"
-            className="rounded-r-none"
-            onClick={() => toast('New customer form arrives in Phase 2.', 'info')}
-          >
+          <Button variant="primary" className="rounded-r-none" onClick={() => setFormOpen(true)}>
             New customer
           </Button>
           <DropdownMenu>
@@ -190,6 +226,25 @@ export function CustomersPage() {
         </div>
       </div>
 
+      <CustomerFormSheet
+        open={formOpen}
+        onOpenChange={(o) => {
+          setFormOpen(o);
+          if (!o && search0.new) void navigate({ to: '/customers', search: {}, replace: true });
+        }}
+        onSaved={(id) => void navigate({ to: '/customers/$id', params: { id } })}
+      />
+
+      {customersQuery.isError ? (
+        <LoadError
+          className="mt-6"
+          error={customersQuery.error}
+          onRetry={() => void customersQuery.refetch()}
+        />
+      ) : null}
+      {customersQuery.isPending ? <Loading label="Loading customers…" /> : null}
+
+      <ListLimitNotice lists={['customers', 'invoices', 'payments']} />
       <MoneyBar className="mt-4" segments={segments} active={segment} onSelect={setSegment} />
 
       <div className="mt-4 flex flex-wrap items-center gap-2">
@@ -208,7 +263,16 @@ export function CustomersPage() {
             >
               Send statements
             </DropdownMenuItem>
-            <DropdownMenuItem>Make inactive</DropdownMenuItem>
+            <DropdownMenuItem
+              onSelect={() =>
+                setActive.mutate({
+                  ids: Object.keys(selection).filter((id) => selection[id]),
+                  active: false,
+                })
+              }
+            >
+              Make inactive
+            </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
         <label className="relative">
@@ -313,24 +377,39 @@ export function CustomersPage() {
           onRowSelectionChange={setSelection}
           columnVisibility={visibility}
           compact={compact}
-          emptyMessage="No customers match this view."
+          onRowClick={(c) => void navigate({ to: '/customers/$id', params: { id: c.id } })}
+          emptyMessage={
+            customers.length === 0 && !customersQuery.isPending
+              ? 'No customers yet. Choose New customer to add one.'
+              : 'No customers match this view.'
+          }
         />
       </div>
     </div>
   );
 }
 
-function RowAction({ customer }: { customer: Customer }) {
-  const primary = customer.openBalance > 0 ? 'Receive payment' : 'Create invoice';
+function RowAction({ customer, onActive }: { customer: Customer; onActive: (active: boolean) => void }) {
+  const navigate = useNavigate();
   return (
     <div className="inline-flex items-center justify-end" onClick={(e) => e.stopPropagation()}>
-      <Link
-        to={customer.openBalance > 0 ? '/new/$type' : '/invoices/new'}
-        params={customer.openBalance > 0 ? { type: 'receive-payment' } : undefined}
-        className="text-sm font-medium text-primary hover:underline"
-      >
-        {primary}
-      </Link>
+      {customer.openBalance > 0 ? (
+        <Link
+          to="/receive-payment"
+          search={{ customerId: customer.id }}
+          className="text-sm font-medium text-primary hover:underline"
+        >
+          Receive payment
+        </Link>
+      ) : (
+        <Link
+          to="/invoices/new"
+          search={{ customerId: customer.id }}
+          className="text-sm font-medium text-primary hover:underline"
+        >
+          Create invoice
+        </Link>
+      )}
       <DropdownMenu>
         <DropdownMenuTrigger
           className="ml-1 rounded-sm p-1 text-muted hover:bg-surface-hover"
@@ -339,14 +418,22 @@ function RowAction({ customer }: { customer: Customer }) {
           <ChevronDown className="size-4" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          {customer.openBalance > 0 ? <DropdownMenuItem>Create invoice</DropdownMenuItem> : null}
-          <DropdownMenuItem>Create sales receipt</DropdownMenuItem>
-          <DropdownMenuItem>Create estimate</DropdownMenuItem>
-          <DropdownMenuItem>Create charge</DropdownMenuItem>
-          <DropdownMenuItem>Create time activity</DropdownMenuItem>
-          <DropdownMenuItem>Create statement</DropdownMenuItem>
+          {customer.openBalance > 0 ? (
+            <DropdownMenuItem
+              onSelect={() => void navigate({ to: '/invoices/new', search: { customerId: customer.id } })}
+            >
+              Create invoice
+            </DropdownMenuItem>
+          ) : null}
+          <DropdownMenuItem disabled>Create sales receipt</DropdownMenuItem>
+          <DropdownMenuItem disabled>Create estimate</DropdownMenuItem>
+          <DropdownMenuItem disabled>Create charge</DropdownMenuItem>
+          <DropdownMenuItem disabled>Create time activity</DropdownMenuItem>
+          <DropdownMenuItem disabled>Create statement</DropdownMenuItem>
           <DropdownMenuSeparator />
-          <DropdownMenuItem>Make inactive</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => onActive(!customer.active)}>
+            {customer.active ? 'Make inactive' : 'Make active'}
+          </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
     </div>

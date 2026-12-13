@@ -1,0 +1,232 @@
+/**
+ * Domain types the screens use. Both data sources (sample fixtures and the engine) return these shapes, so a
+ * screen never sees the wire format. Money is integer cents; dates are `YYYY-MM-DD`.
+ */
+import type { Cents } from '@/lib/money';
+import type { PaymentTerm } from '@/lib/terms';
+
+export type { PaymentTerm };
+
+export interface Address {
+  line1?: string;
+  line2?: string;
+  city?: string;
+  state?: string;
+  postcode?: string;
+  country?: string;
+}
+
+export interface Customer {
+  id: string;
+  displayName: string;
+  company?: string;
+  email?: string;
+  phone?: string;
+  /** Multi-line billing address for display and the invoice form. */
+  billingAddress: string;
+  /** Default terms id (A4); undefined = company default. */
+  termId?: string;
+  customerType?: string;
+  openBalance: Cents;
+  overdueBalance: Cents;
+  estimates: number;
+  unbilled: number;
+  recentlyPaid: number;
+  active: boolean;
+  currency: string;
+}
+
+/** Full customer record for the detail page and the customer form. */
+export interface CustomerDetail extends Customer {
+  salutation?: string;
+  firstName?: string;
+  lastName?: string;
+  mobile?: string;
+  website?: string;
+  note?: string;
+  contactType: 'business' | 'individual';
+  billing: Address;
+  shipping: Address;
+  /** A4 profile; null when not installed or unavailable (see `profileStatus`). */
+  profile: CustomerProfile | null;
+  /** `unavailable` = A4 is installed but answered with a server error: show a notice, never write the profile. */
+  profileStatus: 'ok' | 'not-installed' | 'unavailable';
+}
+
+export const TAX_EXEMPT_REASONS = [
+  ['federal_government', 'Federal government'],
+  ['state_government', 'State government'],
+  ['local_government', 'Local government'],
+  ['tribal_government', 'Tribal government'],
+  ['charitable_organization', 'Charitable organization'],
+  ['religious_organization', 'Religious organization'],
+  ['educational_organization', 'Educational organization'],
+  ['hospital', 'Hospital'],
+  ['resale', 'Resale'],
+  ['direct_pay_permit', 'Direct pay permit'],
+  ['multiple_points_of_use', 'Multiple points of use'],
+  ['direct_mail', 'Direct mail'],
+  ['agricultural_production', 'Agricultural production'],
+  ['industrial_production', 'Industrial production'],
+  ['foreign_diplomat', 'Foreign diplomat'],
+  ['other', 'Other'],
+] as const;
+export type TaxExemptReason = (typeof TAX_EXEMPT_REASONS)[number][0];
+
+export interface CustomerProfile {
+  termId: string | null;
+  parentId: string | null;
+  billWithParent: boolean;
+  taxExempt: boolean;
+  taxExemptReason: string | null;
+  taxExemptionDetails: string | null;
+  creditLimit: Cents | null;
+  depth: number;
+  subCustomerIds: string[];
+  openBalanceWithSubCustomers: Cents;
+  availableCredit: Cents | null;
+}
+
+export interface CustomerInput {
+  salutation: string;
+  firstName: string;
+  lastName: string;
+  company: string;
+  displayName: string;
+  email: string;
+  phone: string;
+  mobile: string;
+  website: string;
+  note: string;
+  contactType: 'business' | 'individual';
+  currency: string;
+  billing: Address;
+  shipping: Address;
+  /** Create only. */
+  openingBalance: Cents | null;
+  openingBalanceAt: string;
+  active: boolean;
+  /** A4 profile fields; ignored when the engine has no A4. */
+  profile: {
+    termId: string | null;
+    parentId: string | null;
+    billWithParent: boolean;
+    taxExempt: boolean;
+    taxExemptReason: string | null;
+    taxExemptionDetails: string | null;
+    creditLimit: Cents | null;
+  };
+}
+
+export interface Product {
+  id: string;
+  name: string;
+  sku: string;
+  description: string;
+  /** Integer cents. */
+  rate: Cents;
+  taxable: boolean;
+}
+
+export interface TaxRate {
+  id: string;
+  label: string;
+  /** Percent, e.g. 7.25. */
+  rate: number;
+}
+
+export interface InvoiceSummary {
+  id: string;
+  invoiceNo: string;
+  customerId: string;
+  customerName: string;
+  invoiceDate: string;
+  dueDate: string;
+  total: Cents;
+  /** Open balance. */
+  balance: Cents;
+  paid: Cents;
+  delivered: boolean;
+}
+
+export interface InvoiceLineInput {
+  productId: string;
+  description: string;
+  qty: number;
+  /** Decimal rate in currency units (may carry more than 2 decimals). */
+  rate: number;
+  taxRateId: string | null;
+}
+
+export interface InvoiceInput {
+  customerId: string;
+  invoiceDate: string;
+  dueDate: string;
+  /** Blank lets the engine auto-number. */
+  invoiceNo: string;
+  /** Engine term id, null to clear, undefined when terms are not sent (built-in list). */
+  termId?: string | null;
+  poNumber: string;
+  message: string;
+  discount: { kind: 'percent' | 'value'; value: number } | null;
+  lines: InvoiceLineInput[];
+}
+
+export interface InvoiceDetail extends InvoiceSummary {
+  termId: string | null;
+  poNumber: string;
+  message: string;
+  discount: { kind: 'percent' | 'value'; value: number } | null;
+  lines: (InvoiceLineInput & { amount: Cents })[];
+  subtotal: Cents;
+}
+
+export interface OpenInvoice {
+  id: string;
+  invoiceNo: string;
+  invoiceDate: string;
+  dueDate: string;
+  total: Cents;
+  balance: Cents;
+}
+
+export interface DepositAccount {
+  id: string;
+  name: string;
+  isUndepositedFunds: boolean;
+}
+
+export interface PaymentInput {
+  customerId: string;
+  paymentDate: string;
+  amount: Cents;
+  referenceNo: string;
+  depositAccountId: string;
+  memo: string;
+  entries: { invoiceId: string; amount: Cents }[];
+}
+
+export interface PaymentSummary {
+  id: string;
+  paymentNo: string;
+  customerId: string;
+  paymentDate: string;
+  amount: Cents;
+}
+
+export interface Capabilities {
+  /** A4 customers (payment terms, sub-customers, tax exempt, credit limit) installed and reachable. */
+  customerProfiles: boolean;
+  /** A4 answered with a server error: profile data can't be read or saved right now. */
+  customerProfilesUnavailable: boolean;
+}
+
+/** Totals the engine reports, to warn when a list shows only the first page. */
+export interface ListTotals {
+  customers: number;
+  invoices: number;
+  payments: number;
+}
+
+/** Rows a list screen loads (no server paging yet). */
+export const LIST_LIMIT = 1000;

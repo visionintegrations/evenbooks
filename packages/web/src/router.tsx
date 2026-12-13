@@ -70,7 +70,23 @@ const dashboardRoute = createRoute({
 const customersRoute = createRoute({
   getParentRoute: () => appLayout,
   path: '/customers',
+  // ?new=1 opens the New customer form ("+ New" → Add customer).
+  validateSearch: (s: Record<string, unknown>): { new?: '1' } =>
+    s.new === '1' || s.new === 1 ? { new: '1' } : {},
   component: lazyRouteComponent(() => import('@/features/customers/CustomersPage'), 'CustomersPage'),
+});
+const customerDetailRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/customers/$id',
+  component: lazyRouteComponent(
+    () => import('@/features/customers/CustomerDetailPage'),
+    'CustomerDetailPage',
+  ),
+});
+const invoicesRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/invoices',
+  component: lazyRouteComponent(() => import('@/features/invoices/InvoicesPage'), 'InvoicesPage'),
 });
 const bankingRoute = createRoute({
   getParentRoute: () => appLayout,
@@ -93,6 +109,10 @@ const pnlRoute = createRoute({
 const newTypeRoute = createRoute({
   getParentRoute: () => appLayout,
   path: '/new/$type',
+  // "+ New" → Add customer opens the customer form over the Customers list.
+  beforeLoad: ({ params }) => {
+    if (params.type === 'customer') throw redirect({ to: '/customers', search: { new: '1' } });
+  },
   component: function NewType() {
     const { type } = newTypeRoute.useParams();
     return <PlaceholderPage path={`/new/${type}`} />;
@@ -107,10 +127,31 @@ const splatRoute = createRoute({
   },
 });
 
+const idSearch = (v: unknown) => (typeof v === 'string' || typeof v === 'number' ? String(v) : undefined);
+
 const invoiceNewRoute = createRoute({
   getParentRoute: () => formLayout,
   path: '/invoices/new',
+  validateSearch: (s: Record<string, unknown>): { customerId?: string } => {
+    const customerId = idSearch(s.customerId);
+    return customerId ? { customerId } : {};
+  },
   component: lazyRouteComponent(() => import('@/features/invoices/InvoiceFormPage'), 'InvoiceFormPage'),
+});
+const invoiceEditRoute = createRoute({
+  getParentRoute: () => formLayout,
+  path: '/invoices/$id',
+  component: lazyRouteComponent(() => import('@/features/invoices/InvoiceFormPage'), 'InvoiceEditPage'),
+});
+const receivePaymentRoute = createRoute({
+  getParentRoute: () => formLayout,
+  path: '/receive-payment',
+  validateSearch: (s: Record<string, unknown>): { customerId?: string; invoiceId?: string } => {
+    const customerId = idSearch(s.customerId);
+    const invoiceId = idSearch(s.invoiceId);
+    return { ...(customerId ? { customerId } : {}), ...(invoiceId ? { invoiceId } : {}) };
+  },
+  component: lazyRouteComponent(() => import('@/features/payments/ReceivePaymentPage'), 'ReceivePaymentPage'),
 });
 
 const routeTree = rootRoute.addChildren([
@@ -119,13 +160,15 @@ const routeTree = rootRoute.addChildren([
     indexRoute,
     dashboardRoute,
     customersRoute,
+    customerDetailRoute,
+    invoicesRoute,
     bankingRoute,
     reportsRoute,
     pnlRoute,
     newTypeRoute,
     splatRoute,
   ]),
-  formLayout.addChildren([invoiceNewRoute]),
+  formLayout.addChildren([invoiceNewRoute, invoiceEditRoute, receivePaymentRoute]),
 ]);
 
 export const router = createRouter({ routeTree, defaultPreload: 'intent' });

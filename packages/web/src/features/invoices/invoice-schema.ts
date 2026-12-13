@@ -1,7 +1,9 @@
 import { z } from 'zod';
 import { evaluateExpression } from '@/lib/quickmath';
 import { computeInvoiceTotals, lineAmount, parseMoney, type InvoiceTotals } from '@/lib/money';
-import { dueDateFor, todayIso, type Terms } from '@/lib/dates';
+import { daysBetween, todayIso } from '@/lib/dates';
+import { BUILTIN_TERMS, dueDateForTerm, type PaymentTerm } from '@/lib/terms';
+import type { InvoiceDetail, InvoiceInput, InvoiceSummary } from '@/data/types';
 
 /** One row of the line-item grid. Numeric cells stay strings while editing (QuickMath, partial input). */
 export const lineSchema = z.object({
@@ -24,10 +26,12 @@ export const invoiceSchema = z
     cc: z.string(),
     bcc: z.string(),
     billingAddress: z.string(),
-    terms: z.enum(['due_on_receipt', 'net_15', 'net_30', 'net_60']),
+    /** Payment term id ('' = no terms). */
+    termId: z.string(),
     invoiceDate: z.string().min(1, 'Enter the invoice date'),
     dueDate: z.string().min(1, 'Enter the due date'),
-    invoiceNo: z.string().min(1, 'Enter an invoice number'),
+    // Blank = the engine (or the sample layer) assigns the next number.
+    invoiceNo: z.string().trim().max(255),
     tags: z.string(),
     poNumber: z.string(),
     salesRep: z.string(),
@@ -45,6 +49,22 @@ export const invoiceSchema = z
         code: z.ZodIssueCode.custom,
         path: ['lines'],
         message: 'Add at least one product or service line',
+      });
+    }
+    v.lines.forEach((l, i) => {
+      if (l.kind === 'item' && !l.productId && (l.description || l.amount || l.qty || l.rate)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['lines'],
+          message: `Choose a product or service on line ${i + 1}`,
+        });
+      }
+    });
+    if (v.discountKind === 'percent' && (cellNumber(v.discountValue) ?? 0) > 100) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['discountValue'],
+        message: 'A discount can’t be more than 100%',
       });
     }
     if (v.dueDate && v.invoiceDate && v.dueDate < v.invoiceDate) {
@@ -72,18 +92,24 @@ export const newLine = (): InvoiceLine => ({
 
 export const subtotalLine = (): InvoiceLine => ({ ...newLine(), kind: 'subtotal' });
 
-export function defaultInvoice(invoiceNo: string, now = new Date()): InvoiceValues {
+const NET_30 = BUILTIN_TERMS[2]!;
+
+export function defaultInvoice(
+  invoiceNo: string,
+  now = new Date(),
+  /** `null` = no terms (due on the invoice date); omitted = Net 30 (built-in list). */
+  term: PaymentTerm | null = NET_30,
+): InvoiceValues {
   const today = todayIso(now);
-  const terms: Terms = 'net_30';
   return {
     customerId: '',
     email: '',
     cc: '',
     bcc: '',
     billingAddress: '',
-    terms,
+    termId: term?.id ?? '',
     invoiceDate: today,
-    dueDate: dueDateFor(today, terms),
+    dueDate: dueDateForTerm(today, term),
     invoiceNo,
     tags: '',
     poNumber: '',
@@ -91,7 +117,7 @@ export function defaultInvoice(invoiceNo: string, now = new Date()): InvoiceValu
     lines: [newLine(), newLine()], // QBO starts with 2 blank rows
     discountKind: 'percent',
     discountValue: '',
-    taxRateId: 'county',
+    taxRateId: '',
     messageOnInvoice: '',
     messageOnStatement: '',
   };
@@ -131,7 +157,9 @@ export function totalsFor(
   v: Pick<InvoiceValues, 'lines' | 'discountKind' | 'discountValue'>,
   taxRatePercent: number,
 ): InvoiceTotals {
-  const discountNum = cellNumber(v.discountValue) ?? 0;
+  const raw = cellNumber(v.discountValue) ?? 0;
+  // A percent discount is capped at 100% (the form also refuses more on save).
+  const discountNum = v.discountKind === 'percent' ? Math.min(Math.max(raw, 0), 100) : raw;
   return computeInvoiceTotals({
     lines: v.lines.map((l) => ({
       amount: lineCents(l),
@@ -153,3 +181,82 @@ export const fmtCell = (n: number, maxDecimals = 2) =>
     maximumFractionDigits: maxDecimals,
     useGrouping: false,
   });
+
+/** Form values → the data-source input. `sendTerms` is false when the terms list is the built-in fallback. */
+export function toInvoiceInput(v: InvoiceValues, opts: { sendTerms: boolean }): InvoiceInput {
+  const discountNum = cellNumber(v.discountValue) ?? 0;
+  return {
+    customerId: v.customerId,
+    invoiceDate: v.invoiceDate,
+    dueDate: v.dueDate,
+    invoiceNo: v.invoiceNo,
+    ...(opts.sendTerms ? { termId: v.termId || null } : {}),
+    poNumber: v.poNumber.trim(),
+    message: v.messageOnInvoice.trim(),
+    discount: discountNum > 0 ? { kind: v.discountKind, value: discountNum } : null,
+    lines: v.lines
+      .filter((l) => l.kind === 'item' && l.productId)
+      .map((l) => {
+        const qty = cellNumber(l.qty);
+        const rate = cellNumber(l.rate);
+        const amount = cellNumber(l.amount);
+        // Amount-only lines post as qty 1 at that amount (QBO does the same).
+        const q = qty ?? 1;
+        const r = rate ?? (amount !== null && q ? amount / q : 0);
+        return {
+          productId: l.productId,
+          description: l.description,
+          qty: Number(q.toFixed(6)),
+          rate: Number(r.toFixed(6)),
+          taxRateId: l.taxable && v.taxRateId ? v.taxRateId : null,
+        };
+      }),
+  };
+}
+
+/** A saved invoice → form values for editing. */
+export function fromInvoiceDetail(d: InvoiceDetail): InvoiceValues {
+  const base = defaultInvoice(d.invoiceNo);
+  const taxRateId = d.lines.find((l) => l.taxRateId)?.taxRateId ?? '';
+  return {
+    ...base,
+    customerId: d.customerId,
+    termId: d.termId ?? '',
+    invoiceDate: d.invoiceDate,
+    dueDate: d.dueDate,
+    invoiceNo: d.invoiceNo,
+    poNumber: d.poNumber,
+    messageOnInvoice: d.message,
+    discountKind: d.discount?.kind ?? 'percent',
+    discountValue: d.discount ? String(d.discount.value) : '',
+    taxRateId,
+    lines: [
+      ...d.lines.map((l) => ({
+        ...newLine(),
+        productId: l.productId,
+        description: l.description,
+        qty: fmtCell(l.qty, 4),
+        rate: fmtCell(l.rate, 4),
+        amount: fmtCell(l.amount / 100),
+        taxable: Boolean(l.taxRateId),
+      })),
+      newLine(),
+    ],
+  };
+}
+
+export type StatusTone = 'danger' | 'warning' | 'positive' | 'neutral' | 'info';
+
+/** Invoices list status (spec 4.5): Paid · Overdue n days · Partially paid · Due today · Due in n days. */
+export function invoiceStatus(inv: InvoiceSummary, today = todayIso()): { label: string; tone: StatusTone } {
+  if (inv.total > 0 && inv.balance <= 0) return { label: 'Paid', tone: 'positive' };
+  if (!inv.delivered) return { label: 'Draft', tone: 'neutral' };
+  const days = daysBetween(today, inv.dueDate);
+  if (days < 0) {
+    const n = -days;
+    return { label: `Overdue ${n} ${n === 1 ? 'day' : 'days'}`, tone: 'danger' };
+  }
+  if (inv.paid > 0) return { label: 'Partially paid', tone: 'info' };
+  if (days === 0) return { label: 'Due today', tone: 'warning' };
+  return { label: `Due in ${days} ${days === 1 ? 'day' : 'days'}`, tone: 'neutral' };
+}

@@ -5,7 +5,7 @@ import { useSyncExternalStore } from 'react';
  *
  * `mode: 'api'` comes from a real sign-in against the engine (POST /api/auth/signin).
  * `mode: 'demo'` is the "Explore with sample data" entry on the login page: no backend, every screen reads
- * the in-repo fixtures. Screens read data through `src/mocks` in Phase 1 regardless of mode (see README).
+ * the in-repo fixtures. `src/data/source.ts` picks the data source from this mode.
  *
  * Stored in localStorage so a reload keeps you signed in. Phase 2 moves the token to an httpOnly cookie
  * once the engine supports it (localStorage is readable by any script on the origin).
@@ -52,6 +52,14 @@ export function setSession(session: Session | null): void {
 
 export function signOut(): void {
   setSession(null);
+}
+
+/** Listen for sign-in / sign-out. Returns an unsubscribe function. */
+export function subscribeSession(cb: () => void): () => void {
+  listeners.add(cb);
+  return () => {
+    listeners.delete(cb);
+  };
 }
 
 export function useSession(): Session | null {

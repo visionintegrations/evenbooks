@@ -1,0 +1,219 @@
+/** Engine invoices (`/api/sale-invoices`) and received payments (`/api/payments-received`). */
+import { bool, str, toCents } from '@/lib/api/normalize';
+import type {
+  InvoiceDetail,
+  InvoiceInput,
+  InvoiceSummary,
+  OpenInvoice,
+  PaymentInput,
+  PaymentSummary,
+} from '../types';
+import { LIST_LIMIT } from '../types';
+import { request } from './http';
+import { centsToNumber } from '@/lib/api/normalize';
+
+export interface RawInvoice {
+  id: number;
+  invoiceNo?: string | null;
+  customerId: number;
+  customer?: { displayName?: string } | null;
+  invoiceDate: string;
+  dueDate: string;
+  total?: number | null;
+  subtotal?: number | null;
+  dueAmount?: number | null;
+  paymentAmount?: number | null;
+  taxAmountWithheld?: number | null;
+  isDelivered?: boolean | number;
+  isOverdue?: boolean | number;
+  referenceNo?: string | null;
+  invoiceMessage?: string | null;
+  discount?: number | null;
+  discountType?: 'percentage' | 'amount' | null;
+  paymentTermId?: number | null;
+  entries?: RawEntry[];
+}
+
+interface RawEntry {
+  index?: number;
+  itemId: number;
+  description?: string | null;
+  quantity: number;
+  rate: number;
+  amount?: number | null;
+  taxRateId?: number | null;
+}
+
+export function mapInvoiceSummary(r: RawInvoice): InvoiceSummary {
+  const total = toCents(r.total ?? r.subtotal);
+  return {
+    id: String(r.id),
+    invoiceNo: r.invoiceNo ?? '',
+    customerId: String(r.customerId),
+    customerName: r.customer?.displayName ?? '',
+    invoiceDate: r.invoiceDate,
+    dueDate: r.dueDate,
+    total,
+    balance: r.dueAmount === null || r.dueAmount === undefined ? total : toCents(r.dueAmount),
+    paid: toCents(r.paymentAmount),
+    delivered: bool(r.isDelivered),
+  };
+}
+
+export function mapInvoiceDetail(r: RawInvoice): InvoiceDetail {
+  const summary = mapInvoiceSummary(r);
+  const entries = [...(r.entries ?? [])].sort((a, b) => (a.index ?? 0) - (b.index ?? 0));
+  const subtotal = toCents(r.subtotal);
+  return {
+    ...summary,
+    termId: r.paymentTermId ? String(r.paymentTermId) : null,
+    poNumber: str(r.referenceNo) ?? '',
+    message: str(r.invoiceMessage) ?? '',
+    discount:
+      r.discount && Number(r.discount) > 0
+        ? { kind: r.discountType === 'amount' ? 'value' : 'percent', value: Number(r.discount) }
+        : null,
+    lines: entries.map((e) => ({
+      productId: String(e.itemId),
+      description: e.description ?? '',
+      qty: Number(e.quantity),
+      rate: Number(e.rate),
+      amount: toCents(e.amount ?? Number(e.quantity) * Number(e.rate)),
+      taxRateId: e.taxRateId ? String(e.taxRateId) : null,
+    })),
+    subtotal,
+  };
+}
+
+/**
+ * Body for POST/PUT /api/sale-invoices. `delivered: true` because a saved QuickBooks invoice posts to A/R at
+ * once. Extension point: class/location (A2) and other per-invoice fields are added here.
+ */
+export function invoiceBody(input: InvoiceInput): Record<string, unknown> {
+  const body: Record<string, unknown> = {
+    customerId: Number(input.customerId),
+    invoiceDate: input.invoiceDate,
+    dueDate: input.dueDate,
+    referenceNo: input.poNumber || undefined,
+    invoiceMessage: input.message || undefined,
+    delivered: true,
+    entries: input.lines.map((l, i) => ({
+      index: i + 1,
+      itemId: Number(l.productId),
+      description: l.description,
+      quantity: l.qty,
+      rate: l.rate,
+      ...(l.taxRateId ? { taxRateId: Number(l.taxRateId) } : {}),
+    })),
+  };
+  if (input.invoiceNo.trim()) body.invoiceNo = input.invoiceNo.trim();
+  if (input.termId !== undefined) body.paymentTermId = input.termId === null ? null : Number(input.termId);
+  if (input.discount && input.discount.value > 0) {
+    body.discount = input.discount.value;
+    body.discountType = input.discount.kind === 'percent' ? 'percentage' : 'amount';
+  } else {
+    body.discount = 0;
+  }
+  return body;
+}
+
+/** `pagination.total` of a list endpoint (one-row request). */
+export async function pageTotal(url: '/api/sale-invoices' | '/api/payments-received'): Promise<number> {
+  const res = await request<{ pagination?: { total?: number } }>('GET', url, {
+    query: { page: 1, page_size: 1 },
+  });
+  return res.pagination?.total ?? 0;
+}
+
+export async function fetchInvoiceRows(customerId?: string): Promise<RawInvoice[]> {
+  const res = await request<{ data: RawInvoice[] }>('GET', '/api/sale-invoices', {
+    query: { page: 1, page_size: LIST_LIMIT, column_sort_by: 'invoice_date', sort_order: 'desc' },
+  });
+  const rows = res.data ?? [];
+  return customerId ? rows.filter((r) => String(r.customerId) === customerId) : rows;
+}
+
+export async function listInvoices(opts: { customerId?: string } = {}): Promise<InvoiceSummary[]> {
+  return (await fetchInvoiceRows(opts.customerId)).map(mapInvoiceSummary);
+}
+
+export async function getInvoice(id: string): Promise<InvoiceDetail> {
+  return mapInvoiceDetail(await request<RawInvoice>('GET', '/api/sale-invoices/{id}', { path: { id } }));
+}
+
+export async function saveInvoice(
+  id: string | null,
+  input: InvoiceInput,
+): Promise<{ id: string; invoiceNo: string }> {
+  const body = invoiceBody(input);
+  const saved = id
+    ? await request<RawInvoice>('PUT', '/api/sale-invoices/{id}', { path: { id }, body })
+    : await request<RawInvoice>('POST', '/api/sale-invoices', { body });
+  return { id: String(saved.id ?? id), invoiceNo: saved.invoiceNo ?? input.invoiceNo };
+}
+
+export async function listOpenInvoices(customerId: string): Promise<OpenInvoice[]> {
+  const rows = await request<RawInvoice[]>('GET', '/api/sale-invoices/receivable', {
+    query: { customer_id: customerId },
+  });
+  return rows
+    .map((r) => {
+      const s = mapInvoiceSummary(r);
+      return {
+        id: s.id,
+        invoiceNo: s.invoiceNo,
+        invoiceDate: s.invoiceDate,
+        dueDate: s.dueDate,
+        total: s.total,
+        balance: s.balance,
+      };
+    })
+    .filter((r) => r.balance > 0);
+}
+
+interface RawPayment {
+  id: number;
+  paymentReceiveNo?: string | null;
+  customerId: number;
+  paymentDate: string;
+  amount: number;
+}
+
+export async function fetchPaymentRows(): Promise<RawPayment[]> {
+  const res = await request<{ data: RawPayment[] }>('GET', '/api/payments-received', {
+    query: { page: 1, page_size: LIST_LIMIT },
+  });
+  return res.data ?? [];
+}
+
+export async function listPayments(opts: { customerId?: string } = {}): Promise<PaymentSummary[]> {
+  return (await fetchPaymentRows())
+    .filter((p) => !opts.customerId || String(p.customerId) === opts.customerId)
+    .map((p) => ({
+      id: String(p.id),
+      paymentNo: p.paymentReceiveNo ?? '',
+      customerId: String(p.customerId),
+      paymentDate: p.paymentDate,
+      amount: toCents(p.amount),
+    }));
+}
+
+/** Body for POST /api/payments-received. `amount` is the amount received; any unapplied part stays as credit. */
+export function paymentBody(input: PaymentInput): Record<string, unknown> {
+  return {
+    customerId: Number(input.customerId),
+    paymentDate: input.paymentDate,
+    amount: centsToNumber(input.amount),
+    referenceNo: input.referenceNo || undefined,
+    depositAccountId: Number(input.depositAccountId),
+    statement: input.memo || undefined,
+    entries: input.entries
+      .filter((e) => e.amount > 0)
+      .map((e) => ({ invoiceId: Number(e.invoiceId), paymentAmount: centsToNumber(e.amount) })),
+  };
+}
+
+export async function savePayment(input: PaymentInput): Promise<{ id: string; paymentNo: string }> {
+  const saved = await request<RawPayment>('POST', '/api/payments-received', { body: paymentBody(input) });
+  return { id: String(saved.id), paymentNo: saved.paymentReceiveNo ?? '' };
+}

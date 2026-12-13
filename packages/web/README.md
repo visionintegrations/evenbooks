@@ -4,8 +4,10 @@ The Evenbooks web app: a front end a QuickBooks Online user recognises at once (
 form field order, list columns and report names), with Evenbooks' own visual identity. It talks to the Evenbooks
 engine (`packages/server`) through the engine's OpenAPI spec.
 
-Status: **Phase 1 web shell + mockups.** The app shell, sign-in and five of the spec's top-15 screens are built
-as real components. The screens read **sample data** from an in-repo mock layer; Phase 2 wires them to the engine.
+Status: **Milestone 3 in progress.** Invoices (list + form), Customers (list, detail, form) and Receive payment
+read and write the engine for signed-in users ([design note](../../docs/evenbooks/design/m3-web-wiring.md)).
+The dashboard, bank transactions and reports still show **sample data**. "Explore with sample data" runs every
+screen on the in-repo fixtures.
 
 - Spec: [`docs/evenbooks/UX_PARITY_SPEC.md`](../../docs/evenbooks/UX_PARITY_SPEC.md)
 - Stack decision: [`docs/evenbooks/adr/0002-web-app-stack.md`](../../docs/evenbooks/adr/0002-web-app-stack.md)
@@ -21,14 +23,15 @@ pnpm dev:web                       # or: pnpm --filter @evenbooks/web dev  → h
 On the login page either sign in with an engine account (the engine must be on `http://localhost:8088`; override
 with `EVENBOOKS_API_URL`) or click **Explore with sample data** (no server needed).
 
-| Script                    | What it does                                           |
-| ------------------------- | ------------------------------------------------------ |
-| `dev`                     | Vite dev server on :5180, proxies `/api` to the engine |
-| `build`                   | Type-check (`tsc -b`) then production build to `dist/` |
-| `typecheck`               | `tsc -b --noEmit`                                      |
-| `lint`                    | ESLint (flat config)                                   |
-| `test`                    | Vitest once (`test:watch` to watch)                    |
-| `format` / `format:check` | Prettier                                               |
+| Script                    | What it does                                                                 |
+| ------------------------- | ---------------------------------------------------------------------------- |
+| `dev`                     | Vite dev server on :5180, proxies `/api` to the engine                       |
+| `build`                   | Type-check (`tsc -b`) then production build to `dist/`                       |
+| `typecheck`               | `tsc -b --noEmit`                                                            |
+| `lint`                    | ESLint (flat config)                                                         |
+| `test`                    | Vitest once (`test:watch` to watch)                                          |
+| `format` / `format:check` | Prettier                                                                     |
+| `e2e`                     | Playwright against the dev server + live engine (see `playwright.config.ts`) |
 
 Environment: "+ New" items the engine does not support yet are hidden by default (spec 2.3). Set
 `VITE_SHOW_PLANNED=true` (e.g. `VITE_SHOW_PLANNED=true pnpm dev`) to show them with a "Soon" tag, as in the Phase 1
@@ -65,20 +68,22 @@ src/
 - **Transaction forms** render full-screen outside the shell (QBO slides forms over the page) with the sticky dark
   footer bar.
 
-### Data: mock vs real
+### Data: sample vs engine
 
-Every screen reads data through **`src/data/queries.ts`**, whose `queryFn`s call **`src/mocks/api.ts`** in Phase 1.
-`mocks/api.ts` functions are async and return plain objects in the shape the screen needs, with an in-memory
-store so mutations (accepting a bank transaction, saving an invoice) behave realistically until reload. Fixture
-names are invented; amounts are integer cents.
+Screens read through **`src/data/queries.ts`** and save through **`ds()`** (`src/data/source.ts`). `ds()` returns
+the **engine source** (`src/data/engine/*`) for signed-in sessions and the **sample source** (`mockSource` in
+`src/mocks/api.ts`, in-memory fixtures) for demo sessions. Both implement `DataSource` and return the domain types
+in `src/data/types.ts` (integer cents, `YYYY-MM-DD` dates). The query cache is cleared when the session changes.
 
-To wire a screen to the engine in Phase 2:
+To wire another screen:
 
-1. Write the engine call with the typed client: `const { data } = await api.GET('/api/customers', { params })`.
-   Paths and bodies are type-checked against `shared/sdk-ts/src/schema.ts`.
-2. Map the response to the screen's type (note: the engine sends **snake_case** keys although the generated
-   types are camelCase; see `src/lib/auth/signin.ts` for the pattern).
-3. Swap the `queryFn` in `data/queries.ts`. The screen does not change. Remove the fixture when nothing uses it.
+1. Add the call to `DataSource`, then implement it in `src/data/engine/` with `request()` (`engine/http.ts`):
+   paths are checked against the OpenAPI spec (plus `ObPath` for Evenbooks `/api/ob/*` endpoints); responses are
+   camelised; money goes through `toCents` / `centsToNumber`; non-2xx responses throw `ApiError` with
+   per-field messages (`lib/api/errors.ts`). Pin the wire shape with a stubbed-`fetch` test (`engine.test.ts`).
+2. Implement it in `mockSource` too, then add the query in `data/queries.ts`.
+3. Feature-detect engine modules that may not be deployed (`engine/capabilities.ts`, e.g. A4 terms) and hide
+   their fields instead of failing.
 
 The **API client** (`src/lib/api/client.ts`) is `openapi-fetch` typed with the SDK's `paths`. A middleware adds
 `authorization: Bearer <token>` and `organization-id` for API sessions, and signs the user out on a 401.
@@ -118,7 +123,14 @@ Sign-in with two-step verification is not supported yet (the user gets a clear m
 
 ## Known gaps (Phase 1)
 
-- All five screens use sample data; only sign-in calls the engine.
+- Dashboard, bank transactions and reports still use sample data.
+- Invoices: Tags, Sales rep, Cc/Bcc, Message on statement and attachments are hidden for signed-in users (no
+  engine field yet); sending email and share links are not wired; Void waits for A1, Class/Location for A2.
+- Editing an invoice whose lines carry different tax rates collapses them to the single invoice-level rate.
+- With a discount and a non-zero tax rate the engine taxes pre-discount amounts, so the saved total can differ
+  from the form preview (the form warns; see `lib/money.ts`).
+- Receive payment: Find by invoice no., payment method, credits grid and editing a saved payment are not built;
+  Bank deposit (A5) comes later. Lists load up to 1,000 rows (no server paging yet).
 - Invoice grid: drag-to-reorder rows, Class/Location columns, the "Add to invoice" drawer, shipping/deposit lines,
   "Make recurring", "Customize" and print/preview are visual only.
 - P&L: "Display columns by" months/quarters, filters and drill-down are visual only; Total and the compare

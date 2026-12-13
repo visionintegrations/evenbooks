@@ -40,9 +40,9 @@ Status: ☐ todo · ◐ in progress · ☑ done
 
 Wire the mockup screens to the real API, then build the rest of the spec's top-15:
 
-- ☐ Invoices
-- ☐ Customers
-- ☐ Receive payment
+- ☑ Invoices (list, create/edit; design note `design/m3-web-wiring.md`)
+- ☑ Customers (list, detail, create/edit with A4 terms, sub-customers, tax exempt, credit limit)
+- ☑ Receive payment (apply to open invoices; overpayment kept as credit)
 - ☐ Expense / Check
 - ☐ Bill / Pay bills
 - ☐ Chart of accounts

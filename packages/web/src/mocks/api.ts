@@ -1,19 +1,27 @@
 /**
- * MOCK DATA LAYER (Phase 1).
+ * MOCK DATA LAYER: the sample-data source for demo sessions ("Explore with sample data").
  *
- * Every Phase 1 screen reads through these functions, so the screens render without an engine. Each
- * function has the shape the real call will have (async, returns plain data). Phase 2 replaces a function
- * body with an `api.GET(...)` call from `src/lib/api/client.ts` and a mapper; the screen does not change.
- *
- * State lives in memory and resets on reload.
+ * `mockSource` implements the same `DataSource` as the engine (`src/data/engine`), so every screen works without
+ * a server. State lives in memory and resets on reload. Fixture names are invented; amounts are integer cents.
  */
+import type { DataSource } from '@/data/source';
+import type {
+  CustomerDetail,
+  CustomerInput,
+  DepositAccount,
+  InvoiceDetail,
+  InvoiceInput,
+  InvoiceSummary,
+  PaymentSummary,
+} from '@/data/types';
+import { addDays, todayIso } from '@/lib/dates';
+import { computeInvoiceTotals, lineAmount } from '@/lib/money';
+import { BUILTIN_TERMS } from '@/lib/terms';
 import { BANK_ACCOUNTS, FEED, type FeedStatus, type FeedTxn } from './fixtures/banking';
-import { CUSTOMERS, PRODUCTS, TAX_RATES } from './fixtures/customers';
+import { CUSTOMERS, PRODUCTS, TAX_RATES, type Customer } from './fixtures/customers';
 import { NOTIFICATIONS, ORGANIZATIONS } from './fixtures/company';
 import * as dash from './fixtures/dashboard';
 import { PNL_SECTIONS } from './fixtures/profit-and-loss';
-
-export const IS_MOCK = true;
 
 const latency = <T>(value: T, ms = 120): Promise<T> =>
   new Promise((resolve) =>
@@ -22,19 +30,263 @@ const latency = <T>(value: T, ms = 120): Promise<T> =>
 
 let feed: FeedTxn[] = structuredClone(FEED);
 let nextInvoiceNo = 1043;
+let customers: Customer[] = structuredClone(CUSTOMERS);
+let details = new Map<string, CustomerDetail>();
+let invoices: InvoiceDetail[] = seedInvoices();
+let payments: PaymentSummary[] = [];
+let seq = 100;
 
+/** One open invoice per customer with a balance, so balances, overdue amounts and Receive payment agree. */
+function seedInvoices(): InvoiceDetail[] {
+  const today = todayIso();
+  let no = 1030;
+  return CUSTOMERS.filter((c) => c.openBalance > 0).map((c) => {
+    const overdue = c.overdueBalance > 0;
+    const invoiceDate = addDays(today, overdue ? -75 : -10);
+    return {
+      id: `inv${no}`,
+      invoiceNo: String(no++),
+      customerId: c.id,
+      customerName: c.displayName,
+      invoiceDate,
+      dueDate: addDays(invoiceDate, 30),
+      total: c.openBalance,
+      balance: c.openBalance,
+      paid: 0,
+      delivered: true,
+      termId: 'net_30',
+      poNumber: '',
+      message: '',
+      discount: null,
+      lines: [
+        {
+          productId: 'p5',
+          description: 'Event services',
+          qty: 1,
+          rate: c.openBalance / 100,
+          amount: c.openBalance,
+          taxRateId: null,
+        },
+      ],
+      subtotal: c.openBalance,
+    };
+  });
+}
+
+function detailFor(c: Customer): CustomerDetail {
+  const existing = details.get(c.id);
+  if (existing) return { ...existing, ...c };
+  const [line1 = '', cityLine = ''] = c.billingAddress.split('\n');
+  return {
+    ...c,
+    contactType: c.company ? 'business' : 'individual',
+    billing: { line1, city: cityLine },
+    shipping: {},
+    profileStatus: 'ok',
+    profile: {
+      termId: c.termId ?? null,
+      parentId: null,
+      billWithParent: false,
+      taxExempt: false,
+      taxExemptReason: null,
+      taxExemptionDetails: null,
+      creditLimit: null,
+      depth: 0,
+      subCustomerIds: [],
+      openBalanceWithSubCustomers: c.openBalance,
+      availableCredit: null,
+    },
+  };
+}
+
+function recomputeBalances() {
+  const today = todayIso();
+  customers = customers.map((c) => {
+    const open = invoices.filter((i) => i.customerId === c.id);
+    return {
+      ...c,
+      openBalance: open.reduce((s, i) => s + i.balance, 0),
+      overdueBalance: open.filter((i) => i.dueDate < today).reduce((s, i) => s + i.balance, 0),
+    };
+  });
+}
+
+const summary = ({
+  lines: _l,
+  termId: _t,
+  poNumber: _p,
+  message: _m,
+  discount: _d,
+  subtotal: _s,
+  ...s
+}: InvoiceDetail): InvoiceSummary => s;
+
+const DEPOSIT_ACCOUNTS: DepositAccount[] = [
+  { id: 'undeposited', name: 'Undeposited Funds', isUndepositedFunds: true },
+  ...BANK_ACCOUNTS.map((a) => ({ id: a.id, name: a.name, isUndepositedFunds: false })),
+];
+
+export const mockSource: DataSource = {
+  capabilities: () => latency({ customerProfiles: true, customerProfilesUnavailable: false }),
+  listTotals: () =>
+    latency({ customers: customers.length, invoices: invoices.length, payments: payments.length }),
+  baseCurrency: () => latency('USD'),
+  customers: () => latency(customers),
+  customer: (id) => {
+    const c = customers.find((x) => x.id === id);
+    return c ? latency(detailFor(c)) : Promise.reject(new Error('Customer not found'));
+  },
+  saveCustomer: (id, input: CustomerInput, opts) => {
+    const cid = id ?? `c${++seq}`;
+    const prev = customers.find((x) => x.id === cid);
+    const c: Customer = {
+      id: cid,
+      displayName: input.displayName.trim(),
+      company: input.company || undefined,
+      email: input.email || undefined,
+      phone: input.phone || undefined,
+      billingAddress: [input.billing.line1, input.billing.city].filter(Boolean).join('\n'),
+      termId: opts.saveProfile ? (input.profile.termId ?? undefined) : prev?.termId,
+      customerType: input.contactType === 'business' ? 'Business' : 'Individual',
+      openBalance: prev?.openBalance ?? 0,
+      overdueBalance: prev?.overdueBalance ?? 0,
+      estimates: prev?.estimates ?? 0,
+      unbilled: prev?.unbilled ?? 0,
+      recentlyPaid: prev?.recentlyPaid ?? 0,
+      active: input.active,
+      currency: prev?.currency ?? input.currency,
+    };
+    const prevDetail = prev ? detailFor(prev) : undefined;
+    customers = prev ? customers.map((x) => (x.id === cid ? c : x)) : [...customers, c];
+    details.set(cid, {
+      ...c,
+      salutation: input.salutation,
+      firstName: input.firstName,
+      lastName: input.lastName,
+      mobile: input.mobile,
+      website: input.website,
+      note: input.note,
+      contactType: input.contactType,
+      billing: input.billing,
+      shipping: input.shipping,
+      profileStatus: 'ok',
+      // Like the engine source: the profile is written only when the form showed it.
+      profile: !opts.saveProfile
+        ? (prevDetail?.profile ?? null)
+        : {
+            ...input.profile,
+            depth: input.profile.parentId ? 1 : 0,
+            subCustomerIds: [],
+            openBalanceWithSubCustomers: c.openBalance,
+            availableCredit:
+              input.profile.creditLimit === null ? null : input.profile.creditLimit - c.openBalance,
+          },
+    });
+    return latency({ id: cid });
+  },
+  setCustomerActive: (id, active) => {
+    customers = customers.map((c) => (c.id === id ? { ...c, active } : c));
+    return latency(undefined, 60);
+  },
+  paymentTerms: () => latency(BUILTIN_TERMS),
+  products: () => latency(PRODUCTS),
+  taxRates: () => latency(TAX_RATES),
+  invoices: (opts = {}) =>
+    latency(
+      invoices
+        .filter((i) => !opts.customerId || i.customerId === opts.customerId)
+        .map(summary)
+        .sort((a, b) => b.invoiceDate.localeCompare(a.invoiceDate)),
+    ),
+  invoice: (id) => {
+    const inv = invoices.find((i) => i.id === id);
+    return inv ? latency(inv) : Promise.reject(new Error('Invoice not found'));
+  },
+  saveInvoice: (id, input: InvoiceInput) => {
+    const invoiceNo = input.invoiceNo.trim() || String(nextInvoiceNo);
+    if (!id && invoiceNo === String(nextInvoiceNo)) nextInvoiceNo++;
+    const lines = input.lines.map((l) => ({ ...l, amount: lineAmount(l.qty, l.rate * 100) }));
+    const taxRateId = input.lines.find((l) => l.taxRateId)?.taxRateId;
+    const t = computeInvoiceTotals({
+      lines: lines.map((l) => ({ amount: l.amount, taxable: Boolean(l.taxRateId) })),
+      discount: input.discount
+        ? {
+            kind: input.discount.kind,
+            value:
+              input.discount.kind === 'percent'
+                ? input.discount.value
+                : Math.round(input.discount.value * 100),
+          }
+        : { kind: 'value', value: 0 },
+      taxRatePercent: TAX_RATES.find((r) => r.id === taxRateId)?.rate ?? 0,
+    });
+    const prev = invoices.find((i) => i.id === id);
+    const paid = prev?.paid ?? 0;
+    const inv: InvoiceDetail = {
+      id: id ?? `inv${++seq}`,
+      invoiceNo,
+      customerId: input.customerId,
+      customerName: customers.find((c) => c.id === input.customerId)?.displayName ?? '',
+      invoiceDate: input.invoiceDate,
+      dueDate: input.dueDate,
+      total: t.total,
+      balance: t.total - paid,
+      paid,
+      delivered: true,
+      termId: input.termId ?? null,
+      poNumber: input.poNumber,
+      message: input.message,
+      discount: input.discount,
+      lines,
+      subtotal: t.subtotal,
+    };
+    invoices = prev ? invoices.map((i) => (i.id === inv.id ? inv : i)) : [...invoices, inv];
+    recomputeBalances();
+    return latency({ id: inv.id, invoiceNo });
+  },
+  nextInvoiceNumber: () => latency(String(nextInvoiceNo)),
+  openInvoices: (customerId) =>
+    latency(
+      invoices
+        .filter((i) => i.customerId === customerId && i.balance > 0)
+        .map(({ id, invoiceNo, invoiceDate, dueDate, total, balance }) => ({
+          id,
+          invoiceNo,
+          invoiceDate,
+          dueDate,
+          total,
+          balance,
+        })),
+    ),
+  depositAccounts: () => latency(DEPOSIT_ACCOUNTS),
+  payments: (opts = {}) =>
+    latency(payments.filter((p) => !opts.customerId || p.customerId === opts.customerId)),
+  savePayment: (input) => {
+    for (const e of input.entries) {
+      invoices = invoices.map((i) =>
+        i.id === e.invoiceId ? { ...i, balance: i.balance - e.amount, paid: i.paid + e.amount } : i,
+      );
+    }
+    recomputeBalances();
+    const p: PaymentSummary = {
+      id: `pay${++seq}`,
+      paymentNo: String(seq),
+      customerId: input.customerId,
+      paymentDate: input.paymentDate,
+      amount: input.amount,
+    };
+    payments = [...payments, p];
+    customers = customers.map((c) =>
+      c.id === input.customerId ? { ...c, recentlyPaid: c.recentlyPaid + 1 } : c,
+    );
+    return latency({ id: p.id, paymentNo: p.paymentNo });
+  },
+};
+
+/** Phase 1 sample-only calls (dashboard, banking, reports) that have no engine wiring yet. */
 export const mockApi = {
   organizations: () => latency(ORGANIZATIONS),
   notifications: () => latency(NOTIFICATIONS),
-
-  customers: () => latency(CUSTOMERS),
-  products: () => latency(PRODUCTS),
-  taxRates: () => latency(TAX_RATES),
-  nextInvoiceNumber: () => latency(String(nextInvoiceNo)),
-  saveInvoice: async (_invoice: unknown) => {
-    const no = String(nextInvoiceNo++);
-    return latency({ invoiceNo: no });
-  },
 
   dashboard: () =>
     latency({
@@ -76,4 +328,9 @@ export const mockApi = {
 export function resetMockState(): void {
   feed = structuredClone(FEED);
   nextInvoiceNo = 1043;
+  customers = structuredClone(CUSTOMERS);
+  details = new Map();
+  invoices = seedInvoices();
+  payments = [];
+  seq = 100;
 }
