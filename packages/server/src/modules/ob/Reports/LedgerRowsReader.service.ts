@@ -1,0 +1,317 @@
+import { Inject, Injectable } from '@nestjs/common';
+import * as moment from 'moment';
+import { chunk } from 'lodash';
+import { Account } from '@/modules/Accounts/models/Account.model';
+import { AccountTransaction } from '@/modules/Accounts/models/AccountTransaction.model';
+import { Contact } from '@/modules/Contacts/models/Contact';
+import { Expense } from '@/modules/Expenses/models/Expense.model';
+import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
+import { ReportDimensionFilter } from '../Dimensions/dimensions.utils';
+import { withReportDimensionFilter } from '../Dimensions/reportDimensionScope';
+import { Milli, ZERO, normalAmount, toMilli } from './money';
+import { AccountInfo, Basis, ContactKind, LedgerRow } from './report.types';
+import { TransactionLine, txnKey } from './transactionReport';
+
+export interface LedgerFilter {
+  fromDate?: string;
+  toDate?: string;
+  basis: Basis;
+  /** Restrict to these accounts (null = all). */
+  accountIds?: number[] | null;
+  transactionTypes?: string[];
+  dimension: ReportDimensionFilter | null;
+}
+
+const toDateString = (value: unknown): string =>
+  value instanceof Date || typeof value === 'number'
+    ? moment(value).format('YYYY-MM-DD')
+    : String(value ?? '').slice(0, 10);
+
+const ID_CHUNK = 1000;
+
+/**
+ * Evenbooks C3: reads ledger lines for the new reports with the same filters
+ * the engine statements use (date range, basis, Class/Location), and adds the
+ * transaction-level contact (see docs/evenbooks/design/c3-reports.md).
+ */
+@Injectable()
+export class LedgerRowsReader {
+  constructor(
+    @Inject(AccountTransaction.name)
+    private readonly ledgerModel: TenantModelProxy<typeof AccountTransaction>,
+    @Inject(Account.name)
+    private readonly accountModel: TenantModelProxy<typeof Account>,
+    @Inject(Contact.name)
+    private readonly contactModel: TenantModelProxy<typeof Contact>,
+    @Inject(Expense.name)
+    private readonly expenseModel: TenantModelProxy<typeof Expense>,
+  ) {}
+
+  public async accounts(): Promise<Map<number, AccountInfo>> {
+    const accounts = await this.accountModel().query();
+    return new Map(
+      accounts.map((a) => [
+        a.id,
+        {
+          id: a.id,
+          name: a.name,
+          code: a.code ?? null,
+          accountType: a.accountType,
+          normal: a.accountNormal,
+          parentAccountId: a.parentAccountId ?? null,
+          active: Boolean(a.active),
+        },
+      ]),
+    );
+  }
+
+  /** The ids plus every sub-account below them. */
+  public static withSubaccounts(
+    accounts: Map<number, AccountInfo>,
+    ids: number[],
+  ): number[] {
+    const out = new Set(ids);
+    let grew = true;
+    while (grew) {
+      grew = false;
+      accounts.forEach((a) => {
+        if (a.parentAccountId && out.has(a.parentAccountId) && !out.has(a.id)) {
+          out.add(a.id);
+          grew = true;
+        }
+      });
+    }
+    return [...out];
+  }
+
+  public async read(filter: LedgerFilter): Promise<LedgerRow[]> {
+    if (filter.accountIds && filter.accountIds.length === 0) return [];
+    const raw = await withReportDimensionFilter(
+      filter.dimension,
+      async () =>
+        await this.ledgerModel()
+          .query()
+          .select(
+            'id',
+            'date',
+            'accountId',
+            'referenceType',
+            'referenceId',
+            'transactionType',
+            'transactionNumber',
+            'referenceNumber',
+            'note',
+            'debit',
+            'credit',
+            'contactId',
+            'index',
+          )
+          .modify(
+            'filterDateRange',
+            filter.fromDate ?? null,
+            filter.toDate ?? null,
+          )
+          .modify('filterByBasis', filter.basis)
+          .onBuild((q) => {
+            if (filter.accountIds) q.whereIn('accountId', filter.accountIds);
+            if (filter.transactionTypes?.length) {
+              q.whereIn('referenceType', filter.transactionTypes);
+            }
+          }),
+    );
+    const rows: LedgerRow[] = (raw as any[]).map((r) => ({
+      id: r.id,
+      date: toDateString(r.date),
+      accountId: r.accountId,
+      referenceType: r.referenceType,
+      referenceId: r.referenceId,
+      transactionType: r.transactionType ?? null,
+      transactionNumber: r.transactionNumber ?? null,
+      referenceNumber: r.referenceNumber ?? null,
+      note: r.note ?? null,
+      debit: toMilli(r.debit),
+      credit: toMilli(r.credit),
+      contactId: r.contactId ?? null,
+      contactName: null,
+      contactKind: null,
+      index: r.index ?? null,
+    }));
+    await this.attachTransactionContacts(rows);
+    return rows;
+  }
+
+  /** Normal-signed balances of the given accounts before `beforeDate`. */
+  public async openingBalances(
+    accounts: Map<number, AccountInfo>,
+    accountIds: number[],
+    beforeDate: string,
+    basis: Basis,
+    dimension: ReportDimensionFilter | null,
+  ): Promise<Map<number, Milli>> {
+    const out = new Map<number, Milli>();
+    if (!accountIds.length) return out;
+    const before = moment(beforeDate).subtract(1, 'day').format('YYYY-MM-DD');
+    const sums = (await withReportDimensionFilter(
+      dimension,
+      async () =>
+        await this.ledgerModel()
+          .query()
+          .modify('filterDateRange', null, before)
+          .modify('filterByBasis', basis)
+          .whereIn('accountId', accountIds)
+          .modify('sumationCreditDebit'),
+    )) as any[];
+    accountIds.forEach((id) => out.set(id, ZERO));
+    sums.forEach((s) => {
+      const account = accounts.get(s.accountId);
+      if (!account) return;
+      out.set(
+        s.accountId,
+        normalAmount(toMilli(s.debit), toMilli(s.credit), account.normal),
+      );
+    });
+    return out;
+  }
+
+  /** Every line of the transactions in `rows` (unfiltered), for the Split column. */
+  public async transactionLines(
+    rows: LedgerRow[],
+    basis: Basis,
+  ): Promise<Map<string, TransactionLine[]>> {
+    const out = new Map<string, TransactionLine[]>();
+    for (const [type, ids] of this.refsByType(rows)) {
+      for (const part of chunk(ids, ID_CHUNK)) {
+        const lines = (await withReportDimensionFilter(
+          null,
+          async () =>
+            await this.ledgerModel()
+              .query()
+              .select('id', 'accountId', 'referenceId', 'debit', 'credit')
+              .where('referenceType', type)
+              .whereIn('referenceId', part)
+              .modify('filterByBasis', basis),
+        )) as any[];
+        lines.forEach((l) => {
+          const key = txnKey(type, l.referenceId);
+          const list = out.get(key) ?? [];
+          list.push({
+            id: l.id,
+            accountId: l.accountId,
+            debit: toMilli(l.debit),
+            credit: toMilli(l.credit),
+          });
+          out.set(key, list);
+        });
+      }
+    }
+    return out;
+  }
+
+  private refsByType(rows: LedgerRow[]): Map<string, number[]> {
+    const byType = new Map<string, Set<number>>();
+    rows.forEach((r) => {
+      const set = byType.get(r.referenceType) ?? new Set<number>();
+      set.add(r.referenceId);
+      byType.set(r.referenceType, set);
+    });
+    return new Map([...byType].map(([t, s]) => [t, [...s]]));
+  }
+
+  /**
+   * Sets each row's contact to its transaction's contact: the first contact on
+   * any line of the transaction, else the expense payee. Ignores the dimension
+   * filter (the A/R line need not carry a line's class).
+   */
+  private async attachTransactionContacts(rows: LedgerRow[]) {
+    if (!rows.length) return;
+    const contactByTxn = new Map<string, number>();
+
+    for (const [type, ids] of this.refsByType(rows)) {
+      for (const part of chunk(ids, ID_CHUNK)) {
+        const found = (await withReportDimensionFilter(
+          null,
+          async () =>
+            await this.ledgerModel()
+              .query()
+              .select('referenceId')
+              .min('contactId as contactId')
+              .where('referenceType', type)
+              .whereIn('referenceId', part)
+              .whereNotNull('contactId')
+              .groupBy('referenceId'),
+        )) as any[];
+        found.forEach((f) =>
+          contactByTxn.set(txnKey(type, f.referenceId), f.contactId),
+        );
+      }
+    }
+    const expenseIds = [
+      ...new Set(
+        rows
+          .filter(
+            (r) =>
+              r.referenceType === 'Expense' &&
+              !contactByTxn.has(txnKey('Expense', r.referenceId)),
+          )
+          .map((r) => r.referenceId),
+      ),
+    ];
+    for (const part of chunk(expenseIds, ID_CHUNK)) {
+      const expenses = await this.expenseModel()
+        .query()
+        .select('id', 'payeeId')
+        .whereIn('id', part);
+      expenses.forEach((e) => {
+        if (e.payeeId) contactByTxn.set(txnKey('Expense', e.id), e.payeeId);
+      });
+    }
+    const contactIds = [...new Set(contactByTxn.values())];
+    const contacts = new Map<
+      number,
+      { name: string; kind: ContactKind | null }
+    >();
+    for (const part of chunk(contactIds, ID_CHUNK)) {
+      const list = await this.contactModel()
+        .query()
+        .select('id', 'displayName', 'contactService')
+        .whereIn('id', part);
+      list.forEach((c) =>
+        contacts.set(c.id, {
+          name: c.displayName,
+          kind:
+            c.contactService === 'customer' || c.contactService === 'vendor'
+              ? c.contactService
+              : null,
+        }),
+      );
+    }
+    rows.forEach((r) => {
+      const id =
+        contactByTxn.get(txnKey(r.referenceType, r.referenceId)) ??
+        r.contactId ??
+        null;
+      const c = id ? contacts.get(id) : undefined;
+      r.contactId = c ? id : null;
+      r.contactName = c?.name ?? null;
+      r.contactKind = c?.kind ?? null;
+    });
+  }
+
+  /** Contact names and phones (Collections report). */
+  public async contacts(ids: number[]) {
+    const out = new Map<number, { name: string; phone: string | null }>();
+    for (const part of chunk([...new Set(ids)], ID_CHUNK)) {
+      const list = await this.contactModel()
+        .query()
+        .select('id', 'displayName', 'workPhone', 'personalPhone')
+        .whereIn('id', part);
+      list.forEach((c) =>
+        out.set(c.id, {
+          name: c.displayName,
+          phone: c.workPhone || c.personalPhone || null,
+        }),
+      );
+    }
+    return out;
+  }
+}

@@ -1,0 +1,153 @@
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  ParseIntPipe,
+  Post,
+  Put,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
+import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiCommonHeaders } from '@/common/decorators/ApiCommonHeaders';
+import { RequirePermission } from '@/modules/Roles/RequirePermission.decorator';
+import { PermissionGuard } from '@/modules/Roles/Permission.guard';
+import { AuthorizationGuard } from '@/modules/Roles/Authorization.guard';
+import { AbilitySubject } from '@/modules/Roles/Roles.types';
+import { ReportsAction } from '@/modules/FinancialStatements/types/Report.types';
+import {
+  ContactSummaryQueryDto,
+  DocumentListQueryDto,
+  EditSavedReportDto,
+  OpenDocumentsQueryDto,
+  ProfitLossByContactQueryDto,
+  SavedReportDto,
+  TransactionReportQueryDto,
+} from './dtos/ObReports.dto';
+import { ObReportsService } from './ObReports.service';
+import { SavedReportsService } from './SavedReports.service';
+
+/** Evenbooks C3: standard reports the engine lacks, with drill-down queries. */
+@Controller('ob/reports')
+@ApiTags('Evenbooks - Reports')
+@ApiCommonHeaders()
+@UseGuards(AuthorizationGuard, PermissionGuard)
+export class ObReportsController {
+  constructor(private readonly reports: ObReportsService) {}
+
+  @Get('transactions')
+  @RequirePermission(ReportsAction.READ_GENERAL_LEDGET, AbilitySubject.Report)
+  @ApiOperation({
+    summary:
+      'Transaction detail / list (by account, contact or date); the drill-down target of every report cell.',
+    operationId: 'ObReports_transactions',
+  })
+  transactions(@Query() query: TransactionReportQueryDto) {
+    return this.reports.transactions(query);
+  }
+
+  @Get('profit-loss-by-contact')
+  @RequirePermission(ReportsAction.READ_PROFIT_LOSS, AbilitySubject.Report)
+  @ApiOperation({
+    summary: 'Profit and Loss by Customer (or Vendor).',
+    operationId: 'ObReports_profitLossByContact',
+  })
+  profitLossByContact(@Query() query: ProfitLossByContactQueryDto) {
+    return this.reports.profitLossByContact(query);
+  }
+
+  @Get('contact-summary')
+  @RequirePermission(ReportsAction.READ_PROFIT_LOSS, AbilitySubject.Report)
+  @ApiOperation({
+    summary: 'Sales / Income by Customer Summary, Expenses by Vendor Summary.',
+    operationId: 'ObReports_contactSummary',
+  })
+  contactSummary(@Query() query: ContactSummaryQueryDto) {
+    return this.reports.contactSummary(query);
+  }
+
+  @Get('open-documents')
+  @RequirePermission(ReportsAction.READ_AR_AGING_SUMMARY, AbilitySubject.Report)
+  @ApiOperation({
+    summary:
+      'Open Invoices, A/R Aging Detail, Collections, Unpaid Bills, A/P Aging Detail.',
+    operationId: 'ObReports_openDocuments',
+  })
+  openDocuments(@Query() query: OpenDocumentsQueryDto) {
+    return this.reports.openDocuments(query);
+  }
+
+  @Get('document-list')
+  @RequirePermission(
+    ReportsAction.READ_CUSTOMERS_TRANSACTIONS,
+    AbilitySubject.Report,
+  )
+  @ApiOperation({
+    summary: 'Invoice List, Bill Payment List.',
+    operationId: 'ObReports_documentList',
+  })
+  documentList(@Query() query: DocumentListQueryDto) {
+    return this.reports.documentList(query);
+  }
+}
+
+/** Evenbooks C3: saved report customisations (Custom reports tab). */
+@Controller('ob/saved-reports')
+@ApiTags('Evenbooks - Reports')
+@ApiCommonHeaders()
+@UseGuards(AuthorizationGuard, PermissionGuard)
+export class SavedReportsController {
+  constructor(private readonly saved: SavedReportsService) {}
+
+  @Get()
+  @RequirePermission(ReportsAction.READ_PROFIT_LOSS, AbilitySubject.Report)
+  @ApiOperation({
+    summary: 'List saved reports.',
+    operationId: 'SavedReports_list',
+  })
+  list() {
+    return this.saved.list();
+  }
+
+  @Get(':id')
+  @RequirePermission(ReportsAction.READ_PROFIT_LOSS, AbilitySubject.Report)
+  @ApiOperation({
+    summary: 'Get a saved report.',
+    operationId: 'SavedReports_get',
+  })
+  get(@Param('id', ParseIntPipe) id: number) {
+    return this.saved.get(id);
+  }
+
+  @Post()
+  @RequirePermission(ReportsAction.READ_PROFIT_LOSS, AbilitySubject.Report)
+  @ApiOperation({
+    summary: 'Save a report customisation.',
+    operationId: 'SavedReports_create',
+  })
+  create(@Body() dto: SavedReportDto) {
+    return this.saved.create(dto);
+  }
+
+  @Put(':id')
+  @RequirePermission(ReportsAction.READ_PROFIT_LOSS, AbilitySubject.Report)
+  @ApiOperation({
+    summary: 'Rename or update a saved report.',
+    operationId: 'SavedReports_edit',
+  })
+  edit(@Param('id', ParseIntPipe) id: number, @Body() dto: EditSavedReportDto) {
+    return this.saved.edit(id, dto);
+  }
+
+  @Delete(':id')
+  @RequirePermission(ReportsAction.READ_PROFIT_LOSS, AbilitySubject.Report)
+  @ApiOperation({
+    summary: 'Delete a saved report.',
+    operationId: 'SavedReports_delete',
+  })
+  delete(@Param('id', ParseIntPipe) id: number) {
+    return this.saved.delete(id);
+  }
+}
