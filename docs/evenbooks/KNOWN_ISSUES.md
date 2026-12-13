@@ -38,6 +38,15 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
   retainer stays a liability. Accrual-basis reports and the B1 invariants are correct.
 - Customer deposits (B1) are base currency only, can't be edited (void and re-enter), and applications don't show
   in the engine's invoice "payments" tab (they are listed by `GET /api/ob/customer-deposit-allocations?invoice_id=`).
+- B1 review follow-ups (not yet fixed):
+  - `GET /ob/customer-deposits?only_open=true` filters open deposits in memory after the query. The web Deposits
+    list loads only page 1 (up to 200 deposits).
+  - An engine payment received that races a deposit application can over-pay the invoice. B1 locks the invoice
+    row, but the engine's payment path doesn't, so both can pass their due-amount checks.
+  - Applying a deposit is checked against customer-deposit permissions only. It may also need the SaleInvoice edit
+    permission, because it changes the invoice's paid amount.
+  - The service's concurrency paths are covered only by the live invariants: row locks on deposits and invoices,
+    and the named lock that creates the Customer Deposits account. No unit or integration test covers them.
 - The engine should round line amounts to cents (QuickBooks does). It stores qty × rate unrounded
   (`DECIMAL(13,3)`), so 3 × 0.125 leaves 0.375 due. The web app shows 0.38, and a payment of 0.38 is rejected as
   more than the balance. For now the invoice and bill item grids warn ("Fraction of a cent") on such lines.
