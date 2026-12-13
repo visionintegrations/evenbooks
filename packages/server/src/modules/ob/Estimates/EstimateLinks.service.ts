@@ -2,7 +2,6 @@ import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { ClsService } from 'nestjs-cls';
 import { Knex } from 'knex';
 import { sortBy } from 'lodash';
-import { TENANCY_DB_CONNECTION } from '@/modules/Tenancy/TenancyDB/TenancyDB.constants';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
 import { SaleEstimate } from '@/modules/SaleEstimates/models/SaleEstimate';
 import { ItemEntry } from '@/modules/TransactionItemEntry/models/ItemEntry';
@@ -31,9 +30,6 @@ export class EstimateLinksService {
     private readonly cls: ClsService,
     private readonly convertSaleEstimate: ConvertSaleEstimate,
 
-    @Inject(TENANCY_DB_CONNECTION)
-    private readonly tenantKnex: () => Knex,
-
     @Inject(SaleEstimate.name)
     private readonly saleEstimateModel: TenantModelProxy<typeof SaleEstimate>,
 
@@ -54,9 +50,17 @@ export class EstimateLinksService {
   async tablesReady(): Promise<boolean> {
     const org = String(this.cls.get('organizationId'));
     if (readyTenants.has(org)) return true;
-    const ok = await this.tenantKnex().schema.hasTable('ob_estimate_invoices');
-    if (ok) readyTenants.add(org);
-    return ok;
+    // Not schema.hasTable(): its information_schema binding skips the UPPER_SNAKE identifier
+    // mapper, so it is always false on case-sensitive (Linux) MySQL.
+    try {
+      await this.linkModel().query().select('id').limit(1);
+    } catch (e) {
+      const code = e?.nativeError?.code ?? e?.code;
+      if (code === 'ER_NO_SUCH_TABLE') return false;
+      throw e;
+    }
+    readyTenants.add(org);
+    return true;
   }
 
   notFound(): ServiceError {
