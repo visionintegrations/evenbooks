@@ -1,0 +1,225 @@
+import { randomUUID } from 'node:crypto';
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import { ObRecurringTemplate } from './models/ObRecurringTemplate.model';
+import { RecurringStore } from './RecurringStore.service';
+import { RecurringClock } from './RecurringClock.service';
+import type { PendingRun } from './RecurringRun.context';
+import {
+  isDuplicateKey,
+  MAX_OCCURRENCES_PER_PASS,
+  RecurringError,
+  recurringError,
+  RecurringTxnType,
+} from './RecurringTransactions.types';
+import { advance, Schedule, toDateString } from './schedule';
+import { buildOccurrencePayload, generatedNumber, txnSpec } from './txn-types';
+
+/** Creates one engine transaction for a template run; returns its id. */
+export interface TxnCreator {
+  create(
+    template: ObRecurringTemplate,
+    payload: Record<string, any>,
+    run: PendingRun,
+  ): Promise<number>;
+}
+export const TXN_CREATOR = Symbol('ObRecurringTxnCreator');
+
+export interface GeneratedTxn {
+  txnType: RecurringTxnType;
+  txnId: number;
+  occurrenceDate: string;
+}
+
+type OccurrenceResult =
+  | { status: 'generated'; txnId: number; occurrenceDate: string }
+  | { status: 'already'; occurrenceDate: string }
+  | { status: 'not_due' };
+
+/** Attempts per run-now call when concurrent callers keep taking the next occurrence. */
+const RUN_NOW_ATTEMPTS = 5;
+
+export const scheduleOf = (t: ObRecurringTemplate): Schedule => ({
+  scheduleType: t.scheduleType,
+  frequency: t.frequency,
+  repeatInterval: t.repeatInterval,
+  startDate: toDateString(t.startDate),
+  endDate: toDateString(t.endDate),
+  maxOccurrences: t.maxOccurrences,
+  daysInAdvance: t.daysInAdvance,
+  remindDaysBefore: t.remindDaysBefore,
+});
+
+export const errorMessage = (e: any): string => {
+  const type = e?.errorType || e?.type;
+  const msg =
+    e?.response?.message && typeof e.response.message !== 'string'
+      ? JSON.stringify(e.response.message)
+      : e?.message;
+  return [type, msg].filter(Boolean).join(': ') || 'Failed to generate.';
+};
+
+/**
+ * Evenbooks B4: turns templates into engine transactions. Idempotency comes from the run row the
+ * `onCreated` subscriber inserts inside the engine's own transaction (unique per template occurrence)
+ * plus a compare-and-set schedule advance. No lock or outer transaction is held around the engine call.
+ */
+@Injectable()
+export class RecurringGenerator {
+  private readonly logger = new Logger(RecurringGenerator.name);
+
+  constructor(
+    private readonly store: RecurringStore,
+    @Inject(TXN_CREATOR) private readonly creator: TxnCreator,
+    private readonly clock: RecurringClock,
+  ) {}
+
+  /** Generates every due occurrence of every due Scheduled template of the current tenant. */
+  public async generateDue(): Promise<number> {
+    const today = await this.clock.today();
+    const ids = await this.store.dueTemplateIds(today);
+    let generated = 0;
+    for (const id of ids) {
+      for (let i = 0; i < MAX_OCCURRENCES_PER_PASS; i++) {
+        let result: OccurrenceResult;
+        try {
+          result = await this.generateOccurrence(id, today, false);
+        } catch (e) {
+          this.logger.warn(
+            `Recurring template ${id} failed: ${errorMessage(e)}`,
+          );
+          await this.store.recordFailure(id, errorMessage(e));
+          break;
+        }
+        if (result.status === 'not_due') break;
+        if (result.status === 'generated') generated++;
+      }
+    }
+    return generated;
+  }
+
+  /** Generates the next occurrence now, before its date (Scheduled and Reminder templates). */
+  public async runNext(templateId: number): Promise<GeneratedTxn> {
+    for (let i = 0; i < RUN_NOW_ATTEMPTS; i++) {
+      const t = await this.mustFind(templateId);
+      if (t.scheduleType === 'unscheduled') {
+        throw recurringError(RecurringError.UNSCHEDULED);
+      }
+      if (t.status === 'paused') throw recurringError(RecurringError.PAUSED);
+      if (t.status === 'completed' || !t.nextDate) {
+        throw recurringError(RecurringError.COMPLETED);
+      }
+      const result = await this.generateOccurrence(templateId, null, true);
+      if (result.status === 'generated') {
+        return {
+          txnType: t.txnType,
+          txnId: result.txnId,
+          occurrenceDate: result.occurrenceDate,
+        };
+      }
+      // Someone else generated that occurrence first; try the following one.
+    }
+    throw recurringError(RecurringError.ALREADY_GENERATED);
+  }
+
+  /** "Use": one transaction from the template, dated `date` (default today). The schedule is untouched. */
+  public async use(templateId: number, date?: string): Promise<GeneratedTxn> {
+    const t = await this.mustFind(templateId);
+    const day = toDateString(date) ?? (await this.clock.today());
+    const suffix = randomUUID().replace(/-/g, '').slice(0, 4);
+    const run: PendingRun = {
+      templateId: t.id,
+      txnType: t.txnType,
+      occurrenceKey: `use:${randomUUID()}`,
+      occurrenceDate: day,
+      kind: 'manual',
+    };
+    const txnId = await this.creator.create(
+      t,
+      this.occurrencePayload(t, day, suffix),
+      run,
+    );
+    return { txnType: t.txnType, txnId, occurrenceDate: day };
+  }
+
+  private async mustFind(id: number): Promise<ObRecurringTemplate> {
+    const t = await this.store.findTemplate(id);
+    if (!t) throw recurringError(RecurringError.NOT_FOUND);
+    return t;
+  }
+
+  private occurrencePayload(
+    t: ObRecurringTemplate,
+    date: string,
+    suffix?: string,
+  ): Record<string, any> {
+    const spec = txnSpec(t.txnType);
+    const number =
+      spec.numbering === 'generated'
+        ? generatedNumber(t.id, date, suffix)
+        : undefined;
+    return buildOccurrencePayload(
+      t.txnType,
+      JSON.parse(t.payload || '{}'),
+      date,
+      number,
+    );
+  }
+
+  /**
+   * Generates the template's next occurrence when due (`today` given) or unconditionally (`force`).
+   * A run that already exists for the occurrence is not created again; the schedule is only advanced.
+   */
+  private async generateOccurrence(
+    templateId: number,
+    today: string | null,
+    force: boolean,
+  ): Promise<OccurrenceResult> {
+    const t = await this.store.findTemplate(templateId);
+    const occurrence = toDateString(t?.nextDate);
+    const trigger = toDateString(t?.triggerDate);
+    if (!t || t.status !== 'active' || !occurrence)
+      return { status: 'not_due' };
+    if (
+      !force &&
+      (t.scheduleType !== 'scheduled' || !trigger || trigger > today)
+    ) {
+      return { status: 'not_due' };
+    }
+
+    let txnId: number | null = null;
+    if (!(await this.store.runExists(t.id, occurrence))) {
+      try {
+        txnId = await this.creator.create(
+          t,
+          this.occurrencePayload(t, occurrence),
+          {
+            templateId: t.id,
+            txnType: t.txnType,
+            occurrenceKey: occurrence,
+            occurrenceDate: occurrence,
+            kind: 'scheduled',
+          },
+        );
+      } catch (e) {
+        // Only our run row's unique key means "already generated"; any other duplicate is a real failure.
+        if (
+          !isDuplicateKey(e) ||
+          !(await this.store.runExists(t.id, occurrence))
+        ) {
+          throw e;
+        }
+      }
+    }
+
+    const count = await this.store.scheduledRunCount(t.id);
+    await this.store.advance(
+      t.id,
+      occurrence,
+      advance(scheduleOf(t), occurrence, count),
+      count,
+    );
+    return txnId
+      ? { status: 'generated', txnId, occurrenceDate: occurrence }
+      : { status: 'already', occurrenceDate: occurrence };
+  }
+}
