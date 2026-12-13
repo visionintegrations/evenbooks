@@ -1330,7 +1330,6 @@ def b1_checks():
     # 3./4. Final invoice 1,500.00, apply the whole retainer: Dr Customer Deposits / Cr A/R
     inv = a4_invoice(cb, 1500)
     inv_id = a4_get(inv, "id")
-    ar_before, income1 = a5_balance(ar_acct), b1_income()
     a4_expect_error("B1 apply more than the retainer rejected", "CUSTOMER_DEPOSIT_EXCEEDS_REMAINING", "POST",
                     f"/ob/customer-deposits/{dep_id}/apply",
                     {"date": d, "entries": [{"invoiceId": inv_id, "amount": 1000.01}]})
@@ -1342,6 +1341,8 @@ def b1_checks():
     a4_expect_error("B1 apply to another customer's invoice rejected", "CUSTOMER_DEPOSIT_INVOICE_INVALID", "POST",
                     f"/ob/customer-deposits/{dep_id}/apply",
                     {"date": d, "entries": [{"invoiceId": a4_get(other, "id"), "amount": 10}]})
+    # Snapshot after the extra invoices above, so only the application moves A/R and income.
+    ar_before, income1 = a5_balance(ar_acct), b1_income()
     applied = b1_post(f"/ob/customer-deposits/{dep_id}/apply",
                       {"date": d, "entries": [{"invoiceId": inv_id, "amount": 1000}]})
     inv2 = call("GET", f"/sale-invoices/{inv_id}", auth=auth)
