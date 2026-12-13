@@ -724,6 +724,11 @@ def a6_checks():
     check("A6 search honours types filter", all(h.get("type") in ("customer", "vendor") for h in hits))
     st, res, hits = a6_search("q=Tent&types=bill")
     check("A6 search finds bill by vendor name", any(h.get("type") == "bill" for h in hits), str(hits)[:160])
+    st, res, hits = a6_search("q=770&types=bank_deposit")
+    check("A6 search finds A5 bank deposit by amount", any(h.get("type") == "bank_deposit" for h in hits),
+          str(hits)[:160])
+    st, res, hits = a6_search("q=DEP-A5&types=bank_deposit")
+    check("A6 search hides deleted bank deposits", st == 200 and not hits, str(hits)[:160])
     st, res, hits = a6_search("q=%25")
     check("A6 search treats LIKE wildcards literally", st == 200 and not hits, f"{len(hits)} hits")
     st, res, _ = a6_search("q=x&types=widget")
