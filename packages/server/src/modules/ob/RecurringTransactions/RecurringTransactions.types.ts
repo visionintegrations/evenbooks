@@ -88,9 +88,20 @@ export const recurringError = (code: RecurringError, payload?: unknown) =>
     payload,
     code === RecurringError.NOT_FOUND
       ? HttpStatus.NOT_FOUND
-      : HttpStatus.BAD_REQUEST,
+      : code === RecurringError.ALREADY_GENERATED
+        ? HttpStatus.CONFLICT
+        : HttpStatus.BAD_REQUEST,
   );
 
 export const isDuplicateKey = (e: any): boolean =>
   (e?.nativeError?.code || e?.code) === 'ER_DUP_ENTRY' ||
   e?.name === 'UniqueViolationError';
+
+/**
+ * MySQL lock conflicts between concurrent creates of one occurrence. Two transactions inserting the
+ * same unique run key can deadlock (each waits on the other's gap lock); InnoDB rolls one back.
+ */
+export const isLockConflict = (e: any): boolean =>
+  ['ER_LOCK_DEADLOCK', 'ER_LOCK_WAIT_TIMEOUT'].includes(
+    e?.nativeError?.code || e?.code,
+  );

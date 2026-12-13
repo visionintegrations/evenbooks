@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { ClsServiceManager } from 'nestjs-cls';
 import { ObRecurringTemplate } from './models/ObRecurringTemplate.model';
 import { RecurringStore } from './RecurringStore.service';
 import { RecurringClock } from './RecurringClock.service';
 import type { PendingRun } from './RecurringRun.context';
 import {
   isDuplicateKey,
+  isLockConflict,
   MAX_OCCURRENCES_PER_PASS,
   RecurringError,
   recurringError,
@@ -33,10 +35,41 @@ export interface GeneratedTxn {
 type OccurrenceResult =
   | { status: 'generated'; txnId: number; occurrenceDate: string }
   | { status: 'already'; occurrenceDate: string }
+  | { status: 'retry' }
   | { status: 'not_due' };
 
 /** Attempts per run-now call when concurrent callers keep taking the next occurrence. */
-const RUN_NOW_ATTEMPTS = 5;
+const RUN_NOW_ATTEMPTS = 8;
+
+/**
+ * Run-now calls on one template queue behind each other in this process, so a burst of clicks
+ * becomes consecutive occurrences instead of racing on one run key. Across processes the unique key,
+ * the lock-conflict retry and the compare-and-set advance still keep generation exactly-once.
+ */
+const runNowChains = new Map<string, Promise<unknown>>();
+
+function serialized<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const prev = runNowChains.get(key) ?? Promise.resolve();
+  const next = prev.then(fn, fn);
+  const tail = next.catch(() => undefined);
+  runNowChains.set(key, tail);
+  void tail.then(() => {
+    if (runNowChains.get(key) === tail) runNowChains.delete(key);
+  });
+  return next;
+}
+
+function tenantKey(templateId: number): string {
+  let org: unknown;
+  try {
+    org = ClsServiceManager.getClsService()?.get('organizationId');
+  } catch {
+    org = undefined;
+  }
+  return `${org ?? '-'}:${templateId}`;
+}
+
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export const scheduleOf = (t: ObRecurringTemplate): Schedule => ({
   scheduleType: t.scheduleType,
@@ -91,6 +124,7 @@ export class RecurringGenerator {
           break;
         }
         if (result.status === 'not_due') break;
+        if (result.status === 'retry') await pause(50);
         if (result.status === 'generated') generated++;
       }
     }
@@ -98,7 +132,11 @@ export class RecurringGenerator {
   }
 
   /** Generates the next occurrence now, before its date (Scheduled and Reminder templates). */
-  public async runNext(templateId: number): Promise<GeneratedTxn> {
+  public runNext(templateId: number): Promise<GeneratedTxn> {
+    return serialized(tenantKey(templateId), () => this.runNextNow(templateId));
+  }
+
+  private async runNextNow(templateId: number): Promise<GeneratedTxn> {
     for (let i = 0; i < RUN_NOW_ATTEMPTS; i++) {
       const t = await this.mustFind(templateId);
       if (t.scheduleType === 'unscheduled') {
@@ -116,7 +154,8 @@ export class RecurringGenerator {
           occurrenceDate: result.occurrenceDate,
         };
       }
-      // Someone else generated that occurrence first; try the following one.
+      // Someone else generated that occurrence first, or a lock conflict rolled ours back: try again.
+      if (result.status === 'retry') await pause(25 + Math.random() * 75);
     }
     throw recurringError(RecurringError.ALREADY_GENERATED);
   }
@@ -202,10 +241,11 @@ export class RecurringGenerator {
         );
       } catch (e) {
         // Only our run row's unique key means "already generated"; any other duplicate is a real failure.
-        if (
-          !isDuplicateKey(e) ||
-          !(await this.store.runExists(t.id, occurrence))
-        ) {
+        // A deadlock or lock wait on that key rolled the engine's transaction back: nothing was created.
+        const conflict = isLockConflict(e);
+        if (!conflict && !isDuplicateKey(e)) throw e;
+        if (!(await this.store.runExists(t.id, occurrence))) {
+          if (conflict) return { status: 'retry' };
           throw e;
         }
       }

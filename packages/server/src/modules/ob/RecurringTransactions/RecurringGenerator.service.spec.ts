@@ -216,6 +216,44 @@ describe('B4 RecurringGenerator', () => {
     expect(results.map((r) => r.occurrenceDate).sort()).toEqual(dates);
   });
 
+  it('a deadlock on the run key is retried, never surfaced as a failure', async () => {
+    const { generator, creator, created } = setup();
+    const real = (creator.create as jest.Mock).getMockImplementation()!;
+    (creator.create as jest.Mock).mockImplementationOnce(async () => {
+      const err: any = new Error('Deadlock found');
+      err.nativeError = { code: 'ER_LOCK_DEADLOCK' };
+      throw err;
+    });
+    (creator.create as jest.Mock).mockImplementation(real);
+    const r = await generator.runNext(1);
+    expect(r.occurrenceDate).toBe('2026-12-01');
+    expect(created.map((c) => c.date)).toEqual(['2026-12-01']);
+  });
+
+  it('six concurrent run-now calls give six consecutive occurrences', async () => {
+    const { generator, created } = setup();
+    const out = await Promise.all(
+      Array.from({ length: 6 }, () => generator.runNext(1)),
+    );
+    const dates = out.map((o) => o.occurrenceDate).sort();
+    expect(new Set(dates).size).toBe(6);
+    expect(created).toHaveLength(6);
+    expect(dates[0]).toBe('2026-12-01');
+    expect(dates[5]).toBe('2027-05-01');
+  });
+
+  it('a lost race that keeps losing ends in a 409, not a 500', async () => {
+    const { generator, creator } = setup();
+    (creator.create as jest.Mock).mockImplementation(async () => {
+      const err: any = new Error('Deadlock found');
+      err.code = 'ER_LOCK_DEADLOCK';
+      throw err;
+    });
+    await expect(generator.runNext(1)).rejects.toMatchObject({
+      errorType: 'RECURRING_OCCURRENCE_ALREADY_GENERATED',
+    });
+  });
+
   it('completes after max occurrences', async () => {
     const { generator, store, created } = setup({
       frequency: 'week',
