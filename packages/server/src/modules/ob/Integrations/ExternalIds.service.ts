@@ -12,6 +12,7 @@ import {
   isObEntityType,
 } from '../Search/ObEntityTypes';
 import { ObExternalId } from './models/ObExternalId.model';
+import { PendingLink, pendingLinkStore } from './ExternalIds.context';
 
 export const EXTERNAL_ID_MAX_LENGTH = 255;
 export const SOURCE_MAX_LENGTH = 100;
@@ -24,9 +25,9 @@ export interface ExternalIdKey {
   externalId: string;
 }
 
-/** What an upsert does with the engine: create (inside `trx`) or edit an existing record. */
+/** What an upsert does with the engine: create (in `trx` when given) or edit an existing record. */
 export interface UpsertOperations {
-  create: (trx: Knex.Transaction) => Promise<number>;
+  create: (trx?: Knex.Transaction) => Promise<number>;
   edit: (entityId: number) => Promise<unknown>;
 }
 
@@ -237,14 +238,40 @@ export class ExternalIdsService {
   }
 
   /**
+   * Inserts the pending link inside the engine's create transaction. Called by
+   * ExternalIdsSubscriber from the `onCreated` event of the upserted type, so a duplicate link
+   * (a concurrent upsert won) fails the engine's own transaction and the record is never committed.
+   */
+  public async linkPendingCreate(
+    entityType: ObEntityType,
+    entityId: number,
+    trx?: Knex.Transaction,
+  ): Promise<void> {
+    const pending = pendingLinkStore.getStore();
+    if (!pending || pending.linked || pending.key.entityType !== entityType) {
+      return;
+    }
+    const now = new Date();
+    await this.db(trx)(TABLE).insert({
+      ...pending.key,
+      entityId,
+      createdAt: now,
+      updatedAt: now,
+    });
+    pending.linked = true;
+  }
+
+  /**
    * Creates or edits the record linked to (type, source, external id).
    *
-   * Optimistic, so a request never holds a pooled connection while it waits on another
-   * request's lock (a pre-lock starved the 7-connection tenant pool under concurrency):
-   * read the link; if it points to a live record, edit it. Otherwise create the record and
-   * insert the link inside a savepoint. If a concurrent upsert inserted the link first, the
-   * unique key fails ours: the savepoint rolls back (our record is never committed) and we
-   * retry once, now editing the winner's record.
+   * No transaction is held around the engine call: the engine validates on pooled
+   * connections before it opens its own transaction, so holding one here starved the
+   * 7-connection tenant pool under parallel upserts. Instead: read the link; if it points to a
+   * live record, edit it. Otherwise run the engine's create with a pending link in async
+   * context; the `onCreated` subscriber inserts it inside the engine's transaction. If a
+   * concurrent upsert linked the key first, the unique key fails the create (rolled back) and
+   * we retry once as an edit of the winner's record. With an Idempotency-Key the create runs
+   * in a savepoint of the idempotency transaction instead.
    */
   public async upsert(
     input: { entityType: unknown; source: unknown; externalId: unknown },
@@ -253,42 +280,50 @@ export class ExternalIdsService {
   ): Promise<UpsertResult> {
     const key = normaliseKey(input);
 
-    return this.uow.withTransaction(
-      async (trx) => {
-        for (let attempt = 0; ; attempt++) {
-          const row = await trx(TABLE).where(key).first();
-          const linkedId: number | null = row?.entityId ?? null;
-          if (
-            linkedId !== null &&
-            (await this.entityExists(key.entityType, linkedId, trx))
-          ) {
-            await ops.edit(linkedId);
-            return { ...key, id: linkedId, created: false };
-          }
+    for (let attempt = 0; ; attempt++) {
+      const row = await this.db(trx)(TABLE).where(key).first();
+      const linkedId: number | null = row?.entityId ?? null;
+      if (
+        linkedId !== null &&
+        (await this.entityExists(key.entityType, linkedId, trx))
+      ) {
+        await ops.edit(linkedId);
+        return { ...key, id: linkedId, created: false };
+      }
+      // A link to a deleted record is stale: replace it.
+      if (row) await this.db(trx)(TABLE).where({ id: row.id }).delete();
 
-          const savepoint = await trx.transaction();
-          try {
-            // A link to a deleted record is stale: replace it.
-            if (row) await savepoint(TABLE).where({ id: row.id }).delete();
-            const id = await ops.create(savepoint);
-            const now = new Date();
-            await savepoint(TABLE).insert({
-              ...key,
-              entityId: id,
-              createdAt: now,
-              updatedAt: now,
-            });
-            await savepoint.commit();
-            return { ...key, id, created: true };
-          } catch (error) {
-            await savepoint.rollback().catch(() => undefined);
-            if (attempt === 0 && isDuplicateKeyError(error)) continue;
-            throw error;
-          }
+      const pending: PendingLink = { key, linked: false };
+      const savepoint = trx ? await trx.transaction() : undefined;
+      try {
+        const id = await pendingLinkStore.run(pending, () =>
+          ops.create(savepoint),
+        );
+        if (!pending.linked) {
+          await this.linkPendingFallback(key, id, savepoint);
         }
-      },
-      trx,
-      IsolationLevel.READ_COMMITTED,
-    );
+        await savepoint?.commit();
+        return { ...key, id, created: true };
+      } catch (error) {
+        await savepoint?.rollback().catch(() => undefined);
+        if (attempt === 0 && isDuplicateKeyError(error)) continue;
+        throw error;
+      }
+    }
+  }
+
+  /** Used only if the engine create did not emit the expected event. */
+  private async linkPendingFallback(
+    key: ExternalIdKey,
+    entityId: number,
+    trx?: Knex.Transaction,
+  ) {
+    const now = new Date();
+    await this.db(trx)(TABLE).insert({
+      ...key,
+      entityId,
+      createdAt: now,
+      updatedAt: now,
+    });
   }
 }

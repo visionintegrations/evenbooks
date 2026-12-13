@@ -67,12 +67,15 @@ Unique `(entity_type, source, external_id)`: one external id maps to one record.
 - Set: idempotent. It replaces that record's id for the source. If the external id already maps to another record,
   it fails with `400 EXTERNAL_ID_TAKEN`. Unknown records fail with `404 ENTITY_NOT_FOUND`.
 - Upsert: read the `(type, source, external_id)` link. If it points to a live record, run the engine's edit with the
-  body (re-validated as the edit DTO). Otherwise, inside a savepoint, run the engine's create and insert the link.
-  Response: `{ entity_type, id, created, source, external_id }`. If a concurrent upsert of the same key inserted
-  the link first, our insert fails on the unique key, the savepoint rolls back (our record is never committed) and
-  the upsert retries once as an edit of the winner's record. It is optimistic on purpose: a pre-lock made waiting
-  requests hold pooled connections and starved the 7-connection tenant pool (seen live with 8 parallel upserts). A
-  link whose record was deleted is replaced. Delete events for the five upsert types also remove their links.
+  body (re-validated as the edit DTO). Otherwise run the engine's create with a pending link in async context; a
+  subscriber on the type's `onCreated` event inserts the link inside the engine's own create transaction.
+  Response: `{ entity_type, id, created, source, external_id }`. If a concurrent upsert linked the key first, the
+  unique key fails our create, the engine rolls it back (our record is never committed) and the upsert retries once
+  as an edit of the winner's record. No transaction is held around the engine call: the engine validates on pooled
+  connections before opening its transaction, so an outer transaction starved the 7-connection tenant pool (seen
+  live with 8-10 parallel upserts). With an `Idempotency-Key` the create runs in a savepoint of the idempotency
+  transaction. A link whose record was deleted is replaced. Delete events for the five upsert types also remove
+  their links.
 - Upsert routes are also `@Idempotent()`.
 - `Idempotency-Key` is extended to `POST /customers`, `/vendors`, `/items`, `/sale-estimates` (invoices already had it).
 

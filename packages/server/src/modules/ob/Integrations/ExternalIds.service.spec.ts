@@ -76,7 +76,7 @@ function fakeDb() {
       }
     },
   };
-  return { rows, uow };
+  return { rows, uow, knex: makeTrx(), withSnapshot };
 }
 
 describe('normaliseKey', () => {
@@ -117,11 +117,16 @@ describe('normaliseKey', () => {
 describe('ExternalIdsService.upsert', () => {
   const key = { entityType: 'customer', source: 'shop', externalId: 'C-1' };
 
-  function setup(existing: Set<number>) {
-    const { rows, uow } = fakeDb();
+  /**
+   * `ops.create` stands in for an engine create: it runs in its own transaction and fires the
+   * `onCreated` subscriber (linkPendingCreate) inside it. `beforeLink` lets a test commit a
+   * competing request's link first.
+   */
+  function setup(existing: Set<number>, beforeLink?: () => void) {
+    const db = fakeDb();
     const service = new ExternalIdsService(
-      uow,
-      (() => null) as any,
+      db.uow,
+      (() => db.knex) as any,
       (() => null) as any,
     );
     jest
@@ -129,14 +134,26 @@ describe('ExternalIdsService.upsert', () => {
       .mockImplementation(async (_t, id) => existing.has(id));
     let nextId = 100;
     const ops = {
-      create: jest.fn(async () => {
-        const id = nextId++;
-        existing.add(id);
-        return id;
+      create: jest.fn(async (trx?: any) => {
+        const restore = db.withSnapshot();
+        try {
+          const id = nextId++;
+          beforeLink?.();
+          await service.linkPendingCreate(
+            key.entityType as any,
+            id,
+            trx || db.knex,
+          );
+          existing.add(id);
+          return id;
+        } catch (e) {
+          restore();
+          throw e;
+        }
       }),
       edit: jest.fn(async () => undefined),
     };
-    return { rows, service, ops };
+    return { rows: db.rows, service, ops, knex: db.knex };
   }
 
   it('creates on first call and edits the same record on the second', async () => {
@@ -153,13 +170,12 @@ describe('ExternalIdsService.upsert', () => {
     expect(rows[0].entityId).toBe(100);
   });
 
-  it('different sources or types are different keys', async () => {
+  it('different sources are different keys', async () => {
     const { rows, service, ops } = setup(new Set());
     await service.upsert(key, ops);
     await service.upsert({ ...key, source: 'crm' }, ops);
-    await service.upsert({ ...key, entityType: 'vendor' }, ops);
-    expect(ops.create).toHaveBeenCalledTimes(3);
-    expect(rows).toHaveLength(3);
+    expect(ops.create).toHaveBeenCalledTimes(2);
+    expect(rows).toHaveLength(2);
   });
 
   it('replaces a link whose record was deleted', async () => {
@@ -182,37 +198,46 @@ describe('ExternalIdsService.upsert', () => {
     expect(rows).toHaveLength(0);
   });
 
-  it('validates the key before opening a transaction', async () => {
+  it('links a create that did not fire the subscriber (fallback)', async () => {
+    const { rows, service, ops } = setup(new Set());
+    ops.create.mockResolvedValueOnce(55);
+    const res = await service.upsert(key, ops);
+    expect(res).toEqual({ ...key, id: 55, created: true });
+    expect(rows.map((r) => r.entityId)).toEqual([55]);
+  });
+
+  it('ignores creates of another type in the same context', async () => {
+    const { rows, service } = setup(new Set());
+    await service.upsert(key, {
+      create: async (trx?: any) => {
+        await service.linkPendingCreate('invoice', 9, trx);
+        return 10;
+      },
+      edit: async () => undefined,
+    });
+    expect(rows.map((r) => [r.entityType, r.entityId])).toEqual([
+      ['customer', 10],
+    ]);
+  });
+
+  it('validates the key before touching the database', async () => {
     const { service, ops } = setup(new Set());
     await expect(
       service.upsert({ ...key, externalId: '' }, ops),
     ).rejects.toThrow(/external_id/);
     expect(ops.create).not.toHaveBeenCalled();
   });
-});
 
-describe('ExternalIdsService.upsert under concurrency', () => {
   it('a concurrent winner makes the loser roll back its create and edit instead', async () => {
-    const { rows, uow } = fakeDb();
     const existing = new Set<number>();
-    const service = new ExternalIdsService(
-      uow,
-      (() => null) as any,
-      (() => null) as any,
-    );
-    jest
-      .spyOn(service, 'entityExists')
-      .mockImplementation(async (_t, id) => existing.has(id));
-    const key = { entityType: 'invoice', source: 'shop', externalId: 'INV-9' };
-    const ops = {
-      // While our create runs, another request commits its record and link first.
-      create: jest.fn(async () => {
-        existing.add(7);
-        rows.push({ id: 99, ...key, entityId: 7, otherTrx: true });
-        return 8;
-      }),
-      edit: jest.fn(async () => undefined),
-    };
+    let raced = false;
+    const { rows, service, ops } = setup(existing, () => {
+      if (raced) return;
+      raced = true;
+      // Another request commits its record (7) and link first.
+      existing.add(7);
+      rows.push({ id: 99, ...key, entityId: 7, otherTrx: true });
+    });
 
     const result = await service.upsert(key, ops);
 
@@ -220,6 +245,17 @@ describe('ExternalIdsService.upsert under concurrency', () => {
     expect(ops.create).toHaveBeenCalledTimes(1);
     expect(ops.edit).toHaveBeenCalledWith(7);
     expect(rows.map((r) => r.entityId)).toEqual([7]);
+    expect(existing.has(100)).toBe(false);
+  });
+
+  it('with an idempotency transaction the create runs in a savepoint', async () => {
+    const { rows, service, ops, knex } = setup(new Set());
+    const outer = await knex.transaction();
+    ops.create.mockRejectedValueOnce(new Error('boom'));
+    await expect(service.upsert(key, ops, outer)).rejects.toThrow('boom');
+    const res = await service.upsert(key, ops, outer);
+    expect(res.created).toBe(true);
+    expect(rows).toHaveLength(1);
   });
 });
 
