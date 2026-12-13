@@ -1,4 +1,8 @@
 import { ItemEntry } from '@/modules/TransactionItemEntry/models/ItemEntry';
+import {
+  commonTrackingCategories,
+  lineTrackingCategories,
+} from '@/modules/ob/Dimensions/dimensions.utils';
 import { VendorCredit } from '../models/VendorCredit';
 import { ILedgerEntry } from '@/modules/Ledger/types/Ledger.types';
 import { AccountNormal } from '@/interfaces/Account';
@@ -61,6 +65,8 @@ export class VendorCreditAccrualGL {
       debit: 0,
 
       branchId: this.vendorCredit.branchId,
+      // Evenbooks A2: header entries carry the tags every line shares.
+      trackingCategories: commonTrackingCategories(this.vendorCredit.entries),
 
       basis: AccountingBasis.Accrual,
     };
@@ -100,6 +106,7 @@ export class VendorCreditAccrualGL {
       credit: totalLocal,
       index: index + 2,
       itemId: entry.itemId,
+      trackingCategories: lineTrackingCategories(entry),
       // itemQuantity: entry.quantity,
       accountId: isInventoryItem
         ? entry.item.inventoryAccountId

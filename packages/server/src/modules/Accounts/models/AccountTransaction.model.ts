@@ -6,9 +6,16 @@ import { BaseModel } from '@/models/Model';
 import { Account } from './Account.model';
 import { getTransactionTypeLabel } from '@/modules/BankingTransactions/utils';
 import { AccountingBasis } from '@/common/types/AccountingBasis';
+import { LedgerDimensionQueryBuilder } from '@/modules/ob/Dimensions/reportDimensionScope';
 // import { getTransactionTypeLabel } from '@/utils/transactions-types';
 
 export class AccountTransaction extends BaseModel {
+  /**
+   * Evenbooks A2: report requests can filter ledger rows by Class/Location.
+   * SELECT queries only; see modules/ob/Dimensions/reportDimensionScope.ts.
+   */
+  static QueryBuilder = LedgerDimensionQueryBuilder;
+
   public readonly referenceType: string;
   public readonly referenceId: number;
   public readonly accountId: number;

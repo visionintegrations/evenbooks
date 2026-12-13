@@ -1,4 +1,8 @@
 import * as R from 'ramda';
+import {
+  commonTrackingCategories,
+  lineTrackingCategories,
+} from '@/modules/ob/Dimensions/dimensions.utils';
 import { ILedger } from '@/modules/Ledger/types/Ledger.types';
 import { AccountNormal } from '@/modules/Accounts/Accounts.types';
 import { ILedgerEntry } from '@/modules/Ledger/types/Ledger.types';
@@ -35,6 +39,8 @@ export class ExpenseGL {
       credit: 0,
 
       branchId: this.expense.branchId,
+      // Evenbooks A2: header entries carry the tags every line shares.
+      trackingCategories: commonTrackingCategories(this.expense.categories),
     };
   };
 
@@ -76,6 +82,7 @@ export class ExpenseGL {
         note: category.description,
         index: index + 2,
         projectId: category.projectId,
+        trackingCategories: lineTrackingCategories(category),
       };
     },
   );

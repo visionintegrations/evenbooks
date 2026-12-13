@@ -542,6 +542,130 @@ def a5_checks():
 a5_checks()
 # --- end A5 ---
 
+# --- A2 --- Class and Location dimensions (docs/evenbooks/design/a2-class-location.md) -----------------------
+# Runs after the other checks and compares only tagged amounts, so earlier totals are untouched.
+def a2_id(res):
+    return a4_get(res, "id")
+
+
+def a2_tags(*options):
+    return [{"categoryId": o["category_id"], "optionId": o["id"]} for o in options]
+
+
+def a2_line(rate, *options, **extra):
+    return {"index": 1, "itemId": item_id, "rate": rate, "quantity": 1, "trackingCategories": a2_tags(*options),
+            **extra}
+
+
+def a2_pl(query):
+    rows = call("GET", "/reports/profit-loss-sheet" + q + query, auth=auth)["data"]
+    return {k: row_total(rows, k) or 0 for k in ("INCOME", "COST_OF_SALES", "EXPENSES", "NET_INCOME")}
+
+
+def a2_checks():
+    st = call("PUT", "/ob/dimensions/settings", {"trackClasses": True, "trackLocations": True}, auth)
+    check("A2 enabling classes and locations creates both categories and the feature flag",
+          a4_get(st, "class_category_id") and a4_get(st, "location_category_id") and
+          a4_get(st, "tracking_categories_enabled") is True, json.dumps(st)[:200])
+    mk = lambda path, name: call("POST", path, {"name": name}, auth)
+    events, retail = mk("/ob/classes", "Events"), mk("/ob/classes", "Retail")
+    north, south = mk("/ob/locations", "North"), mk("/ob/locations", "South")
+    a4_expect_error("A2 duplicate class name rejected", "DIMENSION_OPTION_NAME_EXISTS", "POST", "/ob/classes",
+                    {"name": "Events"})
+
+    # Invoice: Location North on every line, Class per line.
+    inv = call("POST", "/sale-invoices", {"customerId": cust_id, "invoiceDate": d, "dueDate": d, "delivered": True,
+                                          "entries": [a2_line(300, events, north),
+                                                      {**a2_line(200, retail, north), "index": 2}]}, auth)
+    got = call("GET", f"/sale-invoices/{a2_id(inv)}", auth=auth)
+    entries = a4_get(got, "entries") or []
+    stored = sorted((t.get("category_id"), t.get("option_id")) for t in (entries[0].get("tracking_categories") or []))
+    check("A2 invoice line keeps its class and location (not dropped)",
+          stored == sorted([(events["category_id"], events["id"]), (north["category_id"], north["id"])]), str(stored))
+    a4_expect_error("A2 one location per transaction", "LOCATION_PER_TRANSACTION", "POST", "/sale-invoices",
+                    {"customerId": cust_id, "invoiceDate": d, "dueDate": d, "delivered": True,
+                     "entries": [a2_line(1, north), {**a2_line(1, south), "index": 2}]})
+    a4_expect_error("A2 option from another category rejected", "TRACKING_CATEGORY_OPTION_MISMATCH", "POST",
+                    "/sale-invoices", {"customerId": cust_id, "invoiceDate": d, "dueDate": d, "delivered": True,
+                                       "entries": [{**a2_line(1), "trackingCategories": [
+                                           {"categoryId": events["category_id"], "optionId": north["id"]}]}]})
+
+    call("POST", "/sale-receipts", {"customerId": cust_id, "receiptDate": d, "depositAccountId": bank["id"],
+                                    "receiptNumber": "A2-SR-1", "closed": True,
+                                    "entries": [a2_line(70, retail, north)]}, auth)
+    call("POST", "/credit-notes", {"customerId": cust_id, "creditNoteDate": d, "creditNoteNumber": "A2-CN-1", "open": True,
+                                   "entries": [a2_line(20, events, north)]}, auth)
+    call("POST", "/bills", {"vendorId": vend_id, "billDate": d, "dueDate": d, "billNumber": "A2-B-1", "open": True,
+                            "entries": [a2_line(100, events, south)]}, auth)
+    call("POST", "/vendor-credits", {"vendorId": vend_id, "vendorCreditDate": d, "vendorCreditNumber": "A2-VC-1",
+                                     "open": True,
+                                     "entries": [a2_line(10, events, south)]}, auth)
+    call("POST", "/expenses", {"paymentDate": d, "paymentAccountId": bank["id"], "publish": True,
+                               "categories": [{"index": 1, "expenseAccountId": acct("Rent"), "amount": 50,
+                                               "trackingCategories": a2_tags(events, south)}]}, auth)
+
+    # Hand-calculated: Events = income 300 - 20 credit note; COGS 100 bill - 10 vendor credit; Rent 50.
+    expect = {"Events": (280, 90, 50, 140), "Retail": (270, 0, 0, 270)}
+    for name, opt in (("Events", events), ("Retail", retail)):
+        got = a2_pl(f"&class_ids[]={opt['id']}")
+        want = dict(zip(("INCOME", "COST_OF_SALES", "EXPENSES", "NET_INCOME"), expect[name]))
+        check(f"A2 P&L filtered by class {name}", all(near(got[k], want[k]) for k in want), f"got {got} want {want}")
+    north_pl = a2_pl(f"&location_ids[]={north['id']}")
+    check("A2 P&L filtered by location North = invoice + receipt - credit note", near(north_pl["INCOME"], 550),
+          str(north_pl))
+    a4_expect_error("A2 unknown class id is rejected, not ignored", "TRACKING_OPTION_NOT_FOUND", "GET",
+                    "/reports/profit-loss-sheet" + q + "&class_ids[]=999999")
+    a4_expect_error("A2 known + unknown ids are rejected, not reduced", "TRACKING_OPTION_NOT_FOUND", "GET",
+                    "/reports/profit-loss-sheet" + q + f"&class_ids[]={events['id']}&class_ids[]=999999")
+    both = a2_pl(f"&class_ids[]={events['id']}&location_ids[]={south['id']}")
+    check("A2 class AND location filter", near(both["NET_INCOME"], -140), str(both))
+
+    full = a2_pl("")
+    by_class = call("GET", f"/ob/reports/profit-loss-by-dimension{q}&dimension=class", auth=auth)
+    cols = [c["key"] for c in by_class["columns"]]
+    sums_ok = all(near(sum(r["values"][k] for k in cols if k != "total"), r["values"]["total"])
+                  for r in by_class["rows"])
+    check("A2 P&L by Class: option columns + Not specified = Total on every row", sums_ok and len(by_class["rows"]) > 0,
+          f"cols={cols}")
+    net = next(r for r in by_class["rows"] if r["id"] == "NET_INCOME")["values"]
+    check("A2 P&L by Class: Total column = unfiltered P&L", near(net["total"], full["NET_INCOME"]),
+          f"{net['total']} vs {full['NET_INCOME']}")
+    check("A2 P&L by Class: Events column", near(net[f"option_{events['id']}"], 140), str(net))
+    by_loc = call("GET", f"/ob/reports/profit-loss-by-dimension{q}&dimension=location", auth=auth)
+    check("A2 P&L by Location titled with the location label", by_loc["title"] == "Profit and Loss by Location",
+          by_loc["title"])
+
+    tb_north = call("GET", f"/reports/trial-balance-sheet{q}&location_ids[]={north['id']}", auth=auth)["data"]["total"]
+    check("A2 trial balance filtered by location balances (A/R carries the location)",
+          near(tb_north["debit"], tb_north["credit"]) and tb_north["debit"] > 0, str(tb_north))
+    bs_north = call("GET", f"/reports/balance-sheet{q}&location_ids[]={north['id']}", auth=auth)["data"]
+    check("A2 balance sheet filtered by location balances",
+          near(row_total(bs_north, "ASSETS"), row_total(bs_north, "LIABILITY_EQUITY")) and
+          near(row_total(bs_north, "ASSETS"), 550), f"assets={row_total(bs_north, 'ASSETS')}")
+    gl = call("GET", f"/reports/general-ledger{q}&class_ids[]={retail['id']}", auth=auth)
+    check("A2 general ledger filtered by class returns rows", "data" in gl and len(gl["data"]) > 0)
+    ar_n = call("GET", f"/reports/receivable-aging-summary?asDate={d}&location_ids[]={north['id']}",
+                auth=auth)["data"]["total"]["total"]["amount"]
+    check("A2 A/R aging filtered by location = tagged invoice", near(ar_n, 500), f"got {ar_n}")
+    ap_s = call("GET", f"/reports/payable-aging-summary?asDate={d}&location_ids[]={south['id']}",
+                auth=auth)["data"]["total"]["total"]["amount"]
+    check("A2 A/P aging filtered by location = tagged bill", near(ap_s, 100), f"got {ap_s}")
+
+    call("PUT", "/ob/dimensions/settings", {"trackClasses": False}, auth)
+    a4_expect_error("A2 class tracking off: new class tags rejected", "INACTIVE_TRACKING_CATEGORY", "POST",
+                    "/sale-invoices", {"customerId": cust_id, "invoiceDate": d, "dueDate": d, "delivered": True,
+                                       "entries": [a2_line(1, events)]})
+    again = a2_pl(f"&class_ids[]={events['id']}")
+    check("A2 class tracking off keeps history in reports", near(again["NET_INCOME"], 140), str(again))
+
+    tb3 = call("GET", "/reports/trial-balance-sheet" + q, auth=auth)["data"]["total"]
+    check("A2 trial balance still balances", near(tb3["debit"], tb3["credit"]),
+          f"debit={tb3['debit']} credit={tb3['credit']}")
+
+
+a2_checks()
+# --- end A2 ---
+
 if os.environ.get("EVENBOOKS_SHOW_CREDENTIALS"):
     print("\ncredentials for UI login:", email, pw)
 passed = sum(ok for _, ok, _ in results)

@@ -7,12 +7,23 @@ export class ExpenseCategory extends BaseModel {
   public expenseAccountId!: number;
   public projectId!: number;
   public description!: string;
+  public trackingCategories?: Array<{
+    categoryId: number;
+    optionId: number;
+  }> | null;
 
   /**
    * Table name
    */
   static get tableName() {
     return 'expense_transaction_categories';
+  }
+
+  /**
+   * JSON columns (Evenbooks A2: Class/Location on the line).
+   */
+  static get jsonAttributes() {
+    return ['trackingCategories'];
   }
 
   /**

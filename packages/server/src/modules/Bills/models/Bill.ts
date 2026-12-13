@@ -5,6 +5,7 @@ import { castArray, difference, defaultTo } from 'lodash';
 import { ItemEntry } from '@/modules/TransactionItemEntry/models/ItemEntry';
 import { DiscountType } from '@/common/types/Discount';
 import { TenantBaseModel } from '@/modules/System/models/TenantBaseModel';
+import { documentDimensionQueryBuilder } from '@/modules/ob/Dimensions/reportDimensionScope';
 import { ExportableModel } from '@/modules/Export/decorators/ExportableModel.decorator';
 import { InjectModelMeta } from '@/modules/Tenancy/TenancyModels/decorators/InjectModelMeta.decorator';
 import { BillMeta } from './Bill.meta';
@@ -42,6 +43,12 @@ const BILL_DUE_AMOUNT_SQL = `GREATEST(
 @InjectModelMeta(BillMeta)
 @InjectModelDefaultViews(BillDefaultViews)
 export class Bill extends TenantBaseModel {
+  /**
+   * Evenbooks A2: report requests can filter bills (A/P aging) by Class/Location.
+   * SELECT queries only; see modules/ob/Dimensions/reportDimensionScope.ts.
+   */
+  static QueryBuilder = documentDimensionQueryBuilder('Bill');
+
   public amount: number;
   public paymentAmount: number;
   public landedCostAmount: number;

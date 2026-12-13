@@ -1,4 +1,8 @@
 import { ILedgerEntry } from '@/modules/Ledger/types/Ledger.types';
+import {
+  commonTrackingCategories,
+  lineTrackingCategories,
+} from '@/modules/ob/Dimensions/dimensions.utils';
 import { CreditNote } from '../models/CreditNote';
 import { AccountNormal } from '@/interfaces/Account';
 import { Ledger } from '@/modules/Ledger/Ledger';
@@ -69,6 +73,10 @@ export class CreditNoteAccrualGL {
       debit: 0,
 
       branchId: this.creditNoteModel.branchId,
+      // Evenbooks A2: header entries carry the tags every line shares.
+      trackingCategories: commonTrackingCategories(
+        this.creditNoteModel.entries,
+      ),
 
       basis: AccountingBasis.Accrual,
     };
@@ -114,6 +122,7 @@ export class CreditNoteAccrualGL {
       note: entry.description,
       index: index + 2,
       itemId: entry.itemId,
+      trackingCategories: lineTrackingCategories(entry),
       accountNormal: AccountNormal.CREDIT,
     };
   }

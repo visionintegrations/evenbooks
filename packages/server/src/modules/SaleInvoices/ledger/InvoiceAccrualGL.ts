@@ -1,4 +1,8 @@
 import * as R from 'ramda';
+import {
+  commonTrackingCategories,
+  lineTrackingCategories,
+} from '@/modules/ob/Dimensions/dimensions.utils';
 import { ILedger } from '@/modules/Ledger/types/Ledger.types';
 import { AccountNormal } from '@/modules/Accounts/Accounts.types';
 import { ILedgerEntry } from '@/modules/Ledger/types/Ledger.types';
@@ -78,6 +82,8 @@ export class InvoiceAccrualGL {
       indexGroup: 10,
 
       branchId: this.saleInvoice.branchId,
+      // Evenbooks A2: header entries carry the tags every line shares.
+      trackingCategories: commonTrackingCategories(this.saleInvoice.entries),
 
       basis: AccountingBasis.Accrual,
     };
@@ -119,6 +125,7 @@ export class InvoiceAccrualGL {
         note: entry.description,
         index: index + 2,
         itemId: entry.itemId,
+        trackingCategories: lineTrackingCategories(entry),
         accountNormal: AccountNormal.CREDIT,
         taxRateId: entry.taxRateId,
         taxRate: entry.taxRate,
@@ -143,6 +150,7 @@ export class InvoiceAccrualGL {
       indexGroup: 30,
       accountNormal: AccountNormal.CREDIT,
       taxRateId: entry.taxRateId,
+      trackingCategories: lineTrackingCategories(entry),
       taxRate: entry.taxRate,
     };
   }

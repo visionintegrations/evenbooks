@@ -1,4 +1,8 @@
 import * as moment from 'moment';
+import {
+  commonTrackingCategories,
+  lineTrackingCategories,
+} from '@/modules/ob/Dimensions/dimensions.utils';
 import { ILedgerEntry } from '@/modules/Ledger/types/Ledger.types';
 import { ItemEntry } from '@/modules/TransactionItemEntry/models/ItemEntry';
 import { Bill } from '../models/Bill';
@@ -75,6 +79,8 @@ export class BillGL {
       transactionNumber: this.bill.billNumber,
 
       branchId: this.bill.branchId,
+      // Evenbooks A2: header entries carry the tags every line shares.
+      trackingCategories: commonTrackingCategories(this.bill.entries),
       projectId: this.bill.projectId,
 
       createdAt: this.bill.createdAt,
@@ -102,6 +108,7 @@ export class BillGL {
       index: index + 1,
       indexGroup: 10,
       itemId: entry.itemId,
+      trackingCategories: lineTrackingCategories(entry),
       accountNormal: AccountNormal.DEBIT,
     };
   }
@@ -164,6 +171,7 @@ export class BillGL {
       accountId: this.taxPayableAccountId,
       accountNormal: AccountNormal.CREDIT,
       taxRateId: entry.taxRateId,
+      trackingCategories: lineTrackingCategories(entry),
       taxRate: entry.taxRate,
     };
   }

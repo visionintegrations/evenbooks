@@ -13,6 +13,7 @@ import type { Customer } from '@/modules/Customers/models/Customer';
 import { ISearchRole } from '@/modules/DynamicListing/DynamicFilter/DynamicFilter.types';
 import { sanitizeSortDirection } from '@/modules/DynamicListing/DynamicFilter/sanitizeSortDirection';
 import { TenantBaseModel } from '@/modules/System/models/TenantBaseModel';
+import { documentDimensionQueryBuilder } from '@/modules/ob/Dimensions/reportDimensionScope';
 import { TransactionPaymentServiceEntry } from '@/modules/PaymentServices/models/TransactionPaymentServiceEntry.model';
 import { InjectAttachable } from '@/modules/Attachments/decorators/InjectAttachable.decorator';
 import { ExportableModel } from '@/modules/Export/decorators/ExportableModel.decorator';
@@ -50,6 +51,12 @@ const SALE_INVOICE_DUE_AMOUNT_SQL = `GREATEST(
 @InjectModelMeta(SaleInvoiceMeta)
 @InjectModelDefaultViews(SaleInvoiceDefaultViews)
 export class SaleInvoice extends TenantBaseModel {
+  /**
+   * Evenbooks A2: report requests can filter invoices (A/R aging) by Class/Location.
+   * SELECT queries only; see modules/ob/Dimensions/reportDimensionScope.ts.
+   */
+  static QueryBuilder = documentDimensionQueryBuilder('SaleInvoice');
+
   public taxAmountWithheld: number;
   public balance: number;
   public paymentAmount: number;
