@@ -14,7 +14,7 @@ import { TransactionsLockingGuard } from '@/modules/TransactionsLocking/guards/T
 import { TransactionsLockingRepository } from '@/modules/TransactionsLocking/TransactionsLockingRepository';
 import { AuthorizationGuard } from '@/modules/Roles/Authorization.guard';
 import { VoidDocumentService } from './VoidDocument.service';
-import { VoidController } from './Void.controller';
+import { DOCUMENT_VOID_CONTROLLERS, VoidController } from './Void.controller';
 import { PostedDocumentGuardInterceptor } from './PostedDocumentGuard.interceptor';
 import { VoidedDocumentEditGuardSubscriber } from './VoidedDocumentEditGuard.subscriber';
 
@@ -26,7 +26,7 @@ import { VoidedDocumentEditGuardSubscriber } from './VoidedDocumentEditGuard.sub
     SettingsModule,
     AuditLogsModule,
   ],
-  controllers: [VoidController],
+  controllers: [VoidController, ...DOCUMENT_VOID_CONTROLLERS],
   providers: [
     VoidDocumentService,
     VoidedDocumentEditGuardSubscriber,

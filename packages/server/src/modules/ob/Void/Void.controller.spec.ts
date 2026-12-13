@@ -1,16 +1,14 @@
 import { ForbiddenException } from '@nestjs/common';
 import {
   assertAbility,
+  DOCUMENT_VOID_CONTROLLERS,
+  documentVoidController,
   VoidController,
   viewableTypes,
 } from './Void.controller';
 import { VOID_DOCUMENTS_BY_TYPE } from './VoidDocuments.registry';
 
-const reqWith = (
-  allowed: Array<[string, string]>,
-  routePath?: string,
-): any => ({
-  route: { path: routePath },
+const reqWith = (allowed: Array<[string, string]>): any => ({
   ability: {
     can: (action: string, subject: string) =>
       allowed.some(([a, s]) => a === action && s === subject),
@@ -24,33 +22,28 @@ describe('VoidController permissions (A1)', () => {
     listVoids: jest.fn().mockResolvedValue([]),
   };
   const controller = new VoidController(voids as any);
+  const controllerFor = (type: string) =>
+    new (documentVoidController(VOID_DOCUMENTS_BY_TYPE.get(type)))(
+      voids as any,
+    );
   beforeEach(() => jest.clearAllMocks());
 
   it('void needs the type Delete ability', async () => {
+    const invoices = controllerFor('SaleInvoice');
     await expect(
-      controller.voidDocument(
-        reqWith([['View', 'SaleInvoice']], '/api/sale-invoices/:id/void'),
-        1,
-        {},
-      ),
+      invoices.voidDocument(reqWith([['View', 'SaleInvoice']]), 1, {}),
     ).rejects.toBeInstanceOf(ForbiddenException);
-    await controller.voidDocument(
-      reqWith([['Delete', 'SaleInvoice']], '/api/sale-invoices/:id/void'),
-      1,
-      {},
-    );
+    await invoices.voidDocument(reqWith([['Delete', 'SaleInvoice']]), 1, {});
     expect(voids.voidDocument).toHaveBeenCalled();
   });
 
   it('getVoid needs the type View ability', async () => {
-    await expect(
-      controller.getVoid(reqWith([], '/api/bills/:id/void'), 1),
-    ).rejects.toBeInstanceOf(ForbiddenException);
-    expect(voids.getVoid).not.toHaveBeenCalled();
-    await controller.getVoid(
-      reqWith([['View', 'Bill']], '/api/bills/:id/void'),
-      1,
+    const bills = controllerFor('Bill');
+    await expect(bills.getVoid(reqWith([]), 1)).rejects.toBeInstanceOf(
+      ForbiddenException,
     );
+    expect(voids.getVoid).not.toHaveBeenCalled();
+    await bills.getVoid(reqWith([['View', 'Bill']]), 1);
     expect(voids.getVoid).toHaveBeenCalledWith(
       VOID_DOCUMENTS_BY_TYPE.get('Bill'),
       1,
@@ -74,6 +67,18 @@ describe('VoidController permissions (A1)', () => {
     await expect(controller.listVoids(reqWith([]))).resolves.toEqual({
       data: [],
     });
+  });
+
+  it('gives every document route its own OpenAPI operationId', () => {
+    const ids = DOCUMENT_VOID_CONTROLLERS.flatMap((c) =>
+      ['voidDocument', 'getVoid'].map(
+        (m) =>
+          Reflect.getMetadata('swagger/apiOperation', c.prototype[m])
+            ?.operationId,
+      ),
+    );
+    expect(ids.every(Boolean)).toBe(true);
+    expect(new Set(ids).size).toBe(ids.length);
   });
 
   it('assertAbility rejects a request without ability', () => {

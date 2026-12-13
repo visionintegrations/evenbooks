@@ -407,8 +407,8 @@ const NON_MUTATING_SUFFIXES = new Set([
   'void',
 ]);
 
-export type DocumentRouteKind =
-  'delete' | 'bulk-delete' | 'validate-bulk-delete' | 'mutate';
+type DeleteRouteKind = 'delete' | 'bulk-delete' | 'validate-bulk-delete';
+export type DocumentRouteKind = DeleteRouteKind | 'mutate';
 
 export interface DocumentRouteMatch {
   descriptor: VoidDocumentDescriptor;

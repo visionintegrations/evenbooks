@@ -22,25 +22,14 @@ import { AuthorizationGuard } from '@/modules/Roles/Authorization.guard';
 import { VoidDocumentService } from './VoidDocument.service';
 import {
   VOID_DOCUMENTS,
-  VOID_DOCUMENTS_BY_ROUTE,
   VOID_DOCUMENTS_BY_TYPE,
   VoidDocumentDescriptor,
 } from './VoidDocuments.registry';
 import { VoidDocumentDto } from './Void.dto';
 
-const VOID_PATHS = VOID_DOCUMENTS.map((d) => `${d.route}/:id/void`);
-
 /** Void replaces delete, so it needs the document type's Delete permission. */
 const VOID_ACTION = 'Delete';
 const VIEW_ACTION = 'View';
-
-function descriptorFromRequest(req: Request): VoidDocumentDescriptor {
-  const path: string = (req as any).route.path
-    .replace(/^\/+/, '')
-    .replace(/^api\//, '');
-  const route = path.replace(/\/:id\/void$/, '');
-  return VOID_DOCUMENTS_BY_ROUTE.get(route);
-}
 
 /** Throws 403 unless the request's CASL ability allows `action` on the type. */
 export function assertAbility(
@@ -76,31 +65,6 @@ export function viewableTypes(req: Request): string[] {
 export class VoidController {
   constructor(private readonly voids: VoidDocumentService) {}
 
-  @Post(VOID_PATHS)
-  @HttpCode(200)
-  @ApiOperation({
-    summary:
-      'Void a posted transaction: keep it with zero amounts and reverse its ledger entries on the original date.',
-  })
-  async voidDocument(
-    @Req() req: Request,
-    @Param('id', ParseIntPipe) id: number,
-    @Body() dto: VoidDocumentDto,
-  ) {
-    const descriptor = descriptorFromRequest(req);
-    assertAbility(req, VOID_ACTION, descriptor);
-    const data = await this.voids.voidDocument(descriptor, id, dto?.reason);
-    return { message: 'The transaction has been voided.', data };
-  }
-
-  @Get(VOID_PATHS)
-  @ApiOperation({ summary: 'Get the void record of a transaction.' })
-  async getVoid(@Req() req: Request, @Param('id', ParseIntPipe) id: number) {
-    const descriptor = descriptorFromRequest(req);
-    assertAbility(req, VIEW_ACTION, descriptor);
-    return { data: await this.voids.getVoid(descriptor, id) };
-  }
-
   @Get('voids')
   @ApiOperation({
     summary: 'List voided transactions, optionally by document type and ids.',
@@ -127,3 +91,52 @@ export class VoidController {
     return { data: await this.voids.listVoids(undefined, idList, allowed) };
   }
 }
+
+/**
+ * One controller per document type, so every route gets its own OpenAPI operationId
+ * (`<Type>Void_voidDocument`). A single handler mapped to many paths would repeat one
+ * operationId on each path and break the generated SDK types.
+ */
+export const documentVoidController = (descriptor: VoidDocumentDescriptor) => {
+  const name = `${descriptor.type}Void`;
+
+  @Controller(descriptor.route)
+  @ApiTags('Void')
+  @ApiCommonHeaders()
+  @UseGuards(AuthorizationGuard)
+  class DocumentVoidController {
+    constructor(readonly voids: VoidDocumentService) {}
+
+    @Post(':id/void')
+    @HttpCode(200)
+    @ApiOperation({
+      summary:
+        'Void a posted transaction: keep it with zero amounts and reverse its ledger entries on the original date.',
+      operationId: `${name}_voidDocument`,
+    })
+    async voidDocument(
+      @Req() req: Request,
+      @Param('id', ParseIntPipe) id: number,
+      @Body() dto: VoidDocumentDto,
+    ) {
+      assertAbility(req, VOID_ACTION, descriptor);
+      const data = await this.voids.voidDocument(descriptor, id, dto?.reason);
+      return { message: 'The transaction has been voided.', data };
+    }
+
+    @Get(':id/void')
+    @ApiOperation({
+      summary: 'Get the void record of a transaction.',
+      operationId: `${name}_getVoid`,
+    })
+    async getVoid(@Req() req: Request, @Param('id', ParseIntPipe) id: number) {
+      assertAbility(req, VIEW_ACTION, descriptor);
+      return { data: await this.voids.getVoid(descriptor, id) };
+    }
+  }
+  return DocumentVoidController;
+};
+
+export const DOCUMENT_VOID_CONTROLLERS = VOID_DOCUMENTS.map(
+  documentVoidController,
+);
