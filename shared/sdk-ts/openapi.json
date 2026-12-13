@@ -33257,6 +33257,336 @@
         ]
       }
     },
+    "/api/ob/migration/qbo/{resource}/dry-run": {
+      "post": {
+        "operationId": "obMigrationQboDryRun",
+        "summary": "Validate a QuickBooks Online CSV/Excel export and show what a commit would do, per row.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "resource",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "enum": [
+                "accounts",
+                "customers",
+                "vendors",
+                "items",
+                "invoices",
+                "bills"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  },
+                  "source": {
+                    "type": "string"
+                  },
+                  "conversion_date": {
+                    "type": "string",
+                    "example": "2025-12-31"
+                  },
+                  "skip_invalid": {
+                    "type": "boolean"
+                  },
+                  "content": {
+                    "type": "string",
+                    "description": "JSON alternative to file"
+                  },
+                  "encoding": {
+                    "type": "string",
+                    "enum": [
+                      "utf8",
+                      "base64"
+                    ]
+                  }
+                }
+              }
+            },
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  },
+                  "source": {
+                    "type": "string"
+                  },
+                  "conversion_date": {
+                    "type": "string",
+                    "example": "2025-12-31"
+                  },
+                  "skip_invalid": {
+                    "type": "boolean"
+                  },
+                  "content": {
+                    "type": "string",
+                    "description": "JSON alternative to file"
+                  },
+                  "encoding": {
+                    "type": "string",
+                    "enum": [
+                      "utf8",
+                      "base64"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Migration"
+        ]
+      }
+    },
+    "/api/ob/migration/qbo/{resource}/commit": {
+      "post": {
+        "operationId": "obMigrationQboCommit",
+        "summary": "Import a QuickBooks Online CSV/Excel export. Idempotent by external id: committing the same file again updates the same records.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "resource",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "enum": [
+                "accounts",
+                "customers",
+                "vendors",
+                "items",
+                "invoices",
+                "bills"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  },
+                  "source": {
+                    "type": "string"
+                  },
+                  "conversion_date": {
+                    "type": "string",
+                    "example": "2025-12-31"
+                  },
+                  "skip_invalid": {
+                    "type": "boolean"
+                  },
+                  "content": {
+                    "type": "string",
+                    "description": "JSON alternative to file"
+                  },
+                  "encoding": {
+                    "type": "string",
+                    "enum": [
+                      "utf8",
+                      "base64"
+                    ]
+                  }
+                }
+              }
+            },
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  },
+                  "source": {
+                    "type": "string"
+                  },
+                  "conversion_date": {
+                    "type": "string",
+                    "example": "2025-12-31"
+                  },
+                  "skip_invalid": {
+                    "type": "boolean"
+                  },
+                  "content": {
+                    "type": "string",
+                    "description": "JSON alternative to file"
+                  },
+                  "encoding": {
+                    "type": "string",
+                    "enum": [
+                      "utf8",
+                      "base64"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Migration"
+        ]
+      }
+    },
+    "/api/ob/migration/opening-balances/dry-run": {
+      "post": {
+        "operationId": "obMigrationOpeningBalancesDryRun",
+        "summary": "Preview the opening-balance journal for a conversion date (validation, A/R and A/P checks, conflicts).",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpeningBalancesDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Migration"
+        ]
+      }
+    },
+    "/api/ob/migration/opening-balances": {
+      "post": {
+        "operationId": "obMigrationOpeningBalancesPost",
+        "summary": "Post opening balances as one journal against Opening Balance Equity. Re-posting edits the same journal.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpeningBalancesDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Migration"
+        ]
+      }
+    },
     "/api/closing-date": {
       "get": {
         "operationId": "ClosingDateController_get",
@@ -64564,6 +64894,55 @@
           "externalId",
           "entityType",
           "entityId"
+        ]
+      },
+      "OpeningBalanceLineDto": {
+        "type": "object",
+        "properties": {
+          "accountId": {
+            "type": "number",
+            "description": "Account id (or give account_name)."
+          },
+          "accountName": {
+            "type": "string",
+            "description": "Account full name, e.g. \"Vehicles:Truck\"."
+          },
+          "debit": {
+            "type": "number",
+            "example": 1000
+          },
+          "credit": {
+            "type": "number",
+            "example": 0
+          }
+        }
+      },
+      "OpeningBalancesDto": {
+        "type": "object",
+        "properties": {
+          "conversionDate": {
+            "type": "string",
+            "example": "2025-12-31",
+            "description": "The last day of the books in QuickBooks; balances are as of this date."
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OpeningBalanceLineDto"
+            }
+          },
+          "force": {
+            "type": "boolean",
+            "description": "Post even when other transactions are dated on or before the conversion date, or A/R / A/P differ from the imported open items."
+          },
+          "source": {
+            "type": "string",
+            "description": "External-id source (default qbo-csv)."
+          }
+        },
+        "required": [
+          "conversionDate",
+          "lines"
         ]
       },
       "SetClosingDateDto": {
