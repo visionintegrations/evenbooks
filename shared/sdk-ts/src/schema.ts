@@ -6934,6 +6934,175 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Search customers, vendors, items, accounts and transactions by name, number, reference or amount. */
+        get: operations["ObSearchController_search"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/integrations/external-ids": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List a record's external ids. */
+        get: operations["IntegrationsController_listExternalIds"];
+        /** Link a record to an external system's id. */
+        put: operations["IntegrationsController_setExternalId"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/integrations/external-ids/lookup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Find the record linked to an external id. */
+        get: operations["IntegrationsController_lookupExternalId"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/integrations/external-ids/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove an external id link (the record stays). */
+        delete: operations["IntegrationsController_deleteExternalId"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/integrations/customers/upsert": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Create or update the customer linked to an external id.
+         * @description Idempotent by (source, external_id): repeating the call edits the same record. The Idempotency-Key header is ignored on upsert routes.
+         */
+        put: operations["IntegrationsController_upsertCustomer"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/integrations/vendors/upsert": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Create or update the vendor linked to an external id.
+         * @description Idempotent by (source, external_id): repeating the call edits the same record. The Idempotency-Key header is ignored on upsert routes.
+         */
+        put: operations["IntegrationsController_upsertVendor"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/integrations/items/upsert": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Create or update the item linked to an external id.
+         * @description Idempotent by (source, external_id): repeating the call edits the same record. The Idempotency-Key header is ignored on upsert routes.
+         */
+        put: operations["IntegrationsController_upsertItem"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/integrations/invoices/upsert": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Create or update the invoice linked to an external id.
+         * @description Idempotent by (source, external_id): repeating the call edits the same record. The Idempotency-Key header is ignored on upsert routes.
+         */
+        put: operations["IntegrationsController_upsertInvoice"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/integrations/estimates/upsert": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Create or update the estimate linked to an external id.
+         * @description Idempotent by (source, external_id): repeating the call edits the same record. The Idempotency-Key header is ignored on upsert routes.
+         */
+        put: operations["IntegrationsController_upsertEstimate"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -22443,6 +22612,21 @@ export interface components {
             name?: string;
             active?: boolean;
         };
+        SetExternalIdDto: {
+            /**
+             * @description The external system, e.g. "shop".
+             * @example shop
+             */
+            source: string;
+            /**
+             * @description The record's id in that system.
+             * @example C-1001
+             */
+            externalId: string;
+            /** @enum {string} */
+            entityType: "customer" | "vendor" | "item" | "account" | "invoice" | "bill" | "estimate" | "receipt" | "payment_received" | "bill_payment" | "expense" | "credit_note" | "manual_journal" | "bank_deposit";
+            entityId: number;
+        };
     };
     responses: never;
     parameters: never;
@@ -23408,6 +23592,8 @@ export interface operations {
                 Authorization: string;
                 /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
                 "organization-id": string;
+                /** @description Reuse this key when retrying the same operation within 24 hours. */
+                "Idempotency-Key"?: string;
             };
             path?: never;
             cookie?: never;
@@ -23433,6 +23619,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ItemApiErrorResponseDto"];
                 };
+            };
+            /** @description The idempotency key was already used with different request parameters. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -28120,6 +28313,8 @@ export interface operations {
                 Authorization: string;
                 /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
                 "organization-id": string;
+                /** @description Reuse this key when retrying the same operation within 24 hours. */
+                "Idempotency-Key"?: string;
             };
             path?: never;
             cookie?: never;
@@ -28138,6 +28333,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["CustomerResponseDto"];
                 };
+            };
+            /** @description The idempotency key was already used with different request parameters. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -28280,6 +28482,8 @@ export interface operations {
                 Authorization: string;
                 /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
                 "organization-id": string;
+                /** @description Reuse this key when retrying the same operation within 24 hours. */
+                "Idempotency-Key"?: string;
             };
             path?: never;
             cookie?: never;
@@ -28298,6 +28502,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["VendorResponseDto"];
                 };
+            };
+            /** @description The idempotency key was already used with different request parameters. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -28859,7 +29070,10 @@ export interface operations {
     SaleEstimatesController_createSaleEstimate: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Reuse this key when retrying the same operation within 24 hours. */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -28871,6 +29085,13 @@ export interface operations {
         responses: {
             /** @description Sale estimate created successfully */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The idempotency key was already used with different request parameters. */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -42142,6 +42363,292 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ObSearchController_search: {
+        parameters: {
+            query: {
+                /** @description Name, number, reference or amount to find. */
+                q: string;
+                /** @description Comma-separated types to search. Default: all. One or more of: customer, vendor, item, account, invoice, bill, estimate, receipt, payment_received, bill_payment, expense, credit_note, manual_journal, bank_deposit. */
+                types?: string;
+                limit?: number;
+            };
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    IntegrationsController_listExternalIds: {
+        parameters: {
+            query: {
+                entityType: "customer" | "vendor" | "item" | "account" | "invoice" | "bill" | "estimate" | "receipt" | "payment_received" | "bill_payment" | "expense" | "credit_note" | "manual_journal" | "bank_deposit";
+                entityId: number;
+            };
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    IntegrationsController_setExternalId: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetExternalIdDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    IntegrationsController_lookupExternalId: {
+        parameters: {
+            query: {
+                /** @description The external system, e.g. "shop". */
+                source: string;
+                /** @description The record's id in that system. */
+                externalId: string;
+                entityType: "customer" | "vendor" | "item" | "account" | "invoice" | "bill" | "estimate" | "receipt" | "payment_received" | "bill_payment" | "expense" | "credit_note" | "manual_journal" | "bank_deposit";
+            };
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    IntegrationsController_deleteExternalId: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    IntegrationsController_upsertCustomer: {
+        parameters: {
+            query: {
+                /** @description The external system, e.g. "shop". */
+                source: string;
+                /** @description The record's id in that system. */
+                externalId: string;
+            };
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateCustomerDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    IntegrationsController_upsertVendor: {
+        parameters: {
+            query: {
+                /** @description The external system, e.g. "shop". */
+                source: string;
+                /** @description The record's id in that system. */
+                externalId: string;
+            };
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateVendorDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    IntegrationsController_upsertItem: {
+        parameters: {
+            query: {
+                /** @description The external system, e.g. "shop". */
+                source: string;
+                /** @description The record's id in that system. */
+                externalId: string;
+            };
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateItemDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    IntegrationsController_upsertInvoice: {
+        parameters: {
+            query: {
+                /** @description The external system, e.g. "shop". */
+                source: string;
+                /** @description The record's id in that system. */
+                externalId: string;
+            };
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateSaleInvoiceDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    IntegrationsController_upsertEstimate: {
+        parameters: {
+            query: {
+                /** @description The external system, e.g. "shop". */
+                source: string;
+                /** @description The record's id in that system. */
+                externalId: string;
+            };
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateSaleEstimateDto"];
+            };
+        };
         responses: {
             200: {
                 headers: {

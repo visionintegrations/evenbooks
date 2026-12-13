@@ -1388,6 +1388,17 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Reuse this key when retrying the same operation within 24 hours.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            }
           }
         ],
         "requestBody": {
@@ -1413,6 +1424,9 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "The idempotency key was already used with different request parameters."
           }
         },
         "tags": [
@@ -9573,6 +9587,17 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Reuse this key when retrying the same operation within 24 hours.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            }
           }
         ],
         "requestBody": {
@@ -9595,6 +9620,9 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "The idempotency key was already used with different request parameters."
           }
         },
         "tags": [
@@ -9906,6 +9934,17 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Reuse this key when retrying the same operation within 24 hours.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            }
           }
         ],
         "requestBody": {
@@ -9928,6 +9967,9 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "The idempotency key was already used with different request parameters."
           }
         },
         "tags": [
@@ -10915,7 +10957,19 @@
       "post": {
         "operationId": "SaleEstimatesController_createSaleEstimate",
         "summary": "Create a new sale estimate.",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Reuse this key when retrying the same operation within 24 hours.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            }
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -10929,6 +10983,9 @@
         "responses": {
           "200": {
             "description": "Sale estimate created successfully"
+          },
+          "409": {
+            "description": "The idempotency key was already used with different request parameters."
           }
         },
         "tags": [
@@ -32570,6 +32627,633 @@
         },
         "tags": [
           "Evenbooks - Classes and locations"
+        ]
+      }
+    },
+    "/api/search": {
+      "get": {
+        "operationId": "ObSearchController_search",
+        "summary": "Search customers, vendors, items, accounts and transactions by name, number, reference or amount.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "required": true,
+            "in": "query",
+            "description": "Name, number, reference or amount to find.",
+            "schema": {
+              "example": "INV-1001",
+              "type": "string"
+            }
+          },
+          {
+            "name": "types",
+            "required": false,
+            "in": "query",
+            "description": "Comma-separated types to search. Default: all. One or more of: customer, vendor, item, account, invoice, bill, estimate, receipt, payment_received, bill_payment, expense, credit_note, manual_journal, bank_deposit.",
+            "schema": {
+              "example": "customer,invoice",
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "maximum": 50,
+              "default": 20,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Search"
+        ]
+      }
+    },
+    "/api/integrations/external-ids": {
+      "put": {
+        "operationId": "IntegrationsController_setExternalId",
+        "summary": "Link a record to an external system's id.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetExternalIdDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Integrations"
+        ]
+      },
+      "get": {
+        "operationId": "IntegrationsController_listExternalIds",
+        "summary": "List a record's external ids.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "entityType",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "customer",
+                "vendor",
+                "item",
+                "account",
+                "invoice",
+                "bill",
+                "estimate",
+                "receipt",
+                "payment_received",
+                "bill_payment",
+                "expense",
+                "credit_note",
+                "manual_journal",
+                "bank_deposit"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "entityId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Integrations"
+        ]
+      }
+    },
+    "/api/integrations/external-ids/lookup": {
+      "get": {
+        "operationId": "IntegrationsController_lookupExternalId",
+        "summary": "Find the record linked to an external id.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "source",
+            "required": true,
+            "in": "query",
+            "description": "The external system, e.g. \"shop\".",
+            "schema": {
+              "example": "shop",
+              "type": "string"
+            }
+          },
+          {
+            "name": "externalId",
+            "required": true,
+            "in": "query",
+            "description": "The record's id in that system.",
+            "schema": {
+              "example": "C-1001",
+              "type": "string"
+            }
+          },
+          {
+            "name": "entityType",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "customer",
+                "vendor",
+                "item",
+                "account",
+                "invoice",
+                "bill",
+                "estimate",
+                "receipt",
+                "payment_received",
+                "bill_payment",
+                "expense",
+                "credit_note",
+                "manual_journal",
+                "bank_deposit"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Integrations"
+        ]
+      }
+    },
+    "/api/integrations/external-ids/{id}": {
+      "delete": {
+        "operationId": "IntegrationsController_deleteExternalId",
+        "summary": "Remove an external id link (the record stays).",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Integrations"
+        ]
+      }
+    },
+    "/api/integrations/customers/upsert": {
+      "put": {
+        "operationId": "IntegrationsController_upsertCustomer",
+        "summary": "Create or update the customer linked to an external id.",
+        "description": "Idempotent by (source, external_id): repeating the call edits the same record. The Idempotency-Key header is ignored on upsert routes.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "source",
+            "required": true,
+            "in": "query",
+            "description": "The external system, e.g. \"shop\".",
+            "schema": {
+              "example": "shop",
+              "type": "string"
+            }
+          },
+          {
+            "name": "externalId",
+            "required": true,
+            "in": "query",
+            "description": "The record's id in that system.",
+            "schema": {
+              "example": "C-1001",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCustomerDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Integrations"
+        ]
+      }
+    },
+    "/api/integrations/vendors/upsert": {
+      "put": {
+        "operationId": "IntegrationsController_upsertVendor",
+        "summary": "Create or update the vendor linked to an external id.",
+        "description": "Idempotent by (source, external_id): repeating the call edits the same record. The Idempotency-Key header is ignored on upsert routes.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "source",
+            "required": true,
+            "in": "query",
+            "description": "The external system, e.g. \"shop\".",
+            "schema": {
+              "example": "shop",
+              "type": "string"
+            }
+          },
+          {
+            "name": "externalId",
+            "required": true,
+            "in": "query",
+            "description": "The record's id in that system.",
+            "schema": {
+              "example": "C-1001",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateVendorDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Integrations"
+        ]
+      }
+    },
+    "/api/integrations/items/upsert": {
+      "put": {
+        "operationId": "IntegrationsController_upsertItem",
+        "summary": "Create or update the item linked to an external id.",
+        "description": "Idempotent by (source, external_id): repeating the call edits the same record. The Idempotency-Key header is ignored on upsert routes.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "source",
+            "required": true,
+            "in": "query",
+            "description": "The external system, e.g. \"shop\".",
+            "schema": {
+              "example": "shop",
+              "type": "string"
+            }
+          },
+          {
+            "name": "externalId",
+            "required": true,
+            "in": "query",
+            "description": "The record's id in that system.",
+            "schema": {
+              "example": "C-1001",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateItemDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Integrations"
+        ]
+      }
+    },
+    "/api/integrations/invoices/upsert": {
+      "put": {
+        "operationId": "IntegrationsController_upsertInvoice",
+        "summary": "Create or update the invoice linked to an external id.",
+        "description": "Idempotent by (source, external_id): repeating the call edits the same record. The Idempotency-Key header is ignored on upsert routes.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "source",
+            "required": true,
+            "in": "query",
+            "description": "The external system, e.g. \"shop\".",
+            "schema": {
+              "example": "shop",
+              "type": "string"
+            }
+          },
+          {
+            "name": "externalId",
+            "required": true,
+            "in": "query",
+            "description": "The record's id in that system.",
+            "schema": {
+              "example": "C-1001",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSaleInvoiceDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Integrations"
+        ]
+      }
+    },
+    "/api/integrations/estimates/upsert": {
+      "put": {
+        "operationId": "IntegrationsController_upsertEstimate",
+        "summary": "Create or update the estimate linked to an external id.",
+        "description": "Idempotent by (source, external_id): repeating the call edits the same record. The Idempotency-Key header is ignored on upsert routes.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "source",
+            "required": true,
+            "in": "query",
+            "description": "The external system, e.g. \"shop\".",
+            "schema": {
+              "example": "shop",
+              "type": "string"
+            }
+          },
+          {
+            "name": "externalId",
+            "required": true,
+            "in": "query",
+            "description": "The record's id in that system.",
+            "schema": {
+              "example": "C-1001",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSaleEstimateDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Integrations"
         ]
       }
     }
@@ -60403,6 +61087,49 @@
             "type": "boolean"
           }
         }
+      },
+      "SetExternalIdDto": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "description": "The external system, e.g. \"shop\".",
+            "example": "shop"
+          },
+          "externalId": {
+            "type": "string",
+            "description": "The record's id in that system.",
+            "example": "C-1001"
+          },
+          "entityType": {
+            "type": "string",
+            "enum": [
+              "customer",
+              "vendor",
+              "item",
+              "account",
+              "invoice",
+              "bill",
+              "estimate",
+              "receipt",
+              "payment_received",
+              "bill_payment",
+              "expense",
+              "credit_note",
+              "manual_journal",
+              "bank_deposit"
+            ]
+          },
+          "entityId": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "source",
+          "externalId",
+          "entityType",
+          "entityId"
+        ]
       }
     }
   }
