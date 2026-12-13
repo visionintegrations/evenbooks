@@ -23,3 +23,8 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
   and so does the web app's live totals preview (`packages/web/src/lib/money.ts`, `computeInvoiceTotals`). With a
   discount, the engine's posted tax and total come out higher than the preview. The engine must apply the
   discount before tax. Fix this when Milestone 3 wires invoices to the API.
+- Cash basis ignores unapplied payments. The engine's cash-basis rows for a payment received debit the deposit
+  account only for the part applied to invoices (`PaymentReceivedCashGL`), so the unapplied part (customer credit,
+  A5) is not in the deposit account or Undeposited Funds on cash-basis reports until it is applied. A bank deposit's
+  rows are general (both bases), so on the cash basis Undeposited Funds can read negative by the unapplied amount.
+  Accrual-basis reports and the A5 invariants are correct.

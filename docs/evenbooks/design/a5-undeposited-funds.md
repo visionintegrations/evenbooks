@@ -25,8 +25,8 @@ prepayment with no invoice yet can't be recorded, and an overpayment's credit ca
 ## Decisions
 
 - **Undeposited Funds account**: the engine's seeded account (found by slug). The migration inserts it for any tenant
-  that lacks it, and the service finds or creates it on demand (same fields as the seed). `GET /ob/undeposited-funds`
-  returns it, so a client fills "Deposit to" with it by default. The server keeps the engine rule that the client sends
+  that lacks it (new orgs get it from the seed). Read endpoints never insert: `GET /ob/undeposited-funds` returns it
+  or 404, and only the deposit write path falls back to creating it. The read endpoint returns it, so a client fills "Deposit to" with it by default. The server keeps the engine rule that the client sends
   `deposit_account_id` (no hidden server default).
 - **Bank deposit** is a new Evenbooks document (`ob_bank_deposits` + lines) with its own GL reference type
   `BankDeposit`. Base currency only (the deposit account must be in the base currency); amounts are base-currency.
@@ -63,7 +63,7 @@ prepayment with no invoice yet can't be recorded, and an overpayment's credit ca
 | GET    | `/ob/undeposited-funds`                      | the account (found or created)                                                     |
 | GET    | `/ob/undeposited-funds/items`                | payments + closed receipts in Undeposited Funds not in a live deposit              |
 | GET    | `/ob/undeposited-funds/reconciliation`       | `{ledger_balance, items_total, difference}` (accrual GL vs. the items)             |
-| GET    | `/ob/bank-deposits`, `/ob/bank-deposits/:id` | list (hides deleted, `?include_voided=false`) / detail with lines                  |
+| GET    | `/ob/bank-deposits`, `/ob/bank-deposits/:id` | list (hides deleted, `?include_voided=false&page=&page_size=`, max 200) / detail   |
 | POST   | `/ob/bank-deposits`                          | create and post                                                                    |
 | POST   | `/ob/bank-deposits/:id/void`                 | `{reason?}`                                                                        |
 | DELETE | `/ob/bank-deposits/:id`                      | void + hide                                                                        |
@@ -79,12 +79,13 @@ Errors (400 unless noted): `BANK_DEPOSIT_NOT_FOUND` (404), `DEPOSIT_EMPTY`, `DEP
 `DEPOSIT_LINE_ACCOUNT_INVALID` (missing, inactive, Undeposited Funds, the deposit account, A/R or A/P),
 `DEPOSIT_LINE_AMOUNT_INVALID` (zero), `CASH_BACK_INVALID` (negative, more than the subtotal, or no/invalid account),
 `UNDEPOSITED_ITEM_NOT_FOUND`, `UNDEPOSITED_ITEM_NOT_IN_UNDEPOSITED_FUNDS`, `UNDEPOSITED_ITEM_ALREADY_DEPOSITED`,
-`UNDEPOSITED_ITEM_DUPLICATE`, `BANK_DEPOSIT_ALREADY_VOIDED`, engine `TRANSACTIONS_DATE_LOCKED` (financial lock on the
+`UNDEPOSITED_ITEM_DUPLICATE`, `DEPOSIT_DATE_BEFORE_ITEM` (deposit dated before an included payment), `BANK_DEPOSIT_ALREADY_VOIDED`, engine `TRANSACTIONS_DATE_LOCKED` (financial lock on the
 deposit date, for create and void). Payment/receipt guards: `TRANSACTION_DEPOSITED` (delete, or an edit that changes
-the amount or moves it out of Undeposited Funds, while in a live deposit). Payments: `PAYMENT_AMOUNT_REQUIRED` (no
+the amount, moves it out of Undeposited Funds, or dates it after its deposit, while in a live deposit). Payments: `PAYMENT_AMOUNT_REQUIRED` (no
 invoice lines and no positive amount), `PAYMENT_AMOUNT_LESS_THAN_APPLIED` (amount below the sum applied to invoices;
 the engine accepted this and then marked invoices paid beyond the cash received). Credits:
-`CREDIT_EXCEEDS_UNAPPLIED`, `CUSTOMER_CREDIT_NOT_FOUND`, plus the engine's invoice checks.
+`CREDIT_EXCEEDS_UNAPPLIED`, `CREDIT_EXCEEDS_INVOICE_DUE`, `CUSTOMER_CREDIT_NOT_FOUND`, plus the engine's invoice
+checks. Apply locks the payment and invoices (FOR UPDATE) and edits the payment in the same transaction.
 
 ## Accounting entries (worked examples, base currency USD)
 
@@ -149,4 +150,7 @@ as a debit to that account.
 - `modules/App/App.module.ts`: register the module.
 - `modules/PaymentReceived/commands/CreatePaymentReceived.serivce.ts`, `EditPaymentReceived.service.ts`: skip the
   invoice-ids check when there are no invoice lines (unapplied payment).
+- `modules/PaymentReceived/commands/PaymentReceivedValidators.service.ts`: fix the engine's over-apply bug (old lines of
+  every invoice were added back to each invoice's due amount on edit).
+- `EditPaymentReceived.service.ts` + `PaymentReceived.application.ts`: optional caller transaction.
 - `modules/BankingTransactions/constants.ts` + `i18n/en/transaction_type.json`: `BankDeposit` label for GL reports.
