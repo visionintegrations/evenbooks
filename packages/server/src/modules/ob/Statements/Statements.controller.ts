@@ -12,11 +12,13 @@ import {
 import { ApiOperation, ApiProduces, ApiTags } from '@nestjs/swagger';
 import { Response } from 'express';
 import { ApiCommonHeaders } from '@/common/decorators/ApiCommonHeaders';
-import { RequirePermission } from '@/modules/Roles/RequirePermission.decorator';
+import { RequirePermissions } from '@/modules/Roles/RequirePermission.decorator';
 import { PermissionGuard } from '@/modules/Roles/Permission.guard';
 import { AuthorizationGuard } from '@/modules/Roles/Authorization.guard';
 import { AbilitySubject } from '@/modules/Roles/Roles.types';
 import { CustomerAction } from '@/modules/Customers/types/Customers.types';
+import { SaleInvoiceAction } from '@/modules/SaleInvoices/SaleInvoice.types';
+import { PaymentReceiveAction } from '@/modules/PaymentReceived/types/PaymentReceived.types';
 import { StatementsService } from './Statements.service';
 import { StatementsPdfService } from './StatementsPdf.service';
 import {
@@ -25,6 +27,21 @@ import {
   StatementQueryDto,
   StatementRecipientsQueryDto,
 } from './dtos/Statement.dto';
+
+/** Statements expose invoice and payment detail: reading one needs all three view rights. */
+const VIEW_STATEMENT = [
+  { ability: CustomerAction.View, subject: AbilitySubject.Customer },
+  { ability: SaleInvoiceAction.View, subject: AbilitySubject.SaleInvoice },
+  {
+    ability: PaymentReceiveAction.View,
+    subject: AbilitySubject.PaymentReceive,
+  },
+];
+/** Saving statement records is a write on the customer's transaction list. */
+const SAVE_STATEMENT = [
+  ...VIEW_STATEMENT,
+  { ability: CustomerAction.Edit, subject: AbilitySubject.Customer },
+];
 
 const sendPdf = (res: Response, buffer: Buffer, name: string) => {
   res.set({
@@ -47,7 +64,7 @@ export class ObStatementsController {
   ) {}
 
   @Get('customers/:id/statement')
-  @RequirePermission(CustomerAction.View, AbilitySubject.Customer)
+  @RequirePermissions(...VIEW_STATEMENT)
   @ApiOperation({
     operationId: 'getObCustomerStatement',
     summary:
@@ -61,7 +78,7 @@ export class ObStatementsController {
   }
 
   @Get('customers/:id/statement/pdf')
-  @RequirePermission(CustomerAction.View, AbilitySubject.Customer)
+  @RequirePermissions(...VIEW_STATEMENT)
   @ApiProduces('application/pdf')
   @ApiOperation({
     operationId: 'getObCustomerStatementPdf',
@@ -77,7 +94,7 @@ export class ObStatementsController {
   }
 
   @Get('statements/recipients')
-  @RequirePermission(CustomerAction.View, AbilitySubject.Customer)
+  @RequirePermissions(...VIEW_STATEMENT)
   @ApiOperation({
     operationId: 'getObStatementRecipients',
     summary: 'Customers matching a statement filter, with their balance.',
@@ -87,7 +104,7 @@ export class ObStatementsController {
   }
 
   @Post('statements')
-  @RequirePermission(CustomerAction.View, AbilitySubject.Customer)
+  @RequirePermissions(...SAVE_STATEMENT)
   @ApiOperation({
     operationId: 'createObStatements',
     summary: 'Save statement records for the selected customers (non-posting).',
@@ -97,7 +114,7 @@ export class ObStatementsController {
   }
 
   @Get('statements')
-  @RequirePermission(CustomerAction.View, AbilitySubject.Customer)
+  @RequirePermissions(...VIEW_STATEMENT)
   @ApiOperation({
     operationId: 'listObStatements',
     summary: 'Saved statement records.',
@@ -107,7 +124,7 @@ export class ObStatementsController {
   }
 
   @Get('statements/:id')
-  @RequirePermission(CustomerAction.View, AbilitySubject.Customer)
+  @RequirePermissions(...VIEW_STATEMENT)
   @ApiOperation({
     operationId: 'getObStatement',
     summary: 'A saved statement, recomputed from its parameters.',
@@ -117,7 +134,7 @@ export class ObStatementsController {
   }
 
   @Get('statements/:id/pdf')
-  @RequirePermission(CustomerAction.View, AbilitySubject.Customer)
+  @RequirePermissions(...VIEW_STATEMENT)
   @ApiProduces('application/pdf')
   @ApiOperation({
     operationId: 'getObStatementPdf',
