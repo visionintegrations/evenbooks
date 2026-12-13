@@ -44,20 +44,47 @@ export class ObRecurringTransactionsController {
     private readonly generator: RecurringGenerator,
   ) {}
 
-  /** Writing a template, or posting from it, needs the Create ability on that transaction type. */
-  private assertCanCreate(req: AbilityReq, txnType: string) {
+  /** Throws 403 unless the caller has `action` on the transaction type's engine subject. */
+  private assertCan(
+    req: AbilityReq,
+    action: 'View' | 'Create',
+    txnType: string,
+  ) {
     txnSpec(txnType);
     const subject = TXN_ENGINE[txnType as RecurringTxnType].subject;
-    if (!req.ability?.can('Create', subject)) {
+    if (!req.ability?.can(action, subject)) {
       throw new ForbiddenException(
-        `You do not have permission to Create ${subject}`,
+        `You do not have permission to ${action} ${subject}`,
       );
     }
   }
 
-  private async assertCanCreateFor(req: AbilityReq, id: number) {
+  /** Writing a template, or posting from it, needs the Create ability on that transaction type. */
+  private assertCanCreate(req: AbilityReq, txnType: string) {
+    this.assertCan(req, 'Create', txnType);
+  }
+
+  private async assertCanFor(
+    req: AbilityReq,
+    id: number,
+    action: 'View' | 'Create',
+  ) {
     const t = await this.templates.mustFind(id);
-    this.assertCanCreate(req, t.txnType);
+    this.assertCan(req, action, t.txnType);
+  }
+
+  private assertCanCreateFor(req: AbilityReq, id: number) {
+    return this.assertCanFor(req, id, 'Create');
+  }
+
+  /** Reading needs the View ability on the template's type: lists show only the types the caller can view. */
+  private viewable<T extends { txnType: string }>(req: AbilityReq, rows: T[]) {
+    return rows.filter((r) =>
+      req.ability?.can(
+        'View',
+        TXN_ENGINE[r.txnType as RecurringTxnType]?.subject,
+      ),
+    );
   }
 
   @Get()
@@ -65,8 +92,11 @@ export class ObRecurringTransactionsController {
     operationId: 'obListRecurringTemplates',
     summary: 'Lists recurring templates.',
   })
-  list(@Query() query: GetRecurringTemplatesQueryDto) {
-    return this.templates.list(query);
+  async list(
+    @Query() query: GetRecurringTemplatesQueryDto,
+    @Req() req: AbilityReq,
+  ) {
+    return this.viewable(req, await this.templates.list(query));
   }
 
   @Get('reminders')
@@ -74,8 +104,8 @@ export class ObRecurringTransactionsController {
     operationId: 'obRecurringReminders',
     summary: 'Reminder templates whose remind date has come.',
   })
-  reminders() {
-    return this.templates.reminders();
+  async reminders(@Req() req: AbilityReq) {
+    return this.viewable(req, await this.templates.reminders());
   }
 
   @Get(':id')
@@ -83,7 +113,8 @@ export class ObRecurringTransactionsController {
     operationId: 'obGetRecurringTemplate',
     summary: 'One recurring template with its transaction.',
   })
-  get(@Param('id', ParseIntPipe) id: number) {
+  async get(@Param('id', ParseIntPipe) id: number, @Req() req: AbilityReq) {
+    await this.assertCanFor(req, id, 'View');
     return this.templates.get(id);
   }
 
@@ -92,7 +123,8 @@ export class ObRecurringTransactionsController {
     operationId: 'obRecurringTemplateRuns',
     summary: 'Transactions generated from the template.',
   })
-  runs(@Param('id', ParseIntPipe) id: number) {
+  async runs(@Param('id', ParseIntPipe) id: number, @Req() req: AbilityReq) {
+    await this.assertCanFor(req, id, 'View');
     return this.templates.runs(id);
   }
 
