@@ -40,6 +40,16 @@ export function CustomerFormSheet({
   customer?: CustomerDetail | null;
   onSaved?: (id: string) => void;
 }) {
+  const queryClient = useQueryClient();
+  const customerId = customer?.id;
+  // Opening the sheet retries anything that answered "unavailable" last time: capabilities are cached for 30 s
+  // and the customer for the session, so without this "close and reopen" would show the same notice.
+  useEffect(() => {
+    if (!open) return;
+    void queryClient.invalidateQueries({ queryKey: q.capabilities().queryKey });
+    if (customerId) void queryClient.invalidateQueries({ queryKey: q.customer(customerId).queryKey });
+  }, [open, customerId, queryClient]);
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       {open ? (
@@ -48,6 +58,9 @@ export function CustomerFormSheet({
           className="w-[min(680px,96vw)]"
         >
           <CustomerForm
+            // Re-initialise the form if the refetched customer's profile becomes readable, so the profile fields
+            // that then show hold the saved values rather than the empty defaults from the unavailable read.
+            key={customer?.profileStatus ?? 'new'}
             customer={customer ?? null}
             onDone={(id) => {
               onOpenChange(false);
