@@ -10,6 +10,7 @@ export const REPORT_CATEGORIES = [
   'Sales and customers',
   'What you owe',
   'Expenses and vendors',
+  'Sales tax',
   'For my accountant',
 ] as const;
 
@@ -35,6 +36,8 @@ export interface ReportDef {
   options: ReportOption[];
   /** False: listed as "Not available yet". */
   available: boolean;
+  /** False: cannot be saved as a custom report (not an engine saved-report type). Default true. */
+  saveable?: boolean;
 }
 
 const PNL: ReportOption[] = ['period', 'basis', 'rows', 'class', 'location'];
@@ -407,6 +410,17 @@ export const REPORTS: ReportDef[] = [
 ];
 
 export const DEFAULT_FAVOURITES = ['balance-sheet', 'profit-and-loss', 'ar-aging-summary'];
+
+// Sales tax (C2 module; the viewer shows a notice when the server does not have it yet).
+REPORTS.push({
+  key: 'sales-tax-liability',
+  name: 'Sales Tax Liability Report',
+  category: 'Sales tax',
+  aliases: ['sales tax', 'tax owed', 'agency'],
+  options: ['period', 'basis'],
+  available: true,
+  saveable: false,
+});
 
 const BY_KEY = new Map(REPORTS.map((r) => [r.key, r]));
 

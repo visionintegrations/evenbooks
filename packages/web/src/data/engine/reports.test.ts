@@ -261,3 +261,75 @@ describe('engine report calls', () => {
     expect(calls[2]?.method).toBe('DELETE');
   });
 });
+
+describe('sales tax liability (C2)', () => {
+  beforeEach(() => setSession({ mode: 'api', token: 'tok', organizationId: 'org1', email: 'a@example.com' }));
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    setSession(null);
+  });
+
+  it('plans the C2 endpoint with snake_case query keys', () => {
+    expect(reportPlan('sales-tax-liability', P)).toEqual({
+      kind: 'salesTax',
+      query: { from_date: '2026-01-01', to_date: '2026-06-30', basis: 'cash' },
+    });
+  });
+
+  it('maps agencies, rates, unassigned tax and totals; totals tie to the ledger notice', async () => {
+    const calls = stubEngine((req) =>
+      new URL(req.url).pathname === '/api/ob/sales-tax/liability'
+        ? {
+            body: {
+              from_date: '2026-01-01',
+              to_date: '2026-06-30',
+              basis: 'cash',
+              agency_id: null,
+              agencies: [
+                {
+                  agency_id: 1,
+                  agency_name: 'State',
+                  collected: 62.5,
+                  adjusted: 0,
+                  paid: 62.5,
+                  owed: 0,
+                  rates: [{ tax_rate_id: 10, name: 'State', rate: 6.25, collected: 62.5 }],
+                },
+              ],
+              unassigned: {
+                collected: 15,
+                other: 4,
+                owed: 19,
+                rates: [{ tax_rate_id: 12, name: 'City', rate: 1.5, collected: 15 }],
+              },
+              totals: { collected: 77.5, adjusted: 0, paid: 62.5, owed: 19 },
+              ledger_balance: 19,
+            },
+          }
+        : undefined,
+    );
+    const t = await engineSource.report('sales-tax-liability', 'Sales Tax Liability Report', P);
+    expect(calls[0]?.search).toBe('?from_date=2026-01-01&to_date=2026-06-30&basis=cash');
+    expect(t.rows.map((r) => [r.kind, r.cells.name])).toEqual([
+      ['section', 'State'],
+      ['section', 'No agency assigned'],
+      ['grand_total', 'TOTAL'],
+    ]);
+    expect(t.rows[0]?.children?.map((r) => r.cells.name)).toEqual(['State (6.25%)', 'Total State']);
+    expect(t.rows[1]?.children?.map((r) => r.cells.owed)).toEqual([null, null, 19]);
+    expect(t.rows[2]?.cells).toMatchObject({ collected: 77.5, paid: 62.5, owed: 19 });
+    expect(t.notice).toContain('19.00');
+  });
+
+  it('shows a notice instead of an error while the server has no sales tax module (404)', async () => {
+    stubEngine(() => undefined);
+    const t = await engineSource.report('sales-tax-liability', 'Sales Tax Liability Report', P);
+    expect(t.rows).toEqual([]);
+    expect(t.notice).toMatch(/not available on this server yet/);
+  });
+
+  it('still surfaces other errors', async () => {
+    stubEngine(() => ({ status: 500, body: { message: 'boom' } }));
+    await expect(engineSource.report('sales-tax-liability', 'S', P)).rejects.toBeTruthy();
+  });
+});

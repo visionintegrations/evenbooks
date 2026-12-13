@@ -5,6 +5,7 @@
 import type { DataSource } from '@/data/source';
 import type { SavedReport } from '@/data/types';
 import type { ReportRow, ReportTable } from '@/features/reports/report-model';
+import { mapSalesTaxLiability } from '@/data/engine/reports';
 import { PNL_SECTIONS, type PnlAccountRow } from './fixtures/profit-and-loss';
 
 const latency = <T>(value: T, ms = 80): Promise<T> =>
@@ -70,6 +71,37 @@ export function samplePnl(title: string): ReportTable {
   };
 }
 
+/** Sample liability in the C2 response shape (camelised); invented agencies, amounts tie out. */
+const SAMPLE_SALES_TAX = {
+  fromDate: '2026-10-01',
+  toDate: '2026-12-31',
+  basis: 'accrual',
+  agencyId: null,
+  agencies: [
+    {
+      agencyId: 1,
+      agencyName: 'State Revenue Dept (sample)',
+      collected: 62.5,
+      adjusted: 0,
+      paid: 62.5,
+      owed: 0,
+      rates: [{ taxRateId: 10, name: 'State', rate: 6.25, collected: 62.5 }],
+    },
+    {
+      agencyId: 2,
+      agencyName: 'County Tax Office (sample)',
+      collected: 15,
+      adjusted: 4,
+      paid: 0,
+      owed: 19,
+      rates: [{ taxRateId: 11, name: 'County', rate: 1.5, collected: 15 }],
+    },
+  ],
+  unassigned: { collected: 0, other: 0, owed: 0, rates: [] },
+  totals: { collected: 77.5, adjusted: 4, paid: 62.5, owed: 19 },
+  ledgerBalance: 19,
+};
+
 let saved: SavedReport[] = [];
 let seq = 1;
 
@@ -83,16 +115,18 @@ export const reportsMock: Pick<DataSource, 'report' | 'savedReports' | 'saveRepo
     latency(
       key === 'profit-and-loss'
         ? samplePnl(title)
-        : {
-            title,
-            sample: true,
-            notice: 'Sample data has no figures for this report. Sign in to a company to run it.',
-            columns: [
-              { key: 'name', label: '', type: 'text' },
-              { key: 'total', label: 'Total', type: 'money' },
-            ],
-            rows: [],
-          },
+        : key === 'sales-tax-liability'
+          ? { ...mapSalesTaxLiability(SAMPLE_SALES_TAX, title), sample: true }
+          : {
+              title,
+              sample: true,
+              notice: 'Sample data has no figures for this report. Sign in to a company to run it.',
+              columns: [
+                { key: 'name', label: '', type: 'text' },
+                { key: 'total', label: 'Total', type: 'money' },
+              ],
+              rows: [],
+            },
     ),
   savedReports: () => latency([...saved].sort((a, b) => a.name.localeCompare(b.name))),
   saveReport: (id, input) => {

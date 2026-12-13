@@ -30,6 +30,11 @@ Branch `ws/c3-reports`. Design note: `docs/evenbooks/design/c3-reports.md`. ROAD
     collapse, drill links, print, CSV, Save customization. `ReportRoute`: demo sessions keep the sample P&L
     screen. `ReportsCentrePage`: Standard tab (categories, search, favourites per user+org in local storage) and
     Custom reports tab (open / delete). TopBar report search uses the catalogue.
+  - Sales tax: `sales-tax-liability` (category "Sales tax", `saveable: false` because it is not a server
+    REPORT_TYPE) reads C2's `GET /api/ob/sales-tax/liability` (PR #21, unmerged; snake_case query keys per its
+    design note). A 404 shows a "not available on this server yet" notice. Mock = C2's example JSON. When #21
+    merges: check the live shape, and consider adding the key to server REPORT_TYPES so it can be saved (the server
+    spec asserts no 'tax' type today).
 
 ## Left
 

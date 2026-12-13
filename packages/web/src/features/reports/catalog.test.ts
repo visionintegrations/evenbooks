@@ -50,7 +50,7 @@ const ENGINE_REPORT_TYPES = [
 describe('report catalogue', () => {
   it('available report keys are exactly the engine saved-report types', () => {
     expect(
-      REPORTS.filter((r) => r.available)
+      REPORTS.filter((r) => r.available && r.saveable !== false)
         .map((r) => r.key)
         .sort(),
     ).toEqual([...ENGINE_REPORT_TYPES].sort());

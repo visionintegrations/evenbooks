@@ -19,6 +19,7 @@ import {
 import { formatMoney } from '@/lib/money';
 import type { SavedReport, SavedReportInput } from '../types';
 import { listAccounts } from './accounts';
+import { ApiError } from '@/lib/api/errors';
 import { request, type EnginePath } from './http';
 
 export interface ReportParams {
@@ -47,7 +48,8 @@ export type ReportPlan =
   | { kind: 'engine'; path: EnginePath; query: Query; drill?: EngineDrill }
   | { kind: 'ob'; path: EnginePath; query: Query }
   | { kind: 'dimension'; query: Query }
-  | { kind: 'accounts' };
+  | { kind: 'accounts' }
+  | { kind: 'salesTax'; query: Query };
 
 const list = (ids?: string[]) => (ids?.length ? ids.join(',') : undefined);
 const date = (d?: string) => (d ? d : undefined);
@@ -211,6 +213,12 @@ export function reportPlan(key: string, p: ReportParams): ReportPlan | null {
       return p.drill ? ob('transactions', drillQuery(p.drill)) : txn({ groupBy: 'account' });
     case 'transaction-list-by-date':
       return txn({ groupBy: 'none', layout: 'transactions' });
+    case 'sales-tax-liability':
+      // C2 contract: snake_case query keys.
+      return {
+        kind: 'salesTax',
+        query: { from_date: base.fromDate, to_date: base.toDate, basis: base.basis },
+      };
     case 'account-list':
       return { kind: 'accounts' };
     default:
@@ -325,6 +333,127 @@ export function mapDimensionReport(raw: DimensionRaw): ReportTable {
   };
 }
 
+interface SalesTaxRateRaw {
+  taxRateId: number;
+  name: string;
+  rate: number;
+  collected: number;
+}
+
+/** C2 `GET /api/ob/sales-tax/liability`, camelised. Amounts are decimals in base currency. */
+export interface SalesTaxLiabilityRaw {
+  fromDate?: string | null;
+  toDate?: string | null;
+  basis?: string;
+  agencyId?: number | null;
+  agencies: {
+    agencyId: number;
+    agencyName: string;
+    collected: number;
+    adjusted: number;
+    paid: number;
+    owed: number;
+    rates?: SalesTaxRateRaw[];
+  }[];
+  unassigned?: { collected: number; other: number; owed: number; rates?: SalesTaxRateRaw[] };
+  totals: { collected: number; adjusted: number; paid: number; owed: number };
+  ledgerBalance?: number | null;
+}
+
+const SALES_TAX_COLUMNS: ReportTable['columns'] = [
+  { key: 'name', label: '', type: 'text' },
+  { key: 'collected', label: 'Tax collected', type: 'money' },
+  { key: 'adjusted', label: 'Adjustments', type: 'money' },
+  { key: 'paid', label: 'Payments', type: 'money' },
+  { key: 'owed', label: 'Balance owed', type: 'money' },
+];
+
+/** Sales Tax Liability: one section per agency (its rates as rows), unassigned tax, then the total. */
+export function mapSalesTaxLiability(raw: SalesTaxLiabilityRaw, title: string): ReportTable {
+  const rateRow = (prefix: string, r: SalesTaxRateRaw): ReportRow => ({
+    id: `${prefix}:rate:${r.taxRateId}`,
+    kind: 'data',
+    cells: { name: `${r.name} (${r.rate}%)`, collected: r.collected, adjusted: null, paid: null, owed: null },
+  });
+  const rows: ReportRow[] = raw.agencies.map((a) => ({
+    id: `agency:${a.agencyId}`,
+    kind: 'section',
+    cells: { name: a.agencyName },
+    children: [
+      ...(a.rates ?? []).map((r) => rateRow(`agency:${a.agencyId}`, r)),
+      {
+        id: `agency:${a.agencyId}:total`,
+        kind: 'total',
+        cells: {
+          name: `Total ${a.agencyName}`,
+          collected: a.collected,
+          adjusted: a.adjusted,
+          paid: a.paid,
+          owed: a.owed,
+        },
+      },
+    ],
+  }));
+  const u = raw.unassigned;
+  if (u && (u.collected || u.other || u.owed || u.rates?.length)) {
+    rows.push({
+      id: 'unassigned',
+      kind: 'section',
+      cells: { name: 'No agency assigned' },
+      children: [
+        ...(u.rates ?? []).map((r) => rateRow('unassigned', r)),
+        ...(u.other
+          ? [
+              {
+                id: 'unassigned:other',
+                kind: 'data' as const,
+                cells: {
+                  name: 'Other Sales Tax Payable entries',
+                  collected: null,
+                  adjusted: u.other,
+                  paid: null,
+                  owed: null,
+                },
+              },
+            ]
+          : []),
+        {
+          id: 'unassigned:total',
+          kind: 'total',
+          cells: {
+            name: 'Total no agency assigned',
+            collected: u.collected,
+            adjusted: u.other,
+            paid: 0,
+            owed: u.owed,
+          },
+        },
+      ],
+    });
+  }
+  rows.push({
+    id: 'grand_total',
+    kind: 'grand_total',
+    cells: { name: 'TOTAL', ...raw.totals },
+  });
+  const ledger = raw.ledgerBalance;
+  const notice =
+    ledger === null || ledger === undefined
+      ? undefined
+      : `Sales Tax Payable account balance for the period: ${ledger.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  return { title, columns: SALES_TAX_COLUMNS, rows, ...(notice ? { notice } : {}) };
+}
+
+/** Shown while the server has no C2 sales tax module (the endpoint answers 404). */
+export function salesTaxUnavailable(title: string): ReportTable {
+  return {
+    title,
+    columns: SALES_TAX_COLUMNS,
+    rows: [],
+    notice: 'Sales tax liability is not available on this server yet. It arrives with the sales tax module.',
+  };
+}
+
 const ACCEPT_TABLE = { accept: 'application/json+table' };
 
 /** Runs a report for an API session. */
@@ -355,6 +484,17 @@ export async function runReport(key: string, title: string, p: ReportParams): Pr
       );
       const body = 'data' in raw ? raw.data : raw;
       return mapDimensionReport(body);
+    }
+    case 'salesTax': {
+      try {
+        const raw = await request<SalesTaxLiabilityRaw>('GET', '/api/ob/sales-tax/liability', {
+          query: plan.query,
+        });
+        return mapSalesTaxLiability(raw, title);
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 404) return salesTaxUnavailable(title);
+        throw e;
+      }
     }
     case 'accounts': {
       const accounts = await listAccounts();

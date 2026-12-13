@@ -82,6 +82,7 @@ export type ObPath =
   | '/api/ob/reports/document-list'
   | '/api/ob/reports/profit-loss-by-dimension'
   | '/api/ob/saved-reports'
+  | '/api/ob/sales-tax/liability'
   | '/api/ob/saved-reports/{id}';
 
 export type EnginePath = keyof paths | ObPath;

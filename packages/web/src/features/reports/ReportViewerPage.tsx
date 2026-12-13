@@ -224,7 +224,11 @@ function Viewer({ def, search }: { def: ReportDef; search: ReportSearch }) {
             <Button variant="secondary" onClick={() => setCustomizing(true)}>
               <SlidersHorizontal className="size-4" /> Customize
             </Button>
-            <Button variant="secondary" onClick={() => setSaving(true)} disabled={Boolean(search.drill)}>
+            <Button
+              variant="secondary"
+              onClick={() => setSaving(true)}
+              disabled={Boolean(search.drill) || def.saveable === false}
+            >
               <Save className="size-4" /> Save customization
             </Button>
           </div>
