@@ -114,6 +114,11 @@ const depositsRoute = createRoute({
     'CustomerDepositsPage',
   ),
 });
+const recurringRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/recurring',
+  component: lazyRouteComponent(() => import('@/features/recurring/RecurringListPage'), 'RecurringListPage'),
+});
 const bankingRoute = createRoute({
   getParentRoute: () => appLayout,
   path: '/banking',
@@ -351,6 +356,7 @@ const routeTree = rootRoute.addChildren([
     billsRoute,
     chartOfAccountsRoute,
     depositsRoute,
+    recurringRoute,
     bankingRoute,
     rulesRoute,
     reconcileRoute,
