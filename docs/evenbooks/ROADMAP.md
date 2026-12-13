@@ -43,9 +43,9 @@ Wire the mockup screens to the real API, then build the rest of the spec's top-1
 - ☑ Invoices (list, create/edit; design note `design/m3-web-wiring.md`)
 - ☑ Customers (list, detail, create/edit with A4 terms, sub-customers, tax exempt, credit limit)
 - ☑ Receive payment (apply to open invoices; overpayment kept as credit)
-- ☐ Expense / Check
-- ☐ Bill / Pay bills
-- ☐ Chart of accounts
+- ☑ Expense / Check (design note `design/m3-expenses-bills-coa.md`)
+- ☑ Bill / Pay bills (one bill payment per vendor)
+- ☑ Chart of accounts (list, create/edit, sub-accounts, make inactive; A3 detail types when installed)
 - ☐ Products and services
 - ☐ Sales and expense lists
 - ☐ Journal entry
