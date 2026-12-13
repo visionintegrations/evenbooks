@@ -42,14 +42,16 @@ account, invoice, bill, estimate, receipt, payment_received, bill_payment, expen
 
 ### Data model (tenant migration `ob_external_ids`)
 
-| column        | type         | notes                            |
-| ------------- | ------------ | -------------------------------- |
-| `id`          | increments   |                                  |
-| `entity_type` | string(40)   | one of the search types above    |
-| `entity_id`   | int unsigned | the linked record                |
-| `source`      | string(100)  | the external system, e.g. `shop` |
-| `external_id` | string(255)  | the record's id in that system   |
-| timestamps    |              |                                  |
+| column        | type               | notes                                                          |
+| ------------- | ------------------ | -------------------------------------------------------------- |
+| `id`          | increments         |                                                                |
+| `entity_type` | string(40)         | one of the search types above                                  |
+| `entity_id`   | int unsigned, null | the linked record; NULL while an upsert's claim is unfilled    |
+| `claimed_at`  | datetime, null     | when the claim was taken (stale after 60 s)                    |
+| `claim_token` | string(36), null   | the claim owner's token, for conditional fill/takeover/release |
+| `source`      | string(100)        | the external system, e.g. `shop`                               |
+| `external_id` | string(255)        | the record's id in that system                                 |
+| timestamps    |                    |                                                                |
 
 Unique `(entity_type, source, external_id)`: one external id maps to one record. Unique
 `(entity_type, entity_id, source)`: one record has at most one id per source. The tenant DB is per organization, so
@@ -67,16 +69,28 @@ Unique `(entity_type, source, external_id)`: one external id maps to one record.
 
 - Set: idempotent. It replaces that record's id for the source. If the external id already maps to another record,
   it fails with `400 EXTERNAL_ID_TAKEN`. Unknown records fail with `404 ENTITY_NOT_FOUND`.
-- Upsert: read the `(type, source, external_id)` link. If it points to a live record, run the engine's edit with the
-  body (re-validated as the edit DTO, from a copy taken before any create attempt). Otherwise run the engine's
-  create with a pending link in async context; a subscriber on the type's `onCreated` event inserts the link inside
-  the engine's own create transaction, so the engine's after-commit hooks (webhooks, ledger sink) see an ordinary
-  top-level commit. Response: `{ entity_type, id, created, source, external_id }`.
-- Races: if a concurrent upsert linked the key first (`ER_DUP_ENTRY`) or the insert deadlocked
-  (`ER_LOCK_DEADLOCK`), the engine rolls our create back (it is never committed), and the upsert re-resolves the
-  link and edits the winner's record (up to 2 retries). No transaction is held around the engine call: the engine
-  validates on pooled connections before opening its transaction, so an outer transaction starved the
-  7-connection tenant pool (seen live with 8-10 parallel upserts).
+- Upsert (claim-row protocol). No request waits on a row lock, and no transaction is held around the engine call,
+  because the engine validates on pooled connections before it opens its own transaction (an outer transaction or
+  a pre-lock starved the 7-connection tenant pool, seen live with 8-10 parallel upserts).
+
+  1. If the key's row links a live record, run the engine's edit with the body (re-validated as the edit DTO, from
+     a copy taken before any create attempt).
+  2. If there is no row, insert a claim (`entity_id` NULL, `claimed_at`, `claim_token`) in its own committed
+     statement. The winner runs the engine's create. A subscriber on the type's `onCreated` event fills the claim
+     inside the engine's create transaction, so after-commit hooks (webhooks, ledger sink) see an ordinary
+     top-level commit. A failed create releases the claim (best effort, in a `finally`).
+  3. Losers get the duplicate key at once. They poll the row with backoff (about 10 s, no transaction), then edit
+     the winner's record. If the claim is still unfilled, they return `409 EXTERNAL_ID_PENDING` (retryable).
+  4. An unfilled claim older than 60 s belongs to a crashed request. It is taken over atomically with a
+     conditional `UPDATE` (matching `claim_token`). A create whose claim was taken over fails its fill, is rolled
+     back, and the upsert re-resolves. A link to a deleted record is replaced. Deadlocks and duplicates re-resolve
+     (up to 2 retries).
+
+  Response: `{ entity_type, id, created, source, external_id }`. Every read path (lookup, list, `DELETE
+/external-ids/:id`, delete cleanup) ignores rows with NULL `entity_id`. Setting an id on a freshly claimed key
+  returns `409 EXTERNAL_ID_PENDING`. The `(entity_type, entity_id, source)` unique key allows many NULL claims at
+  once (MySQL permits repeated NULLs); the invariants exercise 10 concurrent claims.
+
 - `source` and `external_id` use the `utf8_bin` collation, so ids that differ only in case (for example 15-character
   CRM ids) are different keys. Tenant DBs default to `utf8_general_ci`.
 - Upserts are idempotent by external id, so the upsert routes do **not** honour `Idempotency-Key`: the header is
@@ -106,10 +120,11 @@ first request unchanged edits the invoice to the same values and posts no net ch
 ## Test plan
 
 - Jest: search helpers (amount parsing, LIKE escaping, scoring, type parsing), permission filtering, result
-  ranking; external-id validation; upsert orchestration (create then edit, stale link, lost race, deadlock retry, retry budget, DTO copy).
+  ranking; external-id validation; upsert claim protocol (claim/fill, release on failure, loser wait then edit, 409 pending, stale takeover and lost
+  takeover race, claim lost mid-create, deadlock retry, DTO copy).
 - Invariants script: search finds the seeded invoice by number and amount, and the customer by name; upsert twice
-  yields one customer and one invoice (and the GL reflects only the edit); 10 parallel upserts of one key yield one
-  record; ids differing only by case yield two records; external-id lookup round-trip; an
+  yields one customer and one invoice (and the GL reflects only the edit); 10 and 20 parallel upserts of one key yield one record with no 504 (three
+  rounds); 10 parallel distinct keys yield 10 records; ids differing only by case yield two records; external-id lookup round-trip; an
   `Idempotency-Key` replay on customer create returns the same id and creates one record; trial balance still
   balances.
 
