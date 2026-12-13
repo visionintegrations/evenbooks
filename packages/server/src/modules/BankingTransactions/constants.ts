@@ -146,5 +146,8 @@ export const TransactionTypes = {
   WarehouseTransfer: 'transaction_type.warehouse_transfer',
   BankDeposit: 'transaction_type.bank_deposit',
   BankFeedPosting: 'transaction_type.bank_feed_posting',
+  CustomerDeposit: 'transaction_type.customer_deposit',
+  CustomerDepositApplication: 'transaction_type.customer_deposit_application',
+  CustomerDepositRefund: 'transaction_type.customer_deposit_refund',
   CashflowTransaction: CashflowTransactionTypes,
 };

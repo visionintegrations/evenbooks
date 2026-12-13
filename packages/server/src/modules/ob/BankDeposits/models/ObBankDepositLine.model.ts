@@ -1,6 +1,10 @@
 import { BaseModel } from '@/models/Model';
 
-export type DepositLineType = 'payment_received' | 'sale_receipt' | 'other';
+export type DepositLineType =
+  | 'payment_received'
+  | 'sale_receipt'
+  | 'customer_deposit'
+  | 'other';
 
 /** Evenbooks A5: one line of a bank deposit (an undeposited payment/receipt, or an extra line). */
 export class ObBankDepositLine extends BaseModel {

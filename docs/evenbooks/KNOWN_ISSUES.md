@@ -32,6 +32,12 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
   A5) is not in the deposit account or Undeposited Funds on cash-basis reports until it is applied. A bank deposit's
   rows are general (both bases), so on the cash basis Undeposited Funds can read negative by the unapplied amount.
   Accrual-basis reports and the A5 invariants are correct.
+- Cash basis ignores customer deposit applications (B1). Applying a retainer to an invoice posts general-basis rows
+  (Dr Customer Deposits / Cr A/R) and marks the invoice paid, but the engine recognises cash-basis revenue only
+  from payment received rows. On cash-basis reports an invoice settled by a retainer shows no revenue, and the
+  retainer stays a liability. Accrual-basis reports and the B1 invariants are correct.
+- Customer deposits (B1) are base currency only, can't be edited (void and re-enter), and applications don't show
+  in the engine's invoice "payments" tab (they are listed by `GET /api/ob/customer-deposit-allocations?invoice_id=`).
 - The engine should round line amounts to cents (QuickBooks does). It stores qty × rate unrounded
   (`DECIMAL(13,3)`), so 3 × 0.125 leaves 0.375 due. The web app shows 0.38, and a payment of 0.38 is rejected as
   more than the balance. For now the invoice and bill item grids warn ("Fraction of a cent") on such lines.

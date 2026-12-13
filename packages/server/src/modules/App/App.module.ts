@@ -126,6 +126,7 @@ import { IdempotencyService } from '../Idempotency/Idempotency.service';
 import { IdempotencyRetentionModule } from '../Idempotency/IdempotencyRetention.module';
 import { AccountDetailTypesModule } from '../ob/AccountDetailTypes/AccountDetailTypes.module';
 import { ObBankDepositsModule } from '../ob/BankDeposits/BankDeposits.module';
+import { ObCustomerDepositsModule } from '../ob/CustomerDeposits/CustomerDeposits.module';
 import { ObSearchModule } from '../ob/Search/ObSearch.module';
 import { ObIntegrationsModule } from '../ob/Integrations/Integrations.module';
 import { ObDelayedTransactionsModule } from '../ob/DelayedTransactions/DelayedTransactions.module';
@@ -301,6 +302,7 @@ import { ObMigrationModule } from '../ob/Migration/Migration.module';
     AccountDetailTypesModule,
     ObCustomersModule,
     ObBankDepositsModule,
+    ObCustomerDepositsModule,
     ObDimensionsModule,
     ObSearchModule,
     ObIntegrationsModule,

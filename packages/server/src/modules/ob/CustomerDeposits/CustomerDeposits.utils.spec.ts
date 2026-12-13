@@ -1,0 +1,306 @@
+import {
+  CUSTOMER_DEPOSIT_APPLICATION_REFERENCE,
+  CUSTOMER_DEPOSIT_REFERENCE,
+  CUSTOMER_DEPOSIT_REFUND_REFERENCE,
+  CustomerDepositError,
+  buildAllocationEntries,
+  buildReceiptEntries,
+  summarizeDeposit,
+  validateApplications,
+  validateDepositAmount,
+  validateRefund,
+} from './CustomerDeposits.utils';
+import { isBalanced, reverseEntries } from '../BankDeposits/BankDeposits.utils';
+
+const UF = 10;
+const CD = 20;
+const AR = 30;
+const CHECKING = 40;
+const normals = {
+  [UF]: 'debit',
+  [CD]: 'credit',
+  [AR]: 'debit',
+  [CHECKING]: 'debit',
+};
+
+const deposit = {
+  id: 7,
+  customerId: 5,
+  depositDate: '2026-12-01',
+  depositAccountId: UF,
+  liabilityAccountId: CD,
+  amount: 1000,
+  currencyCode: 'USD',
+  referenceNo: 'RET-1',
+  userId: 1,
+  branchId: null,
+};
+
+const codeOf = (fn: () => unknown) => {
+  try {
+    fn();
+  } catch (e: any) {
+    return e.errorType || e.code || e.message;
+  }
+  return null;
+};
+
+describe('B1 customer deposit GL', () => {
+  it('receipt: Dr deposit account / Cr liability with the customer as contact', () => {
+    const entries = buildReceiptEntries(deposit, normals);
+    expect(entries).toHaveLength(2);
+    const [dr, cr] = entries;
+    expect(dr).toMatchObject({ accountId: UF, debit: 1000, credit: 0 });
+    expect(cr).toMatchObject({
+      accountId: CD,
+      debit: 0,
+      credit: 1000,
+      contactId: 5,
+      accountNormal: 'credit',
+    });
+    expect(
+      entries.every((e) => e.transactionType === CUSTOMER_DEPOSIT_REFERENCE),
+    ).toBe(true);
+    expect(entries.every((e) => e.transactionId === 7)).toBe(true);
+    expect(isBalanced(entries)).toBe(true);
+  });
+
+  it('application: Dr liability / Cr A/R, both with the customer as contact', () => {
+    const entries = buildAllocationEntries(
+      {
+        id: 3,
+        type: 'invoice',
+        invoiceId: 99,
+        date: '2026-12-05',
+        amount: 600.125,
+      },
+      deposit,
+      AR,
+      normals,
+    );
+    expect(
+      entries.map((e) => [e.accountId, e.debit, e.credit, e.contactId]),
+    ).toEqual([
+      [CD, 600.125, 0, 5],
+      [AR, 0, 600.125, 5],
+    ]);
+    expect(entries[0].transactionType).toBe(
+      CUSTOMER_DEPOSIT_APPLICATION_REFERENCE,
+    );
+    expect(entries[0].transactionId).toBe(3);
+    expect(entries[0].date).toBe('2026-12-05');
+    expect(isBalanced(entries)).toBe(true);
+  });
+
+  it('refund: Dr liability / Cr the bank account', () => {
+    const entries = buildAllocationEntries(
+      {
+        id: 4,
+        type: 'refund',
+        accountId: CHECKING,
+        date: '2026-12-09',
+        amount: 200,
+      },
+      deposit,
+      AR,
+      normals,
+    );
+    expect(entries.map((e) => [e.accountId, e.debit, e.credit])).toEqual([
+      [CD, 200, 0],
+      [CHECKING, 0, 200],
+    ]);
+    expect(entries[0].transactionType).toBe(CUSTOMER_DEPOSIT_REFUND_REFERENCE);
+  });
+
+  it('void reverses every row and still balances', () => {
+    const entries = reverseEntries(buildReceiptEntries(deposit, normals));
+    expect(entries.map((e) => [e.accountId, e.debit, e.credit])).toEqual([
+      [UF, 0, 1000],
+      [CD, 1000, 0],
+    ]);
+    expect(entries.every((e) => e.note === 'Voided')).toBe(true);
+    expect(isBalanced(entries)).toBe(true);
+  });
+});
+
+describe('B1 remaining and status', () => {
+  it('open when nothing is allocated', () => {
+    expect(summarizeDeposit(deposit, [])).toEqual({
+      applied: 0,
+      refunded: 0,
+      remaining: 1000,
+      status: 'open',
+    });
+  });
+
+  it('ignores voided allocations and sums in milli-units', () => {
+    const s = summarizeDeposit(deposit, [
+      { type: 'invoice', amount: 100.1, voidedAt: null },
+      { type: 'invoice', amount: 200.2, voidedAt: null },
+      { type: 'invoice', amount: 500, voidedAt: '2026-12-02' },
+      { type: 'refund', amount: 0.3, voidedAt: null },
+    ]);
+    expect(s).toEqual({
+      applied: 300.3,
+      refunded: 0.3,
+      remaining: 699.4,
+      status: 'partially_applied',
+    });
+  });
+
+  it('closed at zero remaining, voided wins', () => {
+    expect(
+      summarizeDeposit(deposit, [
+        { type: 'invoice', amount: 1000, voidedAt: null },
+      ]).status,
+    ).toBe('closed');
+    expect(
+      summarizeDeposit({ ...deposit, voidedAt: '2026-12-03' }, []).status,
+    ).toBe('voided');
+  });
+});
+
+describe('B1 validation', () => {
+  it('deposit amount must be positive with at most 3 decimals', () => {
+    expect(codeOf(() => validateDepositAmount(0))).toBe(
+      CustomerDepositError.CUSTOMER_DEPOSIT_AMOUNT_INVALID,
+    );
+    expect(codeOf(() => validateDepositAmount(-5))).toBe(
+      CustomerDepositError.CUSTOMER_DEPOSIT_AMOUNT_INVALID,
+    );
+    expect(codeOf(() => validateDepositAmount(1.0001))).toBe(
+      CustomerDepositError.CUSTOMER_DEPOSIT_AMOUNT_INVALID,
+    );
+    expect(codeOf(() => validateDepositAmount(12.345))).toBeNull();
+  });
+
+  const invoice = {
+    id: 99,
+    customerId: 5,
+    currencyCode: 'USD',
+    invoiceDate: '2026-12-04',
+    dueAmount: 1500,
+    isDelivered: true,
+  };
+  const base = {
+    deposit,
+    remaining: 1000,
+    date: '2026-12-05',
+    baseCurrency: 'USD',
+    invoices: { 99: invoice },
+  };
+
+  it('accepts an application within remaining and due', () => {
+    expect(
+      validateApplications({
+        ...base,
+        entries: [{ invoiceId: 99, amount: 1000 }],
+      }),
+    ).toEqual(1000);
+  });
+
+  it('rejects more than the remaining retainer', () => {
+    expect(
+      codeOf(() =>
+        validateApplications({
+          ...base,
+          entries: [
+            { invoiceId: 99, amount: 600 },
+            { invoiceId: 99, amount: 400.001 },
+          ],
+        }),
+      ),
+    ).toBe(CustomerDepositError.CUSTOMER_DEPOSIT_EXCEEDS_REMAINING);
+  });
+
+  it('rejects more than the invoice due (summed per invoice)', () => {
+    expect(
+      codeOf(() =>
+        validateApplications({
+          ...base,
+          remaining: 5000,
+          entries: [
+            { invoiceId: 99, amount: 1000 },
+            { invoiceId: 99, amount: 500.01 },
+          ],
+        }),
+      ),
+    ).toBe(CustomerDepositError.CUSTOMER_DEPOSIT_EXCEEDS_INVOICE_DUE);
+  });
+
+  it('rejects invoices of another customer, drafts, other currencies or missing', () => {
+    const bad = (inv: any) =>
+      codeOf(() =>
+        validateApplications({
+          ...base,
+          invoices: inv ? { 99: inv } : {},
+          entries: [{ invoiceId: 99, amount: 1 }],
+        }),
+      );
+    const code = CustomerDepositError.CUSTOMER_DEPOSIT_INVOICE_INVALID;
+    expect(bad(null)).toBe(code);
+    expect(bad({ ...invoice, customerId: 6 })).toBe(code);
+    expect(bad({ ...invoice, isDelivered: false })).toBe(code);
+    expect(bad({ ...invoice, currencyCode: 'EUR' })).toBe(code);
+  });
+
+  it('rejects zero amounts and dates before the deposit or the invoice', () => {
+    expect(
+      codeOf(() =>
+        validateApplications({
+          ...base,
+          entries: [{ invoiceId: 99, amount: 0 }],
+        }),
+      ),
+    ).toBe(CustomerDepositError.CUSTOMER_DEPOSIT_AMOUNT_INVALID);
+    expect(
+      codeOf(() =>
+        validateApplications({
+          ...base,
+          date: '2026-11-30',
+          entries: [{ invoiceId: 99, amount: 1 }],
+        }),
+      ),
+    ).toBe(CustomerDepositError.CUSTOMER_DEPOSIT_DATE_INVALID);
+    expect(
+      codeOf(() =>
+        validateApplications({
+          ...base,
+          date: '2026-12-03',
+          entries: [{ invoiceId: 99, amount: 1 }],
+        }),
+      ),
+    ).toBe(CustomerDepositError.CUSTOMER_DEPOSIT_DATE_INVALID);
+  });
+
+  it('refund within remaining, dated on or after the deposit', () => {
+    expect(
+      validateRefund({
+        deposit,
+        remaining: 200,
+        amount: 200,
+        date: '2026-12-01',
+      }),
+    ).toBe(200);
+    expect(
+      codeOf(() =>
+        validateRefund({
+          deposit,
+          remaining: 200,
+          amount: 200.001,
+          date: '2026-12-09',
+        }),
+      ),
+    ).toBe(CustomerDepositError.CUSTOMER_DEPOSIT_EXCEEDS_REMAINING);
+    expect(
+      codeOf(() =>
+        validateRefund({
+          deposit,
+          remaining: 200,
+          amount: 10,
+          date: '2026-11-01',
+        }),
+      ),
+    ).toBe(CustomerDepositError.CUSTOMER_DEPOSIT_DATE_INVALID);
+  });
+});

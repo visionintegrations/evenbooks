@@ -19,6 +19,7 @@ import {
   ObBankDepositLine,
 } from './models/ObBankDepositLine.model';
 import { UndepositedFundsService } from './UndepositedFunds.service';
+import { getUndepositedSource } from './UndepositedSources';
 import {
   BankDepositError,
   buildBankDepositEntries,
@@ -305,7 +306,26 @@ export class BankDepositsService {
           amount: fromMilli(toMilli(r.totalLocal)),
         });
       } else {
-        throw depositError(BankDepositError.UNDEPOSITED_ITEM_NOT_FOUND, s);
+        // Registered sources (B1 customer deposits).
+        const source = getUndepositedSource(s.type);
+        const doc = source ? await source.lock(s.id, trx) : null;
+        if (!doc) {
+          throw depositError(BankDepositError.UNDEPOSITED_ITEM_NOT_FOUND, s);
+        }
+        if (doc.depositAccountId !== ufAccountId) {
+          throw depositError(
+            BankDepositError.UNDEPOSITED_ITEM_NOT_IN_UNDEPOSITED_FUNDS,
+            s,
+          );
+        }
+        items.push({
+          ...s,
+          date: doc.date,
+          customerId: doc.customerId,
+          referenceNo: doc.referenceNo || doc.number || null,
+          description: doc.description || `${s.type} ${doc.number || doc.id}`,
+          amount: fromMilli(toMilli(doc.amount)),
+        });
       }
     }
     if (items.some((i) => toMilli(i.amount) <= 0)) {

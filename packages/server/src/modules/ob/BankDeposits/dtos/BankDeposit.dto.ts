@@ -19,13 +19,17 @@ import {
 import { parseBoolean } from '@/utils/parse-boolean';
 
 export class BankDepositItemDto {
-  @IsIn(['payment_received', 'sale_receipt'])
-  @ApiProperty({ enum: ['payment_received', 'sale_receipt'] })
-  type: 'payment_received' | 'sale_receipt';
+  @IsIn(['payment_received', 'sale_receipt', 'customer_deposit'])
+  @ApiProperty({
+    enum: ['payment_received', 'sale_receipt', 'customer_deposit'],
+  })
+  type: 'payment_received' | 'sale_receipt' | 'customer_deposit';
 
   @ToNumber()
   @IsInt()
-  @ApiProperty({ description: 'Payment received or sales receipt id' })
+  @ApiProperty({
+    description: 'Payment received, sales receipt or customer deposit (B1) id',
+  })
   id: number;
 }
 

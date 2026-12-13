@@ -10,11 +10,13 @@ import { PaymentReceived } from '@/modules/PaymentReceived/models/PaymentReceive
 import { SaleReceipt } from '@/modules/SaleReceipts/models/SaleReceipt';
 import { ObBankDepositLine } from './models/ObBankDepositLine.model';
 import { fromMilli, toMilli } from './BankDeposits.utils';
+import { listUndepositedSources } from './UndepositedSources';
 
 export const UNDEPOSITED_FUNDS_SLUG = 'undeposited-funds';
 
 export interface UndepositedItem {
-  type: 'payment_received' | 'sale_receipt';
+  /** `payment_received`, `sale_receipt`, or a registered source type (B1 `customer_deposit`). */
+  type: string;
   id: number;
   date: string;
   number: string | null;
@@ -105,11 +107,14 @@ export class UndepositedFundsService {
       .query(trx)
       .whereNotNull('active_source_key')
       .select('type', 'source_id');
-    const ids = {
+    const ids: Record<string, Set<number>> = {
       payment_received: new Set<number>(),
       sale_receipt: new Set<number>(),
     };
-    rows.forEach((r) => ids[r.type]?.add(r.sourceId));
+    rows.forEach((r) => {
+      if (!ids[r.type]) ids[r.type] = new Set<number>();
+      ids[r.type].add(r.sourceId);
+    });
     return ids;
   }
 
@@ -157,6 +162,15 @@ export class UndepositedFundsService {
           amount: fromMilli(toMilli(r.totalLocal)),
         })),
     ];
+    for (const source of listUndepositedSources()) {
+      const held = deposited[source.type] || new Set<number>();
+      const rows = await source.list(account.id, trx);
+      rows
+        .filter((row) => !held.has(row.id))
+        .forEach(({ description: _d, ...row }) =>
+          items.push({ ...row, type: source.type }),
+        );
+    }
     return items
       .filter((i) => toMilli(i.amount) !== 0)
       .sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id);
