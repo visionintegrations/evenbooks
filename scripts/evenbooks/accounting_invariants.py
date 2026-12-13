@@ -748,6 +748,21 @@ def a6_checks():
     check("A6 customer upsert applied the edit", a4_get(got, "company_name") == "Harbor Lights Events",
           str(a4_get(got, "company_name")))
 
+    # Parallel upserts of one key (more requests than the 7-connection tenant pool) -> one customer
+    import threading
+    race_name, race_out = f"Race Co {tag}", []
+    race = lambda i: race_out.append(a6_call("PUT", f"/integrations/customers/upsert?source=shop&external_id=R-{tag}",
+                                             {"customerType": "business", "displayName": race_name,
+                                              "currencyCode": "USD", "note": f"n{i}"}))
+    threads = [threading.Thread(target=race, args=(i,)) for i in range(10)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    race_ids = {r.get("id") for st, r in race_out if st == 200}
+    check("A6 parallel upserts of one key yield one customer",
+          all(st == 200 for st, _ in race_out) and len(race_ids) == 1 and a6_count_customers(race_name) == 1
+          and sum(1 for _, r in race_out if r.get("created") is True) == 1,
+          f"statuses={sorted(st for st, _ in race_out)} ids={race_ids}")
+
     # Lookup / list / set / taken / delete
     st, lk = a6_call("GET", f"/integrations/external-ids/lookup?entity_type=customer&{key}")
     check("A6 external id lookup returns the record", st == 200 and lk.get("entity_id") == up_cust, str(lk)[:160])
