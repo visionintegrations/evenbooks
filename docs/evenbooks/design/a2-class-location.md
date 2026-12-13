@@ -21,7 +21,7 @@ or group by them. QuickBooks users rely on **Class** (per line) and **Location**
 
 ## Design: extend tracking categories, no parallel system (GAP_ANALYSIS risk 1)
 
-### Data model (tenant migration `20261214120000_ob_line_tracking_categories.ts`)
+### Data model (tenant migration `20261214130000_ob_line_tracking_categories.ts`)
 
 - `items_entries.tracking_categories` JSON, nullable. Covers invoices, estimates, receipts, credit notes, bills,
   vendor credits (and recurring invoices, which share the table).
@@ -92,7 +92,11 @@ Because the ledger's primary key allows at most one option per category per row,
 - Inactive class reused on an edited document: allowed only if that exact pair was already on it (engine rule).
 - Disabling class tracking keeps tags and reports; new tags are rejected because the category is inactive.
 - Deleting an option that is used on a ledger row is blocked by the engine (`..._HAS_ASSIGNMENTS`). Draft lines
-  are not checked (gap); publishing such a draft fails at the FK.
+  are not checked (gap): publishing such a draft then fails with a 500 on the tag FK and the whole posting rolls
+  back (ledger saves are sequential and rethrow; nothing is posted without its tags).
+- Unknown option ids in a report filter return 400 `TRACKING_OPTION_NOT_FOUND`; the options are resolved in JS
+  once per request and the category count is bound as a constant. If a query is built without running (no
+  resolution), the SQL fallback still matches nothing for an unknown id.
 - Omitting `tracking_categories` on an edited line that keeps its id leaves the stored value; send `[]` to clear.
 
 ## Test plan
@@ -108,8 +112,10 @@ Because the ledger's primary key allows at most one option per category per row,
 `TrackingCategory.types.ts` (modules), six GL builders, `AccountTransaction.model.ts`, `SaleInvoice.ts`,
 `Bill.ts` (query hook), `App.module.ts`. Rows in `UPSTREAM_DIFF.md`.
 
-Also `Ledger/LedgerEntriesStorage.service.ts`: tags are inserted one row at a time. Objection array inserts are
-PostgreSQL-only, so on MySQL an entry with two tags threw, and the `async.queue` save worker swallowed the error.
+Also `Ledger/LedgerEntriesStorage.service.ts`: tags are inserted one row at a time (Objection array inserts are
+PostgreSQL-only, so on MySQL an entry with two tags threw), and entries are saved in a sequential loop instead
+of the upstream `async.queue`, which swallowed task errors. A failed entry or tag insert now rejects and aborts
+the transaction.
 
 ## Known gaps (follow-ups)
 
@@ -123,4 +129,8 @@ PostgreSQL-only, so on MySQL an entry with two tags threw, and the `async.queue`
   (sales by item, inventory) are not done. The engine report query DTOs and Swagger do not list the filter params.
 - Deleting an option used only on draft lines is not blocked.
 - The global pipe still silently drops other unknown fields (an upstream-wide behaviour; a separate decision).
-- `async.queue` in `LedgerEntriesStorage.saveEntries` still swallows any other insert error (upstream; worth a fix).
+- A/R and A/P aging filtered by Class count a mixed-class document in full under each of its classes (a document
+  matches when any of its ledger rows match). Filtering by Location is exact, because the location is the same on
+  every line and on the A/R / A/P entry.
+- Non-ledger reports (sales/purchases by item, inventory valuation and summary, and other reports that read
+  documents or inventory tables) ignore the dimension params and return the unfiltered report.

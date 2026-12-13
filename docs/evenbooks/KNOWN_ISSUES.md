@@ -16,7 +16,11 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
 
 - Posted documents are hard-deleted, along with their ledger entries. There is no void yet (roadmap A1).
 - Converting an estimate to an invoice never marks the estimate as converted (roadmap B2).
-- Unknown request fields are dropped silently, e.g. tracking categories on invoice lines (roadmap A2).
+- Unknown request fields are dropped silently. Class/location (tracking categories) on document lines are now
+  declared and kept (A2); other unknown fields are still dropped.
+- Class/Location report filters (A2): A/R and A/P aging filtered by Class count a mixed-class invoice or bill in
+  full under each of its classes (exact for Location). Non-ledger reports (sales/purchases by item, inventory
+  reports) ignore `class_ids`, `location_ids` and the other dimension params and return unfiltered numbers.
 - "Not found" returns HTTP 400 with a typed error, not 404. The web client must handle this.
 - Invoice discount and tax are in the wrong order for QuickBooks parity. The engine taxes each line on its
   pre-discount amount and computes total = subtotal - discount + tax. QuickBooks applies the discount before tax,
