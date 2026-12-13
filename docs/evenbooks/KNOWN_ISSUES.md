@@ -32,3 +32,14 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
   A5) is not in the deposit account or Undeposited Funds on cash-basis reports until it is applied. A bank deposit's
   rows are general (both bases), so on the cash basis Undeposited Funds can read negative by the unapplied amount.
   Accrual-basis reports and the A5 invariants are correct.
+
+## Platform follow-ups
+
+- **Idempotency-Key can starve the tenant connection pool (Milestone 8).** Pre-existing in the engine; noted while
+  building A6. The Idempotency interceptor wraps the whole handler in a transaction that holds a pooled connection,
+  and the engine's create services then validate on other pooled connections before opening their own
+  transaction. The tenant pool has 7 connections (`TenancyDB.module.ts`), so roughly 7+ parallel idempotent creates
+  can deadlock on the pool until the proxy times out (504). It affects every `@Idempotent()` route (the 9 upstream
+  ones plus customer, vendor, item and estimate create from A6). Upsert routes do not use the idempotency
+  transaction. Fix options: run validations inside the transaction, size the pool, or record the idempotency result
+  in a separate short transaction.

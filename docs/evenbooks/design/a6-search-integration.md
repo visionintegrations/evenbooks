@@ -19,8 +19,9 @@ integrations keep their own ID map; we offer one built in.
 
 `GET /api/search?q=<text>&types=<csv>&limit=<n>` (pure read, tenant-scoped through the normal guard chain).
 
-- Types: `customer, vendor, item, account, invoice, bill, estimate, receipt, payment_received, bill_payment, expense,
-credit_note, manual_journal`. Omit `types` to search every type.
+- 13 types (the brief's "payments" is split into payments received and bill payments): `customer, vendor, item,
+account, invoice, bill, estimate, receipt, payment_received, bill_payment, expense, credit_note, manual_journal`.
+  Omit `types` to search every type. At most 3 type queries run at once (the tenant pool has 7 connections).
 - Permission-aware: a type is searched only when the caller's role `can('View', <subject>)`. The subject is the same
   one the engine's list route for that type checks. Types the caller cannot view are skipped and listed in
   `skipped_types`. No type-level permission is needed to call the endpoint itself.
@@ -67,16 +68,22 @@ Unique `(entity_type, source, external_id)`: one external id maps to one record.
 - Set: idempotent. It replaces that record's id for the source. If the external id already maps to another record,
   it fails with `400 EXTERNAL_ID_TAKEN`. Unknown records fail with `404 ENTITY_NOT_FOUND`.
 - Upsert: read the `(type, source, external_id)` link. If it points to a live record, run the engine's edit with the
-  body (re-validated as the edit DTO). Otherwise run the engine's create with a pending link in async context; a
-  subscriber on the type's `onCreated` event inserts the link inside the engine's own create transaction.
-  Response: `{ entity_type, id, created, source, external_id }`. If a concurrent upsert linked the key first, the
-  unique key fails our create, the engine rolls it back (our record is never committed) and the upsert retries once
-  as an edit of the winner's record. No transaction is held around the engine call: the engine validates on pooled
-  connections before opening its transaction, so an outer transaction starved the 7-connection tenant pool (seen
-  live with 8-10 parallel upserts). With an `Idempotency-Key` the create runs in a savepoint of the idempotency
-  transaction. A link whose record was deleted is replaced. Delete events for the five upsert types also remove
-  their links.
-- Upsert routes are also `@Idempotent()`.
+  body (re-validated as the edit DTO, from a copy taken before any create attempt). Otherwise run the engine's
+  create with a pending link in async context; a subscriber on the type's `onCreated` event inserts the link inside
+  the engine's own create transaction, so the engine's after-commit hooks (webhooks, ledger sink) see an ordinary
+  top-level commit. Response: `{ entity_type, id, created, source, external_id }`.
+- Races: if a concurrent upsert linked the key first (`ER_DUP_ENTRY`) or the insert deadlocked
+  (`ER_LOCK_DEADLOCK`), the engine rolls our create back (it is never committed), and the upsert re-resolves the
+  link and edits the winner's record (up to 2 retries). No transaction is held around the engine call: the engine
+  validates on pooled connections before opening its transaction, so an outer transaction starved the
+  7-connection tenant pool (seen live with 8-10 parallel upserts).
+- `source` and `external_id` use the `utf8_bin` collation, so ids that differ only in case (for example 15-character
+  CRM ids) are different keys. Tenant DBs default to `utf8_general_ci`.
+- Upserts are idempotent by external id, so the upsert routes do **not** honour `Idempotency-Key`: the header is
+  ignored, and a repeated call edits the same record. Running the create inside the idempotency transaction would
+  need a savepoint, and the engine's after-commit hooks fire on savepoint release, before the outer commit.
+- A link whose record was deleted is replaced. Delete events of all 13 linkable types remove their links in the
+  delete's transaction.
 - `Idempotency-Key` is extended to `POST /customers`, `/vendors`, `/items`, `/sale-estimates` (invoices already had it).
 
 ## Accounting entries
@@ -85,8 +92,8 @@ There are no new entry types. An upsert that creates an invoice posts exactly wh
 Dr A/R, Cr income. An upsert that edits an invoice goes through the engine's edit, which reverses and re-posts.
 
 Worked example: upserting invoice `shop/9001` for 1 x 100.00 posts Dr A/R 100, Cr Sales 100. Upserting the same key
-again with 2 x 100.00 edits the invoice, so the GL holds Dr A/R 200, Cr Sales 200 (not 300). Replaying the
-first request with the same `Idempotency-Key` returns the stored response and posts nothing.
+again with 2 x 100.00 edits the invoice, so the GL holds Dr A/R 200, Cr Sales 200 (not 300). Repeating the
+first request unchanged edits the invoice to the same values and posts no net change.
 
 ## Edge cases
 
@@ -94,14 +101,15 @@ first request with the same `Idempotency-Key` returns the stored response and po
 - An external id longer than 255 chars, or a source over 100 chars, gives 400.
 - Upsert of an invoice that has payments: the engine's edit rules apply (for example, it cannot drop below the paid
   amount).
-- Upsert create that fails validation rolls back the lock row, so nothing is mapped.
+- An upsert create that fails validation is rolled back by the engine, so no link is written.
 
 ## Test plan
 
 - Jest: search helpers (amount parsing, LIKE escaping, scoring, type parsing), permission filtering, result
-  ranking; external-id validation; upsert orchestration (create then edit, stale mapping, taken id).
+  ranking; external-id validation; upsert orchestration (create then edit, stale link, lost race, deadlock retry, retry budget, DTO copy).
 - Invariants script: search finds the seeded invoice by number and amount, and the customer by name; upsert twice
-  yields one customer and one invoice (and the GL reflects only the edit); external-id lookup round-trip; an
+  yields one customer and one invoice (and the GL reflects only the edit); 10 parallel upserts of one key yield one
+  record; ids differing only by case yield two records; external-id lookup round-trip; an
   `Idempotency-Key` replay on customer create returns the same id and creates one record; trial balance still
   balances.
 
