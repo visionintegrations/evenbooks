@@ -51,12 +51,31 @@ export interface VoidDocumentDescriptor {
   unapplyLines?: VoidUnapplyLines;
   unapplyParent?: VoidUnapplyParent;
   /** Rows in other tables whose presence blocks the void (checked in the void transaction). */
-  dependantRows?: Array<{ table: string; foreignKey: string; message: string }>;
+  dependantRows?: VoidDependantRow[];
   /** Returns a reason when dependants block the void, else null. */
   dependants?: (doc: Record<string, any>) => string | null;
 }
 
 const positive = (v: unknown) => Number(v || 0) > 0;
+
+/**
+ * A table whose rows block the void when `foreignKey` equals `value(id)` (default: the id).
+ * Tables the tenant does not have yet are skipped.
+ */
+export interface VoidDependantRow {
+  table: string;
+  foreignKey: string;
+  value?: (id: number) => string | number;
+  message: string;
+}
+
+/** A5: a payment or receipt held by a live bank deposit line (unique `activeSourceKey`). */
+const inBankDeposit = (sourceType: string, noun: string): VoidDependantRow => ({
+  table: 'obBankDepositLines',
+  foreignKey: 'activeSourceKey',
+  value: (id) => `${sourceType}:${id}`,
+  message: `The ${noun} is included in a bank deposit. Void the deposit or remove the ${noun} from it first.`,
+});
 
 const itemEntries = (referenceType: string): VoidLineTable => ({
   table: 'itemsEntries',
@@ -103,6 +122,7 @@ export const VOID_DOCUMENTS: VoidDocumentDescriptor[] = [
     inventoryType: 'SaleReceipt',
     zeroColumns: ['amount', 'discount', 'adjustment'],
     lines: [itemEntries('SaleReceipt')],
+    dependantRows: [inBankDeposit('sale_receipt', 'receipt')],
   },
   {
     type: 'PaymentReceive',
@@ -131,6 +151,7 @@ export const VOID_DOCUMENTS: VoidDocumentDescriptor[] = [
       targetTable: 'salesInvoices',
       targetColumn: 'paymentAmount',
     },
+    dependantRows: [inBankDeposit('payment_received', 'payment')],
   },
   {
     type: 'CreditNote',
@@ -387,10 +408,7 @@ const NON_MUTATING_SUFFIXES = new Set([
 ]);
 
 export type DocumentRouteKind =
-  | 'delete'
-  | 'bulk-delete'
-  | 'validate-bulk-delete'
-  | 'mutate';
+  'delete' | 'bulk-delete' | 'validate-bulk-delete' | 'mutate';
 
 export interface DocumentRouteMatch {
   descriptor: VoidDocumentDescriptor;

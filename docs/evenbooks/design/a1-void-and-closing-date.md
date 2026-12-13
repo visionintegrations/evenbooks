@@ -42,8 +42,8 @@ closing-date password anyway.
 | Route (void = `POST …/void`) | GL reference        | Posted when    | Lock group | Blocked if (dependants)                                    |
 | ---------------------------- | ------------------- | -------------- | ---------- | ---------------------------------------------------------- |
 | `sale-invoices/:id`          | SaleInvoice         | `delivered_at` | sales      | payments applied, credits applied, written off             |
-| `sale-receipts/:id`          | SaleReceipt         | `closed_at`    | sales      |                                                            |
-| `payments-received/:id`      | PaymentReceive      | always         | sales      | (unapplies: invoice `payment_amount` decremented)          |
+| `sale-receipts/:id`          | SaleReceipt         | `closed_at`    | sales      | in a live bank deposit (A5)                                |
+| `payments-received/:id`      | PaymentReceive      | always         | sales      | in a live bank deposit (A5); unapplies invoice payments    |
 | `credit-notes/:id`           | CreditNote          | `opened_at`    | sales      | refunded or applied to invoices                            |
 | `credit-notes/refunds/:id`   | RefundCreditNote    | always         | sales      | (credit note `refunded_amount` decremented)                |
 | `bills/:id`                  | Bill                | `opened_at`    | purchases  | payments, vendor credits, landed costs, billed to customer |
@@ -154,6 +154,9 @@ returns to its pre-payment value).
 - Bills: a void is blocked while landed cost from another bill or expense is allocated to the bill
   (`bill_located_costs.bill_id`) or while this bill's landed cost is allocated elsewhere (`allocated_cost_amount`).
   An unallocated landed-cost line does not block the void.
+- A5 bank deposits: a payment or closed receipt held by a live deposit line (`ob_bank_deposit_lines.active_source_key`)
+  cannot be voided (`DOCUMENT_HAS_DEPENDANTS`); void the deposit first. Deleting one is refused by the posted-delete
+  guard (`POSTED_DOCUMENT_CANNOT_BE_DELETED`) before A5's `TRANSACTION_DEPOSITED` check runs.
 
 ## Test plan
 

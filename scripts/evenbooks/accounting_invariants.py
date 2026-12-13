@@ -461,13 +461,18 @@ def a5_checks():
                                           "items": [{"type": "payment_received", "id": p150}]})
     a4_expect_error("A5 cannot deposit into Undeposited Funds", "DEPOSIT_ACCOUNT_INVALID", "POST", "/ob/bank-deposits",
                     {"depositAccountId": uf_id, "depositDate": d, "items": [{"type": "payment_received", "id": p150}]})
-    a4_expect_error("A5 deposited payment cannot be deleted", "TRANSACTION_DEPOSITED", "DELETE",
+    # A1 refuses every hard delete of a posted payment/receipt before A5's deposit guard runs.
+    a4_expect_error("A5 deposited payment cannot be deleted", "POSTED_DOCUMENT_CANNOT_BE_DELETED", "DELETE",
                     f"/payments-received/{p300}")
+    a4_expect_error("A5/A1 deposited payment cannot be voided", "DOCUMENT_HAS_DEPENDANTS", "POST",
+                    f"/payments-received/{p300}/void", {"reason": "invariants"})
+    a4_expect_error("A5/A1 deposited receipt cannot be voided", "DOCUMENT_HAS_DEPENDANTS", "POST",
+                    f"/sale-receipts/{r120}/void", {"reason": "invariants"})
     a4_expect_error("A5 deposited payment amount cannot change", "TRANSACTION_DEPOSITED", "PUT",
                     f"/payments-received/{p300}",
                     {"customerId": c5, "paymentDate": d, "depositAccountId": uf_id, "paymentReceiveNo": "A5-P1",
                      "amount": 350, "entries": [{"invoiceId": a4_get(inv_a, "id"), "paymentAmount": 300}]})
-    a4_expect_error("A5 deposited receipt cannot be deleted", "TRANSACTION_DEPOSITED", "DELETE",
+    a4_expect_error("A5 deposited receipt cannot be deleted", "POSTED_DOCUMENT_CANNOT_BE_DELETED", "DELETE",
                     f"/sale-receipts/{r120}")
 
     v = a5_unwrap(call("POST", f"/ob/bank-deposits/{dep_id}/void", {"reason": "invariants"}, auth))

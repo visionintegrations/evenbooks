@@ -339,7 +339,14 @@ export async function assertNoDependantRows(
   trx: Knex.Transaction,
 ): Promise<void> {
   for (const dep of descriptor.dependantRows ?? []) {
-    const row = await trx(dep.table).where(dep.foreignKey, id).first('id');
+    const value = dep.value ? dep.value(id) : id;
+    let row: unknown;
+    try {
+      row = await trx(dep.table).where(dep.foreignKey, value).first('id');
+    } catch (e) {
+      if (isMissingTable(e)) continue;
+      throw e;
+    }
     if (row) {
       throw new ServiceError('DOCUMENT_HAS_DEPENDANTS', dep.message);
     }
