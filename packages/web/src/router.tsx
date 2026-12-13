@@ -114,6 +114,51 @@ const bankingRoute = createRoute({
     'BankTransactionsPage',
   ),
 });
+const rulesRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/rules',
+  component: lazyRouteComponent(() => import('@/features/banking/rules/RulesPage'), 'RulesPage'),
+});
+const reconcileRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/reconcile',
+  validateSearch: (s: Record<string, unknown>): { accountId?: string } => {
+    const accountId = idSearch(s.accountId);
+    return accountId ? { accountId } : {};
+  },
+  component: lazyRouteComponent(
+    () => import('@/features/banking/reconcile/ReconcileStartPage'),
+    'ReconcileStartPage',
+  ),
+});
+const reconcileHistoryRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/reconcile/history',
+  validateSearch: (s: Record<string, unknown>): { accountId?: string } => {
+    const accountId = idSearch(s.accountId);
+    return accountId ? { accountId } : {};
+  },
+  component: lazyRouteComponent(
+    () => import('@/features/banking/reconcile/ReconcileHistoryPage'),
+    'ReconcileHistoryPage',
+  ),
+});
+const reconcileReportRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/reconcile/$id/report',
+  component: lazyRouteComponent(
+    () => import('@/features/banking/reconcile/ReconcileReportPage'),
+    'ReconcileReportPage',
+  ),
+});
+const reconcileScreenRoute = createRoute({
+  getParentRoute: () => formLayout,
+  path: '/reconcile/$id',
+  component: lazyRouteComponent(
+    () => import('@/features/banking/reconcile/ReconcileScreen'),
+    'ReconcileScreen',
+  ),
+});
 const reportsRoute = createRoute({
   getParentRoute: () => appLayout,
   path: '/reports',
@@ -219,6 +264,10 @@ const routeTree = rootRoute.addChildren([
     billsRoute,
     chartOfAccountsRoute,
     bankingRoute,
+    rulesRoute,
+    reconcileRoute,
+    reconcileHistoryRoute,
+    reconcileReportRoute,
     reportsRoute,
     pnlRoute,
     newTypeRoute,
@@ -234,6 +283,7 @@ const routeTree = rootRoute.addChildren([
     billNewRoute,
     billEditRoute,
     payBillsRoute,
+    reconcileScreenRoute,
   ]),
 ]);
 

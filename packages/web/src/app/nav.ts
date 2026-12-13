@@ -50,8 +50,8 @@ export const HUBS: NavHub[] = [
     links: [
       { label: 'Bank transactions', to: '/banking' },
       { label: 'Receipts', to: '/receipts', planned: true },
-      { label: 'Reconcile', to: '/reconcile', planned: true },
-      { label: 'Rules', to: '/rules', planned: true },
+      { label: 'Reconcile', to: '/reconcile' },
+      { label: 'Rules', to: '/rules' },
       { label: 'Chart of accounts', to: '/chart-of-accounts' },
       { label: 'Recurring transactions', to: '/recurring', planned: true },
       { label: 'My accountant', to: '/my-accountant', planned: true },
