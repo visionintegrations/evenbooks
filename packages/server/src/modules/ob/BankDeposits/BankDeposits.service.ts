@@ -1,0 +1,424 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { Knex } from 'knex';
+import * as moment from 'moment';
+import { ClsService } from 'nestjs-cls';
+import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
+import { UnitOfWork } from '@/modules/Tenancy/TenancyDB/UnitOfWork.service';
+import { TenancyContext } from '@/modules/Tenancy/TenancyContext.service';
+import { Account } from '@/modules/Accounts/models/Account.model';
+import { ACCOUNT_TYPE } from '@/constants/accounts';
+import { PaymentReceived } from '@/modules/PaymentReceived/models/PaymentReceived';
+import { SaleReceipt } from '@/modules/SaleReceipts/models/SaleReceipt';
+import { LedgerStorageService } from '@/modules/Ledger/LedgerStorage.service';
+import { Ledger } from '@/modules/Ledger/Ledger';
+import { TransactionsLockingGuard } from '@/modules/TransactionsLocking/guards/TransactionsLockingGuard';
+import { TransactionsLockingGroup } from '@/modules/TransactionsLocking/types/TransactionsLocking.types';
+import { ObBankDeposit } from './models/ObBankDeposit.model';
+import {
+  DepositLineType,
+  ObBankDepositLine,
+} from './models/ObBankDepositLine.model';
+import { UndepositedFundsService } from './UndepositedFunds.service';
+import {
+  BankDepositError,
+  buildBankDepositEntries,
+  computeDepositTotals,
+  depositError,
+  fromMilli,
+  reverseEntries,
+  isAfterDay,
+  sourceKey,
+  toMilli,
+  ymd,
+} from './BankDeposits.utils';
+import {
+  CreateBankDepositDto,
+  GetBankDepositsQueryDto,
+  VoidBankDepositDto,
+} from './dtos/BankDeposit.dto';
+
+const isDuplicateKey = (e: any) =>
+  (e?.nativeError?.code || e?.code) === 'ER_DUP_ENTRY';
+
+/** Evenbooks A5: bank deposits (create, read, void, delete). */
+@Injectable()
+export class BankDepositsService {
+  constructor(
+    private readonly uow: UnitOfWork,
+    private readonly cls: ClsService,
+    private readonly tenancyContext: TenancyContext,
+    private readonly ledgerStorage: LedgerStorageService,
+    private readonly lockingGuard: TransactionsLockingGuard,
+    private readonly undepositedFunds: UndepositedFundsService,
+
+    @Inject(ObBankDeposit.name)
+    private readonly depositModel: TenantModelProxy<typeof ObBankDeposit>,
+
+    @Inject(ObBankDepositLine.name)
+    private readonly lineModel: TenantModelProxy<typeof ObBankDepositLine>,
+
+    @Inject(Account.name)
+    private readonly accountModel: TenantModelProxy<typeof Account>,
+
+    @Inject(PaymentReceived.name)
+    private readonly paymentModel: TenantModelProxy<typeof PaymentReceived>,
+
+    @Inject(SaleReceipt.name)
+    private readonly receiptModel: TenantModelProxy<typeof SaleReceipt>,
+  ) {}
+
+  public async getDeposits(query: GetBankDepositsQueryDto = {}) {
+    const page = query.page || 1;
+    const pageSize = query.pageSize || 50;
+    const { results, total } = await this.depositModel()
+      .query()
+      .whereNull('deleted_at')
+      .onBuild((q) => {
+        if (query.includeVoided === false) q.whereNull('voided_at');
+      })
+      .withGraphFetched('lines(orderByIndex)')
+      .modifiers({ orderByIndex: (q) => q.orderBy('index') })
+      .orderBy([
+        { column: 'deposit_date', order: 'desc' },
+        { column: 'id', order: 'desc' },
+      ])
+      .page(page - 1, pageSize);
+    return { deposits: results, pagination: { page, pageSize, total } };
+  }
+
+  public async getDeposit(id: number, trx?: Knex.Transaction) {
+    const deposit = await this.depositModel()
+      .query(trx)
+      .findById(id)
+      .whereNull('deleted_at')
+      .withGraphFetched('lines(orderByIndex)')
+      .modifiers({ orderByIndex: (q) => q.orderBy('index') });
+    if (!deposit) throw depositError(BankDepositError.BANK_DEPOSIT_NOT_FOUND);
+    return deposit;
+  }
+
+  public async createDeposit(dto: CreateBankDepositDto) {
+    try {
+      return await this.uow.withTransaction((trx) =>
+        this.createInTransaction(dto, trx),
+      );
+    } catch (e) {
+      // Two requests raced for the same payment: the unique active_source_key wins.
+      if (isDuplicateKey(e)) {
+        throw depositError(BankDepositError.UNDEPOSITED_ITEM_ALREADY_DEPOSITED);
+      }
+      throw e;
+    }
+  }
+
+  private async createInTransaction(
+    dto: CreateBankDepositDto,
+    trx: Knex.Transaction,
+  ) {
+    const depositDate = moment(dto.depositDate).format('YYYY-MM-DD');
+    await this.lockingGuard.transactionsLockingGuard(
+      depositDate,
+      TransactionsLockingGroup.Financial,
+    );
+    const meta = await this.tenancyContext.getTenantMetadata();
+    const baseCurrency = meta?.baseCurrency;
+    const uf = await this.undepositedFunds.ensureAccount(trx);
+
+    // Deposit to: a bank/cash account in the base currency, not Undeposited Funds.
+    const depositAccount = await this.accountModel()
+      .query(trx)
+      .findById(dto.depositAccountId);
+    if (
+      !depositAccount ||
+      !depositAccount.active ||
+      depositAccount.id === uf.id ||
+      ![ACCOUNT_TYPE.BANK, ACCOUNT_TYPE.CASH].includes(
+        depositAccount.accountType,
+      )
+    ) {
+      throw depositError(BankDepositError.DEPOSIT_ACCOUNT_INVALID);
+    }
+    if (
+      depositAccount.currencyCode &&
+      baseCurrency &&
+      depositAccount.currencyCode !== baseCurrency
+    ) {
+      throw depositError(BankDepositError.DEPOSIT_ACCOUNT_CURRENCY_UNSUPPORTED);
+    }
+
+    const items = await this.loadItems(dto.items || [], uf.id, trx);
+    const early = items.find((i) => isAfterDay(i.date, depositDate));
+    if (early) {
+      throw depositError(BankDepositError.DEPOSIT_DATE_BEFORE_ITEM, {
+        type: early.type,
+        id: early.id,
+        date: early.date,
+      });
+    }
+
+    // Extra lines and cash back: any active account except UF, the deposit account, A/R, A/P.
+    const lines = dto.lines || [];
+    const cashBackAmount = toMilli(dto.cashBackAmount);
+    const accountIds = [
+      ...lines.map((l) => l.accountId),
+      ...(cashBackAmount > 0 || dto.cashBackAccountId
+        ? [dto.cashBackAccountId]
+        : []),
+    ];
+    const accounts = await this.loadOtherAccounts(
+      accountIds,
+      [uf.id, depositAccount.id],
+      trx,
+    );
+    if (cashBackAmount > 0 && !dto.cashBackAccountId) {
+      throw depositError(BankDepositError.CASH_BACK_INVALID);
+    }
+    const totals = computeDepositTotals({
+      items,
+      lines,
+      cashBackAmount: dto.cashBackAmount,
+    });
+
+    const lineRows = [
+      ...items.map((item) => ({
+        type: item.type,
+        sourceId: item.id,
+        activeSourceKey: sourceKey(item.type, item.id),
+        accountId: uf.id,
+        receivedFromId: item.customerId,
+        description: item.description,
+        referenceNo: item.referenceNo,
+        amount: item.amount,
+      })),
+      ...lines.map((l) => ({
+        type: 'other' as DepositLineType,
+        sourceId: null,
+        activeSourceKey: null,
+        accountId: l.accountId,
+        receivedFromId: l.receivedFromId ?? null,
+        description: l.description ?? null,
+        paymentMethod: l.paymentMethod ?? null,
+        referenceNo: l.referenceNo ?? null,
+        amount: fromMilli(toMilli(l.amount)),
+      })),
+    ].map((row, i) => ({ ...row, index: i + 1 }));
+
+    const deposit = await this.depositModel()
+      .query(trx)
+      .insertGraphAndFetch({
+        depositAccountId: depositAccount.id,
+        depositDate,
+        referenceNo: dto.referenceNo ?? null,
+        memo: dto.memo ?? null,
+        cashBackAccountId: cashBackAmount > 0 ? dto.cashBackAccountId : null,
+        cashBackAmount: fromMilli(cashBackAmount),
+        cashBackMemo: dto.cashBackMemo ?? null,
+        total: totals.total,
+        currencyCode: baseCurrency || depositAccount.currencyCode,
+        branchId: dto.branchId ?? null,
+        userId: this.cls.get('userId') ?? null,
+        lines: lineRows,
+      } as any);
+
+    const normals = Object.fromEntries(
+      [depositAccount, uf, ...accounts].map((a) => [a.id, a.accountNormal]),
+    );
+    const entries = buildBankDepositEntries(
+      deposit as any,
+      lineRows as any,
+      normals,
+    );
+    await this.ledgerStorage.commit(new Ledger(entries), trx);
+
+    return this.getDeposit(deposit.id, trx);
+  }
+
+  /** Locks and validates the selected payments/receipts; amounts are base currency. */
+  private async loadItems(
+    selected: Array<{ type: DepositLineType; id: number }>,
+    ufAccountId: number,
+    trx: Knex.Transaction,
+  ) {
+    const keys = selected.map((s) => sourceKey(s.type, s.id));
+    if (new Set(keys).size !== keys.length) {
+      throw depositError(BankDepositError.UNDEPOSITED_ITEM_DUPLICATE);
+    }
+    if (keys.length) {
+      const live = await this.lineModel()
+        .query(trx)
+        .whereIn('active_source_key', keys)
+        .first();
+      if (live) {
+        throw depositError(
+          BankDepositError.UNDEPOSITED_ITEM_ALREADY_DEPOSITED,
+          {
+            type: live.type,
+            id: live.sourceId,
+          },
+        );
+      }
+    }
+    const items = [];
+    for (const s of selected) {
+      if (s.type === 'payment_received') {
+        const p = await this.paymentModel()
+          .query(trx)
+          .findById(s.id)
+          .forUpdate();
+        if (!p)
+          throw depositError(BankDepositError.UNDEPOSITED_ITEM_NOT_FOUND, s);
+        if (p.depositAccountId !== ufAccountId) {
+          throw depositError(
+            BankDepositError.UNDEPOSITED_ITEM_NOT_IN_UNDEPOSITED_FUNDS,
+            s,
+          );
+        }
+        items.push({
+          ...s,
+          date: ymd(p.paymentDate),
+          customerId: p.customerId,
+          referenceNo: p.referenceNo || p.paymentReceiveNo || null,
+          description: `Payment ${p.paymentReceiveNo || p.id}`,
+          amount: fromMilli(toMilli(p.localAmount)),
+        });
+      } else if (s.type === 'sale_receipt') {
+        const r = await this.receiptModel()
+          .query(trx)
+          .findById(s.id)
+          .forUpdate()
+          .withGraphFetched('entries');
+        if (!r || !r.closedAt) {
+          throw depositError(BankDepositError.UNDEPOSITED_ITEM_NOT_FOUND, s);
+        }
+        if (r.depositAccountId !== ufAccountId) {
+          throw depositError(
+            BankDepositError.UNDEPOSITED_ITEM_NOT_IN_UNDEPOSITED_FUNDS,
+            s,
+          );
+        }
+        items.push({
+          ...s,
+          date: ymd(r.receiptDate),
+          customerId: r.customerId,
+          referenceNo: r.referenceNo || r.receiptNumber || null,
+          description: `Sales receipt ${r.receiptNumber || r.id}`,
+          amount: fromMilli(toMilli(r.totalLocal)),
+        });
+      } else {
+        throw depositError(BankDepositError.UNDEPOSITED_ITEM_NOT_FOUND, s);
+      }
+    }
+    if (items.some((i) => toMilli(i.amount) <= 0)) {
+      throw depositError(BankDepositError.DEPOSIT_LINE_AMOUNT_INVALID);
+    }
+    return items;
+  }
+
+  private async loadOtherAccounts(
+    ids: number[],
+    excluded: number[],
+    trx: Knex.Transaction,
+  ) {
+    const unique = [...new Set(ids)];
+    if (unique.some((id) => !id)) {
+      throw depositError(BankDepositError.DEPOSIT_LINE_ACCOUNT_INVALID);
+    }
+    const accounts = unique.length
+      ? await this.accountModel().query(trx).whereIn('id', unique)
+      : [];
+    const bad =
+      accounts.length !== unique.length ||
+      accounts.some(
+        (a) =>
+          !a.active ||
+          excluded.includes(a.id) ||
+          [
+            ACCOUNT_TYPE.ACCOUNTS_RECEIVABLE,
+            ACCOUNT_TYPE.ACCOUNTS_PAYABLE,
+          ].includes(a.accountType),
+      );
+    if (bad) throw depositError(BankDepositError.DEPOSIT_LINE_ACCOUNT_INVALID);
+    return accounts;
+  }
+
+  public voidDeposit(id: number, dto: VoidBankDepositDto = {}) {
+    return this.uow.withTransaction(async (trx) => {
+      await this.voidInTransaction(id, dto.reason, trx);
+      return this.getDeposit(id, trx);
+    });
+  }
+
+  /**
+   * Void: reversing GL rows on the deposit date (originals kept), payments released back
+   * to Undeposited Funds, document kept with status `voided`.
+   */
+  private async voidInTransaction(
+    id: number,
+    reason: string | undefined,
+    trx: Knex.Transaction,
+  ) {
+    const deposit = await this.depositModel()
+      .query(trx)
+      .findById(id)
+      .whereNull('deleted_at')
+      .forUpdate()
+      .withGraphFetched('lines');
+    if (!deposit) throw depositError(BankDepositError.BANK_DEPOSIT_NOT_FOUND);
+    if (deposit.voidedAt) {
+      throw depositError(BankDepositError.BANK_DEPOSIT_ALREADY_VOIDED);
+    }
+    await this.lockingGuard.transactionsLockingGuard(
+      deposit.depositDate as any,
+      TransactionsLockingGroup.Financial,
+    );
+    const lines = [...(deposit.lines || [])].sort((a, b) => a.index - b.index);
+    const accountIds = [
+      deposit.depositAccountId,
+      deposit.cashBackAccountId,
+      ...lines.map((l) => l.accountId),
+    ].filter(Boolean) as number[];
+    const accounts = await this.accountModel()
+      .query(trx)
+      .whereIn('id', [...new Set(accountIds)]);
+    const normals = Object.fromEntries(
+      accounts.map((a) => [a.id, a.accountNormal]),
+    );
+    const entries = buildBankDepositEntries(
+      {
+        ...deposit,
+        depositDate: moment(deposit.depositDate).format('YYYY-MM-DD'),
+      } as any,
+      lines as any,
+      normals,
+    );
+    await this.ledgerStorage.commit(new Ledger(reverseEntries(entries)), trx);
+
+    await this.lineModel()
+      .query(trx)
+      .where('deposit_id', id)
+      .patch({ activeSourceKey: null } as any);
+    await this.depositModel()
+      .query(trx)
+      .findById(id)
+      .patch({
+        voidedAt: moment().format('YYYY-MM-DD HH:mm:ss'),
+        voidedBy: this.cls.get('userId') ?? null,
+        voidReason: reason ?? null,
+      } as any);
+  }
+
+  /** Delete = void (if needed) + hide. The ledger keeps the original rows and their reversal. */
+  public deleteDeposit(id: number) {
+    return this.uow.withTransaction(async (trx) => {
+      const deposit = await this.getDeposit(id, trx);
+      if (!deposit.voidedAt) {
+        await this.voidInTransaction(id, 'Deleted', trx);
+      }
+      await this.depositModel()
+        .query(trx)
+        .findById(id)
+        .patch({ deletedAt: moment().format('YYYY-MM-DD HH:mm:ss') } as any);
+      return { id };
+    });
+  }
+}

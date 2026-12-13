@@ -50,6 +50,7 @@ export class EditPaymentReceivedService {
   public async editPaymentReceive(
     paymentReceiveId: number,
     paymentReceiveDTO: EditPaymentReceivedDto,
+    trx?: Knex.Transaction, // Evenbooks A5: run inside a caller's transaction.
   ) {
     const tenant = await this.tenancyContext.getTenant(true);
 
@@ -87,7 +88,7 @@ export class EditPaymentReceivedService {
       } as IPaymentReceivedEditedPayload);
 
       return paymentReceive;
-    });
+    }, trx);
   }
 
   /**
@@ -162,11 +163,14 @@ export class EditPaymentReceivedService {
     );
     // Validate payment receive invoices IDs existance and associated
     // to the given customer id (locks the invoice rows).
-    await this.validators.validateInvoicesIDsExistance(
-      oldPaymentReceive.customerId,
-      paymentReceiveDTO.entries,
-      trx,
-    );
+    // Evenbooks A5: no invoice lines = unapplied payment (customer credit).
+    if (paymentReceiveDTO.entries.length > 0) {
+      await this.validators.validateInvoicesIDsExistance(
+        oldPaymentReceive.customerId,
+        paymentReceiveDTO.entries,
+        trx,
+      );
+    }
     // Validate invoice payment amount against the locked rows.
     await this.validators.validateInvoicesPaymentsAmount(
       paymentReceiveDTO.entries,
