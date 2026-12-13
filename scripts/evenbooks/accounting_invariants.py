@@ -796,9 +796,10 @@ def a6_checks():
     st1, i1 = a6_call("PUT", f"/integrations/invoices/upsert?{inv_key}", body, idem)
     st1b, i1b = a6_call("PUT", f"/integrations/invoices/upsert?{inv_key}", body, idem)
     ar1 = a6_ar()
-    check("A6 invoice upsert replay with Idempotency-Key returns the stored response",
-          st1 == 200 and st1b == 200 and i1 == i1b and i1.get("created") is True, f"{i1} / {i1b}"[:200])
-    check("A6 idempotent replay does not double-post", near(ar1 - ar0, 100), f"A/R delta {ar1 - ar0}")
+    check("A6 repeated invoice upsert edits the same invoice (Idempotency-Key ignored on upserts)",
+          st1 == 200 and st1b == 200 and i1.get("id") == i1b.get("id") and i1.get("created") is True
+          and i1b.get("created") is False, f"{i1} / {i1b}"[:200])
+    check("A6 repeated upsert does not double-post", near(ar1 - ar0, 100), f"A/R delta {ar1 - ar0}")
     body2 = {**body, "entries": [{"index": 1, "itemId": item_id, "rate": 100, "quantity": 2}]}
     st2, i2 = a6_call("PUT", f"/integrations/invoices/upsert?{inv_key}", body2)
     ar2 = a6_ar()
@@ -806,8 +807,21 @@ def a6_checks():
     check("A6 invoice upsert edits the same invoice", st2 == 200 and i2.get("id") == i1.get("id")
           and i2.get("created") is False and near(float(a4_get(inv, "total") or 0), 200), f"{i2} total={a4_get(inv, 'total')}"[:200])
     check("A6 invoice upsert twice: A/R moves by the final total only", near(ar2 - ar0, 200), f"A/R delta {ar2 - ar0}")
-    st, conflict = a6_call("PUT", f"/integrations/invoices/upsert?{inv_key}", body2, idem)
-    check("A6 Idempotency-Key reused with a different body is 409", st == 409, str(conflict)[:120])
+    st, same = a6_call("PUT", f"/integrations/invoices/upsert?{inv_key}", body2, idem)
+    check("A6 upsert with a reused Idempotency-Key still upserts (header ignored)",
+          st == 200 and same.get("id") == i1.get("id") and near(a6_ar() - ar0, 200), str(same)[:120])
+
+    # External ids are case-sensitive (utf8_bin): ids differing only by case are two records
+    lo, hi = f"abcDE{tag}", f"ABCde{tag}"
+    case_out = [a6_call("PUT", f"/integrations/customers/upsert?source=crm&external_id={x}",
+                        {"customerType": "business", "displayName": f"Case {x}", "currencyCode": "USD"})
+                for x in (lo, hi)]
+    check("A6 external ids differing only by case yield two records",
+          all(st == 200 and r.get("created") is True for st, r in case_out)
+          and case_out[0][1].get("id") != case_out[1][1].get("id"), str(case_out)[:200])
+    st, lk = a6_call("GET", f"/integrations/external-ids/lookup?entity_type=customer&source=crm&external_id={hi}")
+    check("A6 case-sensitive lookup returns the matching record",
+          st == 200 and lk.get("entity_id") == case_out[1][1].get("id"), str(lk)[:120])
 
     # Idempotency-Key on engine create routes
     cname = f"Idem Co {tag}"
