@@ -25,7 +25,7 @@ Status: ☐ todo · ◐ in progress · ☑ done
 
 - ☐ **A1 Void and reversal** [X3, C6]: void for every posted document type, reversing entries, a closing date with
   password override, and every override logged in the audit log. Replace hard delete of posted documents.
-- ☐ **A2 Class and Location dimensions** [C5]: extend tracking categories to every transaction line and every
+- ☑ **A2 Class and Location dimensions** [C5]: extend tracking categories to every transaction line and every
   report filter and grouping. Per-company setting to enable Classes, Locations or both, with QuickBooks naming.
   Stop silently dropping unknown line fields.
 - ☐ **A3 Account detail types and sub-accounts** [C2]: QuickBooks-style detail types mapped onto engine account types.
