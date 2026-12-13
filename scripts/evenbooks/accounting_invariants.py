@@ -1269,6 +1269,87 @@ def b3_checks():
 
 b3_checks()
 # --- end B3 ---
+# --- B2 --- Estimates: conversion fix, e-acceptance, progress invoicing --------------------------------------
+def b2_estimate(no, discount=None):
+    body = {"customerId": cust_id, "estimateDate": d, "expirationDate": d, "estimateNumber": no, "delivered": True,
+            "entries": [{"index": 1, "itemId": item_id, "rate": 100, "quantity": 10},
+                        {"index": 2, "itemId": item_id, "rate": 500, "quantity": 1}]}
+    if discount:
+        body.update({"discount": discount, "discountType": "amount", "adjustment": 10})
+    res = call("POST", "/sale-estimates", body, auth)
+    return res.get("id") or res.get("data", {}).get("id")
+
+
+def b2_progress(est_id, no, **body):
+    return a6_call("POST", f"/ob/estimates/{est_id}/progress-invoices",
+                   {"invoiceDate": d, "dueDate": d, "invoiceNo": no, **body})
+
+
+def b2_checks():
+    tag = secrets.token_hex(3)
+    # Full conversion through the engine's from_estimate_id (upstream never wrote the link).
+    est = b2_estimate(f"E-FULL-{tag}")
+    inv = call("POST", "/sale-invoices", {"customerId": cust_id, "invoiceDate": d, "dueDate": d, "delivered": True,
+                                          "invoiceNo": f"INV-FULL-{tag}", "fromEstimateId": est,
+                                          "entries": [{"index": 1, "itemId": item_id, "rate": 100, "quantity": 15}]},
+               auth)
+    inv_id = inv.get("id") or inv.get("data", {}).get("id")
+    e = call("GET", f"/sale-estimates/{est}", auth=auth)
+    src = call("GET", f"/ob/invoices/{inv_id}/source-estimate", auth=auth)
+    summ = call("GET", f"/ob/estimates/{est}/summary", auth=auth)
+    check("B2 from_estimate_id marks the estimate converted and links both ways",
+          a4_get(e, "converted_to_invoice_id") == inv_id and summ.get("status") == "converted"
+          and (src.get("data") or {}).get("estimate_id") == est, f"{a4_get(e, 'converted_to_invoice_id')} {summ.get('status')} {src}"[:200])
+    st, _ = a6_call("POST", "/sale-invoices", {"customerId": cust_id, "invoiceDate": d, "dueDate": d,
+                                               "invoiceNo": f"INV-FULL2-{tag}", "fromEstimateId": est,
+                                               "entries": [{"index": 1, "itemId": item_id, "rate": 1, "quantity": 1}]})
+    check("B2 a converted estimate cannot be converted again", st == 400, str(st))
+
+    # Progress invoicing: 40% -> per line -> remaining, with an amount discount and adjustment prorated.
+    ar0 = a6_ar()
+    est = b2_estimate(f"E-PROG-{tag}", discount=150)
+    total = float(a4_get(call("GET", f"/sale-estimates/{est}", auth=auth), "total"))
+    s1, r1 = b2_progress(est, f"PI1-{tag}", mode="percentage", percentage=40)
+    so, ro = b2_progress(est, f"PIX-{tag}", mode="lines", lines=[{"estimateEntryIndex": 1, "amount": 600.01}])
+    check("B2 over-invoicing an estimate line is rejected",
+          so == 400 and "PROGRESS_INVOICE_EXCEEDS_REMAINING" in json.dumps(ro), f"{so} {str(ro)[:120]}")
+    s2, r2 = b2_progress(est, f"PI2-{tag}", mode="lines", lines=[{"estimateEntryIndex": 1, "amount": 600}])
+    s3, r3 = b2_progress(est, f"PI3-{tag}", mode="remaining")
+    ok = all(s == 201 for s in (s1, s2, s3))
+    inv_totals = [float(a4_get(call("GET", f"/sale-invoices/{r['invoice_id']}", auth=auth), "total")) for r in
+                  (r1, r2, r3)] if ok else []
+    summ = r3.get("estimate", {}) if ok else {}
+    check("B2 progress invoices sum exactly to the estimate total", ok and near(sum(inv_totals), total),
+          f"invoices={inv_totals} estimate total={total}")
+    check("B2 fully progress-invoiced estimate is converted with nothing remaining",
+          summ.get("status") == "converted" and near(summ.get("remaining_amount", -1), 0), str(summ.get("status")))
+    check("B2 A/R moved by exactly the estimate total", near(a6_ar() - ar0, total), f"delta={a6_ar() - ar0}")
+    if ok:
+        a6_call("DELETE", f"/sale-invoices/{r2['invoice_id']}")
+        summ = call("GET", f"/ob/estimates/{est}/summary", auth=auth)
+        line1 = next((x for x in summ.get("lines", []) if x["index"] == 1), {})
+        check("B2 deleting a progress invoice reopens the estimate line", summ.get("status") != "converted"
+              and near(line1.get("remaining", -1), 600), f"{summ.get('status')} {line1}")
+
+    # Customer e-acceptance through the public link (no auth).
+    est = b2_estimate(f"E-ACC-{tag}")
+    link = call("POST", f"/ob/estimates/{est}/acceptance-link", {}, auth)
+    pub = urllib.request.Request(API + f"/ob/public/estimates/{link['token']}/accept", method="POST",
+                                 headers={"content-type": "application/json"},
+                                 data=json.dumps({"name": "Jordan Client"}).encode())
+    with urllib.request.urlopen(pub, timeout=60) as r:
+        acc = json.loads(r.read().decode())
+    summ = call("GET", f"/ob/estimates/{est}/summary", auth=auth)
+    check("B2 public link accept records accepted by and status", acc.get("status") == "accepted"
+          and summ.get("accepted_by") == "Jordan Client" and summ.get("responded_via") == "link", str(summ)[:160])
+
+    tb4 = call("GET", "/reports/trial-balance-sheet" + q, auth=auth)["data"]["total"]
+    check("B2 trial balance still balances", near(tb4["debit"], tb4["credit"]),
+          f"debit={tb4['debit']} credit={tb4['credit']}")
+
+
+b2_checks()
+# --- end B2 ---
 
 
 # ---- C1 bank feed & reconcile (Team Banking) ----
