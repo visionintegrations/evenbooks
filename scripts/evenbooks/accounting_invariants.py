@@ -591,12 +591,14 @@ def a2_checks():
                                            {"categoryId": events["category_id"], "optionId": north["id"]}]}]})
 
     call("POST", "/sale-receipts", {"customerId": cust_id, "receiptDate": d, "depositAccountId": bank["id"],
-                                    "closed": True, "entries": [a2_line(70, retail, north)]}, auth)
-    call("POST", "/credit-notes", {"customerId": cust_id, "creditNoteDate": d, "open": True,
+                                    "receiptNumber": "A2-SR-1", "closed": True,
+                                    "entries": [a2_line(70, retail, north)]}, auth)
+    call("POST", "/credit-notes", {"customerId": cust_id, "creditNoteDate": d, "creditNoteNumber": "A2-CN-1", "open": True,
                                    "entries": [a2_line(20, events, north)]}, auth)
-    call("POST", "/bills", {"vendorId": vend_id, "billDate": d, "dueDate": d, "open": True,
+    call("POST", "/bills", {"vendorId": vend_id, "billDate": d, "dueDate": d, "billNumber": "A2-B-1", "open": True,
                             "entries": [a2_line(100, events, south)]}, auth)
-    call("POST", "/vendor-credits", {"vendorId": vend_id, "vendorCreditDate": d, "open": True,
+    call("POST", "/vendor-credits", {"vendorId": vend_id, "vendorCreditDate": d, "vendorCreditNumber": "A2-VC-1",
+                                     "open": True,
                                      "entries": [a2_line(10, events, south)]}, auth)
     call("POST", "/expenses", {"paymentDate": d, "paymentAccountId": bank["id"], "publish": True,
                                "categories": [{"index": 1, "expenseAccountId": acct("Rent"), "amount": 50,

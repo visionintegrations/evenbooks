@@ -81,16 +81,14 @@ export class LedgerEntriesStorageService {
       .query(trx)
       .insertAndFetch(transaction);
 
-    if (entry.trackingCategories?.length) {
-      await this.accountTransactionTrackingCategoryModel()
-        .query(trx)
-        .insert(
-          entry.trackingCategories.map(({ categoryId, optionId }) => ({
-            accountTransactionId: insertedTransaction.id,
-            categoryId,
-            optionId,
-          })),
-        );
+    // Evenbooks A2: one row per insert; Objection array inserts are
+    // PostgreSQL-only, so a class + location pair failed on MySQL.
+    for (const { categoryId, optionId } of entry.trackingCategories ?? []) {
+      await this.accountTransactionTrackingCategoryModel().query(trx).insert({
+        accountTransactionId: insertedTransaction.id,
+        categoryId,
+        optionId,
+      });
     }
   };
 
