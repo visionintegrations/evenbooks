@@ -286,6 +286,11 @@ export class ItemsEntriesService {
         return;
       }
       const account = accountsById[accountId];
+      // Evenbooks M1: QuickBooks-converted open invoices/bills post their open balance to
+      // Opening Balance Equity, which QuickBooks allows on a line.
+      if (account?.slug === 'opening-balance-equity') {
+        return;
+      }
 
       if (!account) {
         throw new ServiceError(

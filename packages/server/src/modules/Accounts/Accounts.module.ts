@@ -48,6 +48,7 @@ const models = [RegisterTenancyModel(BankAccount)];
     ValidateBulkDeleteAccountsService,
   ],
   exports: [
+    AccountsApplication,
     AccountRepository,
     CreateAccountService,
     AccountsSettingsService,
