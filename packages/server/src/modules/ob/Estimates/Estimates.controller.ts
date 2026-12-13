@@ -14,7 +14,10 @@ import {
 } from '@nestjs/common';
 import { ApiOperation, ApiParam, ApiTags } from '@nestjs/swagger';
 import { ApiCommonHeaders } from '@/common/decorators/ApiCommonHeaders';
-import { RequirePermission } from '@/modules/Roles/RequirePermission.decorator';
+import {
+  RequirePermission,
+  RequirePermissions,
+} from '@/modules/Roles/RequirePermission.decorator';
 import { PermissionGuard } from '@/modules/Roles/Permission.guard';
 import { AuthorizationGuard } from '@/modules/Roles/Authorization.guard';
 import { AbilitySubject } from '@/modules/Roles/Roles.types';
@@ -92,7 +95,11 @@ export class ObEstimatesController {
   }
 
   @Post(':id/progress-invoices')
-  @RequirePermission(SaleInvoiceAction.Create, AbilitySubject.SaleInvoice)
+  // Reads the estimate and returns its summary, so it also needs estimate View.
+  @RequirePermissions(
+    { ability: SaleInvoiceAction.Create, subject: AbilitySubject.SaleInvoice },
+    { ability: SaleEstimateAction.View, subject: AbilitySubject.SaleEstimate },
+  )
   @ApiOperation({
     summary:
       'Create an invoice for a percentage, per-line amounts or the remainder of an estimate.',
