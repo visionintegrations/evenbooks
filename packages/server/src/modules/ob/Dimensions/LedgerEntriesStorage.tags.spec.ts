@@ -44,3 +44,35 @@ describe('LedgerEntriesStorageService tracking tags (A2)', () => {
     ]);
   });
 });
+
+describe('LedgerEntriesStorageService errors (A2)', () => {
+  it('rejects when a tag insert fails, so the transaction aborts', async () => {
+    const txnModel = () => ({
+      query: () => ({ insertAndFetch: async (t: any) => ({ ...t, id: 5 }) }),
+    });
+    const tagModel = () => ({
+      query: () => ({
+        insert: async () => {
+          throw new Error('fk violation');
+        },
+      }),
+    });
+    const service = new LedgerEntriesStorageService(
+      txnModel as any,
+      tagModel as any,
+    );
+    await expect(
+      service.saveEntries(
+        new Ledger([
+          {
+            credit: 1,
+            debit: 0,
+            accountId: 1,
+            index: 1,
+            trackingCategories: [{ categoryId: 1, optionId: 1 }],
+          } as any,
+        ]),
+      ),
+    ).rejects.toThrow('fk violation');
+  });
+});
