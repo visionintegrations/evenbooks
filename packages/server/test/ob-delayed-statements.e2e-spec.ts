@@ -1,6 +1,7 @@
 import request = require('supertest');
 import { faker } from '@faker-js/faker';
 import { app, AuthorizationHeader, orgainzationId } from './init-app-test';
+import { ChromiumlyTenancy } from '@/modules/ChromiumlyTenancy/ChromiumlyTenancy.service';
 
 /**
  * Evenbooks B3: delayed charges/credits pulled onto invoices, and customer statements.
@@ -174,5 +175,25 @@ describe('Evenbooks B3 delayed charges and statements (e2e)', () => {
     expect(saved.body.statements[0].ending_balance).toBeCloseTo(balance, 3);
     const list = await api().get(`/ob/statements?customerId=${customerId}`);
     expect(list.body.statements.length).toBeGreaterThan(0);
+  });
+
+  it('renders the statement PDF through the financial-sheet template', async () => {
+    const convert = jest
+      .spyOn(ChromiumlyTenancy.prototype, 'convertHtmlContent')
+      .mockResolvedValue(Buffer.from('%PDF-1.4'));
+    try {
+      const res = await api().get(
+        `/ob/customers/${customerId}/statement/pdf?statementType=balance_forward&startDate=${today.slice(0, 8)}01&endDate=${today}`,
+      );
+      expect(res.status).toBe(200);
+      expect(res.headers['content-type']).toContain('application/pdf');
+      expect(convert).toHaveBeenCalledTimes(1);
+      const html = convert.mock.calls[0][0] as string;
+      expect(html).toContain('Balance forward');
+      expect(html).toContain('Amount due');
+      expect(html).toContain('Aging');
+    } finally {
+      convert.mockRestore();
+    }
   });
 });

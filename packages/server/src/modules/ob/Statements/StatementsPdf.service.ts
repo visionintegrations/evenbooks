@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable } from '@nestjs/common';
+import { ServiceError } from '@/modules/Items/ServiceError';
 import { renderFinancialSheetTemplateHtml } from '@bigcapital/pdf-templates';
 import { ChromiumlyTenancy } from '@/modules/ChromiumlyTenancy/ChromiumlyTenancy.service';
 import { TenancyContext } from '@/modules/Tenancy/TenancyContext.service';
@@ -164,8 +165,23 @@ export class StatementsPdfService {
       sheetDate: `${range} (${st.currencyCode})`,
       table: StatementsPdfService.table(st),
     });
-    return this.chromiumly.convertHtmlContent(html, {
-      margins: { top: 0, bottom: 0, left: 0, right: 0 },
-    });
+    let buffer: Buffer | undefined;
+    try {
+      buffer = await this.chromiumly.convertHtmlContent(html, {
+        margins: { top: 0, bottom: 0, left: 0, right: 0 },
+      });
+    } catch {
+      buffer = undefined;
+    }
+    // The converter resolves to nothing when Gotenberg is unreachable.
+    if (!buffer || !buffer.length) {
+      throw new ServiceError(
+        'PDF_RENDER_FAILED',
+        'The PDF service is unavailable. Try again later.',
+        undefined,
+        HttpStatus.SERVICE_UNAVAILABLE,
+      );
+    }
+    return buffer;
   }
 }
