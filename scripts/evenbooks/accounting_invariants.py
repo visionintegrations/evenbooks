@@ -613,6 +613,10 @@ def a2_checks():
     north_pl = a2_pl(f"&location_ids[]={north['id']}")
     check("A2 P&L filtered by location North = invoice + receipt - credit note", near(north_pl["INCOME"], 550),
           str(north_pl))
+    a4_expect_error("A2 unknown class id is rejected, not ignored", "TRACKING_OPTION_NOT_FOUND", "GET",
+                    "/reports/profit-loss-sheet" + q + "&class_ids[]=999999")
+    a4_expect_error("A2 known + unknown ids are rejected, not reduced", "TRACKING_OPTION_NOT_FOUND", "GET",
+                    "/reports/profit-loss-sheet" + q + f"&class_ids[]={events['id']}&class_ids[]=999999")
     both = a2_pl(f"&class_ids[]={events['id']}&location_ids[]={south['id']}")
     check("A2 class AND location filter", near(both["NET_INCOME"], -140), str(both))
 

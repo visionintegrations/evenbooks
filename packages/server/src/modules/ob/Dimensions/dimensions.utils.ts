@@ -117,7 +117,33 @@ export interface ReportDimensionFilter {
   optionIds: number[];
   /** Categories that must NOT be assigned ("Not specified"). */
   unassignedCategoryIds: number[];
+  /**
+   * Distinct categories of `optionIds`, resolved in JS from the options
+   * table (bound as a constant). Unset until resolved.
+   */
+  categoryCount?: number;
+  /** Ids in `optionIds` that are not tracking options. */
+  unknownOptionIds?: number[];
 }
+
+/**
+ * Resolves the option -> category mapping of a filter from the options that
+ * exist (`{ id, categoryId }` rows). Unknown ids are reported, never ignored.
+ */
+export const resolveDimensionFilter = (
+  filter: ReportDimensionFilter,
+  options: Array<{ id: number; categoryId: number }>,
+): ReportDimensionFilter => {
+  const byId = new Map(
+    options.map((o) => [Number(o.id), Number(o.categoryId)]),
+  );
+  const unknownOptionIds = filter.optionIds.filter((id) => !byId.has(id));
+  const categoryCount = new Set(
+    filter.optionIds.filter((id) => byId.has(id)).map((id) => byId.get(id)),
+  ).size;
+
+  return { ...filter, categoryCount, unknownOptionIds };
+};
 
 const toIdList = (value: unknown): number[] => {
   if (value === undefined || value === null || value === '') return [];
@@ -190,12 +216,14 @@ export const ledgerRowDimensionCondition = (
   const parts: string[] = [];
   const bindings: Binding[] = [];
 
-  if (filter.optionIds.length > 0) {
+  if (filter.optionIds.length > 0 && filter.unknownOptionIds?.length) {
+    // An unknown option id matches nothing (never "no filter").
+    parts.push('1 = 0');
+  } else if (filter.optionIds.length > 0) {
     const marks = filter.optionIds.map(() => '?').join(', ');
 
     parts.push(
-      `(SELECT COUNT(DISTINCT ??) FROM ?? AS ?? WHERE ?? = ?? AND ?? IN (${marks}))` +
-        ` = (SELECT COUNT(DISTINCT ??) FROM ?? AS ?? WHERE ?? IN (${marks}))`,
+      `(SELECT COUNT(DISTINCT ??) FROM ?? AS ?? WHERE ?? = ?? AND ?? IN (${marks}))`,
     );
     bindings.push(
       'dimT.categoryId',
@@ -205,12 +233,29 @@ export const ledgerRowDimensionCondition = (
       rowIdColumn,
       'dimT.optionId',
       ...filter.optionIds,
-      'dimO.categoryId',
-      'trackingCategoryOptions',
-      'dimO',
-      'dimO.id',
-      ...filter.optionIds,
     );
+    if (filter.categoryCount !== undefined) {
+      parts[parts.length - 1] += ' = ?';
+      bindings.push(filter.categoryCount);
+    } else {
+      // Unresolved fallback: the category count comes from SQL, and every
+      // id must exist or nothing matches.
+      parts[parts.length - 1] +=
+        ` = (SELECT COUNT(DISTINCT ??) FROM ?? AS ?? WHERE ?? IN (${marks}))` +
+        ` AND (SELECT COUNT(*) FROM ?? AS ?? WHERE ?? IN (${marks})) = ?`;
+      bindings.push(
+        'dimO.categoryId',
+        'trackingCategoryOptions',
+        'dimO',
+        'dimO.id',
+        ...filter.optionIds,
+        'trackingCategoryOptions',
+        'dimE',
+        'dimE.id',
+        ...filter.optionIds,
+        filter.optionIds.length,
+      );
+    }
   }
   filter.unassignedCategoryIds.forEach((categoryId) => {
     parts.push('NOT EXISTS (SELECT 1 FROM ?? AS ?? WHERE ?? = ?? AND ?? = ?)');

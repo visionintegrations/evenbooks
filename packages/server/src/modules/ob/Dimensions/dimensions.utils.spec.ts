@@ -9,6 +9,7 @@ import {
   lineTrackingCategories,
   mergeDimensionColumns,
   parseReportDimensionFilter,
+  resolveDimensionFilter,
 } from './dimensions.utils';
 
 // Same identifier mapping as the tenant knex (camelCase -> UPPER_SNAKE).
@@ -171,6 +172,82 @@ describe('ledger and document SQL conditions', () => {
     );
     expect(rendered).toContain(
       '`DIM_T`.`ACCOUNT_TRANSACTION_ID` = `DIM_AT`.`ID`',
+    );
+  });
+});
+
+describe('unknown option ids never widen the report', () => {
+  const render = (filter: any) => {
+    const { sql, bindings } = ledgerRowDimensionCondition(
+      filter,
+      'accounts_transactions.id',
+    );
+    return db
+      .select('*')
+      .from('accountsTransactions')
+      .whereRaw(sql, bindings)
+      .toString();
+  };
+
+  it('resolves the option -> category mapping and reports unknown ids', () => {
+    const options = [
+      { id: 3, categoryId: CLASS },
+      { id: 4, categoryId: CLASS },
+      { id: 7, categoryId: LOCATION },
+    ];
+    expect(
+      resolveDimensionFilter(
+        { optionIds: [3, 4, 7], unassignedCategoryIds: [] },
+        options,
+      ),
+    ).toEqual({
+      optionIds: [3, 4, 7],
+      unassignedCategoryIds: [],
+      categoryCount: 2,
+      unknownOptionIds: [],
+    });
+    expect(
+      resolveDimensionFilter(
+        { optionIds: [3, 999], unassignedCategoryIds: [] },
+        options,
+      ).unknownOptionIds,
+    ).toEqual([999]);
+  });
+
+  it('a resolved filter with an unknown id matches nothing (1 = 0)', () => {
+    const sql = render({
+      optionIds: [999],
+      unassignedCategoryIds: [],
+      categoryCount: 0,
+      unknownOptionIds: [999],
+    });
+    expect(sql).toContain('1 = 0');
+    expect(sql).not.toContain('DIM_T');
+    // a mix of known and unknown ids is not silently reduced to the known one
+    expect(
+      render({
+        optionIds: [3, 999],
+        unassignedCategoryIds: [],
+        categoryCount: 1,
+        unknownOptionIds: [999],
+      }),
+    ).toContain('1 = 0');
+  });
+
+  it('binds the resolved category count as a constant', () => {
+    const sql = render({
+      optionIds: [3, 7],
+      unassignedCategoryIds: [],
+      categoryCount: 2,
+      unknownOptionIds: [],
+    });
+    expect(sql).toContain('`DIM_T`.`OPTION_ID` IN (3, 7)) = 2');
+    expect(sql).not.toContain('TRACKING_CATEGORY_OPTIONS');
+  });
+
+  it('the unresolved fallback requires every id to exist', () => {
+    expect(render({ optionIds: [999], unassignedCategoryIds: [] })).toContain(
+      'AND (SELECT COUNT(*) FROM `TRACKING_CATEGORY_OPTIONS` AS `DIM_E` WHERE `DIM_E`.`ID` IN (999)) = 1',
     );
   });
 });

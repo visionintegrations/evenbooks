@@ -1,8 +1,10 @@
 import { ClsServiceManager, CLS_REQ } from 'nestjs-cls';
 import type { Model } from 'objection';
 import { BaseQueryBuilder } from '@/models/Model';
+import { ServiceError } from '@/modules/Items/ServiceError';
 import {
   ReportDimensionFilter,
+  resolveDimensionFilter,
   documentDimensionCondition,
   isReportRequestUrl,
   ledgerRowDimensionCondition,
@@ -21,6 +23,14 @@ import {
  * filtered without editing each report. Only SELECT queries are touched.
  */
 export const OB_DIMENSION_FILTER_KEY = 'ob.dimensionFilter';
+const RESOLVED_KEY_PREFIX = 'ob.dimensionResolved:';
+
+export const DIMENSION_FILTER_ERRORS = {
+  TRACKING_OPTION_NOT_FOUND: 'TRACKING_OPTION_NOT_FOUND',
+} as const;
+
+const resolvedKey = (filter: ReportDimensionFilter) =>
+  RESOLVED_KEY_PREFIX + filter.optionIds.join(',');
 
 const getCls = () => {
   try {
@@ -32,20 +42,64 @@ const getCls = () => {
 };
 
 /** Resolves the dimension filter of the current request, if any. */
+const rawReportDimensionFilter = (
+  cls: ReturnType<typeof getCls>,
+): ReportDimensionFilter | null => {
+  if (!cls) return null;
+
+  const explicit = cls.get(OB_DIMENSION_FILTER_KEY);
+  if (explicit !== undefined) return explicit ?? null;
+
+  const req = cls.get(CLS_REQ);
+  const url: string | undefined = req?.originalUrl ?? req?.url;
+
+  if (req?.method !== 'GET' || !isReportRequestUrl(url)) return null;
+  return parseReportDimensionFilter(req?.query);
+};
+
+/**
+ * Resolves the dimension filter of the current request, if any, merged with
+ * its option -> category resolution once `ensureDimensionFilterResolved`
+ * has run for it.
+ */
 export const currentReportDimensionFilter =
   (): ReportDimensionFilter | null => {
     const cls = getCls();
-    if (!cls) return null;
+    const filter = rawReportDimensionFilter(cls);
+    if (!filter || filter.categoryCount !== undefined) return filter;
+    if (filter.optionIds.length === 0) return filter;
 
-    const explicit = cls.get(OB_DIMENSION_FILTER_KEY);
-    if (explicit !== undefined) return explicit ?? null;
-
-    const req = cls.get(CLS_REQ);
-    const url: string | undefined = req?.originalUrl ?? req?.url;
-
-    if (req?.method !== 'GET' || !isReportRequestUrl(url)) return null;
-    return parseReportDimensionFilter(req?.query);
+    return cls.get(resolvedKey(filter)) ?? filter;
   };
+
+/**
+ * Looks up the options of the current filter (once per request and id set)
+ * and rejects unknown ids with a 400 instead of silently widening the report.
+ * `lookup` returns `{ id, categoryId }` rows for the given ids.
+ */
+export const ensureDimensionFilterResolved = async (
+  lookup: (ids: number[]) => Promise<Array<{ id: number; categoryId: number }>>,
+): Promise<void> => {
+  const cls = getCls();
+  const filter = rawReportDimensionFilter(cls);
+  if (!filter || filter.optionIds.length === 0) return;
+  if (filter.categoryCount !== undefined) return;
+
+  const key = resolvedKey(filter);
+  let resolved: ReportDimensionFilter | undefined = cls.get(key);
+
+  if (!resolved) {
+    resolved = resolveDimensionFilter(filter, await lookup(filter.optionIds));
+    cls.set(key, resolved);
+  }
+  if (resolved.unknownOptionIds?.length) {
+    throw new ServiceError(
+      DIMENSION_FILTER_ERRORS.TRACKING_OPTION_NOT_FOUND,
+      'Unknown class, location or tracking option id.',
+      { optionIds: resolved.unknownOptionIds },
+    );
+  }
+};
 
 /**
  * Runs `fn` with an explicit dimension filter (null = no filter), restoring
@@ -76,18 +130,35 @@ type ConditionBuilder = (
 ) => { sql: string; bindings: Array<number | string> };
 
 /**
- * Registers the filter on a query builder. Runs on the knex builder at build
- * time, at most once per knex builder (clones copy build callbacks).
+ * Knex builders that already carry the condition. Module-wide, so a clone
+ * (which copies the build callbacks of the original) applies it once.
+ */
+const appliedKnexBuilders = new WeakSet<object>();
+
+const lookupOptions = (builder: any) => async (ids: number[]) =>
+  builder
+    .knex()('trackingCategoryOptions')
+    .select('id', 'categoryId')
+    .whereIn('id', ids);
+
+/**
+ * Registers the filter on a query builder: resolves the options before the
+ * query runs (async), then adds the condition on the knex builder at build
+ * time, at most once per knex builder.
  */
 const registerScope = (query: any, condition: ConditionBuilder) => {
-  const applied = new WeakSet<object>();
-
+  query.runBefore(async (result: unknown, builder: any) => {
+    if (builder.isFind()) {
+      await ensureDimensionFilterResolved(lookupOptions(builder));
+    }
+    return result;
+  });
   query.onBuildKnex((knexBuilder: any, builder: any) => {
-    if (!builder.isFind() || applied.has(knexBuilder)) return;
+    if (!builder.isFind() || appliedKnexBuilders.has(knexBuilder)) return;
     const filter = currentReportDimensionFilter();
     if (!filter) return;
 
-    applied.add(knexBuilder);
+    appliedKnexBuilders.add(knexBuilder);
     const { sql, bindings } = condition(filter, `${tableRef(builder)}.id`);
     knexBuilder.whereRaw(sql, bindings);
   });

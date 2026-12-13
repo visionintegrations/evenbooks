@@ -6,6 +6,7 @@ import {
   LedgerDimensionQueryBuilder,
   OB_DIMENSION_FILTER_KEY,
   documentDimensionQueryBuilder,
+  ensureDimensionFilterResolved,
   withReportDimensionFilter,
 } from './reportDimensionScope';
 
@@ -122,6 +123,49 @@ describe('report dimension scope', () => {
         expect(sql(BoundInvoice.query())).toContain(
           "`DIM_AT`.`REFERENCE_TYPE` = 'SaleInvoice' AND `DIM_AT`.`REFERENCE_ID` = `SALES_INVOICES`.`ID`",
         ),
+    );
+  });
+  it('resolves options once per request, binds the count, rejects unknown ids', async () => {
+    const req = {
+      method: 'GET',
+      originalUrl: '/api/reports/profit-loss-sheet',
+      query: { class_ids: ['3'], location_ids: ['7'] },
+    };
+    await cls.run(async () => {
+      cls.set(CLS_REQ, req);
+      const lookup = jest.fn(async () => [
+        { id: 3, categoryId: 1 },
+        { id: 7, categoryId: 2 },
+      ]);
+      await ensureDimensionFilterResolved(lookup);
+      await ensureDimensionFilterResolved(lookup);
+      expect(lookup).toHaveBeenCalledTimes(1);
+      const select = sql(BoundTxn.query());
+      expect(select).toContain('IN (3, 7)) = 2');
+      expect(select).not.toContain('DIM_O');
+    });
+    await cls.run(async () => {
+      cls.set(CLS_REQ, { ...req, query: { class_ids: ['999'] } });
+      await expect(
+        ensureDimensionFilterResolved(async () => []),
+      ).rejects.toMatchObject({ errorType: 'TRACKING_OPTION_NOT_FOUND' });
+      expect(sql(BoundTxn.query())).toContain('1 = 0');
+    });
+  });
+
+  it('applies the condition once on clones of clones', () => {
+    inRequest(
+      {
+        method: 'GET',
+        originalUrl: '/api/reports/x',
+        query: { classIds: ['3'] },
+      },
+      () => {
+        const q = BoundTxn.query().where('accountId', 1);
+        expect(
+          sql(q.clone().clone()).match(/DIM_T`\.`OPTION_ID` IN/g),
+        ).toHaveLength(1);
+      },
     );
   });
 });
