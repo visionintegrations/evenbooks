@@ -25,9 +25,9 @@ export interface ExternalIdKey {
   externalId: string;
 }
 
-/** What an upsert does with the engine: create (in `trx` when given) or edit an existing record. */
+/** What an upsert does with the engine: create (in its own transaction) or edit an existing record. */
 export interface UpsertOperations {
-  create: (trx?: Knex.Transaction) => Promise<number>;
+  create: () => Promise<number>;
   edit: (entityId: number) => Promise<unknown>;
 }
 
@@ -73,8 +73,18 @@ export function normaliseKey(input: {
   return { entityType, source, externalId };
 }
 
-const isDuplicateKeyError = (error: any) =>
-  error?.code === 'ER_DUP_ENTRY' || error?.errno === 1062;
+/** Retries after a lost race; the second pass normally finds the winner's link and edits. */
+export const UPSERT_MAX_RETRIES = 2;
+
+const isDeadlockError = (error: any) =>
+  error?.code === 'ER_LOCK_DEADLOCK' || error?.errno === 1213;
+
+export const isRetryableUpsertError = (error: any) =>
+  isDuplicateKeyError(error) || isDeadlockError(error);
+
+function isDuplicateKeyError(error: any): boolean {
+  return error?.code === 'ER_DUP_ENTRY' || error?.errno === 1062;
+}
 
 const takenError = (key: ExternalIdKey) =>
   new ServiceError(
@@ -268,45 +278,41 @@ export class ExternalIdsService {
    * connections before it opens its own transaction, so holding one here starved the
    * 7-connection tenant pool under parallel upserts. Instead: read the link; if it points to a
    * live record, edit it. Otherwise run the engine's create with a pending link in async
-   * context; the `onCreated` subscriber inserts it inside the engine's transaction. If a
-   * concurrent upsert linked the key first, the unique key fails the create (rolled back) and
-   * we retry once as an edit of the winner's record. With an Idempotency-Key the create runs
-   * in a savepoint of the idempotency transaction instead.
+   * context; the `onCreated` subscriber inserts it inside the engine's own transaction, so the
+   * engine's after-commit hooks (webhooks, ledger sink) see a normal top-level commit. If a
+   * concurrent upsert linked the key first (duplicate key) or the insert deadlocked, the
+   * engine rolls the create back and we re-resolve the link, which then edits the winner's
+   * record. Upserts never run inside an Idempotency-Key transaction (they are idempotent by
+   * external id); the routes ignore that header.
    */
   public async upsert(
     input: { entityType: unknown; source: unknown; externalId: unknown },
     ops: UpsertOperations,
-    trx?: Knex.Transaction,
   ): Promise<UpsertResult> {
     const key = normaliseKey(input);
 
     for (let attempt = 0; ; attempt++) {
-      const row = await this.db(trx)(TABLE).where(key).first();
+      const row = await this.db()(TABLE).where(key).first();
       const linkedId: number | null = row?.entityId ?? null;
       if (
         linkedId !== null &&
-        (await this.entityExists(key.entityType, linkedId, trx))
+        (await this.entityExists(key.entityType, linkedId))
       ) {
         await ops.edit(linkedId);
         return { ...key, id: linkedId, created: false };
       }
       // A link to a deleted record is stale: replace it.
-      if (row) await this.db(trx)(TABLE).where({ id: row.id }).delete();
+      if (row) await this.db()(TABLE).where({ id: row.id }).delete();
 
       const pending: PendingLink = { key, linked: false };
-      const savepoint = trx ? await trx.transaction() : undefined;
       try {
-        const id = await pendingLinkStore.run(pending, () =>
-          ops.create(savepoint),
-        );
-        if (!pending.linked) {
-          await this.linkPendingFallback(key, id, savepoint);
-        }
-        await savepoint?.commit();
+        const id = await pendingLinkStore.run(pending, () => ops.create());
+        if (!pending.linked) await this.linkPendingFallback(key, id);
         return { ...key, id, created: true };
       } catch (error) {
-        await savepoint?.rollback().catch(() => undefined);
-        if (attempt === 0 && isDuplicateKeyError(error)) continue;
+        if (attempt < UPSERT_MAX_RETRIES && isRetryableUpsertError(error)) {
+          continue;
+        }
         throw error;
       }
     }

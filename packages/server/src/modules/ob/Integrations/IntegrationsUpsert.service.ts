@@ -1,5 +1,4 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import { Knex } from 'knex';
 import { ClassConstructor, plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { CustomersApplication } from '@/modules/Customers/CustomersApplication.service';
@@ -31,11 +30,15 @@ export async function toEditDto<T extends object>(
   cls: ClassConstructor<T>,
   createDto: object,
 ): Promise<T> {
-  const dto = plainToInstance(cls, JSON.parse(JSON.stringify(createDto)));
+  const dto = plainToInstance(cls, clonePlain(createDto));
   const errors = await validate(dto, { whitelist: true });
   if (errors.length > 0) throw new BadRequestException(errors);
   return dto;
 }
+
+/** A plain deep copy of a validated DTO. */
+export const clonePlain = (dto: object): object =>
+  JSON.parse(JSON.stringify(dto));
 
 const idOf = (record: number | { id: number }) =>
   typeof record === 'number' ? record : record.id;
@@ -55,91 +58,89 @@ export class IntegrationsUpsertService {
   upsertCustomer(
     key: ExternalIdKeyQueryDto,
     dto: CreateCustomerDto,
-    trx?: Knex.Transaction,
   ): Promise<UpsertResult> {
+    // The edit after a lost race must see the request as sent, not what create left behind.
+    const original = clonePlain(dto);
     return this.externalIds.upsert(
       { ...key, entityType: 'customer' },
       {
-        create: async (t) => idOf(await this.customers.createCustomer(dto, t)),
+        create: async () => idOf(await this.customers.createCustomer(dto)),
         edit: async (id) =>
           this.customers.editCustomer(
             id,
-            await toEditDto(EditCustomerDto, dto),
+            await toEditDto(EditCustomerDto, original),
           ),
       },
-      trx,
     );
   }
 
   upsertVendor(
     key: ExternalIdKeyQueryDto,
     dto: CreateVendorDto,
-    trx?: Knex.Transaction,
   ): Promise<UpsertResult> {
+    // The edit after a lost race must see the request as sent, not what create left behind.
+    const original = clonePlain(dto);
     return this.externalIds.upsert(
       { ...key, entityType: 'vendor' },
       {
-        create: async (t) => idOf(await this.vendors.createVendor(dto, t)),
+        create: async () => idOf(await this.vendors.createVendor(dto)),
         edit: async (id) =>
-          this.vendors.editVendor(id, await toEditDto(EditVendorDto, dto)),
+          this.vendors.editVendor(id, await toEditDto(EditVendorDto, original)),
       },
-      trx,
     );
   }
 
   upsertItem(
     key: ExternalIdKeyQueryDto,
     dto: CreateItemDto,
-    trx?: Knex.Transaction,
   ): Promise<UpsertResult> {
+    // The edit after a lost race must see the request as sent, not what create left behind.
+    const original = clonePlain(dto);
     return this.externalIds.upsert(
       { ...key, entityType: 'item' },
       {
-        create: async (t) => idOf(await this.items.createItem(dto, t)),
+        create: async () => idOf(await this.items.createItem(dto)),
         edit: async (id) =>
-          this.items.editItem(id, await toEditDto(EditItemDto, dto)),
+          this.items.editItem(id, await toEditDto(EditItemDto, original)),
       },
-      trx,
     );
   }
 
   upsertInvoice(
     key: ExternalIdKeyQueryDto,
     dto: CreateSaleInvoiceDto,
-    trx?: Knex.Transaction,
   ): Promise<UpsertResult> {
+    // The edit after a lost race must see the request as sent, not what create left behind.
+    const original = clonePlain(dto);
     return this.externalIds.upsert(
       { ...key, entityType: 'invoice' },
       {
-        create: async (t) =>
-          idOf(await this.invoices.createSaleInvoice(dto, t)),
+        create: async () => idOf(await this.invoices.createSaleInvoice(dto)),
         edit: async (id) =>
           this.invoices.editSaleInvoice(
             id,
-            await toEditDto(EditSaleInvoiceDto, dto),
+            await toEditDto(EditSaleInvoiceDto, original),
           ),
       },
-      trx,
     );
   }
 
   upsertEstimate(
     key: ExternalIdKeyQueryDto,
     dto: CreateSaleEstimateDto,
-    trx?: Knex.Transaction,
   ): Promise<UpsertResult> {
+    // The edit after a lost race must see the request as sent, not what create left behind.
+    const original = clonePlain(dto);
     return this.externalIds.upsert(
       { ...key, entityType: 'estimate' },
       {
-        create: async (t) =>
-          idOf(await this.estimates.createSaleEstimate(dto, t)),
+        create: async () => idOf(await this.estimates.createSaleEstimate(dto)),
         edit: async (id) =>
           this.estimates.editSaleEstimate(
             id,
-            await toEditDto(EditSaleEstimateDto, dto),
+            await toEditDto(EditSaleEstimateDto, original),
           ),
       },
-      trx,
     );
   }
 }

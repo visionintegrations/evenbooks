@@ -14,16 +14,11 @@ import {
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Ability } from '@casl/ability';
 import type { Request } from 'express';
-import type { Knex } from 'knex';
 import { ApiCommonHeaders } from '@/common/decorators/ApiCommonHeaders';
 import { AuthorizationGuard } from '@/modules/Roles/Authorization.guard';
 import { PermissionGuard } from '@/modules/Roles/Permission.guard';
 import { RequirePermissions } from '@/modules/Roles/RequirePermission.decorator';
 import { AbilitySubject } from '@/modules/Roles/Roles.types';
-import {
-  Idempotent,
-  IdempotencyTransaction,
-} from '@/modules/Idempotency/Idempotency.decorator';
 import { CreateCustomerDto } from '@/modules/Customers/dtos/CreateCustomer.dto';
 import { CreateVendorDto } from '@/modules/Vendors/dtos/CreateVendor.dto';
 import { CreateItemDto } from '@/modules/Items/dtos/Item.dto';
@@ -38,6 +33,9 @@ import {
   LookupExternalIdQueryDto,
   SetExternalIdDto,
 } from './dtos/ExternalIds.dto';
+
+const UPSERT_DESCRIPTION =
+  'Idempotent by (source, external_id): repeating the call edits the same record. The Idempotency-Key header is ignored on upsert routes.';
 
 type AbilityRequest = Request & { ability?: Ability };
 
@@ -109,72 +107,64 @@ export class IntegrationsController {
   }
 
   @Put('customers/upsert')
-  @Idempotent()
   @createAndEdit(AbilitySubject.Customer)
   @ApiOperation({
     summary: 'Create or update the customer linked to an external id.',
+    description: UPSERT_DESCRIPTION,
   })
   upsertCustomer(
     @Query() key: ExternalIdKeyQueryDto,
     @Body() dto: CreateCustomerDto,
-    @IdempotencyTransaction() trx?: Knex.Transaction,
   ) {
-    return this.upserts.upsertCustomer(key, dto, trx);
+    return this.upserts.upsertCustomer(key, dto);
   }
 
   @Put('vendors/upsert')
-  @Idempotent()
   @createAndEdit(AbilitySubject.Vendor)
   @ApiOperation({
     summary: 'Create or update the vendor linked to an external id.',
+    description: UPSERT_DESCRIPTION,
   })
   upsertVendor(
     @Query() key: ExternalIdKeyQueryDto,
     @Body() dto: CreateVendorDto,
-    @IdempotencyTransaction() trx?: Knex.Transaction,
   ) {
-    return this.upserts.upsertVendor(key, dto, trx);
+    return this.upserts.upsertVendor(key, dto);
   }
 
   @Put('items/upsert')
-  @Idempotent()
   @createAndEdit(AbilitySubject.Item)
   @ApiOperation({
     summary: 'Create or update the item linked to an external id.',
+    description: UPSERT_DESCRIPTION,
   })
-  upsertItem(
-    @Query() key: ExternalIdKeyQueryDto,
-    @Body() dto: CreateItemDto,
-    @IdempotencyTransaction() trx?: Knex.Transaction,
-  ) {
-    return this.upserts.upsertItem(key, dto, trx);
+  upsertItem(@Query() key: ExternalIdKeyQueryDto, @Body() dto: CreateItemDto) {
+    return this.upserts.upsertItem(key, dto);
   }
 
   @Put('invoices/upsert')
-  @Idempotent()
   @createAndEdit(AbilitySubject.SaleInvoice)
   @ApiOperation({
     summary: 'Create or update the invoice linked to an external id.',
+    description: UPSERT_DESCRIPTION,
   })
   upsertInvoice(
     @Query() key: ExternalIdKeyQueryDto,
     @Body() dto: CreateSaleInvoiceDto,
-    @IdempotencyTransaction() trx?: Knex.Transaction,
   ) {
-    return this.upserts.upsertInvoice(key, dto, trx);
+    return this.upserts.upsertInvoice(key, dto);
   }
 
   @Put('estimates/upsert')
-  @Idempotent()
   @createAndEdit(AbilitySubject.SaleEstimate)
   @ApiOperation({
     summary: 'Create or update the estimate linked to an external id.',
+    description: UPSERT_DESCRIPTION,
   })
   upsertEstimate(
     @Query() key: ExternalIdKeyQueryDto,
     @Body() dto: CreateSaleEstimateDto,
-    @IdempotencyTransaction() trx?: Knex.Transaction,
   ) {
-    return this.upserts.upsertEstimate(key, dto, trx);
+    return this.upserts.upsertEstimate(key, dto);
   }
 }

@@ -1,5 +1,8 @@
 import { ExternalIdsService, normaliseKey } from './ExternalIds.service';
-import { toEditDto } from './IntegrationsUpsert.service';
+import {
+  IntegrationsUpsertService,
+  toEditDto,
+} from './IntegrationsUpsert.service';
 import { EditCustomerDto } from '@/modules/Customers/dtos/EditCustomer.dto';
 
 /**
@@ -134,16 +137,12 @@ describe('ExternalIdsService.upsert', () => {
       .mockImplementation(async (_t, id) => existing.has(id));
     let nextId = 100;
     const ops = {
-      create: jest.fn(async (trx?: any) => {
+      create: jest.fn(async () => {
         const restore = db.withSnapshot();
         try {
           const id = nextId++;
           beforeLink?.();
-          await service.linkPendingCreate(
-            key.entityType as any,
-            id,
-            trx || db.knex,
-          );
+          await service.linkPendingCreate(key.entityType as any, id, db.knex);
           existing.add(id);
           return id;
         } catch (e) {
@@ -153,7 +152,7 @@ describe('ExternalIdsService.upsert', () => {
       }),
       edit: jest.fn(async () => undefined),
     };
-    return { rows: db.rows, service, ops, knex: db.knex };
+    return { rows: db.rows, service, ops };
   }
 
   it('creates on first call and edits the same record on the second', async () => {
@@ -209,8 +208,8 @@ describe('ExternalIdsService.upsert', () => {
   it('ignores creates of another type in the same context', async () => {
     const { rows, service } = setup(new Set());
     await service.upsert(key, {
-      create: async (trx?: any) => {
-        await service.linkPendingCreate('invoice', 9, trx);
+      create: async () => {
+        await service.linkPendingCreate('invoice', 9);
         return 10;
       },
       edit: async () => undefined,
@@ -248,14 +247,28 @@ describe('ExternalIdsService.upsert', () => {
     expect(existing.has(100)).toBe(false);
   });
 
-  it('with an idempotency transaction the create runs in a savepoint', async () => {
-    const { rows, service, ops, knex } = setup(new Set());
-    const outer = await knex.transaction();
-    ops.create.mockRejectedValueOnce(new Error('boom'));
-    await expect(service.upsert(key, ops, outer)).rejects.toThrow('boom');
-    const res = await service.upsert(key, ops, outer);
-    expect(res.created).toBe(true);
-    expect(rows).toHaveLength(1);
+  it('retries a deadlocked create by re-resolving, then edits the winner', async () => {
+    const existing = new Set<number>();
+    const { rows, service, ops } = setup(existing);
+    ops.create.mockImplementationOnce(async () => {
+      existing.add(7);
+      rows.push({ id: 98, ...key, entityId: 7, otherTrx: true });
+      throw Object.assign(new Error('Deadlock found'), { errno: 1213 });
+    });
+    const result = await service.upsert(key, ops);
+    expect(result).toEqual({ ...key, id: 7, created: false });
+    expect(ops.edit).toHaveBeenCalledWith(7);
+  });
+
+  it('gives up after the retry budget', async () => {
+    const { service, ops } = setup(new Set());
+    const dup = () =>
+      Promise.reject(
+        Object.assign(new Error('Duplicate entry'), { code: 'ER_DUP_ENTRY' }),
+      );
+    ops.create.mockImplementation(dup);
+    await expect(service.upsert(key, ops)).rejects.toThrow('Duplicate entry');
+    expect(ops.create).toHaveBeenCalledTimes(3);
   });
 });
 
@@ -274,5 +287,39 @@ describe('toEditDto', () => {
     await expect(
       toEditDto(EditCustomerDto, { customerType: 'business' }),
     ).rejects.toThrow();
+  });
+});
+
+describe('IntegrationsUpsertService', () => {
+  it('edits a lost race with the request as sent, not the DTO create mutated', async () => {
+    const edits: any[] = [];
+    const externalIds: any = {
+      upsert: async (_key: any, ops: any) => {
+        await ops.create().catch(() => undefined);
+        await ops.edit(5);
+        return { id: 5, created: false };
+      },
+    };
+    const customers: any = {
+      createCustomer: async (dto: any) => {
+        dto.displayName = 'mutated by create';
+        throw new Error('lost race');
+      },
+      editCustomer: async (id: number, dto: any) =>
+        edits.push([id, dto.displayName]),
+    };
+    const service = new IntegrationsUpsertService(
+      externalIds,
+      customers,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+    );
+    await service.upsertCustomer({ source: 'shop', externalId: 'C-1' }, {
+      customerType: 'business',
+      displayName: 'Harbor Lights Catering',
+    } as any);
+    expect(edits).toEqual([[5, 'Harbor Lights Catering']]);
   });
 });
