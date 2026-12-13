@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { Knex } from 'knex';
 import { ServiceError } from '@/modules/Items/ServiceError';
@@ -80,7 +81,43 @@ const isDeadlockError = (error: any) =>
   error?.code === 'ER_LOCK_DEADLOCK' || error?.errno === 1213;
 
 export const isRetryableUpsertError = (error: any) =>
-  isDuplicateKeyError(error) || isDeadlockError(error);
+  isDuplicateKeyError(error) ||
+  isDeadlockError(error) ||
+  error?.code === CLAIM_LOST;
+
+/** An unfilled claim older than this belongs to a crashed request and can be taken over. */
+export const CLAIM_STALE_MS = 60_000;
+/** How long a request waits for another request's claim to be filled. */
+export const CLAIM_WAIT_MS = 10_000;
+const CLAIM_LOST = 'EXTERNAL_ID_CLAIM_LOST';
+
+interface PendingClaim {
+  claimId: number;
+  claimToken: string;
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+export const isStaleClaim = (row: {
+  entityId: number | null;
+  claimedAt?: Date | string | null;
+}) =>
+  row.entityId === null &&
+  (!row.claimedAt ||
+    new Date(row.claimedAt).getTime() < Date.now() - CLAIM_STALE_MS);
+
+const claimLostError = () =>
+  Object.assign(new Error('The external id claim was taken over.'), {
+    code: CLAIM_LOST,
+  });
+
+const pendingError = (key: ExternalIdKey) =>
+  new ServiceError(
+    'EXTERNAL_ID_PENDING',
+    `Another request is still creating the ${key.entityType} for ${key.source} id ${key.externalId}. Retry shortly.`,
+    { ...key, retryable: true },
+    HttpStatus.CONFLICT,
+  );
 
 function isDuplicateKeyError(error: any): boolean {
   return error?.code === 'ER_DUP_ENTRY' || error?.errno === 1062;
@@ -160,8 +197,11 @@ export class ExternalIdsService {
             .forUpdate()
             .first();
           if (holder && holder.entityId === entityId) return holder;
+          if (holder && holder.entityId === null && !isStaleClaim(holder)) {
+            throw pendingError(key);
+          }
           if (holder) {
-            // A link to a deleted record is stale and can be reassigned.
+            // A link to a deleted record (or a stale claim) can be reassigned.
             if (await this.entityExists(key.entityType, holder.entityId, trx)) {
               throw takenError(key);
             }
@@ -209,7 +249,11 @@ export class ExternalIdsService {
     externalId: unknown;
   }): Promise<ObExternalId> {
     const key = normaliseKey(input);
-    const row = await this.externalIdModel().query().where(key).first();
+    const row = await this.externalIdModel()
+      .query()
+      .where(key)
+      .whereNotNull('entityId')
+      .first();
     if (!row || !(await this.entityExists(key.entityType, row.entityId))) {
       throw new ServiceError(
         'EXTERNAL_ID_NOT_FOUND',
@@ -223,7 +267,7 @@ export class ExternalIdsService {
 
   public async getById(id: number): Promise<ObExternalId> {
     const row = await this.externalIdModel().query().findById(id);
-    if (!row) {
+    if (!row || row.entityId === null) {
       throw new ServiceError(
         'EXTERNAL_ID_NOT_FOUND',
         'External id not found.',
@@ -248,9 +292,9 @@ export class ExternalIdsService {
   }
 
   /**
-   * Inserts the pending link inside the engine's create transaction. Called by
-   * ExternalIdsSubscriber from the `onCreated` event of the upserted type, so a duplicate link
-   * (a concurrent upsert won) fails the engine's own transaction and the record is never committed.
+   * Fills the upsert's claim with the new record's id inside the engine's create transaction.
+   * Called by ExternalIdsSubscriber from the `onCreated` event of the upserted type. If the claim
+   * is gone (taken over as stale, or deleted), the create is rolled back with a retryable error.
    */
   public async linkPendingCreate(
     entityType: ObEntityType,
@@ -261,29 +305,104 @@ export class ExternalIdsService {
     if (!pending || pending.linked || pending.key.entityType !== entityType) {
       return;
     }
-    const now = new Date();
-    await this.db(trx)(TABLE).insert({
-      ...pending.key,
-      entityId,
-      createdAt: now,
-      updatedAt: now,
-    });
+    await this.fillClaim(pending, entityId, trx);
+  }
+
+  private async fillClaim(
+    pending: PendingLink,
+    entityId: number,
+    trx?: Knex.Transaction,
+  ): Promise<void> {
+    const updated = await this.db(trx)(TABLE)
+      .where({ id: pending.claimId, claimToken: pending.claimToken })
+      .whereNull('entityId')
+      .update({
+        entityId,
+        claimedAt: null,
+        claimToken: null,
+        updatedAt: new Date(),
+      });
+    if (!updated) throw claimLostError();
     pending.linked = true;
+  }
+
+  /**
+   * Inserts a claim row for the key in its own short, committed statement. Returns the claim, or
+   * null if the key already has a row (no lock is waited on: the unique index rejects at once).
+   */
+  private async insertClaim(key: ExternalIdKey): Promise<PendingClaim | null> {
+    const now = new Date();
+    const claimToken = randomUUID();
+    try {
+      const [id] = await this.db()(TABLE).insert({
+        ...key,
+        entityId: null,
+        claimedAt: now,
+        claimToken,
+        createdAt: now,
+        updatedAt: now,
+      });
+      return { claimId: Number(id), claimToken };
+    } catch (error) {
+      if (isDuplicateKeyError(error)) return null;
+      throw error;
+    }
+  }
+
+  /** Atomically takes over a stale claim (NULL entity id, older than the stale window). */
+  private async takeOverClaim(row: any): Promise<PendingClaim | null> {
+    const claimToken = randomUUID();
+    const updated = await this.db()(TABLE)
+      .where({ id: row.id, claimToken: row.claimToken })
+      .whereNull('entityId')
+      .where('claimedAt', '<', new Date(Date.now() - CLAIM_STALE_MS))
+      .update({ claimedAt: new Date(), claimToken, updatedAt: new Date() });
+    return updated ? { claimId: row.id, claimToken } : null;
+  }
+
+  /** Best-effort removal of our unfilled claim after a failed create. */
+  private async releaseClaim(claim: PendingClaim): Promise<void> {
+    try {
+      await this.db()(TABLE)
+        .where({ id: claim.claimId, claimToken: claim.claimToken })
+        .whereNull('entityId')
+        .delete();
+    } catch {
+      // A leftover claim goes stale and is taken over after CLAIM_STALE_MS.
+    }
+  }
+
+  /** Polls (no transaction) until the key's claim is filled, released or the wait runs out. */
+  private async waitForClaim(
+    key: ExternalIdKey,
+  ): Promise<'filled' | 'gone' | 'pending'> {
+    const deadline = Date.now() + CLAIM_WAIT_MS;
+    let delay = 50;
+    while (Date.now() < deadline) {
+      await sleep(Math.min(delay, Math.max(0, deadline - Date.now())));
+      delay = Math.min(delay * 2, 1000);
+      const row = await this.db()(TABLE).where(key).first();
+      if (!row) return 'gone';
+      if (row.entityId !== null) return 'filled';
+      if (isStaleClaim(row)) return 'gone';
+    }
+    return 'pending';
   }
 
   /**
    * Creates or edits the record linked to (type, source, external id).
    *
-   * No transaction is held around the engine call: the engine validates on pooled
-   * connections before it opens its own transaction, so holding one here starved the
-   * 7-connection tenant pool under parallel upserts. Instead: read the link; if it points to a
-   * live record, edit it. Otherwise run the engine's create with a pending link in async
-   * context; the `onCreated` subscriber inserts it inside the engine's own transaction, so the
-   * engine's after-commit hooks (webhooks, ledger sink) see a normal top-level commit. If a
-   * concurrent upsert linked the key first (duplicate key) or the insert deadlocked, the
-   * engine rolls the create back and we re-resolve the link, which then edits the winner's
-   * record. Upserts never run inside an Idempotency-Key transaction (they are idempotent by
-   * external id); the routes ignore that header.
+   * Claim-row protocol (no request ever waits on a row lock, and no transaction is held around
+   * the engine call, which validates on pooled connections before opening its own):
+   * 1. A row with a live record: edit it through the engine.
+   * 2. No row: insert a claim (entity id NULL) in its own committed statement. The winner runs
+   *    the engine's create; the `onCreated` subscriber fills the claim inside the engine's
+   *    transaction. A failed create releases the claim.
+   * 3. A fresh unfilled claim (another request is creating): poll briefly, then edit the
+   *    winner's record, or answer 409 EXTERNAL_ID_PENDING (retryable) if it is still unfilled.
+   * 4. A stale claim (crashed request) is taken over with a conditional UPDATE; a link to a
+   *    deleted record is replaced.
+   * Upserts never run inside an Idempotency-Key transaction; the routes ignore that header.
    */
   public async upsert(
     input: { entityType: unknown; source: unknown; externalId: unknown },
@@ -291,45 +410,49 @@ export class ExternalIdsService {
   ): Promise<UpsertResult> {
     const key = normaliseKey(input);
 
-    for (let attempt = 0; ; attempt++) {
+    for (let attempt = 0; attempt <= UPSERT_MAX_RETRIES + 2; attempt++) {
       const row = await this.db()(TABLE).where(key).first();
-      const linkedId: number | null = row?.entityId ?? null;
-      if (
-        linkedId !== null &&
-        (await this.entityExists(key.entityType, linkedId))
-      ) {
-        await ops.edit(linkedId);
-        return { ...key, id: linkedId, created: false };
-      }
-      // A link to a deleted record is stale: replace it.
-      if (row) await this.db()(TABLE).where({ id: row.id }).delete();
+      let claim: PendingClaim | null = null;
 
-      const pending: PendingLink = { key, linked: false };
+      if (row && row.entityId !== null) {
+        if (await this.entityExists(key.entityType, row.entityId)) {
+          await ops.edit(row.entityId);
+          return { ...key, id: row.entityId, created: false };
+        }
+        // Link to a deleted record: drop it (conditionally) and claim afresh.
+        await this.db()(TABLE)
+          .where({ id: row.id, entityId: row.entityId })
+          .delete();
+        continue;
+      }
+      if (row) {
+        if (isStaleClaim(row)) {
+          claim = await this.takeOverClaim(row);
+          if (!claim) continue;
+        } else {
+          const state = await this.waitForClaim(key);
+          if (state === 'pending') throw pendingError(key);
+          continue;
+        }
+      } else {
+        claim = await this.insertClaim(key);
+        if (!claim) continue;
+      }
+
+      const pending: PendingLink = { key, ...claim, linked: false };
       try {
         const id = await pendingLinkStore.run(pending, () => ops.create());
-        if (!pending.linked) await this.linkPendingFallback(key, id);
+        if (!pending.linked) await this.fillClaim(pending, id);
         return { ...key, id, created: true };
       } catch (error) {
-        if (attempt < UPSERT_MAX_RETRIES && isRetryableUpsertError(error)) {
+        if (isRetryableUpsertError(error) && attempt < UPSERT_MAX_RETRIES) {
           continue;
         }
         throw error;
+      } finally {
+        if (!pending.linked) await this.releaseClaim(claim);
       }
     }
-  }
-
-  /** Used only if the engine create did not emit the expected event. */
-  private async linkPendingFallback(
-    key: ExternalIdKey,
-    entityId: number,
-    trx?: Knex.Transaction,
-  ) {
-    const now = new Date();
-    await this.db(trx)(TABLE).insert({
-      ...key,
-      entityId,
-      createdAt: now,
-      updatedAt: now,
-    });
+    throw pendingError(key);
   }
 }

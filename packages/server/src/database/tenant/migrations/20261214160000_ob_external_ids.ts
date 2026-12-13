@@ -2,12 +2,16 @@ import type { Knex } from 'knex';
 
 /**
  * Evenbooks A6: stable external ids. Maps (entity type, source system, external id) to one record.
+ * The (type, entity, source) unique key tolerates many NULL entity ids (MySQL allows repeated NULLs).
  */
 export async function up(knex: Knex): Promise<void> {
   await knex.schema.createTable('ob_external_ids', (table) => {
     table.increments();
     table.string('entity_type', 40).notNullable();
-    table.integer('entity_id').unsigned().notNullable();
+    // NULL while an upsert's claim row is unfilled (see ExternalIdsService.upsert).
+    table.integer('entity_id').unsigned().nullable();
+    table.dateTime('claimed_at').nullable();
+    table.string('claim_token', 36).nullable();
     // Binary collation: external ids are case-sensitive (tenant DBs default to utf8_general_ci).
     table.string('source', 100).notNullable().collate('utf8_bin');
     table.string('external_id', 255).notNullable().collate('utf8_bin');

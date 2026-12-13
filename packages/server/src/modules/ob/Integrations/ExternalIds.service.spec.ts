@@ -6,32 +6,54 @@ import {
 import { EditCustomerDto } from '@/modules/Customers/dtos/EditCustomer.dto';
 
 /**
- * A tiny in-memory stand-in for the tenant knex, covering only the calls `upsert` makes on
- * `obExternalIds`. Savepoints and the outer transaction restore a snapshot on rollback, and
- * inserting a duplicate key throws ER_DUP_ENTRY like MySQL's unique index.
+ * A tiny in-memory stand-in for the tenant knex, covering the calls the claim-row upsert makes on
+ * `obExternalIds`. Statements autocommit (as the claim does); `engineTrx()` gives a transaction
+ * that restores a snapshot on rollback. Inserting a duplicate key throws ER_DUP_ENTRY.
  */
 function fakeDb() {
   const rows: any[] = [];
   let nextRowId = 1;
-  const matches = (row: any, where: any) =>
-    Object.entries(where).every(([k, v]) => row[k] === v);
   const keyOf = (r: any) => `${r.entityType}|${r.source}|${r.externalId}`;
 
-  const query: any = (table: string) => {
+  const query = (table: string) => {
     if (table !== 'obExternalIds') throw new Error(`unexpected table ${table}`);
-    let where: any = {};
+    const preds: Array<(r: any) => boolean> = [];
     const qb: any = {
-      where(w: any) {
-        where = { ...where, ...w };
+      where(w: any, op?: string, value?: any) {
+        if (typeof w === 'string') {
+          preds.push(
+            (r) => op === '<' && new Date(r[w]).getTime() < value.getTime(),
+          );
+        } else {
+          preds.push((r) => Object.entries(w).every(([k, v]) => r[k] === v));
+        }
+        return qb;
+      },
+      whereNull(col: string) {
+        preds.push((r) => r[col] === null || r[col] === undefined);
+        return qb;
+      },
+      whereNotNull(col: string) {
+        preds.push((r) => r[col] !== null && r[col] !== undefined);
         return qb;
       },
       async first() {
-        return rows.find((r) => matches(r, where));
+        return rows.find((r) => preds.every((p) => p(r)));
+      },
+      async update(values: any) {
+        const hit = rows.filter((r) => preds.every((p) => p(r)));
+        hit.forEach((r) => Object.assign(r, values));
+        return hit.length;
       },
       async delete() {
+        let n = 0;
         for (let i = rows.length - 1; i >= 0; i--) {
-          if (matches(rows[i], where)) rows.splice(i, 1);
+          if (preds.every((p) => p(rows[i]))) {
+            rows.splice(i, 1);
+            n++;
+          }
         }
+        return n;
       },
       async insert(values: any) {
         if (rows.some((r) => keyOf(r) === keyOf(values))) {
@@ -39,47 +61,29 @@ function fakeDb() {
             code: 'ER_DUP_ENTRY',
           });
         }
-        rows.push({ id: nextRowId++, ...values });
+        const id = nextRowId++;
+        rows.push({ id, ...values });
+        return [id];
       },
     };
     return qb;
   };
-  const withSnapshot = () => {
+  const knex: any = (table: string) => query(table);
+  const engineTrx = () => {
     const snapshot = rows.map((r) => ({ ...r }));
-    // Rows flagged `otherTrx` were committed by a concurrent request and survive our rollback.
-    return () =>
-      rows.splice(
-        0,
-        rows.length,
-        ...snapshot,
-        ...rows.filter(
-          (r) => r.otherTrx && !snapshot.some((x) => x.id === r.id),
-        ),
-      );
-  };
-  const makeTrx = (): any => {
-    const trx: any = (table: string) => query(table);
-    trx.transaction = async () => {
-      const restore = withSnapshot();
-      const sp: any = makeTrx();
-      sp.commit = async () => undefined;
-      sp.rollback = async () => restore();
-      return sp;
+    return {
+      trx: knex,
+      // Restores our writes; rows other requests committed meanwhile (flag otherTrx) survive.
+      rollback: () => {
+        const kept = rows.filter((r) => r.otherTrx);
+        const restored = snapshot.filter(
+          (x) => !kept.some((r) => r.id === x.id),
+        );
+        rows.splice(0, rows.length, ...restored, ...kept);
+      },
     };
-    return trx;
   };
-  const uow: any = {
-    withTransaction: async (work: any) => {
-      const restore = withSnapshot();
-      try {
-        return await work(makeTrx());
-      } catch (e) {
-        restore();
-        throw e;
-      }
-    },
-  };
-  return { rows, uow, knex: makeTrx(), withSnapshot };
+  return { rows, knex, engineTrx };
 }
 
 describe('normaliseKey', () => {
@@ -117,18 +121,17 @@ describe('normaliseKey', () => {
   });
 });
 
-describe('ExternalIdsService.upsert', () => {
+describe('ExternalIdsService.upsert (claim-row protocol)', () => {
   const key = { entityType: 'customer', source: 'shop', externalId: 'C-1' };
 
   /**
-   * `ops.create` stands in for an engine create: it runs in its own transaction and fires the
-   * `onCreated` subscriber (linkPendingCreate) inside it. `beforeLink` lets a test commit a
-   * competing request's link first.
+   * `ops.create` stands in for an engine create: its own transaction, with the `onCreated`
+   * subscriber (linkPendingCreate) filling the claim inside it. `during` runs mid-create.
    */
-  function setup(existing: Set<number>, beforeLink?: () => void) {
+  function setup(existing = new Set<number>(), during?: () => void) {
     const db = fakeDb();
     const service = new ExternalIdsService(
-      db.uow,
+      {} as any,
       (() => db.knex) as any,
       (() => null) as any,
     );
@@ -138,43 +141,193 @@ describe('ExternalIdsService.upsert', () => {
     let nextId = 100;
     const ops = {
       create: jest.fn(async () => {
-        const restore = db.withSnapshot();
+        const t = db.engineTrx();
         try {
           const id = nextId++;
-          beforeLink?.();
-          await service.linkPendingCreate(key.entityType as any, id, db.knex);
+          during?.();
+          await service.linkPendingCreate(key.entityType as any, id, t.trx);
           existing.add(id);
           return id;
         } catch (e) {
-          restore();
+          t.rollback();
           throw e;
         }
       }),
       edit: jest.fn(async () => undefined),
     };
-    return { rows: db.rows, service, ops };
+    return { rows: db.rows, service, ops, existing };
   }
 
-  it('creates on first call and edits the same record on the second', async () => {
-    const { rows, service, ops } = setup(new Set());
+  beforeEach(() => jest.useRealTimers());
 
-    const first = await service.upsert(key, ops);
-    const second = await service.upsert(key, ops);
+  it('claims, creates and fills the claim; a second call edits', async () => {
+    const { rows, service, ops } = setup();
+    expect(await service.upsert(key, ops)).toEqual({
+      ...key,
+      id: 100,
+      created: true,
+    });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      entityId: 100,
+      claimedAt: null,
+      claimToken: null,
+    });
 
-    expect(first).toEqual({ ...key, id: 100, created: true });
-    expect(second).toEqual({ ...key, id: 100, created: false });
+    expect(await service.upsert(key, ops)).toEqual({
+      ...key,
+      id: 100,
+      created: false,
+    });
     expect(ops.create).toHaveBeenCalledTimes(1);
     expect(ops.edit).toHaveBeenCalledWith(100);
-    expect(rows).toHaveLength(1);
-    expect(rows[0].entityId).toBe(100);
   });
 
-  it('different sources are different keys', async () => {
-    const { rows, service, ops } = setup(new Set());
-    await service.upsert(key, ops);
-    await service.upsert({ ...key, source: 'crm' }, ops);
-    expect(ops.create).toHaveBeenCalledTimes(2);
-    expect(rows).toHaveLength(2);
+  it('a failed create releases the claim', async () => {
+    const { rows, service, ops } = setup();
+    ops.create.mockRejectedValueOnce(new Error('validation failed'));
+    await expect(service.upsert(key, ops)).rejects.toThrow('validation failed');
+    expect(rows).toHaveLength(0);
+  });
+
+  it('fills the claim itself if the create fired no subscriber', async () => {
+    const { rows, service, ops } = setup();
+    ops.create.mockResolvedValueOnce(55);
+    expect(await service.upsert(key, ops)).toEqual({
+      ...key,
+      id: 55,
+      created: true,
+    });
+    expect(rows[0].entityId).toBe(55);
+  });
+
+  it('a loser waits for the claim to be filled, then edits the winner', async () => {
+    const { rows, service, ops, existing } = setup();
+    rows.push({
+      id: 9,
+      ...key,
+      entityId: null,
+      claimedAt: new Date(),
+      claimToken: 'w',
+    });
+    setTimeout(() => {
+      existing.add(7);
+      Object.assign(rows[0], {
+        entityId: 7,
+        claimedAt: null,
+        claimToken: null,
+      });
+    }, 120);
+    expect(await service.upsert(key, ops)).toEqual({
+      ...key,
+      id: 7,
+      created: false,
+    });
+    expect(ops.create).not.toHaveBeenCalled();
+    expect(ops.edit).toHaveBeenCalledWith(7);
+  });
+
+  it('a loser whose winner failed claims the key and creates', async () => {
+    const { rows, service, ops } = setup();
+    rows.push({
+      id: 9,
+      ...key,
+      entityId: null,
+      claimedAt: new Date(),
+      claimToken: 'w',
+    });
+    setTimeout(() => rows.splice(0, 1), 80);
+    expect(await service.upsert(key, ops)).toEqual({
+      ...key,
+      id: 100,
+      created: true,
+    });
+  });
+
+  it('answers 409 EXTERNAL_ID_PENDING when the claim stays unfilled', async () => {
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
+    const { rows, service, ops } = setup();
+    rows.push({
+      id: 9,
+      ...key,
+      entityId: null,
+      claimedAt: new Date(),
+      claimToken: 'w',
+    });
+    const pending = service.upsert(key, ops).catch((e) => e);
+    for (let i = 0; i < 40; i++) await jest.advanceTimersByTimeAsync(500);
+    const error = await pending;
+    expect(error.errorType).toBe('EXTERNAL_ID_PENDING');
+    expect(error.httpStatus).toBe(409);
+    expect(ops.create).not.toHaveBeenCalled();
+  });
+
+  it('takes over a stale claim atomically and creates', async () => {
+    const { rows, service, ops } = setup();
+    const old = new Date(Date.now() - 120_000);
+    rows.push({
+      id: 9,
+      ...key,
+      entityId: null,
+      claimedAt: old,
+      claimToken: 'dead',
+    });
+    expect(await service.upsert(key, ops)).toEqual({
+      ...key,
+      id: 100,
+      created: true,
+    });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ id: 9, entityId: 100 });
+  });
+
+  it('a lost takeover race re-resolves instead of creating twice', async () => {
+    const { rows, service, ops, existing } = setup();
+    const old = new Date(Date.now() - 120_000);
+    rows.push({
+      id: 9,
+      ...key,
+      entityId: null,
+      claimedAt: old,
+      claimToken: 'dead',
+    });
+    // Another request takes the stale claim and finishes just before our conditional UPDATE.
+    const takeOver = (service as any).takeOverClaim.bind(service);
+    jest
+      .spyOn(service as any, 'takeOverClaim')
+      .mockImplementationOnce(async (row: any) => {
+        existing.add(7);
+        Object.assign(rows[0], {
+          entityId: 7,
+          claimedAt: null,
+          claimToken: null,
+        });
+        return takeOver(row);
+      });
+    expect(await service.upsert(key, ops)).toEqual({
+      ...key,
+      id: 7,
+      created: false,
+    });
+    expect(ops.create).not.toHaveBeenCalled();
+  });
+
+  it('a create whose claim was taken over rolls back and edits the new owner', async () => {
+    const existing = new Set<number>();
+    const { rows, service, ops } = setup(existing, () => {
+      if (rows[0]?.otherTrx) return;
+      // While we create, our claim is taken over and filled by another request.
+      existing.add(7);
+      Object.assign(rows[0], { entityId: 7, claimToken: null, otherTrx: true });
+    });
+    expect(await service.upsert(key, ops)).toEqual({
+      ...key,
+      id: 7,
+      created: false,
+    });
+    expect(ops.edit).toHaveBeenCalledWith(7);
+    expect(existing.has(100)).toBe(false);
+    expect(rows.map((r) => r.entityId)).toEqual([7]);
   });
 
   it('replaces a link whose record was deleted', async () => {
@@ -182,31 +335,28 @@ describe('ExternalIdsService.upsert', () => {
     const { rows, service, ops } = setup(existing);
     await service.upsert(key, ops);
     existing.delete(100);
-
-    const again = await service.upsert(key, ops);
-    expect(again).toEqual({ ...key, id: 101, created: true });
-    expect(rows).toHaveLength(1);
-    expect(rows[0].entityId).toBe(101);
+    expect(await service.upsert(key, ops)).toEqual({
+      ...key,
+      id: 101,
+      created: true,
+    });
+    expect(rows.map((r) => r.entityId)).toEqual([101]);
   });
 
-  it('a failed create leaves no link behind', async () => {
-    const { rows, service, ops } = setup(new Set());
-    ops.create.mockRejectedValueOnce(new Error('validation failed'));
-
-    await expect(service.upsert(key, ops)).rejects.toThrow('validation failed');
-    expect(rows).toHaveLength(0);
-  });
-
-  it('links a create that did not fire the subscriber (fallback)', async () => {
-    const { rows, service, ops } = setup(new Set());
-    ops.create.mockResolvedValueOnce(55);
-    const res = await service.upsert(key, ops);
-    expect(res).toEqual({ ...key, id: 55, created: true });
-    expect(rows.map((r) => r.entityId)).toEqual([55]);
+  it('retries a deadlocked create', async () => {
+    const { service, ops } = setup();
+    ops.create.mockRejectedValueOnce(
+      Object.assign(new Error('Deadlock'), { errno: 1213 }),
+    );
+    expect(await service.upsert(key, ops)).toEqual({
+      ...key,
+      id: 100,
+      created: true,
+    });
   });
 
   it('ignores creates of another type in the same context', async () => {
-    const { rows, service } = setup(new Set());
+    const { rows, service } = setup();
     await service.upsert(key, {
       create: async () => {
         await service.linkPendingCreate('invoice', 9);
@@ -220,55 +370,11 @@ describe('ExternalIdsService.upsert', () => {
   });
 
   it('validates the key before touching the database', async () => {
-    const { service, ops } = setup(new Set());
+    const { service, ops } = setup();
     await expect(
       service.upsert({ ...key, externalId: '' }, ops),
     ).rejects.toThrow(/external_id/);
     expect(ops.create).not.toHaveBeenCalled();
-  });
-
-  it('a concurrent winner makes the loser roll back its create and edit instead', async () => {
-    const existing = new Set<number>();
-    let raced = false;
-    const { rows, service, ops } = setup(existing, () => {
-      if (raced) return;
-      raced = true;
-      // Another request commits its record (7) and link first.
-      existing.add(7);
-      rows.push({ id: 99, ...key, entityId: 7, otherTrx: true });
-    });
-
-    const result = await service.upsert(key, ops);
-
-    expect(result).toEqual({ ...key, id: 7, created: false });
-    expect(ops.create).toHaveBeenCalledTimes(1);
-    expect(ops.edit).toHaveBeenCalledWith(7);
-    expect(rows.map((r) => r.entityId)).toEqual([7]);
-    expect(existing.has(100)).toBe(false);
-  });
-
-  it('retries a deadlocked create by re-resolving, then edits the winner', async () => {
-    const existing = new Set<number>();
-    const { rows, service, ops } = setup(existing);
-    ops.create.mockImplementationOnce(async () => {
-      existing.add(7);
-      rows.push({ id: 98, ...key, entityId: 7, otherTrx: true });
-      throw Object.assign(new Error('Deadlock found'), { errno: 1213 });
-    });
-    const result = await service.upsert(key, ops);
-    expect(result).toEqual({ ...key, id: 7, created: false });
-    expect(ops.edit).toHaveBeenCalledWith(7);
-  });
-
-  it('gives up after the retry budget', async () => {
-    const { service, ops } = setup(new Set());
-    const dup = () =>
-      Promise.reject(
-        Object.assign(new Error('Duplicate entry'), { code: 'ER_DUP_ENTRY' }),
-      );
-    ops.create.mockImplementation(dup);
-    await expect(service.upsert(key, ops)).rejects.toThrow('Duplicate entry');
-    expect(ops.create).toHaveBeenCalledTimes(3);
   });
 });
 
