@@ -38,7 +38,14 @@ export type ObPath =
   | '/api/ob/bank-rules/test'
   | '/api/ob/bank-rules/{id}/settings'
   | '/api/ob/reconciliations/{id}/adjustments'
-  | '/api/ob/reconciliations/{id}/report';
+  | '/api/ob/reconciliations/{id}/report'
+  | '/api/ob/customer-deposits'
+  | '/api/ob/customer-deposits/settings'
+  | '/api/ob/customer-deposits/{id}'
+  | '/api/ob/customer-deposits/{id}/apply'
+  | '/api/ob/customer-deposits/{id}/refund'
+  | '/api/ob/customer-deposits/{id}/void'
+  | '/api/ob/customer-deposit-allocations/{id}/void';
 
 export type EnginePath = keyof paths | ObPath;
 type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';

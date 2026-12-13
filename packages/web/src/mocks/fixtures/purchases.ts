@@ -54,6 +54,11 @@ export const ACCOUNTS: Account[] = [
   a('ar', 'Accounts Receivable (A/R)', 'accounts-receivable', { balance: 0, system: true }),
   a('ap', 'Accounts Payable (A/P)', 'accounts-payable', { balance: 0, system: true }),
   a('cc1', 'Company Card', 'credit-card', { code: '2100', detailType: 'credit_card', balance: 0 }),
+  a('custdep', 'Customer Deposits', 'other-current-liability', {
+    code: '2300',
+    detailType: 'other_current_liabilities',
+    balance: 0,
+  }),
   a('inc1', 'Event services', 'income', { detailType: 'service_fee_income' }),
   a('exp1', 'Rent', 'expense', { code: '6100', detailType: 'rent_or_lease_of_buildings' }),
   a('exp2', 'Office supplies', 'expense', { code: '6200', detailType: 'supplies_materials' }),

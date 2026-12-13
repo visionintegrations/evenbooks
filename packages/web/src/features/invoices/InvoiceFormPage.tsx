@@ -37,7 +37,8 @@ import { ApiError, errorMessage } from '@/lib/api/errors';
 import { cn } from '@/lib/cn';
 import { applyDateKey } from '@/lib/dates';
 import { defaultTermFor, dueDateForTerm } from '@/lib/terms';
-import { formatMoney, SUB_CENT_WARNING } from '@/lib/money';
+import { formatMoney, parseMoney, SUB_CENT_WARNING } from '@/lib/money';
+import { invoiceDepositProblems } from '@/features/deposits/deposit-logic';
 import { useLocalStorage } from '@/lib/use-local-storage';
 import { useShortcutHandler } from '@/lib/shortcuts/provider';
 import {
@@ -164,6 +165,11 @@ function InvoiceForm({
   const [attachments, setAttachments] = useState<string[]>([]);
   const [serverError, setServerError] = useState<string | null>(null);
   const [customerDetail, setCustomerDetail] = useState<CustomerDetail | null>(null);
+  // Deposit field (QBO "Deposit": money received with a new invoice), saved as a payment applied to it.
+  const { data: depositAccounts = [] } = useQuery({ ...q.depositAccounts(), enabled: !invoiceId });
+  const [depositText, setDepositText] = useState('');
+  const [depositAccountId, setDepositAccountId] = useState('');
+  const depositCents = invoiceId ? 0 : depositText.trim() ? (parseMoney(depositText) ?? -1) : 0;
 
   const form = useForm<InvoiceValues>({
     resolver: zodResolver(invoiceSchema),
@@ -184,7 +190,7 @@ function InvoiceForm({
   );
   const customer = customers.find((c) => c.id === watched.customerId);
   const paid = saved?.paid ?? 0;
-  const balanceDue = totals.balanceDue - paid;
+  const balanceDue = totals.balanceDue - paid - Math.max(depositCents, 0);
   const profile = customerDetail && customerDetail.id === watched.customerId ? customerDetail.profile : null;
   const overCredit =
     profile?.availableCredit !== null && profile?.availableCredit !== undefined
@@ -252,6 +258,12 @@ function InvoiceForm({
   const save = inFlight((action: SaveAction | 'save') =>
     handleSubmit(async (values) => {
       setServerError(null);
+      const depositTo = depositAccountId || depositAccounts[0]?.id || '';
+      const depositProblem = invoiceDepositProblems(totals.total, depositCents, depositTo);
+      if (depositProblem) {
+        setServerError(depositProblem);
+        return;
+      }
       let result: { id: string; invoiceNo: string };
       try {
         result = await ds().saveInvoice(invoiceId, toInvoiceInput(values, { sendTerms }));
@@ -265,9 +277,33 @@ function InvoiceForm({
         setServerError(errorMessage(err));
         return;
       }
+      let depositFailed: string | null = null;
+      if (depositCents > 0) {
+        try {
+          await ds().savePayment({
+            customerId: values.customerId,
+            paymentDate: values.invoiceDate,
+            amount: depositCents,
+            referenceNo: '',
+            depositAccountId: depositTo,
+            memo: `Deposit on invoice ${result.invoiceNo}`,
+            entries: [{ invoiceId: result.id, amount: depositCents }],
+          });
+        } catch (err) {
+          depositFailed = errorMessage(err);
+        }
+      }
       await Promise.all(SALES_KEYS.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
       if (action !== 'save') setLastAction(action);
       const no = result.invoiceNo;
+      if (depositFailed) {
+        // The invoice is saved; never lose that. Open it so the user can receive the deposit as a payment.
+        toast(`Invoice ${no} saved, but the deposit was not recorded: ${depositFailed}`, 'info');
+        setDepositText('');
+        void navigate({ to: '/invoices/$id', params: { id: result.id }, replace: true });
+        return;
+      }
+      setDepositText('');
       const total = formatMoney(totals.total, { symbol: true });
       if (sample) {
         if (action === 'send') toast(`Invoice ${no} saved (${total}). Sending is simulated in this preview.`);
@@ -669,7 +705,24 @@ function InvoiceForm({
             </div>
             <div className="space-y-2">
               <FormAlert>{serverError}</FormAlert>
-              <TotalsBlock form={form} totals={totals} taxRates={taxRates} paid={paid} />
+              <TotalsBlock
+                form={form}
+                totals={totals}
+                taxRates={taxRates}
+                paid={paid}
+                deposit={
+                  invoiceId
+                    ? undefined
+                    : {
+                        text: depositText,
+                        setText: setDepositText,
+                        cents: depositCents,
+                        accountId: depositAccountId || depositAccounts[0]?.id || '',
+                        setAccountId: setDepositAccountId,
+                        accounts: depositAccounts,
+                      }
+                }
+              />
               {!sample && totals.discount > 0 && totals.tax > 0 ? (
                 <p className="text-xs text-warning" role="status">
                   The engine taxes lines before the discount, so the saved tax and total can be higher than
@@ -977,11 +1030,21 @@ function TotalsBlock({
   totals,
   taxRates,
   paid,
+  deposit,
 }: {
   form: Form;
   totals: ReturnType<typeof totalsFor>;
   taxRates: { id: string; label: string; rate: number }[];
   paid: number;
+  /** New invoices only: the Deposit field and its Deposit to account. */
+  deposit?: {
+    text: string;
+    setText: (v: string) => void;
+    cents: number;
+    accountId: string;
+    setAccountId: (v: string) => void;
+    accounts: { id: string; name: string }[];
+  };
 }) {
   const { register, control } = form;
   // Controlled: the options load asynchronously, so an uncontrolled select would show the first option.
@@ -1044,6 +1107,39 @@ function TotalsBlock({
         <dt className="font-semibold">Total</dt>
         <dd className="num font-semibold">{formatMoney(totals.total, { symbol: true })}</dd>
       </div>
+      {deposit ? (
+        <div className={row}>
+          <dt className="flex items-center gap-2">
+            <span>Deposit</span>
+            <Select
+              aria-label="Deposit to"
+              className="h-7 w-40"
+              value={deposit.accountId}
+              onChange={(e) => deposit.setAccountId(e.target.value)}
+            >
+              {deposit.accounts.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                </option>
+              ))}
+            </Select>
+          </dt>
+          <dd>
+            <Input
+              aria-label="Deposit"
+              className="num h-7 w-28 text-right"
+              inputMode="decimal"
+              value={deposit.text}
+              aria-invalid={deposit.cents < 0}
+              onChange={(e) => deposit.setText(e.target.value)}
+              onBlur={() => {
+                const c = parseMoney(deposit.text);
+                if (c !== null) deposit.setText(c ? formatMoney(c) : '');
+              }}
+            />
+          </dd>
+        </div>
+      ) : null}
       {paid > 0 ? (
         <div className={row}>
           <dt className="text-muted">Payments received</dt>
@@ -1052,7 +1148,9 @@ function TotalsBlock({
       ) : null}
       <div className={cn(row, 'border-t border-border pt-2.5 text-base')}>
         <dt className="font-semibold">Balance due</dt>
-        <dd className="num font-semibold">{formatMoney(totals.balanceDue - paid, { symbol: true })}</dd>
+        <dd className="num font-semibold">
+          {formatMoney(totals.balanceDue - paid - Math.max(deposit?.cents ?? 0, 0), { symbol: true })}
+        </dd>
       </div>
     </dl>
   );

@@ -419,3 +419,63 @@ export interface PurchaseProduct {
   /** Cost in cents. */
   cost: Cents;
 }
+
+// B1 customer deposits (retainers) held as a liability (design/b1-deposits-retainers.md).
+
+export type CustomerDepositStatus = 'open' | 'partially_applied' | 'closed' | 'voided';
+
+export interface CustomerDepositAllocation {
+  id: string;
+  /** `invoice` = applied to an invoice; `refund` = paid back to the customer. */
+  type: 'invoice' | 'refund';
+  invoiceId: string | null;
+  accountId: string | null;
+  date: string;
+  amount: Cents;
+  referenceNo: string;
+  voided: boolean;
+}
+
+export interface CustomerDeposit {
+  id: string;
+  customerId: string;
+  customerName: string;
+  depositDate: string;
+  referenceNo: string;
+  paymentMethod: string;
+  memo: string;
+  depositAccountId: string;
+  liabilityAccountId: string;
+  amount: Cents;
+  applied: Cents;
+  refunded: Cents;
+  /** Unused part of the deposit. */
+  remaining: Cents;
+  status: CustomerDepositStatus;
+  allocations: CustomerDepositAllocation[];
+}
+
+export interface CustomerDepositInput {
+  customerId: string;
+  depositDate: string;
+  amount: Cents;
+  depositAccountId: string;
+  /** null = the default Customer Deposits account (created by the engine on first use). */
+  liabilityAccountId: string | null;
+  referenceNo: string;
+  paymentMethod: string;
+  memo: string;
+}
+
+export interface ApplyDepositInput {
+  date: string;
+  entries: { invoiceId: string; amount: Cents }[];
+}
+
+export interface RefundDepositInput {
+  date: string;
+  accountId: string;
+  amount: Cents;
+  referenceNo: string;
+  memo: string;
+}

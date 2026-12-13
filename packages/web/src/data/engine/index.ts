@@ -14,6 +14,16 @@ import {
 import { listAccounts, listAccountTypes, listDetailTypes, saveAccount, setAccountActive } from './accounts';
 import { dimensions } from './dimensions';
 import {
+  applyCustomerDeposit,
+  customerDepositSettings,
+  getCustomerDeposit,
+  listCustomerDeposits,
+  refundCustomerDeposit,
+  saveCustomerDeposit,
+  voidCustomerDeposit,
+  voidDepositAllocation,
+} from './deposits';
+import {
   getBill,
   getExpense,
   listBills,
@@ -64,4 +74,12 @@ export const engineSource: DataSource = {
   saveBill,
   openBills: listOpenBills,
   payBills,
+  customerDepositSettings,
+  customerDeposits: listCustomerDeposits,
+  customerDeposit: getCustomerDeposit,
+  saveCustomerDeposit,
+  applyCustomerDeposit,
+  refundCustomerDeposit,
+  voidCustomerDeposit,
+  voidDepositAllocation,
 };

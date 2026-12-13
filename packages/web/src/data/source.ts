@@ -7,6 +7,10 @@ import { mockSource } from '@/mocks/api';
 import { engineSource } from './engine';
 import type {
   Account,
+  ApplyDepositInput,
+  CustomerDeposit,
+  CustomerDepositInput,
+  RefundDepositInput,
   AccountInput,
   AccountTypeInfo,
   BillDetail,
@@ -90,6 +94,18 @@ export interface DataSource {
   openBills(): Promise<BillSummary[]>;
   /** One bill payment per vendor; see `PayBillsResult`. */
   payBills(input: PayBillsInput): Promise<PayBillsResult>;
+
+  // B1 customer deposits / retainers (design/b1-deposits-retainers.md).
+  /** The default Customer Deposits liability account; null until the first deposit creates it. */
+  customerDepositSettings(): Promise<{ liabilityAccountId: string | null }>;
+  customerDeposits(opts?: { customerId?: string; onlyOpen?: boolean }): Promise<CustomerDeposit[]>;
+  customerDeposit(id: string): Promise<CustomerDeposit>;
+  saveCustomerDeposit(input: CustomerDepositInput): Promise<CustomerDeposit>;
+  applyCustomerDeposit(id: string, input: ApplyDepositInput): Promise<CustomerDeposit>;
+  refundCustomerDeposit(id: string, input: RefundDepositInput): Promise<CustomerDeposit>;
+  voidCustomerDeposit(id: string): Promise<CustomerDeposit>;
+  /** Voids one application (the amount goes back to the invoice) or refund. */
+  voidDepositAllocation(id: string): Promise<CustomerDeposit>;
 }
 
 /** True when the screens read sample data (demo session or signed out). */
