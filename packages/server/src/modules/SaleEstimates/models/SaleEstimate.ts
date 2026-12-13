@@ -131,10 +131,11 @@ export class SaleEstimate extends TenantBaseModel {
    * Estimate total.
    * @returns {number}
    */
-  get total() {
-    const adjustmentAmount = defaultTo(this.adjustment, 0);
+  get total(): number {
+    const adjustmentAmount: number = defaultTo(this.adjustment, 0);
 
-    return this.subtotal - this.discountAmount - adjustmentAmount;
+    // Evenbooks: the adjustment is added, as on the estimate form and on invoices.
+    return this.subtotal - this.discountAmount + adjustmentAmount;
   }
 
   /**

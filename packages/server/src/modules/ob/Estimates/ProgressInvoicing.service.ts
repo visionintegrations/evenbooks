@@ -1,0 +1,270 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { Inject, Injectable } from '@nestjs/common';
+import { Knex } from 'knex';
+import { sumBy } from 'lodash';
+import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
+import { SaleInvoice } from '@/modules/SaleInvoices/models/SaleInvoice';
+import { CreateSaleInvoice } from '@/modules/SaleInvoices/commands/CreateSaleInvoice.service';
+import { CreateSaleInvoiceDto } from '@/modules/SaleInvoices/dtos/SaleInvoice.dto';
+import { ItemEntry } from '@/modules/TransactionItemEntry/models/ItemEntry';
+import { ServiceError } from '@/modules/Items/ServiceError';
+import { DiscountType } from '@/common/types/Discount';
+import { EstimateLinksService } from './EstimateLinks.service';
+import { CreateProgressInvoiceDto } from './dtos/Estimates.dto';
+import {
+  computeProgressAmounts,
+  ERRORS,
+  fromMilli,
+  isFullyInvoiced,
+  LineProgress,
+  prorateDocumentAmount,
+  ProgressRuleError,
+  toMilli,
+} from './Estimates.utils';
+
+/** What the invoice's `onCreated` subscriber must link (set around the engine create). */
+export interface PendingProgressInvoice {
+  estimateId: number;
+  percentage: number | null;
+  /** invoice entry index -> { estimate entry index, amount } */
+  lines: Array<{
+    estimateEntryIndex: number;
+    invoiceEntryIndex: number;
+    amount: number;
+  }>;
+  consumed: boolean;
+}
+
+export const pendingProgressStore =
+  new AsyncLocalStorage<PendingProgressInvoice>();
+
+const asServiceError = (e: unknown) =>
+  e instanceof ProgressRuleError
+    ? new ServiceError(e.errorType, e.errorType, e.payload)
+    : e;
+
+/**
+ * Evenbooks B2 (S3): creates an invoice for a percentage, per-line amounts or the remainder of
+ * an estimate. The invoice is an ordinary engine invoice; links are written in its create trx.
+ */
+@Injectable()
+export class ProgressInvoicingService {
+  constructor(
+    private readonly links: EstimateLinksService,
+    private readonly createSaleInvoice: CreateSaleInvoice,
+
+    @Inject(SaleInvoice.name)
+    private readonly saleInvoiceModel: TenantModelProxy<typeof SaleInvoice>,
+  ) {}
+
+  async createProgressInvoice(
+    estimateId: number,
+    dto: CreateProgressInvoiceDto,
+  ) {
+    const estimate = await this.links.getEstimate(estimateId);
+    if (estimate.isConvertedToInvoice) {
+      throw new ServiceError(ERRORS.ESTIMATE_CONVERTED);
+    }
+    const response = await this.links.getResponse(estimateId);
+    if (response?.closedAt) throw new ServiceError(ERRORS.ESTIMATE_CLOSED);
+
+    const links = await this.links.getLinks(estimateId);
+    const progress = this.links.lineProgress(estimate, links);
+
+    let amounts: Map<number, number>;
+    try {
+      amounts = computeProgressAmounts(progress, {
+        mode: dto.mode,
+        percentage: dto.percentage,
+        lines: dto.lines,
+      });
+    } catch (e) {
+      throw asServiceError(e);
+    }
+    const byIndex = new Map(estimate.entries.map((e) => [e.index, e]));
+    const progressByIndex = new Map(progress.map((p) => [p.index, p]));
+
+    const entries: any[] = [];
+    const pendingLines: PendingProgressInvoice['lines'] = [];
+    for (const [estimateIndex, amount] of amounts) {
+      const entry = byIndex.get(estimateIndex);
+      const p = progressByIndex.get(estimateIndex);
+      const invoiceIndex = entries.length + 1;
+      const whole =
+        toMilli(p.invoiced) === 0 && toMilli(amount) === toMilli(p.base);
+      if (whole) {
+        entries.push({
+          index: invoiceIndex,
+          itemId: entry.itemId,
+          description: entry.description,
+          quantity: entry.quantity,
+          rate: entry.rate,
+          discount: entry.discount,
+          discountType: entry.discountType,
+          taxRateId: entry.taxRateId,
+          warehouseId: entry.warehouseId,
+          ...(entry.itemId ? {} : { sellAccountId: entry.sellAccountId }),
+        });
+      } else {
+        if (entry.item?.type === 'inventory') {
+          throw new ServiceError(ERRORS.PROGRESS_INVOICE_INVENTORY_PARTIAL);
+        }
+        entries.push({
+          index: invoiceIndex,
+          itemId: entry.itemId,
+          description: entry.description,
+          quantity: 1,
+          rate: amount,
+          taxRateId: entry.taxRateId,
+          warehouseId: entry.warehouseId,
+          ...(entry.itemId ? {} : { sellAccountId: entry.sellAccountId }),
+        });
+      }
+      pendingLines.push({
+        estimateEntryIndex: estimateIndex,
+        invoiceEntryIndex: invoiceIndex,
+        amount,
+      });
+    }
+
+    const docAmounts = await this.documentAmounts(
+      estimate,
+      links.filter((l) => l.kind === 'progress').map((l) => l.invoiceId),
+      progress,
+      amounts,
+    );
+
+    const invoiceDTO = {
+      customerId: estimate.customerId,
+      invoiceDate: dto.invoiceDate,
+      dueDate: dto.dueDate,
+      invoiceNo: dto.invoiceNo,
+      referenceNo: dto.referenceNo ?? estimate.reference,
+      delivered: dto.delivered ?? true,
+      invoiceMessage: dto.invoiceMessage,
+      exchangeRate: estimate.exchangeRate,
+      branchId: estimate.branchId,
+      warehouseId: estimate.warehouseId,
+      entries,
+      ...docAmounts,
+    } as unknown as CreateSaleInvoiceDto;
+
+    const pending: PendingProgressInvoice = {
+      estimateId,
+      percentage: dto.mode === 'percentage' ? Number(dto.percentage) : null,
+      lines: pendingLines,
+      consumed: false,
+    };
+    const invoice = await pendingProgressStore.run(pending, () =>
+      this.createSaleInvoice.createSaleInvoice(invoiceDTO),
+    );
+    return { invoiceId: invoice.id, estimateId };
+  }
+
+  /** Estimate-level discount and adjustment for this progress invoice. */
+  private async documentAmounts(
+    estimate: {
+      discount: number;
+      discountType: DiscountType;
+      adjustment: number;
+    },
+    priorInvoiceIds: number[],
+    progress: LineProgress[],
+    amounts: Map<number, number>,
+  ) {
+    const completes = isFullyInvoiced(progress, amounts);
+    const baseTotal = fromMilli(sumBy(progress, (p) => toMilli(p.base)));
+    const nowBase = fromMilli(sumBy([...amounts.values()], (a) => toMilli(a)));
+    const prior = priorInvoiceIds.length
+      ? await this.saleInvoiceModel()
+          .query()
+          .whereIn('id', priorInvoiceIds)
+          .select('discount', 'discountType', 'adjustment')
+      : [];
+    const out: Record<string, unknown> = {};
+
+    if (Number(estimate.discount)) {
+      if (estimate.discountType === DiscountType.Percentage) {
+        out.discount = Number(estimate.discount);
+        out.discountType = DiscountType.Percentage;
+      } else {
+        const applied = fromMilli(
+          sumBy(prior, (i) =>
+            i.discountType === DiscountType.Amount ? toMilli(i.discount) : 0,
+          ),
+        );
+        out.discount = prorateDocumentAmount(
+          estimate.discount,
+          applied,
+          nowBase,
+          baseTotal,
+          completes,
+        );
+        out.discountType = DiscountType.Amount;
+      }
+    }
+    if (Number(estimate.adjustment)) {
+      const applied = fromMilli(sumBy(prior, (i) => toMilli(i.adjustment)));
+      out.adjustment = prorateDocumentAmount(
+        estimate.adjustment,
+        applied,
+        nowBase,
+        baseTotal,
+        completes,
+      );
+    }
+    return out;
+  }
+
+  /**
+   * Called from the invoice's `onCreated` event inside its transaction: re-checks over-invoicing
+   * with the estimate row locked, writes the links and converts a fully invoiced estimate.
+   */
+  async linkPendingProgress(invoiceId: number, trx: Knex.Transaction) {
+    const pending = pendingProgressStore.getStore();
+    if (!pending || pending.consumed) return false;
+    pending.consumed = true;
+
+    const estimate = await this.links.getEstimate(
+      pending.estimateId,
+      trx,
+      true,
+    );
+    if (estimate.isConvertedToInvoice) {
+      throw new ServiceError(ERRORS.ESTIMATE_CONVERTED);
+    }
+    const links = await this.links.getLinks(pending.estimateId, trx);
+    const progress = this.links.lineProgress(estimate, links);
+    const remaining = new Map(progress.map((p) => [p.index, p.remaining]));
+    for (const line of pending.lines) {
+      if (
+        toMilli(line.amount) > toMilli(remaining.get(line.estimateEntryIndex))
+      ) {
+        throw new ServiceError(
+          ERRORS.PROGRESS_INVOICE_EXCEEDS_REMAINING,
+          ERRORS.PROGRESS_INVOICE_EXCEEDS_REMAINING,
+          { index: line.estimateEntryIndex },
+        );
+      }
+    }
+    await this.links.recordProgress(
+      pending.estimateId,
+      invoiceId,
+      pending.percentage,
+      pending.lines,
+      trx,
+    );
+    await this.links.syncConversion(pending.estimateId, trx);
+    return true;
+  }
+
+  /** Amount per entry index of an invoice DTO (index defaults to position + 1). */
+  static invoiceDtoAmounts(entries: any[] = []): Map<number, number> {
+    const out = new Map<number, number>();
+    entries.forEach((e, i) => {
+      const index = Number(e.index || i + 1);
+      out.set(index, fromMilli(toMilli(ItemEntry.calcAmount(e))));
+    });
+    return out;
+  }
+}

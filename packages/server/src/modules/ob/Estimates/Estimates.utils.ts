@@ -1,0 +1,224 @@
+import { randomBytes } from 'node:crypto';
+
+/** Evenbooks B2: pure estimate rules (status, progress-invoicing amounts). */
+
+export type EstimateStatus =
+  | 'pending'
+  | 'accepted'
+  | 'closed'
+  | 'rejected'
+  | 'converted';
+
+export const ESTIMATE_STATUSES: EstimateStatus[] = [
+  'pending',
+  'accepted',
+  'closed',
+  'rejected',
+  'converted',
+];
+
+export const ERRORS = {
+  ESTIMATE_NOT_FOUND: 'ESTIMATE_NOT_FOUND',
+  ESTIMATE_LINK_NOT_FOUND: 'ESTIMATE_LINK_NOT_FOUND',
+  ESTIMATE_LINK_EXPIRED: 'ESTIMATE_LINK_EXPIRED',
+  ESTIMATE_ALREADY_RESPONDED: 'ESTIMATE_ALREADY_RESPONDED',
+  ESTIMATE_CLOSED: 'ESTIMATE_CLOSED',
+  ESTIMATE_REJECTED: 'ESTIMATE_REJECTED',
+  ESTIMATE_STATUS_CONVERTED_IS_AUTOMATIC:
+    'ESTIMATE_STATUS_CONVERTED_IS_AUTOMATIC',
+  ESTIMATE_HAS_INVOICES: 'ESTIMATE_HAS_INVOICES',
+  ESTIMATE_HAS_PROGRESS_INVOICES: 'ESTIMATE_HAS_PROGRESS_INVOICES',
+  ESTIMATE_CONVERTED: 'SALE_ESTIMATE_CONVERTED_TO_INVOICE',
+  ESTIMATE_LINE_BELOW_INVOICED: 'ESTIMATE_LINE_BELOW_INVOICED',
+  ESTIMATE_CUSTOMER_LOCKED: 'ESTIMATE_CUSTOMER_LOCKED',
+  INVOICE_CUSTOMER_LOCKED: 'INVOICE_CUSTOMER_LOCKED',
+  PROGRESS_INVOICE_EXCEEDS_REMAINING: 'PROGRESS_INVOICE_EXCEEDS_REMAINING',
+  PROGRESS_INVOICE_NOTHING_TO_INVOICE: 'PROGRESS_INVOICE_NOTHING_TO_INVOICE',
+  PROGRESS_INVOICE_LINE_NOT_FOUND: 'PROGRESS_INVOICE_LINE_NOT_FOUND',
+  PROGRESS_INVOICE_INVENTORY_PARTIAL: 'PROGRESS_INVOICE_INVENTORY_PARTIAL',
+  PROGRESS_INVOICE_INVALID_PERCENTAGE: 'PROGRESS_INVOICE_INVALID_PERCENTAGE',
+};
+
+/** Money in thousandths (the engine stores decimal(13,3)). */
+export const toMilli = (n: number): number => Math.round(Number(n || 0) * 1000);
+export const fromMilli = (m: number): number => m / 1000;
+export const round2 = (n: number): number =>
+  Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+
+export interface EstimateStatusInput {
+  approvedAt?: unknown;
+  rejectedAt?: unknown;
+  convertedToInvoiceAt?: unknown;
+  closedAt?: unknown;
+}
+
+/** QuickBooks-style status: first match wins (see the design note). */
+export function deriveEstimateStatus(e: EstimateStatusInput): EstimateStatus {
+  if (e.convertedToInvoiceAt) return 'converted';
+  if (e.closedAt) return 'closed';
+  if (e.rejectedAt) return 'rejected';
+  if (e.approvedAt) return 'accepted';
+  return 'pending';
+}
+
+export interface EstimateLineInput {
+  index: number;
+  quantity: number;
+  rate: number;
+  discount?: number | null;
+  discountType?: string | null;
+}
+
+/** Line base: quantity x rate - line discount (pre-tax), rounded to thousandths. */
+export function lineBase(line: EstimateLineInput): number {
+  const gross = Number(line.quantity) * Number(line.rate);
+  const discount = Number(line.discount || 0);
+  if (!discount) return fromMilli(toMilli(gross));
+  const net =
+    line.discountType === 'percentage'
+      ? gross - gross * discount * 0.01
+      : gross - discount;
+  return fromMilli(toMilli(net));
+}
+
+export interface LineProgress {
+  index: number;
+  base: number;
+  invoiced: number;
+  remaining: number;
+}
+
+export function buildLineProgress(
+  lines: EstimateLineInput[],
+  invoicedByIndex: Map<number, number>,
+): LineProgress[] {
+  return lines.map((line) => {
+    const base = lineBase(line);
+    const invoiced = invoicedByIndex.get(line.index) || 0;
+    return {
+      index: line.index,
+      base,
+      invoiced,
+      remaining: fromMilli(toMilli(base) - toMilli(invoiced)),
+    };
+  });
+}
+
+export type ProgressMode = 'percentage' | 'lines' | 'remaining';
+
+export interface ProgressRequest {
+  mode: ProgressMode;
+  percentage?: number;
+  lines?: Array<{ estimateEntryIndex: number; amount: number }>;
+}
+
+export class ProgressRuleError extends Error {
+  constructor(
+    public readonly errorType: string,
+    public readonly payload?: unknown,
+  ) {
+    super(errorType);
+  }
+}
+
+/**
+ * Amounts to invoice per estimate line index. Throws ProgressRuleError on over-invoicing,
+ * unknown lines or nothing to invoice.
+ */
+export function computeProgressAmounts(
+  progress: LineProgress[],
+  req: ProgressRequest,
+): Map<number, number> {
+  const out = new Map<number, number>();
+  const byIndex = new Map(progress.map((p) => [p.index, p]));
+
+  if (req.mode === 'remaining') {
+    for (const p of progress) {
+      if (toMilli(p.remaining) > 0) out.set(p.index, p.remaining);
+    }
+  } else if (req.mode === 'percentage') {
+    const pct = Number(req.percentage);
+    if (!(pct > 0 && pct <= 100)) {
+      throw new ProgressRuleError(ERRORS.PROGRESS_INVOICE_INVALID_PERCENTAGE);
+    }
+    for (const p of progress) {
+      if (toMilli(p.remaining) <= 0) continue;
+      let amount = round2((p.base * pct) / 100);
+      // Snap to the exact remainder when the rounded share reaches it within 0.01.
+      if (toMilli(p.remaining) - toMilli(amount) <= 10) {
+        if (toMilli(amount) - toMilli(p.remaining) > 10) {
+          throw new ProgressRuleError(
+            ERRORS.PROGRESS_INVOICE_EXCEEDS_REMAINING,
+            { index: p.index, remaining: p.remaining, requested: amount },
+          );
+        }
+        amount = p.remaining;
+      }
+      if (toMilli(amount) > 0) out.set(p.index, amount);
+    }
+  } else {
+    for (const l of req.lines || []) {
+      const p = byIndex.get(Number(l.estimateEntryIndex));
+      if (!p) {
+        throw new ProgressRuleError(ERRORS.PROGRESS_INVOICE_LINE_NOT_FOUND, {
+          index: l.estimateEntryIndex,
+        });
+      }
+      const amount = fromMilli(toMilli(l.amount));
+      if (toMilli(amount) <= 0) continue;
+      out.set(
+        p.index,
+        fromMilli(toMilli(out.get(p.index) || 0) + toMilli(amount)),
+      );
+    }
+  }
+  for (const [index, amount] of out) {
+    const p = byIndex.get(index);
+    if (toMilli(amount) > toMilli(p.remaining)) {
+      throw new ProgressRuleError(ERRORS.PROGRESS_INVOICE_EXCEEDS_REMAINING, {
+        index,
+        remaining: p.remaining,
+        requested: amount,
+      });
+    }
+  }
+  if (out.size === 0) {
+    throw new ProgressRuleError(ERRORS.PROGRESS_INVOICE_NOTHING_TO_INVOICE);
+  }
+  return out;
+}
+
+/** True when every line is fully invoiced after adding `adding` (by index). */
+export function isFullyInvoiced(
+  progress: LineProgress[],
+  adding: Map<number, number> = new Map(),
+): boolean {
+  return progress.every(
+    (p) =>
+      toMilli(p.invoiced) + toMilli(adding.get(p.index) || 0) >=
+      toMilli(p.base),
+  );
+}
+
+/**
+ * Prorates an estimate-level amount (amount discount or adjustment) to one progress invoice.
+ * The invoice that completes the estimate takes the exact remainder.
+ */
+export function prorateDocumentAmount(
+  estimateAmount: number,
+  alreadyApplied: number,
+  invoicedBaseNow: number,
+  estimateBaseTotal: number,
+  completes: boolean,
+): number {
+  const total = Number(estimateAmount || 0);
+  if (!total) return 0;
+  if (completes) return fromMilli(toMilli(total) - toMilli(alreadyApplied));
+  if (!estimateBaseTotal) return 0;
+  return round2((total * invoicedBaseNow) / estimateBaseTotal);
+}
+
+/** 256-bit url-safe token for public acceptance links. */
+export function generateAcceptanceToken(): string {
+  return randomBytes(32).toString('base64url');
+}
