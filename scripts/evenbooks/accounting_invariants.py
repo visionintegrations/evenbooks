@@ -1331,6 +1331,23 @@ def b2_checks():
         check("B2 deleting a progress invoice reopens the estimate line", summ.get("status") != "converted"
               and near(line1.get("remaining", -1), 600), f"{summ.get('status')} {line1}")
 
+    # Concurrency: parallel 'remaining' requests for the same balance create exactly one invoice.
+    from concurrent.futures import ThreadPoolExecutor
+    est = b2_estimate(f"E-RACE-{tag}")
+    total = float(a4_get(call("GET", f"/sale-estimates/{est}", auth=auth), "total"))
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        race = list(pool.map(lambda i: b2_progress(est, f"PIR{i}-{tag}", mode="remaining"), range(3)))
+    statuses = sorted(st for st, _ in race)
+    summ = call("GET", f"/ob/estimates/{est}/summary", auth=auth)
+    invoiced = sum(float(a4_get(call("GET", f"/sale-invoices/{r['invoice_id']}", auth=auth), "total"))
+                   for st, r in race if st == 201)
+    check("B2 parallel progress invoices: exactly one succeeds, the rest are rejected",
+          statuses.count(201) == 1 and statuses.count(400) == 2, str(statuses))
+    check("B2 parallel progress invoices never invoice more than the estimate total",
+          invoiced <= total + 0.005 and len(summ.get("invoices", [])) == 1
+          and near(summ.get("invoiced_amount", -1), total), f"invoiced={invoiced} total={total} "
+          f"links={len(summ.get('invoices', []))}")
+
     # Customer e-acceptance through the public link (no auth).
     est = b2_estimate(f"E-ACC-{tag}")
     link = call("POST", f"/ob/estimates/{est}/acceptance-link", {}, auth)

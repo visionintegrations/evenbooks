@@ -15,7 +15,8 @@ import {
 } from '@/modules/SaleEstimates/types/SaleEstimates.types';
 import { EstimateLinksService } from './EstimateLinks.service';
 import { ProgressInvoicingService } from './ProgressInvoicing.service';
-import { ERRORS, toMilli } from './Estimates.utils';
+import { EstimateStatusService } from './EstimateStatus.service';
+import { convertedEstimateChange, ERRORS, toMilli } from './Estimates.utils';
 
 /**
  * Evenbooks B2: keeps estimate <-> invoice links consistent with invoice and estimate writes.
@@ -26,6 +27,7 @@ export class EstimateLinksSubscriber {
   constructor(
     private readonly links: EstimateLinksService,
     private readonly progress: ProgressInvoicingService,
+    private readonly status: EstimateStatusService,
   ) {}
 
   /** Progress invoice links, or the (previously missing) full conversion of `from_estimate_id`. */
@@ -63,7 +65,7 @@ export class EstimateLinksSubscriber {
     ) {
       throw new ServiceError(ERRORS.INVOICE_CUSTOMER_LOCKED);
     }
-    const links = await this.links.getLinks(link.estimateId, trx);
+    const links = await this.links.getLinks(link.estimateId, trx, true);
     const others = this.links.lineProgress(estimate, links, oldSaleInvoice.id);
     const othersByIndex = new Map(others.map((p) => [p.index, p]));
     const amounts = ProgressInvoicingService.invoiceDtoAmounts(
@@ -104,7 +106,11 @@ export class EstimateLinksSubscriber {
     await this.links.removeInvoiceLinks(saleInvoiceId, trx);
   }
 
-  /** An invoiced estimate keeps its customer and each invoiced line stays >= invoiced-to-date. */
+  /**
+   * An invoiced estimate keeps its customer and each invoiced line stays >= invoiced-to-date.
+   * A fully converted estimate (`full` link) keeps its lines, discount and adjustment exactly:
+   * only free text (memo, descriptions, dates) can change, as in QuickBooks Online.
+   */
   @OnEvent(events.saleEstimate.onEditing, { suppressErrors: false })
   async onEstimateEditing({
     oldSaleEstimate,
@@ -112,13 +118,29 @@ export class EstimateLinksSubscriber {
     trx,
   }: ISaleEstimateEditingPayload) {
     if (!(await this.links.tablesReady())) return;
-    const links = await this.links.getLinks(oldSaleEstimate.id, trx);
+    const estimate = await this.links.getEstimate(
+      oldSaleEstimate.id,
+      trx,
+      true,
+    );
+    const links = await this.links.getLinks(oldSaleEstimate.id, trx, true);
     if (links.length === 0) return;
     if (
       estimateDTO.customerId &&
       Number(estimateDTO.customerId) !== Number(oldSaleEstimate.customerId)
     ) {
       throw new ServiceError(ERRORS.ESTIMATE_CUSTOMER_LOCKED);
+    }
+    if (links.some((l) => l.kind === 'full')) {
+      const changed = convertedEstimateChange(estimate, estimateDTO as any);
+      if (changed) {
+        throw new ServiceError(
+          ERRORS.ESTIMATE_CONVERTED_LINES_LOCKED,
+          'A converted estimate keeps its lines and amounts.',
+          { field: changed },
+        );
+      }
+      return;
     }
     const invoiced = this.links.invoicedByIndex(links);
     const amounts = ProgressInvoicingService.invoiceDtoAmounts(
@@ -151,8 +173,12 @@ export class EstimateLinksSubscriber {
     trx,
   }: ISaleEstimateDeletingPayload) {
     if (!(await this.links.tablesReady())) return;
-    const links = await this.links.getLinks(oldSaleEstimate.id, trx);
+    await this.links.getEstimate(oldSaleEstimate.id, trx, true);
+    const links = await this.links.getLinks(oldSaleEstimate.id, trx, true);
     if (links.length > 0) throw new ServiceError(ERRORS.ESTIMATE_HAS_INVOICES);
     await this.links.deleteResponse(oldSaleEstimate.id, trx);
+    // The token lives in the system DB (outside this transaction); a deleted estimate's link
+    // must not stay live.
+    await this.status.revokeAcceptanceLink(oldSaleEstimate.id);
   }
 }

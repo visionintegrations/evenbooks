@@ -111,12 +111,40 @@ export class EstimateLinksService {
     }
   }
 
-  getLinks(estimateId: number, trx?: Knex.Transaction) {
-    return this.linkModel()
+  /**
+   * The estimate's invoice links with their lines. With `lock` (inside `trx`, after the estimate
+   * row is locked) both reads are current reads (FOR UPDATE): a plain consistent read under
+   * REPEATABLE READ can return a snapshot older than a concurrent invoice that committed while
+   * this transaction waited for the estimate lock, which would let two invoices over-invoice.
+   */
+  async getLinks(
+    estimateId: number,
+    trx?: Knex.Transaction,
+    lock = false,
+  ): Promise<ObEstimateInvoice[]> {
+    if (!lock) {
+      return this.linkModel()
+        .query(trx)
+        .where({ estimateId })
+        .withGraphFetched('lines')
+        .orderBy('id');
+    }
+    const links = await this.linkModel()
       .query(trx)
       .where({ estimateId })
-      .withGraphFetched('lines')
-      .orderBy('id');
+      .orderBy('id')
+      .forUpdate();
+    const lines = links.length
+      ? await this.lineModel()
+          .query(trx)
+          .where({ estimateId })
+          .orderBy('id')
+          .forUpdate()
+      : [];
+    for (const link of links) {
+      link.lines = lines.filter((l) => l.estimateInvoiceId === link.id);
+    }
+    return links;
   }
 
   getInvoiceLink(invoiceId: number, trx?: Knex.Transaction) {
@@ -176,7 +204,7 @@ export class EstimateLinksService {
     }
     const ready = await this.tablesReady();
     if (ready) {
-      const links = await this.getLinks(estimateId, trx);
+      const links = await this.getLinks(estimateId, trx, true);
       if (links.length > 0) {
         throw new ServiceError(ERRORS.ESTIMATE_HAS_PROGRESS_INVOICES);
       }
@@ -222,7 +250,7 @@ export class EstimateLinksService {
    */
   async syncConversion(estimateId: number, trx: Knex.Transaction) {
     const estimate = await this.getEstimate(estimateId, trx, true);
-    const links = await this.getLinks(estimateId, trx);
+    const links = await this.getLinks(estimateId, trx, true);
     if (links.some((l) => l.kind === 'full')) return;
     if (links.length === 0) {
       if (estimate.convertedToInvoiceId) {

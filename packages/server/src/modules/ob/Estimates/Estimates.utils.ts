@@ -30,6 +30,8 @@ export const ERRORS = {
   ESTIMATE_HAS_PROGRESS_INVOICES: 'ESTIMATE_HAS_PROGRESS_INVOICES',
   ESTIMATE_CONVERTED: 'SALE_ESTIMATE_CONVERTED_TO_INVOICE',
   ESTIMATE_LINE_BELOW_INVOICED: 'ESTIMATE_LINE_BELOW_INVOICED',
+  ESTIMATE_CONVERTED_LINES_LOCKED: 'ESTIMATE_CONVERTED_LINES_LOCKED',
+  ESTIMATE_INVALID_ACCEPTED_DATE: 'ESTIMATE_INVALID_ACCEPTED_DATE',
   ESTIMATE_CUSTOMER_LOCKED: 'ESTIMATE_CUSTOMER_LOCKED',
   INVOICE_CUSTOMER_LOCKED: 'INVOICE_CUSTOMER_LOCKED',
   PROGRESS_INVOICE_EXCEEDS_REMAINING: 'PROGRESS_INVOICE_EXCEEDS_REMAINING',
@@ -216,6 +218,73 @@ export function prorateDocumentAmount(
   if (completes) return fromMilli(toMilli(total) - toMilli(alreadyApplied));
   if (!estimateBaseTotal) return 0;
   return round2((total * invoicedBaseNow) / estimateBaseTotal);
+}
+
+export interface EstimateDocInput {
+  discount?: number | null;
+  discountType?: string | null;
+  adjustment?: number | null;
+  entries?: Array<
+    Partial<EstimateLineInput> & {
+      itemId?: number | null;
+      taxRateId?: number | null;
+    }
+  >;
+}
+
+/**
+ * What an edit changes on a fully converted estimate that must stay tied to its invoice:
+ * `lines` (line set, item, tax rate or amount), `discount` or `adjustment`; null when only
+ * free text (memo, descriptions, dates) changes. Lines are matched by index (position + 1
+ * when missing), as the engine stores them.
+ */
+export function convertedEstimateChange(
+  before: EstimateDocInput,
+  after: EstimateDocInput,
+): 'lines' | 'discount' | 'adjustment' | null {
+  const key = (lines: EstimateDocInput['entries'] = []) =>
+    lines
+      .map((l, i) => ({
+        index: Number(l.index || i + 1),
+        itemId: l.itemId ? Number(l.itemId) : null,
+        taxRateId: l.taxRateId ? Number(l.taxRateId) : null,
+        base: toMilli(
+          lineBase({
+            index: Number(l.index || i + 1),
+            quantity: Number(l.quantity || 0),
+            rate: Number(l.rate || 0),
+            discount: l.discount,
+            discountType: l.discountType,
+          }),
+        ),
+      }))
+      .sort((a, b) => a.index - b.index);
+  const a = key(before.entries);
+  const b = key(after.entries);
+  if (
+    a.length !== b.length ||
+    a.some(
+      (x, i) =>
+        x.index !== b[i].index ||
+        x.itemId !== b[i].itemId ||
+        x.taxRateId !== b[i].taxRateId ||
+        x.base !== b[i].base,
+    )
+  ) {
+    return 'lines';
+  }
+  const discount = (d: EstimateDocInput) => toMilli(d.discount || 0);
+  if (
+    discount(before) !== discount(after) ||
+    (discount(before) !== 0 &&
+      (before.discountType || 'amount') !== (after.discountType || 'amount'))
+  ) {
+    return 'discount';
+  }
+  if (toMilli(before.adjustment || 0) !== toMilli(after.adjustment || 0)) {
+    return 'adjustment';
+  }
+  return null;
 }
 
 /** 256-bit url-safe token for public acceptance links. */

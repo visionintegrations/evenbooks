@@ -139,6 +139,16 @@ export class EstimateStatusService {
     if (dto.status === 'converted') {
       throw new ServiceError(ERRORS.ESTIMATE_STATUS_CONVERTED_IS_AUTOMATIC);
     }
+    // @IsDateString accepts impossible dates such as 2026-02-30; reject them here.
+    if (
+      dto.acceptedDate &&
+      !moment(dto.acceptedDate, moment.ISO_8601, true).isValid()
+    ) {
+      throw new ServiceError(
+        ERRORS.ESTIMATE_INVALID_ACCEPTED_DATE,
+        'Accepted date is not a valid date.',
+      );
+    }
     const userId = this.cls.get('userId') ?? null;
     await this.uow.withTransaction(async (trx) => {
       const estimate = await this.links.getEstimate(estimateId, trx, true);
@@ -165,7 +175,9 @@ export class EstimateStatusService {
         await this.links.upsertResponse(estimateId, clearResponse, trx);
       } else if (dto.status === 'accepted') {
         const acceptedAt = dto.acceptedDate
-          ? moment(dto.acceptedDate).format('YYYY-MM-DD HH:mm:ss')
+          ? moment(dto.acceptedDate, moment.ISO_8601, true).format(
+              'YYYY-MM-DD HH:mm:ss',
+            )
           : now;
         await patchEstimate({
           approvedAt: acceptedAt,
@@ -202,7 +214,15 @@ export class EstimateStatusService {
 
   /** Creates (and rotates) the public acceptance link of an estimate. */
   async createAcceptanceLink(estimateId: number, dto: CreateAcceptanceLinkDto) {
-    await this.links.getEstimate(estimateId);
+    const estimate = await this.links.getEstimate(estimateId);
+    const response = await this.links.getResponse(estimateId);
+    // A converted or closed estimate can no longer be accepted, so it gets no link.
+    if (estimate.isConvertedToInvoice || response?.closedAt) {
+      throw new ServiceError(
+        ERRORS.ESTIMATE_CLOSED,
+        'This estimate is closed or converted.',
+      );
+    }
     const tenant = await this.tenancyContext.getTenant();
     const token = generateAcceptanceToken();
     const expiryAt = dto.expiryDate

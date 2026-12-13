@@ -79,7 +79,8 @@ Errors (400 unless noted): `ESTIMATE_NOT_FOUND` (404), `ESTIMATE_LINK_NOT_FOUND`
 `ESTIMATE_STATUS_CONVERTED_IS_AUTOMATIC`, `ESTIMATE_HAS_INVOICES`, `PROGRESS_INVOICE_EXCEEDS_REMAINING`,
 `PROGRESS_INVOICE_NOTHING_TO_INVOICE`, `PROGRESS_INVOICE_LINE_NOT_FOUND`, `PROGRESS_INVOICE_INVENTORY_PARTIAL`,
 `ESTIMATE_HAS_PROGRESS_INVOICES` (full conversion after progress), `ESTIMATE_LINE_BELOW_INVOICED`,
-`ESTIMATE_CUSTOMER_LOCKED`, `INVOICE_CUSTOMER_LOCKED`.
+`ESTIMATE_CONVERTED_LINES_LOCKED`, `ESTIMATE_INVALID_ACCEPTED_DATE`, `ESTIMATE_CUSTOMER_LOCKED`,
+`INVOICE_CUSTOMER_LOCKED`. Creating an acceptance link for a converted or closed estimate answers `ESTIMATE_CLOSED`.
 
 ## Behaviour and accounting
 
@@ -97,7 +98,10 @@ Rules:
 
 - **Line base** = quantity × rate − line discount (pre-tax). Over-invoicing check per line: invoiced-to-date + new
   ≤ base, compared in thousandths. Checked before the create and again inside the invoice transaction with the
-  estimate row locked (`FOR UPDATE`), so concurrent progress invoices cannot both pass.
+  estimate row locked (`FOR UPDATE`), so concurrent progress invoices cannot both pass. The recheck reads the links
+  and their lines with `FOR UPDATE` too (a current read): under MySQL REPEATABLE READ a plain read after the lock
+  can return a snapshot taken before a concurrent invoice committed. Every path that locks the estimate and then
+  reads its links (full conversion, sync, invoice edit, estimate edit/delete) does the same.
 - Percentage mode: each line amount = round(base × p, 2); a line whose rounded amount reaches its remaining
   balance within 0.01 takes the exact remainder.
 - A line invoiced whole in one go copies quantity, rate and discount; a partial line becomes quantity 1 at the
@@ -112,7 +116,12 @@ Rules:
 - Deleting a progress invoice removes its lines and reopens the estimate if it was converted. Editing a progress
   invoice re-reads its linked line amounts from the edited entries (by index), re-checks over-invoicing and keeps
   the customer. Editing an estimate with invoices keeps the customer and each invoiced line ≥ invoiced-to-date;
-  deleting it is blocked (`ESTIMATE_HAS_INVOICES`).
+  deleting it is blocked (`ESTIMATE_HAS_INVOICES`). Deleting an estimate also revokes its acceptance token.
+- **Editing a fully converted estimate** (`full` link): QuickBooks Online lets you edit a converted estimate's memo,
+  but its lines stay tied to the invoice. Evenbooks matches that: free text (memo, terms, descriptions, dates) can
+  change, while the line set, each line's item, tax rate and amount, the document discount and the adjustment cannot
+  (`ESTIMATE_CONVERTED_LINES_LOCKED`). The alternative, treating every line as invoiced at its base, would still
+  allow raising a line above what the invoice billed. Delete the invoice to reopen the estimate for line changes.
 - Accepting (link or manual) sets `approved_at` (and `delivered_at` if missing) and clears `rejected_at`; declining
   sets `rejected_at`. A link response is one-shot (`ESTIMATE_ALREADY_RESPONDED`); closed/converted estimates
   cannot be accepted. Tenants built before this migration skip the link writes (table check) instead of failing.
@@ -132,7 +141,8 @@ customer's currency like any invoice).
   conversion rejected; manual status; acceptance link accept/decline/one-shot; progress 40 % → lines → remaining
   closes the estimate; over-invoice rejected; deleting a progress invoice reopens it.
 - Invariant `estimate_progress_invoicing` in `accounting_invariants.py`: progress invoices sum to the estimate total,
-  estimate converted, over-invoice rejected, each invoice's GL balances.
+  estimate converted, over-invoice rejected, each invoice's GL balances; parallel `remaining` requests create
+  exactly one invoice and never invoice more than the estimate total.
 
 ## Upstream files touched
 

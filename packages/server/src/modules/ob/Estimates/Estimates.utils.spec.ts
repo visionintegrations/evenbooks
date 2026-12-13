@@ -1,6 +1,7 @@
 import {
   buildLineProgress,
   computeProgressAmounts,
+  convertedEstimateChange,
   deriveEstimateStatus,
   ERRORS,
   generateAcceptanceToken,
@@ -193,5 +194,101 @@ describe('generateAcceptanceToken', () => {
     const b = generateAcceptanceToken();
     expect(a).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(a).not.toBe(b);
+  });
+});
+
+describe('percentage over a line with sub-cent thousandths', () => {
+  // 3 x 33.335 = 100.005: the base carries a thousandth the 2-dp share cannot hold.
+  const subCent = [{ index: 1, quantity: 3, rate: 33.335 }];
+
+  it('rounds a partial share to cents and leaves the thousandth remaining', () => {
+    const progress = buildLineProgress(subCent, new Map());
+    expect(progress[0].base).toBe(100.005);
+    const out = computeProgressAmounts(progress, {
+      mode: 'percentage',
+      percentage: 50,
+    });
+    expect(out.get(1)).toBe(50);
+  });
+
+  it('snaps the completing share to the exact remainder instead of over-invoicing', () => {
+    const half = buildLineProgress(subCent, new Map([[1, 50]]));
+    const out = computeProgressAmounts(half, {
+      mode: 'percentage',
+      percentage: 50,
+    });
+    expect(out.get(1)).toBe(50.005);
+    expect(isFullyInvoiced(half, out)).toBe(true);
+  });
+
+  it('100% takes the exact base, not the rounded-up 100.01', () => {
+    const out = computeProgressAmounts(buildLineProgress(subCent, new Map()), {
+      mode: 'percentage',
+      percentage: 100,
+    });
+    expect(out.get(1)).toBe(100.005);
+  });
+});
+
+describe('convertedEstimateChange', () => {
+  const doc = {
+    discount: 0,
+    discountType: 'amount',
+    adjustment: 0,
+    entries: [
+      { index: 1, itemId: 7, quantity: 10, rate: 100, description: 'Labour' },
+      { index: 2, itemId: 7, quantity: 1, rate: 500 },
+    ],
+  };
+
+  it('allows edits that keep every line and amount (e.g. memo, descriptions)', () => {
+    const next = {
+      ...doc,
+      note: 'New memo',
+      entries: doc.entries.map((e) => ({ ...e, description: 'Changed' })),
+    };
+    expect(convertedEstimateChange(doc, next)).toBeNull();
+  });
+
+  it('blocks changing a line amount, item, adding or removing a line', () => {
+    const e = doc.entries;
+    expect(
+      convertedEstimateChange(doc, {
+        ...doc,
+        entries: [{ ...e[0], quantity: 11 }, e[1]],
+      }),
+    ).toBe('lines');
+    expect(
+      convertedEstimateChange(doc, {
+        ...doc,
+        entries: [{ ...e[0], itemId: 8 }, e[1]],
+      }),
+    ).toBe('lines');
+    expect(convertedEstimateChange(doc, { ...doc, entries: [e[0]] })).toBe(
+      'lines',
+    );
+    expect(
+      convertedEstimateChange(doc, {
+        ...doc,
+        entries: [...e, { index: 3, itemId: 7, quantity: 1, rate: 1 }],
+      }),
+    ).toBe('lines');
+  });
+
+  it('blocks changing the document discount or adjustment', () => {
+    expect(convertedEstimateChange(doc, { ...doc, discount: 10 })).toBe(
+      'discount',
+    );
+    expect(convertedEstimateChange(doc, { ...doc, adjustment: 5 })).toBe(
+      'adjustment',
+    );
+  });
+
+  it('treats a missing index as the line position (as the engine does)', () => {
+    const next = {
+      ...doc,
+      entries: doc.entries.map(({ index: _index, ...rest }) => rest),
+    };
+    expect(convertedEstimateChange(doc, next)).toBeNull();
   });
 });

@@ -233,7 +233,8 @@ export class ProgressInvoicingService {
     if (estimate.isConvertedToInvoice) {
       throw new ServiceError(ERRORS.ESTIMATE_CONVERTED);
     }
-    const links = await this.links.getLinks(pending.estimateId, trx);
+    // Current read after the lock: see EstimateLinksService.getLinks.
+    const links = await this.links.getLinks(pending.estimateId, trx, true);
     const progress = this.links.lineProgress(estimate, links);
     const remaining = new Map(progress.map((p) => [p.index, p.remaining]));
     for (const line of pending.lines) {
