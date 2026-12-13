@@ -3119,6 +3119,8 @@ def c3_checks():
     del drill
 
     # P&L by Class / Location (A2): option columns + Not specified == Total == P&L, on the cash basis too.
+    # The A2 section turned class tracking off; P&L by Class needs it on (as in QBO), so turn it back on.
+    call("PUT", "/ob/dimensions/settings", {"trackClasses": True}, auth)
     for dim in ("class", "location"):
         for basis in ("accrual", "cash"):
             try:
@@ -3172,9 +3174,9 @@ def c3_checks():
     check("C3 customer balance summary total == A/R account balance", near(cbs_total, ar_ledger),
           f"summary={cbs_total} ledger={ar_ledger}")
     cn_open = sum(float(c3_g(x, "credits_remaining") or 0)
-                  for x in call("GET", "/credit-notes?page_size=1000", auth=auth).get("credit_notes", []))
+                  for x in a6_list(call("GET", "/credit-notes?page_size=1000", auth=auth), "data", "credit_notes"))
     unapplied = 0.0
-    for cst in call("GET", "/customers?page_size=1000", auth=auth).get("customers", []):
+    for cst in a6_list(call("GET", "/customers?page_size=1000", auth=auth), "data", "customers"):
         try:
             unapplied += float(a4_get(a5_unwrap(call("GET", f"/ob/customers/{cst['id']}/credits", auth=auth)),
                                       "total") or 0)
@@ -3200,7 +3202,7 @@ def c3_checks():
     check("C3 vendor balance summary total == A/P account balance", near(vbs_total, ap_ledger),
           f"summary={vbs_total} ledger={ap_ledger}")
     vc_open = sum(float(c3_g(x, "credits_remaining") or 0)
-                  for x in call("GET", "/vendor-credits?page_size=1000", auth=auth).get("vendor_credits", []))
+                  for x in a6_list(call("GET", "/vendor-credits?page_size=1000", auth=auth), "data", "vendor_credits"))
     check("C3 A/P account balance == unpaid bills - open vendor credits", near(ap_ledger, aging_ap - vc_open),
           f"ledger={ap_ledger} unpaid={aging_ap} vendor credits={vc_open}")
 

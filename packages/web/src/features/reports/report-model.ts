@@ -191,11 +191,18 @@ export function flattenRows(rows: ReportRow[], depth = 0): { row: ReportRow; dep
   return rows.flatMap((row) => [{ row, depth }, ...flattenRows(row.children ?? [], depth + 1)]);
 }
 
-/** RFC 4180 field; guards spreadsheet formula injection (=, +, -, @ at the start of text). */
+/**
+ * RFC 4180 field; guards spreadsheet formula injection: text starting with a tab or CR, or with =, +, -, @ after
+ * any leading whitespace (spreadsheets trim it, and CSV export indents child rows), gets a leading apostrophe.
+ */
 export function csvField(value: CellValue): string {
   if (value === null || value === undefined) return '';
   let text = String(value);
-  if (typeof value === 'string' && /^[=+\-@\t\r]/.test(text) && !/^-?\d[\d,]*(\.\d+)?$/.test(text)) {
+  if (
+    typeof value === 'string' &&
+    /^[\t\r]|^\s*[=+\-@]/.test(text) &&
+    !/^\s*-?\d[\d,]*(\.\d+)?$/.test(text)
+  ) {
     text = `'${text}`;
   }
   return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
