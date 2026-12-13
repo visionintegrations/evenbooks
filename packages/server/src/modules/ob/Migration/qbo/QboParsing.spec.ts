@@ -1,6 +1,7 @@
 import {
   parseMoneyToCents,
   parseQboDate,
+  parseConversionDate,
   splitFullName,
   parseTermsName,
   normaliseHeader,
@@ -29,6 +30,19 @@ describe('QboValues', () => {
     expect(parseQboDate(46027)).toBe('2026-01-05');
     expect(parseQboDate('13/40/2026')).toBeNull();
     expect(parseQboDate('')).toBeNull();
+  });
+
+  it('parses a typed conversion date strictly (no serials, years 1900-2100)', () => {
+    expect(parseConversionDate('2025-12-31')).toBe('2025-12-31');
+    expect(parseConversionDate('12/31/2025')).toBe('2025-12-31');
+    expect(parseConversionDate('20251231')).toBeNull();
+    expect(parseConversionDate('46022')).toBeNull();
+    expect(parseConversionDate(46022)).toBeNull();
+    expect(parseConversionDate('1899-12-31')).toBeNull();
+    expect(parseConversionDate('2101-01-01')).toBeNull();
+    expect(parseConversionDate('not-a-date')).toBeNull();
+    // Real spreadsheet cells keep accepting serials.
+    expect(parseQboDate(46027)).toBe('2026-01-05');
   });
 
   it('splits Parent:Child full names', () => {

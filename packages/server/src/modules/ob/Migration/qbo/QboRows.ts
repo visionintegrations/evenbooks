@@ -6,6 +6,7 @@ import {
   centsToAmount,
   normaliseHeader,
   parseMoneyToCents,
+  parseConversionDate,
   parseQboDate,
   splitFullName,
 } from './QboValues';
@@ -367,7 +368,7 @@ function parseOpenItem(
     errors.push(err('DATE_INVALID', 'Due date is not a date.', 'dueDate'));
   // Compare normalised YYYY-MM-DD strings only (raw input such as "2025-6-30" sorts wrongly).
   const cutoff = options.conversionDate
-    ? parseQboDate(options.conversionDate)
+    ? parseConversionDate(options.conversionDate)
     : null;
   if (date && cutoff && date > cutoff) {
     errors.push(

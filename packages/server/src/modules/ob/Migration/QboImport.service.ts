@@ -41,7 +41,7 @@ import {
   commitOrder,
   planQboRows,
 } from './qbo/QboPlanner';
-import { centsToAmount, parseQboDate } from './qbo/QboValues';
+import { centsToAmount, parseConversionDate } from './qbo/QboValues';
 import { runWithOpeningBalanceLines } from './OpeningBalanceLines.context';
 import {
   ParsedAccount,
@@ -104,7 +104,7 @@ export function normaliseConversionDate(
   }
   const date =
     typeof text === 'string' || typeof text === 'number'
-      ? parseQboDate(text)
+      ? parseConversionDate(text)
       : null;
   if (!date) {
     throw new ServiceError(

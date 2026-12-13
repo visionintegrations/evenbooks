@@ -160,6 +160,23 @@ describe('QboImportService', () => {
       }
     });
 
+    it('rejects digit-only and out-of-range conversion dates with 400', async () => {
+      const { svc } = makeImport(baseIndex());
+      for (const conversionDate of [
+        '20251231',
+        '46022',
+        '1899-12-31',
+        '01/01/2101',
+      ]) {
+        await expect(
+          svc.dryRun('invoices', invoices('12/15/2025'), { conversionDate }),
+        ).rejects.toMatchObject({
+          errorType: 'CONVERSION_DATE_INVALID',
+          httpStatus: 400,
+        });
+      }
+    });
+
     it('is required for invoices and bills, and only for them', async () => {
       const { svc, externalIds } = makeImport(baseIndex());
       for (const resource of ['invoices', 'bills'] as const) {
@@ -322,6 +339,28 @@ describe('OpeningBalancesService', () => {
         credit: 100,
       },
     ]);
+  });
+
+  it('rejects digit-only and out-of-range conversion dates with 400, naming both formats', async () => {
+    for (const conversionDate of [
+      '20251231',
+      '46022',
+      '1899-12-31',
+      '2101-01-01',
+    ]) {
+      const svc = new OpeningBalancesService(
+        fakeKnex([accounts, [], [], [], [], []]) as any,
+        {} as any,
+        {} as any,
+      );
+      await expect(
+        svc.dryRun({ conversionDate, lines: [{ accountId: 1, debit: 1 }] }),
+      ).rejects.toMatchObject({
+        errorType: 'CONVERSION_DATE_INVALID',
+        httpStatus: 400,
+        message: expect.stringMatching(/YYYY-MM-DD.*MM\/DD\/YYYY/),
+      });
+    }
   });
 
   it('dry run lists errors instead of throwing', async () => {

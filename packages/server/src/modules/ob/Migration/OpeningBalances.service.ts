@@ -21,7 +21,7 @@ import {
   planOpeningBalance,
 } from './OpeningBalances.utils';
 import { OpeningBalancesDto } from './dtos/Migration.dto';
-import { parseMoneyToCents, parseQboDate } from './qbo/QboValues';
+import { parseConversionDate, parseMoneyToCents } from './qbo/QboValues';
 
 export const OPENING_JOURNAL_EXTERNAL_ID = 'opening-balance';
 export const OPENING_JOURNAL_NUMBER = 'OPENING-BALANCE';
@@ -127,11 +127,13 @@ export class OpeningBalancesService {
 
   private async resolve(dto: OpeningBalancesDto) {
     const source = (dto.source || DEFAULT_MIGRATION_SOURCE).trim();
-    const date = parseQboDate(dto.conversionDate);
+    const date = parseConversionDate(dto.conversionDate);
     if (!date) {
       throw new ServiceError(
         'CONVERSION_DATE_INVALID',
-        'conversion_date must be a date (YYYY-MM-DD).',
+        'conversion_date must be a date (YYYY-MM-DD or MM/DD/YYYY).',
+        null,
+        HttpStatus.BAD_REQUEST,
       );
     }
     const accounts = withFullNames(

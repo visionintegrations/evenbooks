@@ -77,6 +77,21 @@ export function parseQboDate(value: CellValue): string | null {
   return null;
 }
 
+/**
+ * Parses a conversion / opening-balance date the user typed (YYYY-MM-DD or MM/DD/YYYY).
+ * Stricter than parseQboDate: digit-only input is never read as an Excel serial
+ * ("20251231" would otherwise land around year 57,000) and the year must be 1900-2100.
+ */
+export function parseConversionDate(value: CellValue): string | null {
+  if (typeof value === 'number') return null;
+  const text = cellText(value);
+  if (!text || /^\d+(\.\d+)?$/.test(text)) return null;
+  const date = parseQboDate(text);
+  if (!date) return null;
+  const year = Number(date.slice(0, 4));
+  return year >= 1900 && year <= 2100 ? date : null;
+}
+
 /** "Parent:Child" -> ["Parent", "Child"]; empty segments are dropped. */
 export const splitFullName = (value: string): string[] =>
   cellText(value)
