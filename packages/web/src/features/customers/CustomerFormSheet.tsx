@@ -58,9 +58,6 @@ export function CustomerFormSheet({
           className="w-[min(680px,96vw)]"
         >
           <CustomerForm
-            // Re-initialise the form if the refetched customer's profile becomes readable, so the profile fields
-            // that then show hold the saved values rather than the empty defaults from the unavailable read.
-            key={customer?.profileStatus ?? 'new'}
             customer={customer ?? null}
             onDone={(id) => {
               onOpenChange(false);
@@ -121,8 +118,13 @@ function CustomerForm({
   // Profile (A4) fields show only when they could be read; whatever is shown is exactly what gets saved.
   const profileUnavailable =
     Boolean(caps?.customerProfilesUnavailable) || customer?.profileStatus === 'unavailable';
+  // The profile status the form values were loaded from. Profile fields show only once the values hold the
+  // saved profile, never the empty defaults from an unavailable read.
+  const [loadedStatus, setLoadedStatus] = useState(customer?.profileStatus);
   const profiles =
-    Boolean(caps?.customerProfiles) && !profileUnavailable && (!customer || customer.profileStatus === 'ok');
+    Boolean(caps?.customerProfiles) &&
+    !profileUnavailable &&
+    (!customer || (customer.profileStatus === 'ok' && loadedStatus === 'ok'));
   const [serverError, setServerError] = useState<string | null>(null);
   const [savedId, setSavedId] = useState<string | null>(customer?.id ?? null);
 
@@ -130,7 +132,15 @@ function CustomerForm({
     resolver: zodResolver(customerSchema),
     defaultValues: customer ? customerToForm(customer) : emptyCustomer(currency, todayIso()),
   });
-  const { register, control, setValue, getValues, handleSubmit, formState, setError } = form;
+  const { register, control, setValue, getValues, handleSubmit, formState, setError, reset } = form;
+
+  // The sheet refetches the customer on open. If its profile becomes readable, load the saved values without
+  // touching anything the user has already typed (keepDirtyValues), then show the profile fields.
+  useEffect(() => {
+    if (!customer || customer.profileStatus === loadedStatus) return;
+    reset(customerToForm(customer), { keepDirtyValues: true });
+    setLoadedStatus(customer.profileStatus);
+  }, [customer, loadedStatus, reset]);
   const v = useWatch({ control });
   const errors = formState.errors;
 
