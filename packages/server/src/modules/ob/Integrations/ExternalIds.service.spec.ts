@@ -4,56 +4,74 @@ import { EditCustomerDto } from '@/modules/Customers/dtos/EditCustomer.dto';
 
 /**
  * A tiny in-memory stand-in for the tenant knex, covering only the calls `upsert` makes on
- * `obExternalIds`. Rows written in a transaction are discarded when the work throws.
+ * `obExternalIds`. Savepoints and the outer transaction restore a snapshot on rollback, and
+ * inserting a duplicate key throws ER_DUP_ENTRY like MySQL's unique index.
  */
 function fakeDb() {
   const rows: any[] = [];
+  let nextRowId = 1;
   const matches = (row: any, where: any) =>
     Object.entries(where).every(([k, v]) => row[k] === v);
+  const keyOf = (r: any) => `${r.entityType}|${r.source}|${r.externalId}`;
 
-  const trx: any = (table: string) => {
+  const query: any = (table: string) => {
     if (table !== 'obExternalIds') throw new Error(`unexpected table ${table}`);
     let where: any = {};
     const qb: any = {
-      insert(values: any) {
-        return {
-          onConflict: () => ({
-            merge: async () => {
-              const key = {
-                entityType: values.entityType,
-                source: values.source,
-                externalId: values.externalId,
-              };
-              if (!rows.some((r) => matches(r, key))) rows.push({ ...values });
-            },
-          }),
-        };
-      },
       where(w: any) {
         where = { ...where, ...w };
-        return qb;
-      },
-      forUpdate() {
         return qb;
       },
       async first() {
         return rows.find((r) => matches(r, where));
       },
-      async update(values: any) {
-        rows
-          .filter((r) => matches(r, where))
-          .forEach((r) => Object.assign(r, values));
+      async delete() {
+        for (let i = rows.length - 1; i >= 0; i--) {
+          if (matches(rows[i], where)) rows.splice(i, 1);
+        }
+      },
+      async insert(values: any) {
+        if (rows.some((r) => keyOf(r) === keyOf(values))) {
+          throw Object.assign(new Error('Duplicate entry'), {
+            code: 'ER_DUP_ENTRY',
+          });
+        }
+        rows.push({ id: nextRowId++, ...values });
       },
     };
     return qb;
   };
+  const withSnapshot = () => {
+    const snapshot = rows.map((r) => ({ ...r }));
+    // Rows flagged `otherTrx` were committed by a concurrent request and survive our rollback.
+    return () =>
+      rows.splice(
+        0,
+        rows.length,
+        ...snapshot,
+        ...rows.filter(
+          (r) => r.otherTrx && !snapshot.some((x) => x.id === r.id),
+        ),
+      );
+  };
+  const makeTrx = (): any => {
+    const trx: any = (table: string) => query(table);
+    trx.transaction = async () => {
+      const restore = withSnapshot();
+      const sp: any = makeTrx();
+      sp.commit = async () => undefined;
+      sp.rollback = async () => restore();
+      return sp;
+    };
+    return trx;
+  };
   const uow: any = {
     withTransaction: async (work: any) => {
-      const snapshot = rows.map((r) => ({ ...r }));
+      const restore = withSnapshot();
       try {
-        return await work(trx);
+        return await work(makeTrx());
       } catch (e) {
-        rows.splice(0, rows.length, ...snapshot);
+        restore();
         throw e;
       }
     },
@@ -170,6 +188,38 @@ describe('ExternalIdsService.upsert', () => {
       service.upsert({ ...key, externalId: '' }, ops),
     ).rejects.toThrow(/external_id/);
     expect(ops.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('ExternalIdsService.upsert under concurrency', () => {
+  it('a concurrent winner makes the loser roll back its create and edit instead', async () => {
+    const { rows, uow } = fakeDb();
+    const existing = new Set<number>();
+    const service = new ExternalIdsService(
+      uow,
+      (() => null) as any,
+      (() => null) as any,
+    );
+    jest
+      .spyOn(service, 'entityExists')
+      .mockImplementation(async (_t, id) => existing.has(id));
+    const key = { entityType: 'invoice', source: 'shop', externalId: 'INV-9' };
+    const ops = {
+      // While our create runs, another request commits its record and link first.
+      create: jest.fn(async () => {
+        existing.add(7);
+        rows.push({ id: 99, ...key, entityId: 7, otherTrx: true });
+        return 8;
+      }),
+      edit: jest.fn(async () => undefined),
+    };
+
+    const result = await service.upsert(key, ops);
+
+    expect(result).toEqual({ ...key, id: 7, created: false });
+    expect(ops.create).toHaveBeenCalledTimes(1);
+    expect(ops.edit).toHaveBeenCalledWith(7);
+    expect(rows.map((r) => r.entityId)).toEqual([7]);
   });
 });
 

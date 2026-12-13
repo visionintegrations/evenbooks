@@ -198,11 +198,7 @@ export class ExternalIdsService {
     externalId: unknown;
   }): Promise<ObExternalId> {
     const key = normaliseKey(input);
-    const row = await this.externalIdModel()
-      .query()
-      .where(key)
-      .whereNotNull('entityId')
-      .first();
+    const row = await this.externalIdModel().query().where(key).first();
     if (!row || !(await this.entityExists(key.entityType, row.entityId))) {
       throw new ServiceError(
         'EXTERNAL_ID_NOT_FOUND',
@@ -242,8 +238,13 @@ export class ExternalIdsService {
 
   /**
    * Creates or edits the record linked to (type, source, external id).
-   * The key's row is inserted (or locked) first, so concurrent upserts of one key serialize:
-   * the second waits, then sees the first's record and edits it.
+   *
+   * Optimistic, so a request never holds a pooled connection while it waits on another
+   * request's lock (a pre-lock starved the 7-connection tenant pool under concurrency):
+   * read the link; if it points to a live record, edit it. Otherwise create the record and
+   * insert the link inside a savepoint. If a concurrent upsert inserted the link first, the
+   * unique key fails ours: the savepoint rolls back (our record is never committed) and we
+   * retry once, now editing the winner's record.
    */
   public async upsert(
     input: { entityType: unknown; source: unknown; externalId: unknown },
@@ -254,25 +255,37 @@ export class ExternalIdsService {
 
     return this.uow.withTransaction(
       async (trx) => {
-        const now = new Date();
-        await trx(TABLE)
-          .insert({ ...key, entityId: null, createdAt: now, updatedAt: now })
-          .onConflict(['entityType', 'source', 'externalId'])
-          .merge(['updatedAt']);
+        for (let attempt = 0; ; attempt++) {
+          const row = await trx(TABLE).where(key).first();
+          const linkedId: number | null = row?.entityId ?? null;
+          if (
+            linkedId !== null &&
+            (await this.entityExists(key.entityType, linkedId, trx))
+          ) {
+            await ops.edit(linkedId);
+            return { ...key, id: linkedId, created: false };
+          }
 
-        const row = await trx(TABLE).where(key).forUpdate().first();
-        const linkedId: number | null = row?.entityId ?? null;
-
-        if (
-          linkedId !== null &&
-          (await this.entityExists(key.entityType, linkedId, trx))
-        ) {
-          await ops.edit(linkedId);
-          return { ...key, id: linkedId, created: false };
+          const savepoint = await trx.transaction();
+          try {
+            // A link to a deleted record is stale: replace it.
+            if (row) await savepoint(TABLE).where({ id: row.id }).delete();
+            const id = await ops.create(savepoint);
+            const now = new Date();
+            await savepoint(TABLE).insert({
+              ...key,
+              entityId: id,
+              createdAt: now,
+              updatedAt: now,
+            });
+            await savepoint.commit();
+            return { ...key, id, created: true };
+          } catch (error) {
+            await savepoint.rollback().catch(() => undefined);
+            if (attempt === 0 && isDuplicateKeyError(error)) continue;
+            throw error;
+          }
         }
-        const id = await ops.create(trx);
-        await trx(TABLE).where(key).update({ entityId: id, updatedAt: now });
-        return { ...key, id, created: true };
       },
       trx,
       IsolationLevel.READ_COMMITTED,
