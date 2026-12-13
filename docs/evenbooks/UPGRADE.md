@@ -26,6 +26,10 @@ This writes `evenbooks-backup-<UTC timestamp>.tar` (Python 3.9+, standard librar
   seconds; the app is unavailable meanwhile) and always starts them again afterwards, also when the copy fails. If a
   restart ever fails, the script says so and exits non-zero: start them with `$DC start garage server`.
   `--no-stop` keeps them running, at the risk of a torn metadata copy; use it only when you cannot afford the pause.
+- **Databases and files are captured moments apart.** The database dump runs first, with the server still up; the
+  server is stopped only around the file copy that follows. An upload in that gap leaves a file no row points to
+  (harmless). A delete in that gap leaves a row that points to a file missing from the archive. The gap is
+  usually a few seconds; for a quiet backup, run it when nobody is using the app (e.g. the nightly cron below).
 - `manifest.json`: creation time, MariaDB version, server image and version, each database's charset, latest
   migration and per-table row counts, and the SHA-256 and size of every file.
 
@@ -134,8 +138,8 @@ lost, so decide quickly.
    ```
 
    Use `--dry-run` first to see the plan. Use `--skip-storage` to keep the current uploaded files. Without
-   `--target-prefix`, the script refuses while `server` or `garage` is running (`--force` overrides this with a
-   warning, so stop them first as in step 1).
+   `--target-prefix`, the script refuses while `server` or `garage` is running, even with `--force`: stop them
+   first as in step 1. (A separate `--allow-running` flag overrides this check; do not use it here.)
 
    **If the restore fails partway** (disk full, a container restarted), some databases are already replaced and
    others are dropped or not yet loaded. Fix the cause and **re-run the same command with `--force`**: it drops and

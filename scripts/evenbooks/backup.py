@@ -168,23 +168,37 @@ def check_volume(name):
 @contextlib.contextmanager
 def services_stopped(containers, log=lambda msg: None):
     """Stop the given (service, container) pairs in order, and ALWAYS start the stopped ones again (in reverse
-    order) when the block ends, whether it succeeded or failed."""
+    order) when the block ends, whether it succeeded or failed.
+
+    A container is recorded as stopped BEFORE `docker stop` runs: a Ctrl-C during the stop can still let the daemon
+    finish it, and `docker start` on a running container is harmless. A Ctrl-C during the restarts does not skip
+    them: the restarts finish first and the KeyboardInterrupt is raised afterwards."""
     stopped = []
     try:
         for service, container in containers:
             log(f"stopping {service} for the storage copy")
-            _run(["docker", "stop", container])
             stopped.append((service, container))
+            _run(["docker", "stop", container])
         yield
     finally:
-        failed = []
+        failed, interrupted = [], False
         for service, container in reversed(stopped):
             log(f"starting {service}")
-            proc = _run(["docker", "start", container], check=False)
-            if proc.returncode != 0:
-                failed.append(f"{service} ({container}): {proc.stderr.decode(errors='replace')[-300:]}")
+            for attempt in range(3):
+                try:
+                    proc = _run(["docker", "start", container], check=False)
+                    if proc.returncode != 0:
+                        failed.append(f"{service} ({container}): {proc.stderr.decode(errors='replace')[-300:]}")
+                    break
+                except KeyboardInterrupt:
+                    interrupted = True
+                    log(f"interrupted while starting {service}: finishing the restarts first")
+            else:
+                failed.append(f"{service} ({container}): interrupted")
         if failed:
             raise BackupError("could not start again, start them by hand: " + "; ".join(failed))
+        if interrupted:
+            raise KeyboardInterrupt
 
 
 def quote_str(value):

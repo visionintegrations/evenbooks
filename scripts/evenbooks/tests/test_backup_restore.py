@@ -4,6 +4,7 @@ Run: python -m unittest discover -s scripts/evenbooks/tests
 """
 import contextlib
 import datetime as dt
+import gzip
 import io
 import json
 import os
@@ -152,7 +153,54 @@ class ServicesStoppedTest(unittest.TestCase):
                     self.fail("block must not run")
         calls = [c.args[0] for c in run.call_args_list]
         self.assertIn(["docker", "start", "s1"], calls)
-        self.assertNotIn(["docker", "start", "g1"], calls)
+        # g1 is recorded before its stop runs, so it is started again too (harmless if it never stopped)
+        self.assertIn(["docker", "start", "g1"], calls)
+
+    def test_ctrl_c_during_stop_still_restarts_that_service(self):
+        def fake(args, **kw):
+            if args == ["docker", "stop", "s1"]:
+                raise KeyboardInterrupt  # the daemon may still finish this stop
+            return _proc()
+
+        with mock.patch.object(backup.subprocess, "run", side_effect=fake) as run:
+            with self.assertRaises(KeyboardInterrupt):
+                with backup.services_stopped([("server", "s1"), ("garage", "g1")]):
+                    self.fail("block must not run")
+        calls = [c.args[0] for c in run.call_args_list]
+        self.assertIn(["docker", "start", "s1"], calls)
+        self.assertNotIn(["docker", "stop", "g1"], calls)
+
+    def test_second_ctrl_c_during_restart_finishes_restarts_then_reraises(self):
+        state = {"interrupted": False}
+
+        def fake(args, **kw):
+            if args == ["docker", "start", "g1"] and not state["interrupted"]:
+                state["interrupted"] = True
+                raise KeyboardInterrupt
+            return _proc()
+
+        logs = []
+        with mock.patch.object(backup.subprocess, "run", side_effect=fake) as run:
+            with self.assertRaises(KeyboardInterrupt):
+                with backup.services_stopped([("server", "s1"), ("garage", "g1")], log=logs.append):
+                    raise KeyboardInterrupt  # the first Ctrl-C, during the copy
+        calls = [c.args[0] for c in run.call_args_list]
+        self.assertEqual(calls.count(["docker", "start", "g1"]), 2, "the interrupted start is retried")
+        self.assertIn(["docker", "start", "s1"], calls)
+        self.assertTrue(any("finishing the restarts" in m for m in logs), logs)
+
+    def test_repeated_ctrl_c_on_one_restart_is_reported(self):
+        def fake(args, **kw):
+            if args == ["docker", "start", "g1"]:
+                raise KeyboardInterrupt
+            return _proc()
+
+        with mock.patch.object(backup.subprocess, "run", side_effect=fake) as run:
+            with self.assertRaises(backup.BackupError) as cm:
+                with backup.services_stopped([("server", "s1"), ("garage", "g1")]):
+                    pass
+        self.assertIn("garage (g1): interrupted", str(cm.exception))
+        self.assertIn(["docker", "start", "s1"], [c.args[0] for c in run.call_args_list])
 
     def test_reports_a_failed_restart(self):
         def fake(args, **kw):
@@ -476,9 +524,26 @@ class RoundTripTest(unittest.TestCase):
         self.assertIn("server, garage", str(cm.exception))
         self.assertEqual(dst.data, {}, "nothing changed")
 
-    def test_force_overrides_running_check_with_warning(self):
+    def test_force_alone_does_not_override_running_check(self):
+        dst = FakeDb()
+        with self.assertRaises(backup.BackupError) as cm:
+            restore.restore(self.archive, dst, force=True, skip_storage=True, running_services=["server"])
+        self.assertIn("--allow-running", str(cm.exception))
+        self.assertEqual(dst.data, {}, "nothing changed")
+
+    def test_cli_force_alone_refuses_while_running(self):
+        with mock.patch.object(restore, "find_container", return_value="m1"), \
+                mock.patch.object(restore, "inspect", return_value={"Config": {"Image": "mariadb"}}), \
+                mock.patch.object(restore, "running_services", return_value=["server"]), \
+                mock.patch.object(restore, "restore", wraps=restore.restore) as wrapped, \
+                mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+            self.assertEqual(restore.main([self.archive, "--force", "--skip-storage"]), 1)
+        self.assertFalse(wrapped.call_args.kwargs["allow_running"])
+        self.assertIn("--allow-running", err.getvalue())
+
+    def test_allow_running_overrides_running_check_with_warning(self):
         logs = []
-        report = restore.restore(self.archive, FakeDb(), force=True, skip_storage=True,
+        report = restore.restore(self.archive, FakeDb(), skip_storage=True, allow_running=True,
                                  running_services=["garage"], log=logs.append)
         self.assertTrue(report["ok"])
         self.assertTrue(any(m.startswith("WARNING") and "garage" in m for m in logs), logs)
@@ -505,6 +570,35 @@ class RoundTripTest(unittest.TestCase):
         with self.assertRaises(backup.BackupError) as cm:
             restore.restore(self.archive, Flaky(), skip_storage=True)
         self.assertIn("re-run the same command with --force", str(cm.exception))
+
+    def _interrupted_restore(self, exc):
+        class Broken(FakeDb):
+            def load(self, name, stream):
+                if name.endswith("tenant_aaa"):
+                    raise exc
+                super().load(name, stream)
+
+        logs = []
+        with self.assertRaises(type(exc)) as cm:
+            restore.restore(self.archive, Broken(), skip_storage=True, log=logs.append)
+        self.assertIs(cm.exception, exc, "the original exception is re-raised unchanged")
+        self.assertTrue(any("re-run the same command with --force" in m for m in logs), logs)
+
+    def test_ctrl_c_mid_restore_explains_recovery(self):
+        self._interrupted_restore(KeyboardInterrupt())
+
+    def test_os_error_mid_restore_explains_recovery(self):
+        self._interrupted_restore(OSError(28, "No space left on device"))
+
+    def test_corrupt_gzip_mid_restore_explains_recovery(self):
+        self._interrupted_restore(gzip.BadGzipFile("Not a gzipped file"))
+
+    def test_no_recovery_hint_when_refused_before_changes(self):
+        logs = []
+        with self.assertRaises(backup.BackupError):
+            restore.restore(self.archive, FakeDb(), skip_storage=True, running_services=["server"],
+                            log=logs.append)
+        self.assertFalse(any("re-run" in m for m in logs), logs)
 
     def _rewrite_manifest(self, change):
         path = os.path.join(self.tmp, "rewritten.tar")

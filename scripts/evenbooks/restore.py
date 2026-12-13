@@ -2,7 +2,7 @@
 
 Usage:
   python scripts/evenbooks/restore.py ARCHIVE [--project evenbooks] [--target-prefix P] [--force]
-                                      [--storage-volume NAME | --skip-storage] [--dry-run] [--no-verify]
+                                      [--allow-running] [--storage-volume NAME | --skip-storage] [--dry-run] [--no-verify]
 
 Safety:
   * Every file's SHA-256 is checked against manifest.json before anything is changed.
@@ -14,8 +14,8 @@ Safety:
     difference) and restored storage files are compared with their recorded checksums.
 
   * Restoring into the live databases (no --target-prefix) is refused while the compose `server` or `garage`
-    containers are running: stop them first (`docker compose ... stop server webapp garage`). --force overrides
-    this check too, with a warning.
+    containers are running: stop them first (`docker compose ... stop server webapp garage`). --force does NOT
+    override this; only the separate --allow-running flag does (with a warning).
   * If a --force restore fails partway, some databases are replaced and others are not: fix the cause and re-run
     the same command with --force. It drops and reloads every database and the volume again.
 """
@@ -83,17 +83,17 @@ RECOVERY_HINT = ("The restore stopped partway: some databases may already be rep
 
 
 def restore(archive, db, target_prefix="", force=False, storage=None, storage_volume=None, skip_storage=False,
-            verify=True, dry_run=False, log=lambda msg: None, running_services=()):
+            verify=True, dry_run=False, log=lambda msg: None, running_services=(), allow_running=False):
     """Restore archive into db (and storage). Returns a report dict; raises BackupError before any change
     when the archive is bad, a target is not empty, or (restoring into the live names) running_services lists
-    running server/garage containers; --force overrides the last two."""
+    running server/garage containers. force overrides the non-empty check, allow_running the running check."""
     if storage_volume is not None and not VOLUME_RE.match(storage_volume):
         raise BackupError(f"invalid --storage-volume name: {storage_volume!r}")
     if running_services and not target_prefix:
         msg = (f"{', '.join(running_services)} still running; stop them before restoring over live data "
                "(docker compose ... stop server webapp garage)")
-        if not (force or dry_run):
-            raise BackupError(msg + ", or pass --force")
+        if not (allow_running or dry_run):
+            raise BackupError(msg + ", or pass --allow-running")
         log(f"WARNING: {msg}")
     with tarfile.open(archive) as tf:
         manifest = _read_manifest(tf)
@@ -144,6 +144,11 @@ def restore(archive, db, target_prefix="", force=False, storage=None, storage_vo
                 storage.restore(step["target"], tf.extractfile(entry["file"]), clear=step["clear"])
         except BackupError as e:
             raise BackupError(f"{e}\n{RECOVERY_HINT}") from e
+        except BaseException:
+            # KeyboardInterrupt, OSError, a corrupt gzip stream (zlib.error, EOFError, gzip.BadGzipFile), ...:
+            # the targets may be half replaced too, so say how to recover before passing the error on unchanged.
+            log(f"restore interrupted: {RECOVERY_HINT}")
+            raise
 
     if verify:
         actual = db.table_counts([s["target"] for s in plan])
@@ -183,7 +188,9 @@ def main(argv=None):
     p.add_argument("--mysql-container", help="override the container of the compose 'mysql' service")
     p.add_argument("--target-prefix", default="", help="restore database X as <prefix>X")
     p.add_argument("--force", action="store_true",
-                   help="drop and replace non-empty target databases/volume, even while server/garage run")
+                   help="drop and replace non-empty target databases/volume")
+    p.add_argument("--allow-running", action="store_true",
+                   help="restore into the live databases even while server/garage run (not recommended)")
     p.add_argument("--storage-volume", help="restore uploaded files into this volume instead of the original one")
     p.add_argument("--skip-storage", action="store_true", help="restore databases only")
     p.add_argument("--helper-image", help="image used to write volumes (default: the mysql container's image)")
@@ -195,7 +202,7 @@ def main(argv=None):
         storage = DockerVolume(a.helper_image or inspect(mysql)["Config"]["Image"])
         report = restore(a.archive, DockerMysql(mysql), a.target_prefix, a.force, storage, a.storage_volume,
                          a.skip_storage, not a.no_verify, a.dry_run, log=lambda m: print(m, file=sys.stderr),
-                         running_services=running_services(a.project))
+                         running_services=running_services(a.project), allow_running=a.allow_running)
     except BackupError as e:
         print(f"restore failed: {e}", file=sys.stderr)
         return 1
