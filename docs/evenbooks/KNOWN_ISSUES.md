@@ -50,3 +50,7 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
   a per-organization in-process gate of 3 (`modules/ob/Integrations/UpsertGate.ts`); plain engine routes have no
   such gate. Fix with the Idempotency-Key item above (pool sizing, validations inside the transaction, or a
   general per-tenant write gate).
+- **The A6 upsert gate is per process.** `UpsertGate.ts` allows 3 concurrent engine creates/edits per organization
+  in each server process, so with N replicas the real cap is 3 x N against each tenant's 7-connection pool. Size the
+  pool, or move the gate to Redis, before running more than two server replicas. Requests queued longer than 30 s get
+  a retryable `503 UPSERT_BUSY`.

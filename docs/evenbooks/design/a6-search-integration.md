@@ -87,10 +87,14 @@ Unique `(entity_type, source, external_id)`: one external id maps to one record.
      (up to 2 retries).
 
   5. Engine creates and edits issued by upserts pass through a per-organization, in-process gate of 3
-     (`UpsertGate.ts`). An engine create or edit can need two pooled connections, and a burst of one key otherwise
-     becomes many parallel edits of one row that wait on each other's row lock while holding connections (seen live:
-     20 parallel upserts wedged the pool). Requests waiting at the gate hold no connection. With several server
-     replicas the cap is per replica.
+     (`UpsertGate.ts`). The claim is taken only after a gate slot is held, so queueing never ages a claim toward
+     the stale window. A request queued over 30 s gets a retryable `503 UPSERT_BUSY`, and idle organizations are
+     evicted from the gate map. Why: an engine create or edit can need two pooled connections, and a burst of one
+     key otherwise becomes many parallel edits of one row that wait on each other's row lock while holding
+     connections (seen live: 20 parallel upserts wedged the pool). Waiting at the gate holds no connection. With
+     several server replicas the cap is per replica.
+  6. The claim is always released in a `finally` (the delete matches only an unfilled claim with our token), so a
+     fill undone by a rolled-back engine transaction cannot leave the key blocked.
 
   Response: `{ entity_type, id, created, source, external_id }`. Every read path (lookup, list, `DELETE
 /external-ids/:id`, delete cleanup) ignores rows with NULL `entity_id`. Setting an id on a freshly claimed key
