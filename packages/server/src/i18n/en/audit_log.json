@@ -34,6 +34,7 @@
   "subject.PlaidWebhook": "Plaid Webhook",
   "subject.BankAccount": "Bank Account",
   "subject.RecognizedTransaction": "Recognized Transaction",
+  "subject.BankReconciliation": "Reconciliation",
 
   "action.created": "Created",
   "action.edited": "Edited",
@@ -70,6 +71,8 @@
   "action.transactions_locking_unlock_partial": "Transactions partially unlocked",
   "action.transactions_locking_cancel_unlock_partial": "Partial unlock canceled",
   "action.transactions_locking_denied": "Transactions locking change denied",
+  "action.reconciled": "Reconciled",
+  "action.reconciliation_undone": "Reconciliation undone",
 
   "metadata.bill_with_amount": "Bill {billNumber} - {amount} {currencyCode}",
   "metadata.bill": "Bill {billNumber}",
