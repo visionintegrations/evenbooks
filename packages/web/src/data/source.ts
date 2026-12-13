@@ -14,6 +14,7 @@ import type {
   InvoiceDetail,
   InvoiceInput,
   InvoiceSummary,
+  ListTotals,
   OpenInvoice,
   PaymentInput,
   PaymentSummary,
@@ -28,7 +29,16 @@ export interface DataSource {
   baseCurrency(): Promise<string>;
   customers(opts?: { includeInactive?: boolean }): Promise<Customer[]>;
   customer(id: string): Promise<CustomerDetail>;
-  saveCustomer(id: string | null, input: CustomerInput): Promise<{ id: string }>;
+  /**
+   * Saves the customer, then its A4 profile when `saveProfile` is true (the form showed the profile fields).
+   * A failed profile save throws `ProfileSaveError` carrying the customer id.
+   */
+  saveCustomer(
+    id: string | null,
+    input: CustomerInput,
+    opts: { saveProfile: boolean },
+  ): Promise<{ id: string }>;
+  listTotals(): Promise<ListTotals>;
   setCustomerActive(id: string, active: boolean): Promise<void>;
   paymentTerms(): Promise<PaymentTerm[]>;
   products(): Promise<Product[]>;

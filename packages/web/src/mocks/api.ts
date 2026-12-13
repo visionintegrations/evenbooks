@@ -69,7 +69,6 @@ function seedInvoices(): InvoiceDetail[] {
         },
       ],
       subtotal: c.openBalance,
-      tax: 0,
     };
   });
 }
@@ -83,6 +82,7 @@ function detailFor(c: Customer): CustomerDetail {
     contactType: c.company ? 'business' : 'individual',
     billing: { line1, city: cityLine },
     shipping: {},
+    profileStatus: 'ok',
     profile: {
       termId: c.termId ?? null,
       parentId: null,
@@ -118,7 +118,6 @@ const summary = ({
   message: _m,
   discount: _d,
   subtotal: _s,
-  tax: _x,
   ...s
 }: InvoiceDetail): InvoiceSummary => s;
 
@@ -128,14 +127,16 @@ const DEPOSIT_ACCOUNTS: DepositAccount[] = [
 ];
 
 export const mockSource: DataSource = {
-  capabilities: () => latency({ customerProfiles: true }),
+  capabilities: () => latency({ customerProfiles: true, customerProfilesUnavailable: false }),
+  listTotals: () =>
+    latency({ customers: customers.length, invoices: invoices.length, payments: payments.length }),
   baseCurrency: () => latency('USD'),
   customers: () => latency(customers),
   customer: (id) => {
     const c = customers.find((x) => x.id === id);
     return c ? latency(detailFor(c)) : Promise.reject(new Error('Customer not found'));
   },
-  saveCustomer: (id, input: CustomerInput) => {
+  saveCustomer: (id, input: CustomerInput, opts) => {
     const cid = id ?? `c${++seq}`;
     const prev = customers.find((x) => x.id === cid);
     const c: Customer = {
@@ -145,7 +146,7 @@ export const mockSource: DataSource = {
       email: input.email || undefined,
       phone: input.phone || undefined,
       billingAddress: [input.billing.line1, input.billing.city].filter(Boolean).join('\n'),
-      termId: input.profile.termId ?? undefined,
+      termId: opts.saveProfile ? (input.profile.termId ?? undefined) : prev?.termId,
       customerType: input.contactType === 'business' ? 'Business' : 'Individual',
       openBalance: prev?.openBalance ?? 0,
       overdueBalance: prev?.overdueBalance ?? 0,
@@ -155,6 +156,7 @@ export const mockSource: DataSource = {
       active: input.active,
       currency: prev?.currency ?? input.currency,
     };
+    const prevDetail = prev ? detailFor(prev) : undefined;
     customers = prev ? customers.map((x) => (x.id === cid ? c : x)) : [...customers, c];
     details.set(cid, {
       ...c,
@@ -167,14 +169,18 @@ export const mockSource: DataSource = {
       contactType: input.contactType,
       billing: input.billing,
       shipping: input.shipping,
-      profile: {
-        ...input.profile,
-        depth: input.profile.parentId ? 1 : 0,
-        subCustomerIds: [],
-        openBalanceWithSubCustomers: c.openBalance,
-        availableCredit:
-          input.profile.creditLimit === null ? null : input.profile.creditLimit - c.openBalance,
-      },
+      profileStatus: 'ok',
+      // Like the engine source: the profile is written only when the form showed it.
+      profile: !opts.saveProfile
+        ? (prevDetail?.profile ?? null)
+        : {
+            ...input.profile,
+            depth: input.profile.parentId ? 1 : 0,
+            subCustomerIds: [],
+            openBalanceWithSubCustomers: c.openBalance,
+            availableCredit:
+              input.profile.creditLimit === null ? null : input.profile.creditLimit - c.openBalance,
+          },
     });
     return latency({ id: cid });
   },
@@ -233,7 +239,6 @@ export const mockSource: DataSource = {
       discount: input.discount,
       lines,
       subtotal: t.subtotal,
-      tax: t.tax,
     };
     invoices = prev ? invoices.map((i) => (i.id === inv.id ? inv : i)) : [...invoices, inv];
     recomputeBalances();

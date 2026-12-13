@@ -115,7 +115,7 @@ export function InvoiceFormPage() {
     <InvoiceForm
       key="new"
       invoiceId={null}
-      initial={defaultInvoice(nextNo.data, new Date(), defaultTermFor(terms.data))}
+      initial={defaultInvoice(nextNo.data, new Date(), defaultTermFor(terms.data) ?? null)}
       initialCustomerId={search.customerId}
     />
   );
@@ -216,8 +216,10 @@ function InvoiceForm({
       detail = null;
     }
     setCustomerDetail(detail);
+    // Customer terms, else company terms; otherwise no term is chosen for the user (and none is sent).
     const term = defaultTermFor(terms, detail?.profile?.termId ?? c.termId);
     if (term) onTermsChange(term.id);
+    else setValue('termId', '', { shouldDirty: true });
     // QBO manual sales tax: a tax-exempt customer starts with no sales tax.
     if (detail?.profile?.taxExempt) setValue('taxRateId', '', { shouldDirty: true });
   };
@@ -276,7 +278,7 @@ function InvoiceForm({
       if (action === 'new') {
         const next = await queryClient.fetchQuery(q.nextInvoiceNumber());
         if (invoiceId) void navigate({ to: '/invoices/new' });
-        else reset(defaultInvoice(next, new Date(), defaultTermFor(terms)));
+        else reset(defaultInvoice(next, new Date(), defaultTermFor(terms) ?? null));
       } else if (action === 'close') {
         void navigate({ to: '/invoices' });
       } else if (!invoiceId) {
@@ -303,6 +305,8 @@ function InvoiceForm({
       const { id } = await ds().saveCustomer(
         null,
         formToCustomerInput({ ...emptyCustomer(currency), displayName }),
+        // Quick-create has no profile fields, so it never writes an A4 profile.
+        { saveProfile: false },
       );
       await queryClient.invalidateQueries({ queryKey: ['customers'] });
       await queryClient.fetchQuery(q.customers());
@@ -987,6 +991,7 @@ function TotalsBlock({
             aria-label="Discount"
             className="num h-7 w-20 text-right"
             inputMode="decimal"
+            aria-invalid={Boolean(form.formState.errors.discountValue)}
             {...register('discountValue')}
           />
         </dt>
@@ -996,6 +1001,11 @@ function TotalsBlock({
             : formatMoney(0, { symbol: true })}
         </dd>
       </div>
+      {form.formState.errors.discountValue ? (
+        <p className="-mt-1 pb-1 text-right text-xs text-danger">
+          {form.formState.errors.discountValue.message}
+        </p>
+      ) : null}
       <div className={row}>
         <dt className="text-muted">Taxable subtotal</dt>
         <dd className="num text-muted">{formatMoney(totals.taxableSubtotal, { symbol: true })}</dd>

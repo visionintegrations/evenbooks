@@ -47,8 +47,10 @@ export interface CustomerDetail extends Customer {
   contactType: 'business' | 'individual';
   billing: Address;
   shipping: Address;
-  /** A4 profile; null when the engine has no A4. */
+  /** A4 profile; null when not installed or unavailable (see `profileStatus`). */
   profile: CustomerProfile | null;
+  /** `unavailable` = A4 is installed but answered with a server error: show a notice, never write the profile. */
+  profileStatus: 'ok' | 'not-installed' | 'unavailable';
 }
 
 export const TAX_EXEMPT_REASONS = [
@@ -177,7 +179,6 @@ export interface InvoiceDetail extends InvoiceSummary {
   discount: { kind: 'percent' | 'value'; value: number } | null;
   lines: (InvoiceLineInput & { amount: Cents })[];
   subtotal: Cents;
-  tax: Cents;
 }
 
 export interface OpenInvoice {
@@ -214,6 +215,18 @@ export interface PaymentSummary {
 }
 
 export interface Capabilities {
-  /** A4 customers (payment terms, sub-customers, tax exempt, credit limit) deployed on the engine. */
+  /** A4 customers (payment terms, sub-customers, tax exempt, credit limit) installed and reachable. */
   customerProfiles: boolean;
+  /** A4 answered with a server error: profile data can't be read or saved right now. */
+  customerProfilesUnavailable: boolean;
 }
+
+/** Totals the engine reports, to warn when a list shows only the first page. */
+export interface ListTotals {
+  customers: number;
+  invoices: number;
+  payments: number;
+}
+
+/** Rows a list screen loads (no server paging yet). */
+export const LIST_LIMIT = 1000;

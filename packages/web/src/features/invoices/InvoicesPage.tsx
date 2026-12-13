@@ -13,6 +13,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Badge, Money } from '@/components/ui/misc';
 import { Loading, LoadError } from '@/components/ui/query-state';
+import { ListLimitNotice } from '@/components/ui/list-limit-notice';
 import { q } from '@/data/queries';
 import type { InvoiceSummary } from '@/data/types';
 import { useIsSampleData } from '@/data/use-sample-data';
@@ -159,6 +160,7 @@ export function InvoicesPage() {
         <Loading label="Loading invoices…" />
       ) : (
         <>
+          <ListLimitNotice lists={['invoices']} />
           <MoneyBar className="mt-4" segments={segments} active={segment} onSelect={setSegment} />
           <div className="mt-4 flex flex-wrap items-center gap-2">
             <label className="relative">

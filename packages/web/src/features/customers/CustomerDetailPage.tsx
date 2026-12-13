@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from '@tanstack/react-router';
 import type { ColumnDef } from '@tanstack/react-table';
 import { ChevronDown, Mail, MapPin, Phone } from 'lucide-react';
@@ -13,6 +13,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Badge, Money } from '@/components/ui/misc';
 import { Loading, LoadError } from '@/components/ui/query-state';
+import { ListLimitNotice } from '@/components/ui/list-limit-notice';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { q } from '@/data/queries';
 import { TAX_EXEMPT_REASONS, type CustomerDetail } from '@/data/types';
@@ -40,6 +41,7 @@ export function CustomerDetailPage() {
   const customer = useQuery(q.customer(id));
   const navigate = useNavigate();
   const [editing, setEditing] = useState(false);
+  const queryClient = useQueryClient();
 
   if (customer.isError)
     return <LoadError className="mt-10" error={customer.error} onRetry={() => void customer.refetch()} />;
@@ -118,7 +120,13 @@ export function CustomerDetailPage() {
           <TransactionList customerId={c.id} />
         </TabsContent>
         <TabsContent value="details" className="mt-3">
-          <Details c={c} />
+          <Details
+            c={c}
+            onRetry={() => {
+              void queryClient.invalidateQueries({ queryKey: ['capabilities'] });
+              void customer.refetch();
+            }}
+          />
         </TabsContent>
       </Tabs>
     </div>
@@ -201,16 +209,19 @@ function TransactionList({ customerId }: { customerId: string }) {
     );
   if (invoices.isPending || payments.isPending) return <Loading label="Loading transactions…" />;
   return (
-    <DataTable
-      ariaLabel="Transactions"
-      data={rows}
-      columns={columns}
-      getRowId={(r) => r.key}
-      onRowClick={(r) => {
-        if (r.to) void navigate({ to: '/invoices/$id', params: { id: r.to.id } });
-      }}
-      emptyMessage="No transactions yet."
-    />
+    <>
+      <ListLimitNotice lists={['invoices', 'payments']} />
+      <DataTable
+        ariaLabel="Transactions"
+        data={rows}
+        columns={columns}
+        getRowId={(r) => r.key}
+        onRowClick={(r) => {
+          if (r.to) void navigate({ to: '/invoices/$id', params: { id: r.to.id } });
+        }}
+        emptyMessage="No transactions yet."
+      />
+    </>
   );
 }
 
@@ -223,7 +234,7 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
   );
 }
 
-function Details({ c }: { c: CustomerDetail }) {
+function Details({ c, onRetry }: { c: CustomerDetail; onRetry: () => void }) {
   const sample = useIsSampleData();
   const { data: terms = [] } = useQuery(q.paymentTerms());
   const { data: customers = [] } = useQuery(q.customers());
@@ -307,6 +318,17 @@ function Details({ c }: { c: CustomerDetail }) {
               </Row>
             ) : null}
           </>
+        ) : c.profileStatus === 'unavailable' ? (
+          <div role="alert" className="rounded-md border border-warning/40 bg-warning-soft p-3 text-sm">
+            <p className="font-medium">Profile details are unavailable right now.</p>
+            <p className="mt-0.5 text-muted">
+              Terms, sub-customers, tax exemption and credit limit couldn’t be loaded (server error). They are
+              unchanged.
+            </p>
+            <Button size="sm" className="mt-2" onClick={onRetry}>
+              Try again
+            </Button>
+          </div>
         ) : (
           <p className="text-sm text-muted">
             {sample ? '' : 'Terms, sub-customers, tax exemption and credit limits need a newer engine.'}

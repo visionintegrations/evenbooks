@@ -6,6 +6,36 @@ import { engineSource } from './index';
 import { resetCapabilities } from './capabilities';
 import { invoiceBody, mapInvoiceDetail } from './invoices';
 import { ProfileSaveError } from './customers';
+import type { CustomerInput } from '../types';
+
+const customerInput: CustomerInput = {
+  salutation: '',
+  firstName: '',
+  lastName: '',
+  company: '',
+  displayName: 'Harbor Kite Shop',
+  email: '',
+  phone: '',
+  mobile: '',
+  website: '',
+  note: '',
+  contactType: 'business',
+  currency: 'USD',
+  billing: {},
+  shipping: {},
+  openingBalance: null,
+  openingBalanceAt: '',
+  active: true,
+  profile: {
+    termId: '3',
+    parentId: '4',
+    billWithParent: true,
+    taxExempt: false,
+    taxExemptReason: null,
+    taxExemptionDetails: null,
+    creditLimit: 100_000,
+  },
+};
 
 type Route = (req: Request, body: unknown) => { status?: number; body: unknown } | undefined;
 
@@ -108,6 +138,7 @@ describe('engine data source', () => {
     expect((await engineSource.capabilities()).customerProfiles).toBe(false);
     const c = await engineSource.customer('5');
     expect(c.profile).toBeNull();
+    expect(c.profileStatus).toBe('not-installed');
     expect(c.contactType).toBe('individual');
   });
 
@@ -120,9 +151,60 @@ describe('engine data source', () => {
       }
       return undefined;
     });
-    expect((await engineSource.capabilities()).customerProfiles).toBe(false);
+    expect(await engineSource.capabilities()).toEqual({
+      customerProfiles: false,
+      customerProfilesUnavailable: true,
+    });
     expect((await engineSource.paymentTerms())[0]?.builtin).toBe(true);
     expect(probes).toBe(2);
+  });
+
+  it('writes the profile whenever the form showed it, without re-probing; skips it otherwise', async () => {
+    const calls = stubEngine((req) => {
+      const p = path(req);
+      if (p === 'GET /api/ob/payment-terms') return { status: 503, body: {} };
+      if (p === 'PUT /api/customers/12') return { body: { id: 12 } };
+      if (p === 'PUT /api/ob/customers/12/profile') return { body: {} };
+      return undefined;
+    });
+    await engineSource.saveCustomer('12', customerInput, { saveProfile: true });
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
+      'PUT /api/customers/12',
+      'PUT /api/ob/customers/12/profile',
+    ]);
+    calls.length = 0;
+    await engineSource.saveCustomer('12', customerInput, { saveProfile: false });
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual(['PUT /api/customers/12']);
+  });
+
+  it('a failed profile write (even a network error) surfaces as ProfileSaveError', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (req: Request) => {
+        if (new URL(req.url).pathname.includes('/profile')) throw new TypeError('Failed to fetch');
+        return new Response(JSON.stringify({ id: 12 }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }),
+    );
+    const err = await engineSource
+      .saveCustomer('12', customerInput, { saveProfile: true })
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ProfileSaveError);
+  });
+
+  it('marks the profile unavailable (not absent) when A4 answers with a server error', async () => {
+    stubEngine((req) => {
+      const p = path(req);
+      if (p === 'GET /api/customers/5') return { body: { id: 5, display_name: 'Cove Diner' } };
+      if (p === 'GET /api/ob/payment-terms') return { body: [] };
+      if (p === 'GET /api/ob/customers/5/profile') return { status: 500, body: {} };
+      return undefined;
+    });
+    const c = await engineSource.customer('5');
+    expect(c.profileStatus).toBe('unavailable');
+    expect(c.profile).toBeNull();
   });
 
   it('saves a customer then its A4 profile; a profile error keeps the new id', async () => {
@@ -136,34 +218,7 @@ describe('engine data source', () => {
       return undefined;
     });
     const err = await engineSource
-      .saveCustomer(null, {
-        salutation: '',
-        firstName: '',
-        lastName: '',
-        company: '',
-        displayName: 'Harbor Kite Shop',
-        email: '',
-        phone: '',
-        mobile: '',
-        website: '',
-        note: '',
-        contactType: 'business',
-        currency: 'USD',
-        billing: {},
-        shipping: {},
-        openingBalance: null,
-        openingBalanceAt: '',
-        active: true,
-        profile: {
-          termId: '3',
-          parentId: '4',
-          billWithParent: true,
-          taxExempt: false,
-          taxExemptReason: null,
-          taxExemptionDetails: null,
-          creditLimit: 100_000,
-        },
-      })
+      .saveCustomer(null, customerInput, { saveProfile: true })
       .catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ProfileSaveError);
     expect((err as ProfileSaveError).customerId).toBe('12');

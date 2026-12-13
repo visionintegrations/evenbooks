@@ -89,6 +89,20 @@ describe('invoice ↔ engine mapping and status', () => {
     expect(toInvoiceInput(values, { sendTerms: false })).not.toHaveProperty('termId');
   });
 
+  it('caps a percent discount at 100% and refuses more on save', () => {
+    const lines = [line({ productId: '1', qty: '1', rate: '50' })];
+    expect(totalsFor({ lines, discountKind: 'percent', discountValue: '150' }, 0).discount).toBe(5_000);
+    const r = invoiceSchema.safeParse({ ...values, discountValue: '150' });
+    expect(r.success ? [] : r.error.issues.map((i) => i.path.join('.'))).toContain('discountValue');
+  });
+
+  it('starts with no term (due on the invoice date) when none was chosen', () => {
+    const v = defaultInvoice('', new Date(2026, 11, 12), null);
+    expect(v.termId).toBe('');
+    expect(v.dueDate).toBe('2026-12-12');
+    expect(toInvoiceInput({ ...v, customerId: '1' }, { sendTerms: true }).termId).toBeNull();
+  });
+
   it('requires a product on every non-empty line', () => {
     const r = invoiceSchema.safeParse({ ...values, lines: [line({ description: 'orphan' })] });
     expect(r.success ? [] : r.error.issues.map((i) => i.message)).toContain(
@@ -114,7 +128,6 @@ describe('invoice ↔ engine mapping and status', () => {
       discount: null,
       lines: [{ productId: '1000', description: 'Tent', qty: 2, rate: 850, amount: 170_000, taxRateId: '4' }],
       subtotal: 170_000,
-      tax: 0,
     });
     expect(v).toMatchObject({ termId: '', taxRateId: '4', poNumber: 'PO-7', messageOnInvoice: 'Thanks' });
     expect(v.lines[0]).toMatchObject({

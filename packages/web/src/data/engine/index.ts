@@ -2,7 +2,7 @@
 import type { DataSource } from '../source';
 import { capabilities, paymentTerms } from './capabilities';
 import { baseCurrency, listDepositAccounts, listProducts, listTaxRates } from './catalog';
-import { getCustomer, listCustomers, saveCustomer, setCustomerActive } from './customers';
+import { getCustomer, listCustomers, listTotals, saveCustomer, setCustomerActive } from './customers';
 import {
   getInvoice,
   listInvoices,
@@ -19,6 +19,7 @@ export const engineSource: DataSource = {
   customer: getCustomer,
   saveCustomer,
   setCustomerActive,
+  listTotals,
   paymentTerms,
   products: listProducts,
   taxRates: listTaxRates,

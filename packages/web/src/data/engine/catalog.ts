@@ -1,6 +1,6 @@
 /** Engine lists the forms pick from: products & services, tax rates, deposit accounts. */
 import { bool, str, toCents } from '@/lib/api/normalize';
-import type { DepositAccount, Product, TaxRate } from '../types';
+import { LIST_LIMIT, type DepositAccount, type Product, type TaxRate } from '../types';
 import { request } from './http';
 
 interface RawItem {
@@ -27,7 +27,7 @@ export function mapItem(i: RawItem): Product {
 
 export async function listProducts(): Promise<Product[]> {
   const res = await request<{ data: RawItem[] }>('GET', '/api/items', {
-    query: { page: 1, page_size: 1000 },
+    query: { page: 1, page_size: LIST_LIMIT },
   });
   return (res.data ?? [])
     .filter((i) => bool(i.sellable) && (i.active === undefined || bool(i.active)))

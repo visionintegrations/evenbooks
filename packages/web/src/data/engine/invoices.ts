@@ -8,6 +8,7 @@ import type {
   PaymentInput,
   PaymentSummary,
 } from '../types';
+import { LIST_LIMIT } from '../types';
 import { request } from './http';
 import { centsToNumber } from '@/lib/api/normalize';
 
@@ -81,7 +82,6 @@ export function mapInvoiceDetail(r: RawInvoice): InvoiceDetail {
       taxRateId: e.taxRateId ? String(e.taxRateId) : null,
     })),
     subtotal,
-    tax: Math.max(summary.total - subtotal, 0),
   };
 }
 
@@ -117,9 +117,17 @@ export function invoiceBody(input: InvoiceInput): Record<string, unknown> {
   return body;
 }
 
+/** `pagination.total` of a list endpoint (one-row request). */
+export async function pageTotal(url: '/api/sale-invoices' | '/api/payments-received'): Promise<number> {
+  const res = await request<{ pagination?: { total?: number } }>('GET', url, {
+    query: { page: 1, page_size: 1 },
+  });
+  return res.pagination?.total ?? 0;
+}
+
 export async function fetchInvoiceRows(customerId?: string): Promise<RawInvoice[]> {
   const res = await request<{ data: RawInvoice[] }>('GET', '/api/sale-invoices', {
-    query: { page: 1, page_size: 1000, column_sort_by: 'invoice_date', sort_order: 'desc' },
+    query: { page: 1, page_size: LIST_LIMIT, column_sort_by: 'invoice_date', sort_order: 'desc' },
   });
   const rows = res.data ?? [];
   return customerId ? rows.filter((r) => String(r.customerId) === customerId) : rows;
@@ -173,7 +181,7 @@ interface RawPayment {
 
 export async function fetchPaymentRows(): Promise<RawPayment[]> {
   const res = await request<{ data: RawPayment[] }>('GET', '/api/payments-received', {
-    query: { page: 1, page_size: 1000 },
+    query: { page: 1, page_size: LIST_LIMIT },
   });
   return res.data ?? [];
 }

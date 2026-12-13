@@ -105,7 +105,11 @@ function CustomerForm({
   const { data: terms = [] } = useQuery(q.paymentTerms());
   const { data: customers = [] } = useQuery(q.customers());
   const { data: currency = 'USD' } = useQuery(q.baseCurrency());
-  const profiles = caps?.customerProfiles ?? false;
+  // Profile (A4) fields show only when they could be read; whatever is shown is exactly what gets saved.
+  const profileUnavailable =
+    Boolean(caps?.customerProfilesUnavailable) || customer?.profileStatus === 'unavailable';
+  const profiles =
+    Boolean(caps?.customerProfiles) && !profileUnavailable && (!customer || customer.profileStatus === 'ok');
   const [serverError, setServerError] = useState<string | null>(null);
   const [savedId, setSavedId] = useState<string | null>(customer?.id ?? null);
 
@@ -131,7 +135,9 @@ function CustomerForm({
   const onSubmit = handleSubmit(async (values) => {
     setServerError(null);
     try {
-      const { id } = await ds().saveCustomer(savedId, formToCustomerInput(values));
+      const { id } = await ds().saveCustomer(savedId, formToCustomerInput(values), {
+        saveProfile: profiles,
+      });
       await queryClient.invalidateQueries({ queryKey: ['customers'] });
       toast(`Customer “${values.displayName.trim()}” saved.`);
       onDone(id);
@@ -190,6 +196,14 @@ function CustomerForm({
       aria-label="Customer"
     >
       <div className="min-h-0 flex-1 overflow-y-auto">
+        {profileUnavailable ? (
+          <div className="px-5 pt-4">
+            <FormAlert>
+              Terms, sub-customer, tax exemption and credit limit can’t be loaded right now, so they are
+              hidden and won’t be changed by this save. Close and reopen the form to try again.
+            </FormAlert>
+          </div>
+        ) : null}
         <Section title="Name and contact">
           <div className="grid grid-cols-6 gap-3">
             <Field id="cust-salutation" label="Title" className="col-span-1">

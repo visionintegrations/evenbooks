@@ -60,6 +60,13 @@ export const invoiceSchema = z
         });
       }
     });
+    if (v.discountKind === 'percent' && (cellNumber(v.discountValue) ?? 0) > 100) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['discountValue'],
+        message: 'A discount can’t be more than 100%',
+      });
+    }
     if (v.dueDate && v.invoiceDate && v.dueDate < v.invoiceDate) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -90,7 +97,8 @@ const NET_30 = BUILTIN_TERMS[2]!;
 export function defaultInvoice(
   invoiceNo: string,
   now = new Date(),
-  term: PaymentTerm | undefined = NET_30,
+  /** `null` = no terms (due on the invoice date); omitted = Net 30 (built-in list). */
+  term: PaymentTerm | null = NET_30,
 ): InvoiceValues {
   const today = todayIso(now);
   return {
@@ -149,7 +157,9 @@ export function totalsFor(
   v: Pick<InvoiceValues, 'lines' | 'discountKind' | 'discountValue'>,
   taxRatePercent: number,
 ): InvoiceTotals {
-  const discountNum = cellNumber(v.discountValue) ?? 0;
+  const raw = cellNumber(v.discountValue) ?? 0;
+  // A percent discount is capped at 100% (the form also refuses more on save).
+  const discountNum = v.discountKind === 'percent' ? Math.min(Math.max(raw, 0), 100) : raw;
   return computeInvoiceTotals({
     lines: v.lines.map((l) => ({
       amount: lineCents(l),

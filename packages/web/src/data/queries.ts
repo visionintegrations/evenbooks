@@ -11,8 +11,10 @@ export const q = {
   organizations: () =>
     queryOptions({ queryKey: ['organizations'], queryFn: mockApi.organizations, staleTime: Infinity }),
   notifications: () => queryOptions({ queryKey: ['notifications'], queryFn: mockApi.notifications }),
+  // Short stale time: a server-error answer ("unavailable") must not stick for the session.
   capabilities: () =>
-    queryOptions({ queryKey: ['capabilities'], queryFn: () => ds().capabilities(), staleTime: Infinity }),
+    queryOptions({ queryKey: ['capabilities'], queryFn: () => ds().capabilities(), staleTime: 30_000 }),
+  listTotals: () => queryOptions({ queryKey: ['list-totals'], queryFn: () => ds().listTotals() }),
   baseCurrency: () =>
     queryOptions({ queryKey: ['base-currency'], queryFn: () => ds().baseCurrency(), staleTime: Infinity }),
   customers: () => queryOptions({ queryKey: ['customers'], queryFn: () => ds().customers() }),
@@ -58,4 +60,4 @@ export const q = {
 };
 
 /** Keys every money-moving save invalidates (balances, open invoices, lists). */
-export const SALES_KEYS = [['customers'], ['invoices'], ['payments']] as const;
+export const SALES_KEYS = [['customers'], ['invoices'], ['payments'], ['list-totals']] as const;

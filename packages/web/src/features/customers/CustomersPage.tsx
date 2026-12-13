@@ -18,6 +18,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Label, Select } from '@/components/ui/input';
 import { Badge, Money } from '@/components/ui/misc';
 import { Loading, LoadError } from '@/components/ui/query-state';
+import { ListLimitNotice } from '@/components/ui/list-limit-notice';
 import { useToast } from '@/components/ui/toast';
 import { q } from '@/data/queries';
 import { ds } from '@/data/source';
@@ -243,6 +244,7 @@ export function CustomersPage() {
       ) : null}
       {customersQuery.isPending ? <Loading label="Loading customers…" /> : null}
 
+      <ListLimitNotice lists={['customers', 'invoices', 'payments']} />
       <MoneyBar className="mt-4" segments={segments} active={segment} onSelect={setSegment} />
 
       <div className="mt-4 flex flex-wrap items-center gap-2">

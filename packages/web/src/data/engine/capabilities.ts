@@ -35,9 +35,9 @@ export function mapTerm(t: RawTerm): PaymentTerm {
 }
 
 /**
- * Engine terms, or null when A4 is unavailable: a 404 (module not deployed; cached) or a server error (the
- * module is deployed but this company's database has not run its migration; not cached, so it is retried).
- * Either way the screens fall back to engine behaviour, as the A4 design does server-side.
+ * Engine terms, or null when A4 is not installed (404, cached for the session). Any other failure, including a
+ * 5xx (module deployed but this company's database not migrated, or a transient error), throws and is not
+ * cached, so the next call retries.
  */
 function engineTerms(): Promise<PaymentTerm[] | null> {
   termsPromise ??= request<RawTerm[]>('GET', '/api/ob/payment-terms')
@@ -45,18 +45,38 @@ function engineTerms(): Promise<PaymentTerm[] | null> {
     .catch((err: unknown) => {
       if (err instanceof ApiError && err.status === 404) return null;
       termsPromise = null;
-      if (err instanceof ApiError && err.status >= 500) return null;
       throw err;
     });
   return termsPromise;
 }
 
+const isServerError = (err: unknown) => err instanceof ApiError && err.status >= 500;
+
+/**
+ * `customerProfiles`: A4 installed and reachable, so profile fields can be shown and saved.
+ * `customerProfilesUnavailable`: A4 answered with a server error; screens show a notice and never write the
+ * profile (a hidden field must not overwrite saved data).
+ */
 export async function capabilities(): Promise<Capabilities> {
-  return { customerProfiles: (await engineTerms()) !== null };
+  try {
+    return { customerProfiles: (await engineTerms()) !== null, customerProfilesUnavailable: false };
+  } catch (err) {
+    if (isServerError(err)) return { customerProfiles: false, customerProfilesUnavailable: true };
+    throw err;
+  }
 }
 
+/**
+ * Engine terms; the built-in list when A4 is not installed, or (read-only) while it answers with a server error.
+ * Built-in terms only drive the due date on screen and are never sent to the engine.
+ */
 export async function paymentTerms(): Promise<PaymentTerm[]> {
-  return (await engineTerms()) ?? BUILTIN_TERMS;
+  try {
+    return (await engineTerms()) ?? BUILTIN_TERMS;
+  } catch (err) {
+    if (isServerError(err)) return BUILTIN_TERMS;
+    throw err;
+  }
 }
 
 export function resetCapabilities(): void {

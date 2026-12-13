@@ -1,10 +1,11 @@
 /** Engine customers: `/api/customers` plus the A4 profile at `/api/ob/customers/:id/profile`. */
-import { ApiError } from '@/lib/api/errors';
+import { ApiError, errorMessage } from '@/lib/api/errors';
 import { bool, centsToNumber, str, toCents } from '@/lib/api/normalize';
-import type { Address, Customer, CustomerDetail, CustomerInput, CustomerProfile } from '../types';
+import type { Address, Customer, CustomerDetail, CustomerInput, CustomerProfile, ListTotals } from '../types';
+import { LIST_LIMIT } from '../types';
 import { request } from './http';
 import { capabilities } from './capabilities';
-import { fetchInvoiceRows, fetchPaymentRows } from './invoices';
+import { fetchInvoiceRows, fetchPaymentRows, pageTotal } from './invoices';
 import { addDays, todayIso } from '@/lib/dates';
 
 /** Camelised engine customer (only the fields we read). */
@@ -117,9 +118,27 @@ interface ListResponse<T> {
 
 async function fetchCustomerRows(inactive: boolean): Promise<RawCustomer[]> {
   const res = await request<ListResponse<RawCustomer>>('GET', '/api/customers', {
-    query: { page: 1, page_size: 1000, ...(inactive ? { inactive_mode: true } : {}) },
+    query: { page: 1, page_size: LIST_LIMIT, ...(inactive ? { inactive_mode: true } : {}) },
   });
   return res.data ?? [];
+}
+
+async function customerTotal(inactive: boolean): Promise<number> {
+  const res = await request<{ pagination?: { total?: number } }>('GET', '/api/customers', {
+    query: { page: 1, page_size: 1, ...(inactive ? { inactive_mode: true } : {}) },
+  });
+  return res.pagination?.total ?? 0;
+}
+
+/** Engine totals for the list screens' "showing the first N" notice. */
+export async function listTotals(): Promise<ListTotals> {
+  const [active, inactive, invoices, payments] = await Promise.all([
+    customerTotal(false),
+    customerTotal(true),
+    pageTotal('/api/sale-invoices'),
+    pageTotal('/api/payments-received'),
+  ]);
+  return { customers: active + inactive, invoices, payments };
 }
 
 export async function listCustomers(): Promise<Customer[]> {
@@ -152,10 +171,23 @@ export async function getCustomer(id: string): Promise<CustomerDetail> {
   ]);
   const base = mapCustomer(raw);
   let profile: CustomerProfile | null = null;
-  if (caps.customerProfiles) {
-    profile = mapProfile(
-      await request<RawProfile>('GET', '/api/ob/customers/{id}/profile', { path: { id } }),
-    );
+  // Only a 404 means "A4 not installed"; a server error means the profile exists but can't be read now.
+  let profileStatus: CustomerDetail['profileStatus'] = caps.customerProfilesUnavailable
+    ? 'unavailable'
+    : caps.customerProfiles
+      ? 'ok'
+      : 'not-installed';
+  if (profileStatus === 'ok') {
+    try {
+      profile = mapProfile(
+        await request<RawProfile>('GET', '/api/ob/customers/{id}/profile', { path: { id } }),
+      );
+    } catch (err) {
+      if (!(err instanceof ApiError)) throw err;
+      if (err.status === 404) profileStatus = 'not-installed';
+      else if (err.status >= 500) profileStatus = 'unavailable';
+      else throw err;
+    }
   }
   return {
     ...base,
@@ -172,6 +204,7 @@ export async function getCustomer(id: string): Promise<CustomerDetail> {
     billing: address(raw, 'billing'),
     shipping: address(raw, 'shipping'),
     profile,
+    profileStatus,
   };
 }
 
@@ -236,22 +269,31 @@ export class ProfileSaveError extends ApiError {
   }
 }
 
-export async function saveCustomer(id: string | null, input: CustomerInput): Promise<{ id: string }> {
+/**
+ * Saves the customer, then (when the form showed the profile fields) its A4 profile. The caller decides from
+ * what the user saw, not a fresh capability probe, so a transient probe failure can't silently drop edits.
+ */
+export async function saveCustomer(
+  id: string | null,
+  input: CustomerInput,
+  opts: { saveProfile: boolean },
+): Promise<{ id: string }> {
   const body = customerBody(input, id === null);
-  const { customerProfiles } = await capabilities();
   const saved = id
     ? await request<{ id: number }>('PUT', '/api/customers/{id}', { path: { id }, body })
     : await request<{ id: number }>('POST', '/api/customers', { body });
   const customerId = String(saved.id ?? id);
-  if (customerProfiles) {
+  if (opts.saveProfile) {
     try {
       await request('PUT', '/api/ob/customers/{id}/profile', {
         path: { id: customerId },
         body: profileBody(input.profile),
       });
     } catch (err) {
-      if (err instanceof ApiError) throw new ProfileSaveError(customerId, err);
-      throw err;
+      throw new ProfileSaveError(
+        customerId,
+        err instanceof ApiError ? err : new ApiError(errorMessage(err), 0),
+      );
     }
   }
   return { id: customerId };
