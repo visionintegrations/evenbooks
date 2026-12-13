@@ -49,7 +49,14 @@ export type ObPath =
   | '/api/ob/fiscal-year'
   // Added after the last SDK regeneration.
   | '/api/ob/estimates/statuses'
-  | '/api/ob/estimates/{id}/memo';
+  | '/api/ob/estimates/{id}/memo'
+  | '/api/ob/recurring-transactions'
+  | '/api/ob/recurring-transactions/reminders'
+  | '/api/ob/recurring-transactions/{id}'
+  | '/api/ob/recurring-transactions/{id}/pause'
+  | '/api/ob/recurring-transactions/{id}/resume'
+  | '/api/ob/recurring-transactions/{id}/use'
+  | '/api/ob/recurring-transactions/{id}/run';
 
 export type EnginePath = keyof paths | ObPath;
 type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';

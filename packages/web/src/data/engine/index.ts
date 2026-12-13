@@ -43,6 +43,16 @@ import {
   saveClosingDate,
   saveFiscalYearStartMonth,
 } from './year-end';
+import {
+  createRecurring,
+  deleteRecurring,
+  listRecurring,
+  listRecurringReminders,
+  runRecurring,
+  setRecurringPaused,
+  updateRecurringSchedule,
+  useRecurring,
+} from './recurring';
 
 export const engineSource: DataSource = {
   capabilities,
@@ -94,4 +104,12 @@ export const engineSource: DataSource = {
   closingDate: getClosingDate,
   saveClosingDate,
   clearClosingDate,
+  recurringTemplates: listRecurring,
+  recurringReminders: listRecurringReminders,
+  createRecurring,
+  updateRecurringSchedule,
+  setRecurringPaused,
+  deleteRecurring,
+  useRecurring,
+  runRecurring,
 };
