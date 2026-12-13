@@ -99,6 +99,8 @@ export function RecurringScheduleDialog({
           aria-label="Recurring schedule"
           onSubmit={(e) => {
             e.preventDefault();
+            // React bubbles portal events to the transaction form behind the dialog: don't save it too.
+            e.stopPropagation();
             void submit();
           }}
         >

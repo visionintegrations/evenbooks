@@ -8,7 +8,7 @@ import { FormAlert, Loading, LoadError } from '@/components/ui/query-state';
 import { useToast } from '@/components/ui/toast';
 import { PURCHASE_KEYS, q } from '@/data/queries';
 import { ds } from '@/data/source';
-import type { BillDetail } from '@/data/types';
+import type { BillDetail, BillInput } from '@/data/types';
 import { useIsSampleData } from '@/data/use-sample-data';
 import { ApiError, errorMessage } from '@/lib/api/errors';
 import { todayIso } from '@/lib/dates';
@@ -38,6 +38,7 @@ import {
   type ItemRow,
 } from '@/features/expenses/purchase-lines';
 import { useInFlight } from '@/lib/use-in-flight';
+import { MakeRecurringButton } from '@/features/recurring/MakeRecurring';
 
 interface Values {
   vendorId: string;
@@ -164,7 +165,8 @@ function BillForm({
   };
 
   const inFlight = useInFlight();
-  const save = inFlight(async (action: 'new' | 'close') => {
+  /** Checks the form and returns the bill to save, or null (errors shown). Recurring bills are numbered by the engine. */
+  const checkedBill = (requireBillNo: boolean): BillInput | null => {
     setServerError(null);
     const errs: Record<string, string> = {};
     if (!v.vendorId) errs.vendorId = 'Choose a vendor';
@@ -172,29 +174,35 @@ function BillForm({
     if (!v.dueDate) errs.dueDate = 'Enter the due date';
     else if (v.billDate && v.dueDate < v.billDate) errs.dueDate = 'Due date is before the bill date';
     // The engine checks bill numbers across all vendors and can't save a blank one twice.
-    if (!v.billNo.trim()) errs.billNo = 'Enter the bill no.';
+    if (requireBillNo && !v.billNo.trim()) errs.billNo = 'Enter the bill no.';
     const problems = lineProblems(v.categories, v.items);
     if (problems.length) errs.lines = problems.map((p) => p.message).join('. ');
     setErrors(errs);
-    if (Object.keys(errs).length) return;
+    if (Object.keys(errs).length) return null;
+    const perTransaction = Boolean(dims.data?.classes.enabled && dims.data.classes.perTransaction);
+    const tags = { headerClassId: v.headerClassId, perTransaction };
+    return {
+      vendorId: v.vendorId,
+      billDate: v.billDate,
+      dueDate: v.dueDate,
+      billNo: v.billNo,
+      memo: v.memo,
+      locationId: dims.data?.locations.enabled ? v.locationId || null : null,
+      categoryLines: toCategoryLines(
+        v.categories,
+        tags,
+        (id) => accounts.data?.find((a) => a.id === id)?.name ?? '',
+      ),
+      itemLines: toItemLines(v.items, tags),
+    };
+  };
+
+  const save = inFlight(async (action: 'new' | 'close') => {
+    const input = checkedBill(true);
+    if (!input) return;
     setSaving(true);
     try {
-      const perTransaction = Boolean(dims.data?.classes.enabled && dims.data.classes.perTransaction);
-      const tags = { headerClassId: v.headerClassId, perTransaction };
-      const r = await ds().saveBill(billId, {
-        vendorId: v.vendorId,
-        billDate: v.billDate,
-        dueDate: v.dueDate,
-        billNo: v.billNo,
-        memo: v.memo,
-        locationId: dims.data?.locations.enabled ? v.locationId || null : null,
-        categoryLines: toCategoryLines(
-          v.categories,
-          tags,
-          (id) => accounts.data?.find((a) => a.id === id)?.name ?? '',
-        ),
-        itemLines: toItemLines(v.items, tags),
-      });
+      const r = await ds().saveBill(billId, input);
       await Promise.all(PURCHASE_KEYS.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
       toast(
         `Bill ${r.billNo} of ${formatMoney(totals.total, { symbol: true })} saved.${sample ? ' Sample data: nothing was sent to the server.' : ''}`,
@@ -393,15 +401,25 @@ function BillForm({
         }}
         onSaveNew={() => void save('new')}
         extra={
-          saved && saved.balance > 0 ? (
-            <Link
-              to="/pay-bills"
-              search={{ billId: saved.id }}
-              className="ml-4 text-sm font-medium text-footer-bar-fg underline-offset-2 hover:underline"
-            >
-              Make payment
-            </Link>
-          ) : null
+          <>
+            <MakeRecurringButton
+              txnLabel="Bill"
+              defaultName={vendor ? `${vendor.displayName} bill` : ''}
+              buildSource={() => {
+                const input = checkedBill(false);
+                return input ? { txnType: 'bill', input } : null;
+              }}
+            />
+            {saved && saved.balance > 0 ? (
+              <Link
+                to="/pay-bills"
+                search={{ billId: saved.id }}
+                className="ml-4 text-sm font-medium text-footer-bar-fg underline-offset-2 hover:underline"
+              >
+                Make payment
+              </Link>
+            ) : null}
+          </>
         }
       />
     </form>
