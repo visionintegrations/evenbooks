@@ -1,0 +1,8 @@
+Sample Event Company
+Customer Contact List
+
+Customer,Company name,Email,Phone numbers,Billing address,City,State,ZIP,Terms,Open balance
+Harbor Light Cafe,Harbor Light Cafe LLC,ap@harborlight.example,555-0100,12 Pier Road,Port Town,ME,04001,Net 30,"1,200.00"
+Maple Row Studio,,hello@maplerow.example,555-0101,,,,,Net 45,300.00
+Maple Row Studio:Spring Launch,,,,,,,,Net 45,300.00
+Quiet Pines Retreat,,events@quietpines.example,,,,,,Due on receipt,0.00
