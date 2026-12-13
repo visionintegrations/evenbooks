@@ -169,3 +169,21 @@ payload's decimal strings, never with floats.
 - `App.module.ts`: register `ObRecurringTransactionsModule` (one import line). It is already listed for the `ob`
   modules.
 - No engine module edits. Create services are resolved through `ModuleRef` (`strict: false`).
+
+## Web status (B4a)
+
+Built in `packages/web/src/features/recurring/`:
+
+- **Make recurring** in the footer of the bill, expense, check and invoice forms. It checks the form and saves its
+  transaction as a template (the transaction itself is not saved). A recurring bill skips the bill no. check, since
+  the engine numbers each generated bill.
+- **Recurring transactions** list (Accounting hub): the QuickBooks columns, search, a Type filter, a reminders
+  banner with **Create now**, **Use**, and an **Edit** menu with Edit schedule, Pause/Resume, Run now and Delete.
+
+Follow-ups:
+
+- The other types (sales receipt, estimate, credit memo, vendor credit, journal entry, transfer) recur through the
+  API only, until their web forms exist. Each needs one `RecurringSource` case and the button in its form footer.
+- **Duplicate** in the Edit menu, and editing a template's transaction content (the list edits the schedule only;
+  today the content is changed by making a new template from the form).
+- A gear menu → Lists entry for Recurring transactions.
