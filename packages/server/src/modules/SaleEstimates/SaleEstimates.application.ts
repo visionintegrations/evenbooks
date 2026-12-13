@@ -1,3 +1,4 @@
+import type { Knex } from 'knex';
 import { Injectable } from '@nestjs/common';
 import { CreateSaleEstimate } from './commands/CreateSaleEstimate.service';
 import {
@@ -48,8 +49,11 @@ export class SaleEstimatesApplication {
    * @param {CreateSaleEstimateDto} estimate - Estimate DTO.
    * @return {Promise<ISaleEstimate>}
    */
-  public createSaleEstimate(estimateDTO: CreateSaleEstimateDto) {
-    return this.createSaleEstimateService.createEstimate(estimateDTO);
+  public createSaleEstimate(
+    estimateDTO: CreateSaleEstimateDto,
+    trx?: Knex.Transaction,
+  ) {
+    return this.createSaleEstimateService.createEstimate(estimateDTO, trx);
   }
 
   /**

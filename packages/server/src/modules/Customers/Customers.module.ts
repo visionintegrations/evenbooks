@@ -53,5 +53,6 @@ import { CustomerWriteGLOpeningBalanceSubscriber } from './subscribers/CustomerG
     CustomerGLEntriesStorage,
     CustomerWriteGLOpeningBalanceSubscriber,
   ],
+  exports: [CustomersApplication],
 })
 export class CustomersModule {}

@@ -150,6 +150,7 @@ import { SubscriptionModule } from '../Subscription/Subscription.module';
     ValidateBulkDeleteSaleInvoicesService,
   ],
   exports: [
+    SaleInvoiceApplication,
     GetSaleInvoice,
     CreateSaleInvoice,
     SendSaleInvoiceMail,

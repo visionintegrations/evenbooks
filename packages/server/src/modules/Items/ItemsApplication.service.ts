@@ -36,9 +36,9 @@ export class ItemsApplicationService {
    */
   async createItem(
     createItemDto: CreateItemDto,
-    _trx?: Knex.Transaction,
+    trx?: Knex.Transaction,
   ): Promise<number> {
-    return this.createItemService.createItem(createItemDto);
+    return this.createItemService.createItem(createItemDto, trx);
   }
 
   /**

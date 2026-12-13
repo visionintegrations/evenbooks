@@ -1,3 +1,8 @@
+import type { Knex } from 'knex';
+import {
+  Idempotent,
+  IdempotencyTransaction,
+} from '@/modules/Idempotency/Idempotency.decorator';
 import {
   Body,
   Controller,
@@ -220,6 +225,7 @@ export class ItemsController extends TenantController {
   }
 
   @Post()
+  @Idempotent()
   @RequirePermission(ItemAction.CREATE, AbilitySubject.Item)
   @ApiOperation({ summary: 'Create a new item (product or service).' })
   @ApiResponse({
@@ -237,8 +243,9 @@ export class ItemsController extends TenantController {
   // @UsePipes(new ZodValidationPipe(createItemSchema))
   async createItem(
     @Body() createItemDto: CreateItemDto,
+    @IdempotencyTransaction() trx?: Knex.Transaction,
   ): Promise<{ id: number; message: string }> {
-    const itemId = await this.itemsApplication.createItem(createItemDto);
+    const itemId = await this.itemsApplication.createItem(createItemDto, trx);
 
     return { id: itemId, message: 'The item has been successfully created.' };
   }

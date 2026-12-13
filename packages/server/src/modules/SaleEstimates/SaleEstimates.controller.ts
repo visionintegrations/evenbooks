@@ -1,3 +1,8 @@
+import type { Knex } from 'knex';
+import {
+  Idempotent,
+  IdempotencyTransaction,
+} from '@/modules/Idempotency/Idempotency.decorator';
 import {
   ApiExtraModels,
   ApiOperation,
@@ -108,6 +113,7 @@ export class SaleEstimatesController {
   ) {}
 
   @Post()
+  @Idempotent()
   @RequirePermission(SaleEstimateAction.Create, AbilitySubject.SaleEstimate)
   @ApiOperation({ summary: 'Create a new sale estimate.' })
   @ApiResponse({
@@ -116,8 +122,9 @@ export class SaleEstimatesController {
   })
   public createSaleEstimate(
     @Body() estimateDTO: CreateSaleEstimateDto,
+    @IdempotencyTransaction() trx?: Knex.Transaction,
   ): Promise<SaleEstimate> {
-    return this.saleEstimatesApplication.createSaleEstimate(estimateDTO);
+    return this.saleEstimatesApplication.createSaleEstimate(estimateDTO, trx);
   }
 
   @Put(':id')
