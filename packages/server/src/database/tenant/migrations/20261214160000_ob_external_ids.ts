@@ -8,8 +8,9 @@ export async function up(knex: Knex): Promise<void> {
     table.increments();
     table.string('entity_type', 40).notNullable();
     table.integer('entity_id').unsigned().notNullable();
-    table.string('source', 100).notNullable();
-    table.string('external_id', 255).notNullable();
+    // Binary collation: external ids are case-sensitive (tenant DBs default to utf8_general_ci).
+    table.string('source', 100).notNullable().collate('utf8_bin');
+    table.string('external_id', 255).notNullable().collate('utf8_bin');
     table.timestamps();
     table.unique(['entity_type', 'source', 'external_id'], {
       indexName: 'ob_external_ids_type_source_external_unique',
