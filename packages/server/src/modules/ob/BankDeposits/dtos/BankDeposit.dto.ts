@@ -11,6 +11,7 @@ import {
   IsNotEmpty,
   IsNumber,
   IsString,
+  Max,
   MaxLength,
   Min,
   ValidateNested,
@@ -146,6 +147,21 @@ export class GetBankDepositsQueryDto {
   @IsBoolean()
   @ApiPropertyOptional({ default: true })
   includeVoided?: boolean;
+
+  @IsOptional()
+  @ToNumber()
+  @IsInt()
+  @Min(1)
+  @ApiPropertyOptional({ default: 1 })
+  page?: number;
+
+  @IsOptional()
+  @ToNumber()
+  @IsInt()
+  @Min(1)
+  @Max(200)
+  @ApiPropertyOptional({ default: 50, maximum: 200 })
+  pageSize?: number;
 }
 
 export class ApplyCustomerCreditEntryDto {

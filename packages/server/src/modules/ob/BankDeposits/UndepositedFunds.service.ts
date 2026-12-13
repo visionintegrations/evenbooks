@@ -1,4 +1,5 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { ServiceError } from '@/modules/Items/ServiceError';
 import { Knex } from 'knex';
 import * as moment from 'moment';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
@@ -49,11 +50,34 @@ export class UndepositedFundsService {
     private readonly lineModel: TenantModelProxy<typeof ObBankDepositLine>,
   ) {}
 
-  /** Finds the Undeposited Funds account, creating it (as the seed does) if missing. */
-  public async getAccount(trx?: Knex.Transaction): Promise<Account> {
+  /** The Undeposited Funds account, or null. Read-only. */
+  public async findAccount(trx?: Knex.Transaction): Promise<Account | null> {
     const found = await this.accountModel()
       .query(trx)
       .findOne('slug', UNDEPOSITED_FUNDS_SLUG);
+    return found || null;
+  }
+
+  /** The account or 404 (read path). */
+  public async getAccount(): Promise<Account> {
+    const found = await this.findAccount();
+    if (!found) {
+      throw new ServiceError(
+        'UNDEPOSITED_FUNDS_ACCOUNT_NOT_FOUND',
+        'The Undeposited Funds account was not found.',
+        null,
+        HttpStatus.NOT_FOUND,
+      );
+    }
+    return found;
+  }
+
+  /**
+   * Write paths only: finds the account or creates it as the seed does. The seed (new orgs)
+   * and the A5 migration (existing orgs) normally guarantee it exists; this is a fallback.
+   */
+  public async ensureAccount(trx: Knex.Transaction): Promise<Account> {
+    const found = await this.findAccount(trx);
     if (found) return found;
 
     const meta = await this.tenancyContext.getTenantMetadata();
@@ -91,7 +115,8 @@ export class UndepositedFundsService {
 
   /** Payments received and closed sales receipts in Undeposited Funds and not in a live deposit. */
   public async getItems(trx?: Knex.Transaction): Promise<UndepositedItem[]> {
-    const account = await this.getAccount(trx);
+    const account = await this.findAccount(trx);
+    if (!account) return [];
     const deposited = await this.depositedIds(trx);
 
     const payments = await this.paymentModel()
@@ -139,7 +164,16 @@ export class UndepositedFundsService {
 
   /** Undeposited Funds ledger balance (accrual basis) vs. the sum of undeposited items. */
   public async getReconciliation() {
-    const account = await this.getAccount();
+    const account = await this.findAccount();
+    if (!account) {
+      return {
+        accountId: null,
+        ledgerBalance: 0,
+        itemsTotal: 0,
+        itemsCount: 0,
+        difference: 0,
+      };
+    }
     const rows = await this.accountTransactionModel()
       .query()
       .where('account_id', account.id)

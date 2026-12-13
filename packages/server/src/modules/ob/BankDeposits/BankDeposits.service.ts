@@ -26,8 +26,10 @@ import {
   depositError,
   fromMilli,
   reverseEntries,
+  isAfterDay,
   sourceKey,
   toMilli,
+  ymd,
 } from './BankDeposits.utils';
 import {
   CreateBankDepositDto,
@@ -65,8 +67,10 @@ export class BankDepositsService {
     private readonly receiptModel: TenantModelProxy<typeof SaleReceipt>,
   ) {}
 
-  public getDeposits(query: GetBankDepositsQueryDto = {}) {
-    return this.depositModel()
+  public async getDeposits(query: GetBankDepositsQueryDto = {}) {
+    const page = query.page || 1;
+    const pageSize = query.pageSize || 50;
+    const { results, total } = await this.depositModel()
       .query()
       .whereNull('deleted_at')
       .onBuild((q) => {
@@ -77,7 +81,9 @@ export class BankDepositsService {
       .orderBy([
         { column: 'deposit_date', order: 'desc' },
         { column: 'id', order: 'desc' },
-      ]);
+      ])
+      .page(page - 1, pageSize);
+    return { deposits: results, pagination: { page, pageSize, total } };
   }
 
   public async getDeposit(id: number, trx?: Knex.Transaction) {
@@ -116,7 +122,7 @@ export class BankDepositsService {
     );
     const meta = await this.tenancyContext.getTenantMetadata();
     const baseCurrency = meta?.baseCurrency;
-    const uf = await this.undepositedFunds.getAccount(trx);
+    const uf = await this.undepositedFunds.ensureAccount(trx);
 
     // Deposit to: a bank/cash account in the base currency, not Undeposited Funds.
     const depositAccount = await this.accountModel()
@@ -141,6 +147,14 @@ export class BankDepositsService {
     }
 
     const items = await this.loadItems(dto.items || [], uf.id, trx);
+    const early = items.find((i) => isAfterDay(i.date, depositDate));
+    if (early) {
+      throw depositError(BankDepositError.DEPOSIT_DATE_BEFORE_ITEM, {
+        type: early.type,
+        id: early.id,
+        date: early.date,
+      });
+    }
 
     // Extra lines and cash back: any active account except UF, the deposit account, A/R, A/P.
     const lines = dto.lines || [];
@@ -261,6 +275,7 @@ export class BankDepositsService {
         }
         items.push({
           ...s,
+          date: ymd(p.paymentDate),
           customerId: p.customerId,
           referenceNo: p.referenceNo || p.paymentReceiveNo || null,
           description: `Payment ${p.paymentReceiveNo || p.id}`,
@@ -283,6 +298,7 @@ export class BankDepositsService {
         }
         items.push({
           ...s,
+          date: ymd(r.receiptDate),
           customerId: r.customerId,
           referenceNo: r.referenceNo || r.receiptNumber || null,
           description: `Sales receipt ${r.receiptNumber || r.id}`,

@@ -33,6 +33,7 @@ describe('A5 DepositedTransactionGuardSubscriber', () => {
       proxy({ findOne: line }),
       proxy({}),
       proxy({}),
+      proxy({ findById: { depositDate: '2026-12-31' } }),
     );
     expect(
       await codeOf(
@@ -49,6 +50,7 @@ describe('A5 DepositedTransactionGuardSubscriber', () => {
       proxy({}),
       proxy({}),
       proxy({}),
+      proxy({ findById: { depositDate: '2026-12-31' } }),
     );
     expect(
       await codeOf(
@@ -65,6 +67,7 @@ describe('A5 DepositedTransactionGuardSubscriber', () => {
       proxy({ findOne: line }),
       proxy({ findById: { id: 1, depositAccountId: 2, localAmount: 250 } }),
       proxy({}),
+      proxy({ findById: { depositDate: '2026-12-31' } }),
     );
     expect(
       await codeOf(s.guardPaymentEdited({ paymentReceiveId: 1 } as any)),
@@ -76,10 +79,30 @@ describe('A5 DepositedTransactionGuardSubscriber', () => {
       proxy({ findOne: line }),
       proxy({ findById: { id: 1, depositAccountId: 2, localAmount: 300 } }),
       proxy({}),
+      proxy({ findById: { depositDate: '2026-12-31' } }),
     );
     expect(
       await codeOf(s.guardPaymentEdited({ paymentReceiveId: 1 } as any)),
     ).toBeNull();
+  });
+
+  it('blocks moving a deposited payment after its deposit date', async () => {
+    const s = new DepositedTransactionGuardSubscriber(
+      proxy({ findOne: line }),
+      proxy({
+        findById: {
+          id: 1,
+          depositAccountId: 2,
+          localAmount: 300,
+          paymentDate: '2027-01-02',
+        },
+      }),
+      proxy({}),
+      proxy({ findById: { depositDate: '2026-12-31' } }),
+    );
+    expect(
+      await codeOf(s.guardPaymentEdited({ paymentReceiveId: 1 } as any)),
+    ).toBe(BankDepositError.TRANSACTION_DEPOSITED);
   });
 
   it('blocks deleting a deposited sales receipt and moving it out of UF', async () => {
@@ -94,6 +117,7 @@ describe('A5 DepositedTransactionGuardSubscriber', () => {
           totalLocal: 300,
         },
       }),
+      proxy({ findById: { depositDate: '2026-12-31' } }),
     );
     expect(
       await codeOf(
@@ -110,6 +134,7 @@ describe('A5 DepositedTransactionGuardSubscriber', () => {
       proxy({}),
       proxy({}),
       proxy({}),
+      proxy({ findById: { depositDate: '2026-12-31' } }),
     );
     expect(() =>
       s.validateCreate({ paymentReceiveDTO: { entries: [] } } as any),

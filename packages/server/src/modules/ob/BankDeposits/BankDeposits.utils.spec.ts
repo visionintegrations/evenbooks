@@ -3,6 +3,7 @@ import {
   buildBankDepositEntries,
   computeDepositTotals,
   depositedItemUnchanged,
+  isAfterDay,
   validatePaymentReceivedAmounts,
   mergeCreditEntries,
   reverseEntries,
@@ -281,5 +282,55 @@ describe('A5 deposited item guard', () => {
     expect(
       depositedItemUnchanged(line, { depositAccountId: 9, localAmount: 300 }),
     ).toBe(false);
+  });
+});
+
+describe('A5 review fixes', () => {
+  it('apply cannot exceed the invoice due (payment 350: 300 on INV-1, 50 free; INV-2 due 20)', () => {
+    const existing = [{ invoiceId: 1, paymentAmount: 300 }];
+    expect(
+      codeOf(() =>
+        mergeCreditEntries(existing, [{ invoiceId: 2, amount: 50 }], 350, {
+          2: 20,
+        }),
+      ),
+    ).toBe(BankDepositError.CREDIT_EXCEEDS_INVOICE_DUE);
+    expect(
+      codeOf(() =>
+        mergeCreditEntries(
+          existing,
+          [
+            { invoiceId: 2, amount: 15 },
+            { invoiceId: 2, amount: 10 },
+          ],
+          350,
+          { 2: 20 },
+        ),
+      ),
+    ).toBe(BankDepositError.CREDIT_EXCEEDS_INVOICE_DUE);
+    expect(
+      mergeCreditEntries(existing, [{ invoiceId: 2, amount: 20 }], 350, {
+        2: 20,
+      }),
+    ).toHaveLength(2);
+  });
+
+  it('a deposited item may not move after its deposit date', () => {
+    const line = { accountId: 2, amount: 300 };
+    expect(
+      depositedItemUnchanged(
+        line,
+        { depositAccountId: 2, localAmount: 300, date: '2026-12-02' },
+        '2026-12-01',
+      ),
+    ).toBe(false);
+    expect(
+      depositedItemUnchanged(
+        line,
+        { depositAccountId: 2, localAmount: 300, date: '2026-11-30' },
+        new Date(2026, 11, 1),
+      ),
+    ).toBe(true);
+    expect(isAfterDay('2026-12-01', '2026-12-01')).toBe(false);
   });
 });

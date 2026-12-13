@@ -64,10 +64,12 @@ export class PaymentReceivesApplication {
   public editPaymentReceive(
     paymentReceiveId: number,
     paymentReceiveDTO: EditPaymentReceivedDto,
+    trx?: Knex.Transaction, // Evenbooks A5: optional caller transaction.
   ) {
     return this.editPaymentReceivedService.editPaymentReceive(
       paymentReceiveId,
       paymentReceiveDTO,
+      trx,
     );
   }
 

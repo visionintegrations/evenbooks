@@ -4,6 +4,7 @@
  * See docs/evenbooks/design/a5-undeposited-funds.md.
  */
 import { HttpStatus } from '@nestjs/common';
+import * as moment from 'moment';
 import { ServiceError } from '@/modules/Items/ServiceError';
 import type { ILedgerEntry } from '@/modules/Ledger/types/Ledger.types';
 
@@ -31,6 +32,8 @@ export enum BankDepositError {
   CUSTOMER_CREDIT_NOT_FOUND = 'CUSTOMER_CREDIT_NOT_FOUND',
   CREDIT_EXCEEDS_UNAPPLIED = 'CREDIT_EXCEEDS_UNAPPLIED',
   CREDIT_AMOUNT_INVALID = 'CREDIT_AMOUNT_INVALID',
+  CREDIT_EXCEEDS_INVOICE_DUE = 'CREDIT_EXCEEDS_INVOICE_DUE',
+  DEPOSIT_DATE_BEFORE_ITEM = 'DEPOSIT_DATE_BEFORE_ITEM',
 }
 
 const MESSAGES: Record<BankDepositError, string> = {
@@ -64,6 +67,10 @@ const MESSAGES: Record<BankDepositError, string> = {
   CREDIT_EXCEEDS_UNAPPLIED:
     'The amount to apply is more than the unapplied credit.',
   CREDIT_AMOUNT_INVALID: 'The amount to apply must be more than zero.',
+  CREDIT_EXCEEDS_INVOICE_DUE:
+    'The amount to apply is more than the invoice balance due.',
+  DEPOSIT_DATE_BEFORE_ITEM:
+    'The deposit date cannot be before the date of a payment in it.',
 };
 
 export const depositError = (code: BankDepositError, payload?: any) =>
@@ -240,6 +247,7 @@ export function mergeCreditEntries(
   existing: PaymentEntryLike[],
   applications: Array<{ invoiceId: number; amount: number | string }>,
   paymentAmount: number | string,
+  invoiceDue?: Record<number, number | string>,
 ): PaymentEntryLike[] {
   if (
     applications.length === 0 ||
@@ -256,6 +264,24 @@ export function mergeCreditEntries(
     throw depositError(BankDepositError.CREDIT_EXCEEDS_UNAPPLIED, {
       unapplied: fromMilli(unapplied),
     });
+  }
+  if (invoiceDue) {
+    const perInvoice = new Map<number, number>();
+    applications.forEach((a) =>
+      perInvoice.set(
+        a.invoiceId,
+        (perInvoice.get(a.invoiceId) || 0) + toMilli(a.amount),
+      ),
+    );
+    for (const [invoiceId, amount] of perInvoice) {
+      const due = invoiceDue[invoiceId];
+      if (due === undefined || amount > toMilli(due)) {
+        throw depositError(BankDepositError.CREDIT_EXCEEDS_INVOICE_DUE, {
+          invoiceId,
+          dueAmount: due === undefined ? null : fromMilli(toMilli(due)),
+        });
+      }
+    }
   }
   const merged = existing.map((e) => ({
     ...e,
@@ -307,10 +333,21 @@ export function validatePaymentReceivedAmounts(dto: {
  */
 export function depositedItemUnchanged(
   line: { accountId: number; amount: number | string },
-  doc: { depositAccountId: number; localAmount: number | string },
+  doc: { depositAccountId: number; localAmount: number | string; date?: any },
+  depositDate?: any,
 ) {
   return (
     doc.depositAccountId === line.accountId &&
-    toMilli(doc.localAmount) === toMilli(line.amount)
+    toMilli(doc.localAmount) === toMilli(line.amount) &&
+    !isAfterDay(doc.date, depositDate)
   );
 }
+
+/** True when day `a` is after day `b` (YYYY-MM-DD compare); false if either is missing. */
+export function isAfterDay(a: any, b: any): boolean {
+  if (!a || !b) return false;
+  return ymd(a) > ymd(b);
+}
+
+export const ymd = (d: any): string =>
+  d instanceof Date ? moment(d).format('YYYY-MM-DD') : String(d).slice(0, 10);

@@ -2,6 +2,8 @@ import { Inject, Injectable } from '@nestjs/common';
 import * as moment from 'moment';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
 import { PaymentReceived } from '@/modules/PaymentReceived/models/PaymentReceived';
+import { UnitOfWork } from '@/modules/Tenancy/TenancyDB/UnitOfWork.service';
+import { SaleInvoice } from '@/modules/SaleInvoices/models/SaleInvoice';
 import { PaymentReceivesApplication } from '@/modules/PaymentReceived/PaymentReceived.application';
 import {
   BankDepositError,
@@ -21,6 +23,10 @@ import { ApplyCustomerCreditDto } from './dtos/BankDeposit.dto';
 export class CustomerCreditsService {
   constructor(
     private readonly paymentsApp: PaymentReceivesApplication,
+    private readonly uow: UnitOfWork,
+
+    @Inject(SaleInvoice.name)
+    private readonly invoiceModel: TenantModelProxy<typeof SaleInvoice>,
 
     @Inject(PaymentReceived.name)
     private readonly paymentModel: TenantModelProxy<typeof PaymentReceived>,
@@ -58,46 +64,68 @@ export class CustomerCreditsService {
     };
   }
 
+  /**
+   * Applies credit inside one transaction: the payment row is locked FOR UPDATE before its
+   * lines are read, so concurrent applies serialise instead of overwriting each other.
+   */
   public async applyCredit(dto: ApplyCustomerCreditDto) {
-    const payment = await this.paymentModel()
-      .query()
-      .findById(dto.paymentReceivedId)
-      .withGraphFetched('[entries, attachments]');
-    if (!payment) {
-      throw depositError(BankDepositError.CUSTOMER_CREDIT_NOT_FOUND);
-    }
-    const entries = mergeCreditEntries(
-      (payment.entries || []).map((e) => ({
-        id: e.id,
-        invoiceId: e.invoiceId,
-        paymentAmount: e.paymentAmount,
-        index: e.index,
-      })),
-      dto.entries.map((e) => ({ invoiceId: e.invoiceId, amount: e.amount })),
-      payment.amount,
-    );
-    await this.paymentsApp.editPaymentReceive(payment.id, {
-      customerId: payment.customerId,
-      paymentDate: moment(payment.paymentDate).format('YYYY-MM-DD'),
-      amount: Number(payment.amount),
-      exchangeRate: Number(payment.exchangeRate) || 1,
-      referenceNo: payment.referenceNo || undefined,
-      depositAccountId: payment.depositAccountId,
-      paymentReceiveNo: payment.paymentReceiveNo,
-      statement: payment.statement || undefined,
-      branchId: payment.branchId || undefined,
-      entries: entries as any,
-      attachments: ((payment as any).attachments || []).map((a: any) => ({
-        key: a.key,
-      })),
-    } as any);
-    const credits = await this.getCredits(payment.customerId);
-    return {
-      paymentReceivedId: payment.id,
-      applied: entries,
-      remaining:
-        credits.credits.find((c) => c.paymentReceivedId === payment.id)
-          ?.unapplied ?? 0,
-    };
+    return this.uow.withTransaction(async (trx) => {
+      const payment = await this.paymentModel()
+        .query(trx)
+        .findById(dto.paymentReceivedId)
+        .forUpdate()
+        .withGraphFetched('[entries, attachments]');
+      if (!payment) {
+        throw depositError(BankDepositError.CUSTOMER_CREDIT_NOT_FOUND);
+      }
+      const invoiceIds = [...new Set(dto.entries.map((e) => e.invoiceId))];
+      const invoices = await this.invoiceModel()
+        .query(trx)
+        .whereIn('id', invoiceIds)
+        .where('customer_id', payment.customerId)
+        .forUpdate();
+      const invoiceDue = Object.fromEntries(
+        invoices.map((inv) => [inv.id, inv.dueAmount]),
+      );
+      const entries = mergeCreditEntries(
+        (payment.entries || []).map((e) => ({
+          id: e.id,
+          invoiceId: e.invoiceId,
+          paymentAmount: e.paymentAmount,
+          index: e.index,
+        })),
+        dto.entries.map((e) => ({ invoiceId: e.invoiceId, amount: e.amount })),
+        payment.amount,
+        invoiceDue,
+      );
+      await this.paymentsApp.editPaymentReceive(
+        payment.id,
+        {
+          customerId: payment.customerId,
+          paymentDate: moment(payment.paymentDate).format('YYYY-MM-DD'),
+          amount: Number(payment.amount),
+          exchangeRate: Number(payment.exchangeRate) || 1,
+          referenceNo: payment.referenceNo || undefined,
+          depositAccountId: payment.depositAccountId,
+          paymentReceiveNo: payment.paymentReceiveNo,
+          statement: payment.statement || undefined,
+          branchId: payment.branchId || undefined,
+          entries: entries as any,
+          attachments: ((payment as any).attachments || []).map((a: any) => ({
+            key: a.key,
+          })),
+        } as any,
+        trx,
+      );
+      const after = await this.paymentModel()
+        .query(trx)
+        .findById(payment.id)
+        .withGraphFetched('entries');
+      return {
+        paymentReceivedId: payment.id,
+        applied: entries,
+        remaining: fromMilli(unappliedMilli(after)),
+      };
+    });
   }
 }

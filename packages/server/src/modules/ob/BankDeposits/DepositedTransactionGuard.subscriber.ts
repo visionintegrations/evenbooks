@@ -17,6 +17,7 @@ import {
 } from '@/modules/SaleReceipts/types/SaleReceipts.types';
 import { isMissingTableError } from '@/modules/ob/Customers/ObCustomers.subscriber';
 import { ObBankDepositLine } from './models/ObBankDepositLine.model';
+import { ObBankDeposit } from './models/ObBankDeposit.model';
 import {
   BankDepositError,
   depositError,
@@ -40,7 +41,15 @@ export class DepositedTransactionGuardSubscriber {
 
     @Inject(SaleReceipt.name)
     private readonly receiptModel: TenantModelProxy<typeof SaleReceipt>,
+
+    @Inject(ObBankDeposit.name)
+    private readonly depositModel: TenantModelProxy<typeof ObBankDeposit>,
   ) {}
+
+  private async depositDate(depositId: number, trx?: Knex.Transaction) {
+    const deposit = await this.depositModel().query(trx).findById(depositId);
+    return deposit?.depositDate ?? null;
+  }
 
   /** The live deposit line holding the given payment/receipt, if any. */
   public async findLiveLine(
@@ -82,7 +91,18 @@ export class DepositedTransactionGuardSubscriber {
     const payment = await this.paymentModel()
       .query(trx)
       .findById(paymentReceiveId);
-    if (!payment || !depositedItemUnchanged(line, payment)) {
+    if (
+      !payment ||
+      !depositedItemUnchanged(
+        line,
+        {
+          depositAccountId: payment.depositAccountId,
+          localAmount: payment.localAmount,
+          date: payment.paymentDate,
+        },
+        await this.depositDate(line.depositId, trx),
+      )
+    ) {
       throw depositError(BankDepositError.TRANSACTION_DEPOSITED, {
         depositId: line.depositId,
       });
@@ -117,10 +137,15 @@ export class DepositedTransactionGuardSubscriber {
     if (
       !receipt ||
       !receipt.closedAt ||
-      !depositedItemUnchanged(line, {
-        depositAccountId: receipt.depositAccountId,
-        localAmount: receipt.totalLocal,
-      })
+      !depositedItemUnchanged(
+        line,
+        {
+          depositAccountId: receipt.depositAccountId,
+          localAmount: receipt.totalLocal,
+          date: receipt.receiptDate,
+        },
+        await this.depositDate(line.depositId, trx),
+      )
     ) {
       throw depositError(BankDepositError.TRANSACTION_DEPOSITED, {
         depositId: line.depositId,
