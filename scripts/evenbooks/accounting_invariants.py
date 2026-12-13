@@ -2352,6 +2352,151 @@ def b4_checks():
 b4_checks()
 # --- end B4 year-end ---
 
+
+# --- C2 --- Sales tax: agencies, combined rates, liability report, filing, payments (docs/evenbooks/design/c2-sales-tax.md)
+# Runs last; it only adds documents. Amounts are deltas so earlier sections may add tax of their own.
+def c2_id(res):
+    return res.get("id") or (res.get("data") or {}).get("id") or res.get("tax_rate_id")
+
+
+def c2_liability(qs=""):
+    return a5_unwrap(call("GET", "/ob/sales-tax/liability" + qs, auth=auth))
+
+
+def c2_agency(rep, agency_id):
+    return next((a for a in rep["agencies"] if a["agency_id"] == agency_id), None)
+
+
+def c2_account_of_type(*types):
+    return next(a["id"] for a in accounts
+                if (a.get("account_type") or a.get("accountType")) in types and a.get("active", True))
+
+
+def c2_checks():
+    tag = secrets.token_hex(3)
+    year, month = int(d[:4]), int(d[5:7])
+    q_start = f"{year}-{((month - 1) // 3) * 3 + 1:02d}-01"
+    mk_rate = lambda name, rate: c2_id(call("POST", "/tax-rates", {"name": f"{name} {tag}", "code": f"C2-{name}-{tag}",
+                                                                  "rate": rate, "active": True}, auth))
+    state_r, county_r, orphan_r = mk_rate("State", 6.25), mk_rate("County", 1.5), mk_rate("Orphan", 2)
+    mk_agency = lambda name: c2_id(call("POST", "/ob/sales-tax/agencies", {
+        "name": f"{name} {tag}", "filingFrequency": "quarterly", "startDate": f"{year}-01-01"}, auth))
+    state_a, county_a = mk_agency("State Revenue Dept (example)"), mk_agency("County Tax Office (example)")
+    a4_expect_error("C2 agency name is unique", "TAX_AGENCY_NAME_EXISTS", "POST", "/ob/sales-tax/agencies",
+                    {"name": f"State Revenue Dept (example) {tag}", "filingFrequency": "monthly"})
+    a4_expect_error("C2 agency start must be the 1st of a month", "TAX_PERIOD_START_INVALID", "POST",
+                    "/ob/sales-tax/agencies", {"name": f"Bad {tag}", "filingFrequency": "monthly",
+                                               "startDate": f"{year}-01-15"})
+    call("PUT", f"/ob/sales-tax/rates/{state_r}/agency", {"agencyId": state_a}, auth)
+    call("PUT", f"/ob/sales-tax/rates/{county_r}/agency", {"agencyId": county_a}, auth)
+    a4_expect_error("C2 combined rate needs agencies on every component", "COMPONENT_AGENCY_REQUIRED", "POST",
+                    "/ob/sales-tax/combined-rates", {"name": f"Bad {tag}", "code": f"C2-BAD-{tag}",
+                                                     "componentIds": [state_r, orphan_r]})
+    comb = a5_unwrap(call("POST", "/ob/sales-tax/combined-rates", {
+        "name": f"Springfield {tag}", "code": f"C2-SPR-{tag}", "componentIds": [state_r, county_r]}, auth))
+    comb_r = comb["tax_rate_id"]
+    check("C2 combined rate = sum of components (7.75)", near(float(comb["rate"]), 7.75) and comb["is_combined"]
+          and [c["tax_rate_id"] for c in comb["components"]] == [state_r, county_r], str(comb)[:200])
+    a4_expect_error("C2 a combined rate has no agency of its own", "TAX_RATE_IS_COMBINED", "PUT",
+                    f"/ob/sales-tax/rates/{comb_r}/agency", {"agencyId": state_a})
+    a4_expect_error("C2 component rate percentage is locked", "COMPONENT_RATE_IN_COMBINED", "PUT",
+                    f"/tax-rates/{state_r}", {"name": f"State {tag}", "code": f"C2-State-{tag}", "rate": 6.5,
+                                              "active": True})
+
+    rep0 = c2_liability()
+    s0, c0 = c2_agency(rep0, state_a), c2_agency(rep0, county_a)
+    check("C2 liability totals owed == Sales Tax Payable balance (before)",
+          near(float(rep0["totals"]["owed"]), float(rep0["ledger_balance"])),
+          f"owed={rep0['totals']['owed']} ledger={rep0['ledger_balance']}")
+
+    # Invoice 1,000.00 at Springfield 7.75%: tax 77.50 split State 62.50 / County 15.00.
+    call("POST", "/sale-invoices", {"customerId": cust_id, "invoiceDate": d, "dueDate": d, "delivered": True,
+                                    "invoiceNo": f"C2-{tag}",
+                                    "entries": [{"index": 1, "itemId": item_id, "rate": 1000, "quantity": 1,
+                                                 "taxRateId": comb_r}]}, auth)
+    rep1 = c2_liability()
+    s1, c1 = c2_agency(rep1, state_a), c2_agency(rep1, county_a)
+    check("C2 combined tax split to State 62.50", near(s1["collected"] - s0["collected"], 62.5), str(s1))
+    check("C2 combined tax split to County 15.00", near(c1["collected"] - c0["collected"], 15.0), str(c1))
+    check("C2 liability totals owed == Sales Tax Payable balance (after invoice)",
+          near(float(rep1["totals"]["owed"]), float(rep1["ledger_balance"])),
+          f"owed={rep1['totals']['owed']} ledger={rep1['ledger_balance']}")
+
+    bank_before = a5_balance(bank["id"])
+    pay = a5_unwrap(call("POST", "/ob/sales-tax/payments", {
+        "agencyId": state_a, "periodStart": q_start, "paymentDate": d, "amount": 62.5, "bankAccountId": bank["id"],
+        "referenceNo": f"TP-{tag}"}, auth))
+    check("C2 tax payment credits the bank 62.50", near(bank_before - a5_balance(bank["id"]), 62.5))
+    income_acct = c2_account_of_type("other-income", "income")
+    expense_acct = c2_account_of_type("other-expense", "expense")
+    adj_dec = a5_unwrap(call("POST", "/ob/sales-tax/adjustments", {
+        "agencyId": county_a, "periodStart": q_start, "adjustmentDate": d, "amount": -1, "accountId": income_acct,
+        "reason": "credit"}, auth))
+    call("POST", "/ob/sales-tax/adjustments", {"agencyId": county_a, "periodStart": q_start, "adjustmentDate": d,
+                                               "amount": 5, "accountId": expense_acct,
+                                               "reason": "penalty_interest"}, auth)
+    rep2 = c2_liability()
+    s2, c2 = c2_agency(rep2, state_a), c2_agency(rep2, county_a)
+    check("C2 State owed back to before after paying 62.50", near(s2["owed"], s0["owed"]), str(s2))
+    check("C2 County owed = 15.00 - 1.00 + 5.00", near(c2["owed"] - c0["owed"], 19.0) and
+          near(c2["adjusted"] - c0["adjusted"], 4.0), str(c2))
+    check("C2 liability totals owed == Sales Tax Payable balance (after payment and adjustments)",
+          near(float(rep2["totals"]["owed"]), float(rep2["ledger_balance"])),
+          f"owed={rep2['totals']['owed']} ledger={rep2['ledger_balance']}")
+    check("C2 owed = collected + adjusted - paid for every agency",
+          all(near(a["owed"], a["collected"] + a["adjusted"] - a["paid"]) for a in rep2["agencies"]))
+    tb = call("GET", "/reports/trial-balance-sheet" + q, auth=auth)["data"]["total"]
+    check("C2 trial balance balances after tax payment and adjustments", near(tb["debit"], tb["credit"]),
+          f"debit={tb['debit']} credit={tb['credit']}")
+
+    # Filing periods.
+    a4_expect_error("C2 period start must be one of the agency's periods", "TAX_PERIOD_INVALID", "POST",
+                    f"/ob/sales-tax/agencies/{county_a}/periods/file", {"periodStart": f"{year}-02-01"})
+    call("POST", f"/ob/sales-tax/agencies/{county_a}/periods/file", {"periodStart": q_start}, auth)
+    per = a5_unwrap(call("GET", f"/ob/sales-tax/agencies/{county_a}/periods", auth=auth))
+    cur = next((p for p in per["periods"] if p["period_start"] == q_start), None)
+    check("C2 period listed as filed with its amounts", cur is not None and cur["status"] == "filed"
+          and near(cur["owed"], cur["collected"] + cur["adjusted"] - cur["paid"])
+          and near(cur["filed_amounts"]["owed"], cur["owed"]), str(cur)[:200])
+    a4_expect_error("C2 adjustment on a filed period rejected", "TAX_PERIOD_FILED", "POST",
+                    "/ob/sales-tax/adjustments", {"agencyId": county_a, "periodStart": q_start,
+                                                  "adjustmentDate": d, "amount": 2, "accountId": expense_acct,
+                                                  "reason": "other"})
+    a4_expect_error("C2 voiding an adjustment of a filed period rejected", "TAX_PERIOD_FILED", "POST",
+                    f"/ob/sales-tax/payments/{adj_dec['id']}/void", {})
+    a4_expect_error("C2 filing twice rejected", "TAX_PERIOD_FILED", "POST",
+                    f"/ob/sales-tax/agencies/{county_a}/periods/file", {"periodStart": q_start})
+    call("POST", f"/ob/sales-tax/agencies/{county_a}/periods/unfile", {"periodStart": q_start}, auth)
+    a4_expect_error("C2 payment amount must be positive", "TAX_PAYMENT_AMOUNT_INVALID", "POST",
+                    "/ob/sales-tax/payments", {"agencyId": state_a, "periodStart": q_start, "paymentDate": d,
+                                               "amount": 0, "bankAccountId": bank["id"]})
+    a4_expect_error("C2 adjustment account must be income or expense", "TAX_ADJUSTMENT_ACCOUNT_INVALID", "POST",
+                    "/ob/sales-tax/adjustments", {"agencyId": county_a, "periodStart": q_start,
+                                                  "adjustmentDate": d, "amount": 1, "accountId": bank["id"],
+                                                  "reason": "other"})
+
+    # Void reverses, never deletes.
+    v = a5_unwrap(call("POST", f"/ob/sales-tax/payments/{pay['id']}/void", {"reason": "C2 test"}, auth))
+    check("C2 void keeps the payment as voided", v.get("status") == "voided")
+    check("C2 void restores the bank balance", near(a5_balance(bank["id"]), bank_before))
+    rep3 = c2_liability()
+    s3 = c2_agency(rep3, state_a)
+    check("C2 void puts the 62.50 back on State owed", near(s3["owed"] - s0["owed"], 62.5), str(s3))
+    check("C2 liability totals owed == Sales Tax Payable balance (after void)",
+          near(float(rep3["totals"]["owed"]), float(rep3["ledger_balance"])),
+          f"owed={rep3['totals']['owed']} ledger={rep3['ledger_balance']}")
+    a4_expect_error("C2 void twice rejected", "TAX_PAYMENT_ALREADY_VOIDED", "POST",
+                    f"/ob/sales-tax/payments/{pay['id']}/void", {})
+    listed = a5_unwrap(call("GET", f"/ob/sales-tax/payments?agencyId={state_a}", auth=auth))["payments"]
+    check("C2 voided payment still listed", any(x["id"] == pay["id"] and x["status"] == "voided" for x in listed))
+    tb = call("GET", "/reports/trial-balance-sheet" + q, auth=auth)["data"]["total"]
+    check("C2 trial balance balances after void", near(tb["debit"], tb["credit"]),
+          f"debit={tb['debit']} credit={tb['credit']}")
+
+
+c2_checks()
+# --- end C2 ---
+
 if os.environ.get("EVENBOOKS_SHOW_CREDENTIALS"):
     print("\ncredentials for UI login:", email, pw)
 passed = sum(ok for _, ok, _ in results)
