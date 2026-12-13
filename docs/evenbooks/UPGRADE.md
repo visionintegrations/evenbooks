@@ -25,13 +25,17 @@ This writes `evenbooks-backup-<UTC timestamp>.tar` (Python 3.9+, standard librar
 Not included: `.env` (it holds your secrets: back it up separately, in a password manager or secret store), Redis
 (transient queues and cache) and ClickHouse (derived from the ledger; rebuilt with `analytics:backfill`, see below).
 
-Useful options: `--project` (compose project name, default `evenbooks`; the containers are found by their compose
+Useful options: `--project` (compose project name; default `$COMPOSE_PROJECT_NAME`, else `evenbooks`. Compose names
+the project after the directory, so pass it if you checked out into a directory with another name; the containers are found by their compose
 labels, so this is all you need when one host runs several stacks), `--mysql-container` and `--server-container`
 (name or ID, to bypass the label lookup), `--no-storage`, `--system-db` and `--tenant-prefix` (normally read from
 the running containers). `restore.py` takes the same `--project` and `--mysql-container` options. A backup is read-only: it never writes to the databases.
 It takes roughly a second per company database on MariaDB 10.2.
 
 Copy backups off the host. A backup on the same disk as the database does not survive the disk.
+
+The script never deletes old archives. Prune them yourself, e.g. keep 30 days with a second cron line:
+`find /srv/backups -name 'evenbooks-backup-*.tar' -mtime +30 -delete`.
 
 ### Test your backups
 

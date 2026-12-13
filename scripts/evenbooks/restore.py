@@ -142,7 +142,8 @@ def restore(archive, db, target_prefix="", force=False, storage=None, storage_vo
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("archive")
-    p.add_argument("--project", default="evenbooks", help="docker compose project name (default: evenbooks)")
+    p.add_argument("--project", default=os.environ.get("COMPOSE_PROJECT_NAME") or "evenbooks",
+                   help="docker compose project name (default: $COMPOSE_PROJECT_NAME, else evenbooks)")
     p.add_argument("--mysql-container", help="override the container of the compose 'mysql' service")
     p.add_argument("--target-prefix", default="", help="restore database X as <prefix>X")
     p.add_argument("--force", action="store_true", help="drop and replace non-empty target databases/volume")
