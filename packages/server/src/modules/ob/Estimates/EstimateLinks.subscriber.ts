@@ -4,6 +4,7 @@ import { events } from '@/common/events/events';
 import { ServiceError } from '@/modules/Items/ServiceError';
 import {
   ISaleInvoiceCreatedPayload,
+  ISaleInvoiceCreatingPaylaod,
   ISaleInvoiceDeletingPayload,
   ISaleInvoiceEditedPayload,
   ISaleInvoiceEditingPayload,
@@ -29,6 +30,25 @@ export class EstimateLinksSubscriber {
     private readonly progress: ProgressInvoicingService,
     private readonly status: EstimateStatusService,
   ) {}
+
+  /**
+   * Lock the source estimate before the engine writes the invoice, so concurrent invoices from
+   * one estimate queue on its row instead of deadlocking on the GL and contact rows later.
+   */
+  @OnEvent(events.saleInvoice.onCreating, { suppressErrors: false })
+  async onInvoiceCreating({
+    saleInvoiceDTO,
+    trx,
+  }: ISaleInvoiceCreatingPaylaod) {
+    if (await this.progress.lockPendingEstimate(trx)) return;
+    if (saleInvoiceDTO?.fromEstimateId) {
+      await this.links.getEstimate(
+        Number(saleInvoiceDTO.fromEstimateId),
+        trx,
+        true,
+      );
+    }
+  }
 
   /** Progress invoice links, or the (previously missing) full conversion of `from_estimate_id`. */
   @OnEvent(events.saleInvoice.onCreated, { suppressErrors: false })

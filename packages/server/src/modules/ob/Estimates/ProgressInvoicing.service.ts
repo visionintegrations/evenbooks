@@ -217,14 +217,46 @@ export class ProgressInvoicingService {
   }
 
   /**
+   * Called from the invoice's `onCreating` event, inside its transaction but before the engine
+   * writes the invoice: locks the estimate row and re-checks over-invoicing. Taking the lock
+   * first serializes concurrent progress invoices of one estimate. Taking it later (from
+   * `onCreated`) deadlocks, because the engine's GL and contact-balance writes run in parallel
+   * listeners of the same event and hold their locks while waiting for the estimate.
+   */
+  async lockPendingEstimate(trx: Knex.Transaction) {
+    const pending = pendingProgressStore.getStore();
+    if (!pending || pending.consumed) return false;
+    await this.recheckPending(pending, trx);
+    return true;
+  }
+
+  /**
    * Called from the invoice's `onCreated` event inside its transaction: re-checks over-invoicing
-   * with the estimate row locked, writes the links and converts a fully invoiced estimate.
+   * (the estimate row is already locked by `lockPendingEstimate`), writes the links and converts
+   * a fully invoiced estimate.
    */
   async linkPendingProgress(invoiceId: number, trx: Knex.Transaction) {
     const pending = pendingProgressStore.getStore();
     if (!pending || pending.consumed) return false;
     pending.consumed = true;
 
+    await this.recheckPending(pending, trx);
+    await this.links.recordProgress(
+      pending.estimateId,
+      invoiceId,
+      pending.percentage,
+      pending.lines,
+      trx,
+    );
+    await this.links.syncConversion(pending.estimateId, trx);
+    return true;
+  }
+
+  /** Locks the estimate (FOR UPDATE) and fails if a pending line exceeds what remains. */
+  private async recheckPending(
+    pending: PendingProgressInvoice,
+    trx: Knex.Transaction,
+  ) {
     const estimate = await this.links.getEstimate(
       pending.estimateId,
       trx,
@@ -248,15 +280,6 @@ export class ProgressInvoicingService {
         );
       }
     }
-    await this.links.recordProgress(
-      pending.estimateId,
-      invoiceId,
-      pending.percentage,
-      pending.lines,
-      trx,
-    );
-    await this.links.syncConversion(pending.estimateId, trx);
-    return true;
   }
 
   /** Amount per entry index of an invoice DTO (index defaults to position + 1). */
