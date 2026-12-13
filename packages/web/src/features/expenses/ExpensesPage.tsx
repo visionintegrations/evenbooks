@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import type { ColumnDef } from '@tanstack/react-table';
-import { ChevronDown, Search } from 'lucide-react';
+import { ChevronDown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { DataTable } from '@/components/ui/data-table';
 import {
@@ -14,9 +14,20 @@ import {
 import { Badge, Money } from '@/components/ui/misc';
 import { Loading, LoadError } from '@/components/ui/query-state';
 import { q } from '@/data/queries';
-import type { ExpenseSummary } from '@/data/types';
 import { useIsSampleData } from '@/data/use-sample-data';
-import { formatDate } from '@/lib/dates';
+import {
+  billPaymentRow,
+  billRow,
+  expenseRow,
+  filterTransactions,
+  NO_FILTER,
+  type TxnFilter,
+  type TxnKind,
+  type TxnRow,
+} from '@/features/transactions/transaction-filters';
+import { contactsOf, TxnToolbar } from '@/features/transactions/TxnToolbar';
+import { useOpenTxn } from '@/features/transactions/use-open-txn';
+import { formatDate, todayIso } from '@/lib/dates';
 import { formatMoney } from '@/lib/money';
 
 /** "New transaction ▾" (spec 4.6): the purchase forms that are built. */
@@ -39,64 +50,109 @@ export function NewPurchaseMenu() {
   );
 }
 
-/** Expense transactions (spec 4.6): Date, Type, No., Payee, Category, Total, Action. */
+const TYPES: { value: string; label: string; kinds: TxnKind[] }[] = [
+  { value: 'all', label: 'All transactions', kinds: [] },
+  { value: 'expense', label: 'Expenses', kinds: ['expense'] },
+  { value: 'bill', label: 'Bills', kinds: ['bill'] },
+  { value: 'bill-payment', label: 'Bill payments', kinds: ['bill-payment'] },
+];
+
+const linkClass = 'text-sm font-medium text-primary hover:underline';
+
+/**
+ * Expense transactions (spec 4.6): expenses, bills and bill payments with Type, Status, Date and Payee filters.
+ * Columns Date, Type, No., Payee, Category, Total, Status, Action.
+ */
 export function ExpensesPage() {
   const expenses = useQuery(q.expenses());
+  const bills = useQuery(q.bills());
+  const billPayments = useQuery(q.billPayments());
   const navigate = useNavigate();
+  const open = useOpenTxn();
   const sample = useIsSampleData();
-  const [search, setSearch] = useState('');
-  const all = useMemo(() => expenses.data ?? [], [expenses.data]);
-  const rows = useMemo(() => {
-    const s = search.trim().toLowerCase();
-    return all.filter(
-      (e) =>
-        !s ||
-        e.payeeName.toLowerCase().includes(s) ||
-        e.refNo.toLowerCase().includes(s) ||
-        e.category.toLowerCase().includes(s),
-    );
-  }, [all, search]);
+  const [type, setType] = useState('all');
+  const [filter, setFilter] = useState<TxnFilter>(NO_FILTER);
+  const today = todayIso();
 
-  const columns = useMemo<ColumnDef<ExpenseSummary, unknown>[]>(
+  const all = useMemo<TxnRow[]>(
+    () => [
+      ...(expenses.data ?? []).map(expenseRow),
+      ...(bills.data ?? []).map((b) => billRow(b, today)),
+      ...(billPayments.data ?? []).map(billPaymentRow),
+    ],
+    [expenses.data, bills.data, billPayments.data, today],
+  );
+  const rows = useMemo(() => filterTransactions(all, filter, today), [all, filter, today]);
+
+  const columns = useMemo<ColumnDef<TxnRow, unknown>[]>(
     () => [
       {
         id: 'date',
         header: 'Date',
-        accessorFn: (e) => e.paymentDate,
-        cell: ({ row: { original: e } }) => <span className="num">{formatDate(e.paymentDate)}</span>,
+        accessorFn: (r) => r.date,
+        cell: ({ row: { original: r } }) => <span className="num">{formatDate(r.date)}</span>,
       },
-      { id: 'type', header: 'Type', accessorFn: () => 'Expense' },
-      { id: 'no', header: 'No.', accessorFn: (e) => e.refNo },
-      { id: 'payee', header: 'Payee', accessorFn: (e) => e.payeeName },
-      { id: 'account', header: 'Payment account', accessorFn: (e) => e.paymentAccountName },
-      { id: 'category', header: 'Category', accessorFn: (e) => e.category },
+      { id: 'type', header: 'Type', accessorFn: (r) => r.type },
+      { id: 'no', header: 'No.', accessorFn: (r) => r.no },
+      { id: 'payee', header: 'Payee', accessorFn: (r) => r.contactName },
+      { id: 'category', header: 'Category', accessorFn: (r) => r.category },
       {
         id: 'total',
         header: 'Total',
-        accessorFn: (e) => e.total,
+        accessorFn: (r) => r.amount,
         meta: { align: 'right', width: '140px' },
-        cell: ({ row: { original: e } }) => <Money>{formatMoney(e.total, { symbol: true })}</Money>,
+        cell: ({ row: { original: r } }) => (
+          <div>
+            <Money>{formatMoney(r.amount, { symbol: true })}</Money>
+            {r.kind === 'bill' && r.balance > 0 && r.balance < r.amount ? (
+              <div className="mt-0.5 text-xs text-muted">
+                <span className="num">{formatMoney(r.balance, { symbol: true })}</span> open
+              </div>
+            ) : null}
+          </div>
+        ),
+      },
+      {
+        id: 'status',
+        header: 'Status',
+        accessorFn: (r) => r.status.label,
+        cell: ({ row: { original: r } }) => <Badge tone={r.status.tone}>{r.status.label}</Badge>,
       },
       {
         id: 'action',
         header: 'Action',
         enableSorting: false,
-        meta: { align: 'right', width: '120px' },
-        cell: ({ row: { original: e } }) => (
-          <Link
-            to="/expenses/$id"
-            params={{ id: e.id }}
-            className="text-sm font-medium text-primary hover:underline"
-            onClick={(ev) => ev.stopPropagation()}
-          >
-            View/Edit
-          </Link>
-        ),
+        meta: { align: 'right', width: '140px' },
+        cell: ({ row: { original: r } }) => {
+          const stop = (e: React.MouseEvent) => e.stopPropagation();
+          if (r.kind === 'expense')
+            return (
+              <Link to="/expenses/$id" params={{ id: r.id }} className={linkClass} onClick={stop}>
+                View/Edit
+              </Link>
+            );
+          if (r.kind === 'bill')
+            return r.balance > 0 ? (
+              <Link to="/pay-bills" search={{ billId: r.id }} className={linkClass} onClick={stop}>
+                Make payment
+              </Link>
+            ) : (
+              <Link to="/bills/$id" params={{ id: r.id }} className={linkClass} onClick={stop}>
+                View/Edit
+              </Link>
+            );
+          return (
+            <Link to="/vendors/$id" params={{ id: r.contactId }} className={linkClass} onClick={stop}>
+              View
+            </Link>
+          );
+        },
       },
     ],
     [],
   );
 
+  const error = expenses.error ?? bills.error ?? billPayments.error;
   return (
     <div className="mx-auto max-w-[1280px] px-6 py-5">
       <div className="flex items-center justify-between">
@@ -105,50 +161,50 @@ export function ExpensesPage() {
         </h1>
         <NewPurchaseMenu />
       </div>
-      {expenses.isError ? (
-        <LoadError className="mt-6" error={expenses.error} onRetry={() => void expenses.refetch()} />
-      ) : expenses.isPending ? (
+      {error ? (
+        <LoadError
+          className="mt-6"
+          error={error}
+          onRetry={() => {
+            void expenses.refetch();
+            void bills.refetch();
+            void billPayments.refetch();
+          }}
+        />
+      ) : expenses.isPending || bills.isPending || billPayments.isPending ? (
         <Loading label="Loading expenses…" />
+      ) : all.length === 0 ? (
+        <div className="mt-4 rounded-md border border-border bg-surface px-6 py-12 text-center">
+          <p className="font-medium">No expenses yet</p>
+          <p className="mt-1 text-sm text-muted">Record money you spend so your books stay up to date.</p>
+          <Button variant="primary" className="mt-4" onClick={() => void navigate({ to: '/expenses/new' })}>
+            Record expense
+          </Button>
+        </div>
       ) : (
         <>
-          <div className="mt-4 flex items-center gap-2">
-            <label className="relative">
-              <span className="sr-only">Search expenses</span>
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-subtle" />
-              <input
-                type="search"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search by payee, no. or category"
-                className="h-8 w-72 rounded-sm border border-border-strong bg-surface pl-8 pr-2 text-sm outline-none focus:border-primary"
-              />
-            </label>
-          </div>
+          <TxnToolbar
+            filter={filter}
+            onChange={(patch) => setFilter((f) => ({ ...f, ...patch }))}
+            typeOptions={TYPES}
+            typeValue={type}
+            onType={(value) => {
+              setType(value);
+              setFilter((f) => ({ ...f, kinds: TYPES.find((t) => t.value === value)?.kinds ?? [] }));
+            }}
+            contactLabel="Payee"
+            contacts={contactsOf(all)}
+            searchPlaceholder="Search by payee, no. or category"
+          />
           <div className="mt-3">
-            {all.length === 0 ? (
-              <div className="rounded-md border border-border bg-surface px-6 py-12 text-center">
-                <p className="font-medium">No expenses yet</p>
-                <p className="mt-1 text-sm text-muted">
-                  Record money you spend so your books stay up to date.
-                </p>
-                <Button
-                  variant="primary"
-                  className="mt-4"
-                  onClick={() => void navigate({ to: '/expenses/new' })}
-                >
-                  Record expense
-                </Button>
-              </div>
-            ) : (
-              <DataTable
-                ariaLabel="Expense transactions"
-                data={rows}
-                columns={columns}
-                getRowId={(e) => e.id}
-                onRowClick={(e) => void navigate({ to: '/expenses/$id', params: { id: e.id } })}
-                emptyMessage="No expenses match this search."
-              />
-            )}
+            <DataTable
+              ariaLabel="Expense transactions"
+              data={rows}
+              columns={columns}
+              getRowId={(r) => r.key}
+              onRowClick={open}
+              emptyMessage="No transactions match these filters."
+            />
           </div>
         </>
       )}

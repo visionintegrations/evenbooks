@@ -32,12 +32,20 @@ export async function newCompany(request: APIRequestContext, page: Page) {
     'organization/build',
   );
   const jobId = build.data.job_id ?? build.data.jobId;
-  for (let i = 0; i < 60; i++) {
-    const job = await ok(await request.get(`/api/organization/build/${jobId}`, { headers }), 'build status');
-    if (job.is_completed) break;
-    if (job.is_failed) throw new Error('organization build failed');
-    await new Promise((r) => setTimeout(r, 2000));
+  // A busy shared stack can take minutes to build a company and may answer 5xx while it restarts: keep polling.
+  let built = false;
+  for (let i = 0; i < 150 && !built; i++) {
+    const res = await request.get(`/api/organization/build/${jobId}`, { headers });
+    if (res.ok()) {
+      const job = await res.json();
+      if (job.is_failed) throw new Error('organization build failed');
+      built = Boolean(job.is_completed);
+    } else if (res.status() < 500) {
+      throw new Error(`build status failed: ${res.status()} ${await res.text()}`);
+    }
+    if (!built) await new Promise((r) => setTimeout(r, 2000));
   }
+  if (!built) throw new Error('organization build did not finish in 5 minutes');
   const session = { mode: 'api', token: s.access_token, organizationId: s.organization_id, email };
   await page.addInitScript(
     (value) => localStorage.setItem('evenbooks.session', value),

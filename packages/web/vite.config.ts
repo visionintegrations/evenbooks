@@ -17,6 +17,8 @@ export default defineConfig({
   server: {
     port: 5180,
     strictPort: false,
+    // Playwright writes traces under test-results while it runs; watching them crashes the watcher (EBUSY on Windows).
+    watch: { ignored: ['**/test-results*/**', '**/playwright-report/**'] },
     proxy: {
       '/api': { target: API_TARGET, changeOrigin: true },
     },

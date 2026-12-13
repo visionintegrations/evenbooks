@@ -1,0 +1,112 @@
+import { expect, test, type Page } from '@playwright/test';
+import { newCompany } from './session';
+
+/** Invented names only. */
+const section = (page: Page, title: string) => page.getByRole('region', { name: title, exact: true });
+const saved = async (page: Page) => {
+  await expect(page.getByText(/^Settings saved\.$/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toHaveCount(0);
+};
+
+test('settings: company, sales, expenses and advanced save to the engine', async ({ page, request }) => {
+  const { headers } = await newCompany(request, page);
+  const get = async (path: string) => (await request.get(path, { headers })).json();
+
+  // Gear → Account and settings.
+  await page.goto('/dashboard');
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('link', { name: 'Account and settings' }).click();
+  await expect(page.getByRole('heading', { name: 'Account and settings' })).toBeVisible();
+
+  // Company name; only one section edits at a time.
+  await page.getByRole('button', { name: 'Edit Company name' }).click();
+  await expect(page.getByRole('button', { name: 'Edit Address' })).toBeDisabled();
+  await page.locator('#set-company-name').fill('');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('Enter your company name')).toBeVisible();
+  await page.locator('#set-company-name').fill('Maple Lane Studio');
+  await page.locator('#set-tax-number').fill('12-3456789');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await saved(page);
+  await expect(section(page, 'Company name')).toContainText('Maple Lane Studio');
+
+  await page.getByRole('button', { name: 'Edit Address' }).click();
+  await page.locator('#set-address1').fill('42 Orchard Way');
+  await page.locator('#set-city').fill('Springfield');
+  await page.locator('#set-stateProvince').fill('IL');
+  await page.locator('#set-postalCode').fill('62704');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await saved(page);
+  await expect(section(page, 'Address')).toContainText('Springfield, IL 62704');
+  const org = (await get('/api/organization/current')).metadata;
+  expect(org.name).toBe('Maple Lane Studio');
+  expect(org.tax_number).toBe('12-3456789');
+  expect(org.address).toMatchObject({
+    address1: '42 Orchard Way',
+    city: 'Springfield',
+    postal_code: '62704',
+  });
+
+  // Sales: preferred invoice terms (A4) and the default invoice message.
+  await page.getByRole('tab', { name: 'Sales' }).click();
+  await expect(section(page, 'Sales form content')).toContainText('Not available yet');
+  await page.getByRole('button', { name: 'Edit Preferred invoice terms' }).click();
+  await page.locator('#set-terms').selectOption({ label: 'Net 30' });
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await saved(page);
+  await expect(section(page, 'Preferred invoice terms')).toContainText('Net 30');
+  const terms: { name: string; is_default: number | boolean }[] = await get('/api/ob/payment-terms');
+  expect(terms.filter((t) => Boolean(t.is_default)).map((t) => t.name)).toEqual(['Net 30']);
+
+  await page.getByRole('button', { name: 'Edit Messages' }).click();
+  await page.locator('#set-inv-message').fill('Thank you for choosing us.');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await saved(page);
+  let settings: { group: string; key: string; value: unknown }[] = await get('/api/settings');
+  const setting = (group: string, key: string) =>
+    settings.find((s) => s.group === group && s.key === key)?.value;
+  expect(setting('sales_invoices', 'customer_notes')).toBe('Thank you for choosing us.');
+
+  // Expenses: default payment account, then the Expense form preselects it.
+  await page.getByRole('tab', { name: 'Expenses' }).click();
+  await page.getByRole('button', { name: 'Edit Bills and expenses' }).click();
+  await page.locator('#set-exp-account').selectOption({ label: 'Petty Cash' });
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await saved(page);
+  await expect(section(page, 'Bills and expenses')).toContainText('Petty Cash');
+  const accounts: { id: number; slug: string }[] = (await get('/api/accounts?structure=flat')).accounts;
+  const petty = accounts.find((a) => a.slug === 'petty-cash')!;
+  settings = await get('/api/settings');
+  expect(Number(setting('expenses', 'preferred_payment_account'))).toBe(petty.id);
+  await page.goto('/expenses/new');
+  await expect(page.locator('#exp-account option:checked')).toHaveText('Petty Cash');
+
+  // Advanced: accounting method and fiscal year; categories when A2 is installed.
+  await page.goto('/settings?tab=advanced');
+  await page.getByRole('button', { name: 'Edit Accounting' }).click();
+  await page.locator('#set-fiscal').selectOption('april');
+  await page.locator('#set-basis').selectOption('cash');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await saved(page);
+  await expect(section(page, 'Accounting')).toContainText('April');
+  await expect(section(page, 'Accounting')).toContainText('Cash');
+  expect((await get('/api/organization/current')).metadata.fiscal_year).toBe('april');
+  settings = await get('/api/settings');
+  expect(setting('organization', 'accounting_basis')).toBe('cash');
+
+  const dims = await request.get('/api/ob/dimensions/settings', { headers });
+  if (dims.ok()) {
+    await page.getByRole('button', { name: 'Edit Categories' }).click();
+    await page.getByRole('checkbox', { name: 'Track classes' }).click();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await saved(page);
+    await expect(section(page, 'Categories')).toContainText('On (One to each row in transaction)');
+    expect((await get('/api/ob/dimensions/settings')).track_classes).toBe(true);
+  } else {
+    await expect(section(page, 'Categories')).toContainText('Needs class and location tracking');
+  }
+
+  // Done leaves settings.
+  await page.getByRole('button', { name: 'Done' }).click();
+  await expect(page.getByRole('heading', { name: 'Account and settings' })).toHaveCount(0);
+});

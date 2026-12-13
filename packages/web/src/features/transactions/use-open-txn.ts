@@ -1,0 +1,26 @@
+import { useCallback } from 'react';
+import { useNavigate } from '@tanstack/react-router';
+import type { TxnRow } from './transaction-filters';
+
+/** Opens a transaction row: its form, or the contact page for types with no edit form yet. */
+export function useOpenTxn() {
+  const navigate = useNavigate();
+  return useCallback(
+    (r: TxnRow) => {
+      const params = { id: r.link.id };
+      switch (r.link.to) {
+        case '/invoices/$id':
+          return void navigate({ to: '/invoices/$id', params });
+        case '/expenses/$id':
+          return void navigate({ to: '/expenses/$id', params });
+        case '/bills/$id':
+          return void navigate({ to: '/bills/$id', params });
+        case '/customers/$id':
+          return void navigate({ to: '/customers/$id', params });
+        case '/vendors/$id':
+          return void navigate({ to: '/vendors/$id', params });
+      }
+    },
+    [navigate],
+  );
+}
