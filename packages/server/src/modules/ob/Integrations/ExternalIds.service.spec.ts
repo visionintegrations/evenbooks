@@ -183,6 +183,56 @@ describe('ExternalIdsService.upsert (claim-row protocol)', () => {
     expect(ops.edit).toHaveBeenCalledWith(100);
   });
 
+  it('fill, then the engine transaction rolls back: the claim is released and a retry creates', async () => {
+    const { rows, service, ops } = setup();
+    const create = ops.create.getMockImplementation()!;
+    ops.create.mockImplementationOnce(async () => {
+      // Our subscriber fills the claim, then a later subscriber fails and the engine rolls back.
+      const t = { snapshot: rows.map((r) => ({ ...r })) };
+      await service.linkPendingCreate('customer', 500, (service as any).db());
+      rows.splice(0, rows.length, ...t.snapshot);
+      throw new Error('GL subscriber failed');
+    });
+    await expect(service.upsert(key, ops)).rejects.toThrow(
+      'GL subscriber failed',
+    );
+    expect(rows).toHaveLength(0);
+
+    ops.create.mockImplementation(create);
+    expect(await service.upsert(key, ops)).toEqual({
+      ...key,
+      id: 100,
+      created: true,
+    });
+  });
+
+  it('fill, then a deadlock rolls back: the same call retries and creates', async () => {
+    const { rows, service, ops } = setup();
+    ops.create.mockImplementationOnce(async () => {
+      const snapshot = rows.map((r) => ({ ...r }));
+      await service.linkPendingCreate('customer', 500, (service as any).db());
+      rows.splice(0, rows.length, ...snapshot);
+      throw Object.assign(new Error('Deadlock'), { errno: 1213 });
+    });
+    expect(await service.upsert(key, ops)).toEqual({
+      ...key,
+      id: 100,
+      created: true,
+    });
+    expect(rows.map((r) => r.entityId)).toEqual([100]);
+  });
+
+  it('claims only once inside the gate', async () => {
+    const { rows, service, ops } = setup();
+    const seen: number[] = [];
+    const gate = async <T>(work: () => Promise<T>) => {
+      seen.push(rows.length);
+      return work();
+    };
+    await service.upsert(key, ops, gate);
+    expect(seen).toEqual([0]);
+  });
+
   it('a failed create releases the claim', async () => {
     const { rows, service, ops } = setup();
     ops.create.mockRejectedValueOnce(new Error('validation failed'));

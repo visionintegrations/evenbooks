@@ -93,6 +93,9 @@ export const CLAIM_STALE_MS = 60_000;
 export const CLAIM_WAIT_MS = 10_000;
 const CLAIM_LOST = 'EXTERNAL_ID_CLAIM_LOST';
 
+/** Runs engine work through the organization's upsert gate (UpsertGate.ts). */
+export type UpsertGateFn = <T>(work: () => Promise<T>) => Promise<T>;
+
 interface PendingClaim {
   claimId: number;
   claimToken: string;
@@ -416,16 +419,16 @@ export class ExternalIdsService {
   public async upsert(
     input: { entityType: unknown; source: unknown; externalId: unknown },
     ops: UpsertOperations,
+    gate: UpsertGateFn = (work) => work(),
   ): Promise<UpsertResult> {
     const key = normaliseKey(input);
 
     for (let attempt = 0; attempt <= UPSERT_MAX_RETRIES + 2; attempt++) {
       const row = await this.db()(TABLE).where(key).first();
-      let claim: PendingClaim | null = null;
 
       if (row && row.entityId !== null) {
         if (await this.entityExists(key.entityType, row.entityId)) {
-          await ops.edit(row.entityId);
+          await gate(() => ops.edit(row.entityId));
           return { ...key, id: row.entityId, created: false };
         }
         // Link to a deleted record: drop it (conditionally) and claim afresh.
@@ -434,34 +437,49 @@ export class ExternalIdsService {
           .delete();
         continue;
       }
-      if (row) {
-        if (isStaleClaim(row)) {
-          claim = await this.takeOverClaim(row);
-          if (!claim) continue;
-        } else {
-          const state = await this.waitForClaim(key);
-          if (state === 'pending') throw pendingError(key);
-          continue;
-        }
-      } else {
-        claim = await this.insertClaim(key);
-        if (!claim) continue;
+      if (row && !isStaleClaim(row)) {
+        const state = await this.waitForClaim(key);
+        if (state === 'pending') throw pendingError(key);
+        continue;
       }
-
-      const pending: PendingLink = { key, ...claim, linked: false };
-      try {
-        const id = await pendingLinkStore.run(pending, () => ops.create());
-        if (!pending.linked) await this.fillClaim(pending, id);
-        return { ...key, id, created: true };
-      } catch (error) {
-        if (isRetryableUpsertError(error) && attempt < UPSERT_MAX_RETRIES) {
-          continue;
-        }
-        throw error;
-      } finally {
-        if (!pending.linked) await this.releaseClaim(claim);
-      }
+      // Claim only after a gate slot is ours, so time queued at the gate never ages the claim.
+      const outcome = await gate(() =>
+        this.claimAndCreate(key, row, ops, attempt < UPSERT_MAX_RETRIES),
+      );
+      if (outcome !== null) return { ...key, id: outcome, created: true };
     }
     throw pendingError(key);
+  }
+
+  /**
+   * Takes the claim (insert, or takeover of the given stale claim), runs the engine create and
+   * fills the claim. Returns the new id, or null when the caller should re-resolve the key.
+   */
+  private async claimAndCreate(
+    key: ExternalIdKey,
+    staleRow: any,
+    ops: UpsertOperations,
+    canRetry: boolean,
+  ): Promise<number | null> {
+    const claim = staleRow
+      ? await this.takeOverClaim(staleRow)
+      : await this.insertClaim(key);
+    if (!claim) return null;
+
+    const pending: PendingLink = { key, ...claim, linked: false };
+    try {
+      const id = await pendingLinkStore.run(pending, () => ops.create());
+      if (!pending.linked) await this.fillClaim(pending, id);
+      return id;
+    } catch (error) {
+      // A fill inside the engine transaction is undone if that transaction rolls back.
+      pending.linked = false;
+      if (canRetry && isRetryableUpsertError(error)) return null;
+      throw error;
+    } finally {
+      // Always release: the delete matches only an unfilled claim with our token, so it is a
+      // no-op after a committed fill and frees the key after a rolled-back one.
+      await this.releaseClaim(claim);
+    }
   }
 }
