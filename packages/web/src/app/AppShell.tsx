@@ -16,10 +16,7 @@ export function useGlobalShortcuts() {
   useShortcutHandler('new-check', () => void navigate({ to: '/new/$type', params: { type: 'check' } }));
   useShortcutHandler('new-estimate', () => void navigate({ to: '/new/$type', params: { type: 'estimate' } }));
   useShortcutHandler('new-expense', () => void navigate({ to: '/new/$type', params: { type: 'expense' } }));
-  useShortcutHandler(
-    'receive-payment',
-    () => void navigate({ to: '/new/$type', params: { type: 'receive-payment' } }),
-  );
+  useShortcutHandler('receive-payment', () => void navigate({ to: '/receive-payment' }));
   useShortcutHandler('customers', () => void navigate({ to: '/customers' }));
   useShortcutHandler('vendors', () => void navigate({ to: '/$', params: { _splat: 'vendors' } }));
   useShortcutHandler(

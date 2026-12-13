@@ -1,28 +1,11 @@
 // MOCK DATA. Invented customers for the Customers list and the invoice form.
-import type { Terms } from '@/lib/dates';
+import type { Customer, Product } from '@/data/types';
 
-export interface Customer {
-  id: string;
-  displayName: string;
-  company?: string;
-  email?: string;
-  phone?: string;
-  billingAddress: string;
-  terms: Terms;
-  customerType?: string;
-  /** Integer cents. */
-  openBalance: number;
-  overdueBalance: number;
-  estimates: number;
-  unbilled: number;
-  recentlyPaid: number;
-  active: boolean;
-  currency: string;
-}
+export type { Customer, Product };
 
 const c = (p: Partial<Customer> & Pick<Customer, 'id' | 'displayName'>): Customer => ({
   billingAddress: '',
-  terms: 'net_30',
+  termId: 'net_30',
   openBalance: 0,
   overdueBalance: 0,
   estimates: 0,
@@ -44,7 +27,7 @@ export const CUSTOMERS: Customer[] = [
     openBalance: 184_250,
     overdueBalance: 0,
     customerType: 'Private event',
-    terms: 'net_15',
+    termId: 'net_15',
   }),
   c({
     id: 'c02',
@@ -91,7 +74,7 @@ export const CUSTOMERS: Customer[] = [
     openBalance: 96_000,
     overdueBalance: 96_000,
     customerType: 'Nonprofit',
-    terms: 'due_on_receipt',
+    termId: 'due_on_receipt',
   }),
   c({
     id: 'c06',
@@ -114,7 +97,7 @@ export const CUSTOMERS: Customer[] = [
     openBalance: 1_520_000,
     overdueBalance: 380_000,
     customerType: 'Corporate',
-    terms: 'net_60',
+    termId: 'net_60',
   }),
   c({
     id: 'c08',
@@ -135,7 +118,7 @@ export const CUSTOMERS: Customer[] = [
     billingAddress: '33 Birch Ave\nEastport, ME 04631',
     openBalance: 42_500,
     customerType: 'Private event',
-    terms: 'due_on_receipt',
+    termId: 'due_on_receipt',
   }),
   c({
     id: 'c10',
@@ -192,16 +175,6 @@ export const CUSTOMERS: Customer[] = [
   }),
 ];
 
-export interface Product {
-  id: string;
-  name: string;
-  sku: string;
-  description: string;
-  /** Integer cents. */
-  rate: number;
-  taxable: boolean;
-}
-
 export const PRODUCTS: Product[] = [
   {
     id: 'p1',
@@ -254,7 +227,7 @@ export const PRODUCTS: Product[] = [
 ];
 
 export const TAX_RATES = [
-  { id: 'none', label: 'No sales tax', rate: 0 },
+  { id: '', label: 'No sales tax', rate: 0 },
   { id: 'county', label: 'County rate (7.25%)', rate: 7.25 },
   { id: 'city', label: 'City + county (8.5%)', rate: 8.5 },
 ];

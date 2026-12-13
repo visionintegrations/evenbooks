@@ -33,19 +33,23 @@ import { CURRENT_USER } from '@/mocks/fixtures/company';
 import { HUBS } from './nav';
 import { useShell } from './shell-state';
 import { GearMenu } from './GearMenu';
+import { useIsSampleData } from '@/data/use-sample-data';
 
 const iconBtn =
   'relative inline-flex size-9 items-center justify-center rounded-full text-muted hover:bg-surface-hover hover:text-fg';
 
 export function TopBar() {
+  const sample = useIsSampleData();
   return (
     <header className="flex h-14 shrink-0 items-center gap-3 border-b border-border bg-topbar px-4">
       <CompanySwitcher />
       <GlobalSearch />
       <div className="ml-auto flex items-center gap-1">
-        <Badge tone="warning" className="mr-2" title="Screens read in-repo fixtures, not the engine">
-          Sample data
-        </Badge>
+        {sample ? (
+          <Badge tone="warning" className="mr-2" title="Screens read in-repo fixtures, not the engine">
+            Sample data
+          </Badge>
+        ) : null}
         <GearMenu />
         <HelpButton />
         <Notifications />
@@ -117,7 +121,7 @@ function GlobalSearch() {
         group: 'Contacts',
         label: c.displayName,
         sub: 'Customer',
-        to: '/customers',
+        to: `/customers/${c.id}`,
       }));
     const pages = HUBS.flatMap((h) => h.links.map((l) => ({ ...l, hub: h.label })))
       .filter((l) => l.label.toLowerCase().includes(s))

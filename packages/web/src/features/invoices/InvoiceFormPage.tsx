@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react';
-import { useNavigate, useRouter } from '@tanstack/react-router';
-import { useQuery } from '@tanstack/react-query';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate, useParams, useRouter, useSearch } from '@tanstack/react-router';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useFieldArray, useForm, useWatch, type UseFormReturn } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
@@ -25,25 +25,32 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Input, Label, Select, Textarea } from '@/components/ui/input';
 import { Badge } from '@/components/ui/misc';
+import { FormAlert, Loading, LoadError } from '@/components/ui/query-state';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useToast } from '@/components/ui/toast';
-import { q } from '@/data/queries';
+import { q, SALES_KEYS } from '@/data/queries';
+import { ds } from '@/data/source';
+import type { CustomerDetail, InvoiceDetail, Product } from '@/data/types';
+import { useIsSampleData } from '@/data/use-sample-data';
+import { emptyCustomer, formToCustomerInput } from '@/features/customers/customer-schema';
+import { ApiError, errorMessage } from '@/lib/api/errors';
 import { cn } from '@/lib/cn';
-import { applyDateKey, dueDateFor, TERMS_OPTIONS, type Terms } from '@/lib/dates';
+import { applyDateKey } from '@/lib/dates';
+import { defaultTermFor, dueDateForTerm } from '@/lib/terms';
 import { formatMoney } from '@/lib/money';
 import { useLocalStorage } from '@/lib/use-local-storage';
 import { useShortcutHandler } from '@/lib/shortcuts/provider';
-import { mockApi } from '@/mocks/api';
-import type { Product } from '@/mocks/fixtures/customers';
 import {
   cellNumber,
   defaultInvoice,
   fmtCell,
+  fromInvoiceDetail,
   invoiceSchema,
   lineCents,
   newLine,
   subtotalFor,
   subtotalLine,
+  toInvoiceInput,
   totalsFor,
   type InvoiceValues,
 } from './invoice-schema';
@@ -87,31 +94,81 @@ function DateField({
   );
 }
 
-/** Invoice form (spec 3.0 + 3.1): classic field set and order, line grid, totals block, dark footer bar. */
+/** New invoice (spec 3.0 + 3.1). `?customerId=` preselects the customer (Customers row action). */
 export function InvoiceFormPage() {
-  const { data: nextNo } = useQuery(q.nextInvoiceNumber());
-  if (!nextNo) return <div className="p-10 text-muted">Loading…</div>;
-  return <InvoiceForm invoiceNo={nextNo} />;
+  const search = useSearch({ strict: false }) as { customerId?: string };
+  const nextNo = useQuery(q.nextInvoiceNumber());
+  const terms = useQuery(q.paymentTerms());
+  if (nextNo.isError || terms.isError)
+    return (
+      <LoadError
+        className="mt-10"
+        error={nextNo.error ?? terms.error}
+        onRetry={() => {
+          void nextNo.refetch();
+          void terms.refetch();
+        }}
+      />
+    );
+  if (nextNo.data === undefined || !terms.data) return <Loading label="Loading invoice…" />;
+  return (
+    <InvoiceForm
+      key="new"
+      invoiceId={null}
+      initial={defaultInvoice(nextNo.data, new Date(), defaultTermFor(terms.data))}
+      initialCustomerId={search.customerId}
+    />
+  );
 }
 
-function InvoiceForm({ invoiceNo }: { invoiceNo: string }) {
+/** Edit a saved invoice: `/invoices/$id`. */
+export function InvoiceEditPage() {
+  const { id } = useParams({ strict: false }) as { id: string };
+  const invoice = useQuery(q.invoice(id));
+  const terms = useQuery(q.paymentTerms());
+  if (invoice.isError)
+    return <LoadError className="mt-10" error={invoice.error} onRetry={() => void invoice.refetch()} />;
+  if (!invoice.data || !terms.data) return <Loading label="Loading invoice…" />;
+  return (
+    <InvoiceForm key={id} invoiceId={id} initial={fromInvoiceDetail(invoice.data)} saved={invoice.data} />
+  );
+}
+
+function InvoiceForm({
+  invoiceId,
+  initial,
+  saved,
+  initialCustomerId,
+}: {
+  invoiceId: string | null;
+  initial: InvoiceValues;
+  saved?: InvoiceDetail;
+  initialCustomerId?: string;
+}) {
   const navigate = useNavigate();
   const router = useRouter();
   const toast = useToast();
+  const queryClient = useQueryClient();
+  const sample = useIsSampleData();
   const { data: customers = [] } = useQuery(q.customers());
   const { data: products = [] } = useQuery(q.products());
   const { data: taxRates = [] } = useQuery(q.taxRates());
+  const { data: terms = [] } = useQuery(q.paymentTerms());
+  const { data: recent = [] } = useQuery(q.invoices());
+  const sendTerms = terms.length > 0 && !terms[0]?.builtin;
   const [lastAction, setLastAction] = useLocalStorage<SaveAction>('evenbooks.invoice.saveAction', 'send');
   const [showCc, setShowCc] = useState(false);
   const [cols, setCols] = useLocalStorage('evenbooks.invoice.columns', { serviceDate: false, sku: false });
   const [attachments, setAttachments] = useState<string[]>([]);
+  const [serverError, setServerError] = useState<string | null>(null);
+  const [customerDetail, setCustomerDetail] = useState<CustomerDetail | null>(null);
 
   const form = useForm<InvoiceValues>({
     resolver: zodResolver(invoiceSchema),
-    defaultValues: defaultInvoice(invoiceNo),
+    defaultValues: initial,
     mode: 'onSubmit',
   });
-  const { register, control, setValue, getValues, handleSubmit, reset, formState } = form;
+  const { register, control, setValue, getValues, handleSubmit, reset, formState, setError } = form;
   const lines = useFieldArray({ control, name: 'lines', keyName: 'fieldKey' });
   const watched = useWatch({ control });
   const taxRate = taxRates.find((t) => t.id === watched.taxRateId)?.rate ?? 0;
@@ -124,14 +181,22 @@ function InvoiceForm({ invoiceNo }: { invoiceNo: string }) {
     taxRate,
   );
   const customer = customers.find((c) => c.id === watched.customerId);
+  const paid = saved?.paid ?? 0;
+  const balanceDue = totals.balanceDue - paid;
+  const profile = customerDetail && customerDetail.id === watched.customerId ? customerDetail.profile : null;
+  const overCredit =
+    profile?.availableCredit !== null && profile?.availableCredit !== undefined
+      ? totals.total - (saved?.total ?? 0) > profile.availableCredit
+      : false;
 
   // Terms → due date (editing the due date by hand is still allowed).
-  const onTermsChange = (terms: Terms) => {
-    setValue('terms', terms, { shouldDirty: true });
-    setValue('dueDate', dueDateFor(getValues('invoiceDate'), terms), { shouldDirty: true });
+  const onTermsChange = (termId: string) => {
+    setValue('termId', termId, { shouldDirty: true });
+    const term = terms.find((t) => t.id === termId);
+    if (term) setValue('dueDate', dueDateForTerm(getValues('invoiceDate'), term), { shouldDirty: true });
   };
 
-  const pickCustomer = (id: string) => {
+  const pickCustomer = async (id: string) => {
     const c = customers.find((x) => x.id === id);
     setValue('customerId', id, { shouldDirty: true, shouldValidate: formState.isSubmitted });
     if (!c) return;
@@ -139,35 +204,118 @@ function InvoiceForm({ invoiceNo }: { invoiceNo: string }) {
     setValue('email', c.email ?? '');
     setValue(
       'billingAddress',
-      [c.company && c.company !== c.displayName ? c.company : c.displayName, c.billingAddress].join('\n'),
+      [c.company && c.company !== c.displayName ? c.company : c.displayName, c.billingAddress]
+        .filter(Boolean)
+        .join('\n'),
     );
-    onTermsChange(c.terms);
+    // The customer's terms, tax exemption and credit limit live on the full record (A4 profile).
+    let detail: CustomerDetail | null = null;
+    try {
+      detail = await queryClient.fetchQuery(q.customer(id));
+    } catch {
+      detail = null;
+    }
+    setCustomerDetail(detail);
+    const term = defaultTermFor(terms, detail?.profile?.termId ?? c.termId);
+    if (term) onTermsChange(term.id);
+    // QBO manual sales tax: a tax-exempt customer starts with no sales tax.
+    if (detail?.profile?.taxExempt) setValue('taxRateId', '', { shouldDirty: true });
   };
+
+  // Customers row action: /invoices/new?customerId=… preselects once the list has loaded.
+  const [preselected, setPreselected] = useState(false);
+  useEffect(() => {
+    if (!preselected && initialCustomerId && customers.some((c) => c.id === initialCustomerId)) {
+      setPreselected(true);
+      void pickCustomer(initialCustomerId);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [customers, initialCustomerId, preselected]);
+
+  // Edit: load the customer record for credit-limit and tax-exempt hints.
+  useEffect(() => {
+    if (saved)
+      void queryClient.fetchQuery(q.customer(saved.customerId)).then(setCustomerDetail, () => undefined);
+  }, [saved, queryClient]);
 
   const close = () => {
     if (formState.isDirty && !window.confirm('You have unsaved changes. Leave without saving?')) return;
     if (window.history.length > 1) router.history.back();
-    else void navigate({ to: '/dashboard' });
+    else void navigate({ to: '/invoices' });
   };
 
   const save = (action: SaveAction | 'save') =>
     handleSubmit(async (values) => {
-      const { invoiceNo: no } = await mockApi.saveInvoice(values);
+      setServerError(null);
+      let result: { id: string; invoiceNo: string };
+      try {
+        result = await ds().saveInvoice(invoiceId, toInvoiceInput(values, { sendTerms }));
+      } catch (err) {
+        if (err instanceof ApiError) {
+          for (const [field, message] of Object.entries(err.fieldErrors)) {
+            if (field === 'lines') setError('lines.root' as 'lines', { message });
+            else if (field in values) setError(field as keyof InvoiceValues, { message });
+          }
+        }
+        setServerError(errorMessage(err));
+        return;
+      }
+      await Promise.all(SALES_KEYS.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
       if (action !== 'save') setLastAction(action);
+      const no = result.invoiceNo;
       const total = formatMoney(totals.total, { symbol: true });
-      if (action === 'send') toast(`Invoice ${no} saved (${total}). Sending is simulated in this preview.`);
-      else if (action === 'share') toast(`Invoice ${no} saved. Share link copied (simulated).`);
-      else toast(`Invoice ${no} saved (${total}). Sample data: nothing was sent to the server.`);
-      if (action === 'new') reset(defaultInvoice(String(Number(no) + 1)));
-      else if (action === 'close') void navigate({ to: '/dashboard' });
-      else reset(values);
+      if (sample) {
+        if (action === 'send') toast(`Invoice ${no} saved (${total}). Sending is simulated in this preview.`);
+        else if (action === 'share') toast(`Invoice ${no} saved. Share link copied (simulated).`);
+        else toast(`Invoice ${no} saved (${total}). Sample data: nothing was sent to the server.`);
+      } else if (action === 'send' || action === 'share') {
+        toast(`Invoice ${no} saved (${total}). Emailing and share links are not available yet.`, 'info');
+      } else {
+        toast(`Invoice ${no} saved (${total}).`);
+      }
+      if (action === 'new') {
+        const next = await queryClient.fetchQuery(q.nextInvoiceNumber());
+        if (invoiceId) void navigate({ to: '/invoices/new' });
+        else reset(defaultInvoice(next, new Date(), defaultTermFor(terms)));
+      } else if (action === 'close') {
+        void navigate({ to: '/invoices' });
+      } else if (!invoiceId) {
+        // Further saves edit the invoice just created.
+        void navigate({ to: '/invoices/$id', params: { id: result.id }, replace: true });
+      } else {
+        reset(values);
+      }
     })();
 
   useShortcutHandler('save-and-new', () => void save('new'), 1);
   useShortcutHandler('save-and-close', () => void save('close'), 1);
   useShortcutHandler('new-expense', close, 1); // Ctrl+Alt+X inside a form = cancel
 
-  const linesError = (formState.errors.lines as { message?: string } | undefined)?.message;
+  /** "+ Add new" in the customer picker: quick-create with the typed name (spec 3.1). */
+  const quickCreateCustomer = async (name: string) => {
+    const displayName = name.trim();
+    if (!displayName) {
+      toast('Type the new customer’s name first, then choose + Add new.', 'info');
+      return;
+    }
+    try {
+      const currency = await queryClient.fetchQuery(q.baseCurrency());
+      const { id } = await ds().saveCustomer(
+        null,
+        formToCustomerInput({ ...emptyCustomer(currency), displayName }),
+      );
+      await queryClient.invalidateQueries({ queryKey: ['customers'] });
+      await queryClient.fetchQuery(q.customers());
+      setValue('customerId', id, { shouldDirty: true, shouldValidate: formState.isSubmitted });
+      toast(`Customer “${displayName}” added.`);
+    } catch (err) {
+      setServerError(errorMessage(err));
+    }
+  };
+
+  // Array-level errors land on `lines.root` (field-array convention of the zod resolver) or on `lines`.
+  const linesErrors = formState.errors.lines as { message?: string; root?: { message?: string } } | undefined;
+  const linesError = linesErrors?.root?.message ?? linesErrors?.message;
 
   return (
     <form
@@ -183,9 +331,12 @@ function InvoiceForm({ invoiceNo }: { invoiceNo: string }) {
       <div className="flex h-14 shrink-0 items-center gap-3 border-b border-border bg-surface px-5">
         <FileText className="size-5 text-primary" />
         <h1 className="text-lg font-semibold">
-          Invoice <span className="num font-normal text-muted">#{watched.invoiceNo}</span>
+          Invoice{' '}
+          <span className="num font-normal text-muted">
+            {watched.invoiceNo ? `#${watched.invoiceNo}` : invoiceId ? '' : '(new)'}
+          </span>
         </h1>
-        <Badge tone="warning">Sample data</Badge>
+        {sample ? <Badge tone="warning">Sample data</Badge> : null}
         <div className="ml-auto flex items-center gap-1">
           <Popover>
             <PopoverTrigger
@@ -199,20 +350,21 @@ function InvoiceForm({ invoiceNo }: { invoiceNo: string }) {
               <p className="px-2 py-1.5 text-xs font-semibold uppercase tracking-wide text-subtle">
                 Recent invoices
               </p>
-              {[
-                ['1042', 'Cedar Hall Venue', 524_000],
-                ['1041', 'Summit Tech Offsite', 1_140_000],
-                ['1040', 'Avery Chen', 184_250],
-              ].map(([no, who, amt]) => (
-                <div
-                  key={no}
+              {recent.length === 0 ? (
+                <p className="px-2 py-1.5 text-sm text-muted">No invoices yet.</p>
+              ) : null}
+              {recent.slice(0, 5).map((r) => (
+                <Link
+                  key={r.id}
+                  to="/invoices/$id"
+                  params={{ id: r.id }}
                   className="flex justify-between rounded-sm px-2 py-1.5 text-sm hover:bg-surface-hover"
                 >
                   <span>
-                    <span className="num text-muted">{no}</span> {who}
+                    <span className="num text-muted">{r.invoiceNo}</span> {r.customerName}
                   </span>
-                  <span className="num">{formatMoney(Number(amt), { symbol: true })}</span>
-                </div>
+                  <span className="num">{formatMoney(r.total, { symbol: true })}</span>
+                </Link>
               ))}
             </PopoverContent>
           </Popover>
@@ -272,13 +424,10 @@ function InvoiceForm({ invoiceNo }: { invoiceNo: string }) {
                     .filter((c) => c.active)
                     .map((c) => ({ value: c.id, label: c.displayName, sub: c.company }))}
                   value={watched.customerId ?? ''}
-                  onChange={pickCustomer}
-                  onAddNew={(t) =>
-                    toast(
-                      t ? `Quick-create “${t}” arrives in Phase 2.` : 'Quick-create arrives in Phase 2.',
-                      'info',
-                    )
-                  }
+                  onChange={(id) => void pickCustomer(id)}
+                  onAddNew={(t) => {
+                    void quickCreateCustomer(t);
+                  }}
                   invalid={Boolean(formState.errors.customerId)}
                 />
                 {formState.errors.customerId ? (
@@ -300,13 +449,15 @@ function InvoiceForm({ invoiceNo }: { invoiceNo: string }) {
                   ) : (
                     <span />
                   )}
-                  <button
-                    type="button"
-                    className="text-xs text-primary hover:underline"
-                    onClick={() => setShowCc(!showCc)}
-                  >
-                    Cc/Bcc
-                  </button>
+                  {sample ? (
+                    <button
+                      type="button"
+                      className="text-xs text-primary hover:underline"
+                      onClick={() => setShowCc(!showCc)}
+                    >
+                      Cc/Bcc
+                    </button>
+                  ) : null}
                 </div>
                 {showCc ? (
                   <div className="mt-1 space-y-2">
@@ -319,8 +470,23 @@ function InvoiceForm({ invoiceNo }: { invoiceNo: string }) {
             <div className="text-right">
               <p className="text-xs font-semibold uppercase tracking-wide text-muted">Balance due</p>
               <p className="num text-[34px] font-semibold leading-tight tracking-tight" aria-live="polite">
-                {formatMoney(totals.balanceDue, { symbol: true })}
+                {formatMoney(balanceDue, { symbol: true })}
               </p>
+              {saved && saved.balance > 0 ? (
+                <Link
+                  to="/receive-payment"
+                  search={{ customerId: saved.customerId, invoiceId: saved.id }}
+                  className="mt-1 inline-block rounded-sm bg-primary px-3 py-1 text-sm font-medium text-primary-fg hover:opacity-90"
+                >
+                  Receive payment
+                </Link>
+              ) : null}
+              {saved && saved.total > 0 && saved.balance <= 0 ? <Badge tone="positive">Paid</Badge> : null}
+              {overCredit ? (
+                <p className="mt-1 text-xs font-medium text-warning" role="status">
+                  This invoice takes the customer over their credit limit.
+                </p>
+              ) : null}
               {customer && customer.openBalance > 0 ? (
                 <p className="text-xs text-muted">
                   Customer open balance{' '}
@@ -340,14 +506,17 @@ function InvoiceForm({ invoiceNo }: { invoiceNo: string }) {
                 <Label htmlFor="terms">Terms</Label>
                 <Select
                   id="terms"
-                  value={watched.terms}
-                  onChange={(e) => onTermsChange(e.target.value as Terms)}
+                  value={watched.termId ?? ''}
+                  onChange={(e) => onTermsChange(e.target.value)}
                 >
-                  {TERMS_OPTIONS.map((t) => (
-                    <option key={t.value} value={t.value}>
-                      {t.label}
-                    </option>
-                  ))}
+                  <option value="">—</option>
+                  {terms
+                    .filter((t) => t.active || t.id === watched.termId)
+                    .map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                      </option>
+                    ))}
                 </Select>
               </div>
               <div>
@@ -357,7 +526,8 @@ function InvoiceForm({ invoiceNo }: { invoiceNo: string }) {
                   value={watched.invoiceDate ?? ''}
                   onChange={(v) => {
                     setValue('invoiceDate', v, { shouldDirty: true });
-                    setValue('dueDate', dueDateFor(v, getValues('terms')), { shouldDirty: true });
+                    const term = terms.find((t) => t.id === getValues('termId'));
+                    if (term) setValue('dueDate', dueDateForTerm(v, term), { shouldDirty: true });
                   }}
                 />
               </div>
@@ -375,20 +545,33 @@ function InvoiceForm({ invoiceNo }: { invoiceNo: string }) {
               </div>
               <div>
                 <Label htmlFor="invoiceNo">Invoice no.</Label>
-                <Input id="invoiceNo" className="num" {...register('invoiceNo')} />
+                <Input
+                  id="invoiceNo"
+                  className="num"
+                  placeholder={sample ? undefined : 'Automatic'}
+                  aria-invalid={Boolean(formState.errors.invoiceNo)}
+                  {...register('invoiceNo')}
+                />
+                {formState.errors.invoiceNo ? (
+                  <p className="mt-1 text-xs text-danger">{formState.errors.invoiceNo.message}</p>
+                ) : null}
               </div>
               <div>
                 <Label htmlFor="poNumber">P.O. number</Label>
                 <Input id="poNumber" {...register('poNumber')} />
               </div>
-              <div>
-                <Label htmlFor="salesRep">Sales rep</Label>
-                <Input id="salesRep" {...register('salesRep')} />
-              </div>
-              <div className="col-span-2 sm:col-span-4 lg:col-span-6">
-                <Label htmlFor="tags">Tags</Label>
-                <Input id="tags" placeholder="Start typing to add a tag" {...register('tags')} />
-              </div>
+              {sample ? (
+                <>
+                  <div>
+                    <Label htmlFor="salesRep">Sales rep</Label>
+                    <Input id="salesRep" {...register('salesRep')} />
+                  </div>
+                  <div className="col-span-2 sm:col-span-4 lg:col-span-6">
+                    <Label htmlFor="tags">Tags</Label>
+                    <Input id="tags" placeholder="Start typing to add a tag" {...register('tags')} />
+                  </div>
+                </>
+              ) : null}
             </div>
           </div>
 
@@ -419,54 +602,73 @@ function InvoiceForm({ invoiceNo }: { invoiceNo: string }) {
                   {...register('messageOnInvoice')}
                 />
               </div>
-              <div>
-                <Label htmlFor="msgStatement">Message on statement</Label>
-                <Textarea
-                  id="msgStatement"
-                  rows={3}
-                  placeholder="If you send statements to customers, this will show up as the description for this invoice."
-                  {...register('messageOnStatement')}
-                />
-              </div>
-              <div>
-                <p className="mb-1 text-[13px] font-medium text-muted">Attachments</p>
-                <label
-                  className="flex cursor-pointer flex-col items-center gap-1 rounded-md border-2 border-dashed border-border-strong bg-surface px-4 py-5 text-sm text-muted hover:border-primary"
-                  onDragOver={(e) => e.preventDefault()}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    setAttachments([...attachments, ...Array.from(e.dataTransfer.files).map((f) => f.name)]);
-                  }}
-                >
-                  <Paperclip className="size-4" />
-                  <span>
-                    <span className="font-medium text-primary">Add attachment</span> or drag and drop. Max
-                    file size: 20 MB
-                  </span>
-                  <input
-                    type="file"
-                    multiple
-                    className="sr-only"
-                    onChange={(e) =>
-                      setAttachments([...attachments, ...Array.from(e.target.files ?? []).map((f) => f.name)])
-                    }
-                  />
-                </label>
-                {attachments.length ? (
-                  <ul className="mt-2 space-y-1 text-sm">
-                    {attachments.map((a) => (
-                      <li key={a} className="flex items-center gap-2">
-                        <Paperclip className="size-3.5 text-muted" /> {a}
-                        <label className="ml-auto flex items-center gap-1.5 text-xs text-muted">
-                          <Checkbox defaultChecked /> Attach to email
-                        </label>
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
-              </div>
+              {sample ? (
+                <>
+                  <div>
+                    <Label htmlFor="msgStatement">Message on statement</Label>
+                    <Textarea
+                      id="msgStatement"
+                      rows={3}
+                      placeholder="If you send statements to customers, this will show up as the description for this invoice."
+                      {...register('messageOnStatement')}
+                    />
+                  </div>
+                  <div>
+                    <p className="mb-1 text-[13px] font-medium text-muted">Attachments</p>
+                    <label
+                      className="flex cursor-pointer flex-col items-center gap-1 rounded-md border-2 border-dashed border-border-strong bg-surface px-4 py-5 text-sm text-muted hover:border-primary"
+                      onDragOver={(e) => e.preventDefault()}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        setAttachments([
+                          ...attachments,
+                          ...Array.from(e.dataTransfer.files).map((f) => f.name),
+                        ]);
+                      }}
+                    >
+                      <Paperclip className="size-4" />
+                      <span>
+                        <span className="font-medium text-primary">Add attachment</span> or drag and drop. Max
+                        file size: 20 MB
+                      </span>
+                      <input
+                        type="file"
+                        multiple
+                        className="sr-only"
+                        onChange={(e) =>
+                          setAttachments([
+                            ...attachments,
+                            ...Array.from(e.target.files ?? []).map((f) => f.name),
+                          ])
+                        }
+                      />
+                    </label>
+                    {attachments.length ? (
+                      <ul className="mt-2 space-y-1 text-sm">
+                        {attachments.map((a) => (
+                          <li key={a} className="flex items-center gap-2">
+                            <Paperclip className="size-3.5 text-muted" /> {a}
+                            <label className="ml-auto flex items-center gap-1.5 text-xs text-muted">
+                              <Checkbox defaultChecked /> Attach to email
+                            </label>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
+                  </div>
+                </>
+              ) : null}
             </div>
-            <TotalsBlock form={form} totals={totals} taxRates={taxRates} />
+            <div className="space-y-2">
+              <FormAlert>{serverError}</FormAlert>
+              <TotalsBlock form={form} totals={totals} taxRates={taxRates} paid={paid} />
+              {!sample && totals.discount > 0 && totals.tax > 0 ? (
+                <p className="text-xs text-warning" role="status">
+                  The engine taxes lines before the discount, so the saved tax and total can be higher than
+                  shown here (a known issue).
+                </p>
+              ) : null}
+            </div>
           </div>
         </div>
       </div>
@@ -479,8 +681,7 @@ function InvoiceForm({ invoiceNo }: { invoiceNo: string }) {
         <Button
           variant="footer"
           onClick={() => {
-            if (!formState.isDirty || window.confirm('Clear this invoice?'))
-              reset(defaultInvoice(getValues('invoiceNo')));
+            if (!formState.isDirty || window.confirm('Clear this invoice?')) reset(initial);
           }}
         >
           Clear
@@ -758,10 +959,12 @@ function TotalsBlock({
   form,
   totals,
   taxRates,
+  paid,
 }: {
   form: Form;
   totals: ReturnType<typeof totalsFor>;
   taxRates: { id: string; label: string; rate: number }[];
+  paid: number;
 }) {
   const { register, control } = form;
   // Controlled: the options load asynchronously, so an uncontrolled select would show the first option.
@@ -818,9 +1021,15 @@ function TotalsBlock({
         <dt className="font-semibold">Total</dt>
         <dd className="num font-semibold">{formatMoney(totals.total, { symbol: true })}</dd>
       </div>
+      {paid > 0 ? (
+        <div className={row}>
+          <dt className="text-muted">Payments received</dt>
+          <dd className="num text-muted">{formatMoney(-paid, { symbol: true })}</dd>
+        </div>
+      ) : null}
       <div className={cn(row, 'border-t border-border pt-2.5 text-base')}>
         <dt className="font-semibold">Balance due</dt>
-        <dd className="num font-semibold">{formatMoney(totals.balanceDue, { symbol: true })}</dd>
+        <dd className="num font-semibold">{formatMoney(totals.balanceDue - paid, { symbol: true })}</dd>
       </div>
     </dl>
   );

@@ -1,0 +1,267 @@
+/** Engine customers: `/api/customers` plus the A4 profile at `/api/ob/customers/:id/profile`. */
+import { ApiError } from '@/lib/api/errors';
+import { bool, centsToNumber, str, toCents } from '@/lib/api/normalize';
+import type { Address, Customer, CustomerDetail, CustomerInput, CustomerProfile } from '../types';
+import { request } from './http';
+import { capabilities } from './capabilities';
+import { fetchInvoiceRows, fetchPaymentRows } from './invoices';
+import { addDays, todayIso } from '@/lib/dates';
+
+/** Camelised engine customer (only the fields we read). */
+export interface RawCustomer {
+  id: number;
+  displayName: string;
+  companyName?: string | null;
+  salutation?: string | null;
+  firstName?: string | null;
+  lastName?: string | null;
+  email?: string | null;
+  workPhone?: string | null;
+  personalPhone?: string | null;
+  website?: string | null;
+  note?: string | null;
+  active?: boolean | number;
+  currencyCode?: string;
+  customerType?: string;
+  contactType?: string;
+  balance?: number | string | null;
+  closingBalance?: number | string | null;
+  billingAddress1?: string | null;
+  billingAddress2?: string | null;
+  billingAddressCity?: string | null;
+  billingAddressState?: string | null;
+  billingAddressPostcode?: string | null;
+  billingAddressCountry?: string | null;
+  shippingAddress1?: string | null;
+  shippingAddress2?: string | null;
+  shippingAddressCity?: string | null;
+  shippingAddressState?: string | null;
+  shippingAddressPostcode?: string | null;
+  shippingAddressCountry?: string | null;
+}
+
+interface RawProfile {
+  paymentTermId: number | null;
+  parentCustomerId: number | null;
+  billWithParent: boolean;
+  taxExempt: boolean;
+  taxExemptReason: string | null;
+  taxExemptionDetails: string | null;
+  creditLimit: number | null;
+  depth: number;
+  subCustomerIds: number[];
+  openBalanceWithSubCustomers: number;
+  availableCredit: number | null;
+}
+
+const address = (r: RawCustomer, kind: 'billing' | 'shipping'): Address => {
+  const g = (k: string) => str((r as unknown as Record<string, unknown>)[`${kind}Address${k}`]);
+  return {
+    line1: g('1'),
+    line2: g('2'),
+    city: g('City'),
+    state: g('State'),
+    postcode: g('Postcode'),
+    country: g('Country'),
+  };
+};
+
+/** Multi-line display form: street lines, "City, ST 12345", country. */
+export function formatAddress(a: Address): string {
+  const cityLine = [a.city, [a.state, a.postcode].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+  return [a.line1, a.line2, cityLine, a.country].filter(Boolean).join('\n');
+}
+
+const contactTypeLabel = (t?: string) =>
+  t === 'individual' ? 'Individual' : t === 'business' ? 'Business' : t;
+
+export function mapCustomer(r: RawCustomer): Customer {
+  return {
+    id: String(r.id),
+    displayName: r.displayName,
+    company: str(r.companyName),
+    email: str(r.email),
+    phone: str(r.workPhone) ?? str(r.personalPhone),
+    billingAddress: formatAddress(address(r, 'billing')),
+    customerType: contactTypeLabel(r.customerType ?? r.contactType),
+    openBalance: toCents(r.closingBalance ?? r.balance),
+    overdueBalance: 0,
+    estimates: 0,
+    unbilled: 0,
+    recentlyPaid: 0,
+    active: r.active === undefined ? true : bool(r.active),
+    currency: r.currencyCode ?? 'USD',
+  };
+}
+
+export function mapProfile(p: RawProfile): CustomerProfile {
+  return {
+    termId: p.paymentTermId ? String(p.paymentTermId) : null,
+    parentId: p.parentCustomerId ? String(p.parentCustomerId) : null,
+    billWithParent: bool(p.billWithParent),
+    taxExempt: bool(p.taxExempt),
+    taxExemptReason: p.taxExemptReason ?? null,
+    taxExemptionDetails: p.taxExemptionDetails ?? null,
+    creditLimit: p.creditLimit === null || p.creditLimit === undefined ? null : toCents(p.creditLimit),
+    depth: p.depth ?? 0,
+    subCustomerIds: (p.subCustomerIds ?? []).map(String),
+    openBalanceWithSubCustomers: toCents(p.openBalanceWithSubCustomers),
+    availableCredit:
+      p.availableCredit === null || p.availableCredit === undefined ? null : toCents(p.availableCredit),
+  };
+}
+
+interface ListResponse<T> {
+  data: T[];
+}
+
+async function fetchCustomerRows(inactive: boolean): Promise<RawCustomer[]> {
+  const res = await request<ListResponse<RawCustomer>>('GET', '/api/customers', {
+    query: { page: 1, page_size: 1000, ...(inactive ? { inactive_mode: true } : {}) },
+  });
+  return res.data ?? [];
+}
+
+export async function listCustomers(): Promise<Customer[]> {
+  // The engine lists active and inactive customers separately (inactive_mode).
+  const [active, inactive, invoices, payments] = await Promise.all([
+    fetchCustomerRows(false),
+    fetchCustomerRows(true),
+    fetchInvoiceRows(),
+    fetchPaymentRows(),
+  ]);
+  const byId = new Map<string, Customer>();
+  for (const r of [...active, ...inactive]) byId.set(String(r.id), mapCustomer(r));
+  const today = todayIso();
+  for (const inv of invoices) {
+    const c = byId.get(String(inv.customerId));
+    if (c && bool(inv.isOverdue)) c.overdueBalance += toCents(inv.dueAmount);
+  }
+  const since = addDays(today, -30);
+  for (const p of payments) {
+    const c = byId.get(String(p.customerId));
+    if (c && p.paymentDate >= since) c.recentlyPaid += 1;
+  }
+  return [...byId.values()].sort((a, b) => a.displayName.localeCompare(b.displayName));
+}
+
+export async function getCustomer(id: string): Promise<CustomerDetail> {
+  const [raw, caps] = await Promise.all([
+    request<RawCustomer>('GET', '/api/customers/{id}', { path: { id } }),
+    capabilities(),
+  ]);
+  const base = mapCustomer(raw);
+  let profile: CustomerProfile | null = null;
+  if (caps.customerProfiles) {
+    profile = mapProfile(
+      await request<RawProfile>('GET', '/api/ob/customers/{id}/profile', { path: { id } }),
+    );
+  }
+  return {
+    ...base,
+    termId: profile?.termId ?? undefined,
+    salutation: str(raw.salutation),
+    firstName: str(raw.firstName),
+    lastName: str(raw.lastName),
+    mobile: str(raw.personalPhone),
+    phone: str(raw.workPhone),
+    website: str(raw.website),
+    note: str(raw.note),
+    contactType:
+      raw.customerType === 'individual' || raw.contactType === 'individual' ? 'individual' : 'business',
+    billing: address(raw, 'billing'),
+    shipping: address(raw, 'shipping'),
+    profile,
+  };
+}
+
+const addressBody = (a: Address, kind: 'billing' | 'shipping') => ({
+  [`${kind}Address1`]: a.line1 ?? '',
+  [`${kind}Address2`]: a.line2 ?? '',
+  [`${kind}AddressCity`]: a.city ?? '',
+  [`${kind}AddressState`]: a.state ?? '',
+  [`${kind}AddressPostcode`]: a.postcode ?? '',
+  [`${kind}AddressCountry`]: a.country ?? '',
+});
+
+/** Body for POST/PUT /api/customers (camelCase; the engine accepts both casings on input). */
+export function customerBody(input: CustomerInput, isNew: boolean): Record<string, unknown> {
+  const body: Record<string, unknown> = {
+    customerType: input.contactType,
+    salutation: input.salutation,
+    firstName: input.firstName,
+    lastName: input.lastName,
+    companyName: input.company,
+    displayName: input.displayName.trim(),
+    email: input.email.trim() || null,
+    workPhone: input.phone,
+    personalPhone: input.mobile,
+    website: input.website,
+    note: input.note,
+    active: input.active,
+    ...addressBody(input.billing, 'billing'),
+    ...addressBody(input.shipping, 'shipping'),
+  };
+  if (isNew) {
+    body.currencyCode = input.currency;
+    if (input.openingBalance) {
+      body.openingBalance = centsToNumber(input.openingBalance);
+      body.openingBalanceAt = input.openingBalanceAt || todayIso();
+    }
+  }
+  return body;
+}
+
+/** Body for PUT /api/ob/customers/:id/profile. Nulls clear values; ids are numbers on the wire. */
+export function profileBody(p: CustomerInput['profile']): Record<string, unknown> {
+  return {
+    paymentTermId: p.termId ? Number(p.termId) : null,
+    parentCustomerId: p.parentId ? Number(p.parentId) : null,
+    billWithParent: Boolean(p.parentId) && p.billWithParent,
+    taxExempt: p.taxExempt,
+    taxExemptReason: p.taxExempt ? p.taxExemptReason : null,
+    taxExemptionDetails: p.taxExempt ? p.taxExemptionDetails || null : null,
+    creditLimit: p.creditLimit === null ? null : centsToNumber(p.creditLimit),
+  };
+}
+
+/** Thrown when the customer saved but its A4 profile did not; the form keeps the new id and shows the error. */
+export class ProfileSaveError extends ApiError {
+  constructor(
+    public readonly customerId: string,
+    cause: ApiError,
+  ) {
+    super(cause.message, cause.status, cause.codes, cause.fieldErrors);
+    this.name = 'ProfileSaveError';
+  }
+}
+
+export async function saveCustomer(id: string | null, input: CustomerInput): Promise<{ id: string }> {
+  const body = customerBody(input, id === null);
+  const { customerProfiles } = await capabilities();
+  const saved = id
+    ? await request<{ id: number }>('PUT', '/api/customers/{id}', { path: { id }, body })
+    : await request<{ id: number }>('POST', '/api/customers', { body });
+  const customerId = String(saved.id ?? id);
+  if (customerProfiles) {
+    try {
+      await request('PUT', '/api/ob/customers/{id}/profile', {
+        path: { id: customerId },
+        body: profileBody(input.profile),
+      });
+    } catch (err) {
+      if (err instanceof ApiError) throw new ProfileSaveError(customerId, err);
+      throw err;
+    }
+  }
+  return { id: customerId };
+}
+
+export async function setCustomerActive(id: string, active: boolean): Promise<void> {
+  // PUT /customers/:id needs the required fields, so read the record first.
+  const raw = await request<RawCustomer>('GET', '/api/customers/{id}', { path: { id } });
+  await request('PUT', '/api/customers/{id}', {
+    path: { id },
+    body: { displayName: raw.displayName, customerType: raw.customerType ?? 'business', active },
+  });
+}

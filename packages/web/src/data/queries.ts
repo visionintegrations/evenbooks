@@ -1,19 +1,54 @@
 import { queryOptions } from '@tanstack/react-query';
 import { mockApi } from '@/mocks/api';
+import { ds } from './source';
 
 /**
- * Query definitions shared by the screens. Phase 1: every queryFn reads the mock layer.
- * Keep keys stable; Phase 2 swaps the queryFn for the typed engine client.
+ * Query definitions shared by the screens. Customers, invoices and payments read `ds()` (sample fixtures for demo
+ * sessions, the engine for signed-in sessions). Dashboard, banking and reports are still sample-only.
+ * The cache is cleared when the session changes (see main.tsx), so keys need no session part.
  */
 export const q = {
   organizations: () =>
     queryOptions({ queryKey: ['organizations'], queryFn: mockApi.organizations, staleTime: Infinity }),
   notifications: () => queryOptions({ queryKey: ['notifications'], queryFn: mockApi.notifications }),
-  customers: () => queryOptions({ queryKey: ['customers'], queryFn: mockApi.customers }),
-  products: () => queryOptions({ queryKey: ['products'], queryFn: mockApi.products, staleTime: Infinity }),
-  taxRates: () => queryOptions({ queryKey: ['tax-rates'], queryFn: mockApi.taxRates, staleTime: Infinity }),
+  capabilities: () =>
+    queryOptions({ queryKey: ['capabilities'], queryFn: () => ds().capabilities(), staleTime: Infinity }),
+  baseCurrency: () =>
+    queryOptions({ queryKey: ['base-currency'], queryFn: () => ds().baseCurrency(), staleTime: Infinity }),
+  customers: () => queryOptions({ queryKey: ['customers'], queryFn: () => ds().customers() }),
+  customer: (id: string) => queryOptions({ queryKey: ['customers', id], queryFn: () => ds().customer(id) }),
+  paymentTerms: () =>
+    queryOptions({ queryKey: ['payment-terms'], queryFn: () => ds().paymentTerms(), staleTime: 5 * 60_000 }),
+  products: () =>
+    queryOptions({ queryKey: ['products'], queryFn: () => ds().products(), staleTime: 5 * 60_000 }),
+  taxRates: () =>
+    queryOptions({ queryKey: ['tax-rates'], queryFn: () => ds().taxRates(), staleTime: 5 * 60_000 }),
+  invoices: (customerId?: string) =>
+    queryOptions({
+      queryKey: ['invoices', 'list', customerId ?? 'all'],
+      queryFn: () => ds().invoices({ customerId }),
+    }),
+  invoice: (id: string) =>
+    queryOptions({ queryKey: ['invoices', 'one', id], queryFn: () => ds().invoice(id) }),
   nextInvoiceNumber: () =>
-    queryOptions({ queryKey: ['invoices', 'next-number'], queryFn: mockApi.nextInvoiceNumber }),
+    queryOptions({ queryKey: ['invoices', 'next-number'], queryFn: () => ds().nextInvoiceNumber() }),
+  openInvoices: (customerId: string) =>
+    queryOptions({
+      queryKey: ['invoices', 'open', customerId],
+      queryFn: () => ds().openInvoices(customerId),
+      enabled: Boolean(customerId),
+    }),
+  depositAccounts: () =>
+    queryOptions({
+      queryKey: ['deposit-accounts'],
+      queryFn: () => ds().depositAccounts(),
+      staleTime: 5 * 60_000,
+    }),
+  payments: (customerId?: string) =>
+    queryOptions({
+      queryKey: ['payments', customerId ?? 'all'],
+      queryFn: () => ds().payments({ customerId }),
+    }),
   dashboard: () => queryOptions({ queryKey: ['dashboard'], queryFn: mockApi.dashboard }),
   bankAccounts: () => queryOptions({ queryKey: ['bank-accounts'], queryFn: mockApi.bankAccounts }),
   feed: (accountId: string) =>
@@ -21,3 +56,6 @@ export const q = {
   profitAndLoss: () =>
     queryOptions({ queryKey: ['reports', 'profit-and-loss'], queryFn: mockApi.profitAndLoss }),
 };
+
+/** Keys every money-moving save invalidates (balances, open invoices, lists). */
+export const SALES_KEYS = [['customers'], ['invoices'], ['payments']] as const;

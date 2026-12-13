@@ -65,7 +65,7 @@ export const HUBS: NavHub[] = [
     links: [
       { label: 'Overview', to: '/sales', planned: true },
       { label: 'All sales', to: '/sales/all', planned: true },
-      { label: 'Invoices', to: '/invoices', planned: true },
+      { label: 'Invoices', to: '/invoices' },
       { label: 'Estimates', to: '/estimates', planned: true },
       { label: 'Products & services', to: '/products', planned: true },
       { label: 'Deposits', to: '/deposits', planned: true },

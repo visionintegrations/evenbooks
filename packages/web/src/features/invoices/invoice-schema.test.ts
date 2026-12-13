@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   defaultInvoice,
+  fromInvoiceDetail,
   invoiceSchema,
+  invoiceStatus,
+  toInvoiceInput,
   lineCents,
   newLine,
   subtotalFor,
@@ -15,7 +18,7 @@ describe('invoice form logic', () => {
   it('starts with two blank lines, Net 30 and a due date 30 days out', () => {
     const v = defaultInvoice('1043', new Date(2026, 11, 12));
     expect(v.lines).toHaveLength(2);
-    expect(v.terms).toBe('net_30');
+    expect(v.termId).toBe('net_30');
     expect(v.invoiceDate).toBe('2026-12-12');
     expect(v.dueDate).toBe('2027-01-11');
   });
@@ -56,5 +59,91 @@ describe('invoice form logic', () => {
     v.dueDate = '2000-01-01';
     const r = invoiceSchema.safeParse(v);
     expect(r.success).toBe(false);
+  });
+});
+
+describe('invoice ↔ engine mapping and status', () => {
+  const values = {
+    ...defaultInvoice('', new Date(2026, 11, 1)),
+    customerId: '1',
+    termId: '3',
+    taxRateId: '4',
+    discountKind: 'percent' as const,
+    discountValue: '10',
+    lines: [
+      line({ productId: '1000', description: 'Tent', qty: '2', rate: '850', taxable: true }),
+      line({ productId: '1001', amount: '12.50' }),
+      line({ kind: 'subtotal' }),
+      line({}),
+    ],
+  };
+
+  it('builds the engine input: product lines only, amount-only lines as qty 1, tax on taxable lines', () => {
+    const input = toInvoiceInput(values, { sendTerms: true });
+    expect(input.termId).toBe('3');
+    expect(input.discount).toEqual({ kind: 'percent', value: 10 });
+    expect(input.lines).toEqual([
+      { productId: '1000', description: 'Tent', qty: 2, rate: 850, taxRateId: '4' },
+      { productId: '1001', description: '', qty: 1, rate: 12.5, taxRateId: null },
+    ]);
+    expect(toInvoiceInput(values, { sendTerms: false })).not.toHaveProperty('termId');
+  });
+
+  it('requires a product on every non-empty line', () => {
+    const r = invoiceSchema.safeParse({ ...values, lines: [line({ description: 'orphan' })] });
+    expect(r.success ? [] : r.error.issues.map((i) => i.message)).toContain(
+      'Choose a product or service on line 1',
+    );
+  });
+
+  it('round-trips a saved invoice into the form', () => {
+    const v = fromInvoiceDetail({
+      id: '1',
+      invoiceNo: '1001',
+      customerId: '1',
+      customerName: 'Lakeside Tent Co',
+      invoiceDate: '2026-12-01',
+      dueDate: '2026-12-31',
+      total: 170_000,
+      balance: 170_000,
+      paid: 0,
+      delivered: true,
+      termId: null,
+      poNumber: 'PO-7',
+      message: 'Thanks',
+      discount: null,
+      lines: [{ productId: '1000', description: 'Tent', qty: 2, rate: 850, amount: 170_000, taxRateId: '4' }],
+      subtotal: 170_000,
+      tax: 0,
+    });
+    expect(v).toMatchObject({ termId: '', taxRateId: '4', poNumber: 'PO-7', messageOnInvoice: 'Thanks' });
+    expect(v.lines[0]).toMatchObject({
+      productId: '1000',
+      qty: '2',
+      rate: '850',
+      amount: '1700.00',
+      taxable: true,
+    });
+    expect(v.lines).toHaveLength(2);
+  });
+
+  it('labels status like the QBO invoices list', () => {
+    const s = {
+      id: '1',
+      invoiceNo: '1',
+      customerId: '1',
+      customerName: '',
+      invoiceDate: '2026-12-01',
+      dueDate: '2026-12-10',
+      total: 1000,
+      balance: 1000,
+      paid: 0,
+      delivered: true,
+    };
+    expect(invoiceStatus(s, '2026-12-12')).toEqual({ label: 'Overdue 2 days', tone: 'danger' });
+    expect(invoiceStatus(s, '2026-12-09').label).toBe('Due in 1 day');
+    expect(invoiceStatus(s, '2026-12-10').label).toBe('Due today');
+    expect(invoiceStatus({ ...s, paid: 400, balance: 600 }, '2026-12-01').label).toBe('Partially paid');
+    expect(invoiceStatus({ ...s, paid: 1000, balance: 0 }, '2026-12-20').label).toBe('Paid');
   });
 });
