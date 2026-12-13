@@ -41,6 +41,7 @@ import {
   planQboRows,
 } from './qbo/QboPlanner';
 import { centsToAmount } from './qbo/QboValues';
+import { runWithOpeningBalanceLines } from './OpeningBalanceLines.context';
 import {
   ParsedAccount,
   ParsedContact,
@@ -406,11 +407,17 @@ export class QboImportService {
       termIds,
       meta?.baseCurrency || 'USD',
     );
-    const result = await this.externalIds.upsert(
-      { entityType, source, externalId: r.key },
-      ops,
-      this.gate,
-    );
+    const upsert = () =>
+      this.externalIds.upsert(
+        { entityType, source, externalId: r.key },
+        ops,
+        this.gate,
+      );
+    // Converted open items credit/debit Opening Balance Equity; only this context may do that.
+    const result =
+      resource === 'invoices' || resource === 'bills'
+        ? await runWithOpeningBalanceLines(upsert)
+        : await upsert();
     if (resource === 'customers') {
       await this.applyCustomerProfile(result.id, r, committed, termIds);
     }

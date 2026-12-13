@@ -35,11 +35,10 @@ import {
   RESOURCE_ENTITY,
 } from './QboImport.service';
 import { OpeningBalancesService } from './OpeningBalances.service';
+import { MAX_FILE_BYTES } from './qbo/QboSheet';
 import { OpeningBalancesDto, QboImportBodyDto } from './dtos/Migration.dto';
 
 type AbilityRequest = Request & { ability?: Ability };
-
-const MAX_FILE_BYTES = 10 * 1024 * 1024;
 
 const uploadOptions = {
   storage: memoryStorage(),
@@ -178,10 +177,11 @@ export class ObMigrationController {
 
   @Post('opening-balances/dry-run')
   @HttpCode(200)
-  @RequirePermissions({
-    ability: 'View',
-    subject: AbilitySubject.ManualJournal,
-  })
+  // Same permission as posting: the preview exposes ledger balances and conflicting transactions.
+  @RequirePermissions(
+    { ability: 'Create', subject: AbilitySubject.ManualJournal },
+    { ability: 'Edit', subject: AbilitySubject.ManualJournal },
+  )
   @ApiOperation({
     operationId: 'obMigrationOpeningBalancesDryRun',
     summary:

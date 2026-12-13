@@ -1,4 +1,5 @@
 import * as XLSX from 'xlsx';
+import { ServiceError } from '@/modules/Items/ServiceError';
 import { QBO_COLUMNS, QboResource } from './QboColumns';
 import {
   CellValue,
@@ -25,21 +26,106 @@ export interface QboSheet {
 
 const HEADER_SCAN_ROWS = 30;
 
+/** Upload limits: compressed bytes, uncompressed workbook bytes, data rows and columns. */
+export const MAX_FILE_BYTES = 10 * 1024 * 1024;
+export const MAX_UNCOMPRESSED_BYTES = 100 * 1024 * 1024;
+export const MAX_SHEET_ROWS = 50_000;
+export const MAX_SHEET_COLUMNS = 200;
+
+const tooLarge = (message: string) =>
+  new ServiceError('IMPORT_FILE_TOO_LARGE', message, {
+    maxFileBytes: MAX_FILE_BYTES,
+    maxRows: MAX_SHEET_ROWS,
+    maxColumns: MAX_SHEET_COLUMNS,
+  });
+
 /** True for xlsx (zip) and legacy xls (OLE) payloads; anything else is read as text. */
+const isZip = (buffer: Buffer) => buffer[0] === 0x50 && buffer[1] === 0x4b;
 const isBinaryWorkbook = (buffer: Buffer) =>
-  (buffer[0] === 0x50 && buffer[1] === 0x4b) ||
-  (buffer[0] === 0xd0 && buffer[1] === 0xcf);
+  isZip(buffer) || (buffer[0] === 0xd0 && buffer[1] === 0xcf);
+
+/**
+ * Sum of the uncompressed sizes in a zip's central directory (cheap: no inflation), or null when the
+ * directory cannot be read. Guards against zip bombs before the workbook is parsed.
+ */
+export function zipUncompressedSize(buffer: Buffer): number | null {
+  const minEocd = 22;
+  const from = Math.max(0, buffer.length - minEocd - 0xffff);
+  let eocd = -1;
+  for (let i = buffer.length - minEocd; i >= from; i--) {
+    if (buffer.readUInt32LE(i) === 0x06054b50) {
+      eocd = i;
+      break;
+    }
+  }
+  if (eocd < 0) return null;
+  const entries = buffer.readUInt16LE(eocd + 10);
+  let offset = buffer.readUInt32LE(eocd + 16);
+  let total = 0;
+  for (let n = 0; n < entries; n++) {
+    if (
+      offset + 46 > buffer.length ||
+      buffer.readUInt32LE(offset) !== 0x02014b50
+    ) {
+      return null;
+    }
+    total += buffer.readUInt32LE(offset + 24);
+    offset +=
+      46 +
+      buffer.readUInt16LE(offset + 28) +
+      buffer.readUInt16LE(offset + 30) +
+      buffer.readUInt16LE(offset + 32);
+  }
+  return total;
+}
 
 /** Reads the first sheet as an array of rows (blank rows kept, so indexes are file rows). */
 export function readSheetMatrix(buffer: Buffer): CellValue[][] {
-  const workbook = isBinaryWorkbook(buffer)
-    ? XLSX.read(buffer, { type: 'buffer', raw: true })
-    : XLSX.read(buffer.toString('utf8').replace(/^﻿/, ''), {
-        type: 'string',
-        raw: true,
-      });
+  if (buffer.length > MAX_FILE_BYTES) {
+    throw tooLarge('The file is larger than 10 MB.');
+  }
+  if (isZip(buffer)) {
+    const size = zipUncompressedSize(buffer);
+    if (size === null) {
+      throw new ServiceError(
+        'IMPORT_FILE_INVALID',
+        'The Excel file could not be read.',
+      );
+    }
+    if (size > MAX_UNCOMPRESSED_BYTES) {
+      throw tooLarge('The Excel file expands to more than 100 MB.');
+    }
+  }
+  // Parse at most one row past the cap, so an oversized sheet is reported rather than loaded.
+  const opts = { raw: true, sheetRows: MAX_SHEET_ROWS + HEADER_SCAN_ROWS + 1 };
+  let workbook: XLSX.WorkBook;
+  try {
+    workbook = isBinaryWorkbook(buffer)
+      ? XLSX.read(buffer, { ...opts, type: 'buffer' })
+      : XLSX.read(buffer.toString('utf8').replace(/^\uFEFF/, ''), {
+          ...opts,
+          type: 'string',
+        });
+  } catch {
+    throw new ServiceError(
+      'IMPORT_FILE_INVALID',
+      'The file could not be read as CSV or Excel.',
+    );
+  }
   const sheet = workbook.Sheets[workbook.SheetNames[0]];
   if (!sheet) return [];
+  const ref = sheet['!fullref'] || sheet['!ref'];
+  if (ref) {
+    const range = XLSX.utils.decode_range(ref);
+    if (range.e.r - range.s.r + 1 > MAX_SHEET_ROWS + HEADER_SCAN_ROWS) {
+      throw tooLarge(
+        `The file has more than ${MAX_SHEET_ROWS} rows; split it into smaller files.`,
+      );
+    }
+    if (range.e.c - range.s.c + 1 > MAX_SHEET_COLUMNS) {
+      throw tooLarge(`The file has more than ${MAX_SHEET_COLUMNS} columns.`);
+    }
+  }
   return XLSX.utils.sheet_to_json<CellValue[]>(sheet, {
     header: 1,
     raw: true,

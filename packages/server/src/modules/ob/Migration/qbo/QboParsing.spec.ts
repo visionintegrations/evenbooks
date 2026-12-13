@@ -286,3 +286,23 @@ describe('readQboSheet (xlsx)', () => {
     expect(parsed.data).toMatchObject({ date: '2025-12-09', openCents: 45050 });
   });
 });
+
+describe('readQboSheet limits', () => {
+  it('rejects too many rows and oversized zips with a clear error', () => {
+    const { MAX_SHEET_ROWS, zipUncompressedSize } = require('./QboSheet');
+    const big = ['Account,Type'];
+    for (let i = 0; i < MAX_SHEET_ROWS + 40; i++) big.push(`Acct ${i},Bank`);
+    expect(() => readQboSheet('accounts', sheet(big))).toThrow(
+      expect.objectContaining({ errorType: 'IMPORT_FILE_TOO_LARGE' }),
+    );
+
+    const XLSX = require('xlsx');
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['a']]), 'S');
+    const xlsx = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
+    expect(zipUncompressedSize(xlsx)).toBeGreaterThan(0);
+    expect(() =>
+      readQboSheet('accounts', Buffer.from('PK\u0003\u0004not a zip')),
+    ).toThrow(expect.objectContaining({ errorType: 'IMPORT_FILE_INVALID' }));
+  });
+});

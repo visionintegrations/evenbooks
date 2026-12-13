@@ -9,6 +9,7 @@ import { entriesAmountDiff } from '@/utils/entries-amount-diff';
 import { ItemEntryDto } from '../TransactionItemEntry/dto/ItemEntry.dto';
 import { Account } from '../Accounts/models/Account.model';
 import { ACCOUNT_PARENT_TYPE, ACCOUNT_ROOT_TYPE } from '@/constants/accounts';
+import { allowsOpeningBalanceEquityLines } from '@/modules/ob/Migration/OpeningBalanceLines.context';
 
 const ERRORS = {
   ITEMS_NOT_FOUND: 'ITEMS_NOT_FOUND',
@@ -287,8 +288,11 @@ export class ItemsEntriesService {
       }
       const account = accountsById[accountId];
       // Evenbooks M1: QuickBooks-converted open invoices/bills post their open balance to
-      // Opening Balance Equity, which QuickBooks allows on a line.
-      if (account?.slug === 'opening-balance-equity') {
+      // Opening Balance Equity. Allowed only inside the migration import's context.
+      if (
+        account?.slug === 'opening-balance-equity' &&
+        allowsOpeningBalanceEquityLines()
+      ) {
         return;
       }
 

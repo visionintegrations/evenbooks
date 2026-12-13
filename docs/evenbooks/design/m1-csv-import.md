@@ -34,7 +34,7 @@ reference resolution by `Parent:Child` names, per-row errors, and idempotent com
 | ------ | --------------------------- | ----------------------------------------------------------------------------------- | ----------------------------- |
 | POST   | `/qbo/:resource/dry-run`    | multipart `file` (+ `source`, `conversion_date`), or JSON below                     | View                          |
 | POST   | `/qbo/:resource/commit`     | same, plus `skip_invalid`                                                           | Create and Edit               |
-| POST   | `/opening-balances/dry-run` | `{ conversion_date, lines: [{account_id \| account_name, debit, credit}], force? }` | ManualJournal View            |
+| POST   | `/opening-balances/dry-run` | `{ conversion_date, lines: [{account_id \| account_name, debit, credit}], force? }` | ManualJournal Create and Edit |
 | POST   | `/opening-balances`         | same                                                                                | ManualJournal Create and Edit |
 
 - `:resource` ∈ `accounts, customers, vendors, items, invoices, bills` (import in that order).
@@ -82,7 +82,12 @@ An open invoice becomes one engine invoice (delivered) with a single description
 crediting Opening Balance Equity: Dr A/R (customer) / Cr OBE. An unpaid bill: Dr OBE / Cr A/P (vendor). Income and
 expense are untouched, so pre-conversion revenue is not counted twice. This needs the engine to accept the Opening
 Balance Equity account on a description-only invoice/bill line (QuickBooks allows any account there); that is the
-one upstream behaviour change, limited to the account with slug `opening-balance-equity`.
+one upstream behaviour change, limited to the account with slug `opening-balance-equity` **and** to calls made inside
+the migration import (an AsyncLocalStorage flag, `OpeningBalanceLines.context.ts`). Normal API invoices and bills
+still reject it.
+
+Upload limits: 10 MB per file, 100 MB uncompressed for Excel (read from the zip directory before parsing), 50,000
+rows and 200 columns (`IMPORT_FILE_TOO_LARGE`, 400).
 
 M2 posts one manual journal dated `conversion_date` (`journal_number` `OPENING-BALANCE`, upserted by external id
 `opening-balance`, so re-posting edits it). Lines are the balance-sheet accounts given, except A/R and A/P (their
