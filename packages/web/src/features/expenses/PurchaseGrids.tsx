@@ -4,12 +4,13 @@ import { Button } from '@/components/ui/button';
 import { Combobox, type ComboOption } from '@/components/ui/combobox';
 import { Input, Select } from '@/components/ui/input';
 import type { DimensionOption, PurchaseProduct } from '@/data/types';
-import { formatMoney } from '@/lib/money';
+import { formatMoney, SUB_CENT_WARNING } from '@/lib/money';
 import {
   cell,
   categoryCents,
   formatMoneyCell,
   itemCents,
+  itemSubCent,
   newCategoryRow,
   newItemRow,
   type CategoryRow,
@@ -283,6 +284,11 @@ export function ItemGrid({
                 </td>
                 <td className="num px-2 text-right" aria-label={`Amount, item line ${i + 1}`}>
                   {r.productId || r.rate ? formatMoney(itemCents(r)) : ''}
+                  {itemSubCent(r) ? (
+                    <span role="note" className="block text-[11px] text-warning" title={SUB_CENT_WARNING}>
+                      Fraction of a cent
+                    </span>
+                  ) : null}
                 </td>
                 {classes ? (
                   <td className="px-2 py-1">

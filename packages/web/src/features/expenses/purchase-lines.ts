@@ -2,7 +2,7 @@
  * Category and item grids shared by Expense, Check and Bill (spec 3.0, 3.9-3.11). Pure and in integer cents.
  * Cells stay strings while editing (QuickMath, partial input); the mappers turn them into data-source inputs.
  */
-import { lineAmount, parseMoney } from '@/lib/money';
+import { isSubCent, lineAmount, parseMoney } from '@/lib/money';
 import { evaluateExpression } from '@/lib/quickmath';
 import type { CategoryLineInput, ItemLineInput } from '@/data/types';
 
@@ -65,6 +65,14 @@ export function itemCents(r: ItemRow): number {
   if (rate === null) return 0;
   const qty = cell(r.qty) ?? 1;
   return lineAmount(Number(qty.toFixed(6)), Number((rate * 100).toFixed(6)));
+}
+
+/** Qty × rate is a fraction of a cent: the line gets a warning (the engine doesn't round it). */
+export function itemSubCent(r: ItemRow): boolean {
+  const rate = cell(r.rate);
+  if (rate === null) return false;
+  const qty = cell(r.qty) ?? 1;
+  return isSubCent(Number(qty.toFixed(6)), Number((rate * 100).toFixed(6)));
 }
 
 const categoryUsed = (r: CategoryRow) => Boolean(r.accountId || r.description.trim() || r.amount.trim());

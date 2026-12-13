@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { evaluateExpression } from '@/lib/quickmath';
-import { computeInvoiceTotals, lineAmount, parseMoney, type InvoiceTotals } from '@/lib/money';
+import { computeInvoiceTotals, isSubCent, lineAmount, parseMoney, type InvoiceTotals } from '@/lib/money';
 import { daysBetween, todayIso } from '@/lib/dates';
 import { BUILTIN_TERMS, dueDateForTerm, type PaymentTerm } from '@/lib/terms';
 import type { InvoiceDetail, InvoiceInput, InvoiceSummary } from '@/data/types';
@@ -140,6 +140,15 @@ export function lineCents(l: InvoiceLine): number {
   }
   const amt = cellNumber(l.amount);
   return amt === null ? 0 : (parseMoney(amt.toFixed(4)) ?? 0);
+}
+
+/** Qty × rate is a fraction of a cent: the line gets a warning (the engine doesn't round it). */
+export function lineSubCent(l: InvoiceLine): boolean {
+  if (l.kind === 'subtotal') return false;
+  const qty = cellNumber(l.qty);
+  const rate = cellNumber(l.rate);
+  if (qty === null || rate === null) return false;
+  return isSubCent(Number(qty.toFixed(6)), Number((rate * 100).toFixed(6)));
 }
 
 /** Subtotal rows show the sum of item rows since the previous subtotal. */

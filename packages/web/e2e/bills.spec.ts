@@ -69,8 +69,10 @@ test('bill with category and item lines, then pay bills across two vendors', asy
   await page.getByLabel('Quantity, item line 1').fill('3');
   await page.getByLabel('Rate, item line 1').fill('0.335');
   await page.getByLabel('Rate, item line 1').blur();
-  await expect(page.getByLabel('Amount, item line 1')).toHaveText('1.01');
+  // 3 × 0.335 = 1.005: shown rounded, with a warning because the engine stores it unrounded.
+  await expect(page.getByLabel('Amount, item line 1')).toHaveText('1.01Fraction of a cent');
   await page.getByLabel('Rate, item line 1').fill('185');
+  await expect(page.getByLabel('Amount, item line 1')).toHaveText('555.00');
   await expect(page.getByText('$755.00').first()).toBeVisible();
   await page.getByRole('button', { name: 'Save and close' }).click();
   await expect(page.getByText(/^Bill LL-1001 of \$755\.00 saved\.$/)).toBeVisible();

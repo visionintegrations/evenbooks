@@ -37,7 +37,7 @@ import { ApiError, errorMessage } from '@/lib/api/errors';
 import { cn } from '@/lib/cn';
 import { applyDateKey } from '@/lib/dates';
 import { defaultTermFor, dueDateForTerm } from '@/lib/terms';
-import { formatMoney } from '@/lib/money';
+import { formatMoney, SUB_CENT_WARNING } from '@/lib/money';
 import { useLocalStorage } from '@/lib/use-local-storage';
 import { useShortcutHandler } from '@/lib/shortcuts/provider';
 import {
@@ -47,6 +47,7 @@ import {
   fromInvoiceDetail,
   invoiceSchema,
   lineCents,
+  lineSubCent,
   newLine,
   subtotalFor,
   subtotalLine,
@@ -930,6 +931,15 @@ function LineGrid({
                         onBlur: () => quickMath(index, f),
                       })}
                     />
+                    {f === 'amount' && l && lineSubCent(l) ? (
+                      <span
+                        role="note"
+                        className="block px-1 text-right text-[11px] text-warning"
+                        title={SUB_CENT_WARNING}
+                      >
+                        Fraction of a cent
+                      </span>
+                    ) : null}
                   </td>
                 ))}
                 <td className="text-center">

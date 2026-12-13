@@ -3,6 +3,7 @@ import {
   categoryRowsFrom,
   formatMoneyCell,
   itemCents,
+  itemSubCent,
   lineProblems,
   moneyCents,
   newCategoryRow,
@@ -112,5 +113,14 @@ describe('line mapping', () => {
   it('sharedClass returns the class every line has, else blank', () => {
     expect(sharedClass([{ classId: '1' }, { classId: '1' }])).toBe('1');
     expect(sharedClass([{ classId: '1' }, { classId: null }])).toBe('');
+  });
+});
+
+describe('itemSubCent', () => {
+  it('warns when qty × rate is not whole cents', () => {
+    expect(itemSubCent(item('p', '3', '0.125'))).toBe(true);
+    expect(itemSubCent(item('p', '2', '0.125'))).toBe(false);
+    expect(itemSubCent(item('p', '', '0.125'))).toBe(true); // qty defaults to 1
+    expect(itemSubCent(item('p', '1', ''))).toBe(false);
   });
 });

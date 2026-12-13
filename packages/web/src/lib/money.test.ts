@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   computeInvoiceTotals,
   formatMoney,
+  isSubCent,
   lineAmount,
   parseMoney,
   rateFromAmount,
@@ -108,5 +109,15 @@ describe('computeInvoiceTotals', () => {
       deposit: 2_500,
     });
     expect(t.balanceDue).toBe(7_500);
+  });
+});
+
+describe('isSubCent', () => {
+  it('flags qty × rate that is a fraction of a cent', () => {
+    expect(isSubCent(3, 12.5)).toBe(true); // 3 × 0.125 = 0.375
+    expect(isSubCent(2, 12.5)).toBe(false); // 0.25
+    expect(isSubCent(1.5, 1001)).toBe(true); // 15.015
+    expect(isSubCent(3, 33.33)).toBe(true); // 3 × 0.3333 = 0.9999, i.e. 99.99 cents
+    expect(isSubCent(0.1, 300)).toBe(false); // float noise must not trip it
   });
 });

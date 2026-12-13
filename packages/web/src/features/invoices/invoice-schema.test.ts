@@ -6,6 +6,7 @@ import {
   invoiceStatus,
   toInvoiceInput,
   lineCents,
+  lineSubCent,
   newLine,
   subtotalFor,
   totalsFor,
@@ -158,5 +159,14 @@ describe('invoice ↔ engine mapping and status', () => {
     expect(invoiceStatus(s, '2026-12-10').label).toBe('Due today');
     expect(invoiceStatus({ ...s, paid: 400, balance: 600 }, '2026-12-01').label).toBe('Partially paid');
     expect(invoiceStatus({ ...s, paid: 1000, balance: 0 }, '2026-12-20').label).toBe('Paid');
+  });
+});
+
+describe('lineSubCent', () => {
+  it('warns when qty × rate is not whole cents', () => {
+    expect(lineSubCent(line({ qty: '3', rate: '0.125' }))).toBe(true);
+    expect(lineSubCent(line({ qty: '4', rate: '0.125' }))).toBe(false);
+    expect(lineSubCent(line({ qty: '', rate: '0.125', amount: '0.13' }))).toBe(false);
+    expect(lineSubCent(line({ kind: 'subtotal', qty: '3', rate: '0.125' }))).toBe(false);
   });
 });
