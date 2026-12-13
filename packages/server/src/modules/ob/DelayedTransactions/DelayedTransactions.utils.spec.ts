@@ -29,7 +29,7 @@ describe('normaliseDelayedLines', () => {
       'charge',
       [
         { itemId: 1, quantity: 2, rate: 50 },
-        { description: 'Fuel', quantity: 1.5, rate: 33.333 },
+        { itemId: 1, description: 'Fuel', quantity: 1.5, rate: 33.333 },
       ],
       items,
     );
@@ -40,14 +40,14 @@ describe('normaliseDelayedLines', () => {
     expect(linesTotal(lines)).toBe(150);
   });
 
-  it('rejects empty, zero/negative, item-less without description, unknown or non-sellable items', () => {
+  it('rejects empty, zero/negative, item-less, unknown or non-sellable items', () => {
     expect(errType(() => normaliseDelayedLines('charge', [], items))).toBe(
       'DELAYED_LINES_REQUIRED',
     );
     for (const bad of [
       { itemId: 1, quantity: 0, rate: 5 },
       { itemId: 1, quantity: 1, rate: -5 },
-      { quantity: 1, rate: 5 },
+      { description: 'No item', quantity: 1, rate: 5 },
       { itemId: 99, quantity: 1, rate: 5 },
       { itemId: 3, quantity: 1, rate: 5 },
     ]) {

@@ -40,7 +40,7 @@ const MESSAGES: Record<DelayedError, string> = {
   DELAYED_TRANSACTION_NO_EXISTS: 'That number is already used.',
   DELAYED_LINES_REQUIRED: 'Add at least one line.',
   DELAYED_LINE_INVALID:
-    'Each line needs a sellable product/service or a description, and a quantity and rate above zero.',
+    'Each line needs a sellable product/service and a quantity and rate above zero.',
   DELAYED_CREDIT_INVENTORY_ITEM:
     'A delayed credit cannot use an inventory item.',
   DELAYED_CREDIT_EXCEEDS_INVOICE:
@@ -92,20 +92,15 @@ export function normaliseDelayedLines(
     if (qty <= 0 || rate <= 0) {
       throw delayedError(DelayedError.DELAYED_LINE_INVALID, { index: i + 1 });
     }
-    if (l.itemId) {
-      const item = items.get(Number(l.itemId));
-      if (!item || !item.sellable) {
-        throw delayedError(DelayedError.DELAYED_LINE_INVALID, {
-          index: i + 1,
-        });
-      }
-      if (type === 'credit' && item.type === 'inventory') {
-        throw delayedError(DelayedError.DELAYED_CREDIT_INVENTORY_ITEM, {
-          index: i + 1,
-        });
-      }
-    } else if (!description) {
+    // A product/service is required: the invoice line takes its income account from it.
+    const item = l.itemId ? items.get(Number(l.itemId)) : undefined;
+    if (!item || !item.sellable) {
       throw delayedError(DelayedError.DELAYED_LINE_INVALID, { index: i + 1 });
+    }
+    if (type === 'credit' && item.type === 'inventory') {
+      throw delayedError(DelayedError.DELAYED_CREDIT_INVENTORY_ITEM, {
+        index: i + 1,
+      });
     }
     // amount = qty × rate, rounded to the column scale (3 dp).
     const amount = Math.round((qty * rate) / 1000);

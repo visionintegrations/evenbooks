@@ -51,7 +51,7 @@ job = call("POST", "/organization/build", {"name": "Demo Event Services", "locat
                                            "timezone": "America/New_York", "fiscal_year": "january", "language": "en"},
            auth)["data"]
 job_id = job.get("job_id") or job.get("jobId")
-for _ in range(90):
+for _ in range(450):  # org builds queue behind other runs on shared stacks
     st = call("GET", f"/organization/build/{job_id}", auth=auth)
     if st.get("is_completed"):
         break
@@ -1136,7 +1136,7 @@ def b3_checks():
     bal0 = b3_customer_balance(c3, d)
     tb0 = call("GET", "/reports/trial-balance-sheet" + q, auth=auth)["data"]["total"]
     ch = b3_delayed("charge", c3, [{"itemId": item_id, "quantity": 2, "rate": 50},
-                                   {"description": "Fuel surcharge", "quantity": 1, "rate": 12.5}])
+                                   {"itemId": item_id, "description": "Fuel surcharge", "quantity": 1, "rate": 12.5}])
     cr = b3_delayed("credit", c3, [{"itemId": item_id, "quantity": 1, "rate": 30}])
     tb1 = call("GET", "/reports/trial-balance-sheet" + q, auth=auth)["data"]["total"]
     check("B3 delayed charge/credit totals", near(float(a4_get(ch, "total")), 112.5)
@@ -1187,7 +1187,7 @@ def b3_checks():
         "customerId": c3, "invoiceDate": d, "dueDate": d, "delivered": True, "invoiceNo": "B3-INV-1",
         "entries": [{"index": 1, "itemId": item_id, "rate": 200, "quantity": 1},
                     {"index": 2, "itemId": item_id, "rate": 50, "quantity": 2},
-                    {"index": 3, "description": "Fuel surcharge", "rate": 12.5, "quantity": 1}]}, auth)
+                    {"index": 3, "itemId": item_id, "description": "Fuel surcharge", "rate": 12.5, "quantity": 1}]}, auth)
     chk = a5_unwrap(call("GET", f"/ob/delayed-transactions/{a4_get(ch, 'id')}", auth=auth))
     crk = a5_unwrap(call("GET", f"/ob/delayed-transactions/{a4_get(cr, 'id')}", auth=auth))
     check("B3 invoice edit dropping a pulled line re-opens only that delayed doc",

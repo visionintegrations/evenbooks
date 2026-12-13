@@ -49,7 +49,8 @@ Workstream B3 [S7, S10] in `ROADMAP.md`. Gap rows S7 and S10 (and risk 6) in `GA
 - A closed delayed transaction cannot be edited or deleted (`DELAYED_TRANSACTION_CLOSED`). Open ones can be deleted
   outright: they are non-posting, so the "never hard-delete posted entries" rule does not apply.
 - Delayed **credit** lines cannot use an inventory item (`DELAYED_CREDIT_INVENTORY_ITEM`): a negative-rate inventory line
-  would still relieve stock on the invoice. Items must be sellable; item-less lines need a description.
+  would still relieve stock on the invoice. Every line needs a sellable product/service (the invoice line takes its income account from it; item-less
+  invoice lines would need an account the delayed document doesn't carry).
 - Numbers: optional free-text `transaction_no`; unique per type when given.
 
 ### Statements (module `modules/ob/Statements`)
@@ -111,7 +112,7 @@ Customer Balance Summary uses, so a statement's ending balance equals that repor
 Errors (400 unless noted): `DELAYED_TRANSACTION_NOT_FOUND` (404), `DELAYED_TRANSACTION_CLOSED`,
 `DELAYED_TRANSACTION_NOT_OPEN`, `DELAYED_TRANSACTION_CUSTOMER_MISMATCH`, `DELAYED_TRANSACTION_CHANGED`,
 `DELAYED_TRANSACTION_DUPLICATE`, `DELAYED_TRANSACTION_NO_EXISTS`, `DELAYED_LINES_REQUIRED`, `DELAYED_LINE_INVALID`
-(non-positive quantity/rate, no item and no description, unknown or non-sellable item), `DELAYED_CREDIT_INVENTORY_ITEM`,
+(non-positive quantity/rate, no product/service, unknown or non-sellable item), `DELAYED_CREDIT_INVENTORY_ITEM`,
 `DELAYED_CREDIT_EXCEEDS_INVOICE` (invoice total would be negative), `STATEMENT_NOT_FOUND` (404),
 `STATEMENT_DATE_RANGE_INVALID` (start after end, or missing for balance forward/transaction), `CUSTOMER_NOT_FOUND` (404).
 
