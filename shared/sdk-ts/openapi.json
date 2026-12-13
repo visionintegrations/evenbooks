@@ -36313,6 +36313,384 @@
           "Evenbooks - Bank feed"
         ]
       }
+    },
+    "/api/ob/estimates/{id}/progress-invoices": {
+      "post": {
+        "operationId": "obEstimateCreateProgressInvoice",
+        "summary": "Create an invoice for a percentage, per-line amounts or the remainder of an estimate.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateProgressInvoiceDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Estimates"
+        ]
+      }
+    },
+    "/api/ob/estimates/{id}/summary": {
+      "get": {
+        "operationId": "obEstimateSummary",
+        "summary": "Estimate status, invoiced-to-date and remaining per line, linked invoices.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Estimates"
+        ]
+      }
+    },
+    "/api/ob/public/estimates/{token}": {
+      "get": {
+        "operationId": "obPublicEstimateView",
+        "summary": "Customer view of an estimate shared by link.",
+        "parameters": [
+          {
+            "name": "token",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Public estimates"
+        ]
+      }
+    },
+    "/api/ob/invoices/{id}/source-estimate": {
+      "get": {
+        "operationId": "obInvoiceSourceEstimate",
+        "summary": "The estimate an invoice was created from (null if none).",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Estimates"
+        ]
+      }
+    },
+    "/api/ob/estimates/{id}/status": {
+      "put": {
+        "operationId": "obEstimateUpdateStatus",
+        "summary": "Update the estimate status (pending, accepted, rejected, closed).",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateEstimateStatusDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Estimates"
+        ]
+      }
+    },
+    "/api/ob/public/estimates/{token}/decline": {
+      "post": {
+        "operationId": "obPublicEstimateDecline",
+        "summary": "Decline an estimate shared by link.",
+        "parameters": [
+          {
+            "name": "token",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublicDeclineEstimateDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Public estimates"
+        ]
+      }
+    },
+    "/api/ob/public/estimates/{token}/accept": {
+      "post": {
+        "operationId": "obPublicEstimateAccept",
+        "summary": "Accept an estimate shared by link.",
+        "parameters": [
+          {
+            "name": "token",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublicAcceptEstimateDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Public estimates"
+        ]
+      }
+    },
+    "/api/ob/estimates/{id}/acceptance-link": {
+      "post": {
+        "operationId": "obEstimateCreateAcceptanceLink",
+        "summary": "Create (rotate) the public accept/decline link of an estimate.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAcceptanceLinkDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Estimates"
+        ]
+      },
+      "delete": {
+        "operationId": "obEstimateRevokeAcceptanceLink",
+        "summary": "Revoke the public acceptance link of an estimate.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Estimates"
+        ]
+      }
     }
   },
   "info": {
@@ -64978,6 +65356,135 @@
         "required": [
           "date"
         ]
+      },
+      "CreateProgressInvoiceDto": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "percentage",
+              "lines",
+              "remaining"
+            ]
+          },
+          "percentage": {
+            "type": "number",
+            "description": "Percentage of each line (mode=percentage)"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProgressInvoiceLineDto"
+            }
+          },
+          "invoiceDate": {
+            "type": "string"
+          },
+          "dueDate": {
+            "type": "string"
+          },
+          "invoiceNo": {
+            "type": "string",
+            "description": "Invoice number (auto-numbered if omitted)"
+          },
+          "referenceNo": {
+            "type": "string"
+          },
+          "delivered": {
+            "type": "boolean",
+            "description": "Deliver (post) the invoice. Default true."
+          },
+          "invoiceMessage": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode",
+          "invoiceDate",
+          "dueDate"
+        ]
+      },
+      "PublicDeclineEstimateDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Name of the person declining"
+          },
+          "reason": {
+            "type": "string",
+            "description": "Reason for declining"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "ProgressInvoiceLineDto": {
+        "type": "object",
+        "properties": {
+          "estimateEntryIndex": {
+            "type": "number",
+            "description": "Estimate line index (1-based, as in the estimate entries)"
+          },
+          "amount": {
+            "type": "number",
+            "description": "Amount to invoice for this line"
+          }
+        },
+        "required": [
+          "estimateEntryIndex",
+          "amount"
+        ]
+      },
+      "UpdateEstimateStatusDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "accepted",
+              "rejected",
+              "closed",
+              "converted"
+            ],
+            "description": "New status. 'converted' is set automatically and is rejected here."
+          },
+          "acceptedBy": {
+            "type": "string",
+            "description": "Accepted by (when status=accepted)"
+          },
+          "acceptedDate": {
+            "type": "string",
+            "description": "Accepted date (when status=accepted)"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "PublicAcceptEstimateDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Name of the person accepting"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "CreateAcceptanceLinkDto": {
+        "type": "object",
+        "properties": {
+          "expiryDate": {
+            "type": "string",
+            "description": "Link expiry date (end of day). Default: 30 days from today."
+          }
+        }
       }
     }
   }
