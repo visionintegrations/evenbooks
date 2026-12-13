@@ -21,7 +21,24 @@ export type ObPath =
   | '/api/ob/dimensions/settings'
   | '/api/ob/classes'
   | '/api/ob/locations'
-  | '/api/ob/account-detail-types';
+  | '/api/ob/account-detail-types'
+  | '/api/ob/bank-feed/providers'
+  | '/api/ob/bank-feed/accounts'
+  | '/api/ob/bank-feed/imports'
+  | '/api/ob/bank-feed/imports/preview'
+  | '/api/ob/bank-feed/transactions'
+  | '/api/ob/bank-feed/transactions/accept'
+  | '/api/ob/bank-feed/transactions/{id}/matches'
+  | '/api/ob/bank-feed/transactions/{id}/add'
+  | '/api/ob/bank-feed/transactions/{id}/transfer'
+  | '/api/ob/bank-feed/transactions/{id}/match'
+  | '/api/ob/bank-feed/transactions/{id}/undo'
+  | '/api/ob/bank-feed/postings/{id}'
+  | '/api/ob/bank-rules'
+  | '/api/ob/bank-rules/test'
+  | '/api/ob/bank-rules/{id}/settings'
+  | '/api/ob/reconciliations/{id}/adjustments'
+  | '/api/ob/reconciliations/{id}/report';
 
 export type EnginePath = keyof paths | ObPath;
 type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
