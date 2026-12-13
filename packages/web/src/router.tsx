@@ -88,6 +88,24 @@ const invoicesRoute = createRoute({
   path: '/invoices',
   component: lazyRouteComponent(() => import('@/features/invoices/InvoicesPage'), 'InvoicesPage'),
 });
+const expensesRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/expenses',
+  component: lazyRouteComponent(() => import('@/features/expenses/ExpensesPage'), 'ExpensesPage'),
+});
+const billsRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/bills',
+  component: lazyRouteComponent(() => import('@/features/bills/BillsPage'), 'BillsPage'),
+});
+const chartOfAccountsRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/chart-of-accounts',
+  component: lazyRouteComponent(
+    () => import('@/features/accounts/ChartOfAccountsPage'),
+    'ChartOfAccountsPage',
+  ),
+});
 const bankingRoute = createRoute({
   getParentRoute: () => appLayout,
   path: '/banking',
@@ -154,6 +172,41 @@ const receivePaymentRoute = createRoute({
   component: lazyRouteComponent(() => import('@/features/payments/ReceivePaymentPage'), 'ReceivePaymentPage'),
 });
 
+const expenseNewRoute = createRoute({
+  getParentRoute: () => formLayout,
+  path: '/expenses/new',
+  component: lazyRouteComponent(() => import('@/features/expenses/ExpenseFormPage'), 'ExpenseFormPage'),
+});
+const checkNewRoute = createRoute({
+  getParentRoute: () => formLayout,
+  path: '/checks/new',
+  component: lazyRouteComponent(() => import('@/features/expenses/ExpenseFormPage'), 'CheckFormPage'),
+});
+const expenseEditRoute = createRoute({
+  getParentRoute: () => formLayout,
+  path: '/expenses/$id',
+  component: lazyRouteComponent(() => import('@/features/expenses/ExpenseFormPage'), 'ExpenseEditPage'),
+});
+const billNewRoute = createRoute({
+  getParentRoute: () => formLayout,
+  path: '/bills/new',
+  component: lazyRouteComponent(() => import('@/features/bills/BillFormPage'), 'BillFormPage'),
+});
+const billEditRoute = createRoute({
+  getParentRoute: () => formLayout,
+  path: '/bills/$id',
+  component: lazyRouteComponent(() => import('@/features/bills/BillFormPage'), 'BillEditPage'),
+});
+const payBillsRoute = createRoute({
+  getParentRoute: () => formLayout,
+  path: '/pay-bills',
+  validateSearch: (s: Record<string, unknown>): { billId?: string } => {
+    const billId = idSearch(s.billId);
+    return billId ? { billId } : {};
+  },
+  component: lazyRouteComponent(() => import('@/features/bills/PayBillsPage'), 'PayBillsPage'),
+});
+
 const routeTree = rootRoute.addChildren([
   loginRoute,
   appLayout.addChildren([
@@ -162,13 +215,26 @@ const routeTree = rootRoute.addChildren([
     customersRoute,
     customerDetailRoute,
     invoicesRoute,
+    expensesRoute,
+    billsRoute,
+    chartOfAccountsRoute,
     bankingRoute,
     reportsRoute,
     pnlRoute,
     newTypeRoute,
     splatRoute,
   ]),
-  formLayout.addChildren([invoiceNewRoute, invoiceEditRoute, receivePaymentRoute]),
+  formLayout.addChildren([
+    invoiceNewRoute,
+    invoiceEditRoute,
+    receivePaymentRoute,
+    expenseNewRoute,
+    checkNewRoute,
+    expenseEditRoute,
+    billNewRoute,
+    billEditRoute,
+    payBillsRoute,
+  ]),
 ]);
 
 export const router = createRouter({ routeTree, defaultPreload: 'intent' });

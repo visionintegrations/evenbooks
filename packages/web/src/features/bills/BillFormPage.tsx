@@ -1,0 +1,407 @@
+import { useMemo, useState } from 'react';
+import { Link, useNavigate, useParams, useRouter } from '@tanstack/react-router';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { FileText } from 'lucide-react';
+import { Combobox } from '@/components/ui/combobox';
+import { Input, Label, Select, Textarea } from '@/components/ui/input';
+import { FormAlert, Loading, LoadError } from '@/components/ui/query-state';
+import { useToast } from '@/components/ui/toast';
+import { PURCHASE_KEYS, q } from '@/data/queries';
+import { ds } from '@/data/source';
+import type { BillDetail } from '@/data/types';
+import { useIsSampleData } from '@/data/use-sample-data';
+import { ApiError, errorMessage } from '@/lib/api/errors';
+import { todayIso } from '@/lib/dates';
+import { formatMoney } from '@/lib/money';
+import { useShortcutHandler } from '@/lib/shortcuts/provider';
+import { BUILTIN_TERMS, dueDateForTerm } from '@/lib/terms';
+import { CategoryGrid, ItemGrid } from '@/features/expenses/PurchaseGrids';
+import {
+  DateField,
+  DimensionSelect,
+  FieldError,
+  FormTitleBar,
+  PurchaseFooter,
+  usePurchaseRefs,
+} from '@/features/expenses/purchase-form';
+import {
+  categoryRowsFrom,
+  itemRowsFrom,
+  lineProblems,
+  newCategoryRow,
+  newItemRow,
+  purchaseTotals,
+  sharedClass,
+  toCategoryLines,
+  toItemLines,
+  type CategoryRow,
+  type ItemRow,
+} from '@/features/expenses/purchase-lines';
+
+interface Values {
+  vendorId: string;
+  /** Built-in term id: a due-date helper only (the engine's bill has no terms column). */
+  termId: string;
+  billDate: string;
+  dueDate: string;
+  billNo: string;
+  memo: string;
+  locationId: string;
+  headerClassId: string;
+  categories: CategoryRow[];
+  items: ItemRow[];
+}
+
+const NET_30 = BUILTIN_TERMS.find((t) => t.id === 'net_30')!;
+
+const blankBill = (now = new Date()): Values => {
+  const today = todayIso(now);
+  return {
+    vendorId: '',
+    termId: NET_30.id,
+    billDate: today,
+    dueDate: dueDateForTerm(today, NET_30),
+    billNo: '',
+    memo: '',
+    locationId: '',
+    headerClassId: '',
+    categories: [newCategoryRow(), newCategoryRow()],
+    items: [newItemRow(), newItemRow()],
+  };
+};
+
+const fromDetail = (d: BillDetail): Values => ({
+  vendorId: d.vendorId,
+  termId: '',
+  billDate: d.billDate,
+  dueDate: d.dueDate,
+  billNo: d.billNo,
+  memo: d.memo,
+  locationId: d.locationId ?? '',
+  headerClassId: sharedClass([...d.categoryLines, ...d.itemLines]),
+  categories: categoryRowsFrom(d.categoryLines),
+  items: itemRowsFrom(d.itemLines),
+});
+
+/** New bill: `/bills/new` (spec 3.11). */
+export function BillFormPage() {
+  return <BillForm key="new" billId={null} initial={blankBill()} />;
+}
+
+/** Edit a saved bill: `/bills/$id`. */
+export function BillEditPage() {
+  const { id } = useParams({ strict: false }) as { id: string };
+  const bill = useQuery(q.bill(id));
+  if (bill.isError)
+    return <LoadError className="mt-10" error={bill.error} onRetry={() => void bill.refetch()} />;
+  if (!bill.data) return <Loading label="Loading bill…" />;
+  return <BillForm key={id} billId={id} initial={fromDetail(bill.data)} saved={bill.data} />;
+}
+
+function BillForm({
+  billId,
+  initial,
+  saved,
+}: {
+  billId: string | null;
+  initial: Values;
+  saved?: BillDetail;
+}) {
+  const navigate = useNavigate();
+  const router = useRouter();
+  const toast = useToast();
+  const queryClient = useQueryClient();
+  const sample = useIsSampleData();
+  const { accounts, dims, categoryOptions, classColumn } = usePurchaseRefs();
+  const vendors = useQuery(q.vendors());
+  const products = useQuery(q.purchaseProducts());
+  const [v, setV] = useState<Values>(initial);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [serverError, setServerError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const set = (patch: Partial<Values>) => setV((cur) => ({ ...cur, ...patch }));
+
+  const vendor = vendors.data?.find((x) => x.id === v.vendorId);
+  const vendorOptions = useMemo(
+    () =>
+      (vendors.data ?? [])
+        .filter((x) => x.active || x.id === v.vendorId)
+        .map((x) => ({
+          value: x.id,
+          label: x.displayName,
+          sub: x.company !== x.displayName ? x.company : undefined,
+        })),
+    [vendors.data, v.vendorId],
+  );
+  const totals = purchaseTotals(v.categories, v.items);
+  const paid = saved?.paid ?? 0;
+
+  const close = () => {
+    // Back to where the form was opened from; straight to the list when it was opened directly.
+    if (router.history.canGoBack()) router.history.back();
+    else void navigate({ to: '/bills' });
+  };
+
+  const onTerms = (termId: string) => {
+    const term = BUILTIN_TERMS.find((t) => t.id === termId);
+    set({ termId, ...(term ? { dueDate: dueDateForTerm(v.billDate, term) } : {}) });
+  };
+  const onBillDate = (billDate: string) => {
+    const term = BUILTIN_TERMS.find((t) => t.id === v.termId);
+    set({ billDate, ...(term ? { dueDate: dueDateForTerm(billDate, term) } : {}) });
+  };
+
+  const addVendor = async (name: string) => {
+    if (!name.trim()) return;
+    try {
+      const created = await ds().quickAddVendor(name);
+      await queryClient.invalidateQueries({ queryKey: ['vendors'] });
+      set({ vendorId: created.id });
+    } catch (err) {
+      setServerError(errorMessage(err));
+    }
+  };
+
+  const save = async (action: 'new' | 'close') => {
+    setServerError(null);
+    const errs: Record<string, string> = {};
+    if (!v.vendorId) errs.vendorId = 'Choose a vendor';
+    if (!v.billDate) errs.billDate = 'Enter the bill date';
+    if (!v.dueDate) errs.dueDate = 'Enter the due date';
+    else if (v.billDate && v.dueDate < v.billDate) errs.dueDate = 'Due date is before the bill date';
+    // The engine checks bill numbers across all vendors and can't save a blank one twice.
+    if (!v.billNo.trim()) errs.billNo = 'Enter the bill no.';
+    const problems = lineProblems(v.categories, v.items);
+    if (problems.length) errs.lines = problems.map((p) => p.message).join('. ');
+    setErrors(errs);
+    if (Object.keys(errs).length) return;
+    setSaving(true);
+    try {
+      const perTransaction = Boolean(dims.data?.classes.enabled && dims.data.classes.perTransaction);
+      const tags = { headerClassId: v.headerClassId, perTransaction };
+      const r = await ds().saveBill(billId, {
+        vendorId: v.vendorId,
+        billDate: v.billDate,
+        dueDate: v.dueDate,
+        billNo: v.billNo,
+        memo: v.memo,
+        locationId: dims.data?.locations.enabled ? v.locationId || null : null,
+        categoryLines: toCategoryLines(
+          v.categories,
+          tags,
+          (id) => accounts.data?.find((a) => a.id === id)?.name ?? '',
+        ),
+        itemLines: toItemLines(v.items, tags),
+      });
+      await Promise.all(PURCHASE_KEYS.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
+      toast(
+        `Bill ${r.billNo} of ${formatMoney(totals.total, { symbol: true })} saved.${sample ? ' Sample data: nothing was sent to the server.' : ''}`,
+      );
+      if (action === 'close') close();
+      else if (billId) void navigate({ to: '/bills/new' });
+      else setV(blankBill());
+    } catch (err) {
+      if (err instanceof ApiError) setErrors(err.fieldErrors);
+      setServerError(errorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  useShortcutHandler('save-and-new', () => void save('new'), 1);
+  useShortcutHandler('save-and-close', () => void save('close'), 1);
+  useShortcutHandler('new-expense', close, 1); // Ctrl+Alt+X inside a form = cancel
+
+  const loadError = accounts.error ?? dims.error ?? vendors.error ?? products.error;
+  if (loadError)
+    return (
+      <LoadError
+        className="mt-10"
+        error={loadError}
+        onRetry={() => {
+          void accounts.refetch();
+          void dims.refetch();
+          void vendors.refetch();
+          void products.refetch();
+        }}
+      />
+    );
+  if (!accounts.data || !dims.data || !vendors.data || !products.data) return <Loading label="Loading…" />;
+  const d = dims.data;
+
+  return (
+    <form
+      className="flex h-full flex-col bg-bg"
+      aria-label="Bill"
+      noValidate
+      onSubmit={(e) => {
+        e.preventDefault();
+        void save('close');
+      }}
+    >
+      <FormTitleBar
+        icon={FileText}
+        title={saved ? `Bill ${saved.billNo ? `#${saved.billNo}` : ''}`.trim() : 'Bill'}
+        sample={sample}
+        onClose={close}
+      />
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto max-w-[1200px] px-6 py-5">
+          <div className="flex flex-wrap items-start justify-between gap-6">
+            <div className="flex flex-wrap gap-4">
+              <div className="w-72">
+                <Label htmlFor="bill-vendor">Vendor</Label>
+                <Combobox
+                  id="bill-vendor"
+                  ariaLabel="Vendor"
+                  placeholder="Choose a vendor"
+                  options={vendorOptions}
+                  value={v.vendorId}
+                  onChange={(vendorId) => set({ vendorId })}
+                  onAddNew={(text) => void addVendor(text)}
+                  invalid={Boolean(errors.vendorId)}
+                />
+                <FieldError>{errors.vendorId}</FieldError>
+              </div>
+              <div className="w-64">
+                <Label htmlFor="bill-address">Mailing address</Label>
+                <Textarea id="bill-address" rows={3} readOnly value={vendor?.mailingAddress ?? ''} />
+              </div>
+            </div>
+            <div className="text-right">
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted">Balance due</p>
+              <p className="num text-[34px] font-semibold leading-tight tracking-tight" aria-live="polite">
+                {formatMoney(totals.total - paid, { symbol: true })}
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-4 grid grid-cols-2 gap-4 md:grid-cols-5">
+            <div>
+              <Label htmlFor="bill-terms">Terms</Label>
+              <Select id="bill-terms" value={v.termId} onChange={(e) => onTerms(e.target.value)}>
+                <option value="">—</option>
+                {BUILTIN_TERMS.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <div>
+              <Label htmlFor="bill-date">Bill date</Label>
+              <DateField
+                id="bill-date"
+                value={v.billDate}
+                invalid={Boolean(errors.billDate)}
+                onChange={onBillDate}
+              />
+              <FieldError>{errors.billDate}</FieldError>
+            </div>
+            <div>
+              <Label htmlFor="bill-due">Due date</Label>
+              <DateField
+                id="bill-due"
+                value={v.dueDate}
+                invalid={Boolean(errors.dueDate)}
+                onChange={(dueDate) => set({ dueDate })}
+              />
+              <FieldError>{errors.dueDate}</FieldError>
+            </div>
+            <div>
+              <Label htmlFor="bill-no">Bill no.</Label>
+              <Input
+                id="bill-no"
+                value={v.billNo}
+                aria-invalid={Boolean(errors.billNo)}
+                onChange={(e) => set({ billNo: e.target.value })}
+              />
+              <FieldError>{errors.billNo}</FieldError>
+            </div>
+            {d.locations.enabled ? (
+              <DimensionSelect
+                id="bill-location"
+                label={d.locations.label}
+                options={d.locations.options}
+                value={v.locationId}
+                onChange={(locationId) => set({ locationId })}
+              />
+            ) : null}
+            {d.classes.enabled && d.classes.perTransaction ? (
+              <DimensionSelect
+                id="bill-class"
+                label="Class"
+                options={d.classes.options}
+                value={v.headerClassId}
+                onChange={(headerClassId) => set({ headerClassId })}
+              />
+            ) : null}
+          </div>
+
+          <CategoryGrid
+            rows={v.categories}
+            onChange={(categories) => set({ categories })}
+            accounts={categoryOptions}
+            classes={classColumn}
+          />
+          <ItemGrid
+            rows={v.items}
+            onChange={(items) => set({ items })}
+            products={products.data}
+            classes={classColumn}
+          />
+          <FieldError>{errors.lines}</FieldError>
+
+          <div className="mt-6 grid gap-8 pb-8 md:grid-cols-[1fr_340px]">
+            <div>
+              <Label htmlFor="bill-memo">Memo</Label>
+              <Textarea
+                id="bill-memo"
+                rows={3}
+                value={v.memo}
+                onChange={(e) => set({ memo: e.target.value })}
+              />
+            </div>
+            <div className="space-y-2">
+              <FormAlert>{serverError}</FormAlert>
+              <dl className="rounded-md border border-border bg-surface px-4 py-3 text-sm">
+                <div className="flex justify-between py-1.5 font-semibold">
+                  <dt>Total</dt>
+                  <dd className="num">{formatMoney(totals.total, { symbol: true })}</dd>
+                </div>
+                {paid > 0 ? (
+                  <div className="flex justify-between py-1.5">
+                    <dt>Paid</dt>
+                    <dd className="num">{formatMoney(paid, { symbol: true })}</dd>
+                  </div>
+                ) : null}
+              </dl>
+            </div>
+          </div>
+        </div>
+      </div>
+      <PurchaseFooter
+        editing={Boolean(billId)}
+        saving={saving}
+        onCancel={close}
+        onClear={() => {
+          setV(billId ? initial : blankBill());
+          setErrors({});
+          setServerError(null);
+        }}
+        onSaveNew={() => void save('new')}
+        extra={
+          saved && saved.balance > 0 ? (
+            <Link
+              to="/pay-bills"
+              search={{ billId: saved.id }}
+              className="ml-4 text-sm font-medium text-footer-bar-fg underline-offset-2 hover:underline"
+            >
+              Make payment
+            </Link>
+          ) : null
+        }
+      />
+    </form>
+  );
+}

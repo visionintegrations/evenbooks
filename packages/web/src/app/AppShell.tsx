@@ -13,9 +13,9 @@ export function useGlobalShortcuts() {
   useShortcutHandler('open-new-menu', () => setNewMenuOpen(true));
   useShortcutHandler('shortcuts', () => setShortcutsOpen(true));
   useShortcutHandler('new-invoice', () => void navigate({ to: '/invoices/new' }));
-  useShortcutHandler('new-check', () => void navigate({ to: '/new/$type', params: { type: 'check' } }));
+  useShortcutHandler('new-check', () => void navigate({ to: '/checks/new' }));
   useShortcutHandler('new-estimate', () => void navigate({ to: '/new/$type', params: { type: 'estimate' } }));
-  useShortcutHandler('new-expense', () => void navigate({ to: '/new/$type', params: { type: 'expense' } }));
+  useShortcutHandler('new-expense', () => void navigate({ to: '/expenses/new' }));
   useShortcutHandler('receive-payment', () => void navigate({ to: '/receive-payment' }));
   useShortcutHandler('customers', () => void navigate({ to: '/customers' }));
   useShortcutHandler('vendors', () => void navigate({ to: '/$', params: { _splat: 'vendors' } }));

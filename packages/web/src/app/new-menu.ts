@@ -51,10 +51,10 @@ export const NEW_MENU: NewMenuColumn[] = [
   {
     heading: 'Vendors',
     items: [
-      n('Expense', 'expense', true, { compact: true, shortcut: 'new-expense' }),
-      n('Check', 'check', true, { compact: true, shortcut: 'new-check' }),
-      n('Bill', 'bill', true, { compact: true }),
-      n('Pay bills', 'pay-bills', true),
+      n('Expense', 'expense', true, { to: '/expenses/new', compact: true, shortcut: 'new-expense' }),
+      n('Check', 'check', true, { to: '/checks/new', compact: true, shortcut: 'new-check' }),
+      n('Bill', 'bill', true, { to: '/bills/new', compact: true }),
+      n('Pay bills', 'pay-bills', true, { to: '/pay-bills' }),
       n('Purchase order', 'purchase-order', false),
       n('Vendor credit', 'vendor-credit', true),
       n('Credit card credit', 'credit-card-credit', false),
