@@ -54,6 +54,19 @@ import {
   useRecurring,
 } from './recurring';
 
+import { listItems, saveItem, setItemActive } from './items';
+import { getVendor, listAllVendors, listBillPayments, saveVendor, setVendorActive } from './vendors';
+import { getJournal, listJournals, nextJournalNumber, saveJournal } from './journals';
+import {
+  getCompanySettings,
+  getDimensionSettings,
+  getPreferences,
+  saveCompanySettings,
+  saveDimensionSettings,
+  savePreferences,
+  setDefaultTerm,
+} from './settings';
+
 export const engineSource: DataSource = {
   capabilities,
   baseCurrency,
@@ -112,4 +125,23 @@ export const engineSource: DataSource = {
   deleteRecurring,
   useRecurring,
   runRecurring,
+  items: listItems,
+  saveItem,
+  setItemActive,
+  allVendors: listAllVendors,
+  vendor: getVendor,
+  saveVendor,
+  setVendorActive,
+  billPayments: listBillPayments,
+  journals: listJournals,
+  journal: getJournal,
+  saveJournal,
+  nextJournalNumber,
+  companySettings: getCompanySettings,
+  saveCompanySettings,
+  preferences: getPreferences,
+  savePreferences,
+  setDefaultTerm,
+  dimensionSettings: getDimensionSettings,
+  saveDimensionSettings,
 };

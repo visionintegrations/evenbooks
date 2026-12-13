@@ -7,6 +7,8 @@ import type {
   Account,
   AccountTypeInfo,
   BillDetail,
+  BillPaymentSummary,
+  VendorDetail,
   DetailType,
   Dimensions,
   ExpenseDetail,
@@ -26,6 +28,8 @@ let vendors: Vendor[] = structuredClone(VENDORS);
 let accounts: Account[] = structuredClone(ACCOUNTS);
 let expenses: ExpenseDetail[] = [];
 let bills: BillDetail[] = [];
+let billPayments: BillPaymentSummary[] = [];
+const vendorDetails = new Map<string, VendorDetail>();
 let seq = 500;
 
 const ACCOUNT_TYPES: AccountTypeInfo[] = [
@@ -163,11 +167,65 @@ type PurchasesMock = Pick<
   | 'saveBill'
   | 'openBills'
   | 'payBills'
+  | 'allVendors'
+  | 'vendor'
+  | 'saveVendor'
+  | 'setVendorActive'
+  | 'billPayments'
 >;
+
+function vendorDetailFor(v: Vendor): VendorDetail {
+  const saved = vendorDetails.get(v.id);
+  if (saved) return { ...saved, ...v };
+  const [, line1 = '', cityLine = ''] = v.mailingAddress.split('\n');
+  const [city = '', rest = ''] = cityLine.split(', ');
+  const [state = '', postcode = ''] = rest.split(' ');
+  return { ...v, billing: { line1, city, state, postcode } };
+}
 
 export const purchasesMock: PurchasesMock = {
   dimensions: () => latency(NO_DIMS),
-  vendors: () => latency(vendors),
+  vendors: () => latency(vendors.filter((v) => v.active)),
+  allVendors: () => latency([...vendors].sort((a, b) => a.displayName.localeCompare(b.displayName))),
+  vendor: (id) => {
+    const v = vendors.find((x) => x.id === id);
+    return v ? latency(vendorDetailFor(v)) : Promise.reject(new Error('Vendor not found'));
+  },
+  saveVendor: (id, input) => {
+    const vid = id ?? `v${++seq}`;
+    const existing = vendors.find((x) => x.id === vid);
+    const a = input.billing;
+    const cityLine = [a.city, [a.state, a.postcode].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+    const base: Vendor = {
+      id: vid,
+      displayName: input.displayName.trim(),
+      company: input.company || undefined,
+      email: input.email || undefined,
+      phone: input.phone || undefined,
+      mailingAddress: [input.displayName.trim(), a.line1, a.line2, cityLine].filter(Boolean).join('\n'),
+      openBalance: existing?.openBalance ?? input.openingBalance ?? 0,
+      active: existing?.active ?? true,
+      currency: existing?.currency ?? input.currency,
+    };
+    vendors = existing ? vendors.map((x) => (x.id === vid ? base : x)) : [...vendors, base];
+    vendorDetails.set(vid, {
+      ...base,
+      salutation: input.salutation || undefined,
+      firstName: input.firstName || undefined,
+      lastName: input.lastName || undefined,
+      mobile: input.mobile || undefined,
+      website: input.website || undefined,
+      note: input.note || undefined,
+      accountNo: input.accountNo || undefined,
+      billing: { ...input.billing },
+    });
+    return latency({ id: vid });
+  },
+  setVendorActive: (id, active) => {
+    vendors = vendors.map((x) => (x.id === id ? { ...x, active } : x));
+    return latency(undefined);
+  },
+  billPayments: () => latency(billPayments),
   quickAddVendor: (name) => {
     const vendor: Vendor = {
       id: `v${++seq}`,
@@ -283,7 +341,20 @@ export const purchasesMock: PurchasesMock = {
         );
       adjustBalance(input.paymentAccountId, -g.amount);
       adjustBalance('ap', -g.amount);
-      return { vendorId: g.vendorId, paymentId: `bp${++seq}`, amount: g.amount };
+      const paymentId = `bp${++seq}`;
+      billPayments = [
+        {
+          id: paymentId,
+          paymentNo: '',
+          vendorId: g.vendorId,
+          vendorName: contactName(g.vendorId),
+          paymentDate: input.paymentDate,
+          paymentAccountName: accountName(input.paymentAccountId),
+          amount: g.amount,
+        },
+        ...billPayments,
+      ];
+      return { vendorId: g.vendorId, paymentId, amount: g.amount };
     });
     recomputeVendors();
     return latency({ paid, failed: null });

@@ -64,10 +64,10 @@ export const HUBS: NavHub[] = [
     pinned: true,
     links: [
       { label: 'Overview', to: '/sales', planned: true },
-      { label: 'All sales', to: '/sales/all', planned: true },
+      { label: 'All sales', to: '/sales/all' },
       { label: 'Invoices', to: '/invoices' },
       { label: 'Estimates', to: '/estimates' },
-      { label: 'Products & services', to: '/products', planned: true },
+      { label: 'Products & services', to: '/products' },
       { label: 'Deposits', to: '/deposits' },
     ],
   },
@@ -88,7 +88,7 @@ export const HUBS: NavHub[] = [
       { label: 'Bills', to: '/bills' },
       { label: 'Bill payments', to: '/bill-payments', planned: true },
       { label: 'Purchase orders', to: '/purchase-orders', planned: true },
-      { label: 'Vendors', to: '/vendors', planned: true },
+      { label: 'Vendors', to: '/vendors' },
     ],
   },
   {

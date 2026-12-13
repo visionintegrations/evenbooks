@@ -32,6 +32,7 @@ const a = (id: string, name: string, accountType: string, extra: Partial<Account
     'bank',
     'accounts-receivable',
     'other-current-asset',
+    'inventory',
     'fixed-asset',
     'accounts-payable',
     'credit-card',
@@ -52,6 +53,7 @@ export const ACCOUNTS: Account[] = [
     system: true,
   }),
   a('ar', 'Accounts Receivable (A/R)', 'accounts-receivable', { balance: 0, system: true }),
+  a('inv1', 'Inventory Asset', 'inventory', { code: '1200', balance: 0 }),
   a('ap', 'Accounts Payable (A/P)', 'accounts-payable', { balance: 0, system: true }),
   a('cc1', 'Company Card', 'credit-card', { code: '2100', detailType: 'credit_card', balance: 0 }),
   a('custdep', 'Customer Deposits', 'other-current-liability', {

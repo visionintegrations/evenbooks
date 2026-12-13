@@ -32,7 +32,7 @@ const cents = (text: string) => (text.trim() ? (parseMoney(text) ?? NaN) : 0);
 
 /** Pay bills (spec 3.12): payment account, payment date, open bills to tick, total payment amount. */
 export function PayBillsPage() {
-  const search = useSearch({ strict: false }) as { billId?: string };
+  const search = useSearch({ strict: false }) as { billId?: string; vendorId?: string };
   const navigate = useNavigate();
   const router = useRouter();
   const toast = useToast();
@@ -40,10 +40,12 @@ export function PayBillsPage() {
   const sample = useIsSampleData();
   const accounts = useQuery(q.accounts());
   const open = useQuery(q.openBills());
+  const prefs = useQuery(q.preferences());
   const [paymentAccountId, setPaymentAccountId] = useState('');
   const [paymentDate, setPaymentDate] = useState(todayIso());
   const [texts, setTexts] = useState<Record<string, string>>({});
   const [preselect, setPreselect] = useState(search.billId);
+  const [preselectVendor, setPreselectVendor] = useState(search.vendorId);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [serverError, setServerError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -59,11 +61,27 @@ export function PayBillsPage() {
   );
   const payAccount = payAccounts.find((a) => a.id === paymentAccountId);
 
+  // Default payment account: Settings → Expenses (when still active), else the first bank account.
+  const prefsSettled = prefs.isFetched || prefs.isError;
   useEffect(() => {
-    if (!paymentAccountId && payAccounts.length) {
-      setPaymentAccountId((payAccounts.find((a) => a.accountType === 'bank') ?? payAccounts[0]!).id);
+    if (!paymentAccountId && payAccounts.length && prefsSettled) {
+      const preferred = payAccounts.find((a) => a.id === prefs.data?.billPaymentAccountId);
+      setPaymentAccountId(
+        (preferred ?? payAccounts.find((a) => a.accountType === 'bank') ?? payAccounts[0]!).id,
+      );
     }
-  }, [payAccounts, paymentAccountId]);
+  }, [payAccounts, paymentAccountId, prefsSettled, prefs.data]);
+
+  // ?vendorId= (Make payment from the Vendors list): tick every open bill of that vendor.
+  useEffect(() => {
+    if (!preselectVendor || !open.data) return;
+    setTexts(
+      Object.fromEntries(
+        open.data.filter((b) => b.vendorId === preselectVendor).map((b) => [b.id, money(b.balance)]),
+      ),
+    );
+    setPreselectVendor(undefined);
+  }, [open.data, preselectVendor]);
 
   // ?billId= (Make payment from a bill): tick that bill.
   useEffect(() => {

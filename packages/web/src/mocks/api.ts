@@ -26,6 +26,7 @@ import { resetYearEndMock, yearEndMock } from './year-end';
 import { PNL_SECTIONS } from './fixtures/profit-and-loss';
 import { purchasesMock } from './purchases';
 import { makeRecurringMock, resetRecurringMock } from './recurring';
+import { slice3Mock } from './slice3';
 
 const latency = <T>(value: T, ms = 120): Promise<T> =>
   new Promise((resolve) =>
@@ -415,6 +416,7 @@ export const mockSource: DataSource = {
         ? mockSource.saveBill(null, source.input)
         : mockSource.saveExpense(null, source.input),
   ),
+  ...slice3Mock,
 };
 
 function summarizeMockDeposit(d: CustomerDeposit): CustomerDeposit {

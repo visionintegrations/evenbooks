@@ -84,7 +84,7 @@ export const NEW_MENU: NewMenuColumn[] = [
     items: [
       n('Bank deposit', 'bank-deposit', false, { compact: true }),
       n('Transfer', 'transfer', true, { compact: true }),
-      n('Journal entry', 'journal-entry', true, { compact: true }),
+      n('Journal entry', 'journal-entry', true, { to: '/journal-entries/new', compact: true }),
       n('Inventory qty adjustment', 'inventory-adjustment', true),
       n('Pay down credit card', 'pay-down-credit-card', false),
       n('Add product/service', 'product', true),

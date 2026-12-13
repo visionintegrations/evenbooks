@@ -86,6 +86,21 @@ export const q = {
     queryOptions({ queryKey: ['recurring', 'list'], queryFn: () => ds().recurringTemplates() }),
   recurringReminders: () =>
     queryOptions({ queryKey: ['recurring', 'reminders'], queryFn: () => ds().recurringReminders() }),
+  items: () => queryOptions({ queryKey: ['items'], queryFn: () => ds().items() }),
+  allVendors: () => queryOptions({ queryKey: ['vendors', 'all'], queryFn: () => ds().allVendors() }),
+  vendor: (id: string) => queryOptions({ queryKey: ['vendors', 'one', id], queryFn: () => ds().vendor(id) }),
+  billPayments: () => queryOptions({ queryKey: ['bill-payments'], queryFn: () => ds().billPayments() }),
+  journals: () => queryOptions({ queryKey: ['journals', 'list'], queryFn: () => ds().journals() }),
+  journal: (id: string) =>
+    queryOptions({ queryKey: ['journals', 'one', id], queryFn: () => ds().journal(id) }),
+  nextJournalNumber: () =>
+    queryOptions({ queryKey: ['journals', 'next-number'], queryFn: () => ds().nextJournalNumber() }),
+  companySettings: () =>
+    queryOptions({ queryKey: ['settings', 'company'], queryFn: () => ds().companySettings() }),
+  preferences: () =>
+    queryOptions({ queryKey: ['settings', 'preferences'], queryFn: () => ds().preferences() }),
+  dimensionSettings: () =>
+    queryOptions({ queryKey: ['settings', 'dimensions'], queryFn: () => ds().dimensionSettings() }),
   dashboard: () => queryOptions({ queryKey: ['dashboard'], queryFn: mockApi.dashboard }),
   bankAccounts: () => queryOptions({ queryKey: ['bank-accounts'], queryFn: mockApi.bankAccounts }),
   feed: (accountId: string) =>
@@ -109,5 +124,20 @@ export const PURCHASE_KEYS = [
   ['bills'],
   ['accounts'],
   ['vendors'],
+  ['deposit-accounts'],
+  ['bill-payments'],
+] as const;
+
+/** Keys a product/service save invalidates (the pickers on every form read them). */
+export const ITEM_KEYS = [['items'], ['products'], ['purchase-products']] as const;
+
+/** Keys a journal entry save invalidates (it can move any account and A/R or A/P). */
+export const JOURNAL_KEYS = [
+  ['journals'],
+  ['accounts'],
+  ['customers'],
+  ['vendors'],
+  ['invoices'],
+  ['bills'],
   ['deposit-accounts'],
 ] as const;

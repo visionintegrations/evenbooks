@@ -244,6 +244,7 @@ export interface Vendor {
   displayName: string;
   company?: string;
   email?: string;
+  phone?: string;
   /** Multi-line mailing address for the bill form. */
   mailingAddress: string;
   openBalance: Cents;
@@ -568,4 +569,173 @@ export interface RecurringResult {
   txnType: RecurringTxnType;
   txnId: string;
   date: string;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Products and services, vendors, journal entries, transaction lists, settings (M3 slice 3,
+// docs/evenbooks/design/m3-slice3.md)
+// ---------------------------------------------------------------------------------------------------------------
+
+export type ItemType = 'service' | 'non-inventory' | 'inventory';
+
+/** A row of Products and services (and what the item form edits). */
+export interface Item {
+  id: string;
+  name: string;
+  /** '' when none. */
+  sku: string;
+  type: ItemType;
+  active: boolean;
+  sellable: boolean;
+  salesDescription: string;
+  /** Sales price/rate in cents; null when not set. */
+  salesPrice: Cents | null;
+  incomeAccountId: string | null;
+  /** Engine tax rate id; null = not taxable. */
+  salesTaxRateId: string | null;
+  purchasable: boolean;
+  purchaseDescription: string;
+  /** Cost in cents; null when not set. */
+  cost: Cents | null;
+  expenseAccountId: string | null;
+  /** Inventory items only. */
+  inventoryAccountId: string | null;
+  /** Inventory items only (engine quantity on hand). */
+  qtyOnHand: number | null;
+  reorderPoint: number | null;
+}
+
+export type ItemInput = Omit<Item, 'id' | 'active' | 'qtyOnHand'>;
+
+/** Full vendor record for the detail page and the vendor form. */
+export interface VendorDetail extends Vendor {
+  salutation?: string;
+  firstName?: string;
+  lastName?: string;
+  phone?: string;
+  mobile?: string;
+  website?: string;
+  note?: string;
+  /** QBO "Account no." (engine `code`). */
+  accountNo?: string;
+  billing: Address;
+}
+
+export interface VendorInput {
+  salutation: string;
+  firstName: string;
+  lastName: string;
+  company: string;
+  displayName: string;
+  email: string;
+  phone: string;
+  mobile: string;
+  website: string;
+  note: string;
+  accountNo: string;
+  currency: string;
+  billing: Address;
+  /** Create only. */
+  openingBalance: Cents | null;
+  openingBalanceAt: string;
+}
+
+export interface BillPaymentSummary {
+  id: string;
+  paymentNo: string;
+  vendorId: string;
+  vendorName: string;
+  paymentDate: string;
+  paymentAccountName: string;
+  amount: Cents;
+}
+
+export interface JournalLineInput {
+  accountId: string;
+  /** Cents; 0 when the line is a credit. */
+  debit: Cents;
+  /** Cents; 0 when the line is a debit. */
+  credit: Cents;
+  description: string;
+  /** Customer or vendor (QBO "Name"); required on A/R and A/P lines. */
+  contactId: string | null;
+  /** A2 class; null = none. */
+  classId: string | null;
+}
+
+export interface JournalInput {
+  date: string;
+  /** Required: the engine refuses a blank journal no. (design note, engine gaps). */
+  journalNo: string;
+  memo: string;
+  /** A2 location (whole entry). */
+  locationId: string | null;
+  lines: JournalLineInput[];
+}
+
+export interface JournalSummary {
+  id: string;
+  journalNo: string;
+  date: string;
+  memo: string;
+  /** Total debits in cents. */
+  total: Cents;
+}
+
+export interface JournalDetail extends JournalSummary {
+  locationId: string | null;
+  lines: JournalLineInput[];
+}
+
+export interface CompanyAddress {
+  address1: string;
+  address2: string;
+  city: string;
+  stateProvince: string;
+  postalCode: string;
+  phone: string;
+}
+
+/** Settings → Company and the organization fields of Advanced (`/api/organization`). */
+export interface CompanySettings {
+  name: string;
+  industry: string;
+  taxNumber: string;
+  /** ISO country; read-only. */
+  location: string;
+  /** Home currency; read-only. */
+  baseCurrency: string;
+  /** Lower-case month, e.g. `january` (first month of fiscal year). */
+  fiscalYear: string;
+  /** One of the engine's date formats, e.g. `MM/DD/yyyy`. */
+  dateFormat: string;
+  timezone: string;
+  address: CompanyAddress;
+}
+
+export type CompanySettingsInput = Partial<Omit<CompanySettings, 'location' | 'baseCurrency'>>;
+
+/** Engine preferences (`/api/settings`) the settings screens edit. */
+export interface Preferences {
+  accountingBasis: 'accrual' | 'cash';
+  /** Auto-number invoices (QBO "Custom transaction numbers" off). */
+  invoiceAutoNumber: boolean;
+  invoicePrefix: string;
+  invoiceNextNumber: string;
+  /** Default message shown on invoices. */
+  invoiceMessage: string;
+  invoiceTermsAndConditions: string;
+  /** Default payment account for expenses; null = first bank account. */
+  expensePaymentAccountId: string | null;
+  /** Default payment account for Pay bills; null = first bank account. */
+  billPaymentAccountId: string | null;
+}
+
+/** A2 settings as stored (Settings → Advanced → Categories). */
+export interface DimensionSettings {
+  trackClasses: boolean;
+  /** Assign classes: one to each row (false) or one to the entire transaction (true). */
+  classPerTransaction: boolean;
+  trackLocations: boolean;
+  locationLabel: string;
 }

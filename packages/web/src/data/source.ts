@@ -14,6 +14,18 @@ import type {
   AccountInput,
   AccountTypeInfo,
   BillDetail,
+  BillPaymentSummary,
+  CompanySettings,
+  CompanySettingsInput,
+  DimensionSettings,
+  Item,
+  ItemInput,
+  JournalDetail,
+  JournalInput,
+  JournalSummary,
+  Preferences,
+  VendorDetail,
+  VendorInput,
   BillInput,
   BillSummary,
   DetailType,
@@ -132,6 +144,31 @@ export interface DataSource {
   useRecurring(id: string): Promise<RecurringResult>;
   /** "Run now": the next scheduled occurrence, created early; the schedule advances. */
   runRecurring(id: string): Promise<RecurringResult>;
+  // Products and services, vendors, journal entries, lists and settings (design/m3-slice3.md).
+  /** Every item, active and inactive. */
+  items(): Promise<Item[]>;
+  saveItem(id: string | null, input: ItemInput): Promise<{ id: string }>;
+  setItemActive(id: string, active: boolean): Promise<void>;
+  /** Every vendor, active and inactive (`vendors()` is the active ones for pickers). */
+  allVendors(): Promise<Vendor[]>;
+  vendor(id: string): Promise<VendorDetail>;
+  saveVendor(id: string | null, input: VendorInput): Promise<{ id: string }>;
+  setVendorActive(id: string, active: boolean): Promise<void>;
+  billPayments(): Promise<BillPaymentSummary[]>;
+  journals(): Promise<JournalSummary[]>;
+  journal(id: string): Promise<JournalDetail>;
+  saveJournal(id: string | null, input: JournalInput): Promise<{ id: string; journalNo: string }>;
+  /** Suggested Journal no. for a new entry. */
+  nextJournalNumber(): Promise<string>;
+  companySettings(): Promise<CompanySettings>;
+  saveCompanySettings(input: CompanySettingsInput): Promise<void>;
+  preferences(): Promise<Preferences>;
+  savePreferences(patch: Partial<Preferences>): Promise<void>;
+  /** A4 preferred invoice terms; null clears it. */
+  setDefaultTerm(termId: string | null): Promise<void>;
+  /** A2 categories settings; null when A2 is not installed. */
+  dimensionSettings(): Promise<DimensionSettings | null>;
+  saveDimensionSettings(s: DimensionSettings): Promise<void>;
 }
 
 /** True when the screens read sample data (demo session or signed out). */
