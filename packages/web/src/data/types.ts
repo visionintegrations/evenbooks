@@ -509,6 +509,19 @@ export interface ClosingDateInput {
   mode: ClosingDateMode;
   /** New password; omitted keeps the stored one. */
   password?: string;
+/** A saved (custom) report: a catalogue report plus the viewer's customisation (C3). */
+export interface SavedReport {
+  id: string;
+  name: string;
+  reportType: string;
+  options: Record<string, unknown>;
+  createdAt: string | null;
+}
+
+export interface SavedReportInput {
+  name: string;
+  reportType: string;
+  options: Record<string, unknown>;
 }
 
 // ---------------------------------------------------------------------------------------------------------------

@@ -17,20 +17,29 @@ Branch `ws/c3-reports`. Design note: `docs/evenbooks/design/c3-reports.md`. ROAD
   (TB/BS both bases, P&L vs BS earnings change, drill-down = every P&L and BS cell, P&L by Customer/Class/Location
   columns = total = P&L, Sales by Customer / Expenses by Vendor = P&L sections, open invoices = aging, A/R ledger =
   open invoices - credit memos - unapplied payments, A/P likewise, saved-report round trip).
-  **Not yet run live**: expect a fix pass on response shapes (cell key casing, `totals` keys, list envelopes of
-  `/credit-notes`, `/vendor-credits`, `/customers`).
-- Web: `packages/web/src/features/reports/periods.ts` (QBO period presets, tested) and `report-model.ts` (row
-  model, json+table and ob mappers, CSV, row filter; untested).
+  **Run live 2026-12-13: 189/189 checks pass** (every C3 check included) on a fresh org against `evenbooks/server:c3`.
+- Web (all with vitest tests):
+  - `features/reports/catalog.ts`: report keys are the same as the server's `REPORT_TYPES`; QBO names, categories,
+    aliases, supported options, plus "Not available yet" rows.
+  - `data/engine/reports.ts`: `reportPlan` (key + options -> one engine call), json+table / ob / A2 by-dimension
+    mappers, account drills, saved-report CRUD. Reached through `ds().report/savedReports/saveReport/deleteReport`
+    (mock in `mocks/reports.ts`).
+  - `features/reports/viewer-search.ts`: the customisation lives in the URL search params (validated), with
+    defaults and transaction links.
+  - `ReportViewerPage` at `/reports/$key`: period / as-of, basis, rows, Customize (customer/vendor, class, location),
+    collapse, drill links, print, CSV, Save customization. `ReportRoute`: demo sessions keep the sample P&L
+    screen. `ReportsCentrePage`: Standard tab (categories, search, favourites per user+org in local storage) and
+    Custom reports tab (open / delete). TopBar report search uses the catalogue.
 
 ## Left
 
-1. Live verification: `git archive HEAD | docker build -f packages/server/Dockerfile -t evenbooks/server:c3 -`,
-   then `slot.py acquire` / `deploy $S c3 --migrate` / `invariants $S` / restore `dev` / `release`. Fix the C3
-   invariants until they pass (no slot was used yet).
-2. Web (per design note "Web"): `catalog.ts` (report keys = server `REPORT_TYPES`), report centre rewrite
-   (categories, search, favourites, Custom reports tab), generic viewer route `/reports/$key` with options in the
-   search params, Customize panel, drill links, CSV/print, DataSource + engine/mock sources, tests for
-   `report-model.ts`; replace `ProfitAndLossPage`/old `CustomizePanel`; update TopBar report links.
+1. Live check of the web viewer against a stack (Playwright or by hand): confirm the json+table row ids are numeric
+   account ids, so drills appear on the P&L, BS and TB. Also confirm the shapes of the saved-report `options` and
+   `created_at`. Re-run the invariants with `slot.py invariants N --worktree <this worktree>`. Slots 1 and 3 carry
+   other branches' migrations, so deploy without `--migrate` and use a fresh org.
+2. Viewer extras not built yet: Display columns by (customers/vendors/classes as columns from the P&L viewer),
+   compare-period toggles inside the viewer (the comparison reports cover it), number format, header/footer
+   options, Edit (rename) on Custom reports, and a web Playwright spec for reports.
 3. Gaps listed in the design note "Out of scope" plus: document-list ignores Class/Location; transactions report
    caps at 10,000 lines; opening balances are skipped when a contact filter is set.
 

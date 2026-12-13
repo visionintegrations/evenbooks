@@ -3,6 +3,7 @@ import { mockApi } from '@/mocks/api';
 import { ds } from './source';
 import { tieOutApi } from './engine/tieOut';
 import type { LiabilityQuery } from './types';
+import type { ReportParams } from './engine/reports';
 
 /**
  * Query definitions shared by the screens. Customers, invoices and payments read `ds()` (sample fixtures for demo
@@ -134,6 +135,12 @@ export const q = {
       queryFn: () => ds().salesTaxLiability(query),
     }),
   taxPayments: () => queryOptions({ queryKey: ['sales-tax', 'payments'], queryFn: () => ds().taxPayments() }),
+  report: (key: string, title: string, params: ReportParams) =>
+    queryOptions({
+      queryKey: ['reports', 'run', key, params],
+      queryFn: () => ds().report(key, title, params),
+    }),
+  savedReports: () => queryOptions({ queryKey: ['reports', 'saved'], queryFn: () => ds().savedReports() }),
   profitAndLoss: () =>
     queryOptions({ queryKey: ['reports', 'profit-and-loss'], queryFn: mockApi.profitAndLoss }),
   // M3 tie-out: engine-only (no sample data), so these call the engine client directly. Screens enable them

@@ -54,6 +54,7 @@ import {
   updateRecurringSchedule,
   useRecurring,
 } from './recurring';
+import { deleteSavedReport, listSavedReports, runReport, saveReport } from './reports';
 
 import { listItems, saveItem, setItemActive } from './items';
 import { getVendor, listAllVendors, listBillPayments, saveVendor, setVendorActive } from './vendors';
@@ -174,4 +175,8 @@ export const engineSource: DataSource = {
   recordTaxPayment,
   recordTaxAdjustment,
   voidTaxPayment,
+  report: runReport,
+  savedReports: listSavedReports,
+  saveReport,
+  deleteReport: deleteSavedReport,
 };

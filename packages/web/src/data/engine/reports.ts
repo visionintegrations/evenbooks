@@ -1,0 +1,444 @@
+/**
+ * C3 reports for API sessions. `reportPlan` maps a catalogue key + the viewer's options to one engine call (pure,
+ * tested); `runReport` makes the call and maps the answer to the shared row model (`features/reports/report-model`).
+ *
+ * - Upstream statements (`/api/reports/*`) are read with `accept: application/json+table`.
+ * - Evenbooks reports (`/api/ob/reports/*`) return the row model directly, including drill-downs.
+ * - P&L by Class / Location is A2's `profit-loss-by-dimension` (flat rows with depth).
+ */
+import {
+  mapEngineTable,
+  mapObReport,
+  type CellValue,
+  type DrillQuery,
+  type ObRawReport,
+  type ReportRow,
+  type ReportTable,
+  type EngineTableRaw,
+} from '@/features/reports/report-model';
+import { formatMoney } from '@/lib/money';
+import type { SavedReport, SavedReportInput } from '../types';
+import { listAccounts } from './accounts';
+import { request, type EnginePath } from './http';
+
+export interface ReportParams {
+  /** ISO dates; '' or missing = open-ended. */
+  from?: string;
+  to?: string;
+  basis?: 'accrual' | 'cash';
+  rows?: 'active' | 'all' | 'nonzero';
+  classIds?: string[];
+  locationIds?: string[];
+  /** Customer or vendor ids (the report decides which). */
+  contactIds?: string[];
+  /** Transaction detail opened from a drill-down: the engine's own query, used as-is. */
+  drill?: DrillQuery;
+}
+
+type Query = Record<string, string | number | boolean | undefined>;
+
+/** Which money columns of account rows link to the transaction detail, and whether the period start applies. */
+export interface EngineDrill {
+  columns: 'first' | 'last' | 'all';
+  periodStart: boolean;
+}
+
+export type ReportPlan =
+  | { kind: 'engine'; path: EnginePath; query: Query; drill?: EngineDrill }
+  | { kind: 'ob'; path: EnginePath; query: Query }
+  | { kind: 'dimension'; query: Query }
+  | { kind: 'accounts' };
+
+const list = (ids?: string[]) => (ids?.length ? ids.join(',') : undefined);
+const date = (d?: string) => (d ? d : undefined);
+
+function common(p: ReportParams): Query {
+  return {
+    fromDate: date(p.from),
+    toDate: date(p.to),
+    basis: p.basis ?? 'accrual',
+    classIds: list(p.classIds),
+    locationIds: list(p.locationIds),
+  };
+}
+
+function engineRows(p: ReportParams): Query {
+  return {
+    noneZero: p.rows === 'nonzero' ? true : undefined,
+    onlyActive: p.rows === 'active' ? true : undefined,
+  };
+}
+
+const ob = (path: string, query: Query): ReportPlan => ({
+  kind: 'ob',
+  path: `/api/ob/reports/${path}` as EnginePath,
+  query,
+});
+
+/** The engine call behind a report; null when the key is not runnable. */
+export function reportPlan(key: string, p: ReportParams): ReportPlan | null {
+  const base = common(p);
+  const pnl = { ...base, ...engineRows(p) };
+  const pnlDrill: EngineDrill = { columns: 'first', periodStart: true };
+  const bsDrill: EngineDrill = { columns: 'first', periodStart: false };
+  const asOf = { asDate: date(p.to) };
+  const contacts = list(p.contactIds);
+  const engine = (path: string, query: Query, drill?: EngineDrill): ReportPlan => ({
+    kind: 'engine',
+    path: `/api/reports/${path}` as EnginePath,
+    query,
+    ...(drill ? { drill } : {}),
+  });
+  const prevYear = { previousYear: true, previousYearAmountChange: true, previousYearPercentageChange: true };
+  const txn = (q: Query) => ob('transactions', { ...base, contactIds: contacts, ...q });
+  const open = (type: 'invoice' | 'bill', groupBy: 'contact' | 'aging', extra: Query = {}) =>
+    ob('open-documents', {
+      type,
+      groupBy,
+      asDate: date(p.to),
+      contactIds: contacts,
+      classIds: base.classIds,
+      locationIds: base.locationIds,
+      ...extra,
+    });
+
+  switch (key) {
+    case 'profit-and-loss':
+      return engine('profit-loss-sheet', pnl, pnlDrill);
+    case 'profit-and-loss-comparison':
+      return engine('profit-loss-sheet', { ...pnl, ...prevYear }, pnlDrill);
+    case 'profit-and-loss-by-month':
+      return engine(
+        'profit-loss-sheet',
+        { ...pnl, displayColumnsType: 'date_periods', displayColumnsBy: 'month' },
+        { columns: 'last', periodStart: true },
+      );
+    case 'quarterly-profit-and-loss':
+      return engine(
+        'profit-loss-sheet',
+        { ...pnl, displayColumnsType: 'date_periods', displayColumnsBy: 'quarter' },
+        { columns: 'last', periodStart: true },
+      );
+    case 'profit-and-loss-percent-of-income':
+      return engine('profit-loss-sheet', { ...pnl, percentageIncome: true }, pnlDrill);
+    case 'profit-and-loss-by-class':
+    case 'profit-and-loss-by-location':
+      return {
+        kind: 'dimension',
+        query: {
+          dimension: key.endsWith('class') ? 'class' : 'location',
+          fromDate: base.fromDate,
+          toDate: base.toDate,
+          basis: base.basis,
+        },
+      };
+    case 'profit-and-loss-by-customer':
+      return ob('profit-loss-by-contact', { ...base, contactKind: 'customer' });
+    case 'profit-and-loss-detail':
+      return txn({ accountScope: 'pnl', groupBy: 'account' });
+    case 'balance-sheet':
+      return engine('balance-sheet', pnl, bsDrill);
+    case 'balance-sheet-comparison':
+      return engine('balance-sheet', { ...pnl, ...prevYear }, bsDrill);
+    case 'balance-sheet-detail':
+      return txn({ accountScope: 'balance_sheet', groupBy: 'account', openingBalance: true });
+    case 'statement-of-cash-flows':
+      return engine('cashflow-statement', { fromDate: base.fromDate, toDate: base.toDate, ...engineRows(p) });
+    case 'trial-balance':
+      return engine('trial-balance-sheet', pnl, { columns: 'all', periodStart: false });
+    case 'general-ledger':
+      return engine('general-ledger', base);
+    case 'journal':
+      return engine('journal', { fromDate: base.fromDate, toDate: base.toDate });
+
+    case 'ar-aging-summary':
+      return engine('receivable-aging-summary', { ...asOf, customersIds: contacts });
+    case 'ap-aging-summary':
+      return engine('payable-aging-summary', { ...asOf, vendorsIds: contacts });
+    case 'customer-balance-summary':
+      return engine('customer-balance-summary', { ...asOf, customersIds: contacts });
+    case 'vendor-balance-summary':
+      return engine('vendor-balance-summary', { ...asOf, vendorsIds: contacts });
+    case 'ar-aging-detail':
+      return open('invoice', 'aging');
+    case 'collections':
+      return open('invoice', 'contact', { overdueOnly: true });
+    case 'open-invoices':
+    case 'customer-balance-detail':
+      return open('invoice', 'contact');
+    case 'ap-aging-detail':
+      return open('bill', 'aging');
+    case 'unpaid-bills':
+    case 'vendor-balance-detail':
+      return open('bill', 'contact');
+    case 'invoice-list':
+      return ob('document-list', {
+        type: 'invoice',
+        fromDate: base.fromDate,
+        toDate: base.toDate,
+        contactIds: contacts,
+      });
+    case 'bill-payment-list':
+      return ob('document-list', {
+        type: 'bill_payment',
+        fromDate: base.fromDate,
+        toDate: base.toDate,
+        contactIds: contacts,
+      });
+
+    case 'sales-by-customer-summary':
+      return ob('contact-summary', { ...base, kind: 'sales_by_customer' });
+    case 'income-by-customer-summary':
+      return ob('contact-summary', { ...base, kind: 'income_by_customer' });
+    case 'expenses-by-vendor-summary':
+      return ob('contact-summary', { ...base, kind: 'expenses_by_vendor' });
+    case 'sales-by-customer-detail':
+      return txn({ accountTypes: 'income,other-income', contactKind: 'customer', groupBy: 'contact' });
+    case 'transaction-list-by-customer':
+      return txn({ contactKind: 'customer', groupBy: 'contact', layout: 'transactions' });
+    case 'transaction-list-by-vendor':
+      return txn({ contactKind: 'vendor', groupBy: 'contact', layout: 'transactions' });
+    case 'sales-by-product-summary':
+      return engine('sales-by-items', { fromDate: base.fromDate, toDate: base.toDate });
+    case 'purchases-by-product-detail':
+      return engine('purchases-by-items', { fromDate: base.fromDate, toDate: base.toDate });
+    case 'inventory-valuation-summary':
+      return engine('inventory-valuation', asOf);
+    case 'inventory-valuation-detail':
+      return engine('inventory-item-details', { fromDate: base.fromDate, toDate: base.toDate });
+
+    case 'transaction-detail-by-account':
+      return p.drill ? ob('transactions', drillQuery(p.drill)) : txn({ groupBy: 'account' });
+    case 'transaction-list-by-date':
+      return txn({ groupBy: 'none', layout: 'transactions' });
+    case 'account-list':
+      return { kind: 'accounts' };
+    default:
+      return null;
+  }
+}
+
+/** A drill query as engine query params (arrays comma-joined, as the DTOs accept). */
+export function drillQuery(d: DrillQuery): Query {
+  return Object.fromEntries(Object.entries(d).map(([k, v]) => [k, Array.isArray(v) ? v.join(',') : v]));
+}
+
+/** Account drill for engine statements: the same period, basis and Class/Location filter as the report. */
+export function accountDrillFor(
+  plan: Extract<ReportPlan, { kind: 'engine' }>,
+): ((accountId: string, moneyKeys: string[]) => Record<string, DrillQuery>) | undefined {
+  if (!plan.drill) return undefined;
+  const { columns, periodStart } = plan.drill;
+  const q = plan.query;
+  return (accountId, moneyKeys) => {
+    const drill: DrillQuery = { accountIds: [accountId] };
+    if (periodStart && q.fromDate) drill.fromDate = String(q.fromDate);
+    if (q.toDate) drill.toDate = String(q.toDate);
+    if (q.basis) drill.basis = String(q.basis);
+    if (q.classIds) drill.classIds = String(q.classIds).split(',');
+    if (q.locationIds) drill.locationIds = String(q.locationIds).split(',');
+    const keys =
+      columns === 'all' ? moneyKeys : columns === 'last' ? moneyKeys.slice(-1) : moneyKeys.slice(0, 1);
+    return Object.fromEntries(keys.map((k) => [k, drill]));
+  };
+}
+
+interface DimensionRaw {
+  title: string;
+  categoryId: number;
+  columns: { key: string; label: string; optionId?: number | null }[];
+  rows: {
+    id: string | number;
+    name: string;
+    nodeType?: string;
+    depth: number;
+    values: Record<string, number>;
+  }[];
+  query?: { fromDate?: string; toDate?: string; basis?: string };
+}
+
+/**
+ * Maps A2's P&L by Class / Location. The answer is camelised, so column keys (values keys) are camelised the same
+ * way. Rows arrive flat with a depth: a row followed by deeper rows is a section (its values become a "Total" row
+ * after its children), an account row is data, anything else (Gross Profit, Net Income) is a total.
+ */
+export function mapDimensionReport(raw: DimensionRaw): ReportTable {
+  const camel = (k: string) => k.replace(/_([a-z0-9])/g, (_, c: string) => c.toUpperCase());
+  const cols = raw.columns.map((c) => ({ ...c, key: camel(c.key) }));
+  const q = raw.query ?? {};
+  const drillFor = (accountId: string): Record<string, DrillQuery> =>
+    Object.fromEntries(
+      cols.map((c) => {
+        const d: DrillQuery = { accountIds: [accountId] };
+        if (q.fromDate) d.fromDate = q.fromDate;
+        if (q.toDate) d.toDate = q.toDate;
+        if (q.basis) d.basis = q.basis;
+        if (c.optionId) d.trackingOptionIds = [c.optionId];
+        else if (c.key !== 'total') d.trackingUnassignedCategoryIds = [raw.categoryId];
+        return [c.key, d];
+      }),
+    );
+  const cellsOf = (r: DimensionRaw['rows'][number], name: string) => {
+    const cells: Record<string, CellValue> = { name };
+    cols.forEach((c) => (cells[c.key] = r.values[c.key] ?? 0));
+    return cells;
+  };
+  let i = 0;
+  const build = (depth: number): ReportRow[] => {
+    const out: ReportRow[] = [];
+    while (i < raw.rows.length && (raw.rows[i]?.depth ?? 0) >= depth) {
+      const r = raw.rows[i];
+      if (!r) break;
+      i += 1;
+      const hasChildren = (raw.rows[i]?.depth ?? -1) > r.depth;
+      const isAccount = (r.nodeType ?? '').toUpperCase() === 'ACCOUNT';
+      if (hasChildren) {
+        const children = build(r.depth + 1);
+        out.push({
+          id: `${r.nodeType ?? ''}:${r.id}`,
+          kind: 'section',
+          cells: { name: r.name },
+          ...(isAccount ? { drill: drillFor(String(r.id)) } : {}),
+          children: [
+            ...children,
+            { id: `${r.nodeType ?? ''}:${r.id}:total`, kind: 'total', cells: cellsOf(r, `Total ${r.name}`) },
+          ],
+        });
+      } else {
+        out.push({
+          id: `${r.nodeType ?? ''}:${r.id}`,
+          kind: isAccount ? 'data' : 'total',
+          cells: cellsOf(r, r.name),
+          ...(isAccount ? { drill: drillFor(String(r.id)) } : {}),
+        });
+      }
+    }
+    return out;
+  };
+  return {
+    title: raw.title,
+    columns: [
+      { key: 'name', label: '', type: 'text' },
+      ...cols.map((c) => ({ key: c.key, label: c.label, type: 'money' as const })),
+    ],
+    rows: build(0),
+  };
+}
+
+const ACCEPT_TABLE = { accept: 'application/json+table' };
+
+/** Runs a report for an API session. */
+export async function runReport(key: string, title: string, p: ReportParams): Promise<ReportTable> {
+  const plan = reportPlan(key, p);
+  if (!plan) throw new Error(`Report "${title}" is not available yet.`);
+  switch (plan.kind) {
+    case 'engine': {
+      const raw = await request<EngineTableRaw>('GET', plan.path, {
+        query: plan.query,
+        headers: ACCEPT_TABLE,
+      });
+      const drill = accountDrillFor(plan);
+      const table = mapEngineTable(raw, title);
+      if (!drill) return table;
+      const moneyKeys = table.columns.filter((c) => c.type === 'money').map((c) => c.key);
+      return mapEngineTable(raw, title, { accountDrill: (id) => drill(id, moneyKeys) });
+    }
+    case 'ob': {
+      const raw = await request<ObRawReport>('GET', plan.path, { query: plan.query });
+      return { ...mapObReport(raw), title };
+    }
+    case 'dimension': {
+      const raw = await request<DimensionRaw | { data: DimensionRaw }>(
+        'GET',
+        '/api/ob/reports/profit-loss-by-dimension',
+        { query: plan.query },
+      );
+      const body = 'data' in raw ? raw.data : raw;
+      return mapDimensionReport(body);
+    }
+    case 'accounts': {
+      const accounts = await listAccounts();
+      return {
+        title,
+        columns: [
+          { key: 'name', label: 'Account', type: 'text' },
+          { key: 'type', label: 'Type', type: 'text' },
+          { key: 'detail', label: 'Detail type', type: 'text' },
+          { key: 'description', label: 'Description', type: 'text' },
+          { key: 'balance', label: 'Balance', type: 'text' },
+        ],
+        rows: accounts
+          .filter((a) => p.rows === 'all' || a.active)
+          .map((a) => ({
+            id: a.id,
+            kind: 'data' as const,
+            cells: {
+              name: a.code ? `${a.code} ${a.name}` : a.name,
+              type: a.accountType,
+              detail: a.detailType ?? '',
+              description: a.description,
+              balance: a.balanceSheet && a.balance !== null ? formatMoney(a.balance) : '',
+            },
+          })),
+      };
+    }
+  }
+}
+
+interface SavedReportRaw {
+  id: number;
+  name: string;
+  reportType: string;
+  options?: Record<string, unknown> | string | null;
+  createdBy?: number | null;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+}
+
+const mapSaved = (r: SavedReportRaw): SavedReport => {
+  let options: Record<string, unknown> = {};
+  if (typeof r.options === 'string') {
+    try {
+      options = JSON.parse(r.options) as Record<string, unknown>;
+    } catch {
+      options = {};
+    }
+  } else if (r.options) options = r.options;
+  return {
+    id: String(r.id),
+    name: r.name,
+    reportType: r.reportType,
+    options,
+    createdAt: r.createdAt ?? null,
+  };
+};
+
+const unwrapList = (raw: unknown): SavedReportRaw[] => {
+  if (Array.isArray(raw)) return raw as SavedReportRaw[];
+  const o = raw as Record<string, unknown>;
+  for (const k of ['data', 'savedReports', 'reports'])
+    if (Array.isArray(o?.[k])) return o[k] as SavedReportRaw[];
+  return [];
+};
+
+const unwrapOne = (raw: unknown): SavedReportRaw => {
+  const o = raw as Record<string, unknown>;
+  return (o && typeof o === 'object' && 'data' in o ? o.data : o) as SavedReportRaw;
+};
+
+export async function listSavedReports(): Promise<SavedReport[]> {
+  return unwrapList(await request<unknown>('GET', '/api/ob/saved-reports')).map(mapSaved);
+}
+
+export async function saveReport(id: string | null, input: SavedReportInput): Promise<{ id: string }> {
+  const body = { name: input.name, reportType: input.reportType, options: input.options };
+  const raw = id
+    ? await request<unknown>('PUT', '/api/ob/saved-reports/{id}', { path: { id }, body })
+    : await request<unknown>('POST', '/api/ob/saved-reports', { body });
+  const saved = unwrapOne(raw);
+  return { id: String(saved?.id ?? id ?? '') };
+}
+
+export async function deleteSavedReport(id: string): Promise<void> {
+  await request<unknown>('DELETE', '/api/ob/saved-reports/{id}', { path: { id } });
+}

@@ -1,0 +1,64 @@
+import { describe, expect, it } from 'vitest';
+import { reportDef } from './catalog';
+import { parseReportSearch, resolveDates, toReportParams, transactionHref } from './viewer-search';
+
+const pnl = reportDef('profit-and-loss')!;
+const aging = reportDef('ar-aging-summary')!;
+const TODAY = '2026-05-20';
+
+describe('parseReportSearch', () => {
+  it('keeps valid params and drops junk', () => {
+    expect(
+      parseReportSearch({
+        period: 'last_month',
+        from: '2026-01-01',
+        to: 'nope',
+        basis: 'cash',
+        rows: 'weird',
+        classIds: '3,x,4',
+        locationIds: [7],
+        drill: { accountIds: [12, 'a'], fromDate: '2026-01-01', 'bad key': 1, nested: { x: 1 } },
+        saved: 'sr1',
+      }),
+    ).toEqual({
+      period: 'last_month',
+      from: '2026-01-01',
+      basis: 'cash',
+      classIds: ['3', '4'],
+      locationIds: ['7'],
+      drill: { accountIds: ['12', 'a'], fromDate: '2026-01-01' },
+      saved: 'sr1',
+    });
+  });
+});
+
+describe('resolveDates and toReportParams', () => {
+  it('defaults period reports to this year-to-date and as-of reports to today', () => {
+    expect(resolveDates(pnl, {}, TODAY)).toEqual({ from: '2026-01-01', to: '2026-05-20' });
+    expect(resolveDates(aging, {}, TODAY)).toEqual({ from: '', to: '2026-05-20' });
+  });
+
+  it('uses custom dates and drops filters the report does not support', () => {
+    expect(
+      toReportParams(
+        pnl,
+        { from: '2026-02-01', to: '2026-02-28', classIds: ['3'], contactIds: ['9'] },
+        TODAY,
+      ),
+    ).toEqual({ from: '2026-02-01', to: '2026-02-28', basis: 'accrual', rows: 'active', classIds: ['3'] });
+    expect(toReportParams(aging, { period: 'last_month', contactIds: ['9'], basis: 'cash' }, TODAY)).toEqual({
+      from: '',
+      to: '2026-04-30',
+      rows: 'active',
+      contactIds: ['9'],
+    });
+  });
+});
+
+describe('transactionHref', () => {
+  it('opens screens the web has and nothing else', () => {
+    expect(transactionHref({ referenceType: 'SaleInvoice', referenceId: '5' })).toBe('/invoices/5');
+    expect(transactionHref({ referenceType: 'Bill', referenceId: '6' })).toBe('/bills/6');
+    expect(transactionHref({ referenceType: 'ManualJournal', referenceId: '1' })).toBeNull();
+  });
+});

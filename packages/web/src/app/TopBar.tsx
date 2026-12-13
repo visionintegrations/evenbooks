@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
+import { REPORTS, searchReports } from '@/features/reports/catalog';
 import {
   Bell,
   Building2,
@@ -96,12 +97,6 @@ interface SearchResult {
   to: string;
 }
 
-const REPORT_RESULTS: SearchResult[] = [
-  { group: 'Reports', label: 'Profit and Loss', to: '/reports/profit-and-loss' },
-  { group: 'Reports', label: 'Balance Sheet', to: '/reports' },
-  { group: 'Reports', label: 'Accounts receivable aging summary', sub: 'A/R aging', to: '/reports' },
-];
-
 function GlobalSearch() {
   const [text, setText] = useState('');
   const [open, setOpen] = useState(false);
@@ -127,9 +122,17 @@ function GlobalSearch() {
       .filter((l) => l.label.toLowerCase().includes(s))
       .slice(0, 5)
       .map<SearchResult>((l) => ({ group: 'Pages', label: l.label, sub: l.hub, to: l.to }));
-    const reports = REPORT_RESULTS.filter(
-      (r) => r.label.toLowerCase().includes(s) || r.sub?.toLowerCase().includes(s),
-    );
+    const reports = searchReports(
+      s,
+      REPORTS.filter((r) => r.available),
+    )
+      .slice(0, 5)
+      .map<SearchResult>((r) => ({
+        group: 'Reports',
+        label: r.name,
+        sub: r.category,
+        to: `/reports/${r.key}`,
+      }));
     return [...contacts, ...pages, ...reports];
   }, [text, customers]);
 

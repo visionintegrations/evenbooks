@@ -74,7 +74,15 @@ export type ObPath =
   | '/api/ob/sales-tax/liability'
   | '/api/ob/sales-tax/payments'
   | '/api/ob/sales-tax/payments/{id}/void'
-  | '/api/ob/sales-tax/adjustments';
+  | '/api/ob/sales-tax/adjustments'
+  | '/api/ob/reports/transactions'
+  | '/api/ob/reports/profit-loss-by-contact'
+  | '/api/ob/reports/contact-summary'
+  | '/api/ob/reports/open-documents'
+  | '/api/ob/reports/document-list'
+  | '/api/ob/reports/profit-loss-by-dimension'
+  | '/api/ob/saved-reports'
+  | '/api/ob/saved-reports/{id}';
 
 export type EnginePath = keyof paths | ObPath;
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
@@ -83,11 +91,17 @@ interface RequestOpts {
   path?: Record<string, string | number>;
   query?: Record<string, string | number | boolean | undefined>;
   body?: unknown;
+  headers?: Record<string, string>;
 }
 
 type UntypedCall = (
   url: string,
-  init: { params?: { path?: unknown; query?: unknown }; body?: unknown; parseAs?: 'blob' },
+  init: {
+    params?: { path?: unknown; query?: unknown };
+    body?: unknown;
+    headers?: Record<string, string>;
+    parseAs?: 'blob';
+  },
 ) => Promise<{ data?: unknown; error?: unknown; response: Response }>;
 
 /** Calls the engine and returns the camelised JSON body; throws `ApiError` on a non-2xx response. */
@@ -99,6 +113,7 @@ export async function request<T>(method: Method, url: EnginePath, opts: RequestO
   const { data, error, response } = await call(url, {
     params: { path: opts.path, query },
     ...(opts.body !== undefined ? { body: opts.body } : {}),
+    ...(opts.headers ? { headers: opts.headers } : {}),
   });
   if (!response.ok) throw parseApiError(response.status, error);
   return camelize<T>(data);

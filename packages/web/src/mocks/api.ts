@@ -28,6 +28,7 @@ import { purchasesMock } from './purchases';
 import { makeRecurringMock, resetRecurringMock } from './recurring';
 import { slice3Mock } from './slice3';
 import { resetSalesTaxMock, salesTaxMock } from './sales-tax';
+import { reportsMock, resetReportsMock } from './reports';
 
 const latency = <T>(value: T, ms = 120): Promise<T> =>
   new Promise((resolve) =>
@@ -421,6 +422,7 @@ export const mockSource: DataSource = {
   ),
   ...slice3Mock,
   ...salesTaxMock,
+  ...reportsMock,
 };
 
 function summarizeMockDeposit(d: CustomerDeposit): CustomerDeposit {
@@ -500,4 +502,5 @@ export function resetMockState(): void {
   deposits = [];
   seq = 100;
   resetRecurringMock();
+  resetReportsMock();
 }
