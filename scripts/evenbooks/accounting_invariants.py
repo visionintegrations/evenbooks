@@ -1096,6 +1096,175 @@ a1_check_audit_log(a1_inv2_id)
 a1_check_cash_basis_payment_void()
 # --- end A1 ---
 
+
+# --- B3 --- delayed charges/credits and customer statements (docs/evenbooks/design/b3-delayed-charges-statements.md)
+def b3_customer_balance(customer_id, as_of):
+    rep = call("GET", f"/reports/customer-balance-summary?asDate={as_of}&customersIds[]={customer_id}", auth=auth)
+    rows = (rep.get("data") or {}).get("customers") or []
+    row = next((r for r in rows if r.get("id") == customer_id), None)
+    return float(row["total"]["amount"]) if row else 0.0
+
+
+def b3_aging(customer_id, as_of):
+    rep = call("GET", f"/reports/receivable-aging-summary?asDate={as_of}&customersIds[]={customer_id}", auth=auth)
+    return float(rep["data"]["total"]["total"]["amount"])
+
+
+def b3_tb_ok(label):
+    t = call("GET", "/reports/trial-balance-sheet" + q, auth=auth)["data"]["total"]
+    check(f"B3 trial balance balances ({label})", near(t["debit"], t["credit"]),
+          f"debit={t['debit']} credit={t['credit']}")
+
+
+def b3_delayed(kind, customer_id, lines):
+    return a5_unwrap(call("POST", "/ob/delayed-transactions", {"type": kind, "customerId": customer_id,
+                                                               "transactionDate": d, "lines": lines}, auth))
+
+
+def b3_statement(customer_id, stype, start=None):
+    qs = f"statementType={stype}&statementDate={d}&endDate={d}" + (f"&startDate={start}" if start else "")
+    return call("GET", f"/ob/customers/{customer_id}/statement?{qs}", auth=auth)
+
+
+def b3_checks():
+    cb = call("POST", "/customers", {"customerType": "business", "displayName": "Lakeside Event Rentals",
+                                     "currencyCode": "USD"}, auth)
+    c3 = cb.get("id") or cb.get("data", {}).get("id")
+    uf_id = a4_get(a5_unwrap(call("GET", "/ob/undeposited-funds", auth=auth)), "id")
+
+    # Delayed charge/credit post nothing
+    bal0 = b3_customer_balance(c3, d)
+    tb0 = call("GET", "/reports/trial-balance-sheet" + q, auth=auth)["data"]["total"]
+    ch = b3_delayed("charge", c3, [{"itemId": item_id, "quantity": 2, "rate": 50},
+                                   {"description": "Fuel surcharge", "quantity": 1, "rate": 12.5}])
+    cr = b3_delayed("credit", c3, [{"itemId": item_id, "quantity": 1, "rate": 30}])
+    tb1 = call("GET", "/reports/trial-balance-sheet" + q, auth=auth)["data"]["total"]
+    check("B3 delayed charge/credit totals", near(float(a4_get(ch, "total")), 112.5)
+          and near(float(a4_get(cr, "total")), 30.0) and a4_get(ch, "status") == "open",
+          f"{a4_get(ch, 'total')} {a4_get(cr, 'total')}")
+    check("B3 delayed charge/credit post nothing (TB + customer balance unchanged)",
+          near(tb1["debit"], tb0["debit"]) and near(b3_customer_balance(c3, d), bal0),
+          f"tb {tb0['debit']} -> {tb1['debit']}")
+    a4_expect_error("B3 delayed credit rejects zero quantity", "DELAYED_LINE_INVALID", "POST",
+                    "/ob/delayed-transactions", {"type": "credit", "customerId": c3, "transactionDate": d,
+                                                 "lines": [{"itemId": item_id, "quantity": 0, "rate": 5}]})
+
+    # Pull both onto an invoice: 200 + 112.50 - 30 = 282.50
+    inv = a5_unwrap(call("POST", "/ob/sale-invoices", {
+        "customerId": c3, "invoiceDate": d, "dueDate": d, "delivered": True, "invoiceNo": "B3-INV-1",
+        "entries": [{"index": 1, "itemId": item_id, "rate": 200, "quantity": 1}],
+        "delayedTransactionIds": [a4_get(ch, "id"), a4_get(cr, "id")]}, auth))
+    inv_id = a4_get(inv, "id")
+    invoice = call("GET", f"/sale-invoices/{inv_id}", auth=auth)
+    check("B3 invoice total = own lines + charges - credits", near(float(a4_get(invoice, "total")), 282.5),
+          str(a4_get(invoice, "total")))
+    check("B3 customer A/R up by the invoice total", near(b3_customer_balance(c3, d) - bal0, 282.5))
+    chk = a5_unwrap(call("GET", f"/ob/delayed-transactions/{a4_get(ch, 'id')}", auth=auth))
+    crk = a5_unwrap(call("GET", f"/ob/delayed-transactions/{a4_get(cr, 'id')}", auth=auth))
+    check("B3 pulled delayed docs are closed and linked",
+          a4_get(chk, "status") == "closed" and a4_get(chk, "invoice_id") == inv_id
+          and a4_get(crk, "status") == "closed" and a4_get(crk, "invoice_id") == inv_id)
+    b3_tb_ok("after invoice with delayed lines")
+    a4_expect_error("B3 closed delayed charge cannot be pulled again", "DELAYED_TRANSACTION_NOT_OPEN", "POST",
+                    "/ob/sale-invoices", {"customerId": c3, "invoiceDate": d, "delivered": True,
+                                          "entries": [{"index": 1, "itemId": item_id, "rate": 1, "quantity": 1}],
+                                          "delayedTransactionIds": [a4_get(ch, "id")]})
+    a4_expect_error("B3 closed delayed charge cannot be edited", "DELAYED_TRANSACTION_CLOSED", "PUT",
+                    f"/ob/delayed-transactions/{a4_get(ch, 'id')}",
+                    {"type": "charge", "customerId": c3, "transactionDate": d,
+                     "lines": [{"itemId": item_id, "quantity": 1, "rate": 1}]})
+    big = b3_delayed("credit", c3, [{"itemId": item_id, "quantity": 1, "rate": 500}])
+    a4_expect_error("B3 credits cannot exceed the invoice", "DELAYED_CREDIT_EXCEEDS_INVOICE", "POST",
+                    "/ob/sale-invoices", {"customerId": c3, "invoiceDate": d, "delivered": True,
+                                          "entries": [{"index": 1, "itemId": item_id, "rate": 100, "quantity": 1}],
+                                          "delayedTransactionIds": [a4_get(big, "id")]})
+    check("B3 failed invoice leaves the credit open",
+          a4_get(a5_unwrap(call("GET", f"/ob/delayed-transactions/{a4_get(big, 'id')}", auth=auth)), "status") == "open")
+    call("DELETE", f"/ob/delayed-transactions/{a4_get(big, 'id')}", auth=auth)
+
+    # Plain engine edit dropping the credit line re-opens only the credit
+    call("PUT", f"/sale-invoices/{inv_id}", {
+        "customerId": c3, "invoiceDate": d, "dueDate": d, "delivered": True, "invoiceNo": "B3-INV-1",
+        "entries": [{"index": 1, "itemId": item_id, "rate": 200, "quantity": 1},
+                    {"index": 2, "itemId": item_id, "rate": 50, "quantity": 2},
+                    {"index": 3, "description": "Fuel surcharge", "rate": 12.5, "quantity": 1}]}, auth)
+    chk = a5_unwrap(call("GET", f"/ob/delayed-transactions/{a4_get(ch, 'id')}", auth=auth))
+    crk = a5_unwrap(call("GET", f"/ob/delayed-transactions/{a4_get(cr, 'id')}", auth=auth))
+    check("B3 invoice edit dropping a pulled line re-opens only that delayed doc",
+          a4_get(chk, "status") == "closed" and a4_get(crk, "status") == "open" and a4_get(crk, "invoice_id") is None,
+          f"{a4_get(chk, 'status')} {a4_get(crk, 'status')}")
+
+    # Delete the invoice: the charge re-opens, A/R back to before
+    call("DELETE", f"/sale-invoices/{inv_id}", auth=auth)
+    opened = a5_unwrap(call("GET", f"/ob/delayed-transactions?customerId={c3}&status=open", auth=auth))
+    open_ids = sorted(x["id"] for x in (opened if isinstance(opened, list) else opened.get("data", [])))
+    check("B3 deleting the invoice re-opens its delayed docs",
+          open_ids == sorted([a4_get(ch, "id"), a4_get(cr, "id")]), str(open_ids))
+    check("B3 customer A/R back after invoice delete", near(b3_customer_balance(c3, d), bal0))
+    b3_tb_ok("after invoice delete")
+
+    # Statement activity: invoice via delayed docs, partial payment, unapplied (A5) payment, credit memo
+    inv2 = a5_unwrap(call("POST", "/ob/sale-invoices", {
+        "customerId": c3, "invoiceDate": d, "dueDate": d, "delivered": True, "invoiceNo": "B3-INV-2",
+        "entries": [{"index": 1, "itemId": item_id, "rate": 300, "quantity": 1}],
+        "delayedTransactionIds": [a4_get(ch, "id"), a4_get(cr, "id")]}, auth))
+    inv3 = a4_invoice(c3, 80, dueDate=a4_add_days(d, -45), invoiceDate=a4_add_days(d, -60))
+    a5_payment(c3, 150, [{"invoiceId": a4_get(inv2, "id"), "paymentAmount": 150}], uf_id, "B3-P1")
+    a5_payment(c3, 40, [], uf_id, "B3-P2")
+    call("POST", "/credit-notes", {"customerId": c3, "creditNoteDate": d, "open": True, "creditNoteNumber": "B3-CM1",
+                                   "entries": [{"index": 1, "itemId": item_id, "rate": 25, "quantity": 1}]}, auth)
+    # invoices 382.50 + 80 - payments 190 - credit memo 25 = 247.50
+    balance = b3_customer_balance(c3, d)
+    check("B3 seed: customer balance 247.50", near(balance, 247.5), str(balance))
+    aging = b3_aging(c3, d)
+    start = a4_add_days(d, -30)
+    for stype in ("balance_forward", "transaction", "open_item"):
+        st = b3_statement(c3, stype, None if stype == "open_item" else start)
+        check(f"B3 {stype} statement ending balance == customer balance summary",
+              near(float(st["ending_balance"]), balance), f"{st['ending_balance']} vs {balance}")
+        check(f"B3 {stype} statement open items == ledger (difference 0)",
+              near(float(st["reconciliation"]["difference"]), 0), str(st["reconciliation"]))
+        ag = st["aging"]
+        buckets = sum(float(ag[k]) for k in ("current", "days1_to30", "days31_to60", "days61_to90", "days91_plus"))
+        check(f"B3 {stype} statement aging buckets == A/R aging summary", near(buckets, aging), f"{buckets} vs {aging}")
+        check(f"B3 {stype} statement aging buckets + credits == ending balance",
+              near(buckets + float(ag["unapplied_credits"]), float(st["ending_balance"])))
+        if stype == "balance_forward":
+            act = sum(float(line["amount"]) for line in st["lines"])
+            check("B3 balance forward: opening + activity == ending",
+                  near(float(st["opening_balance"]) + act, float(st["ending_balance"])),
+                  f"open={st['opening_balance']} act={act}")
+            check("B3 balance forward opening == customer balance before the start date",
+                  near(float(st["opening_balance"]), b3_customer_balance(c3, a4_add_days(start, -1))))
+        if stype == "open_item":
+            credits = [x for x in st["open_items"] if float(x["open_balance"]) < 0]
+            check("B3 open item lists the A5 unapplied payment and the credit memo",
+                  sorted(round(float(x["open_balance"]), 2) for x in credits) == [-40.0, -25.0], str(credits))
+    saved = call("POST", "/ob/statements", {"statementType": "balance_forward", "statementDate": d, "startDate": start,
+                                            "endDate": d, "customerIds": [c3]}, auth)
+    rec = saved["statements"][0]
+    check("B3 saved statement record holds the ending balance", near(float(rec["ending_balance"]), balance))
+    again = call("GET", f"/ob/statements/{rec['id']}", auth=auth)
+    check("B3 saved statement recomputes to the same balance",
+          near(float(again["statement"]["ending_balance"]), balance))
+    req = urllib.request.Request(API + f"/ob/customers/{c3}/statement/pdf?statementType=open_item&statementDate={d}",
+                                 headers={"authorization": f"Bearer {auth['token']}",
+                                          "organization-id": str(auth["org"])})
+    try:
+        with urllib.request.urlopen(req, timeout=90) as r:
+            pdf = r.read()
+        check("B3 statement PDF renders", pdf[:4] == b"%PDF", f"{len(pdf)} bytes")
+    except urllib.error.HTTPError as e:
+        check("B3 statement PDF renders", False, f"{e.code} {e.read()[:200]}")
+    rcp = call("GET", f"/ob/statements/recipients?customerBalanceStatus=overdue&statementDate={d}", auth=auth)
+    check("B3 recipients overdue filter includes the customer",
+          any(r["customer_id"] == c3 for r in rcp["recipients"]))
+    b3_tb_ok("after statement seed")
+
+
+b3_checks()
+# --- end B3 ---
+
 if os.environ.get("EVENBOOKS_SHOW_CREDENTIALS"):
     print("\ncredentials for UI login:", email, pw)
 passed = sum(ok for _, ok, _ in results)
