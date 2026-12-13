@@ -105,8 +105,9 @@ describe('Payment Received (e2e)', () => {
 
     const paymentReceivedId = response.body.id;
 
+    // Evenbooks (A1): posted documents are voided, not deleted.
     return request(app.getHttpServer())
-      .delete(`/payments-received/${paymentReceivedId}`)
+      .post(`/payments-received/${paymentReceivedId}/void`)
       .set('organization-id', orgainzationId)
       .set('Authorization', AuthorizationHeader)
       .expect(200);

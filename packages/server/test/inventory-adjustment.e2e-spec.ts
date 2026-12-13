@@ -58,7 +58,8 @@ describe('Inventory Adjustments (e2e)', () => {
       .post('/inventory-adjustments/quick')
       .set('Authorization', AuthorizationHeader)
       .set('organization-id', orgainzationId)
-      .send(createInventoryAdjustment({ itemId }))
+      // Evenbooks (A1): posted documents are voided, not deleted, so delete a draft.
+      .send({ ...createInventoryAdjustment({ itemId }), publish: false })
       .expect(201);
 
     const inventoryAdjustmentId = inventoryAdjustmentResponse.body.id;

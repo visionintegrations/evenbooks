@@ -365,9 +365,10 @@ describe('Budgets (e2e)', () => {
         });
       }
     } finally {
+      // Evenbooks (A1): posted journals are voided, not deleted.
       for (const id of journalIds) {
         await request(app.getHttpServer())
-          .delete(`/manual-journals/${id}`)
+          .post(`/manual-journals/${id}/void`)
           .set(authHeaders())
           .expect(200);
       }
@@ -468,15 +469,16 @@ describe('Budgets (e2e)', () => {
       });
       expect(accountCells).toMatchObject(expectedCells);
     } finally {
-      const cleanupPaths = [
-        ...(budgetId === undefined ? [] : [`/budgets/${budgetId}`]),
-        ...journalIds.map((id) => `/manual-journals/${id}`),
-        ...accountIds.map((id) => `/accounts/${id}`),
-      ];
-      await cleanupPaths.reduce(async (previous, path) => {
+      // Evenbooks (A1): posted journals are voided, not deleted. Their accounts keep
+      // the (net-zero) history, so they stay too.
+      const cleanup = [
+        ...(budgetId === undefined ? [] : [['delete', `/budgets/${budgetId}`]]),
+        ...journalIds.map((id) => ['post', `/manual-journals/${id}/void`]),
+      ] as const;
+      await cleanup.reduce(async (previous, [method, path]) => {
         await previous;
         await request(app.getHttpServer())
-          .delete(path)
+          [method](path)
           .set(authHeaders())
           .expect(200);
       }, Promise.resolve());
@@ -830,8 +832,9 @@ describe('Budgets (e2e)', () => {
           isBalanceSheet ? 1000 : 0,
         );
       } finally {
+        // Evenbooks (A1): posted journals are voided, not deleted.
         await request(app.getHttpServer())
-          .delete(`/manual-journals/${journalId}`)
+          .post(`/manual-journals/${journalId}/void`)
           .set(authHeaders())
           .expect(200);
       }

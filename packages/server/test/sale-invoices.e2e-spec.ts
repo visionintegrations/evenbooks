@@ -196,11 +196,12 @@ describe('Sale Invoices (e2e)', () => {
   });
 
   it('/sale-invoices/:id (DELETE)', async () => {
+    // Evenbooks (A1): posted invoices are voided, not deleted, so delete a draft.
     const response = await request(app.getHttpServer())
       .post('/sale-invoices')
       .set('organization-id', orgainzationId)
       .set('Authorization', AuthorizationHeader)
-      .send(requestSaleInvoiceBody());
+      .send(requestSaleInvoiceBody({ delivered: false }));
 
     return request(app.getHttpServer())
       .delete(`/sale-invoices/${response.body.id}`)

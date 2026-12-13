@@ -118,7 +118,7 @@ describe('Vendor Credits Refund (e2e)', () => {
     expect(Number(vendorCredit.body.credits_remaining)).toBe(600);
   });
 
-  it('decrements the vendor credit refunded amount once the refund is deleted', async () => {
+  it('decrements the vendor credit refunded amount once the refund is voided', async () => {
     const refunds = await request(app.getHttpServer())
       .get(`/vendor-credits/${vendorCreditId}/refund`)
       .set('organization-id', orgainzationId)
@@ -127,8 +127,9 @@ describe('Vendor Credits Refund (e2e)', () => {
 
     const refundCreditId = refunds.body[0].id;
 
+    // Evenbooks (A1): posted refunds are voided, not deleted.
     await request(app.getHttpServer())
-      .delete(`/vendor-credits/refunds/${refundCreditId}`)
+      .post(`/vendor-credits/refunds/${refundCreditId}/void`)
       .set('organization-id', orgainzationId)
       .set('Authorization', AuthorizationHeader)
       .expect(200);

@@ -243,17 +243,19 @@ describe('Bill Landed Costs (e2e)', () => {
       .expect(200);
     expect(targetTransactions.body.data).toEqual([]);
 
+    // Evenbooks (A1): posted documents are voided, not deleted.
     await request(app.getHttpServer())
-      .delete(`/bills/${targetBillId}`)
+      .post(`/bills/${targetBillId}/void`)
       .set(authHeaders())
       .expect(200);
   });
 
-  it('rejects deleting a bill that has allocated landed costs', async () => {
+  it('rejects voiding a bill that has allocated landed costs', async () => {
     const { targetBillId } = await createBillAllocatedFixture();
 
+    // Evenbooks (A1): posted documents are voided, not deleted.
     await request(app.getHttpServer())
-      .delete(`/bills/${targetBillId}`)
+      .post(`/bills/${targetBillId}/void`)
       .set(authHeaders())
       .expect(400);
   });

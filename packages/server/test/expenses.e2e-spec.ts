@@ -91,7 +91,7 @@ describe('Expenses (e2e)', () => {
       .post('/expenses')
       .set('organization-id', orgainzationId)
       .set('Authorization', AuthorizationHeader)
-      .send(makeExpenseRequest());
+      .send({ ...makeExpenseRequest(), publish: false }); // Evenbooks (A1): posted documents are voided, not deleted, so delete a draft.
 
     const expenseId = response.body.id;
 

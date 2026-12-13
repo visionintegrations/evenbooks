@@ -47,7 +47,11 @@ describe('Banking Transactions (e2e)', () => {
   });
 
   it('/banking/transactions/:id (DELETE)', async () => {
-    const transaction = createOwnerContributionTransaction();
+    // Evenbooks (A1): posted transactions are voided, not deleted, so delete a draft.
+    const transaction = {
+      ...createOwnerContributionTransaction(),
+      publish: false,
+    };
     const response = await request(app.getHttpServer())
       .post('/banking/transactions')
       .set('organization-id', orgainzationId)
