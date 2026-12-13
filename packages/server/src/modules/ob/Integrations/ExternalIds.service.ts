@@ -77,8 +77,10 @@ export function normaliseKey(input: {
 /** Retries after a lost race; the second pass normally finds the winner's link and edits. */
 export const UPSERT_MAX_RETRIES = 2;
 
-const isDeadlockError = (error: any) =>
-  error?.code === 'ER_LOCK_DEADLOCK' || error?.errno === 1213;
+const isDeadlockError = (error: any) => {
+  const e = error?.nativeError ?? error;
+  return e?.code === 'ER_LOCK_DEADLOCK' || e?.errno === 1213;
+};
 
 export const isRetryableUpsertError = (error: any) =>
   isDuplicateKeyError(error) ||
@@ -119,8 +121,14 @@ const pendingError = (key: ExternalIdKey) =>
     HttpStatus.CONFLICT,
   );
 
+/** Raw mysql2 errors carry the code; objection wraps them (UniqueViolationError + nativeError). */
 function isDuplicateKeyError(error: any): boolean {
-  return error?.code === 'ER_DUP_ENTRY' || error?.errno === 1062;
+  const e = error?.nativeError ?? error;
+  return (
+    e?.code === 'ER_DUP_ENTRY' ||
+    e?.errno === 1062 ||
+    error?.name === 'UniqueViolationError'
+  );
 }
 
 const takenError = (key: ExternalIdKey) =>

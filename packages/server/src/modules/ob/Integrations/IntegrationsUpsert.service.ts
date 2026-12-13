@@ -19,7 +19,13 @@ import {
   CreateSaleEstimateDto,
   EditSaleEstimateDto,
 } from '@/modules/SaleEstimates/dtos/SaleEstimate.dto';
-import { ExternalIdsService, UpsertResult } from './ExternalIds.service';
+import { ClsService } from 'nestjs-cls';
+import {
+  ExternalIdsService,
+  UpsertOperations,
+  UpsertResult,
+} from './ExternalIds.service';
+import { upsertGate } from './UpsertGate';
 import { ExternalIdKeyQueryDto } from './dtos/ExternalIds.dto';
 
 /**
@@ -53,7 +59,17 @@ export class IntegrationsUpsertService {
     private readonly items: ItemsApplicationService,
     private readonly invoices: SaleInvoiceApplication,
     private readonly estimates: SaleEstimatesApplication,
+    private readonly cls?: ClsService,
   ) {}
+
+  /** Runs the engine create/edit through the organization's upsert gate. */
+  private gated(ops: UpsertOperations): UpsertOperations {
+    const gate = upsertGate(this.cls?.get<string>('organizationId'));
+    return {
+      create: () => gate.run(ops.create),
+      edit: (id) => gate.run(() => ops.edit(id)),
+    };
+  }
 
   upsertCustomer(
     key: ExternalIdKeyQueryDto,
@@ -63,14 +79,14 @@ export class IntegrationsUpsertService {
     const original = clonePlain(dto);
     return this.externalIds.upsert(
       { ...key, entityType: 'customer' },
-      {
+      this.gated({
         create: async () => idOf(await this.customers.createCustomer(dto)),
         edit: async (id) =>
           this.customers.editCustomer(
             id,
             await toEditDto(EditCustomerDto, original),
           ),
-      },
+      }),
     );
   }
 
@@ -82,11 +98,11 @@ export class IntegrationsUpsertService {
     const original = clonePlain(dto);
     return this.externalIds.upsert(
       { ...key, entityType: 'vendor' },
-      {
+      this.gated({
         create: async () => idOf(await this.vendors.createVendor(dto)),
         edit: async (id) =>
           this.vendors.editVendor(id, await toEditDto(EditVendorDto, original)),
-      },
+      }),
     );
   }
 
@@ -98,11 +114,11 @@ export class IntegrationsUpsertService {
     const original = clonePlain(dto);
     return this.externalIds.upsert(
       { ...key, entityType: 'item' },
-      {
+      this.gated({
         create: async () => idOf(await this.items.createItem(dto)),
         edit: async (id) =>
           this.items.editItem(id, await toEditDto(EditItemDto, original)),
-      },
+      }),
     );
   }
 
@@ -114,14 +130,14 @@ export class IntegrationsUpsertService {
     const original = clonePlain(dto);
     return this.externalIds.upsert(
       { ...key, entityType: 'invoice' },
-      {
+      this.gated({
         create: async () => idOf(await this.invoices.createSaleInvoice(dto)),
         edit: async (id) =>
           this.invoices.editSaleInvoice(
             id,
             await toEditDto(EditSaleInvoiceDto, original),
           ),
-      },
+      }),
     );
   }
 
@@ -133,14 +149,14 @@ export class IntegrationsUpsertService {
     const original = clonePlain(dto);
     return this.externalIds.upsert(
       { ...key, entityType: 'estimate' },
-      {
+      this.gated({
         create: async () => idOf(await this.estimates.createSaleEstimate(dto)),
         edit: async (id) =>
           this.estimates.editSaleEstimate(
             id,
             await toEditDto(EditSaleEstimateDto, original),
           ),
-      },
+      }),
     );
   }
 }
