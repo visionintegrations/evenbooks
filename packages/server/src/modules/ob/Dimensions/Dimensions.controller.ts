@@ -50,7 +50,13 @@ export class DimensionSettingsController {
   }
 }
 
-const optionsController = (dimension: Dimension, path: string) => {
+// `name` prefixes the OpenAPI operationIds: both controllers come from this one class, so the default
+// (`DimensionOptionsController_list`) would collide and break the generated SDK types.
+const optionsController = (
+  dimension: Dimension,
+  path: string,
+  name: string,
+) => {
   @Controller(path)
   @ApiTags('Evenbooks - Classes and locations')
   @ApiCommonHeaders()
@@ -59,21 +65,27 @@ const optionsController = (dimension: Dimension, path: string) => {
     constructor(readonly settings: DimensionSettingsService) {}
 
     @Get()
-    @ApiOperation({ summary: `List ${path}.` })
+    @ApiOperation({ summary: `List ${path}.`, operationId: `${name}_list` })
     list(@Query() query: DimensionOptionsQueryDto) {
       return this.settings.getOptions(dimension, query.includeInactive);
     }
 
     @Post()
     @RequirePermission(PreferencesAction.Mutate, AbilitySubject.Preferences)
-    @ApiOperation({ summary: `Add to ${path}.` })
+    @ApiOperation({
+      summary: `Add to ${path}.`,
+      operationId: `${name}_create`,
+    })
     create(@Body() dto: CreateDimensionOptionDto) {
       return this.settings.createOption(dimension, dto.name);
     }
 
     @Put(':id')
     @RequirePermission(PreferencesAction.Mutate, AbilitySubject.Preferences)
-    @ApiOperation({ summary: `Rename or (de)activate one of ${path}.` })
+    @ApiOperation({
+      summary: `Rename or (de)activate one of ${path}.`,
+      operationId: `${name}_edit`,
+    })
     edit(
       @Param('id', ParseIntPipe) id: number,
       @Body() dto: EditDimensionOptionDto,
@@ -84,10 +96,15 @@ const optionsController = (dimension: Dimension, path: string) => {
   return DimensionOptionsController;
 };
 
-export const ClassesController = optionsController('class', 'ob/classes');
+export const ClassesController = optionsController(
+  'class',
+  'ob/classes',
+  'ClassesController',
+);
 export const LocationsController = optionsController(
   'location',
   'ob/locations',
+  'LocationsController',
 );
 
 /** Evenbooks A2: Profit and Loss by Class / Location. */
