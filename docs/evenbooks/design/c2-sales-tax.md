@@ -77,12 +77,51 @@ pay or adjust what an agency is owed.
 | POST   | `/adjustments`                           | `{agency_id, period_start, adjustment_date, amount, account_id, reason, memo?}`                        |
 | POST   | `/payments/:id/void`                     | `{reason?}` voids a payment or adjustment                                                              |
 
-**Liability report** `GET /ob/sales-tax/liability?from_date=YYYY-MM-DD&to_date=YYYY-MM-DD&agency_id=&basis=accrual|cash`
-(all optional; no dates = all time). Response: `{from_date, to_date, basis, agencies: [{agency_id, agency_name,
-collected, adjusted, paid, owed, rates: [{tax_rate_id, name, rate, collected}]}], unassigned: {collected, other,
-owed, rates}, totals: {collected, adjusted, paid, owed}}`. `collected` is net tax on the agency's rates (credits -
-debits: sales minus credit notes and purchase tax). `unassigned.other` = rows on tax-payable accounts with no rate
-(manual journals). Over all time, `totals.owed` equals the Sales Tax Payable ledger balance.
+**Liability report (for the report centre).** `GET /api/ob/sales-tax/liability` with optional query
+`from_date=YYYY-MM-DD`, `to_date=YYYY-MM-DD`, `agency_id`, `basis=accrual|cash` (no dates = all time; basis defaults
+to accrual). Headers as every engine route (`Authorization: Bearer`, `organization-id`). Permission: TaxRate View.
+Response (snake_case, numbers are decimals in base currency):
+
+```json
+{
+  "from_date": "2026-10-01",
+  "to_date": "2026-12-31",
+  "basis": "accrual",
+  "agency_id": null,
+  "agencies": [
+    {
+      "agency_id": 1,
+      "agency_name": "State Revenue Dept (example)",
+      "collected": 62.5,
+      "adjusted": 0,
+      "paid": 62.5,
+      "owed": 0,
+      "rates": [
+        { "tax_rate_id": 10, "name": "State", "rate": 6.25, "collected": 62.5 }
+      ]
+    }
+  ],
+  "unassigned": { "collected": 0, "other": 0, "owed": 0, "rates": [] },
+  "totals": { "collected": 77.5, "adjusted": 4, "paid": 62.5, "owed": 19 },
+  "ledger_balance": 19
+}
+```
+
+- `collected`: net tax (credits - debits) on the agency's rates in the date range: sales minus credit notes and
+  purchase tax. A combined rate's tax is split among its components (largest-remainder to the cent, on the range
+  total). `rates` lists every simple/component rate assigned to the agency.
+- `adjusted` / `paid`: live (not voided) adjustments / payments whose **filing period starts** within the range.
+- `owed = collected + adjusted - paid` per agency. `unassigned`: rates with no agency, plus `other` = tax-payable rows
+  with no rate (manual journals); `unassigned.owed = collected + other`.
+- `totals.owed = totals.collected + totals.adjusted - totals.paid + unassigned.other`.
+- `ledger_balance`: Sales Tax Payable balance (credit - debit, all tax-payable accounts) over the same range; null when
+  `agency_id` is given (then `unassigned` is empty and totals cover that agency). Over all time
+  `totals.owed == ledger_balance` (checked by the invariant script).
+
+**Periods** `GET /agencies/:id/periods` returns `{agency_id, agency_name, filing_frequency, basis, periods:
+[{period_start, period_end, status: open|filed, filed_at, collected, adjusted, paid, owed, filed_amounts}]}`; amounts
+use the agency's `reporting_method`; `filed_amounts` is the snapshot taken at filing (null when open).
+**Payments** `GET /payments` returns `{payments: [...]}`, each with `status: posted|voided`.
 
 Errors (400 unless noted): `TAX_AGENCY_NOT_FOUND` (404), `TAX_AGENCY_NAME_EXISTS`, `TAX_AGENCY_INACTIVE`,
 `TAX_AGENCY_PERIODS_IN_USE`, `TAX_PERIOD_START_INVALID` (start not the 1st), `TAX_PERIOD_INVALID` (not one of the
@@ -123,7 +162,9 @@ State 6.25% -> State, County 1.50% -> County, combined **Springfield 7.75%** = S
 - Overpayment is allowed; owed goes negative (credit with the agency).
 - Engine rate edits create a new row: a subscriber copies the agency mapping to the new id. Editing or deleting a rate
   that is a component of a combined rate, or editing a combined rate's percentage via `/tax-rates`, is rejected
-  (`COMPONENT_RATE_IN_COMBINED`). Deleting a combined rate removes its component rows.
+  (`COMPONENT_RATE_IN_COMBINED`). Deleting a combined rate keeps its component rows, so
+  any history on it still splits. A combined rate's `code` must be unique among tax rates
+  (`COMBINED_RATE_COMPONENTS_INVALID` with `reason TAX_CODE_NOT_UNIQUE`).
 - Combined-rate components can change only while the combined rate has no GL rows (history would re-split).
   Reassigning a rate to another agency is rejected once it has GL rows (`TAX_RATE_IN_USE`) unless it was unassigned.
 - Agency frequency/start date are locked once it has a filing or a live payment/adjustment.
@@ -146,3 +187,6 @@ State 6.25% -> State, County 1.50% -> County, combined **Springfield 7.75%** = S
 
 - Per-agency liability sub-accounts; tax refunds from an agency; taxable sales detail/summary reports; automatic
   rate lookup by address (P2); web UI.
+- Combined-rate splits are rounded on each report range's total, so per-period splits can differ from an all-time
+  split by a cent (the agency totals always add up to the tax collected).
+- Agency and filing-period endpoints have no delete: an unused agency can be made inactive.
