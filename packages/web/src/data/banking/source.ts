@@ -1,7 +1,9 @@
 /**
- * Banking data seam (C1), kept apart from `data/source.ts` to limit merge conflicts. `bankingDs()` will pick a
- * mock or the engine like `ds()`; the mock implementation is still to do (see design/c1-handover.md).
+ * Banking data seam (C1), kept apart from `data/source.ts` to limit merge conflicts. `bankingDs()` picks the
+ * sample-data mock or the engine at call time, exactly like `ds()`.
  */
+import { mockBanking } from '@/mocks/banking';
+import { isSampleData } from '../source';
 import { engineBanking } from './engine';
 import type {
   AddInput,
@@ -55,7 +57,7 @@ export interface BankingSource {
   report(recId: string): Promise<ReconcileReport>;
 }
 
-/** The banking source for the current session (engine only until the mock lands). */
+/** The banking source for the current session: sample data for demo sessions, the engine otherwise. */
 export function bankingDs(): BankingSource {
-  return engineBanking;
+  return isSampleData() ? mockBanking : engineBanking;
 }

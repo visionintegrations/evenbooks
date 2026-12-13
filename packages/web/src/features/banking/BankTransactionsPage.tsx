@@ -1,19 +1,11 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import type { ColumnDef, ExpandedState, Row, RowSelectionState } from '@tanstack/react-table';
-import {
-  ChevronDown,
-  Download,
-  Filter,
-  Link2,
-  Printer,
-  RefreshCw,
-  Search,
-  Settings2,
-  Sparkles,
-} from 'lucide-react';
+import { ChevronDown, Link2, RefreshCw, Search, Sparkles, Upload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { DataTable } from '@/components/ui/data-table';
+import { Dialog, DialogContent } from '@/components/ui/dialog';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -23,71 +15,113 @@ import {
 import { Badge, Money } from '@/components/ui/misc';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useToast } from '@/components/ui/toast';
-import { q } from '@/data/queries';
+import { bq, invalidateBanking } from '@/data/banking/queries';
+import { bankingDs } from '@/data/banking/source';
+import type { FeedLine, FeedResult, FeedStatus } from '@/data/banking/types';
+import { errorMessage } from '@/lib/api/errors';
 import { cn } from '@/lib/cn';
 import { formatDate } from '@/lib/dates';
 import { formatMoney } from '@/lib/money';
-import { mockApi } from '@/mocks/api';
-import type { FeedStatus, FeedTxn } from '@/mocks/fixtures/banking';
-import { FeedRowEditor } from './FeedRowEditor';
+import { FeedRowEditor, type FeedAction } from './FeedRowEditor';
+import { UploadWizard } from './UploadWizard';
 
 /** Bank transactions (spec 5.1): account cards, For review / Categorized / Excluded, inline row editor. */
 export function BankTransactionsPage() {
   const qc = useQueryClient();
   const toast = useToast();
-  const { data: accounts = [] } = useQuery(q.bankAccounts());
-  const [accountId, setAccountId] = useState('ba1');
-  const { data: feed = [] } = useQuery(q.feed(accountId));
+  const { data: accounts = [] } = useQuery(bq.accounts());
+  const [picked, setPicked] = useState<string | null>(null);
+  const accountId = picked ?? accounts[0]?.id ?? '';
   const [tab, setTab] = useState<FeedStatus>('review');
+  const review = useQuery(bq.transactions(accountId, 'review'));
+  const categorized = useQuery(bq.transactions(accountId, 'categorized'));
+  const excluded = useQuery(bq.transactions(accountId, 'excluded'));
+  const current = { review, categorized, excluded }[tab].data;
+  const feed = useMemo(() => current ?? [], [current]);
   const [quick, setQuick] = useState<'all' | 'recognized'>('all');
   const [search, setSearch] = useState('');
   const [selection, setSelection] = useState<RowSelectionState>({});
   const [expanded, setExpanded] = useState<ExpandedState>({});
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const [linkOpen, setLinkOpen] = useState(false);
 
-  const setStatus = useMutation({
-    mutationFn: (v: { ids: string[]; status: FeedStatus; result?: string }) =>
-      mockApi.setFeedStatus(v.ids, v.status, v.result),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['bank-feed'] });
-      void qc.invalidateQueries({ queryKey: ['bank-accounts'] });
-      void qc.invalidateQueries({ queryKey: ['dashboard'] });
-      setSelection({});
-      setExpanded({});
+  const done = () => {
+    invalidateBanking(qc);
+    setSelection({});
+    setExpanded({});
+  };
+  const fail = (e: unknown) => toast(errorMessage(e), 'info');
+
+  const act = useMutation({
+    mutationFn: async ({ txn, action }: { txn: FeedLine; action: FeedAction }) => {
+      const ds = bankingDs();
+      if (action.kind === 'add') await ds.add(txn.id, action.input);
+      else if (action.kind === 'match') await ds.match(txn.id, action.matches);
+      else await ds.transfer(txn.id, action.accountId, action.memo);
+      return { txn, action };
     },
+    onSuccess: ({ txn, action }) => {
+      done();
+      toast(`${action.label} · ${formatMoney(Math.abs(txn.amount), { symbol: true })}`);
+    },
+    onError: fail,
   });
-  const del = useMutation({
-    mutationFn: (ids: string[]) => mockApi.deleteFeed(ids),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ['bank-feed'] }),
+  const accept = useMutation({
+    mutationFn: (ids: string[]) => bankingDs().accept(ids),
+    onSuccess: (r) => {
+      done();
+      toast(
+        r.failed
+          ? `Accepted ${r.accepted}. ${r.failed} need a category first.`
+          : `Accepted ${r.accepted} transaction${r.accepted === 1 ? '' : 's'}.`,
+        r.failed ? 'info' : 'success',
+      );
+    },
+    onError: fail,
   });
+  const exclude = useMutation({
+    mutationFn: (ids: string[]) => bankingDs().exclude(ids),
+    onSuccess: (_r, ids) => {
+      done();
+      toast(`Excluded ${ids.length} transaction${ids.length === 1 ? '' : 's'}.`);
+    },
+    onError: fail,
+  });
+  const undo = useMutation({
+    mutationFn: async (ids: string[]) => {
+      for (const id of ids) await bankingDs().undo(id);
+    },
+    onSuccess: (_r, ids) => {
+      done();
+      toast(`Moved ${ids.length} transaction${ids.length === 1 ? '' : 's'} back to For review.`);
+    },
+    onError: fail,
+  });
+  const busy = act.isPending || accept.isPending || exclude.isPending || undo.isPending;
 
   const counts = {
-    review: feed.filter((f) => f.status === 'review').length,
-    categorized: feed.filter((f) => f.status === 'categorized').length,
-    excluded: feed.filter((f) => f.status === 'excluded').length,
+    review: review.data?.length ?? 0,
+    categorized: categorized.data?.length ?? 0,
+    excluded: excluded.data?.length ?? 0,
   };
 
   const rows = useMemo(() => {
     const s = search.trim().toLowerCase();
     return feed.filter(
       (f) =>
-        f.status === tab &&
-        (quick === 'all' || f.suggestion.kind !== 'none') &&
+        (tab !== 'review' || quick === 'all' || f.suggestion !== null) &&
         (!s ||
           f.description.toLowerCase().includes(s) ||
           f.payee?.toLowerCase().includes(s) ||
+          f.referenceNo?.toLowerCase().includes(s) ||
           formatMoney(Math.abs(f.amount)).includes(s)),
     );
   }, [feed, tab, quick, search]);
 
   const selectedIds = Object.keys(selection).filter((k) => selection[k]);
 
-  const accept = (txn: FeedTxn, result: string) => {
-    setStatus.mutate({ ids: [txn.id], status: 'categorized', result });
-    toast(`${result} · ${formatMoney(Math.abs(txn.amount), { symbol: true })} (sample data)`);
-  };
-
-  const columns = useMemo<ColumnDef<FeedTxn, unknown>[]>(() => {
-    const base: ColumnDef<FeedTxn, unknown>[] = [
+  const columns = useMemo<ColumnDef<FeedLine, unknown>[]>(() => {
+    const base: ColumnDef<FeedLine, unknown>[] = [
       {
         id: 'date',
         header: 'Date',
@@ -110,7 +144,7 @@ export function BankTransactionsPage() {
         cell: (i) => String(i.getValue()) || <span className="text-subtle">—</span>,
       },
     ];
-    const money: ColumnDef<FeedTxn, unknown>[] = [
+    const money: ColumnDef<FeedLine, unknown>[] = [
       {
         id: 'spent',
         header: 'Spent',
@@ -143,7 +177,7 @@ export function BankTransactionsPage() {
           header: 'Action',
           enableSorting: false,
           meta: { align: 'right', width: '100px' },
-          cell: ({ row }) => <ReviewAction row={row} onAccept={accept} />,
+          cell: ({ row }) => <ReviewAction row={row} onAccept={(id) => accept.mutate([id])} />,
         },
       ];
     }
@@ -152,7 +186,7 @@ export function BankTransactionsPage() {
       {
         id: 'result',
         header: tab === 'categorized' ? 'Added or matched' : 'Reason',
-        accessorFn: (f) => f.result ?? '',
+        accessorFn: (f) => resultLabel(f),
         cell: (i) =>
           tab === 'categorized' ? (
             <span className="text-primary">{String(i.getValue())}</span>
@@ -165,26 +199,15 @@ export function BankTransactionsPage() {
         id: 'action',
         header: 'Action',
         enableSorting: false,
-        meta: { align: 'right', width: '120px' },
+        meta: { align: 'right', width: '100px' },
         cell: ({ row: { original: f } }) => (
-          <span className="inline-flex gap-3">
-            <button
-              type="button"
-              className="text-sm font-medium text-primary hover:underline"
-              onClick={() => setStatus.mutate({ ids: [f.id], status: 'review' })}
-            >
-              Undo
-            </button>
-            {tab === 'excluded' ? (
-              <button
-                type="button"
-                className="text-sm font-medium text-danger hover:underline"
-                onClick={() => del.mutate([f.id])}
-              >
-                Delete
-              </button>
-            ) : null}
-          </span>
+          <button
+            type="button"
+            className="text-sm font-medium text-primary hover:underline"
+            onClick={() => undo.mutate([f.id])}
+          >
+            Undo
+          </button>
         ),
       },
     ];
@@ -198,17 +221,22 @@ export function BankTransactionsPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold tracking-tight">Bank transactions</h1>
         <div className="flex items-center gap-2">
-          <Button variant="link" className="mr-2">
-            Go to registers
+          <Button variant="link" asChild className="mr-2">
+            <Link to="/reconcile" search={accountId ? { accountId } : {}}>
+              Reconcile
+            </Link>
           </Button>
-          <Button>
+          <Button onClick={() => setLinkOpen(true)}>
             <Link2 /> Link account
           </Button>
           <div className="flex">
             <Button
               variant="primary"
               className="rounded-r-none"
-              onClick={() => toast('Feeds are up to date (sample data).', 'info')}
+              onClick={() => {
+                invalidateBanking(qc);
+                toast('Bank transactions refreshed.', 'info');
+              }}
             >
               <RefreshCw /> Update
             </Button>
@@ -223,13 +251,21 @@ export function BankTransactionsPage() {
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                <DropdownMenuItem>Upload from file</DropdownMenuItem>
-                <DropdownMenuItem>Manage connections</DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => setUploadOpen(true)}>Upload from file</DropdownMenuItem>
+                <DropdownMenuItem asChild>
+                  <Link to="/rules">Manage rules</Link>
+                </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
         </div>
       </div>
+
+      {accounts.length === 0 ? (
+        <p className="mt-6 text-sm text-muted">
+          Add a bank or credit card account in the chart of accounts, then upload a bank file here.
+        </p>
+      ) : null}
 
       {/* Account cards */}
       <div className="mt-4 flex gap-3 overflow-x-auto pb-1" role="tablist" aria-label="Bank accounts">
@@ -242,7 +278,7 @@ export function BankTransactionsPage() {
               role="tab"
               aria-selected={active}
               onClick={() => {
-                setAccountId(a.id);
+                setPicked(a.id);
                 setSelection({});
                 setExpanded({});
               }}
@@ -254,19 +290,25 @@ export function BankTransactionsPage() {
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <p className="font-semibold">{a.name}</p>
-                  <p className="text-xs text-subtle">•••• {a.mask}</p>
+                  <p className="text-xs text-subtle">
+                    {a.accountType === 'credit-card' ? 'Credit card' : 'Bank account'}
+                  </p>
                 </div>
                 {a.toReview ? <Badge tone="primary">{a.toReview}</Badge> : null}
               </div>
               <dl className="mt-3 grid grid-cols-2 gap-y-0.5 text-xs">
                 <dt className="text-muted">Bank balance</dt>
-                <dd className="num text-right font-medium">{formatMoney(a.bankBalance, { symbol: true })}</dd>
+                <dd className="num text-right font-medium">
+                  {a.bankBalance === null ? '—' : formatMoney(a.bankBalance, { symbol: true })}
+                </dd>
                 <dt className="text-muted">In Evenbooks</dt>
                 <dd className="num text-right font-medium">
                   {formatMoney(a.booksBalance, { symbol: true })}
                 </dd>
               </dl>
-              <p className="mt-2 text-[11px] text-subtle">Updated {a.updated}</p>
+              <p className="mt-2 text-[11px] text-subtle">
+                {a.lastImportAt ? `Updated ${formatDate(a.lastImportAt.slice(0, 10))}` : 'No bank file yet'}
+              </p>
             </button>
           );
         })}
@@ -291,43 +333,22 @@ export function BankTransactionsPage() {
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button disabled={selectedIds.length === 0}>
+            <Button disabled={selectedIds.length === 0 || busy}>
               Batch actions <ChevronDown />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent>
             {tab === 'review' ? (
               <>
-                <DropdownMenuItem
-                  onSelect={() =>
-                    setStatus.mutate({
-                      ids: selectedIds,
-                      status: 'categorized',
-                      result: 'Accepted suggestion',
-                    })
-                  }
-                >
+                <DropdownMenuItem onSelect={() => accept.mutate(selectedIds)}>
                   Accept selected
                 </DropdownMenuItem>
-                <DropdownMenuItem
-                  onSelect={() =>
-                    setStatus.mutate({
-                      ids: selectedIds,
-                      status: 'categorized',
-                      result: 'Expense · Uncategorized Expense',
-                    })
-                  }
-                >
-                  Categorize selected
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => setStatus.mutate({ ids: selectedIds, status: 'excluded' })}>
+                <DropdownMenuItem onSelect={() => exclude.mutate(selectedIds)}>
                   Exclude selected
                 </DropdownMenuItem>
               </>
             ) : (
-              <DropdownMenuItem onSelect={() => setStatus.mutate({ ids: selectedIds, status: 'review' })}>
-                Undo
-              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => undo.mutate(selectedIds)}>Undo</DropdownMenuItem>
             )}
           </DropdownMenuContent>
         </DropdownMenu>
@@ -364,20 +385,9 @@ export function BankTransactionsPage() {
             className="h-8 w-80 rounded-sm border border-border-strong bg-surface pl-8 pr-2 text-sm outline-none focus:border-primary"
           />
         </label>
-        <Button>
-          <Filter /> Filter
+        <Button className="ml-auto" onClick={() => setUploadOpen(true)} disabled={!accounts.length}>
+          <Upload /> Upload from file
         </Button>
-        <div className="ml-auto flex gap-1">
-          <Button variant="ghost" size="icon" aria-label="Print">
-            <Printer />
-          </Button>
-          <Button variant="ghost" size="icon" aria-label="Export">
-            <Download />
-          </Button>
-          <Button variant="ghost" size="icon" aria-label="Column settings">
-            <Settings2 />
-          </Button>
-        </div>
       </div>
 
       <div className="mt-3">
@@ -396,8 +406,10 @@ export function BankTransactionsPage() {
               ? (row) => (
                   <FeedRowEditor
                     txn={row.original}
-                    onDone={accept}
-                    onExclude={() => setStatus.mutate({ ids: [row.original.id], status: 'excluded' })}
+                    accountId={accountId}
+                    busy={busy}
+                    onDone={(action) => act.mutate({ txn: row.original, action })}
+                    onExclude={() => exclude.mutate([row.original.id])}
                   />
                 )
               : undefined
@@ -405,47 +417,109 @@ export function BankTransactionsPage() {
           emptyMessage={tab === 'review' ? 'You’re all caught up. Nothing to review.' : 'Nothing here.'}
         />
       </div>
+
+      {uploadOpen ? (
+        <UploadWizard
+          open={uploadOpen}
+          onOpenChange={setUploadOpen}
+          accounts={accounts}
+          defaultAccountId={accountId}
+        />
+      ) : null}
+      <LinkAccountDialog open={linkOpen} onOpenChange={setLinkOpen} onUpload={() => setUploadOpen(true)} />
     </div>
   );
 }
 
-function SuggestionCell({ txn }: { txn: FeedTxn }) {
-  const s = txn.suggestion;
-  switch (s.kind) {
-    case 'match':
-      return (
-        <span className="inline-flex items-center gap-1.5 text-positive">
-          <Link2 className="size-3.5" />
-          {s.candidates.length === 1 ? s.candidates[0]?.label : `${s.candidates.length} matches found`}
-        </span>
-      );
-    case 'category':
-      return (
-        <span className="inline-flex items-center gap-1.5">
-          {s.category}
-          {s.rule ? (
-            <Badge tone="info" title={`Rule: ${s.rule}`}>
-              <Sparkles className="size-3" /> Rule
-            </Badge>
-          ) : null}
-        </span>
-      );
-    case 'transfer':
-      return <span>Transfer to {s.account}</span>;
-    default:
-      return <span className="text-subtle">Uncategorized</span>;
-  }
+function LinkAccountDialog({
+  open,
+  onOpenChange,
+  onUpload,
+}: {
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  onUpload: () => void;
+}) {
+  const { data: providers = [] } = useQuery({ ...bq.providers(), enabled: open });
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent title="Connect your bank">
+        <ul className="grid gap-2">
+          {providers.map((p) => (
+            <li
+              key={p.id}
+              className="flex items-center justify-between gap-3 rounded-md border border-border p-3"
+            >
+              <div>
+                <p className="font-medium">{p.label}</p>
+                {p.note ? <p className="text-xs text-muted">{p.note}</p> : null}
+              </div>
+              {p.kind === 'file' ? (
+                <Button
+                  variant="primary"
+                  onClick={() => {
+                    onOpenChange(false);
+                    onUpload();
+                  }}
+                >
+                  Upload
+                </Button>
+              ) : (
+                <Button disabled={!p.enabled}>{p.enabled ? 'Connect' : 'Not set up'}</Button>
+              )}
+            </li>
+          ))}
+        </ul>
+      </DialogContent>
+    </Dialog>
+  );
 }
 
-function ReviewAction({
-  row,
-  onAccept,
-}: {
-  row: Row<FeedTxn>;
-  onAccept: (t: FeedTxn, result: string) => void;
-}) {
+function resultLabel(f: FeedLine): string {
+  const r: FeedResult | null = f.result;
+  if (!r) return '';
+  if (r.type === 'match') return `Matched · ${r.matches.length} record${r.matches.length === 1 ? '' : 's'}`;
+  if (r.type === 'engine') return r.referenceType ?? 'Recorded';
+  const kind = {
+    expense: 'Expense',
+    deposit: 'Deposit',
+    transfer: 'Transfer',
+    service_charge: 'Service charge',
+    interest_earned: 'Interest earned',
+  }[r.kind];
+  const names = r.lines.map((l) => l.accountName).filter(Boolean);
+  if (r.lines.length > 1) return `${kind} · Split (${r.lines.length})`;
+  return names.length ? `${kind} · ${names[0]}` : kind;
+}
+
+function SuggestionCell({ txn }: { txn: FeedLine }) {
+  const s = txn.suggestion;
+  if (!s) return <span className="text-subtle">Uncategorized</span>;
+  const rule = s.ruleName ? (
+    <Badge tone="info" title={`Rule: ${s.ruleName}`}>
+      <Sparkles className="size-3" /> Rule
+    </Badge>
+  ) : null;
+  if (s.action === 'exclude')
+    return <span className="inline-flex items-center gap-1.5 text-muted">Exclude {rule}</span>;
+  if (s.action === 'transfer')
+    return (
+      <span className="inline-flex items-center gap-1.5">
+        Transfer · {s.accountName ?? 'account'} {rule}
+      </span>
+    );
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      {s.split ? 'Split' : (s.accountName ?? 'Uncategorized')} {rule}
+    </span>
+  );
+}
+
+function ReviewAction({ row, onAccept }: { row: Row<FeedLine>; onAccept: (id: string) => void }) {
   const f = row.original;
-  const label = f.suggestion.kind === 'match' ? 'Match' : f.suggestion.kind === 'none' ? 'View' : 'Add';
+  const s = f.suggestion;
+  const ready = !!s && (s.action !== 'add' || s.split || !!s.accountName);
+  const label = !s ? 'View' : s.action === 'exclude' ? 'Exclude' : 'Add';
   return (
     <span className="inline-flex items-center gap-1">
       <button
@@ -453,11 +527,8 @@ function ReviewAction({
         className="text-sm font-semibold text-primary hover:underline"
         onClick={(e) => {
           e.stopPropagation();
-          if (f.suggestion.kind === 'none') row.toggleExpanded();
-          else if (f.suggestion.kind === 'match')
-            onAccept(f, `Matched · ${f.suggestion.candidates[0]?.label ?? 'record'}`);
-          else if (f.suggestion.kind === 'transfer') onAccept(f, `Transfer · ${f.suggestion.account}`);
-          else onAccept(f, `${f.amount < 0 ? 'Expense' : 'Deposit'} · ${f.suggestion.category}`);
+          if (ready) onAccept(f.id);
+          else row.toggleExpanded();
         }}
       >
         {label}
