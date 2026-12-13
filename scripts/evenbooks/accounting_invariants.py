@@ -748,20 +748,45 @@ def a6_checks():
     check("A6 customer upsert applied the edit", a4_get(got, "company_name") == "Harbor Lights Events",
           str(a4_get(got, "company_name")))
 
-    # Parallel upserts of one key (more requests than the 7-connection tenant pool) -> one customer
+    # Burst upserts of one key (more requests than the 7-connection tenant pool) -> one customer, no 504.
+    # A retryable 409 EXTERNAL_ID_PENDING is allowed and retried, as an integration client would.
     import threading
-    race_name, race_out = f"Race Co {tag}", []
-    race = lambda i: race_out.append(a6_call("PUT", f"/integrations/customers/upsert?source=shop&external_id=R-{tag}",
-                                             {"customerType": "business", "displayName": race_name,
-                                              "currencyCode": "USD", "note": f"n{i}"}))
-    threads = [threading.Thread(target=race, args=(i,)) for i in range(10)]
-    [t.start() for t in threads]
-    [t.join() for t in threads]
-    race_ids = {r.get("id") for st, r in race_out if st == 200}
-    check("A6 parallel upserts of one key yield one customer",
-          all(st == 200 for st, _ in race_out) and len(race_ids) == 1 and a6_count_customers(race_name) == 1
-          and sum(1 for _, r in race_out if r.get("created") is True) == 1,
-          f"statuses={sorted(st for st, _ in race_out)} ids={race_ids}")
+
+    def a6_upsert_retrying(path, body):
+        for _ in range(5):
+            st, r = a6_call("PUT", path, body)
+            if not (st == 409 and "EXTERNAL_ID_PENDING" in json.dumps(r)):
+                return st, r
+            time.sleep(1)
+        return st, r
+
+    def a6_burst(n, label, distinct=False):
+        out = []
+        def one(i):
+            ext = f"{label}-{tag}-{i}" if distinct else f"{label}-{tag}"
+            name = f"Burst {label} {tag} {i}" if distinct else f"Burst {label} {tag}"
+            out.append(a6_upsert_retrying(f"/integrations/customers/upsert?source=shop&external_id={ext}",
+                                          {"customerType": "business", "displayName": name,
+                                           "currencyCode": "USD", "note": f"n{i}"}))
+        threads = [threading.Thread(target=one, args=(i,)) for i in range(n)]
+        [t.start() for t in threads]
+        [t.join() for t in threads]
+        return out
+
+    for rnd in range(1, 4):
+        for n in (10, 20):
+            label = f"R{rnd}N{n}"
+            out = a6_burst(n, label)
+            ids = {r.get("id") for st, r in out if st == 200}
+            check(f"A6 burst {n} parallel upserts of one key, round {rnd}: one customer, all 200",
+                  all(st == 200 for st, _ in out) and len(ids) == 1
+                  and a6_count_customers(f"Burst {label} {tag}") == 1
+                  and sum(1 for _, r in out if r.get("created") is True) == 1,
+                  f"statuses={sorted(st for st, _ in out)} ids={ids}")
+    out = a6_burst(10, "D", distinct=True)
+    check("A6 10 parallel upserts of distinct keys (concurrent NULL claims) give 10 records",
+          all(st == 200 and r.get("created") is True for st, r in out)
+          and len({r.get("id") for _, r in out}) == 10, f"statuses={sorted(st for st, _ in out)}")
 
     # Lookup / list / set / taken / delete
     st, lk = a6_call("GET", f"/integrations/external-ids/lookup?entity_type=customer&{key}")
