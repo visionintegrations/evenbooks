@@ -1,7 +1,7 @@
 """Evenbooks backup: one consistent, checksummed archive of a docker-compose deployment.
 
 Usage:
-  python scripts/evenbooks/backup.py [--project evenbooks] [--output-dir backups] [--no-storage]
+  python scripts/evenbooks/backup.py [--project evenbooks] [--output-dir /srv/backups] [--no-storage] [--no-stop]
 
 What goes into evenbooks-backup-<UTC timestamp>.tar:
   manifest.json                versions, database list, per-table row counts, SHA-256 of every file
@@ -12,6 +12,10 @@ What goes into evenbooks-backup-<UTC timestamp>.tar:
 
 Not included: ClickHouse (derived; rebuild with `node dist/cli.js analytics:backfill`), Redis (transient), `.env`
 (back it up separately, it holds the secrets).
+
+While the storage volume is copied, the compose `server` and `garage` containers are stopped (Garage keeps its
+metadata in SQLite, which must not change mid-copy) and always started again afterwards; --no-stop skips that.
+The archive is written with mode 0600: it holds every ledger and the users' password hashes.
 
 It only reads: the databases are dumped through `docker exec` into the compose `mysql` service, using the root
 password from that container's own environment (never passed on the host command line). Stdlib only.
@@ -25,6 +29,7 @@ import io
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -34,8 +39,9 @@ import tempfile
 FORMAT = "evenbooks-backup"
 FORMAT_VERSION = 1
 CHUNK = 1024 * 1024
-DB_NAME_RE = re.compile(r"^[A-Za-z0-9_$]{1,64}$")
-MEMBER_RE = re.compile(r"^(databases|storage)/[A-Za-z0-9_.$-]+$")
+DB_NAME_RE = re.compile(r"^[A-Za-z0-9_]{1,64}$")
+MEMBER_RE = re.compile(r"^(databases|storage)/[A-Za-z0-9_.-]+$")
+VOLUME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,254}$")  # Docker's volume-name rule
 
 
 class BackupError(Exception):
@@ -153,6 +159,34 @@ def quote_ident(name):
     return f"`{name}`"
 
 
+def check_volume(name):
+    if not isinstance(name, str) or not VOLUME_RE.match(name):
+        raise BackupError(f"invalid volume name: {name!r}")
+    return name
+
+
+@contextlib.contextmanager
+def services_stopped(containers, log=lambda msg: None):
+    """Stop the given (service, container) pairs in order, and ALWAYS start the stopped ones again (in reverse
+    order) when the block ends, whether it succeeded or failed."""
+    stopped = []
+    try:
+        for service, container in containers:
+            log(f"stopping {service} for the storage copy")
+            _run(["docker", "stop", container])
+            stopped.append((service, container))
+        yield
+    finally:
+        failed = []
+        for service, container in reversed(stopped):
+            log(f"starting {service}")
+            proc = _run(["docker", "start", container], check=False)
+            if proc.returncode != 0:
+                failed.append(f"{service} ({container}): {proc.stderr.decode(errors='replace')[-300:]}")
+        if failed:
+            raise BackupError("could not start again, start them by hand: " + "; ".join(failed))
+
+
 def quote_str(value):
     return "'" + value.replace("\\", "\\\\").replace("'", "''") + "'"
 
@@ -229,7 +263,7 @@ class DockerMysql:
 
     @contextlib.contextmanager
     def dump(self, dbs):
-        names = " ".join(quote_ident(d).strip("`") for d in dbs)  # validated: no quoting needed
+        names = " ".join(shlex.quote(quote_ident(d).strip("`")) for d in dbs)
         script = (_DUMP + " --single-transaction --quick --routines --triggers --events --hex-blob"
                   " --default-character-set=utf8mb4 --databases " + names)
         with tempfile.TemporaryFile() as err:
@@ -258,7 +292,7 @@ class DockerMysql:
 
     def load(self, name, stream):
         with tempfile.TemporaryFile() as err:
-            proc = subprocess.Popen(self._sh(_CLIENT + " " + quote_ident(name).strip("`")),
+            proc = subprocess.Popen(self._sh(_CLIENT + " " + shlex.quote(quote_ident(name).strip("`"))),
                                     stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=err)
             try:
                 shutil.copyfileobj(stream, proc.stdin, CHUNK)
@@ -278,7 +312,7 @@ class DockerVolume:
         self.helper_image = helper_image
 
     def _run_in(self, volume, script, readonly, stdin=None, stdout=None):
-        mount = f"{volume}:/data" + (":ro" if readonly else "")
+        mount = f"{check_volume(volume)}:/data" + (":ro" if readonly else "")
         args = ["docker", "run", "--rm", "-i", "--user", "0", "-v", mount, "--entrypoint", "sh",
                 self.helper_image, "-c", script]
         return subprocess.run(args, stdin=stdin, stdout=stdout or subprocess.PIPE, stderr=subprocess.PIPE)
@@ -298,7 +332,7 @@ class DockerVolume:
         return proc.returncode == 0 and not proc.stdout.strip()
 
     def restore(self, volume, stream, clear):
-        _run(["docker", "volume", "create", volume])
+        _run(["docker", "volume", "create", check_volume(volume)])
         script = ("find /data -mindepth 1 -delete && " if clear else "") + "tar -C /data -xzf -"
         with tempfile.TemporaryFile() as tmp:
             shutil.copyfileobj(stream, tmp, CHUNK)
@@ -343,9 +377,22 @@ def tar_file_checksums(path):
     return result
 
 
+def _archive_path(output_dir, now):
+    """evenbooks-backup-<timestamp>.tar, with -1, -2, ... appended when a backup of the same second exists."""
+    base = os.path.join(output_dir, f"evenbooks-backup-{now.strftime('%Y%m%dT%H%M%SZ')}")
+    path, n = base + ".tar", 0
+    while os.path.exists(path) or os.path.exists(path + ".partial"):
+        n += 1
+        path = f"{base}-{n}.tar"
+    return path
+
+
 def create_backup(db, output_dir, system_db, tenant_prefix, storage=None, storage_volumes=(), source=None,
-                  now=None, log=lambda msg: None):
-    """Write evenbooks-backup-<timestamp>.tar into output_dir and return its path."""
+                  now=None, log=lambda msg: None, quiesce=None):
+    """Write evenbooks-backup-<timestamp>.tar into output_dir and return its path.
+
+    quiesce, if given, is a context-manager factory entered around the storage volume copy (main() passes one
+    that stops server and garage)."""
     now = now or dt.datetime.now(dt.timezone.utc)
     os.makedirs(output_dir, exist_ok=True)
     dbs = db.list_databases(system_db, tenant_prefix)
@@ -374,16 +421,10 @@ def create_backup(db, output_dir, system_db, tenant_prefix, storage=None, storag
                 "file": rel, "bytes": os.path.getsize(path), "sha256": sha256_file(path),
             })
         stored = []
-        for volume in storage_volumes if storage else ():
-            rel = f"storage/{volume}.tar.gz"
-            path = os.path.join(work, rel)
-            os.makedirs(os.path.dirname(path), exist_ok=True)
-            log(f"archiving volume {volume}")
-            with open(path, "wb") as f:
-                storage.export(volume, f)
-            files = tar_file_checksums(path)
-            stored.append({"volume": volume, "file": rel, "bytes": os.path.getsize(path), "sha256": sha256_file(path),
-                           "file_count": len(files), "files": files})
+        volumes = [check_volume(v) for v in storage_volumes] if storage else []
+        with (quiesce() if quiesce and volumes else contextlib.nullcontext()):
+            for volume in volumes:
+                stored.append(_export_volume(storage, volume, work, log))
         manifest = {
             "format": FORMAT, "format_version": FORMAT_VERSION,
             "created_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -394,9 +435,11 @@ def create_backup(db, output_dir, system_db, tenant_prefix, storage=None, storag
             "databases": entries, "storage": stored,
             "not_included": ["clickhouse (derived: analytics:backfill)", "redis (transient)", ".env (secrets)"],
         }
-        archive = os.path.join(output_dir, f"evenbooks-backup-{now.strftime('%Y%m%dT%H%M%SZ')}.tar")
+        archive = _archive_path(output_dir, now)
         partial = archive + ".partial"
-        with tarfile.open(partial, "w") as tf:
+        fd = os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600)
+        os.chmod(partial, 0o600)  # the umask can only remove bits, but be explicit
+        with os.fdopen(fd, "wb") as raw, tarfile.open(fileobj=raw, mode="w") as tf:
             data = json.dumps(manifest, indent=2, sort_keys=True).encode()
             ti = tarfile.TarInfo("manifest.json")
             ti.size, ti.mtime = len(data), int(now.timestamp())
@@ -407,6 +450,18 @@ def create_backup(db, output_dir, system_db, tenant_prefix, storage=None, storag
         return archive
     finally:
         shutil.rmtree(work, ignore_errors=True)
+
+
+def _export_volume(storage, volume, work, log):
+    rel = f"storage/{volume}.tar.gz"
+    path = os.path.join(work, rel)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    log(f"archiving volume {volume}")
+    with open(path, "wb") as f:
+        storage.export(volume, f)
+    files = tar_file_checksums(path)
+    return {"volume": volume, "file": rel, "bytes": os.path.getsize(path), "sha256": sha256_file(path),
+            "file_count": len(files), "files": files}
 
 
 def _source_info(project, mysql_info, server_container):
@@ -423,17 +478,28 @@ def _source_info(project, mysql_info, server_container):
     return src
 
 
+def _optional_container(project, service):
+    try:
+        return find_container(project, service)
+    except BackupError:
+        return None
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("--project", default=os.environ.get("COMPOSE_PROJECT_NAME") or "evenbooks",
                    help="docker compose project name (default: $COMPOSE_PROJECT_NAME, else evenbooks)")
-    p.add_argument("--output-dir", default="backups")
+    p.add_argument("--output-dir", default="backups",
+                   help="where to write the archive (default: ./backups); use a directory outside the git checkout")
     p.add_argument("--mysql-container", help="override the container of the compose 'mysql' service")
     p.add_argument("--server-container", help="override the container of the compose 'server' service")
     p.add_argument("--system-db", help="default: MYSQL_DATABASE of the mysql container, else bigcapital_system")
     p.add_argument("--tenant-prefix", help="default: TENANT_DB_NAME_PERFIX of the server container, else bigcapital_tenant_")
     p.add_argument("--storage-volume", action="append", help="volume(s) with uploaded files (default: the garage service's volume)")
     p.add_argument("--no-storage", action="store_true", help="databases only")
+    p.add_argument("--no-stop", action="store_true",
+                   help="keep server and garage running while the storage volume is copied (Garage's SQLite "
+                        "metadata may then be copied mid-write)")
     p.add_argument("--helper-image", help="image used to tar volumes (default: the mysql container's image)")
     a = p.parse_args(argv)
     try:
@@ -448,13 +514,25 @@ def main(argv=None):
         server_env = container_env(inspect(server)) if server else {}
         system_db = a.system_db or container_env(mysql_info).get("MYSQL_DATABASE") or "bigcapital_system"
         tenant_prefix = a.tenant_prefix or server_env.get("TENANT_DB_NAME_PERFIX") or "bigcapital_tenant_"
-        volumes, storage = [], None
+        volumes, storage, quiesce = [], None, None
+        log = lambda m: print(m, file=sys.stderr)  # noqa: E731
         if not a.no_storage:
-            volumes = a.storage_volume or [m["Name"] for m in inspect(find_container(a.project, "garage"))["Mounts"]
-                                           if m.get("Type") == "volume" and m["Destination"] == "/var/lib/garage"]
+            garage = _optional_container(a.project, "garage")
+            if a.storage_volume:
+                volumes = a.storage_volume
+            elif garage:
+                volumes = [m["Name"] for m in inspect(garage)["Mounts"]
+                           if m.get("Type") == "volume" and m["Destination"] == "/var/lib/garage"]
+            else:
+                raise BackupError(f"no running container for service 'garage' in compose project '{a.project}' "
+                                  "(pass --storage-volume or --no-storage)")
             storage = DockerVolume(a.helper_image or mysql_info["Config"]["Image"])
+            if not a.no_stop:
+                running = [(s, c) for s, c in (("server", server), ("garage", garage)) if c]
+                quiesce = lambda: services_stopped(running, log)  # noqa: E731
+        source = _source_info(a.project, mysql_info, server)
         archive = create_backup(DockerMysql(mysql), a.output_dir, system_db, tenant_prefix, storage, volumes,
-                                _source_info(a.project, mysql_info, server), log=lambda m: print(m, file=sys.stderr))
+                                source, log=log, quiesce=quiesce)
     except BackupError as e:
         print(f"backup failed: {e}", file=sys.stderr)
         return 1

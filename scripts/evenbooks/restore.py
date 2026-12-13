@@ -13,7 +13,11 @@ Safety:
   * Afterwards the restored row counts are compared with the counts recorded in the manifest (exit code 2 on a
     difference) and restored storage files are compared with their recorded checksums.
 
-Restore uploaded files into the live Garage volume only while the garage service is stopped.
+  * Restoring into the live databases (no --target-prefix) is refused while the compose `server` or `garage`
+    containers are running: stop them first (`docker compose ... stop server webapp garage`). --force overrides
+    this check too, with a warning.
+  * If a --force restore fails partway, some databases are replaced and others are not: fix the cause and re-run
+    the same command with --force. It drops and reloads every database and the volume again.
 """
 import argparse
 import gzip
@@ -26,7 +30,7 @@ import tarfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from backup import (CHUNK, DB_NAME_RE, FORMAT, FORMAT_VERSION, MEMBER_RE, BackupError,  # noqa: E402
+from backup import (CHUNK, DB_NAME_RE, FORMAT, FORMAT_VERSION, MEMBER_RE, VOLUME_RE, BackupError,  # noqa: E402
                     DockerMysql, DockerVolume, find_container, inspect)
 
 PREFIX_RE = re.compile(r"^[A-Za-z0-9_]*$")
@@ -51,6 +55,9 @@ def _read_manifest(tf):
     for entry in manifest["databases"] + manifest.get("storage", []):
         if not MEMBER_RE.match(entry.get("file", "")) or ".." in entry["file"]:
             raise BackupError(f"unsafe file name in manifest: {entry.get('file')!r}")
+    for entry in manifest.get("storage", []):
+        if not isinstance(entry.get("volume"), str) or not VOLUME_RE.match(entry["volume"]):
+            raise BackupError(f"invalid volume name in manifest: {entry.get('volume')!r}")
     return manifest
 
 
@@ -70,10 +77,24 @@ def _verify_checksums(tf, manifest, entries):
             raise BackupError(f"checksum mismatch for {entry['file']}: the archive is damaged or was modified")
 
 
+RECOVERY_HINT = ("The restore stopped partway: some databases may already be replaced and others dropped or not "
+                 "yet loaded. Fix the cause, then re-run the same command with --force (it drops and reloads "
+                 "every target again).")
+
+
 def restore(archive, db, target_prefix="", force=False, storage=None, storage_volume=None, skip_storage=False,
-            verify=True, dry_run=False, log=lambda msg: None):
+            verify=True, dry_run=False, log=lambda msg: None, running_services=()):
     """Restore archive into db (and storage). Returns a report dict; raises BackupError before any change
-    when the archive is bad or a target is not empty (without force)."""
+    when the archive is bad, a target is not empty, or (restoring into the live names) running_services lists
+    running server/garage containers; --force overrides the last two."""
+    if storage_volume is not None and not VOLUME_RE.match(storage_volume):
+        raise BackupError(f"invalid --storage-volume name: {storage_volume!r}")
+    if running_services and not target_prefix:
+        msg = (f"{', '.join(running_services)} still running; stop them before restoring over live data "
+               "(docker compose ... stop server webapp garage)")
+        if not (force or dry_run):
+            raise BackupError(msg + ", or pass --force")
+        log(f"WARNING: {msg}")
     with tarfile.open(archive) as tf:
         manifest = _read_manifest(tf)
         stored = [] if skip_storage else manifest.get("storage", [])
@@ -109,17 +130,20 @@ def restore(archive, db, target_prefix="", force=False, storage=None, storage_vo
         if dry_run:
             return report
 
-        for entry, step in zip(manifest["databases"], plan):
-            if step["action"] == "replace":
-                db.drop_database(step["target"])
-            if step["action"] != "reuse-empty":
-                db.create_database(step["target"], entry["charset"], entry["collation"])
-            log(f"loading {entry['name']} -> {step['target']}")
-            with gzip.open(tf.extractfile(entry["file"])) as sql:
-                db.load(step["target"], sql)
-        for entry, step in zip(stored, volume_plan):
-            log(f"restoring volume {entry['volume']} -> {step['target']}")
-            storage.restore(step["target"], tf.extractfile(entry["file"]), clear=step["clear"])
+        try:
+            for entry, step in zip(manifest["databases"], plan):
+                if step["action"] == "replace":
+                    db.drop_database(step["target"])
+                if step["action"] != "reuse-empty":
+                    db.create_database(step["target"], entry["charset"], entry["collation"])
+                log(f"loading {entry['name']} -> {step['target']}")
+                with gzip.open(tf.extractfile(entry["file"])) as sql:
+                    db.load(step["target"], sql)
+            for entry, step in zip(stored, volume_plan):
+                log(f"restoring volume {entry['volume']} -> {step['target']}")
+                storage.restore(step["target"], tf.extractfile(entry["file"]), clear=step["clear"])
+        except BackupError as e:
+            raise BackupError(f"{e}\n{RECOVERY_HINT}") from e
 
     if verify:
         actual = db.table_counts([s["target"] for s in plan])
@@ -139,6 +163,18 @@ def restore(archive, db, target_prefix="", force=False, storage=None, storage_vo
     return report
 
 
+def running_services(project, services=("server", "garage")):
+    """The compose services of this project that have a running container."""
+    found = []
+    for service in services:
+        try:
+            find_container(project, service)
+            found.append(service)
+        except BackupError:
+            pass
+    return found
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("archive")
@@ -146,7 +182,8 @@ def main(argv=None):
                    help="docker compose project name (default: $COMPOSE_PROJECT_NAME, else evenbooks)")
     p.add_argument("--mysql-container", help="override the container of the compose 'mysql' service")
     p.add_argument("--target-prefix", default="", help="restore database X as <prefix>X")
-    p.add_argument("--force", action="store_true", help="drop and replace non-empty target databases/volume")
+    p.add_argument("--force", action="store_true",
+                   help="drop and replace non-empty target databases/volume, even while server/garage run")
     p.add_argument("--storage-volume", help="restore uploaded files into this volume instead of the original one")
     p.add_argument("--skip-storage", action="store_true", help="restore databases only")
     p.add_argument("--helper-image", help="image used to write volumes (default: the mysql container's image)")
@@ -157,7 +194,8 @@ def main(argv=None):
         mysql = a.mysql_container or find_container(a.project, "mysql")
         storage = DockerVolume(a.helper_image or inspect(mysql)["Config"]["Image"])
         report = restore(a.archive, DockerMysql(mysql), a.target_prefix, a.force, storage, a.storage_volume,
-                         a.skip_storage, not a.no_verify, a.dry_run, log=lambda m: print(m, file=sys.stderr))
+                         a.skip_storage, not a.no_verify, a.dry_run, log=lambda m: print(m, file=sys.stderr),
+                         running_services=running_services(a.project))
     except BackupError as e:
         print(f"restore failed: {e}", file=sys.stderr)
         return 1

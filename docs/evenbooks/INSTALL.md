@@ -139,7 +139,9 @@ company; creating it builds that company's database and runs its migrations. The
 
 1. Turn on two-factor sign-in for your user.
 2. Restrict sign-ups (`SIGNUP_DISABLED=true`, then `$DC up -d server`) and invite the rest of your team from the app.
-3. Take a first backup (see `UPGRADE.md`) and schedule it, e.g. nightly with cron:
+3. Take a first backup (see `UPGRADE.md`) and schedule it, e.g. nightly with cron. Keep `--output-dir` outside
+   the checkout. The script stops `server` and `garage` for the few seconds the file storage copy takes and starts
+   them again, so schedule it outside working hours:
    `0 2 * * * cd /srv/evenbooks && python3 scripts/evenbooks/backup.py --output-dir /srv/backups`.
 
 ## TLS behind a reverse proxy

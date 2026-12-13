@@ -30,8 +30,10 @@ QuickBooks Online parity: not applicable (QBO is SaaS). This is operator tooling
 - The MariaDB root password is read inside the container (`$MYSQL_ROOT_PASSWORD`), so it never appears in host
   process arguments or in the archive.
 - **Storage:** the Garage volume is tarred read-only by a throwaway container that reuses the local MariaDB image
-  (no image pull). Garage keeps its metadata in SQLite; for a strictly consistent copy stop `garage` during the
-  backup (documented), uploads are rare so the live copy is usually fine.
+  (no image pull). Garage keeps its metadata in SQLite, so by default the script stops `server` and `garage` around
+  the volume copy and starts them again in a `finally` block (`--no-stop` opts out). The archive is written `0600`.
+- `restore.py` refuses to restore into the live names while `server` or `garage` runs (`--force` overrides with a
+  warning) and validates manifest volume names; a failed `--force` restore is recovered by re-running it.
 - **Archive:** `evenbooks-backup-<UTC timestamp>.tar` holding `manifest.json`, `databases/<db>.sql.gz` and
   `storage/<volume>.tar.gz`. The manifest records format version, creation time, MariaDB version, server image and
   version, per-DB charset/collation, latest Knex migration, per-table row counts, and SHA-256 + size of every file.

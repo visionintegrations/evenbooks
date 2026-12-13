@@ -3,14 +3,18 @@
 Run: python -m unittest discover -s scripts/evenbooks/tests
 """
 import contextlib
+import datetime as dt
 import io
 import json
 import os
 import re
+import stat
+import subprocess
 import sys
 import tarfile
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
@@ -96,6 +100,201 @@ SAMPLE = {
     "bigcapital_tenant_bbb": {"accounts": [1], "knex_migrations": [1]},
     "other_db": {"x": [1]},
 }
+
+
+def _proc(rc=0, stdout=b"", stderr=b""):
+    return subprocess.CompletedProcess([], rc, stdout, stderr)
+
+
+class FakeStorage:
+    """Stand-in for backup.DockerVolume that records when it was exported."""
+
+    def __init__(self, events, fail=False):
+        self.events, self.fail = events, fail
+
+    def export(self, volume, fileobj):
+        self.events.append(("export", volume))
+        if self.fail:
+            raise backup.BackupError("tar failed")
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w:gz") as tf:
+            data = b"meta"
+            ti = tarfile.TarInfo("./meta/db.sqlite")
+            ti.size = len(data)
+            tf.addfile(ti, io.BytesIO(data))
+        fileobj.write(buf.getvalue())
+
+
+class ServicesStoppedTest(unittest.TestCase):
+    def test_stops_in_order_and_restarts_in_reverse(self):
+        with mock.patch.object(backup.subprocess, "run", return_value=_proc()) as run:
+            with backup.services_stopped([("server", "s1"), ("garage", "g1")]):
+                pass
+        self.assertEqual([c.args[0] for c in run.call_args_list],
+                         [["docker", "stop", "s1"], ["docker", "stop", "g1"],
+                          ["docker", "start", "g1"], ["docker", "start", "s1"]])
+
+    def test_restarts_even_when_the_block_fails(self):
+        with mock.patch.object(backup.subprocess, "run", return_value=_proc()) as run:
+            with self.assertRaises(RuntimeError):
+                with backup.services_stopped([("server", "s1"), ("garage", "g1")]):
+                    raise RuntimeError("copy failed")
+        self.assertIn(["docker", "start", "g1"], [c.args[0] for c in run.call_args_list])
+        self.assertIn(["docker", "start", "s1"], [c.args[0] for c in run.call_args_list])
+
+    def test_restarts_what_was_stopped_when_a_stop_fails(self):
+        def fake(args, **kw):
+            return _proc(1, stderr=b"boom") if args[:2] == ["docker", "stop"] and args[2] == "g1" else _proc()
+
+        with mock.patch.object(backup.subprocess, "run", side_effect=fake) as run:
+            with self.assertRaises(backup.BackupError):
+                with backup.services_stopped([("server", "s1"), ("garage", "g1")]):
+                    self.fail("block must not run")
+        calls = [c.args[0] for c in run.call_args_list]
+        self.assertIn(["docker", "start", "s1"], calls)
+        self.assertNotIn(["docker", "start", "g1"], calls)
+
+    def test_reports_a_failed_restart(self):
+        def fake(args, **kw):
+            return _proc(1, stderr=b"nope") if args[1] == "start" else _proc()
+
+        with mock.patch.object(backup.subprocess, "run", side_effect=fake):
+            with self.assertRaises(backup.BackupError) as cm:
+                with backup.services_stopped([("garage", "g1")]):
+                    pass
+        self.assertIn("garage", str(cm.exception))
+
+
+class QuiesceTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.events = []
+
+    @contextlib.contextmanager
+    def _quiesce(self):
+        self.events.append("stop")
+        try:
+            yield
+        finally:
+            self.events.append("start")
+
+    def test_volume_copy_runs_inside_quiesce(self):
+        archive = backup.create_backup(FakeDb(SAMPLE), self.tmp, "bigcapital_system", "bigcapital_tenant_",
+                                       FakeStorage(self.events), ["evenbooks_garage"], quiesce=self._quiesce)
+        self.assertEqual(self.events, ["stop", ("export", "evenbooks_garage"), "start"])
+        with tarfile.open(archive) as tf:
+            manifest = json.load(tf.extractfile("manifest.json"))
+        self.assertEqual(manifest["storage"][0]["files"].keys(), {"meta/db.sqlite"})
+
+    def test_quiesce_released_when_copy_fails(self):
+        with self.assertRaises(backup.BackupError):
+            backup.create_backup(FakeDb(SAMPLE), self.tmp, "bigcapital_system", "bigcapital_tenant_",
+                                 FakeStorage(self.events, fail=True), ["evenbooks_garage"], quiesce=self._quiesce)
+        self.assertEqual(self.events, ["stop", ("export", "evenbooks_garage"), "start"])
+
+    def test_no_quiesce_without_storage(self):
+        backup.create_backup(FakeDb(SAMPLE), self.tmp, "bigcapital_system", "bigcapital_tenant_",
+                             quiesce=self._quiesce)
+        self.assertEqual(self.events, [])
+
+    def test_rejects_bad_volume_name(self):
+        with self.assertRaises(backup.BackupError):
+            backup.create_backup(FakeDb(SAMPLE), self.tmp, "bigcapital_system", "bigcapital_tenant_",
+                                 FakeStorage(self.events), ["../etc"])
+
+
+class MainStopsServicesTest(unittest.TestCase):
+    """backup.main() with every docker call mocked."""
+
+    def _docker(self, calls):
+        def fake(args, **kw):
+            calls.append(args)
+            if args[:2] == ["docker", "ps"]:
+                service = [a for a in args if a.startswith("label=com.docker.compose.service=")][0].split("=")[-1]
+                return _proc(stdout={"mysql": b"m1\n", "server": b"s1\n", "garage": b"g1\n"}[service])
+            if args[:2] == ["docker", "inspect"]:
+                info = {"Config": {"Image": "mariadb:10.2", "Env": [], "Labels": {}}, "Image": "sha",
+                        "Mounts": [{"Type": "volume", "Name": "evenbooks_garage", "Destination": "/var/lib/garage"}]}
+                return _proc(stdout=json.dumps([info]).encode())
+            if args[1] in ("stop", "start"):
+                return _proc()
+            return _proc(1)  # docker exec cat package.json etc.
+        return fake
+
+    def _run_main(self, extra):
+        calls, seen = [], {}
+        tmp = tempfile.mkdtemp()
+
+        def fake_create(*args, quiesce=None, **kw):
+            seen["volumes"] = args[5]
+            if quiesce:
+                with quiesce():
+                    calls.append("COPY")
+            raise backup.BackupError("stop here")
+
+        with mock.patch.object(backup.subprocess, "run", side_effect=self._docker(calls)), \
+                mock.patch.object(backup, "create_backup", side_effect=fake_create), \
+                contextlib.redirect_stderr(io.StringIO()):
+            rc = backup.main(["--project", "evenbooks", "--output-dir", tmp] + extra)
+        self.assertEqual(rc, 1)
+        self.assertEqual(seen["volumes"], ["evenbooks_garage"])
+        return [c[:3] if isinstance(c, list) else c for c in calls if c == "COPY" or c[1] in ("stop", "start")]
+
+    def test_stops_server_and_garage_by_default(self):
+        self.assertEqual(self._run_main([]), [["docker", "stop", "s1"], ["docker", "stop", "g1"], "COPY",
+                                              ["docker", "start", "g1"], ["docker", "start", "s1"]])
+
+    def test_no_stop_opt_out(self):
+        self.assertEqual(self._run_main(["--no-stop"]), [])
+
+
+class HardeningTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+
+    def test_dollar_no_longer_a_valid_db_name(self):
+        with self.assertRaises(backup.BackupError):
+            backup.quote_ident("x$MYSQL_PWD")
+        with self.assertRaises(backup.BackupError):
+            restore.target_name("x$MYSQL_PWD", "")
+
+    def test_shell_arguments_are_quoted(self):
+        db = backup.DockerMysql("c1")
+        with mock.patch.object(backup, "quote_ident", side_effect=lambda n: f"`{n}`"), \
+                mock.patch.object(backup.subprocess, "Popen") as popen:
+            popen.return_value.wait.return_value = 0
+            db.load("a b;c", io.BytesIO(b""))
+            with db.dump(["x y"]):
+                pass
+        load_script, dump_script = popen.call_args_list[0].args[0][-1], popen.call_args_list[1].args[0][-1]
+        self.assertTrue(load_script.endswith(" 'a b;c'"), load_script)
+        self.assertTrue(dump_script.endswith(" 'x y'"), dump_script)
+
+    def test_volume_name_checked_before_docker_runs(self):
+        vol = backup.DockerVolume("img")
+        with mock.patch.object(backup.subprocess, "run") as run:
+            with self.assertRaises(backup.BackupError):
+                vol.export("/etc", io.BytesIO())
+            with self.assertRaises(backup.BackupError):
+                vol.restore("a:/x", io.BytesIO(), clear=True)
+        run.assert_not_called()
+
+    @unittest.skipUnless(os.name == "posix", "POSIX file modes")
+    def test_archive_is_private(self):
+        old = os.umask(0o022)
+        try:
+            archive = backup.create_backup(FakeDb(SAMPLE), self.tmp, "bigcapital_system", "bigcapital_tenant_")
+        finally:
+            os.umask(old)
+        self.assertEqual(stat.S_IMODE(os.stat(archive).st_mode), 0o600)
+
+    def test_same_second_backups_do_not_collide(self):
+        now = dt.datetime(2026, 1, 1, 2, 0, 0, tzinfo=dt.timezone.utc)
+        paths = [backup.create_backup(FakeDb(SAMPLE), self.tmp, "bigcapital_system", "bigcapital_tenant_", now=now)
+                 for _ in range(3)]
+        self.assertEqual([os.path.basename(p) for p in paths],
+                         ["evenbooks-backup-20260101T020000Z.tar", "evenbooks-backup-20260101T020000Z-1.tar",
+                          "evenbooks-backup-20260101T020000Z-2.tar"])
 
 
 class SplitDumpTest(unittest.TestCase):
@@ -258,6 +457,54 @@ class RoundTripTest(unittest.TestCase):
         self.assertFalse(report["ok"])
         self.assertEqual(report["mismatches"],
                          [{"database": "bigcapital_tenant_aaa", "table": "accounts", "expected": 3, "actual": 2}])
+
+    def test_rejects_invalid_manifest_volume(self):
+        bad = self._rewrite_manifest(lambda m: m.update(storage=[{"volume": "/etc", "file": "storage/x.tar.gz",
+                                                                   "sha256": "", "bytes": 0}]))
+        with self.assertRaises(backup.BackupError) as cm:
+            restore.restore(bad, FakeDb(), storage=object())
+        self.assertIn("volume", str(cm.exception))
+
+    def test_rejects_invalid_storage_volume_argument(self):
+        with self.assertRaises(backup.BackupError):
+            restore.restore(self.archive, FakeDb(), storage_volume="x:/data", skip_storage=True)
+
+    def test_refuses_live_restore_while_services_run(self):
+        dst = FakeDb()
+        with self.assertRaises(backup.BackupError) as cm:
+            restore.restore(self.archive, dst, skip_storage=True, running_services=["server", "garage"])
+        self.assertIn("server, garage", str(cm.exception))
+        self.assertEqual(dst.data, {}, "nothing changed")
+
+    def test_force_overrides_running_check_with_warning(self):
+        logs = []
+        report = restore.restore(self.archive, FakeDb(), force=True, skip_storage=True,
+                                 running_services=["garage"], log=logs.append)
+        self.assertTrue(report["ok"])
+        self.assertTrue(any(m.startswith("WARNING") and "garage" in m for m in logs), logs)
+
+    def test_running_check_skipped_for_prefixed_test_restore(self):
+        report = restore.restore(self.archive, FakeDb(), target_prefix="scratch_", skip_storage=True,
+                                 running_services=["server", "garage"])
+        self.assertTrue(report["ok"])
+
+    def test_running_services_lookup(self):
+        def fake(args, **kw):
+            return _proc(stdout=b"g1\n" if "label=com.docker.compose.service=garage" in args else b"")
+
+        with mock.patch.object(backup.subprocess, "run", side_effect=fake):
+            self.assertEqual(restore.running_services("evenbooks"), ["garage"])
+
+    def test_partial_failure_explains_recovery(self):
+        class Flaky(FakeDb):
+            def load(self, name, stream):
+                if name.endswith("tenant_aaa"):
+                    raise backup.BackupError("loading failed")
+                super().load(name, stream)
+
+        with self.assertRaises(backup.BackupError) as cm:
+            restore.restore(self.archive, Flaky(), skip_storage=True)
+        self.assertIn("re-run the same command with --force", str(cm.exception))
 
     def _rewrite_manifest(self, change):
         path = os.path.join(self.tmp, "rewritten.tar")
