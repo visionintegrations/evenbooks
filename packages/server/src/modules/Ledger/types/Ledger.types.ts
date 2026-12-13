@@ -87,12 +87,6 @@ export interface ILedgerEntry {
   basis?: AccountingBasis | null;
 }
 
-export interface ISaveLedgerEntryQueuePayload {
-  tenantId: number;
-  entry: ILedgerEntry;
-  trx?: Knex.Transaction;
-}
-
 export interface ISaveAccountsBalanceQueuePayload {
   ledger: ILedger;
   tenantId: number;
