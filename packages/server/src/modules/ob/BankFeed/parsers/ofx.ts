@@ -46,12 +46,38 @@ function leaf(block: string, tag: string): string | null {
   return v === '' ? null : v;
 }
 
-/** Each `<TAG> ... </TAG>` aggregate block (aggregates are closed in both SGML and XML). */
-function blocks(content: string, tag: string): string[] {
-  const re = new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`, 'gi');
+/** Most transactions one statement file may carry (the 5 MB size cap is enforced before parsing). */
+export const MAX_STATEMENT_ROWS = 10_000;
+
+/**
+ * Each `<TAG> ... </TAG>` aggregate block (aggregates are closed in both SGML and XML). A linear indexOf
+ * scan, not a lazy regex: an open tag with no close tag stops the scan, so unclosed tags cannot make it
+ * quadratic. `upper` is `content` upper-cased once by the caller (same length, case-insensitive search).
+ */
+function blocks(
+  content: string,
+  tag: string,
+  upper = content.toUpperCase(),
+  limit = Infinity,
+): string[] {
+  const open = `<${tag}>`;
+  const close = `</${tag}>`;
   const out: string[] = [];
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(content))) out.push(m[1]);
+  let pos = 0;
+  for (;;) {
+    const start = upper.indexOf(open, pos);
+    if (start < 0) break;
+    const from = start + open.length;
+    const end = upper.indexOf(close, from);
+    if (end < 0) break;
+    if (out.length >= limit) {
+      throw bankFeedError(BankFeedError.BANK_FEED_TOO_MANY_ROWS, {
+        max: MAX_STATEMENT_ROWS,
+      });
+    }
+    out.push(content.slice(from, end));
+    pos = end + close.length;
+  }
   return out;
 }
 
@@ -78,7 +104,12 @@ export function parseOfx(content: string): OfxStatement {
   const isBank = /<STMTRS>/i.test(body);
   const statement =
     blocks(body, isCard && !isBank ? 'CCSTMTRS' : 'STMTRS')[0] ?? body;
-  const trnBlocks = blocks(statement, 'STMTTRN');
+  const trnBlocks = blocks(
+    statement,
+    'STMTTRN',
+    statement.toUpperCase(),
+    MAX_STATEMENT_ROWS,
+  );
   if (trnBlocks.length === 0) {
     throw bankFeedError(BankFeedError.BANK_FEED_FILE_EMPTY);
   }

@@ -8,9 +8,43 @@ import { BankFeedError, bankFeedError } from '../BankFeed.errors';
 import { parseAmountToMilli } from '../money';
 import type { CsvDateFormat, CsvMapping, StatementRow } from './types';
 import { CSV_DATE_FORMATS } from './types';
+import { MAX_STATEMENT_ROWS } from './ofx';
 
-const readSheet = (content: string) =>
-  parseSheetData(Buffer.from(content.replace(/^﻿/, ''), 'utf8'));
+/** Most columns a statement CSV may have (the 5 MB size cap is checked before parsing). */
+export const MAX_CSV_COLUMNS = 200;
+
+/**
+ * Reads the CSV with the Import sheet reader, bounded: non-blank lines are counted before parsing (header +
+ * MAX_STATEMENT_ROWS) and the header may have at most MAX_CSV_COLUMNS columns.
+ */
+function readSheet(content: string) {
+  let lines = 0;
+  let pos = 0;
+  while (pos < content.length) {
+    const nl = content.indexOf('\n', pos);
+    const end = nl < 0 ? content.length : nl;
+    if (content.slice(pos, end).trim() !== '') lines += 1;
+    if (lines > MAX_STATEMENT_ROWS + 1) {
+      throw bankFeedError(BankFeedError.BANK_FEED_TOO_MANY_ROWS, {
+        max: MAX_STATEMENT_ROWS,
+      });
+    }
+    pos = end + 1;
+  }
+  const firstLine = content.slice(0, content.indexOf('\n') >>> 0);
+  if (firstLine.split(',').length > MAX_CSV_COLUMNS * 2) {
+    throw bankFeedError(BankFeedError.BANK_FEED_TOO_MANY_COLUMNS, {
+      max: MAX_CSV_COLUMNS,
+    });
+  }
+  const result = parseSheetData(Buffer.from(content.replace(/^﻿/, ''), 'utf8'));
+  if (result[1].length > MAX_CSV_COLUMNS) {
+    throw bankFeedError(BankFeedError.BANK_FEED_TOO_MANY_COLUMNS, {
+      max: MAX_CSV_COLUMNS,
+    });
+  }
+  return result;
+}
 
 /** Header columns of the CSV file (first row). */
 export function readCsvColumns(content: string): string[] {
@@ -103,6 +137,11 @@ export function parseCsvStatement(
   const [data, rawColumns] = readSheet(content);
   const columns = rawColumns.map((c) => String(c).trim());
   validateMapping(mapping, columns);
+  if (data.length > MAX_STATEMENT_ROWS) {
+    throw bankFeedError(BankFeedError.BANK_FEED_TOO_MANY_ROWS, {
+      max: MAX_STATEMENT_ROWS,
+    });
+  }
 
   const rows: StatementRow[] = [];
   data.forEach((raw, i) => {

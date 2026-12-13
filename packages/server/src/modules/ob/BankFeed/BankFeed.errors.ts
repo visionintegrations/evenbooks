@@ -7,6 +7,10 @@ export enum BankFeedError {
   BANK_FEED_CURRENCY_UNSUPPORTED = 'BANK_FEED_CURRENCY_UNSUPPORTED',
   BANK_FEED_FILE_EMPTY = 'BANK_FEED_FILE_EMPTY',
   BANK_FEED_FILE_TOO_LARGE = 'BANK_FEED_FILE_TOO_LARGE',
+  BANK_FEED_TOO_MANY_ROWS = 'BANK_FEED_TOO_MANY_ROWS',
+  BANK_FEED_TOO_MANY_COLUMNS = 'BANK_FEED_TOO_MANY_COLUMNS',
+  BANK_FEED_MATCH_ALREADY_MATCHED = 'BANK_FEED_MATCH_ALREADY_MATCHED',
+  BANK_FEED_MATCH_ACCOUNT_MISMATCH = 'BANK_FEED_MATCH_ACCOUNT_MISMATCH',
   BANK_FEED_FORMAT_UNKNOWN = 'BANK_FEED_FORMAT_UNKNOWN',
   BANK_FEED_OFX_INVALID = 'BANK_FEED_OFX_INVALID',
   BANK_FEED_CSV_MAPPING_INVALID = 'BANK_FEED_CSV_MAPPING_INVALID',
@@ -36,6 +40,13 @@ const MESSAGES: Record<BankFeedError, string> = {
     'Bank feeds are supported for accounts in the base currency only.',
   BANK_FEED_FILE_EMPTY: 'The file has no transactions.',
   BANK_FEED_FILE_TOO_LARGE: 'The file is larger than 5 MB.',
+  BANK_FEED_MATCH_ALREADY_MATCHED:
+    'That deposit is already matched to another bank transaction.',
+  BANK_FEED_MATCH_ACCOUNT_MISMATCH:
+    'A deposit can only match money in on the bank account it was deposited to.',
+  BANK_FEED_TOO_MANY_COLUMNS: 'The CSV file has more than 200 columns.',
+  BANK_FEED_TOO_MANY_ROWS:
+    'The file has more than 10,000 transactions. Split it into smaller date ranges.',
   BANK_FEED_FORMAT_UNKNOWN:
     'The file is not a CSV, OFX, QFX or QBO bank statement.',
   BANK_FEED_OFX_INVALID: 'The OFX file could not be read.',

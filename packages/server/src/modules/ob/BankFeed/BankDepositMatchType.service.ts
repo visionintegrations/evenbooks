@@ -1,5 +1,7 @@
 import { Inject, Injectable, OnModuleInit } from '@nestjs/common';
+import { Knex } from 'knex';
 import * as moment from 'moment';
+import { UncategorizedBankTransaction } from '@/modules/BankingTransactions/models/UncategorizedBankTransaction';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
 import { GetMatchedTransactionsByType } from '@/modules/BankingMatching/queries/GetMatchedTransactionsByType';
 import { MatchTransactionsTypesRegistry } from '@/modules/BankingMatching/commands/MatchTransactionsTypesRegistry';
@@ -7,8 +9,11 @@ import { MatchedBankTransaction } from '@/modules/BankingMatching/models/Matched
 import { ObBankDeposit } from '@/modules/ob/BankDeposits/models/ObBankDeposit.model';
 import type {
   GetMatchedTransactionsFilter,
+  IMatchTransactionDTO,
   MatchedTransactionPOJO,
 } from '@/modules/BankingMatching/types';
+import { BankFeedError, bankFeedError } from './BankFeed.errors';
+import { toMilli } from './money';
 
 export const BANK_DEPOSIT_MATCH_TYPE = 'BankDeposit';
 
@@ -30,6 +35,24 @@ const toPojo = (d: ObBankDeposit) => {
 };
 
 /**
+ * Why a deposit cannot match the given feed lines, or null when it can: it must not be matched already,
+ * and every line must be money in on the deposit's bank account.
+ */
+export function depositMatchError(
+  deposit: { depositAccountId: number },
+  alreadyMatched: boolean,
+  lines: { accountId: number; amount: number | string }[],
+): BankFeedError | null {
+  if (alreadyMatched) return BankFeedError.BANK_FEED_MATCH_ALREADY_MATCHED;
+  const wrong = lines.some(
+    (l) =>
+      Number(l.accountId) !== Number(deposit.depositAccountId) ||
+      toMilli(l.amount) <= 0,
+  );
+  return wrong ? BankFeedError.BANK_FEED_MATCH_ACCOUNT_MISMATCH : null;
+}
+
+/**
  * Evenbooks C1: A5 bank deposits as a match target for a money-in feed line. Registered in the
  * engine's match-type registry, so the engine's MatchBankTransactions validates the total and links it.
  */
@@ -44,6 +67,10 @@ export class BankDepositMatchType
     @Inject(MatchedBankTransaction.name)
     private readonly matchedModel: TenantModelProxy<
       typeof MatchedBankTransaction
+    >,
+    @Inject(UncategorizedBankTransaction.name)
+    private readonly uncategorizedModel: TenantModelProxy<
+      typeof UncategorizedBankTransaction
     >,
   ) {
     super();
@@ -81,6 +108,7 @@ export class BankDepositMatchType
     return deposits.map(toPojo);
   }
 
+  /** Validation lookup: a live deposit that is not matched yet (null otherwise, which the engine refuses). */
   public async getMatchedTransaction(
     transactionId: number,
   ): Promise<MatchedTransactionPOJO> {
@@ -89,6 +117,53 @@ export class BankDepositMatchType
       .findById(transactionId)
       .whereNull('voided_at')
       .whereNull('deleted_at');
-    return deposit ? (toPojo(deposit) as any) : (null as any);
+    if (!deposit) return null as any;
+    if (await this.isMatched(transactionId)) {
+      throw bankFeedError(BankFeedError.BANK_FEED_MATCH_ALREADY_MATCHED);
+    }
+    return toPojo(deposit) as any;
+  }
+
+  /**
+   * Links the deposit inside the engine's match transaction. Re-checks under row locks, so two concurrent
+   * matches of the same deposit cannot both pass: the deposit row is locked, then the existing links and
+   * the feed lines' account and direction are checked.
+   */
+  public async createMatchedTransaction(
+    uncategorizedTransactionIds: Array<number>,
+    dto: IMatchTransactionDTO,
+    trx?: Knex.Transaction,
+  ) {
+    const query = this.depositModel()
+      .query(trx)
+      .findById(dto.referenceId)
+      .whereNull('voided_at')
+      .whereNull('deleted_at');
+    if (trx) query.forUpdate();
+    const deposit = await query;
+    if (!deposit) {
+      throw bankFeedError(BankFeedError.BANK_FEED_MATCH_ACCOUNT_MISMATCH);
+    }
+    const lines = await this.uncategorizedModel()
+      .query(trx)
+      .whereIn('id', uncategorizedTransactionIds);
+    const code = depositMatchError(
+      deposit,
+      await this.isMatched(dto.referenceId, trx),
+      lines.length === uncategorizedTransactionIds.length
+        ? lines
+        : [{ accountId: -1, amount: 0 }],
+    );
+    if (code) throw bankFeedError(code);
+    await super.createMatchedTransaction(uncategorizedTransactionIds, dto, trx);
+  }
+
+  private async isMatched(depositId: number, trx?: Knex.Transaction) {
+    const row = await this.matchedModel()
+      .query(trx)
+      .where('referenceType', BANK_DEPOSIT_MATCH_TYPE)
+      .where('referenceId', depositId)
+      .first();
+    return !!row;
   }
 }

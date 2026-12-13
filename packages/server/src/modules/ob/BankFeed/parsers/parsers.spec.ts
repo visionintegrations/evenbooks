@@ -1,6 +1,11 @@
 import { parseAmountToMilli, fromMilli } from '../money';
-import { detectFormat, parseOfx } from './ofx';
-import { parseCsvStatement, readCsvColumns, parseStatementDate } from './csv';
+import { detectFormat, parseOfx, MAX_STATEMENT_ROWS } from './ofx';
+import {
+  parseCsvStatement,
+  readCsvColumns,
+  parseStatementDate,
+  MAX_CSV_COLUMNS,
+} from './csv';
 import { assignDedupeKeys } from './dedupe';
 
 const codeOf = (fn: () => unknown) => {
@@ -193,6 +198,38 @@ const CSV_DEBIT_CREDIT = `Posted,Details,Debit,Credit
 06/11/2026,INTEREST,,0.42
 `;
 
+describe('C1 OFX parser: hostile input', () => {
+  const head = 'OFXHEADER:100\nDATA:OFXSGML\n\n<OFX><STMTRS><BANKTRANLIST>\n';
+
+  it('scans 1 MB of unclosed <STMTTRN> tags in linear time', () => {
+    const content = head + '<STMTTRN><TRNAMT>1.00'.repeat(50_000);
+    expect(content.length).toBeGreaterThan(1_000_000);
+    const started = Date.now();
+    expect(codeOf(() => parseOfx(content))).toBe('BANK_FEED_FILE_EMPTY');
+    expect(Date.now() - started).toBeLessThan(1000);
+  });
+
+  it('scans unclosed aggregates (no </STMTRS>, no </STMTTRN>) quickly', () => {
+    const content = '<OFX>' + '<STMTRS><STMTTRN><CCSTMTRS>'.repeat(40_000);
+    const started = Date.now();
+    expect(codeOf(() => parseOfx(content))).toBe('BANK_FEED_FILE_EMPTY');
+    expect(Date.now() - started).toBeLessThan(1000);
+  });
+
+  it(`refuses more than ${MAX_STATEMENT_ROWS} transactions`, () => {
+    const trn =
+      '<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261201<TRNAMT>-1.00<FITID>X</STMTTRN>';
+    const content =
+      head +
+      trn.repeat(MAX_STATEMENT_ROWS + 1) +
+      '</BANKTRANLIST></STMTRS></OFX>';
+    expect(codeOf(() => parseOfx(content))).toBe('BANK_FEED_TOO_MANY_ROWS');
+    const ok =
+      head + trn.repeat(MAX_STATEMENT_ROWS) + '</BANKTRANLIST></STMTRS></OFX>';
+    expect(parseOfx(ok).transactions).toHaveLength(MAX_STATEMENT_ROWS);
+  });
+});
+
 describe('C1 CSV statement mapping (reuses the Import sheet reader)', () => {
   it('lists the header columns', () => {
     expect(readCsvColumns(CSV_SINGLE)).toEqual([
@@ -302,6 +339,34 @@ describe('C1 CSV statement mapping (reuses the Import sheet reader)', () => {
     ['02/30/2026', 'MM/DD/YYYY', null],
   ])('parses date %s as %s', (value, fmt, expected) => {
     expect(parseStatementDate(value, fmt as any)).toBe(expected);
+  });
+});
+
+describe('C1 CSV caps', () => {
+  const mapping = {
+    dateColumn: 'Date',
+    descriptionColumn: 'Description',
+    amountMode: 'single' as const,
+    amountColumn: 'Amount',
+    dateFormat: 'YYYY-MM-DD' as const,
+  };
+
+  it(`refuses more than ${MAX_STATEMENT_ROWS} rows before parsing`, () => {
+    const csv =
+      'Date,Description,Amount\n' +
+      '2026-12-01,X,-1.00\n'.repeat(MAX_STATEMENT_ROWS + 1);
+    expect(codeOf(() => parseCsvStatement(csv, mapping))).toBe(
+      'BANK_FEED_TOO_MANY_ROWS',
+    );
+  });
+
+  it(`refuses more than ${MAX_CSV_COLUMNS} columns`, () => {
+    const header = Array.from({ length: MAX_CSV_COLUMNS + 1 }, (_, i) =>
+      i === 0 ? 'Date' : i === 1 ? 'Description' : i === 2 ? 'Amount' : `C${i}`,
+    ).join(',');
+    expect(codeOf(() => readCsvColumns(header + '\n2026-12-01,X,1\n'))).toBe(
+      'BANK_FEED_TOO_MANY_COLUMNS',
+    );
   });
 });
 
