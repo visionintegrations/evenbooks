@@ -107,3 +107,20 @@ Because the ledger's primary key allows at most one option per category per row,
 `ItemEntry.dto.ts`, `Expense.dto.ts`, `ItemEntry.ts`, `ExpenseCategory.model.ts` (JSON attribute),
 `TrackingCategory.types.ts` (modules), six GL builders, `AccountTransaction.model.ts`, `SaleInvoice.ts`,
 `Bill.ts` (query hook), `App.module.ts`. Rows in `UPSTREAM_DIFF.md`.
+
+Also `Ledger/LedgerEntriesStorage.service.ts`: tags are inserted one row at a time. Objection array inserts are
+PostgreSQL-only, so on MySQL an entry with two tags threw, and the `async.queue` save worker swallowed the error.
+
+## Known gaps (follow-ups)
+
+- Payments (received and made), bank deposits/transfers and journal-style bank transactions have no line or header
+  tags yet. Their ledger rows stay "Not specified".
+- Cash-basis ledger rows (payment-time income/expense allocation) and inventory COGS rows from invoices are not
+  tagged, so cash-basis P&L by Class shows them as "Not specified".
+- Recurring invoices do not copy line tags to the invoices they generate.
+- No header-level `location_id` shortcut: clients send the location on every line (the rule enforces it is equal).
+- Report column grouping exists only for P&L. Balance Sheet by Class/Location and filters on non-ledger reports
+  (sales by item, inventory) are not done. The engine report query DTOs and Swagger do not list the filter params.
+- Deleting an option used only on draft lines is not blocked.
+- The global pipe still silently drops other unknown fields (an upstream-wide behaviour; a separate decision).
+- `async.queue` in `LedgerEntriesStorage.saveEntries` still swallows any other insert error (upstream; worth a fix).
