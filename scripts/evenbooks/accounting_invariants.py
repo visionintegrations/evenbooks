@@ -1845,6 +1845,15 @@ def m1m2_checks():
     ar_acc = m1_account(a, slug="accounts-receivable")
     check("M1 A/R account balance equals the open invoices", near(float(ar_acc.get("amount") or 0), 1500.00),
           f"got {ar_acc.get('amount')}")
+    obe0 = m1_account(a, slug="opening-balance-equity")
+    harbor = next((c for c in m1_list(a, "/customers?page_size=200", "customers")
+                   if c.get("display_name") == "Harbor Light Cafe"), {})
+    st, r = m1_req("POST", "/sale-invoices", {"customerId": harbor.get("id"), "invoiceDate": "2026-01-10",
+                                               "dueDate": "2026-01-10", "invoiceNo": "M1-OBE", "delivered": True,
+                                               "entries": [{"index": 1, "description": "x", "quantity": 1, "rate": 5,
+                                                            "sellAccountId": obe0["id"]}]}, a)
+    check("M1 normal API invoices cannot credit Opening Balance Equity", st == 400
+          and "ENTRIES_ACCOUNT_TYPE_INVALID" in json.dumps(r), f"{st} {m1_err_code(r)}")
     pl = call("GET", f"/reports/profit-loss-sheet?fromDate=2025-01-01&toDate={today}", auth=a)["data"]
     ni = row_total(pl, "NET_INCOME")
     check("M1 open items do not touch income or expense", near(ni or 0, 0), f"net income {ni}")
