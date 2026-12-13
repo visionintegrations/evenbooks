@@ -59,6 +59,24 @@ export function toAccountInput(v: AccountFormValues): AccountInput {
   };
 }
 
+/**
+ * Switches the account type. A parent is kept only when it is still a valid choice for the new type
+ * (sub-accounts must share their parent's type), so a stale parent can't be saved.
+ */
+export function changeAccountType(
+  v: AccountFormValues,
+  accountType: string,
+  parentIds: readonly string[],
+  detailType: string,
+): AccountFormValues {
+  return {
+    ...v,
+    accountType,
+    detailType,
+    parentId: v.parentId && parentIds.includes(v.parentId) ? v.parentId : '',
+  };
+}
+
 /** Detail types allowed for an engine account type. */
 export const detailTypesFor = (all: DetailType[], accountType: string) =>
   all.filter((d) => d.accountTypes.includes(accountType));

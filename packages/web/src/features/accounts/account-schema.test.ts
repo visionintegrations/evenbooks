@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { DetailType } from '@/data/types';
 import {
+  changeAccountType,
   defaultDetailType,
   detailTypesFor,
   emptyAccount,
@@ -62,5 +63,19 @@ describe('account form', () => {
     expect(defaultDetailType([dt('savings', ['bank'])], 'bank')).toBe('savings');
     expect(defaultDetailType(all, 'equity')).toBe('');
     expect(detailTypesFor(all, 'bank').map((d) => d.key)).toEqual(['cash_on_hand', 'checking', 'savings']);
+  });
+});
+
+describe('changeAccountType', () => {
+  const sub = { ...emptyAccount('expense'), isSub: true, parentId: 'utilities' };
+
+  it('clears a parent that is not a valid choice for the new type', () => {
+    const next = changeAccountType(sub, 'other-expense', ['travel'], 'x');
+    expect(next).toMatchObject({ accountType: 'other-expense', detailType: 'x', parentId: '' });
+    expect(toAccountInput({ ...next, name: 'Phone' }).parentId).toBeNull();
+  });
+
+  it('keeps a parent that still matches', () => {
+    expect(changeAccountType(sub, 'expense', ['utilities'], '').parentId).toBe('utilities');
   });
 });

@@ -14,6 +14,7 @@ import { ApiError, errorMessage } from '@/lib/api/errors';
 import { ACCOUNT_GROUPS, accountTree, parentChoices } from '@/lib/accounts';
 import {
   accountToForm,
+  changeAccountType,
   defaultDetailType,
   detailTypesFor,
   emptyAccount,
@@ -70,11 +71,14 @@ function AccountForm({ account, onDone }: { account: Account | null; onDone: () 
   const typeLabel = (key: string) => types.find((t) => t.key === key)?.label ?? key;
 
   const onType = (accountType: string) =>
-    set({
-      accountType,
-      parentId: '',
-      detailType: catalogue ? defaultDetailType(catalogue, accountType) : '',
-    });
+    setV((cur) =>
+      changeAccountType(
+        cur,
+        accountType,
+        parentChoices(accounts, accountType, account?.id ?? null).map((a) => a.id),
+        catalogue ? defaultDetailType(catalogue, accountType) : '',
+      ),
+    );
 
   const save = async () => {
     setServerError(null);
