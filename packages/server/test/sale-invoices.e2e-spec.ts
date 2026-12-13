@@ -210,6 +210,31 @@ describe('Sale Invoices (e2e)', () => {
       .expect(200);
   });
 
+  it('/sale-invoices/:id (DELETE) refuses a posted invoice', async () => {
+    // Evenbooks (A1): posted invoices are voided, not deleted.
+    const created = await request(app.getHttpServer())
+      .post('/sale-invoices')
+      .set('organization-id', orgainzationId)
+      .set('Authorization', AuthorizationHeader)
+      .send(requestSaleInvoiceBody())
+      .expect(201);
+
+    const response = await request(app.getHttpServer())
+      .delete(`/sale-invoices/${created.body.id}`)
+      .set('organization-id', orgainzationId)
+      .set('Authorization', AuthorizationHeader)
+      .expect(400);
+    expect(response.body.errors?.[0]?.type).toBe(
+      'POSTED_DOCUMENT_CANNOT_BE_DELETED',
+    );
+
+    await request(app.getHttpServer())
+      .get(`/sale-invoices/${created.body.id}`)
+      .set('organization-id', orgainzationId)
+      .set('Authorization', AuthorizationHeader)
+      .expect(200);
+  });
+
   it('/sale-invoices/:id (PUT)', async () => {
     const response = await request(app.getHttpServer())
       .post('/sale-invoices')

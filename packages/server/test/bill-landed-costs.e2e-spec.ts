@@ -254,10 +254,11 @@ describe('Bill Landed Costs (e2e)', () => {
     const { targetBillId } = await createBillAllocatedFixture();
 
     // Evenbooks (A1): posted documents are voided, not deleted.
-    await request(app.getHttpServer())
+    const response = await request(app.getHttpServer())
       .post(`/bills/${targetBillId}/void`)
       .set(authHeaders())
       .expect(400);
+    expect(response.body.errors?.[0]?.type).toBe('DOCUMENT_HAS_DEPENDANTS');
   });
 
   it('allocates an expense landed cost and reverts the expense allocated amount', async () => {
