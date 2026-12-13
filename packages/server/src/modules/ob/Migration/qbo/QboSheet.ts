@@ -1,3 +1,4 @@
+import { inflateRawSync } from 'node:zlib';
 import * as XLSX from 'xlsx';
 import { ServiceError } from '@/modules/Items/ServiceError';
 import { QBO_COLUMNS, QboResource } from './QboColumns';
@@ -45,38 +46,71 @@ const isBinaryWorkbook = (buffer: Buffer) =>
   isZip(buffer) || (buffer[0] === 0xd0 && buffer[1] === 0xcf);
 
 /**
- * Sum of the uncompressed sizes in a zip's central directory (cheap: no inflation), or null when the
- * directory cannot be read. Guards against zip bombs before the workbook is parsed.
+ * Inflates every entry of a zip (xlsx) with a running output cap and returns the total uncompressed
+ * size; 'too-large' once the cap is passed; null when the zip cannot be read or uses a compression
+ * method other than stored/deflate. The sizes declared in zip headers are not trusted.
  */
-export function zipUncompressedSize(buffer: Buffer): number | null {
-  const minEocd = 22;
-  const from = Math.max(0, buffer.length - minEocd - 0xffff);
-  let eocd = -1;
-  for (let i = buffer.length - minEocd; i >= from; i--) {
-    if (buffer.readUInt32LE(i) === 0x06054b50) {
-      eocd = i;
-      break;
+export function zipInflatedSize(
+  buffer: Buffer,
+  cap = MAX_UNCOMPRESSED_BYTES,
+): number | 'too-large' | null {
+  try {
+    const minEocd = 22;
+    const from = Math.max(0, buffer.length - minEocd - 0xffff);
+    let eocd = -1;
+    for (let i = buffer.length - minEocd; i >= from; i--) {
+      if (buffer.readUInt32LE(i) === 0x06054b50) {
+        eocd = i;
+        break;
+      }
     }
-  }
-  if (eocd < 0) return null;
-  const entries = buffer.readUInt16LE(eocd + 10);
-  let offset = buffer.readUInt32LE(eocd + 16);
-  let total = 0;
-  for (let n = 0; n < entries; n++) {
-    if (
-      offset + 46 > buffer.length ||
-      buffer.readUInt32LE(offset) !== 0x02014b50
-    ) {
-      return null;
+    if (eocd < 0) return null;
+    const entries = buffer.readUInt16LE(eocd + 10);
+    let offset = buffer.readUInt32LE(eocd + 16);
+    let total = 0;
+    for (let n = 0; n < entries; n++) {
+      if (buffer.readUInt32LE(offset) !== 0x02014b50) return null;
+      const method = buffer.readUInt16LE(offset + 10);
+      const compressed = buffer.readUInt32LE(offset + 20);
+      const local = buffer.readUInt32LE(offset + 42);
+      offset +=
+        46 +
+        buffer.readUInt16LE(offset + 28) +
+        buffer.readUInt16LE(offset + 30) +
+        buffer.readUInt16LE(offset + 32);
+      if (buffer.readUInt32LE(local) !== 0x04034b50) return null;
+      const start =
+        local +
+        30 +
+        buffer.readUInt16LE(local + 26) +
+        buffer.readUInt16LE(local + 28);
+      if (start + compressed > buffer.length) return null;
+      const data = buffer.subarray(start, start + compressed);
+      const remaining = cap - total;
+      let size: number;
+      if (method === 0) {
+        size = data.length;
+      } else if (method === 8) {
+        try {
+          size = inflateRawSync(data, {
+            maxOutputLength: remaining + 1,
+          }).length;
+        } catch (e: any) {
+          if (e?.code === 'ERR_BUFFER_TOO_LARGE' || e instanceof RangeError) {
+            return 'too-large';
+          }
+          return null;
+        }
+      } else {
+        return null;
+      }
+      total += size;
+      if (total > cap) return 'too-large';
     }
-    total += buffer.readUInt32LE(offset + 24);
-    offset +=
-      46 +
-      buffer.readUInt16LE(offset + 28) +
-      buffer.readUInt16LE(offset + 30) +
-      buffer.readUInt16LE(offset + 32);
+    return total;
+  } catch {
+    return null;
   }
-  return total;
 }
 
 /** Reads the first sheet as an array of rows (blank rows kept, so indexes are file rows). */
@@ -85,14 +119,14 @@ export function readSheetMatrix(buffer: Buffer): CellValue[][] {
     throw tooLarge('The file is larger than 10 MB.');
   }
   if (isZip(buffer)) {
-    const size = zipUncompressedSize(buffer);
+    const size = zipInflatedSize(buffer);
     if (size === null) {
       throw new ServiceError(
         'IMPORT_FILE_INVALID',
         'The Excel file could not be read.',
       );
     }
-    if (size > MAX_UNCOMPRESSED_BYTES) {
+    if (size === 'too-large') {
       throw tooLarge('The Excel file expands to more than 100 MB.');
     }
   }

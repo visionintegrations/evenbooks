@@ -289,7 +289,7 @@ describe('readQboSheet (xlsx)', () => {
 
 describe('readQboSheet limits', () => {
   it('rejects too many rows and oversized zips with a clear error', () => {
-    const { MAX_SHEET_ROWS, zipUncompressedSize } = require('./QboSheet');
+    const { MAX_SHEET_ROWS, zipInflatedSize } = require('./QboSheet');
     const big = ['Account,Type'];
     for (let i = 0; i < MAX_SHEET_ROWS + 40; i++) big.push(`Acct ${i},Bank`);
     expect(() => readQboSheet('accounts', sheet(big))).toThrow(
@@ -300,7 +300,9 @@ describe('readQboSheet limits', () => {
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['a']]), 'S');
     const xlsx = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
-    expect(zipUncompressedSize(xlsx)).toBeGreaterThan(0);
+    expect(zipInflatedSize(xlsx)).toBeGreaterThan(0);
+    // The cap is enforced on the inflated bytes, whatever sizes the headers declare.
+    expect(zipInflatedSize(xlsx, 10)).toBe('too-large');
     expect(() =>
       readQboSheet('accounts', Buffer.from('PK\u0003\u0004not a zip')),
     ).toThrow(expect.objectContaining({ errorType: 'IMPORT_FILE_INVALID' }));

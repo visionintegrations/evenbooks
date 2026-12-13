@@ -86,7 +86,7 @@ one upstream behaviour change, limited to the account with slug `opening-balance
 the migration import (an AsyncLocalStorage flag, `OpeningBalanceLines.context.ts`). Normal API invoices and bills
 still reject it.
 
-Upload limits: 10 MB per file, 100 MB uncompressed for Excel (read from the zip directory before parsing), 50,000
+Upload limits: 10 MB per file, 100 MB uncompressed for Excel (every zip entry is inflated with a running output cap before parsing; declared sizes are not trusted), 50,000
 rows and 200 columns (`IMPORT_FILE_TOO_LARGE`, 400).
 
 M2 posts one manual journal dated `conversion_date` (`journal_number` `OPENING-BALANCE`, upserted by external id
