@@ -230,3 +230,192 @@ export interface ListTotals {
 
 /** Rows a list screen loads (no server paging yet). */
 export const LIST_LIMIT = 1000;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Expenses, bills and the chart of accounts (M3 slice 2, docs/evenbooks/design/m3-expenses-bills-coa.md)
+// ---------------------------------------------------------------------------------------------------------------
+
+export interface Vendor {
+  id: string;
+  displayName: string;
+  company?: string;
+  email?: string;
+  /** Multi-line mailing address for the bill form. */
+  mailingAddress: string;
+  openBalance: Cents;
+  active: boolean;
+  currency: string;
+}
+
+/** A row of the chart of accounts. */
+export interface Account {
+  id: string;
+  name: string;
+  /** Account number ('' when none). */
+  code: string;
+  /** Engine account type key, e.g. `bank`, `other-current-asset`, `expense`. */
+  accountType: string;
+  /** A3 detail type key; null when unset or A3 is not installed. */
+  detailType: string | null;
+  parentId: string | null;
+  description: string;
+  active: boolean;
+  /** Engine balance in cents (normal-signed); null when the engine reports none. */
+  balance: Cents | null;
+  /** Balance-sheet account (QBO shows a balance only for these). */
+  balanceSheet: boolean;
+  /** Engine system account (type and some fields locked). */
+  system: boolean;
+}
+
+export interface AccountInput {
+  name: string;
+  code: string;
+  /** Create only: the engine does not allow changing an account's type. */
+  accountType: string;
+  /** Sent only when A3 is installed. */
+  detailType: string | null;
+  parentId: string | null;
+  description: string;
+}
+
+/** Engine account type (`/api/accounts/types`). */
+export interface AccountTypeInfo {
+  key: string;
+  label: string;
+  rootType: string;
+  balanceSheet: boolean;
+}
+
+/** A3 detail type from `/api/ob/account-detail-types`. */
+export interface DetailType {
+  key: string;
+  label: string;
+  description: string;
+  accountTypes: string[];
+  isDefaultFor: string[];
+}
+
+export interface DimensionOption {
+  id: string;
+  name: string;
+}
+
+/** A2 class/location tracking. Both `enabled: false` when A2 is not installed. */
+export interface Dimensions {
+  classes: {
+    enabled: boolean;
+    categoryId: string | null;
+    perTransaction: boolean;
+    options: DimensionOption[];
+  };
+  locations: { enabled: boolean; categoryId: string | null; label: string; options: DimensionOption[] };
+}
+
+/** Class (per line) and Location (per transaction) tags; null = not specified. */
+export interface LineTags {
+  classId: string | null;
+}
+
+export interface CategoryLineInput extends LineTags {
+  accountId: string;
+  description: string;
+  amount: Cents;
+}
+
+export interface ItemLineInput extends LineTags {
+  productId: string;
+  description: string;
+  qty: number;
+  /** Decimal rate in currency units. */
+  rate: number;
+}
+
+export interface ExpenseInput {
+  payeeId: string;
+  paymentAccountId: string;
+  paymentDate: string;
+  /** Ref no. (Check no. on a check). */
+  refNo: string;
+  memo: string;
+  locationId: string | null;
+  lines: CategoryLineInput[];
+}
+
+export interface ExpenseSummary {
+  id: string;
+  paymentDate: string;
+  refNo: string;
+  payeeId: string;
+  payeeName: string;
+  paymentAccountId: string;
+  paymentAccountName: string;
+  /** Category account name, or "-Split-" with several lines (QBO wording). */
+  category: string;
+  total: Cents;
+}
+
+export interface ExpenseDetail extends ExpenseSummary {
+  memo: string;
+  locationId: string | null;
+  lines: CategoryLineInput[];
+}
+
+export interface BillInput {
+  vendorId: string;
+  billDate: string;
+  dueDate: string;
+  billNo: string;
+  memo: string;
+  locationId: string | null;
+  categoryLines: CategoryLineInput[];
+  itemLines: ItemLineInput[];
+}
+
+export interface BillSummary {
+  id: string;
+  billNo: string;
+  vendorId: string;
+  vendorName: string;
+  billDate: string;
+  dueDate: string;
+  total: Cents;
+  balance: Cents;
+  paid: Cents;
+  open: boolean;
+}
+
+export interface BillDetail extends BillSummary {
+  memo: string;
+  locationId: string | null;
+  categoryLines: CategoryLineInput[];
+  itemLines: (ItemLineInput & { amount: Cents })[];
+}
+
+export interface BillPaymentLine {
+  billId: string;
+  vendorId: string;
+  amount: Cents;
+}
+
+export interface PayBillsInput {
+  paymentAccountId: string;
+  paymentDate: string;
+  payments: BillPaymentLine[];
+}
+
+/** Outcome per vendor: pay bills posts one bill payment per vendor. */
+export interface PayBillsResult {
+  paid: { vendorId: string; paymentId: string; amount: Cents }[];
+  failed: { vendorId: string; message: string } | null;
+}
+
+/** Product or service a bill can buy. */
+export interface PurchaseProduct {
+  id: string;
+  name: string;
+  sku: string;
+  description: string;
+  /** Cost in cents. */
+  cost: Cents;
+}

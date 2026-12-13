@@ -81,6 +81,18 @@ export function lineAmount(qty: number, rateCents: number): Cents {
   return roundHalfAway(qty * rateCents);
 }
 
+/**
+ * True when qty × rate is not a whole number of cents (e.g. 3 × 0.125 = 0.375). The engine stores the
+ * unrounded product, so the balance due would not match the rounded amount shown (see KNOWN_ISSUES).
+ */
+export function isSubCent(qty: number, rateCents: number): boolean {
+  const x = Number((qty * rateCents).toFixed(6));
+  return Math.abs(x - Math.round(x)) > 1e-6;
+}
+
+export const SUB_CENT_WARNING =
+  'Quantity × rate isn’t a whole number of cents. The amount shown is rounded, but the balance may differ by a fraction of a cent.';
+
 /** Back-compute a rate from an edited amount (QBO behaviour: editing Amount updates Rate). */
 export function rateFromAmount(amountCents: Cents, qty: number): number {
   if (!qty) return amountCents;

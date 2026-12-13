@@ -1,0 +1,409 @@
+/**
+ * Engine vendors, expenses (`/api/expenses`), bills (`/api/bills`) and bill payments (`/api/bill-payments`).
+ * Bodies follow the server DTOs field by field (the ValidationPipe whitelist drops anything misnamed):
+ * `CommandExpenseDto`, `CommandBillDto` + `BillEntryDto`, `CommandBillPaymentDTO`.
+ */
+import { groupByVendor } from '@/features/bills/pay-bills';
+import { errorMessage } from '@/lib/api/errors';
+import { bool, centsToNumber, str, toCents } from '@/lib/api/normalize';
+import type {
+  BillDetail,
+  BillInput,
+  BillSummary,
+  Dimensions,
+  ExpenseDetail,
+  ExpenseInput,
+  ExpenseSummary,
+  PayBillsInput,
+  PayBillsResult,
+  PurchaseProduct,
+  Vendor,
+} from '../types';
+import { LIST_LIMIT } from '../types';
+import { dimensions, tagsFrom, trackingFor, type RawTag } from './dimensions';
+import { request } from './http';
+
+// --- Vendors -----------------------------------------------------------------------------------------------------
+
+interface RawVendor {
+  id: number;
+  displayName: string;
+  companyName?: string | null;
+  email?: string | null;
+  billingAddress1?: string | null;
+  billingAddress2?: string | null;
+  billingAddressCity?: string | null;
+  billingAddressState?: string | null;
+  billingAddressPostcode?: string | null;
+  balance?: number | null;
+  closingBalance?: number | null;
+  active?: boolean | number;
+  currencyCode?: string | null;
+}
+
+export function mapVendor(v: RawVendor): Vendor {
+  const cityLine = [
+    str(v.billingAddressCity),
+    [str(v.billingAddressState), str(v.billingAddressPostcode)].filter(Boolean).join(' '),
+  ]
+    .filter(Boolean)
+    .join(', ');
+  return {
+    id: String(v.id),
+    displayName: v.displayName,
+    company: str(v.companyName),
+    email: str(v.email),
+    mailingAddress: [v.displayName, str(v.billingAddress1), str(v.billingAddress2), cityLine]
+      .filter(Boolean)
+      .join('\n'),
+    openBalance: toCents(v.balance ?? v.closingBalance),
+    active: v.active === undefined || bool(v.active),
+    currency: v.currencyCode ?? 'USD',
+  };
+}
+
+export async function listVendors(): Promise<Vendor[]> {
+  const res = await request<{ data: RawVendor[] }>('GET', '/api/vendors', {
+    query: { page: 1, page_size: LIST_LIMIT },
+  });
+  return (res.data ?? []).map(mapVendor);
+}
+
+/** "+ Add new" in the vendor/payee picker: a vendor with just a display name. */
+export async function quickAddVendor(displayName: string): Promise<Vendor> {
+  return mapVendor(
+    await request<RawVendor>('POST', '/api/vendors', { body: { displayName: displayName.trim() } }),
+  );
+}
+
+interface RawItem {
+  id: number;
+  name: string;
+  code?: string | null;
+  purchasable?: boolean | number;
+  active?: boolean | number;
+  costPrice?: number | null;
+  purchaseDescription?: string | null;
+}
+
+export async function listPurchaseProducts(): Promise<PurchaseProduct[]> {
+  const res = await request<{ data: RawItem[] }>('GET', '/api/items', {
+    query: { page: 1, page_size: LIST_LIMIT },
+  });
+  return (res.data ?? [])
+    .filter((i) => bool(i.purchasable) && (i.active === undefined || bool(i.active)))
+    .map((i) => ({
+      id: String(i.id),
+      name: i.name,
+      sku: str(i.code) ?? '',
+      description: str(i.purchaseDescription) ?? '',
+      cost: toCents(i.costPrice),
+    }));
+}
+
+// --- Expenses ----------------------------------------------------------------------------------------------------
+
+interface RawExpenseCategory {
+  index?: number;
+  expenseAccountId: number;
+  amount: number;
+  description?: string | null;
+  expenseAccount?: { name?: string } | null;
+  trackingCategories?: RawTag[] | null;
+}
+
+export interface RawExpense {
+  id: number;
+  paymentDate: string;
+  referenceNo?: string | null;
+  payeeId?: number | null;
+  paymentAccountId: number;
+  paymentAccount?: { name?: string } | null;
+  description?: string | null;
+  totalAmount?: number | null;
+  categories?: RawExpenseCategory[];
+}
+
+const sortByIndex = <T extends { index?: number }>(rows: T[] = []) =>
+  [...rows].sort((a, b) => (a.index ?? 0) - (b.index ?? 0));
+
+export function mapExpenseSummary(r: RawExpense, payeeNames: Map<string, string>): ExpenseSummary {
+  const cats = sortByIndex(r.categories);
+  const payeeId = r.payeeId ? String(r.payeeId) : '';
+  return {
+    id: String(r.id),
+    paymentDate: r.paymentDate.slice(0, 10),
+    refNo: str(r.referenceNo) ?? '',
+    payeeId,
+    payeeName: payeeNames.get(payeeId) ?? '',
+    paymentAccountId: String(r.paymentAccountId),
+    paymentAccountName: r.paymentAccount?.name ?? '',
+    category: cats.length > 1 ? '-Split-' : (cats[0]?.expenseAccount?.name ?? ''),
+    total: toCents(r.totalAmount ?? cats.reduce((s, c) => s + Number(c.amount), 0)),
+  };
+}
+
+export function mapExpenseDetail(
+  r: RawExpense,
+  dims: Dimensions,
+  payeeNames: Map<string, string>,
+): ExpenseDetail {
+  const cats = sortByIndex(r.categories);
+  const tags = cats.map((c) => tagsFrom(dims, c.trackingCategories));
+  return {
+    ...mapExpenseSummary(r, payeeNames),
+    memo: str(r.description) ?? '',
+    locationId: tags.find((t) => t.locationId)?.locationId ?? null,
+    lines: cats.map((c, i) => ({
+      accountId: String(c.expenseAccountId),
+      description: c.description ?? '',
+      amount: toCents(c.amount),
+      classId: tags[i]!.classId,
+    })),
+  };
+}
+
+/** Body for POST/PUT /api/expenses. `publish: true`: a saved QBO expense posts at once. */
+export function expenseBody(input: ExpenseInput, dims: Dimensions): Record<string, unknown> {
+  return {
+    paymentDate: input.paymentDate,
+    paymentAccountId: Number(input.paymentAccountId),
+    ...(input.payeeId ? { payeeId: Number(input.payeeId) } : {}),
+    // Sent even when blank so an edit can clear them.
+    referenceNo: input.refNo.trim(),
+    description: input.memo.trim(),
+    publish: true,
+    categories: input.lines.map((l, i) => {
+      const trackingCategories = trackingFor(dims, l.classId, input.locationId);
+      return {
+        index: i + 1,
+        expenseAccountId: Number(l.accountId),
+        amount: centsToNumber(l.amount),
+        description: l.description || undefined,
+        ...(trackingCategories ? { trackingCategories } : {}),
+      };
+    }),
+  };
+}
+
+async function payeeNames(): Promise<Map<string, string>> {
+  const [vendors, customers] = await Promise.all([
+    request<{ data: { id: number; displayName: string }[] }>('GET', '/api/vendors', {
+      query: { page: 1, page_size: LIST_LIMIT },
+    }),
+    request<{ data: { id: number; displayName: string }[] }>('GET', '/api/customers', {
+      query: { page: 1, page_size: LIST_LIMIT },
+    }),
+  ]);
+  return new Map(
+    [...(customers.data ?? []), ...(vendors.data ?? [])].map((c) => [String(c.id), c.displayName]),
+  );
+}
+
+export async function listExpenses(): Promise<ExpenseSummary[]> {
+  const [res, names] = await Promise.all([
+    request<{ data: RawExpense[] }>('GET', '/api/expenses', {
+      query: { page: 1, page_size: LIST_LIMIT, column_sort_by: 'payment_date', sort_order: 'desc' },
+    }),
+    payeeNames(),
+  ]);
+  return (res.data ?? []).map((r) => mapExpenseSummary(r, names));
+}
+
+export async function getExpense(id: string): Promise<ExpenseDetail> {
+  const [raw, dims, names] = await Promise.all([
+    request<RawExpense>('GET', '/api/expenses/{id}', { path: { id } }),
+    dimensions(),
+    payeeNames(),
+  ]);
+  return mapExpenseDetail(raw, dims, names);
+}
+
+export async function saveExpense(id: string | null, input: ExpenseInput): Promise<{ id: string }> {
+  const body = expenseBody(input, await dimensions());
+  const saved = id
+    ? await request<RawExpense>('PUT', '/api/expenses/{id}', { path: { id }, body })
+    : await request<RawExpense>('POST', '/api/expenses', { body });
+  return { id: String(saved.id ?? id) };
+}
+
+// --- Bills -------------------------------------------------------------------------------------------------------
+
+interface RawBillEntry {
+  index?: number;
+  itemId?: number | null;
+  costAccountId?: number | null;
+  description?: string | null;
+  quantity: number;
+  rate: number;
+  amount?: number | null;
+  trackingCategories?: RawTag[] | null;
+}
+
+export interface RawBill {
+  id: number;
+  billNumber?: string | null;
+  vendorId: number;
+  vendor?: { displayName?: string } | null;
+  billDate: string;
+  dueDate?: string | null;
+  note?: string | null;
+  total?: number | null;
+  amount?: number | null;
+  dueAmount?: number | null;
+  paymentAmount?: number | null;
+  isOpen?: boolean | number;
+  openedAt?: string | null;
+  entries?: RawBillEntry[];
+}
+
+export function mapBillSummary(r: RawBill): BillSummary {
+  const total = toCents(r.total ?? r.amount);
+  return {
+    id: String(r.id),
+    billNo: str(r.billNumber) ?? '',
+    vendorId: String(r.vendorId),
+    vendorName: r.vendor?.displayName ?? '',
+    billDate: r.billDate,
+    dueDate: r.dueDate ?? r.billDate,
+    total,
+    balance: r.dueAmount === null || r.dueAmount === undefined ? total : toCents(r.dueAmount),
+    paid: toCents(r.paymentAmount),
+    open: r.isOpen === undefined ? Boolean(r.openedAt) : bool(r.isOpen),
+  };
+}
+
+export function mapBillDetail(r: RawBill, dims: Dimensions): BillDetail {
+  const entries = sortByIndex(r.entries);
+  const tagged = entries.map((e) => ({ e, t: tagsFrom(dims, e.trackingCategories) }));
+  return {
+    ...mapBillSummary(r),
+    memo: str(r.note) ?? '',
+    locationId: tagged.find((x) => x.t.locationId)?.t.locationId ?? null,
+    // Description-only lines with a cost account are QBO "Category details"; lines with an item are "Item details".
+    categoryLines: tagged
+      .filter(({ e }) => !e.itemId)
+      .map(({ e, t }) => ({
+        accountId: e.costAccountId ? String(e.costAccountId) : '',
+        description: e.description ?? '',
+        amount: toCents(e.amount ?? Number(e.quantity) * Number(e.rate)),
+        classId: t.classId,
+      })),
+    itemLines: tagged
+      .filter(({ e }) => e.itemId)
+      .map(({ e, t }) => ({
+        productId: String(e.itemId),
+        description: e.description ?? '',
+        qty: Number(e.quantity),
+        rate: Number(e.rate),
+        amount: toCents(e.amount ?? Number(e.quantity) * Number(e.rate)),
+        classId: t.classId,
+      })),
+  };
+}
+
+/**
+ * Body for POST/PUT /api/bills. Category lines become `{costAccountId, quantity: 1, rate: amount}` (the engine's
+ * description-only lines); item lines send `itemId`, `quantity`, `rate`. `open: true`: a saved bill posts to A/P.
+ * `billNumber` is always sent: without it the engine's uniqueness check fails with a 500.
+ */
+export function billBody(input: BillInput, dims: Dimensions): Record<string, unknown> {
+  const tag = (classId: string | null) => {
+    const trackingCategories = trackingFor(dims, classId, input.locationId);
+    return trackingCategories ? { trackingCategories } : {};
+  };
+  const entries = [
+    ...input.categoryLines.map((l) => ({
+      costAccountId: Number(l.accountId),
+      description: l.description || undefined,
+      quantity: 1,
+      rate: centsToNumber(l.amount),
+      ...tag(l.classId),
+    })),
+    ...input.itemLines.map((l) => ({
+      itemId: Number(l.productId),
+      description: l.description || undefined,
+      quantity: l.qty,
+      rate: l.rate,
+      ...tag(l.classId),
+    })),
+  ].map((e, i) => ({ index: i + 1, ...e }));
+  return {
+    vendorId: Number(input.vendorId),
+    billDate: input.billDate,
+    dueDate: input.dueDate,
+    billNumber: input.billNo.trim(),
+    note: input.memo.trim(),
+    open: true,
+    entries,
+  };
+}
+
+export async function fetchBillRows(): Promise<RawBill[]> {
+  const res = await request<{ data: RawBill[] }>('GET', '/api/bills', {
+    query: { page: 1, page_size: LIST_LIMIT, column_sort_by: 'bill_date', sort_order: 'desc' },
+  });
+  return res.data ?? [];
+}
+
+export async function listBills(): Promise<BillSummary[]> {
+  return (await fetchBillRows()).map(mapBillSummary);
+}
+
+export async function getBill(id: string): Promise<BillDetail> {
+  const [raw, dims] = await Promise.all([
+    request<RawBill>('GET', '/api/bills/{id}', { path: { id } }),
+    dimensions(),
+  ]);
+  return mapBillDetail(raw, dims);
+}
+
+export async function saveBill(id: string | null, input: BillInput): Promise<{ id: string; billNo: string }> {
+  const body = billBody(input, await dimensions());
+  const saved = id
+    ? await request<RawBill>('PUT', '/api/bills/{id}', { path: { id }, body })
+    : await request<RawBill>('POST', '/api/bills', { body });
+  return { id: String(saved.id ?? id), billNo: saved.billNumber ?? input.billNo };
+}
+
+/**
+ * Open bills for Pay bills. `GET /api/bills/due` is shadowed by `GET /api/bills/:id` upstream, so the full list is
+ * filtered here: open (posted) bills with a balance.
+ */
+export async function listOpenBills(): Promise<BillSummary[]> {
+  return (await listBills()).filter((b) => b.open && b.balance > 0);
+}
+
+// --- Bill payments -----------------------------------------------------------------------------------------------
+
+/** Body for POST /api/bill-payments: one vendor; `amount` = the sum of the entries (nothing left as credit). */
+export function billPaymentBody(
+  input: { paymentAccountId: string; paymentDate: string },
+  vendorId: string,
+  lines: { billId: string; amount: number }[],
+): Record<string, unknown> {
+  return {
+    vendorId: Number(vendorId),
+    paymentAccountId: Number(input.paymentAccountId),
+    paymentDate: input.paymentDate,
+    amount: centsToNumber(lines.reduce((s, l) => s + l.amount, 0)),
+    entries: lines.map((l) => ({ billId: Number(l.billId), paymentAmount: centsToNumber(l.amount) })),
+  };
+}
+
+/** One bill payment per vendor, in order. Stops at the first failure and reports what was already paid. */
+export async function payBills(input: PayBillsInput): Promise<PayBillsResult> {
+  const result: PayBillsResult = { paid: [], failed: null };
+  for (const group of groupByVendor(input.payments)) {
+    try {
+      const saved = await request<{ id: number }>('POST', '/api/bill-payments', {
+        body: billPaymentBody(input, group.vendorId, group.lines),
+      });
+      result.paid.push({ vendorId: group.vendorId, paymentId: String(saved.id), amount: group.amount });
+    } catch (err) {
+      result.failed = { vendorId: group.vendorId, message: errorMessage(err) };
+      break;
+    }
+  }
+  return result;
+}

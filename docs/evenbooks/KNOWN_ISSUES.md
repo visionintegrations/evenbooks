@@ -32,6 +32,9 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
   A5) is not in the deposit account or Undeposited Funds on cash-basis reports until it is applied. A bank deposit's
   rows are general (both bases), so on the cash basis Undeposited Funds can read negative by the unapplied amount.
   Accrual-basis reports and the A5 invariants are correct.
+- The engine should round line amounts to cents (QuickBooks does). It stores qty × rate unrounded
+  (`DECIMAL(13,3)`), so 3 × 0.125 leaves 0.375 due. The web app shows 0.38, and a payment of 0.38 is rejected as
+  more than the balance. For now the invoice and bill item grids warn ("Fraction of a cent") on such lines.
 
 ## Platform follow-ups
 

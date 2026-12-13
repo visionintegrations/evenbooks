@@ -5,7 +5,10 @@ form field order, list columns and report names), with Evenbooks' own visual ide
 engine (`packages/server`) through the engine's OpenAPI spec.
 
 Status: **Milestone 3 in progress.** Invoices (list + form), Customers (list, detail, form) and Receive payment
-read and write the engine for signed-in users ([design note](../../docs/evenbooks/design/m3-web-wiring.md)).
+read and write the engine for signed-in users ([design note](../../docs/evenbooks/design/m3-web-wiring.md)), as do
+Expense / Check, Bill / Pay bills and the Chart of accounts
+([design note](../../docs/evenbooks/design/m3-expenses-bills-coa.md)). Class / Location (A2) and account detail
+types (A3) appear when the engine has them.
 The dashboard, bank transactions and reports still show **sample data**. "Explore with sample data" runs every
 screen on the in-repo fixtures.
 
@@ -136,4 +139,13 @@ Sign-in with two-step verification is not supported yet (the user gets a clear m
 - P&L: "Display columns by" months/quarters, filters and drill-down are visual only; Total and the compare
   columns work.
 - Bank transactions: Split, rules, "Find other records" and file upload are visual only.
+- Expense / Check: Payment method, Print later, Item details and attachments are not shown for signed-in users (the
+  engine's expense has no such fields); a saved check reopens as an Expense. Vendors can only be quick-added from
+  the payee/vendor picker (no Vendors screen yet).
+- Bill: vendor terms only compute the due date (bills have no terms column); Bill no. is required (the engine checks
+  it across vendors); a category line with no description is saved with the account name as its description.
+- Pay bills: payee/date filters, credits applied, starting check no. and printing are not built. One bill payment is
+  posted per vendor; if one fails, the earlier ones stay saved and the screen says which.
+- Chart of accounts: opening balance, account history (register) and Run report are not built. A Class/Location tag
+  for a dimension that has since been turned off is dropped when the line is re-saved.
 - Bookmarks, pinning/customising hubs, the classic-menu layout preference and Advanced search are not built.

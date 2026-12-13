@@ -18,6 +18,7 @@ import { applyDateKey, formatDate, todayIso } from '@/lib/dates';
 import { formatMoney, parseMoney } from '@/lib/money';
 import { useShortcutHandler } from '@/lib/shortcuts/provider';
 import { autoApply, paymentProblems, paymentTotals, toggleRow, type Allocation } from './payment-allocation';
+import { useInFlight } from '@/lib/use-in-flight';
 
 const money = (cents: number) => formatMoney(cents);
 const cents = (text: string) => (text.trim() ? (parseMoney(text) ?? 0) : 0);
@@ -111,7 +112,8 @@ export function ReceivePaymentPage() {
     else void navigate({ to: '/customers' });
   };
 
-  const save = async (action: 'new' | 'close') => {
+  const inFlight = useInFlight();
+  const save = inFlight(async (action: 'new' | 'close') => {
     setServerError(null);
     const errs: Record<string, string> = {};
     if (!customerId) errs.customerId = 'Choose a customer';
@@ -151,7 +153,7 @@ export function ReceivePaymentPage() {
     } finally {
       setSaving(false);
     }
-  };
+  });
 
   useShortcutHandler('save-and-new', () => void save('new'), 1);
   useShortcutHandler('save-and-close', () => void save('close'), 1);

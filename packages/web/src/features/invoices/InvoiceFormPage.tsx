@@ -37,7 +37,7 @@ import { ApiError, errorMessage } from '@/lib/api/errors';
 import { cn } from '@/lib/cn';
 import { applyDateKey } from '@/lib/dates';
 import { defaultTermFor, dueDateForTerm } from '@/lib/terms';
-import { formatMoney } from '@/lib/money';
+import { formatMoney, SUB_CENT_WARNING } from '@/lib/money';
 import { useLocalStorage } from '@/lib/use-local-storage';
 import { useShortcutHandler } from '@/lib/shortcuts/provider';
 import {
@@ -47,6 +47,7 @@ import {
   fromInvoiceDetail,
   invoiceSchema,
   lineCents,
+  lineSubCent,
   newLine,
   subtotalFor,
   subtotalLine,
@@ -54,6 +55,7 @@ import {
   totalsFor,
   type InvoiceValues,
 } from './invoice-schema';
+import { useInFlight } from '@/lib/use-in-flight';
 
 type SaveAction = 'send' | 'new' | 'close' | 'share';
 const SAVE_LABELS: Record<SaveAction, string> = {
@@ -246,7 +248,8 @@ function InvoiceForm({
     else void navigate({ to: '/invoices' });
   };
 
-  const save = (action: SaveAction | 'save') =>
+  const inFlight = useInFlight();
+  const save = inFlight((action: SaveAction | 'save') =>
     handleSubmit(async (values) => {
       setServerError(null);
       let result: { id: string; invoiceNo: string };
@@ -287,7 +290,8 @@ function InvoiceForm({
       } else {
         reset(values);
       }
-    })();
+    })(),
+  );
 
   useShortcutHandler('save-and-new', () => void save('new'), 1);
   useShortcutHandler('save-and-close', () => void save('close'), 1);
@@ -927,6 +931,15 @@ function LineGrid({
                         onBlur: () => quickMath(index, f),
                       })}
                     />
+                    {f === 'amount' && l && lineSubCent(l) ? (
+                      <span
+                        role="note"
+                        className="block px-1 text-right text-[11px] text-warning"
+                        title={SUB_CENT_WARNING}
+                      >
+                        Fraction of a cent
+                      </span>
+                    ) : null}
                   </td>
                 ))}
                 <td className="text-center">
