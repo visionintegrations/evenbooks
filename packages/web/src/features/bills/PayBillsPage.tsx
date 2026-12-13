@@ -25,6 +25,7 @@ import {
   totalPayment,
   type BillAllocation,
 } from './pay-bills';
+import { useInFlight } from '@/lib/use-in-flight';
 
 const money = (cents: number) => formatMoney(cents);
 const cents = (text: string) => (text.trim() ? (parseMoney(text) ?? NaN) : 0);
@@ -88,7 +89,8 @@ export function PayBillsPage() {
     else void navigate({ to: '/bills' });
   };
 
-  const save = async () => {
+  const inFlight = useInFlight();
+  const save = inFlight(async () => {
     setServerError(null);
     const errs: Record<string, string> = {};
     if (!paymentAccountId) errs.paymentAccountId = 'Choose a payment account';
@@ -134,7 +136,7 @@ export function PayBillsPage() {
     } finally {
       setSaving(false);
     }
-  };
+  });
 
   useShortcutHandler('save-and-close', () => void save(), 1);
   useShortcutHandler('new-expense', close, 1); // Ctrl+Alt+X inside a form = cancel

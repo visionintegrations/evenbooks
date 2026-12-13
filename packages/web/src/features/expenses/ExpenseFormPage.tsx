@@ -33,6 +33,7 @@ import {
   toCategoryLines,
   type CategoryRow,
 } from './purchase-lines';
+import { useInFlight } from '@/lib/use-in-flight';
 
 type Kind = 'expense' | 'check';
 
@@ -167,7 +168,8 @@ function ExpenseForm({
     }
   };
 
-  const save = async (action: 'new' | 'close') => {
+  const inFlight = useInFlight();
+  const save = inFlight(async (action: 'new' | 'close') => {
     setServerError(null);
     const errs: Record<string, string> = {};
     if (!v.paymentAccountId)
@@ -206,7 +208,7 @@ function ExpenseForm({
     } finally {
       setSaving(false);
     }
-  };
+  });
 
   useShortcutHandler('save-and-new', () => void save('new'), 1);
   useShortcutHandler('save-and-close', () => void save('close'), 1);

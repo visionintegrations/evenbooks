@@ -37,6 +37,7 @@ import {
   type CategoryRow,
   type ItemRow,
 } from '@/features/expenses/purchase-lines';
+import { useInFlight } from '@/lib/use-in-flight';
 
 interface Values {
   vendorId: string;
@@ -162,7 +163,8 @@ function BillForm({
     }
   };
 
-  const save = async (action: 'new' | 'close') => {
+  const inFlight = useInFlight();
+  const save = inFlight(async (action: 'new' | 'close') => {
     setServerError(null);
     const errs: Record<string, string> = {};
     if (!v.vendorId) errs.vendorId = 'Choose a vendor';
@@ -206,7 +208,7 @@ function BillForm({
     } finally {
       setSaving(false);
     }
-  };
+  });
 
   useShortcutHandler('save-and-new', () => void save('new'), 1);
   useShortcutHandler('save-and-close', () => void save('close'), 1);

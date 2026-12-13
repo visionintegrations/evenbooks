@@ -54,6 +54,7 @@ import {
   totalsFor,
   type InvoiceValues,
 } from './invoice-schema';
+import { useInFlight } from '@/lib/use-in-flight';
 
 type SaveAction = 'send' | 'new' | 'close' | 'share';
 const SAVE_LABELS: Record<SaveAction, string> = {
@@ -246,7 +247,8 @@ function InvoiceForm({
     else void navigate({ to: '/invoices' });
   };
 
-  const save = (action: SaveAction | 'save') =>
+  const inFlight = useInFlight();
+  const save = inFlight((action: SaveAction | 'save') =>
     handleSubmit(async (values) => {
       setServerError(null);
       let result: { id: string; invoiceNo: string };
@@ -287,7 +289,8 @@ function InvoiceForm({
       } else {
         reset(values);
       }
-    })();
+    })(),
+  );
 
   useShortcutHandler('save-and-new', () => void save('new'), 1);
   useShortcutHandler('save-and-close', () => void save('close'), 1);
