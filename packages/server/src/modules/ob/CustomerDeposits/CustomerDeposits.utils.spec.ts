@@ -9,6 +9,10 @@ import {
   validateApplications,
   validateDepositAmount,
   validateRefund,
+  MAX_DEPOSIT_AMOUNT,
+  isUsableLiabilityAccount,
+  pickInvoiceArAccounts,
+  withNamedLock,
 } from './CustomerDeposits.utils';
 import { isBalanced, reverseEntries } from '../BankDeposits/BankDeposits.utils';
 
@@ -302,5 +306,60 @@ describe('B1 validation', () => {
         }),
       ),
     ).toBe(CustomerDepositError.CUSTOMER_DEPOSIT_DATE_INVALID);
+  });
+});
+
+describe('review follow-ups', () => {
+  it('rejects amounts past DECIMAL(13,3) with CUSTOMER_DEPOSIT_AMOUNT_INVALID', () => {
+    expect(validateDepositAmount(MAX_DEPOSIT_AMOUNT)).toBe(9_999_999_999_999);
+    expect(() => validateDepositAmount(10_000_000_000)).toThrow(
+      expect.objectContaining({
+        errorType: CustomerDepositError.CUSTOMER_DEPOSIT_AMOUNT_INVALID,
+      }),
+    );
+    expect(() => validateDepositAmount(1e20)).toThrow();
+  });
+
+  it('only an active Other Current Liability is a usable default account', () => {
+    const ok = { active: true, accountType: 'other-current-liability' };
+    expect(isUsableLiabilityAccount(ok)).toBe(true);
+    expect(isUsableLiabilityAccount({ ...ok, active: false })).toBe(false);
+    expect(
+      isUsableLiabilityAccount({ ...ok, accountType: 'other-income' }),
+    ).toBe(false);
+    expect(isUsableLiabilityAccount(null)).toBe(false);
+  });
+
+  it('applies to the A/R account each invoice posted to, else the fallback', () => {
+    const rows = [
+      { referenceId: 1, accountId: 31 },
+      { referenceId: 2, accountId: 32 },
+      { referenceId: 1, accountId: 99 },
+    ];
+    expect(pickInvoiceArAccounts(rows, [1, 2, 3], 30)).toEqual({
+      1: 31,
+      2: 32,
+      3: 30,
+    });
+  });
+
+  it('serializes work under a MySQL named lock and always releases it', async () => {
+    const calls: string[] = [];
+    const trx: any = {
+      raw: jest.fn(async (sql: string) => {
+        calls.push(sql.split('(')[0]);
+        return [[{ got: 1 }]];
+      }),
+    };
+    await expect(
+      withNamedLock(trx, 'k', async () => {
+        calls.push('work');
+        throw new Error('boom');
+      }),
+    ).rejects.toThrow('boom');
+    expect(calls).toEqual(['SELECT GET_LOCK', 'work', 'SELECT RELEASE_LOCK']);
+
+    const busy: any = { raw: jest.fn(async () => [[{ got: 0 }]]) };
+    await expect(withNamedLock(busy, 'k', async () => 1)).rejects.toThrow();
   });
 });

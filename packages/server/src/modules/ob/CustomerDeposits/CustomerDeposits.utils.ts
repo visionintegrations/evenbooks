@@ -121,12 +121,16 @@ export interface AllocationLike {
   amount: number | string;
 }
 
-/** Amount > 0 with at most 3 decimals (the column scale). */
+/** The largest value a DECIMAL(13,3) column holds. */
+export const MAX_DEPOSIT_AMOUNT = 9_999_999_999.999;
+
+/** Amount > 0, at most 3 decimals (the column scale) and within DECIMAL(13,3). */
 export function validateDepositAmount(amount: unknown): number {
   const n = Number(amount);
   if (
     !Number.isFinite(n) ||
     n <= 0 ||
+    n > MAX_DEPOSIT_AMOUNT ||
     Math.abs(n * 1000 - Math.round(n * 1000)) > 1e-6
   ) {
     throw customerDepositError(
@@ -372,3 +376,62 @@ const isMilliExact = (v: unknown) => {
   const n = Number(v);
   return Math.abs(n * 1000 - Math.round(n * 1000)) <= 1e-6;
 };
+
+/** A default Customer Deposits account is usable only when active and an Other Current Liability. */
+export function isUsableLiabilityAccount(
+  account: { active?: any; accountType?: string } | null | undefined,
+): boolean {
+  return (
+    !!account &&
+    !!account.active &&
+    account.accountType === 'other-current-liability'
+  );
+}
+
+/**
+ * Maps each invoice to the A/R account its own GL posted to (first row wins), falling back to
+ * `fallbackId` for an invoice with no A/R row.
+ */
+export function pickInvoiceArAccounts(
+  rows: { referenceId: number; accountId: number }[],
+  invoiceIds: number[],
+  fallbackId: number | null,
+): Record<number, number | null> {
+  const out: Record<number, number | null> = {};
+  for (const r of rows) {
+    if (out[r.referenceId] === undefined) out[r.referenceId] = r.accountId;
+  }
+  for (const id of invoiceIds) {
+    if (out[id] === undefined) out[id] = fallbackId;
+  }
+  return out;
+}
+
+/**
+ * Runs `fn` while holding a MySQL named lock on the transaction's connection, so concurrent
+ * callers run one after another. The lock is always released.
+ */
+export async function withNamedLock<T>(
+  trx: { raw: (sql: string, bindings?: any[]) => Promise<any> },
+  name: string,
+  fn: () => Promise<T>,
+  timeoutSeconds = 10,
+): Promise<T> {
+  // Named locks are server-wide: scope the name to the tenant database.
+  const res = await trx.raw(
+    "SELECT GET_LOCK(CONCAT(DATABASE(), ':', ?), ?) AS got",
+    [name, timeoutSeconds],
+  );
+  const got = Number(res?.[0]?.[0]?.got ?? 0);
+  if (got !== 1) {
+    throw new Error(`Could not acquire lock ${name}`);
+  }
+  try {
+    return await fn();
+  } finally {
+    await trx.raw(
+      "SELECT RELEASE_LOCK(CONCAT(DATABASE(), ':', ?)) AS released",
+      [name],
+    );
+  }
+}

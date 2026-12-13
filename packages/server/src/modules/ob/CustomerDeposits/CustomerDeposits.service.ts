@@ -38,6 +38,9 @@ import {
   summarizeDeposit,
   validateApplications,
   validateDepositAmount,
+  isUsableLiabilityAccount,
+  pickInvoiceArAccounts,
+  withNamedLock,
   validateRefund,
 } from './CustomerDeposits.utils';
 import {
@@ -95,23 +98,26 @@ export class CustomerDepositsService {
     return { liabilityAccount: await this.findLiabilityAccount() };
   }
 
-  private findLiabilityAccount(trx?: Knex.Transaction) {
+  /** The default account: an active Other Current Liability by slug, else by name. */
+  private findLiabilityAccount(trx?: Knex.Transaction, lock = false) {
     return this.accountModel()
       .query(trx)
+      .where('active', true)
+      .where('account_type', ACCOUNT_TYPE.OTHER_CURRENT_LIABILITY)
       .where((q) =>
         q
           .where('slug', CUSTOMER_DEPOSITS_SLUG)
-          .orWhere((q2) =>
-            q2
-              .where('name', CUSTOMER_DEPOSITS_NAME)
-              .where('account_type', ACCOUNT_TYPE.OTHER_CURRENT_LIABILITY),
-          ),
+          .orWhere('name', CUSTOMER_DEPOSITS_NAME),
       )
       .orderByRaw('CASE WHEN slug = ? THEN 0 ELSE 1 END', [
         CUSTOMER_DEPOSITS_SLUG,
       ])
+      .orderBy('id')
+      .onBuild((q) => {
+        if (lock) q.forUpdate();
+      })
       .first()
-      .then((a) => a || null);
+      .then((a) => (isUsableLiabilityAccount(a) ? a : null));
   }
 
   public async getDeposits(query: GetCustomerDepositsQueryDto = {}) {
@@ -279,29 +285,43 @@ export class CustomerDepositsService {
     });
   }
 
-  /** Finds the default liability account, creating it on first use (write paths only). */
+  /**
+   * Finds the default liability account, creating it on first use (write paths only).
+   * Creation runs under a per-tenant named lock with a locking re-read, so two concurrent
+   * first deposits can't create two accounts.
+   */
   private async ensureLiabilityAccount(
     baseCurrency: string | null,
     trx: Knex.Transaction,
   ) {
     const found = await this.findLiabilityAccount(trx);
     if (found) return found;
-    const codeTaken = await this.accountModel()
-      .query(trx)
-      .findOne('code', '20007');
-    return this.accountModel()
-      .query(trx)
-      .insertAndFetch({
-        name: CUSTOMER_DEPOSITS_NAME,
-        slug: CUSTOMER_DEPOSITS_SLUG,
-        accountType: ACCOUNT_TYPE.OTHER_CURRENT_LIABILITY,
-        code: codeTaken ? null : '20007',
-        description: 'Retainers and deposits received before work is invoiced.',
-        active: true,
-        index: 1,
-        predefined: false,
-        currencyCode: baseCurrency,
-      } as any);
+    return withNamedLock(trx, 'ob_customer_deposits_account', async () => {
+      // Locking read: sees rows committed (or waits on rows inserted) by a concurrent creator.
+      const again = await this.findLiabilityAccount(trx, true);
+      if (again) return again;
+      const codeTaken = await this.accountModel()
+        .query(trx)
+        .findOne('code', '20007');
+      // An inactive or other-type account may hold the slug: then the new one goes without it.
+      const slugTaken = await this.accountModel()
+        .query(trx)
+        .findOne('slug', CUSTOMER_DEPOSITS_SLUG);
+      return this.accountModel()
+        .query(trx)
+        .insertAndFetch({
+          name: CUSTOMER_DEPOSITS_NAME,
+          slug: slugTaken ? null : CUSTOMER_DEPOSITS_SLUG,
+          accountType: ACCOUNT_TYPE.OTHER_CURRENT_LIABILITY,
+          code: codeTaken ? null : '20007',
+          description:
+            'Retainers and deposits received before work is invoiced.',
+          active: true,
+          index: 1,
+          predefined: false,
+          currencyCode: baseCurrency,
+        } as any);
+    });
   }
 
   // ---------------------------------------------------------------- allocations
@@ -340,7 +360,9 @@ export class CustomerDepositsService {
           ]),
         ),
       });
-      const ar = await this.accountModel()
+      // Credit the A/R account each invoice actually posted to; the base-currency A/R
+      // account is only a fallback for an invoice with no A/R row.
+      const fallbackAr = await this.accountModel()
         .query(trx)
         .where('account_type', ACCOUNT_TYPE.ACCOUNTS_RECEIVABLE)
         .onBuild((q) => {
@@ -349,7 +371,27 @@ export class CustomerDepositsService {
         })
         .orderBy('id')
         .first();
-      if (!ar) {
+      const arRows = await this.accountTransactionModel()
+        .query(trx)
+        .join('accounts', 'accounts.id', 'accounts_transactions.account_id')
+        .where('accounts_transactions.reference_type', 'SaleInvoice')
+        .whereIn('accounts_transactions.reference_id', invoiceIds)
+        .where('accounts.account_type', ACCOUNT_TYPE.ACCOUNTS_RECEIVABLE)
+        .where('accounts_transactions.debit', '>', 0)
+        .orderBy('accounts_transactions.id')
+        .select(
+          'accounts_transactions.reference_id as referenceId',
+          'accounts_transactions.account_id as accountId',
+        );
+      const arByInvoice = pickInvoiceArAccounts(
+        arRows.map((r: any) => ({
+          referenceId: Number(r.referenceId),
+          accountId: Number(r.accountId),
+        })),
+        invoiceIds,
+        fallbackAr?.id ?? null,
+      );
+      if (invoiceIds.some((invId) => !arByInvoice[invId])) {
         throw customerDepositError(
           CustomerDepositError.CUSTOMER_DEPOSIT_INVOICE_INVALID,
         );
@@ -357,7 +399,10 @@ export class CustomerDepositsService {
       const liability = await this.accountModel()
         .query(trx)
         .findById(deposit.liabilityAccountId);
-      const normals = normalsOf([ar, liability]);
+      const arAccounts = await this.accountModel()
+        .query(trx)
+        .whereIn('id', [...new Set(Object.values(arByInvoice))] as number[]);
+      const normals = normalsOf([...arAccounts, liability]);
 
       // One allocation per invoice.
       const perInvoice = new Map<number, number>();
@@ -387,7 +432,7 @@ export class CustomerDepositsService {
         const entries = buildAllocationEntries(
           { ...allocation, date },
           asDepositLike(deposit),
-          ar.id,
+          arByInvoice[invoiceId],
           normals,
         );
         await this.ledgerStorage.commit(new Ledger(entries), trx);

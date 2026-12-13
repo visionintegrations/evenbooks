@@ -1407,6 +1407,9 @@ def b1_checks():
                      "liabilityAccountId": acct("Sales of Product Income")})
     a4_expect_error("B1 zero amount rejected", "CUSTOMER_DEPOSIT_AMOUNT_INVALID", "POST", "/ob/customer-deposits",
                     {"customerId": cb, "depositDate": d, "amount": 0, "depositAccountId": bank["id"]})
+    a4_expect_error("B1 amount past DECIMAL(13,3) rejected (no 500)", "CUSTOMER_DEPOSIT_AMOUNT_INVALID", "POST",
+                    "/ob/customer-deposits",
+                    {"customerId": cb, "depositDate": d, "amount": 10000000000, "depositAccountId": bank["id"]})
 
     # 8. Invoice Deposit field = engine payment applied to the new invoice
     inv5 = a4_invoice(cb, 900)
