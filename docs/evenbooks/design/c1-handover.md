@@ -32,26 +32,32 @@ Branch `ws/c1-bank-feed`. Design: `docs/evenbooks/design/c1-bank-feed.md`. Writt
 
 ## Left
 
-1. **Live verification.**
-   - The image `evenbooks/server:c1` was built before the fix commit, so rebuild it:
-     `git archive HEAD | docker build -f packages/server/Dockerfile -t evenbooks/server:c1 -`.
-   - Run `slot.py acquire` → `deploy $S c1 --migrate` → `invariants $S`.
-   - Fix the C1 checks. Expect small payload/path mismatches: `a4_get` keys, the `vend_id`/`other_inc`
-     helpers (`vend_id` may not exist in the seed, so define it inside `c1_checks`), and the error-code
-     strings in `c1_err`.
-   - Finish with `deploy $S dev` and `release $S`.
-2. **Web mock source.** Write a `mockBanking` that implements `BankingSource` from
-   `mocks/fixtures/banking.ts`. Then make `bankingDs()` pick mock or engine the way `data/source.ts` does
-   (`getSession`).
-3. **Web screens.**
-   - Rewire `features/banking/BankTransactionsPage.tsx` and `FeedRowEditor.tsx` (they still use `mockApi`)
-     to `bankingDs()`: cards, tabs, add/split/match/transfer/exclude/undo, bulk accept/exclude.
-   - Add the upload wizard (file → detect → CSV mapping → preview → import).
-   - Add a Rules page (`/rules`), and Reconcile pages (`/reconcile` start, screen with ticks and difference,
-     history, report).
-   - Add routes in `router.tsx`, and remove `planned: true` for Reconcile/Rules in `app/nav.ts`.
-   - Add vitest tests, then run `npm run typecheck`, `npm run lint` and the vitest suite.
-4. **ROADMAP C1 row:** mark it partial until items 1–3 are done.
+Items 1-4 of the previous list are done (see "Done since the crash" below). What remains:
+
+1. **PR.** Open the PR into `main` once GitHub Actions can run again, have a separate agent review it, then
+   merge. Expect CI to show the 8 known Playwright failures only.
+2. **Browser check.** The screens are covered by vitest (jsdom). Click through `/banking`, `/rules` and
+   `/reconcile` once in a real browser against a slot running `evenbooks/server:c1` (Playwright via the repo's
+   playwright-core, see the gotchas memory), with a real OFX/QBO file.
+3. **Known gaps** (unchanged, listed below under Gotchas). The biggest ones for QuickBooks parity: postings show
+   as "Bank feed" rather than engine Expense/Deposit documents, and Excluded "Delete" is not built.
+4. **Live aggregator.** Only the seam exists (`providers/`, Plaid provider off unless configured). Needs an
+   operator account (a human).
+
+## Done since the crash (2026-12-13)
+
+- **Live verification**: image `evenbooks/server:c1` rebuilt from 39fef2a75; on slot 2 the worktree's
+  `accounting_invariants.py` passed **175/175** (C1 21/21, base 9, A3 15, A4 23, A5 43, A2 23, A6 41). No script or
+  engine change was needed.
+- **Web mock**: `mocks/banking.ts` (`mockBanking`, `resetMockBanking`); `bankingDs()` picks it for sample-data
+  sessions. React Query options in `data/banking/queries.ts` (`bq`, `invalidateBanking`).
+- **Web screens**: Bank transactions rewired to `bankingDs()` (cards, tabs, one-click accept, add/split/match/
+  transfer/exclude/undo, batch actions), `UploadWizard.tsx` (file, CSV mapping, review, import), Link account
+  dialog (providers), `rules/` (Rules page + drawer + Test rule), `reconcile/` (start, screen, history, report).
+  Routes in `router.tsx`; Reconcile and Rules un-planned in `app/nav.ts`.
+- **Tests**: web typecheck + lint clean, vitest 27 files / 193 tests pass (banking: mock 6, bank transactions 4,
+  rules 4, reconcile 3). `src/test/setup.ts` now extends vitest's own `expect` with jest-dom matchers, because a
+  fresh `pnpm install` hoists vitest 2.x and `@testing-library/jest-dom/vitest` then binds to the wrong one.
 
 ## Gotchas
 
