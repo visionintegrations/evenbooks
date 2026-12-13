@@ -61,12 +61,6 @@ env:
   BULLBOARD_USERNAME: ''
   BULLBOARD_PASSWORD: ''
 
-# create-pull-request pushes a branch and opens a PR with GITHUB_TOKEN. The repo setting "Allow GitHub Actions
-# to create and approve pull requests" must also be on.
-permissions:
-  contents: write
-  pull-requests: write
-
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -76,6 +70,11 @@ jobs:
     name: Generate OpenAPI and SDK Types
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # create-pull-request pushes a branch and opens a PR with GITHUB_TOKEN. The repo setting "Allow GitHub
+    # Actions to create and approve pull requests" must also be on.
+    permissions:
+      contents: write
+      pull-requests: write
 
     services:
       mysql:
