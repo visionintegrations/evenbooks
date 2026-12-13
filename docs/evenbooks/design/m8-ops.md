@@ -35,8 +35,9 @@ QuickBooks Online parity: not applicable (QBO is SaaS). This is operator tooling
 - **Archive:** `evenbooks-backup-<UTC timestamp>.tar` holding `manifest.json`, `databases/<db>.sql.gz` and
   `storage/<volume>.tar.gz`. The manifest records format version, creation time, MariaDB version, server image and
   version, per-DB charset/collation, latest Knex migration, per-table row counts, and SHA-256 + size of every file.
-  Row counts are taken right after the dump, so on a busy system they can be ahead of the snapshot; restore reports
-  such differences.
+  Row counts are counted from the dump stream itself (rows in each extended `INSERT`, strings stripped first), so
+  they describe exactly the dumped snapshot even while users keep writing. (A first version counted with `COUNT(*)`
+  after the dump; a sign-up during the live test made the system DB counts run ahead of the snapshot.)
 - `scripts/evenbooks/restore.py` verifies every checksum before it touches anything, rejects unsafe member names,
   then checks every target DB: it refuses if any target already has tables unless `--force` (which drops and
   recreates it). `--target-prefix P` restores DB `x` as `Px` (and needs `--storage-volume` or `--skip-storage`

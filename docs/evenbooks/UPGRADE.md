@@ -53,8 +53,8 @@ $DC exec mysql sh -c \
 docker volume rm restoretest_garage
 ```
 
-The manifest's row counts are taken right after the dump. On a system that is in use while the backup runs, a few
-recent writes can show up as differences; on a quiet system they match exactly.
+The manifest's row counts are counted from the dump itself, so they describe exactly the backed-up snapshot even
+when people kept working during the backup. Any difference after a restore means the restore is incomplete.
 
 ## Upgrading
 

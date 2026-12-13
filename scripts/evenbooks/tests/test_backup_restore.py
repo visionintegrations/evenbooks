@@ -121,6 +121,21 @@ class SplitDumpTest(unittest.TestCase):
         self.assertIn(b"INSERT INTO `u` VALUES (3)", b)
         self.assertTrue(b.endswith(FOOTER))
 
+    def test_counts_rows_from_the_dump_itself(self):
+        dump = HEADER + (
+            b"--\n-- Current Database: `a`\n--\n\nUSE `a`;\n"
+            b"CREATE TABLE `t` (`id` int, `memo` text);\n"
+            b"INSERT INTO `t` VALUES (1,'x),(y'),(2,'it\\'s (3)'),(3,NULL);\n"
+            b"INSERT INTO `t` VALUES (4,0x2829);\n"
+            b"CREATE TABLE `empty` (`id` int);\n"
+            b"/*!50001 CREATE TABLE `v` (\n  `id` tinyint NOT NULL\n) ENGINE=MyISAM */;\n"
+            b"--\n-- Current Database: `b`\n--\n\n"
+        ) + FOOTER
+        counts = {}
+        names = backup.split_dump(io.BytesIO(dump), lambda db: io.BytesIO(), counts)
+        self.assertEqual(names, ["a", "b"])
+        self.assertEqual(counts, {"a": {"t": 4, "empty": 0}, "b": {}})
+
     def test_rejects_dump_without_database_markers(self):
         with self.assertRaises(backup.BackupError):
             backup.split_dump(io.BytesIO(HEADER + FOOTER), lambda db: io.BytesIO())
@@ -161,6 +176,17 @@ class RoundTripTest(unittest.TestCase):
         self.assertEqual(manifest["mariadb_version"], "10.2.44-MariaDB")
         self.assertEqual(len(manifest["databases"][0]["sha256"]), 64)
         self.assertNotIn("other_db", json.dumps(manifest))
+
+    def test_manifest_counts_come_from_the_dumped_snapshot(self):
+        class Busy(FakeDb):
+            def table_counts(self, dbs):  # live counts that moved on after the dump
+                return {d: {t: 999 for t in self.data[d]} for d in dbs}
+
+        archive = backup.create_backup(Busy(SAMPLE), os.path.join(self.tmp, "busy"), system_db="bigcapital_system",
+                                       tenant_prefix="bigcapital_tenant_")
+        with tarfile.open(archive) as tf:
+            manifest = json.load(tf.extractfile("manifest.json"))
+        self.assertEqual(manifest["databases"][1]["row_counts"], {"accounts": 3, "knex_migrations": 1})
 
     def test_restore_with_prefix_into_same_server(self):
         dst = self.src

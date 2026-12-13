@@ -59,22 +59,42 @@ def _strip_db_name(line, name):
     return line
 
 
-def split_dump(stream, open_out):
+_CREATE_TABLE = re.compile(rb"^CREATE TABLE `((?:[^`]|``)+)` \(")
+_INSERT = re.compile(rb"^INSERT INTO `((?:[^`]|``)+)` VALUES ")
+_SQL_STRING = re.compile(rb"'(?:[^'\\]|\\.)*'")
+
+
+def _ident(raw):
+    return raw.replace(b"``", b"`").decode("utf-8")
+
+
+def count_insert_rows(values):
+    """Rows in the VALUES part of a mysqldump extended INSERT. Outside quoted strings mysqldump writes only
+    numbers, NULL and 0x... literals (--hex-blob), so every '(' left after removing strings starts a row."""
+    return _SQL_STRING.sub(b"", values).count(b"(")
+
+
+def split_dump(stream, open_out, counts=None):
     """Split a `mysqldump --databases` stream into one file per database.
 
     open_out(db_name) returns a writable binary file; it is closed when that database's section ends.
     The dump header (SET NAMES, FOREIGN_KEY_CHECKS=0, ...) is written at the top of every file.
+    If counts is a dict, it is filled with {db: {table: rows}} counted from the dump itself, so the counts
+    describe exactly the snapshot that was dumped (view stand-ins, `/*!50001 CREATE TABLE`, are skipped).
     Returns the database names in dump order.
     """
-    header, names, out, current = [], [], None, None
+    header, names, out, current, tables = [], [], None, None, None
     for line in stream:
         m = _CURRENT_DB.match(line)
         if m:
             if out:
                 out.close()
             current = m.group(1)
-            name = current.replace(b"``", b"`").decode("utf-8")
+            name = _ident(current)
             names.append(name)
+            tables = {}
+            if counts is not None:
+                counts[name] = tables
             out = open_out(name)
             out.writelines(header)
             out.write(line)
@@ -82,6 +102,15 @@ def split_dump(stream, open_out):
         if out is None:
             header.append(line)
             continue
+        if counts is not None:
+            m = _INSERT.match(line)
+            if m:
+                table = _ident(m.group(1))
+                tables[table] = tables.get(table, 0) + count_insert_rows(line[m.end():])
+            else:
+                m = _CREATE_TABLE.match(line)
+                if m:
+                    tables.setdefault(_ident(m.group(1)), 0)
         line = _strip_db_name(line, current)
         if line is not None:
             out.write(line)
@@ -328,10 +357,11 @@ def create_backup(db, output_dir, system_db, tenant_prefix, storage=None, storag
     try:
         os.makedirs(os.path.join(work, "databases"))
         with db.dump(dbs) as stream:
-            names = split_dump(stream, lambda n: gzip.open(os.path.join(work, "databases", n + ".sql.gz"), "wb"))
+            counts = {}
+            names = split_dump(stream, lambda n: gzip.open(os.path.join(work, "databases", n + ".sql.gz"), "wb"),
+                               counts)
         if names != dbs:
             raise BackupError(f"dump sections {names} do not match the requested databases")
-        counts = db.table_counts(dbs)
         migrations = db.latest_migrations(dbs)
         entries = []
         for name in dbs:

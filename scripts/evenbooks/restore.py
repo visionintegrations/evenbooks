@@ -172,8 +172,7 @@ def main(argv=None):
     for m in report["storage_mismatches"]:
         print(f"STORAGE MISMATCH {m['volume']}: {m['file']}")
     if not a.no_verify:
-        print("verify: OK" if report["ok"] else "verify: FAILED (row counts in the manifest are taken right after "
-              "the dump; on a busy system recent writes can show up as differences)")
+        print("verify: OK" if report["ok"] else "verify: FAILED: the restored data differs from the backup")
     return 0 if report["ok"] else 2
 
 
