@@ -122,6 +122,7 @@ export class ObSearchService {
     const knex = this.tenantKnex();
     const like = `%${escapeLike(q)}%`;
     const query = knex(`${def.table} as t`).limit(limit);
+    if (def.deletedCol) query.whereNull(`t.${def.deletedCol}`);
 
     const textMatch = (b: Knex.QueryBuilder, cols: string[]) => {
       cols.forEach((col) => b.orWhere(col, 'like', like));

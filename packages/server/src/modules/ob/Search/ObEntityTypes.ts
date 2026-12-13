@@ -18,6 +18,7 @@ export const OB_ENTITY_TYPES = [
   'expense',
   'credit_note',
   'manual_journal',
+  'bank_deposit',
 ] as const;
 
 export type ObEntityType = (typeof OB_ENTITY_TYPES)[number];
@@ -40,6 +41,8 @@ export interface ObEntityDef {
   dateCol?: string;
   /** FK to `contacts` on documents. */
   contactCol?: string;
+  /** Soft-delete column: rows with a value are treated as gone. */
+  deletedCol?: string;
 }
 
 const doc = (
@@ -49,7 +52,12 @@ const doc = (
   table: string,
   cols: Pick<
     ObEntityDef,
-    'numberCol' | 'referenceCol' | 'amountCol' | 'dateCol' | 'contactCol'
+    | 'numberCol'
+    | 'referenceCol'
+    | 'amountCol'
+    | 'dateCol'
+    | 'contactCol'
+    | 'deletedCol'
   >,
 ): ObEntityDef => ({ type, kind: 'document', label, subject, table, ...cols });
 
@@ -194,6 +202,19 @@ export const OB_ENTITY_DEFS: Record<ObEntityType, ObEntityDef> = {
       referenceCol: 'reference',
       amountCol: 'amount',
       dateCol: 'date',
+    },
+  ),
+  // Evenbooks A5 bank deposits (soft-deleted; voided deposits stay searchable).
+  bank_deposit: doc(
+    'bank_deposit',
+    'Deposit',
+    AbilitySubject.Cashflow,
+    'obBankDeposits',
+    {
+      referenceCol: 'referenceNo',
+      amountCol: 'total',
+      dateCol: 'depositDate',
+      deletedCol: 'deletedAt',
     },
   ),
 };

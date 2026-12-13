@@ -167,6 +167,7 @@ export class ExternalIdsService {
     const def = OB_ENTITY_DEFS[entityType];
     const query = this.db(trx)(def.table).where('id', entityId).first('id');
     if (def.contactService) query.where('contactService', def.contactService);
+    if (def.deletedCol) query.whereNull(def.deletedCol);
     return Boolean(await query);
   }
 
