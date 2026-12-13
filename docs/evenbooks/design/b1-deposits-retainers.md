@@ -54,7 +54,7 @@ QuickBooks Online users record money taken up front in one of three ways:
 - **Base currency only** (like A5 bank deposits): customer, accounts and invoices must be in the base currency.
 - **Locking**: the engine's financial transactions lock is checked on every create and void date.
 
-## Data model (tenant migration `20261215120000_ob_customer_deposits.ts`)
+## Data model (tenant migration `20261216120000_ob_customer_deposits.ts`)
 
 - `ob_customer_deposits`: `id`, `customer_id` FK contacts, `deposit_date`, `reference_no`, `payment_method`, `memo`,
   `deposit_account_id` FK accounts, `liability_account_id` FK accounts, `amount` DECIMAL(13,3), `currency_code`,
