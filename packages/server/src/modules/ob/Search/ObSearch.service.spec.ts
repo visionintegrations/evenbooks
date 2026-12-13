@@ -1,4 +1,8 @@
-import { ObSearchService } from './ObSearch.service';
+import {
+  ObSearchService,
+  SEARCH_CONCURRENCY,
+  mapWithConcurrency,
+} from './ObSearch.service';
 import { OB_ENTITY_DEFS } from './ObEntityTypes';
 
 describe('ObSearchService.search', () => {
@@ -65,5 +69,25 @@ describe('ObSearchService.search', () => {
       /Enter text/,
     );
     expect(searched).toEqual([]);
+  });
+});
+
+describe('mapWithConcurrency', () => {
+  it('never has more than the limit in flight and keeps order', async () => {
+    let inFlight = 0;
+    let peak = 0;
+    const out = await mapWithConcurrency(
+      [1, 2, 3, 4, 5, 6, 7],
+      SEARCH_CONCURRENCY,
+      async (n) => {
+        inFlight++;
+        peak = Math.max(peak, inFlight);
+        await new Promise((r) => setTimeout(r, 5));
+        inFlight--;
+        return n * 10;
+      },
+    );
+    expect(out).toEqual([10, 20, 30, 40, 50, 60, 70]);
+    expect(peak).toBe(SEARCH_CONCURRENCY);
   });
 });

@@ -32,6 +32,28 @@ export interface ObSearchResponse {
 
 type Row = Record<string, any>;
 
+export const SEARCH_CONCURRENCY = 3;
+
+/** Maps `items` with at most `limit` promises in flight; results keep input order. */
+export async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  limit: number,
+  fn: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      results[i] = await fn(items[i]);
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(limit, items.length) }, worker),
+  );
+  return results;
+}
+
 const toDate = (value: unknown): string | null => {
   if (!value) return null;
   if (value instanceof Date) return value.toISOString().slice(0, 10);
@@ -66,10 +88,11 @@ export class ObSearchService {
     );
     const skippedTypes = requested.filter((t) => !searchedTypes.includes(t));
 
-    const perType = await Promise.all(
-      searchedTypes.map((t) =>
-        this.searchType(OB_ENTITY_DEFS[t], q, amountQuery, limit),
-      ),
+    // At most SEARCH_CONCURRENCY queries at once: the tenant pool has 7 connections.
+    const perType = await mapWithConcurrency(
+      searchedTypes,
+      SEARCH_CONCURRENCY,
+      (t) => this.searchType(OB_ENTITY_DEFS[t], q, amountQuery, limit),
     );
     return {
       query: q,
