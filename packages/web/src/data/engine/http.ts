@@ -17,7 +17,11 @@ export type ObPath =
   | '/api/ob/payment-terms'
   | '/api/ob/payment-terms/{id}'
   | '/api/ob/customers/{id}/profile'
-  | '/api/ob/customers/{id}/credit-check';
+  | '/api/ob/customers/{id}/credit-check'
+  | '/api/ob/dimensions/settings'
+  | '/api/ob/classes'
+  | '/api/ob/locations'
+  | '/api/ob/account-detail-types';
 
 export type EnginePath = keyof paths | ObPath;
 type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';

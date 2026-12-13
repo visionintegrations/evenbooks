@@ -65,6 +65,55 @@ const KNOWN: Record<string, { field?: string; message: string }> = {
   TAX_EXEMPT_REASON_REQUIRED: { field: 'taxExemptReason', message: 'Choose a tax-exempt reason.' },
   CUSTOMER_HAS_SUB_CUSTOMERS: { message: 'This customer has sub-customers. Move or delete them first.' },
   TRANSACTIONS_DATE_LOCKED: { message: 'The books are closed for this date.' },
+  // Expenses, bills, bill payments (design/m3-expenses-bills-coa.md).
+  payment_account_not_found: { field: 'paymentAccountId', message: 'That payment account no longer exists.' },
+  payment_account_has_invalid_type: {
+    field: 'paymentAccountId',
+    message: 'Pay from a bank, cash or credit card account.',
+  },
+  expenses_account_has_invalid_type: { field: 'lines', message: 'Each category must be an expense account.' },
+  some_expenses_not_found: { field: 'lines', message: 'A category on this expense no longer exists.' },
+  total_amount_equals_zero: { field: 'lines', message: 'The total must be more than zero.' },
+  BILL_NUMBER_EXISTS: { field: 'billNo', message: 'This bill number is already used.' },
+  VENDOR_NOT_FOUND: { field: 'vendorId', message: 'That vendor no longer exists.' },
+  BILL_ITEMS_NOT_FOUND: { field: 'lines', message: 'A product or service on this bill no longer exists.' },
+  NOT_PURCHASABLE_ITEMS: {
+    field: 'lines',
+    message: 'A product or service on this bill is not set up for purchasing.',
+  },
+  ENTRIES_ACCOUNT_REQUIRED: { field: 'lines', message: 'Choose a category on every category line.' },
+  ENTRIES_ITEM_OR_DESCRIPTION_REQUIRED: {
+    field: 'lines',
+    message: 'Each line needs a product or a category.',
+  },
+  PAYMENT_ACCOUNT_NOT_CURRENT_ASSET_TYPE: {
+    field: 'paymentAccountId',
+    message: 'Pay bills from a bank or cash account.',
+  },
+  INVALID_BILL_PAYMENT_AMOUNT: { message: 'A payment is more than the bill’s open balance.' },
+  BILLS_NOT_OPENED_YET: { message: 'A selected bill has not been posted yet.' },
+  // Chart of accounts.
+  account_name_not_unqiue: { field: 'name', message: 'Another account already uses this name.' },
+  account_code_not_unique: { field: 'code', message: 'Another account already uses this number.' },
+  parent_has_different_type: {
+    field: 'parentId',
+    message: 'A sub-account must have the same account type as its parent.',
+  },
+  parent_account_not_found: { field: 'parentId', message: 'The parent account no longer exists.' },
+  PARENT_ACCOUNT_EXCEEDED_THE_DEPTH_LEVEL: {
+    field: 'parentId',
+    message: 'Sub-accounts can’t go any deeper.',
+  },
+  account_type_not_allowed_to_changed: {
+    field: 'accountType',
+    message: 'An account’s type can’t be changed.',
+  },
+  account_predefined: { message: 'This is a built-in account and can’t be changed that way.' },
+  ACCOUNT_DETAIL_TYPE_NOT_FOUND: { field: 'detailType', message: 'Choose a detail type from the list.' },
+  ACCOUNT_DETAIL_TYPE_NOT_ALLOWED: {
+    field: 'detailType',
+    message: 'That detail type doesn’t belong to this account type.',
+  },
 };
 
 /** DTO property (engine, camelCase) → form field, where they differ. */
@@ -81,6 +130,14 @@ const PROPERTY_FIELD: Record<string, string> = {
   amount: 'amount',
   depositAccountId: 'depositAccountId',
   creditLimit: 'creditLimit',
+  paymentAccountId: 'paymentAccountId',
+  categories: 'lines',
+  billNumber: 'billNo',
+  vendorId: 'vendorId',
+  name: 'name',
+  code: 'code',
+  parentAccountId: 'parentId',
+  detailType: 'detailType',
 };
 
 interface ServiceErrorItem {

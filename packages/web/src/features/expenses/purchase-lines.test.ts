@@ -1,0 +1,116 @@
+import { describe, expect, it } from 'vitest';
+import {
+  categoryRowsFrom,
+  formatMoneyCell,
+  itemCents,
+  lineProblems,
+  moneyCents,
+  newCategoryRow,
+  newItemRow,
+  purchaseTotals,
+  sharedClass,
+  toCategoryLines,
+  toItemLines,
+} from './purchase-lines';
+
+const cat = (accountId: string, amount: string, extra = {}) => ({
+  ...newCategoryRow(),
+  accountId,
+  amount,
+  ...extra,
+});
+const item = (productId: string, qty: string, rate: string, extra = {}) => ({
+  ...newItemRow(),
+  productId,
+  qty,
+  rate,
+  ...extra,
+});
+
+describe('money cells', () => {
+  it('parses to cents, half away from zero, never through float * 100', () => {
+    expect(moneyCents('1.005')).toBe(101);
+    expect(moneyCents('12.345')).toBe(1235);
+    expect(moneyCents('1,250.50')).toBe(125050);
+    expect(moneyCents('108*1.085')).toBe(11718);
+    expect(moneyCents('')).toBe(0);
+  });
+
+  it('formats a money cell with the same rounding as the cents (120.455 → 120.46)', () => {
+    expect(formatMoneyCell('100+20.455')).toBe('120.46');
+    expect(formatMoneyCell('1.005')).toBe('1.01');
+    expect(formatMoneyCell('abc')).toBe('abc');
+    expect(formatMoneyCell('')).toBe('');
+  });
+
+  it('rounds each item line to the cent; qty defaults to 1', () => {
+    expect(itemCents(item('p', '3', '0.335'))).toBe(101);
+    expect(itemCents(item('p', '', '19.99'))).toBe(1999);
+    expect(itemCents(item('p', '2', ''))).toBe(0);
+  });
+
+  it('sums category and item lines in integer cents', () => {
+    const t = purchaseTotals([cat('a', '0.1'), cat('b', '0.2')], [item('p', '3', '0.335')]);
+    expect(t).toEqual({ categories: 30, items: 101, total: 131 });
+  });
+});
+
+describe('lineProblems', () => {
+  it('needs at least one line', () => {
+    expect(lineProblems([newCategoryRow()], [newItemRow()])[0]!.message).toMatch(/at least one/);
+  });
+  it('needs a category on a used line and a positive total', () => {
+    expect(lineProblems([cat('', '10')]).map((p) => p.message)).toEqual([
+      'Choose a category on category line 1',
+    ]);
+    expect(lineProblems([cat('a', '0')]).map((p) => p.message)).toEqual(['The total must be more than zero']);
+    expect(lineProblems([cat('a', '-5')])[0]!.message).toMatch(/negative/);
+    expect(lineProblems([cat('a', 'abc')])[0]!.message).toMatch(/valid amount/);
+  });
+  it('needs a product on a used item line', () => {
+    expect(lineProblems([newCategoryRow()], [item('', '1', '5')])[0]!.message).toMatch(/product or service/);
+  });
+  it('accepts a valid mix', () => {
+    expect(lineProblems([cat('a', '10'), newCategoryRow()], [item('p', '2', '5'), newItemRow()])).toEqual([]);
+  });
+});
+
+describe('line mapping', () => {
+  it('drops blank rows and converts amounts to cents', () => {
+    expect(
+      toCategoryLines([cat('7', '120', { description: ' paper ', classId: '3' }), newCategoryRow()]),
+    ).toEqual([{ accountId: '7', description: 'paper', amount: 12000, classId: '3' }]);
+  });
+  it('applies the header class when classes are per transaction', () => {
+    const rows = [cat('7', '1', { classId: '3' }), cat('8', '2')];
+    expect(toCategoryLines(rows, { headerClassId: '9', perTransaction: true }).map((l) => l.classId)).toEqual(
+      ['9', '9'],
+    );
+    expect(
+      toCategoryLines(rows, { headerClassId: '9', perTransaction: false }).map((l) => l.classId),
+    ).toEqual(['3', null]);
+  });
+  it('fills a blank description from the fallback (bill category lines need one)', () => {
+    const lines = toCategoryLines(
+      [cat('7', '1'), cat('8', '2', { description: 'own' })],
+      undefined,
+      (id) => `Account ${id}`,
+    );
+    expect(lines.map((l) => l.description)).toEqual(['Account 7', 'own']);
+  });
+  it('maps item lines with qty defaulting to 1', () => {
+    expect(toItemLines([item('5', '', '19.99', { description: 'Tape' })])).toEqual([
+      { productId: '5', description: 'Tape', qty: 1, rate: 19.99, classId: null },
+    ]);
+  });
+  it('round-trips saved lines into rows plus a blank row', () => {
+    const rows = categoryRowsFrom([{ accountId: '7', description: 'x', amount: 1235, classId: null }]);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]!.amount).toBe('12.35');
+    expect(toCategoryLines(rows)[0]!.amount).toBe(1235);
+  });
+  it('sharedClass returns the class every line has, else blank', () => {
+    expect(sharedClass([{ classId: '1' }, { classId: '1' }])).toBe('1');
+    expect(sharedClass([{ classId: '1' }, { classId: null }])).toBe('');
+  });
+});

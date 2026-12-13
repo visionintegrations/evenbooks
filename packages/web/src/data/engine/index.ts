@@ -11,6 +11,21 @@ import {
   saveInvoice,
   savePayment,
 } from './invoices';
+import { listAccounts, listAccountTypes, listDetailTypes, saveAccount, setAccountActive } from './accounts';
+import { dimensions } from './dimensions';
+import {
+  getBill,
+  getExpense,
+  listBills,
+  listExpenses,
+  listOpenBills,
+  listPurchaseProducts,
+  listVendors,
+  payBills,
+  quickAddVendor,
+  saveBill,
+  saveExpense,
+} from './purchases';
 
 export const engineSource: DataSource = {
   capabilities,
@@ -32,4 +47,21 @@ export const engineSource: DataSource = {
   depositAccounts: listDepositAccounts,
   payments: listPayments,
   savePayment,
+  dimensions,
+  vendors: listVendors,
+  quickAddVendor,
+  purchaseProducts: listPurchaseProducts,
+  accounts: listAccounts,
+  accountTypes: listAccountTypes,
+  detailTypes: listDetailTypes,
+  saveAccount,
+  setAccountActive,
+  expenses: listExpenses,
+  expense: getExpense,
+  saveExpense,
+  bills: listBills,
+  bill: getBill,
+  saveBill,
+  openBills: listOpenBills,
+  payBills,
 };

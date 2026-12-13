@@ -22,6 +22,7 @@ import { CUSTOMERS, PRODUCTS, TAX_RATES, type Customer } from './fixtures/custom
 import { NOTIFICATIONS, ORGANIZATIONS } from './fixtures/company';
 import * as dash from './fixtures/dashboard';
 import { PNL_SECTIONS } from './fixtures/profit-and-loss';
+import { purchasesMock } from './purchases';
 
 const latency = <T>(value: T, ms = 120): Promise<T> =>
   new Promise((resolve) =>
@@ -281,6 +282,7 @@ export const mockSource: DataSource = {
     );
     return latency({ id: p.id, paymentNo: p.paymentNo });
   },
+  ...purchasesMock,
 };
 
 /** Phase 1 sample-only calls (dashboard, banking, reports) that have no engine wiring yet. */

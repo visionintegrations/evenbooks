@@ -51,6 +51,26 @@ export const q = {
       queryKey: ['payments', customerId ?? 'all'],
       queryFn: () => ds().payments({ customerId }),
     }),
+  dimensions: () =>
+    queryOptions({ queryKey: ['dimensions'], queryFn: () => ds().dimensions(), staleTime: 60_000 }),
+  vendors: () => queryOptions({ queryKey: ['vendors'], queryFn: () => ds().vendors() }),
+  purchaseProducts: () =>
+    queryOptions({
+      queryKey: ['purchase-products'],
+      queryFn: () => ds().purchaseProducts(),
+      staleTime: 5 * 60_000,
+    }),
+  accounts: () => queryOptions({ queryKey: ['accounts'], queryFn: () => ds().accounts() }),
+  accountTypes: () =>
+    queryOptions({ queryKey: ['account-types'], queryFn: () => ds().accountTypes(), staleTime: Infinity }),
+  detailTypes: () =>
+    queryOptions({ queryKey: ['detail-types'], queryFn: () => ds().detailTypes(), staleTime: Infinity }),
+  expenses: () => queryOptions({ queryKey: ['expenses', 'list'], queryFn: () => ds().expenses() }),
+  expense: (id: string) =>
+    queryOptions({ queryKey: ['expenses', 'one', id], queryFn: () => ds().expense(id) }),
+  bills: () => queryOptions({ queryKey: ['bills', 'list'], queryFn: () => ds().bills() }),
+  bill: (id: string) => queryOptions({ queryKey: ['bills', 'one', id], queryFn: () => ds().bill(id) }),
+  openBills: () => queryOptions({ queryKey: ['bills', 'open'], queryFn: () => ds().openBills() }),
   dashboard: () => queryOptions({ queryKey: ['dashboard'], queryFn: mockApi.dashboard }),
   bankAccounts: () => queryOptions({ queryKey: ['bank-accounts'], queryFn: mockApi.bankAccounts }),
   feed: (accountId: string) =>
@@ -61,3 +81,12 @@ export const q = {
 
 /** Keys every money-moving save invalidates (balances, open invoices, lists). */
 export const SALES_KEYS = [['customers'], ['invoices'], ['payments'], ['list-totals']] as const;
+
+/** Keys every purchase-side save invalidates (account balances, vendor balances, lists). */
+export const PURCHASE_KEYS = [
+  ['expenses'],
+  ['bills'],
+  ['accounts'],
+  ['vendors'],
+  ['deposit-accounts'],
+] as const;
