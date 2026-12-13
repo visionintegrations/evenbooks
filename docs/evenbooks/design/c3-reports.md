@@ -91,6 +91,18 @@ Errors: `400 REPORT_TYPE_UNKNOWN`, `400 SAVED_REPORT_NAME_REQUIRED`, `400 SAVED_
   catalogue, options JSON ≤ 16 KB, created_by user id, timestamps). The options are the web's customisation
   (period preset or dates, basis, columns, filters, header/footer). Hard delete is fine: no accounting data.
 
+### Permissions and sharing
+
+- Report endpoints use the engine's Report abilities: `transactions` = General ledger; `profit-loss-by-contact` and
+  `contact-summary` = Profit and loss; `open-documents` by `type` (invoice = A/R aging summary, bill = A/P aging
+  summary); `document-list` by `type` (invoice = customers transactions, bill_payment = vendors transactions). The
+  type-dependent checks run in the handler (403 otherwise).
+- Saved reports are **shared org-wide for reading** (QBO's "Share with: All"): anyone with the Profit and loss
+  report ability can list and open them. Create, edit and delete need the new Report ability
+  `manage-saved-reports` ("Save custom reports" in the role editor; admins have it through `manage all`). Edit and
+  delete are further limited to the **creator** (`created_by` = the signed-in user) or an **admin** (403 otherwise).
+  Per-user private reports and named-user sharing are a follow-up.
+
 ### Accounting entries
 
 None. Reports only read the ledger. Worked tie-out example (invariants seed): invoices 1,935.30 to Smith Wedding,
@@ -151,7 +163,8 @@ Transaction Detail by Account for Rent in the period lists the expense line 333.
 
 ## Upstream files touched
 
-`App.module.ts` (register `ObReportsModule`). Nothing else expected.
+`App.module.ts` (register `ObReportsModule`); `Roles/AbilitySchema.ts` and `i18n/en/ability.json` (the
+`manage-saved-reports` Report ability and its label).
 
 ## Out of scope (listed for the reviewer)
 

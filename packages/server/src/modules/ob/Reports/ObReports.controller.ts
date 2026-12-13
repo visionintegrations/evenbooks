@@ -8,8 +8,11 @@ import {
   Post,
   Put,
   Query,
+  Req,
   UseGuards,
 } from '@nestjs/common';
+import type { Ability } from '@casl/ability';
+import type { Request } from 'express';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ApiCommonHeaders } from '@/common/decorators/ApiCommonHeaders';
 import { RequirePermission } from '@/modules/Roles/RequirePermission.decorator';
@@ -28,6 +31,13 @@ import {
 } from './dtos/ObReports.dto';
 import { ObReportsService } from './ObReports.service';
 import { SavedReportsService } from './SavedReports.service';
+import {
+  ObReportsAction,
+  assertReportAbility,
+  reportActionFor,
+} from './reportPermissions';
+
+type AbilityRequest = Request & { ability?: Ability };
 
 /** Evenbooks C3: standard reports the engine lacks, with drill-down queries. */
 @Controller('ob/reports')
@@ -68,27 +78,38 @@ export class ObReportsController {
     return this.reports.contactSummary(query);
   }
 
+  // Permission depends on `type` (A/R vs A/P aging), so it is checked in the handler.
   @Get('open-documents')
-  @RequirePermission(ReportsAction.READ_AR_AGING_SUMMARY, AbilitySubject.Report)
   @ApiOperation({
     summary:
       'Open Invoices, A/R Aging Detail, Collections, Unpaid Bills, A/P Aging Detail.',
     operationId: 'ObReports_openDocuments',
   })
-  openDocuments(@Query() query: OpenDocumentsQueryDto) {
+  openDocuments(
+    @Query() query: OpenDocumentsQueryDto,
+    @Req() req: AbilityRequest,
+  ) {
+    assertReportAbility(
+      req.ability,
+      reportActionFor('open-documents', query.type),
+    );
     return this.reports.openDocuments(query);
   }
 
+  // Permission depends on `type` (customers vs vendors), so it is checked in the handler.
   @Get('document-list')
-  @RequirePermission(
-    ReportsAction.READ_CUSTOMERS_TRANSACTIONS,
-    AbilitySubject.Report,
-  )
   @ApiOperation({
     summary: 'Invoice List, Bill Payment List.',
     operationId: 'ObReports_documentList',
   })
-  documentList(@Query() query: DocumentListQueryDto) {
+  documentList(
+    @Query() query: DocumentListQueryDto,
+    @Req() req: AbilityRequest,
+  ) {
+    assertReportAbility(
+      req.ability,
+      reportActionFor('document-list', query.type),
+    );
     return this.reports.documentList(query);
   }
 }
@@ -122,7 +143,10 @@ export class SavedReportsController {
   }
 
   @Post()
-  @RequirePermission(ReportsAction.READ_PROFIT_LOSS, AbilitySubject.Report)
+  @RequirePermission(
+    ObReportsAction.MANAGE_SAVED_REPORTS,
+    AbilitySubject.Report,
+  )
   @ApiOperation({
     summary: 'Save a report customisation.',
     operationId: 'SavedReports_create',
@@ -132,22 +156,32 @@ export class SavedReportsController {
   }
 
   @Put(':id')
-  @RequirePermission(ReportsAction.READ_PROFIT_LOSS, AbilitySubject.Report)
+  @RequirePermission(
+    ObReportsAction.MANAGE_SAVED_REPORTS,
+    AbilitySubject.Report,
+  )
   @ApiOperation({
     summary: 'Rename or update a saved report.',
     operationId: 'SavedReports_edit',
   })
-  edit(@Param('id', ParseIntPipe) id: number, @Body() dto: EditSavedReportDto) {
-    return this.saved.edit(id, dto);
+  edit(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: EditSavedReportDto,
+    @Req() req: AbilityRequest,
+  ) {
+    return this.saved.edit(id, dto, req.ability);
   }
 
   @Delete(':id')
-  @RequirePermission(ReportsAction.READ_PROFIT_LOSS, AbilitySubject.Report)
+  @RequirePermission(
+    ObReportsAction.MANAGE_SAVED_REPORTS,
+    AbilitySubject.Report,
+  )
   @ApiOperation({
     summary: 'Delete a saved report.',
     operationId: 'SavedReports_delete',
   })
-  delete(@Param('id', ParseIntPipe) id: number) {
-    return this.saved.delete(id);
+  delete(@Param('id', ParseIntPipe) id: number, @Req() req: AbilityRequest) {
+    return this.saved.delete(id, req.ability);
   }
 }

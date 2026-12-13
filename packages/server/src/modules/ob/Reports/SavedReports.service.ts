@@ -1,4 +1,9 @@
-import { HttpStatus, Inject, Injectable } from '@nestjs/common';
+import {
+  ForbiddenException,
+  HttpStatus,
+  Inject,
+  Injectable,
+} from '@nestjs/common';
 import { ClsService } from 'nestjs-cls';
 import { ServiceError } from '@/modules/Items/ServiceError';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
@@ -8,6 +13,9 @@ import {
   SavedReportInput,
   validateSavedReport,
 } from './savedReports.utils';
+import { canModifySavedReport } from './reportPermissions';
+
+type AbilityLike = { can: (action: string, subject: string) => boolean };
 
 const isDuplicate = (err: any) =>
   err?.name === 'UniqueViolationError' ||
@@ -61,8 +69,12 @@ export class SavedReportsService {
     }
   }
 
-  public async edit(id: number, input: SavedReportInput) {
-    await this.get(id);
+  public async edit(
+    id: number,
+    input: SavedReportInput,
+    ability?: AbilityLike,
+  ) {
+    await this.assertCanModify(id, ability);
     const res = validateSavedReport(input, true);
     if ('error' in res) throw new ServiceError(SAVED_REPORT_ERRORS[res.error]);
     if (res.value.name) await this.assertNameFree(res.value.name, id);
@@ -76,10 +88,21 @@ export class SavedReportsService {
     }
   }
 
-  public async delete(id: number) {
-    await this.get(id);
+  public async delete(id: number, ability?: AbilityLike) {
+    await this.assertCanModify(id, ability);
     await this.model().query().deleteById(id);
     return { id };
+  }
+
+  /** Saved reports are shared org-wide for reading; only the creator or an admin may change one. */
+  private async assertCanModify(id: number, ability?: AbilityLike) {
+    const row = await this.get(id);
+    if (!canModifySavedReport(row, this.cls.get('userId'), ability)) {
+      throw new ForbiddenException(
+        'Only the person who saved this report or an admin can change it.',
+      );
+    }
+    return row;
   }
 
   private async assertNameFree(name: string, exceptId?: number) {
