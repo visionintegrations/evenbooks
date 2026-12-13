@@ -86,7 +86,7 @@ posting, numbering, events, locking/closing-date checks and audit log as a hand-
   untouched. The new list covers every type, including invoices and journals. Folding the old profiles into the new
   list is a follow-up.
 
-## Data model (tenant migration `20261215120000_ob_recurring_templates.ts`)
+## Data model (tenant migration `20261218120000_ob_recurring_templates.ts`)
 
 `ob_recurring_templates`: `id`, `name` (unique), `txn_type`, `schedule_type` (scheduled | reminder | unscheduled),
 `frequency` (day | week | month | year), `repeat_interval`, `start_date`, `end_date`, `max_occurrences`,
