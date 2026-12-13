@@ -43,3 +43,10 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
   ones plus customer, vendor, item and estimate create from A6). Upsert routes do not use the idempotency
   transaction. Fix options: run validations inside the transaction, size the pool, or record the idempotency result
   in a separate short transaction.
+- **Parallel engine edits of one record can starve the tenant pool (Milestone 8).** Pre-existing in the engine;
+  found while load-testing A6. Each edit holds its transaction connection while it waits on the row lock, and the
+  lock holder may need another pooled connection, so about 7+ simultaneous edits of the same record (for example
+  `PUT /customers/:id`) can wedge the 7-connection pool (`KnexTimeoutError`, then 504s). A6 upserts avoid this with
+  a per-organization in-process gate of 3 (`modules/ob/Integrations/UpsertGate.ts`); plain engine routes have no
+  such gate. Fix with the Idempotency-Key item above (pool sizing, validations inside the transaction, or a
+  general per-tenant write gate).

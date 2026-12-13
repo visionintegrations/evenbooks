@@ -19,9 +19,9 @@ integrations keep their own ID map; we offer one built in.
 
 `GET /api/search?q=<text>&types=<csv>&limit=<n>` (pure read, tenant-scoped through the normal guard chain).
 
-- 13 types (the brief's "payments" is split into payments received and bill payments): `customer, vendor, item,
-account, invoice, bill, estimate, receipt, payment_received, bill_payment, expense, credit_note, manual_journal`.
-  Omit `types` to search every type. At most 3 type queries run at once (the tenant pool has 7 connections).
+- 14 types (the brief's "payments" is split into payments received and bill payments, plus A5 bank deposits):
+  `customer, vendor, item, account, invoice, bill, estimate, receipt, payment_received, bill_payment, expense,
+credit_note, manual_journal, bank_deposit`. Soft-deleted bank deposits are excluded (subject: Cashflow). Omit `types` to search every type. At most 3 type queries run at once (the tenant pool has 7 connections).
 - Permission-aware: a type is searched only when the caller's role `can('View', <subject>)`. The subject is the same
   one the engine's list route for that type checks. Types the caller cannot view are skipped and listed in
   `skipped_types`. No type-level permission is needed to call the endpoint itself.
@@ -102,7 +102,8 @@ Unique `(entity_type, source, external_id)`: one external id maps to one record.
 - Upserts are idempotent by external id, so the upsert routes do **not** honour `Idempotency-Key`: the header is
   ignored, and a repeated call edits the same record. Running the create inside the idempotency transaction would
   need a savepoint, and the engine's after-commit hooks fire on savepoint release, before the outer commit.
-- A link whose record was deleted is replaced. Delete events of all 13 linkable types remove their links in the
+- A link whose record was deleted is replaced. Delete events of the 13 engine types remove their links (soft-deleted bank deposits count as gone, so their
+  links are treated as stale and replaced) in the
   delete's transaction.
 - `Idempotency-Key` is extended to `POST /customers`, `/vendors`, `/items`, `/sale-estimates` (invoices already had it).
 
