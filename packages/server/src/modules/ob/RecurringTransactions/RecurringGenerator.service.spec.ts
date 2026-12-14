@@ -79,6 +79,7 @@ const template = (over: Partial<ObRecurringTemplate> = {}) =>
     occurrencesCount: 0,
     failureCount: 0,
     lastError: null,
+    createdBy: 7,
     payload: JSON.stringify({
       vendorId: 3,
       billDate: '2026-12-01',
@@ -92,9 +93,15 @@ function setup(
   over: Partial<ObRecurringTemplate> = {},
   gate: CreatorGate = { denyReason: jest.fn(async () => null) },
 ) {
+  const ctx = new Map<string, unknown>([['userId', 5]]);
+  const cls = {
+    get: (k: string) => ctx.get(k),
+    set: (k: string, v: unknown) => ctx.set(k, v),
+  };
   const store = new FakeStore();
   store.templates.set(1, template(over));
   let nextTxnId = 100;
+  const actingUsers: unknown[] = [];
   const created: { date: string; key: string; payload: any }[] = [];
   // The fake engine: inserting the run row fails on a duplicate key, like the subscriber inside the trx.
   const creator: TxnCreator = {
@@ -108,6 +115,7 @@ function setup(
         err.code = 'ER_DUP_ENTRY';
         throw err;
       }
+      actingUsers.push(ctx.get('userId'));
       const txnId = nextTxnId++;
       store.runs.push({
         templateId: t.id,
@@ -128,8 +136,9 @@ function setup(
     creator,
     { today: async () => '2026-12-13' } as any,
     gate,
+    cls as any,
   );
-  return { store, creator, generator, created, gate };
+  return { store, creator, generator, created, gate, actingUsers, ctx };
 }
 
 describe('B4 RecurringGenerator', () => {
@@ -353,6 +362,25 @@ describe('B4 RecurringGenerator', () => {
       expect(creator.create).toHaveBeenCalledTimes(1);
     },
   );
+
+  it('posts scheduled occurrences as the template creator, then restores the context user', async () => {
+    const { generator, actingUsers, ctx } = setup({ createdBy: 7 } as any);
+    await generator.generateDue();
+    expect(actingUsers.length).toBeGreaterThan(0);
+    expect(new Set(actingUsers)).toEqual(new Set([7]));
+    expect(ctx.get('userId')).toBe(5);
+  });
+
+  it('use and run-now post as the calling user', async () => {
+    const { generator, actingUsers } = setup({
+      createdBy: 7,
+      nextDate: '2027-01-01',
+      triggerDate: '2027-01-01',
+    } as any);
+    await generator.use(1, '2026-12-20');
+    await generator.runNext(1);
+    expect(actingUsers).toEqual([5, 5]);
+  });
 
   it('pauses with lastError and posts nothing when the creator lost permission', async () => {
     const reason = creatorDenied('The creator no longer has permission.');

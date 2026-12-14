@@ -40,9 +40,16 @@ export class RecurringScan {
       }
       await this.queue.enqueueTenant({
         organizationId: tenant.organizationId,
-        userId: user.id,
       });
     }
+  }
+
+  /** The active owner's system user id for the organization, or null. */
+  async ownerUserId(organizationId: string): Promise<number | null> {
+    const tenant = await this.tenantModel.query().findOne({ organizationId });
+    if (!tenant) return null;
+    const user = await this.findTenantUser(tenant.id);
+    return user?.id ?? null;
   }
 
   /**

@@ -99,7 +99,9 @@ posting, numbering, events, locking/closing-date checks and audit log as a hand-
   with a warning; it never falls back to another user. Before it generates, it rebuilds the template creator's
   ability from their tenant user and role. If the creator was removed, inactivated, never accepted the invite, or no
   longer has `Create` on the type, the template pauses with `CREATOR_NOT_AUTHORISED` in `last_error` and nothing is
-  posted. An authorised user resumes it to take it over.
+  posted. An authorised user resumes it to take it over. Once the check passes, the template's transactions are
+  posted as the creator. The tenant job carries only the organization: the processor never takes a user id from the
+  job (a save that triggers a run does not pass on the request user). It resolves the active owner itself.
 - **Existing modules stay.** `/recurring-invoices` (it supports auto e-mail delivery) and `/recurring-journals` are
   untouched. The new list covers every type, including invoices and journals. Folding the old profiles into the new
   list is a follow-up.

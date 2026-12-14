@@ -53,13 +53,15 @@ export class RecurringQueue implements OnApplicationBootstrap {
     });
   }
 
-  /** Enqueues the current request's tenant (after a save that made something due). */
+  /**
+   * Enqueues the current request's tenant (after a save that made something due). The request user is
+   * not passed on: the job runs as the owner, and each template posts as its creator.
+   */
   async enqueueCurrentTenant(): Promise<void> {
     const organizationId = this.cls.get<string>('organizationId');
-    const userId = this.cls.get<number>('userId');
-    if (!organizationId || !userId) return;
+    if (!organizationId) return;
     try {
-      await this.enqueueTenant({ organizationId, userId });
+      await this.enqueueTenant({ organizationId });
     } catch (error) {
       // The 10-minute scan still picks it up.
       this.logger.warn(`Could not enqueue recurring run: ${String(error)}`);

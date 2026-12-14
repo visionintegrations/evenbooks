@@ -8,9 +8,9 @@ export const OB_RECURRING_SCAN_JOB = 'scan-ob-recurring-transactions';
 export const OB_RECURRING_TENANT_JOB =
   'process-tenant-ob-recurring-transactions';
 
+/** Only the tenant: the processor resolves the acting user itself and never trusts one from the job. */
 export interface ObRecurringTenantJobPayload {
   organizationId: string;
-  userId: number;
 }
 
 export const RECURRING_TXN_TYPES = [

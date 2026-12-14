@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { ClsServiceManager } from 'nestjs-cls';
+import { ClsService, ClsServiceManager } from 'nestjs-cls';
 import { ObRecurringTemplate } from './models/ObRecurringTemplate.model';
 import { RecurringStore } from './RecurringStore.service';
 import { RecurringClock } from './RecurringClock.service';
@@ -16,7 +16,11 @@ import {
 } from './RecurringTransactions.types';
 import { advance, Schedule, toDateString } from './schedule';
 import { buildOccurrencePayload, generatedNumber, txnSpec } from './txn-types';
-import { CREATOR_GATE, CreatorGate } from './RecurringCreatorGate.service';
+import {
+  CREATOR_GATE,
+  CreatorGate,
+  creatorDenied,
+} from './RecurringCreatorGate.service';
 
 /** Creates one engine transaction for a template run; returns its id. */
 export interface TxnCreator {
@@ -111,6 +115,7 @@ export class RecurringGenerator {
     @Inject(TXN_CREATOR) private readonly creator: TxnCreator,
     private readonly clock: RecurringClock,
     @Inject(CREATOR_GATE) private readonly creatorGate: CreatorGate,
+    private readonly cls: ClsService,
   ) {}
 
   /** Generates every due occurrence of every due Scheduled template of the current tenant. */
@@ -119,27 +124,47 @@ export class RecurringGenerator {
     const ids = await this.store.dueTemplateIds(today);
     let generated = 0;
     for (const id of ids) {
-      if (!(await this.creatorMayGenerate(id))) continue;
-      for (let i = 0; i < MAX_OCCURRENCES_PER_PASS; i++) {
-        let result: OccurrenceResult;
-        try {
-          result = await this.generateOccurrence(id, today, false);
-        } catch (e) {
-          const message = errorMessage(e);
-          if (isTerminalError(e)) {
-            // Retrying cannot help until someone fixes the data: pause and show why.
-            this.logger.warn(`Recurring template ${id} paused: ${message}`);
-            await this.store.pauseWithError(id, message);
-          } else {
-            this.logger.warn(`Recurring template ${id} failed: ${message}`);
-            await this.store.recordFailure(id, message);
-          }
-          break;
+      const creatorId = await this.creatorMayGenerate(id);
+      if (creatorId == null) continue;
+      generated += await this.asUser(creatorId, () =>
+        this.generateDueFor(id, today),
+      );
+    }
+    return generated;
+  }
+
+  /** Runs `fn` with the CLS user set to `userId`, then restores the previous user. */
+  private async asUser<T>(userId: number, fn: () => Promise<T>): Promise<T> {
+    const previous = this.cls.get('userId');
+    this.cls.set('userId', userId);
+    try {
+      return await fn();
+    } finally {
+      this.cls.set('userId', previous);
+    }
+  }
+
+  private async generateDueFor(id: number, today: string): Promise<number> {
+    let generated = 0;
+    for (let i = 0; i < MAX_OCCURRENCES_PER_PASS; i++) {
+      let result: OccurrenceResult;
+      try {
+        result = await this.generateOccurrence(id, today, false);
+      } catch (e) {
+        const message = errorMessage(e);
+        if (isTerminalError(e)) {
+          // Retrying cannot help until someone fixes the data: pause and show why.
+          this.logger.warn(`Recurring template ${id} paused: ${message}`);
+          await this.store.pauseWithError(id, message);
+        } else {
+          this.logger.warn(`Recurring template ${id} failed: ${message}`);
+          await this.store.recordFailure(id, message);
         }
-        if (result.status === 'not_due') break;
-        if (result.status === 'retry') await pause(50);
-        if (result.status === 'generated') generated++;
+        break;
       }
+      if (result.status === 'not_due') break;
+      if (result.status === 'retry') await pause(50);
+      if (result.status === 'generated') generated++;
     }
     return generated;
   }
@@ -149,14 +174,16 @@ export class RecurringGenerator {
    * creator who was removed, inactivated or lost Create on the type pauses the template with the reason.
    * A failing check is transient (counted, retried next scan).
    */
-  private async creatorMayGenerate(id: number): Promise<boolean> {
+  private async creatorMayGenerate(id: number): Promise<number | null> {
     try {
       const t = await this.store.findTemplate(id);
-      if (!t) return false;
+      if (!t) return null;
       const reason = await this.creatorGate.denyReason(t);
-      if (!reason) return true;
-      this.logger.warn(`Recurring template ${id} paused: ${reason}`);
-      await this.store.pauseWithError(id, reason);
+      if (!reason && t.createdBy) return Number(t.createdBy);
+      const why =
+        reason ?? creatorDenied('The template has no recorded creator.');
+      this.logger.warn(`Recurring template ${id} paused: ${why}`);
+      await this.store.pauseWithError(id, why);
     } catch (e) {
       const message = errorMessage(e);
       this.logger.warn(
@@ -164,7 +191,7 @@ export class RecurringGenerator {
       );
       await this.store.recordFailure(id, message);
     }
-    return false;
+    return null;
   }
 
   /** Generates the next occurrence now, before its date (Scheduled and Reminder templates). */
