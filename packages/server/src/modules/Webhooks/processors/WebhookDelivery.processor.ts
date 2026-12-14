@@ -87,6 +87,8 @@ export class WebhookDeliveryProcessor extends WorkerHost {
         headers,
         data: body,
         timeout: WEBHOOK_TIMEOUT_MS,
+        // The timeout above covers waiting for a response; this caps the whole delivery.
+        signal: AbortSignal.timeout(WEBHOOK_TIMEOUT_MS),
         maxRedirects: 0,
         maxBodyLength: Infinity,
         maxContentLength: WEBHOOK_MAX_RESPONSE_BYTES,

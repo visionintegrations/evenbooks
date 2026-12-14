@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import * as path from 'path';
 import { promises as fs } from 'fs';
 import { randomUUID } from 'crypto';
@@ -11,6 +11,8 @@ import { TenantModelProxy } from '../System/models/TenantBaseModel';
 
 @Injectable()
 export class ChromiumlyHtmlConvert {
+  private readonly logger = new Logger(ChromiumlyHtmlConvert.name);
+
   /**
    * @param {TenantModelProxy<typeof Document>} documentModel - Document model.
    */
@@ -68,8 +70,17 @@ export class ChromiumlyHtmlConvert {
         pdfFormat,
       });
     } finally {
-      // Evenbooks: remove the temp HTML even when the conversion fails.
-      await cleanupTempFile();
+      // Evenbooks: remove the temp HTML even when the conversion fails. A cleanup
+      // failure is logged so it never replaces the conversion result or error.
+      try {
+        await cleanupTempFile();
+      } catch (cleanupError) {
+        this.logger.warn(
+          `Could not remove temporary print file ${filename}: ${String(
+            (cleanupError as Error)?.message ?? cleanupError,
+          )}`,
+        );
+      }
     }
   }
 }

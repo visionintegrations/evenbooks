@@ -3,6 +3,7 @@ import { ServiceError } from '@/modules/Items/ServiceError';
 import { renderFinancialSheetTemplateHtml } from '@bigcapital/pdf-templates';
 import { ChromiumlyTenancy } from '@/modules/ChromiumlyTenancy/ChromiumlyTenancy.service';
 import { TenancyContext } from '@/modules/Tenancy/TenancyContext.service';
+import { escapeHtml } from '@/modules/ob/common/outputEscape';
 import { StatementsService } from './Statements.service';
 
 type Statement = Awaited<ReturnType<StatementsService['compute']>>;
@@ -20,12 +21,6 @@ const money = (n: number | null | undefined) =>
         minimumFractionDigits: 2,
         maximumFractionDigits: 2,
       });
-
-const esc = (s: unknown) =>
-  String(s ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
 
 /**
  * Evenbooks B3: statement PDF through the financial-sheet template and Gotenberg
@@ -54,7 +49,7 @@ export class StatementsPdfService {
           { key: 'date', value: l.date },
           {
             key: 'description',
-            value: esc(`${l.type}${l.number ? ` #${l.number}` : ''}`),
+            value: escapeHtml(`${l.type}${l.number ? ` #${l.number}` : ''}`),
           },
           { key: 'due_date', value: l.dueDate || '' },
           { key: 'original', value: money(l.originalAmount) },
@@ -101,7 +96,7 @@ export class StatementsPdfService {
           { key: 'date', value: l.date },
           {
             key: 'description',
-            value: esc(`${l.type}${l.number ? ` #${l.number}` : ''}`),
+            value: escapeHtml(`${l.type}${l.number ? ` #${l.number}` : ''}`),
           },
           { key: 'charge', value: l.charge ? money(l.charge) : '' },
           { key: 'credit', value: l.credit ? money(l.credit) : '' },
@@ -161,7 +156,8 @@ export class StatementsPdfService {
         : `${st.startDate} to ${st.endDate}`;
     const html = renderFinancialSheetTemplateHtml({
       organizationName: meta.name,
-      sheetName: `${TITLES[st.statementType]}: ${esc(st.customer.displayName)}`,
+      // Rendered as React text, which escapes it.
+      sheetName: `${TITLES[st.statementType]}: ${st.customer.displayName}`,
       sheetDate: `${range} (${st.currencyCode})`,
       table: StatementsPdfService.table(st),
     });
