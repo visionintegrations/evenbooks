@@ -141,7 +141,7 @@ describe('register logic (M8 P7)', () => {
     expect(registerTypes(rows)).toEqual(['Expense', 'Payment']);
   });
 
-  it('opens forms that exist; journal entries too; payments wait for their screen', () => {
+  it('opens the screen of each record type that has one (payments included); others have no link', () => {
     expect(registerHref({ referenceType: 'Expense', referenceId: '12' })).toBe('/expenses/12');
     expect(registerHref({ referenceType: 'SaleInvoice', referenceId: '4' })).toBe('/invoices/4');
     expect(registerHref({ referenceType: 'Bill', referenceId: '5' })).toBe('/bills/5');

@@ -49,7 +49,9 @@ describe('attachment logic (M8 P7)', () => {
     expect(linkHref({ modelRef: 'SaleInvoice', modelId: '3' })).toBe('/invoices/3');
     expect(linkHref({ modelRef: 'Customer', modelId: '5' })).toBe('/customers/5');
     expect(linkHref({ modelRef: 'Vendor', modelId: '6' })).toBe('/vendors/6');
-    expect(linkHref({ modelRef: 'PaymentReceived', modelId: '7' })).toBeNull();
+    expect(linkHref({ modelRef: 'PaymentReceived', modelId: '7' })).toBe('/payments/7');
+    expect(linkHref({ modelRef: 'BillPayment', modelId: '8' })).toBe('/bill-payments/8');
+    expect(linkHref({ modelRef: 'VendorCredit', modelId: '9' })).toBeNull();
   });
 
   it('filters the Attachments page by text and attached state', () => {

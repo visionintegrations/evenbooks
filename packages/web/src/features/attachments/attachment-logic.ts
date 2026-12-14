@@ -48,8 +48,12 @@ export function linkHref(link: Pick<AttachmentLink, 'modelRef' | 'modelId'>): st
       return `/invoices/${id}`;
     case 'SaleEstimate':
       return `/estimates/${id}`;
+    case 'PaymentReceived':
+      return `/payments/${id}`;
     case 'Bill':
       return `/bills/${id}`;
+    case 'BillPayment':
+      return `/bill-payments/${id}`;
     case 'Expense':
       return `/expenses/${id}`;
     case 'ManualJournal':
