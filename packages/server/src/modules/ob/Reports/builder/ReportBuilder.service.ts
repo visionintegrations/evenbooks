@@ -63,9 +63,14 @@ const tooLarge = (message: string) =>
     HttpStatus.BAD_REQUEST,
   );
 
-const dateText = (v: unknown): string | null => {
+export const dateText = (v: unknown): string | null => {
   if (v === null || v === undefined || v === '') return null;
-  if (v instanceof Date) return v.toISOString().slice(0, 10);
+  // A DATE column comes back as local midnight: use local getters (toISOString
+  // would shift it a day back east of UTC).
+  if (v instanceof Date) {
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${v.getFullYear()}-${pad(v.getMonth() + 1)}-${pad(v.getDate())}`;
+  }
   return String(v).slice(0, 10);
 };
 

@@ -22,7 +22,6 @@ import { RequirePermission } from '@/modules/Roles/RequirePermission.decorator';
 import { PermissionGuard } from '@/modules/Roles/Permission.guard';
 import { AuthorizationGuard } from '@/modules/Roles/Authorization.guard';
 import { AbilitySubject } from '@/modules/Roles/Roles.types';
-import { ReportsAction } from '@/modules/FinancialStatements/types/Report.types';
 import { AcceptType } from '@/constants/accept-type';
 import { TableSheet } from '@/modules/FinancialStatements/common/TableSheet';
 import { TableSheetPdf } from '@/modules/FinancialStatements/common/TableSheetPdf';
@@ -30,7 +29,11 @@ import { TenancyContext } from '@/modules/Tenancy/TenancyContext.service';
 import { ObReportsAction } from '../reportPermissions';
 import { ReportBuilderService } from './ReportBuilder.service';
 import { ReportGroupsService } from './ReportGroups.service';
-import { assertSourceAbility } from './builderPermissions';
+import {
+  assertCanReadAnyReport,
+  assertRawSourceAbility,
+  assertSourceAbility,
+} from './builderPermissions';
 import { toTableData } from './aggregate';
 import {
   ReportBuilderFieldsQueryDto,
@@ -82,7 +85,10 @@ export class ReportBuilderController {
     @Body() dto: ReportBuilderSpecDto,
     @Req() req: AbilityRequest,
   ) {
+    // Source ability first, so validation errors don't describe a source the caller can't use.
+    assertRawSourceAbility(req.ability, dto.spec);
     const spec = await this.builder.validate(dto.spec, req.ability);
+    assertSourceAbility(req.ability, spec.source);
     return { valid: true, spec };
   }
 
@@ -106,6 +112,7 @@ export class ReportBuilderController {
     @Res({ passthrough: true }) res: Response,
     @Headers('accept') acceptHeader?: string,
   ) {
+    assertRawSourceAbility(req.ability, dto.spec);
     const spec = await this.builder.validate(dto.spec, req.ability);
     assertSourceAbility(req.ability, spec.source);
     const report = await this.builder.run(spec, req.ability);
@@ -122,9 +129,20 @@ export class ReportBuilderController {
     ) {
       return report;
     }
-    const table = toTableData(report);
     const name = fileName(report.title);
-    if (wantsXlsx) {
+    if (wantsXlsx || wantsCsv) {
+      // Spreadsheet formula escaping applies to CSV/XLSX only, not the PDF.
+      const table = toTableData(report);
+      if (wantsCsv && !wantsXlsx) {
+        const csv = new TableSheet(table as any).convertToCSV();
+        res.setHeader(
+          'Content-Disposition',
+          `attachment; filename=${name}.csv`,
+        );
+        res.setHeader('Content-Type', 'text/csv');
+        res.send(csv);
+        return;
+      }
       const sheet = new TableSheet(table as any);
       const buffer = sheet.convertToBuffer(sheet.convertToXLSX(), 'xlsx');
       res.setHeader('Content-Disposition', `attachment; filename=${name}.xlsx`);
@@ -135,13 +153,7 @@ export class ReportBuilderController {
       res.send(buffer);
       return;
     }
-    if (wantsCsv) {
-      const csv = new TableSheet(table as any).convertToCSV();
-      res.setHeader('Content-Disposition', `attachment; filename=${name}.csv`);
-      res.setHeader('Content-Type', 'text/csv');
-      res.send(csv);
-      return;
-    }
+    const table = toTableData(report, { escapeFormulas: false });
     const metadata = await this.tenancy.getTenantMetadata();
     const q = report.query as { fromDate?: string; toDate?: string };
     const period =
@@ -169,13 +181,14 @@ export class ReportBuilderController {
 export class ReportGroupsController {
   constructor(private readonly groups: ReportGroupsService) {}
 
+  // Any user who can run a builder source or read any report (checked in the handler).
   @Get()
-  @RequirePermission(ReportsAction.READ_PROFIT_LOSS, AbilitySubject.Report)
   @ApiOperation({
     summary: 'List report groups.',
     operationId: 'ReportGroups_list',
   })
-  list() {
+  list(@Req() req: AbilityRequest) {
+    assertCanReadAnyReport(req.ability);
     return this.groups.list();
   }
 

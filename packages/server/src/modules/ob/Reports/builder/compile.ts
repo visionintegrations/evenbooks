@@ -16,6 +16,7 @@ type QB = Knex.QueryBuilder;
 const LEDGER_TABLE = 'accounts_transactions';
 const CF_VALUES = 'ob_custom_field_values';
 const TRACKING = 'account_transaction_tracking_categories';
+const EXPENSES = 'expenses_transactions';
 
 /** Escapes LIKE wildcards so `contains` matches the text literally. */
 export const likePattern = (text: string) =>
@@ -125,6 +126,117 @@ const trackingCondition = (
   else qb.whereExists(sub);
 };
 
+/**
+ * SQL pre-filter for the computed Name (contact) column, so a tight filter
+ * does not read the whole ledger toward the row cap. It is a superset of the
+ * exact rule in lineContacts.ts (the line's own contact, else a contact of
+ * another line of the same transaction, else an expense's payee; never for a
+ * bank deposit); the code filter still runs after the read for the exact match.
+ */
+const contactPrefilter = (qb: QB, filter: SpecFilter) => {
+  if (filter.op !== 'in') return;
+  const ids = filter.value as number[];
+  if (!ids.length) {
+    qb.whereRaw('1 = 0');
+    return;
+  }
+  qb.where((w) =>
+    w.whereIn(`${LEDGER_TABLE}.contact_id`, ids).orWhere((none) =>
+      none
+        .whereNull(`${LEDGER_TABLE}.contact_id`)
+        .whereNot(`${LEDGER_TABLE}.reference_type`, 'BankDeposit')
+        .where((fb) =>
+          fb
+            .whereExists((s) =>
+              s
+                .select(s.client.raw('1'))
+                .from(`${LEDGER_TABLE} as sib`)
+                .whereRaw('?? = ??', [
+                  'sib.reference_type',
+                  `${LEDGER_TABLE}.reference_type`,
+                ])
+                .whereRaw('?? = ??', [
+                  'sib.reference_id',
+                  `${LEDGER_TABLE}.reference_id`,
+                ])
+                .whereIn('sib.contact_id', ids),
+            )
+            .orWhere((ex) =>
+              ex
+                .where(`${LEDGER_TABLE}.reference_type`, 'Expense')
+                .whereExists((s) =>
+                  s
+                    .select(s.client.raw('1'))
+                    .from(`${EXPENSES} as exp`)
+                    .whereRaw('?? = ??', [
+                      'exp.id',
+                      `${LEDGER_TABLE}.reference_id`,
+                    ])
+                    .whereIn('exp.payee_id', ids),
+                ),
+            ),
+        ),
+    ),
+  );
+};
+
+const AMOUNT_OPS: Record<string, string> = { eq: '=', gte: '>=', lte: '<=' };
+
+/** `(a - b) op value` on the ledger's decimal columns (value bound as a decimal). */
+const signedCompare = (
+  qb: QB,
+  plus: 'debit' | 'credit',
+  filter: SpecFilter,
+) => {
+  const minus = plus === 'debit' ? 'credit' : 'debit';
+  const cols = [`${LEDGER_TABLE}.${plus}`, `${LEDGER_TABLE}.${minus}`];
+  const cmp = (op: string, v: unknown) =>
+    qb.whereRaw(`(?? - ??) ${op} CAST(? AS DECIMAL(20,3))`, [
+      ...cols,
+      String(v),
+    ]);
+  if (filter.op === 'between') {
+    const [a, b] = filter.value as string[];
+    cmp('>=', a);
+    cmp('<=', b);
+  } else cmp(AMOUNT_OPS[filter.op], filter.value);
+};
+
+/**
+ * SQL pre-filter for Amount (normal-signed: credit - debit on credit-normal
+ * accounts, else debit - credit) and Net (debit - credit). Same rule as
+ * transactionRow in ReportBuilder.service.ts; the code filter still runs.
+ */
+const amountPrefilter = (
+  qb: QB,
+  filter: SpecFilter,
+  accounts: Map<number, AccountInfo>,
+) => {
+  if (!(filter.op in AMOUNT_OPS) && filter.op !== 'between') return;
+  if (filter.field === 'net') {
+    signedCompare(qb, 'debit', filter);
+    return;
+  }
+  const creditIds = [...accounts.values()]
+    .filter((a) => a.normal === 'credit')
+    .map((a) => a.id);
+  if (!creditIds.length) {
+    signedCompare(qb, 'debit', filter);
+    return;
+  }
+  qb.where((w) =>
+    w
+      .where((c) => {
+        c.whereIn(`${LEDGER_TABLE}.account_id`, creditIds);
+        signedCompare(c, 'credit', filter);
+      })
+      .orWhere((d) => {
+        d.whereNotIn(`${LEDGER_TABLE}.account_id`, creditIds);
+        signedCompare(d, 'debit', filter);
+      }),
+  );
+};
+
 export interface TransactionCompileContext {
   accounts: Map<number, AccountInfo>;
   classCategoryId: number | null;
@@ -192,6 +304,11 @@ export const compileTransactionFilters = (
   const accountIds = resolveAccountIds(sql, ctx.accounts);
 
   const apply = (qb: QB) => {
+    code.forEach((filter) => {
+      if (filter.field === 'contact') contactPrefilter(qb, filter);
+      if (filter.field === 'amount' || filter.field === 'net')
+        amountPrefilter(qb, filter, ctx.accounts);
+    });
     if (accountIds) {
       if (accountIds.length) qb.whereIn('accountId', accountIds);
       else qb.whereRaw('1 = 0');

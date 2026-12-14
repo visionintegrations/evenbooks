@@ -126,4 +126,20 @@ describe('M7.4d saved report visibility and builder specs', () => {
       svc.create({ name: 'Y', reportType: 'journal', groupId: 99 }),
     ).rejects.toMatchObject({ errorType: 'REPORT_GROUP_NOT_FOUND' });
   });
+
+  it('a name clash gives the same generic error whether or not the other report is visible', async () => {
+    const hidden = setup(8);
+    hidden.query.first.mockResolvedValue({ id: 5, shared: 0, createdBy: 7 });
+    const visible = setup(8);
+    visible.query.first.mockResolvedValue({ id: 6, shared: 1, createdBy: 7 });
+    const errOf = (s: ReturnType<typeof setup>) =>
+      s.svc.create({ name: 'Taken', reportType: 'journal' }).catch((e) => e);
+    const [a, b] = await Promise.all([errOf(hidden), errOf(visible)]);
+    expect(a).toMatchObject({ errorType: 'SAVED_REPORT_NAME_TAKEN' });
+    expect({ type: a.errorType, message: a.message }).toEqual({
+      type: b.errorType,
+      message: b.message,
+    });
+    expect(a.message).not.toMatch(/private|another user|exists/i);
+  });
 });

@@ -21,6 +21,17 @@ import { SPEC_VERSION } from './builder/spec';
 
 type AbilityLike = { can: (action: string, subject: string) => boolean };
 
+/**
+ * Names are unique per organization (the C3 index), private reports included.
+ * One generic error for every clash, so a name clash never says whether the
+ * other report is one the caller can see (no probing for private report names).
+ */
+const nameUnavailable = () =>
+  new ServiceError(
+    SAVED_REPORT_ERRORS.SAVED_REPORT_NAME_TAKEN,
+    'This name can’t be used. Choose a different name.',
+  );
+
 const isDuplicate = (err: any) =>
   err?.name === 'UniqueViolationError' ||
   err?.code === 'ER_DUP_ENTRY' ||
@@ -105,7 +116,7 @@ export class SavedReportsService {
       return SavedReportsService.present(row);
     } catch (err) {
       if (isDuplicate(err)) {
-        throw new ServiceError(SAVED_REPORT_ERRORS.SAVED_REPORT_NAME_TAKEN);
+        throw nameUnavailable();
       }
       throw err;
     }
@@ -141,7 +152,7 @@ export class SavedReportsService {
       );
     } catch (err) {
       if (isDuplicate(err)) {
-        throw new ServiceError(SAVED_REPORT_ERRORS.SAVED_REPORT_NAME_TAKEN);
+        throw nameUnavailable();
       }
       throw err;
     }
@@ -191,7 +202,7 @@ export class SavedReportsService {
     const query = this.model().query().where('name', name);
     if (exceptId) query.whereNot('id', exceptId);
     if (await query.first()) {
-      throw new ServiceError(SAVED_REPORT_ERRORS.SAVED_REPORT_NAME_TAKEN);
+      throw nameUnavailable();
     }
   }
 }

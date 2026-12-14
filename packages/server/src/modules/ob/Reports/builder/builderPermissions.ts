@@ -7,7 +7,7 @@ import {
 } from '@/modules/Customers/types/Customers.types';
 import { ItemAction } from '@/interfaces/Item';
 import { isAdmin } from '../reportPermissions';
-import type { Source } from './spec';
+import { SOURCES, type Source } from './spec';
 
 /**
  * Evenbooks M7.4d: who may run a builder report and who may see a saved one.
@@ -51,6 +51,34 @@ export const assertSourceAbility = (
     throw new ForbiddenException(
       `You do not have permission to report on ${source}.`,
     );
+  }
+};
+
+/**
+ * Pre-validation check on a raw spec: when its source is a known one, the
+ * caller must be able to run it (an unknown source fails validation next).
+ */
+export const assertRawSourceAbility = (
+  ability: AbilityLike | undefined,
+  raw: unknown,
+): void => {
+  const source = (raw as { source?: unknown } | null)?.source;
+  if (SOURCES.includes(source as Source))
+    assertSourceAbility(ability, source as Source);
+};
+
+/** Report groups: any user who can run a builder source or read any report. */
+export const canReadAnyReport = (ability: AbilityLike | undefined): boolean =>
+  SOURCES.some((s) => canRunSource(ability, s)) ||
+  Object.values(ReportsAction).some(
+    (action) => !!ability?.can(action, AbilitySubject.Report),
+  );
+
+export const assertCanReadAnyReport = (
+  ability: AbilityLike | undefined,
+): void => {
+  if (!canReadAnyReport(ability)) {
+    throw new ForbiddenException('You do not have permission to read reports.');
   }
 };
 

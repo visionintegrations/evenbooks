@@ -125,8 +125,9 @@ const tabular = (rows: BuilderRow[], opts: BuildOptions): ReportResult => {
     label: d.label,
     type: columnType(d),
   }));
-  // Group and total labels go in the first column; add a label column when that one holds amounts.
-  if (spec.groupBy.length && defs.length && isNumeric(defs[0])) {
+  // Group and total labels (the grand total's TOTAL too) go in the first
+  // column; add a label column when that one holds amounts.
+  if (defs.length && isNumeric(defs[0])) {
     columns.unshift({ key: 'group', label: '', type: 'text' });
   }
   const labelKey = columns[0].key;
@@ -231,10 +232,13 @@ const pivotTable = (rows: BuilderRow[], opts: BuildOptions): ReportResult => {
     list: BuilderRow[],
     label: string,
   ): Record<string, CellValue> => {
+    // Bucket in place (one pass, O(n)).
     const byCol = new Map<number, BuilderRow[]>();
     list.forEach((r) => {
       const i = colIndex.get(groupLabel(r.values[p.columnField]))!;
-      byCol.set(i, [...(byCol.get(i) ?? []), r]);
+      const bucket = byCol.get(i);
+      if (bucket) bucket.push(r);
+      else byCol.set(i, [r]);
     });
     const cells: Record<string, CellValue> = { row: label };
     colGroups.forEach((_, i) => {
@@ -278,12 +282,17 @@ export const sheetText = (text: string): string =>
 
 /**
  * The report as a flat TableSheet table (export): one row per output row,
- * indented labels. Numbers stay numbers; text is formula-escaped.
+ * indented labels. Numbers stay numbers; text is formula-escaped for
+ * spreadsheets (CSV/XLSX) only, so a PDF shows the text as typed.
  */
-export const toTableData = (report: ReportResult) => {
+export const toTableData = (
+  report: ReportResult,
+  opts: { escapeFormulas?: boolean } = {},
+) => {
+  const escape = opts.escapeFormulas === false ? (t: string) => t : sheetText;
   const columns = report.columns.map((c) => ({
     key: c.key,
-    label: sheetText(c.label),
+    label: escape(c.label),
   }));
   const flat: Array<{
     cells: Array<{ key: string; value: string | number }>;
@@ -294,9 +303,7 @@ export const toTableData = (report: ReportResult) => {
         cells: report.columns.map((c, i) => {
           const v = r.cells[c.key];
           if (typeof v === 'number') return { key: c.key, value: v };
-          const text = sheetText(
-            v === null || v === undefined ? '' : String(v),
-          );
+          const text = escape(v === null || v === undefined ? '' : String(v));
           return {
             key: c.key,
             value: i === 0 && depth ? `${'  '.repeat(depth)}${text}` : text,

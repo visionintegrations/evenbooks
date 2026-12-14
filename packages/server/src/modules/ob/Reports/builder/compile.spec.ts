@@ -115,7 +115,7 @@ describe('M7.4d builder compiler', () => {
     // Values are bindings, never inlined into the SQL text.
     expect(native.sql).not.toContain('OR 1=1');
     expect(native.bindings).toContain("%50\\%\\_off' OR 1=1%");
-    // Contact and amount are computed per row: filtered in code.
+    // Contact and amount are computed per row: narrowed in SQL, matched exactly in code.
     expect(compiled.code.map((f) => f.field)).toEqual(['contact', 'amount']);
   });
 
