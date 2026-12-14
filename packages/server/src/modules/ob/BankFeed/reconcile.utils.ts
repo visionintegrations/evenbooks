@@ -1,5 +1,7 @@
 /** Evenbooks C1 reconcile helpers (pure, unit-tested). */
 
+import { fromMilli, toMilli } from './money';
+
 export interface RefRow {
   referenceType: string;
   referenceId: number;
@@ -55,6 +57,25 @@ export function untickReference<T extends DraftKey>(
     }
   }
   return { kept, removed };
+}
+
+/**
+ * Stored totals of an in-progress reconciliation after ticks change. `deltaMilli` is the net
+ * (debit - credit) of the bank-account ledger rows ticked (positive) or unticked (pass the negative).
+ * The difference is ending balance - cleared balance; with no ending balance yet it stays as stored.
+ */
+export function draftTotalsAfter(
+  rec: { clearedBalance: unknown; endingBalance: unknown; difference: unknown },
+  deltaMilli: number,
+): { clearedBalance: number; difference: number } {
+  const cleared = toMilli(rec.clearedBalance) + deltaMilli;
+  return {
+    clearedBalance: fromMilli(cleared),
+    difference:
+      rec.endingBalance == null
+        ? Number(rec.difference)
+        : fromMilli(toMilli(rec.endingBalance) - cleared),
+  };
 }
 
 /** Friendly names of engine reference types (QuickBooks vocabulary), shared by match labels and reports. */

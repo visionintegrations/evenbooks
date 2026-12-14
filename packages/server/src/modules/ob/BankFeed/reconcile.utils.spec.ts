@@ -1,4 +1,5 @@
 import {
+  draftTotalsAfter,
   hiddenVoidedRefs,
   matchDocumentLabel,
   refOf,
@@ -85,5 +86,39 @@ describe('C1 match label', () => {
     );
     expect(matchDocumentLabel('ManualJournal', null)).toBe('Journal entry');
     expect(matchDocumentLabel('SomeNewType', '7')).toBe('Some New Type 7');
+  });
+});
+
+describe('C1 reconcile draft totals: cleared balance and difference follow the ticks', () => {
+  const rec = { clearedBalance: 1000, endingBalance: 1200, difference: 200 };
+
+  it('adds a newly ticked interest deposit (bank debit) to the cleared balance', () => {
+    expect(draftTotalsAfter(rec, 12_500)).toEqual({
+      clearedBalance: 1012.5,
+      difference: 187.5,
+    });
+  });
+
+  it('subtracts a newly ticked service charge (bank credit)', () => {
+    expect(draftTotalsAfter(rec, -15_000)).toEqual({
+      clearedBalance: 985,
+      difference: 215,
+    });
+  });
+
+  it('keeps the stored difference when there is no ending balance yet', () => {
+    expect(draftTotalsAfter({ ...rec, endingBalance: null }, 5_000)).toEqual({
+      clearedBalance: 1005,
+      difference: 200,
+    });
+  });
+
+  it('reads DECIMAL strings without float drift', () => {
+    expect(
+      draftTotalsAfter(
+        { clearedBalance: '0.1', endingBalance: '0.3', difference: '0.2' },
+        200,
+      ),
+    ).toEqual({ clearedBalance: 0.3, difference: 0 });
   });
 });

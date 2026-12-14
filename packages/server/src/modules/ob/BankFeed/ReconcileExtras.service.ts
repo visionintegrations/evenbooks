@@ -12,7 +12,7 @@ import { BankFeedError, bankFeedError } from './BankFeed.errors';
 import { BankFeedCommonService } from './BankFeedCommon.service';
 import { BankFeedPostingService } from './BankFeedPosting.service';
 import { BANK_FEED_POSTING_REFERENCE } from './posting.utils';
-import { hiddenVoidedRefs, refOf } from './reconcile.utils';
+import { draftTotalsAfter, hiddenVoidedRefs, refOf } from './reconcile.utils';
 import { ObBankFeedPosting } from './models/ObBankFeedPosting.model';
 import { ObBankDeposit } from '@/modules/ob/BankDeposits/models/ObBankDeposit.model';
 import { BANK_DEPOSIT_REFERENCE } from '@/modules/ob/BankDeposits/BankDeposits.utils';
@@ -168,10 +168,32 @@ export class ReconcileExtrasService {
           index: 1,
         });
       }
+      // The new ticks move the stored cleared balance and difference, by the same rule as undo.
+      const ticked = created.length
+        ? await generalBasis(
+            this.ledgerModel()
+              .query(trx)
+              .where('accountId', rec.accountId)
+              .where('referenceType', BANK_FEED_POSTING_REFERENCE)
+              .whereIn(
+                'referenceId',
+                created.map((p) => p.id),
+              )
+              .where('index', 1),
+          )
+        : [];
+      const delta = ticked.reduce(
+        (a: number, r: AccountTransaction) =>
+          a + toMilli(r.debit) - toMilli(r.credit),
+        0,
+      );
       await this.reconciliationModel()
         .query(trx)
         .findById(rec.id)
-        .patch({ draftTransactions: draft } as any);
+        .patch({
+          draftTransactions: draft,
+          ...draftTotalsAfter(rec, delta),
+        } as any);
       return {
         reconciliationId: rec.id,
         postings: created.map((p) => ({

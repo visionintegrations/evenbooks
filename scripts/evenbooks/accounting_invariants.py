@@ -1432,6 +1432,14 @@ def c1_checks():
     check("C1 service charge and interest post (savings 1,000 - 15 + 2.50)",
           len(a4_get(adj, "postings") or []) == 2 and near(a5_balance(sav_id), 987.5), f"sav={a5_balance(sav_id)}")
     detail = call("GET", f"/banking/reconciliations/{rec_id}", auth=auth)
+    # The stored draft totals (list endpoint) must follow the auto-ticked adjustments.
+    live_cleared = float(a4_get(a4_get(detail, "reconciliation"), "cleared_balance"))
+    lst = call("GET", f"/banking/reconciliations?account_id={sav_id}", auth=auth).get("data") or []
+    stored = next((x for x in lst if a4_get(x, "id") == rec_id), {})
+    check("C1 adjustments update the stored cleared balance and difference of the draft",
+          near(float(a4_get(stored, "cleared_balance") or 0), live_cleared)
+          and near(float(a4_get(stored, "difference") or 0), 987.5 - live_cleared),
+          f"stored={str(stored)[:160]} live={live_cleared}")
     rows = a4_get(detail, "transactions") or []
     keys = [{"referenceType": a4_get(r, "reference_type"), "referenceId": a4_get(r, "reference_id"),
              "index": a4_get(r, "index") or 0} for r in rows]

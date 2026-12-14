@@ -34,7 +34,7 @@ import {
   reversePostingEntries,
 } from './posting.utils';
 import { fromMilli, toMilli } from './money';
-import { untickReference } from './reconcile.utils';
+import { draftTotalsAfter, untickReference } from './reconcile.utils';
 import { AddBankLineDto, TransferBankLineDto } from './dtos/BankFeed.dto';
 
 const ymd = (d: any) =>
@@ -417,17 +417,12 @@ export class BankFeedPostingService {
         .filter((r) => removedIndexes.has(Number(r.index ?? 0)))
         .filter((r: any) => r.basis !== 'cash')
         .reduce((a, r) => a + toMilli(r.debit) - toMilli(r.credit), 0);
-      const cleared = toMilli(rec.clearedBalance) - delta;
       await this.reconciliationModel()
         .query(trx)
         .findById(rec.id)
         .patch({
           draftTransactions: kept,
-          clearedBalance: fromMilli(cleared),
-          difference:
-            rec.endingBalance == null
-              ? rec.difference
-              : fromMilli(toMilli(rec.endingBalance) - cleared),
+          ...draftTotalsAfter(rec, -delta),
         } as any);
     }
   }
