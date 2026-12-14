@@ -1,3 +1,8 @@
+import request = require('supertest');
+import { faker } from '@faker-js/faker';
+import { Knex } from 'knex';
+import { app, AuthorizationHeader, orgainzationId } from './init-app-test';
+import { SystemKnexConnection } from '../src/modules/System/SystemDB/SystemDB.constants';
 import {
   api,
   cancelLock,
@@ -263,5 +268,69 @@ describe('Evenbooks M7.2 projects (e2e)', () => {
     expect(off.body.active).toBe(false);
     const on = await api().post(`/ob/employees/${id}/reactivate`, {});
     expect(on.body.active).toBe(true);
+  });
+
+  it('shows only id, name and active to a TimeActivity View-only role', async () => {
+    const id = await createEmployee();
+    await api().put(`/ob/employees/${id}`, {
+      displayName: `M7 Private ${uniq()}`,
+      email: 'private@example.test',
+      phone: '555-0100',
+      defaultBillRate: 90,
+      notes: 'Private',
+    });
+    // A role that may only view time, signed in as an invited user.
+    const role = await api().post('/roles', {
+      roleName: `M7 time viewer ${uniq()}`,
+      roleDescription: 'View time only',
+      permissions: [{ subject: 'TimeActivity', ability: 'View', value: true }],
+    });
+    expect(role.status).toBe(201);
+    const email = faker.internet.email().toLowerCase();
+    const password = 'StrongPassword123!';
+    const invite = await request(app.getHttpServer())
+      .patch('/invite')
+      .set('organization-id', orgainzationId)
+      .set('Authorization', AuthorizationHeader)
+      .send({ email, roleId: role.body.data.id });
+    expect(invite.status).toBe(200);
+    const systemKnex = app.get<Knex>(SystemKnexConnection);
+    const token = await systemKnex('user_invites').where({ email }).first();
+    await request(app.getHttpServer())
+      .post(`/invite/accept/${token.token}`)
+      .send({ firstName: 'Time', lastName: 'Viewer', password })
+      .expect(201);
+    await systemKnex('users').where({ email }).update({ verified: true });
+    const signin = await request(app.getHttpServer())
+      .post('/auth/signin')
+      .send({ email, password });
+    expect(signin.status).toBe(201);
+    const asViewer = (url: string) =>
+      request(app.getHttpServer())
+        .get(url)
+        .set('organization-id', signin.body.organization_id)
+        .set('Authorization', `Bearer ${signin.body.access_token}`);
+
+    const list = await asViewer('/ob/employees');
+    expect(list.status).toBe(200);
+    const mine = list.body.data.find((e: any) => e.id === id);
+    expect(Object.keys(mine).sort()).toEqual(['active', 'display_name', 'id']);
+    const one = await asViewer(`/ob/employees/${id}`);
+    expect(one.status).toBe(200);
+    expect(Object.keys(one.body).sort()).toEqual([
+      'active',
+      'display_name',
+      'id',
+    ]);
+    // The admin still sees the full record; the viewer can't edit.
+    const full = await api().get(`/ob/employees/${id}`);
+    expect(full.body.email).toBe('private@example.test');
+    expect(full.body.default_bill_rate).toBe(90);
+    const edit = await request(app.getHttpServer())
+      .put(`/ob/employees/${id}`)
+      .set('organization-id', signin.body.organization_id)
+      .set('Authorization', `Bearer ${signin.body.access_token}`)
+      .send({ displayName: 'Nope' });
+    expect(edit.status).toBe(403);
   });
 });

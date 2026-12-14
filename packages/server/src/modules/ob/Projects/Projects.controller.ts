@@ -29,6 +29,7 @@ import { ProjectReportsService } from './ProjectReports.service';
 import {
   ObProjectAction as A,
   ObProjectSubject as S,
+  canManageEmployees,
   canViewCosts,
 } from './projects.abilities';
 import {
@@ -188,16 +189,24 @@ export class ObEmployeesController {
 
   @Get('employees')
   @RequirePermission(A.View, S.TimeActivity)
-  @ApiOperation({ operationId: 'listObEmployees', summary: 'List employees.' })
-  getList(@Query() q: EmployeesQueryDto) {
-    return this.employees.getList(q);
+  @ApiOperation({
+    operationId: 'listObEmployees',
+    summary:
+      'List employees (id, name and active only without Employee manage-employees).',
+  })
+  getList(@Query() q: EmployeesQueryDto, @Req() req: AbilityRequest) {
+    return this.employees.getList(q, canManageEmployees(req.ability));
   }
 
   @Get('employees/:id')
   @RequirePermission(A.View, S.TimeActivity)
-  @ApiOperation({ operationId: 'getObEmployee', summary: 'An employee.' })
-  getOne(@Param('id', ParseIntPipe) id: number) {
-    return this.employees.getOne(id);
+  @ApiOperation({
+    operationId: 'getObEmployee',
+    summary:
+      'An employee (id, name and active only without Employee manage-employees).',
+  })
+  getOne(@Param('id', ParseIntPipe) id: number, @Req() req: AbilityRequest) {
+    return this.employees.getOne(id, canManageEmployees(req.ability));
   }
 
   @Post('employees')

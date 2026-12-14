@@ -149,3 +149,14 @@ export function assertNoInvoiceLineProjects(dto: any) {
     throw projectError(ProjectError.PROJECT_INVOICE_LINE_PROJECT);
   }
 }
+
+/** The employee fields a role with only TimeActivity View may see (to pick a worker). */
+export const limitEmployeeFields = <
+  T extends { id: number; displayName: string; active: boolean },
+>(
+  e: T,
+): { id: number; displayName: string; active: boolean } => ({
+  id: e.id,
+  displayName: e.displayName,
+  active: e.active,
+});
