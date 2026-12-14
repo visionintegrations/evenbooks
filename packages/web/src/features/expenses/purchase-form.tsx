@@ -140,6 +140,7 @@ export function PurchaseFooter({
   onClear,
   onSaveNew,
   extra,
+  primaryLabel,
 }: {
   editing: boolean;
   saving: boolean;
@@ -147,6 +148,8 @@ export function PurchaseFooter({
   onClear: () => void;
   onSaveNew: () => void;
   extra?: React.ReactNode;
+  /** Overrides "Save and close" (bill approvals: "Save and submit for approval"). */
+  primaryLabel?: string;
 }) {
   return (
     <div className="flex h-14 shrink-0 items-center gap-2 bg-footer-bar px-5 text-footer-bar-fg">
@@ -162,7 +165,7 @@ export function PurchaseFooter({
           Save and new
         </Button>
         <Button variant="footer-primary" type="submit" disabled={saving}>
-          {saving ? 'Saving…' : 'Save and close'}
+          {saving ? 'Saving…' : (primaryLabel ?? 'Save and close')}
         </Button>
       </div>
     </div>

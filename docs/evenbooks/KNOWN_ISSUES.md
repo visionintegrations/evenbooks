@@ -230,6 +230,21 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
   - `packages/web/e2e/sales.spec.ts` › "customer → invoice → receive payment against the engine" hit the 5-minute
     test timeout on the busy shared dev stack (slot 1). It is not quarantined: check its first CI run on a fresh engine.
 
+## M7.4b bill approvals (accepted risks, 2026-12-14)
+
+- **No trusted server exchange rate.** The approval threshold uses the larger of the bill-currency total and the base
+  total. A small client rate can no longer hide a bill, but a bill in a currency worth more than the base currency can
+  still be understated by sending a rate near 1. Fix later with a stored org rate and a tolerance check.
+- **Bills in weaker currencies (e.g. JPY) reach the threshold sooner**, because the bill-currency total acts as a floor.
+  This is the conservative direction.
+- **Middle editors can approve.** The creator (first `created` audit row), the last editor and the submitter are refused,
+  but someone who edited the bill in between is not tracked. Bills created before audit logging only check the last
+  editor and the submitter.
+- **Old approvals recorded at a small rate now fail the base check**, so those bills need re-approval (the safe
+  direction).
+- **Follow-ups:** `onOpening` doesn't call `assertApprovalAmount` (it would give a clearer error only); a recurring run
+  of an oversized draft template now fails with AMOUNT_INVALID instead of saving a draft.
+
 ## M7c Stripe adapter and refunds
 
 - Processing fees and partial refunds: closed by M7d (see the M7d section below).

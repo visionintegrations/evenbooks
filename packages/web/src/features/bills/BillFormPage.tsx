@@ -17,6 +17,10 @@ import { formatMoney } from '@/lib/money';
 import { useShortcutHandler } from '@/lib/shortcuts/provider';
 import { BUILTIN_TERMS, dueDateForTerm } from '@/lib/terms';
 import { CategoryGrid, ItemGrid } from '@/features/expenses/PurchaseGrids';
+import { BillApprovalPanel } from '@/features/bill-approvals/BillApprovalPanel';
+import { useApprovalSettings } from '@/features/bill-approvals/hooks';
+import { needsApproval, primaryLabel } from '@/features/bill-approvals/model';
+import { saveBillWithApproval } from '@/features/bill-approvals/save';
 import {
   DateField,
   DimensionSelect,
@@ -155,6 +159,8 @@ function BillForm({
   const poCents = pickedTotal(poLines);
   const totals = { ...gridTotals, total: gridTotals.total + poCents };
   const paid = saved?.paid ?? 0;
+  const approvalSettings = useApprovalSettings();
+  const approval = needsApproval(approvalSettings.data, totals.total, Boolean(saved?.open));
 
   const close = () => {
     // Back to where the form was opened from; straight to the list when it was opened directly.
@@ -233,19 +239,28 @@ function BillForm({
     setServerError(null);
     setSaving(true);
     try {
-      const r = await ds().saveBill(billId, input);
+      // Bill approvals: a bill that needs approval is saved as a draft (posts nothing) and submitted. The engine
+      // has the last word (base-currency total): BILL_APPROVAL_REQUIRED falls back to save-and-submit.
+      const r = await saveBillWithApproval(billId, input, approval);
       const cfError = await cf.save(r.id);
       await Promise.all(PURCHASE_KEYS.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
       // The picked PO lines are on the saved document now.
       setPoLines([]);
-      const savedText = `Bill ${r.billNo} of ${formatMoney(totals.total, { symbol: true })} saved.`;
-      if (cfError) {
-        // The bill is saved; stay on it (the custom fields block keeps the values and offers a retry).
-        toast(`${savedText} ${cfError}`, 'error');
+      const amount = formatMoney(totals.total, { symbol: true });
+      const savedText = r.submitError
+        ? `Bill ${r.billNo} of ${amount} saved as a draft, but it was not submitted for approval: ${r.submitError} Submit it from the bill.`
+        : r.submitted
+          ? `Bill ${r.billNo} of ${amount} saved and submitted for approval.`
+          : `Bill ${r.billNo} of ${amount} saved.`;
+      if (cfError || r.submitError) {
+        // The bill is saved; stay on it so a retry edits it instead of creating a duplicate (the custom fields
+        // block keeps the values and offers a retry; the approval panel offers Submit).
+        toast(cfError ? `${savedText} ${cfError}` : savedText, 'error');
+        if (r.submitError) setServerError(savedText);
         if (!billId) void navigate({ to: '/bills/$id', params: { id: r.id }, replace: true });
         return;
       }
-      toast(`${savedText}${sample ? ' Sample data: nothing was sent to the server.' : ''}`);
+      toast(`${savedText}${!r.submitted && sample ? ' Sample data: nothing was sent to the server.' : ''}`);
       if (action === 'close') close();
       else if (billId) void navigate({ to: '/bills/new' });
       else setV(blankBill());
@@ -303,6 +318,7 @@ function BillForm({
             picked={poLines}
             onChange={setPoLines}
           />
+          {billId ? <BillApprovalPanel billId={billId} /> : null}
           <div className="flex flex-wrap items-start justify-between gap-6">
             <div className="flex flex-wrap gap-4">
               <div className="w-72">
@@ -457,6 +473,7 @@ function BillForm({
           setServerError(null);
         }}
         onSaveNew={() => void save('new')}
+        primaryLabel={primaryLabel(approval, saving)}
         extra={
           <>
             <MakeRecurringButton

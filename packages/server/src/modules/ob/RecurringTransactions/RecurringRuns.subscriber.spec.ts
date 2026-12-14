@@ -5,6 +5,7 @@ import { RecurringRunsSubscriber } from './RecurringRuns.subscriber';
 import { EngineTxnCreator } from './EngineTxnCreator.service';
 import { PendingRun, pendingRunStore } from './RecurringRun.context';
 import { TXN_ENGINE } from './TxnEngineBindings';
+import { OB_RECURRING_PREPARING } from './RecurringTransactions.types';
 
 const pendingRun = (over: Partial<PendingRun> = {}): PendingRun => ({
   templateId: 1,
@@ -97,12 +98,19 @@ describe('B4 EngineTxnCreator', () => {
       dto: FakeDto,
       create: () => create(pendingRunStore.getStore()!),
     };
+    const emitted: any[] = [];
     const creator = new EngineTxnCreator(
       { resolve: async () => ({}) } as any,
       { get: () => 1 } as any,
       sub,
+      {
+        emitAsync: async (name: string, payload: any) => {
+          emitted.push([name, payload]);
+          return [];
+        },
+      } as any,
     );
-    return { creator, rows, sub };
+    return { creator, rows, sub, emitted };
   }
 
   it('returns the id the run subscriber recorded', async () => {
@@ -142,5 +150,30 @@ describe('B4 EngineTxnCreator', () => {
     await expect(
       creator.create({ id: 1, txnType: 'bill' } as any, {}, pendingRun()),
     ).rejects.toMatchObject({ errorType: 'RECURRING_RUN_NOT_RECORDED' });
+  });
+
+  it('announces the validated payload before creating (the bill approval gate may hold it as a draft)', async () => {
+    let seenAtCreate: unknown;
+    const { creator, emitted, sub } = creatorWith(async () => {
+      seenAtCreate = emitted.length;
+      await sub.onBill({ bill: { id: 7 }, trx: 'TRX' as any });
+      return { id: 7 };
+    });
+    await creator.create(
+      { id: 1, txnType: 'bill', createdBy: 5 } as any,
+      {},
+      pendingRun(),
+    );
+    expect(emitted).toEqual([
+      [
+        OB_RECURRING_PREPARING,
+        expect.objectContaining({
+          txnType: 'bill',
+          template: expect.objectContaining({ id: 1 }),
+          dto: expect.any(FakeDto),
+        }),
+      ],
+    ]);
+    expect(seenAtCreate).toBe(1);
   });
 });

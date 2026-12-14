@@ -31,6 +31,7 @@ import { PaymentTermsService } from '../Customers/PaymentTerms.service';
 import { CustomerProfilesService } from '../Customers/CustomerProfiles.service';
 import { ObCustomersError } from '../Customers/ObCustomers.utils';
 import { QboResource } from './qbo/QboColumns';
+import { ImportedBillsService } from '../BillApprovals/ImportedBills.service';
 import { readQboSheet } from './qbo/QboSheet';
 import {
   IndexAccount,
@@ -196,6 +197,7 @@ export class QboImportService {
     private readonly paymentTerms: PaymentTermsService,
     private readonly profiles: CustomerProfilesService,
     @Optional() private readonly cls?: ClsService,
+    @Optional() private readonly importedBills?: ImportedBillsService,
   ) {}
 
   private db() {
@@ -500,6 +502,7 @@ export class QboImportService {
       committed,
       termIds,
       meta?.baseCurrency || 'USD',
+      { source },
     );
     const upsert = () =>
       this.externalIds.upsert(
@@ -552,6 +555,7 @@ export class QboImportService {
     committed: Map<string, number>,
     termIds: Map<string, number>,
     baseCurrency: string,
+    ctx: { source: string } = { source: '' },
   ): Promise<{
     create: () => Promise<number>;
     edit: (id: number) => Promise<unknown>;
@@ -716,15 +720,23 @@ export class QboImportService {
             },
           ],
         };
+        // Evenbooks M7.4b: bill approval applies to imported bills (see ImportedBillsService).
+        const importedBills = this.importedBills;
         return {
-          create: async () =>
-            idOf(
-              await this.bills.createBill(
-                await validateDto(CreateBillDto, body),
-              ),
-            ),
-          edit: async (id) =>
-            this.bills.editBill(id, await validateDto(EditBillDto, body)),
+          create: async () => {
+            const dto = await validateDto(CreateBillDto, body);
+            return idOf(
+              importedBills
+                ? await importedBills.create(dto, { source: ctx.source })
+                : await this.bills.createBill(dto),
+            );
+          },
+          edit: async (id) => {
+            const dto = await validateDto(EditBillDto, body);
+            return importedBills
+              ? importedBills.edit(id, dto)
+              : this.bills.editBill(id, dto);
+          },
         };
       }
     }

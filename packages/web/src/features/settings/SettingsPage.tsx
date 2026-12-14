@@ -16,6 +16,7 @@ import { MileageSettingsSections } from '@/features/mileage/MileageSettingsSecti
 import { FiscalYearAndCloseRows } from './AccountingSettingsSection';
 import { BillableSettingsSection } from './BillableSettingsSection';
 import { PaymentsSettingsPanel } from './PaymentsSettingsSection';
+import { BillApprovalSettingsSection } from '@/features/bill-approvals/BillApprovalSettingsSection';
 import {
   accountingMethodLabel,
   addressPatch,
@@ -654,6 +655,7 @@ function ExpensesSections({ p }: { p: Preferences }) {
         }
       />
       <BillableSettingsSection />
+      <BillApprovalSettingsSection />
       <SettingsSection
         id="expenses-po"
         title="Purchase orders"
