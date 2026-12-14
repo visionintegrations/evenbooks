@@ -415,7 +415,7 @@ export function BankTransactionsPage() {
                 )
               : undefined
           }
-          emptyMessage={tab === 'review' ? 'You’re all caught up. Nothing to review.' : 'Nothing here.'}
+          emptyMessage={tab === 'review' ? 'Nothing left to review.' : 'Nothing here.'}
         />
       </div>
 

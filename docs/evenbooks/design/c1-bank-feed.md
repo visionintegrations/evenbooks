@@ -26,7 +26,7 @@ ledger rows locked). What is missing for QuickBooks parity:
   **Find match**, **Record as transfer**; batch **Accept** / **Exclude**; **Undo** on Categorized and Excluded.
   **Upload from file** (CSV, QFX, QBO, OFX). Excluded items never post.
 - §5.2 Rules: Money in/out, account (or all), All/Any conditions on Description / Bank text / Amount, Then
-  Assign (payee, category or split by % / amount, Class, Location, memo) or Exclude, **Automatically confirm**.
+  Assign (payee, category or split by % / amount, Class, Location, memo) or Exclude, **auto-post** (post matching lines without review).
 - §5.3 Reconcile: account, statement ending date + ending balance, optional service charge / interest earned
   (each posts a transaction), tick cleared items, Difference must be 0.00 to finish, history + report, undo,
   warning when a reconciled transaction is edited.

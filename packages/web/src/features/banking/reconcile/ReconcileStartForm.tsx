@@ -107,7 +107,7 @@ export function StartForm({
       }}
     >
       <fieldset>
-        <legend className="mb-2 text-sm font-semibold">Add the following information</legend>
+        <legend className="mb-2 text-sm font-semibold">Statement details</legend>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
           <div>
             <Label htmlFor="rec-start">Statement start date</Label>

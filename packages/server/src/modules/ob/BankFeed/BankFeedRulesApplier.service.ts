@@ -192,7 +192,7 @@ export class BankFeedRulesApplier {
     };
   }
 
-  /** After an import: lines recognized by a rule with "Automatically confirm" are posted / excluded. */
+  /** After an import: lines recognized by an auto-post rule are posted / excluded. */
   public async applyAutoRules(lineIds: number[]) {
     let autoAdded = 0;
     let autoExcluded = 0;

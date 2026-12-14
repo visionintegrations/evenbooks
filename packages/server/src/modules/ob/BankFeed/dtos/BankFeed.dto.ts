@@ -281,7 +281,7 @@ export class BankRuleSettingsDto {
 
   @IsBoolean()
   @ApiProperty({
-    description: 'Automatically confirm transactions this rule applies to',
+    description: 'Post matching lines on import without review',
   })
   autoAdd: boolean;
 

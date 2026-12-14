@@ -1,4 +1,4 @@
-/** New / edit bank rule drawer (spec 5.2): conditions, then Assign or Exclude, then Automatically confirm. */
+/** New / edit bank rule drawer (spec 5.2): conditions, then Assign or Exclude, then auto-post. */
 import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
@@ -131,9 +131,7 @@ function RuleFormBody({ rule, onDone }: { rule: BankRule | null; onDone: () => v
         </div>
 
         <fieldset>
-          <legend className="mb-1 text-[13px] font-medium text-muted">
-            Apply this to transactions that are
-          </legend>
+          <legend className="mb-1 text-[13px] font-medium text-muted">Use this rule for</legend>
           <div className="grid grid-cols-2 gap-3">
             <Select
               aria-label="Money in or out"
@@ -218,7 +216,7 @@ function RuleFormBody({ rule, onDone }: { rule: BankRule | null; onDone: () => v
 
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={f.autoAdd} onChange={(e) => set({ autoAdd: e.target.checked })} />
-          Automatically confirm transactions this rule applies to
+          Post matching transactions without review
         </label>
 
         <FormAlert>{serverError}</FormAlert>

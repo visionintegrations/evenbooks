@@ -127,7 +127,7 @@ export function FeedRowEditor({
       className="rounded-md border border-border bg-surface p-4"
     >
       <fieldset className="flex flex-wrap gap-5 text-sm">
-        <legend className="sr-only">What do you want to do with this transaction?</legend>
+        <legend className="sr-only">How to record this bank line</legend>
         {(
           [
             ['categorize', 'Categorize'],
