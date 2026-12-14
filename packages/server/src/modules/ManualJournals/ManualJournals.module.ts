@@ -58,6 +58,7 @@ import { ManualJournalProject } from './models/ManualJournalProject';
     ValidateBulkDeleteManualJournalsService,
   ],
   exports: [
+    ManualJournalsApplication,
     ManualJournalsExportable,
     ManualJournalImportable,
     CreateManualJournalService,

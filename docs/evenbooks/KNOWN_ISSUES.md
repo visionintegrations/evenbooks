@@ -57,3 +57,23 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
   in each server process, so with N replicas the real cap is 3 x N against each tenant's 7-connection pool. Size the
   pool, or move the gate to Redis, before running more than two server replicas. Requests queued longer than 30 s get
   a retryable `503 UPSERT_BUSY`.
+
+## M1/M2 QuickBooks migration (CSV import, opening balances)
+
+- **Accepted risk: XLSX upload size cap.** XLSX upload parsing can be pushed past the size cap via zip header
+  differentials (local header vs central directory). Only authenticated users with import permission can upload.
+  Uploads are capped at 10 MB, every zip entry is inflated with a running 100 MB cap, and sheets are read with a
+  row cap. Follow-up (Milestone 8): parse uploads in a `worker_thread` with `resourceLimits`
+  (`maxOldGenerationSizeMb`) and a timeout.
+- Open-item reports: credit memos, payments and vendor credits are rejected per row (not imported). Mid-year
+  conversions do not post year-to-date income/expense. Inventory quantities on hand, vendor terms and
+  multi-currency are not imported. See `docs/evenbooks/design/m1-csv-import.md`, "Known gaps".
+- Account names must be unique in the engine, so QuickBooks sub-accounts that share a leaf name under different
+  parents (for example `Utilities:Gas` and `Vehicle:Gas`) are rejected (`ACCOUNT_NAME_EXISTS`) and need renaming.
+- **Cached account balance drifts after edits (engine, open).** In the live M1/M2 run, the trial balance (ledger)
+  showed Opening Balance Equity at 7,750.00 (debit 450, credit 8,200), but `GET /accounts` returned `amount` 9,550.00
+  after the open invoices/bill were re-committed (engine edits) and the opening journal was re-posted. A/R's cached
+  amount stayed correct (1,500.00). `accounts.amount` is a running total kept by `LedgetAccountStorage`. Some edit
+  path, likely description-only lines whose account is not reverted on edit, changes it without the matching
+  reversal. Reports use the ledger and are right. The invariants read OBE from the trial balance. Investigate
+  before the chart of accounts screen shows `amount`.

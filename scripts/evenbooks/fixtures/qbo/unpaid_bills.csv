@@ -1,0 +1,9 @@
+Sample Event Company
+Unpaid Bills
+All Dates
+
+,Date,Transaction type,Num,Due date,Past due,Amount,Open balance
+Paper Trail Supply,,,,,,,
+,12/05/2025,Bill,V-77,01/04/2026,0,450.00,450.00
+Total for Paper Trail Supply,,,,,,$450.00,$450.00
+TOTAL,,,,,,$450.00,$450.00

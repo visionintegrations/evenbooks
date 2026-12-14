@@ -7103,6 +7103,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/ob/migration/qbo/{resource}/dry-run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Validate a QuickBooks Online CSV/Excel export and show what a commit would do, per row. */
+        post: operations["obMigrationQboDryRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/migration/qbo/{resource}/commit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Import a QuickBooks Online CSV/Excel export. Idempotent by external id: committing the same file again updates the same records. */
+        post: operations["obMigrationQboCommit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/migration/opening-balances/dry-run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview the opening-balance journal for a conversion date (validation, A/R and A/P checks, conflicts). */
+        post: operations["obMigrationOpeningBalancesDryRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/migration/opening-balances": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post opening balances as one journal against Opening Balance Equity. Re-posting edits the same journal. */
+        post: operations["obMigrationOpeningBalancesPost"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/closing-date": {
         parameters: {
             query?: never;
@@ -23498,6 +23566,28 @@ export interface components {
             /** @enum {string} */
             entityType: "customer" | "vendor" | "item" | "account" | "invoice" | "bill" | "estimate" | "receipt" | "payment_received" | "bill_payment" | "expense" | "credit_note" | "manual_journal" | "bank_deposit";
             entityId: number;
+        };
+        OpeningBalanceLineDto: {
+            /** @description Account id (or give account_name). */
+            accountId?: number;
+            /** @description Account full name, e.g. "Vehicles:Truck". */
+            accountName?: string;
+            /** @example 1000 */
+            debit?: number;
+            /** @example 0 */
+            credit?: number;
+        };
+        OpeningBalancesDto: {
+            /**
+             * @description The last day of the books in QuickBooks; balances are as of this date.
+             * @example 2025-12-31
+             */
+            conversionDate: string;
+            lines: components["schemas"]["OpeningBalanceLineDto"][];
+            /** @description Post even when other transactions are dated on or before the conversion date, or A/R / A/P differ from the imported open items. */
+            force?: boolean;
+            /** @description External-id source: qbo or qbo-<name> (default qbo-csv). */
+            source?: string;
         };
         SetClosingDateDto: {
             /**
@@ -43966,6 +44056,160 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["CreateSaleEstimateDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    obMigrationQboDryRun: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                resource: "accounts" | "customers" | "vendors" | "items" | "invoices" | "bills";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file?: string;
+                    source?: string;
+                    /** @example 2025-12-31 */
+                    conversion_date?: string;
+                    skip_invalid?: boolean;
+                    /** @description JSON alternative to file */
+                    content?: string;
+                    /** @enum {string} */
+                    encoding?: "utf8" | "base64";
+                };
+                "application/json": {
+                    /** Format: binary */
+                    file?: string;
+                    source?: string;
+                    /** @example 2025-12-31 */
+                    conversion_date?: string;
+                    skip_invalid?: boolean;
+                    /** @description JSON alternative to file */
+                    content?: string;
+                    /** @enum {string} */
+                    encoding?: "utf8" | "base64";
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    obMigrationQboCommit: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                resource: "accounts" | "customers" | "vendors" | "items" | "invoices" | "bills";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file?: string;
+                    source?: string;
+                    /** @example 2025-12-31 */
+                    conversion_date?: string;
+                    skip_invalid?: boolean;
+                    /** @description JSON alternative to file */
+                    content?: string;
+                    /** @enum {string} */
+                    encoding?: "utf8" | "base64";
+                };
+                "application/json": {
+                    /** Format: binary */
+                    file?: string;
+                    source?: string;
+                    /** @example 2025-12-31 */
+                    conversion_date?: string;
+                    skip_invalid?: boolean;
+                    /** @description JSON alternative to file */
+                    content?: string;
+                    /** @enum {string} */
+                    encoding?: "utf8" | "base64";
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    obMigrationOpeningBalancesDryRun: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OpeningBalancesDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    obMigrationOpeningBalancesPost: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OpeningBalancesDto"];
             };
         };
         responses: {

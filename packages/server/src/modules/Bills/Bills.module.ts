@@ -75,6 +75,6 @@ import { BatchAllocationsIntegrationModule } from '../TransactionItemEntry/integ
     ValidateBulkDeleteBillsService,
   ],
   controllers: [BillsController],
-  exports: [BillsExportable, BillsImportable],
+  exports: [BillsExportable, BillsImportable, BillsApplication],
 })
 export class BillsModule {}

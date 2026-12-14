@@ -1,0 +1,21 @@
+Sample Event Company
+Account List
+
+Account,Type,Detail type,Description,Balance
+Business Checking,Bank,Checking,Main operating account,"10,000.00"
+Business Savings,Bank,Savings,,"2,500.00"
+Accounts Receivable (A/R),Accounts receivable (A/R),Accounts Receivable (A/R),,"1,500.00"
+Prepaid Insurance,Other Current Assets,Prepaid Expenses,,0.00
+Equipment,Fixed Assets,Machinery & Equipment,,0.00
+Equipment:Delivery Van,Fixed Assets,Vehicles,Van used for event deliveries,0.00
+Accounts Payable (A/P),Accounts payable (A/P),Accounts Payable (A/P),,450.00
+Company Card,Credit Card,Credit Card,,800.00
+Equipment Loan,Long Term Liabilities,Notes Payable,,"5,000.00"
+Opening Balance Equity,Equity,Opening Balance Equity,,"7,750.00"
+Retained Earnings,Equity,Retained Earnings,,
+Consulting Income,Income,Service/Fee Income,,
+Merchandise Sales,Income,Sales of Product Income,,
+Office Supplies,Expenses,Office/General Administrative Expenses,,
+Contract Labor,Cost of Goods Sold,Cost of labor - COS,,
+
+"Monday, January 05, 2026 09:00 AM GMT-05:00"

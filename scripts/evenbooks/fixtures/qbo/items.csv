@@ -1,0 +1,4 @@
+Product/Service Name,Type,Sales Description,SKU,Sales Price / Rate,Income Account,Purchase Description,Purchase Cost,Expense Account,Quantity On Hand,Inventory Asset Account
+Consulting Hour,Service,Event planning consultation,CONS-1,150.00,Consulting Income,,,,,
+Printed Banner,Non-inventory,Custom printed banner,BAN-1,80.00,Merchandise Sales,Banner printing,30.00,Contract Labor,,
+Gift Box,Inventory,Welcome gift box,GIFT-1,25.00,Merchandise Sales,Gift box stock,10.00,,5,

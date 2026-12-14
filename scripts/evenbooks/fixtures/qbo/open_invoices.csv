@@ -1,0 +1,14 @@
+Sample Event Company
+Open Invoices
+As of December 31, 2025
+
+,Date,Transaction type,Num,Terms,Due date,Amount,Open balance
+Harbor Light Cafe,,,,,,,
+,11/15/2025,Invoice,1001,Net 30,12/15/2025,"1,500.00","1,200.00"
+Total for Harbor Light Cafe,,,,,,"$1,500.00","$1,200.00"
+Maple Row Studio:Spring Launch,,,,,,,
+,12/10/2025,Invoice,1002,Net 45,01/24/2026,300.00,300.00
+Total for Maple Row Studio:Spring Launch,,,,,,$300.00,$300.00
+TOTAL,,,,,,"$1,800.00","$1,500.00"
+
+"Monday, January 05, 2026 09:00 AM GMT-05:00"

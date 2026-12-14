@@ -132,6 +132,7 @@ import { ObDelayedTransactionsModule } from '../ob/DelayedTransactions/DelayedTr
 import { ObStatementsModule } from '../ob/Statements/Statements.module';
 import { ObBankFeedModule } from '../ob/BankFeed/BankFeed.module';
 import { ObEstimatesModule } from '../ob/Estimates/Estimates.module';
+import { ObMigrationModule } from '../ob/Migration/Migration.module';
 
 @Module({
   imports: [
@@ -309,6 +310,7 @@ import { ObEstimatesModule } from '../ob/Estimates/Estimates.module';
     ObStatementsModule,
     ObBankFeedModule,
     ObEstimatesModule,
+    ObMigrationModule,
   ],
   controllers: [AppController],
   providers: [

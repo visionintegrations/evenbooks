@@ -1694,6 +1694,240 @@ except RuntimeError as e:
     check("C1 closing-date checks ran without an API error", False, str(e)[:300])
 # ---- end C1 bank feed & reconcile (Team Banking) ----
 
+
+# --- M1/M2 migration checks --- QuickBooks Online CSV import + opening balances (docs/evenbooks/design/m1-csv-import.md)
+# Runs in its own freshly built company so the imported books can be tied out exactly.
+M1_FIXTURES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "qbo")
+M1_CONVERSION = "2025-12-31"
+
+
+def m1_req(method, path, body=None, auth_=None, raw=None, content_type="application/json"):
+    """Returns (status, json). Never raises on HTTP errors."""
+    headers = {"accept": "application/json", "content-type": content_type,
+               "authorization": f"Bearer {auth_['token']}", "organization-id": str(auth_["org"])}
+    data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
+    req = urllib.request.Request(API + path, method=method, headers=headers, data=data)
+    try:
+        with urllib.request.urlopen(req, timeout=120) as r:
+            txt = r.read().decode()
+            return r.status, (json.loads(txt) if txt else {})
+    except urllib.error.HTTPError as e:
+        txt = e.read().decode()
+        try:
+            return e.code, json.loads(txt)
+        except ValueError:
+            return e.code, {"raw": txt[:300]}
+
+
+def m1_new_company():
+    em = f"m1-{secrets.token_hex(4)}@example.com"
+    pw_ = "Eval-" + secrets.token_urlsafe(12)
+    call("POST", "/auth/signup", {"first_name": "Eval", "last_name": "Migration", "email": em, "password": pw_})
+    si = call("POST", "/auth/signin", {"email": em, "password": pw_})
+    a = {"token": si["access_token"], "org": si["organization_id"]}
+    jb = call("POST", "/organization/build", {"name": "Demo Migration Co", "location": "US", "base_currency": "USD",
+                                              "timezone": "America/New_York", "fiscal_year": "january",
+                                              "language": "en"}, a)["data"]
+    jid = jb.get("job_id") or jb.get("jobId")
+    for _ in range(90):
+        st = call("GET", f"/organization/build/{jid}", auth=a)
+        if st.get("is_completed"):
+            return a
+        if st.get("is_failed"):
+            raise SystemExit("M1 org build failed")
+        time.sleep(2)
+    raise SystemExit("M1 org build timed out")
+
+
+def m1_fixture(name):
+    with open(os.path.join(M1_FIXTURES, name), encoding="utf-8") as fh:
+        return fh.read()
+
+
+def m1_err_code(resp):
+    errs = resp.get("errors") or []
+    return errs[0].get("type") if errs and isinstance(errs[0], dict) else resp.get("type") or resp.get("error")
+
+
+def m1_multipart(fields, filename, content):
+    boundary = "----evenbooks" + secrets.token_hex(8)
+    parts = []
+    for k, v in fields.items():
+        parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n')
+    parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{filename}"\r\n'
+                 f'Content-Type: text/csv\r\n\r\n{content}\r\n--{boundary}--\r\n')
+    return "".join(parts).encode(), f"multipart/form-data; boundary={boundary}"
+
+
+def m1_list(a, path, key):
+    st, r = m1_req("GET", path, auth_=a)
+    rows = r.get(key) or r.get("data") or []
+    return rows if isinstance(rows, list) else []
+
+
+def m1_account(a, slug=None, name=None):
+    for acc in m1_list(a, "/accounts?structure=flat", "accounts"):
+        if (slug and acc.get("slug") == slug) or (name and acc.get("name") == name):
+            return acc
+    return None
+
+
+def m1m2_checks():
+    a = m1_new_company()
+    files = [("accounts", "accounts.csv"), ("customers", "customers.csv"), ("vendors", "vendors.csv"),
+             ("items", "items.csv"), ("invoices", "open_invoices.csv"), ("bills", "unpaid_bills.csv")]
+    expect_rows = {"accounts": 15, "customers": 4, "vendors": 2, "items": 3, "invoices": 2, "bills": 1}
+
+    # Multipart upload path (dry run) for the chart of accounts.
+    raw, ctype = m1_multipart({"conversion_date": M1_CONVERSION}, "accounts.csv", m1_fixture("accounts.csv"))
+    st, dr = m1_req("POST", "/ob/migration/qbo/accounts/dry-run", auth_=a, raw=raw, content_type=ctype)
+    acts = sorted({r.get("action") for r in dr.get("rows", [])})
+    check("M1 accounts dry run (multipart) validates every row", st == 200 and dr.get("total_rows") == 15
+          and dr.get("error_rows") == 0, f"{st} rows={dr.get('total_rows')} errors={dr.get('error_rows')} {acts}")
+
+    # A broken file: per-row errors from the dry run, and commit refuses to write anything.
+    bad = "Account,Type,Detail type\nZZ,Bank,Checking\nGood Bank,Bank,Checking\nOdd,Spaceship,\n"
+    st, br = m1_req("POST", "/ob/migration/qbo/accounts/dry-run", {"content": bad}, a)
+    codes = [[e["code"] for e in r["errors"]] for r in br.get("rows", [])]
+    check("M1 dry run returns per-row errors", st == 200 and codes == [["ACCOUNT_NAME_INVALID"], [],
+                                                                       ["ACCOUNT_TYPE_UNKNOWN"]], f"{st} {codes}")
+    st, cr = m1_req("POST", "/ob/migration/qbo/accounts/commit", {"content": bad}, a)
+    check("M1 commit refuses a file with errors", st == 400 and m1_err_code(cr) == "IMPORT_VALIDATION_FAILED"
+          and m1_account(a, name="Good Bank") is None, f"{st} {m1_err_code(cr)}")
+    # Migration external ids stay in the qbo namespace: an import cannot touch another integration's links.
+    st, sr = m1_req("POST", "/ob/migration/qbo/accounts/commit",
+                    {"content": "Account,Type,Detail type\nShop Bank,Bank,Checking\n", "source": "shop"}, a)
+    check("M1 commit rejects a source outside the qbo namespace", st == 400
+          and m1_err_code(sr) == "IMPORT_SOURCE_INVALID" and m1_account(a, name="Shop Bank") is None,
+          f"{st} {m1_err_code(sr)}")
+
+    first = {}
+    for resource, fname in files:
+        body = {"content": m1_fixture(fname), "conversion_date": M1_CONVERSION}
+        st, dr = m1_req("POST", f"/ob/migration/qbo/{resource}/dry-run", body, a)
+        check(f"M1 {resource} dry run clean", st == 200 and dr.get("error_rows") == 0
+              and dr.get("total_rows") == expect_rows[resource],
+              f"{st} rows={dr.get('total_rows')} errors={[r['errors'] for r in dr.get('rows', []) if r.get('errors')]}"[:300])
+        st, cm = m1_req("POST", f"/ob/migration/qbo/{resource}/commit", body, a)
+        first[resource] = cm
+        check(f"M1 {resource} commit", st == 200 and cm.get("failed") == 0
+              and cm.get("created", 0) + cm.get("matched", 0) + cm.get("updated", 0) == expect_rows[resource],
+              f"{st} created={cm.get('created')} matched={cm.get('matched')} failed={cm.get('failed')} "
+              f"{[r.get('error') for r in cm.get('rows', []) if r.get('error')]}"[:300])
+
+    counts = lambda: (len(m1_list(a, "/customers?page_size=200", "customers")),
+                      len(m1_list(a, "/vendors?page_size=200", "vendors")),
+                      len(m1_list(a, "/items?page_size=200", "items")),
+                      len(m1_list(a, "/sale-invoices?page_size=200", "sales_invoices")),
+                      len(m1_list(a, "/bills?page_size=200", "bills")),
+                      len(m1_list(a, "/accounts?structure=flat", "accounts")))
+    before = counts()
+    again_created = 0
+    for resource, fname in files:
+        st, cm = m1_req("POST", f"/ob/migration/qbo/{resource}/commit",
+                        {"content": m1_fixture(fname), "conversion_date": M1_CONVERSION}, a)
+        again_created += cm.get("created", 99) if st == 200 else 99
+    after = counts()
+    check("M1 re-committing every file creates nothing (idempotent)", again_created == 0 and before == after,
+          f"created={again_created} before={before} after={after}")
+    check("M1 imported lists have the expected sizes", before[0] == 4 and before[1] == 2 and before[2] == 3
+          and before[3] == 2 and before[4] == 1, f"cust/vend/items/inv/bills/accts={before}")
+
+    van = m1_account(a, name="Delivery Van")
+    equip = m1_account(a, name="Equipment")
+    check("M1 sub-account and detail type imported", bool(van and equip) and van.get("parent_account_id") == equip.get("id")
+          and van.get("detail_type") == "vehicles" and van.get("account_type") == "fixed-asset",
+          f"{(van or {}).get('parent_account_id')} {(equip or {}).get('id')} {(van or {}).get('detail_type')}")
+    sub = next((c for c in m1_list(a, "/customers?page_size=200", "customers") if c.get("display_name") == "Spring Launch"), None)
+    st, prof = m1_req("GET", f"/ob/customers/{(sub or {}).get('id')}/profile", auth_=a) if sub else (0, {})
+    parent = next((c for c in m1_list(a, "/customers?page_size=200", "customers") if c.get("display_name") == "Maple Row Studio"), {})
+    check("M1 sub-customer and terms imported", st == 200 and prof.get("parent_customer_id") == parent.get("id")
+          and bool(prof.get("payment_term_id")),
+          f"{st} parent={prof.get('parent_customer_id')} want {parent.get('id')} term={prof.get('payment_term_id')}")
+
+    today = time.strftime("%Y-%m-%d")
+    ar = call("GET", f"/reports/receivable-aging-summary?asDate={today}", auth=a)["data"]["total"]["total"]["amount"]
+    ap = call("GET", f"/reports/payable-aging-summary?asDate={today}", auth=a)["data"]["total"]["total"]["amount"]
+    check("M1 A/R equals the open invoices (1,500.00)", near(ar, 1500.00), f"got {ar}")
+    check("M1 A/P equals the unpaid bills (450.00)", near(ap, 450.00), f"got {ap}")
+    ar_acc = m1_account(a, slug="accounts-receivable")
+    check("M1 A/R account balance equals the open invoices", near(float(ar_acc.get("amount") or 0), 1500.00),
+          f"got {ar_acc.get('amount')}")
+    obe0 = m1_account(a, slug="opening-balance-equity")
+    harbor = next((c for c in m1_list(a, "/customers?page_size=200", "customers")
+                   if c.get("display_name") == "Harbor Light Cafe"), {})
+    st, r = m1_req("POST", "/sale-invoices", {"customerId": harbor.get("id"), "invoiceDate": "2026-01-10",
+                                               "dueDate": "2026-01-10", "invoiceNo": "M1-OBE", "delivered": True,
+                                               "entries": [{"index": 1, "description": "x", "quantity": 1, "rate": 5,
+                                                            "sellAccountId": obe0["id"]}]}, a)
+    check("M1 normal API invoices cannot credit Opening Balance Equity", st == 400
+          and "ENTRIES_ACCOUNT_TYPE_INVALID" in json.dumps(r), f"{st} {m1_err_code(r)}")
+    pl = call("GET", f"/reports/profit-loss-sheet?fromDate=2025-01-01&toDate={today}", auth=a)["data"]
+    ni = row_total(pl, "NET_INCOME")
+    check("M1 open items do not touch income or expense", near(ni or 0, 0), f"net income {ni}")
+
+    names = {"Business Checking": (10000, 0), "Business Savings": (2500, 0), "Company Card": (0, 800),
+             "Equipment Loan": (0, 5000), "Accounts Receivable (A/R)": (1500, 0), "Accounts Payable (A/P)": (0, 450)}
+    lines = [{"account_name": n, "debit": dr_, "credit": cr_} for n, (dr_, cr_) in names.items()]
+    ob = {"conversion_date": M1_CONVERSION, "lines": lines}
+
+    st, pre = m1_req("POST", "/ob/migration/opening-balances/dry-run", ob, a)
+    check("M2 dry run: plug to OBE 6,700.00, expected OBE 7,750.00, no conflicts",
+          st == 200 and not pre.get("errors") and near(pre.get("opening_balance_equity"), 6700)
+          and near(pre.get("expected_opening_balance_equity_balance"), 7750)
+          and pre.get("conflicts", {}).get("count") == 0 and len(pre.get("skipped", [])) == 2,
+          f"{st} obe={pre.get('opening_balance_equity')} exp={pre.get('expected_opening_balance_equity_balance')} "
+          f"conf={pre.get('conflicts')} err={pre.get('errors')}"[:300])
+
+    st, r = m1_req("POST", "/ob/migration/opening-balances",
+                   {**ob, "lines": [*lines[:4], {"account_name": "Accounts Receivable (A/R)", "debit": 1800},
+                                    lines[5]]}, a)
+    check("M2 refuses A/R that differs from the open invoices", st == 400 and m1_err_code(r) == "OPENING_BALANCES_INVALID",
+          f"{st} {m1_err_code(r)}")
+    st, r = m1_req("POST", "/ob/migration/opening-balances",
+                   {**ob, "lines": [*lines, {"account_name": "Opening Balance Equity", "credit": 7000}]}, a)
+    check("M2 refuses an unbalanced trial balance", st == 400 and "UNBALANCED" in json.dumps(r), f"{st} {m1_err_code(r)}")
+    st, r = m1_req("POST", "/ob/migration/opening-balances",
+                   {**ob, "lines": [*lines, {"account_name": "Office Supplies", "debit": 1}]}, a)
+    check("M2 refuses income/expense accounts", st == 400 and "ACCOUNT_NOT_BALANCE_SHEET" in json.dumps(r), f"{st}")
+
+    # An unrelated transaction dated before the conversion date blocks posting unless forced.
+    chk = m1_account(a, name="Business Checking")
+    office = m1_account(a, name="Office Supplies")
+    call("POST", "/expenses", {"referenceNo": "M1-EXP", "paymentDate": "2025-12-20", "paymentAccountId": chk["id"],
+                               "publish": True, "categories": [{"index": 1, "expenseAccountId": office["id"],
+                                                                "amount": 100}]}, a)
+    st, r = m1_req("POST", "/ob/migration/opening-balances", ob, a)
+    check("M2 refuses a conversion date after existing transactions", st == 409
+          and m1_err_code(r) == "CONVERSION_DATE_AFTER_TRANSACTIONS", f"{st} {m1_err_code(r)}")
+    st, posted = m1_req("POST", "/ob/migration/opening-balances", {**ob, "force": True}, a)
+    check("M2 posts with force", st == 200 and posted.get("posted") is True and posted.get("created") is True,
+          f"{st} {posted.get('journal_id')} {m1_err_code(posted)}")
+    st, again = m1_req("POST", "/ob/migration/opening-balances", {**ob, "force": True}, a)
+    check("M2 re-posting edits the same journal", st == 200 and again.get("created") is False
+          and again.get("journal_id") == posted.get("journal_id"), f"{st} {again.get('journal_id')}")
+
+    q2 = f"?fromDate=2025-01-01&toDate={today}"
+    tbd = call("GET", "/reports/trial-balance-sheet" + q2, auth=a)["data"]
+    # Ledger balance from the trial balance (credit-normal: balance is negative). The cached
+    # accounts.amount column drifts after engine edits (see KNOWN_ISSUES.md, M1/M2), so it is not used.
+    obe_row = next((r for r in tbd.get("accounts", []) if r.get("name") == "Opening Balance Equity"), {})
+    obe_bal = -(obe_row.get("balance") or 0)
+    check("M2 Opening Balance Equity equals the expected 7,750.00 (ledger)", near(obe_bal, 7750.00),
+          f"got {obe_bal} (debit {obe_row.get('debit')} credit {obe_row.get('credit')})")
+    tb = tbd["total"]
+    check("M1/M2 trial balance balances after the import", near(tb["debit"], tb["credit"]),
+          f"debit={tb['debit']} credit={tb['credit']}")
+    bs = call("GET", "/reports/balance-sheet" + q2, auth=a)["data"]
+    assets_, le_ = row_total(bs, "ASSETS"), row_total(bs, "LIABILITY_EQUITY")
+    # 9,900 + 2,500 + 1,500 = 13,900 assets; 800 + 5,000 + 450 liabilities; OBE 7,750 - 100 expense.
+    check("M1/M2 balance sheet: assets 13,900.00 == liabilities + equity", near(assets_, 13900) and near(le_, 13900),
+          f"assets={assets_} L+E={le_}")
+
+
+m1m2_checks()
+# --- end M1/M2 migration checks ---
+
 if os.environ.get("EVENBOOKS_SHOW_CREDENTIALS"):
     print("\ncredentials for UI login:", email, pw)
 passed = sum(ok for _, ok, _ in results)
