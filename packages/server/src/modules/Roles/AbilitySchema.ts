@@ -450,6 +450,15 @@ export const AbilitySchema: ISubjectAbilitiesSchema[] = [
       { key: 'manage-employees', label: 'ability.manage_employees' },
     ],
   },
+  // Evenbooks M7-3d: mileage (trips, vehicles, rates and the deduction report).
+  {
+    subject: 'Mileage',
+    subjectLabel: 'ability.mileage',
+    abilities: [
+      { key: 'View', label: 'ability.view', default: true },
+      { key: 'Manage', label: 'ability.manage_mileage', default: true },
+    ],
+  },
   {
     subject: AbilitySubject.Preferences,
     subjectLabel: 'ability.preferences',

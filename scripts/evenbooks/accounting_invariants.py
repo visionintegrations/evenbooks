@@ -4738,6 +4738,115 @@ def m73b_time_checks():
 m73b_checks()
 # --- end M7-3b ---
 
+# ---- M7-3d mileage (design/m7-po-1099-mileage.md, section "M7-3d Mileage") ----
+# Own fresh company and fixed 2025 dates. Rounding rule: each business trip's deduction is
+# miles x rate in force on its date, rounded half up to cents; the total is the sum of those.
+
+
+def m73d_checks():
+    a = m1_new_company()
+
+    def req(method, path, body=None):
+        return m1_req(method, path, body, a)
+
+    def ok(method, path, body=None):
+        st, r = req(method, path, body)
+        if st >= 300:
+            raise RuntimeError(f"M7-3d {method} {path} -> {st}: {str(r)[:400]}")
+        return r
+
+    def err(r):
+        errs = (r or {}).get("errors") or []
+        return errs[0].get("type") if errs else None
+
+    def tb():
+        t = ok("GET", f"/reports/trial-balance-sheet?fromDate={M72_FROM}&toDate={M72_TO}")["data"]["total"]
+        return m72_dec(t["debit"]), m72_dec(t["credit"])
+
+    def gl_count():
+        r = ok("GET", f"/ob/reports/transactions?from_date={M72_FROM}&to_date={M72_TO}&account_scope=all"
+                      "&group_by=none&layout=lines")
+        return len([x for x in m72_walk(r.get("rows")) if x.get("link")])
+
+    cust = ok("POST", "/customers", {"customerType": "business", "displayName": "Route Client",
+                                     "currencyCode": "USD"})["id"]
+    tb0, gl0 = tb(), gl_count()
+
+    # Trips, vehicles and rates post nothing.
+    van = ok("POST", "/ob/vehicles", {"name": "Service van"})["id"]
+    car = ok("POST", "/ob/vehicles", {"name": "Sedan"})["id"]
+    rates = [("2025-01-01", "0.7000"), ("2025-07-01", "0.7250")]
+    for frm, rate in rates:
+        ok("POST", "/ob/mileage-rates", {"effectiveFrom": frm, "ratePerMile": rate})
+    trips = [
+        (van, "2025-02-03", "120", "business", True),
+        (van, "2025-02-04", "40", "personal", False),
+        (van, "2025-06-30", "10.01", "business", False),
+        (van, "2025-07-01", "33.33", "business", False),
+        (car, "2025-09-15", "0.5", "business", True),
+    ]
+    for veh, d, miles, kind, billable in trips:
+        body = {"tripDate": d, "vehicleId": veh, "miles": miles, "purposeType": kind, "purpose": "Invariant"}
+        if billable:
+            body.update({"billable": True, "customerId": cust})
+        ok("POST", "/ob/trips", body)
+    tmp = ok("POST", "/ob/trips", {"tripDate": "2025-03-01", "vehicleId": car, "miles": 5,
+                                   "purposeType": "business"})
+    ok("PUT", f"/ob/trips/{tmp['id']}", {"tripDate": "2025-03-01", "vehicleId": car, "miles": 6,
+                                         "purposeType": "business"})
+    ok("DELETE", f"/ob/trips/{tmp['id']}")
+    tb1, gl1 = tb(), gl_count()
+    check("M7-3d trips, vehicles and rates create no ledger rows (trial balance and line count unchanged)",
+          tb1 == tb0 and gl1 == gl0, f"tb {tb0}->{tb1} lines {gl0}->{gl1}")
+
+    # The report's deduction equals the sum of business miles x rate in force, worked out here.
+    def rate_on(d):
+        best = None
+        for frm, rate in rates:
+            if frm <= d and (best is None or frm > best[0]):
+                best = (frm, rate)
+        return Decimal(best[1])
+
+    want = {}
+    for veh, d, miles, kind, _ in trips:
+        if kind == "business":
+            want[veh] = want.get(veh, Decimal("0")) + m72_round2(Decimal(miles) * rate_on(d))
+    rep = ok("GET", f"/ob/reports/mileage-deduction?from_date={M72_FROM}&to_date={M72_TO}")
+    got = {v["vehicle_id"]: m72_dec(v["deduction"]) for v in rep.get("vehicles", [])}
+    # 84.00 + 7.01 (10.01 x 0.70 = 7.007) + 24.16 (33.33 x 0.725 = 24.164) = 115.17 ; 0.36 (0.5 x 0.725 = 0.3625)
+    check("M7-3d deduction per vehicle equals business miles x rate in force (rounded per trip)",
+          got == want and want[van] == Decimal("115.17") and want[car] == Decimal("0.36"),
+          f"got {got} want {want}")
+    check("M7-3d report total equals the sum of the vehicles",
+          m72_dec(rep.get("total", {}).get("deduction")) == sum(want.values()), f"{rep.get('total')}")
+    rows_ok = all(m72_dec(v["deduction"]) == sum(m72_dec(r["deduction"]) for r in v["rows"])
+                  for v in rep.get("vehicles", []))
+    check("M7-3d each vehicle's deduction equals the sum of its rows", rows_ok)
+
+    # A business trip with no rate in force refuses the report and names the date.
+    ok("POST", "/ob/trips", {"tripDate": "2024-12-31", "vehicleId": van, "miles": 2, "purposeType": "business"})
+    st, r = req("GET", "/ob/reports/mileage-deduction?from_date=2024-01-01&to_date=2025-12-31")
+    dates = (((r or {}).get("errors") or [{}])[0].get("payload") or {}).get("dates")
+    check("M7-3d a missing rate answers MILEAGE_RATE_MISSING with the dates, never a silent zero",
+          st == 400 and err(r) == "MILEAGE_RATE_MISSING" and dates == ["2024-12-31"], f"status={st} {r}")
+
+    st_p, r_p = req("POST", "/ob/trips", {"tripDate": "2025-04-01", "vehicleId": van, "miles": 3,
+                                          "purposeType": "personal", "billable": True, "customerId": cust})
+    st_c, r_c = req("POST", "/ob/trips", {"tripDate": "2025-04-01", "vehicleId": van, "miles": 3,
+                                          "purposeType": "business", "billable": True})
+    check("M7-3d personal trips are never billable and billable trips need a customer",
+          st_p == 400 and err(r_p) == "TRIP_PERSONAL_NOT_BILLABLE"
+          and st_c == 400 and err(r_c) == "TRIP_BILLABLE_NEEDS_CUSTOMER", f"{st_p}/{err(r_p)} {st_c}/{err(r_c)}")
+
+    # TODO(M7-3d-c): once billable trips become M7-3b charges, check that every billed trip links
+    # to exactly one non-void invoice and that voiding the invoice releases it.
+    tbv = tb()
+    check("M7-3d trial balance balances after the mileage flow", tbv[0] == tbv[1], f"{tbv}")
+
+
+m73d_checks()
+# ---- end M7-3d ----
+
 if os.environ.get("EVENBOOKS_SHOW_CREDENTIALS"):
     print("\ncredentials for UI login:", email, pw)
 passed = sum(ok for _, ok, _ in results)
