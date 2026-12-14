@@ -106,6 +106,11 @@ fields and saving values on an invoice and a bill); `m74a_value_roundtrip_types`
 
 - Decision 3 applies: the "Print on form" flag is stored and editable, but PDFs do not render custom fields yet.
 - Only AR1 (non-posting) applies to this slice.
+- Value writes on documents use the document edit gate (review finding): inside the write transaction the document
+  row is locked, a voided document (A1 `obDocumentVoids` row) refuses the write with `DOCUMENT_VOIDED`, and the
+  closing date is applied to the document date through the engine's `TransactionsLockingGuard`, so the A1 override
+  headers work as on a document edit. Estimates are row-locked only (not voidable, not date-locked upstream).
+  Customers, vendors and products are not gated.
 
 ## Dev ports (Ops range 5220-5239)
 

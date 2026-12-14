@@ -10,6 +10,7 @@ import { ServiceError } from '@/modules/Items/ServiceError';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
 import { TENANCY_DB_CONNECTION } from '@/modules/Tenancy/TenancyDB/TenancyDB.constants';
 import { UnitOfWork } from '@/modules/Tenancy/TenancyDB/UnitOfWork.service';
+import { CustomFieldDocumentGate } from './CustomFieldDocumentGate';
 import { ObCustomField } from './models/ObCustomField.model';
 import { ObCustomFieldTarget } from './models/ObCustomFieldTarget.model';
 import { ObCustomFieldValue } from './models/ObCustomFieldValue.model';
@@ -74,6 +75,7 @@ export class CustomFieldsService {
     @Inject(TENANCY_DB_CONNECTION)
     private readonly tenantKnex: () => Knex,
     private readonly uow: UnitOfWork,
+    private readonly documentGate: CustomFieldDocumentGate,
     private readonly cls: ClsService,
   ) {}
 
@@ -254,7 +256,10 @@ export class CustomFieldsService {
     ability?: AbilityLike,
   ) {
     const type = this.assertAccess(entityType, ability, 'write');
-    await this.assertEntityExists(type, entityId);
+    // Documents are checked inside the write transaction (row lock, void, closing date).
+    if (!this.documentGate.isGated(type)) {
+      await this.assertEntityExists(type, entityId);
+    }
     const ids = [...new Set(values.map((v) => Number(v.fieldId)))];
     const [fields, targets] = await Promise.all([
       ids.length
@@ -275,6 +280,7 @@ export class CustomFieldsService {
     }
     const { upserts, deletes } = plan.value;
     await this.uow.withTransaction(async (trx) => {
+      await this.documentGate.assertWritable(type, entityId, trx);
       if (deletes.length) {
         await this.valueModel()
           .query(trx)

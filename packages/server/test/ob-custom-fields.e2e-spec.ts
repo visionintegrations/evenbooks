@@ -291,5 +291,10 @@ describe('Evenbooks custom fields (e2e)', () => {
     expect([200, 201]).toContain(voided.status);
     const kept = await getValues('SaleInvoice', postedId);
     expect(kept.find((f) => f.field_id === poField).value).toBe('PO-VOID');
+    const write = await putValues('SaleInvoice', postedId, [
+      { fieldId: poField, value: 'PO-AFTER-VOID' },
+    ]);
+    expect(write.status).toBe(400);
+    expect(JSON.stringify(write.body)).toContain('DOCUMENT_VOIDED');
   });
 });
