@@ -8214,6 +8214,93 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/ob/tie-out/context": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Defaults for the tie-out set-up screen (the opening-balance conversion date). */
+        get: operations["obTieOutContext"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/tie-out/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Saved tie-out runs, newest first (50 per page). */
+        get: operations["obTieOutListRuns"];
+        put?: never;
+        /** Upload a QuickBooks Online report export (CSV or Excel) and compare it with the same Evenbooks report. */
+        post: operations["obTieOutCreateRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/tie-out/runs/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A saved tie-out run, compared again with the books as they are now. */
+        get: operations["obTieOutGetRun"];
+        put?: never;
+        post?: never;
+        /** Delete a saved tie-out run (not accounting data). */
+        delete: operations["obTieOutDeleteRun"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/tie-out/runs/{id}/mappings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Map QuickBooks lines to Evenbooks accounts or contacts by hand and compare again; optionally save them as external ids. */
+        put: operations["obTieOutUpdateMappings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/tie-out/runs/{id}/export.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The tie-out result as CSV. */
+        get: operations["obTieOutExportCsv"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/ob/fiscal-year": {
         parameters: {
             query?: never;
@@ -24150,7 +24237,7 @@ export interface components {
             dueDays?: number;
             /** @description Due by this day of the month */
             dayOfMonth?: number;
-            /** @description Due the next month if issued within this many days of the due date */
+            /** @description If the invoice date is fewer than this many days before the due day, the due date moves to the next month. */
             dueNextMonthWithinDays?: number;
             active?: boolean;
             /** @description Company preferred invoice terms */
@@ -24168,7 +24255,7 @@ export interface components {
             dueDays?: number;
             /** @description Due by this day of the month */
             dayOfMonth?: number;
-            /** @description Due the next month if issued within this many days of the due date */
+            /** @description If the invoice date is fewer than this many days before the due day, the due date moves to the next month. */
             dueNextMonthWithinDays?: number;
             active?: boolean;
             /** @description Company preferred invoice terms */
@@ -47283,6 +47370,218 @@ export interface operations {
                 "application/json": components["schemas"]["OpeningBalancesDto"];
             };
         };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    obTieOutContext: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    obTieOutListRuns: {
+        parameters: {
+            query?: {
+                report?: "trial-balance" | "profit-loss" | "balance-sheet" | "ar-aging" | "ap-aging";
+                page?: string;
+            };
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    obTieOutCreateRun: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file?: string;
+                    /** @enum {string} */
+                    report: "trial-balance" | "profit-loss" | "balance-sheet" | "ar-aging" | "ap-aging";
+                    /** @example 2026-01-01 */
+                    from_date?: string;
+                    /** @example 2026-03-31 */
+                    to_date?: string;
+                    /** @example 2025-12-31 */
+                    as_of?: string;
+                    /** @enum {string} */
+                    basis?: "accrual" | "cash";
+                    /** @example qbo-csv */
+                    source?: string;
+                    accept_dates?: boolean;
+                    /** @description JSON alternative to file */
+                    content?: string;
+                    /** @enum {string} */
+                    encoding?: "utf8" | "base64";
+                    file_name?: string;
+                };
+                "application/json": {
+                    /** Format: binary */
+                    file?: string;
+                    /** @enum {string} */
+                    report: "trial-balance" | "profit-loss" | "balance-sheet" | "ar-aging" | "ap-aging";
+                    /** @example 2026-01-01 */
+                    from_date?: string;
+                    /** @example 2026-03-31 */
+                    to_date?: string;
+                    /** @example 2025-12-31 */
+                    as_of?: string;
+                    /** @enum {string} */
+                    basis?: "accrual" | "cash";
+                    /** @example qbo-csv */
+                    source?: string;
+                    accept_dates?: boolean;
+                    /** @description JSON alternative to file */
+                    content?: string;
+                    /** @enum {string} */
+                    encoding?: "utf8" | "base64";
+                    file_name?: string;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    obTieOutGetRun: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    obTieOutDeleteRun: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    obTieOutUpdateMappings: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    obTieOutExportCsv: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             200: {
                 headers: {

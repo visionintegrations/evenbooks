@@ -37708,6 +37708,435 @@
         ]
       }
     },
+    "/api/ob/tie-out/context": {
+      "get": {
+        "operationId": "obTieOutContext",
+        "summary": "Defaults for the tie-out set-up screen (the opening-balance conversion date).",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Tie-out"
+        ]
+      }
+    },
+    "/api/ob/tie-out/runs": {
+      "post": {
+        "operationId": "obTieOutCreateRun",
+        "summary": "Upload a QuickBooks Online report export (CSV or Excel) and compare it with the same Evenbooks report.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  },
+                  "report": {
+                    "type": "string",
+                    "enum": [
+                      "trial-balance",
+                      "profit-loss",
+                      "balance-sheet",
+                      "ar-aging",
+                      "ap-aging"
+                    ]
+                  },
+                  "from_date": {
+                    "type": "string",
+                    "example": "2026-01-01"
+                  },
+                  "to_date": {
+                    "type": "string",
+                    "example": "2026-03-31"
+                  },
+                  "as_of": {
+                    "type": "string",
+                    "example": "2025-12-31"
+                  },
+                  "basis": {
+                    "type": "string",
+                    "enum": [
+                      "accrual",
+                      "cash"
+                    ]
+                  },
+                  "source": {
+                    "type": "string",
+                    "example": "qbo-csv"
+                  },
+                  "accept_dates": {
+                    "type": "boolean"
+                  },
+                  "content": {
+                    "type": "string",
+                    "description": "JSON alternative to file"
+                  },
+                  "encoding": {
+                    "type": "string",
+                    "enum": [
+                      "utf8",
+                      "base64"
+                    ]
+                  },
+                  "file_name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "report"
+                ]
+              }
+            },
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  },
+                  "report": {
+                    "type": "string",
+                    "enum": [
+                      "trial-balance",
+                      "profit-loss",
+                      "balance-sheet",
+                      "ar-aging",
+                      "ap-aging"
+                    ]
+                  },
+                  "from_date": {
+                    "type": "string",
+                    "example": "2026-01-01"
+                  },
+                  "to_date": {
+                    "type": "string",
+                    "example": "2026-03-31"
+                  },
+                  "as_of": {
+                    "type": "string",
+                    "example": "2025-12-31"
+                  },
+                  "basis": {
+                    "type": "string",
+                    "enum": [
+                      "accrual",
+                      "cash"
+                    ]
+                  },
+                  "source": {
+                    "type": "string",
+                    "example": "qbo-csv"
+                  },
+                  "accept_dates": {
+                    "type": "boolean"
+                  },
+                  "content": {
+                    "type": "string",
+                    "description": "JSON alternative to file"
+                  },
+                  "encoding": {
+                    "type": "string",
+                    "enum": [
+                      "utf8",
+                      "base64"
+                    ]
+                  },
+                  "file_name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "report"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Tie-out"
+        ]
+      },
+      "get": {
+        "operationId": "obTieOutListRuns",
+        "summary": "Saved tie-out runs, newest first (50 per page).",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "report",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "trial-balance",
+                "profit-loss",
+                "balance-sheet",
+                "ar-aging",
+                "ap-aging"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Tie-out"
+        ]
+      }
+    },
+    "/api/ob/tie-out/runs/{id}": {
+      "get": {
+        "operationId": "obTieOutGetRun",
+        "summary": "A saved tie-out run, compared again with the books as they are now.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Tie-out"
+        ]
+      },
+      "delete": {
+        "operationId": "obTieOutDeleteRun",
+        "summary": "Delete a saved tie-out run (not accounting data).",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Tie-out"
+        ]
+      }
+    },
+    "/api/ob/tie-out/runs/{id}/mappings": {
+      "put": {
+        "operationId": "obTieOutUpdateMappings",
+        "summary": "Map QuickBooks lines to Evenbooks accounts or contacts by hand and compare again; optionally save them as external ids.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Tie-out"
+        ]
+      }
+    },
+    "/api/ob/tie-out/runs/{id}/export.csv": {
+      "get": {
+        "operationId": "obTieOutExportCsv",
+        "summary": "The tie-out result as CSV.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Tie-out"
+        ]
+      }
+    },
     "/api/ob/fiscal-year": {
       "get": {
         "operationId": "obGetFiscalYear",
@@ -67836,7 +68265,7 @@
           },
           "dueNextMonthWithinDays": {
             "type": "number",
-            "description": "Due the next month if issued within this many days of the due date"
+            "description": "If the invoice date is fewer than this many days before the due day, the due date moves to the next month."
           },
           "active": {
             "type": "boolean"
@@ -67875,7 +68304,7 @@
           },
           "dueNextMonthWithinDays": {
             "type": "number",
-            "description": "Due the next month if issued within this many days of the due date"
+            "description": "If the invoice date is fewer than this many days before the due day, the due date moves to the next month."
           },
           "active": {
             "type": "boolean"
