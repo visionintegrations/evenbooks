@@ -7373,6 +7373,180 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/ob/delayed-transactions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List delayed charges and credits. */
+        get: operations["listObDelayedTransactions"];
+        put?: never;
+        /** Create a delayed charge or credit (posts nothing). */
+        post: operations["createObDelayedTransaction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/delayed-transactions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A delayed charge or credit with its lines. */
+        get: operations["getObDelayedTransaction"];
+        /** Edit an open delayed charge or credit. */
+        put: operations["editObDelayedTransaction"];
+        post?: never;
+        /** Delete an open delayed charge or credit. */
+        delete: operations["deleteObDelayedTransaction"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/sale-invoices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create an invoice; delayed_transaction_ids adds those delayed charges/credits as lines. */
+        post: operations["createObInvoiceWithDelayed"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/sale-invoices/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Edit an invoice; delayed_transaction_ids adds more delayed charges/credits as lines. */
+        put: operations["editObInvoiceWithDelayed"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/customers/{id}/statement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Preview a customer statement (balance forward, open item or transaction). */
+        get: operations["getObCustomerStatement"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/customers/{id}/statement/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Customer statement as PDF. */
+        get: operations["getObCustomerStatementPdf"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/statements/recipients": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Customers matching a statement filter, with their balance. */
+        get: operations["getObStatementRecipients"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/statements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Saved statement records. */
+        get: operations["listObStatements"];
+        put?: never;
+        /** Save statement records for the selected customers (non-posting). */
+        post: operations["createObStatements"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/statements/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A saved statement, recomputed from its parameters. */
+        get: operations["getObStatement"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/statements/{id}/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A saved statement as PDF. */
+        get: operations["getObStatementPdf"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -22914,6 +23088,281 @@ export interface components {
         VoidDocumentDto: {
             /** @description Why the transaction is voided. */
             reason?: string;
+        };
+        DelayedTransactionLineDto: {
+            /** @description Product/service id */
+            itemId?: number;
+            description?: string;
+            /** @example 1 */
+            quantity: number;
+            /**
+             * @description Positive rate; credits are negated on the invoice
+             * @example 50
+             */
+            rate: number;
+        };
+        DelayedTransactionDto: {
+            /** @enum {string} */
+            type: "charge" | "credit";
+            customerId: number;
+            /** @example 2026-12-01 */
+            transactionDate: string;
+            /** @description No. */
+            transactionNo?: string;
+            memo?: string;
+            lines: components["schemas"]["DelayedTransactionLineDto"][];
+        };
+        CreateInvoiceWithDelayedDto: {
+            /**
+             * @description Customer ID
+             * @example 1
+             */
+            customerId: number;
+            /**
+             * Format: date-time
+             * @description Invoice date
+             * @example 2023-01-01
+             */
+            invoiceDate: string;
+            /**
+             * Format: date-time
+             * @description Due date (defaults from payment terms when omitted)
+             * @example 2023-01-15
+             */
+            dueDate?: string;
+            /**
+             * @description Payment term ID
+             * @example 3
+             */
+            paymentTermId?: number;
+            /**
+             * @description Invoice number
+             * @example INV-001
+             */
+            invoiceNo?: string;
+            /**
+             * @description Reference number
+             * @example REF-001
+             */
+            referenceNo?: string;
+            /**
+             * @description Whether the invoice is delivered
+             * @default false
+             */
+            delivered: boolean;
+            /**
+             * @description Invoice message
+             * @example Thank you for your business
+             */
+            invoiceMessage?: string;
+            /**
+             * @description Terms and conditions
+             * @example Payment due within 14 days
+             */
+            termsConditions?: string;
+            /**
+             * @description Exchange rate
+             * @example 1
+             */
+            exchangeRate?: number;
+            /**
+             * @description Warehouse ID
+             * @example 1
+             */
+            warehouseId?: number;
+            /**
+             * @description Branch ID
+             * @example 1
+             */
+            branchId?: number;
+            /**
+             * @description Project ID
+             * @example 1
+             */
+            projectId?: number;
+            /**
+             * @description Whether tax is inclusive
+             * @example false
+             */
+            isInclusiveTax?: boolean;
+            /** @description Invoice line items */
+            entries: components["schemas"]["ItemEntryDto"][];
+            /**
+             * @description PDF template ID
+             * @example 1
+             */
+            pdfTemplateId?: number;
+            /** @description Payment methods */
+            paymentMethods?: components["schemas"]["PaymentMethodDto"][];
+            /**
+             * @description Discount value
+             * @example 10
+             */
+            discount?: number;
+            /**
+             * @description Discount type
+             * @example percentage
+             * @enum {string}
+             */
+            discountType?: "percentage" | "amount";
+            /**
+             * @description Adjustment amount
+             * @example 5
+             */
+            adjustment?: number;
+            /**
+             * @description ID of the estimate this invoice is created from
+             * @example 1
+             */
+            fromEstimateId?: number;
+            /**
+             * @description The attachments of the sale receipt
+             * @example [
+             *       {
+             *         "key": "123456"
+             *       }
+             *     ]
+             */
+            attachments: string[];
+            /** @description Open delayed charges/credits to add to the invoice */
+            delayedTransactionIds?: number[];
+        };
+        EditInvoiceWithDelayedDto: {
+            /**
+             * @description Customer ID
+             * @example 1
+             */
+            customerId: number;
+            /**
+             * Format: date-time
+             * @description Invoice date
+             * @example 2023-01-01
+             */
+            invoiceDate: string;
+            /**
+             * Format: date-time
+             * @description Due date (defaults from payment terms when omitted)
+             * @example 2023-01-15
+             */
+            dueDate?: string;
+            /**
+             * @description Payment term ID
+             * @example 3
+             */
+            paymentTermId?: number;
+            /**
+             * @description Invoice number
+             * @example INV-001
+             */
+            invoiceNo?: string;
+            /**
+             * @description Reference number
+             * @example REF-001
+             */
+            referenceNo?: string;
+            /**
+             * @description Whether the invoice is delivered
+             * @default false
+             */
+            delivered: boolean;
+            /**
+             * @description Invoice message
+             * @example Thank you for your business
+             */
+            invoiceMessage?: string;
+            /**
+             * @description Terms and conditions
+             * @example Payment due within 14 days
+             */
+            termsConditions?: string;
+            /**
+             * @description Exchange rate
+             * @example 1
+             */
+            exchangeRate?: number;
+            /**
+             * @description Warehouse ID
+             * @example 1
+             */
+            warehouseId?: number;
+            /**
+             * @description Branch ID
+             * @example 1
+             */
+            branchId?: number;
+            /**
+             * @description Project ID
+             * @example 1
+             */
+            projectId?: number;
+            /**
+             * @description Whether tax is inclusive
+             * @example false
+             */
+            isInclusiveTax?: boolean;
+            /** @description Invoice line items */
+            entries: components["schemas"]["ItemEntryDto"][];
+            /**
+             * @description PDF template ID
+             * @example 1
+             */
+            pdfTemplateId?: number;
+            /** @description Payment methods */
+            paymentMethods?: components["schemas"]["PaymentMethodDto"][];
+            /**
+             * @description Discount value
+             * @example 10
+             */
+            discount?: number;
+            /**
+             * @description Discount type
+             * @example percentage
+             * @enum {string}
+             */
+            discountType?: "percentage" | "amount";
+            /**
+             * @description Adjustment amount
+             * @example 5
+             */
+            adjustment?: number;
+            /**
+             * @description ID of the estimate this invoice is created from
+             * @example 1
+             */
+            fromEstimateId?: number;
+            /**
+             * @description The attachments of the sale receipt
+             * @example [
+             *       {
+             *         "key": "123456"
+             *       }
+             *     ]
+             */
+            attachments: string[];
+            /** @description More open delayed charges/credits to add to the invoice */
+            delayedTransactionIds?: number[];
+        };
+        CreateStatementsDto: {
+            /**
+             * @default balance_forward
+             * @enum {string}
+             */
+            statementType: "balance_forward" | "open_item" | "transaction";
+            /**
+             * @description Defaults to today
+             * @example 2026-12-31
+             */
+            statementDate?: string;
+            /** @description Balance forward / transaction only */
+            startDate?: string;
+            /** @description Defaults to the statement date */
+            endDate?: string;
+            /**
+             * @default all
+             * @enum {string}
+             */
+            customerBalanceStatus: "all" | "open" | "overdue";
+            customerIds?: number[];
         };
     };
     responses: never;
@@ -43709,6 +44158,384 @@ export interface operations {
                 "application/json": components["schemas"]["VoidDocumentDto"];
             };
         };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listObDelayedTransactions: {
+        parameters: {
+            query?: {
+                customerId?: number;
+                type?: "charge" | "credit";
+                status?: "open" | "closed" | "all";
+                page?: number;
+                pageSize?: number;
+            };
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    createObDelayedTransaction: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DelayedTransactionDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getObDelayedTransaction: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    editObDelayedTransaction: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DelayedTransactionDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    deleteObDelayedTransaction: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    createObInvoiceWithDelayed: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateInvoiceWithDelayedDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    editObInvoiceWithDelayed: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EditInvoiceWithDelayedDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getObCustomerStatement: {
+        parameters: {
+            query?: {
+                statementType?: "balance_forward" | "open_item" | "transaction";
+                /** @description Defaults to today */
+                statementDate?: string;
+                /** @description Balance forward / transaction only */
+                startDate?: string;
+                /** @description Defaults to the statement date */
+                endDate?: string;
+            };
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getObCustomerStatementPdf: {
+        parameters: {
+            query?: {
+                statementType?: "balance_forward" | "open_item" | "transaction";
+                /** @description Defaults to today */
+                statementDate?: string;
+                /** @description Balance forward / transaction only */
+                startDate?: string;
+                /** @description Defaults to the statement date */
+                endDate?: string;
+            };
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getObStatementRecipients: {
+        parameters: {
+            query?: {
+                statementType?: "balance_forward" | "open_item" | "transaction";
+                /** @description Defaults to today */
+                statementDate?: string;
+                /** @description Balance forward / transaction only */
+                startDate?: string;
+                /** @description Defaults to the statement date */
+                endDate?: string;
+                customerBalanceStatus?: "all" | "open" | "overdue";
+                customerIds?: number[];
+            };
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listObStatements: {
+        parameters: {
+            query?: {
+                customerId?: number;
+            };
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    createObStatements: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateStatementsDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getObStatement: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getObStatementPdf: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             200: {
                 headers: {

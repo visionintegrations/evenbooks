@@ -34648,6 +34648,810 @@
           "Void"
         ]
       }
+    },
+    "/api/ob/delayed-transactions": {
+      "get": {
+        "operationId": "listObDelayedTransactions",
+        "summary": "List delayed charges and credits.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "customerId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "type",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "charge",
+                "credit"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "open",
+                "closed",
+                "all"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "pageSize",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Delayed charges and credits"
+        ]
+      },
+      "post": {
+        "operationId": "createObDelayedTransaction",
+        "summary": "Create a delayed charge or credit (posts nothing).",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DelayedTransactionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Delayed charges and credits"
+        ]
+      }
+    },
+    "/api/ob/delayed-transactions/{id}": {
+      "get": {
+        "operationId": "getObDelayedTransaction",
+        "summary": "A delayed charge or credit with its lines.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Delayed charges and credits"
+        ]
+      },
+      "put": {
+        "operationId": "editObDelayedTransaction",
+        "summary": "Edit an open delayed charge or credit.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DelayedTransactionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Delayed charges and credits"
+        ]
+      },
+      "delete": {
+        "operationId": "deleteObDelayedTransaction",
+        "summary": "Delete an open delayed charge or credit.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Delayed charges and credits"
+        ]
+      }
+    },
+    "/api/ob/sale-invoices": {
+      "post": {
+        "operationId": "createObInvoiceWithDelayed",
+        "summary": "Create an invoice; delayed_transaction_ids adds those delayed charges/credits as lines.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateInvoiceWithDelayedDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Delayed charges and credits"
+        ]
+      }
+    },
+    "/api/ob/sale-invoices/{id}": {
+      "put": {
+        "operationId": "editObInvoiceWithDelayed",
+        "summary": "Edit an invoice; delayed_transaction_ids adds more delayed charges/credits as lines.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditInvoiceWithDelayedDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Delayed charges and credits"
+        ]
+      }
+    },
+    "/api/ob/customers/{id}/statement": {
+      "get": {
+        "operationId": "getObCustomerStatement",
+        "summary": "Preview a customer statement (balance forward, open item or transaction).",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "statementType",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "balance_forward",
+              "enum": [
+                "balance_forward",
+                "open_item",
+                "transaction"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "statementDate",
+            "required": false,
+            "in": "query",
+            "description": "Defaults to today",
+            "schema": {
+              "example": "2026-12-31",
+              "type": "string"
+            }
+          },
+          {
+            "name": "startDate",
+            "required": false,
+            "in": "query",
+            "description": "Balance forward / transaction only",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "endDate",
+            "required": false,
+            "in": "query",
+            "description": "Defaults to the statement date",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Statements"
+        ]
+      }
+    },
+    "/api/ob/customers/{id}/statement/pdf": {
+      "get": {
+        "operationId": "getObCustomerStatementPdf",
+        "summary": "Customer statement as PDF.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "statementType",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "balance_forward",
+              "enum": [
+                "balance_forward",
+                "open_item",
+                "transaction"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "statementDate",
+            "required": false,
+            "in": "query",
+            "description": "Defaults to today",
+            "schema": {
+              "example": "2026-12-31",
+              "type": "string"
+            }
+          },
+          {
+            "name": "startDate",
+            "required": false,
+            "in": "query",
+            "description": "Balance forward / transaction only",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "endDate",
+            "required": false,
+            "in": "query",
+            "description": "Defaults to the statement date",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Statements"
+        ]
+      }
+    },
+    "/api/ob/statements/recipients": {
+      "get": {
+        "operationId": "getObStatementRecipients",
+        "summary": "Customers matching a statement filter, with their balance.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "statementType",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "balance_forward",
+              "enum": [
+                "balance_forward",
+                "open_item",
+                "transaction"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "statementDate",
+            "required": false,
+            "in": "query",
+            "description": "Defaults to today",
+            "schema": {
+              "example": "2026-12-31",
+              "type": "string"
+            }
+          },
+          {
+            "name": "startDate",
+            "required": false,
+            "in": "query",
+            "description": "Balance forward / transaction only",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "endDate",
+            "required": false,
+            "in": "query",
+            "description": "Defaults to the statement date",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "customerBalanceStatus",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "all",
+              "enum": [
+                "all",
+                "open",
+                "overdue"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "customerIds",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Statements"
+        ]
+      }
+    },
+    "/api/ob/statements": {
+      "post": {
+        "operationId": "createObStatements",
+        "summary": "Save statement records for the selected customers (non-posting).",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateStatementsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Statements"
+        ]
+      },
+      "get": {
+        "operationId": "listObStatements",
+        "summary": "Saved statement records.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "customerId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Statements"
+        ]
+      }
+    },
+    "/api/ob/statements/{id}": {
+      "get": {
+        "operationId": "getObStatement",
+        "summary": "A saved statement, recomputed from its parameters.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Statements"
+        ]
+      }
+    },
+    "/api/ob/statements/{id}/pdf": {
+      "get": {
+        "operationId": "getObStatementPdf",
+        "summary": "A saved statement as PDF.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Statements"
+        ]
+      }
     }
   },
   "info": {
@@ -62555,6 +63359,405 @@
           "reason": {
             "type": "string",
             "description": "Why the transaction is voided."
+          }
+        }
+      },
+      "DelayedTransactionLineDto": {
+        "type": "object",
+        "properties": {
+          "itemId": {
+            "type": "number",
+            "description": "Product/service id"
+          },
+          "description": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "number",
+            "example": 1
+          },
+          "rate": {
+            "type": "number",
+            "example": 50,
+            "description": "Positive rate; credits are negated on the invoice"
+          }
+        },
+        "required": [
+          "quantity",
+          "rate"
+        ]
+      },
+      "DelayedTransactionDto": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "charge",
+              "credit"
+            ]
+          },
+          "customerId": {
+            "type": "number"
+          },
+          "transactionDate": {
+            "type": "string",
+            "example": "2026-12-01"
+          },
+          "transactionNo": {
+            "type": "string",
+            "description": "No."
+          },
+          "memo": {
+            "type": "string"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DelayedTransactionLineDto"
+            }
+          }
+        },
+        "required": [
+          "type",
+          "customerId",
+          "transactionDate",
+          "lines"
+        ]
+      },
+      "CreateInvoiceWithDelayedDto": {
+        "type": "object",
+        "properties": {
+          "customerId": {
+            "type": "number",
+            "description": "Customer ID",
+            "example": 1
+          },
+          "invoiceDate": {
+            "format": "date-time",
+            "type": "string",
+            "description": "Invoice date",
+            "example": "2023-01-01"
+          },
+          "dueDate": {
+            "format": "date-time",
+            "type": "string",
+            "description": "Due date (defaults from payment terms when omitted)",
+            "example": "2023-01-15"
+          },
+          "paymentTermId": {
+            "type": "number",
+            "description": "Payment term ID",
+            "example": 3
+          },
+          "invoiceNo": {
+            "type": "string",
+            "description": "Invoice number",
+            "example": "INV-001"
+          },
+          "referenceNo": {
+            "type": "string",
+            "description": "Reference number",
+            "example": "REF-001"
+          },
+          "delivered": {
+            "type": "boolean",
+            "description": "Whether the invoice is delivered",
+            "default": false
+          },
+          "invoiceMessage": {
+            "type": "string",
+            "description": "Invoice message",
+            "example": "Thank you for your business"
+          },
+          "termsConditions": {
+            "type": "string",
+            "description": "Terms and conditions",
+            "example": "Payment due within 14 days"
+          },
+          "exchangeRate": {
+            "type": "number",
+            "description": "Exchange rate",
+            "minimum": 0,
+            "example": 1
+          },
+          "warehouseId": {
+            "type": "number",
+            "description": "Warehouse ID",
+            "example": 1
+          },
+          "branchId": {
+            "type": "number",
+            "description": "Branch ID",
+            "example": 1
+          },
+          "projectId": {
+            "type": "number",
+            "description": "Project ID",
+            "example": 1
+          },
+          "isInclusiveTax": {
+            "type": "boolean",
+            "description": "Whether tax is inclusive",
+            "example": false
+          },
+          "entries": {
+            "description": "Invoice line items",
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ItemEntryDto"
+            }
+          },
+          "pdfTemplateId": {
+            "type": "number",
+            "description": "PDF template ID",
+            "example": 1
+          },
+          "paymentMethods": {
+            "description": "Payment methods",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PaymentMethodDto"
+            }
+          },
+          "discount": {
+            "type": "number",
+            "description": "Discount value",
+            "example": 10
+          },
+          "discountType": {
+            "type": "string",
+            "description": "Discount type",
+            "enum": [
+              "percentage",
+              "amount"
+            ],
+            "example": "percentage"
+          },
+          "adjustment": {
+            "type": "number",
+            "description": "Adjustment amount",
+            "example": 5
+          },
+          "fromEstimateId": {
+            "type": "number",
+            "description": "ID of the estimate this invoice is created from",
+            "example": 1
+          },
+          "attachments": {
+            "description": "The attachments of the sale receipt",
+            "example": [
+              {
+                "key": "123456"
+              }
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "delayedTransactionIds": {
+            "description": "Open delayed charges/credits to add to the invoice",
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          }
+        },
+        "required": [
+          "customerId",
+          "invoiceDate",
+          "entries",
+          "attachments"
+        ]
+      },
+      "EditInvoiceWithDelayedDto": {
+        "type": "object",
+        "properties": {
+          "customerId": {
+            "type": "number",
+            "description": "Customer ID",
+            "example": 1
+          },
+          "invoiceDate": {
+            "format": "date-time",
+            "type": "string",
+            "description": "Invoice date",
+            "example": "2023-01-01"
+          },
+          "dueDate": {
+            "format": "date-time",
+            "type": "string",
+            "description": "Due date (defaults from payment terms when omitted)",
+            "example": "2023-01-15"
+          },
+          "paymentTermId": {
+            "type": "number",
+            "description": "Payment term ID",
+            "example": 3
+          },
+          "invoiceNo": {
+            "type": "string",
+            "description": "Invoice number",
+            "example": "INV-001"
+          },
+          "referenceNo": {
+            "type": "string",
+            "description": "Reference number",
+            "example": "REF-001"
+          },
+          "delivered": {
+            "type": "boolean",
+            "description": "Whether the invoice is delivered",
+            "default": false
+          },
+          "invoiceMessage": {
+            "type": "string",
+            "description": "Invoice message",
+            "example": "Thank you for your business"
+          },
+          "termsConditions": {
+            "type": "string",
+            "description": "Terms and conditions",
+            "example": "Payment due within 14 days"
+          },
+          "exchangeRate": {
+            "type": "number",
+            "description": "Exchange rate",
+            "minimum": 0,
+            "example": 1
+          },
+          "warehouseId": {
+            "type": "number",
+            "description": "Warehouse ID",
+            "example": 1
+          },
+          "branchId": {
+            "type": "number",
+            "description": "Branch ID",
+            "example": 1
+          },
+          "projectId": {
+            "type": "number",
+            "description": "Project ID",
+            "example": 1
+          },
+          "isInclusiveTax": {
+            "type": "boolean",
+            "description": "Whether tax is inclusive",
+            "example": false
+          },
+          "entries": {
+            "description": "Invoice line items",
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ItemEntryDto"
+            }
+          },
+          "pdfTemplateId": {
+            "type": "number",
+            "description": "PDF template ID",
+            "example": 1
+          },
+          "paymentMethods": {
+            "description": "Payment methods",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PaymentMethodDto"
+            }
+          },
+          "discount": {
+            "type": "number",
+            "description": "Discount value",
+            "example": 10
+          },
+          "discountType": {
+            "type": "string",
+            "description": "Discount type",
+            "enum": [
+              "percentage",
+              "amount"
+            ],
+            "example": "percentage"
+          },
+          "adjustment": {
+            "type": "number",
+            "description": "Adjustment amount",
+            "example": 5
+          },
+          "fromEstimateId": {
+            "type": "number",
+            "description": "ID of the estimate this invoice is created from",
+            "example": 1
+          },
+          "attachments": {
+            "description": "The attachments of the sale receipt",
+            "example": [
+              {
+                "key": "123456"
+              }
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "delayedTransactionIds": {
+            "description": "More open delayed charges/credits to add to the invoice",
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          }
+        },
+        "required": [
+          "customerId",
+          "invoiceDate",
+          "entries",
+          "attachments"
+        ]
+      },
+      "CreateStatementsDto": {
+        "type": "object",
+        "properties": {
+          "statementType": {
+            "type": "string",
+            "enum": [
+              "balance_forward",
+              "open_item",
+              "transaction"
+            ],
+            "default": "balance_forward"
+          },
+          "statementDate": {
+            "type": "string",
+            "example": "2026-12-31",
+            "description": "Defaults to today"
+          },
+          "startDate": {
+            "type": "string",
+            "description": "Balance forward / transaction only"
+          },
+          "endDate": {
+            "type": "string",
+            "description": "Defaults to the statement date"
+          },
+          "customerBalanceStatus": {
+            "type": "string",
+            "enum": [
+              "all",
+              "open",
+              "overdue"
+            ],
+            "default": "all"
+          },
+          "customerIds": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
           }
         }
       }
