@@ -192,8 +192,11 @@ export function registerTypes(rows: RegisterRow[]): string[] {
 /** The screen a register line opens; null when the transaction has no screen yet. */
 export function registerHref(link: RegisterRow['link']): string | null {
   if (!link) return null;
-  if (link.referenceType === 'ManualJournal')
-    return `/journal-entries/${encodeURIComponent(link.referenceId)}`;
+  const id = encodeURIComponent(link.referenceId);
+  if (link.referenceType === 'ManualJournal') return `/journal-entries/${id}`;
+  // M8 P6 screens: a received payment and a bill payment open where they can be edited or voided.
+  if (link.referenceType === 'PaymentReceive') return `/payments/${id}`;
+  if (link.referenceType === 'BillPayment') return `/bill-payments/${id}`;
   return transactionHref(link);
 }
 

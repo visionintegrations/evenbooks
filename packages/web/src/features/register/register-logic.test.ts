@@ -146,7 +146,10 @@ describe('register logic (M8 P7)', () => {
     expect(registerHref({ referenceType: 'SaleInvoice', referenceId: '4' })).toBe('/invoices/4');
     expect(registerHref({ referenceType: 'Bill', referenceId: '5' })).toBe('/bills/5');
     expect(registerHref({ referenceType: 'ManualJournal', referenceId: '6' })).toBe('/journal-entries/6');
-    expect(registerHref({ referenceType: 'PaymentReceive', referenceId: '3' })).toBeNull();
+    expect(registerHref({ referenceType: 'PaymentReceive', referenceId: '3' })).toBe('/payments/3');
+    expect(registerHref({ referenceType: 'BillPayment', referenceId: '7' })).toBe('/bill-payments/7');
+    expect(registerHref({ referenceType: 'BankDeposit', referenceId: '8' })).toBe('/bank-deposits/8');
+    expect(registerHref({ referenceType: 'Transfer', referenceId: '9' })).toBeNull();
     expect(registerHref(null)).toBeNull();
   });
 
