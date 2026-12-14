@@ -128,8 +128,8 @@ export class SavedReportsController {
     summary: 'List saved reports.',
     operationId: 'SavedReports_list',
   })
-  list() {
-    return this.saved.list();
+  list(@Req() req: AbilityRequest) {
+    return this.saved.list(req.ability);
   }
 
   @Get(':id')
@@ -138,8 +138,8 @@ export class SavedReportsController {
     summary: 'Get a saved report.',
     operationId: 'SavedReports_get',
   })
-  get(@Param('id', ParseIntPipe) id: number) {
-    return this.saved.get(id);
+  get(@Param('id', ParseIntPipe) id: number, @Req() req: AbilityRequest) {
+    return this.saved.get(id, req.ability);
   }
 
   @Post()
@@ -151,8 +151,8 @@ export class SavedReportsController {
     summary: 'Save a report customisation.',
     operationId: 'SavedReports_create',
   })
-  create(@Body() dto: SavedReportDto) {
-    return this.saved.create(dto);
+  create(@Body() dto: SavedReportDto, @Req() req: AbilityRequest) {
+    return this.saved.create(dto, req.ability);
   }
 
   @Put(':id')

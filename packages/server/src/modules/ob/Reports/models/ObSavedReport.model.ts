@@ -6,6 +6,10 @@ export class ObSavedReport extends BaseModel {
   reportType!: string;
   options!: Record<string, unknown> | null;
   createdBy!: number | null;
+  /** Evenbooks M7.4d: report group (folder), visibility and builder spec version. */
+  groupId?: number | null;
+  shared?: boolean;
+  specVersion?: number | null;
   createdAt?: Date;
   updatedAt?: Date;
 

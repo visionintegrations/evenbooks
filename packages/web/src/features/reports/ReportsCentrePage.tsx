@@ -17,6 +17,7 @@ import { useLocalStorage } from '@/lib/use-local-storage';
 import { byCategory, DEFAULT_FAVOURITES, reportDef, searchReports, type ReportDef } from './catalog';
 import { PERIOD_PRESETS } from './periods';
 import { parseReportSearch } from './viewer-search';
+import { rbq } from '@/features/report-builder/queries';
 
 /** Reports centre (spec 6.1/6.2): Standard reports by category with search and favourites, and Custom reports. */
 export function ReportsCentrePage() {
@@ -166,8 +167,34 @@ function dateRangeLabel(options: Record<string, unknown>): string {
   return 'Default';
 }
 
+/** Numeric id of a saved builder report (engine ids are numbers, sample ids `sr<n>`). */
+const builderId = (id: string) => Number(id.replace(/\D/g, ''));
+
+/** Date range of a builder spec, in the shape `dateRangeLabel` reads. */
+const specRange = (options: Record<string, unknown>): Record<string, unknown> => {
+  const r = (options.spec as { dateRange?: { preset?: string; from?: string; to?: string } } | undefined)
+    ?.dateRange;
+  return r ? { period: r.preset, from: r.from, to: r.to } : {};
+};
+
+/** Custom reports tab: saved customizations and builder reports, with their group, plus "Create new report". */
 function CustomReports({ text }: { text: string }) {
+  return (
+    <div className="space-y-3">
+      <div className="flex justify-end">
+        <Button asChild variant="primary">
+          <Link to="/reports/builder">Create new report</Link>
+        </Button>
+      </div>
+      <CustomReportList text={text} />
+    </div>
+  );
+}
+
+function CustomReportList({ text }: { text: string }) {
   const saved = useQuery(q.savedReports());
+  const groups = useQuery(rbq.groups());
+  const groupName = new Map((groups.data ?? []).map((g) => [g.id, g.name]));
   const qc = useQueryClient();
   const toast = useToast();
   const remove = useMutation({
@@ -187,7 +214,7 @@ function CustomReports({ text }: { text: string }) {
       <p className="py-8 text-center text-sm text-muted">
         {saved.data.length
           ? `No custom reports match “${text}”.`
-          : 'No custom reports yet. Open a report, adjust it, then save it as a custom report.'}
+          : 'No custom reports yet. Create a new report, or open a standard report, change it and save it.'}
       </p>
     );
   }
@@ -197,6 +224,7 @@ function CustomReports({ text }: { text: string }) {
         <tr className="border-b border-border text-left text-xs uppercase text-muted">
           <th className="px-4 py-2">Name</th>
           <th className="px-4 py-2">Report</th>
+          <th className="px-4 py-2">Group</th>
           <th className="px-4 py-2">Date range</th>
           <th className="px-4 py-2">Created</th>
           <th className="px-4 py-2 text-right">Action</th>
@@ -205,11 +233,22 @@ function CustomReports({ text }: { text: string }) {
       <tbody>
         {rows.map((r) => {
           const def = reportDef(r.reportType);
+          const builder = r.reportType === 'custom';
           const runnable = Boolean(def?.available);
+          const gid = r.groupId ?? (r.options.groupId as number | null | undefined) ?? null;
+          const shared = r.shared ?? (r.options.shared as boolean | undefined) ?? true;
           return (
             <tr key={r.id} className="border-b border-border last:border-0">
               <td className="px-4 py-2">
-                {runnable ? (
+                {builder ? (
+                  <Link
+                    to="/reports/builder"
+                    search={{ id: builderId(r.id) }}
+                    className="text-primary hover:underline"
+                  >
+                    {r.name}
+                  </Link>
+                ) : runnable ? (
                   <Link
                     to="/reports/$key"
                     params={{ key: r.reportType }}
@@ -222,8 +261,12 @@ function CustomReports({ text }: { text: string }) {
                   r.name
                 )}
               </td>
-              <td className="px-4 py-2">{def?.name ?? `${r.reportType} (not available)`}</td>
-              <td className="px-4 py-2">{dateRangeLabel(r.options)}</td>
+              <td className="px-4 py-2">
+                {builder ? 'Custom report' : (def?.name ?? `${r.reportType} (not available)`)}
+                {shared ? null : <span className="ml-2 text-xs text-muted">(only me)</span>}
+              </td>
+              <td className="px-4 py-2">{gid ? (groupName.get(Number(gid)) ?? '') : ''}</td>
+              <td className="px-4 py-2">{dateRangeLabel(builder ? specRange(r.options) : r.options)}</td>
               <td className="px-4 py-2">{r.createdAt ? formatDate(r.createdAt.slice(0, 10)) : ''}</td>
               <td className="px-4 py-2 text-right">
                 <Button

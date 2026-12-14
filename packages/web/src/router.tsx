@@ -539,6 +539,20 @@ const migrationResourceRoute = createRoute({
   component: lazyRouteComponent(() => import('@/features/import/ImportWizardPage'), 'ImportWizardPage'),
 });
 
+// M7.4d custom report builder (design/m7-report-builder.md); `id` opens a saved builder report.
+const reportBuilderRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/reports/builder',
+  validateSearch: (s: Record<string, unknown>): { id?: number } => {
+    const id = Number(s.id);
+    return Number.isInteger(id) && id > 0 ? { id } : {};
+  },
+  component: lazyRouteComponent(
+    () => import('@/features/report-builder/ReportBuilderRoute'),
+    'ReportBuilderRoute',
+  ),
+});
+
 const routeTree = rootRoute.addChildren([
   loginRoute,
   publicEstimateRoute,
@@ -584,6 +598,7 @@ const routeTree = rootRoute.addChildren([
     accountingSettingsRoute,
     estimatesRoute,
     reportViewerRoute,
+    reportBuilderRoute,
     newTypeRoute,
     splatRoute,
   ]),

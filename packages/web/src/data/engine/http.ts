@@ -124,7 +124,13 @@ export type ObPath =
   // M7-3b billable expenses.
   | '/api/ob/billable/settings'
   | '/api/ob/billable-charges'
-  | '/api/ob/billable-charges/{id}';
+  | '/api/ob/billable-charges/{id}'
+  // M7.4d custom report builder (design/m7-report-builder.md).
+  | '/api/ob/reports/custom/fields'
+  | '/api/ob/reports/custom/run'
+  | '/api/ob/reports/custom/validate'
+  | '/api/ob/report-groups'
+  | '/api/ob/report-groups/{id}';
 
 export type EnginePath = keyof paths | ObPath;
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';

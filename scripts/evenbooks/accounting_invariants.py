@@ -3902,6 +3902,156 @@ def m74a_checks():
 m74a_checks()
 # ---- end Ops M7.4a custom fields ----
 
+# ---- Ops M7.4d custom report builder ----
+# docs/evenbooks/design/m7-report-builder.md. AR6: builder reports tie out to the P&L and trial balance to the cent,
+# custom-field filters partition the total, pivot totals agree. AR1: running and saving reports posts nothing.
+M74D_PNL_TYPES = ["income", "other-income", "cost-of-goods-sold", "expense", "other-expense"]
+
+
+def m74d_run(spec):
+    return m1_req("POST", "/ob/reports/custom/run", {"spec": spec}, auth)
+
+
+def m74d_grand(res):
+    for r in (res or {}).get("rows", []) if isinstance(res, dict) else []:
+        if r.get("id") == "grand_total":
+            return r.get("cells") or {}
+    return {}
+
+
+def m74d_cents(v):
+    return int(round(float(v or 0) * 100))
+
+
+def m74d_checks():
+    y0 = f"{d[:4]}-01-01"
+    pnl_spec = {"source": "transactions", "columns": ["account", "net"], "groupBy": ["account"], "detail": False,
+                "filters": [{"field": "account_type", "op": "in", "value": M74D_PNL_TYPES}],
+                "dateRange": {"from": y0, "to": d}, "basis": "accrual"}
+    st, res = m74d_run(pnl_spec)
+    pl = call("GET", f"/reports/profit-loss-sheet?fromDate={y0}&toDate={d}&basis=accrual", auth=auth)["data"]
+    ni = row_total(pl, "NET_INCOME")
+    built_ni = -float(m74d_grand(res).get("net") or 0)
+    bad = []
+    nodes = list(c3_account_nodes(pl))
+    for n in nodes:
+        want = (n.get("total") or {}).get("amount") or 0
+        st_a, one = m74d_run({"source": "transactions", "columns": ["amount"],
+                              "filters": [{"field": "account", "op": "in", "value": [n["id"]]}],
+                              "dateRange": {"from": y0, "to": d}, "basis": "accrual"})
+        got = m74d_grand(one).get("amount")
+        if st_a != 200 or m74d_cents(got) != m74d_cents(want):
+            bad.append((n.get("name"), want, got, st_a))
+    check("m74d_builder_equals_pnl: builder net by account (P&L types) == P&L net income, and every P&L account "
+          "cell == the builder total for that account, to the cent",
+          st == 200 and m74d_cents(built_ni) == m74d_cents(ni) and not bad and nodes,
+          f"status={st} builder={built_ni} pnl={ni} accounts={len(nodes)} bad={bad[:3]}")
+
+    # Trial balance activity: all-time per-account debit - credit (leaf accounts) and debits == credits. Accounts are
+    # matched by id (one builder run per leaf account, filtered on that account), not by label, so duplicate names
+    # cannot give false mismatches; the per-account debits must also add up to the builder's grand total.
+    all_time = {"from": "2000-01-01", "to": "2099-12-31"}
+    st, res = m74d_run({"source": "transactions", "columns": ["account", "debit", "credit"], "groupBy": ["account"],
+                        "detail": False, "dateRange": all_time, "basis": "accrual"})
+    totals = m74d_grand(res)
+    tb = call("GET", "/reports/trial-balance-sheet?fromDate=2000-01-01&toDate=2099-12-31&basis=accrual",
+              auth=auth)["data"]
+    tb_bad, compared, debit_sum, stack = [], 0, 0, list(tb.get("accounts", []))
+    while stack:
+        x = stack.pop()
+        if x.get("children"):
+            stack.extend(x["children"])
+            continue
+        want = m74d_cents(x.get("debit")) - m74d_cents(x.get("credit"))
+        st_a, one = m74d_run({"source": "transactions", "columns": ["debit", "credit"],
+                              "filters": [{"field": "account", "op": "in", "value": [x.get("id")]}],
+                              "dateRange": all_time, "basis": "accrual"})
+        g = m74d_grand(one)
+        got = m74d_cents(g.get("debit")) - m74d_cents(g.get("credit"))
+        debit_sum += m74d_cents(g.get("debit"))
+        compared += 1
+        if st_a != 200 or want != got:
+            tb_bad.append((x.get("id"), x.get("name"), want, got, st_a))
+    check("m74d_builder_equals_tb_activity: all-time builder debits == credits, every leaf account's "
+          "debit - credit (matched by account id) == the trial balance, and the per-account debits add up to the "
+          "builder total",
+          st == 200 and m74d_cents(totals.get("debit")) == m74d_cents(totals.get("credit")) and not tb_bad
+          and compared > 0 and debit_sum == m74d_cents(totals.get("debit")),
+          f"status={st} debit={totals.get('debit')} credit={totals.get('credit')} compared={compared} "
+          f"debit_sum={debit_sum / 100} bad={tb_bad[:3]}")
+
+    # Custom field partition: a dropdown on invoices, one tagged invoice and one untagged.
+    before = m74a_ledger_state()
+    tag = secrets.token_hex(3)
+    st_f, fld = m1_req("POST", "/ob/custom-fields", {"name": f"Crew {tag}", "data_type": "dropdown",
+                                                     "options": ["North", "South"],
+                                                     "targets": [{"entity_type": "SaleInvoice"}]}, auth)
+    fid = fld.get("id") if st_f == 201 else None
+    inv_ids = []
+    for no in (f"RB-{tag}-1", f"RB-{tag}-2"):
+        inv = call("POST", "/sale-invoices", {"customerId": cust_id, "invoiceDate": d, "dueDate": d, "delivered": True,
+                                              "invoiceNo": no, "entries": [{"index": 1, "itemId": item_id,
+                                                                            "rate": 61.37, "quantity": 1}]}, auth)
+        inv_ids.append(inv.get("id") or inv.get("data", {}).get("id"))
+    after_invoices = m74a_ledger_state()
+    st_v, _ = m1_req("PUT", f"/ob/custom-field-values/SaleInvoice/{inv_ids[0]}",
+                     {"values": [{"field_id": fid, "value": "North"}]}, auth)
+    base = {"source": "transactions", "columns": ["date", "amount"], "dateRange": {"from": d, "to": d},
+            "filters": [{"field": "account_type", "op": "in", "value": ["income"]}]}
+    got = {}
+    for name, extra in (("all", []), ("with", [{"field": f"cf_{fid}", "op": "not_empty"}]),
+                        ("without", [{"field": f"cf_{fid}", "op": "is_empty"}]),
+                        ("north", [{"field": f"cf_{fid}", "op": "eq", "value": "North"}])):
+        st_r, r = m74d_run({**base, "filters": base["filters"] + extra})
+        got[name] = m74d_cents(m74d_grand(r).get("amount")) if st_r == 200 else None
+    check("m74d_custom_field_partition: income with the field + without it == all income; the tagged invoice is "
+          "the 'with' total (61.37)",
+          fid and st_v == 200 and None not in got.values() and got["with"] + got["without"] == got["all"]
+          and got["with"] == 6137 and got["north"] == 6137,
+          f"field={st_f} values={st_v} got={got}")
+
+    # Pivot: account x month over the P&L types, measure net; rows, columns and grand total agree with the P&L.
+    st, pv = m74d_run({"source": "transactions", "columns": [],
+                       "filters": [{"field": "account_type", "op": "in", "value": M74D_PNL_TYPES}],
+                       "pivot": {"rowField": "account", "columnField": "month", "measure": "net",
+                                 "aggregate": "sum"},
+                       "dateRange": {"from": y0, "to": d}, "basis": "accrual"})
+    grand = m74d_grand(pv)
+    body = [r for r in (pv.get("rows") or []) if r.get("id") != "grand_total"] if isinstance(pv, dict) else []
+    cols = [c["key"] for c in (pv.get("columns") or []) if str(c.get("key", "")).startswith("p_")] \
+        if isinstance(pv, dict) else []
+    rows_sum = sum(m74d_cents((r.get("cells") or {}).get("total")) for r in body)
+    cols_sum = sum(m74d_cents(grand.get(k)) for k in cols)
+    total = m74d_cents(grand.get("total"))
+    pl_now = call("GET", f"/reports/profit-loss-sheet?fromDate={y0}&toDate={d}&basis=accrual", auth=auth)["data"]
+    check("m74d_pivot_totals: pivot row totals and column totals == grand total (within per-cell rounding) "
+          "and the grand total == -P&L net income",
+          st == 200 and abs(rows_sum - total) <= len(body) and abs(cols_sum - total) <= len(cols)
+          and total == -m74d_cents(row_total(pl_now, "NET_INCOME")),
+          f"status={st} rows={rows_sum} cols={cols_sum} total={total} ni={row_total(pl_now, 'NET_INCOME')}")
+
+    # AR1: saving a group and a private builder report posts nothing.
+    st_g, grp = m1_req("POST", "/ob/report-groups", {"name": f"Month-end {tag}"}, auth)
+    st_s, sv = m1_req("POST", "/ob/saved-reports", {"name": f"Builder {tag}", "report_type": "custom",
+                                                    "group_id": grp.get("id"), "shared": False,
+                                                    "options": {"spec": pnl_spec}}, auth)
+    st_bad, bad_res = m74d_run({"source": "transactions", "columns": ["amount; DROP TABLE accounts"]})
+    final = m74a_ledger_state()
+    check("M7.4d saving a report group and a private builder report changes no GL rows; hostile field refused",
+          st_g == 201 and st_s == 201 and final == after_invoices and before[1] == before[2]
+          and st_bad == 400 and "REPORT_FIELD_UNKNOWN" in json.dumps(bad_res),
+          f"group={st_g} saved={st_s} {str(sv)[:120]} bad={st_bad} before={after_invoices} after={final}")
+    if st_s == 201:
+        m1_req("DELETE", f"/ob/saved-reports/{sv.get('id')}", None, auth)
+    if st_g == 201:
+        m1_req("DELETE", f"/ob/report-groups/{grp.get('id')}", None, auth)
+    if fid:
+        m1_req("POST", f"/ob/custom-fields/{fid}/deactivate", {}, auth)
+
+
+m74d_checks()
+# ---- end Ops M7.4d custom report builder ----
+
 
 # ---- M7.2 projects, time tracking and labor cost (design/m7-projects-time.md) ----
 # Own fresh company and fixed 2025 dates, so nothing depends on other checks, the wall clock or the timezone.

@@ -55,4 +55,30 @@ describe('C3 saved report validation', () => {
   it('keeps sales tax reports out (they belong to C2)', () => {
     expect(REPORT_TYPES.some((t) => t.includes('tax'))).toBe(false);
   });
+
+  it('M7.4d: a custom report needs options.spec; group id and sharing pass through', () => {
+    expect(
+      validateSavedReport({ name: 'A', reportType: 'custom', options: {} }),
+    ).toEqual({ error: 'SAVED_REPORT_OPTIONS_INVALID' });
+    expect(
+      validateSavedReport({
+        name: 'A',
+        reportType: 'custom',
+        options: { spec: {} },
+        groupId: 3,
+        shared: false,
+      }),
+    ).toEqual({
+      value: {
+        name: 'A',
+        reportType: 'custom',
+        options: { spec: {} },
+        groupId: 3,
+        shared: false,
+      },
+    });
+    expect(
+      validateSavedReport({ name: 'A', reportType: 'journal', groupId: -1 }),
+    ).toEqual({ error: 'REPORT_GROUP_NOT_FOUND' });
+  });
 });

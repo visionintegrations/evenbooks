@@ -527,6 +527,9 @@ export interface SavedReport {
   reportType: string;
   options: Record<string, unknown>;
   createdAt: string | null;
+  /** M7.4d: report group, and whether the report is shared with everyone (false = only its creator). */
+  groupId?: number | null;
+  shared?: boolean;
 }
 
 export interface SavedReportInput {
