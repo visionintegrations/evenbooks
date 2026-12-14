@@ -111,6 +111,9 @@ fields and saving values on an invoice and a bill); `m74a_value_roundtrip_types`
   closing date is applied to the document date through the engine's `TransactionsLockingGuard`, so the A1 override
   headers work as on a document edit. Estimates are row-locked only (not voidable, not date-locked upstream).
   Customers, vendors and products are not gated.
+- Web: the block is on the invoice, estimate, bill, expense/check, customer, vendor and product forms. Sales
+  receipt, credit memo and vendor credit have no web form yet; the engine accepts their values already. Optional
+  list columns (`GET /api/ob/custom-field-values?entity_type=&ids=`) are served but not yet shown in web lists.
 
 ## Dev ports (Ops range 5220-5239)
 

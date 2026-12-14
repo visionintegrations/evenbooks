@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { CustomFieldsBlock, useCustomFieldValues } from '@/features/custom-fields';
 import { Link, useNavigate, useParams, useRouter, useSearch } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { FileText } from 'lucide-react';
@@ -113,6 +114,7 @@ function BillForm({
   const navigate = useNavigate();
   const router = useRouter();
   const toast = useToast();
+  const cf = useCustomFieldValues('Bill', billId ?? undefined);
   const queryClient = useQueryClient();
   const sample = useIsSampleData();
   const { accounts, dims, categoryOptions, classColumn } = usePurchaseRefs();
@@ -204,6 +206,8 @@ function BillForm({
     setSaving(true);
     try {
       const r = await ds().saveBill(billId, input);
+      const cfError = await cf.save(r.id);
+      if (cfError) toast(cfError, 'info');
       await Promise.all(PURCHASE_KEYS.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
       toast(
         `Bill ${r.billNo} of ${formatMoney(totals.total, { symbol: true })} saved.${sample ? ' Sample data: nothing was sent to the server.' : ''}`,
@@ -348,6 +352,7 @@ function BillForm({
               />
             ) : null}
           </div>
+          <CustomFieldsBlock state={cf} />
 
           <CategoryGrid
             rows={v.categories}

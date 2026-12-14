@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { CustomFieldsBlock, useCustomFieldValues } from '@/features/custom-fields';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -103,6 +104,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 function VendorForm({ vendor, onDone }: { vendor: VendorDetail | null; onDone: (id?: string) => void }) {
   const queryClient = useQueryClient();
   const toast = useToast();
+  const cf = useCustomFieldValues('Vendor', vendor?.id ?? undefined);
   const sample = useIsSampleData();
   const { data: currency = 'USD' } = useQuery(q.baseCurrency());
   const [serverError, setServerError] = useState<string | null>(null);
@@ -164,6 +166,8 @@ function VendorForm({ vendor, onDone }: { vendor: VendorDetail | null; onDone: (
       toast(
         `Vendor “${values.displayName.trim()}” saved.${sample ? ' Sample data: nothing was sent to the server.' : ''}`,
       );
+      const cfError = await cf.save(id);
+      if (cfError) toast(cfError, 'info');
       onDone(id);
     } catch (err) {
       if (err instanceof ApiError) {
@@ -260,6 +264,7 @@ function VendorForm({ vendor, onDone }: { vendor: VendorDetail | null; onDone: (
         </Section>
 
         <Section title="Additional info">
+          <CustomFieldsBlock state={cf} className="mt-0 mb-3" />
           <div className="grid grid-cols-2 gap-3">
             <Field id="vend-account-no" label="Account no." error={errors.accountNo?.message}>
               <Input id="vend-account-no" {...register('accountNo')} />

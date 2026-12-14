@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { CustomFieldsBlock, useCustomFieldValues } from '@/features/custom-fields';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Boxes, Package, Wrench, Layers } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -155,6 +156,7 @@ function ProductForm({
   onDone: () => void;
 }) {
   const toast = useToast();
+  const cf = useCustomFieldValues('Item', item?.id ?? undefined);
   const queryClient = useQueryClient();
   const sample = useIsSampleData();
   const { data: accounts = [] } = useQuery(q.accounts());
@@ -186,7 +188,9 @@ function ProductForm({
     if (Object.keys(errs).length) return;
     setSaving(true);
     try {
-      await ds().saveItem(item?.id ?? null, toItemInput(val));
+      const savedItem = await ds().saveItem(item?.id ?? null, toItemInput(val));
+      const cfError = await cf.save(savedItem.id);
+      if (cfError) toast(cfError, 'info');
       await Promise.all(ITEM_KEYS.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
       toast(
         `Product/service “${val.name.trim()}” saved.${sample ? ' Sample data: nothing was sent to the server.' : ''}`,
@@ -412,6 +416,7 @@ function ProductForm({
           ) : null}
         </section>
       </div>
+      <CustomFieldsBlock state={cf} title="Additional info" />
       <div className="mt-4">
         <FormAlert>{serverError}</FormAlert>
       </div>

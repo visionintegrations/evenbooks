@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { CustomFieldsBlock, useCustomFieldValues } from '@/features/custom-fields';
 import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -127,6 +128,7 @@ function CustomerForm({
     (!customer || (customer.profileStatus === 'ok' && loadedStatus === 'ok'));
   const [serverError, setServerError] = useState<string | null>(null);
   const [savedId, setSavedId] = useState<string | null>(customer?.id ?? null);
+  const cf = useCustomFieldValues('Customer', customer?.id);
 
   const form = useForm<CustomerFormValues>({
     resolver: zodResolver(customerSchema),
@@ -163,6 +165,14 @@ function CustomerForm({
       });
       await queryClient.invalidateQueries({ queryKey: ['customers'] });
       toast(`Customer “${values.displayName.trim()}” saved.`);
+      const cfError = await cf.save(id);
+      if (cfError) {
+        // The customer saved; stay open on it so the values can be retried.
+        setSavedId(id);
+        setValue('id', id);
+        toast(cfError, 'info');
+        return;
+      }
       onDone(id);
     } catch (err) {
       if (err instanceof ProfileSaveError) {
@@ -356,6 +366,7 @@ function CustomerForm({
         ) : null}
 
         <Section title="Additional info">
+          <CustomFieldsBlock state={cf} className="mt-0 mb-3" />
           <div className="grid grid-cols-2 gap-3">
             <Field id="cust-type" label="Customer type">
               <Select id="cust-type" {...register('contactType')}>

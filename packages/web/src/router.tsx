@@ -277,6 +277,14 @@ const openingBalancesRoute = createRoute({
     'OpeningBalancesPage',
   ),
 });
+const customFieldsRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/settings/custom-fields',
+  component: lazyRouteComponent(
+    () => import('@/features/custom-fields/CustomFieldsPage'),
+    'CustomFieldsPage',
+  ),
+});
 const accountingSettingsRoute = createRoute({
   getParentRoute: () => appLayout,
   path: '/settings/accounting',
@@ -521,6 +529,7 @@ const routeTree = rootRoute.addChildren([
     vendor1099Route,
     tieOutRunRoute,
     openingBalancesRoute,
+    customFieldsRoute,
     accountingSettingsRoute,
     estimatesRoute,
     reportViewerRoute,

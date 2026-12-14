@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { CustomFieldsBlock, useCustomFieldValues } from '@/features/custom-fields';
 import { useNavigate, useParams, useRouter, useSearch } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Receipt, SquarePen } from 'lucide-react';
@@ -119,6 +120,7 @@ function ExpenseForm({
   const navigate = useNavigate();
   const router = useRouter();
   const toast = useToast();
+  const cf = useCustomFieldValues('Expense', expenseId ?? undefined);
   const queryClient = useQueryClient();
   const sample = useIsSampleData();
   const { accounts, dims, categoryOptions, classColumn } = usePurchaseRefs();
@@ -218,7 +220,9 @@ function ExpenseForm({
     if (!input) return;
     setSaving(true);
     try {
-      await ds().saveExpense(expenseId, input);
+      const saved = await ds().saveExpense(expenseId, input);
+      const cfError = await cf.save(saved.id);
+      if (cfError) toast(cfError, 'info');
       await Promise.all(PURCHASE_KEYS.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
       const what = isCheck ? `Check${v.refNo.trim() ? ` ${v.refNo.trim()}` : ''}` : 'Expense';
       toast(
@@ -357,6 +361,7 @@ function ExpenseForm({
               />
             ) : null}
           </div>
+          <CustomFieldsBlock state={cf} />
 
           <CategoryGrid
             rows={v.rows}

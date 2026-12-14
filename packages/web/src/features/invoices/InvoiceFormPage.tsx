@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { CustomFieldsBlock, useCustomFieldValues } from '@/features/custom-fields';
 import { Link, useNavigate, useParams, useRouter, useSearch } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useFieldArray, useForm, useWatch, type UseFormReturn } from 'react-hook-form';
@@ -171,6 +172,7 @@ function InvoiceForm({
   const navigate = useNavigate();
   const router = useRouter();
   const toast = useToast();
+  const cf = useCustomFieldValues('SaleInvoice', invoiceId ?? undefined);
   const queryClient = useQueryClient();
   const sample = useIsSampleData();
   const { data: customers = [] } = useQuery(q.customers());
@@ -319,6 +321,8 @@ function InvoiceForm({
         setServerError(errorMessage(err));
         return;
       }
+      const cfError = await cf.save(result.id);
+      if (cfError) toast(cfError, 'info');
       let depositFailed: string | null = null;
       if (depositCents > 0) {
         try {
@@ -686,6 +690,7 @@ function InvoiceForm({
                 </>
               ) : null}
             </div>
+            <CustomFieldsBlock state={cf} />
           </div>
 
           <LineGrid form={form} lines={lines} products={products} cols={cols} />

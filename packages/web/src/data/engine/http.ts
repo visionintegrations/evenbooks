@@ -97,6 +97,13 @@ export type ObPath =
   | '/api/ob/reports/1099-summary'
   | '/api/ob/reports/1099-detail'
   | '/api/ob/reports/1099-summary/export';
+  // M7.4a custom fields.
+  | '/api/ob/custom-fields'
+  | '/api/ob/custom-fields/{id}'
+  | '/api/ob/custom-fields/{id}/deactivate'
+  | '/api/ob/custom-fields/{id}/reactivate'
+  | '/api/ob/custom-field-values'
+  | '/api/ob/custom-field-values/{entityType}/{entityId}';
 
 export type EnginePath = keyof paths | ObPath;
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
