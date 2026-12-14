@@ -4283,6 +4283,125 @@ def m72_checks():
 
 m72_checks()
 # ---- end M7.2 ----
+# --- Ops M7.4c --- Budgets UI: grid, subdivisions, Budget vs. actuals (design m7-item4.md, slice 4c) ---------
+# Budgets never post (AR1); lines roll up into the upstream budget_entries (AR5); the Actual column equals the
+# Profit and Loss for the same period and basis, in total and per class.
+def m74c_flat(rows):
+    out = []
+    for r in rows or []:
+        out.append(r)
+        out.extend(m74c_flat(r.get("children")))
+    return out
+
+
+def m74c_row(report, row_id):
+    return next((r for r in m74c_flat(report.get("rows")) if r.get("id") == row_id), None)
+
+
+def m74c_ledger_state():
+    """(GL line count, TB debit, TB credit) for every date."""
+    tx = call("GET", "/ob/reports/transactions?fromDate=1900-01-01&toDate=2199-12-31&groupBy=none&basis=accrual",
+              auth=auth)
+    count = (tx.get("truncated") or {}).get("total") or len(
+        [r for r in m74c_flat(tx.get("rows")) if r.get("row_type") == "data"])
+    tbt = call("GET", "/reports/trial-balance-sheet?fromDate=1900-01-01&toDate=2199-12-31", auth=auth)["data"]["total"]
+    return count, round(tbt["debit"], 2), round(tbt["credit"], 2)
+
+
+def m74c_checks():
+    year = int(d[:4])
+    full_year = f"?fromDate={year}-01-01&toDate={year}-12-31&basis=accrual"
+    call("PUT", "/ob/dimensions/settings", {"trackClasses": True}, auth)
+    classes = call("GET", "/ob/classes", auth=auth)
+    classes = classes.get("data", classes) if isinstance(classes, dict) else classes
+    by_name = {c["name"]: c for c in classes}
+    events, retail = by_name.get("Events"), by_name.get("Retail")
+    rent, cogs_acct = acct("Rent"), acct("Cost of Goods Sold")
+    before = m74c_ledger_state()
+
+    # Monthly budget subdivided by class: Events Rent 100.00/month Jan-Mar, Retail Rent 50.00 in Jan.
+    b = call("POST", "/ob/budgets", {"name": f"M7.4c by class {secrets.token_hex(3)}", "fiscalYear": year,
+                                     "interval": "month", "subdivideBy": "class"}, auth)["budget"]
+    months = [f"{year}-{m:02d}-01" for m in (1, 2, 3)]
+    call("PUT", f"/ob/budgets/{b['id']}/grid", {"subdivisionId": events["id"], "cells": [
+        {"accountId": rent, "period": m, "amount": "100.00"} for m in months]}, auth)
+    call("PUT", f"/ob/budgets/{b['id']}/grid", {"subdivisionId": retail["id"], "cells": [
+        {"accountId": rent, "period": months[0], "amount": 50}]}, auth)
+
+    # Quarterly budget, not subdivided: 1,000.00 for Q1 on COGS splits 333.33 / 333.33 / 333.34.
+    qb = call("POST", "/ob/budgets", {"name": f"M7.4c quarterly {secrets.token_hex(3)}", "fiscalYear": year,
+                                      "interval": "quarter"}, auth)["budget"]
+    grid = call("PUT", f"/ob/budgets/{qb['id']}/grid", {"cells": [
+        {"accountId": cogs_acct, "period": months[0], "amount": "1000"}]}, auth)
+    q_row = next(a for a in grid["accounts"] if a["id"] == cogs_acct)
+
+    # m74c_budget_rollup_matches_entries: upstream budget_entries = Σ lines per account and month.
+    def entries(budget_id):
+        up = call("GET", f"/budgets/{budget_id}", auth=auth)
+        up = up.get("data", up)
+        return {(a4_get(e, "account_id"), str(a4_get(e, "date"))[:7]): round(float(a4_get(e, "amount")), 2)
+                for e in (a4_get(up, "entries") or [])}
+    got = entries(b["id"])
+    want = {(rent, f"{year}-01"): 150.0, (rent, f"{year}-02"): 100.0, (rent, f"{year}-03"): 100.0}
+    got_q = entries(qb["id"])
+    want_q = {(cogs_acct, f"{year}-01"): 333.33, (cogs_acct, f"{year}-02"): 333.33, (cogs_acct, f"{year}-03"): 333.34}
+    check("m74c_budget_rollup_matches_entries: class lines roll up; quarter split to cents, remainder last",
+          got == want and got_q == want_q and near(q_row["total"], 1000), f"got={got} q={got_q}")
+    a4_expect_error("m74c subdivision locked once amounts exist", "BUDGET_SUBDIVISION_LOCKED", "PUT",
+                    f"/ob/budgets/{b['id']}", {"subdivideBy": "location"})
+    a4_expect_error("m74c balance sheet account refused", "BUDGET_ACCOUNT_NOT_PNL", "PUT",
+                    f"/ob/budgets/{qb['id']}/grid", {"cells": [{"accountId": bank["id"], "period": months[0],
+                                                                 "amount": 1}]})
+
+    # m74c_bva_actual_equals_pnl: Actual = P&L for the budget's year, in total and per class.
+    bva = call("GET", f"/ob/reports/budget-vs-actuals?budgetId={b['id']}&columns=total&basis=accrual", auth=auth)
+    pnl = call("GET", "/reports/profit-loss-sheet" + full_year, auth=auth)["data"]
+    pnl_net = row_total(pnl, "NET_INCOME") or 0
+    bva_net = (m74c_row(bva, "NET_INCOME") or {}).get("cells", {}).get("total__actual")
+    bva_rent = (m74c_row(bva, f"account_{rent}") or {}).get("cells", {})
+    by_cls = call("GET", f"/ob/reports/budget-vs-actuals?budgetId={b['id']}&columns=subdivision&basis=accrual",
+                  auth=auth)
+    pl_cls = call("GET", f"/ob/reports/profit-loss-by-dimension{full_year}&dimension=class", auth=auth)
+    pl_net = next(r for r in pl_cls["rows"] if r["id"] == "NET_INCOME")["values"]
+    cls_net = (m74c_row(by_cls, "NET_INCOME") or {}).get("cells", {})
+    per_class_ok = all(near(cls_net.get(f"s_{o['id']}__actual") or 0, pl_net.get(f"option_{o['id']}") or 0)
+                       for o in (events, retail))
+    check("m74c_bva_actual_equals_pnl: total and per-class Actual = P&L / P&L by Class",
+          bva_net is not None and near(bva_net, pnl_net) and per_class_ok
+          and near(cls_net.get("total__actual") or 0, pnl_net)
+          and near(bva_rent.get("total__budget") or 0, 350) and near(cls_net.get(f"s_{events['id']}__budget") or 0,
+                                                                     -300),
+          f"bva={bva_net} pnl={pnl_net} classes={ {k: v for k, v in cls_net.items() if k.endswith('__actual')} } "
+          f"pl={pl_net}")
+    ov = call("GET", f"/ob/reports/budget-overview?budgetId={b['id']}&columns=months", auth=auth)
+    ov_rent = (m74c_row(ov, f"account_{rent}") or {}).get("cells", {})
+    check("m74c budget overview totals = grid", near(ov_rent.get("total") or 0, 350)
+          and near(ov_rent.get(f"m_{year}_01") or 0, 150), str(ov_rent))
+
+    # m74c_upstream_bva_agrees: the upstream Budget vs Actual has the same budget per account.
+    up = call("GET", f"/reports/budget-vs-actual?budgetId={b['id']}&fromDate={year}-01-01&toDate={year}-12-31"
+                     f"&basis=accrual&displayColumnsBy=month", auth=auth)
+    up_accounts = {a4_get(a, "account_id"): a4_get(a, "total") for a in (a4_get(up, "accounts") or [])}
+    up_rent = up_accounts.get(rent) or {}
+    check("m74c_upstream_bva_agrees: upstream budget and actual for the account = ours",
+          near(float(up_rent.get("budget") or 0), bva_rent.get("total__budget") or 0)
+          and near(abs(float(up_rent.get("actual") or 0)), abs(bva_rent.get("total__actual") or 0)),
+          f"upstream={up_rent} ours={bva_rent}")
+
+    # Copy, edit and delete, then m74c_budget_non_posting.
+    cp = call("POST", f"/ob/budgets/{qb['id']}/copy", {"name": f"M7.4c copy {secrets.token_hex(3)}",
+                                                      "fiscalYear": year + 1}, auth)["budget"]
+    cp_entries = entries(cp["id"])
+    check("m74c copy moves amounts to the new fiscal year", cp_entries.get((cogs_acct, f"{year + 1}-03")) == 333.34
+          and sum(cp_entries.values()) == 1000.0, str(cp_entries))
+    call("DELETE", f"/ob/budgets/{cp['id']}", auth=auth)
+    after = m74c_ledger_state()
+    check("m74c_budget_non_posting: GL line count and trial balance unchanged by budgets", before == after,
+          f"before={before} after={after}")
+
+
+m74c_checks()
+# --- end Ops M7.4c ---
 
 
 # ==== M7c refunds (Team Sales) ====
