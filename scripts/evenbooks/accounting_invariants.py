@@ -6356,7 +6356,8 @@ def p4_checks():
     if rr_cn and rr_rf:
         # p4_refund_receipt_one_statement_line (D2, P4c): the statement shows the refund receipt as one
         # "Refund receipt" line (gross 108 both ways, net 0) and neither half on its own.
-        st_lines = b3_statement(cust, "balance_forward", d).get("lines") or []
+        rr_stmt = b3_statement(cust, "balance_forward", d)
+        st_lines = rr_stmt.get("lines") or []
         rr_lines = [x for x in st_lines if x.get("reference_type") == "RefundReceipt"
                     and str(x.get("reference_id")) == str(a4_get(rr, "id"))]
         halves = [x for x in st_lines if (x.get("reference_type"), str(x.get("reference_id")))
@@ -6365,6 +6366,15 @@ def p4_checks():
               len(rr_lines) == 1 and not halves and rr_lines[0].get("type") == "Refund receipt"
               and near(float(rr_lines[0].get("amount") or 0), 0) and near(float(rr_lines[0].get("charge") or 0), 108)
               and near(float(rr_lines[0].get("credit") or 0), 108), f"{rr_lines} halves={halves}")
+        rr_end = m72_round2(rr_stmt.get("ending_balance"))
+        rr_ag = rr_stmt.get("aging") or {}
+        rr_buckets = sum((m72_round2(rr_ag.get(k)) for k in
+                          ("current", "days1_to30", "days31_to60", "days61_to90", "days91_plus")), Decimal("0"))
+        rr_ledger = m72_round2(b3_customer_balance(cust, d))
+        check("p4_refund_receipt_one_statement_line: ending balance == customer balance summary, "
+              "aging buckets + unapplied credits == ending balance",
+              rr_end == rr_ledger and rr_buckets + m72_round2(rr_ag.get("unapplied_credits")) == rr_end,
+              f"ending={rr_end} ledger={rr_ledger} buckets={rr_buckets} aging={rr_ag}")
         st_h1, r_h1 = a1_call("POST", f"/credit-notes/{rr_cn}/void", {"reason": "P4b half"})
         st_h2, r_h2 = a1_call("POST", f"/credit-notes/refunds/{rr_rf}/void", {"reason": "P4b half"})
         check("p4_refund_receipt_atomic: voiding either half on its own is refused",

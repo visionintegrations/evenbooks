@@ -26,6 +26,7 @@ describe('StatementsService open credits (P4a)', () => {
       (() => ({ query: () => chain([]) })) as any,
       (() => ({ query: () => chain(notes) })) as any,
       null,
+      null,
     );
 
   const note = (attrs: Record<string, any>) =>

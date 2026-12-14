@@ -67,7 +67,7 @@ export class StatementsService {
     private readonly statementModel: TenantModelProxy<typeof ObStatement>,
 
     @Inject(TENANCY_DB_CONNECTION)
-    private readonly tenantKnex?: () => Knex,
+    private readonly tenantKnex: () => Knex,
   ) {}
 
   /**
@@ -76,7 +76,6 @@ export class StatementsService {
    * halves, whose reversals net each to zero and drop out.
    */
   private async refundReceiptOwners(customerId: number) {
-    if (!this.tenantKnex) return new Map();
     const rows = await this.tenantKnex()('ob_refund_receipts as r')
       .leftJoin('credit_notes as c', 'c.id', 'r.credit_note_id')
       .where('r.customer_id', customerId)
