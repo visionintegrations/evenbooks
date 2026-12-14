@@ -1,0 +1,329 @@
+/**
+ * The second step of signing in (M8b, design/m8-security-mfa.md §2.3 and §2.8):
+ * - `/login/verify`: a code from the authenticator app, or a recovery code instead.
+ * - `/login/setup`: the company requires two-step and this person has none yet; set it up to finish signing in.
+ * The pending challenge comes from the password step (`saveChallenge`); without one, or once it has expired, both
+ * pages go back to `/login` with a message.
+ */
+import { useEffect, useReducer, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { Link, useNavigate, useSearch } from '@tanstack/react-router';
+import { Logo } from '@/components/brand/Logo';
+import { Button } from '@/components/ui/button';
+import { Input, Label } from '@/components/ui/input';
+import { Loading } from '@/components/ui/query-state';
+import { useToast } from '@/components/ui/toast';
+import { ApiError, errorMessage } from '@/lib/api/errors';
+import { setSession, type Session } from '@/lib/auth/session';
+import {
+  challengeExpired,
+  clearChallenge,
+  isCompleteCode,
+  loadChallenge,
+  NOTICES,
+  normalizeRecoveryCode,
+  setSigninNotice,
+  setupReducer,
+  type SigninChallenge,
+} from '@/lib/auth/two-step';
+import {
+  completeSignin,
+  confirmSigninSetup,
+  getTwoStepStatus,
+  startSigninSetup,
+  type SecondFactor,
+} from '@/lib/auth/two-step-api';
+import { safeRedirect } from '@/lib/safe-redirect';
+import { AuthenticatorSetup, CodeField, RecoveryCodesPanel } from '@/features/security/two-step-parts';
+
+/** Codes that mean "this sign-in is over, start again". */
+const RESTART_CODES = ['TWO_FACTOR_CHALLENGE_INVALID'];
+
+function AuthCard({ title, intro, children }: { title: string; intro?: ReactNode; children: ReactNode }) {
+  return (
+    <div className="flex min-h-full items-center justify-center bg-bg px-4 py-10">
+      <div className="w-full max-w-[460px]">
+        <div className="mb-6 flex justify-center text-2xl text-primary">
+          <Logo />
+        </div>
+        <div className="rounded-lg border border-border bg-surface p-7 shadow-md">
+          <h1 className="text-xl font-semibold">{title}</h1>
+          {intro ? <div className="mt-1 text-sm text-muted">{intro}</div> : null}
+          <div className="mt-5">{children}</div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** The challenge for this page, or null after sending the user back to /login. */
+function usePendingChallenge(purpose: SigninChallenge['purpose']): SigninChallenge | null {
+  const navigate = useNavigate();
+  const [challenge] = useState(() => loadChallenge());
+  const usable =
+    challenge && challenge.purpose === purpose && !challengeExpired(challenge) ? challenge : null;
+  useEffect(() => {
+    if (usable) return;
+    if (challenge) setSigninNotice(NOTICES.expired);
+    clearChallenge();
+    void navigate({ to: '/login', replace: true });
+  }, [usable, challenge, navigate]);
+  return usable;
+}
+
+function restart(navigate: ReturnType<typeof useNavigate>, notice: string) {
+  clearChallenge();
+  setSigninNotice(notice);
+  void navigate({ to: '/login', replace: true });
+}
+
+export function VerifyPage() {
+  const navigate = useNavigate();
+  const search = useSearch({ strict: false }) as { redirect?: string };
+  const toast = useToast();
+  const challenge = usePendingChallenge('verify');
+  // An empty list means the engine did not say; assume the usual app code + recovery code.
+  const offers = (method: string) =>
+    !challenge || challenge.methods.length === 0 || challenge.methods.includes(method);
+  const canUseApp = offers('totp');
+  const [mode, setMode] = useState<'code' | 'recovery'>(() => (canUseApp ? 'code' : 'recovery'));
+  const [code, setCode] = useState('');
+  const [recovery, setRecovery] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  if (!challenge) return <Loading label="Returning to sign in…" />;
+  const canRecover = offers('recovery_code');
+  const passkeyOnly = !canUseApp && challenge.methods.includes('webauthn');
+
+  const finish = async (factor: SecondFactor) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const session = await completeSignin(challenge, factor);
+      clearChallenge();
+      setSession(session);
+      if ('recoveryCode' in factor) void warnIfFewCodesLeft(toast);
+      void navigate({ to: safeRedirect(search.redirect) });
+    } catch (e) {
+      if (e instanceof ApiError && e.codes.some((c) => RESTART_CODES.includes(c))) {
+        restart(navigate, NOTICES.expired);
+        return;
+      }
+      setError(errorMessage(e));
+      if (mode === 'code') setCode('');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    if (mode === 'code') {
+      if (!isCompleteCode(code)) return setError('Enter the 6 digits your app shows.');
+      void finish({ code });
+    } else {
+      if (!normalizeRecoveryCode(recovery)) return setError('Enter one of your recovery codes.');
+      void finish({ recoveryCode: recovery });
+    }
+  };
+
+  return (
+    <AuthCard
+      title="Two-step verification"
+      intro={
+        mode === 'code' ? (
+          <>Open your authenticator app and enter the 6-digit code it shows for Evenbooks.</>
+        ) : (
+          <>
+            Enter one of the recovery codes you saved when you set up two-step verification. Each code works
+            once.
+          </>
+        )
+      }
+    >
+      <form className="space-y-4" onSubmit={onSubmit} noValidate>
+        {mode === 'code' ? (
+          <CodeField
+            id="signin-code"
+            value={code}
+            onChange={setCode}
+            onComplete={(c) => void finish({ code: c })}
+            busy={busy}
+            autoFocus
+          />
+        ) : (
+          <div>
+            <Label htmlFor="signin-recovery">Recovery code</Label>
+            <Input
+              id="signin-recovery"
+              autoComplete="off"
+              spellCheck={false}
+              autoFocus
+              className="font-mono"
+              placeholder="xxxx-xxxx-xxxx-xxxx"
+              value={recovery}
+              onChange={(e) => setRecovery(e.target.value)}
+            />
+          </div>
+        )}
+        {error ? (
+          <p role="alert" className="rounded-sm bg-danger-soft px-3 py-2 text-sm text-danger">
+            {error}
+          </p>
+        ) : null}
+        <Button type="submit" variant="primary" size="lg" className="w-full" disabled={busy}>
+          {busy ? 'Checking…' : 'Continue'}
+        </Button>
+      </form>
+      {passkeyOnly ? (
+        <p className="mt-4 text-sm text-muted" data-testid="passkey-hint">
+          Signing in with a passkey works in the classic app for now. Here you can use one of your recovery
+          codes.
+        </p>
+      ) : null}
+      <div className="mt-4 flex flex-col items-start gap-2 text-sm">
+        {canRecover && canUseApp ? (
+          <Button
+            variant="link"
+            onClick={() => {
+              setError(null);
+              setMode(mode === 'code' ? 'recovery' : 'code');
+            }}
+          >
+            {mode === 'code' ? 'Use a recovery code instead' : 'Use a code from my app instead'}
+          </Button>
+        ) : null}
+        <Link
+          to="/login"
+          className="text-primary hover:underline"
+          onClick={() => clearChallenge()}
+          search={search.redirect ? { redirect: search.redirect } : {}}
+        >
+          Back to sign in
+        </Link>
+      </div>
+    </AuthCard>
+  );
+}
+
+async function warnIfFewCodesLeft(toast: ReturnType<typeof useToast>) {
+  try {
+    const status = await getTwoStepStatus();
+    if (status.recoveryCodesRemaining < 3) {
+      toast(
+        status.recoveryCodesRemaining === 0
+          ? 'You have no recovery codes left. Make new ones in Sign-in & security.'
+          : `Only ${status.recoveryCodesRemaining} recovery code${status.recoveryCodesRemaining === 1 ? '' : 's'} left. Make new ones in Sign-in & security.`,
+        'info',
+      );
+    }
+  } catch {
+    /* the warning is a nicety; never block sign-in on it */
+  }
+}
+
+export function SetupPage() {
+  const navigate = useNavigate();
+  const search = useSearch({ strict: false }) as { redirect?: string };
+  const challenge = usePendingChallenge('setup');
+  const [state, dispatch] = useReducer(setupReducer, { step: 'starting' });
+  const [session, setPendingSession] = useState<Session | null>(null);
+  const started = useRef(false);
+
+  useEffect(() => {
+    if (!challenge || started.current) return;
+    started.current = true;
+    startSigninSetup(challenge)
+      .then((s) => dispatch({ type: 'started', secret: s.secret, otpauthUrl: s.otpauthUrl }))
+      .catch((e) => {
+        if (e instanceof ApiError && e.codes.some((c) => RESTART_CODES.includes(c))) {
+          restart(navigate, NOTICES.expired);
+          return;
+        }
+        dispatch({ type: 'startFailed', error: errorMessage(e) });
+      });
+  }, [challenge, navigate]);
+
+  useEffect(() => {
+    if (state.step !== 'done' || !session) return;
+    // Signed in only now, after the codes were saved: the session was held back until then.
+    clearChallenge();
+    setSession(session);
+    void navigate({ to: safeRedirect(search.redirect) });
+  }, [state.step, session, navigate, search.redirect]);
+
+  useEffect(() => {
+    if (state.step !== 'codes') return;
+    // Leaving now would lose the codes (they are shown once) and the held-back session.
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [state.step]);
+
+  if (!challenge) return <Loading label="Returning to sign in…" />;
+
+  const confirm = async (code: string) => {
+    try {
+      const result = await confirmSigninSetup(challenge, code);
+      // The challenge is spent once setup is confirmed; don't leave it in sessionStorage while codes are shown.
+      clearChallenge();
+      setPendingSession(result.session);
+      dispatch({ type: 'confirmed', codes: result.recoveryCodes });
+    } catch (e) {
+      if (e instanceof ApiError && e.codes.some((c) => RESTART_CODES.includes(c))) {
+        restart(navigate, NOTICES.expired);
+        return;
+      }
+      dispatch({ type: 'confirmFailed', error: errorMessage(e) });
+    }
+  };
+
+  return (
+    <AuthCard
+      title={state.step === 'codes' ? 'Save your recovery codes' : 'Set up two-step verification'}
+      intro={
+        state.step === 'codes'
+          ? null
+          : 'Your company asks everyone to confirm sign-ins with a code from their phone. Set it up once to continue.'
+      }
+    >
+      {state.step === 'starting' ? <Loading label="Preparing your setup…" /> : null}
+      {state.step === 'failed' ? (
+        <div className="space-y-3">
+          <p role="alert" className="rounded-sm bg-danger-soft px-3 py-2 text-sm text-danger">
+            {state.error}
+          </p>
+          <Link to="/login" className="text-sm text-primary hover:underline" onClick={() => clearChallenge()}>
+            Back to sign in
+          </Link>
+        </div>
+      ) : null}
+      {state.step === 'scan' ? (
+        <AuthenticatorSetup
+          secret={state.secret}
+          otpauthUrl={state.otpauthUrl}
+          error={state.error}
+          onConfirm={confirm}
+          onCancel={() => {
+            clearChallenge();
+            void navigate({ to: '/login' });
+          }}
+        />
+      ) : null}
+      {state.step === 'codes' ? (
+        <RecoveryCodesPanel
+          codes={state.codes}
+          email={challenge.email}
+          saved={state.saved}
+          onSavedChange={(saved) => dispatch({ type: 'toggleSaved', saved })}
+          onDone={() => dispatch({ type: 'finish' })}
+          doneLabel="Continue to Evenbooks"
+        />
+      ) : null}
+      {state.step === 'done' ? <Loading label="Signing you in…" /> : null}
+    </AuthCard>
+  );
+}

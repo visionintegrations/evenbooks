@@ -336,3 +336,22 @@ The orchestrator took the default for each question.
   with the old password that completes in that millisecond window can keep its token (the same race existed before).
 - For support: an admin two-step reset keeps the member's failed-attempt counts, so a member who is already locked
   out stays locked until the lockout window passes.
+
+### M8b follow-ups (web, not in M8b)
+
+- Passkey sign-in and passkey add/remove in the new web app (Q3). M8b lists passkeys read-only and points to the classic
+  app; the sign-in code page offers the authenticator code and recovery codes only.
+- Two-step for accounts that sign in with Google and have no password: the setup confirm needs a Google re-auth proof
+  (`WEBAUTHN_GOOGLE_REAUTH_REQUIRED`); the new web app sends people to the classic app for that case. Google sign-in
+  itself is not in the new web app yet, so the Google callback's challenge redirect has no web page to land on.
+- Adding a second authenticator method while a passkey is already enrolled needs a passkey step-up
+  (`reauth_challenge_token`); not offered in the new web app.
+- The web Playwright spec mocks the member list for the admin reset (adding a member needs the emailed invite token,
+  which the web e2e cannot read). The real reset is covered by `packages/server/test/ob-security.e2e-spec.ts`. An
+  invited member routed to setup is covered by the vitest page tests and the engine e2e, not the web e2e.
+- Security events list: page through newest first only; filters by member and date (`user_id`, `from`, `to`) are in the
+  API but not in the web screen yet.
+- New recovery codes dialog: before the "saved" box is ticked, Escape and the close button do nothing and say nothing;
+  disable the close button or show a short hint. Also assert that the dialog does close once the box is ticked.
+- A challenge that offers only passkeys (`['webauthn']`) still shows the recovery-code field; show the passkey note
+  whenever the app code is not offered and the field only when recovery codes are.

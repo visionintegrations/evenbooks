@@ -1,0 +1,55 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { api } from './client';
+import { getSession, setSession } from '@/lib/auth/session';
+import { NOTICES, takeSigninNotice } from '@/lib/auth/two-step';
+
+// Paths whose generated types demand header params the middleware adds anyway.
+const untypedGet = api.GET as unknown as (url: string) => Promise<unknown>;
+
+const signedIn = () =>
+  setSession({ mode: 'api', token: 'tok', organizationId: 'org', email: 'a@example.com' });
+
+const answer401 = (body: unknown) =>
+  vi.fn(
+    async () =>
+      new Response(JSON.stringify(body), { status: 401, headers: { 'content-type': 'application/json' } }),
+  );
+
+describe('api client sign-out rules (M8b)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    setSession(null);
+    sessionStorage.clear();
+  });
+
+  it('signs out with a reason when the session was revoked', async () => {
+    signedIn();
+    vi.stubGlobal('fetch', answer401({ code: 'SESSION_REVOKED', errors: [{ type: 'SESSION_REVOKED' }] }));
+    await api.GET('/api/auth/two-factor');
+    expect(getSession()).toBeNull();
+    expect(takeSigninNotice()).toBe(NOTICES.revoked);
+  });
+
+  it('signs out and points to setup when the company now requires two-step', async () => {
+    signedIn();
+    vi.stubGlobal('fetch', answer401({ errors: [{ type: 'TWO_FACTOR_SETUP_REQUIRED' }] }));
+    await untypedGet('/api/ob/users/security');
+    expect(getSession()).toBeNull();
+    expect(takeSigninNotice()).toBe(NOTICES.setupRequired);
+  });
+
+  it('keeps the session when an auth route refuses a wrong code', async () => {
+    signedIn();
+    vi.stubGlobal('fetch', answer401({ errors: [{ type: 'TWO_FACTOR_CHALLENGE_INVALID' }] }));
+    await api.POST('/api/auth/signin/2fa', { body: { challengeToken: 'x' } as never });
+    expect(getSession()?.token).toBe('tok');
+  });
+
+  it('still signs out on a plain 401 outside the auth routes', async () => {
+    signedIn();
+    vi.stubGlobal('fetch', answer401({ message: 'Unauthorized' }));
+    await untypedGet('/api/ob/users/security');
+    expect(getSession()).toBeNull();
+    expect(takeSigninNotice()).toBeNull();
+  });
+});

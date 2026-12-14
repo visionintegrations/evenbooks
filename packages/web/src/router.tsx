@@ -36,6 +36,28 @@ const loginRoute = createRoute({
   component: LoginPage,
 });
 
+/** M8b second sign-in step: a code (or recovery code), or the required two-step setup. */
+const redirectSearch = (s: Record<string, unknown>): { redirect?: string } =>
+  typeof s.redirect === 'string' ? { redirect: safeRedirect(s.redirect) } : {};
+const loginVerifyRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/login/verify',
+  validateSearch: redirectSearch,
+  beforeLoad: () => {
+    if (getSession()) throw redirect({ to: '/dashboard' });
+  },
+  component: lazyRouteComponent(() => import('@/features/auth/TwoStepSigninPages'), 'VerifyPage'),
+});
+const loginSetupRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/login/setup',
+  validateSearch: redirectSearch,
+  beforeLoad: () => {
+    if (getSession()) throw redirect({ to: '/dashboard' });
+  },
+  component: lazyRouteComponent(() => import('@/features/auth/TwoStepSigninPages'), 'SetupPage'),
+});
+
 /** Route guard: every app route needs a session. */
 const requireSession = ({ location }: { location: { href: string } }) => {
   if (!getSession()) {
@@ -225,6 +247,12 @@ const allSalesRoute = createRoute({
   getParentRoute: () => appLayout,
   path: '/sales/all',
   component: lazyRouteComponent(() => import('@/features/transactions/AllSalesPage'), 'AllSalesPage'),
+});
+/** M8b: the signed-in person's Sign-in & security page (account menu). */
+const accountSecurityRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/account/security',
+  component: lazyRouteComponent(() => import('@/features/security/SecurityPage'), 'SecurityPage'),
 });
 const settingsRoute = createRoute({
   getParentRoute: () => appLayout,
@@ -677,6 +705,8 @@ const reportScheduleRoutes = [
 
 const routeTree = rootRoute.addChildren([
   loginRoute,
+  loginVerifyRoute,
+  loginSetupRoute,
   publicEstimateRoute,
   testCheckoutRoute,
   publicInvoiceRoute,
@@ -688,6 +718,7 @@ const routeTree = rootRoute.addChildren([
     migrationResourceRoute,
     indexRoute,
     dashboardRoute,
+    accountSecurityRoute,
     customersRoute,
     customerDetailRoute,
     invoicesRoute,

@@ -1,7 +1,11 @@
 import type { Page, APIRequestContext } from '@playwright/test';
+import { createHmac } from 'node:crypto';
 
-/** Signs up a throwaway user, builds a USD company and stores the web app session for the page. */
-export async function newCompany(request: APIRequestContext, page: Page) {
+/**
+ * Signs up a throwaway user, builds a USD company and stores the web app session for the page.
+ * `once: true` seeds the session only on the first page load of the tab, so a spec can sign out and back in.
+ */
+export async function newCompany(request: APIRequestContext, page: Page, opts: { once?: boolean } = {}) {
   const tag = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
   const email = `web-e2e.${tag}@example.com`;
   const password = `Pw-${tag}-x9`;
@@ -46,10 +50,52 @@ export async function newCompany(request: APIRequestContext, page: Page) {
     if (!built) await new Promise((r) => setTimeout(r, 2000));
   }
   if (!built) throw new Error('organization build did not finish in 5 minutes');
-  const session = { mode: 'api', token: s.access_token, organizationId: s.organization_id, email };
+  const session = {
+    mode: 'api',
+    token: s.access_token,
+    organizationId: s.organization_id,
+    userId: s.user_id,
+    email,
+  };
   await page.addInitScript(
-    (value) => localStorage.setItem('evenbooks.session', value),
-    JSON.stringify(session),
+    ([value, once]) => {
+      if (once && sessionStorage.getItem('e2e.seeded')) return;
+      localStorage.setItem('evenbooks.session', value);
+      if (once) sessionStorage.setItem('e2e.seeded', '1');
+    },
+    [JSON.stringify(session), opts.once ? '1' : ''] as const,
   );
-  return { headers };
+  return { headers, email, password };
+}
+
+/**
+ * RFC 6238 TOTP (SHA-1, 6 digits, 30 s) from a base32 secret, with Node `crypto` only (M8b two-step e2e).
+ * The engine refuses a code from a time step it already accepted (replay protection), so `freshTotp` waits for
+ * a step newer than any used before.
+ */
+export function totp(secret: string, step = Math.floor(Date.now() / 30_000)): string {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  let bits = '';
+  for (const ch of secret.replace(/[\s=]/g, '').toUpperCase()) {
+    const v = alphabet.indexOf(ch);
+    if (v < 0) throw new Error(`not base32: ${ch}`);
+    bits += v.toString(2).padStart(5, '0');
+  }
+  const key = Buffer.from(bits.match(/.{8}/g)!.map((b) => parseInt(b, 2)));
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(step));
+  const mac = createHmac('sha1', key).update(counter).digest();
+  const offset = mac[mac.length - 1] & 0xf;
+  const value = (mac.readUInt32BE(offset) & 0x7fffffff) % 1_000_000;
+  return value.toString().padStart(6, '0');
+}
+
+export async function freshTotp(secret: string, used: Set<number>): Promise<string> {
+  let step = Math.floor(Date.now() / 30_000);
+  while (used.has(step) || [...used].some((u) => u > step)) {
+    await new Promise((r) => setTimeout(r, 1000));
+    step = Math.floor(Date.now() / 30_000);
+  }
+  used.add(step);
+  return totp(secret, step);
 }

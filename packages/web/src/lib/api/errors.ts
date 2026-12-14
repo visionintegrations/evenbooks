@@ -67,6 +67,37 @@ const KNOWN: Record<string, { field?: string; message: string }> = {
   TAX_EXEMPT_REASON_REQUIRED: { field: 'taxExemptReason', message: 'Choose a tax-exempt reason.' },
   CUSTOMER_HAS_SUB_CUSTOMERS: { message: 'This customer has sub-customers. Move or delete them first.' },
   TRANSACTIONS_DATE_LOCKED: { message: 'The books are closed for this date.' },
+  // M8b two-step sign-in (design/m8-security-mfa.md §2.7). Our own wording.
+  TWO_FACTOR_CODE_INVALID: { field: 'code', message: 'That code didn’t work. Check your app and try again.' },
+  TWO_FACTOR_VERIFICATION_FAILED: {
+    field: 'code',
+    message: 'The password or code didn’t match. Check them and try again.',
+  },
+  TWO_FACTOR_CHALLENGE_INVALID: { message: 'Your sign-in timed out. Sign in again.' },
+  TWO_FACTOR_TOO_MANY_ATTEMPTS: {
+    message: 'Too many wrong codes. Wait about 15 minutes, then try again.',
+  },
+  TWO_FACTOR_ALREADY_ENABLED: { message: 'Two-step verification is already on for your account.' },
+  TWO_FACTOR_NOT_ENABLED: { message: 'Two-step verification is not on for your account.' },
+  TWO_FACTOR_SETUP_NOT_STARTED: { message: 'The setup expired. Start it again.' },
+  TWO_FACTOR_METHOD_UNAVAILABLE: { message: 'That way of signing in isn’t set up for this account.' },
+  TWO_FACTOR_ENABLE_OWN_FIRST: {
+    message: 'Turn on two-step verification for your own account first, then require it for everyone.',
+  },
+  TWO_FACTOR_REQUIRED_BY_ORGANIZATION: {
+    message: 'A company you belong to requires two-step verification, so it can’t be turned off.',
+  },
+  TWO_FACTOR_RESET_SELF: { message: 'To change your own two-step verification, use Sign-in & security.' },
+  TWO_FACTOR_RESET_NOT_ALLOWED: { message: 'You can’t reset two-step verification for this person.' },
+  TWO_FACTOR_RESET_OTHER_COMPANY: {
+    message:
+      'This person also belongs to a company you don’t manage, so you can’t reset their two-step verification.',
+  },
+  REAUTH_FAILED: { field: 'password', message: 'Your password or code didn’t match.' },
+  TWO_FACTOR_API_KEY_NOT_ALLOWED: { message: 'Two-step settings can’t be changed with an API key.' },
+  WEBAUTHN_GOOGLE_REAUTH_REQUIRED: {
+    message: 'This account signs in with Google. Set up two-step verification in the classic app.',
+  },
   // Expenses, bills, bill payments (design/m3-expenses-bills-coa.md).
   payment_account_not_found: { field: 'paymentAccountId', message: 'That payment account no longer exists.' },
   payment_account_has_invalid_type: {

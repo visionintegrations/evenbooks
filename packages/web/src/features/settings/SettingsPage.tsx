@@ -16,6 +16,7 @@ import { MileageSettingsSections } from '@/features/mileage/MileageSettingsSecti
 import { FiscalYearAndCloseRows } from './AccountingSettingsSection';
 import { BillableSettingsSection } from './BillableSettingsSection';
 import { PaymentsSettingsPanel } from './PaymentsSettingsSection';
+import { SecuritySettingsSections } from './SecuritySettingsSection';
 import { BillApprovalSettingsSection } from '@/features/bill-approvals/BillApprovalSettingsSection';
 import {
   accountingMethodLabel,
@@ -821,6 +822,8 @@ function AdvancedSections({ c, p }: { c: CompanySettings; p: Preferences }) {
         }
         editor={(close) => <OtherPrefsEditor c={c} close={close} />}
       />
+      {/* M8b: require two-step, members' two-step status and reset, sign-in activity (administrators). */}
+      <SecuritySettingsSections />
     </>
   );
 }
