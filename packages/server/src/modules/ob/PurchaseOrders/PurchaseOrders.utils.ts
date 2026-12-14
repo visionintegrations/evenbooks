@@ -783,6 +783,17 @@ export function rematchReceipts(
   return { keep, remove };
 }
 
+/**
+ * Whether a receipt counts as received: expenses always post, bills only once open. A draft bill
+ * (e.g. pending approval) keeps its receipt rows as links but receives nothing until it is opened.
+ */
+export function receiptCounts(
+  r: { documentType: PoDocumentType; documentId: number },
+  openBillIds: Set<number>,
+): boolean {
+  return r.documentType !== 'bill' || openBillIds.has(Number(r.documentId));
+}
+
 /** Sums receipts per line: the only source of a line's received quantity/amount. */
 export function sumReceipts(
   receipts: Array<{

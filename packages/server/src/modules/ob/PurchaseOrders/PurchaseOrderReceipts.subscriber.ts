@@ -183,7 +183,11 @@ export class PurchaseOrderReceiptsSubscriber {
     );
   }
 
-  /** Re-matches the document's earlier receipts, writes the new ones, recomputes the POs. */
+  /**
+   * Re-matches the document's earlier receipts, writes the new ones, recomputes the POs. A draft
+   * bill's rows are written too (they link its lines to the PO), but recompute counts only
+   * posted documents, so a draft receives nothing and cannot close a PO.
+   */
   private async sync(
     dto: any,
     type: PoDocumentType,
@@ -307,6 +311,24 @@ export class PurchaseOrderReceiptsSubscriber {
   @OnEvent(events.bill.onCreated, { suppressErrors: false })
   async onBillCreated({ bill, billDTO, trx }: any) {
     await this.sync(billDTO, 'bill', bill.id, trx, false);
+  }
+
+  /**
+   * A draft bill's receipts count only once it is opened (posted): recompute its POs now.
+   * Covers PATCH /bills/:id/open and the M7.4b approval path (both use OpenBillService).
+   */
+  @OnEvent(events.bill.onOpened, { suppressErrors: false })
+  async onBillOpened({ bill, trx }: any) {
+    if (!trx || !bill?.id) return;
+    await this.tolerant(async () => {
+      const rows = await this.receiptsOf('bill', bill.id, trx);
+      if (rows.length) {
+        await this.purchaseOrders.recompute(
+          rows.map((r) => r.purchaseOrderId),
+          trx,
+        );
+      }
+    });
   }
 
   @OnEvent(events.bill.onEditing, { suppressErrors: false })

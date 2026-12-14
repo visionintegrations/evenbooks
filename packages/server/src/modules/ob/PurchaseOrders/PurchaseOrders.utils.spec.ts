@@ -13,6 +13,7 @@ import {
   linesCarryIds,
   foreignEntryIds,
   duplicateEntryIds,
+  receiptCounts,
   sumReceipts,
   validateLockedReceipts,
   validatePoEdit,
@@ -692,5 +693,18 @@ describe('M7-3c purchase order utils', () => {
     ]);
     expect(sums.get(11)).toEqual({ quantityMilli: 8_000, amountMilli: 40_000 });
     expect(sums.get(12)).toEqual({ quantityMilli: 0, amountMilli: 30_000 });
+  });
+
+  it('counts expenses always and bills only once open (drafts receive nothing)', () => {
+    const open = new Set([7]);
+    expect(
+      receiptCounts({ documentType: 'expense', documentId: 3 }, open),
+    ).toBe(true);
+    expect(receiptCounts({ documentType: 'bill', documentId: 7 }, open)).toBe(
+      true,
+    );
+    expect(receiptCounts({ documentType: 'bill', documentId: 8 }, open)).toBe(
+      false,
+    );
   });
 });
