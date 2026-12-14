@@ -4,6 +4,7 @@ import { Contact } from '@/modules/Contacts/models/Contact';
 import { ObEmployee } from '../Projects/models/ObEmployee.model';
 import { ObTimeActivity } from './models/ObTimeActivity.model';
 import {
+  ProjectTagged,
   resolveTimeInvoiceProject,
   timeInvoiceEntries,
   validateTimeForInvoice,
@@ -62,9 +63,18 @@ export class TimeBillingService {
     appended: any[];
     pending: PendingTimeLink | null;
     projectId: number | null;
+    /** The pulled entries' own projects, for the invoice-wide project check (M7-3b). */
+    projectRows: ProjectTagged[];
   }> {
     const header = headerProjectId ? Number(headerProjectId) : null;
-    if (!ids.length) return { appended: [], pending: null, projectId: header };
+    if (!ids.length) {
+      return {
+        appended: [],
+        pending: null,
+        projectId: header,
+        projectRows: [],
+      };
+    }
     const rows = await this.timeModel().query().whereIn('id', ids);
     validateTimeForInvoice(rows as any, ids, customerId, invoiceId);
     const projectId = resolveTimeInvoiceProject(rows as any, header);
@@ -86,6 +96,7 @@ export class TimeBillingService {
     return {
       appended,
       projectId,
+      projectRows: ordered.map((r) => ({ id: r.id, projectId: r.projectId })),
       pending: {
         ids,
         versions: new Map(ordered.map((r) => [r.id, versionOf(r.updatedAt)])),

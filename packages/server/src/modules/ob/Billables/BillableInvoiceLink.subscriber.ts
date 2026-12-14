@@ -16,6 +16,14 @@ import {
   OB_DOCUMENT_VOIDED_EVENT,
   ObDocumentVoidedPayload,
 } from '@/modules/ob/Void/Void.events';
+import { ObTimeActivity } from '@/modules/ob/Time/models/ObTimeActivity.model';
+import { pendingTimeLinks } from '@/modules/ob/Time/Time.context';
+import {
+  TimeError,
+  resolveTimeInvoiceProject,
+  timeError,
+  timeProjectConflicts,
+} from '@/modules/ob/Time/time.utils';
 import { BillableChargesService } from './BillableCharges.service';
 import { pendingBillableLinks, versionOf } from './BillableInvoices.service';
 import {
@@ -37,7 +45,38 @@ export class BillableInvoiceLinkSubscriber {
     private readonly charges: BillableChargesService,
     @Inject(Customer.name)
     private readonly customerModel: TenantModelProxy<typeof Customer>,
+    @Inject(ObTimeActivity.name)
+    private readonly timeModel: TenantModelProxy<typeof ObTimeActivity>,
   ) {}
+
+  /**
+   * One invoice project for the pulled time and charges together, re-checked under the
+   * row locks (same rule and errors as TimeInvoiceLinkSubscriber, AR3a).
+   */
+  private async checkProject(
+    dto: any,
+    charges: { id: number; projectId?: number | null }[],
+    trx: Knex.Transaction,
+  ) {
+    const timePending = pendingTimeLinks.get(dto);
+    const time = timePending?.ids.length
+      ? await this.timeModel()
+          .query(trx)
+          .whereIn('id', timePending.ids)
+          .orderBy('id')
+          .forUpdate()
+      : [];
+    const project = resolveTimeInvoiceProject(
+      [
+        ...time.map((t) => ({ id: t.id, projectId: t.projectId })),
+        ...charges.map((c) => ({ id: c.id, projectId: c.projectId ?? null })),
+      ],
+      dto.projectId,
+    );
+    if (project !== null && Number(dto.projectId) !== project) {
+      throw timeError(TimeError.TIME_PROJECT_MISMATCH);
+    }
+  }
 
   /** Locks the pulled charges (sorted by id) and re-checks them. */
   private async validatePending(dto: any, trx: Knex.Transaction) {
@@ -86,6 +125,7 @@ export class BillableInvoiceLinkSubscriber {
         });
       }
     }
+    await this.checkProject(dto, rows, trx);
   }
 
   private async linkPending(
@@ -206,6 +246,16 @@ export class BillableInvoiceLinkSubscriber {
         costAccountId: accountAt(c.invoiceLineIndex),
         markupAccountId: accountAt(c.invoiceMarkupLineIndex),
       }));
+      // AR3a: charges kept on the invoice must still match the invoice project (as time does).
+      const conflicts = timeProjectConflicts(
+        linked
+          .filter((c) => keep.some((k) => k.id === c.id))
+          .map((c) => ({ id: c.id, projectId: c.projectId ?? null })),
+        saleInvoiceDTO.projectId,
+      );
+      if (conflicts.length) {
+        throw timeError(TimeError.TIME_PROJECT_MISMATCH, { id: conflicts[0] });
+      }
       await this.charges.releaseCharges(
         linked.filter((c) => release.includes(c.id)),
         trx,

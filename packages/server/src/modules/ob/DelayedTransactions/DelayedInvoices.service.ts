@@ -14,6 +14,7 @@ import {
 import { pendingDelayedLinks, versionOf } from './DelayedTransactions.context';
 import { TimeBillingService } from '../Time/TimeBilling.service';
 import { pendingTimeLinks } from '../Time/Time.context';
+import { resolveTimeInvoiceProject } from '../Time/time.utils';
 import { BillableInvoicesService } from '@/modules/ob/Billables/BillableInvoices.service';
 
 /**
@@ -49,12 +50,8 @@ export class DelayedInvoicesService {
     timeIds: number[];
     billableChargeIds: number[];
   }> {
-    const {
-      delayedTransactionIds,
-      timeActivityIds,
-      billableCharges,
-      ...rest
-    } = body || {};
+    const { delayedTransactionIds, timeActivityIds, billableCharges, ...rest } =
+      body || {};
     const ids: number[] = Array.isArray(delayedTransactionIds)
       ? delayedTransactionIds.map((x: unknown) => Number(x))
       : [];
@@ -80,9 +77,14 @@ export class DelayedInvoicesService {
       Number(rest.customerId),
       lastIndex(entries),
     );
-    // AR3a: billed time posts its income under its project.
-    if (time.projectId !== null) rest.projectId = time.projectId;
     entries = [...entries, ...billable.entries];
+    // AR3a / M7-3b: one project for the time and the charges together; billed income
+    // posts under it. Time and charges from different projects are refused.
+    const projectId = resolveTimeInvoiceProject(
+      [...time.projectRows, ...billable.projectRows],
+      rest.projectId ?? null,
+    );
+    if (projectId !== null) rest.projectId = projectId;
     const versions = new Map<number, number>();
     let appendedCount = 0;
     if (ids.length) {

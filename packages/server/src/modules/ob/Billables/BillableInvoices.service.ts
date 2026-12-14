@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
 import { Customer } from '@/modules/Customers/models/Customer';
+import { ProjectTagged } from '@/modules/ob/Time/time.utils';
 import { BillableChargesService } from './BillableCharges.service';
 import { BillableSettingsService } from './BillableSettings.service';
 import {
@@ -56,8 +57,19 @@ export class BillableInvoicesService {
     raw: unknown,
     customerId: number,
     startIndex: number,
-  ): Promise<{ entries: any[]; ids: number[]; attach: (dto: object) => void }> {
-    const none = { entries: [], ids: [], attach: () => undefined };
+  ): Promise<{
+    entries: any[];
+    ids: number[];
+    /** The picked charges' projects, for the invoice-wide project check with time. */
+    projectRows: ProjectTagged[];
+    attach: (dto: object) => void;
+  }> {
+    const none = {
+      entries: [],
+      ids: [],
+      projectRows: [],
+      attach: () => undefined,
+    };
     if (raw == null) return none;
     if (!Array.isArray(raw)) {
       throw billableError(BillableError.BILLABLE_CHARGE_NOT_FOUND);
@@ -143,6 +155,10 @@ export class BillableInvoicesService {
     return {
       entries,
       ids,
+      projectRows: picked.map((p) => ({
+        id: p.c.id,
+        projectId: p.c.projectId ?? null,
+      })),
       attach: (dto: object) => pendingBillableLinks.set(dto, pending),
     };
   }

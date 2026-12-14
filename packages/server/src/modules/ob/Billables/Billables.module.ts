@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { TenancyModule } from '@/modules/Tenancy/Tenancy.module';
 import { RegisterTenancyModel } from '@/modules/Tenancy/TenancyModels/Tenancy.module';
+import { ObProjectsModule } from '@/modules/ob/Projects/Projects.module';
 import { ObBillableCharge } from './models/ObBillableCharge.model';
 import { BillableChargesService } from './BillableCharges.service';
 import { BillableSettingsService } from './BillableSettings.service';
@@ -21,7 +22,8 @@ const models = [RegisterTenancyModel(ObBillableCharge)];
  * BillableInvoicesService.
  */
 @Module({
-  imports: [TenancyModule, ...models],
+  // ObProjectsModule provides the time activity model for the shared invoice project check.
+  imports: [TenancyModule, ObProjectsModule, ...models],
   controllers: [ObBillableChargesController, ObBillableSettingsController],
   providers: [
     BillableChargesService,
