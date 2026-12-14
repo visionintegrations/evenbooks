@@ -6,7 +6,7 @@ import type { Account } from '@/data/types';
 import type { TransferInput, TransferKind } from '@/data/money/types';
 import { parseMoney } from '@/lib/money';
 
-/** Accounts money can move between (QuickBooks "Bank" and "Credit Card" types). */
+/** Account types money can move between: bank, cash and credit card. */
 export const TRANSFER_ACCOUNT_TYPES = ['bank', 'cash', 'credit-card'];
 /** Pay down credit card: paid from a bank or cash account, into a credit card. */
 export const PAY_FROM_TYPES = ['bank', 'cash'];
