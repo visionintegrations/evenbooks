@@ -9,5 +9,20 @@ unstaged=$(git -c core.quotepath=false diff --name-only)
 files=$(printf '%s\n' "$staged" | grep -E '\.(ts|tsx|js|jsx|mjs|cjs|css|scss|json|md|yml|yaml)$' | grep -v '^pnpm-lock\.yaml$' | grep -vxF -e "$unstaged" -e '' || true)
 [ -z "$unstaged" ] && files=$(printf '%s\n' "$staged" | grep -E '\.(ts|tsx|js|jsx|mjs|cjs|css|scss|json|md|yml|yaml)$' | grep -v '^pnpm-lock\.yaml$' || true)
 [ -z "$files" ] && exit 0
-printf '%s\n' "$files" | tr '\n' '\0' | xargs -0 node_modules/.bin/prettier --write --ignore-unknown --log-level warn || exit 1
+# Format each file with the Prettier its CI check uses: CI's `lerna run format:check` runs each package's own
+# Prettier (packages/web is 3.10.x, server/webapp 3.3.x). The hoisted root binary is undeclared and its version
+# depends on install order, so it is only the fallback for files outside a package with its own Prettier.
+fmt() { # $1 = prettier binary; stdin = newline-separated paths
+  list=$(grep -v '^$' || true)
+  [ -z "$list" ] && return 0
+  printf '%s\n' "$list" | tr '\n' '\0' | xargs -0 "$1" --write --ignore-unknown --log-level warn
+}
+rest=$files
+for pkg in packages/*/; do
+  bin="${pkg}node_modules/.bin/prettier"
+  [ -x "$bin" ] || continue
+  printf '%s\n' "$rest" | grep "^$pkg" | fmt "$bin" || exit 1
+  rest=$(printf '%s\n' "$rest" | grep -v "^$pkg" || true)
+done
+printf '%s\n' "$rest" | fmt node_modules/.bin/prettier || exit 1
 printf '%s\n' "$files" | tr '\n' '\0' | xargs -0 git add --
