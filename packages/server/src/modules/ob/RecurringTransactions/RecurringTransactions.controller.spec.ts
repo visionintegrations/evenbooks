@@ -11,6 +11,7 @@ const rows = [
   { id: 1, txnType: 'bill' },
   { id: 2, txnType: 'invoice' },
   { id: 3, txnType: 'journal_entry' },
+  { id: 4, txnType: 'bill', status: 'completed' },
 ];
 
 function setup() {
@@ -41,8 +42,12 @@ describe('B4 recurring controller: read authorization', () => {
   it('lists and reminds only the types the caller can View', async () => {
     const { controller } = setup();
     const req = { ability: ability('View:Bill', 'View:ManualJournal') } as any;
-    expect((await controller.list({}, req)).map((r) => r.id)).toEqual([1, 3]);
-    expect((await controller.reminders(req)).map((r) => r.id)).toEqual([1, 3]);
+    expect((await controller.list({}, req)).map((r) => r.id)).toEqual([
+      1, 3, 4,
+    ]);
+    expect((await controller.reminders(req)).map((r) => r.id)).toEqual([
+      1, 3, 4,
+    ]);
     expect(await controller.list({}, { ability: ability() } as any)).toEqual(
       [],
     );
@@ -76,29 +81,50 @@ describe('B4 recurring controller: write authorization matches the action', () =
     expect(p).rejects.toBeInstanceOf(ForbiddenException);
   const billDto = { txnType: 'bill' } as any;
 
-  it('edit needs Edit on the type, not Create', async () => {
+  it('edit needs Edit and Create on the type: Edit alone is refused', async () => {
     const { controller, templates } = setup();
-    await forbidden(
-      controller.edit(1, billDto, { ability: ability('Create:Bill') } as any),
-    );
+    for (const allowed of [['Edit:Bill'], ['Create:Bill']]) {
+      await forbidden(
+        controller.edit(1, billDto, { ability: ability(...allowed) } as any),
+      );
+    }
     expect(templates.edit).not.toHaveBeenCalled();
     await expect(
-      controller.edit(1, billDto, { ability: ability('Edit:Bill') } as any),
+      controller.edit(1, billDto, {
+        ability: ability('Edit:Bill', 'Create:Bill'),
+      } as any),
     ).resolves.toEqual({ id: 1 });
   });
 
-  it('edit that changes the type also needs Create on the new type', async () => {
+  it('edit of a completed template with only Edit is refused', async () => {
+    const { controller, templates } = setup();
+    await forbidden(
+      controller.edit(4, billDto, { ability: ability('Edit:Bill') } as any),
+    );
+    expect(templates.edit).not.toHaveBeenCalled();
+  });
+
+  it('edit that changes the type needs Edit and Create on both types', async () => {
     const { controller, templates } = setup();
     const dto = { txnType: 'invoice' } as any;
-    await forbidden(
-      controller.edit(1, dto, {
-        ability: ability('Edit:Bill', 'Edit:SaleInvoice'),
-      } as any),
-    );
+    for (const allowed of [
+      ['Edit:Bill', 'Create:Bill', 'Edit:SaleInvoice'],
+      ['Edit:Bill', 'Create:Bill', 'Create:SaleInvoice'],
+      ['Edit:Bill', 'Edit:SaleInvoice', 'Create:SaleInvoice'],
+    ]) {
+      await forbidden(
+        controller.edit(1, dto, { ability: ability(...allowed) } as any),
+      );
+    }
     expect(templates.edit).not.toHaveBeenCalled();
     await expect(
       controller.edit(1, dto, {
-        ability: ability('Edit:Bill', 'Create:SaleInvoice'),
+        ability: ability(
+          'Edit:Bill',
+          'Create:Bill',
+          'Edit:SaleInvoice',
+          'Create:SaleInvoice',
+        ),
       } as any),
     ).resolves.toEqual({ id: 1 });
   });

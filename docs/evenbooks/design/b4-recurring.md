@@ -92,9 +92,9 @@ posting, numbering, events, locking/closing-date checks and audit log as a hand-
     pauses after 5 consecutive failures, the same rule as recurring invoices.
   - A success resets both.
 - **Permissions.** Each action needs the matching engine ability on the type's subject (SaleInvoice, Bill,
-  ManualJournal, Cashflow, …): reading needs `View`; creating, Use and Run now need `Create`; editing and pausing
-  need `Edit`; deleting needs `Delete`. An edit that changes the type also needs `Create` on the new type. Resuming
-  needs `Edit` and `Create`, because the user who resumes takes the template over (`created_by` becomes them).
+  ManualJournal, Cashflow, …): reading needs `View`; creating, Use and Run now need `Create`; pausing needs `Edit`;
+  deleting needs `Delete`. Editing and resuming need `Edit` and `Create` (on both types when an edit changes the
+  type), because the user who edits or resumes takes the template over (`created_by` becomes them).
 - **Scheduler and creator.** The scheduler runs as the organization owner. A tenant with no active owner is skipped
   with a warning; it never falls back to another user. Before it generates, it rebuilds the template creator's
   ability from their tenant user and role. If the creator was removed, inactivated, never accepted the invite, or no

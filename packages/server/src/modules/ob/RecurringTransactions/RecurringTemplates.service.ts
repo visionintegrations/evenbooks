@@ -141,7 +141,11 @@ export class RecurringTemplatesService {
     const scheduleChanged =
       JSON.stringify(scheduleKey(scheduleOf(old))) !==
       JSON.stringify(scheduleKey(fields.schedule));
-    const patch: Record<string, unknown> = { ...fields.row };
+    // The editor takes the template over: generation is gated on their permission from now on.
+    const patch: Record<string, unknown> = {
+      ...fields.row,
+      createdBy: this.cls.get<number>('userId') ?? old.createdBy ?? null,
+    };
 
     if (scheduleChanged || old.status === 'completed') {
       const state = initialState(

@@ -60,3 +60,36 @@ describe('B4 RecurringTemplatesService.resume', () => {
     expect(row.createdBy).toBe(7);
   });
 });
+
+describe('B4 RecurringTemplatesService.edit', () => {
+  const dto = {
+    name: 'Rent',
+    txnType: 'bill',
+    scheduleType: 'scheduled',
+    frequency: 'month',
+    repeatInterval: 1,
+    startDate: '2026-11-01',
+    payload: {
+      vendorId: 3,
+      billDate: '2026-11-01',
+      dueDate: '2026-11-30',
+      entries: [{ index: 1, itemId: 1, quantity: 1, rate: 1500 }],
+    },
+  } as any;
+
+  it('hands a completed template over to the user who edits it', async () => {
+    const { service, row, patch } = setup(42);
+    Object.assign(row, { status: 'completed', nextDate: null });
+    await service.edit(1, dto);
+    expect(patch).toHaveBeenCalledWith(
+      expect.objectContaining({ createdBy: 42 }),
+    );
+    expect(row.createdBy).toBe(42);
+  });
+
+  it('keeps the creator when no user is in context', async () => {
+    const { service, row } = setup(undefined);
+    await service.edit(1, dto);
+    expect(row.createdBy).toBe(7);
+  });
+});

@@ -139,9 +139,14 @@ export class ObRecurringTransactionsController {
     @Body() dto: RecurringTemplateDto,
     @Req() req: AbilityReq,
   ) {
-    // Editing needs Edit on the type; retargeting the template to another type also needs Create on it.
+    // The editor takes the template over (and an edit can reactivate a completed one), so editing
+    // needs Edit and Create on the type, and on the new type when the edit changes it.
     const t = await this.assertCanFor(req, id, 'Edit');
-    if (dto.txnType !== t.txnType) this.assertCanCreate(req, dto.txnType);
+    this.assertCanCreate(req, t.txnType);
+    if (dto.txnType !== t.txnType) {
+      this.assertCan(req, 'Edit', dto.txnType);
+      this.assertCanCreate(req, dto.txnType);
+    }
     return this.templates.edit(id, dto);
   }
 
