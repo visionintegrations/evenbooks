@@ -151,5 +151,6 @@ export const TransactionTypes = {
   CustomerDepositRefund: 'transaction_type.customer_deposit_refund',
   ObPaymentFee: 'transaction_type.ob_payment_fee',
   ObPaymentRefund: 'transaction_type.ob_payment_refund',
+  CreditCardCredit: 'transaction_type.credit_card_credit',
   CashflowTransaction: CashflowTransactionTypes,
 };

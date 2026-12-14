@@ -14,6 +14,7 @@ import { ObDimensionsModule } from '@/modules/ob/Dimensions/Dimensions.module';
 import { TransactionsLockingGuard } from '@/modules/TransactionsLocking/guards/TransactionsLockingGuard';
 import { TransactionsLockingRepository } from '@/modules/TransactionsLocking/TransactionsLockingRepository';
 import { ObBankDeposit } from '@/modules/ob/BankDeposits/models/ObBankDeposit.model';
+import { ObCreditCardCredit } from '@/modules/ob/CreditCardCredits/models/ObCreditCardCredit.model';
 import { ObBankFeedImport } from './models/ObBankFeedImport.model';
 import { ObBankFeedLine } from './models/ObBankFeedLine.model';
 import { ObBankFeedPosting } from './models/ObBankFeedPosting.model';
@@ -26,6 +27,7 @@ import { BankFeedQueryService } from './BankFeedQuery.service';
 import { BankFeedRulesApplier } from './BankFeedRulesApplier.service';
 import { BankRuleSettingsService } from './BankRuleSettings.service';
 import { BankDepositMatchType } from './BankDepositMatchType.service';
+import { CreditCardCreditMatchType } from './CreditCardCreditMatchType.service';
 import { ReconcileExtrasService } from './ReconcileExtras.service';
 import { BankFeedUncategorizeSubscriber } from './BankFeedUncategorize.subscriber';
 import { ReconcileAuditSubscriber } from './ReconcileAudit.subscriber';
@@ -45,6 +47,7 @@ const models = [
   RegisterTenancyModel(ObBankFeedPostingLine),
   RegisterTenancyModel(ObBankRuleSettings),
   RegisterTenancyModel(ObBankDeposit),
+  RegisterTenancyModel(ObCreditCardCredit),
 ];
 
 /**
@@ -79,6 +82,7 @@ const models = [
     BankFeedRulesApplier,
     BankRuleSettingsService,
     BankDepositMatchType,
+    CreditCardCreditMatchType,
     ReconcileExtrasService,
     BankFeedUncategorizeSubscriber,
     ReconcileAuditSubscriber,

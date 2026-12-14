@@ -115,6 +115,10 @@ describe('transactionHref', () => {
     expect(transactionHref({ referenceType: 'SaleInvoice', referenceId: '5' })).toBe('/invoices/5');
     expect(transactionHref({ referenceType: 'Bill', referenceId: '6' })).toBe('/bills/6');
     expect(transactionHref({ referenceType: 'ManualJournal', referenceId: '1' })).toBeNull();
+    expect(transactionHref({ referenceType: 'BankDeposit', referenceId: '7' })).toBe('/bank-deposits/7');
+    expect(transactionHref({ referenceType: 'CreditCardCredit', referenceId: '8' })).toBe(
+      '/credit-card-credits/8',
+    );
   });
 });
 

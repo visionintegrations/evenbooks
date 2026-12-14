@@ -109,6 +109,7 @@ export const TRANSACTION_TYPE_LABELS: Record<string, string> = {
   Journal: 'Journal Entry',
   InventoryAdjustment: 'Inventory Qty Adjust',
   BankDeposit: 'Deposit',
+  CreditCardCredit: 'Credit Card Credit',
   InvoiceWriteOff: 'Bad Debt Write-off',
   CustomerOpeningBalance: 'Customer Opening Balance',
   VendorOpeningBalance: 'Vendor Opening Balance',

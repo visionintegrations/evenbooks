@@ -6310,6 +6310,134 @@ def p4_checks():
 p4_checks()
 # --- end P4 ---
 
+
+# --- M8 P2 --- Money movement: credit card credits, guarded transfers and pay-down -------------------------------
+# docs/evenbooks/design/m8-p2-money-movement.md, section 4. Adds documents only, so earlier totals are untouched.
+def p2_tb_ok():
+    debit, credit = m73b_tb()
+    return near(debit, credit)
+
+
+def p2_checks():
+    tag = secrets.token_hex(3)
+    checking = bank["id"]
+    savings = a3_id(call("POST", "/accounts", {"name": f"P2 Savings {tag}", "accountType": "bank"}, auth))
+    card = a3_id(call("POST", "/accounts", {"name": f"P2 Card {tag}", "accountType": "credit-card"}, auth))
+    supplies = a3_id(call("POST", "/accounts", {"name": f"P2 Supplies {tag}", "accountType": "expense"}, auth))
+    travel = a3_id(call("POST", "/accounts", {"name": f"P2 Travel {tag}", "accountType": "expense"}, auth))
+
+    # p2_transfer_balances: 500 checking -> savings via ob/transfers; void restores; DELETE refused.
+    chk0, sav0 = a5_balance(checking), a5_balance(savings)
+    tr = call("POST", "/ob/transfers", {"date": d, "fromAccountId": checking, "toAccountId": savings,
+                                        "amount": 500, "memo": "P2 transfer"}, auth)
+    tr_id = a3_id(tr)
+    legs = m7d_legs("CashflowTransaction", tr_id)
+    check("p2_transfer_balances: Cr checking 500 / Dr savings 500, balanced, TB ties",
+          m7d_balanced(legs) and near(sum(l[1] for l in legs), 500)
+          and (savings, 500.0, 0.0) in legs and (checking, 0.0, 500.0) in legs
+          and near(a5_balance(checking), chk0 - 500) and near(a5_balance(savings), sav0 + 500) and p2_tb_ok(),
+          f"legs={legs} chk={a5_balance(checking) - chk0} sav={a5_balance(savings) - sav0}")
+    a4_expect_error("p2_transfer_delete_refused: posted transfer cannot be hard-deleted",
+                    "POSTED_DOCUMENT_CANNOT_BE_DELETED", "DELETE", f"/banking/transactions/{tr_id}")
+    call("POST", f"/banking/transactions/{tr_id}/void", {"reason": "p2 invariants"}, auth)
+    st, kept = a6_call("GET", f"/banking/transactions/{tr_id}")
+    legs = m7d_legs("CashflowTransaction", tr_id)
+    check("p2_transfer_void_restores: both balances back, record kept, original + reversal net to zero",
+          near(a5_balance(checking), chk0) and near(a5_balance(savings), sav0) and st == 200
+          and m7d_balanced(legs) and len(legs) >= 4 and p2_tb_ok(),
+          f"chk={a5_balance(checking) - chk0} sav={a5_balance(savings) - sav0} get={st} legs={len(legs)}")
+
+    # p2_transfer_guard: from = to, bad amounts, non-money accounts, wrong pay-down, all refused, nothing posted.
+    tb0 = m73b_tb()
+    base = {"date": d, "fromAccountId": checking, "toAccountId": savings, "amount": 10}
+    refused = []
+    for body, code in (({**base, "toAccountId": checking}, "TRANSFER_SAME_ACCOUNT"),
+                       ({**base, "amount": 0}, "TRANSFER_AMOUNT_INVALID"),
+                       ({**base, "amount": -1}, "TRANSFER_AMOUNT_INVALID"),
+                       ({**base, "amount": 10.005}, None),
+                       ({**base, "fromAccountId": supplies}, "TRANSFER_FROM_ACCOUNT_INVALID"),
+                       ({**base, "toAccountId": supplies}, "TRANSFER_TO_ACCOUNT_INVALID"),
+                       ({**base, "kind": "pay_down_credit_card"}, "TRANSFER_TO_ACCOUNT_INVALID"),
+                       ({**base, "kind": "pay_down_credit_card", "fromAccountId": card, "toAccountId": card},
+                        "TRANSFER_FROM_ACCOUNT_INVALID")):
+        st, res = a6_call("POST", "/ob/transfers", body)
+        refused.append(st == 400 and (code is None or m7e_err(res) == code))
+    check("p2_transfer_guard: from=to, non-positive/sub-cent amounts, non-money accounts, wrong pay-down -> 400",
+          all(refused) and m73b_tb() == tb0, f"{refused} tb={m73b_tb()} was {tb0}")
+
+    # p2_pay_down_balances: 300 checking -> card; both fall by 300.
+    chk0, card0 = a5_balance(checking), a5_balance(card)
+    pd = call("POST", "/ob/transfers", {"kind": "pay_down_credit_card", "date": d, "fromAccountId": checking,
+                                        "toAccountId": card, "amount": 300}, auth)
+    pd_id = a3_id(pd)
+    legs = m7d_legs("CashflowTransaction", pd_id)
+    check("p2_pay_down_balances: card liability -300, checking -300, balanced",
+          m7d_balanced(legs) and near(a5_balance(checking), chk0 - 300) and near(a5_balance(card), card0 - 300)
+          and p2_tb_ok(), f"chk={a5_balance(checking) - chk0} card={a5_balance(card) - card0}")
+    call("POST", f"/banking/transactions/{pd_id}/void", {"reason": "p2 invariants"}, auth)
+    check("p2_pay_down_void_restores", near(a5_balance(checking), chk0) and near(a5_balance(card), card0))
+
+    # p2_card_credit_balances: 80 (50 + 30) on the card, vendor payee on every row.
+    card0, sup0, trv0 = a5_balance(card), a5_balance(supplies), a5_balance(travel)
+    cc = a5_unwrap(call("POST", "/ob/credit-card-credits", {
+        "cardAccountId": card, "payeeId": vend_id, "creditDate": d, "referenceNo": f"P2-CC-{tag}",
+        "lines": [{"accountId": supplies, "amount": 50, "description": "Returned tent"},
+                  {"accountId": travel, "amount": 30}]}, auth))
+    cc_id = a4_get(cc, "id")
+    rows = call("GET", f"/reports/transactions-by-reference?referenceType=CreditCardCredit&referenceId={cc_id}",
+                auth=auth).get("transactions", [])
+    legs = [(r.get("account_id"), m7_amt(r.get("debit")), m7_amt(r.get("credit"))) for r in rows]
+    payees = {r.get("contact_id") for r in rows}
+    check("p2_card_credit_balances: Dr card 80 / Cr 50 + 30, payee on every row, balances move, TB ties",
+          near(float(a4_get(cc, "total")), 80) and m7d_balanced(legs) and len(legs) == 3
+          and (card, 80.0, 0.0) in legs and (supplies, 0.0, 50.0) in legs and (travel, 0.0, 30.0) in legs
+          and payees == {vend_id} and near(a5_balance(card), card0 - 80) and near(a5_balance(supplies), sup0 - 50)
+          and near(a5_balance(travel), trv0 - 30) and p2_tb_ok(),
+          f"total={a4_get(cc, 'total')} legs={legs} payees={payees}")
+
+    # p2_card_credit_void_nets_zero: void reverses the stored rows; DELETE hides it, ledger keeps both.
+    v = a5_unwrap(call("POST", f"/ob/credit-card-credits/{cc_id}/void", {"reason": "p2 invariants"}, auth))
+    legs = m7d_legs("CreditCardCredit", cc_id)
+    check("p2_card_credit_void_nets_zero: voided, 6 rows netting to zero per account, balances restored",
+          a4_get(v, "status") == "voided" and len(legs) == 6 and m7d_balanced(legs)
+          and all(near(sum(l[1] - l[2] for l in legs if l[0] == a), 0) for a in (card, supplies, travel))
+          and near(a5_balance(card), card0) and near(a5_balance(supplies), sup0) and near(a5_balance(travel), trv0),
+          f"status={a4_get(v, 'status')} legs={legs}")
+    a4_expect_error("p2_card_credit_void_twice_refused", "CARD_CREDIT_ALREADY_VOIDED", "POST",
+                    f"/ob/credit-card-credits/{cc_id}/void", {})
+    call("DELETE", f"/ob/credit-card-credits/{cc_id}", auth=auth)
+    st, _ = a6_call("GET", f"/ob/credit-card-credits/{cc_id}")
+    listed = call("GET", "/ob/credit-card-credits?page=1&page_size=200", auth=auth)["credits"]
+    check("p2_card_credit_delete_hides_keeps_ledger: 404, not listed, original + reversal kept",
+          st == 404 and all(a4_get(x, "id") != cc_id for x in listed)
+          and len(m7d_legs("CreditCardCredit", cc_id)) == 6, f"get={st}")
+
+    # p2_card_credit_errors: total 0, non-card account, card as a line -> 400 and nothing posted.
+    tb0 = m73b_tb()
+    ok = []
+    for body, code in (
+            ({"cardAccountId": card, "creditDate": d, "lines": [{"accountId": supplies, "amount": 10},
+                                                                {"accountId": travel, "amount": -10}]},
+             "CARD_CREDIT_TOTAL_NOT_POSITIVE"),
+            ({"cardAccountId": checking, "creditDate": d, "lines": [{"accountId": supplies, "amount": 10}]},
+             "CARD_CREDIT_ACCOUNT_INVALID"),
+            ({"cardAccountId": card, "creditDate": d, "lines": [{"accountId": card, "amount": 10}]},
+             "CARD_CREDIT_LINE_ACCOUNT_INVALID"),
+            ({"cardAccountId": card, "creditDate": d, "payeeId": cust_id,
+              "lines": [{"accountId": supplies, "amount": 10}]}, "CARD_CREDIT_PAYEE_INVALID")):
+        st, res = a6_call("POST", "/ob/credit-card-credits", body)
+        ok.append(st == 400 and m7e_err(res) == code)
+    check("p2_card_credit_errors: zero total, non-card account, card as line, customer payee -> 400, nothing posted",
+          all(ok) and m73b_tb() == tb0, str(ok))
+
+    bs = call("GET", "/reports/balance-sheet" + q, auth=auth)["data"]
+    check("p2 trial balance and balance sheet balance at end",
+          p2_tb_ok() and near(row_total(bs, "ASSETS"), row_total(bs, "LIABILITY_EQUITY")))
+
+
+p2_checks()
+# --- end M8 P2 ---
+
 if os.environ.get("EVENBOOKS_SHOW_CREDENTIALS"):
     print("\ncredentials for UI login:", email, pw)
 passed = sum(ok for _, ok, _ in results)

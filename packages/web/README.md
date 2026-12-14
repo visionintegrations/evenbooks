@@ -33,6 +33,10 @@ Getting in (M8 P1: `/signup`, `/forgot-password`, the mailed `/auth/reset_passwo
 engine; an account gate (`lib/auth/account-gate.ts`) sends a signed-in user with an unconfirmed email or an
 unbuilt company to the right step before any tenant call can sign them out
 ([design note](../../docs/evenbooks/design/m8-p1-get-in.md)). Links to these pages from the sign-in page come in P1b.
+Money movement (M8 P2: "+ New" Bank deposit, Transfer, Pay down credit card and Credit card credit, routes
+`/bank-deposits`, `/transfers`, `/pay-down-credit-card`, `/credit-card-credits` with `/new` and a read-only `/$id`
+view with Void) reads and writes the engine through `moneyDs()` (`src/data/money/`)
+([design note](../../docs/evenbooks/design/m8-p2-money-movement.md)). There is no edit in P2: void and enter again.
 The dashboard, bank transactions and reports still show **sample data**. "Explore with sample data" runs every
 screen on the in-repo fixtures.
 
