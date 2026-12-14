@@ -72,6 +72,13 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
 - The engine should round line amounts to cents (QuickBooks does). It stores qty × rate unrounded
   (`DECIMAL(13,3)`), so 3 × 0.125 leaves 0.375 due. The web app shows 0.38, and a payment of 0.38 is rejected as
   more than the balance. For now the invoice and bill item grids warn ("Fraction of a cent") on such lines.
+- Year-end roll (B4) applies to the Balance Sheet only. The trial balance and general ledger still show income and
+  expense accounts with their full history and Retained Earnings without earlier years' profit (QuickBooks rolls
+  the trial balance too). The `ob/YearEnd` hook can be reused in `TrialBalanceSheetRepository`. The engine's
+  default report dates (no dates sent) are still calendar-year based; the web app always sends dates.
+- The Accounting settings section (B4) lives at `/settings/accounting` until the Account and settings screen
+  (M3 slice 3) embeds `AccountingSettingsSection` in its Advanced tab; there is no gear-menu link yet.
+  The C3 report centre should pass the company start month (`ds().fiscalYear()`) to its period presets.
 
 ## Platform follow-ups
 

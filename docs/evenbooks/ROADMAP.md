@@ -59,7 +59,7 @@ Each screen ships with Playwright e2e tests.
 - ☑ **B2 Estimates**: e-acceptance and correct conversion [S2]; progress invoicing [S3]
 - ☑ **B3 Delayed charges and credits** [S7]; statements [S10] (design note `design/b3-delayed-charges-statements.md`;
   email/batch send of statements deferred)
-- ☐ **B4 Recurring transactions for every type** [C4]; fiscal year and year-end close [C10]
+- ☐ **B4 Recurring transactions for every type** [C4]; ☑ fiscal year and year-end close [C10] (`design/b4-year-end-close.md`)
 
 ## Milestone 5: banking, tax, reports (Phase 3)
 
