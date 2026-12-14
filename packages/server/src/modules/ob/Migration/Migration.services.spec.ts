@@ -1,4 +1,8 @@
-import { QboImportService, withFullNames } from './QboImport.service';
+import {
+  QboImportService,
+  migrationSource,
+  withFullNames,
+} from './QboImport.service';
 import { OpeningBalancesService } from './OpeningBalances.service';
 import { MigrationIndex } from './qbo/QboPlanner';
 
@@ -253,8 +257,37 @@ describe('QboImportService', () => {
       expect((await svc.dryRun('customers', file, {})).source).toBe('qbo-csv');
       for (const source of ['qbo', 'qbo-csv', 'QBO-2025', ' qbo-file.1 ']) {
         const out = await svc.dryRun('customers', file, { source });
-        expect(out.source).toBe(source.trim());
+        expect(out.source).toBe(source.trim().toLowerCase());
       }
+    });
+
+    it('normalises the source to lower case so mixed case maps to one namespace', async () => {
+      const { svc } = makeImport(baseIndex());
+      const file = csv(['Customer', 'New Co']);
+      for (const source of ['QBO-csv', 'Qbo-CSV', 'qbo-csv']) {
+        expect((await svc.dryRun('customers', file, { source })).source).toBe(
+          'qbo-csv',
+        );
+      }
+      expect(migrationSource('QBO')).toBe('qbo');
+    });
+
+    it('accepts a 100-character source and rejects 101 characters with 400', async () => {
+      const { svc, externalIds } = makeImport(baseIndex());
+      const file = csv(['Customer', 'New Co']);
+      const max = `qbo-${'a'.repeat(96)}`;
+      expect(max).toHaveLength(100);
+      expect(
+        (await svc.dryRun('customers', file, { source: max })).source,
+      ).toBe(max);
+      await expect(
+        svc.commit('customers', file, { source: `${max}b` }),
+      ).rejects.toMatchObject({
+        errorType: 'IMPORT_SOURCE_INVALID',
+        httpStatus: 400,
+      });
+      expect(externalIds.upsert).not.toHaveBeenCalled();
+      expect(externalIds.setExternalId).not.toHaveBeenCalled();
     });
 
     it('rejects a source outside the migration namespace with 400 before writing', async () => {

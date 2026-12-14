@@ -39,8 +39,8 @@ reference resolution by `Parent:Child` names, per-row errors, and idempotent com
 
 - `:resource` ∈ `accounts, customers, vendors, items, invoices, bills` (import in that order).
 - JSON body alternative: `{ content: "<csv text or base64 xlsx>", encoding?: "utf8" | "base64", source?, conversion_date?, skip_invalid? }`.
-- `source` (default `qbo-csv`) is the A6 external-id source. It must be `qbo` or start with `qbo-` (else 400
-  `IMPORT_SOURCE_INVALID`), so a migration cannot match or update records linked by another integration. Natural keys: account and customer full name
+- `source` (default `qbo-csv`) is the A6 external-id source. It must be `qbo` or start with `qbo-`, at most 100 characters
+  (else 400 `IMPORT_SOURCE_INVALID`), and is lowercased (`QBO-csv` and `qbo-csv` are one namespace), so a migration cannot match or update records linked by another integration. Natural keys: account and customer full name
   (`Parent:Child`), vendor and item name, invoice number, bill `vendor|number|date`.
 - Dry run response: `{ resource, source, total_rows, valid_rows, error_rows, rows: [{ row, key, action, errors[], warnings[], data }] }`,
   `action` ∈ `create | update | match` (`match` = an unlinked record with the same name exists and will be linked).
