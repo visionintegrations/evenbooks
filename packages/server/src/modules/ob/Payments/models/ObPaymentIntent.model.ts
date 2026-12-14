@@ -26,6 +26,10 @@ export class ObPaymentIntent extends BaseModel {
   receivedAmount?: number | string | null;
   appliedAmount?: number | string | null;
   feeAmount?: number | string | null;
+  /** M7d: money returned at the provider so far. */
+  refundedAmount?: number | string | null;
+  /** M7d: see `FeeStatus`. */
+  feeStatus?: string | null;
   providerRefundId?: string | null;
   refundRequestedAt?: Date | string | null;
   refundedAt?: Date | string | null;
