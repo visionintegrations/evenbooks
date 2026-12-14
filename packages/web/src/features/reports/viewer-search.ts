@@ -166,6 +166,8 @@ export function transactionHref(link: { referenceType: string; referenceId: stri
       return `/bills/${id}`;
     case 'Expense':
       return `/expenses/${id}`;
+    case 'PurchaseOrder':
+      return `/purchase-orders/${id}`;
     default:
       return null;
   }
@@ -181,6 +183,7 @@ export const REFERENCE_LABELS: Record<string, string> = {
   BillPayment: 'Bill payment',
   VendorCredit: 'Vendor credit',
   Expense: 'Expense',
+  PurchaseOrder: 'Purchase order',
   ManualJournal: 'Journal entry',
   InventoryAdjustment: 'Inventory qty adjust',
 };

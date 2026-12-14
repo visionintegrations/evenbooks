@@ -118,6 +118,10 @@ import type {
   TripQuery,
   Vehicle,
   VehicleInput,
+  LinkedPurchaseOrder,
+  PurchaseOrderDetail,
+  PurchaseOrderInput,
+  PurchaseOrderStatus,
 } from './types';
 
 export interface DataSource {
@@ -342,6 +346,19 @@ export interface DataSource {
   refundOnlinePayment(id: string, input: { amount: number; reason: string }): Promise<OnlineRefundResult>;
   onlineRefunds(id: string): Promise<OnlineRefund[]>;
   onlineFees(id: string): Promise<OnlineFee[]>;
+  // M7-3c purchase orders (design/m7-po-1099-mileage.md). Bills and expenses receive them via `purchaseOrderLines`.
+  /** False when the engine has no purchase order module (screens hide the purchase order UI). */
+  purchaseOrdersEnabled(): Promise<boolean>;
+  /** Newest first, with their lines. */
+  purchaseOrders(opts?: { vendorId?: string; status?: PurchaseOrderStatus }): Promise<PurchaseOrderDetail[]>;
+  purchaseOrder(id: string): Promise<PurchaseOrderDetail>;
+  savePurchaseOrder(id: string | null, input: PurchaseOrderInput): Promise<{ id: string; poNumber: string }>;
+  /** Closes the whole order, or only `lineIds`. */
+  closePurchaseOrder(id: string, lineIds?: string[]): Promise<PurchaseOrderDetail>;
+  reopenPurchaseOrder(id: string, lineIds?: string[]): Promise<PurchaseOrderDetail>;
+  /** Only while nothing has been received. */
+  deletePurchaseOrder(id: string): Promise<void>;
+  linkedPurchaseOrders(documentType: 'bill' | 'expense', id: string): Promise<LinkedPurchaseOrder[]>;
 }
 
 /** True when the screens read sample data (demo session or signed out). */

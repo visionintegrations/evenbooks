@@ -165,7 +165,19 @@ export type ObPath =
   // M7d online payment refunds and fees.
   | '/api/ob/payments/intents/{id}/refund'
   | '/api/ob/payments/intents/{id}/refunds'
-  | '/api/ob/payments/intents/{id}/fees';
+  | '/api/ob/payments/intents/{id}/fees'
+  // M7-3c purchase orders.
+  | '/api/ob/purchase-orders'
+  | '/api/ob/purchase-orders/{id}'
+  | '/api/ob/purchase-orders/{id}/close'
+  | '/api/ob/purchase-orders/{id}/reopen'
+  | '/api/ob/bills'
+  | '/api/ob/bills/{id}'
+  | '/api/ob/bills/{id}/purchase-orders'
+  | '/api/ob/expenses'
+  | '/api/ob/expenses/{id}'
+  | '/api/ob/expenses/{id}/purchase-orders'
+  | '/api/ob/reports/open-purchase-orders';
 
 export type EnginePath = keyof paths | ObPath;
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';

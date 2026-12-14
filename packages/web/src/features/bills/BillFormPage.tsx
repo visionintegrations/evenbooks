@@ -40,6 +40,17 @@ import {
 } from '@/features/expenses/purchase-lines';
 import { useInFlight } from '@/lib/use-in-flight';
 import { MakeRecurringButton } from '@/features/recurring/MakeRecurring';
+import {
+  LinkedPurchaseOrdersNote,
+  PickedPoRows,
+  ReceivePurchaseOrders,
+} from '@/features/purchase-orders/AddPurchaseOrdersDrawer';
+import {
+  pickedProblems,
+  pickedTotal,
+  toReceipts,
+  type PickedPoLine,
+} from '@/features/purchase-orders/po-lines';
 
 interface Values {
   vendorId: string;
@@ -124,6 +135,8 @@ function BillForm({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [serverError, setServerError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  /** M7-3c: purchase order lines to receive on this bill. */
+  const [poLines, setPoLines] = useState<PickedPoLine[]>([]);
   const set = (patch: Partial<Values>) => setV((cur) => ({ ...cur, ...patch }));
 
   const vendor = vendors.data?.find((x) => x.id === v.vendorId);
@@ -138,7 +151,9 @@ function BillForm({
         })),
     [vendors.data, v.vendorId],
   );
-  const totals = purchaseTotals(v.categories, v.items);
+  const gridTotals = purchaseTotals(v.categories, v.items);
+  const poCents = pickedTotal(poLines);
+  const totals = { ...gridTotals, total: gridTotals.total + poCents };
   const paid = saved?.paid ?? 0;
 
   const close = () => {
@@ -169,7 +184,7 @@ function BillForm({
 
   const inFlight = useInFlight();
   /** Checks the form and returns the bill to save, or null (errors shown). Recurring bills are numbered by the engine. */
-  const checkedBill = (requireBillNo: boolean): BillInput | null => {
+  const checkedBill = (requireBillNo: boolean, withPoLines = true): BillInput | null => {
     setServerError(null);
     const errs: Record<string, string> = {};
     if (!v.vendorId) errs.vendorId = 'Choose a vendor';
@@ -178,8 +193,14 @@ function BillForm({
     else if (v.billDate && v.dueDate < v.billDate) errs.dueDate = 'Due date is before the bill date';
     // The engine checks bill numbers across all vendors and can't save a blank one twice.
     if (requireBillNo && !v.billNo.trim()) errs.billNo = 'Enter the bill no.';
-    const problems = lineProblems(v.categories, v.items);
-    if (problems.length) errs.lines = problems.map((p) => p.message).join('. ');
+    const po = withPoLines ? poLines : [];
+    const problems = [
+      ...lineProblems(v.categories, v.items, { lines: po.length, cents: pickedTotal(po) }).map(
+        (p) => p.message,
+      ),
+      ...pickedProblems(po),
+    ];
+    if (problems.length) errs.lines = problems.join('. ');
     setErrors(errs);
     if (Object.keys(errs).length) return null;
     const perTransaction = Boolean(dims.data?.classes.enabled && dims.data.classes.perTransaction);
@@ -197,6 +218,7 @@ function BillForm({
         (id) => accounts.data?.find((a) => a.id === id)?.name ?? '',
       ),
       itemLines: toItemLines(v.items, tags),
+      ...(po.length ? { purchaseOrderLines: toReceipts(po) } : {}),
     };
   };
 
@@ -214,6 +236,8 @@ function BillForm({
       const r = await ds().saveBill(billId, input);
       const cfError = await cf.save(r.id);
       await Promise.all(PURCHASE_KEYS.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
+      // The picked PO lines are on the saved document now.
+      setPoLines([]);
       const savedText = `Bill ${r.billNo} of ${formatMoney(totals.total, { symbol: true })} saved.`;
       if (cfError) {
         // The bill is saved; stay on it (the custom fields block keeps the values and offers a retry).
@@ -272,6 +296,13 @@ function BillForm({
       />
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto max-w-[1200px] px-6 py-5">
+          {billId ? <LinkedPurchaseOrdersNote documentType="bill" id={billId} /> : null}
+          <ReceivePurchaseOrders
+            vendorId={v.vendorId}
+            title="Add to bill"
+            picked={poLines}
+            onChange={setPoLines}
+          />
           <div className="flex flex-wrap items-start justify-between gap-6">
             <div className="flex flex-wrap gap-4">
               <div className="w-72">
@@ -282,7 +313,10 @@ function BillForm({
                   placeholder="Choose a vendor"
                   options={vendorOptions}
                   value={v.vendorId}
-                  onChange={(vendorId) => set({ vendorId })}
+                  onChange={(vendorId) => {
+                    set({ vendorId });
+                    if (vendorId !== v.vendorId) setPoLines([]);
+                  }}
                   onAddNew={(text) => void addVendor(text)}
                   invalid={Boolean(errors.vendorId)}
                 />
@@ -378,6 +412,10 @@ function BillForm({
             classes={classColumn}
             customers={billableColumn}
           />
+          <PickedPoRows
+            picked={poLines}
+            onRemove={(id) => setPoLines(poLines.filter((p) => p.line.id !== id))}
+          />
           <FieldError>{errors.lines}</FieldError>
 
           <div className="mt-6 grid gap-8 pb-8 md:grid-cols-[1fr_340px]">
@@ -414,6 +452,7 @@ function BillForm({
         onCancel={close}
         onClear={() => {
           setV(billId ? initial : blankBill());
+          setPoLines([]);
           setErrors({});
           setServerError(null);
         }}
@@ -424,7 +463,8 @@ function BillForm({
               txnLabel="Bill"
               defaultName={vendor ? `${vendor.displayName} bill` : ''}
               buildSource={() => {
-                const input = checkedBill(false);
+                // A recurring template never receives purchase order lines.
+                const input = checkedBill(false, false);
                 return input ? { txnType: 'bill', input } : null;
               }}
             />

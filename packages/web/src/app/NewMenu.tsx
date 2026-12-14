@@ -10,6 +10,7 @@ import { NEW_MENU, SHOW_PLANNED, visibleNewMenu } from './new-menu';
 import { useShell } from './shell-state';
 import { useQuery } from '@tanstack/react-query';
 import { sq } from '@/data/sales-docs-queries';
+import { q } from '@/data/queries';
 
 const shortcutKeys = (id?: string) => SHORTCUTS.find((s) => s.id === id)?.keys;
 
@@ -18,7 +19,12 @@ export function NewMenu({ collapsed }: { collapsed?: boolean }) {
   const { newMenuOpen, setNewMenuOpen } = useShell();
   const [full, setFull] = useLocalStorage('evenbooks.newMenu.full', false);
   const [search, setSearch] = useState('');
-  const modules = useQuery(sq.modules()).data;
+  const salesModules = useQuery(sq.modules()).data;
+  const purchaseOrders = useQuery(q.purchaseOrdersEnabled()).data;
+  const modules = useMemo(
+    () => ({ ...salesModules, purchaseOrders: purchaseOrders === true }),
+    [salesModules, purchaseOrders],
+  );
   const columns = useMemo(
     () => visibleNewMenu(NEW_MENU, { full, showPlanned: SHOW_PLANNED, search, modules }),
     [full, search, modules],

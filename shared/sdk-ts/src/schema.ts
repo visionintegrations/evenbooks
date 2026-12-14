@@ -7579,6 +7579,568 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/ob/time-activities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List time activities. */
+        get: operations["listObTimeActivities"];
+        put?: never;
+        /** Record a single time activity (posts nothing). */
+        post: operations["createObTimeActivity"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/time-activities/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A time activity. */
+        get: operations["getObTimeActivity"];
+        /** Edit a time activity (billed: description only). */
+        put: operations["editObTimeActivity"];
+        post?: never;
+        /** Delete an unbilled time activity. */
+        delete: operations["deleteObTimeActivity"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/timesheets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A worker's week of time. */
+        get: operations["getObTimesheet"];
+        /** Save a whole week of time in one transaction. */
+        put: operations["putObTimesheet"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/projects/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Projects and time tracking settings. */
+        get: operations["getObProjectSettings"];
+        /** Edit projects and time tracking settings. */
+        put: operations["editObProjectSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List projects. */
+        get: operations["listObProjects"];
+        put?: never;
+        /** Create a project for a customer. */
+        post: operations["createObProject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/projects/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A project. */
+        get: operations["getObProject"];
+        /** Edit a project. */
+        put: operations["editObProject"];
+        post?: never;
+        /** Delete a project with no transactions or time. */
+        delete: operations["deleteObProject"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/projects/{id}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Set a project In progress, Completed or Canceled. */
+        post: operations["setObProjectStatus"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/projects/{id}/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Income, costs in books, labor cost (not posted), profit, unbilled time and hours. */
+        get: operations["getObProjectSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/projects/{id}/transactions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ledger lines tagged with the project. */
+        get: operations["getObProjectTransactions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/employees": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List employees (id, name and active only without Employee manage-employees). */
+        get: operations["listObEmployees"];
+        put?: never;
+        /** Add an employee. */
+        post: operations["createObEmployee"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/employees/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** An employee (id, name and active only without Employee manage-employees). */
+        get: operations["getObEmployee"];
+        /** Edit an employee. */
+        put: operations["editObEmployee"];
+        post?: never;
+        /** Delete an employee who has no time. */
+        delete: operations["deleteObEmployee"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/employees/{id}/deactivate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Make an employee inactive. */
+        post: operations["deactivateObEmployee"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/employees/{id}/reactivate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Make an employee active again. */
+        post: operations["reactivateObEmployee"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/cost-rates/{workerType}/{workerId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A worker's effective-dated cost rates. */
+        get: operations["getObCostRates"];
+        /** Replace an employee's effective-dated cost rates. */
+        put: operations["putObCostRates"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/project-reports/project-profitability": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Project profitability summary. */
+        get: operations["getObProjectProfitability"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/project-reports/time-activities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Time activities by employee or by customer detail. */
+        get: operations["getObTimeActivitiesReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/project-reports/unbilled-time": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Billable time not yet on an invoice. */
+        get: operations["getObUnbilledTimeReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/reports/transactions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Transaction detail / list (by account, contact or date); the drill-down target of every report cell. */
+        get: operations["ObReports_transactions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/reports/profit-loss-by-contact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Profit and Loss by Customer (or Vendor). */
+        get: operations["ObReports_profitLossByContact"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/reports/contact-summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Sales / Income by Customer Summary, Expenses by Vendor Summary. */
+        get: operations["ObReports_contactSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/reports/open-documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Open Invoices, A/R Aging Detail, Collections, Unpaid Bills, A/P Aging Detail. */
+        get: operations["ObReports_openDocuments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/reports/document-list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Invoice List, Bill Payment List. */
+        get: operations["ObReports_documentList"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/saved-reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List saved reports. */
+        get: operations["SavedReports_list"];
+        put?: never;
+        /** Save a report customisation. */
+        post: operations["SavedReports_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/saved-reports/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get a saved report. */
+        get: operations["SavedReports_get"];
+        /** Rename or update a saved report. */
+        put: operations["SavedReports_edit"];
+        post?: never;
+        /** Delete a saved report. */
+        delete: operations["SavedReports_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/reports/custom/fields": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Field catalogue of a builder source (custom fields appended). */
+        get: operations["ReportBuilder_fields"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/reports/custom/validate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Validate a builder spec without running it. */
+        post: operations["ReportBuilder_validate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/reports/custom/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run a builder spec: JSON rows, or a PDF / spreadsheet / CSV export by Accept header. */
+        post: operations["ReportBuilder_run"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/report-groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List report groups. */
+        get: operations["ReportGroups_list"];
+        put?: never;
+        /** Create a report group. */
+        post: operations["ReportGroups_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/report-groups/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Rename a report group. */
+        put: operations["ReportGroups_edit"];
+        post?: never;
+        /** Delete a report group (its reports stay, ungrouped). */
+        delete: operations["ReportGroups_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/billable-charges": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List billable charges (filter by customer and status). */
+        get: operations["listObBillableCharges"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/billable-charges/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One billable charge. */
+        get: operations["getObBillableCharge"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/billable/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Billable expense settings. */
+        get: operations["getObBillableSettings"];
+        /** Edit billable expense settings. */
+        put: operations["editObBillableSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/ob/customers/{id}/statement": {
         parameters: {
             query?: never;
@@ -8708,15 +9270,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/ob/reports/transactions": {
+    "/api/ob/payments/settings": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Transaction detail / list (by account, contact or date); the drill-down target of every report cell. */
-        get: operations["ObReports_transactions"];
+        /** Online payment providers, deposit account and defaults. */
+        get: operations["obPaymentsGetSettings"];
+        /** Update online payment settings. */
+        put: operations["obPaymentsUpdateSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/payments/intents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Online payment attempts (invoice activity and review queue). */
+        get: operations["obPaymentsListIntents"];
         put?: never;
         post?: never;
         delete?: never;
@@ -8725,15 +9305,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/ob/reports/profit-loss-by-contact": {
+    "/api/ob/payments/intents/{id}/resolve": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Profit and Loss by Customer (or Vendor). */
-        get: operations["ObReports_profitLossByContact"];
+        get?: never;
+        put?: never;
+        /** Clear the review flag of an online payment, with a note. */
+        post: operations["obPaymentsResolveIntent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/payments/intents/{id}/refund": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Refund an online payment in full or in part; the books change once the provider confirms. */
+        post: operations["obPaymentsRefundIntent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/payments/intents/{id}/refunds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Refunds of one online payment, newest first. */
+        get: operations["obPaymentsListRefunds"];
         put?: never;
         post?: never;
         delete?: never;
@@ -8742,15 +9356,15 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/ob/reports/contact-summary": {
+    "/api/ob/payments/intents/{id}/fees": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Sales / Income by Customer Summary, Expenses by Vendor Summary. */
-        get: operations["ObReports_contactSummary"];
+        /** Processing fee documents of one online payment. */
+        get: operations["obPaymentsListFees"];
         put?: never;
         post?: never;
         delete?: never;
@@ -8759,15 +9373,85 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/ob/reports/open-documents": {
+    "/api/ob/payments/fees/{id}/void": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Open Invoices, A/R Aging Detail, Collections, Unpaid Bills, A/P Aging Detail. */
-        get: operations["ObReports_openDocuments"];
+        get?: never;
+        put?: never;
+        /** Void a processing fee document (corrections only). */
+        post: operations["obPaymentsVoidFee"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/invoices/{id}/payment-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Online payment options of an invoice (defaults from settings). */
+        get: operations["obInvoiceGetPaymentOptions"];
+        /** Set the online payment options of an invoice. */
+        put: operations["obInvoiceUpdatePaymentOptions"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/invoices/{id}/share-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create (rotate) the public share link of an invoice. */
+        post: operations["obInvoiceCreateShareLink"];
+        /** Revoke the public share link of an invoice. */
+        delete: operations["obInvoiceRevokeShareLink"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/payments/webhooks/{provider}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Receive a signed payment provider event. */
+        post: operations["obPaymentsWebhook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/payments/test-checkout/{providerRef}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Test checkout details. */
+        get: operations["obTestCheckoutView"];
         put?: never;
         post?: never;
         delete?: never;
@@ -8776,15 +9460,83 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/ob/reports/document-list": {
+    "/api/ob/payments/test-checkout/{providerRef}/approve": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Invoice List, Bill Payment List. */
-        get: operations["ObReports_documentList"];
+        get?: never;
+        put?: never;
+        /** Approve a test checkout (optionally for a different amount). */
+        post: operations["obTestCheckoutApprove"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/payments/test-checkout/{providerRef}/provider-refund": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Simulate a refund made in the provider dashboard (no Evenbooks attempt id). */
+        post: operations["obTestCheckoutProviderRefund"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/payments/test-checkout/{providerRef}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Decline a test checkout. */
+        post: operations["obTestCheckoutDecline"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/users/{id}/two-factor/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Turn off another member's two-step verification (administrators; password re-entry required) */
+        post: operations["ObSecurityAdminController_reset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/users/security": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The company members' two-step verification status */
+        get: operations["ObSecurityAdminController_members"];
         put?: never;
         post?: never;
         delete?: never;
@@ -8793,38 +9545,1082 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/ob/saved-reports": {
+    "/api/ob/security/events": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** List saved reports. */
-        get: operations["SavedReports_list"];
+        /** Sign-in and two-step events of the company members */
+        get: operations["ObSecurityAdminController_events"];
         put?: never;
-        /** Save a report customisation. */
-        post: operations["SavedReports_create"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/ob/saved-reports/{id}": {
+    "/api/ob/auth/sessions/revoke": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Get a saved report. */
-        get: operations["SavedReports_get"];
-        /** Rename or update a saved report. */
-        put: operations["SavedReports_edit"];
+        get?: never;
+        put?: never;
+        /** Sign out of every session, this one included */
+        post: operations["ObSessionsController_revoke"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/public/invoices/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Customer view of an invoice shared by link. */
+        get: operations["obPublicInvoiceView"];
+        put?: never;
         post?: never;
-        /** Delete a saved report. */
-        delete: operations["SavedReports_delete"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/public/invoices/{token}/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** PDF of an invoice shared by link. */
+        get: operations["obPublicInvoicePdf"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/public/invoices/{token}/pay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start an online payment of an invoice shared by link. */
+        post: operations["obPublicInvoicePay"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/public/payments/{publicRef}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Status of an online payment, for the return page. */
+        get: operations["obPublicPaymentStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/customers/{id}/portal-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create (or replace) the customer portal link. */
+        post: operations["obCustomerCreatePortalLink"];
+        /** Turn off the customer portal link. */
+        delete: operations["obCustomerRevokePortalLink"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/public/portal/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Customer portal: balances, invoices and estimates. */
+        get: operations["obPublicPortalView"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/public/portal/{token}/statement/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Customer portal: statement PDF (at most 24 months). */
+        get: operations["obPublicPortalStatementPdf"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/public/portal/{token}/invoices/{invoiceId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Customer portal: one invoice. */
+        get: operations["obPublicPortalInvoice"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/public/portal/{token}/invoices/{invoiceId}/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Customer portal: invoice PDF. */
+        get: operations["obPublicPortalInvoicePdf"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/public/portal/{token}/invoices/{invoiceId}/pay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Customer portal: start an online payment of one invoice. */
+        post: operations["obPublicPortalInvoicePay"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/public/portal/{token}/estimates/{estimateId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Customer portal: one estimate. */
+        get: operations["obPublicPortalEstimate"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/public/portal/{token}/estimates/{estimateId}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Customer portal: accept an estimate. */
+        post: operations["obPublicPortalEstimateAccept"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/public/portal/{token}/estimates/{estimateId}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Customer portal: decline an estimate. */
+        post: operations["obPublicPortalEstimateDecline"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/vendors/{id}/tax-profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The vendor's 1099 flag and masked tax ID. */
+        get: operations["getObVendorTaxProfile"];
+        /** Set the vendor's 1099 flag and tax ID (stored encrypted; null clears it). */
+        put: operations["editObVendorTaxProfile"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/1099/boxes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 1099 box codes, names and the threshold for the tax year. */
+        get: operations["listOb1099Boxes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/1099/account-boxes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Expense accounts mapped to 1099 boxes. */
+        get: operations["getOb1099AccountBoxes"];
+        /** Replace the whole account-to-box map. */
+        put: operations["editOb1099AccountBoxes"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/reports/1099-summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Paid amounts per tracked vendor and 1099 box for a calendar year. */
+        get: operations["getOb1099Summary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/reports/1099-detail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One row per payment line counted for 1099, plus the excluded ones. */
+        get: operations["getOb1099Detail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/reports/1099-summary/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The 1099 summary as CSV. Full tax IDs need the 1099 export permission; every export is audit-logged. */
+        get: operations["exportOb1099Summary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/custom-fields": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List custom fields with the record and form types each is used for. */
+        get: operations["ObCustomFields_list"];
+        put?: never;
+        /** Add a custom field. */
+        post: operations["ObCustomFields_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/custom-fields/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get one custom field. */
+        get: operations["ObCustomFields_get"];
+        /** Edit a custom field (the data type is locked once a record has a value). */
+        put: operations["ObCustomFields_edit"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/custom-fields/{id}/deactivate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Make a custom field inactive (values stay readable). */
+        post: operations["ObCustomFields_deactivate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/custom-fields/{id}/reactivate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Make a custom field active again. */
+        post: operations["ObCustomFields_reactivate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/custom-field-values": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Values for many records of one type (list columns). */
+        get: operations["ObCustomFieldValues_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/custom-field-values/{entityType}/{entityId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The custom fields and values shown on one record. */
+        get: operations["ObCustomFieldValues_get"];
+        /** Save custom field values on one record (blank clears a value). */
+        put: operations["ObCustomFieldValues_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/budgets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List budgets. */
+        get: operations["ObBudgets_list"];
+        put?: never;
+        /** Create a budget (optionally pre-filled from a past year). */
+        post: operations["ObBudgets_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/budgets/prefill": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview budget amounts from a past fiscal year’s actuals. */
+        post: operations["ObBudgets_prefill"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/budgets/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get a budget. */
+        get: operations["ObBudgets_get"];
+        /** Rename a budget or change its interval or subdivision. */
+        put: operations["ObBudgets_edit"];
+        post?: never;
+        /** Delete a budget. */
+        delete: operations["ObBudgets_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/budgets/{id}/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Copy a budget. */
+        post: operations["ObBudgets_copy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/budgets/{id}/grid": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Budget grid for one subdivision. */
+        get: operations["ObBudgets_grid"];
+        /** Save budget grid cells (period amounts; quarter/year split by month). */
+        put: operations["ObBudgets_saveGrid"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/reports/budget-overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Budget overview (budget amounts in the P&L layout). */
+        get: operations["ObBudgetReports_overview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/reports/budget-vs-actuals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Budget vs. actuals by period or subdivision. */
+        get: operations["ObBudgetReports_budgetVsActuals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/vehicles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List vehicles. */
+        get: operations["listObVehicles"];
+        put?: never;
+        /** Add a vehicle. */
+        post: operations["createObVehicle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/vehicles/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A vehicle. */
+        get: operations["getObVehicle"];
+        /** Edit a vehicle, or make it inactive. */
+        put: operations["editObVehicle"];
+        post?: never;
+        /** Delete a vehicle that has no trips. */
+        delete: operations["deleteObVehicle"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/trips": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List trips, newest first, with the deduction of each business trip. */
+        get: operations["listObTrips"];
+        put?: never;
+        /** Log a trip. */
+        post: operations["createObTrip"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/trips/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A trip. */
+        get: operations["getObTrip"];
+        /** Edit a trip. */
+        put: operations["editObTrip"];
+        post?: never;
+        /** Delete a trip. */
+        delete: operations["deleteObTrip"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/mileage-rates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List mileage rates, latest start date first. */
+        get: operations["listObMileageRates"];
+        put?: never;
+        /** Add a mileage rate in force from a date. */
+        post: operations["createObMileageRate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/mileage-rates/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A mileage rate. */
+        get: operations["getObMileageRate"];
+        /** Edit a mileage rate. */
+        put: operations["editObMileageRate"];
+        post?: never;
+        /** Delete a mileage rate. */
+        delete: operations["deleteObMileageRate"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/mileage-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Billable mileage rate and income account. */
+        get: operations["getObMileageSettings"];
+        /** Edit the billable mileage rate and income account. */
+        put: operations["editObMileageSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/reports/mileage-deduction": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Per vehicle: business and personal miles and the deduction at the rate in force on each trip date. */
+        get: operations["getObMileageDeduction"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/report-schedules/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Recipient settings: the domains outside the organization schedules may email, and the schedulable report types. */
+        get: operations["ObReportSchedules_getSettings"];
+        /** Replace the allowed recipient domains (admin only, audit-logged). */
+        put: operations["ObReportSchedules_putSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/report-schedules/run-due": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Dev/test only (OB_REPORT_SCHEDULE_TEST_CLOCK): run the schedules due on a date. Admin only. */
+        post: operations["ObReportSchedules_runDue"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/report-schedules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List report schedules. */
+        get: operations["ObReportSchedules_list"];
+        put?: never;
+        /** Schedule a saved report by email. Recipients must be organization users or on an allowed domain. */
+        post: operations["ObReportSchedules_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/report-schedules/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get one report schedule. */
+        get: operations["ObReportSchedules_get"];
+        /** Edit a report schedule (owner or admin; the editor becomes the owner). */
+        put: operations["ObReportSchedules_edit"];
+        post?: never;
+        /** End a report schedule (its run history is kept). */
+        delete: operations["ObReportSchedules_end"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/report-schedules/{id}/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Pause a report schedule. */
+        post: operations["ObReportSchedules_pause"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/report-schedules/{id}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Resume a report schedule from today (missed dates are skipped). */
+        post: operations["ObReportSchedules_resume"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/report-schedules/{id}/send-now": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send the report now: to you only, or with to_recipients=true to the schedule recipients (owner or admin). */
+        post: operations["ObReportSchedules_sendNow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/report-schedules/{id}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Send history (latest 100). */
+        get: operations["ObReportSchedules_runs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/report-schedules/{id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download the attachment a run on as_of would send (for the caller, with the caller permissions). */
+        get: operations["ObReportSchedules_preview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/purchase-orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List purchase orders. */
+        get: operations["listObPurchaseOrders"];
+        put?: never;
+        /** Create a purchase order (posts nothing). */
+        post: operations["createObPurchaseOrder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/purchase-orders/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A purchase order with received amounts and linked documents. */
+        get: operations["getObPurchaseOrder"];
+        /** Edit a purchase order. */
+        put: operations["editObPurchaseOrder"];
+        post?: never;
+        /** Delete a purchase order that has received nothing. */
+        delete: operations["deleteObPurchaseOrder"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/purchase-orders/{id}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Close a purchase order, or some of its lines, by hand. */
+        post: operations["closeObPurchaseOrder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/purchase-orders/{id}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Re-open a purchase order, or some of its lines. */
+        post: operations["reopenObPurchaseOrder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/bills": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create a bill; purchase_order_lines adds those purchase order lines to it. */
+        post: operations["createObBillWithPurchaseOrders"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/bills/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Edit a bill; purchase_order_lines adds more purchase order lines to it. */
+        put: operations["editObBillWithPurchaseOrders"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/bills/{id}/purchase-orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Purchase orders this bill received. */
+        get: operations["getObBillPurchaseOrders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/expenses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create an expense or check; purchase_order_lines adds those purchase order lines to it. */
+        post: operations["createObExpenseWithPurchaseOrders"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/expenses/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Edit an expense or check; purchase_order_lines adds more purchase order lines to it. */
+        put: operations["editObExpenseWithPurchaseOrders"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/expenses/{id}/purchase-orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Purchase orders this expense or check received (empty without purchase order view rights). */
+        get: operations["getObExpensePurchaseOrders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/reports/open-purchase-orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Open purchase order lines with ordered, received and remaining. */
+        get: operations["getObOpenPurchaseOrdersReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -11112,6 +12908,10 @@ export interface components {
         ItemEntryDto: {
             /** @description Tracking category options (Class, Location) of the line */
             trackingCategories?: components["schemas"]["TrackingCategoryAssignmentDto"][];
+            /** @description Billable to a customer */
+            billable?: boolean;
+            /** @description Customer the line is billable to */
+            billableCustomerId?: number;
             /**
              * @description The index of the item entry
              * @example 1
@@ -13562,6 +15362,49 @@ export interface components {
              */
             attachments: string[];
         };
+        EditExpenseCategoryDto: {
+            /** @description Tracking category options (Class, Location) of the line */
+            trackingCategories?: components["schemas"]["TrackingCategoryAssignmentDto"][];
+            /** @description Billable to a customer */
+            billable?: boolean;
+            /** @description Customer the line is billable to */
+            billableCustomerId?: number;
+            /**
+             * @description The index of the expense category
+             * @example 1
+             */
+            index: number;
+            /**
+             * @description The expense account id of the expense category
+             * @example 1
+             */
+            expenseAccountId: number;
+            /**
+             * @description The amount of the expense category
+             * @example 100
+             */
+            amount: number;
+            /**
+             * @description The description of the expense category
+             * @example This is a description
+             */
+            description: string;
+            /**
+             * @description The landed cost of the expense category
+             * @example true
+             */
+            landedCost: boolean;
+            /**
+             * @description The project id of the expense category
+             * @example 1
+             */
+            projectId: number;
+            /**
+             * @description The id of an existing category line of this expense (edit only)
+             * @example 1
+             */
+            id?: number;
+        };
         EditExpenseDto: {
             /**
              * @description The reference number of the expense
@@ -13622,7 +15465,7 @@ export interface components {
              *       }
              *     ]
              */
-            categories: string[];
+            categories: components["schemas"]["EditExpenseCategoryDto"][];
             /**
              * @description The attachments of the expense
              * @example [
@@ -16130,6 +17973,10 @@ export interface components {
         BillEntryDto: {
             /** @description Tracking category options (Class, Location) of the line */
             trackingCategories?: components["schemas"]["TrackingCategoryAssignmentDto"][];
+            /** @description Billable to a customer */
+            billable?: boolean;
+            /** @description Customer the line is billable to */
+            billableCustomerId?: number;
             /**
              * @description The index of the item entry
              * @example 1
@@ -16341,6 +18188,138 @@ export interface components {
              */
             adjustment?: number;
         };
+        EditBillEntryDto: {
+            /** @description Tracking category options (Class, Location) of the line */
+            trackingCategories?: components["schemas"]["TrackingCategoryAssignmentDto"][];
+            /** @description Billable to a customer */
+            billable?: boolean;
+            /** @description Customer the line is billable to */
+            billableCustomerId?: number;
+            /**
+             * @description The index of the item entry
+             * @example 1
+             */
+            index: number;
+            /**
+             * @description The id of the item
+             * @example 1
+             */
+            itemId?: number;
+            /** @description The nested item summary */
+            item?: components["schemas"]["ItemLinkDto"];
+            /**
+             * @description The rate of the item entry
+             * @example 1
+             */
+            rate: number;
+            /**
+             * @description The quantity of the item entry
+             * @example 1
+             */
+            quantity: number;
+            /**
+             * @description The discount of the item entry
+             * @example 1
+             */
+            discount: number;
+            /**
+             * @description The type of the discount
+             * @example percentage
+             */
+            discountType: string;
+            /**
+             * @description The description of the item entry
+             * @example This is a description
+             */
+            description?: string;
+            /**
+             * @description The tax code of the item entry
+             * @example 123456
+             */
+            taxCode: string;
+            /**
+             * @description The tax rate id of the item entry
+             * @example 1
+             */
+            taxRateId: number;
+            /**
+             * @description The warehouse id of the item entry
+             * @example 1
+             */
+            warehouseId: number;
+            /**
+             * @description The batch id of the item entry
+             * @example 1
+             */
+            batchId?: number;
+            /** @description The batch allocations of the item entry */
+            batches?: components["schemas"]["ItemEntryBatchDto"][];
+            /**
+             * @description The project id of the item entry
+             * @example 1
+             */
+            projectId: number;
+            /**
+             * @description The project ref id of the item entry
+             * @example 1
+             */
+            projectRefId: number;
+            /**
+             * @description The project ref type of the item entry
+             * @example TASK
+             */
+            projectRefType: string;
+            /**
+             * @description The project ref invoiced amount of the item entry
+             * @example 100
+             */
+            projectRefInvoicedAmount: number;
+            /**
+             * @description The sell account id of the item entry
+             * @example 1020
+             */
+            sellAccountId?: number;
+            /**
+             * @description The cost account id of the item entry
+             * @example 1021
+             */
+            costAccountId?: number;
+            /**
+             * @description The computed amount of the item entry (quantity * rate)
+             * @example 100
+             */
+            amount?: number;
+            /**
+             * @description Formatted quantity of the item entry
+             * @example 12
+             */
+            quantityFormatted?: string;
+            /**
+             * @description Formatted rate of the item entry
+             * @example $10.00
+             */
+            rateFormatted?: string;
+            /**
+             * @description Formatted discount amount of the item entry
+             * @example $2.00
+             */
+            discountFormatted?: string;
+            /**
+             * @description Formatted total of the item entry
+             * @example $118.00
+             */
+            totalFormatted?: string;
+            /**
+             * @description Flag indicating whether the entry contributes to landed cost
+             * @example true
+             */
+            landedCost?: boolean;
+            /**
+             * @description The id of an existing entry of this bill (edit only)
+             * @example 1
+             */
+            id?: number;
+        };
         EditBillDto: {
             /**
              * @description Unique bill number
@@ -16405,7 +18384,7 @@ export interface components {
              */
             isInclusiveTax?: boolean;
             /** @description Bill line items */
-            entries: components["schemas"]["BillEntryDto"][];
+            entries: components["schemas"]["EditBillEntryDto"][];
             /** @description File attachments associated with the bill */
             attachments?: components["schemas"]["AttachmentDto"][];
             /**
@@ -24431,6 +26410,12 @@ export interface components {
             memo?: string;
             lines: components["schemas"]["DelayedTransactionLineDto"][];
         };
+        BillableChargePickDto: {
+            /** @description Billable charge id */
+            id: number;
+            /** @description Markup percent (0-1000); the company default when left out */
+            markupPercent?: number;
+        };
         CreateInvoiceWithDelayedDto: {
             /**
              * @description Customer ID
@@ -24545,6 +26530,10 @@ export interface components {
             attachments: string[];
             /** @description Open delayed charges/credits to add to the invoice */
             delayedTransactionIds?: number[];
+            /** @description Unbilled billable time activities to add to the invoice (one line each) */
+            timeActivityIds?: number[];
+            /** @description Unbilled billable charges to add to the invoice (M7-3b) */
+            billableCharges?: components["schemas"]["BillableChargePickDto"][];
         };
         EditInvoiceWithDelayedDto: {
             /**
@@ -24660,6 +26649,147 @@ export interface components {
             attachments: string[];
             /** @description More open delayed charges/credits to add to the invoice */
             delayedTransactionIds?: number[];
+            /** @description More unbilled billable time activities to add to the invoice */
+            timeActivityIds?: number[];
+            /** @description Unbilled billable charges to add to the invoice (M7-3b) */
+            billableCharges?: components["schemas"]["BillableChargePickDto"][];
+        };
+        TimeActivityDto: {
+            /** @description Customer id (taken from the project when omitted) */
+            customerId?: number;
+            projectId?: number;
+            /** @description Service or non-inventory item */
+            itemId?: number;
+            billable?: boolean;
+            /** @description Bill rate per hour */
+            billRate?: number;
+            description?: string;
+            /** @description Class/Location tags, as on invoice lines */
+            trackingCategories?: string[];
+            /** @enum {string} */
+            workerType: "employee" | "vendor";
+            workerId: number;
+            /** @example 2026-03-02 */
+            date: string;
+            /** @description Duration in minutes (when no start/end time) */
+            minutes?: number;
+            /** @example 08:00 */
+            startTime?: string;
+            /** @example 16:30 */
+            endTime?: string;
+            breakMinutes?: number;
+        };
+        TimesheetCellDto: {
+            /** @description Saved time entry id */
+            id?: number;
+            date: string;
+            /** @description Minutes (0 clears the cell) */
+            minutes: number;
+        };
+        TimesheetRowDto: {
+            /** @description Customer id (taken from the project when omitted) */
+            customerId?: number;
+            projectId?: number;
+            /** @description Service or non-inventory item */
+            itemId?: number;
+            billable?: boolean;
+            /** @description Bill rate per hour */
+            billRate?: number;
+            description?: string;
+            /** @description Class/Location tags, as on invoice lines */
+            trackingCategories?: string[];
+            cells: components["schemas"]["TimesheetCellDto"][];
+        };
+        TimesheetDto: {
+            /** @enum {string} */
+            workerType: "employee" | "vendor";
+            workerId: number;
+            /**
+             * @description Any date in the week
+             * @example 2026-03-04
+             */
+            weekOf: string;
+            rows: components["schemas"]["TimesheetRowDto"][];
+        };
+        ProjectSettingsDto: {
+            projectsEnabled?: boolean;
+            timeBillableByDefault?: boolean;
+            /** @description First day of the week, 0 = Sunday */
+            weekStart?: number;
+        };
+        ProjectDto: {
+            /** @description Project name */
+            name: string;
+            /** @description Customer id */
+            customerId: number;
+            /** @example 2026-03-01 */
+            startDate?: string;
+            /**
+             * @description End date
+             * @example 2026-06-30
+             */
+            endDate?: string;
+            /** @description Notes */
+            description?: string;
+            costEstimate?: number;
+        };
+        ProjectStatusDto: {
+            /** @enum {string} */
+            status: "in_progress" | "completed" | "canceled";
+        };
+        EmployeeDto: {
+            displayName: string;
+            firstName?: string;
+            lastName?: string;
+            email?: string;
+            phone?: string;
+            /** @description Default bill rate per hour */
+            defaultBillRate?: number;
+            notes?: string;
+        };
+        CostRateRowDto: {
+            /** @example 30 */
+            costRate: number;
+            /** @example 2026-01-01 */
+            effectiveFrom: string;
+        };
+        CostRatesDto: {
+            rates: components["schemas"]["CostRateRowDto"][];
+        };
+        SavedReportDto: {
+            /** @example Monthly P&L */
+            name: string;
+            /** @example profit-and-loss-by-month */
+            reportType: string;
+            options?: Record<string, never>;
+            groupId?: number | null;
+            /** @default true */
+            shared: boolean;
+        };
+        EditSavedReportDto: {
+            name?: string;
+            reportType?: string;
+            options?: Record<string, never>;
+            groupId?: number | null;
+            /** @default true */
+            shared: boolean;
+        };
+        ReportBuilderSpecDto: {
+            spec: Record<string, never>;
+        };
+        ReportGroupDto: {
+            /** @example Month-end */
+            name: string;
+        };
+        EditBillableSettingsDto: {
+            /** @description Billable expenses on/off */
+            enabled?: boolean;
+            /** @description Default markup percent (0-1000) */
+            defaultMarkupPercent?: number;
+            /** @description Income account for billable lines */
+            incomeAccountId?: number;
+            /** @description Markup account (defaults to the income account) */
+            markupAccountId?: number;
         };
         CreateStatementsDto: {
             /**
@@ -24807,7 +26937,7 @@ export interface components {
             memo?: string;
         };
         CreateAcceptanceLinkDto: {
-            /** @description Link expiry date (end of day). Default: 30 days from today. */
+            /** @description Link expiry date (end of day), 1 to 365 days from today. Default: 30 days from today. */
             expiryDate?: string;
         };
         ProgressInvoiceLineDto: {
@@ -24967,17 +27097,684 @@ export interface components {
             /** @description Transaction date; default today. */
             date?: string;
         };
-        SavedReportDto: {
-            /** @example Monthly P&L */
-            name: string;
-            /** @example profit-and-loss-by-month */
-            reportType: string;
-            options?: Record<string, never>;
+        UpdatePaymentsSettingsDto: {
+            /** @description Provider id used for new checkouts. */
+            provider?: string;
+            /** @description Deposit account (default Undeposited Funds); null resets to the default. */
+            depositAccountId?: number;
+            /** @description M7d: expense account for processing fees; null resets to "Payment processing fees". */
+            feeAccountId?: number;
+            defaultCard?: boolean;
+            defaultBank?: boolean;
+            allowPartial?: boolean;
+            /** @description Default invoice share-link lifetime. */
+            linkDays?: number;
         };
-        EditSavedReportDto: {
+        ResolveIntentDto: {
+            /** @description Why the review flag is cleared. */
+            note: string;
+        };
+        RefundIntentDto: {
+            /**
+             * @description M7d: amount to refund as a decimal string, e.g. "50.00". Defaults to the refundable balance.
+             * @example 50.00
+             */
+            amount?: string;
+            /** @description M7d: why the money goes back (kept on the refund). */
+            reason?: string;
+            /**
+             * @description Test provider only (ignored otherwise): finish the simulated refund now (succeed, default), fail it, or hold it pending.
+             * @enum {string}
+             */
+            testOutcome?: "succeed" | "fail" | "hold";
+        };
+        VoidPaymentFeeDto: {
+            reason?: string;
+        };
+        InvoicePaymentOptionsDto: {
+            card?: boolean;
+            bank?: boolean;
+            allowPartial?: boolean;
+        };
+        CreateInvoiceShareLinkDto: {
+            /** @description Last day the link works (YYYY-MM-DD). */
+            expiryDate?: string;
+        };
+        TestCheckoutApproveDto: {
+            /** @description Approve a different amount than the checkout (simulates a partial capture). */
+            amount?: string;
+            /** @description Settle in a different currency than the checkout (simulates a currency mismatch). */
+            currency?: string;
+            /** @description M7d: processing fee the simulated provider charges, e.g. "3.20". */
+            fee?: string;
+        };
+        TestProviderRefundDto: {
+            /** @description Amount the simulated provider refunds, e.g. "30.00". */
+            amount: string;
+            /** @enum {string} */
+            outcome?: "succeed" | "fail";
+        };
+        AdminTwoFactorResetDto: {
+            /** @description The password of the signed-in administrator. */
+            password: string;
+            /** @description A code from the administrator authenticator app, when the administrator uses two-step. */
+            code?: string;
+            /** @description One of the administrator recovery codes, instead of a code. */
+            recoveryCode?: string;
+        };
+        PublicPayInvoiceDto: {
+            /**
+             * @description Amount as a decimal string, e.g. "200.00".
+             * @example 200.00
+             */
+            amount: string;
+            /** @enum {string} */
+            method: "card" | "bank";
+            payerName?: string;
+            payerEmail?: string;
+        };
+        EditVendorTaxProfileDto: {
+            /** @description Track payments to this vendor for 1099. */
+            track_1099: boolean;
+            /** @enum {string|null} */
+            tax_id_type?: "ein" | "ssn" | null;
+            /** @description 9 digits (dashes allowed). Omit to keep the stored ID, null to clear it. */
+            tax_id?: string | null;
+        };
+        AccountBoxDto: {
+            account_id: number;
+            /** @example NEC-1 */
+            box: string;
+        };
+        EditAccountBoxesDto: {
+            mappings: components["schemas"]["AccountBoxDto"][];
+        };
+        CustomFieldTargetDto: {
+            /**
+             * @example SaleInvoice
+             * @enum {string}
+             */
+            entityType: "Customer" | "Vendor" | "Item" | "SaleInvoice" | "SaleEstimate" | "SaleReceipt" | "CreditNote" | "Bill" | "Expense" | "VendorCredit";
+            /** @default false */
+            printOnForm: boolean;
+        };
+        CreateCustomFieldDto: {
+            /** @example PO number */
             name?: string;
-            reportType?: string;
-            options?: Record<string, never>;
+            /**
+             * @example text
+             * @enum {string}
+             */
+            dataType?: "text" | "number" | "date" | "dropdown";
+            options?: string[];
+            targets?: components["schemas"]["CustomFieldTargetDto"][];
+        };
+        EditCustomFieldDto: {
+            /** @example PO number */
+            name?: string;
+            /** @enum {string} */
+            dataType?: "text" | "number" | "date" | "dropdown";
+            options?: string[];
+            targets?: components["schemas"]["CustomFieldTargetDto"][];
+        };
+        CustomFieldValueDto: {
+            /** @example 1 */
+            fieldId: number;
+            /** @description Text, decimal string, yyyy-mm-dd date or a dropdown choice; null or blank clears the value. */
+            value?: string | null;
+        };
+        PutCustomFieldValuesDto: {
+            values: components["schemas"]["CustomFieldValueDto"][];
+        };
+        CreateObBudgetDto: {
+            name: string;
+            /** @description Calendar year in which the fiscal year starts */
+            fiscalYear: number;
+            /** @enum {string} */
+            interval: "month" | "quarter" | "year";
+            /**
+             * @default none
+             * @enum {string}
+             */
+            subdivideBy: "none" | "class" | "location" | "customer";
+            /** @description Pre-fill with the actuals of the fiscal year starting in this year */
+            prefillYear?: number;
+            /** @enum {string} */
+            basis?: "accrual" | "cash";
+        };
+        BudgetPrefillDto: {
+            /** @description Fiscal year of the budget */
+            fiscalYear: number;
+            /** @description Fiscal year whose actuals are copied */
+            sourceYear: number;
+            /** @enum {string} */
+            subdivideBy?: "none" | "class" | "location" | "customer";
+            /** @enum {string} */
+            basis?: "accrual" | "cash";
+        };
+        EditObBudgetDto: {
+            name?: string;
+            /** @enum {string} */
+            interval?: "month" | "quarter" | "year";
+            /** @enum {string} */
+            subdivideBy?: "none" | "class" | "location" | "customer";
+        };
+        CopyObBudgetDto: {
+            name: string;
+            fiscalYear?: number;
+        };
+        BudgetGridCellDto: {
+            accountId: number;
+            /** @description First month of the period (YYYY-MM-01) */
+            period: string;
+            amount: number | string;
+        };
+        SaveBudgetGridDto: {
+            subdivisionId?: number | null;
+            cells: components["schemas"]["BudgetGridCellDto"][];
+        };
+        VehicleDto: {
+            /** @example Delivery van */
+            name: string;
+            description?: string;
+            /** @default true */
+            active: boolean;
+        };
+        TripDto: {
+            /** @example 2026-03-01 */
+            tripDate: string;
+            vehicleId: number;
+            /**
+             * @description Miles, more than 0, 2 decimals
+             * @example 120
+             */
+            miles: Record<string, never>;
+            /** @enum {string} */
+            purposeType: "business" | "personal";
+            purpose?: string;
+            startPlace?: string;
+            endPlace?: string;
+            customerId?: number;
+            /**
+             * @description Bill the trip to the customer (stored; invoicing trips comes in a later slice)
+             * @default false
+             */
+            billable: boolean;
+        };
+        MileageRateDto: {
+            /** @example 2026-01-01 */
+            effectiveFrom: string;
+            /** @example 0.7 */
+            ratePerMile: Record<string, never>;
+        };
+        MileageSettingsDto: {
+            /** @example 0.8 */
+            billableRatePerMile?: Record<string, never> | null;
+            billableIncomeAccountId?: number | null;
+        };
+        ReportScheduleSettingsDto: {
+            /**
+             * @example [
+             *       "firm.example"
+             *     ]
+             */
+            allowedDomains: string[];
+        };
+        RunDueDto: {
+            /** @example 2027-01-01 */
+            asOf?: string;
+        };
+        CreateReportScheduleDto: {
+            /** @description The saved (custom) report to email. */
+            savedReportId: number;
+            /** @enum {string} */
+            repeat: "daily" | "weekly" | "semi_monthly" | "monthly";
+            /**
+             * @description Every n days/weeks/months.
+             * @default 1
+             */
+            everyN: number;
+            /** @description Weekly: 0 = Sunday ... 6 = Saturday. */
+            weekday?: number;
+            /** @description Monthly/semi-monthly day (31 = last day). */
+            dayOfMonth?: number;
+            /** @description Semi-monthly second day. */
+            secondDay?: number;
+            /**
+             * @description First send date (default today).
+             * @example 2027-01-01
+             */
+            startDate?: string;
+            /**
+             * @default none
+             * @enum {string}
+             */
+            endType: "none" | "on_date" | "after_n";
+            endDate?: string;
+            /** @description End after n sent emails. */
+            endAfter?: number;
+            /** @description Organization users, or addresses on an allowed domain. */
+            to: string[];
+            cc?: string[];
+            subject?: string;
+            note?: string;
+            /** @default true */
+            attachPdf: boolean;
+            /** @default false */
+            attachXlsx: boolean;
+            /**
+             * @description Show the report in the email body.
+             * @default false
+             */
+            bodyTable: boolean;
+        };
+        EditReportScheduleDto: {
+            /** @description The saved (custom) report to email. */
+            savedReportId?: number;
+            /** @enum {string} */
+            repeat?: "daily" | "weekly" | "semi_monthly" | "monthly";
+            /**
+             * @description Every n days/weeks/months.
+             * @default 1
+             */
+            everyN: number;
+            /** @description Weekly: 0 = Sunday ... 6 = Saturday. */
+            weekday?: number;
+            /** @description Monthly/semi-monthly day (31 = last day). */
+            dayOfMonth?: number;
+            /** @description Semi-monthly second day. */
+            secondDay?: number;
+            /**
+             * @description First send date (default today).
+             * @example 2027-01-01
+             */
+            startDate?: string;
+            /**
+             * @default none
+             * @enum {string}
+             */
+            endType: "none" | "on_date" | "after_n";
+            endDate?: string;
+            /** @description End after n sent emails. */
+            endAfter?: number;
+            /** @description Organization users, or addresses on an allowed domain. */
+            to?: string[];
+            cc?: string[];
+            subject?: string;
+            note?: string;
+            /** @default true */
+            attachPdf: boolean;
+            /** @default false */
+            attachXlsx: boolean;
+            /**
+             * @description Show the report in the email body.
+             * @default false
+             */
+            bodyTable: boolean;
+        };
+        SendNowDto: {
+            /**
+             * @description Send to the schedule recipients (owner or admin); otherwise to you only.
+             * @default false
+             */
+            toRecipients: boolean;
+        };
+        PurchaseOrderLineDto: {
+            /** @description Existing line id (edit) */
+            id?: number;
+            /** @enum {string} */
+            lineType?: "category" | "item";
+            /** @description Category line account */
+            accountId?: number;
+            /** @description Item line product/service */
+            itemId?: number;
+            description?: string;
+            quantity?: number;
+            rate?: number;
+            /** @description Category line amount */
+            amount?: number;
+            billable?: boolean;
+            billableCustomerId?: number;
+            trackingCategories?: components["schemas"]["TrackingCategoryAssignmentDto"][];
+        };
+        PurchaseOrderDto: {
+            vendorId: number;
+            /** @example 2026-12-14 */
+            poDate: string;
+            /** @description Optional while automatic numbering is on */
+            poNumber?: string;
+            shipToCustomerId?: number;
+            shippingAddress?: string;
+            shipVia?: string;
+            vendorMessage?: string;
+            memo?: string;
+            exchangeRate?: number;
+            lines: components["schemas"]["PurchaseOrderLineDto"][];
+        };
+        ClosePurchaseOrderDto: {
+            /** @description Close/re-open only these lines */
+            lineIds?: number[];
+        };
+        ReceivePurchaseOrderLineDto: {
+            purchaseOrderLineId: number;
+            /** @description Item lines: quantity to receive (default: what remains) */
+            quantity?: number;
+            /** @description Category lines: amount to receive (default: what remains) */
+            amount?: number;
+        };
+        CreateBillWithPurchaseOrdersDto: {
+            /**
+             * @description Unique bill number
+             * @example BILL-2024-001
+             */
+            billNumber?: string;
+            /**
+             * @description Reference number
+             * @example PO-2024-001
+             */
+            referenceNo?: string;
+            /**
+             * Format: date-time
+             * @description Date the bill was issued
+             * @example 2024-03-15
+             */
+            billDate: string;
+            /**
+             * Format: date-time
+             * @description Date the bill is due
+             * @example 2024-04-15
+             */
+            dueDate?: string;
+            /**
+             * @description Vendor identifier
+             * @example 1001
+             */
+            vendorId: number;
+            /**
+             * @description Exchange rate applied to bill amounts
+             * @example 1.25
+             */
+            exchangeRate?: number;
+            /**
+             * @description Warehouse identifier
+             * @example 101
+             */
+            warehouseId?: number;
+            /**
+             * @description Branch identifier
+             * @example 201
+             */
+            branchId?: number;
+            /**
+             * @description Project identifier
+             * @example 301
+             */
+            projectId?: number;
+            /**
+             * @description Additional notes about the bill
+             * @example Office supplies and equipment for Q2 2024
+             */
+            note?: string;
+            /**
+             * @description Indicates if the bill is open
+             * @example true
+             */
+            open?: boolean;
+            /**
+             * @description Indicates if tax is inclusive in prices
+             * @example false
+             */
+            isInclusiveTax?: boolean;
+            /** @description Bill line items */
+            entries: components["schemas"]["BillEntryDto"][];
+            /** @description File attachments associated with the bill */
+            attachments?: components["schemas"]["AttachmentDto"][];
+            /**
+             * @description Type of discount applied
+             * @example amount
+             * @enum {string}
+             */
+            discountType?: "percentage" | "amount";
+            /**
+             * @description Discount value
+             * @example 100
+             */
+            discount?: number;
+            /**
+             * @description Adjustment value
+             * @example 50
+             */
+            adjustment?: number;
+            purchaseOrderLines?: components["schemas"]["ReceivePurchaseOrderLineDto"][];
+        };
+        EditBillWithPurchaseOrdersDto: {
+            /**
+             * @description Unique bill number
+             * @example BILL-2024-001
+             */
+            billNumber?: string;
+            /**
+             * @description Reference number
+             * @example PO-2024-001
+             */
+            referenceNo?: string;
+            /**
+             * Format: date-time
+             * @description Date the bill was issued
+             * @example 2024-03-15
+             */
+            billDate: string;
+            /**
+             * Format: date-time
+             * @description Date the bill is due
+             * @example 2024-04-15
+             */
+            dueDate?: string;
+            /**
+             * @description Vendor identifier
+             * @example 1001
+             */
+            vendorId: number;
+            /**
+             * @description Exchange rate applied to bill amounts
+             * @example 1.25
+             */
+            exchangeRate?: number;
+            /**
+             * @description Warehouse identifier
+             * @example 101
+             */
+            warehouseId?: number;
+            /**
+             * @description Branch identifier
+             * @example 201
+             */
+            branchId?: number;
+            /**
+             * @description Project identifier
+             * @example 301
+             */
+            projectId?: number;
+            /**
+             * @description Additional notes about the bill
+             * @example Office supplies and equipment for Q2 2024
+             */
+            note?: string;
+            /**
+             * @description Indicates if the bill is open
+             * @example true
+             */
+            open?: boolean;
+            /**
+             * @description Indicates if tax is inclusive in prices
+             * @example false
+             */
+            isInclusiveTax?: boolean;
+            /** @description Bill line items */
+            entries: components["schemas"]["EditBillEntryDto"][];
+            /** @description File attachments associated with the bill */
+            attachments?: components["schemas"]["AttachmentDto"][];
+            /**
+             * @description Type of discount applied
+             * @example amount
+             * @enum {string}
+             */
+            discountType?: "percentage" | "amount";
+            /**
+             * @description Discount value
+             * @example 100
+             */
+            discount?: number;
+            /**
+             * @description Adjustment value
+             * @example 50
+             */
+            adjustment?: number;
+            purchaseOrderLines?: components["schemas"]["ReceivePurchaseOrderLineDto"][];
+        };
+        CreateExpenseWithPurchaseOrdersDto: {
+            /**
+             * @description The reference number of the expense
+             * @example INV-123456
+             */
+            referenceNo: string;
+            /**
+             * Format: date-time
+             * @description The payment date of the expense
+             * @example 2021-01-01
+             */
+            paymentDate: string;
+            /**
+             * @description The payment account id of the expense
+             * @example 1
+             */
+            paymentAccountId: number;
+            /**
+             * @description The description of the expense
+             * @example This is a description
+             */
+            description: string;
+            /**
+             * @description The exchange rate of the expense
+             * @example 1
+             */
+            exchangeRate: number;
+            /**
+             * @description The currency code of the expense
+             * @example USD
+             */
+            currencyCode: string;
+            /**
+             * @description The publish status of the expense
+             * @example true
+             */
+            publish: boolean;
+            /**
+             * @description The payee id of the expense
+             * @example 1
+             */
+            payeeId: number;
+            /**
+             * @description The branch id of the expense
+             * @example 1
+             */
+            branchId: number;
+            /**
+             * @description The categories of the expense
+             * @example [
+             *       {
+             *         "index": 1,
+             *         "expenseAccountId": 1,
+             *         "amount": 100,
+             *         "description": "This is a description",
+             *         "landedCost": true,
+             *         "projectId": 1
+             *       }
+             *     ]
+             */
+            categories: string[];
+            /**
+             * @description The attachments of the expense
+             * @example [
+             *       {
+             *         "key": "123456"
+             *       }
+             *     ]
+             */
+            attachments: string[];
+            purchaseOrderLines?: components["schemas"]["ReceivePurchaseOrderLineDto"][];
+        };
+        EditExpenseWithPurchaseOrdersDto: {
+            /**
+             * @description The reference number of the expense
+             * @example INV-123456
+             */
+            referenceNo: string;
+            /**
+             * Format: date-time
+             * @description The payment date of the expense
+             * @example 2021-01-01
+             */
+            paymentDate: string;
+            /**
+             * @description The payment account id of the expense
+             * @example 1
+             */
+            paymentAccountId: number;
+            /**
+             * @description The description of the expense
+             * @example This is a description
+             */
+            description: string;
+            /**
+             * @description The exchange rate of the expense
+             * @example 1
+             */
+            exchangeRate: number;
+            /**
+             * @description The currency code of the expense
+             * @example USD
+             */
+            currencyCode: string;
+            /**
+             * @description The publish status of the expense
+             * @example true
+             */
+            publish: boolean;
+            /**
+             * @description The payee id of the expense
+             * @example 1
+             */
+            payeeId: number;
+            /**
+             * @description The branch id of the expense
+             * @example 1
+             */
+            branchId: number;
+            /**
+             * @description The categories of the expense
+             * @example [
+             *       {
+             *         "index": 1,
+             *         "expenseAccountId": 1,
+             *         "amount": 100,
+             *         "description": "This is a description",
+             *         "landedCost": true,
+             *         "projectId": 1
+             *       }
+             *     ]
+             */
+            categories: components["schemas"]["EditExpenseCategoryDto"][];
+            /**
+             * @description The attachments of the expense
+             * @example [
+             *       {
+             *         "key": "123456"
+             *       }
+             *     ]
+             */
+            attachments: string[];
+            purchaseOrderLines?: components["schemas"]["ReceivePurchaseOrderLineDto"][];
         };
     };
     responses: never;
@@ -25379,7 +28176,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Redirects to the web app with a JWT access token or an error code. */
+            /** @description Redirects to the web app with the session (or a second-step challenge) in the URL fragment, or with an error code. */
             302: {
                 headers: {
                     [name: string]: unknown;
@@ -25785,8 +28582,8 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Credential removed. */
-            204: {
+            /** @description Credential removed. When it was the last two-step method, the older sessions end and this one gets a fresh accessToken. */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -46229,6 +49026,1344 @@ export interface operations {
             };
         };
     };
+    listObTimeActivities: {
+        parameters: {
+            query?: {
+                from?: string;
+                to?: string;
+                workerType?: "employee" | "vendor";
+                workerId?: number;
+                customerId?: number;
+                projectId?: number;
+                billable?: boolean;
+                status?: "unbilled" | "billed";
+                invoiceId?: number;
+                page?: number;
+                pageSize?: number;
+            };
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    createObTimeActivity: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TimeActivityDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getObTimeActivity: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    editObTimeActivity: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TimeActivityDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    deleteObTimeActivity: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getObTimesheet: {
+        parameters: {
+            query: {
+                workerType: "employee" | "vendor";
+                workerId: number;
+                /** @description Any date in the week */
+                weekOf: string;
+            };
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    putObTimesheet: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TimesheetDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getObProjectSettings: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    editObProjectSettings: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectSettingsDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listObProjects: {
+        parameters: {
+            query?: {
+                customerId?: number;
+                status?: "in_progress" | "completed" | "canceled" | "all";
+                search?: string;
+            };
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    createObProject: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getObProject: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    editObProject: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    deleteObProject: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    setObProjectStatus: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectStatusDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getObProjectSummary: {
+        parameters: {
+            query?: {
+                fromDate?: string;
+                toDate?: string;
+                basis?: "accrual" | "cash";
+            };
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getObProjectTransactions: {
+        parameters: {
+            query?: {
+                fromDate?: string;
+                toDate?: string;
+                basis?: "accrual" | "cash";
+            };
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listObEmployees: {
+        parameters: {
+            query?: {
+                status?: "active" | "inactive" | "all";
+            };
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    createObEmployee: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmployeeDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getObEmployee: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    editObEmployee: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmployeeDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    deleteObEmployee: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    deactivateObEmployee: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    reactivateObEmployee: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getObCostRates: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                workerType: string;
+                workerId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    putObCostRates: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                workerType: string;
+                workerId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CostRatesDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getObProjectProfitability: {
+        parameters: {
+            query?: {
+                fromDate?: string;
+                toDate?: string;
+                basis?: "accrual" | "cash";
+                status?: "in_progress" | "completed" | "canceled" | "all";
+            };
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getObTimeActivitiesReport: {
+        parameters: {
+            query?: {
+                fromDate?: string;
+                toDate?: string;
+                groupBy?: "worker" | "customer";
+                projectId?: number;
+            };
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getObUnbilledTimeReport: {
+        parameters: {
+            query?: {
+                fromDate?: string;
+                toDate?: string;
+                groupBy?: "worker" | "customer";
+                projectId?: number;
+            };
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ObReports_transactions: {
+        parameters: {
+            query?: {
+                fromDate?: string;
+                toDate?: string;
+                basis?: "accrual" | "cash";
+                classIds?: number[];
+                locationIds?: number[];
+                trackingOptionIds?: number[];
+                trackingUnassignedCategoryIds?: number[];
+                showRows?: "active" | "all" | "nonzero";
+                accountIds?: number[];
+                /** @description Include sub-accounts of account_ids (default true) */
+                includeSubaccounts?: boolean;
+                accountScope?: "pnl" | "balance_sheet" | "all";
+                /** @description Engine account types, e.g. income */
+                accountTypes?: string[];
+                /** @description 0 = no contact of contact_kind */
+                contactIds?: number[];
+                contactKind?: "customer" | "vendor";
+                /** @description Ledger reference types, e.g. SaleInvoice */
+                transactionTypes?: string[];
+                /** @description Only lines tagged with these projects (0 = no project) */
+                projectIds?: number[];
+                groupBy?: "account" | "contact" | "none";
+                layout?: "lines" | "transactions";
+                /** @description Beginning balance row per account (needs from_date) */
+                openingBalance?: boolean;
+            };
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ObReports_profitLossByContact: {
+        parameters: {
+            query?: {
+                fromDate?: string;
+                toDate?: string;
+                basis?: "accrual" | "cash";
+                classIds?: number[];
+                locationIds?: number[];
+                trackingOptionIds?: number[];
+                trackingUnassignedCategoryIds?: number[];
+                showRows?: "active" | "all" | "nonzero";
+                contactKind?: "customer" | "vendor";
+            };
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ObReports_contactSummary: {
+        parameters: {
+            query: {
+                fromDate?: string;
+                toDate?: string;
+                basis?: "accrual" | "cash";
+                classIds?: number[];
+                locationIds?: number[];
+                trackingOptionIds?: number[];
+                trackingUnassignedCategoryIds?: number[];
+                showRows?: "active" | "all" | "nonzero";
+                kind: "sales_by_customer" | "income_by_customer" | "expenses_by_vendor";
+            };
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ObReports_openDocuments: {
+        parameters: {
+            query: {
+                fromDate?: string;
+                toDate?: string;
+                basis?: "accrual" | "cash";
+                classIds?: number[];
+                locationIds?: number[];
+                trackingOptionIds?: number[];
+                trackingUnassignedCategoryIds?: number[];
+                showRows?: "active" | "all" | "nonzero";
+                type: "invoice" | "bill";
+                asDate?: string;
+                overdueOnly?: boolean;
+                groupBy?: "contact" | "aging";
+                contactIds?: number[];
+            };
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ObReports_documentList: {
+        parameters: {
+            query: {
+                fromDate?: string;
+                toDate?: string;
+                basis?: "accrual" | "cash";
+                classIds?: number[];
+                locationIds?: number[];
+                trackingOptionIds?: number[];
+                trackingUnassignedCategoryIds?: number[];
+                showRows?: "active" | "all" | "nonzero";
+                type: "invoice" | "bill_payment";
+                contactIds?: number[];
+            };
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    SavedReports_list: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    SavedReports_create: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SavedReportDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    SavedReports_get: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    SavedReports_edit: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EditSavedReportDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    SavedReports_delete: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ReportBuilder_fields: {
+        parameters: {
+            query?: {
+                source?: "transactions" | "customers" | "vendors" | "items";
+            };
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ReportBuilder_validate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportBuilderSpecDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ReportBuilder_run: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+                accept: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportBuilderSpecDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ReportGroups_list: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ReportGroups_create: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportGroupDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ReportGroups_edit: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportGroupDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ReportGroups_delete: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listObBillableCharges: {
+        parameters: {
+            query?: {
+                customerId?: number;
+                status?: "unbilled" | "billed";
+                invoiceId?: number;
+            };
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getObBillableCharge: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getObBillableSettings: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    editObBillableSettings: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EditBillableSettingsDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     getObCustomerStatement: {
         parameters: {
             query?: {
@@ -48436,186 +52571,7 @@ export interface operations {
             };
         };
     };
-    ObReports_transactions: {
-        parameters: {
-            query?: {
-                fromDate?: string;
-                toDate?: string;
-                basis?: "accrual" | "cash";
-                classIds?: number[];
-                locationIds?: number[];
-                trackingOptionIds?: number[];
-                trackingUnassignedCategoryIds?: number[];
-                showRows?: "active" | "all" | "nonzero";
-                accountIds?: number[];
-                /** @description Include sub-accounts of account_ids (default true) */
-                includeSubaccounts?: boolean;
-                accountScope?: "pnl" | "balance_sheet" | "all";
-                /** @description Engine account types, e.g. income */
-                accountTypes?: string[];
-                /** @description 0 = no contact of contact_kind */
-                contactIds?: number[];
-                contactKind?: "customer" | "vendor";
-                /** @description Ledger reference types, e.g. SaleInvoice */
-                transactionTypes?: string[];
-                groupBy?: "account" | "contact" | "none";
-                layout?: "lines" | "transactions";
-                /** @description Beginning balance row per account (needs from_date) */
-                openingBalance?: boolean;
-            };
-            header: {
-                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
-                Authorization: string;
-                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
-                "organization-id": string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ObReports_profitLossByContact: {
-        parameters: {
-            query?: {
-                fromDate?: string;
-                toDate?: string;
-                basis?: "accrual" | "cash";
-                classIds?: number[];
-                locationIds?: number[];
-                trackingOptionIds?: number[];
-                trackingUnassignedCategoryIds?: number[];
-                showRows?: "active" | "all" | "nonzero";
-                contactKind?: "customer" | "vendor";
-            };
-            header: {
-                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
-                Authorization: string;
-                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
-                "organization-id": string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ObReports_contactSummary: {
-        parameters: {
-            query: {
-                fromDate?: string;
-                toDate?: string;
-                basis?: "accrual" | "cash";
-                classIds?: number[];
-                locationIds?: number[];
-                trackingOptionIds?: number[];
-                trackingUnassignedCategoryIds?: number[];
-                showRows?: "active" | "all" | "nonzero";
-                kind: "sales_by_customer" | "income_by_customer" | "expenses_by_vendor";
-            };
-            header: {
-                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
-                Authorization: string;
-                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
-                "organization-id": string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ObReports_openDocuments: {
-        parameters: {
-            query: {
-                fromDate?: string;
-                toDate?: string;
-                basis?: "accrual" | "cash";
-                classIds?: number[];
-                locationIds?: number[];
-                trackingOptionIds?: number[];
-                trackingUnassignedCategoryIds?: number[];
-                showRows?: "active" | "all" | "nonzero";
-                type: "invoice" | "bill";
-                asDate?: string;
-                overdueOnly?: boolean;
-                groupBy?: "contact" | "aging";
-                contactIds?: number[];
-            };
-            header: {
-                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
-                Authorization: string;
-                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
-                "organization-id": string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ObReports_documentList: {
-        parameters: {
-            query: {
-                fromDate?: string;
-                toDate?: string;
-                basis?: "accrual" | "cash";
-                classIds?: number[];
-                locationIds?: number[];
-                trackingOptionIds?: number[];
-                trackingUnassignedCategoryIds?: number[];
-                showRows?: "active" | "all" | "nonzero";
-                type: "invoice" | "bill_payment";
-                contactIds?: number[];
-            };
-            header: {
-                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
-                Authorization: string;
-                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
-                "organization-id": string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    SavedReports_list: {
+    obPaymentsGetSettings: {
         parameters: {
             query?: never;
             header: {
@@ -48637,7 +52593,7 @@ export interface operations {
             };
         };
     };
-    SavedReports_create: {
+    obPaymentsUpdateSettings: {
         parameters: {
             query?: never;
             header: {
@@ -48651,7 +52607,246 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["SavedReportDto"];
+                "application/json": components["schemas"]["UpdatePaymentsSettingsDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    obPaymentsListIntents: {
+        parameters: {
+            query?: {
+                refundable?: boolean;
+                payment_received_id?: number;
+                needs_review?: boolean;
+                invoice_id?: number;
+            };
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    obPaymentsResolveIntent: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResolveIntentDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    obPaymentsRefundIntent: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RefundIntentDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    obPaymentsListRefunds: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    obPaymentsListFees: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    obPaymentsVoidFee: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VoidPaymentFeeDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    obInvoiceGetPaymentOptions: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    obInvoiceUpdatePaymentOptions: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvoicePaymentOptionsDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    obInvoiceCreateShareLink: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateInvoiceShareLinkDto"];
             };
         };
         responses: {
@@ -48663,7 +52858,7 @@ export interface operations {
             };
         };
     };
-    SavedReports_get: {
+    obInvoiceRevokeShareLink: {
         parameters: {
             query?: never;
             header: {
@@ -48687,7 +52882,110 @@ export interface operations {
             };
         };
     };
-    SavedReports_edit: {
+    obPaymentsWebhook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    obTestCheckoutView: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                providerRef: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    obTestCheckoutApprove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                providerRef: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TestCheckoutApproveDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    obTestCheckoutProviderRefund: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                providerRef: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TestProviderRefundDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    obTestCheckoutDecline: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                providerRef: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ObSecurityAdminController_reset: {
         parameters: {
             query?: never;
             header: {
@@ -48703,7 +53001,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["EditSavedReportDto"];
+                "application/json": components["schemas"]["AdminTwoFactorResetDto"];
             };
         };
         responses: {
@@ -48715,7 +53013,156 @@ export interface operations {
             };
         };
     };
-    SavedReports_delete: {
+    ObSecurityAdminController_members: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ObSecurityAdminController_events: {
+        parameters: {
+            query?: {
+                userId?: number;
+                /** @description ISO date or date-time, inclusive. */
+                from?: string;
+                /** @description ISO date or date-time, exclusive. */
+                to?: string;
+                page?: number;
+                pageSize?: number;
+            };
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ObSessionsController_revoke: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    obPublicInvoiceView: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    obPublicInvoicePdf: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    obPublicInvoicePay: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublicPayInvoiceDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    obPublicPaymentStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                publicRef: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    obCustomerCreatePortalLink: {
         parameters: {
             query?: never;
             header: {
@@ -48727,6 +53174,2064 @@ export interface operations {
             path: {
                 id: number;
             };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateInvoiceShareLinkDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    obCustomerRevokePortalLink: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    obPublicPortalView: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    obPublicPortalStatementPdf: {
+        parameters: {
+            query?: {
+                from?: string;
+                to?: string;
+            };
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    obPublicPortalInvoice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+                invoiceId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    obPublicPortalInvoicePdf: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+                invoiceId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    obPublicPortalInvoicePay: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+                invoiceId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublicPayInvoiceDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    obPublicPortalEstimate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+                estimateId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    obPublicPortalEstimateAccept: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+                estimateId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublicAcceptEstimateDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    obPublicPortalEstimateDecline: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+                estimateId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublicDeclineEstimateDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getObVendorTaxProfile: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    editObVendorTaxProfile: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EditVendorTaxProfileDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listOb1099Boxes: {
+        parameters: {
+            query: {
+                year: number;
+            };
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getOb1099AccountBoxes: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    editOb1099AccountBoxes: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EditAccountBoxesDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getOb1099Summary: {
+        parameters: {
+            query: {
+                year: number;
+                include?: "above_threshold" | "all";
+            };
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getOb1099Detail: {
+        parameters: {
+            query: {
+                year: number;
+                vendor_id?: number;
+            };
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    exportOb1099Summary: {
+        parameters: {
+            query: {
+                year: number;
+                include?: "above_threshold" | "all";
+                full_tax_ids?: boolean;
+            };
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ObCustomFields_list: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ObCustomFields_create: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateCustomFieldDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ObCustomFields_get: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ObCustomFields_edit: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EditCustomFieldDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ObCustomFields_deactivate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ObCustomFields_reactivate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ObCustomFieldValues_list: {
+        parameters: {
+            query: {
+                entityType: "Customer" | "Vendor" | "Item" | "SaleInvoice" | "SaleEstimate" | "SaleReceipt" | "CreditNote" | "Bill" | "Expense" | "VendorCredit";
+                /** @description Comma-separated record ids */
+                ids: string[];
+            };
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ObCustomFieldValues_get: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                entityType: string;
+                entityId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ObCustomFieldValues_put: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                entityType: string;
+                entityId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PutCustomFieldValuesDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ObBudgets_list: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ObBudgets_create: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateObBudgetDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ObBudgets_prefill: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BudgetPrefillDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ObBudgets_get: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ObBudgets_edit: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EditObBudgetDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ObBudgets_delete: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ObBudgets_copy: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CopyObBudgetDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ObBudgets_grid: {
+        parameters: {
+            query?: {
+                subdivisionId?: number;
+            };
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ObBudgets_saveGrid: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveBudgetGridDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ObBudgetReports_overview: {
+        parameters: {
+            query: {
+                budgetId: number;
+                columns?: "total" | "months" | "quarters" | "subdivision";
+                fromDate?: string;
+                toDate?: string;
+                basis?: "accrual" | "cash";
+            };
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ObBudgetReports_budgetVsActuals: {
+        parameters: {
+            query: {
+                budgetId: number;
+                columns?: "total" | "months" | "quarters" | "subdivision";
+                fromDate?: string;
+                toDate?: string;
+                basis?: "accrual" | "cash";
+            };
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listObVehicles: {
+        parameters: {
+            query?: {
+                status?: "active" | "inactive" | "all";
+            };
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    createObVehicle: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VehicleDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getObVehicle: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    editObVehicle: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VehicleDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    deleteObVehicle: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listObTrips: {
+        parameters: {
+            query?: {
+                fromDate?: string;
+                toDate?: string;
+                vehicleId?: number;
+                purposeType?: "business" | "personal";
+                customerId?: number;
+                page?: number;
+                pageSize?: number;
+            };
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    createObTrip: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TripDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getObTrip: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    editObTrip: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TripDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    deleteObTrip: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listObMileageRates: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    createObMileageRate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MileageRateDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getObMileageRate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    editObMileageRate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MileageRateDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    deleteObMileageRate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getObMileageSettings: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    editObMileageSettings: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MileageSettingsDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getObMileageDeduction: {
+        parameters: {
+            query: {
+                fromDate: string;
+                toDate: string;
+                vehicleId?: number;
+            };
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ObReportSchedules_getSettings: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ObReportSchedules_putSettings: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportScheduleSettingsDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ObReportSchedules_runDue: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunDueDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ObReportSchedules_list: {
+        parameters: {
+            query?: {
+                includeEnded?: string;
+            };
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ObReportSchedules_create: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateReportScheduleDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ObReportSchedules_get: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ObReportSchedules_edit: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EditReportScheduleDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ObReportSchedules_end: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ObReportSchedules_pause: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ObReportSchedules_resume: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ObReportSchedules_sendNow: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SendNowDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ObReportSchedules_runs: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ObReportSchedules_preview: {
+        parameters: {
+            query?: {
+                format?: "pdf" | "xlsx";
+                asOf?: string;
+            };
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listObPurchaseOrders: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    createObPurchaseOrder: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PurchaseOrderDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getObPurchaseOrder: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    editObPurchaseOrder: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PurchaseOrderDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    deleteObPurchaseOrder: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    closeObPurchaseOrder: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClosePurchaseOrderDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    reopenObPurchaseOrder: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClosePurchaseOrderDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    createObBillWithPurchaseOrders: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateBillWithPurchaseOrdersDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    editObBillWithPurchaseOrders: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EditBillWithPurchaseOrdersDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getObBillPurchaseOrders: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    createObExpenseWithPurchaseOrders: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateExpenseWithPurchaseOrdersDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    editObExpenseWithPurchaseOrders: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EditExpenseWithPurchaseOrdersDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getObExpensePurchaseOrders: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getObOpenPurchaseOrdersReport: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
             cookie?: never;
         };
         requestBody?: never;

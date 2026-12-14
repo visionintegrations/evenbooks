@@ -11,9 +11,13 @@ export interface NewMenuItem {
   compact?: boolean;
   available: boolean;
   shortcut?: string; // registry id
-  /** Needs this optional engine module (B2/B3); hidden when the engine answers 404 for it. */
-  requires?: keyof SalesDocModules;
+  /** Needs this optional engine module (B2/B3, M7-3c); hidden when the engine answers 404 for it. */
+  requires?: MenuModule;
 }
+
+/** Optional engine modules menu items can depend on. */
+export type MenuModule = keyof SalesDocModules | 'purchaseOrders';
+export type MenuModules = Partial<Record<MenuModule, boolean>>;
 
 export interface NewMenuColumn {
   heading: 'Customers' | 'Vendors' | 'Employees' | 'Other';
@@ -64,7 +68,10 @@ export const NEW_MENU: NewMenuColumn[] = [
       n('Check', 'check', true, { to: '/checks/new', compact: true, shortcut: 'new-check' }),
       n('Bill', 'bill', true, { to: '/bills/new', compact: true }),
       n('Pay bills', 'pay-bills', true, { to: '/pay-bills' }),
-      n('Purchase order', 'purchase-order', false),
+      n('Purchase order', 'purchase-order', true, {
+        to: '/purchase-orders/new',
+        requires: 'purchaseOrders',
+      }),
       n('Vendor credit', 'vendor-credit', true),
       n('Credit card credit', 'credit-card-credit', false),
       n('Print checks', 'print-checks', false),
@@ -102,7 +109,7 @@ export const SHOW_PLANNED: boolean = showPlannedFrom(import.meta.env.VITE_SHOW_P
 /** Items visible for a given view: compact/full × planned on/off × search text. Pure, for tests. */
 export function visibleNewMenu(
   columns: NewMenuColumn[],
-  opts: { full: boolean; showPlanned: boolean; search: string; modules?: SalesDocModules },
+  opts: { full: boolean; showPlanned: boolean; search: string; modules?: MenuModules },
 ): NewMenuColumn[] {
   const s = opts.search.trim().toLowerCase();
   return columns.map((col) => ({

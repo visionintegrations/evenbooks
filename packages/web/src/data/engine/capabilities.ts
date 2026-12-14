@@ -8,6 +8,7 @@ import type { Capabilities } from '../types';
 import { bool } from '@/lib/api/normalize';
 import { request } from './http';
 import { resetSalesDocModules } from './sales-docs';
+import { resetPurchaseOrdersEnabled } from './purchase-orders';
 
 interface RawTerm {
   id: number;
@@ -83,4 +84,5 @@ export async function paymentTerms(): Promise<PaymentTerm[]> {
 export function resetCapabilities(): void {
   termsPromise = null;
   resetSalesDocModules();
+  resetPurchaseOrdersEnabled();
 }

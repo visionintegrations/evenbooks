@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   categoryRowsFrom,
+  itemRowsFrom,
   formatMoneyCell,
   itemCents,
   itemSubCent,
@@ -109,6 +110,19 @@ describe('line mapping', () => {
     expect(rows).toHaveLength(2);
     expect(rows[0]!.amount).toBe('12.35');
     expect(toCategoryLines(rows)[0]!.amount).toBe(1235);
+  });
+  it('M7-3c: keeps the saved line entry id through rows and back (blank rows have none)', () => {
+    const cats = categoryRowsFrom([
+      { entryId: '41', accountId: '7', description: 'x', amount: 100, classId: null },
+    ]);
+    expect(cats.map((r) => r.entryId)).toEqual(['41', undefined]);
+    expect(toCategoryLines(cats)[0]!.entryId).toBe('41');
+    const items = itemRowsFrom([
+      { entryId: '42', productId: '5', description: '', qty: 2, rate: 3, classId: null },
+    ]);
+    expect(toItemLines(items)).toEqual([
+      { entryId: '42', productId: '5', description: '', qty: 2, rate: 3, classId: null },
+    ]);
   });
   it('sharedClass returns the class every line has, else blank', () => {
     expect(sharedClass([{ classId: '1' }, { classId: '1' }])).toBe('1');

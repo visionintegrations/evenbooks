@@ -151,6 +151,7 @@ import { ObBudgetsModule } from '../ob/Budgets/ObBudgets.module';
 import { ObMileageModule } from '../ob/Mileage/Mileage.module';
 import { ObReportSchedulesModule } from '../ob/ReportSchedules/ReportSchedules.module';
 import { ObSecurityModule } from '../ob/Security/Security.module';
+import { ObPurchaseOrdersModule } from '../ob/PurchaseOrders/PurchaseOrders.module';
 
 @Module({
   imports: [
@@ -346,6 +347,7 @@ import { ObSecurityModule } from '../ob/Security/Security.module';
     ObBudgetsModule,
     ObMileageModule,
     ObReportSchedulesModule,
+    ObPurchaseOrdersModule,
   ],
   controllers: [AppController],
   providers: [

@@ -163,6 +163,53 @@ describe('purchases and accounts on the engine', () => {
     expect(d.itemLines[0]).toMatchObject({ productId: '5', qty: 2, rate: 50, amount: 10_000, classId: '21' });
   });
 
+  it('M7-3c: carries entry ids from load to an edit save, never on create, each id once', () => {
+    const d = mapBillDetail(
+      {
+        id: 3,
+        vendorId: 7,
+        billDate: '2026-12-01',
+        entries: [
+          { id: 41, index: 1, costAccountId: 1021, description: 'Rent', quantity: 1, rate: 200 },
+          { id: 42, index: 2, itemId: 5, quantity: 2, rate: 50 },
+        ],
+      },
+      DIMS,
+    );
+    expect(d.categoryLines[0]!.entryId).toBe('41');
+    expect(d.itemLines[0]!.entryId).toBe('42');
+    const input = {
+      vendorId: '7',
+      billDate: '2026-12-01',
+      dueDate: '2026-12-31',
+      billNo: 'B-1',
+      memo: '',
+      locationId: null,
+      categoryLines: d.categoryLines,
+      // A new line, and a copy of line 42 that must not reuse its id.
+      itemLines: [
+        ...d.itemLines,
+        { productId: '5', description: '', qty: 1, rate: 50, classId: null },
+        d.itemLines[0]!,
+      ],
+    };
+    const ids = (body: Record<string, unknown>) => (body.entries as { id?: number }[]).map((e) => e.id);
+    expect(ids(billBody(input, DIMS, true))).toEqual([41, 42, undefined, undefined]);
+    expect(ids(billBody(input, DIMS))).toEqual([undefined, undefined, undefined, undefined]);
+    const exp = {
+      payeeId: '7',
+      paymentAccountId: '1000',
+      paymentDate: '2026-12-01',
+      refNo: '',
+      memo: '',
+      locationId: null,
+      lines: [{ entryId: '61', accountId: '1021', description: '', amount: 500, classId: null }],
+    };
+    const cats = (body: Record<string, unknown>) => (body.categories as { id?: number }[]).map((c) => c.id);
+    expect(cats(expenseBody(exp, DIMS, true))).toEqual([61]);
+    expect(cats(expenseBody(exp, DIMS))).toEqual([undefined]);
+  });
+
   it('pays bills with one bill payment per vendor; amount = sum of entries', async () => {
     const calls = stubEngine((req) =>
       pathOf(req) === 'POST /api/bill-payments' ? { status: 201, body: { id: 9 } } : undefined,

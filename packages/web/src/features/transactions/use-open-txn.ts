@@ -15,6 +15,8 @@ export function useOpenTxn() {
           return void navigate({ to: '/expenses/$id', params });
         case '/bills/$id':
           return void navigate({ to: '/bills/$id', params });
+        case '/purchase-orders/$id':
+          return void navigate({ to: '/purchase-orders/$id', params });
         case '/customers/$id':
           return void navigate({ to: '/customers/$id', params });
         case '/vendors/$id':

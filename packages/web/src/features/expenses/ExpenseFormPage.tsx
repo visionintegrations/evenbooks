@@ -36,6 +36,17 @@ import {
 } from './purchase-lines';
 import { useInFlight } from '@/lib/use-in-flight';
 import { MakeRecurringButton } from '@/features/recurring/MakeRecurring';
+import {
+  LinkedPurchaseOrdersNote,
+  PickedPoRows,
+  ReceivePurchaseOrders,
+} from '@/features/purchase-orders/AddPurchaseOrdersDrawer';
+import {
+  pickedProblems,
+  pickedTotal,
+  toReceipts,
+  type PickedPoLine,
+} from '@/features/purchase-orders/po-lines';
 
 type Kind = 'expense' | 'check';
 
@@ -130,6 +141,8 @@ function ExpenseForm({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [serverError, setServerError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  /** M7-3c: purchase order lines to receive on this expense or check. */
+  const [poLines, setPoLines] = useState<PickedPoLine[]>([]);
   const set = (patch: Partial<Values>) => setV((cur) => ({ ...cur, ...patch }));
 
   const isCheck = kind === 'check';
@@ -170,7 +183,10 @@ function ExpenseForm({
     [vendors.data, customers.data, v.payeeId],
   );
 
-  const totals = purchaseTotals(v.rows);
+  const gridTotals = purchaseTotals(v.rows);
+  const totals = { ...gridTotals, total: gridTotals.total + pickedTotal(poLines) };
+  // Purchase orders are for vendors only (a customer payee has none).
+  const poVendorId = vendors.data?.some((x) => x.id === v.payeeId) ? v.payeeId : '';
   const title = expenseId ? 'Expense' : isCheck ? 'Check' : 'Expense';
 
   const close = () => {
@@ -192,15 +208,19 @@ function ExpenseForm({
 
   const inFlight = useInFlight();
   /** Checks the form and returns the expense to save, or null (errors shown). */
-  const checkedExpense = (): ExpenseInput | null => {
+  const checkedExpense = (withPoLines = true): ExpenseInput | null => {
     setServerError(null);
     const errs: Record<string, string> = {};
     if (!v.paymentAccountId)
       errs.paymentAccountId = isCheck ? 'Choose a bank account' : 'Choose a payment account';
     if (!v.paymentDate) errs.paymentDate = 'Enter the payment date';
     if (isCheck && !v.payeeId) errs.payeeId = 'Choose who the check is for';
-    const problems = lineProblems(v.rows);
-    if (problems.length) errs.lines = problems.map((p) => p.message).join('. ');
+    const po = withPoLines ? poLines : [];
+    const problems = [
+      ...lineProblems(v.rows, [], { lines: po.length, cents: pickedTotal(po) }).map((p) => p.message),
+      ...pickedProblems(po),
+    ];
+    if (problems.length) errs.lines = problems.join('. ');
     setErrors(errs);
     if (Object.keys(errs).length) return null;
     const perTransaction = Boolean(dims.data?.classes.enabled && dims.data.classes.perTransaction);
@@ -216,6 +236,7 @@ function ExpenseForm({
         perTransaction,
         billable: Boolean(billableColumn),
       }),
+      ...(po.length ? { purchaseOrderLines: toReceipts(po) } : {}),
     };
   };
 
@@ -234,6 +255,8 @@ function ExpenseForm({
       const cfError = await cf.save(saved.id);
       await Promise.all(PURCHASE_KEYS.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
       const what = isCheck ? `Check${v.refNo.trim() ? ` ${v.refNo.trim()}` : ''}` : 'Expense';
+      // The picked PO lines are on the saved document now.
+      setPoLines([]);
       const savedText = `${what} of ${formatMoney(totals.total, { symbol: true })} saved.`;
       if (cfError) {
         // The expense is saved; stay on it (the custom fields block keeps the values and offers a retry).
@@ -289,6 +312,13 @@ function ExpenseForm({
       <FormTitleBar icon={isCheck ? SquarePen : Receipt} title={title} sample={sample} onClose={close} />
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto max-w-[1200px] px-6 py-5">
+          {expenseId ? <LinkedPurchaseOrdersNote documentType="expense" id={expenseId} /> : null}
+          <ReceivePurchaseOrders
+            vendorId={poVendorId}
+            title={isCheck ? 'Add to check' : 'Add to expense'}
+            picked={poLines}
+            onChange={setPoLines}
+          />
           <div className="flex flex-wrap items-start justify-between gap-6">
             <div className="flex flex-wrap gap-4">
               <div className="w-72">
@@ -299,7 +329,10 @@ function ExpenseForm({
                   placeholder="Choose a payee"
                   options={payeeOptions}
                   value={v.payeeId}
-                  onChange={(payeeId) => set({ payeeId })}
+                  onChange={(payeeId) => {
+                    set({ payeeId });
+                    if (payeeId !== v.payeeId) setPoLines([]);
+                  }}
                   onAddNew={(text) => void addPayee(text)}
                   invalid={Boolean(errors.payeeId)}
                 />
@@ -384,6 +417,10 @@ function ExpenseForm({
             classes={classColumn}
             customers={billableColumn}
           />
+          <PickedPoRows
+            picked={poLines}
+            onRemove={(id) => setPoLines(poLines.filter((p) => p.line.id !== id))}
+          />
           <FieldError>{errors.lines}</FieldError>
 
           <div className="mt-6 grid gap-8 pb-8 md:grid-cols-[1fr_340px]">
@@ -415,6 +452,7 @@ function ExpenseForm({
         onCancel={close}
         onClear={() => {
           setV(expenseId ? initial : blank());
+          setPoLines([]);
           setErrors({});
           setServerError(null);
         }}
@@ -424,7 +462,8 @@ function ExpenseForm({
             txnLabel={isCheck ? 'Check' : 'Expense'}
             defaultName=""
             buildSource={() => {
-              const input = checkedExpense();
+              // A recurring template never receives purchase order lines.
+              const input = checkedExpense(false);
               return input ? { txnType: 'expense', input } : null;
             }}
           />

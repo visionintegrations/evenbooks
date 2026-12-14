@@ -621,6 +621,7 @@ const accountChoices = (accounts: Account[], types: string[], keep: string | nul
 
 function ExpensesSections({ p }: { p: Preferences }) {
   const accounts = useQuery(q.accounts());
+  const purchaseOrders = useQuery(q.purchaseOrdersEnabled()).data === true;
   const name = (id: string | null) =>
     id ? (accounts.data?.find((a) => a.id === id)?.name ?? '') : 'First bank account';
   return (
@@ -658,7 +659,11 @@ function ExpensesSections({ p }: { p: Preferences }) {
         title="Purchase orders"
         read={
           <>
-            <UnavailableRow label="Use purchase orders" />
+            {purchaseOrders ? (
+              <SettingRow label="Use purchase orders">On</SettingRow>
+            ) : (
+              <UnavailableRow label="Use purchase orders" />
+            )}
             <UnavailableRow label="Custom transaction numbers" />
           </>
         }

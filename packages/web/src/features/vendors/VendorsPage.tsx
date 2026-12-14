@@ -230,6 +230,8 @@ export function VendorsPage() {
 export function RowAction({ vendor, onActive }: { vendor: Vendor; onActive: (active: boolean) => void }) {
   const navigate = useNavigate();
   const owes = vendor.openBalance > 0;
+  // M7-3c: off when the engine has no purchase orders.
+  const poEnabled = useQuery(q.purchaseOrdersEnabled()).data === true;
   return (
     <div className="inline-flex items-center justify-end" onClick={(e) => e.stopPropagation()}>
       {owes ? (
@@ -274,7 +276,12 @@ export function RowAction({ vendor, onActive }: { vendor: Vendor; onActive: (act
           >
             Write check
           </DropdownMenuItem>
-          <DropdownMenuItem disabled>Create purchase order</DropdownMenuItem>
+          <DropdownMenuItem
+            disabled={!poEnabled}
+            onSelect={() => void navigate({ to: '/purchase-orders/new', search: { vendorId: vendor.id } })}
+          >
+            Create purchase order
+          </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem onSelect={() => onActive(!vendor.active)}>
             {vendor.active ? 'Make inactive' : 'Make active'}

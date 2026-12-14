@@ -212,5 +212,35 @@ export class CommandBillDto {
   adjustment?: number;
 }
 
+/**
+ * Evenbooks M7-3c: on edit an entry may carry its stored `id`, so the engine's upsert keeps the
+ * entry (and what points at it, such as purchase order receipts) instead of re-creating it.
+ * Ids that are not entries of the bill being edited are refused (`ENTRIES_IDS_NOT_FOUND`).
+ * Create has no `id`: the whitelist strips it.
+ */
+export class EditBillEntryDto extends BillEntryDto {
+  @ApiProperty({
+    description: 'The id of an existing entry of this bill (edit only)',
+    example: 1,
+    required: false,
+  })
+  @IsOptional()
+  @ToNumber()
+  @IsInt()
+  @IsPositive()
+  id?: number;
+}
+
 export class CreateBillDto extends CommandBillDto {}
-export class EditBillDto extends CommandBillDto {}
+export class EditBillDto extends CommandBillDto {
+  @ApiProperty({
+    description: 'Bill line items',
+    type: () => EditBillEntryDto,
+    isArray: true,
+  })
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => EditBillEntryDto)
+  @ArrayMinSize(1)
+  entries: EditBillEntryDto[];
+}

@@ -263,6 +263,37 @@ const KNOWN: Record<string, { field?: string; message: string }> = {
     message: 'The payment provider didn’t accept the refund. Nothing was changed; try again later.',
   },
   PAYMENT_INTENT_NOT_FOUND: { message: 'This online payment no longer exists.' },
+  // M7-3c purchase orders.
+  PO_NOT_FOUND: { message: 'That purchase order no longer exists.' },
+  PO_LINE_NOT_FOUND: { message: 'A purchase order line you picked no longer exists. Open the list again.' },
+  PO_CLOSED: { message: 'That purchase order is closed. Re-open it first to receive more against it.' },
+  PO_LINE_CLOSED: { message: 'A purchase order line you picked is closed. Re-open it first.' },
+  PO_VENDOR_MISMATCH: { message: 'That purchase order is for a different vendor.' },
+  PO_CURRENCY_MISMATCH: { message: 'That purchase order is in a different currency from this transaction.' },
+  PO_NUMBER_EXISTS: {
+    field: 'poNumber',
+    message: 'Another purchase order already uses this number. Pick another, or leave it blank.',
+  },
+  PO_NUMBER_REQUIRED: { field: 'poNumber', message: 'Enter a purchase order no.' },
+  PO_LINES_REQUIRED: { field: 'lines', message: 'Add at least one category or item line.' },
+  PO_LINE_INVALID: {
+    field: 'lines',
+    message: 'One of the lines is incomplete. Check each line and try again.',
+  },
+  PO_HAS_RECEIPTS: {
+    message:
+      'Part of this purchase order is already on a bill or expense, so it can’t be deleted. Close it instead.',
+  },
+  PO_LINE_BELOW_RECEIVED: {
+    field: 'lines',
+    message:
+      'A line can’t go below what has already been received, and its product or category can’t change once received.',
+  },
+  PO_ITEM_NEEDS_BILL: {
+    message: 'Inventory items on a purchase order can only be received on a bill, so stock is counted.',
+  },
+  PO_CHANGED: { message: 'The purchase order changed meanwhile. Open the list again and re-add the lines.' },
+  PO_VENDOR_NOT_FOUND: { field: 'vendorId', message: 'Choose a vendor that still exists.' },
 };
 
 /** DTO property (engine, camelCase) → form field, where they differ. */

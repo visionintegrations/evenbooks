@@ -5332,6 +5332,334 @@ def m7d_checks():
 m7d_checks()
 # --- end M7d ---
 
+# ==== M7-3c purchase orders (Team Core) ====
+# Non-posting purchase orders received onto bills and expenses (docs/evenbooks/design/m7-po-1099-mileage.md).
+
+
+def m73c_ledger():
+    """Trial balance totals + inventory valuation: what a PO must never move."""
+    tb = m73b_tb()
+    st, inv = a6_call("GET", f"/reports/inventory-valuation?asDate={d}")
+    return tb, json.dumps((inv or {}).get("data", inv), sort_keys=True) if st == 200 else st
+
+
+def m73c_po(lines, vendor=None):
+    return a6_call("POST", "/ob/purchase-orders", {"vendorId": vendor or vend_id, "poDate": d, "lines": lines})
+
+
+def m73c_get(po_id):
+    return a5_unwrap(call("GET", f"/ob/purchase-orders/{po_id}", auth=auth))
+
+
+def m73c_bill(po_lines, vendor=None, entries=None):
+    return a6_call("POST", "/ob/bills", {"vendorId": vendor or vend_id, "billDate": d, "dueDate": d, "open": True,
+                                         "billNumber": f"M73C-{secrets.token_hex(4)}", "entries": entries or [],
+                                         "purchaseOrderLines": po_lines})
+
+
+def m73c_bill_gl(bill_id):
+    """Sorted [(account_id, debit, credit)] of the bill's ledger rows."""
+    rows = call("GET", f"/reports/transactions-by-reference?referenceType=Bill&referenceId={bill_id}",
+                auth=auth).get("transactions", [])
+    return sorted((r.get("account_id"), m7_amt(r.get("debit")), m7_amt(r.get("credit"))) for r in rows)
+
+
+def m73c_consistency(label, po_ids):
+    """received_* == sum of receipts (via linked docs) and status == the closing rule, for each PO."""
+    bad_status, bad_sum = [], []
+    for pid in po_ids:
+        po = m73c_get(pid)
+        done = [ln["closed"] or ln["received"] for ln in po["lines"]]
+        expect = "closed" if po.get("closed_manually") or (done and all(done)) else "open"
+        if po["status"] != expect:
+            bad_status.append((pid, po["status"], expect))
+        rec_total = sum(float(x["received_amount"]) for x in po.get("linked_documents") or [])
+        line_total = sum(float(ln["received_amount"]) for ln in po["lines"])
+        if not near(rec_total, line_total):
+            bad_sum.append((pid, rec_total, line_total))
+    check(f"M7-3c PO closed exactly when every line is received or closed ({label})", not bad_status,
+          str(bad_status)[:200])
+    check(f"M7-3c line received amounts == sum of receipts ({label})", not bad_sum, str(bad_sum)[:200])
+
+
+def m73c_checks():
+    from concurrent.futures import ThreadPoolExecutor
+    widget = call("POST", "/items", {"name": f"M73C Widget {secrets.token_hex(3)}", "type": "inventory",
+                                     "sellable": True, "purchasable": True, "sellPrice": 9, "costPrice": 5,
+                                     "sellAccountId": acct("Sales of Product Income"),
+                                     "costAccountId": acct("Cost of Goods Sold"),
+                                     "inventoryAccountId": acct("Inventory Asset")}, auth)
+    widget_id = widget.get("id") or widget.get("data", {}).get("id")
+    freight = acct("Rent")
+    lines = [{"lineType": "item", "itemId": widget_id, "quantity": 10, "rate": 5},
+             {"lineType": "category", "accountId": freight, "amount": 30, "description": "Freight"}]
+
+    # The PO itself posts nothing: create, edit, close, re-open, delete.
+    led0 = m73c_ledger()
+    st, po = m73c_po(lines)
+    check("M7-3c create PO 1001-style: total 80.00, open", st == 201 and near(po.get("total"), 80)
+          and po.get("status") == "open", f"{st} {str(po)[:160]}")
+    if st != 201:
+        return
+    st2, po2 = m73c_po(lines)
+    check("M7-3c auto-numbering increments", st2 == 201 and str(po2.get("po_number")).isdigit()
+          and int(po2["po_number"]) == int(po["po_number"]) + 1, f"{po.get('po_number')} {po2.get('po_number')}")
+    a4_expect_error("M7-3c duplicate typed PO number is refused", "PO_NUMBER_EXISTS", "POST", "/ob/purchase-orders",
+                    {"vendorId": vend_id, "poDate": d, "poNumber": po["po_number"], "lines": lines})
+    st_e, po2e = a6_call("PUT", f"/ob/purchase-orders/{po2['id']}", {
+        "vendorId": vend_id, "poDate": d, "memo": "M7-3c edit",
+        "lines": [{"id": ln["id"], "lineType": ln["line_type"], "itemId": ln.get("item_id"),
+                   "accountId": ln.get("account_id"), "quantity": ln["quantity"], "rate": ln["rate"],
+                   "amount": 40 if ln["line_type"] == "category" else None,
+                   "description": ln.get("description")} for ln in po2["lines"]]})
+    check("M7-3c PO edit: total 90.00", st_e == 200 and near(po2e.get("total"), 90), f"{st_e} {str(po2e)[:160]}")
+    call("POST", f"/ob/purchase-orders/{po2['id']}/close", {}, auth)
+    call("POST", f"/ob/purchase-orders/{po2['id']}/reopen", {}, auth)
+    call("DELETE", f"/ob/purchase-orders/{po2['id']}", None, auth)
+    check("M7-3c PO create/edit/close/delete leaves the ledger and inventory unchanged", m73c_ledger() == led0,
+          f"{led0[0]} {m73c_ledger()[0]}")
+
+    # Worked example.
+    w_line = next(ln for ln in po["lines"] if ln["line_type"] == "item")
+    f_line = next(ln for ln in po["lines"] if ln["line_type"] == "category")
+    st, b9 = m73c_bill([{"purchaseOrderLineId": w_line["id"], "quantity": 6}, {"purchaseOrderLineId": f_line["id"]}])
+    state = m73c_get(po["id"])
+    w = next(ln for ln in state["lines"] if ln["id"] == w_line["id"])
+    check("M7-3c bill receiving 6 widgets + freight leaves the PO open at 6/10",
+          st == 201 and state["status"] == "open" and near(w["received_quantity"], 6), f"{st} {state['status']}")
+    # Same bill entered by hand (no PO) has the same ledger.
+    st_h, manual = a6_call("POST", "/bills", {"vendorId": vend_id, "billDate": d, "dueDate": d, "open": True,
+                                              "billNumber": f"M73C-{secrets.token_hex(4)}", "entries": [
+                                                  {"index": 1, "itemId": widget_id, "quantity": 6, "rate": 5},
+                                                  {"index": 2, "costAccountId": freight, "quantity": 1, "rate": 30,
+                                                   "description": "Freight"}]})
+    gl_po, gl_manual = m73c_bill_gl(b9.get("id")), m73c_bill_gl(manual.get("id"))
+    check("M7-3c receiving bill's GL balances and equals a bill entered without the PO",
+          st_h in (200, 201) and bool(gl_po) and near(sum(x[1] for x in gl_po), 60)
+          and near(sum(x[1] for x in gl_po), sum(x[2] for x in gl_po)) and gl_po == gl_manual,
+          f"po={gl_po} manual={gl_manual}")
+    st, b10 = m73c_bill([{"purchaseOrderLineId": w_line["id"]}])
+    check("M7-3c second bill closes the PO", st == 201 and m73c_get(po["id"])["status"] == "closed", f"{st}")
+    m73c_consistency("after receipts", [po["id"]])
+    call("POST", f"/bills/{b10['id']}/void", {"reason": "M7-3c"}, auth)
+    state = m73c_get(po["id"])
+    w = next(ln for ln in state["lines"] if ln["id"] == w_line["id"])
+    check("M7-3c voiding the receiving bill re-opens the PO at 6/10",
+          state["status"] == "open" and near(w["received_quantity"], 6), f"{state['status']} {w['received_quantity']}")
+    m73c_consistency("after void", [po["id"]])
+
+    # Vendor and expense rules.
+    st, err = m73c_bill([{"purchaseOrderLineId": w_line["id"]}], vendor=cust_id)
+    check("M7-3c a bill for another contact cannot receive the PO", st == 400 and "PO_" in json.dumps(err),
+          f"{st} {json.dumps(err)[:120]}")
+    st, err = a6_call("POST", "/ob/expenses", {"paymentAccountId": bank["id"], "paymentDate": d, "payeeId": vend_id,
+                                               "publish": True, "categories": [],
+                                               "purchaseOrderLines": [{"purchaseOrderLineId": w_line["id"]}]})
+    check("M7-3c an inventory PO line onto an expense is refused", st == 400 and "PO_ITEM_NEEDS_BILL" in json.dumps(err),
+          f"{st}")
+
+    # Parallel bills for the last 4 widgets: both may land (over-receipt is allowed), never a 500.
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        outs = list(pool.map(lambda _: m73c_bill([{"purchaseOrderLineId": w_line["id"], "quantity": 4}]), range(2)))
+    codes = [o[0] for o in outs]
+    ok = codes.count(201)
+    w = next(ln for ln in m73c_get(po["id"])["lines"] if ln["id"] == w_line["id"])
+    # Design AT7: both may succeed; a bill that reads the line after the other committed is
+    # refused with exactly PO_LINE_CLOSED (the line is fully received by then).
+    late_ok = all(o[0] == 201 or (o[0] == 400 and "PO_LINE_CLOSED" in json.dumps(o[1])) for o in outs)
+    check("M7-3c parallel receipts: each 201 or PO_LINE_CLOSED, received = 6 + 4 x successes",
+          late_ok and ok >= 1 and near(w["received_quantity"], 6 + 4 * ok),
+          f"{codes} {json.dumps([o[1] for o in outs if o[0] != 201])[:160]} {w['received_quantity']}")
+    m73c_consistency("after parallel", [po["id"]])
+    a4_expect_error("M7-3c a PO with receipts cannot be deleted", "PO_HAS_RECEIPTS", "DELETE",
+                    f"/ob/purchase-orders/{po['id']}")
+
+    m73c_reorder_checks(lines, freight)
+
+
+def m73c_reentries(entries, with_ids=True):
+    """Engine bill entries -> PUT body entries, renumbered 1..n in the given order. With ids (what the
+    web sends on edit) the engine keeps each entry and its PO receipt follows it."""
+    out = []
+    for i, e in enumerate(entries):
+        row = {"index": i + 1, "quantity": e["quantity"], "rate": e["rate"], "description": e.get("description")}
+        if with_ids:
+            row["id"] = e["id"]
+        if e.get("item_id"):
+            row["itemId"] = e["item_id"]
+        else:
+            row["costAccountId"] = e["cost_account_id"]
+        out.append(row)
+    return out
+
+
+def m73c_reorder_checks(lines, freight):
+    """Re-saving a received bill with its lines reordered/renumbered keeps the receipts."""
+    def received(po_id):
+        return sorted((ln["id"], m7_amt(ln["received_quantity"]), m7_amt(ln["received_amount"]))
+                      for ln in m73c_get(po_id)["lines"])
+
+    def resave(bill_id, number, entries, with_ids=True):
+        return a6_call("PUT", f"/bills/{bill_id}", {"vendorId": vend_id, "billDate": d, "dueDate": d,
+                                                   "billNumber": number, "note": "M7-3c memo only",
+                                                   "entries": m73c_reentries(entries, with_ids)})
+
+    def stored_entries(bill_id):
+        return sorted(a5_unwrap(call("GET", f"/bills/{bill_id}", auth=auth))["entries"], key=lambda e: e["index"])
+
+    def bill_number(bill_id):
+        return a5_unwrap(call("GET", f"/bills/{bill_id}", auth=auth))["bill_number"]
+
+    st, po = m73c_po(lines)
+    pol = [{"purchaseOrderLineId": ln["id"]} for ln in po.get("lines", [])]
+    st_b, bill = m73c_bill(pol)
+    if st != 201 or st_b != 201:
+        check("M7-3c reorder setup", False, f"{st} {st_b} {str(bill)[:160]}")
+        return
+    before = received(po["id"])
+    stored = a5_unwrap(call("GET", f"/bills/{bill['id']}", auth=auth))
+    ents = sorted(stored["entries"], key=lambda e: e["index"])
+    cats_first = [e for e in ents if not e.get("item_id")] + [e for e in ents if e.get("item_id")]
+    st_r, _ = resave(bill["id"], stored["bill_number"], cats_first)
+    after = received(po["id"])
+    check("M7-3c re-saving a received bill with lines reordered (entry ids) keeps receipts and PO closed",
+          st_r == 200 and after == before and m73c_get(po["id"])["status"] == "closed", f"{st_r} {before} {after}")
+    # The same re-save from an old client (no entry ids): identical lines still carry the receipts.
+    st_r, _ = resave(bill["id"], stored["bill_number"], list(reversed(stored_entries(bill["id"]))), with_ids=False)
+    after = received(po["id"])
+    check("M7-3c re-saving reordered lines without entry ids keeps receipts on identical lines",
+          st_r == 200 and after == before, f"{st_r} {before} {after}")
+
+    # A non-received line above the received ones, then deleted: the received lines move up.
+    st, po = m73c_po(lines)
+    pol = [{"purchaseOrderLineId": ln["id"]} for ln in po.get("lines", [])]
+    st_b, bill = m73c_bill(pol, entries=[{"index": 1, "costAccountId": freight, "quantity": 1, "rate": 7,
+                                          "description": "Unrelated"}])
+    if st != 201 or st_b != 201:
+        check("M7-3c delete-line setup", False, f"{st} {st_b} {str(bill)[:160]}")
+        return
+    before = received(po["id"])
+    stored = a5_unwrap(call("GET", f"/bills/{bill['id']}", auth=auth))
+    ents = [e for e in sorted(stored["entries"], key=lambda e: e["index"]) if e.get("description") != "Unrelated"]
+    st_r, _ = resave(bill["id"], stored["bill_number"], ents)
+    after = received(po["id"])
+    check("M7-3c deleting a non-received line above received ones keeps the receipts",
+          st_r == 200 and after == before and m73c_get(po["id"])["status"] == "closed", f"{st_r} {before} {after}")
+    po_ids = [po["id"]]
+
+    # Deleting the received widget line next to an unreceived widget line (qty 9): the receipt never
+    # moves to the unreceived line, with or without entry ids.
+    widget_line = next(ln for ln in lines if ln["lineType"] == "item")
+    for with_ids in (True, False):
+        st, po = m73c_po(lines)
+        w = next((ln for ln in po.get("lines", []) if ln["line_type"] == "item"), None)
+        st_b, bill = m73c_bill([{"purchaseOrderLineId": w["id"]}] if w else [],
+                               entries=[{"index": 1, "itemId": widget_line["itemId"], "quantity": 9,
+                                         "rate": widget_line["rate"]}])
+        if st != 201 or st_b != 201:
+            check("M7-3c delete-received setup", False, f"{st} {st_b} {str(bill)[:160]}")
+            return
+        keep = [e for e in stored_entries(bill["id"]) if m7_amt(e["quantity"]) == 9]
+        st_r, _ = resave(bill["id"], bill_number(bill["id"]), keep, with_ids)
+        got = next(ln for ln in m73c_get(po["id"])["lines"] if ln["id"] == w["id"])
+        check(f"M7-3c deleting the received line drops its receipt ({'entry ids' if with_ids else 'no ids'})",
+              st_r == 200 and near(got["received_quantity"], 0), f"{st_r} {got['received_quantity']}")
+        po_ids.append(po["id"])
+
+    # Editing the received line's quantity with entry ids: the receipt follows it (not its identical twin).
+    st, po = m73c_po(lines)
+    w = next((ln for ln in po.get("lines", []) if ln["line_type"] == "item"), None)
+    st_b, bill = m73c_bill([{"purchaseOrderLineId": w["id"]}] if w else [],
+                           entries=[{"index": 1, "itemId": widget_line["itemId"], "quantity": widget_line["quantity"],
+                                     "rate": widget_line["rate"], "description": "Twin"}])
+    if st != 201 or st_b != 201:
+        check("M7-3c follow-entry setup", False, f"{st} {st_b} {str(bill)[:160]}")
+        return
+    ents = stored_entries(bill["id"])
+    number = bill_number(bill["id"])
+    edited = [dict(e, quantity=8) if e.get("description") != "Twin" else e for e in ents]
+    st_r, _ = resave(bill["id"], number, edited)
+    got = next(ln for ln in m73c_get(po["id"])["lines"] if ln["id"] == w["id"])
+    check("M7-3c with entry ids a received line edited to qty 8 keeps its receipt (received 8)",
+          st_r == 200 and near(got["received_quantity"], 8), f"{st_r} {got['received_quantity']}")
+    po_ids.append(po["id"])
+
+    # SECURITY: an entry id of another bill is refused and leaves that bill alone.
+    other_ents = stored_entries(bill["id"])
+    st_v, victim = m73c_bill([], entries=[{"index": 1, "costAccountId": freight, "quantity": 1, "rate": 11,
+                                           "description": "Victim"}])
+    if st_v != 201:
+        check("M7-3c foreign-id setup", False, f"{st_v} {str(victim)[:160]}")
+        return
+    victim_before = stored_entries(victim["id"])
+    stolen = [dict(m73c_reentries(other_ents)[0], id=victim_before[0]["id"])]
+    st_x, err = a6_call("PUT", f"/bills/{bill['id']}", {"vendorId": vend_id, "billDate": d, "dueDate": d,
+                                                       "billNumber": number, "entries": stolen})
+    check("M7-3c an entry id from another bill is refused (ENTRIES_IDS_NOT_FOUND) and changes nothing",
+          st_x == 400 and "ENTRIES_IDS_NOT_FOUND" in json.dumps(err)
+          and stored_entries(victim["id"]) == victim_before, f"{st_x} {json.dumps(err)[:120]}")
+    m73c_duplicate_id_checks(freight)
+    m73c_consistency("after reorder", po_ids)
+
+
+def m73c_gl(ref_type, ref_id):
+    rows = call("GET", f"/reports/transactions-by-reference?referenceType={ref_type}&referenceId={ref_id}",
+                auth=auth).get("transactions", [])
+    return sorted((r.get("account_id"), m7_amt(r.get("debit")), m7_amt(r.get("credit"))) for r in rows)
+
+
+def m73c_balanced(gl):
+    return bool(gl) and near(sum(r[1] for r in gl), sum(r[2] for r in gl))
+
+
+def m73c_duplicate_id_checks(freight):
+    """The same entry id twice in one edit: the upsert would write one line while the total sums both,
+    posting an unbalanced journal. It is refused (ENTRIES_IDS_DUPLICATE) on every path; nothing changes."""
+    st_b, bill = a6_call("POST", "/bills", {"vendorId": vend_id, "billDate": d, "dueDate": d, "open": True,
+                                            "billNumber": f"M73C-D-{secrets.token_hex(4)}",
+                                            "entries": [{"index": 1, "costAccountId": freight, "quantity": 2,
+                                                         "rate": 5, "description": "Dup"}]})
+    st_e, exp = a6_call("POST", "/expenses", {"paymentDate": d, "paymentAccountId": bank["id"], "publish": True,
+                                              "payeeId": vend_id,
+                                              "categories": [{"index": 1, "expenseAccountId": freight,
+                                                              "amount": 10}]})
+    if st_b not in (200, 201) or st_e not in (200, 201):
+        check("M7-3c duplicate-id setup", False, f"{st_b} {st_e} {str(bill)[:80]} {str(exp)[:80]}")
+        return
+    b_before = a5_unwrap(call("GET", f"/bills/{bill['id']}", auth=auth))
+    gl_before = m73c_gl("Bill", bill["id"])
+    eid = b_before["entries"][0]["id"]
+    # Bill lines with no product need a description (ENTRIES_ITEM_OR_DESCRIPTION_REQUIRED).
+    dup = [{"id": eid, "index": 1, "costAccountId": freight, "quantity": 2, "rate": 5, "description": "Dup"},
+           {"id": eid, "index": 2, "costAccountId": freight, "quantity": 3, "rate": 5, "description": "Dup"}]
+    body = {"vendorId": vend_id, "billDate": d, "dueDate": d, "billNumber": b_before["bill_number"], "entries": dup}
+    res = [a6_call("PUT", f"/bills/{bill['id']}", body), a6_call("PUT", f"/ob/bills/{bill['id']}", body)]
+    b_after = a5_unwrap(call("GET", f"/bills/{bill['id']}", auth=auth))
+    gl_after = m73c_gl("Bill", bill["id"])
+    check("M7-3c a bill edit naming one entry id twice is refused (ENTRIES_IDS_DUPLICATE); bill + ledger unchanged",
+          all(st == 400 and "ENTRIES_IDS_DUPLICATE" in json.dumps(r) for st, r in res)
+          and near(m7_amt(b_after["total"]), m7_amt(b_before["total"])) and gl_after == gl_before
+          and m73c_balanced(gl_after), f"{[st for st, _ in res]} {gl_after}")
+
+    e_before = a5_unwrap(call("GET", f"/expenses/{exp['id']}", auth=auth))
+    egl_before = m73c_gl("Expense", exp["id"])
+    cid = e_before["categories"][0]["id"]
+    ebody = {"paymentDate": d, "paymentAccountId": bank["id"], "publish": True, "payeeId": vend_id,
+             "categories": [{"id": cid, "index": 1, "expenseAccountId": freight, "amount": 10},
+                            {"id": cid, "index": 2, "expenseAccountId": freight, "amount": 15}]}
+    res = [a6_call("PUT", f"/expenses/{exp['id']}", ebody), a6_call("PUT", f"/ob/expenses/{exp['id']}", ebody)]
+    e_after = a5_unwrap(call("GET", f"/expenses/{exp['id']}", auth=auth))
+    egl_after = m73c_gl("Expense", exp["id"])
+    cats = lambda e: [(c["id"], m7_amt(c["amount"])) for c in e["categories"]]  # noqa: E731
+    check("M7-3c an expense edit naming one line id twice is refused (ENTRIES_IDS_DUPLICATE); expense + ledger "
+          "unchanged", all(st == 400 and "ENTRIES_IDS_DUPLICATE" in json.dumps(r) for st, r in res)
+          and cats(e_after) == cats(e_before) and egl_after == egl_before and m73c_balanced(egl_after),
+          f"{[st for st, _ in res]} {egl_after}")
+
+
+m73c_checks()
+# --- end M7-3c ---
+
 if os.environ.get("EVENBOOKS_SHOW_CREDENTIALS"):
     print("\ncredentials for UI login:", email, pw)
 passed = sum(ok for _, ok, _ in results)

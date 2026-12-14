@@ -11,6 +11,7 @@ import {
   IsNotEmpty,
   IsNumber,
   IsOptional,
+  IsPositive,
   IsString,
   MaxLength,
   ValidateNested,
@@ -213,5 +214,34 @@ export class CommandExpenseDto {
   attachments?: AttachmentDto[];
 }
 
+/**
+ * Evenbooks M7-3c: on edit a category line may carry its stored `id`, so the engine's upsert keeps
+ * the line (and what points at it, such as purchase order receipts) instead of re-creating it.
+ * Ids that are not lines of the expense being edited are refused. Create has no `id`.
+ */
+export class EditExpenseCategoryDto extends ExpenseCategoryDto {
+  @IsOptional()
+  @ToNumber()
+  @IsInt()
+  @IsPositive()
+  @ApiProperty({
+    description:
+      'The id of an existing category line of this expense (edit only)',
+    example: 1,
+    required: false,
+  })
+  id?: number;
+}
+
 export class CreateExpenseDto extends CommandExpenseDto {}
-export class EditExpenseDto extends CommandExpenseDto {}
+export class EditExpenseDto extends CommandExpenseDto {
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => EditExpenseCategoryDto)
+  @ApiProperty({
+    description: 'The categories of the expense',
+    type: () => EditExpenseCategoryDto,
+    isArray: true,
+  })
+  categories: EditExpenseCategoryDto[];
+}
