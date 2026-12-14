@@ -3066,18 +3066,32 @@ def c3_checks():
               near(row_total(bsb, "ASSETS"), row_total(bsb, "LIABILITY_EQUITY")),
               f"A={row_total(bsb, 'ASSETS')} L+E={row_total(bsb, 'LIABILITY_EQUITY')}")
 
-    # P&L net income = change in the balance sheet's current-year earnings.
+    # P&L net income = change in the balance sheet's earnings (Retained Earnings + Net Income). The B4 year-end
+    # roll only moves profit from Net Income into Retained Earnings, so this holds for any fiscal start month
+    # (C3 runs under a July start, see c3_run below), even when the period crosses the roll.
     pl_c3 = call("GET", f"/reports/profit-loss-sheet?{yq}&basis=accrual", auth=auth)["data"]
     ni = row_total(pl_c3, "NET_INCOME")
     prev_end = f"{int(d[:4]) - 1}-12-31"
     bs_now = call("GET", f"/reports/balance-sheet?{yq}&basis=accrual", auth=auth)["data"]
     bs_prev = call("GET", f"/reports/balance-sheet?fromDate={int(d[:4]) - 1}-01-01&toDate={prev_end}&basis=accrual",
                    auth=auth)["data"]
-    delta = (c3_node_amount(bs_now, "NET_INCOME") or 0) - (c3_node_amount(bs_prev, "NET_INCOME") or 0)
-    check("C3 P&L net income == change in balance sheet current-year earnings", near(ni, delta),
+    re_id = acct("Retained Earnings")
+    earnings = lambda bs: ((b4_amt(b4_find(bs, lambda n: n.get("id") == re_id
+                                           and n.get("node_type", n.get("nodeType")) != "NET_INCOME")) or 0)
+                           + (c3_node_amount(bs, "NET_INCOME") or 0))
+    delta = earnings(bs_now) - earnings(bs_prev)
+    check("C3 P&L net income == change in balance sheet earnings (retained earnings + net income)", near(ni, delta),
           f"P&L={ni} BS delta={delta}")
+    st, fyv = a1_call("GET", f"/ob/fiscal-year?date={d}")
+    fy_from = ((fyv.get("data") or {}).get("this_fiscal_year") or {}).get("from")
+    fytd = b4_pl_net(fy_from, d) if fy_from else None
+    check("C3 balance sheet net income == P&L fiscal year-to-date (July start)",
+          fy_from == f"{d[:4] if d[5:7] >= '07' else int(d[:4]) - 1}-07-01"
+          and near(c3_node_amount(bs_now, "NET_INCOME") or 0, fytd),
+          f"fiscal year from={fy_from} bs={c3_node_amount(bs_now, 'NET_INCOME')} pl={fytd}")
 
-    # Drill-down: every P&L account cell == its transaction detail total (same period, basis).
+    # Drill-down: every P&L account cell == its transaction detail total (same period, basis). The balance sheet
+    # loop below includes Retained Earnings, whose cell carries the B4 roll of every closed fiscal year.
     bad = []
     nodes = list(c3_account_nodes(pl_c3))
     for n in nodes:
@@ -3371,7 +3385,18 @@ def c3_checks():
     check("C3 deleted saved report is gone (404)", gone)
 
 
-c3_checks()
+def c3_run():
+    """C3 runs under a July fiscal year so no tie-out depends on a January start (B4 roll); then back to January."""
+    st, fy = b4_set_month(7)
+    check("C3 fiscal year start set to July for the tie-outs", st == 200 and fy.get("start_month") == 7,
+          f"status={st} {str(fy)[:120]}")
+    try:
+        c3_checks()
+    finally:
+        b4_set_month(1)
+
+
+c3_run()
 # ---- end C3 reports tie-out ----
 
 if os.environ.get("EVENBOOKS_SHOW_CREDENTIALS"):
