@@ -20,6 +20,9 @@ export class ItemEntry extends BaseModel {
     categoryId: number;
     optionId: number;
   }> | null;
+  // Evenbooks M7-3b: billable to a customer.
+  public billable?: boolean;
+  public billableCustomerId?: number | null;
 
   public sellAccountId: number;
   public costAccountId: number;

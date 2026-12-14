@@ -14,6 +14,7 @@ import {
 import { pendingDelayedLinks, versionOf } from './DelayedTransactions.context';
 import { TimeBillingService } from '../Time/TimeBilling.service';
 import { pendingTimeLinks } from '../Time/Time.context';
+import { BillableInvoicesService } from '@/modules/ob/Billables/BillableInvoices.service';
 
 /**
  * Evenbooks B3: invoice create/edit that pulls open delayed charges/credits onto the
@@ -30,6 +31,8 @@ export class DelayedInvoicesService {
 
     @Inject(ObDelayedTransaction.name)
     private readonly docModel: TenantModelProxy<typeof ObDelayedTransaction>,
+
+    private readonly billables: BillableInvoicesService,
   ) {}
 
   /**
@@ -40,14 +43,27 @@ export class DelayedInvoicesService {
     body: Record<string, any>,
     metatype: new () => T,
     invoiceId?: number,
-  ): Promise<{ dto: T; ids: number[]; timeIds: number[] }> {
-    const { delayedTransactionIds, timeActivityIds, ...rest } = body || {};
+  ): Promise<{
+    dto: T;
+    ids: number[];
+    timeIds: number[];
+    billableChargeIds: number[];
+  }> {
+    const {
+      delayedTransactionIds,
+      timeActivityIds,
+      billableCharges,
+      ...rest
+    } = body || {};
     const ids: number[] = Array.isArray(delayedTransactionIds)
       ? delayedTransactionIds.map((x: unknown) => Number(x))
       : [];
     let entries: any[] = Array.isArray(rest.entries) ? [...rest.entries] : [];
-    // Evenbooks M7.2: billable time lines go before delayed lines, so the delayed
-    // subscriber's "last N entries are pulled lines" rule still holds.
+    const lastIndex = (list: any[]) =>
+      list.reduce((m, e, i) => Math.max(m, Number(e?.index) || i + 1), 0);
+    // Line order: user lines, then billable time (M7.2), then billable charges (M7-3b),
+    // then delayed lines last, so the delayed subscriber's "last N entries are pulled
+    // lines" rule still holds.
     const timeIds: number[] = Array.isArray(timeActivityIds)
       ? timeActivityIds.map((x: unknown) => Number(x))
       : [];
@@ -59,8 +75,14 @@ export class DelayedInvoicesService {
       rest.projectId ?? null,
     );
     entries = [...entries, ...time.appended];
+    const billable = await this.billables.prepare(
+      billableCharges,
+      Number(rest.customerId),
+      lastIndex(entries),
+    );
     // AR3a: billed time posts its income under its project.
     if (time.projectId !== null) rest.projectId = time.projectId;
+    entries = [...entries, ...billable.entries];
     const versions = new Map<number, number>();
     let appendedCount = 0;
     if (ids.length) {
@@ -71,10 +93,7 @@ export class DelayedInvoicesService {
       validateDelayedForInvoice(docs, ids, Number(rest.customerId), invoiceId);
       const ordered = ids.map((id) => docs.find((d) => d.id === id)!);
       ordered.forEach((d) => versions.set(d.id, versionOf(d.updatedAt)));
-      const start = entries.reduce(
-        (m, e, i) => Math.max(m, Number(e?.index) || i + 1),
-        0,
-      );
+      const start = lastIndex(entries);
       const appended = delayedInvoiceEntries(ordered, start);
       appendedCount = appended.length;
       entries = [...entries, ...appended];
@@ -86,11 +105,12 @@ export class DelayedInvoicesService {
     if (ids.length)
       pendingDelayedLinks.set(dto, { ids, versions, appendedCount });
     if (time.pending) pendingTimeLinks.set(dto, time.pending);
-    return { dto, ids, timeIds };
+    billable.attach(dto);
+    return { dto, ids, timeIds, billableChargeIds: billable.ids };
   }
 
   public async createInvoice(body: Record<string, any>) {
-    const { dto, ids, timeIds } = await this.buildDto(
+    const { dto, ids, timeIds, billableChargeIds } = await this.buildDto(
       body,
       CreateSaleInvoiceDto,
     );
@@ -101,11 +121,12 @@ export class DelayedInvoicesService {
       id: invoice.id,
       delayedTransactionIds: ids,
       timeActivityIds: timeIds,
+      billableChargeIds,
     };
   }
 
   public async editInvoice(invoiceId: number, body: Record<string, any>) {
-    const { dto, ids, timeIds } = await this.buildDto(
+    const { dto, ids, timeIds, billableChargeIds } = await this.buildDto(
       body,
       EditSaleInvoiceDto,
       invoiceId,
@@ -118,6 +139,7 @@ export class DelayedInvoicesService {
       id: invoiceId,
       delayedTransactionIds: ids,
       timeActivityIds: timeIds,
+      billableChargeIds,
     };
   }
 }

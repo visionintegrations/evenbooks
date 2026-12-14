@@ -1,0 +1,376 @@
+import { HttpStatus } from '@nestjs/common';
+import { ServiceError } from '@/modules/Items/ServiceError';
+
+/**
+ * Evenbooks M7-3b: pure rules for billable expense lines, charges and markup.
+ * Money is handled in integer thousandths ("milli"), never floats.
+ */
+export type BillableSourceType = 'expense' | 'bill' | 'trip' | 'time';
+export type BillableStatus = 'unbilled' | 'billed';
+
+export const BILLABLE_SETTINGS_GROUP = 'ob_billable';
+export const BILLABLE_INCOME_ACCOUNT_SLUG = 'ob-billable-expense-income';
+export const BILLABLE_INCOME_ACCOUNT_NAME = 'Billable Expense Income';
+export const DEFAULT_LINE_DESCRIPTION = 'Billable expense';
+export const MARKUP_LINE_DESCRIPTION = 'Markup';
+
+export enum BillableError {
+  BILLABLE_DISABLED = 'BILLABLE_DISABLED',
+  BILLABLE_CUSTOMER_REQUIRED = 'BILLABLE_CUSTOMER_REQUIRED',
+  BILLABLE_INVENTORY_ITEM = 'BILLABLE_INVENTORY_ITEM',
+  BILLABLE_LINE_BILLED = 'BILLABLE_LINE_BILLED',
+  BILLABLE_CHARGE_NOT_FOUND = 'BILLABLE_CHARGE_NOT_FOUND',
+  BILLABLE_CHARGE_NOT_OPEN = 'BILLABLE_CHARGE_NOT_OPEN',
+  BILLABLE_CUSTOMER_MISMATCH = 'BILLABLE_CUSTOMER_MISMATCH',
+  BILLABLE_CURRENCY_MISMATCH = 'BILLABLE_CURRENCY_MISMATCH',
+  BILLABLE_CHARGE_CHANGED = 'BILLABLE_CHARGE_CHANGED',
+  BILLABLE_MARKUP_INVALID = 'BILLABLE_MARKUP_INVALID',
+  BILLABLE_ACCOUNT_INVALID = 'BILLABLE_ACCOUNT_INVALID',
+}
+
+const MESSAGES: Record<BillableError, string> = {
+  BILLABLE_DISABLED: 'Billable expenses are turned off for this company.',
+  BILLABLE_CUSTOMER_REQUIRED: 'A billable line needs an active customer.',
+  BILLABLE_INVENTORY_ITEM: 'Inventory items cannot be billed to a customer.',
+  BILLABLE_LINE_BILLED:
+    'This line is already on an invoice. Void the invoice or remove the line from it first.',
+  BILLABLE_CHARGE_NOT_FOUND: 'The billable charge was not found.',
+  BILLABLE_CHARGE_NOT_OPEN: 'The billable charge is already on an invoice.',
+  BILLABLE_CUSTOMER_MISMATCH:
+    'The billable charge belongs to another customer.',
+  BILLABLE_CURRENCY_MISMATCH:
+    'The billable charge is in a different currency from the invoice.',
+  BILLABLE_CHARGE_CHANGED:
+    'The billable charge changed while the invoice was being saved. Try again.',
+  BILLABLE_MARKUP_INVALID: 'Markup must be between 0 and 1000 %.',
+  BILLABLE_ACCOUNT_INVALID: 'Choose an income account.',
+};
+
+export function billableError(type: BillableError, payload?: unknown) {
+  const status =
+    type === BillableError.BILLABLE_CHARGE_NOT_FOUND
+      ? HttpStatus.NOT_FOUND
+      : HttpStatus.BAD_REQUEST;
+  return new ServiceError(type, MESSAGES[type], payload, status);
+}
+
+export const toMilli = (v: unknown): number =>
+  Math.round(Number(v || 0) * 1000);
+export const fromMilli = (m: number): number => m / 1000;
+
+/** a × b / d rounded half away from zero, exact (BigInt). */
+export function mulDivRound(a: number, b: number, d: number): number {
+  const n = BigInt(Math.round(a)) * BigInt(Math.round(b));
+  const den = BigInt(d);
+  const neg = n < 0n;
+  const abs = neg ? -n : n;
+  const q = (abs * 2n + den) / (den * 2n);
+  return Number(neg ? -q : q);
+}
+
+/** Markup (milli) = cost × pct / 100, rounded half up to the cent. pct is in thousandths of a percent. */
+export function markupMilli(costMilli: number, pctMilli: number): number {
+  // cost(milli) × pct(milli) / 100_000 = markup in milli; / 10 more = cents.
+  const cents = mulDivRound(costMilli, pctMilli, 1_000_000);
+  return cents * 10;
+}
+
+/** Validates a markup percent (0..1000) and returns it in thousandths. */
+export function parseMarkupPercent(v: unknown): number {
+  const n = typeof v === 'string' && v.trim() === '' ? NaN : Number(v);
+  if (!Number.isFinite(n) || n < 0 || n > 1000) {
+    throw billableError(BillableError.BILLABLE_MARKUP_INVALID, { value: v });
+  }
+  return Math.round(n * 1000);
+}
+
+export function billEntryCostMilli(e: {
+  quantity: number | string;
+  rate: number | string;
+  discount?: number | string | null;
+  discountType?: string | null;
+}): number {
+  const amount = mulDivRound(toMilli(e.quantity), toMilli(e.rate), 1000);
+  const disc =
+    e.discountType === 'percentage'
+      ? mulDivRound(amount, toMilli(e.discount), 100_000)
+      : toMilli(e.discount);
+  return amount - disc;
+}
+
+export interface SourceLine {
+  index: number;
+  billable: boolean;
+  billableCustomerId: number | null;
+  description?: string | null;
+  costMilli: number;
+  projectId?: number | null;
+}
+
+export interface DesiredCharge {
+  sourceType: BillableSourceType;
+  sourceId: number;
+  sourceLineIndex: number;
+  customerId: number;
+  projectId: number | null;
+  description: string | null;
+  costAmount: number;
+  currencyCode: string;
+}
+
+/** The unbilled charges a source should have. Drafts produce none. */
+export function desiredCharges(
+  source: {
+    type: BillableSourceType;
+    id: number;
+    posted: boolean;
+    currencyCode: string;
+  },
+  lines: SourceLine[],
+): DesiredCharge[] {
+  if (!source.posted) return [];
+  return lines
+    .filter((l) => l.billable && l.billableCustomerId && l.costMilli > 0)
+    .map((l) => ({
+      sourceType: source.type,
+      sourceId: source.id,
+      sourceLineIndex: Number(l.index),
+      customerId: Number(l.billableCustomerId),
+      projectId: l.projectId ? Number(l.projectId) : null,
+      description: (l.description || '').trim() || null,
+      costAmount: fromMilli(l.costMilli),
+      currencyCode: source.currencyCode,
+    }));
+}
+
+export interface ExistingCharge extends DesiredCharge {
+  id: number;
+  status: BillableStatus | string;
+}
+
+const sameCharge = (a: DesiredCharge, b: DesiredCharge) =>
+  Number(a.customerId) === Number(b.customerId) &&
+  (a.projectId ?? null) === (b.projectId ?? null) &&
+  (a.description ?? null) === (b.description ?? null) &&
+  toMilli(a.costAmount) === toMilli(b.costAmount) &&
+  a.currencyCode === b.currencyCode;
+
+/** Billed rows stay untouched; unbilled rows follow the current lines. */
+export function planRebuild(
+  existing: ExistingCharge[],
+  desired: DesiredCharge[],
+) {
+  const byIndex = new Map(existing.map((c) => [Number(c.sourceLineIndex), c]));
+  const wanted = new Set(desired.map((d) => d.sourceLineIndex));
+  const inserts: DesiredCharge[] = [];
+  const updates: Array<{ id: number; patch: Partial<DesiredCharge> }> = [];
+  for (const d of desired) {
+    const cur = byIndex.get(d.sourceLineIndex);
+    if (!cur) inserts.push(d);
+    else if (cur.status === 'billed') continue;
+    else if (!sameCharge(cur, d)) {
+      updates.push({
+        id: cur.id,
+        patch: {
+          customerId: d.customerId,
+          projectId: d.projectId,
+          description: d.description,
+          costAmount: d.costAmount,
+          currencyCode: d.currencyCode,
+        },
+      });
+    }
+  }
+  const deleteIds = existing
+    .filter(
+      (c) => c.status !== 'billed' && !wanted.has(Number(c.sourceLineIndex)),
+    )
+    .map((c) => c.id);
+  return { inserts, updates, deleteIds };
+}
+
+export interface LineToValidate {
+  index: number;
+  billable?: boolean | null;
+  billableCustomerId?: number | null;
+  itemId?: number | null;
+}
+
+export function validateBillableLines(
+  lines: LineToValidate[],
+  ctx: {
+    enabled: boolean;
+    customers: Map<number, { active: boolean; contactService: string }>;
+    inventoryItemIds: Set<number>;
+    previouslyBillable: Set<number>;
+  },
+) {
+  for (const l of lines) {
+    if (!l.billable) continue;
+    if (!ctx.enabled && !ctx.previouslyBillable.has(Number(l.index))) {
+      throw billableError(BillableError.BILLABLE_DISABLED, { index: l.index });
+    }
+    const c = l.billableCustomerId
+      ? ctx.customers.get(Number(l.billableCustomerId))
+      : undefined;
+    if (!c || !c.active || c.contactService !== 'customer') {
+      throw billableError(BillableError.BILLABLE_CUSTOMER_REQUIRED, {
+        index: l.index,
+      });
+    }
+    if (l.itemId && ctx.inventoryItemIds.has(Number(l.itemId))) {
+      throw billableError(BillableError.BILLABLE_INVENTORY_ITEM, {
+        index: l.index,
+      });
+    }
+  }
+}
+
+export interface ComparableLine {
+  index: number;
+  billable?: boolean | null;
+  billableCustomerId?: number | null;
+  costMilli: number;
+  accountKey: string;
+}
+
+/** The first billed line index that the new lines change or drop, or null. */
+export function billedLineViolation(
+  billed: Array<{
+    sourceLineIndex: number;
+    customerId: number;
+    costAmount: number | string;
+  }>,
+  next: ComparableLine[],
+  old: ComparableLine[],
+): number | null {
+  for (const c of billed) {
+    const idx = Number(c.sourceLineIndex);
+    const n = next.find((l) => Number(l.index) === idx);
+    const o = old.find((l) => Number(l.index) === idx);
+    if (
+      !n ||
+      !n.billable ||
+      Number(n.billableCustomerId) !== Number(c.customerId) ||
+      n.costMilli !== toMilli(c.costAmount) ||
+      (o && o.accountKey !== n.accountKey)
+    ) {
+      return idx;
+    }
+  }
+  return null;
+}
+
+export const chargeLineDescription = (description?: string | null) =>
+  (description || '').trim() || DEFAULT_LINE_DESCRIPTION;
+
+/** Invoice entries for the charges, appended after `startIndex`. */
+export function chargeInvoiceEntries(
+  charges: Array<{
+    id: number;
+    description?: string | null;
+    costMilli: number;
+    markup: number;
+  }>,
+  startIndex: number,
+  accounts: { incomeAccountId: number; markupAccountId: number },
+) {
+  const split = accounts.markupAccountId !== accounts.incomeAccountId;
+  const entries: Array<{
+    index: number;
+    description: string;
+    quantity: number;
+    rate: number;
+    sellAccountId: number;
+  }> = [];
+  const links: Array<{
+    id: number;
+    lineIndex: number;
+    markupLineIndex: number | null;
+  }> = [];
+  let index = startIndex;
+  for (const c of charges) {
+    index += 1;
+    const lineIndex = index;
+    const markupLine = split && c.markup !== 0;
+    entries.push({
+      index: lineIndex,
+      description: chargeLineDescription(c.description),
+      quantity: 1,
+      rate: fromMilli(markupLine ? c.costMilli : c.costMilli + c.markup),
+      sellAccountId: accounts.incomeAccountId,
+    });
+    let markupLineIndex: number | null = null;
+    if (markupLine) {
+      index += 1;
+      markupLineIndex = index;
+      entries.push({
+        index,
+        description: MARKUP_LINE_DESCRIPTION,
+        quantity: 1,
+        rate: fromMilli(c.markup),
+        sellAccountId: accounts.markupAccountId,
+      });
+    }
+    links.push({ id: c.id, lineIndex, markupLineIndex });
+  }
+  return { entries, links };
+}
+
+export interface InvoiceEntryLike {
+  index?: number | null;
+  description?: string | null;
+  quantity: number | string;
+  rate: number | string;
+  discount?: number | string | null;
+  discountType?: string | null;
+}
+
+export const entryAmountMilli = (e: InvoiceEntryLike) => billEntryCostMilli(e);
+
+/**
+ * Matches linked charges to the invoice's entries by stored index, description and sign.
+ * Kept charges get markup = their lines' amount − cost.
+ */
+export function rematchCharges(
+  linked: Array<{
+    id: number;
+    description?: string | null;
+    costAmount: number | string;
+    invoiceLineIndex?: number | null;
+    invoiceMarkupLineIndex?: number | null;
+  }>,
+  entries: InvoiceEntryLike[],
+) {
+  const at = (i: number | null | undefined) =>
+    i == null
+      ? undefined
+      : entries.find((e, k) => Number(e.index ?? k + 1) === Number(i));
+  const keep: Array<{ id: number; markupAmount: number }> = [];
+  const release: number[] = [];
+  for (const c of linked) {
+    const line = at(c.invoiceLineIndex);
+    const ok =
+      line &&
+      (line.description || '').trim() ===
+        chargeLineDescription(c.description) &&
+      entryAmountMilli(line) > 0;
+    let total = ok ? entryAmountMilli(line!) : 0;
+    let markupOk = true;
+    if (ok && c.invoiceMarkupLineIndex != null) {
+      const m = at(c.invoiceMarkupLineIndex);
+      markupOk =
+        !!m &&
+        (m.description || '').trim() === MARKUP_LINE_DESCRIPTION &&
+        entryAmountMilli(m) >= 0;
+      if (markupOk) total += entryAmountMilli(m!);
+    }
+    if (!ok || !markupOk) release.push(c.id);
+    else
+      keep.push({
+        id: c.id,
+        markupAmount: fromMilli(total - toMilli(c.costAmount)),
+      });
+  }
+  return { keep, release };
+}

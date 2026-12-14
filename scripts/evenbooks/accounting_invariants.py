@@ -4214,6 +4214,148 @@ def m7c_checks():
 
 m7c_checks()
 # --- end M7c ---
+# ==== M7-3b billable expenses with markup (Team Core) ====
+# Billable expense lines -> unbilled charges -> invoice lines at cost + markup (docs/evenbooks/design/m7-po-1099-mileage.md).
+
+
+def m73b_charges(**params):
+    qs = "&".join(f"{k}={v}" for k, v in params.items())
+    return a5_unwrap(call("GET", f"/ob/billable-charges?{qs}", auth=auth))
+
+
+def m73b_expense(amount, billable=True, customer=None):
+    body = {"exchangeRate": 1, "paymentAccountId": bank["id"], "referenceNo": f"M73B-{secrets.token_hex(3)}",
+            "publish": True, "paymentDate": d,
+            "categories": [{"index": 1, "expenseAccountId": acct("Rent"), "amount": amount, "description": "Materials",
+                            "billable": billable, "billableCustomerId": (customer or cust_id) if billable else None}]}
+    res = call("POST", "/expenses", body, auth)
+    return res.get("id") or res.get("data", {}).get("id"), body
+
+
+def m73b_charge_for(source_id, source_type="expense"):
+    return next((c for c in m73b_charges(customerId=cust_id)
+                 if c["source_type"] == source_type and c["source_id"] == source_id), None)
+
+
+def m73b_invoice(picks, customer=None):
+    return a6_call("POST", "/ob/sale-invoices", {"customerId": customer or cust_id, "invoiceDate": d, "dueDate": d,
+                                                 "delivered": True, "entries": [], "billableCharges": picks})
+
+
+def m73b_is_voided(inv_id):
+    st, _ = a6_call("GET", f"/sale-invoices/{inv_id}/void")
+    return st == 200
+
+
+def m73b_tb():
+    t = call("GET", "/reports/trial-balance-sheet" + q, auth=auth)["data"]["total"]
+    return float(a4_get(t, "debit") or 0), float(a4_get(t, "credit") or 0)
+
+
+def m73b_link_checks(label):
+    """Every billed charge links to exactly one non-void invoice; unbilled to none; lines and sources tie out."""
+    rows = m73b_charges()
+    bad_links, bad_lines, bad_src = [], [], []
+    by_invoice, by_source = {}, {}
+    for c in rows:
+        if c["status"] == "billed":
+            if not c.get("invoice_id") or m73b_is_voided(c["invoice_id"]):
+                bad_links.append(c["id"])
+            by_invoice.setdefault(c["invoice_id"], []).append(c)
+            by_source.setdefault((c["source_type"], c["source_id"]), []).append(c)
+        elif c.get("invoice_id") or c.get("invoice_line_index"):
+            bad_links.append(c["id"])
+    for inv_id, cs in by_invoice.items():
+        inv = call("GET", f"/sale-invoices/{inv_id}", auth=auth)
+        entries = a4_get(inv, "entries") or []
+        amt = {int(e["index"]): float(e.get("quantity") or 0) * float(e.get("rate") or 0) for e in entries}
+        lines = sum(amt.get(int(c["invoice_line_index"]), 0) + amt.get(int(c.get("invoice_markup_line_index") or -1), 0)
+                    for c in cs)
+        linked = sum(float(c["cost_amount"]) + float(c["markup_amount"]) for c in cs)
+        if not near(lines, linked):
+            bad_lines.append((inv_id, lines, linked))
+    for (stype, sid), cs in by_source.items():
+        src = call("GET", f"/{'expenses' if stype == 'expense' else 'bills'}/{sid}", auth=auth)
+        if not near(float(a4_get(src, "invoiced_amount") or 0), sum(float(c["cost_amount"]) for c in cs)):
+            bad_src.append(sid)
+    check(f"M7-3b billed charge -> exactly one non-void invoice, unbilled -> none ({label})", not bad_links,
+          f"n={len(rows)} bad={bad_links}")
+    check(f"M7-3b invoice billable lines == linked cost + markup ({label})", not bad_lines, str(bad_lines)[:200])
+    check(f"M7-3b source invoiced_amount == billed cost ({label})", not bad_src, str(bad_src))
+
+
+def m73b_checks():
+    from concurrent.futures import ThreadPoolExecutor
+    st, s = a6_call("PUT", "/ob/billable/settings", {"enabled": True, "defaultMarkupPercent": 10})
+    check("M7-3b settings: enable creates the income account", st == 200 and s.get("income_account_id"),
+          f"{st} {str(s)[:160]}")
+    if st != 200:
+        return
+    income = s["income_account_id"]
+    ar_acct = next(a["id"] for a in accounts if a.get("account_type") == "accounts-receivable")
+
+    # Marking a line billable moves nothing in the ledger.
+    exp_id, body = m73b_expense(200, billable=False)
+    tb0 = m73b_tb()
+    body["categories"][0].update({"billable": True, "billableCustomerId": cust_id})
+    call("PUT", f"/expenses/{exp_id}", body, auth)
+    tb1 = m73b_tb()
+    charge = m73b_charge_for(exp_id)
+    check("M7-3b marking a line billable leaves the trial balance unchanged", tb0 == tb1 and charge
+          and near(float(charge["cost_amount"]), 200), f"{tb0} {tb1} charge={bool(charge)}")
+
+    # Worked example: Dr A/R 220 / Cr Billable Expense Income 220.
+    ar0, inc0 = a5_balance(ar_acct), a5_balance(income)
+    st, inv = m73b_invoice([{"id": charge["id"]}])
+    inv_id = inv.get("id")
+    ar1, inc1 = a5_balance(ar_acct), a5_balance(income)
+    check("M7-3b invoice at 10 % posts Dr A/R 220 / Cr income 220", st == 201 and near(ar1 - ar0, 220)
+          and near(inc1 - inc0, 220), f"{st} ar={ar1 - ar0} income={inc1 - inc0}")
+    m73b_link_checks("after invoice")
+
+    a4_expect_error("M7-3b voiding a billed expense is refused", "DOCUMENT_HAS_DEPENDANTS", "POST",
+                    f"/expenses/{exp_id}/void", {"reason": "invariants"})
+    a4_expect_error("M7-3b editing a billed line's amount is refused", "BILLABLE_LINE_BILLED", "PUT",
+                    f"/expenses/{exp_id}", {**body, "categories": [{**body["categories"][0], "amount": 250}]})
+
+    call("POST", f"/sale-invoices/{inv_id}/void", {"reason": "M7-3b release"}, auth)
+    c2 = a5_unwrap(call("GET", f"/ob/billable-charges/{charge['id']}", auth=auth))
+    check("M7-3b voiding the invoice releases the charge and reverses A/R and income",
+          c2["status"] == "unbilled" and near(a5_balance(ar_acct), ar0) and near(a5_balance(income), inc0),
+          f"status={c2['status']}")
+    m73b_link_checks("after void")
+
+    # Separate markup account: two lines, totals tie out, markup lands on its own account.
+    markup_acct = next(a["id"] for a in accounts if a.get("account_type") == "income" and a["id"] != income)
+    a6_call("PUT", "/ob/billable/settings", {"markupAccountId": markup_acct})
+    m0, inc0 = a5_balance(markup_acct), a5_balance(income)
+    st, inv2 = m73b_invoice([{"id": charge["id"], "markupPercent": 12.5}])
+    m1, inc1 = a5_balance(markup_acct), a5_balance(income)
+    check("M7-3b separate markup account: Cr income 200 / Cr markup 25", st == 201 and near(inc1 - inc0, 200)
+          and near(m1 - m0, 25), f"{st} income={inc1 - inc0} markup={m1 - m0}")
+    m73b_link_checks("split markup")
+    call("POST", f"/sale-invoices/{inv2['id']}/void", {"reason": "M7-3b"}, auth)
+    a6_call("PUT", "/ob/billable/settings", {"markupAccountId": income})
+
+    # Parallel invoices for one charge: exactly one wins, the loser writes nothing.
+    exp2, _ = m73b_expense(40)
+    ch2 = m73b_charge_for(exp2)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        outs = list(pool.map(lambda _: m73b_invoice([{"id": ch2["id"]}]), range(2)))
+    codes = sorted(o[0] for o in outs)
+    loser = next((o[1] for o in outs if o[0] != 201), {})
+    check("M7-3b two parallel invoices for one charge: exactly one succeeds", codes == [201, 400]
+          and "BILLABLE_CHARGE_NOT_OPEN" in json.dumps(loser), f"{codes} {json.dumps(loser)[:120]}")
+    m73b_link_checks("after parallel")
+
+    # Unbilled source void deletes its charge.
+    call("POST", f"/expenses/{exp_id}/void", {"reason": "M7-3b"}, auth)
+    st, _ = a6_call("GET", f"/ob/billable-charges/{charge['id']}")
+    check("M7-3b voiding an unbilled source deletes its charge", st == 404, f"status={st}")
+
+
+m73b_checks()
+# --- end M7-3b ---
 
 if os.environ.get("EVENBOOKS_SHOW_CREDENTIALS"):
     print("\ncredentials for UI login:", email, pw)
