@@ -18,14 +18,7 @@ export type ReportCategory = (typeof REPORT_CATEGORIES)[number];
 
 /** Customise options a report supports (the Customize panel shows only these). */
 export type ReportOption =
-  | 'period'
-  | 'asOf'
-  | 'basis'
-  | 'rows'
-  | 'class'
-  | 'location'
-  | 'customer'
-  | 'vendor';
+  'period' | 'asOf' | 'basis' | 'rows' | 'class' | 'location' | 'customer' | 'vendor';
 
 /** "Display columns by" choices (the engine's date periods, or the by-customer / by-dimension reports). */
 export const COLUMNS_BY = [
