@@ -22,12 +22,20 @@ import {
   vendorToForm,
   type VendorFormValues,
 } from './vendor-schema';
+import {
+  VendorTaxFields,
+  draftFromProfile,
+  draftToInput,
+  validTaxId,
+  type VendorTaxDraft,
+} from '@/features/vendor-1099/VendorTaxFields';
 
 const NOT_AVAILABLE = 'Not available yet';
 
 /**
  * Vendor form (spec 4.2) as a side sheet: Name and contact, Address, Notes, Additional info. Fields the engine
- * has no column for (terms, business ID, 1099, default expense category) are shown disabled with a note.
+ * has no column for (terms, default expense category) are shown disabled with a note. Business ID no. and the
+ * 1099 flag are saved through the 1099 module (M7-3a) when the engine has it, and shown disabled otherwise.
  */
 export function VendorFormSheet({
   open,
@@ -98,6 +106,21 @@ function VendorForm({ vendor, onDone }: { vendor: VendorDetail | null; onDone: (
   const sample = useIsSampleData();
   const { data: currency = 'USD' } = useQuery(q.baseCurrency());
   const [serverError, setServerError] = useState<string | null>(null);
+  const year = Number(todayIso().slice(0, 4));
+  const { data: boxes } = useQuery({
+    queryKey: ['tax-form-boxes', year],
+    queryFn: () => ds().taxFormBoxes(year),
+    staleTime: 5 * 60_000,
+  });
+  const taxAvailable = Boolean(boxes);
+  const { data: taxProfile = null, isSuccess: taxLoaded } = useQuery({
+    queryKey: ['vendor-tax-profile', vendor?.id ?? 'new'],
+    queryFn: () => (vendor ? ds().vendorTaxProfile(vendor.id) : Promise.resolve(null)),
+    enabled: taxAvailable,
+  });
+  const [taxDraft, setTaxDraft] = useState<VendorTaxDraft | null>(null);
+  const [taxError, setTaxError] = useState<string | null>(null);
+  const draft = taxDraft ?? draftFromProfile(taxProfile);
   const form = useForm<VendorFormValues>({
     resolver: zodResolver(vendorSchema),
     defaultValues: vendor ? vendorToForm(vendor) : emptyVendor(currency, todayIso()),
@@ -116,8 +139,27 @@ function VendorForm({ vendor, onDone }: { vendor: VendorDetail | null; onDone: (
 
   const onSubmit = handleSubmit(async (values) => {
     setServerError(null);
+    setTaxError(null);
+    if (draft.taxId && !validTaxId(draft.taxId)) {
+      setTaxError('Enter 9 digits (dashes are fine).');
+      return;
+    }
+    if (draft.taxId && !draft.taxIdType) {
+      setTaxError('Choose the tax ID type (EIN or SSN).');
+      return;
+    }
     try {
       const { id } = await ds().saveVendor(vendor?.id ?? null, formToVendorInput(values));
+      const taxInput = taxAvailable ? draftToInput(draft, taxProfile) : null;
+      if (taxInput) {
+        try {
+          await ds().saveVendorTaxProfile(id, taxInput);
+          await queryClient.invalidateQueries({ queryKey: ['vendor-tax-profile'] });
+        } catch (err) {
+          setTaxError(`The vendor was saved, but its 1099 details were not: ${errorMessage(err)}`);
+          return;
+        }
+      }
       await Promise.all(PURCHASE_KEYS.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
       toast(
         `Vendor “${values.displayName.trim()}” saved.${sample ? ' Sample data: nothing was sent to the server.' : ''}`,
@@ -225,9 +267,13 @@ function VendorForm({ vendor, onDone }: { vendor: VendorDetail | null; onDone: (
             <Field id="vend-currency" label="Currency">
               <Input id="vend-currency" disabled={Boolean(vendor)} maxLength={3} {...register('currency')} />
             </Field>
-            <Field id="vend-business-id" label="Business ID no." note={NOT_AVAILABLE}>
-              <Input id="vend-business-id" disabled />
-            </Field>
+            {taxAvailable && (taxLoaded || !vendor) ? (
+              <VendorTaxFields profile={taxProfile} draft={draft} onChange={setTaxDraft} error={taxError} />
+            ) : (
+              <Field id="vend-business-id" label="Business ID no." note={NOT_AVAILABLE}>
+                <Input id="vend-business-id" disabled />
+              </Field>
+            )}
             <Field id="vend-terms" label="Terms" note={NOT_AVAILABLE}>
               <Select id="vend-terms" disabled>
                 <option>—</option>
@@ -238,13 +284,15 @@ function VendorForm({ vendor, onDone }: { vendor: VendorDetail | null; onDone: (
                 <option>—</option>
               </Select>
             </Field>
-            <div className="flex flex-col justify-end">
-              <label className="flex items-center gap-2 text-sm text-muted">
-                <Checkbox disabled aria-label="Track payments for 1099" />
-                Track payments for 1099
-              </label>
-              <p className="mt-1 text-xs text-muted">{NOT_AVAILABLE}</p>
-            </div>
+            {taxAvailable ? null : (
+              <div className="flex flex-col justify-end">
+                <label className="flex items-center gap-2 text-sm text-muted">
+                  <Checkbox disabled aria-label="Track payments for 1099" />
+                  Track payments for 1099
+                </label>
+                <p className="mt-1 text-xs text-muted">{NOT_AVAILABLE}</p>
+              </div>
+            )}
           </div>
           {!vendor ? (
             <div className="mt-4 grid grid-cols-2 gap-3">

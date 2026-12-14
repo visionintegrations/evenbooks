@@ -137,6 +137,12 @@ export const AbilitySchema: ISubjectAbilitiesSchema[] = [
       { key: VendorAction.Create, label: 'ability.create', default: true },
       { key: VendorAction.Edit, label: 'ability.edit', default: true },
       { key: VendorAction.Delete, label: 'ability.delete', default: true },
+      // Evenbooks M7-3a: export full 1099 tax IDs (off by default).
+      {
+        key: 'Export1099TaxIds',
+        label: 'ability.export_1099_tax_ids',
+        default: false,
+      },
     ],
   },
   {

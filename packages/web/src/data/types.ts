@@ -927,3 +927,81 @@ export interface SalesTaxAbilities {
   voidPayment: boolean;
   voidAdjustment: boolean;
 }
+
+// M7-3a 1099 tracking (design/m7-po-1099-mileage.md). Amounts are cents.
+export type TaxIdType = 'ein' | 'ssn';
+
+export interface VendorTaxProfile {
+  vendorId: string;
+  track1099: boolean;
+  taxIdType: TaxIdType | null;
+  /** e.g. `***-**-1234`; the full ID never reaches the browser. */
+  taxIdMasked: string | null;
+  hasTaxId: boolean;
+  /** False when the server has no tax ID encryption key (IDs can't be stored). */
+  encryptionAvailable: boolean;
+}
+
+export interface VendorTaxProfileInput {
+  track1099: boolean;
+  taxIdType?: TaxIdType | null;
+  /** Omit to keep the stored ID; null clears it. */
+  taxId?: string | null;
+}
+
+export interface TaxFormBox {
+  code: string;
+  name: string;
+  threshold: Cents;
+}
+
+export interface TaxFormBoxes {
+  year: number;
+  thresholdsSourceYear: number;
+  provisional: boolean;
+  boxes: TaxFormBox[];
+}
+
+export interface TaxFormAccountBox {
+  accountId: string;
+  box: string;
+}
+
+export interface Vendor1099SummaryRow {
+  vendorId: string;
+  vendorName: string;
+  taxIdMasked: string | null;
+  missingTaxId: boolean;
+  boxes: Record<string, Cents>;
+  total: Cents;
+  aboveThreshold: boolean;
+}
+
+export interface Vendor1099Summary {
+  year: number;
+  include: 'above_threshold' | 'all';
+  thresholds: Record<string, Cents>;
+  provisional: boolean;
+  vendors: Vendor1099SummaryRow[];
+  totals: { boxes: Record<string, Cents>; total: Cents };
+}
+
+export interface Vendor1099DetailRow {
+  date: string;
+  vendorId: string;
+  vendorName: string;
+  documentType: 'expense' | 'bill_payment' | 'vendor_credit';
+  documentNumber: string | null;
+  billNumber: string | null;
+  accountName: string;
+  box: string;
+  amount: Cents;
+  /** Excluded rows only: credit_card, voided, draft or vendor_credit. */
+  reason?: string;
+}
+
+export interface Vendor1099Detail {
+  year: number;
+  rows: Vendor1099DetailRow[];
+  excluded: Vendor1099DetailRow[];
+}

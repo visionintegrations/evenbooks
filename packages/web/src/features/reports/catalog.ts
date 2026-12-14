@@ -412,13 +412,6 @@ export const REPORTS: ReportDef[] = [
     available: false,
   },
   {
-    key: 'vendor-1099',
-    name: '1099 Transaction Detail Report',
-    category: 'Expenses and purchases',
-    options: [],
-    available: false,
-  },
-  {
     key: 'estimates-by-customer',
     name: 'Estimates by Customer',
     category: 'Sales',
@@ -446,6 +439,28 @@ REPORTS.push({
   available: true,
   saveable: false,
 });
+
+// 1099 tracking (M7-3a): own screens (Vendor1099ReportPage), not engine saved-report types.
+REPORTS.push(
+  {
+    key: 'vendor-1099-summary',
+    name: '1099 Contractor Summary',
+    category: 'Expenses and purchases',
+    aliases: ['1099', 'contractor', 'nec', 'misc'],
+    options: [],
+    available: true,
+    saveable: false,
+  },
+  {
+    key: 'vendor-1099',
+    name: '1099 Transaction Detail Report',
+    category: 'Expenses and purchases',
+    aliases: ['1099', 'contractor'],
+    options: [],
+    available: true,
+    saveable: false,
+  },
+);
 
 const BY_KEY = new Map(REPORTS.map((r) => [r.key, r]));
 

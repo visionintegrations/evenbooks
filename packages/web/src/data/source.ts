@@ -74,6 +74,12 @@ import type {
   TaxPeriods,
   SavedReport,
   SavedReportInput,
+  TaxFormAccountBox,
+  TaxFormBoxes,
+  Vendor1099Detail,
+  Vendor1099Summary,
+  VendorTaxProfile,
+  VendorTaxProfileInput,
 } from './types';
 
 export interface DataSource {
@@ -209,6 +215,19 @@ export interface DataSource {
   savedReports(): Promise<SavedReport[]>;
   saveReport(id: string | null, input: SavedReportInput): Promise<{ id: string }>;
   deleteReport(id: string): Promise<void>;
+  // 1099 tracking (design/m7-po-1099-mileage.md, M7-3a). Null answers mean the engine has no 1099 module.
+  vendorTaxProfile(vendorId: string): Promise<VendorTaxProfile | null>;
+  saveVendorTaxProfile(vendorId: string, input: VendorTaxProfileInput): Promise<VendorTaxProfile>;
+  taxFormBoxes(year: number): Promise<TaxFormBoxes | null>;
+  taxFormAccountBoxes(): Promise<TaxFormAccountBox[]>;
+  saveTaxFormAccountBoxes(mappings: TaxFormAccountBox[]): Promise<TaxFormAccountBox[]>;
+  vendor1099Summary(year: number, include: 'above_threshold' | 'all'): Promise<Vendor1099Summary>;
+  vendor1099Detail(year: number, vendorId?: string): Promise<Vendor1099Detail>;
+  export1099Csv(
+    year: number,
+    include: 'above_threshold' | 'all',
+    fullTaxIds: boolean,
+  ): Promise<{ blob: Blob; fileName: string }>;
 }
 
 /** True when the screens read sample data (demo session or signed out). */

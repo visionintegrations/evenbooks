@@ -119,7 +119,7 @@ export const HUBS: NavHub[] = [
     pinned: false,
     links: [
       { label: 'Sales tax', to: '/sales-tax' },
-      { label: '1099 filings', to: '/1099', planned: true },
+      { label: '1099 filings', to: '/1099' },
     ],
   },
   {
