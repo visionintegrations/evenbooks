@@ -7,6 +7,7 @@ import { HttpStatus } from '@nestjs/common';
 import * as moment from 'moment';
 import { ServiceError } from '@/modules/Items/ServiceError';
 import type { ILedgerEntry } from '@/modules/Ledger/types/Ledger.types';
+import { Ledger } from '@/modules/Ledger/Ledger';
 
 export const BANK_DEPOSIT_REFERENCE = 'BankDeposit';
 export const VOID_NOTE = 'Voided';
@@ -20,6 +21,7 @@ export enum BankDepositError {
   DEPOSIT_ACCOUNT_CURRENCY_UNSUPPORTED = 'DEPOSIT_ACCOUNT_CURRENCY_UNSUPPORTED',
   DEPOSIT_LINE_ACCOUNT_INVALID = 'DEPOSIT_LINE_ACCOUNT_INVALID',
   DEPOSIT_LINE_AMOUNT_INVALID = 'DEPOSIT_LINE_AMOUNT_INVALID',
+  DEPOSIT_LINE_CONTACT_INVALID = 'DEPOSIT_LINE_CONTACT_INVALID',
   DEPOSIT_LEDGER_UNBALANCED = 'DEPOSIT_LEDGER_UNBALANCED',
   CASH_BACK_INVALID = 'CASH_BACK_INVALID',
   UNDEPOSITED_ITEM_NOT_FOUND = 'UNDEPOSITED_ITEM_NOT_FOUND',
@@ -48,6 +50,8 @@ const MESSAGES: Record<BankDepositError, string> = {
   DEPOSIT_LINE_ACCOUNT_INVALID:
     'A deposit line account must be an active account other than Undeposited Funds, the deposit account, A/R or A/P.',
   DEPOSIT_LINE_AMOUNT_INVALID: 'A deposit line amount cannot be zero.',
+  DEPOSIT_LINE_CONTACT_INVALID:
+    'The received-from name on a deposit line was not found.',
   DEPOSIT_LEDGER_UNBALANCED: 'The deposit journal does not balance.',
   CASH_BACK_INVALID:
     'Cash back needs an account and an amount between zero and the deposit subtotal.',
@@ -213,6 +217,43 @@ export function reverseEntries(entries: ILedgerEntry[]): ILedgerEntry[] {
     credit: e.debit,
     note: VOID_NOTE,
   }));
+}
+
+/**
+ * Every received-from contact on the deposit lines must exist: the id reaches the ledger,
+ * and the contact-balance writer reads the contact (an unknown id was a 500).
+ */
+export function validateLineContacts(
+  receivedFromIds: Array<number | null | undefined>,
+  knownContactIds: number[],
+): void {
+  const known = new Set(knownContactIds.map(Number));
+  const bad = receivedFromIds.find(
+    (id) => id != null && !known.has(Number(id)),
+  );
+  if (bad != null) {
+    throw depositError(BankDepositError.DEPOSIT_LINE_CONTACT_INVALID, {
+      receivedFromId: bad,
+    });
+  }
+}
+
+/** A stored GL row of the deposit, with its account (for the account normal). */
+export type StoredDepositRow = Parameters<typeof Ledger.mapTransaction>[0];
+
+/**
+ * Void rows built from the deposit's STORED ledger rows: sides swapped, everything else
+ * (contact included) kept, so the void nets each account and contact to zero even for
+ * deposits posted before their lines carried a contact.
+ */
+export function reverseStoredRows(rows: StoredDepositRow[]): ILedgerEntry[] {
+  return reverseEntries(
+    rows.map((row) => ({
+      ...Ledger.mapTransaction(row),
+      entryId: undefined,
+      userId: (row as any).userId ?? undefined,
+    })),
+  );
 }
 
 export function isBalanced(

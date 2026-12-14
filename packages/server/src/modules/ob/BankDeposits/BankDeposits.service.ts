@@ -11,6 +11,8 @@ import { PaymentReceived } from '@/modules/PaymentReceived/models/PaymentReceive
 import { SaleReceipt } from '@/modules/SaleReceipts/models/SaleReceipt';
 import { LedgerStorageService } from '@/modules/Ledger/LedgerStorage.service';
 import { Ledger } from '@/modules/Ledger/Ledger';
+import { Contact } from '@/modules/Contacts/models/Contact';
+import { AccountTransaction } from '@/modules/Accounts/models/AccountTransaction.model';
 import { TransactionsLockingGuard } from '@/modules/TransactionsLocking/guards/TransactionsLockingGuard';
 import { TransactionsLockingGroup } from '@/modules/TransactionsLocking/types/TransactionsLocking.types';
 import { ObBankDeposit } from './models/ObBankDeposit.model';
@@ -21,15 +23,17 @@ import {
 import { UndepositedFundsService } from './UndepositedFunds.service';
 import { getUndepositedSource } from './UndepositedSources';
 import {
+  BANK_DEPOSIT_REFERENCE,
   BankDepositError,
   buildBankDepositEntries,
   computeDepositTotals,
   depositError,
   fromMilli,
-  reverseEntries,
+  reverseStoredRows,
   isAfterDay,
   sourceKey,
   toMilli,
+  validateLineContacts,
   ymd,
 } from './BankDeposits.utils';
 import {
@@ -66,6 +70,14 @@ export class BankDepositsService {
 
     @Inject(SaleReceipt.name)
     private readonly receiptModel: TenantModelProxy<typeof SaleReceipt>,
+
+    @Inject(Contact.name)
+    private readonly contactModel: TenantModelProxy<typeof Contact>,
+
+    @Inject(AccountTransaction.name)
+    private readonly transactionModel: TenantModelProxy<
+      typeof AccountTransaction
+    >,
   ) {}
 
   public async getDeposits(query: GetBankDepositsQueryDto = {}) {
@@ -174,6 +186,7 @@ export class BankDepositsService {
     if (cashBackAmount > 0 && !dto.cashBackAccountId) {
       throw depositError(BankDepositError.CASH_BACK_INVALID);
     }
+    await this.validateLineContacts(lines, trx);
     const totals = computeDepositTotals({
       items,
       lines,
@@ -361,6 +374,23 @@ export class BankDepositsService {
     return accounts;
   }
 
+  /** Received-from ids reach the ledger (contact balance), so each must be a real contact. */
+  private async validateLineContacts(
+    lines: Array<{ receivedFromId?: number | null }>,
+    trx: Knex.Transaction,
+  ) {
+    const ids = [
+      ...new Set(lines.map((l) => l.receivedFromId).filter((id) => id != null)),
+    ] as number[];
+    const found = ids.length
+      ? await this.contactModel().query(trx).whereIn('id', ids).select('id')
+      : [];
+    validateLineContacts(
+      lines.map((l) => l.receivedFromId),
+      found.map((c) => c.id),
+    );
+  }
+
   public voidDeposit(id: number, dto: VoidBankDepositDto = {}) {
     return this.uow.withTransaction(async (trx) => {
       await this.voidInTransaction(id, dto.reason, trx);
@@ -391,27 +421,17 @@ export class BankDepositsService {
       deposit.depositDate as any,
       TransactionsLockingGroup.Financial,
     );
-    const lines = [...(deposit.lines || [])].sort((a, b) => a.index - b.index);
-    const accountIds = [
-      deposit.depositAccountId,
-      deposit.cashBackAccountId,
-      ...lines.map((l) => l.accountId),
-    ].filter(Boolean) as number[];
-    const accounts = await this.accountModel()
+    // Reverse the rows actually stored (contact included), not a rebuild from the lines:
+    // deposits posted before the lines carried a contact have contact-less rows.
+    const stored = await this.transactionModel()
       .query(trx)
-      .whereIn('id', [...new Set(accountIds)]);
-    const normals = Object.fromEntries(
-      accounts.map((a) => [a.id, a.accountNormal]),
+      .where('referenceType', BANK_DEPOSIT_REFERENCE)
+      .where('referenceId', id)
+      .withGraphFetched('account');
+    await this.ledgerStorage.commit(
+      new Ledger(reverseStoredRows(stored as any)),
+      trx,
     );
-    const entries = buildBankDepositEntries(
-      {
-        ...deposit,
-        depositDate: moment(deposit.depositDate).format('YYYY-MM-DD'),
-      } as any,
-      lines as any,
-      normals,
-    );
-    await this.ledgerStorage.commit(new Ledger(reverseEntries(entries)), trx);
 
     await this.lineModel()
       .query(trx)

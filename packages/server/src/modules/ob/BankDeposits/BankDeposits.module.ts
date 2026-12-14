@@ -6,6 +6,8 @@ import { SettingsModule } from '@/modules/Settings/Settings.module';
 import { PaymentsReceivedModule } from '@/modules/PaymentReceived/PaymentsReceived.module';
 import { TransactionsLockingGuard } from '@/modules/TransactionsLocking/guards/TransactionsLockingGuard';
 import { TransactionsLockingRepository } from '@/modules/TransactionsLocking/TransactionsLockingRepository';
+import { Contact } from '@/modules/Contacts/models/Contact';
+import { AccountTransaction } from '@/modules/Accounts/models/AccountTransaction.model';
 import { ObBankDeposit } from './models/ObBankDeposit.model';
 import { ObBankDepositLine } from './models/ObBankDepositLine.model';
 import { BankDepositsService } from './BankDeposits.service';
@@ -21,6 +23,8 @@ import {
 const models = [
   RegisterTenancyModel(ObBankDeposit),
   RegisterTenancyModel(ObBankDepositLine),
+  RegisterTenancyModel(Contact),
+  RegisterTenancyModel(AccountTransaction),
 ];
 
 /**

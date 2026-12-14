@@ -41,7 +41,7 @@ describe('C3 line contacts', () => {
     expect(rows[1].contactKind).toBe('vendor');
   });
 
-  it('splits a deposit that covers several customers per customer', () => {
+  it('splits a deposit per customer and leaves its bank and cash-back lines without a contact', () => {
     const rows = [
       row('BankDeposit', 9, 1),
       row('BankDeposit', 9, 3),
@@ -53,7 +53,8 @@ describe('C3 line contacts', () => {
       contacts,
       (t, id) => `${t}:${id}`,
     );
-    expect(rows.map((r) => r.contactId)).toEqual([1, 3, 1]);
+    expect(rows.map((r) => r.contactId)).toEqual([1, 3, null]);
+    expect(rows[2].contactName).toBeNull();
   });
 
   it('falls back to the transaction contact, and clears unknown contacts', () => {
