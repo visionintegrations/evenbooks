@@ -15,7 +15,12 @@ import {
   IPaymentReceivedEditingPayload,
 } from '@/modules/PaymentReceived/types/PaymentReceived.types';
 import {
+  OB_DOCUMENT_VOIDED_EVENT,
+  ObDocumentVoidedPayload,
+} from '@/modules/ob/Void/Void.events';
+import {
   PAYMENT_RECEIVED_REFERENCE,
+  SALE_INVOICE_REFERENCE,
   SalesTaxPeriodLock,
   TaxHit,
   dtoHits,
@@ -174,6 +179,32 @@ export class SalesTaxPeriodLockSubscriber {
       ),
       trx,
     );
+  }
+
+  /**
+   * A1 void: voiding reverses the document's tax on its original dates, which changes a
+   * filed period's liability. The Void module awaits this event inside its transaction
+   * (after the reversal, before the commit), so throwing here rolls the void back. The
+   * reversal rows copy the originals' rate and date, so the posted hits are unchanged.
+   * An invoice also counts the cash rows of payments against it; any other document is
+   * checked by the tax rows it posted.
+   */
+  @OnEvent(OB_DOCUMENT_VOIDED_EVENT, OPTS)
+  async onDocumentVoided({
+    descriptor,
+    documentId,
+    trx,
+  }: ObDocumentVoidedPayload) {
+    const id = Number(documentId);
+    const hits: TaxHit[] = [];
+    for (const type of descriptor.glTypes) {
+      if (type === SALE_INVOICE_REFERENCE) {
+        hits.push(...(await this.lock.invoicePostedHits(id, trx)));
+      } else {
+        hits.push(...(await this.lock.postedHits(type, [id], trx)));
+      }
+    }
+    await this.lock.assertOpen(hits, trx);
   }
 
   /** A saved invoice's tax: its lines' rates, accrual on its date and cash on the given dates. */

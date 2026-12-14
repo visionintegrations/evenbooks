@@ -493,3 +493,65 @@ describe('C2 tax return lock: assertOpen serializes with filing', () => {
     expect(log).not.toContain('agency.forShare');
   });
 });
+
+describe('C2 tax return lock: void (A1 void flow)', () => {
+  const posted: TaxHit[] = [
+    { taxRateId: 10, date: '2026-02-15', basis: 'accrual' },
+  ];
+  const setup = () => {
+    const lock: any = {
+      assertOpen: jest.fn(async () => undefined),
+      invoicePostedHits: jest.fn(async () => posted),
+      postedHits: jest.fn(async () => posted),
+    };
+    return { sub: new SalesTaxPeriodLockSubscriber(lock), lock };
+  };
+  const trx: any = {};
+
+  it('checks a voided invoice against what it and its payments posted', async () => {
+    const { sub, lock } = setup();
+    await sub.onDocumentVoided({
+      descriptor: { type: 'SaleInvoice', glTypes: ['SaleInvoice'] },
+      documentId: 7,
+      trx,
+    } as any);
+    expect(lock.invoicePostedHits).toHaveBeenCalledWith(7, trx);
+    expect(lock.assertOpen).toHaveBeenCalledWith(posted, trx);
+  });
+
+  it('checks a voided payment received against its posted cash-basis tax', async () => {
+    const { sub, lock } = setup();
+    await sub.onDocumentVoided({
+      descriptor: { type: 'PaymentReceive', glTypes: ['PaymentReceive'] },
+      documentId: 3,
+      trx,
+    } as any);
+    expect(lock.postedHits).toHaveBeenCalledWith('PaymentReceive', [3], trx);
+    expect(lock.assertOpen).toHaveBeenCalledWith(posted, trx);
+  });
+
+  it('checks any other voided document by the tax rows it posted', async () => {
+    const { sub, lock } = setup();
+    await sub.onDocumentVoided({
+      descriptor: { type: 'Journal', glTypes: ['Journal'] },
+      documentId: 9,
+      trx,
+    } as any);
+    expect(lock.postedHits).toHaveBeenCalledWith('Journal', [9], trx);
+    expect(lock.assertOpen).toHaveBeenCalledWith(posted, trx);
+  });
+
+  it('propagates the lock error so the void transaction rolls back', async () => {
+    const { sub, lock } = setup();
+    lock.assertOpen.mockRejectedValueOnce(
+      Object.assign(new Error('x'), { errorType: 'SALES_TAX_PERIOD_FILED' }),
+    );
+    await expect(
+      sub.onDocumentVoided({
+        descriptor: { type: 'SaleInvoice', glTypes: ['SaleInvoice'] },
+        documentId: 7,
+        trx,
+      } as any),
+    ).rejects.toMatchObject({ errorType: 'SALES_TAX_PERIOD_FILED' });
+  });
+});

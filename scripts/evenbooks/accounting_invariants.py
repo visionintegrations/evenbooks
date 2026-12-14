@@ -2479,6 +2479,17 @@ def c2_checks():
                     f"/sale-invoices/{inv_id}", c2_invoice(f"C2-{tag}", reference_no="edited"))
     a4_expect_error("C2 lock: deleting an invoice in a filed period rejected", "SALES_TAX_PERIOD_FILED", "DELETE",
                     f"/sale-invoices/{inv_id}")
+    # The A1 void flow must not bypass the lock: the error rolls the whole void back.
+    tb_v0 = call("GET", "/reports/trial-balance-sheet" + q, auth=auth)["data"]["total"]
+    st_v, r_v = a1_call("POST", f"/sale-invoices/{inv_id}/void", {"reason": "C2 lock"})
+    check("C2 lock: voiding an invoice in a filed period rejected",
+          st_v >= 400 and "SALES_TAX_PERIOD_FILED" in json.dumps(r_v), f"{st_v} {str(r_v)[:160]}")
+    st_g, _ = a1_call("GET", f"/sale-invoices/{inv_id}/void")
+    check("C2 lock: rejected void leaves the invoice un-voided", st_g == 404, str(st_g))
+    tb_v1 = call("GET", "/reports/trial-balance-sheet" + q, auth=auth)["data"]["total"]
+    check("C2 lock: rejected void leaves the trial balance unchanged",
+          near(tb_v0["debit"], tb_v1["debit"]) and near(tb_v0["credit"], tb_v1["credit"]),
+          f"before={tb_v0['debit']}/{tb_v0['credit']} after={tb_v1['debit']}/{tb_v1['credit']}")
     # tax_code lines (the engine resolves the code to a rate) must not bypass the lock.
     c2_coded = lambda no, date, **extra: {**c2_invoice(no, **extra), "invoice_date": date, "due_date": date,
                                           "entries": [{"index": 1, "item_id": item_id, "rate": 1000, "quantity": 1,
