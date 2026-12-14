@@ -148,7 +148,8 @@ export class StatementsService {
           kind: 'credit_note',
           number: n.creditNoteNumber,
           date: n.creditNoteDate,
-          originalLocal: fromMilli(Math.round(toMilli(n.amount) * rate)),
+          // Evenbooks P4a (D9): the posted total (after discount, adjustment and tax).
+          originalLocal: fromMilli(Math.round(toMilli(n.total) * rate)),
           openLocal: fromMilli(Math.round(toMilli(remaining) * rate)),
         });
       }

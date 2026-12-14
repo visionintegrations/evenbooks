@@ -8,12 +8,17 @@ import { AccountNormal } from '@/interfaces/Account';
 import { Ledger } from '@/modules/Ledger/Ledger';
 import { ItemEntry } from '@/modules/TransactionItemEntry/models/ItemEntry';
 import { AccountingBasis } from '@/common/types/AccountingBasis';
+import {
+  lineTotalExcludingTax,
+  roundedLineTax,
+} from '@/modules/ob/SalesTax/documentTax.utils';
 
 export class CreditNoteAccrualGL {
   creditNoteModel: CreditNote;
   ARAccountId: number;
   discountAccountId: number;
   adjustmentAccountId: number;
+  taxPayableAccountId: number;
 
   /**
    * @param {CreditNote} creditNoteModel - Credit note model.
@@ -46,6 +51,15 @@ export class CreditNoteAccrualGL {
    */
   public setAdjustmentAccountId(adjustmentAccountId: number) {
     this.adjustmentAccountId = adjustmentAccountId;
+    return this;
+  }
+
+  /**
+   * Sets the tax payable account id (Evenbooks P4a).
+   * @param {number} taxPayableAccountId - Tax payable account id.
+   */
+  public setTaxPayableAccountId(taxPayableAccountId: number) {
+    this.taxPayableAccountId = taxPayableAccountId;
     return this;
   }
 
@@ -112,8 +126,9 @@ export class CreditNoteAccrualGL {
     index: number,
   ): ILedgerEntry {
     const commonEntry = this.creditNoteCommonEntry;
+    // Evenbooks P4a: net of the line's tax rounded to cents (equals the old figure untaxed).
     const totalLocal =
-      entry.totalExcludingTax * this.creditNoteModel.exchangeRate;
+      lineTotalExcludingTax(entry) * this.creditNoteModel.exchangeRate;
 
     return {
       ...commonEntry,
@@ -124,6 +139,30 @@ export class CreditNoteAccrualGL {
       itemId: entry.itemId,
       trackingCategories: lineTrackingCategories(entry),
       accountNormal: AccountNormal.CREDIT,
+      taxRateId: entry.taxRateId,
+      taxRate: entry.taxRate,
+    };
+  }
+
+  /**
+   * Evenbooks P4a (D1): Dr Sales Tax Payable for a taxed line (the invoice's tax row reversed).
+   * @param {ItemEntry} entry
+   * @param {number} index
+   * @returns {ILedgerEntry}
+   */
+  private getCreditNoteTaxEntry(entry: ItemEntry, index: number): ILedgerEntry {
+    const commonEntry = this.creditNoteCommonEntry;
+
+    return {
+      ...commonEntry,
+      debit: roundedLineTax(entry) * this.creditNoteModel.exchangeRate,
+      accountId: this.taxPayableAccountId,
+      index: index + 1,
+      indexGroup: 30,
+      accountNormal: AccountNormal.CREDIT,
+      taxRateId: entry.taxRateId,
+      taxRate: entry.taxRate,
+      trackingCategories: lineTrackingCategories(entry),
     };
   }
 
@@ -177,10 +216,19 @@ export class CreditNoteAccrualGL {
     const itemsEntries = this.creditNoteModel.entries.map((entry, index) =>
       this.getCreditNoteItemEntry(entry, index),
     );
+    const taxEntries = this.creditNoteModel.entries
+      .filter((entry) => roundedLineTax(entry) !== 0)
+      .map((entry, index) => this.getCreditNoteTaxEntry(entry, index));
     const discountEntry = this.discountEntry;
     const adjustmentEntry = this.adjustmentEntry;
 
-    return [AREntry, discountEntry, adjustmentEntry, ...itemsEntries];
+    return [
+      AREntry,
+      discountEntry,
+      adjustmentEntry,
+      ...itemsEntries,
+      ...taxEntries,
+    ];
   }
 
   /**

@@ -47,6 +47,7 @@ import { MailNotificationModule } from '../MailNotification/MailNotification.mod
 import { MailModule } from '../Mail/Mail.module';
 import { TenancyModule } from '../Tenancy/Tenancy.module';
 import { SendCreditNoteMailQueue } from './types/CreditNotes.types';
+import { TaxRatesModule } from '../TaxRates/TaxRate.module';
 
 @Module({
   imports: [
@@ -64,6 +65,8 @@ import { SendCreditNoteMailQueue } from './types/CreditNotes.types';
     InventoryCostModule,
     MailNotificationModule,
     MailModule,
+    // Evenbooks P4a (D1): sales tax rates on credit memo lines.
+    TaxRatesModule,
     forwardRef(() => CreditNoteRefundsModule),
     forwardRef(() => CreditNotesApplyInvoiceModule),
     BullModule.registerQueue({ name: SendCreditNoteMailQueue }),

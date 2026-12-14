@@ -6038,6 +6038,278 @@ def m7e_checks():
 m7e_checks()
 # --- end M7e ---
 
+
+# --- P4 --- P4a: sales tax on sales receipts and credit memos; remaining credit on the posted total
+# (docs/evenbooks/design/p4-credits-paid-at-sale.md). Runs last and only adds documents (voided, never deleted).
+
+
+def p4_id(res):
+    return res.get("id") or (res.get("data") or {}).get("id")
+
+
+def p4_gl(ref_type, ref_id, basis=None):
+    """[(account_id, debit, credit)] posted for one document; with no basis, the server uses the organization's
+    basis (pass `basis` = accrual or cash to read one basis)."""
+    rows = call("GET", f"/reports/transactions-by-reference?referenceType={ref_type}&referenceId={ref_id}"
+                + (f"&basis={basis}" if basis else ""), auth=auth).get("transactions", [])
+    return [(r.get("account_id"), m7_amt(r.get("debit")), m7_amt(r.get("credit"))) for r in rows]
+
+
+def p4_net(gl, account_ids):
+    """Debit - credit on the given accounts."""
+    return round(sum(dr - cr for a, dr, cr in gl if a in account_ids), 3)
+
+
+def p4_balanced(gl):
+    return abs(sum(dr for _, dr, _ in gl) - sum(cr for _, _, cr in gl)) < 0.0005
+
+
+def p4_account_ids(*types):
+    accts = call("GET", "/accounts", auth=auth)
+    accts = accts.get("accounts", accts.get("data", accts))
+    return {a["id"] for a in accts if (a.get("account_type") or a.get("accountType")) in types}
+
+
+def p4_get(path):
+    return a5_unwrap(call("GET", path, auth=auth))
+
+
+def p4_num(obj, key):
+    v = a4_get(obj, key)
+    return float(v.get("amount", 0) if isinstance(v, dict) else (v or 0))
+
+
+def p4_list(path, *keys):
+    return a6_list(call("GET", f"{path}?page_size=1000", auth=auth), "data", *keys)
+
+
+def p4_credit_total(x):
+    """A credit note's or vendor credit's posted total, from the list row."""
+    t = a4_get(x, "total")
+    if t is not None:
+        return float(t)
+    amount = float(a4_get(x, "amount") or 0)
+    disc = float(a4_get(x, "discount") or 0)
+    disc_amt = disc if a4_get(x, "discount_type") == "amount" else amount * disc / 100
+    tax = 0 if a4_get(x, "is_inclusive_tax") else float(a4_get(x, "tax_amount_withheld") or 0)
+    return amount - disc_amt + float(a4_get(x, "adjustment") or 0) + tax
+
+
+def p4_never_over_used(label):
+    """Read-only, all data: refunded + applied <= posted total + 0.005 for every credit."""
+    bad = []
+    for x in p4_list("/credit-notes", "credit_notes"):
+        used = float(a4_get(x, "refunded_amount") or 0) + float(a4_get(x, "invoices_amount") or 0)
+        total = p4_credit_total(x)
+        if used > total + 0.005:
+            bad.append(("credit memo", a4_get(x, "credit_note_number"), round(total, 2), round(used, 2),
+                        round(used - total, 2)))
+    for x in p4_list("/vendor-credits", "vendor_credits"):
+        used = float(a4_get(x, "refunded_amount") or 0) + float(a4_get(x, "invoiced_amount") or 0)
+        total = p4_credit_total(x)
+        if used > total + 0.005:
+            bad.append(("vendor credit", a4_get(x, "vendor_credit_number"), round(total, 2), round(used, 2),
+                        round(used - total, 2)))
+    for row in bad:
+        print(f"  p4_credit_never_over_used: {row[0]} {row[1]} total={row[2]} used={row[3]} excess={row[4]}")
+    check(f"p4_credit_never_over_used: no credit memo or vendor credit used beyond its posted total ({label})",
+          not bad, str(bad)[:300])
+
+
+def p4_checks():
+    # Existing data first: a credit used beyond its posted total before P4a's own documents exist.
+    p4_never_over_used("before P4 checks")
+    tag = secrets.token_hex(3)
+    year, month = int(d[:4]), int(d[5:7])
+    q_start = f"{year}-{((month - 1) // 3) * 3 + 1:02d}-01"
+    uf_id = a4_get(a5_unwrap(call("GET", "/ob/undeposited-funds", auth=auth)), "id")
+    rate_id = c2_id(call("POST", "/tax-rates", {"name": f"P4 Tax {tag}", "code": f"P4-{tag}", "rate": 8,
+                                                 "active": True}, auth))
+    agency = c2_id(call("POST", "/ob/sales-tax/agencies", {
+        "name": f"P4 Revenue Dept (example) {tag}", "filing_frequency": "quarterly", "start_date": f"{year}-01-01"},
+        auth))
+    call("PUT", f"/ob/sales-tax/rates/{rate_id}/agency", {"agency_id": agency}, auth)
+    cb = call("POST", "/customers", {"customerType": "business", "displayName": f"Maple Street Florist {tag}",
+                                     "currencyCode": "USD"}, auth)
+    cust = p4_id(cb)
+    sales = acct("Sales of Product Income")
+    line = lambda rate, taxed=True: {"index": 1, "itemId": item_id, "rate": rate, "quantity": 1,
+                                     **({"taxRateId": rate_id} if taxed else {})}
+
+    # p4_sales_receipt_tax: receipt 100 + 8% to UF -> UF +108, Sales +100, Sales Tax Payable +8.
+    owed0 = (c2_agency(c2_liability(), agency) or {}).get("collected", 0)
+    rc = call("POST", "/sale-receipts", {"customerId": cust, "receiptDate": d, "depositAccountId": uf_id,
+                                         "receiptNumber": f"P4-SR-{tag}", "closed": True, "entries": [line(100)]},
+              auth)
+    rc_id = p4_id(rc)
+    tax_ids = p4_account_ids("tax-payable")
+    gl = p4_gl("SaleReceipt", rc_id)
+    check("p4_sales_receipt_tax: Dr UF 108 / Cr Sales 100, Sales Tax Payable 8, balanced",
+          near(p4_net(gl, {uf_id}), 108) and near(p4_net(gl, {sales}), -100) and near(p4_net(gl, tax_ids), -8)
+          and p4_balanced(gl), str(gl))
+    owed1 = (c2_agency(c2_liability(), agency) or {})["collected"]
+    check("p4_sales_receipt_tax: liability report +8.00 for the agency", near(owed1 - owed0, 8), f"{owed0}->{owed1}")
+    rcv = p4_get(f"/sale-receipts/{rc_id}")
+    check("p4_sales_receipt_tax: receipt total 108 with tax 8", near(p4_num(rcv, "total"), 108)
+          and near(p4_num(rcv, "tax_amount_withheld"), 8), str(rcv)[:200])
+    a5_recon("P4 taxed receipt")
+    st_v, r_v = a1_call("POST", f"/sale-receipts/{rc_id}/void", {"reason": "P4 invariants"})
+    gl_v = p4_gl("SaleReceipt", rc_id)
+    owed2 = (c2_agency(c2_liability(), agency) or {})["collected"]
+    check("p4_sales_receipt_tax: void puts UF, Sales and tax back", st_v < 400 and near(p4_net(gl_v, {uf_id}), 0)
+          and near(p4_net(gl_v, {sales}), 0) and near(p4_net(gl_v, tax_ids), 0) and near(owed2, owed0),
+          f"{st_v} {str(r_v)[:120]} owed={owed2}")
+    uf_items = a5_unwrap(call("GET", "/ob/undeposited-funds/items", auth=auth))
+    check("p4_sales_receipt_tax: voided receipt is gone from Undeposited Funds",
+          rc_id not in [i["id"] for i in (uf_items if isinstance(uf_items, list) else [])
+                        if i.get("type") == "sale_receipt"], str(uf_items)[:160])
+    a5_recon("P4 voided receipt")
+
+    # p4_credit_memo_tax: credit memo 50 + 8% -> A/R -54, liability -4; remaining 54.
+    ar_ids = p4_account_ids("accounts-receivable")
+    cm = call("POST", "/credit-notes", {"customerId": cust, "creditNoteDate": d, "open": True,
+                                        "creditNoteNumber": f"P4-CM-{tag}", "entries": [line(50)]}, auth)
+    cm_id = p4_id(cm)
+    gl = p4_gl("CreditNote", cm_id)
+    owed3 = (c2_agency(c2_liability(), agency) or {})["collected"]
+    cmv = p4_get(f"/credit-notes/{cm_id}")
+    check("p4_credit_memo_tax: Dr Sales 50, Sales Tax Payable 4 / Cr A/R 54, balanced",
+          near(p4_net(gl, ar_ids), -54) and near(p4_net(gl, {sales}), 50) and near(p4_net(gl, tax_ids), 4)
+          and p4_balanced(gl), str(gl))
+    check("p4_credit_memo_tax: liability report -4.00", near(owed3 - owed2, -4), f"{owed2}->{owed3}")
+    check("p4_credit_memo_tax: credits_remaining 54", near(p4_num(cmv, "credits_remaining"), 54), str(cmv)[:200])
+
+    # p4_statement_aging_taxed_credit: invoice 200, the 54 credit memo partly applied (30).
+    inv = a4_invoice(cust, 200)
+    inv_id = a4_get(inv, "id")
+    call("POST", f"/credit-notes/{cm_id}/apply-invoices",
+         {"entries": [{"invoiceId": inv_id, "amount": 30}]}, auth)
+    cmv = p4_get(f"/credit-notes/{cm_id}")
+    ledger_bal = b3_customer_balance(cust, d)
+    aging = b3_aging(cust, d)
+    stmt = b3_statement(cust, "open_item")
+    check("p4_statement_aging_taxed_credit: remaining 24 after applying 30",
+          near(p4_num(cmv, "credits_remaining"), 24), str(cmv)[:160])
+    check("p4_statement_aging_taxed_credit: customer A/R 146 = aging 170 - remaining credit 24 = statement",
+          near(ledger_bal, 146) and near(aging - 24, ledger_bal) and near(float(stmt["ending_balance"]), ledger_bal)
+          and near(float(stmt["reconciliation"]["difference"]), 0),
+          f"ledger={ledger_bal} aging={aging} statement={stmt.get('ending_balance')}")
+    credit_rows = [x for x in stmt.get("open_items", []) if float(x["open_balance"]) < 0]
+    check("p4_statement_aging_taxed_credit: statement shows the credit memo open at -24.00",
+          [round(float(x["open_balance"]), 2) for x in credit_rows] == [-24.0], str(credit_rows)[:200])
+
+    # p4_credit_remaining_discounted: credit memo 100 less 10 and vendor credit 100 less 10 -> 90 usable.
+    inv2 = a4_invoice(cust, 300)
+    inv2_id = a4_get(inv2, "id")
+    cmd = call("POST", "/credit-notes", {"customerId": cust, "creditNoteDate": d, "open": True,
+                                         "creditNoteNumber": f"P4-CMD-{tag}", "discount": 10, "discountType": "amount",
+                                         "entries": [line(100, taxed=False)]}, auth)
+    cmd_id = p4_id(cmd)
+    ar_row = -p4_net(p4_gl("CreditNote", cmd_id), ar_ids)
+    cmdv = p4_get(f"/credit-notes/{cmd_id}")
+    check("p4_credit_remaining_discounted: credit memo remaining == A/R row posted (90)",
+          near(ar_row, 90) and near(p4_num(cmdv, "credits_remaining"), 90), f"ar={ar_row} {str(cmdv)[:120]}")
+    a4_expect_error("p4_credit_remaining_discounted: applying 90.01 refused", "CREDIT_NOTE_HAS_NO_REMAINING_AMOUNT",
+                    "POST", f"/credit-notes/{cmd_id}/apply-invoices",
+                    {"entries": [{"invoiceId": inv2_id, "amount": 90.01}]})
+    a4_expect_error("p4_credit_remaining_discounted: refunding 90.01 refused", "CREDIT_NOTE_HAS_NO_REMAINING_AMOUNT",
+                    "POST", f"/credit-notes/{cmd_id}/refunds",
+                    {"fromAccountId": bank["id"], "amount": 90.01, "date": d})
+    inv2v = call("GET", f"/sale-invoices/{inv2_id}", auth=auth)
+    check("p4_credit_remaining_discounted: refused attempts changed nothing",
+          near(p4_num(p4_get(f"/credit-notes/{cmd_id}"), "credits_remaining"), 90)
+          and near(p4_num(inv2v, "due_amount"), 300), str(inv2v)[:120])
+    call("POST", f"/credit-notes/{cmd_id}/apply-invoices", {"entries": [{"invoiceId": inv2_id, "amount": 90}]}, auth)
+    check("p4_credit_remaining_discounted: applying 90 works, remaining 0",
+          near(p4_num(p4_get(f"/credit-notes/{cmd_id}"), "credits_remaining"), 0))
+
+    ap_ids = p4_account_ids("accounts-payable")
+    bill = call("POST", "/bills", {"vendorId": vend_id, "billDate": d, "dueDate": d, "billNumber": f"P4-B-{tag}",
+                                   "open": True, "entries": [{"index": 1, "itemId": item_id, "rate": 300,
+                                                              "quantity": 1}]}, auth)
+    bill_id = p4_id(bill)
+    vc = call("POST", "/vendor-credits", {"vendorId": vend_id, "vendorCreditDate": d, "open": True,
+                                          "vendorCreditNumber": f"P4-VC-{tag}", "discount": 10,
+                                          "discountType": "amount",
+                                          "entries": [{"index": 1, "itemId": item_id, "rate": 100, "quantity": 1}]},
+              auth)
+    vc_id = p4_id(vc)
+    ap_row = p4_net(p4_gl("VendorCredit", vc_id), ap_ids)
+    vcv = p4_get(f"/vendor-credits/{vc_id}")
+    check("p4_credit_remaining_discounted: vendor credit remaining == A/P row posted (90)",
+          near(ap_row, 90) and near(p4_num(vcv, "credits_remaining"), 90), f"ap={ap_row} {str(vcv)[:120]}")
+    a4_expect_error("p4_credit_remaining_discounted: applying a vendor credit 90.01 refused",
+                    "VENDOR_CREDIT_HAS_NO_REMAINING_AMOUNT", "POST", f"/vendor-credits/{vc_id}/apply-to-bills",
+                    {"entries": [{"billId": bill_id, "amount": 90.01}]})
+    a4_expect_error("p4_credit_remaining_discounted: refunding a vendor credit 90.01 refused",
+                    "VENDOR_CREDIT_HAS_NO_CREDITS_REMAINING", "POST", f"/vendor-credits/{vc_id}/refund",
+                    {"depositAccountId": bank["id"], "amount": 90.01, "date": d})
+    check("p4_credit_remaining_discounted: refused vendor credit attempts changed nothing",
+          near(p4_num(p4_get(f"/vendor-credits/{vc_id}"), "credits_remaining"), 90))
+    call("POST", f"/vendor-credits/{vc_id}/apply-to-bills", {"entries": [{"billId": bill_id, "amount": 90}]}, auth)
+    check("p4_credit_remaining_discounted: applying the vendor credit 90 works, remaining 0",
+          near(p4_num(p4_get(f"/vendor-credits/{vc_id}"), "credits_remaining"), 0))
+
+    # A taxed refund (cash basis share) for p4_all_balanced.
+    cmr = call("POST", "/credit-notes", {"customerId": cust, "creditNoteDate": d, "open": True,
+                                         "creditNoteNumber": f"P4-CMR-{tag}", "entries": [line(25)]}, auth)
+    cmr_id = p4_id(cmr)
+    refund = call("POST", f"/credit-notes/{cmr_id}/refunds", {"fromAccountId": bank["id"], "amount": 27, "date": d},
+                  auth)
+    refund_id = p4_id(refund)
+    check("p4_credit_memo_tax: full refund of a taxed credit memo (27.00) allowed, remaining 0",
+          bool(refund_id) and near(p4_num(p4_get(f"/credit-notes/{cmr_id}"), "credits_remaining"), 0),
+          str(refund)[:160])
+
+    # p4_tax_period_lock: after filing the quarter, a credit memo and a receipt dated in it are refused.
+    call("POST", f"/ob/sales-tax/agencies/{agency}/periods/file", {"period_start": q_start}, auth)
+    a4_expect_error("p4_tax_period_lock: sales receipt taxed into a filed period rejected", "SALES_TAX_PERIOD_FILED",
+                    "POST", "/sale-receipts", {"customerId": cust, "receiptDate": d, "depositAccountId": uf_id,
+                                               "receiptNumber": f"P4-SRL-{tag}", "closed": True,
+                                               "entries": [line(10)]})
+    a4_expect_error("p4_tax_period_lock: credit memo taxed into a filed period rejected", "SALES_TAX_PERIOD_FILED",
+                    "POST", "/credit-notes", {"customerId": cust, "creditNoteDate": d, "open": True,
+                                              "creditNoteNumber": f"P4-CML-{tag}", "entries": [line(10)]})
+    call("POST", f"/ob/sales-tax/agencies/{agency}/periods/unfile", {"period_start": q_start}, auth)
+    # A refund moves the credit memo's tax only in the cash basis (its accrual rows are A/R and bank), so
+    # voiding it changes a cash-basis agency's filed liability, not an accrual one's: file as cash to test it.
+    call("PUT", f"/ob/sales-tax/agencies/{agency}", {"name": f"P4 Revenue Dept (example) {tag}",
+                                                       "filing_frequency": "quarterly", "start_date": f"{year}-01-01",
+                                                       "reporting_method": "cash"}, auth)
+    call("POST", f"/ob/sales-tax/agencies/{agency}/periods/file", {"period_start": q_start}, auth)
+    st_cv, r_cv = a1_call("POST", f"/credit-notes/refunds/{refund_id}/void", {"reason": "P4 lock"})
+    check("p4_tax_period_lock: voiding a taxed credit memo refund in a filed cash-basis period rejected",
+          st_cv >= 400 and "SALES_TAX_PERIOD_FILED" in json.dumps(r_cv), f"{st_cv} {str(r_cv)[:160]}")
+    call("POST", f"/ob/sales-tax/agencies/{agency}/periods/unfile", {"period_start": q_start}, auth)
+
+    # p4_all_balanced: every receipt, credit memo, vendor credit and refund balances, voided ones included.
+    unbalanced = []
+    for x in p4_list("/sale-receipts", "sales_receipts", "data"):
+        if not p4_balanced(p4_gl("SaleReceipt", x["id"])):
+            unbalanced.append(("SaleReceipt", x["id"]))
+    for x in p4_list("/credit-notes", "credit_notes"):
+        if not p4_balanced(p4_gl("CreditNote", x["id"])):
+            unbalanced.append(("CreditNote", x["id"]))
+        # Refunds post accrual and cash-basis rows under one reference: each basis must balance on its own.
+        for r in a6_list(call("GET", f"/credit-notes/{x['id']}/refunds", auth=auth), "data"):
+            if not all(p4_balanced(p4_gl("RefundCreditNote", r["id"], b)) for b in ("accrual", "cash")):
+                unbalanced.append(("RefundCreditNote", r["id"]))
+    for x in p4_list("/vendor-credits", "vendor_credits"):
+        if not p4_balanced(p4_gl("VendorCredit", x["id"])):
+            unbalanced.append(("VendorCredit", x["id"]))
+        for r in a6_list(call("GET", f"/vendor-credits/{x['id']}/refund", auth=auth), "data"):
+            if not all(p4_balanced(p4_gl("RefundVendorCredit", r["id"], b)) for b in ("accrual", "cash")):
+                unbalanced.append(("RefundVendorCredit", r["id"]))
+    check("p4_all_balanced: debits == credits per receipt, credit memo, vendor credit and refund",
+          not unbalanced, str(unbalanced)[:300])
+    tb = call("GET", "/reports/trial-balance-sheet" + q, auth=auth)["data"]["total"]
+    check("p4 trial balance balances", near(tb["debit"], tb["credit"]), f"debit={tb['debit']} credit={tb['credit']}")
+    p4_never_over_used("after P4 checks")
+
+
+p4_checks()
+# --- end P4 ---
+
 if os.environ.get("EVENBOOKS_SHOW_CREDENTIALS"):
     print("\ncredentials for UI login:", email, pw)
 passed = sum(ok for _, ok, _ in results)

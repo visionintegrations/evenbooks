@@ -139,9 +139,10 @@ export class EditVendorCreditService {
       );
     // Validate the new amount is not smaller than the already refunded
     // and applied-to-bills amounts against the locked row.
+    // Evenbooks P4a (D9): the total (after discount and adjustment), not the subtotal.
     this.vendorCreditDTOTransform.validateCreditAmountNotBelowUsed(
       oldVendorCredit,
-      vendorCreditModel.amount,
+      Math.round(VendorCredit.computeTotal(vendorCreditModel) * 100) / 100,
     );
     return { oldVendorCredit, vendorCreditModel };
   };

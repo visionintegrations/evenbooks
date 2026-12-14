@@ -19,8 +19,11 @@ import {
   ObDocumentVoidedPayload,
 } from '@/modules/ob/Void/Void.events';
 import {
+  CREDIT_NOTE_REFERENCE,
   PAYMENT_RECEIVED_REFERENCE,
+  REFUND_CREDIT_NOTE_REFERENCE,
   SALE_INVOICE_REFERENCE,
+  SALE_RECEIPT_REFERENCE,
   SalesTaxPeriodLock,
   TaxHit,
   dtoHits,
@@ -29,6 +32,18 @@ import {
 import { ymd } from './SalesTax.utils';
 
 const OPTS = { suppressErrors: false };
+
+type Trx = any;
+interface ReceiptLike {
+  id: number;
+  receiptDate?: unknown;
+  closedAt?: unknown;
+}
+interface CreditNoteLike {
+  id: number;
+  creditNoteDate?: unknown;
+  openedAt?: unknown;
+}
 
 /**
  * Evenbooks C2: tax return lock. Rejects creating, editing, delivering or deleting a sales
@@ -205,6 +220,255 @@ export class SalesTaxPeriodLockSubscriber {
       }
     }
     await this.lock.assertOpen(hits, trx);
+  }
+
+  // ---------------------------------------------------------------------------------------
+  // Evenbooks P4a: sales receipts (tax in both bases on the receipt date), credit memos
+  // (accrual on the credit date) and credit-memo refunds (cash on the refund date). Creates
+  // and edits are checked after the write from the saved lines, edits and deletes before the
+  // write from the posted rows; voids go through `onDocumentVoided` above.
+  // ---------------------------------------------------------------------------------------
+
+  @OnEvent(events.saleReceipt.onCreated, OPTS)
+  async onReceiptCreated({
+    saleReceipt,
+    trx,
+  }: {
+    saleReceipt: ReceiptLike;
+    trx: Trx;
+  }) {
+    if (!saleReceipt?.closedAt) return;
+    await this.lock.assertOpen(
+      await this.savedReceiptHits(saleReceipt, trx),
+      trx,
+    );
+  }
+
+  @OnEvent(events.saleReceipt.onEditing, OPTS)
+  async onReceiptEditing({
+    oldSaleReceipt,
+    trx,
+  }: {
+    oldSaleReceipt: ReceiptLike;
+    trx: Trx;
+  }) {
+    if (!oldSaleReceipt) return;
+    await this.lock.assertOpen(
+      await this.lock.postedHits(
+        SALE_RECEIPT_REFERENCE,
+        [oldSaleReceipt.id],
+        trx,
+      ),
+      trx,
+    );
+  }
+
+  @OnEvent(events.saleReceipt.onEdited, OPTS)
+  async onReceiptEdited({
+    saleReceipt,
+    trx,
+  }: {
+    saleReceipt: ReceiptLike;
+    trx: Trx;
+  }) {
+    if (!saleReceipt?.closedAt) return;
+    await this.lock.assertOpen(
+      await this.savedReceiptHits(saleReceipt, trx),
+      trx,
+    );
+  }
+
+  @OnEvent(events.saleReceipt.onClosing, OPTS)
+  async onReceiptClosing({
+    oldSaleReceipt,
+    trx,
+  }: {
+    oldSaleReceipt: ReceiptLike;
+    trx: Trx;
+  }) {
+    if (!oldSaleReceipt) return;
+    await this.lock.assertOpen(
+      await this.savedReceiptHits(oldSaleReceipt, trx),
+      trx,
+    );
+  }
+
+  @OnEvent(events.saleReceipt.onDeleting, OPTS)
+  async onReceiptDeleting({
+    oldSaleReceipt,
+    trx,
+  }: {
+    oldSaleReceipt: ReceiptLike;
+    trx: Trx;
+  }) {
+    if (!oldSaleReceipt) return;
+    await this.lock.assertOpen(
+      await this.lock.postedHits(
+        SALE_RECEIPT_REFERENCE,
+        [oldSaleReceipt.id],
+        trx,
+      ),
+      trx,
+    );
+  }
+
+  @OnEvent(events.creditNote.onCreated, OPTS)
+  async onCreditNoteCreated({
+    creditNote,
+    trx,
+  }: {
+    creditNote: CreditNoteLike;
+    trx: Trx;
+  }) {
+    if (!creditNote?.openedAt) return;
+    await this.lock.assertOpen(
+      await this.savedCreditNoteHits(creditNote, trx),
+      trx,
+    );
+  }
+
+  @OnEvent(events.creditNote.onEditing, OPTS)
+  async onCreditNoteEditing({
+    oldCreditNote,
+    trx,
+  }: {
+    oldCreditNote: CreditNoteLike;
+    trx: Trx;
+  }) {
+    if (!oldCreditNote) return;
+    await this.lock.assertOpen(
+      await this.lock.postedHits(
+        CREDIT_NOTE_REFERENCE,
+        [oldCreditNote.id],
+        trx,
+      ),
+      trx,
+    );
+  }
+
+  @OnEvent(events.creditNote.onEdited, OPTS)
+  async onCreditNoteEdited({
+    creditNote,
+    trx,
+  }: {
+    creditNote: CreditNoteLike;
+    trx: Trx;
+  }) {
+    if (!creditNote?.openedAt) return;
+    await this.lock.assertOpen(
+      await this.savedCreditNoteHits(creditNote, trx),
+      trx,
+    );
+  }
+
+  @OnEvent(events.creditNote.onOpening, OPTS)
+  async onCreditNoteOpening({
+    oldCreditNote,
+    trx,
+  }: {
+    oldCreditNote: CreditNoteLike;
+    trx: Trx;
+  }) {
+    if (!oldCreditNote) return;
+    await this.lock.assertOpen(
+      await this.savedCreditNoteHits(oldCreditNote, trx),
+      trx,
+    );
+  }
+
+  @OnEvent(events.creditNote.onDeleting, OPTS)
+  async onCreditNoteDeleting({
+    oldCreditNote,
+    trx,
+  }: {
+    oldCreditNote: CreditNoteLike;
+    trx: Trx;
+  }) {
+    if (!oldCreditNote) return;
+    await this.lock.assertOpen(
+      await this.lock.postedHits(
+        CREDIT_NOTE_REFERENCE,
+        [oldCreditNote.id],
+        trx,
+      ),
+      trx,
+    );
+  }
+
+  /** A refund moves the credit memo's tax in the cash basis on the refund date. */
+  @OnEvent(events.creditNote.onRefundCreating, OPTS)
+  async onCreditNoteRefundCreating({
+    creditNote,
+    newCreditNoteDTO,
+    trx,
+  }: {
+    creditNote: CreditNoteLike;
+    newCreditNoteDTO: { date?: unknown };
+    trx: Trx;
+  }) {
+    if (!creditNote || !newCreditNoteDTO?.date) return;
+    const rates = await this.lock.entryRateIds(
+      CREDIT_NOTE_REFERENCE,
+      [creditNote.id],
+      trx,
+    );
+    const date = engineDate(newCreditNoteDTO.date);
+    await this.lock.assertOpen(
+      rates.map((taxRateId) => ({ taxRateId, date, basis: 'cash' as const })),
+      trx,
+    );
+  }
+
+  @OnEvent(events.creditNote.onRefundDeleting, OPTS)
+  async onCreditNoteRefundDeleting({
+    refundCreditId,
+    oldRefundCredit,
+    trx,
+  }: {
+    refundCreditId?: number;
+    oldRefundCredit?: { id: number };
+    trx: Trx;
+  }) {
+    const id = Number(oldRefundCredit?.id ?? refundCreditId);
+    if (!id) return;
+    await this.lock.assertOpen(
+      await this.lock.postedHits(REFUND_CREDIT_NOTE_REFERENCE, [id], trx),
+      trx,
+    );
+  }
+
+  /** A receipt's saved lines' rates on its date, in both bases (its GL rows carry no basis). */
+  private async savedReceiptHits(
+    receipt: ReceiptLike,
+    trx: Trx,
+  ): Promise<TaxHit[]> {
+    const rates = await this.lock.entryRateIds(
+      SALE_RECEIPT_REFERENCE,
+      [receipt.id],
+      trx,
+    );
+    if (!rates.length) return [];
+    const date = ymd(receipt.receiptDate);
+    return rates.map((taxRateId) => ({ taxRateId, date, basis: null }));
+  }
+
+  /** A credit memo's saved lines' rates on its date, accrual basis. */
+  private async savedCreditNoteHits(
+    creditNote: CreditNoteLike,
+    trx: Trx,
+  ): Promise<TaxHit[]> {
+    const rates = await this.lock.entryRateIds(
+      CREDIT_NOTE_REFERENCE,
+      [creditNote.id],
+      trx,
+    );
+    if (!rates.length) return [];
+    const date = ymd(creditNote.creditNoteDate);
+    return rates.map((taxRateId) => ({
+      taxRateId,
+      date,
+      basis: 'accrual' as const,
+    }));
   }
 
   /** A saved invoice's tax: its lines' rates, accrual on its date and cash on the given dates. */

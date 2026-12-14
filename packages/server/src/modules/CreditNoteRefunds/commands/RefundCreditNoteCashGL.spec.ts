@@ -151,4 +151,61 @@ describe('RefundCreditNoteCashGL', () => {
 
     expect(entries).toHaveLength(0);
   });
+
+  describe('P4a: sales tax on the credit note', () => {
+    const taxed = (amount: number) =>
+      buildRefund({
+        amount,
+        creditNote: buildCreditNote({
+          totalLocal: 108,
+          entries: [
+            {
+              itemId: 10,
+              totalExcludingTax: 100,
+              taxAmount: 8,
+              taxRateId: 7,
+              isInclusiveTax: false,
+              sellAccountId: 500,
+              description: 'Taxed item',
+              trackingCategories: [{ categoryId: 1, optionId: 11 }],
+            },
+          ],
+        }),
+      });
+    const ledger = (refund: any) =>
+      new RefundCreditNoteCashGL(refund)
+        .setDiscountAccountId(2)
+        .setAdjustmentAccountId(3)
+        .setTaxPayableAccountId(4)
+        .getLedger()
+        .getEntries();
+
+    it('a full refund debits the whole tax, balanced', () => {
+      const entries = ledger(taxed(108));
+      const tax = entries.find((entry) => entry.accountId === 4);
+
+      expect(tax.debit).toBeCloseTo(8, 3);
+      expect(tax.taxRateId).toBe(7);
+      expect(tax.basis).toBe('cash');
+      expect(sumBy(entries, 'debit')).toBeCloseTo(sumBy(entries, 'credit'), 3);
+    });
+
+    it('a partial refund debits the tax share by the refund ratio, balanced', () => {
+      const entries = ledger(taxed(54));
+
+      expect(entries.find((entry) => entry.accountId === 4).debit).toBeCloseTo(
+        4,
+        3,
+      );
+      expect(
+        entries.find((entry) => entry.accountId === 500).debit,
+      ).toBeCloseTo(50, 3);
+      expect(sumBy(entries, 'debit')).toBeCloseTo(sumBy(entries, 'credit'), 3);
+    });
+
+    it('untaxed lines add no tax row', () => {
+      const entries = ledger(buildRefund());
+      expect(entries.filter((entry) => entry.accountId === 4)).toHaveLength(0);
+    });
+  });
 });

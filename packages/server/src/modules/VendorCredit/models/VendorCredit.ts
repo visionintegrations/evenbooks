@@ -14,6 +14,20 @@ import { InjectModelDefaultViews } from '@/modules/Views/decorators/InjectModelD
 import { VendorCreditDefaultViews } from '../constants';
 import { InjectAttachable } from '@/modules/Attachments/decorators/InjectAttachable.decorator';
 
+/**
+ * Evenbooks P4a (D9): the vendor credit's posted total in SQL, mirroring the `total` getter
+ * (subtotal - header discount + adjustment), rounded to cents. Remaining credit, the
+ * open/closed filters and the status sort compare against this, never `AMOUNT`.
+ * @param {string} prefix - Table alias with its dot (e.g. `t.`), or empty.
+ */
+export const vendorCreditTotalSql = (prefix = ''): string =>
+  `ROUND(COALESCE(${prefix}AMOUNT, 0) - (CASE WHEN ${prefix}DISCOUNT_TYPE = 'amount' ` +
+  `THEN COALESCE(${prefix}DISCOUNT, 0) ELSE COALESCE(${prefix}AMOUNT, 0) * COALESCE(${prefix}DISCOUNT, 0) / 100 END) ` +
+  `+ COALESCE(${prefix}ADJUSTMENT, 0), 2)`;
+
+const VENDOR_CREDIT_USED_SQL =
+  'COALESCE(REFUNDED_AMOUNT, 0) + COALESCE(INVOICED_AMOUNT, 0)';
+
 @InjectAttachable()
 @ExportableModel()
 @ImportableModel()
@@ -120,7 +134,27 @@ export class VendorCredit extends TenantBaseModel {
    * @returns {number}
    */
   get total() {
-    return this.subtotal - this.discountAmount + this.adjustment;
+    return VendorCredit.computeTotal(this);
+  }
+
+  /**
+   * Evenbooks P4a (D9): the total of vendor credit attributes (a model or a DTO-built
+   * object): what it debits to A/P.
+   */
+  static computeTotal(attrs: {
+    amount?: number;
+    discount?: number;
+    discountType?: DiscountType | string;
+    adjustment?: number;
+  }): number {
+    const subtotal = Number(attrs.amount) || 0;
+    const discount = Number(attrs.discount) || 0;
+    const discountAmount =
+      attrs.discountType === DiscountType.Amount
+        ? discount
+        : subtotal * (discount / 100);
+
+    return subtotal - discountAmount + (Number(attrs.adjustment) || 0);
   }
 
   /**
@@ -154,11 +188,9 @@ export class VendorCredit extends TenantBaseModel {
        * Filters the open vendor credits.
        */
       open(query) {
+        // Evenbooks P4a (D9): against the posted total.
         query
-          .where(
-            raw(`COALESCE(REFUNDED_AMOUNT) + COALESCE(INVOICED_AMOUNT) <
-            COALESCE(AMOUNT)`),
-          )
+          .where(raw(`${VENDOR_CREDIT_USED_SQL} < ${vendorCreditTotalSql()}`))
           .modify('published');
       },
 
@@ -166,11 +198,9 @@ export class VendorCredit extends TenantBaseModel {
        * Filters the closed vendor credits.
        */
       closed(query) {
+        // Evenbooks P4a (D9): `>=` so an over-used credit still lists as closed.
         query
-          .where(
-            raw(`COALESCE(REFUNDED_AMOUNT) + COALESCE(INVOICED_AMOUNT) =
-            COALESCE(AMOUNT)`),
-          )
+          .where(raw(`${VENDOR_CREDIT_USED_SQL} >= ${vendorCreditTotalSql()}`))
           .modify('published');
       },
 
@@ -201,7 +231,7 @@ export class VendorCredit extends TenantBaseModel {
       sortByStatus(query, order) {
         const dir = sanitizeSortDirection(order);
         query.orderByRaw(
-          `COALESCE(REFUNDED_AMOUNT) + COALESCE(INVOICED_AMOUNT) = COALESCE(AMOUNT) ${dir}`,
+          `${VENDOR_CREDIT_USED_SQL} >= ${vendorCreditTotalSql()} ${dir}`,
         );
       },
     };
@@ -275,7 +305,10 @@ export class VendorCredit extends TenantBaseModel {
    * @returns {number}
    */
   get creditsRemaining() {
-    return Math.max(this.amount - this.refundedAmount - this.invoicedAmount, 0);
+    // Evenbooks P4a (D9): the posted total less refunds and bill applications, in cents.
+    const used =
+      (Number(this.refundedAmount) || 0) + (Number(this.invoicedAmount) || 0);
+    return Math.max(Math.round((this.total - used) * 100) / 100, 0);
   }
 
   /**

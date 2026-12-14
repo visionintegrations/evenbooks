@@ -133,11 +133,12 @@ export class EditCreditNoteService {
         customer.currencyCode,
         oldCreditNote,
       );
-    // Validate the new amount is not smaller than the already refunded
+    // Validate the new total is not smaller than the already refunded
     // and applied-to-invoices amounts against the locked row.
+    // Evenbooks P4a (D9): the total (after discount, adjustment and tax), not the subtotal.
     this.commandCreditNoteDTOTransform.validateCreditAmountNotBelowUsed(
       oldCreditNote,
-      creditNoteModel.amount,
+      Math.round(CreditNote.computeTotal(creditNoteModel) * 100) / 100,
     );
     return { oldCreditNote, creditNoteModel };
   }

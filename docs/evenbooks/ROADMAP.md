@@ -104,6 +104,9 @@ Each screen ships with Playwright e2e tests.
   slice owners (Core: sign-in flows, users; Ops: send and print; Banking: money movement; Sales: credits and
   receipts): `design/m8-web-parity.md`. Merged: P3 send and print (PDF preview and email for invoices,
   estimates and statements, PR #76).
+- ◐ **P4 Credits and paid-at-sale forms** (credit memo, sales receipt, refund receipt, vendor credit):
+  `design/p4-credits-paid-at-sale.md`. P4a engine fixes: sales tax on sales receipts and credit memos, remaining credit
+  on the posted total, tax return lock for both. Next: P4b refund receipts and atomic credit applications, then web.
 - ☐ Design-partner parallel run, then make the repo public
 
 ## Needs a human (tracked, not blocking other work)

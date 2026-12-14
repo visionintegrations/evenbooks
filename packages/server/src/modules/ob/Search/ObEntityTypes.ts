@@ -1,4 +1,8 @@
 import { AbilitySubject } from '@/modules/Roles/Roles.types';
+import {
+  creditNoteTotalSql,
+  saleReceiptTotalSql,
+} from '@/modules/ob/SalesTax/documentTax.utils';
 
 /**
  * Evenbooks A6: the entity types that global search and the external-id map know about.
@@ -38,6 +42,13 @@ export interface ObEntityDef {
   numberCol?: string;
   referenceCol?: string;
   amountCol?: string;
+  /**
+   * Evenbooks P4a: a SQL expression used instead of `amountCol` when the document's amount
+   * is computed, e.g. a total after discount, adjustment and tax. Takes the table alias with
+   * its dot as the connection writes it (tenant connections upper-case identifiers, so `t`
+   * becomes `` `T` ``, and MySQL aliases are case-sensitive on Linux).
+   */
+  amountSql?: (alias: string) => string;
   dateCol?: string;
   /** FK to `contacts` on documents. */
   contactCol?: string;
@@ -55,6 +66,7 @@ const doc = (
     | 'numberCol'
     | 'referenceCol'
     | 'amountCol'
+    | 'amountSql'
     | 'dateCol'
     | 'contactCol'
     | 'deletedCol'
@@ -137,6 +149,8 @@ export const OB_ENTITY_DEFS: Record<ObEntityType, ObEntityDef> = {
       numberCol: 'receiptNumber',
       referenceCol: 'referenceNo',
       amountCol: 'amount',
+      // P4a: what the receipt charged (subtotal - discount + adjustment + exclusive tax).
+      amountSql: saleReceiptTotalSql,
       dateCol: 'receiptDate',
       contactCol: 'customerId',
     },
@@ -188,6 +202,8 @@ export const OB_ENTITY_DEFS: Record<ObEntityType, ObEntityDef> = {
       numberCol: 'creditNoteNumber',
       referenceCol: 'referenceNo',
       amountCol: 'amount',
+      // P4a: what the credit memo credited (the same total its remaining credit uses).
+      amountSql: creditNoteTotalSql,
       dateCol: 'creditNoteDate',
       contactCol: 'customerId',
     },

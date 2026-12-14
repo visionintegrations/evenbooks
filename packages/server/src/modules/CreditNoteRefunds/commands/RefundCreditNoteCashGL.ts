@@ -5,6 +5,11 @@ import { AccountNormal } from '@/interfaces/Account';
 import { AccountingBasis } from '@/common/types/AccountingBasis';
 import { ItemEntry } from '@/modules/TransactionItemEntry/models/ItemEntry';
 import { RefundCreditNote } from '../models/RefundCreditNote';
+import {
+  lineTotalExcludingTax,
+  roundedLineTax,
+} from '@/modules/ob/SalesTax/documentTax.utils';
+import { lineTrackingCategories } from '@/modules/ob/Dimensions/dimensions.utils';
 
 /**
  * Records the cash basis journal entries of the credit note refund.
@@ -20,6 +25,7 @@ export class RefundCreditNoteCashGL {
 
   private discountAccountId: number;
   private adjustmentAccountId: number;
+  private taxPayableAccountId: number;
 
   /**
    * Constructor method.
@@ -46,6 +52,16 @@ export class RefundCreditNoteCashGL {
    */
   setAdjustmentAccountId(adjustmentAccountId: number) {
     this.adjustmentAccountId = adjustmentAccountId;
+    return this;
+  }
+
+  /**
+   * Sets the tax payable account id (Evenbooks P4a).
+   * @param {number} taxPayableAccountId - Tax payable account id.
+   * @returns {RefundCreditNoteCashGL}
+   */
+  setTaxPayableAccountId(taxPayableAccountId: number) {
+    this.taxPayableAccountId = taxPayableAccountId;
     return this;
   }
 
@@ -124,12 +140,37 @@ export class RefundCreditNoteCashGL {
 
     return {
       ...commonEntry,
-      debit: item.totalExcludingTax * exchangeRate * this.refundRatio,
+      debit: lineTotalExcludingTax(item) * exchangeRate * this.refundRatio,
       accountId: item.sellAccountId ?? item.item?.sellAccountId,
       note: item.description,
       index: index + 2,
       itemId: item.itemId,
       accountNormal: AccountNormal.CREDIT,
+    };
+  }
+
+  /**
+   * Evenbooks P4a (D1): the refunded share of a taxed line's tax, Dr Sales Tax Payable on the
+   * refund date (cash basis), by the same ratio as the income lines.
+   * @param {ItemEntry} item - Credit note item entry.
+   * @param {number} index - Item entry index.
+   * @returns {ILedgerEntry}
+   */
+  private getCreditNoteTaxEntry(item: ItemEntry, index: number): ILedgerEntry {
+    const exchangeRate = defaultTo(
+      this.refundCreditNote.creditNote?.exchangeRate,
+      1,
+    );
+
+    return {
+      ...this.cashEntriesCommonEntry,
+      debit: roundedLineTax(item) * exchangeRate * this.refundRatio,
+      accountId: this.taxPayableAccountId,
+      index: index + 1,
+      accountNormal: AccountNormal.CREDIT,
+      taxRateId: item.taxRateId,
+      taxRate: item.taxRate,
+      trackingCategories: lineTrackingCategories(item),
     };
   }
 
@@ -192,12 +233,16 @@ export class RefundCreditNoteCashGL {
     const itemsEntries = (creditNote.entries || []).map((item, index) =>
       this.getCreditNoteItemEntry(item, index),
     );
+    const taxEntries = (creditNote.entries || [])
+      .filter((item) => roundedLineTax(item) !== 0)
+      .map((item, index) => this.getCreditNoteTaxEntry(item, index));
 
     return [
       this.refundEntry,
       ...this.discountEntry,
       ...this.adjustmentEntry,
       ...itemsEntries,
+      ...taxEntries,
     ];
   }
 

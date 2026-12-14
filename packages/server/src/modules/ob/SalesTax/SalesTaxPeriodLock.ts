@@ -19,6 +19,10 @@ import { RateComponent, SalesTaxError, taxError, ymd } from './SalesTax.utils';
 
 export const SALE_INVOICE_REFERENCE = 'SaleInvoice';
 export const PAYMENT_RECEIVED_REFERENCE = 'PaymentReceive';
+// Evenbooks P4a: sales receipts and credit memos post sales tax too.
+export const SALE_RECEIPT_REFERENCE = 'SaleReceipt';
+export const CREDIT_NOTE_REFERENCE = 'CreditNote';
+export const REFUND_CREDIT_NOTE_REFERENCE = 'RefundCreditNote';
 
 /** Where a transaction's sales tax lands: a rate, a date and the basis it counts in. */
 export interface TaxHit {
@@ -323,11 +327,20 @@ export class SalesTaxPeriodLock {
 
   /** The tax rates on the given invoices' lines. */
   public async invoiceRateIds(invoiceIds: number[], trx?: Knex.Transaction) {
-    if (!invoiceIds.length) return [];
+    return this.entryRateIds(SALE_INVOICE_REFERENCE, invoiceIds, trx);
+  }
+
+  /** The tax rates on the saved lines of the given documents (Evenbooks P4a). */
+  public async entryRateIds(
+    referenceType: string,
+    referenceIds: number[],
+    trx?: Knex.Transaction,
+  ) {
+    if (!referenceIds.length) return [];
     const rows = await this.itemEntryModel()
       .query(trx)
-      .where('reference_type', SALE_INVOICE_REFERENCE)
-      .whereIn('reference_id', invoiceIds)
+      .where('reference_type', referenceType)
+      .whereIn('reference_id', referenceIds)
       .whereNotNull('tax_rate_id')
       .distinct('tax_rate_id');
     return (rows as any[]).map((r) => Number(r.taxRateId));

@@ -13,6 +13,16 @@ import { sanitizeSortDirection } from '@/modules/DynamicListing/DynamicFilter/sa
 import { InjectModelDefaultViews } from '@/modules/Views/decorators/InjectModelDefaultViews.decorator';
 import { CreditNoteDefaultViews } from '../constants';
 import { InjectAttachable } from '@/modules/Attachments/decorators/InjectAttachable.decorator';
+import { creditNoteTotalSql } from '@/modules/ob/SalesTax/documentTax.utils';
+
+// Evenbooks P4a (D9): remaining credit, the open/closed filters and the status sort compare
+// the used amount against the posted total (`creditNoteTotalSql`), never `AMOUNT`.
+
+const CREDIT_NOTE_USED_SQL =
+  'COALESCE(REFUNDED_AMOUNT, 0) + COALESCE(INVOICES_AMOUNT, 0)';
+
+const round2 = (value: number): number =>
+  Math.round((Number(value) || 0) * 100) / 100;
 
 @InjectAttachable()
 @ExportableModel()
@@ -26,6 +36,9 @@ export class CreditNote extends TenantBaseModel {
   public discount: number;
   public discountType: DiscountType;
   public adjustment: number;
+  // Evenbooks P4a (D1): sales tax, as on invoices.
+  public taxAmountWithheld: number;
+  public isInclusiveTax: boolean;
   public refundedAmount: number;
   public invoicesAmount: number;
   public creditNoteDate: Date;
@@ -87,6 +100,9 @@ export class CreditNote extends TenantBaseModel {
       'totalLocal',
 
       'adjustmentLocal',
+
+      'taxAmountWithheldLocal',
+      'subtotalExcludingTax',
     ];
   }
 
@@ -149,11 +165,52 @@ export class CreditNote extends TenantBaseModel {
   }
 
   /**
-   * Credit note total.
+   * Tax amount withheld in local currency (Evenbooks P4a).
+   * @returns {number}
+   */
+  get taxAmountWithheldLocal() {
+    return (Number(this.taxAmountWithheld) || 0) * this.exchangeRate;
+  }
+
+  /**
+   * Subtotal excluding tax (Evenbooks P4a).
+   * @returns {number}
+   */
+  get subtotalExcludingTax() {
+    return this.isInclusiveTax
+      ? this.subtotal - (Number(this.taxAmountWithheld) || 0)
+      : this.subtotal;
+  }
+
+  /**
+   * Credit note total: what it credits to A/R. Subtotal less the header discount, plus the
+   * adjustment and (Evenbooks P4a) exclusive tax, like `SaleInvoice.total`.
    * @returns {number}
    */
   get total() {
-    return this.subtotal - this.discountAmount + this.adjustment;
+    return CreditNote.computeTotal(this);
+  }
+
+  /**
+   * Evenbooks P4a (D9): the total of credit note attributes (a model or a DTO-built object).
+   */
+  static computeTotal(attrs: {
+    amount?: number;
+    discount?: number;
+    discountType?: DiscountType | string;
+    adjustment?: number;
+    taxAmountWithheld?: number;
+    isInclusiveTax?: boolean | number;
+  }): number {
+    const subtotal = Number(attrs.amount) || 0;
+    const discount = Number(attrs.discount) || 0;
+    const discountAmount =
+      attrs.discountType === DiscountType.Amount
+        ? discount
+        : subtotal * (discount / 100);
+    const tax = attrs.isInclusiveTax ? 0 : Number(attrs.taxAmountWithheld) || 0;
+
+    return subtotal - discountAmount + (Number(attrs.adjustment) || 0) + tax;
   }
 
   /**
@@ -197,17 +254,20 @@ export class CreditNote extends TenantBaseModel {
   }
 
   /**
-   * Retrieve the credits remaining.
+   * Retrieve the credits remaining: the posted total (Evenbooks P4a D9) less what was
+   * refunded or applied, in the document currency, rounded to cents.
    */
   get creditsRemaining() {
-    return Math.max(this.amount - this.refundedAmount - this.invoicesAmount, 0);
+    return Math.max(round2(this.total - this.creditsUsed), 0);
   }
 
   /**
    * Retrieve the credits used.
    */
   get creditsUsed() {
-    return this.refundedAmount + this.invoicesAmount;
+    return (
+      (Number(this.refundedAmount) || 0) + (Number(this.invoicesAmount) || 0)
+    );
   }
 
   /**
@@ -233,11 +293,9 @@ export class CreditNote extends TenantBaseModel {
        * Filters the open credit notes.
        */
       open(query) {
+        // Evenbooks P4a (D9): against the posted total.
         query
-          .where(
-            raw(`COALESCE(REFUNDED_AMOUNT) + COALESCE(INVOICES_AMOUNT) <
-            COALESCE(AMOUNT)`),
-          )
+          .where(raw(`${CREDIT_NOTE_USED_SQL} < ${creditNoteTotalSql()}`))
           .modify('published');
       },
 
@@ -245,11 +303,9 @@ export class CreditNote extends TenantBaseModel {
        * Filters the closed credit notes.
        */
       closed(query) {
+        // Evenbooks P4a (D9): `>=` so an over-used credit still lists as closed.
         query
-          .where(
-            raw(`COALESCE(REFUNDED_AMOUNT) + COALESCE(INVOICES_AMOUNT) =
-            COALESCE(AMOUNT)`),
-          )
+          .where(raw(`${CREDIT_NOTE_USED_SQL} >= ${creditNoteTotalSql()}`))
           .modify('published');
       },
 
@@ -280,7 +336,7 @@ export class CreditNote extends TenantBaseModel {
       sortByStatus(query, order) {
         const dir = sanitizeSortDirection(order);
         query.orderByRaw(
-          `COALESCE(REFUNDED_AMOUNT) + COALESCE(INVOICES_AMOUNT) = COALESCE(AMOUNT) ${dir}`,
+          `${CREDIT_NOTE_USED_SQL} >= ${creditNoteTotalSql()} ${dir}`,
         );
       },
     };

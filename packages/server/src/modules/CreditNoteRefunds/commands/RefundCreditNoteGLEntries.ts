@@ -145,9 +145,14 @@ export class RefundCreditNoteGLEntries {
     const adjustmentAccount =
       await this.accountRepository.findOrCreateOtherChargesAccount({}, trx);
 
+    // Evenbooks P4a (D1): the tax payable account for the refunded tax share.
+    const taxPayableAccount =
+      await this.accountRepository.findOrCreateTaxPayable({}, trx);
+
     const refundCreditNoteCashGL = new RefundCreditNoteCashGL(refundCreditNote)
       .setDiscountAccountId(discountAccount.id)
-      .setAdjustmentAccountId(adjustmentAccount.id);
+      .setAdjustmentAccountId(adjustmentAccount.id)
+      .setTaxPayableAccountId(taxPayableAccount.id);
 
     // Cash basis ledger entries.
     const cashLedger = refundCreditNoteCashGL.getLedger();

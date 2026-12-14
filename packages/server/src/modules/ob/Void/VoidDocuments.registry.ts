@@ -122,7 +122,8 @@ export const VOID_DOCUMENTS: VoidDocumentDescriptor[] = [
     numberColumn: 'receiptNumber',
     amountColumn: 'amount',
     inventoryType: 'SaleReceipt',
-    zeroColumns: ['amount', 'discount', 'adjustment'],
+    // Evenbooks P4a: tax columns (D1) zero with the rest.
+    zeroColumns: ['amount', 'discount', 'adjustment', 'taxAmountWithheld'],
     lines: [itemEntries('SaleReceipt')],
     dependantRows: [inBankDeposit('sale_receipt', 'receipt')],
   },
@@ -176,7 +177,8 @@ export const VOID_DOCUMENTS: VoidDocumentDescriptor[] = [
     numberColumn: 'creditNoteNumber',
     amountColumn: 'amount',
     inventoryType: 'CreditNote',
-    zeroColumns: ['amount', 'discount', 'adjustment'],
+    // Evenbooks P4a: tax columns (D1) zero with the rest.
+    zeroColumns: ['amount', 'discount', 'adjustment', 'taxAmountWithheld'],
     lines: [itemEntries('CreditNote')],
     dependants: (d) =>
       positive(d.refundedAmount) || positive(d.invoicesAmount)

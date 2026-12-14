@@ -9,11 +9,16 @@ import { ILedgerEntry } from '@/modules/Ledger/types/Ledger.types';
 import { Ledger } from '@/modules/Ledger/Ledger';
 import { SaleReceipt } from '../models/SaleReceipt';
 import { ItemEntry } from '@/modules/TransactionItemEntry/models/ItemEntry';
+import {
+  lineTotalExcludingTax,
+  roundedLineTax,
+} from '@/modules/ob/SalesTax/documentTax.utils';
 
 export class SaleReceiptGL {
   private saleReceipt: SaleReceipt;
   private discountAccountId: number;
   private otherChargesAccountId: number;
+  private taxPayableAccountId: number;
 
   /**
    * Constructor method.
@@ -38,6 +43,15 @@ export class SaleReceiptGL {
    */
   setOtherChargesAccountId(otherChargesAccountId: number) {
     this.otherChargesAccountId = otherChargesAccountId;
+    return this;
+  }
+
+  /**
+   * Sets the tax payable account id (Evenbooks P4a).
+   * @param {number} taxPayableAccountId - Tax payable account id.
+   */
+  setTaxPayableAccountId(taxPayableAccountId: number) {
+    this.taxPayableAccountId = taxPayableAccountId;
     return this;
   }
 
@@ -78,8 +92,9 @@ export class SaleReceiptGL {
   private getReceiptIncomeItemEntry = R.curry(
     (entry: ItemEntry, index: number): ILedgerEntry => {
       const commonEntry = this.getIncomeGLCommonEntry();
+      // Evenbooks P4a: net of the line's tax rounded to cents (equals the old figure untaxed).
       const totalLocal =
-        entry.totalExcludingTax * this.saleReceipt.exchangeRate;
+        lineTotalExcludingTax(entry) * this.saleReceipt.exchangeRate;
 
       return {
         ...commonEntry,
@@ -91,9 +106,36 @@ export class SaleReceiptGL {
         trackingCategories: lineTrackingCategories(entry),
         // itemQuantity: entry.quantity,
         accountNormal: AccountNormal.CREDIT,
+        taxRateId: entry.taxRateId,
+        taxRate: entry.taxRate,
       };
     },
   );
+
+  /**
+   * Evenbooks P4a (D1): Cr Sales Tax Payable for a taxed line, like the invoice.
+   * @param {ItemEntry} entry - Item entry.
+   * @param {number} index - Index.
+   * @returns {ILedgerEntry}
+   */
+  private getReceiptTaxEntry = (
+    entry: ItemEntry,
+    index: number,
+  ): ILedgerEntry => {
+    const commonEntry = this.getIncomeGLCommonEntry();
+
+    return {
+      ...commonEntry,
+      credit: roundedLineTax(entry) * this.saleReceipt.exchangeRate,
+      accountId: this.taxPayableAccountId,
+      index: index + 1,
+      indexGroup: 30,
+      accountNormal: AccountNormal.CREDIT,
+      taxRateId: entry.taxRateId,
+      taxRate: entry.taxRate,
+      trackingCategories: lineTrackingCategories(entry),
+    };
+  };
 
   /**
    * Retrieves the receipt deposit GL deposit entry.
@@ -155,11 +197,20 @@ export class SaleReceiptGL {
     const creditEntries = this.saleReceipt.entries.map((e, index) =>
       getItemEntry(e, index),
     );
+    const taxEntries = this.saleReceipt.entries
+      .filter((e) => roundedLineTax(e) !== 0)
+      .map((e, index) => this.getReceiptTaxEntry(e, index));
     const depositEntry = this.getReceiptDepositEntry();
     const discountEntry = this.getDiscountEntry();
     const adjustmentEntry = this.getAdjustmentEntry();
 
-    return [depositEntry, ...creditEntries, discountEntry, adjustmentEntry];
+    return [
+      depositEntry,
+      ...creditEntries,
+      ...taxEntries,
+      discountEntry,
+      adjustmentEntry,
+    ];
   };
 
   /**

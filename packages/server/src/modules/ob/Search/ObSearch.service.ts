@@ -124,9 +124,16 @@ export class ObSearchService {
     const query = knex(`${def.table} as t`).limit(limit);
     if (def.deletedCol) query.whereNull(`t.${def.deletedCol}`);
 
+    // Evenbooks P4a: the alias `t` as the connection wraps it (`` `T` `` on tenant connections),
+    // for raw expressions that must name the same alias as the FROM clause.
+    const amountSql = def.amountSql?.(`${knex.raw('??', ['t']).toQuery()}.`);
+
     const textMatch = (b: Knex.QueryBuilder, cols: string[]) => {
       cols.forEach((col) => b.orWhere(col, 'like', like));
-      if (amountQuery !== null && def.amountCol) {
+      if (amountQuery !== null && amountSql) {
+        // Evenbooks P4a: a computed total (receipts, credit memos).
+        b.orWhereRaw(`${amountSql} = ?`, [amountQuery]);
+      } else if (amountQuery !== null && def.amountCol) {
         b.orWhere(`t.${def.amountCol}`, amountQuery);
       }
     };
@@ -184,7 +191,9 @@ export class ObSearchService {
           def.referenceCol
             ? `t.${def.referenceCol} as reference`
             : knex.raw('NULL as reference'),
-          `t.${def.amountCol} as amount`,
+          amountSql
+            ? knex.raw(`${amountSql} as amount`)
+            : `t.${def.amountCol} as amount`,
           `t.${def.dateCol} as date`,
         );
         if (def.contactCol) {

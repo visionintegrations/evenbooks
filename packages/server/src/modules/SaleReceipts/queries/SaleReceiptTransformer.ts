@@ -24,6 +24,7 @@ export class SaleReceiptTransformer extends Transformer {
       'discountPercentageFormatted',
       'adjustmentFormatted',
       'paidFormatted',
+      'taxAmountWithheldFormatted',
 
       'entries',
       'attachments',
@@ -127,6 +128,16 @@ export class SaleReceiptTransformer extends Transformer {
    */
   protected discountPercentageFormatted = (receipt: SaleReceipt): string => {
     return receipt.discountPercentage ? `${receipt.discountPercentage}%` : '';
+  };
+
+  /**
+   * Evenbooks P4a (D1): formatted sales tax.
+   * @returns {string}
+   */
+  protected taxAmountWithheldFormatted = (doc: any): string => {
+    return this.formatNumber(doc.taxAmountWithheld || 0, {
+      currencyCode: doc.currencyCode,
+    });
   };
 
   /**
