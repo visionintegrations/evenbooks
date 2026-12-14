@@ -5618,7 +5618,7 @@ def m73c_duplicate_id_checks(freight):
     st_b, bill = a6_call("POST", "/bills", {"vendorId": vend_id, "billDate": d, "dueDate": d, "open": True,
                                             "billNumber": f"M73C-D-{secrets.token_hex(4)}",
                                             "entries": [{"index": 1, "costAccountId": freight, "quantity": 2,
-                                                         "rate": 5}]})
+                                                         "rate": 5, "description": "Dup"}]})
     st_e, exp = a6_call("POST", "/expenses", {"paymentDate": d, "paymentAccountId": bank["id"], "publish": True,
                                               "payeeId": vend_id,
                                               "categories": [{"index": 1, "expenseAccountId": freight,
@@ -5629,8 +5629,9 @@ def m73c_duplicate_id_checks(freight):
     b_before = a5_unwrap(call("GET", f"/bills/{bill['id']}", auth=auth))
     gl_before = m73c_gl("Bill", bill["id"])
     eid = b_before["entries"][0]["id"]
-    dup = [{"id": eid, "index": 1, "costAccountId": freight, "quantity": 2, "rate": 5},
-           {"id": eid, "index": 2, "costAccountId": freight, "quantity": 3, "rate": 5}]
+    # Bill lines with no product need a description (ENTRIES_ITEM_OR_DESCRIPTION_REQUIRED).
+    dup = [{"id": eid, "index": 1, "costAccountId": freight, "quantity": 2, "rate": 5, "description": "Dup"},
+           {"id": eid, "index": 2, "costAccountId": freight, "quantity": 3, "rate": 5, "description": "Dup"}]
     body = {"vendorId": vend_id, "billDate": d, "dueDate": d, "billNumber": b_before["bill_number"], "entries": dup}
     res = [a6_call("PUT", f"/bills/{bill['id']}", body), a6_call("PUT", f"/ob/bills/{bill['id']}", body)]
     b_after = a5_unwrap(call("GET", f"/bills/{bill['id']}", auth=auth))

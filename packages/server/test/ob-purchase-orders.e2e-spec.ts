@@ -619,6 +619,7 @@ describe('Evenbooks M7-3c purchase orders (e2e)', () => {
         costAccountId: FREIGHT_ACCOUNT,
         quantity: 2,
         rate: 5,
+        description: 'Dup',
       },
       {
         id: entryId,
@@ -626,6 +627,7 @@ describe('Evenbooks M7-3c purchase orders (e2e)', () => {
         costAccountId: FREIGHT_ACCOUNT,
         quantity: 3,
         rate: 5,
+        description: 'Dup',
       },
     ];
     const viaEngine = await editBill(bill.body.id, number, dupEntries);
