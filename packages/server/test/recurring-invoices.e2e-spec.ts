@@ -240,8 +240,7 @@ describe('Recurring Invoices (e2e)', () => {
     expect(invoice.body.entries[0].sell_account_id).toBe(1026);
   });
 
-  // Quarantined 2026-12-14 (flaky on CI, see KNOWN_ISSUES "Recurring background-generation specs"; owner Team Sales).
-  it.skip('generates a due invoice in the background', async () => {
+  it('generates a due invoice in the background', async () => {
     const recurring = await request(app.getHttpServer())
       .post('/recurring-invoices')
       .set('organization-id', orgainzationId)

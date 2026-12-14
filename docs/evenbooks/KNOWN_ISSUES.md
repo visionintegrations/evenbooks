@@ -164,11 +164,6 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
 
 ## B4 recurring transactions
 
-- **Recurring background-generation specs quarantined** (2026-12-14, owner Team Sales): `test/recurring-journals.e2e-spec.ts`
-  › "generates a due journal in the background" and `test/recurring-invoices.e2e-spec.ts` › "generates a due invoice in the
-  background" are `it.skip`. Both flaked on main CI (0 documents generated where 1 was expected), which put main red. The
-  root-cause fix is on branch `fix/recurring-journals-flake`; it un-skips both specs.
-
 - **Rare duplicate after a crash when the created event is missing.** Normally the run row is written by the
   type's created-event subscriber inside the engine's own transaction, so an occurrence is generated exactly once.
   If the engine commits without firing that event, `EngineTxnCreator` writes the run row right after the commit.
