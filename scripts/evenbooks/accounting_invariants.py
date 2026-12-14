@@ -3871,7 +3871,8 @@ def m72_checks():
 
     def pnl_net():
         r = ok("GET", f"/reports/profit-loss-sheet?fromDate={M72_FROM}&toDate={M72_TO}")["data"]
-        return m72_dec(row_total(r, "NET_INCOME") or 0)
+        # The engine's P&L sums in JS floats (288.54999999999995); compare at cents.
+        return m72_round2(row_total(r, "NET_INCOME") or 0)
 
     accs = ok("GET", "/accounts")
     accs = accs.get("accounts", accs.get("data", accs))
