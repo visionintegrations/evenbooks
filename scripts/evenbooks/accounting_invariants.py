@@ -4913,6 +4913,123 @@ def m73d_checks():
 m73d_checks()
 # ---- end M7-3d ----
 
+# ==== Ops M7.4e scheduled reports ====
+# docs/evenbooks/design/m7-scheduled-reports.md. AR1 non-posting, AR7 one email per schedule and date, Decision 2
+# recipients. run-due needs a server with OB_REPORT_SCHEDULE_TEST_CLOCK=true (plus _ALLOW_PROD=true when
+# NODE_ENV=production); without it the send-once check is skipped. The attachment check uses the preview endpoint,
+# which builds the exact bytes a run attaches.
+import io  # noqa: E402
+import re  # noqa: E402
+import zipfile  # noqa: E402
+import xml.etree.ElementTree as ET  # noqa: E402
+
+
+def m74e_xlsx_rows(raw):
+    """Rows of the first sheet as lists of strings (shared and inline strings, numbers)."""
+    ns = {"m": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
+    with zipfile.ZipFile(io.BytesIO(raw)) as z:
+        sst = []
+        if "xl/sharedStrings.xml" in z.namelist():
+            for si in ET.fromstring(z.read("xl/sharedStrings.xml")).findall("m:si", ns):
+                sst.append("".join(t.text or "" for t in si.iter(f"{{{ns['m']}}}t")))
+        sheet = sorted(n for n in z.namelist() if n.startswith("xl/worksheets/sheet"))[0]
+        out = []
+        for row in ET.fromstring(z.read(sheet)).iter(f"{{{ns['m']}}}row"):
+            cells = []
+            for c in row.findall("m:c", ns):
+                v = c.find("m:v", ns)
+                if c.get("t") == "s" and v is not None:
+                    cells.append(sst[int(v.text)])
+                elif c.get("t") == "inlineStr":
+                    cells.append("".join(t.text or "" for t in c.iter(f"{{{ns['m']}}}t")))
+                else:
+                    cells.append(v.text if v is not None else "")
+            out.append(cells)
+        return out
+
+
+def m74e_num(s):
+    s = str(s or "").strip()
+    neg = s.startswith("(") and s.endswith(")")
+    s = re.sub(r"[^0-9.\-]", "", s)
+    if not s or s in ("-", "."):
+        return None
+    return -float(s) if neg else float(s)
+
+
+def m74e_download(path):
+    headers = {"authorization": f"Bearer {auth['token']}", "organization-id": str(auth["org"])}
+    req = urllib.request.Request(API + path, method="GET", headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=120) as r:
+            return r.status, r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read()
+
+
+def m74e_checks():
+    tag = secrets.token_hex(3)
+    before = m74a_ledger_state()
+    year_start = f"{d[:4]}-01-01"
+    st, saved = m1_req("POST", "/ob/saved-reports", {"name": f"M74e P&L {tag}", "report_type": "profit-and-loss",
+                                                      "options": {"period": "custom", "from": year_start, "to": d,
+                                                                  "basis": "accrual"}}, auth)
+    check("M7.4e saved P&L for scheduling", st == 201, f"{st} {str(saved)[:160]}")
+    if st != 201:
+        return
+    rid = saved.get("id")
+    base = {"saved_report_id": rid, "repeat": "monthly", "day_of_month": 1, "start_date": "2099-01-01",
+            "to": [email], "attach_pdf": False, "attach_xlsx": True}
+
+    st, err = m1_req("POST", "/ob/report-schedules", {**base, "cc": ["outside@cpa-firm.example"]}, auth)
+    check("m74e_recipient_policy: an external address is refused at save while the allow-list is empty",
+          st == 400 and "RECIPIENT_NOT_ALLOWED" in json.dumps(err), f"{st} {str(err)[:160]}")
+
+    st, sch = m1_req("POST", "/ob/report-schedules", base, auth)
+    sid = sch.get("id") if st == 201 else None
+    check("M7.4e schedule created for an org user", st == 201 and sch.get("next_run_date") == "2099-01-01",
+          f"{st} {str(sch)[:200]}")
+    if not sid:
+        return
+
+    # m74e_attachment_totals_match_report: the XLSX a run attaches equals the live P&L to the cent.
+    st, raw = m74e_download(f"/ob/report-schedules/{sid}/preview?format=xlsx&as_of={d}")
+    live = call("GET", f"/reports/profit-loss-sheet?fromDate={year_start}&toDate={d}", auth=auth)["data"]
+    live_net = row_total(live, "NET_INCOME")
+    got = None
+    if st == 200:
+        row = next((r for r in m74e_xlsx_rows(raw) if r and re.search(r"net income", str(r[0]), re.I)), None)
+        nums = [m74e_num(c) for c in (row or [])[1:]]
+        nums = [n for n in nums if n is not None]
+        got = nums[-1] if nums else None
+    check("m74e_attachment_totals_match_report: XLSX NET INCOME equals the live P&L",
+          st == 200 and got is not None and near(got, live_net), f"status={st} xlsx={got} live={live_net}")
+
+    st, res = m1_req("POST", "/ob/report-schedules/run-due", {"as_of": "2099-01-01"}, auth)
+    if st == 404:
+        print("[SKIP] m74e_schedule_send_once: server has no OB_REPORT_SCHEDULE_TEST_CLOCK")
+    else:
+        st2, _ = m1_req("POST", "/ob/report-schedules/run-due", {"as_of": "2099-01-01"}, auth)
+        st3, runs = m1_req("GET", f"/ob/report-schedules/{sid}/runs", auth_=auth)
+        runs = runs if isinstance(runs, list) else runs.get("data", [])
+        mine = [r for r in runs if r.get("run_date") == "2099-01-01"]
+        # Without SMTP the run is `failed` MAIL_NOT_CONFIGURED; it is still exactly one claim row.
+        check("m74e_schedule_send_once: run-due twice for one date leaves one run row",
+              (st, st2, st3) == (200, 200, 200) and len(mine) == 1
+              and mine[0].get("status") in ("sent", "failed"), f"{(st, st2, st3)} runs={mine}")
+        _, one = m1_req("GET", f"/ob/report-schedules/{sid}", auth_=auth)
+        check("M7.4e the schedule moved to its next date after the run", one.get("next_run_date") == "2099-02-01",
+              str(one.get("next_run_date")))
+
+    m1_req("DELETE", f"/ob/report-schedules/{sid}", auth_=auth)
+    after = m74a_ledger_state()
+    check("m74e_schedule_non_posting: GL row count and trial balance unchanged by schedules and runs",
+          before == after and before[1] == before[2], f"before={before} after={after}")
+
+
+m74e_checks()
+# ---- end Ops M7.4e scheduled reports ----
+
 if os.environ.get("EVENBOOKS_SHOW_CREDENTIALS"):
     print("\ncredentials for UI login:", email, pw)
 passed = sum(ok for _, ok, _ in results)

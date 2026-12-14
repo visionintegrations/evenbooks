@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, ChevronRight, Star } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { ScheduleEmailButton } from '@/features/report-schedules';
 import { Input } from '@/components/ui/input';
 import { LoadError, Loading } from '@/components/ui/query-state';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -34,6 +35,9 @@ export function ReportsCentrePage() {
     <div className="mx-auto max-w-5xl px-6 py-6">
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-semibold">Reports</h1>
+        <Link to="/reports/schedules" className="ml-auto mr-4 text-sm text-primary hover:underline">
+          Email schedules
+        </Link>
         <Input
           type="search"
           placeholder="Search reports"
@@ -269,6 +273,13 @@ function CustomReportList({ text }: { text: string }) {
               <td className="px-4 py-2">{dateRangeLabel(builder ? specRange(r.options) : r.options)}</td>
               <td className="px-4 py-2">{r.createdAt ? formatDate(r.createdAt.slice(0, 10)) : ''}</td>
               <td className="px-4 py-2 text-right">
+                <ScheduleEmailButton
+                  reportKey={r.reportType}
+                  savedId={r.id}
+                  variant="link"
+                  size="sm"
+                  label="Set email schedule"
+                />{' '}
                 <Button
                   variant="link"
                   size="sm"

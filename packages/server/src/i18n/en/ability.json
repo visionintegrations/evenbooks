@@ -40,6 +40,7 @@
   "purchases_by_items": "Purchases by items",
   "sales_by_items_report": "Sales by items",
   "manage_saved_reports": "Save custom reports",
+  "schedule_reports": "Email reports on a schedule",
   "export_1099_tax_ids": "Export full 1099 tax IDs",
   "projects": "Projects",
   "view_project_costs": "View cost rates, labor cost and project profitability",

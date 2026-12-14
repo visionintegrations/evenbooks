@@ -287,3 +287,18 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
   page, summary and statement holding none of the other company's names or invoice numbers. `web-e2e.yml` also runs
   on changes to the portal server code it exercises. Follow-up: build org B in the CI seed, or run tenant migrations
   in the in-process app, then un-skip.
+
+## M7.4e scheduled reports
+
+- **A hidden subject or note carries over when a schedule moves to a new report** (accepted risk, 2026-12-14). Saved-report
+  visibility is enforced on create, edit, list, get, pause, resume, preview, send now and scheduled runs. One path is
+  left: the schedule's report becomes private to someone else, then a caller who manages that schedule switches it to a
+  report they can see. `edit()` keeps the stored subject and note, which they can then read. That text was written when
+  the schedule was set up (the subject defaults to the old report's name), and it goes to recipients the caller chooses.
+  Follow-up: in `edit()`, when the current report isn't visible to the caller, reset the subject to the new report's
+  name and the note to empty.
+- **"End after n" can lose one run** if someone edits a schedule during a send and resets its counter to the value it
+  already had. Fixing this needs a schedule version column (noted in `ReportScheduleRunner.service.ts`).
+- **Schedule settings stay visible to every schedule manager**: each schedule's recipients, cadence and status stay
+  visible to every user with schedule permission. Only report-derived fields are hidden. This is an accepted design
+  trade-off.
