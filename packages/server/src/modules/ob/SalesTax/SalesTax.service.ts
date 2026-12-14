@@ -33,7 +33,7 @@ import {
   buildTaxPaymentEntries,
   combinedRateValue,
   fromMilli,
-  listPeriods,
+  boundedPeriods,
   periodFromStart,
   reverseEntries,
   taxError,
@@ -670,11 +670,11 @@ export class SalesTaxService {
   public async getPeriods(agencyId: number, query: PeriodsQueryDto = {}) {
     const agency = await this.findAgency(agencyId);
     const ctx = await this.loadContext();
-    const periods = listPeriods(
+    // Bounded: toDate at most one period past today, the most recent 120 periods.
+    const { periods, truncated } = boundedPeriods(
       agency.startDate,
       agency.filingFrequency,
-      query.toDate || today(),
-      query.fromDate,
+      { fromDate: query.fromDate, toDate: query.toDate, today: today() },
     );
     const filings = await this.filingModel()
       .query()
@@ -706,6 +706,8 @@ export class SalesTaxService {
       filingFrequency: agency.filingFrequency,
       basis: agency.reportingMethod,
       periods: out,
+      // True when older periods were left out (see MAX_LISTED_PERIODS); narrow fromDate/toDate.
+      truncated,
     };
   }
 

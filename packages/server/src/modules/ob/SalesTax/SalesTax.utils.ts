@@ -73,7 +73,7 @@ const MESSAGES: Record<SalesTaxError, string> = {
   TAX_AGENCY_PERIODS_IN_USE:
     'The filing frequency and start date cannot change once the agency has a filing, payment or adjustment.',
   TAX_PERIOD_START_INVALID:
-    'The first filing period must start on the first day of a month.',
+    'The first filing period must start on the first day of a month, on or after 2000-01-01.',
   TAX_PERIOD_INVALID:
     "The date is not the start of one of the agency's filing periods.",
   TAX_PERIOD_IN_FUTURE: 'The filing period has not started yet.',
@@ -145,10 +145,20 @@ export interface FilingPeriod {
   periodEnd: string;
 }
 
-/** The agency's first filing period must start on the 1st of a month. */
+/** Earliest agency start date: bounds how many filing periods an agency can have. */
+export const MIN_AGENCY_START = '2000-01-01';
+
+/** Most filing periods one listing returns (the most recent ones). */
+export const MAX_LISTED_PERIODS = 120;
+
+/** The agency's first filing period must start on the 1st of a month, from 2000-01-01. */
 export function validateStartDate(date: any): string {
   const m = moment(ymd(date), 'YYYY-MM-DD', true);
-  if (!m.isValid() || m.date() !== 1) {
+  if (
+    !m.isValid() ||
+    m.date() !== 1 ||
+    m.format('YYYY-MM-DD') < MIN_AGENCY_START
+  ) {
     throw taxError(SalesTaxError.TAX_PERIOD_START_INVALID);
   }
   return m.format('YYYY-MM-DD');
@@ -233,6 +243,38 @@ export function listPeriods(
     out.push(periodAt(start, frequency, n));
   }
   return out;
+}
+
+/**
+ * The filing periods a listing shows: `toDate` (default today) is clamped to the period
+ * one filing period after today, and only the most recent `max` periods are kept, with
+ * `truncated` set when older ones were dropped. Bounds the per-period queries whatever
+ * dates the caller sends.
+ */
+export function boundedPeriods(
+  startDate: any,
+  frequency: FilingFrequency,
+  q: { fromDate?: any; toDate?: any; today: string },
+  max: number = MAX_LISTED_PERIODS,
+): { periods: FilingPeriod[]; truncated: boolean } {
+  const start = ymd(startDate);
+  const cap = moment(q.today, 'YYYY-MM-DD')
+    .add(MONTHS[frequency], 'months')
+    .format('YYYY-MM-DD');
+  const requested = q.toDate ? ymd(q.toDate) : q.today;
+  const toDate = requested < cap ? requested : cap;
+  if (toDate < start) return { periods: [], truncated: false };
+  const last = periodNumber(start, frequency, toDate);
+  const wanted =
+    q.fromDate && ymd(q.fromDate) > start
+      ? periodNumber(start, frequency, q.fromDate)
+      : 0;
+  const first = Math.max(wanted, last - max + 1);
+  const periods: FilingPeriod[] = [];
+  for (let n = first; n <= last; n += 1) {
+    periods.push(periodAt(start, frequency, n));
+  }
+  return { periods, truncated: first > wanted };
 }
 
 // ------------------------------------------------------- combined-rate allocation

@@ -1,6 +1,8 @@
 import {
   aggregateLiability,
   allocateCombined,
+  boundedPeriods,
+  MAX_LISTED_PERIODS,
   buildTaxPaymentEntries,
   isBalanced,
   listPeriods,
@@ -287,5 +289,68 @@ describe('C2 liability aggregation', () => {
   it('filters to one agency', () => {
     const r = aggregateLiability({ ...(input as any), agencyId: 2 });
     expect(r.agencies.map((a) => a.agencyId)).toEqual([2]);
+  });
+});
+
+describe('C2 filing period listing is bounded', () => {
+  it('rejects an agency start date before 2000-01-01', () => {
+    expect(code(() => validateStartDate('1999-12-01'))).toBe(
+      'TAX_PERIOD_START_INVALID',
+    );
+    expect(code(() => validateStartDate('0001-01-01'))).toBe(
+      'TAX_PERIOD_START_INVALID',
+    );
+    expect(validateStartDate('2000-01-01')).toBe('2000-01-01');
+  });
+
+  it('clamps toDate to today plus one filing period', () => {
+    const { periods, truncated } = boundedPeriods('2026-01-01', 'quarterly', {
+      toDate: '9999-12-31',
+      today: '2026-05-10',
+    });
+    // Today is in Q2; one period ahead is Q3; nothing later.
+    expect(periods.map((p) => p.periodStart)).toEqual([
+      '2026-01-01',
+      '2026-04-01',
+      '2026-07-01',
+    ]);
+    expect(truncated).toBe(false);
+  });
+
+  it('defaults toDate to today', () => {
+    const { periods } = boundedPeriods('2026-01-01', 'monthly', {
+      today: '2026-03-17',
+    });
+    expect(periods.map((p) => p.periodStart)).toEqual([
+      '2026-01-01',
+      '2026-02-01',
+      '2026-03-01',
+    ]);
+  });
+
+  it(`keeps only the most recent ${MAX_LISTED_PERIODS} periods and flags the truncation`, () => {
+    const { periods, truncated } = boundedPeriods('2000-01-01', 'monthly', {
+      fromDate: '1000-01-01',
+      toDate: '9999-12-31',
+      today: '2026-12-13',
+    });
+    expect(MAX_LISTED_PERIODS).toBe(120);
+    expect(periods).toHaveLength(MAX_LISTED_PERIODS);
+    expect(periods[periods.length - 1].periodStart).toBe('2027-01-01');
+    expect(periods[0].periodStart).toBe('2017-02-01');
+    expect(truncated).toBe(true);
+  });
+
+  it('honours fromDate within the cap', () => {
+    const { periods, truncated } = boundedPeriods('2020-01-01', 'annual', {
+      fromDate: '2024-06-01',
+      toDate: '2025-01-01',
+      today: '2026-12-13',
+    });
+    expect(periods.map((p) => p.periodStart)).toEqual([
+      '2024-01-01',
+      '2025-01-01',
+    ]);
+    expect(truncated).toBe(false);
   });
 });
