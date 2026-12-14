@@ -85,3 +85,12 @@ No accounting entries: sending and printing post nothing, so no invariant check 
   `E2E_MAILPIT_URL` points at a mail catcher the server sends to; otherwise that step is skipped.
 - CI needs (for the workflow owner): Gotenberg (from M7e) and a Mailpit service with the server's `MAIL_HOST`
   pointed at it.
+
+## Known issues (2026-12-14 live run on a test slot with Mailpit and Gotenberg)
+
+- `send-print.spec.ts` statement test passes end to end (email in Mailpit, PDF attached). The invoice test passed
+  send + Mailpit + Sent badge in one run, then in the final run timed out (20 s) waiting for the "Sent" badge after
+  reload: the engine sends from a queue, so the sent row can land later than the reload. Needs a poll/reload loop.
+- Print check: headless Chromium downloads a PDF instead of showing it, so the tab URL stays `about:blank`. The
+  spec now waits for the engine's PDF response instead, but Playwright returned an empty body for it (the page
+  reads it as a blob). Assert on status + content-type only, or probe the PDF through `request`.

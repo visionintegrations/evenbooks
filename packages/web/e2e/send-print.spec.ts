@@ -88,12 +88,24 @@ async function mailpitMessage(request: APIRequestContext, to: string, subject: s
   throw new Error(`no mail to ${to} with "${subject}" in Mailpit`);
 }
 
-/** Opens the PDF preview and checks a new tab got a PDF blob. */
-async function checkPrint(page: Page) {
+/**
+ * Print or Preview: a tab opens and the engine answers the form request with a PDF. (Headless Chromium downloads
+ * a PDF instead of showing it, so the tab URL is not checked.)
+ */
+async function checkPrint(page: Page, docPath: string) {
   const popup = page.waitForEvent('popup');
+  const pdf = page.waitForResponse(
+    (r) =>
+      new URL(r.url()).pathname === docPath &&
+      r.request().headers()['accept'] === 'application/pdf' &&
+      (r.headers()['content-type'] ?? '').includes('application/pdf'),
+    { timeout: 60_000 },
+  );
   await page.getByRole('button', { name: 'Print or Preview' }).click();
   const tab = await popup;
-  await expect.poll(() => tab.url(), { timeout: 30_000 }).toMatch(/^blob:/);
+  const res = await pdf;
+  expect(res.status()).toBe(200);
+  expect((await res.body()).subarray(0, 5).toString()).toBe('%PDF-');
   await tab.close();
 }
 
@@ -139,7 +151,8 @@ test('invoice: print or preview, save and send, shows as sent', async ({ page, r
   }
 
   // Print or Preview opens the engine PDF (needs Gotenberg).
-  if (await pdfAvailable(request, headers, `/api/sale-invoices/${invoiceId}`)) await checkPrint(page);
+  if (await pdfAvailable(request, headers, `/api/sale-invoices/${invoiceId}`))
+    await checkPrint(page, `/api/sale-invoices/${invoiceId}`);
   else pdfMissing();
 });
 
@@ -157,7 +170,8 @@ test('estimate: print or preview and save and send', async ({ page, request }) =
   await expect(dialog.getByLabel('To')).toHaveValue(CUSTOMER_EMAIL);
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(dialog).toBeHidden();
-  if (await pdfAvailable(request, headers, `/api/sale-estimates/${estimateId}`)) await checkPrint(page);
+  if (await pdfAvailable(request, headers, `/api/sale-estimates/${estimateId}`))
+    await checkPrint(page, `/api/sale-estimates/${estimateId}`);
   else pdfMissing();
 });
 
