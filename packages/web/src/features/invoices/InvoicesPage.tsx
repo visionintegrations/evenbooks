@@ -22,6 +22,8 @@ import { formatMoney } from '@/lib/money';
 import { MoneyBar, type MoneyBarSegment } from '@/features/customers/MoneyBar';
 import { invoiceStatus, viewedLabel } from './invoice-schema';
 import { ShareLinkDialog, type ShareTarget } from '@/features/portal/ShareLinkDialog';
+import { sendQueries } from '@/data/send';
+import { sentLabel } from '@/features/send/use-send-print';
 
 type Segment = 'overdue' | 'notDue' | 'paid';
 
@@ -40,6 +42,10 @@ export function InvoicesPage() {
   const viewById = useMemo(() => new Map((views.data ?? []).map((v) => [v.invoiceId, v])), [views.data]);
 
   const all = useMemo(() => invoices.data ?? [], [invoices.data]);
+  // M8 P3: which invoices were emailed (Evenbooks sent-mail log; at most 500 per request).
+  const sentIds = useMemo(() => (sample ? [] : all.slice(0, 500).map((i) => i.id)), [all, sample]);
+  const sentQuery = useQuery(sendQueries.sentMails('invoice', sentIds));
+  const sentById = useMemo(() => new Map((sentQuery.data ?? []).map((m) => [m.docId, m])), [sentQuery.data]);
   const is: Record<Segment, (i: InvoiceSummary) => boolean> = {
     overdue: (i) => i.balance > 0 && i.dueDate < today,
     notDue: (i) => i.balance > 0 && i.dueDate >= today,
@@ -97,6 +103,9 @@ export function InvoicesPage() {
                 <div className="mt-0.5 text-xs text-muted" title={viewed.title} data-testid="invoice-viewed">
                   {viewed.line}
                 </div>
+              ) : null}
+              {sentById.get(i.id) ? (
+                <div className="mt-0.5 text-xs text-muted">{sentLabel(sentById.get(i.id)!.sentAt)}</div>
               ) : null}
               {i.paid > 0 && i.balance > 0 ? (
                 <div className="mt-0.5 text-xs text-muted">
@@ -159,7 +168,7 @@ export function InvoicesPage() {
         ),
       },
     ],
-    [navigate, today, sample, viewById],
+    [navigate, today, sample, viewById, sentById],
   );
 
   return (

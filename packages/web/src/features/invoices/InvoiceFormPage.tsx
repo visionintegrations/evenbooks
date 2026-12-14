@@ -73,6 +73,7 @@ import {
 import { pickedChargesTotal, toBillableChargeInputs } from '@/features/delayed/billable-lines';
 import { OnlinePaymentsSection, useOnlinePayments } from '@/features/portal/OnlinePaymentsSection';
 import { ShareLinkDialog } from '@/features/portal/ShareLinkDialog';
+import { markPendingSend, sentLabel, useSendPrint } from '@/features/send/use-send-print';
 
 type SaveAction = 'send' | 'new' | 'close' | 'share';
 const SAVE_LABELS: Record<SaveAction, string> = {
@@ -185,6 +186,7 @@ function InvoiceForm({
   const queryClient = useQueryClient();
   const sample = useIsSampleData();
   const online = useOnlinePayments(invoiceId, !sample);
+  const sendPrint = useSendPrint('invoice', invoiceId, saved?.invoiceNo ?? '', !sample);
   const shareSearch = useSearch({ strict: false }) as { share?: string };
   const [sharing, setSharing] = useState(Boolean(invoiceId) && shareSearch.share === '1' && !sample);
   const { data: customers = [] } = useQuery(q.customers());
@@ -408,7 +410,10 @@ function InvoiceForm({
         else if (action === 'share') toast(`Invoice ${no} saved. Share link copied (simulated).`);
         else toast(`Invoice ${no} saved (${total}). Sample data: nothing was sent to the server.`);
       } else if (action === 'send') {
-        toast(`Invoice ${no} saved (${total}). Emailing is not available yet.`, 'info');
+        toast(`Invoice ${no} saved (${total}).`);
+        // An existing invoice opens the email dialog now; a new one opens it on its own page after the redirect.
+        if (invoiceId) sendPrint.openSend();
+        else markPendingSend('invoice', result.id);
       } else {
         toast(`Invoice ${no} saved (${total}).`);
       }
@@ -495,6 +500,11 @@ function InvoiceForm({
           <span className="text-sm text-muted" title={viewed.title} data-testid="invoice-viewed">
             {viewed.header}
           </span>
+        ) : null}
+        {sendPrint.sent ? (
+          <Badge tone="positive" title={`To ${sendPrint.sent.sentTo}`}>
+            {sentLabel(sendPrint.sent.sentAt)}
+          </Badge>
         ) : null}
         <div className="ml-auto flex items-center gap-1">
           <Popover>
@@ -920,6 +930,7 @@ function InvoiceForm({
           </div>
         </div>
       </div>
+      {sendPrint.dialog}
       {sharing && invoiceId ? (
         <ShareLinkDialog
           target={{ kind: 'invoice', id: invoiceId, label: saved?.invoiceNo ?? '' }}
@@ -941,7 +952,16 @@ function InvoiceForm({
           Clear
         </Button>
         <div className="mx-auto flex items-center gap-1">
-          <Button variant="ghost" className="text-footer-bar-fg hover:bg-white/10">
+          <Button
+            variant="ghost"
+            className="text-footer-bar-fg hover:bg-white/10"
+            onClick={() => {
+              if (sample) toast('Sample data: printing is simulated in this preview.', 'info');
+              else if (!invoiceId || formState.isDirty)
+                toast('Save the invoice first, then print or preview it.', 'info');
+              else void sendPrint.printPreview();
+            }}
+          >
             Print or Preview
           </Button>
           {invoiceId && !sample ? (

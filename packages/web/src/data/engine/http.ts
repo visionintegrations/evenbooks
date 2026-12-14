@@ -188,7 +188,11 @@ export type ObPath =
   | '/api/ob/bills/{id}/withdraw'
   // M7e: fee void and invoice views.
   | '/api/ob/payments/fees/{id}/void'
-  | '/api/ob/invoices/views';
+  | '/api/ob/invoices/views'
+  // M8 P3 send and print (Team Ops, features/send).
+  | '/api/ob/mail/status'
+  | '/api/ob/sent-mails'
+  | '/api/ob/customers/{id}/statement/mail';
 
 export type EnginePath = keyof paths | ObPath;
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
@@ -228,11 +232,12 @@ export async function request<T>(method: Method, url: EnginePath, opts: RequestO
 const cleanQuery = (query?: RequestOpts['query']) =>
   query ? Object.fromEntries(Object.entries(query).filter(([, v]) => v !== undefined)) : undefined;
 
-/** GET a binary response (statement PDFs). A 503 means the PDF service is down. */
+/** GET a binary response (PDFs; pass `Accept: application/pdf` for engine forms). A 503 means the PDF service is down. */
 export async function requestBlob(url: EnginePath, opts: Omit<RequestOpts, 'body'> = {}): Promise<Blob> {
   const call = (api as unknown as Record<Method, UntypedCall>).GET;
   const { data, error, response } = await call(url, {
     params: { path: opts.path, query: cleanQuery(opts.query) },
+    ...(opts.headers ? { headers: opts.headers } : {}),
     parseAs: 'blob',
   });
   if (!response.ok) {

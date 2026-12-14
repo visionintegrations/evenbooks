@@ -17,6 +17,9 @@ import { sq } from '@/data/sales-docs-queries';
 import { errorMessage } from '@/lib/api/errors';
 import { todayIso } from '@/lib/dates';
 import { formatMoney } from '@/lib/money';
+import { sendApi } from '@/data/send';
+import { SendFormDialog } from '@/features/send/SendFormDialog';
+import { statementDraft } from '@/features/send/send-logic';
 import {
   defaultSelection,
   defaultStatementForm,
@@ -49,6 +52,7 @@ export function StatementFormPage() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [sending, setSending] = useState(false);
   const recipients = useQuery({
     ...sq.recipients(applied?.params ?? toStatementParams(form), applied?.status ?? status),
     enabled: applied !== null,
@@ -105,6 +109,49 @@ export function StatementFormPage() {
       setError(errorMessage(e));
     } finally {
       setBusy(false);
+    }
+  };
+
+  const selectedRows = rows.filter((r) => selected.has(r.customerId));
+  const withEmail = selectedRows.filter((r) => r.email);
+  const noEmail = selectedRows.filter((r) => !r.email);
+
+  /** Save and send: checks the selection, then the email dialog saves the statements and mails each customer. */
+  const openSend = () => {
+    if (!applied || selectedIds.length === 0) return setError('Select at least one customer.');
+    if (withEmail.length === 0) return setError('None of the selected customers has an email address.');
+    setError(null);
+    setSending(true);
+  };
+
+  const sendAll = async (draft: { subject: string; message: string; attachPdf: boolean; cc: string[] }) => {
+    if (!applied) return;
+    await sds().saveStatements(applied.params, selectedIds);
+    const failed: string[] = [];
+    for (const r of withEmail) {
+      try {
+        await sendApi.sendStatement(r.customerId, applied.params, { ...draft, to: [r.email] });
+      } catch (e) {
+        // MAIL_NOT_CONFIGURED fails every customer the same way: stop at once.
+        if (failed.length === 0 && r === withEmail[0]) throw e;
+        failed.push(`${r.name} (${errorMessage(e)})`);
+      }
+    }
+    await queryClient.invalidateQueries({ queryKey: ['statements'] });
+    setSending(false);
+    const sentCount = withEmail.length - failed.length;
+    toast(`${sentCount} ${sentCount === 1 ? 'statement' : 'statements'} sent.`);
+    if (failed.length || noEmail.length) {
+      setError(
+        [
+          failed.length ? `Not sent: ${failed.join('; ')}.` : '',
+          noEmail.length
+            ? `No email address: ${noEmail.map((r) => r.name).join(', ')} (saved, not sent).`
+            : '',
+        ]
+          .filter(Boolean)
+          .join(' '),
+      );
     }
   };
 
@@ -270,10 +317,29 @@ export function StatementFormPage() {
             Print or Preview
           </Button>
         </div>
-        <Button variant="footer-primary" disabled={busy} onClick={() => void saveAndClose()}>
+        <Button variant="footer" disabled={busy} onClick={() => void saveAndClose()}>
           Save and close
         </Button>
+        <Button variant="footer-primary" disabled={busy} onClick={openSend}>
+          Save and send
+        </Button>
       </div>
+      {sending && applied ? (
+        <SendFormDialog
+          title={`Send ${withEmail.length === 1 ? 'statement' : `${withEmail.length} statements`}`}
+          recipientsNote={
+            `Each customer gets their own statement at the email address on file: ${withEmail
+              .map((r) => `${r.name} <${r.email}>`)
+              .join(', ')}.` +
+            (noEmail.length
+              ? ` Saved but not emailed (no address): ${noEmail.map((r) => r.name).join(', ')}.`
+              : '')
+          }
+          loadDraft={async () => statementDraft('', null, applied.params.statementDate)}
+          onSend={sendAll}
+          onClose={() => setSending(false)}
+        />
+      ) : null}
     </div>
   );
 }
