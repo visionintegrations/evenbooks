@@ -285,10 +285,10 @@ invoices`, `refunds`), `/vendor-credits` (+ `bills-to-apply`, `apply-to-bills`, 
 
 ## Migrations
 
-- **P4a** (tax columns): `20261226120000_ob_sales_tax_receipts_credit_notes.ts`. `sales_receipts`, `credit_notes`:
+- **P4a** (tax columns): `20261227120000_ob_sales_tax_receipts_credit_notes.ts`. `sales_receipts`, `credit_notes`:
   `is_inclusive_tax BOOLEAN DEFAULT false`, `tax_amount_withheld DECIMAL(13,2) DEFAULT 0` (same precision as the
   2024 invoice/bill change, `20240801130829_...`). Existing rows: 0, so existing GL is unchanged. `down` drops them.
-- **P4b**: `20261227120000_ob_credits_paid_at_sale.ts`:
+- **P4b**: `20261228120000_ob_credits_paid_at_sale.ts`:
   - `ob_refund_receipts`: `id`, `credit_note_id` UNIQUE, `refund_credit_note_id` UNIQUE, `customer_id` (idx),
     `refund_account_id`, `amount DECIMAL(13,3)`, `date`, `created_by`, `voided_at`, `voided_by`, `void_reason`,
     timestamps. Never deleted.
@@ -433,7 +433,7 @@ against a live stack; full e2e suite with only known failures.
 
 Scope: `ob/RefundReceipts` (D2-D4), `ob/CreditApplications` (D5, both sides), `RefundAccountGuard` (D6) for all
 refunds, payment details (D7), sync subscribers `suppressErrors: false`, migration
-`20261227120000_ob_credits_paid_at_sale.ts`. No web.
+`20261228120000_ob_credits_paid_at_sale.ts`. No web.
 
 Tests:
 
