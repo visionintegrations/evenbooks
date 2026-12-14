@@ -332,3 +332,7 @@ The orchestrator took the default for each question.
 - A revocation that lands between `consume()` and token signing in `TwoFactorSignin.finish()` survives: re-check
   `tokens_valid_after` after `consume()`.
 - `TwoFactorSignin.finish()` does not refuse an inactive user.
+- Accepted risk: a password reset takes its revocation time inside the reset transaction, before commit. A sign-in
+  with the old password that completes in that millisecond window can keep its token (the same race existed before).
+- For support: an admin two-step reset keeps the member's failed-attempt counts, so a member who is already locked
+  out stays locked until the lockout window passes.

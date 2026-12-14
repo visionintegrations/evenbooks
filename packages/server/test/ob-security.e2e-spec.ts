@@ -342,6 +342,20 @@ describe('Pending sign-in challenges end with the sessions (e2e)', () => {
       .send({ password: 'M8c-new-password-1' })
       .expect(201);
 
+    // The reset is audited and the token is consumed: it cannot be reused.
+    expect((await eventsOf(userId)).map((e) => e.event)).toContain(
+      'password_reset_completed',
+    );
+    expect(
+      await knex('password_resets').where({ token: reset.token }).first(),
+    ).toBeUndefined();
+    const reuse = await http()
+      .post(`/auth/reset_password/${reset.token}`)
+      .send({ password: 'M8c-new-password-2' });
+    expect(reuse.status).toBeGreaterThanOrEqual(400);
+    expect(reuse.status).toBeLessThan(500);
+    expect(JSON.stringify(reuse.body)).toContain('TOKEN_INVALID');
+
     await expectChallengeEnded(challengeToken);
     await expectChallengeRefused(challengeToken, nextCode(secret));
     await expectFreshSignin(email, secret, 'M8c-new-password-1');

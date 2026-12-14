@@ -132,6 +132,8 @@ export class ObSecuritySubscriber {
     });
   }
 
+  // Default error suppression on purpose: this only writes the audit row;
+  // revocation already happened inside the reset transaction.
   @OnEvent(events.auth.resetPassword)
   async onPasswordReset({ user }: IAuthResetedPasswordEventPayload) {
     await this.authEvents.record({
