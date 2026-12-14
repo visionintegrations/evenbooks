@@ -4,7 +4,7 @@
  */
 import { ApiError } from '@/lib/api/errors';
 import { bool, toCents } from '@/lib/api/normalize';
-import type { OnlineFee, OnlinePayment, OnlineRefund, OnlineRefundResult } from '../types';
+import type { InvoiceView, OnlineFee, OnlinePayment, OnlineRefund, OnlineRefundResult } from '../types';
 import { request } from './http';
 
 export interface RawIntent {
@@ -37,9 +37,12 @@ export interface RawRefund {
 
 export interface RawFee {
   id: number;
+  intentId?: number | null;
+  feeAccountId?: number | null;
   amount: number | string;
   feeDate: string;
   voidedAt?: string | null;
+  voidReason?: string | null;
 }
 
 const idOrNull = (v: number | null | undefined) => (v ? String(v) : null);
@@ -82,9 +85,13 @@ export function mapRefund(r: RawRefund): OnlineRefund {
 export function mapFee(r: RawFee): OnlineFee {
   return {
     id: String(r.id),
+    intentId: r.intentId ? String(r.intentId) : '',
+    feeAccountId: idOrNull(r.feeAccountId),
     amount: toCents(r.amount),
     feeDate: String(r.feeDate).slice(0, 10),
     voided: Boolean(r.voidedAt),
+    voidedAt: r.voidedAt ? String(r.voidedAt) : null,
+    voidReason: r.voidReason ?? null,
   };
 }
 
@@ -132,4 +139,64 @@ export async function listOnlineFees(intentId: string): Promise<OnlineFee[]> {
     path: { id: intentId },
   });
   return (r.data ?? []).map(mapFee);
+}
+
+// M7e (design/m7e-portal-finish.md).
+
+/** Fee statuses that mean a fee document exists (it can be opened, and voided while posted). */
+export const FEE_DOCUMENT_STATUSES = ['posted', 'voided'];
+
+/**
+ * Online payments with a processing fee document, refunded or not: the refundable list drops a payment once it is
+ * fully refunded, but its fee can still be voided. The engine returns the newest 200 intents.
+ */
+export async function listOnlineFeePayments(): Promise<OnlinePayment[]> {
+  try {
+    const r = await request<{ data: RawIntent[] }>('GET', '/api/ob/payments/intents');
+    return (r.data ?? [])
+      .map(mapIntent)
+      .filter((p) => p.paymentReceivedId && FEE_DOCUMENT_STATUSES.includes(p.feeStatus ?? ''));
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) return [];
+    throw err;
+  }
+}
+
+export async function voidOnlineFee(id: string, reason?: string): Promise<OnlineFee> {
+  const text = reason?.trim();
+  const r = await request<{ data: RawFee }>('POST', '/api/ob/payments/fees/{id}/void', {
+    path: { id },
+    body: text ? { reason: text } : {},
+  });
+  return mapFee(r.data);
+}
+
+interface RawInvoiceView {
+  invoiceId: number | string;
+  firstViewedAt?: string | null;
+  lastViewedAt?: string | null;
+  viewCount?: number | string | null;
+}
+
+/** The engine caps one call at 200 ids. */
+export const INVOICE_VIEWS_MAX_IDS = 200;
+
+/** Views of one page of invoices. An engine without M7e (404) has no views. */
+export async function listInvoiceViews(ids: string[]): Promise<InvoiceView[]> {
+  const page = ids.slice(0, INVOICE_VIEWS_MAX_IDS);
+  if (!page.length) return [];
+  try {
+    const r = await request<{ data: RawInvoiceView[] }>('GET', '/api/ob/invoices/views', {
+      query: { ids: page.join(',') },
+    });
+    return (r.data ?? []).map((v) => ({
+      invoiceId: String(v.invoiceId),
+      firstViewedAt: v.firstViewedAt ?? null,
+      lastViewedAt: v.lastViewedAt ?? null,
+      viewCount: Number(v.viewCount ?? 0) || 0,
+    }));
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) return [];
+    throw err;
+  }
 }

@@ -38,7 +38,7 @@ services:
         condition: unless-stopped
 
   gotenberg:
-    image: gotenberg/gotenberg:7
+    image: gotenberg/gotenberg:7.10.2
     ports:
       - '9000:3000'
 

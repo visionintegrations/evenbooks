@@ -56,6 +56,7 @@ import {
   subtotalLine,
   toInvoiceInput,
   totalsFor,
+  viewedLabel,
   withoutNoLinesError,
   type InvoiceValues,
 } from './invoice-schema';
@@ -191,6 +192,10 @@ function InvoiceForm({
   const { data: taxRates = [] } = useQuery(q.taxRates());
   const { data: terms = [] } = useQuery(q.paymentTerms());
   const { data: recent = [] } = useQuery(q.invoices());
+  // M7e: when the customer opened this invoice (the status itself never changes).
+  const viewIds = saved ? [saved.id] : [];
+  const { data: views } = useQuery({ ...q.invoiceViews(viewIds), enabled: Boolean(saved) && !sample });
+  const viewed = saved ? viewedLabel(saved, views?.[0]) : null;
   const sendTerms = terms.length > 0 && !terms[0]?.builtin;
   const [lastAction, setLastAction] = useLocalStorage<SaveAction>('evenbooks.invoice.saveAction', 'send');
   const [showCc, setShowCc] = useState(false);
@@ -486,6 +491,11 @@ function InvoiceForm({
           </span>
         </h1>
         {sample ? <Badge tone="warning">Sample data</Badge> : null}
+        {viewed ? (
+          <span className="text-sm text-muted" title={viewed.title} data-testid="invoice-viewed">
+            {viewed.header}
+          </span>
+        ) : null}
         <div className="ml-auto flex items-center gap-1">
           <Popover>
             <PopoverTrigger

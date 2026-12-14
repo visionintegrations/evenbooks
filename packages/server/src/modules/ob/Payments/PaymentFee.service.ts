@@ -10,7 +10,9 @@ import { AccountTransaction } from '@/modules/Accounts/models/AccountTransaction
 import { LedgerStorageService } from '@/modules/Ledger/LedgerStorage.service';
 import { Ledger } from '@/modules/Ledger/Ledger';
 import type { ILedgerEntry } from '@/modules/Ledger/types/Ledger.types';
-import { ClosingDateService } from '../BooksClosing/ClosingDate.service';
+import { TransactionsLockingGuard } from '@/modules/TransactionsLocking/guards/TransactionsLockingGuard';
+import { TransactionsLockingGroup } from '@/modules/TransactionsLocking/types/TransactionsLocking.types';
+import { assertLedgerRowsUnlocked } from '../Void/ledgerGuards';
 import { UndepositedFundsService } from '../BankDeposits/UndepositedFunds.service';
 import {
   isBalanced,
@@ -66,7 +68,7 @@ export class PaymentFeeService {
     private readonly settings: PaymentsSettingsService,
     private readonly undepositedFunds: UndepositedFundsService,
     private readonly ledgerStorage: LedgerStorageService,
-    private readonly closingDate: ClosingDateService,
+    private readonly lockingGuard: TransactionsLockingGuard,
     private readonly uow: UnitOfWork,
     private readonly cls: ClsService,
 
@@ -250,10 +252,16 @@ export class PaymentFeeService {
           HttpStatus.CONFLICT,
         );
       }
-      const closing = await this.closingDate.getClosingDate();
-      if (closing.closingDate && ymd(fee.feeDate) <= closing.closingDate) {
+      // M7e: the same closing-date / transactions lock as an A1 void (the override hook applies).
+      try {
+        await this.lockingGuard.transactionsLockingGuard(
+          ymd(fee.feeDate),
+          TransactionsLockingGroup.Sales,
+        );
+      } catch (e) {
+        if (!(e instanceof ServiceError)) throw e;
         throw new ServiceError(
-          'PAYMENT_FEE_PERIOD_CLOSED',
+          FEE_ERRORS.FEE_PERIOD_CLOSED,
           'The fee is dated in a closed period. Post a journal entry in an open period instead.',
           null,
           HttpStatus.CONFLICT,
@@ -262,7 +270,30 @@ export class PaymentFeeService {
       const stored = await this.transactionModel()
         .query(trx)
         .where({ referenceType: PAYMENT_FEE_REFERENCE, referenceId: id })
+        .forUpdate()
         .withGraphFetched('account');
+      // M7e (B3): never reverse rows that a bank reconciliation or a bank match relies on.
+      await assertLedgerRowsUnlocked(
+        trx,
+        {
+          glTypes: [PAYMENT_FEE_REFERENCE],
+          referenceId: id,
+          glIds: stored.map((r) => r.id),
+        },
+        {
+          reconciled: {
+            code: FEE_ERRORS.FEE_RECONCILED,
+            message:
+              'The fee is part of a bank reconciliation. Undo the reconciliation first.',
+          },
+          matched: {
+            code: FEE_ERRORS.FEE_MATCHED,
+            message:
+              'The fee is matched to a bank transaction. Undo the match first.',
+          },
+          status: HttpStatus.CONFLICT,
+        },
+      );
       const reversal = reverseStoredRows(stored as any);
       if (!stored.length || !isBalanced(reversal)) {
         throw new ServiceError(

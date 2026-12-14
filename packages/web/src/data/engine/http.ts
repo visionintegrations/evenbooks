@@ -185,7 +185,10 @@ export type ObPath =
   | '/api/ob/bills/{id}/submit-for-approval'
   | '/api/ob/bills/{id}/approve'
   | '/api/ob/bills/{id}/reject'
-  | '/api/ob/bills/{id}/withdraw';
+  | '/api/ob/bills/{id}/withdraw'
+  // M7e: fee void and invoice views.
+  | '/api/ob/payments/fees/{id}/void'
+  | '/api/ob/invoices/views';
 
 export type EnginePath = keyof paths | ObPath;
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';

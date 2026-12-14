@@ -254,11 +254,9 @@ export class InvoicePaymentsService {
     const tenant = await this.tenancyContext.getTenant();
     await this.paymentLinkModel
       .query(trx)
-      .where({
-        resourceType: OB_INVOICE_LINK_TYPE,
-        resourceId: invoiceId,
-        tenantId: tenant.id,
-      })
+      // M7e (B1): also the upstream `SaleInvoice` links (classic UI "Share link").
+      .whereIn('resourceType', [OB_INVOICE_LINK_TYPE, 'SaleInvoice'])
+      .where({ resourceId: invoiceId, tenantId: tenant.id })
       .delete();
     return { invoiceId, revoked: true };
   }

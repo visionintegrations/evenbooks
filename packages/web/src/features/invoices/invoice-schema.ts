@@ -1,9 +1,9 @@
 import { z } from 'zod';
 import { evaluateExpression } from '@/lib/quickmath';
 import { computeInvoiceTotals, isSubCent, lineAmount, parseMoney, type InvoiceTotals } from '@/lib/money';
-import { daysBetween, todayIso } from '@/lib/dates';
+import { daysBetween, formatDate, todayIso } from '@/lib/dates';
 import { BUILTIN_TERMS, dueDateForTerm, type PaymentTerm } from '@/lib/terms';
-import type { InvoiceDetail, InvoiceInput, InvoiceSummary } from '@/data/types';
+import type { InvoiceDetail, InvoiceInput, InvoiceSummary, InvoiceView } from '@/data/types';
 
 /** One row of the line-item grid. Numeric cells stay strings while editing (QuickMath, partial input). */
 export const lineSchema = z.object({
@@ -270,6 +270,32 @@ export function invoiceStatus(inv: InvoiceSummary, today = todayIso()): { label:
   if (inv.paid > 0) return { label: 'Partially paid', tone: 'info' };
   if (days === 0) return { label: 'Due today', tone: 'warning' };
   return { label: `Due in ${days} ${days === 1 ? 'day' : 'days'}`, tone: 'neutral' };
+}
+
+export interface ViewedLabel {
+  /** Second line under the list status, e.g. "Viewed 12/14/2026" (last view). */
+  line: string;
+  /** Tooltip: first view and how often. */
+  title: string;
+  /** Invoice page header: "Viewed on <first>", plus ", last viewed <date>" when the days differ. */
+  header: string;
+}
+
+/**
+ * M7e V4: the "Viewed" line under an invoice's status. It never replaces the status (Paid stays Paid). Only a sent,
+ * not-voided invoice that was opened shows it; a draft or a voided invoice (a void zeroes the amounts) shows none.
+ */
+export function viewedLabel(inv: InvoiceSummary, view: InvoiceView | undefined): ViewedLabel | null {
+  if (!view || view.viewCount <= 0 || !view.lastViewedAt) return null;
+  if (!inv.delivered || inv.total <= 0) return null;
+  const last = formatDate(view.lastViewedAt.slice(0, 10));
+  const first = formatDate((view.firstViewedAt ?? view.lastViewedAt).slice(0, 10));
+  const times = view.viewCount === 1 ? 'once' : `${view.viewCount} times`;
+  return {
+    line: `Viewed ${last}`,
+    title: `First viewed ${first}. Opened ${times}.`,
+    header: first === last ? `Viewed on ${first}` : `Viewed on ${first}, last viewed ${last}`,
+  };
 }
 
 /**

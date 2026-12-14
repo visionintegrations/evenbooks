@@ -112,7 +112,20 @@ describe('engine online payments (M7d)', () => {
       const path = new URL(req.url).pathname;
       if (path === '/api/ob/payments/intents/12/refunds') return { body: { data: [refund] } };
       if (path === '/api/ob/payments/intents/12/fees')
-        return { body: { data: [{ id: 3, amount: 3.2, fee_date: '2026-12-13', voided_at: null }] } };
+        return {
+          body: {
+            data: [
+              {
+                id: 3,
+                intent_id: 12,
+                fee_account_id: 60,
+                amount: 3.2,
+                fee_date: '2026-12-13',
+                voided_at: null,
+              },
+            ],
+          },
+        };
       return undefined;
     });
     expect((await engineSource.onlineRefunds('12'))[0]).toMatchObject({
@@ -120,8 +133,98 @@ describe('engine online payments (M7d)', () => {
       refundDate: '2026-12-14',
     });
     expect(await engineSource.onlineFees('12')).toEqual([
-      { id: '3', amount: 320, feeDate: '2026-12-13', voided: false },
+      {
+        id: '3',
+        intentId: '12',
+        feeAccountId: '60',
+        amount: 320,
+        feeDate: '2026-12-13',
+        voided: false,
+        voidedAt: null,
+        voidReason: null,
+      },
     ]);
+  });
+
+  it('voids a fee with an optional reason (M7e)', async () => {
+    const calls = stubEngine((req) =>
+      new URL(req.url).pathname === '/api/ob/payments/fees/3/void'
+        ? {
+            body: {
+              data: {
+                id: 3,
+                intent_id: 12,
+                fee_account_id: 60,
+                amount: 3.2,
+                fee_date: '2026-12-13',
+                voided_at: '2026-12-14 10:00:00',
+                void_reason: 'Duplicate',
+              },
+            },
+          }
+        : undefined,
+    );
+    const fee = await engineSource.voidOnlineFee('3', 'Duplicate');
+    expect(fee).toMatchObject({
+      id: '3',
+      voided: true,
+      voidedAt: '2026-12-14 10:00:00',
+      voidReason: 'Duplicate',
+    });
+    expect(calls[0]).toMatchObject({ method: 'POST', body: { reason: 'Duplicate' } });
+    await engineSource.voidOnlineFee('3', '  ');
+    expect(calls[1]?.body).toEqual({});
+  });
+
+  it('lists online payments that have a fee document, refunded or not (M7e)', async () => {
+    const calls = stubEngine((req) =>
+      new URL(req.url).pathname === '/api/ob/payments/intents'
+        ? {
+            body: {
+              data: [
+                { ...intent, id: 1, fee_status: 'posted', fee_amount: 3.2 },
+                { ...intent, id: 2, status: 'refunded', fee_status: 'voided', fee_amount: 1 },
+                { ...intent, id: 3, fee_status: 'on_deposit' },
+                { ...intent, id: 4, fee_status: 'posted', payment_received_id: null },
+              ],
+            },
+          }
+        : undefined,
+    );
+    expect((await engineSource.onlineFeePayments()).map((p) => p.id)).toEqual(['1', '2']);
+    expect(calls[0]?.search).toBe('');
+  });
+
+  it('reads invoice views for a page of ids and treats a missing route as no views (M7e)', async () => {
+    const calls = stubEngine((req) =>
+      new URL(req.url).pathname === '/api/ob/invoices/views'
+        ? {
+            body: {
+              data: [
+                {
+                  invoice_id: 9,
+                  first_viewed_at: '2026-12-10 08:15:00',
+                  last_viewed_at: '2026-12-14 17:40:12',
+                  view_count: 3,
+                },
+              ],
+            },
+          }
+        : undefined,
+    );
+    expect(await engineSource.invoiceViews(['9', '10'])).toEqual([
+      {
+        invoiceId: '9',
+        firstViewedAt: '2026-12-10 08:15:00',
+        lastViewedAt: '2026-12-14 17:40:12',
+        viewCount: 3,
+      },
+    ]);
+    expect(decodeURIComponent(calls[0]?.search ?? '')).toBe('?ids=9,10');
+    expect(await engineSource.invoiceViews([])).toEqual([]);
+    expect(calls).toHaveLength(1);
+    stubEngine(() => undefined);
+    expect(await engineSource.invoiceViews(['9'])).toEqual([]);
   });
 
   it('formats cents as the engine decimal', () => {

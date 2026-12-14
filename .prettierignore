@@ -15,3 +15,6 @@ docker-compose.prod.yml
 # Evenbooks: this upstream email template uses single quotes but its package has no Prettier config; keep it
 # byte-identical apart from intended edits (the root Prettier would requote every line).
 shared/email-components/src/lib/InvoicePaymentEmail.tsx
+
+# Evenbooks: upstream compose file mixes quote styles; keep it byte-identical apart from intended edits.
+docker-compose.yml

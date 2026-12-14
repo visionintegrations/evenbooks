@@ -151,6 +151,12 @@ export class PublicInvoicesService {
     };
   }
 
+  /** M7e: the tenant and invoice a share-link "viewed" beacon is for (404/410 as the GET). */
+  async viewTarget(token: string) {
+    const { link, invoice } = await this.linkedInvoice(token);
+    return { tenantId: link.tenantId, invoiceId: invoice.id };
+  }
+
   async view(token: string) {
     const { invoice } = await this.linkedInvoice(token);
     return this.invoiceView(invoice);

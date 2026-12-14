@@ -1,4 +1,4 @@
-import { Fragment, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import {
   flexRender,
   getCoreRowModel,
@@ -46,6 +46,8 @@ export interface DataTableProps<T> {
    * server's position and total and asks for other pages through `onPage`.
    */
   serverPage?: { page: number; pageSize: number; total: number; onPage: (page: number) => void };
+  /** Called with the ids of the rows on the visible page whenever they change (sort, page, data). */
+  onPageRowIds?: (ids: string[]) => void;
 }
 
 /**
@@ -69,6 +71,7 @@ export function DataTable<T>({
   emptyMessage = 'No results.',
   ariaLabel,
   serverPage,
+  onPageRowIds,
 }: DataTableProps<T>) {
   const [sorting, setSorting] = useState<SortingState>([]);
   const [localSelection, setLocalSelection] = useState<RowSelectionState>({});
@@ -154,6 +157,11 @@ export function DataTable<T>({
         next: () => table.nextPage(),
         last: () => table.lastPage(),
       };
+  // A string key, so the callback runs only when the visible ids really change.
+  const pageIds = JSON.stringify(table.getRowModel().rows.map((r) => r.id));
+  useEffect(() => {
+    onPageRowIds?.(JSON.parse(pageIds) as string[]);
+  }, [pageIds, onPageRowIds]);
   const cellPad = compact ? 'px-3 py-1' : 'px-3 py-2';
   const visibleCount = table.getVisibleLeafColumns().length;
 

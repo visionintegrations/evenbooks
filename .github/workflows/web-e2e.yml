@@ -1,6 +1,8 @@
 # Evenbooks: Playwright suite for the new web app (packages/web/e2e). The specs sign up a throwaway user and build a
 # company through the web app's /api proxy, so they need a live engine. The engine is brought up the same way as in
 # e2e.yml (MariaDB + Redis services, built server on :3000); the web app runs on its Vite dev server.
+# M7e: a pinned Gotenberg service renders PDFs, and the local fake test payment provider is on (no Stripe keys, no
+# secrets, no outbound calls), so portal.spec.ts and online-refund.spec.ts run instead of skipping.
 name: Web E2E
 
 on:
@@ -19,6 +21,12 @@ on:
       - 'packages/server/src/modules/ob/Statements/Statements.service.ts'
       - 'packages/server/src/modules/ob/Statements/StatementsPdf.service.ts'
       - 'packages/server/src/modules/Tenancy/TenancyContext.service.ts'
+      # M7e: PDF rendering, upstream payment links, the void guards and refunded-payment deposits.
+      - 'packages/server/src/libs/chromiumly/**'
+      - 'packages/server/src/modules/ChromiumlyTenancy/**'
+      - 'packages/server/src/modules/PaymentLinks/**'
+      - 'packages/server/src/modules/ob/Void/**'
+      - 'packages/server/src/modules/ob/BankDeposits/RefundedPayments.ts'
       - '.nvmrc'
       - 'pnpm-lock.yaml'
       - '.github/workflows/web-e2e.yml'
@@ -33,6 +41,12 @@ on:
       - 'packages/server/src/modules/ob/Statements/Statements.service.ts'
       - 'packages/server/src/modules/ob/Statements/StatementsPdf.service.ts'
       - 'packages/server/src/modules/Tenancy/TenancyContext.service.ts'
+      # M7e: PDF rendering, upstream payment links, the void guards and refunded-payment deposits.
+      - 'packages/server/src/libs/chromiumly/**'
+      - 'packages/server/src/modules/ChromiumlyTenancy/**'
+      - 'packages/server/src/modules/PaymentLinks/**'
+      - 'packages/server/src/modules/ob/Void/**'
+      - 'packages/server/src/modules/ob/BankDeposits/RefundedPayments.ts'
       - '.nvmrc'
       - 'pnpm-lock.yaml'
       - '.github/workflows/web-e2e.yml'
@@ -71,6 +85,17 @@ jobs:
         ports:
           - 6379:6379
         options: --health-cmd="redis-cli ping" --health-interval=10s --health-timeout=5s --health-retries=5
+
+      # Same major as docker-compose.yml; pinned, never latest. Port 3100, not 9000 (S3_ENDPOINT uses :9000).
+      # Gotenberg loads the PDF assets back from the host server (GOTENBERG_DOCS_URL) via host.docker.internal.
+      gotenberg:
+        image: gotenberg/gotenberg:7.10.2
+        ports:
+          - 3100:3000
+        options: >-
+          --add-host=host.docker.internal:host-gateway
+          --health-cmd="curl -fsS http://localhost:3000/health"
+          --health-interval=5s --health-timeout=5s --health-retries=24
 
     steps:
       - uses: actions/checkout@v4
@@ -142,6 +167,13 @@ jobs:
           MAIL_PORT=1025
           MAIL_FROM_NAME=Evenbooks
           MAIL_FROM_ADDRESS=test@example.com
+          GOTENBERG_URL=http://127.0.0.1:3100
+          GOTENBERG_DOCS_URL=http://host.docker.internal:3000/public/
+          OB_PAYMENTS_TEST_PROVIDER=true
+          # CI ONLY: this job runs NODE_ENV=production with the local fake provider (no keys, no egress). Never set
+          # this in .env.example, docker-compose or any real deployment.
+          OB_PAYMENTS_TEST_PROVIDER_ALLOW_PROD=true
+          OB_PORTAL_BASE_URL=http://127.0.0.1:5220
           EOF
 
       - name: Grant tenant database privileges
@@ -153,6 +185,8 @@ jobs:
       - name: Run database migrations
         run: pnpm system:migrate:latest
 
+      # The server listens on all interfaces (Nest's default host), so Gotenberg reaches it at host.docker.internal.
+      # OB_PAYMENTS_TEST_PROVIDER_ALLOW_PROD is for this CI job only: the local fake provider, no keys, no egress.
       - name: Start server in background
         run: |
           cd packages/server && NODE_ENV=production node dist/main > /tmp/evenbooks-server.log 2>&1 &
@@ -171,6 +205,9 @@ jobs:
         env:
           EVENBOOKS_API_URL: http://127.0.0.1:3000
 
+      - name: Wait for Gotenberg
+        run: curl --fail --silent --show-error --retry 30 --retry-connrefused --retry-delay 1 http://127.0.0.1:3100/health
+
       - name: Run web Playwright tests
         working-directory: packages/web
         run: pnpm exec playwright test --reporter=list,html
@@ -179,6 +216,10 @@ jobs:
           PLAYWRIGHT_HTML_OPEN: never
           # The engine built from this checkout includes the bounded CSV reader, so import.spec.ts runs its case.
           E2E_ENGINE_HAS_BOUNDED_CSV: '1'
+          # M7e strict mode: the portal and refund specs fail (not skip) when the test provider or the PDF service
+          # is missing, so a skip cannot hide again.
+          E2E_REQUIRE_TEST_PROVIDER: '1'
+          E2E_REQUIRE_PDF: '1'
 
       - name: Server log on failure
         if: failure()

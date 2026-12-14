@@ -28,6 +28,8 @@ describe('Portal sendPdf', () => {
     ['undefined', undefined],
     ['null', null],
     ['empty', Buffer.alloc(0)],
+    // M7e (B2): an error body that is not a PDF (e.g. Gotenberg's text or JSON error).
+    ['not a PDF', Buffer.from('{"message":"Internal Server Error"}')],
   ])(
     'throws a 503 PDF_SERVICE_UNAVAILABLE when the content is %s',
     (_label, content) => {

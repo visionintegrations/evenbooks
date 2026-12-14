@@ -79,11 +79,12 @@ Each screen ships with Playwright e2e tests.
 
 ## Milestone 7: customer portal (P0) and P1 features (Phase 6)
 
-- ◐ Customer portal and online payments [S11, P0: required before cut-over even though it is scheduled late]. Merged:
+- ☑ Customer portal and online payments [S11, P0: required before cut-over even though it is scheduled late]. Merged:
   online payments engine (PR #37), Stripe adapter and full refunds (PR #47), customer portal with tabs, statement and
   estimate accept, shared invoice link with PDF and pay via the payment provider, org isolation covered in web e2e
-  (PR #43), processing fees, partial refunds and a web Refund button (PR #63). In progress: portal "Viewed" tracking,
-  a web control for voiding a processing fee.
+  (PR #43), processing fees, partial refunds and a web Refund button (PR #63). Completed in M7e
+  (`design/m7e-portal-finish.md`): invoice "Viewed" indicator, web fee void with reconciliation guard, portal and
+  refund Playwright specs running in CI. Known limits stay in KNOWN_ISSUES (Stripe sandbox run, disputes, Q3 rule).
 - ☑ Projects, time tracking, labor cost (engine PR #45, web PR #49)
 - ◐ Purchase orders, 1099s, mileage, billable expenses with markup. Merged: 1099s (PR #44), billable expenses with
   markup (PR #48), purchase orders (PR #51), mileage engine (PR #53), mileage screens (PR #56). In progress: billable
