@@ -43,8 +43,8 @@ describe('C1 statement upload body limit', () => {
 
   const body = (bytes: number) => ({ content: 'x'.repeat(bytes) });
 
-  it('fits a 5 MB file (JSON-escaped) under the route limit', () => {
-    expect(BANK_FEED_JSON_LIMIT).toBeGreaterThan(MAX_FILE_BYTES * 1.2);
+  it('fits a 5 MB file under the route limit even if JSON escaping doubles it', () => {
+    expect(BANK_FEED_JSON_LIMIT).toBeGreaterThan(MAX_FILE_BYTES * 2);
   });
 
   it('accepts a 1 MB statement on import and preview', async () => {
@@ -65,6 +65,23 @@ describe('C1 statement upload body limit', () => {
       .post('/api/ob/bank-feed/imports')
       .send(body(MAX_FILE_BYTES));
     expect(res.status).toBe(201);
+  });
+
+  it('accepts a 5 MB CSV whose escaping doubles the body (every character a quote)', async () => {
+    const content = '"'.repeat(MAX_FILE_BYTES);
+    const res = await request(app.getHttpServer())
+      .post('/api/ob/bank-feed/imports')
+      .set('Content-Type', 'application/json')
+      .send(JSON.stringify({ content }));
+    expect(res.status).toBe(201);
+    expect(res.body.length).toBe(MAX_FILE_BYTES);
+  });
+
+  it('still refuses a body over the route limit', async () => {
+    const res = await request(app.getHttpServer())
+      .post('/api/ob/bank-feed/imports')
+      .send(body(BANK_FEED_JSON_LIMIT + 1024));
+    expect(res.status).toBe(413);
   });
 
   it('still parses JSON on every other route', async () => {

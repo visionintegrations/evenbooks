@@ -4,10 +4,11 @@ import type { INestApplication } from '@nestjs/common';
 /**
  * Evenbooks C1: statement files (up to 5 MB, see MAX_FILE_BYTES) travel as text inside the JSON body
  * of POST /api/ob/bank-feed/imports[/preview]. Express's default JSON limit is 100 KB, so these two
- * routes get their own parser with room for 5 MB of text plus JSON escaping. Every other route keeps
- * the default limit.
+ * routes get their own parser. JSON escaping can double a file's size (a CSV with every field quoted
+ * turns each `"` into `\"`), so the limit is twice the file cap plus 2 MB of headroom: 12 MB. The
+ * file cap itself is still enforced on the decoded text. Every other route keeps the default limit.
  */
-export const BANK_FEED_JSON_LIMIT = 7 * 1024 * 1024;
+export const BANK_FEED_JSON_LIMIT = 12 * 1024 * 1024;
 export const BANK_FEED_UPLOAD_PATH = '/api/ob/bank-feed/imports';
 
 // body-parser is the parser Nest's Express adapter itself uses; resolve it through that package.

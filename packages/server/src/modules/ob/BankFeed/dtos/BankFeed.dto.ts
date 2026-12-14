@@ -198,6 +198,7 @@ export class MatchEntryDto {
 export class MatchBankLineDto {
   @IsArray()
   @ArrayMinSize(1)
+  @ArrayMaxSize(50)
   @ValidateNested({ each: true })
   @Type(() => MatchEntryDto)
   @ApiProperty({ type: [MatchEntryDto] })
