@@ -149,5 +149,7 @@ export const TransactionTypes = {
   CustomerDeposit: 'transaction_type.customer_deposit',
   CustomerDepositApplication: 'transaction_type.customer_deposit_application',
   CustomerDepositRefund: 'transaction_type.customer_deposit_refund',
+  ObPaymentFee: 'transaction_type.ob_payment_fee',
+  ObPaymentRefund: 'transaction_type.ob_payment_refund',
   CashflowTransaction: CashflowTransactionTypes,
 };

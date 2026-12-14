@@ -27,5 +27,7 @@
   "bank_feed_posting": "Bank feed",
   "customer_deposit": "Customer deposit",
   "customer_deposit_application": "Deposit applied",
-  "customer_deposit_refund": "Deposit refund"
+  "customer_deposit_refund": "Deposit refund",
+  "ob_payment_fee": "Payment processing fee",
+  "ob_payment_refund": "Payment refund"
 }

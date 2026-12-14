@@ -112,8 +112,22 @@ describe('Evenbooks online payment processing fees (e2e)', () => {
       deposit_account_id: clearingId,
     });
     const legs = await fetchLegs('ObPaymentFee', fees[0].id);
+    expect(legs).toHaveLength(2);
     expectBalanced(legs);
     expect(await balanceOf(clearingId)).toBeCloseTo(before + 96.8, 3);
+    // The transactions-by-reference report knows the fee document type.
+    const byRef = await authed(
+      api()
+        .get('/reports/transactions-by-reference')
+        .query({ referenceType: 'ObPaymentFee', referenceId: fees[0].id }),
+    );
+    expect(byRef.status).toBe(200);
+    for (const t of byRef.body.transactions) {
+      expect(t.reference_type).toBe('ObPaymentFee');
+      expect(t.formatted_reference_type).toBe(
+        'transaction_type.ob_payment_fee',
+      );
+    }
 
     const settings = await authed(api().get('/ob/payments/settings'));
     expect(settings.body.fee_account_id).toBe(fees[0].fee_account_id);
