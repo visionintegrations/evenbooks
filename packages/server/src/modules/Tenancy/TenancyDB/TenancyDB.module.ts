@@ -1,3 +1,4 @@
+import * as path from 'path';
 import knex from 'knex';
 import * as LRUCache from 'lru-cache';
 import { Global, Module } from '@nestjs/common';
@@ -37,7 +38,9 @@ export const tenancyDatabaseConnectionFactory =
       },
       migrations: {
         directory: configService.get('tenantDatabase.migrationsDir'),
-        loadExtensions: ['.js'],
+        // Load migrations with this module's own extension: `.js` from dist, `.ts` under ts-jest
+        // (the directory resolves to src there). `.js` only left a company built in Jest with no tables.
+        loadExtensions: [path.extname(__filename)],
       },
       seeds: {
         directory: configService.get('tenantDatabase.seedsDir'),
