@@ -386,60 +386,109 @@ describe('C1 CSV caps are checked before the sheet is built', () => {
   });
   afterEach(() => readSpy.mockRestore());
 
+  const refusedEarly = (content: string) => {
+    const code = codeOf(() => readCsvColumns(content));
+    expect(readSpy).not.toHaveBeenCalled();
+    return code;
+  };
+  const fields = (n: number, sep = ',') =>
+    Array.from({ length: n }, (_, i) => `C${i}`).join(sep);
+
+  it('caps columns at 50', () => {
+    expect(MAX_CSV_COLUMNS).toBe(50);
+  });
+
   it('counts a lone CR as a row break (xlsx does)', () => {
-    const csv = 'a\r'.repeat(MAX_STATEMENT_ROWS + 5);
-    expect(codeOf(() => readCsvColumns(csv))).toBe('BANK_FEED_TOO_MANY_ROWS');
-    expect(readSpy).not.toHaveBeenCalled();
+    expect(refusedEarly('a\r'.repeat(MAX_STATEMENT_ROWS + 5))).toBe(
+      'BANK_FEED_TOO_MANY_ROWS',
+    );
   });
 
-  it('caps fields on every line, not only the header', () => {
-    for (const sep of [',', ';', '\t', '|']) {
-      const csv = `h1${sep}h2\n` + `a${sep}`.repeat(MAX_CSV_COLUMNS * 2 + 5);
-      expect(codeOf(() => readCsvColumns(csv))).toBe(
-        'BANK_FEED_TOO_MANY_COLUMNS',
-      );
-    }
-    // The reviewer's payload: `h` then a huge comma line.
-    expect(
-      codeOf(() =>
-        readCsvColumns('h\n' + 'a,'.repeat(MAX_CSV_COLUMNS * 2 + 5)),
-      ),
-    ).toBe('BANK_FEED_TOO_MANY_COLUMNS');
-    expect(readSpy).not.toHaveBeenCalled();
-  });
-
-  it('reads `h` then a huge ; line as one column (the separator is not sniffed per line)', () => {
-    const csv = 'h\n' + 'a;'.repeat(50_000);
-    expect(readCsvColumns(csv)).toEqual(['h']);
-    expect(readSpy.mock.calls[0][1]).toMatchObject({ FS: ',' });
+  it(`refuses a ${MAX_CSV_COLUMNS + 1}-column file before parsing`, () => {
+    expect(refusedEarly(fields(MAX_CSV_COLUMNS + 1) + '\n1,2,3\n')).toBe(
+      'BANK_FEED_TOO_MANY_COLUMNS',
+    );
   });
 
   it('refuses wide tab, semicolon and pipe headers before parsing', () => {
     for (const sep of ['\t', ';', '|']) {
-      const header = Array.from(
-        { length: MAX_CSV_COLUMNS * 2 + 5 },
-        (_, i) => `C${i}`,
-      ).join(sep);
-      expect(codeOf(() => readCsvColumns(header + '\n1\n'))).toBe(
+      expect(refusedEarly(fields(MAX_CSV_COLUMNS + 1, sep) + '\n1\n')).toBe(
         'BANK_FEED_TOO_MANY_COLUMNS',
       );
     }
-    expect(readSpy).not.toHaveBeenCalled();
+  });
+
+  it('caps cells on every record, not only the header', () => {
+    for (const sep of [',', ';', '\t', '|']) {
+      const csv = `h1${sep}h2\n` + `a${sep}`.repeat(MAX_CSV_COLUMNS + 1);
+      expect(refusedEarly(csv)).toBe('BANK_FEED_TOO_MANY_COLUMNS');
+    }
+    // The reviewer's payload: `h` then a huge comma line.
+    expect(refusedEarly('h\n' + 'a,'.repeat(50_000))).toBe(
+      'BANK_FEED_TOO_MANY_COLUMNS',
+    );
+  });
+
+  it('refuses a quoted field that joins physical lines into one huge record', () => {
+    // xlsx toggles quote mode only when a field starts with a quote, so each `",` re-opens a quoted field
+    // and the newlines inside never end the record.
+    const csv = 'h\n"' + ('\n",' + ','.repeat(398) + ',"').repeat(200);
+    expect(refusedEarly(csv)).toBe('BANK_FEED_TOO_MANY_COLUMNS');
+  });
+
+  it('refuses stacked or malformed sep= hint lines (xlsx would honour them over FS)', () => {
+    expect(refusedEarly('sep=,\nsep=;\nh\n' + 'a;'.repeat(1000))).toBe(
+      'BANK_FEED_FORMAT_UNKNOWN',
+    );
+    expect(refusedEarly('sep=ab\nh\n' + 'a;'.repeat(1000))).toBe(
+      'BANK_FEED_FORMAT_UNKNOWN',
+    );
+    expect(refusedEarly('\uFEFFsep=;\n\uFEFFsep=|\nh\n')).toBe(
+      'BANK_FEED_FORMAT_UNKNOWN',
+    );
   });
 
   it('refuses a header line over 8 KB before parsing', () => {
-    const csv = 'Date,Description,' + 'x'.repeat(9 * 1024) + '\n1,2,3\n';
-    expect(codeOf(() => readCsvColumns(csv))).toBe('BANK_FEED_FORMAT_UNKNOWN');
-    expect(readSpy).not.toHaveBeenCalled();
+    expect(
+      refusedEarly('Date,Description,' + 'x'.repeat(9 * 1024) + '\n1,2,3\n'),
+    ).toBe('BANK_FEED_FORMAT_UNKNOWN');
   });
 
-  it('caps fields by the chosen separator, so other characters in values are fine', () => {
-    // Comma file whose description holds many ; and | (they are not separators here).
+  it('accepts a quoted description with many commas (one cell)', () => {
+    const desc = '"' + 'pay, '.repeat(450) + '"';
+    const rows = parseCsvStatement(
+      `Date,Description,Amount\n2026-12-01,${desc},-1.00\n`,
+      mapping,
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0].amountMilli).toBe(-1000);
+  });
+
+  it('does not count newlines inside quoted values as rows', () => {
+    const csv =
+      'Date,Description,Amount\n' +
+      '2026-12-01,"LINE ONE\nLINE TWO\r\nLINE THREE",-1.00\n'.repeat(
+        MAX_STATEMENT_ROWS,
+      );
+    expect(parseCsvStatement(csv, mapping)).toHaveLength(MAX_STATEMENT_ROWS);
+  });
+
+  it('caps cells by the chosen separator, so other characters in values are fine', () => {
     const csv =
       'Date,Description,Amount\n2026-12-01,' +
-      'a;b|'.repeat(MAX_CSV_COLUMNS * 2) +
+      'a;b|'.repeat(MAX_CSV_COLUMNS * 4) +
       ',-1.00\n';
     expect(parseCsvStatement(csv, mapping)).toHaveLength(1);
+  });
+
+  it('ignores separators inside quoted header fields when detecting', () => {
+    readCsvColumns('"Date; posted";"Note, memo|x";Amount\n1;2;3\n');
+    expect(readSpy.mock.calls[0][1]).toMatchObject({ FS: ';' });
+  });
+
+  it('reads `h` then a huge ; line as one column (the separator is not sniffed per line)', () => {
+    expect(readCsvColumns('h\n' + 'a;'.repeat(50_000))).toEqual(['h']);
+    expect(readSpy.mock.calls[0][1]).toMatchObject({ FS: ',' });
   });
 
   it.each([
@@ -459,7 +508,7 @@ describe('C1 CSV caps are checked before the sheet is built', () => {
     },
   );
 
-  it('honours a sep= hint only for the four separators, and never passes it to xlsx', () => {
+  it('honours a single sep= hint for the four separators, and never passes it to xlsx', () => {
     const rows = parseCsvStatement(
       'sep=;\r\nDate;Description;Amount\r\n2026-12-01;X;-1.00\r\n',
       mapping,
