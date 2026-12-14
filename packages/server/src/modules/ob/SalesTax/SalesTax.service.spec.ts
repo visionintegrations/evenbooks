@@ -2,6 +2,7 @@ import { SalesTaxService } from './SalesTax.service';
 import { ForbiddenException } from '@nestjs/common';
 import { ObSalesTaxController, voidAbilityFor } from './SalesTax.controller';
 import { SalesTaxError } from './SalesTax.utils';
+import { ACCOUNT_TYPE } from '@/constants/accounts';
 import { IDEMPOTENT_ROUTE } from '@/modules/Idempotency/Idempotency.decorator';
 import { REQUIRED_PERMISSION_KEY } from '@/modules/Roles/RequirePermission.decorator';
 
@@ -209,6 +210,7 @@ describe('C2 SalesTaxService: filing integrity', () => {
           amount: 5,
           bankAccountId: 7,
         } as any,
+        () => {},
         outer as any,
       ),
     );
@@ -225,7 +227,7 @@ describe('C2 SalesTaxService: filing integrity', () => {
       date: '2026-02-01',
     };
     const { service, agencyModel } = setup({ filed: true, doc });
-    const code = await codeOf(service.voidPayment(3));
+    const code = await codeOf(service.voidPayment(3, {}, () => {}));
     expect(code).toBe(SalesTaxError.TAX_PERIOD_FILED);
     expect(has(agencyModel.queries[0], 'forUpdate')).toBe(true);
   });
@@ -275,6 +277,100 @@ describe('C2 voiding a tax payment or adjustment: per-kind permission', () => {
     expect(() => authorize('payment')).not.toThrow();
     expect(() => authorize('adjustment')).toThrow(ForbiddenException);
     expect(can).toHaveBeenCalledWith('Delete', 'ManualJournal');
+  });
+});
+
+describe('C2 filing a return through a tax payment needs TaxRate Edit', () => {
+  const dto = (fileReturn?: boolean) =>
+    ({
+      agencyId: 1,
+      periodStart: '2026-01-01',
+      paymentDate: '2026-02-01',
+      amount: 5,
+      bankAccountId: 7,
+      fileReturn,
+    }) as any;
+  const deny = () => {
+    throw new ForbiddenException('no');
+  };
+  /** A service whose bank lookup succeeds, with GL posting and filing stubbed out. */
+  const ready = () => {
+    const ctx = setup();
+    (ctx.service as any).accountModel = fakeModel((calls) =>
+      has(calls, 'findById')
+        ? {
+            id: 7,
+            active: true,
+            accountType: ACCOUNT_TYPE.BANK,
+            currencyCode: 'USD',
+          }
+        : [],
+    );
+    jest.spyOn(ctx.service as any, 'postDoc').mockResolvedValue(undefined);
+    jest.spyOn(ctx.service, 'getPayment').mockResolvedValue({} as any);
+    const file = jest
+      .spyOn(ctx.service as any, 'fileInTransaction')
+      .mockResolvedValue(undefined);
+    return { ...ctx, file };
+  };
+
+  it('fileReturn without Edit is rejected before any transaction or write', async () => {
+    const { service, agencyModel, paymentModel, filingModel, outerTrxSeen } =
+      setup();
+    const authorizeFiling = jest.fn(deny);
+    await expect(
+      service.createPayment(dto(true), authorizeFiling),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(authorizeFiling).toHaveBeenCalledTimes(1);
+    expect(outerTrxSeen).toHaveLength(0);
+    expect(agencyModel.queries).toHaveLength(0);
+    expect(paymentModel.queries).toHaveLength(0);
+    expect(filingModel.queries).toHaveLength(0);
+  });
+
+  it('fileReturn with Edit records the payment and files the period', async () => {
+    const { service, paymentModel, file } = ready();
+    const authorizeFiling = jest.fn();
+    await service.createPayment(dto(true), authorizeFiling);
+    expect(authorizeFiling).toHaveBeenCalledTimes(1);
+    expect(paymentModel.queries.some((c) => has(c, 'insertAndFetch'))).toBe(
+      true,
+    );
+    expect(file).toHaveBeenCalledTimes(1);
+  });
+
+  it('a payment without fileReturn does not ask for Edit', async () => {
+    const { service, paymentModel, file } = ready();
+    const authorizeFiling = jest.fn(deny);
+    await service.createPayment(dto(false), authorizeFiling);
+    await service.createPayment(dto(undefined), authorizeFiling);
+    expect(authorizeFiling).not.toHaveBeenCalled();
+    expect(file).not.toHaveBeenCalled();
+    expect(
+      paymentModel.queries.filter((c) => has(c, 'insertAndFetch')),
+    ).toHaveLength(2);
+  });
+
+  it("the controller checks the request's TaxRate Edit ability (403 otherwise)", async () => {
+    const svc = { createPayment: jest.fn(async () => ({})) };
+    const controller = new ObSalesTaxController(svc as any);
+    const req = (canEdit: boolean) =>
+      ({
+        ability: {
+          can: jest.fn(
+            (action: string, subject: string) =>
+              canEdit || !(action === 'Edit' && subject === 'TaxRate'),
+          ),
+        },
+      }) as any;
+    const denied = req(false);
+    await controller.createPayment(dto(true), denied);
+    const authorize = (svc.createPayment.mock.calls[0] as any[])[1];
+    expect(() => authorize()).toThrow(ForbiddenException);
+    expect(denied.ability.can).toHaveBeenCalledWith('Edit', 'TaxRate');
+    await controller.createPayment(dto(true), req(true));
+    const allowed = (svc.createPayment.mock.calls[1] as any[])[1];
+    expect(() => allowed()).not.toThrow();
   });
 });
 

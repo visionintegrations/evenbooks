@@ -848,7 +848,17 @@ export class SalesTaxService {
     return doc;
   }
 
-  public createPayment(dto: CreateTaxPaymentDto, outerTrx?: Knex.Transaction) {
+  /**
+   * `authorizeFiling` runs before anything is read or written, and only when
+   * `dto.fileReturn` is set: filing a period needs the same permission as the dedicated
+   * file endpoint (TaxRate Edit), which the payment route's own permissions don't imply.
+   */
+  public async createPayment(
+    dto: CreateTaxPaymentDto,
+    authorizeFiling: () => void,
+    outerTrx?: Knex.Transaction,
+  ) {
+    if (dto.fileReturn) authorizeFiling();
     return this.uow.withTransaction(async (trx) => {
       const date = ymd(dto.paymentDate);
       await this.lockingGuard.transactionsLockingGuard(
@@ -956,13 +966,13 @@ export class SalesTaxService {
    */
   public voidPayment(
     id: number,
-    dto: VoidTaxPaymentDto = {},
-    authorize?: (type: TaxDocType) => void,
+    dto: VoidTaxPaymentDto,
+    authorize: (type: TaxDocType) => void,
   ) {
     return this.uow.withTransaction(async (trx) => {
       const doc = await this.paymentModel().query(trx).findById(id).forUpdate();
       if (!doc) throw taxError(SalesTaxError.TAX_PAYMENT_NOT_FOUND);
-      authorize?.(doc.type as TaxDocType);
+      authorize(doc.type as TaxDocType);
       if (doc.voidedAt)
         throw taxError(SalesTaxError.TAX_PAYMENT_ALREADY_VOIDED);
       await this.lockingGuard.transactionsLockingGuard(

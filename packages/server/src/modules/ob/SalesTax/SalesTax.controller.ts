@@ -197,12 +197,26 @@ export class ObSalesTaxController {
     { ability: TaxRateAction.CREATE, subject: S },
     { ability: CashflowAction.Create, subject: AbilitySubject.Cashflow },
   )
+  // Plus TaxRate Edit when `fileReturn` is set: filing a period is what the dedicated
+  // file endpoint guards with Edit, so this route must not be a way around it.
   @ApiOperation({ summary: 'Record a sales tax payment to an agency.' })
   createPayment(
     @Body() dto: CreateTaxPaymentDto,
+    @Req() req: Request,
     @IdempotencyTransaction() trx?: Knex.Transaction,
   ) {
-    return this.salesTax.createPayment(dto, trx);
+    const ability = (req as any).ability;
+    return this.salesTax.createPayment(
+      dto,
+      () => {
+        if (!ability?.can(TaxRateAction.EDIT, S)) {
+          throw new ForbiddenException(
+            `You do not have permission to edit ${S}`,
+          );
+        }
+      },
+      trx,
+    );
   }
 
   @Post('adjustments')
