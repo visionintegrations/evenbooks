@@ -79,6 +79,8 @@ export const REPORT_SCHEDULE_ERRORS = {
   TEST_CLOCK_DISABLED: 'TEST_CLOCK_DISABLED',
   AS_OF_INVALID: 'AS_OF_INVALID',
   SEND_INTERRUPTED: 'SEND_INTERRUPTED',
+  /** M7.4d: the saved report is private to another user (same answer as a missing report). */
+  SAVED_REPORT_NOT_FOUND: 'SAVED_REPORT_NOT_FOUND',
 } as const;
 export type ReportScheduleErrorType = keyof typeof REPORT_SCHEDULE_ERRORS;
 
@@ -91,6 +93,8 @@ export const RUN_ERRORS = {
   OWNER_NOT_AUTHORISED: 'OWNER_NOT_AUTHORISED',
   REPORT_NOT_FOUND: 'REPORT_NOT_FOUND',
   REPORT_TYPE_NOT_SCHEDULABLE: 'REPORT_TYPE_NOT_SCHEDULABLE',
+  /** M7.4d: the saved report is now private to someone other than the user the schedule runs as. */
+  REPORT_NOT_VISIBLE: 'REPORT_NOT_VISIBLE',
   REPORT_FAILED: 'REPORT_FAILED',
   ATTACHMENT_TOO_LARGE: 'ATTACHMENT_TOO_LARGE',
   /** The worker stopped between claiming the date and finishing the send. The date is not sent again. */

@@ -4,6 +4,7 @@ import { ReportSchedulesService } from './ReportSchedules.service';
 function table(rows: any[] = []) {
   let nextId = rows.length + 1;
   const query = () => ({
+    ...filters(rows),
     findById: async (id: number) => rows.find((r) => r.id === id),
     findOne: async (where: Record<string, unknown>) =>
       rows.find((r) => Object.entries(where).every(([k, v]) => r[k] === v)),
@@ -21,9 +22,37 @@ function table(rows: any[] = []) {
   return Object.assign(() => ({ query }), { rows });
 }
 
-const admin = { can: () => true };
+/** orderBy / whereNot / whereIn chain, awaited for the rows or counted with resultSize. */
+function filters(rows: any[]) {
+  const conds: ((r: any) => boolean)[] = [];
+  const chain: any = {
+    orderBy: () => chain,
+    whereNot: (f: string, v: unknown) => {
+      conds.push((r) => r[f] !== v);
+      return chain;
+    },
+    whereIn: (f: string, vs: unknown[]) => {
+      conds.push((r) => vs.includes(r[f]));
+      return chain;
+    },
+    resultSize: async () => rows.filter((r) => conds.every((c) => c(r))).length,
+    then: (res: any, rej: any) =>
+      Promise.resolve(rows.filter((r) => conds.every((c) => c(r)))).then(
+        res,
+        rej,
+      ),
+  };
+  return chain;
+}
 
-function setup(over: { schedule?: any; runs?: any[] } = {}) {
+const admin = { can: () => true };
+const member = {
+  can: (a: string, s: string) => !(a === 'manage' && s === 'all'),
+};
+
+function setup(
+  over: { schedule?: any; runs?: any[]; report?: any; userId?: number } = {},
+) {
   const schedule = {
     id: 1,
     savedReportId: 3,
@@ -61,6 +90,7 @@ function setup(over: { schedule?: any; runs?: any[] } = {}) {
       name: 'Monthly P&L',
       reportType: 'profit-and-loss',
       options: { period: 'last_month' },
+      ...over.report,
     },
   ]);
   const settings = {
@@ -71,7 +101,7 @@ function setup(over: { schedule?: any; runs?: any[] } = {}) {
   };
   const clock = { today: async () => '2027-01-01' };
   const audit = { record: jest.fn(async () => undefined) };
-  const store = new Map<string, unknown>([['userId', 9]]);
+  const store = new Map<string, unknown>([['userId', over.userId ?? 9]]);
   const cls = { get: (k: string) => store.get(k) };
   const service = new ReportSchedulesService(
     schedules as any,
@@ -82,7 +112,7 @@ function setup(over: { schedule?: any; runs?: any[] } = {}) {
     audit as any,
     cls as any,
   );
-  return { service, schedule };
+  return { service, schedule, schedules };
 }
 
 describe('M7.4e ReportSchedulesService', () => {
@@ -114,6 +144,60 @@ describe('M7.4e ReportSchedulesService', () => {
       repeatType: 'daily',
       nextRunDate: '2027-01-02',
       runAsUserId: 9,
+    });
+  });
+
+  describe('M7.4d visibility: private saved reports', () => {
+    const privateOf8 = { shared: false, createdBy: 8 };
+    const input = {
+      savedReportId: 3,
+      repeat: 'monthly',
+      everyN: 1,
+      dayOfMonth: 1,
+      startDate: '2027-01-01',
+      to: ['owner@books.test'],
+      attachXlsx: true,
+    } as any;
+
+    it("create rejects another user's private report as if it did not exist", async () => {
+      const { service, schedules } = setup({ report: privateOf8 });
+      await expect(service.create(input, member)).rejects.toMatchObject({
+        errorType: 'SAVED_REPORT_REQUIRED',
+      });
+      expect(schedules.rows).toHaveLength(1);
+    });
+
+    it("create allows the creator's own private report", async () => {
+      const { service } = setup({ report: privateOf8, userId: 8 });
+      const out = await service.create(input, member);
+      expect(out.reportName).toBe('Monthly P&L');
+    });
+
+    it("edit rejects pointing a schedule at another user's private report", async () => {
+      const { service } = setup({
+        report: privateOf8,
+        schedule: { status: 'active', runAsUserId: 9 },
+      });
+      await expect(
+        service.edit(1, { subject: 'New subject' }, member),
+      ).rejects.toMatchObject({ errorType: 'SAVED_REPORT_REQUIRED' });
+    });
+
+    it("list and get hide the name of a report the caller can't see", async () => {
+      const { service } = setup({ report: privateOf8 });
+      const [listed] = await service.list(false, member);
+      expect(listed.reportName).toBeNull();
+      expect((await service.get(1, member)).reportName).toBeNull();
+    });
+
+    it('list and get show the name to the creator and to admins', async () => {
+      const mine = setup({ report: privateOf8, userId: 8 });
+      expect((await mine.service.get(1, member)).reportName).toBe(
+        'Monthly P&L',
+      );
+      const adm = setup({ report: privateOf8 });
+      const [listed] = await adm.service.list(false, admin);
+      expect(listed.reportName).toBe('Monthly P&L');
     });
   });
 });

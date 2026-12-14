@@ -68,8 +68,11 @@ const owner = {
 };
 
 jest.mock('@/modules/Roles/TenantAbilities', () => ({
+  // admin: everything; member: everything except admin ("manage all").
   getAbilityForRole: (role: any) => ({
-    can: () => role.slug === 'admin',
+    can: (action: string, subject: string) =>
+      role.slug === 'admin' ||
+      (role.slug === 'member' && !(action === 'manage' && subject === 'all')),
   }),
 }));
 
@@ -81,6 +84,8 @@ function setup(
     runs?: any[];
     policyThrows?: boolean;
     auditThrows?: (action: string) => boolean;
+    report?: any;
+    users?: any[];
   } = {},
 ) {
   const schedule = {
@@ -114,9 +119,10 @@ function setup(
       name: 'Monthly P&L',
       reportType: 'profit-and-loss',
       options: { period: 'last_month' },
+      ...over.report,
     },
   ]);
-  const users = table([owner]);
+  const users = table(over.users ?? [owner]);
   const mailer = {
     isConfigured: () => over.mailConfigured ?? true,
     send: jest.fn(async () => undefined),
@@ -517,5 +523,100 @@ describe('M7.4e ReportScheduleRunner', () => {
     moved.schedule.nextRunDate = '2027-03-01';
     await moved.runner.runScheduled(staleMoved as any, '2027-01-01');
     expect(moved.schedule.nextRunDate).toBe('2027-03-01');
+  });
+
+  describe('M7.4d visibility: private saved reports', () => {
+    const member = {
+      can: (a: string, s: string) => !(a === 'manage' && s === 'all'),
+    };
+    const memberOwner = { ...owner, role: { slug: 'member', permissions: [] } };
+    const other = {
+      ...owner,
+      systemUserId: 9,
+      email: 'other@books.test',
+      role: { slug: 'member', permissions: [] },
+    };
+    const privateOf8 = { shared: false, createdBy: 8 };
+
+    it("a scheduled run does not send another user's private report; it is skipped and paused", async () => {
+      const { runner, schedule, mailer, runs } = setup({
+        report: privateOf8,
+        users: [memberOwner],
+      });
+      const out = await runner.runScheduled(schedule as any, '2027-01-01');
+      expect(out).toMatchObject({
+        status: 'skipped',
+        error: RUN_ERRORS.REPORT_NOT_VISIBLE,
+      });
+      expect(mailer.send).not.toHaveBeenCalled();
+      expect(runs.rows[0].status).toBe('skipped');
+      expect(schedule).toMatchObject({
+        status: 'paused',
+        lastError: RUN_ERRORS.REPORT_NOT_VISIBLE,
+      });
+    });
+
+    it("the owner's own private report still sends", async () => {
+      const { runner, schedule, mailer } = setup({
+        report: { shared: false, createdBy: 7 },
+        users: [memberOwner],
+      });
+      const out = await runner.runScheduled(schedule as any, '2027-01-01');
+      expect(out.status).toBe('sent');
+      expect(mailer.send).toHaveBeenCalledTimes(1);
+    });
+
+    it("preview of a schedule on someone else's private report is a 404", async () => {
+      const { runner, renderer, cls } = setup({ report: privateOf8 });
+      cls.set('userId', 9);
+      await expect(
+        runner.preview(1, 'xlsx', undefined, member),
+      ).rejects.toMatchObject({ errorType: 'SAVED_REPORT_NOT_FOUND' });
+      expect(renderer.render).not.toHaveBeenCalled();
+    });
+
+    it("send now (to me) of someone else's private report is a 404 and claims nothing", async () => {
+      const { runner, mailer, runs, cls } = setup({
+        report: privateOf8,
+        users: [owner, other],
+      });
+      cls.set('userId', 9);
+      await expect(runner.sendNow(1, false, member)).rejects.toMatchObject({
+        errorType: 'SAVED_REPORT_NOT_FOUND',
+      });
+      expect(runs.rows).toHaveLength(0);
+      expect(mailer.send).not.toHaveBeenCalled();
+    });
+  });
+
+  it('TOCTOU: a schedule paused while it was sending is not resurrected; only the last run is recorded', async () => {
+    const { runner, schedule, schedules, mailer } = setup();
+    const snapshot = { ...schedule };
+    mailer.send.mockImplementation(async () => {
+      schedules.rows[0].status = 'paused';
+    });
+    const out = await runner.runScheduled(snapshot as any, '2027-01-01');
+    expect(out.status).toBe('sent');
+    expect(schedule).toMatchObject({
+      status: 'paused',
+      nextRunDate: '2027-01-01',
+      lastStatus: 'sent',
+      lastError: null,
+    });
+    expect(schedule).toHaveProperty('lastRunAt');
+  });
+
+  it('TOCTOU: a schedule edited (new date) while it was sending keeps the edit', async () => {
+    const { runner, schedule, schedules, mailer } = setup();
+    const snapshot = { ...schedule };
+    mailer.send.mockImplementation(async () => {
+      schedules.rows[0].nextRunDate = '2027-01-15';
+    });
+    await runner.runScheduled(snapshot as any, '2027-01-01');
+    expect(schedule).toMatchObject({
+      status: 'active',
+      nextRunDate: '2027-01-15',
+      lastStatus: 'sent',
+    });
   });
 });

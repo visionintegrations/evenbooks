@@ -51,6 +51,14 @@ Errors (400 unless noted): `RECIPIENT_NOT_ALLOWED` / `RECIPIENT_INVALID` (payloa
   lost report or `schedule-reports` ability → `skipped OWNER_NOT_AUTHORISED`; both pause the schedule until an
   authorised user edits and saves it, which makes them the owner. Resume keeps the owner. Audit rows for
   sends carry `kind` (scheduled/manual) and `triggeredBy` (the caller's user id, or `scheduler`). Saved report deleted → `skipped`, schedule ends.
+- **Private saved reports (M7.4d).** A schedule honours `canViewSavedReport`: create/edit refuse another user's
+  private report with `SAVED_REPORT_REQUIRED` (same as a missing one); list/get return `reportName: null` for a
+  report the caller can't see; preview and send now answer `404 SAVED_REPORT_NOT_FOUND`. A scheduled run checks
+  the owner: a report made private by someone else → `skipped REPORT_NOT_VISIBLE`, schedule pauses. This is an
+  access rule, not an accounting rule, so it has no `accounting_invariants.py` check (unit specs cover it).
+- **No resurrection.** The post-run advance is conditional (`status = active` and `next_run_date` = the run date);
+  a schedule paused, ended or edited mid-send only gets `last_run_at/last_status/last_error` (and a sent email
+  still decrements "end after n" unless an edit reset the counter).
 - **Period.** The saved report's preset is resolved on the actual send date in the org timezone (a late run uses the day it sends) and fiscal year ("Last
   month" = the month before the send). Presets: the web viewer list minus open-ended/future ones (`all`,
   `since_*`, `next_*`); custom fixed dates are kept. As-of reports use the end date.

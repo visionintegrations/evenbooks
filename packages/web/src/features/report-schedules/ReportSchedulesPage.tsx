@@ -162,7 +162,9 @@ export function ReportSchedulesPage() {
                   const status = EMAIL_STATUS[s.emailStatus];
                   return (
                     <tr key={s.id} className="border-b border-border">
-                      <td className="py-2 pr-3 font-medium">{s.reportName ?? 'Deleted report'}</td>
+                      <td className="py-2 pr-3 font-medium">
+                        {s.reportName ?? (s.reportType ? 'Private report' : 'Deleted report')}
+                      </td>
                       <td className="py-2 pr-3">
                         {s.reportType ? (reportDef(s.reportType)?.name ?? s.reportType) : ''}
                       </td>

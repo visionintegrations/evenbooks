@@ -105,8 +105,11 @@ export class ReportSchedulesController {
     summary: 'List report schedules.',
     operationId: 'ObReportSchedules_list',
   })
-  list(@Query() query: ListReportSchedulesQueryDto) {
-    return this.schedules.list(query.includeEnded === 'true');
+  list(
+    @Query() query: ListReportSchedulesQueryDto,
+    @Req() req: AbilityRequest,
+  ) {
+    return this.schedules.list(query.includeEnded === 'true', req.ability);
   }
 
   @Post()
@@ -126,8 +129,8 @@ export class ReportSchedulesController {
     summary: 'Get one report schedule.',
     operationId: 'ObReportSchedules_get',
   })
-  get(@Param('id', ParseIntPipe) id: number) {
-    return this.schedules.get(id);
+  get(@Param('id', ParseIntPipe) id: number, @Req() req: AbilityRequest) {
+    return this.schedules.get(id, req.ability);
   }
 
   @Put(':id')

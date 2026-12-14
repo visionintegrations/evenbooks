@@ -8,6 +8,7 @@ import { getAbilityForRole } from '@/modules/Roles/TenantAbilities';
 import { AbilitySubject } from '@/modules/Roles/Roles.types';
 import { AuditLogService } from '@/modules/EE/AuditLogs/AuditLog.service';
 import { ObSavedReport } from '@/modules/ob/Reports/models/ObSavedReport.model';
+import { canViewSavedReport } from '@/modules/ob/Reports/builder/builderPermissions';
 import { ObReportSchedule } from './models/ObReportSchedule.model';
 import { ObReportScheduleRun } from './models/ObReportScheduleRun.model';
 import {
@@ -228,6 +229,7 @@ export class ReportScheduleRunner {
         'Only the owner of this schedule or an admin can send it to its recipients.',
       );
     }
+    await this.assertCallerCanView(schedule, callerId, ability);
     let overrideTo: string[] | undefined;
     if (!toRecipients) {
       const me = await this.tenantUserModel()
@@ -299,9 +301,11 @@ export class ReportScheduleRunner {
     if (!schedule) throw scheduleError('SCHEDULE_NOT_FOUND', undefined, 404);
     if (asOf !== undefined && !isIsoDate(asOf))
       throw scheduleError('AS_OF_INVALID');
-    const report = await this.savedReportModel()
-      .query()
-      .findById(schedule.savedReportId);
+    const report = await this.assertCallerCanView(
+      schedule,
+      Number(this.cls.get<number>('userId')),
+      ability,
+    );
     const kind = report ? reportKind(report.reportType) : undefined;
     if (!report || !kind) throw scheduleError('REPORT_TYPE_NOT_SCHEDULABLE');
     if (!ability?.can(kind.ability.action, kind.ability.subject)) {
@@ -328,6 +332,24 @@ export class ReportScheduleRunner {
       fileStem: stem,
     });
     return { ...rendered.attachments[0], period };
+  }
+
+  /**
+   * M7.4d: the caller of preview / send now must be able to see the saved report; another user's private
+   * report is a 404, exactly as in the saved reports API. A missing report is left to the existing checks.
+   */
+  private async assertCallerCanView(
+    schedule: ObReportSchedule,
+    callerId: number,
+    ability?: AbilityLike,
+  ) {
+    const report = await this.savedReportModel()
+      .query()
+      .findById(schedule.savedReportId);
+    if (report && !canViewSavedReport(report, callerId, ability)) {
+      throw scheduleError('SAVED_REPORT_NOT_FOUND', undefined, 404);
+    }
+    return report;
   }
 
   /** Inserts the claim row; null when this schedule already has a run with this key. */
@@ -418,7 +440,9 @@ export class ReportScheduleRunner {
   /**
    * Moves the schedule past the run. Missed dates are not replayed: after downtime one email goes out and
    * the next date is after today. "After n times" counts sent emails only. A schedule whose report is gone
-   * ends; one whose owner can no longer run it pauses until an authorised user edits and saves it (taking it over).
+   * ends; one whose owner can no longer run (or see) it pauses until an authorised user edits and saves it
+   * (taking it over). Conditional like skipPast(): a schedule paused, ended or edited while it was sending is
+   * not moved (or revived); only its last-run fields are recorded.
    */
   private async advance(
     schedule: ObReportSchedule,
@@ -440,20 +464,47 @@ export class ReportScheduleRunner {
       status = 'ended';
     } else if (
       r.error === RUN_ERRORS.OWNER_NOT_ACTIVE ||
-      r.error === RUN_ERRORS.OWNER_NOT_AUTHORISED
+      r.error === RUN_ERRORS.OWNER_NOT_AUTHORISED ||
+      r.error === RUN_ERRORS.REPORT_NOT_VISIBLE
     ) {
       status = 'paused';
     }
-    await this.model()
+    const lastRun = {
+      lastRunAt: mysqlNow(),
+      lastStatus: r.status,
+      lastError: r.error,
+    };
+    const moved = await this.model()
       .query()
-      .patchAndFetchById(schedule.id, {
+      .patch({
         nextRunDate: status === 'ended' ? null : next,
         remainingRuns: remaining,
         status,
-        lastRunAt: mysqlNow(),
-        lastStatus: r.status,
-        lastError: r.error,
-      } as any);
+        ...lastRun,
+      } as any)
+      .where('id', schedule.id)
+      .where('status', 'active')
+      .where('nextRunDate', runDate);
+    if (moved) return;
+    await this.model()
+      .query()
+      .patch(lastRun as any)
+      .where('id', schedule.id);
+    // A sent email still counts towards "end after n", unless an edit reset the counter meanwhile.
+    if (
+      r.status === 'sent' &&
+      remaining !== null &&
+      remaining !== schedule.remainingRuns
+    ) {
+      await this.model()
+        .query()
+        .patch({
+          remainingRuns: remaining,
+          ...(remaining === 0 ? { status: 'ended', nextRunDate: null } : {}),
+        } as any)
+        .where('id', schedule.id)
+        .where('remainingRuns', schedule.remainingRuns);
+    }
   }
 
   /**
@@ -554,6 +605,7 @@ export class ReportScheduleRunner {
       opts.runAsUserId,
       kind,
       !opts.overrideTo,
+      report,
     );
     if (denied) return skip(denied);
 
@@ -647,11 +699,15 @@ export class ReportScheduleRunner {
     return { ...result, status: 'sent', error: null };
   }
 
-  /** Null when the user is an active member who may run the report (and, for scheduled sends, schedule it). */
+  /**
+   * Null when the user is an active member who may see (M7.4d) and run the report (and, for scheduled sends,
+   * schedule it).
+   */
   private async runAsDenied(
     systemUserId: number,
     kind: ReportKind,
     needsScheduleAbility: boolean,
+    report: ObSavedReport,
   ): Promise<string | null> {
     const user = await this.tenantUserModel()
       .query()
@@ -669,6 +725,9 @@ export class ReportScheduleRunner {
       !ability.can(SCHEDULE_REPORTS, AbilitySubject.Report)
     ) {
       return RUN_ERRORS.OWNER_NOT_AUTHORISED;
+    }
+    if (!canViewSavedReport(report, systemUserId, ability)) {
+      return RUN_ERRORS.REPORT_NOT_VISIBLE;
     }
     return null;
   }

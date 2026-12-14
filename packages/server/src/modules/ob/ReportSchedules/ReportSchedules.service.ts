@@ -9,6 +9,7 @@ import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
 import { AuditLogService } from '@/modules/EE/AuditLogs/AuditLog.service';
 import { ObSavedReport } from '@/modules/ob/Reports/models/ObSavedReport.model';
 import { isAdmin } from '@/modules/ob/Reports/reportPermissions';
+import { canViewSavedReport } from '@/modules/ob/Reports/builder/builderPermissions';
 import { ObReportSchedule } from './models/ObReportSchedule.model';
 import { ObReportScheduleRun } from './models/ObReportScheduleRun.model';
 import {
@@ -93,7 +94,8 @@ export class ReportSchedulesService {
     private readonly cls: ClsService,
   ) {}
 
-  public async list(includeEnded = false) {
+  /** A private report of another user is never named to the caller (M7.4d). */
+  public async list(includeEnded = false, ability?: AbilityLike) {
     const query = this.model().query().orderBy('id');
     if (!includeEnded) query.whereNot('status', 'ended');
     const rows = await query;
@@ -104,15 +106,25 @@ export class ReportSchedulesService {
         rows.map((r) => r.savedReportId),
       );
     const byId = new Map(reports.map((r) => [r.id, r]));
-    return rows.map((r) => this.present(r, byId.get(r.savedReportId)));
+    return rows.map((r) =>
+      this.present(r, this.visible(byId.get(r.savedReportId), ability)),
+    );
   }
 
-  public async get(id: number) {
+  public async get(id: number, ability?: AbilityLike) {
     const row = await this.mustFind(id);
     const report = await this.savedReportModel()
       .query()
       .findById(row.savedReportId);
-    return this.present(row, report);
+    return this.present(row, this.visible(report, ability));
+  }
+
+  /** The report when the caller may see it; otherwise undefined (presented as a null name). */
+  private visible(report: ObSavedReport | undefined, ability?: AbilityLike) {
+    return report &&
+      canViewSavedReport(report, this.cls.get<number>('userId'), ability)
+      ? report
+      : undefined;
   }
 
   public async mustFind(id: number) {
@@ -286,7 +298,10 @@ export class ReportSchedulesService {
     return row;
   }
 
-  /** The caller must be able to run the report; its period must resolve on a run date. */
+  /**
+   * The caller must be able to see (M7.4d: another user's private report is treated as missing) and run the
+   * report; its period must resolve on a run date.
+   */
   private async validate(
     input: ScheduleInput,
     today: string,
@@ -295,7 +310,12 @@ export class ReportSchedulesService {
     const report = input.savedReportId
       ? await this.savedReportModel().query().findById(input.savedReportId)
       : undefined;
-    if (!report) throw scheduleError('SAVED_REPORT_REQUIRED');
+    if (
+      !report ||
+      !canViewSavedReport(report, this.cls.get<number>('userId'), ability)
+    ) {
+      throw scheduleError('SAVED_REPORT_REQUIRED');
+    }
     const kind = reportKind(report.reportType);
     if (!kind) {
       throw scheduleError('REPORT_TYPE_NOT_SCHEDULABLE', {
