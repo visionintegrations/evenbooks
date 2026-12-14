@@ -20,12 +20,21 @@ function setup() {
     get: jest.fn(async (id: number) => ({ id })),
     runs: jest.fn(async () => []),
     mustFind: jest.fn(async (id: number) => rows.find((r) => r.id === id)),
+    create: jest.fn(async () => ({ id: 9 })),
+    edit: jest.fn(async (id: number) => ({ id })),
+    delete: jest.fn(async () => ({ ok: true })),
+    pause: jest.fn(async (id: number) => ({ id })),
+    resume: jest.fn(async (id: number) => ({ id })),
+  };
+  const generator = {
+    use: jest.fn(async () => ({ txnId: 1 })),
+    runNext: jest.fn(async () => ({ txnId: 2 })),
   };
   const controller = new ObRecurringTransactionsController(
     templates as any,
-    {} as any,
+    generator as any,
   );
-  return { controller, templates };
+  return { controller, templates, generator };
 }
 
 describe('B4 recurring controller: read authorization', () => {
@@ -59,5 +68,97 @@ describe('B4 recurring controller: read authorization', () => {
     await expect(controller.get(1, {} as any)).rejects.toBeInstanceOf(
       ForbiddenException,
     );
+  });
+});
+
+describe('B4 recurring controller: write authorization matches the action', () => {
+  const forbidden = (p: Promise<unknown>) =>
+    expect(p).rejects.toBeInstanceOf(ForbiddenException);
+  const billDto = { txnType: 'bill' } as any;
+
+  it('edit needs Edit on the type, not Create', async () => {
+    const { controller, templates } = setup();
+    await forbidden(
+      controller.edit(1, billDto, { ability: ability('Create:Bill') } as any),
+    );
+    expect(templates.edit).not.toHaveBeenCalled();
+    await expect(
+      controller.edit(1, billDto, { ability: ability('Edit:Bill') } as any),
+    ).resolves.toEqual({ id: 1 });
+  });
+
+  it('edit that changes the type also needs Create on the new type', async () => {
+    const { controller, templates } = setup();
+    const dto = { txnType: 'invoice' } as any;
+    await forbidden(
+      controller.edit(1, dto, {
+        ability: ability('Edit:Bill', 'Edit:SaleInvoice'),
+      } as any),
+    );
+    expect(templates.edit).not.toHaveBeenCalled();
+    await expect(
+      controller.edit(1, dto, {
+        ability: ability('Edit:Bill', 'Create:SaleInvoice'),
+      } as any),
+    ).resolves.toEqual({ id: 1 });
+  });
+
+  it('pause needs Edit', async () => {
+    const { controller, templates } = setup();
+    await forbidden(
+      controller.pause(1, { ability: ability('Create:Bill') } as any),
+    );
+    expect(templates.pause).not.toHaveBeenCalled();
+    await expect(
+      controller.pause(1, { ability: ability('Edit:Bill') } as any),
+    ).resolves.toEqual({ id: 1 });
+  });
+
+  it('resume needs Edit, and Create because the resumer takes the template over', async () => {
+    const { controller, templates } = setup();
+    await forbidden(
+      controller.resume(1, { ability: ability('Create:Bill') } as any),
+    );
+    await forbidden(
+      controller.resume(1, { ability: ability('Edit:Bill') } as any),
+    );
+    expect(templates.resume).not.toHaveBeenCalled();
+    await expect(
+      controller.resume(1, {
+        ability: ability('Edit:Bill', 'Create:Bill'),
+      } as any),
+    ).resolves.toEqual({ id: 1 });
+  });
+
+  it('delete needs Delete', async () => {
+    const { controller, templates } = setup();
+    await forbidden(
+      controller.delete(1, {
+        ability: ability('Create:Bill', 'Edit:Bill'),
+      } as any),
+    );
+    expect(templates.delete).not.toHaveBeenCalled();
+    await expect(
+      controller.delete(1, { ability: ability('Delete:Bill') } as any),
+    ).resolves.toEqual({ ok: true });
+  });
+
+  it('create, use and run-now keep needing Create', async () => {
+    const { controller, templates, generator } = setup();
+    const editOnly = { ability: ability('Edit:Bill', 'Delete:Bill') } as any;
+    await forbidden(controller.create(billDto, editOnly) as Promise<unknown>);
+    await forbidden(controller.use(1, {} as any, editOnly));
+    await forbidden(controller.run(1, editOnly));
+    expect(templates.create).not.toHaveBeenCalled();
+    expect(generator.use).not.toHaveBeenCalled();
+    expect(generator.runNext).not.toHaveBeenCalled();
+    const creator = { ability: ability('Create:Bill') } as any;
+    await expect(controller.create(billDto, creator)).resolves.toEqual({
+      id: 9,
+    });
+    await expect(controller.use(1, {} as any, creator)).resolves.toEqual({
+      txnId: 1,
+    });
+    await expect(controller.run(1, creator)).resolves.toEqual({ txnId: 2 });
   });
 });

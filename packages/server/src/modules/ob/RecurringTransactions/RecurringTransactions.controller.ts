@@ -29,6 +29,7 @@ import { RecurringTxnType } from './RecurringTransactions.types';
 import { txnSpec } from './txn-types';
 
 type AbilityReq = { ability?: Ability };
+type Action = 'View' | 'Create' | 'Edit' | 'Delete';
 
 /**
  * Evenbooks B4: recurring transactions for every type (QBO "Recurring transactions").
@@ -45,11 +46,7 @@ export class ObRecurringTransactionsController {
   ) {}
 
   /** Throws 403 unless the caller has `action` on the transaction type's engine subject. */
-  private assertCan(
-    req: AbilityReq,
-    action: 'View' | 'Create',
-    txnType: string,
-  ) {
+  private assertCan(req: AbilityReq, action: Action, txnType: string) {
     txnSpec(txnType);
     const subject = TXN_ENGINE[txnType as RecurringTxnType].subject;
     if (!req.ability?.can(action, subject)) {
@@ -64,17 +61,11 @@ export class ObRecurringTransactionsController {
     this.assertCan(req, 'Create', txnType);
   }
 
-  private async assertCanFor(
-    req: AbilityReq,
-    id: number,
-    action: 'View' | 'Create',
-  ) {
+  /** Loads the template and checks `action` on its type; returns the template. */
+  private async assertCanFor(req: AbilityReq, id: number, action: Action) {
     const t = await this.templates.mustFind(id);
     this.assertCan(req, action, t.txnType);
-  }
-
-  private assertCanCreateFor(req: AbilityReq, id: number) {
-    return this.assertCanFor(req, id, 'Create');
+    return t;
   }
 
   /** Reading needs the View ability on the template's type: lists show only the types the caller can view. */
@@ -133,7 +124,7 @@ export class ObRecurringTransactionsController {
     operationId: 'obCreateRecurringTemplate',
     summary: 'Creates a recurring template.',
   })
-  create(@Body() dto: RecurringTemplateDto, @Req() req: AbilityReq) {
+  async create(@Body() dto: RecurringTemplateDto, @Req() req: AbilityReq) {
     this.assertCanCreate(req, dto.txnType);
     return this.templates.create(dto);
   }
@@ -148,8 +139,9 @@ export class ObRecurringTransactionsController {
     @Body() dto: RecurringTemplateDto,
     @Req() req: AbilityReq,
   ) {
-    await this.assertCanCreateFor(req, id);
-    this.assertCanCreate(req, dto.txnType);
+    // Editing needs Edit on the type; retargeting the template to another type also needs Create on it.
+    const t = await this.assertCanFor(req, id, 'Edit');
+    if (dto.txnType !== t.txnType) this.assertCanCreate(req, dto.txnType);
     return this.templates.edit(id, dto);
   }
 
@@ -159,7 +151,7 @@ export class ObRecurringTransactionsController {
     summary: 'Deletes a template (its transactions stay).',
   })
   async delete(@Param('id', ParseIntPipe) id: number, @Req() req: AbilityReq) {
-    await this.assertCanCreateFor(req, id);
+    await this.assertCanFor(req, id, 'Delete');
     return this.templates.delete(id);
   }
 
@@ -169,7 +161,7 @@ export class ObRecurringTransactionsController {
     summary: 'Pauses a template.',
   })
   async pause(@Param('id', ParseIntPipe) id: number, @Req() req: AbilityReq) {
-    await this.assertCanCreateFor(req, id);
+    await this.assertCanFor(req, id, 'Edit');
     return this.templates.pause(id);
   }
 
@@ -179,7 +171,10 @@ export class ObRecurringTransactionsController {
     summary: 'Resumes a paused template.',
   })
   async resume(@Param('id', ParseIntPipe) id: number, @Req() req: AbilityReq) {
-    await this.assertCanCreateFor(req, id);
+    // The resumer takes the template over (it generates under their permission from now on),
+    // so they need Create on the type as well as Edit.
+    const t = await this.assertCanFor(req, id, 'Edit');
+    this.assertCanCreate(req, t.txnType);
     return this.templates.resume(id);
   }
 
@@ -194,7 +189,7 @@ export class ObRecurringTransactionsController {
     @Body() dto: UseRecurringTemplateDto,
     @Req() req: AbilityReq,
   ) {
-    await this.assertCanCreateFor(req, id);
+    await this.assertCanFor(req, id, 'Create');
     return this.generator.use(id, dto?.date);
   }
 
@@ -205,7 +200,7 @@ export class ObRecurringTransactionsController {
       'Generates the next scheduled occurrence now and advances the schedule.',
   })
   async run(@Param('id', ParseIntPipe) id: number, @Req() req: AbilityReq) {
-    await this.assertCanCreateFor(req, id);
+    await this.assertCanFor(req, id, 'Create');
     return this.generator.runNext(id);
   }
 }
