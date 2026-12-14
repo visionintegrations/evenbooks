@@ -46106,6 +46106,596 @@
         ]
       }
     },
+    "/api/ob/report-schedules/settings": {
+      "get": {
+        "operationId": "ObReportSchedules_getSettings",
+        "summary": "Recipient settings: the domains outside the organization schedules may email, and the schedulable report types.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Report schedules"
+        ]
+      },
+      "put": {
+        "operationId": "ObReportSchedules_putSettings",
+        "summary": "Replace the allowed recipient domains (admin only, audit-logged).",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportScheduleSettingsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Report schedules"
+        ]
+      }
+    },
+    "/api/ob/report-schedules/run-due": {
+      "post": {
+        "operationId": "ObReportSchedules_runDue",
+        "summary": "Dev/test only (OB_REPORT_SCHEDULE_TEST_CLOCK): run the schedules due on a date. Admin only.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunDueDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Report schedules"
+        ]
+      }
+    },
+    "/api/ob/report-schedules": {
+      "get": {
+        "operationId": "ObReportSchedules_list",
+        "summary": "List report schedules.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "includeEnded",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Report schedules"
+        ]
+      },
+      "post": {
+        "operationId": "ObReportSchedules_create",
+        "summary": "Schedule a saved report by email. Recipients must be organization users or on an allowed domain.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateReportScheduleDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Report schedules"
+        ]
+      }
+    },
+    "/api/ob/report-schedules/{id}": {
+      "get": {
+        "operationId": "ObReportSchedules_get",
+        "summary": "Get one report schedule.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Report schedules"
+        ]
+      },
+      "put": {
+        "operationId": "ObReportSchedules_edit",
+        "summary": "Edit a report schedule (owner or admin; the editor becomes the owner).",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditReportScheduleDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Report schedules"
+        ]
+      },
+      "delete": {
+        "operationId": "ObReportSchedules_end",
+        "summary": "End a report schedule (its run history is kept).",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Report schedules"
+        ]
+      }
+    },
+    "/api/ob/report-schedules/{id}/pause": {
+      "post": {
+        "operationId": "ObReportSchedules_pause",
+        "summary": "Pause a report schedule.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Report schedules"
+        ]
+      }
+    },
+    "/api/ob/report-schedules/{id}/resume": {
+      "post": {
+        "operationId": "ObReportSchedules_resume",
+        "summary": "Resume a report schedule from today (missed dates are skipped).",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Report schedules"
+        ]
+      }
+    },
+    "/api/ob/report-schedules/{id}/send-now": {
+      "post": {
+        "operationId": "ObReportSchedules_sendNow",
+        "summary": "Send the report now: to you only, or with to_recipients=true to the schedule recipients (owner or admin).",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendNowDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Report schedules"
+        ]
+      }
+    },
+    "/api/ob/report-schedules/{id}/runs": {
+      "get": {
+        "operationId": "ObReportSchedules_runs",
+        "summary": "Send history (latest 100).",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Report schedules"
+        ]
+      }
+    },
+    "/api/ob/report-schedules/{id}/preview": {
+      "get": {
+        "operationId": "ObReportSchedules_preview",
+        "summary": "Download the attachment a run on as_of would send (for the caller, with the caller permissions).",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "format",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "xlsx",
+              "enum": [
+                "pdf",
+                "xlsx"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "asOf",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Report schedules"
+        ]
+      }
+    },
     "/api/ob/purchase-orders": {
       "get": {
         "operationId": "listObPurchaseOrders",
@@ -77251,6 +77841,223 @@
           "billableIncomeAccountId": {
             "type": "number",
             "nullable": true
+          }
+        }
+      },
+      "ReportScheduleSettingsDto": {
+        "type": "object",
+        "properties": {
+          "allowedDomains": {
+            "example": [
+              "firm.example"
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "allowedDomains"
+        ]
+      },
+      "RunDueDto": {
+        "type": "object",
+        "properties": {
+          "asOf": {
+            "type": "string",
+            "example": "2027-01-01"
+          }
+        }
+      },
+      "CreateReportScheduleDto": {
+        "type": "object",
+        "properties": {
+          "savedReportId": {
+            "type": "number",
+            "description": "The saved (custom) report to email."
+          },
+          "repeat": {
+            "type": "string",
+            "enum": [
+              "daily",
+              "weekly",
+              "semi_monthly",
+              "monthly"
+            ]
+          },
+          "everyN": {
+            "type": "number",
+            "default": 1,
+            "description": "Every n days/weeks/months."
+          },
+          "weekday": {
+            "type": "number",
+            "description": "Weekly: 0 = Sunday ... 6 = Saturday."
+          },
+          "dayOfMonth": {
+            "type": "number",
+            "description": "Monthly/semi-monthly day (31 = last day)."
+          },
+          "secondDay": {
+            "type": "number",
+            "description": "Semi-monthly second day."
+          },
+          "startDate": {
+            "type": "string",
+            "example": "2027-01-01",
+            "description": "First send date (default today)."
+          },
+          "endType": {
+            "type": "string",
+            "enum": [
+              "none",
+              "on_date",
+              "after_n"
+            ],
+            "default": "none"
+          },
+          "endDate": {
+            "type": "string"
+          },
+          "endAfter": {
+            "type": "number",
+            "description": "End after n sent emails."
+          },
+          "to": {
+            "description": "Organization users, or addresses on an allowed domain.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "cc": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "subject": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "attachPdf": {
+            "type": "boolean",
+            "default": true
+          },
+          "attachXlsx": {
+            "type": "boolean",
+            "default": false
+          },
+          "bodyTable": {
+            "type": "boolean",
+            "default": false,
+            "description": "Show the report in the email body."
+          }
+        },
+        "required": [
+          "savedReportId",
+          "repeat",
+          "to"
+        ]
+      },
+      "EditReportScheduleDto": {
+        "type": "object",
+        "properties": {
+          "savedReportId": {
+            "type": "number",
+            "description": "The saved (custom) report to email."
+          },
+          "repeat": {
+            "type": "string",
+            "enum": [
+              "daily",
+              "weekly",
+              "semi_monthly",
+              "monthly"
+            ]
+          },
+          "everyN": {
+            "type": "number",
+            "default": 1,
+            "description": "Every n days/weeks/months."
+          },
+          "weekday": {
+            "type": "number",
+            "description": "Weekly: 0 = Sunday ... 6 = Saturday."
+          },
+          "dayOfMonth": {
+            "type": "number",
+            "description": "Monthly/semi-monthly day (31 = last day)."
+          },
+          "secondDay": {
+            "type": "number",
+            "description": "Semi-monthly second day."
+          },
+          "startDate": {
+            "type": "string",
+            "example": "2027-01-01",
+            "description": "First send date (default today)."
+          },
+          "endType": {
+            "type": "string",
+            "enum": [
+              "none",
+              "on_date",
+              "after_n"
+            ],
+            "default": "none"
+          },
+          "endDate": {
+            "type": "string"
+          },
+          "endAfter": {
+            "type": "number",
+            "description": "End after n sent emails."
+          },
+          "to": {
+            "description": "Organization users, or addresses on an allowed domain.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "cc": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "subject": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "attachPdf": {
+            "type": "boolean",
+            "default": true
+          },
+          "attachXlsx": {
+            "type": "boolean",
+            "default": false
+          },
+          "bodyTable": {
+            "type": "boolean",
+            "default": false,
+            "description": "Show the report in the email body."
+          }
+        }
+      },
+      "SendNowDto": {
+        "type": "object",
+        "properties": {
+          "toRecipients": {
+            "type": "boolean",
+            "default": false,
+            "description": "Send to the schedule recipients (owner or admin); otherwise to you only."
           }
         }
       },

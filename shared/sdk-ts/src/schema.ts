@@ -10143,6 +10143,163 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/ob/report-schedules/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Recipient settings: the domains outside the organization schedules may email, and the schedulable report types. */
+        get: operations["ObReportSchedules_getSettings"];
+        /** Replace the allowed recipient domains (admin only, audit-logged). */
+        put: operations["ObReportSchedules_putSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/report-schedules/run-due": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Dev/test only (OB_REPORT_SCHEDULE_TEST_CLOCK): run the schedules due on a date. Admin only. */
+        post: operations["ObReportSchedules_runDue"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/report-schedules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List report schedules. */
+        get: operations["ObReportSchedules_list"];
+        put?: never;
+        /** Schedule a saved report by email. Recipients must be organization users or on an allowed domain. */
+        post: operations["ObReportSchedules_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/report-schedules/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get one report schedule. */
+        get: operations["ObReportSchedules_get"];
+        /** Edit a report schedule (owner or admin; the editor becomes the owner). */
+        put: operations["ObReportSchedules_edit"];
+        post?: never;
+        /** End a report schedule (its run history is kept). */
+        delete: operations["ObReportSchedules_end"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/report-schedules/{id}/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Pause a report schedule. */
+        post: operations["ObReportSchedules_pause"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/report-schedules/{id}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Resume a report schedule from today (missed dates are skipped). */
+        post: operations["ObReportSchedules_resume"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/report-schedules/{id}/send-now": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send the report now: to you only, or with to_recipients=true to the schedule recipients (owner or admin). */
+        post: operations["ObReportSchedules_sendNow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/report-schedules/{id}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Send history (latest 100). */
+        get: operations["ObReportSchedules_runs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/report-schedules/{id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download the attachment a run on as_of would send (for the caller, with the caller permissions). */
+        get: operations["ObReportSchedules_preview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/ob/purchase-orders": {
         parameters: {
             query?: never;
@@ -26990,6 +27147,113 @@ export interface components {
             /** @example 0.8 */
             billableRatePerMile?: Record<string, never> | null;
             billableIncomeAccountId?: number | null;
+        };
+        ReportScheduleSettingsDto: {
+            /**
+             * @example [
+             *       "firm.example"
+             *     ]
+             */
+            allowedDomains: string[];
+        };
+        RunDueDto: {
+            /** @example 2027-01-01 */
+            asOf?: string;
+        };
+        CreateReportScheduleDto: {
+            /** @description The saved (custom) report to email. */
+            savedReportId: number;
+            /** @enum {string} */
+            repeat: "daily" | "weekly" | "semi_monthly" | "monthly";
+            /**
+             * @description Every n days/weeks/months.
+             * @default 1
+             */
+            everyN: number;
+            /** @description Weekly: 0 = Sunday ... 6 = Saturday. */
+            weekday?: number;
+            /** @description Monthly/semi-monthly day (31 = last day). */
+            dayOfMonth?: number;
+            /** @description Semi-monthly second day. */
+            secondDay?: number;
+            /**
+             * @description First send date (default today).
+             * @example 2027-01-01
+             */
+            startDate?: string;
+            /**
+             * @default none
+             * @enum {string}
+             */
+            endType: "none" | "on_date" | "after_n";
+            endDate?: string;
+            /** @description End after n sent emails. */
+            endAfter?: number;
+            /** @description Organization users, or addresses on an allowed domain. */
+            to: string[];
+            cc?: string[];
+            subject?: string;
+            note?: string;
+            /** @default true */
+            attachPdf: boolean;
+            /** @default false */
+            attachXlsx: boolean;
+            /**
+             * @description Show the report in the email body.
+             * @default false
+             */
+            bodyTable: boolean;
+        };
+        EditReportScheduleDto: {
+            /** @description The saved (custom) report to email. */
+            savedReportId?: number;
+            /** @enum {string} */
+            repeat?: "daily" | "weekly" | "semi_monthly" | "monthly";
+            /**
+             * @description Every n days/weeks/months.
+             * @default 1
+             */
+            everyN: number;
+            /** @description Weekly: 0 = Sunday ... 6 = Saturday. */
+            weekday?: number;
+            /** @description Monthly/semi-monthly day (31 = last day). */
+            dayOfMonth?: number;
+            /** @description Semi-monthly second day. */
+            secondDay?: number;
+            /**
+             * @description First send date (default today).
+             * @example 2027-01-01
+             */
+            startDate?: string;
+            /**
+             * @default none
+             * @enum {string}
+             */
+            endType: "none" | "on_date" | "after_n";
+            endDate?: string;
+            /** @description End after n sent emails. */
+            endAfter?: number;
+            /** @description Organization users, or addresses on an allowed domain. */
+            to?: string[];
+            cc?: string[];
+            subject?: string;
+            note?: string;
+            /** @default true */
+            attachPdf: boolean;
+            /** @default false */
+            attachXlsx: boolean;
+            /**
+             * @description Show the report in the email body.
+             * @default false
+             */
+            bodyTable: boolean;
+        };
+        SendNowDto: {
+            /**
+             * @description Send to the schedule recipients (owner or admin); otherwise to you only.
+             * @default false
+             */
+            toRecipients: boolean;
         };
         PurchaseOrderLineDto: {
             /** @description Existing line id (edit) */
@@ -53922,6 +54186,333 @@ export interface operations {
                 "organization-id": string;
             };
             path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ObReportSchedules_getSettings: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ObReportSchedules_putSettings: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportScheduleSettingsDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ObReportSchedules_runDue: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunDueDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ObReportSchedules_list: {
+        parameters: {
+            query?: {
+                includeEnded?: string;
+            };
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ObReportSchedules_create: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateReportScheduleDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ObReportSchedules_get: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ObReportSchedules_edit: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EditReportScheduleDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ObReportSchedules_end: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ObReportSchedules_pause: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ObReportSchedules_resume: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ObReportSchedules_sendNow: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SendNowDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ObReportSchedules_runs: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ObReportSchedules_preview: {
+        parameters: {
+            query?: {
+                format?: "pdf" | "xlsx";
+                asOf?: string;
+            };
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
             cookie?: never;
         };
         requestBody?: never;
