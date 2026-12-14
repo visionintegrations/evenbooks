@@ -13,11 +13,15 @@ import sys
 import time
 import urllib.error
 import urllib.request
+import datetime
+import zoneinfo
 
 API = (sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8088") + "/api"
 OUT = sys.argv[2] if len(sys.argv) > 2 else os.path.join("test-results", "invariants")
 os.makedirs(OUT, exist_ok=True)
 results = []
+# The demo company's timezone. The server dates "today" (recurring schedules) in it, not in the host's timezone.
+ORG_TZ = "America/New_York"
 
 
 def call(method, path, body=None, auth=None):
@@ -48,7 +52,7 @@ call("POST", "/auth/signup", {"first_name": "Eval", "last_name": "User", "email"
 s = call("POST", "/auth/signin", {"email": email, "password": pw})
 auth = {"token": s["access_token"], "org": s["organization_id"]}
 job = call("POST", "/organization/build", {"name": "Demo Event Services", "location": "US", "base_currency": "USD",
-                                           "timezone": "America/New_York", "fiscal_year": "january", "language": "en"},
+                                           "timezone": ORG_TZ, "fiscal_year": "january", "language": "en"},
            auth)["data"]
 job_id = job.get("job_id") or job.get("jobId")
 for _ in range(450):  # org builds queue behind other runs on shared stacks
@@ -2169,6 +2173,9 @@ def b4_runs(tid):
 
 def b4r_checks():
     from concurrent.futures import ThreadPoolExecutor
+    # The scheduler's "today" is the company's, so B4 dates follow ORG_TZ: after 21:00 Pacific, New York (and the
+    # server) is already on tomorrow, and a host-local start date would sit in the past.
+    d = datetime.datetime.now(zoneinfo.ZoneInfo(ORG_TZ)).date().isoformat()
     monthly = {"scheduleType": "scheduled", "frequency": "month", "repeatInterval": 1}
     ap0 = float(call("GET", f"/reports/payable-aging-summary?asDate={a4_add_days(d, 400)}",
                      auth=auth)["data"]["total"]["total"]["amount"])
@@ -2354,7 +2361,28 @@ def b4r_checks():
     check("B4 scheduler vs run-now: every refused call says already generated (409)",
           all(" -> 409:" in e and "RECURRING_OCCURRENCE_ALREADY_GENERATED" in e for e in rerr), str(rerr)[:300])
 
-    # 10. Tenant isolation: a second organization sees none of these templates and cannot touch them by id.
+    # 10. A start date already in the past (yesterday, company time). Missed periods are not back-filled
+    #     (b4-recurring.md), but a due occurrence is never skipped: a daily template's first occurrence is today and
+    #     the scheduler generates it; a monthly one waits for next month's anchor day without posting anything.
+    yday = a4_add_days(d, -1)
+    daily_t = b4_create("B4 past-start daily bill", "bill", bill_payload, startDate=yday, scheduleType="scheduled",
+                        frequency="day", repeatInterval=1)
+    month_t = b4_create("B4 past-start monthly bill", "bill", bill_payload, startDate=yday, **monthly)
+    check("B4 past start: next date is the first occurrence on or after today",
+          a4_get(daily_t, "next_date") == d and a4_get(month_t, "next_date") > d,
+          f"daily={a4_get(daily_t, 'next_date')} monthly={a4_get(month_t, 'next_date')} today={d}")
+    pruns = []
+    for _ in range(45):
+        pruns = b4_runs(daily_t["id"])
+        if pruns:
+            break
+        time.sleep(2)
+    time.sleep(3)  # a second (wrong) occurrence would appear in the same pass
+    pruns = [r["occurrence_date"] for r in b4_runs(daily_t["id"])]
+    check("B4 past start: the scheduler generates today's occurrence once, no back-fill",
+          pruns == [d] and not b4_runs(month_t["id"]), f"daily={pruns} monthly={b4_runs(month_t['id'])}")
+
+    # 11. Tenant isolation: a second organization sees none of these templates and cannot touch them by id.
     email2 = f"eval-{secrets.token_hex(4)}@example.com"
     call("POST", "/auth/signup", {"first_name": "Eval", "last_name": "Other", "email": email2, "password": pw})
     s2 = call("POST", "/auth/signin", {"email": email2, "password": pw})
