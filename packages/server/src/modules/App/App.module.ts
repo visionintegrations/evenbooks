@@ -140,6 +140,8 @@ import { ObSalesTaxModule } from '../ob/SalesTax/SalesTax.module';
 import { ObRecurringTransactionsModule } from '../ob/RecurringTransactions/RecurringTransactions.module';
 import { ObTieOutModule } from '../ob/TieOut/TieOut.module';
 import { ObReportsModule } from '../ob/Reports/ObReports.module';
+import { ObPaymentsModule } from '../ob/Payments/Payments.module';
+import { ObPortalModule } from '../ob/Portal/Portal.module';
 
 @Module({
   imports: [
@@ -324,6 +326,8 @@ import { ObReportsModule } from '../ob/Reports/ObReports.module';
     ObSalesTaxModule,
     ObRecurringTransactionsModule,
     ObReportsModule,
+    ObPaymentsModule,
+    ObPortalModule,
   ],
   controllers: [AppController],
   providers: [

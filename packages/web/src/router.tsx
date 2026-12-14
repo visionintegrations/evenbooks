@@ -442,6 +442,15 @@ const publicEstimateRoute = createRoute({
     'PublicEstimatePage',
   ),
 });
+/** The test payment provider's checkout: public, no session and no shell (dev/demo installs only). */
+const testCheckoutRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/pay/test/$providerRef',
+  component: lazyRouteComponent(
+    () => import('@/features/test-checkout/TestCheckoutPage'),
+    'TestCheckoutPage',
+  ),
+});
 const journalNewRoute = createRoute({
   getParentRoute: () => formLayout,
   path: '/journal-entries/new',
@@ -461,6 +470,7 @@ const journalEditRoute = createRoute({
 const routeTree = rootRoute.addChildren([
   loginRoute,
   publicEstimateRoute,
+  testCheckoutRoute,
   appLayout.addChildren([
     indexRoute,
     dashboardRoute,

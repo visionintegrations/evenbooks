@@ -1,0 +1,248 @@
+import { HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { Knex } from 'knex';
+import * as moment from 'moment';
+import { ServiceError } from '@/modules/Items/ServiceError';
+import { TenancyContext } from '@/modules/Tenancy/TenancyContext.service';
+import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
+import { SaleInvoice } from '@/modules/SaleInvoices/models/SaleInvoice';
+import { PaymentLink } from '@/modules/PaymentLinks/models/PaymentLink';
+import { AuditLogService } from '@/modules/EE/AuditLogs/AuditLog.service';
+import { generatePublicToken } from '../Portal/PublicToken';
+import { ObInvoicePaymentOptions } from './models/ObInvoicePaymentOptions.model';
+import { ObPaymentIntent } from './models/ObPaymentIntent.model';
+import { PaymentsSettingsService } from './PaymentsSettings.service';
+import { PAYMENT_ERRORS } from './Payments.rules';
+import { milliToNumber, toMilli } from './Payments.money';
+import {
+  CreateInvoiceShareLinkDto,
+  InvoicePaymentOptionsDto,
+} from './dtos/Payments.dto';
+
+/** `payment_links.resource_type` of an Evenbooks invoice share link (never read by upstream routes). */
+export const OB_INVOICE_LINK_TYPE = 'ObInvoice';
+
+export interface EffectivePaymentOptions {
+  card: boolean;
+  bank: boolean;
+  allowPartial: boolean;
+  /** False when the defaults from settings are shown (no per-invoice row yet). */
+  custom: boolean;
+}
+
+const bool = (v: unknown) => v === true || v === 1 || v === '1';
+const nowSql = () => moment().format('YYYY-MM-DD HH:mm:ss');
+
+/** Base URL of the web app that serves public pages (M7b) and the test checkout page. */
+export const portalBaseUrl = (config: ConfigService) =>
+  (
+    process.env.OB_PORTAL_BASE_URL ||
+    config.get<string>('app.baseUrl') ||
+    ''
+  ).replace(/\/+$/, '');
+
+/** Evenbooks M7a: per-invoice payment options, invoice share links and the intents review queue. */
+@Injectable()
+export class InvoicePaymentsService {
+  constructor(
+    private readonly settings: PaymentsSettingsService,
+    private readonly tenancyContext: TenancyContext,
+    private readonly configService: ConfigService,
+    private readonly auditLog: AuditLogService,
+
+    @Inject(SaleInvoice.name)
+    private readonly invoiceModel: TenantModelProxy<typeof SaleInvoice>,
+
+    @Inject(ObInvoicePaymentOptions.name)
+    private readonly optionsModel: TenantModelProxy<
+      typeof ObInvoicePaymentOptions
+    >,
+
+    @Inject(ObPaymentIntent.name)
+    private readonly intentModel: TenantModelProxy<typeof ObPaymentIntent>,
+
+    @Inject(PaymentLink.name)
+    private readonly paymentLinkModel: typeof PaymentLink,
+  ) {}
+
+  async getInvoice(invoiceId: number, trx?: Knex.Transaction) {
+    const invoice = await this.invoiceModel().query(trx).findById(invoiceId);
+    if (!invoice) {
+      throw new ServiceError(
+        PAYMENT_ERRORS.INVOICE_NOT_FOUND,
+        'Invoice not found.',
+        null,
+        HttpStatus.NOT_FOUND,
+      );
+    }
+    return invoice;
+  }
+
+  async effectiveOptions(
+    invoiceId: number,
+    trx?: Knex.Transaction,
+  ): Promise<EffectivePaymentOptions> {
+    const row = await this.optionsModel().query(trx).findOne({ invoiceId });
+    if (row) {
+      return {
+        card: bool(row.card),
+        bank: bool(row.bank),
+        allowPartial: bool(row.allowPartial),
+        custom: true,
+      };
+    }
+    const s = await this.settings.read(trx);
+    return {
+      card: s.defaultCard,
+      bank: s.defaultBank,
+      allowPartial: s.allowPartial,
+      custom: false,
+    };
+  }
+
+  async getPaymentOptions(invoiceId: number) {
+    await this.getInvoice(invoiceId);
+    const provider = await this.settings.activeProvider();
+    return {
+      invoiceId,
+      providerEnabled: !!provider,
+      ...(await this.effectiveOptions(invoiceId)),
+    };
+  }
+
+  async updatePaymentOptions(invoiceId: number, dto: InvoicePaymentOptionsDto) {
+    await this.getInvoice(invoiceId);
+    const current = await this.effectiveOptions(invoiceId);
+    const next = {
+      card: dto.card ?? current.card,
+      bank: dto.bank ?? current.bank,
+      allowPartial: dto.allowPartial ?? current.allowPartial,
+    };
+    const existing = await this.optionsModel().query().findOne({ invoiceId });
+    if (existing) {
+      await this.optionsModel()
+        .query()
+        .findById(existing.id)
+        .patch({ ...next, updatedAt: nowSql() } as any);
+    } else {
+      await this.optionsModel()
+        .query()
+        .insert({ invoiceId, ...next, createdAt: nowSql() } as any);
+    }
+    return this.getPaymentOptions(invoiceId);
+  }
+
+  /** Creates (and rotates) the public share link of an invoice; 256-bit token, as B2. */
+  async createShareLink(invoiceId: number, dto: CreateInvoiceShareLinkDto) {
+    await this.getInvoice(invoiceId);
+    const tenant = await this.tenancyContext.getTenant();
+    const { linkDays } = await this.settings.read();
+    const expiryAt = dto.expiryDate
+      ? moment(dto.expiryDate).endOf('day').toDate()
+      : moment().add(linkDays, 'days').endOf('day').toDate();
+    const token = generatePublicToken();
+    // Rotate atomically: never zero links or two links for one invoice.
+    await this.paymentLinkModel.transaction(async (trx) => {
+      await this.revokeShareLink(invoiceId, trx);
+      await this.paymentLinkModel.query(trx).insert({
+        linkId: token,
+        publicity: 'public',
+        expiryAt,
+        resourceId: invoiceId,
+        resourceType: OB_INVOICE_LINK_TYPE,
+        tenantId: tenant.id,
+      });
+    });
+    return {
+      token,
+      url: `${portalBaseUrl(this.configService)}/invoice/${token}`,
+      expiresAt: moment(expiryAt).toISOString(),
+    };
+  }
+
+  async revokeShareLink(invoiceId: number, trx?: Knex.Transaction) {
+    const tenant = await this.tenancyContext.getTenant();
+    await this.paymentLinkModel
+      .query(trx)
+      .where({
+        resourceType: OB_INVOICE_LINK_TYPE,
+        resourceId: invoiceId,
+        tenantId: tenant.id,
+      })
+      .delete();
+    return { invoiceId, revoked: true };
+  }
+
+  async listIntents(filter: { invoiceId?: number; needsReview?: boolean }) {
+    const q = this.intentModel().query().orderBy('id', 'desc').limit(200);
+    if (filter.invoiceId) q.where('invoiceId', filter.invoiceId);
+    if (filter.needsReview !== undefined) {
+      q.where('needsReview', filter.needsReview);
+    }
+    const rows = await q;
+    return { data: rows.map(intentView) };
+  }
+
+  async resolveIntent(intentId: number, note: string) {
+    const intent = await this.intentModel().query().findById(intentId);
+    if (!intent) {
+      throw new ServiceError(
+        PAYMENT_ERRORS.INTENT_NOT_FOUND,
+        'Payment not found.',
+        null,
+        HttpStatus.NOT_FOUND,
+      );
+    }
+    const user = await this.tenancyContext.getSystemUser().catch(() => null);
+    await this.intentModel()
+      .query()
+      .findById(intentId)
+      .patch({
+        needsReview: false,
+        reviewNote: note,
+        reviewedBy: user?.id ?? null,
+        reviewedAt: nowSql(),
+      });
+    await this.auditLog.record({
+      action: 'online_payment_review_resolved',
+      subject: 'PaymentReceive',
+      subjectId: intent.paymentReceivedId ?? null,
+      metadata: {
+        intentId,
+        reviewReason: intent.reviewReason ?? null,
+        note,
+      },
+    });
+    return {
+      data: intentView(await this.intentModel().query().findById(intentId)),
+    };
+  }
+}
+
+export function intentView(i: ObPaymentIntent) {
+  const num = (v: unknown) =>
+    v === null || v === undefined ? null : milliToNumber(toMilli(v as any));
+  return {
+    id: i.id,
+    publicRef: i.publicRef,
+    invoiceId: i.invoiceId,
+    customerId: i.customerId,
+    provider: i.provider,
+    providerRef: i.providerRef ?? null,
+    method: i.method ?? null,
+    amount: num(i.amount),
+    currencyCode: i.currencyCode,
+    status: i.status,
+    receivedAmount: num(i.receivedAmount),
+    appliedAmount: num(i.appliedAmount),
+    feeAmount: num(i.feeAmount),
+    paymentReceivedId: i.paymentReceivedId ?? null,
+    needsReview: bool(i.needsReview) || i.needsReview === (true as any),
+    reviewReason: i.reviewReason ?? null,
+    reviewNote: i.reviewNote ?? null,
+    payerName: i.payerName ?? null,
+    payerEmail: i.payerEmail ?? null,
+    createdAt: i.createdAt ?? null,
+    completedAt: i.completedAt ?? null,
+  };
+}

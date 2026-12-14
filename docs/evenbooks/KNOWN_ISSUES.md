@@ -176,3 +176,27 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
 - Add an integration test for the creator gate (only a user who can create the transaction type can own the template).
 - `viewable()` needs a guard for an unknown `txnType`.
 - The recurring row in `UPSTREAM_DIFF.md` is out of date order; move it to its place.
+
+## M7a online payments
+
+- Public share tokens (B2 estimate links, M7 invoice links) are stored raw in `payment_links.link_id`. Hash them at
+  rest (SHA-256) in the M8 security review; "copy link again" would then have to rotate the token.
+- Online pay is base-currency only (`PORTAL_CURRENCY_UNSUPPORTED`); foreign-currency invoices need an exchange-rate
+  and FX gain/loss rule first (design Q2).
+- Refund events (`refund.succeeded`) are recorded and ignored until M7c; a deposited payment's refund needs the Q3
+  accounting decision.
+- Share links are not yet revoked automatically when an invoice is voided (the pay endpoint refuses voided
+  invoices, and a payment that still arrives becomes flagged customer credit). Add the subscriber with M7b.
+- M7a review follow-ups:
+  - `PublicInvoices` moves the link to `pending` after inserting the route row, but the update has no
+    `whereIn('status', ['created'])` guard, so it can overwrite a status that changed in between. Add the guard in M7b.
+  - If `createCheckout` fails and the follow-up patch that marks the intent failed also throws, the patch error is
+    what surfaces and the original checkout error is lost.
+  - `isEngineRefusal` only checks the top-level error; it does not follow `cause`, so a wrapped engine refusal is
+    treated as a transient failure.
+  - `flagPostingFailure` reports `flagged` even when the intent has already succeeded; it should report the real
+    state.
+  - Tests are missing for `flagPostingFailure` on an already-succeeded intent and on a duplicate, and for the
+    checkout-failure paths.
+  - Before the unique index on `payment_links.link_id` reaches production, check existing data for duplicate
+    `link_id` values so the migration does not fail.
