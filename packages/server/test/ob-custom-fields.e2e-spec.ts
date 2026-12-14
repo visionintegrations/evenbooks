@@ -1,6 +1,8 @@
 import request = require('supertest');
 import { faker } from '@faker-js/faker';
+import { Knex } from 'knex';
 import { app, AuthorizationHeader, orgainzationId } from './init-app-test';
+import { SystemKnexConnection } from '../src/modules/System/SystemDB/SystemDB.constants';
 
 // Evenbooks M7.4a: custom fields (definitions, values, deletion, voids, non-posting).
 
@@ -16,11 +18,11 @@ let customerId: number;
 let vendorId: number;
 let itemId: number;
 
-const createInvoice = async (delivered = true) => {
+const createInvoice = async (delivered = true, invoiceDate = '2026-03-01') => {
   const res = await authed(api().post('/sale-invoices')).send({
     customerId,
-    invoiceDate: '2026-03-01',
-    dueDate: '2026-03-31',
+    invoiceDate,
+    dueDate: invoiceDate,
     invoiceNo: `CF-${faker.string.uuid()}`,
     delivered,
     branchId: 1,
@@ -46,8 +48,13 @@ const createBill = async () => {
   return res.body.id as number;
 };
 
-const createField = (body: Record<string, unknown>) =>
-  authed(api().post('/ob/custom-fields')).send(body);
+// Every field this run creates, so afterAll can deactivate them and later runs stay under the limit.
+const createdFieldIds: number[] = [];
+const createField = async (body: Record<string, unknown>) => {
+  const res = await authed(api().post('/ob/custom-fields')).send(body);
+  if (res.status === 201) createdFieldIds.push(res.body.id);
+  return res;
+};
 
 const putValues = (type: string, id: number, values: unknown[]) =>
   authed(api().put(`/ob/custom-field-values/${type}/${id}`)).send({ values });
@@ -66,6 +73,36 @@ const trialBalance = async () => {
   );
   expect(res.status).toBe(200);
   return JSON.stringify(res.body.data);
+};
+
+/** Signs in a new user of this organization whose role has only `permissions`. */
+const signInRestrictedUser = async (
+  permissions: { subject: string; ability: string; value: boolean }[],
+) => {
+  const role = await authed(api().post('/roles')).send({
+    roleName: `CF limited ${faker.string.alphanumeric(8)}`,
+    roleDescription: 'Custom fields e2e: restricted role',
+    permissions,
+  });
+  expect(role.status).toBe(201);
+  const roleId = role.body.data?.id ?? role.body.id;
+  const email = faker.internet.email().toLowerCase();
+  const password = 'StrongPassword123!';
+  await authed(api().patch('/invite')).send({ email, roleId }).expect(200);
+  const invite = await app
+    .get<Knex>(SystemKnexConnection)('user_invites')
+    .where({ email })
+    .first();
+  await api()
+    .post(`/invite/accept/${invite.token}`)
+    .send({ firstName: 'Limited', lastName: 'User', password })
+    .expect(201);
+  const signin = await api().post('/auth/signin').send({ email, password });
+  expect([200, 201]).toContain(signin.status);
+  return (r: request.Test) =>
+    r
+      .set('Authorization', `Bearer ${signin.body.access_token}`)
+      .set('organization-id', orgainzationId);
 };
 
 describe('Evenbooks custom fields (e2e)', () => {
@@ -97,6 +134,12 @@ describe('Evenbooks custom fields (e2e)', () => {
       sellPrice: 100,
     });
     itemId = parseInt(item.body.id, 10);
+  });
+
+  afterAll(async () => {
+    for (const id of createdFieldIds) {
+      await authed(api().post(`/ob/custom-fields/${id}/deactivate`));
+    }
   });
 
   it('defines one field of each type', async () => {
@@ -296,5 +339,126 @@ describe('Evenbooks custom fields (e2e)', () => {
     ]);
     expect(write.status).toBe(400);
     expect(JSON.stringify(write.body)).toContain('DOCUMENT_VOIDED');
+  });
+
+  it('refuses a customer id written as a vendor', async () => {
+    const field = await createField({
+      name: `Vendor ref ${suffix()}`,
+      dataType: 'text',
+      targets: [{ entityType: 'Vendor' }],
+    });
+    expect(field.status).toBe(201);
+    const res = await putValues('Vendor', customerId, [
+      { fieldId: field.body.id, value: 'V-1' },
+    ]);
+    expect(res.status).toBe(404);
+    expect(JSON.stringify(res.body)).toContain('CUSTOM_FIELD_ENTITY_NOT_FOUND');
+    const ok = await putValues('Vendor', vendorId, [
+      { fieldId: field.body.id, value: 'V-1' },
+    ]);
+    expect(ok.status).toBe(200);
+  });
+
+  it('answers 403 when the role lacks the record ability or manage-custom-fields', async () => {
+    const invoiceId = await createInvoice();
+    const limited = await signInRestrictedUser([
+      { subject: 'SaleInvoice', ability: 'View', value: true },
+    ]);
+    // View on invoices reads the values but cannot write them.
+    const read = await limited(
+      api().get(`/ob/custom-field-values/SaleInvoice/${invoiceId}`),
+    );
+    expect(read.status).toBe(200);
+    const write = await limited(
+      api().put(`/ob/custom-field-values/SaleInvoice/${invoiceId}`),
+    ).send({ values: [{ fieldId: poField, value: 'PO-NOPE' }] });
+    expect(write.status).toBe(403);
+    // No ability on bills at all: not even a read.
+    const billRead = await limited(
+      api().get(`/ob/custom-field-values/Bill/${await createBill()}`),
+    );
+    expect(billRead.status).toBe(403);
+    // Defining fields needs manage-custom-fields.
+    const define = await limited(api().post('/ob/custom-fields')).send({
+      name: `Nope ${suffix()}`,
+      dataType: 'text',
+    });
+    expect(define.status).toBe(403);
+  });
+
+  it('refuses a value write on a document dated on or before the closing date unless overridden', async () => {
+    const invoiceId = await createInvoice(true, '2001-01-10');
+    const before = await authed(api().get('/closing-date'));
+    expect(before.status).toBe(200);
+    const prior = before.body.data ?? {};
+    const set = await authed(api().put('/closing-date')).send({
+      closingDate: '2001-01-31',
+      mode: 'warn',
+    });
+    expect(set.status).toBe(200);
+    try {
+      const refused = await putValues('SaleInvoice', invoiceId, [
+        { fieldId: poField, value: 'PO-CLOSED' },
+      ]);
+      expect(refused.status).toBe(400);
+      expect(JSON.stringify(refused.body)).toContain('CLOSING_DATE_WARNING');
+
+      const overridden = await authed(
+        api().put(`/ob/custom-field-values/SaleInvoice/${invoiceId}`),
+      )
+        .set('x-closing-date-acknowledge', 'true')
+        .send({ values: [{ fieldId: poField, value: 'PO-CLOSED' }] });
+      expect(overridden.status).toBe(200);
+      const fields = await getValues('SaleInvoice', invoiceId);
+      expect(fields.find((f) => f.field_id === poField).value).toBe(
+        'PO-CLOSED',
+      );
+    } finally {
+      if (prior.closingDate) {
+        await authed(api().put('/closing-date')).send({
+          closingDate: prior.closingDate,
+          mode: prior.mode,
+        });
+      } else {
+        await authed(api().delete('/closing-date'));
+      }
+    }
+  });
+
+  // Last: it fills the organization up to the limit, then deactivates what it made.
+  it('refuses a 31st active field on create and on reactivate', async () => {
+    const made: number[] = [];
+    let limited: request.Response | undefined;
+    for (let i = 0; i < 31 && !limited; i += 1) {
+      const res = await createField({
+        name: `Limit ${i} ${suffix()}`,
+        dataType: 'text',
+      });
+      if (res.status === 201) made.push(res.body.id);
+      else limited = res;
+    }
+    expect(limited?.status).toBe(400);
+    expect(JSON.stringify(limited?.body)).toContain('CUSTOM_FIELD_LIMIT');
+    expect(made.length).toBeGreaterThan(0);
+
+    // Free one slot, take it with a new field, then reactivating the first is refused.
+    const [first] = made;
+    await authed(api().post(`/ob/custom-fields/${first}/deactivate`)).expect(
+      201,
+    );
+    const filler = await createField({
+      name: `Limit filler ${suffix()}`,
+      dataType: 'text',
+    });
+    expect(filler.status).toBe(201);
+    const reactivate = await authed(
+      api().post(`/ob/custom-fields/${first}/reactivate`),
+    );
+    expect(reactivate.status).toBe(400);
+    expect(JSON.stringify(reactivate.body)).toContain('CUSTOM_FIELD_LIMIT');
+
+    for (const id of [...made, filler.body.id]) {
+      await authed(api().post(`/ob/custom-fields/${id}/deactivate`));
+    }
   });
 });
