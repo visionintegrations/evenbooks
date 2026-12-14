@@ -146,6 +146,7 @@ import { ObVendor1099Module } from '../ob/Vendor1099/Vendor1099.module';
 import { ObProjectsModule } from '../ob/Projects/Projects.module';
 import { ObTimeModule } from '../ob/Time/Time.module';
 import { ObCustomFieldsModule } from '../ob/CustomFields/CustomFields.module';
+import { ObBudgetsModule } from '../ob/Budgets/ObBudgets.module';
 
 @Module({
   imports: [
@@ -336,6 +337,7 @@ import { ObCustomFieldsModule } from '../ob/CustomFields/CustomFields.module';
     ObProjectsModule,
     ObTimeModule,
     ObCustomFieldsModule,
+    ObBudgetsModule,
   ],
   controllers: [AppController],
   providers: [
