@@ -17,6 +17,8 @@ import { PaymentsSettingsService } from './PaymentsSettings.service';
 import { InvoicePaymentsService } from './InvoicePayments.service';
 import { PaymentSettlementService } from './PaymentSettlement.service';
 import { TestCheckoutService } from './TestCheckout.service';
+import { PaymentRefundService } from './PaymentRefund.service';
+import { StripePaymentModule } from '@/modules/StripePayment/StripePayment.module';
 import {
   ObInvoicePaymentsController,
   ObPaymentsController,
@@ -42,6 +44,7 @@ const models = [
     PaymentsReceivedModule,
     ObBankDepositsModule,
     ObVoidModule,
+    StripePaymentModule,
     ...models,
   ],
   controllers: [
@@ -58,6 +61,7 @@ const models = [
     InvoicePaymentsService,
     PaymentSettlementService,
     TestCheckoutService,
+    PaymentRefundService,
   ],
   exports: [
     InjectSystemModel(ObPaymentRoute),

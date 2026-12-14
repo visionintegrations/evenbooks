@@ -71,6 +71,11 @@ const build = (opts: {
   route?: unknown;
   owner?: unknown;
   createPayment?: () => Promise<unknown>;
+  /** M7c: the verified event (null = verified but not acted on). */
+  event?: unknown;
+  intent?: Record<string, unknown>;
+  deposited?: boolean;
+  voidDocument?: () => Promise<unknown>;
 }) => {
   const eventCalls: Call[] = [];
   const intentCalls: Call[] = [];
@@ -79,9 +84,20 @@ const build = (opts: {
   const uow = {
     withTransaction: jest.fn(async (work: (t: unknown) => unknown) => {
       trxs.push(trxs.length + 1);
-      return work({ trx: trxs.length });
+      // A callable trx, as knex's: trx('obBankDepositLines') is the A5 deposit lookup.
+      const trx: any = jest.fn(() =>
+        chain(opts.deposited ? { id: 1 } : undefined, []),
+      );
+      trx.trx = trxs.length;
+      return work(trx);
     }),
   };
+  const voids = {
+    isVoided: jest.fn(() => Promise.resolve(false)),
+    voidDocument: jest.fn(opts.voidDocument ?? (() => Promise.resolve({}))),
+  };
+  const theIntent = { ...intent, ...(opts.intent ?? {}) };
+  const theEvent = 'event' in opts ? opts.event : event;
   const createPaymentReceived = {
     createPaymentReceived: jest.fn(
       opts.createPayment ?? (() => Promise.resolve({ id: 99 })),
@@ -89,7 +105,7 @@ const build = (opts: {
   };
   const s = new PaymentSettlementService(
     {
-      enabled: () => ({ id: 'test', verifyWebhook: () => event }),
+      enabled: () => ({ id: 'test', verifyWebhook: () => theEvent }),
     } as any,
     { depositAccountId: () => Promise.resolve(5) } as any,
     uow as any,
@@ -100,9 +116,9 @@ const build = (opts: {
     } as any,
     createPaymentReceived as any,
     { getClosingDate: () => Promise.resolve({ closingDate: null }) } as any,
-    { isVoided: () => Promise.resolve(false) } as any,
+    voids as any,
     { record: jest.fn(() => Promise.resolve()) } as any,
-    (() => ({ query: () => chain(intent, intentCalls) })) as any,
+    (() => ({ query: () => chain(theIntent, intentCalls) })) as any,
     (() => ({ query: () => chain(1, eventCalls) })) as any,
     (() => ({
       query: () => chain({ id: 3, dueAmount: 100, branchId: null }, []),
@@ -121,7 +137,15 @@ const build = (opts: {
       query: () => chain('owner' in opts ? opts.owner : { id: 11 }, []),
     } as any,
   );
-  return { s, cls, uow, eventCalls, intentCalls, createPaymentReceived };
+  return {
+    s,
+    cls,
+    uow,
+    voids,
+    eventCalls,
+    intentCalls,
+    createPaymentReceived,
+  };
 };
 
 const webhook = (s: PaymentSettlementService) =>
@@ -220,5 +244,124 @@ describe('PaymentSettlementService review fixes', () => {
     (s as any).settings.depositAccountId = () =>
       Promise.reject(new Error('connection lost'));
     await expect(webhook(s)).rejects.toThrow('connection lost');
+  });
+});
+
+describe('PaymentSettlementService M7c refunds', () => {
+  beforeEach(() => {
+    jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  const refundEvent = {
+    ...event,
+    eventId: 'evt_r1',
+    type: 'refund.succeeded',
+    method: null,
+    refundId: 're_1',
+  };
+  const refunding = {
+    status: 'refunding',
+    paymentReceivedId: 99,
+    receivedAmount: '100.000',
+  };
+  const lastPatch = (calls: Call[]) =>
+    calls.filter((c) => c.m === 'patch').pop()?.args[0] as any;
+
+  it('a verified event Evenbooks does not act on is acknowledged and touches nothing', async () => {
+    const { s, uow } = build({ event: null });
+    await expect(webhook(s)).resolves.toEqual({
+      received: true,
+      result: 'ignored',
+    });
+    expect(uow.withTransaction).not.toHaveBeenCalled();
+  });
+
+  it('a confirmed full refund voids the Payment Received in the same transaction', async () => {
+    const { s, voids, intentCalls, uow } = build({
+      event: refundEvent,
+      intent: refunding,
+    });
+    const out = await webhook(s);
+    expect(out).toEqual({
+      received: true,
+      result: 'posted',
+      paymentReceivedId: 99,
+    });
+    expect(voids.voidDocument).toHaveBeenCalledTimes(1);
+    const [descriptor, id, , trx] = voids.voidDocument.mock
+      .calls[0] as unknown as [any, number, string, any];
+    expect(descriptor.type).toBe('PaymentReceive');
+    expect(id).toBe(99);
+    expect(trx.trx).toBe(1);
+    expect(uow.withTransaction).toHaveBeenCalledTimes(1);
+    expect(lastPatch(intentCalls)).toMatchObject({
+      status: 'refunded',
+      providerRefundId: 're_1',
+    });
+  });
+
+  it('a deposited payment is flagged, never voided', async () => {
+    const { s, voids, intentCalls } = build({
+      event: refundEvent,
+      intent: refunding,
+      deposited: true,
+    });
+    const out = await webhook(s);
+    expect(out.result).toBe('flagged');
+    expect(voids.voidDocument).not.toHaveBeenCalled();
+    expect(lastPatch(intentCalls)).toMatchObject({
+      status: 'refunded',
+      needsReview: true,
+      reviewReason: 'refund_deposited',
+    });
+  });
+
+  it('a partial refund leaves the payment standing and flags it', async () => {
+    const { s, voids, intentCalls } = build({
+      event: { ...refundEvent, amountMinor: 4000 },
+      intent: refunding,
+    });
+    expect((await webhook(s)).result).toBe('flagged');
+    expect(voids.voidDocument).not.toHaveBeenCalled();
+    expect(lastPatch(intentCalls)).toMatchObject({
+      status: 'refunding',
+      needsReview: true,
+      reviewReason: 'refund_amount_mismatch',
+    });
+  });
+
+  it('a repeat refund event after the refund is done changes nothing', async () => {
+    const { s, voids, intentCalls } = build({
+      event: refundEvent,
+      intent: { ...refunding, status: 'refunded' },
+    });
+    expect((await webhook(s)).result).toBe('ignored');
+    expect(voids.voidDocument).not.toHaveBeenCalled();
+    expect(intentCalls.filter((c) => c.m === 'patch')).toHaveLength(0);
+  });
+
+  it('a refused void (closed period) rolls back, then flags the refunded intent in a second transaction', async () => {
+    const { s, uow, intentCalls, eventCalls } = build({
+      event: refundEvent,
+      intent: refunding,
+      voidDocument: () =>
+        Promise.reject(
+          new ServiceError('TRANSACTIONS_DATE_LOCKED', 'Transactions locked'),
+        ),
+    });
+    const out = await webhook(s);
+    expect(out.result).toBe('flagged');
+    expect(uow.withTransaction).toHaveBeenCalledTimes(2);
+    expect(lastPatch(intentCalls)).toMatchObject({
+      status: 'refunded',
+      needsReview: true,
+      reviewReason: 'refund_void_failed',
+    });
+    const flagged = eventCalls.filter((c) => c.m === 'insert').pop()
+      ?.args[0] as any;
+    expect(flagged).toMatchObject({ result: 'flagged' });
+    expect(flagged.error).toContain('TRANSACTIONS_DATE_LOCKED');
   });
 });

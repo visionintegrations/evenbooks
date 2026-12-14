@@ -7,6 +7,7 @@ export type PaymentIntentStatus =
   | 'failed'
   | 'expired'
   | 'canceled'
+  | 'refunding'
   | 'refunded';
 
 /** Evenbooks M7a: one online checkout attempt for an invoice. Never hard-deleted. */
@@ -25,6 +26,9 @@ export class ObPaymentIntent extends BaseModel {
   receivedAmount?: number | string | null;
   appliedAmount?: number | string | null;
   feeAmount?: number | string | null;
+  providerRefundId?: string | null;
+  refundRequestedAt?: Date | string | null;
+  refundedAt?: Date | string | null;
   paymentReceivedId?: number | null;
   needsReview!: boolean | number;
   reviewReason?: string | null;

@@ -138,4 +138,37 @@ export class TestCheckoutService {
       },
     };
   }
+
+  /**
+   * M7c: completes a test-provider refund the way a real provider does, with a signed
+   * `refund.succeeded` event through the normal webhook path. Returns the signed delivery so tests
+   * can replay it (a duplicate refund webhook must change nothing).
+   */
+  async deliverRefund(
+    intent: ObPaymentIntent,
+    refundId: string,
+    amountMinor: number,
+  ) {
+    const { body, signature } = this.registry.test.signEvent({
+      id: `evt_${randomBytes(12).toString('base64url')}`,
+      type: 'refund.succeeded',
+      providerRef: intent.providerRef!,
+      amountMinor,
+      currency: intent.currencyCode,
+      paidAt: new Date().toISOString(),
+      refundId,
+    });
+    const result = await this.settlement.handleWebhook(
+      TEST_PROVIDER_ID,
+      Buffer.from(body),
+      { [TEST_SIGNATURE_HEADER]: signature },
+    );
+    return {
+      result: result.result,
+      provider: TEST_PROVIDER_ID,
+      signatureHeader: TEST_SIGNATURE_HEADER,
+      signature,
+      body,
+    };
+  }
 }

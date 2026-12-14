@@ -1,0 +1,147 @@
+import { HttpStatus, Logger } from '@nestjs/common';
+import { ServiceError } from '@/modules/Items/ServiceError';
+import { PaymentRefundService } from './PaymentRefund.service';
+import { ProviderRefundError } from './providers/PaymentProvider';
+
+/** Evenbooks M7c: the refund request (claim, provider call, release on refusal). */
+
+type Call = { m: string; args: unknown[] };
+
+const chain = (result: unknown, calls: Call[]) => {
+  const b: any = {};
+  for (const m of ['findById', 'forUpdate', 'where', 'whereNull', 'patch'])
+    b[m] = jest.fn((...args: unknown[]) => {
+      calls.push({ m, args });
+      return b;
+    });
+  b.then = (ok: any, ko: any) => Promise.resolve(result).then(ok, ko);
+  return b;
+};
+
+const settled = {
+  id: 7,
+  publicRef: 'pub_1',
+  provider: 'stripe',
+  providerRef: 'cs_1',
+  currencyCode: 'USD',
+  status: 'succeeded',
+  paymentReceivedId: 99,
+  receivedAmount: '123.450',
+  amount: 123.45,
+};
+
+const build = (opts: {
+  intent?: Record<string, unknown> | null;
+  refund?: () => Promise<unknown>;
+  enabled?: boolean;
+}) => {
+  const calls: Call[] = [];
+  const intent =
+    opts.intent === null ? undefined : { ...settled, ...opts.intent };
+  const provider = {
+    id: 'stripe',
+    refund: jest.fn(
+      opts.refund ??
+        (() =>
+          Promise.resolve({ providerRefundId: 're_1', status: 'succeeded' })),
+    ),
+  };
+  const settlement = { settleEvent: jest.fn(() => Promise.resolve({})) };
+  const testCheckout = { deliverRefund: jest.fn() };
+  const s = new PaymentRefundService(
+    { enabled: () => (opts.enabled === false ? null : provider) } as any,
+    settlement as any,
+    testCheckout as any,
+    { withTransaction: (work: any) => work({}) } as any,
+    (() => ({ query: () => chain(intent, calls) })) as any,
+  );
+  return { s, calls, provider, settlement, testCheckout };
+};
+
+const patches = (calls: Call[]) =>
+  calls.filter((c) => c.m === 'patch').map((c) => c.args[0] as any);
+
+describe('PaymentRefundService (M7c)', () => {
+  beforeEach(() =>
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined),
+  );
+  afterEach(() => jest.restoreAllMocks());
+
+  it('claims the intent, refunds the full amount in minor units, and settles a confirmed refund now', async () => {
+    const { s, calls, provider, settlement } = build({});
+    const out = await s.refund(7);
+    expect(patches(calls)[0]).toMatchObject({ status: 'refunding' });
+    expect(provider.refund).toHaveBeenCalledWith({
+      providerRef: 'cs_1',
+      amountMinor: 12345,
+      currency: 'USD',
+      metadata: { ob_intent_ref: 'pub_1' },
+    });
+    expect(patches(calls)[1]).toEqual({ providerRefundId: 're_1' });
+    const [providerId, intentId, event] = settlement.settleEvent.mock
+      .calls[0] as unknown as [string, number, any];
+    expect([providerId, intentId]).toEqual(['stripe', 7]);
+    expect(event).toMatchObject({
+      eventId: 'refund:re_1',
+      type: 'refund.succeeded',
+      providerRef: 'cs_1',
+      amountMinor: 12345,
+      refundId: 're_1',
+    });
+    expect(out.refund).toEqual({
+      providerRefundId: 're_1',
+      status: 'succeeded',
+    });
+  });
+
+  it('a pending refund waits for the webhook (no settlement now)', async () => {
+    const { s, settlement } = build({
+      refund: () =>
+        Promise.resolve({ providerRefundId: 're_2', status: 'pending' }),
+    });
+    await s.refund(7);
+    expect(settlement.settleEvent).not.toHaveBeenCalled();
+  });
+
+  it('a provider refusal puts the intent back to succeeded and answers 502', async () => {
+    const { s, calls } = build({
+      refund: () => Promise.reject(new ProviderRefundError('declined')),
+    });
+    const err = await s.refund(7).catch((e) => e);
+    expect(err).toBeInstanceOf(ServiceError);
+    expect(err.errorType).toBe('PAYMENT_REFUND_FAILED');
+    expect(err.getStatus()).toBe(HttpStatus.BAD_GATEWAY);
+    expect(patches(calls).pop()).toEqual({
+      status: 'succeeded',
+      refundRequestedAt: null,
+    });
+  });
+
+  it('an unconfigured provider is refused and releases the claim', async () => {
+    const { s, calls } = build({ enabled: false });
+    const err = await s.refund(7).catch((e) => e);
+    expect(err.errorType).toBe('PAYMENT_PROVIDER_UNAVAILABLE');
+    expect(patches(calls).pop()).toMatchObject({ status: 'succeeded' });
+  });
+
+  it.each([
+    [{ status: 'refunding' }, 'PAYMENT_REFUND_IN_PROGRESS'],
+    [{ status: 'refunded' }, 'PAYMENT_ALREADY_REFUNDED'],
+    [{ status: 'pending', paymentReceivedId: null }, 'PAYMENT_NOT_REFUNDABLE'],
+  ])(
+    'refuses %o with %s (409) before calling the provider',
+    async (over, code) => {
+      const { s, provider } = build({ intent: over });
+      const err = await s.refund(7).catch((e) => e);
+      expect(err.errorType).toBe(code);
+      expect(err.getStatus()).toBe(HttpStatus.CONFLICT);
+      expect(provider.refund).not.toHaveBeenCalled();
+    },
+  );
+
+  it('an unknown intent is 404', async () => {
+    const { s } = build({ intent: null });
+    const err = await s.refund(7).catch((e) => e);
+    expect(err.getStatus()).toBe(HttpStatus.NOT_FOUND);
+  });
+});

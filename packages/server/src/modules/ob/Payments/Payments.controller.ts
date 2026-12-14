@@ -29,6 +29,7 @@ import { PaymentsSettingsService } from './PaymentsSettings.service';
 import { InvoicePaymentsService } from './InvoicePayments.service';
 import { PaymentSettlementService } from './PaymentSettlement.service';
 import { TestCheckoutService } from './TestCheckout.service';
+import { PaymentRefundService } from './PaymentRefund.service';
 import {
   CreateInvoiceShareLinkDto,
   InvoicePaymentOptionsDto,
@@ -46,6 +47,7 @@ export class ObPaymentsController {
   constructor(
     private readonly settings: PaymentsSettingsService,
     private readonly invoicePayments: InvoicePaymentsService,
+    private readonly refunds: PaymentRefundService,
   ) {}
 
   @Get('settings')
@@ -100,6 +102,19 @@ export class ObPaymentsController {
     @Body() dto: ResolveIntentDto,
   ) {
     return this.invoicePayments.resolveIntent(id, dto.note);
+  }
+
+  @Post('intents/:id/refund')
+  @HttpCode(200)
+  // A refund voids the Payment Received, so it needs the same right as a void.
+  @RequirePermission(PaymentReceiveAction.Delete, AbilitySubject.PaymentReceive)
+  @ApiOperation({
+    summary:
+      'Refund an online payment in full; the payment is voided once the provider confirms.',
+    operationId: 'obPaymentsRefundIntent',
+  })
+  refundIntent(@Param('id', ParseIntPipe) id: number) {
+    return this.refunds.refund(id);
   }
 }
 
