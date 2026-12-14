@@ -185,19 +185,12 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
   and FX gain/loss rule first (design Q2).
 - Refunds (M7c): a deposited payment's refund is flagged `refund_deposited` and left for the user (Q3 default);
   see the M7c section below.
-- Share links are not yet revoked automatically when an invoice is voided (the pay endpoint refuses voided
-  invoices, and a payment that still arrives becomes flagged customer credit). Add the subscriber with M7b.
-- M7a review follow-ups:
-  - `PublicInvoices` moves the link to `pending` after inserting the route row, but the update has no
-    `whereIn('status', ['created'])` guard, so it can overwrite a status that changed in between. Add the guard in M7b.
-  - If `createCheckout` fails and the follow-up patch that marks the intent failed also throws, the patch error is
-    what surfaces and the original checkout error is lost.
-  - `isEngineRefusal` only checks the top-level error; it does not follow `cause`, so a wrapped engine refusal is
-    treated as a transient failure.
-  - `flagPostingFailure` reports `flagged` even when the intent has already succeeded; it should report the real
-    state.
-  - Tests are missing for `flagPostingFailure` on an already-succeeded intent and on a duplicate, and for the
-    checkout-failure paths.
+- M7a review follow-ups fixed in M7b: share links are revoked when an invoice is voided or deleted
+  (and portal links when a customer is deactivated or deleted); the `pending` update has a
+  `whereIn('status', ['created'])` guard; a failed "mark intent failed" patch no longer hides the original
+  checkout error; `isEngineRefusal` follows `cause`; `flagPostingFailure` reports `ignored` (and records it on
+  the event) for an intent that already succeeded. Tests cover these paths.
+- Still open from the M7a review:
   - Before the unique index on `payment_links.link_id` reaches production, check existing data for duplicate
     `link_id` values so the migration does not fail.
 
@@ -268,3 +261,12 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
 - No web "Refund" action yet; the API is `POST /api/ob/payments/intents/:id/refund`. The Settings -> Payments page
   should show Stripe as "not configured" when its keys are missing (the settings API already lists it with
   `enabled: false`).
+
+## M7b customer portal
+
+- Portal view tracking (`ob_portal_views`, the invoice "Viewed" status and the activity panel) is not built.
+- Link revocation runs in the system database, outside the tenant transaction: if a void rolls back after the
+  subscriber ran, the share link stays revoked (the safe side; share again).
+- The portal shows at most 500 sent invoices and 100 sent estimates per customer.
+- `test/ob-portal.e2e-spec.ts` and the web Playwright specs `portal.spec.ts` / `portal-isolation.spec.ts` need a live
+  stack built from this branch; they were not run when M7b was written.
