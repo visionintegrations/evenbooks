@@ -61,6 +61,20 @@ function assertView(req: AbilityRequest, report: TieOutReport) {
   }
 }
 
+/**
+ * Deleting a saved run changes stored data, so report read alone is not enough. Use the same
+ * Create + Edit level as the M2 opening-balance flow it belongs to (manual journals).
+ */
+function assertCanDelete(req: AbilityRequest) {
+  for (const action of ['Create', 'Edit']) {
+    if (!req.ability?.can(action, AbilitySubject.ManualJournal)) {
+      throw new ForbiddenException(
+        `You do not have permission to delete tie-out runs (${action} ${AbilitySubject.ManualJournal})`,
+      );
+    }
+  }
+}
+
 const truthy = (v: unknown) =>
   v === true || v === 'true' || v === '1' || v === 1;
 
@@ -281,6 +295,7 @@ export class ObTieOutController {
     @Req() req: AbilityRequest,
   ) {
     assertView(req, await this.tieOut.reportOf(id));
+    assertCanDelete(req);
     return this.tieOut.deleteRun(id);
   }
 }

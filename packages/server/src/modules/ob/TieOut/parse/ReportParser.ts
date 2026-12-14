@@ -64,11 +64,26 @@ const TOTAL_LABELS: Record<TieOutReport, Record<string, string>> = {
     totalliabilities: 'liabilities',
     totalequity: 'equity',
     totalliabilitiesandequity: 'liabilities_equity',
+    totalliabilitiesequity: 'liabilities_equity',
+    totalliabilitiesandshareholdersequity: 'liabilities_equity',
+    totalliabilitiesandstockholdersequity: 'liabilities_equity',
     netincome: 'net_income',
   },
   'ar-aging': { total: 'total' },
   'ap-aging': { total: 'total' },
 };
+
+/**
+ * Looks a total label up, accepting QuickBooks' "Total for <X>" spelling of "Total <X>"
+ * (normalised: "totalfor..." -> "total...").
+ */
+export const totalKeyOf = (
+  labels: Record<string, string>,
+  normalised: string,
+): string | null =>
+  labels[normalised] ??
+  labels[normalised.replace(/^totalfor(?=.)/, 'total')] ??
+  null;
 
 /** Rows that are computed by the report, not accounts. */
 const COMPUTED_LABELS = new Set([
@@ -434,14 +449,14 @@ export function parseReport(
     let totalKey: string | null = null;
     if (total) {
       kind = 'total';
-      totalKey = totalLabels[normalised] ?? null;
+      totalKey = totalKeyOf(totalLabels, normalised);
       // "Total Equipment" closes the "Equipment" heading.
       const closes = normaliseHeader(label.replace(/^total\s*(for\s+)?/i, ''));
       const at = stack.map((s) => normaliseHeader(s.name)).lastIndexOf(closes);
       if (at >= 0) stack.length = at;
     } else if (COMPUTED_LABELS.has(normalised)) {
       kind = 'computed';
-      totalKey = totalLabels[normalised] ?? null;
+      totalKey = totalKeyOf(totalLabels, normalised);
     }
 
     const { name, number } = splitAccountNumber(label);

@@ -109,6 +109,29 @@ const err = (
   status?: HttpStatus,
 ) => new ServiceError(code, message, payload ?? null, status);
 
+/**
+ * A hand-mapping target: undefined clears the mapping, null maps to "no record", otherwise a positive
+ * integer id. Anything else ("abc", 1.5, -2) is a 400 instead of a NaN reaching the database.
+ */
+export const mappingTarget = (
+  value: unknown,
+  field: string,
+): number | null | undefined => {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  const n =
+    typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
+  if (typeof n !== 'number' || !Number.isInteger(n) || n <= 0) {
+    throw err(
+      'TIEOUT_MAPPING_TARGET_INVALID',
+      `${field} must be a positive whole number.`,
+      { field, value },
+      HttpStatus.BAD_REQUEST,
+    );
+  }
+  return n;
+};
+
 const userDate = (value: unknown, field: string): string | null => {
   if (value === undefined || value === null || value === '') return null;
   const d = parseConversionDate(String(value));
@@ -509,9 +532,12 @@ export class TieOutService {
       if (!byKey.has(l.qbo_key)) {
         throw err('TIEOUT_LINE_UNKNOWN', `No line ${l.qbo_key} in this run.`);
       }
-      const target = aging ? l.contact_id : l.account_id;
+      const target = mappingTarget(
+        aging ? l.contact_id : l.account_id,
+        aging ? 'contact_id' : 'account_id',
+      );
       if (target === undefined) delete manual[l.qbo_key];
-      else manual[l.qbo_key] = target === null ? null : Number(target);
+      else manual[l.qbo_key] = target;
     }
     // Validate the picked records exist.
     const ids = Object.values(manual).filter(

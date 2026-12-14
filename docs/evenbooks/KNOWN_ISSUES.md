@@ -123,10 +123,18 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
   before the chart of accounts screen shows `amount`.
 - **M3 tie-out follow-ups.** (1) No link from the end of the import flow to `/tie-out` yet, because the web app has
   no `/import` route; add it when the import screens land. (2) The XLSX parser reads nesting from leading spaces
-  only; QuickBooks cell indent styles are ignored (follow M1's `QboSheet`). (3) Drill-down links go to the account
-  register / contact pages until the C3 report-centre routes exist; repoint `features/tie-out/drillDown.ts` then.
+  only; QuickBooks cell indent styles are ignored (follow M1's `QboSheet`). (3) Trial balance and balance sheet drill-down
+  links go to the chart of accounts (there is no account register page yet), A/P aging lines have no link, and A/R
+  lines go to the customer page; repoint `features/tie-out/drillDown.ts` when the C3 report-centre routes exist.
   (4) A P&L tie-out for a period starting on or before the M2 conversion date cannot tie (no year-to-date income or
-  expense is posted); the screen and the result warn. See `docs/evenbooks/design/m3-tie-out.md`, "Decisions".
+  expense is posted); the screen and the result only warn, they do not block the run. See
+  `docs/evenbooks/design/m3-tie-out.md`, "Decisions". (5) Leaf-name matching can pair a QuickBooks line with an
+  Evenbooks account of the same leaf name under a different parent; match on the full path first and only fall back
+  to the leaf when it is unique. (6) External-id matching does not normalise whitespace (doubled or non-breaking
+  spaces in a QuickBooks name miss the M1 link). (7) The upload extension check is skipped when the file has no
+  name (JSON `content` without `file_name`). (8) No Playwright test covers `/tie-out` yet (unit and e2e API tests
+  only). (9) There is no UI to clear a saved hand mapping; the API clears one when the mapping is sent without an
+  id.
 - **Aging summaries ignore the as-of date for buckets (engine, open; found by M3).** A/R and A/P aging summaries
   bucket open items by days overdue as of today (`SaleInvoice.overdueDays`, `Bill.overdueDays` use `moment()`), and
   the A/P "current" query (`dueBillsFromDate`) calls `notOverdue` without the as-of date. For a past as-of date the

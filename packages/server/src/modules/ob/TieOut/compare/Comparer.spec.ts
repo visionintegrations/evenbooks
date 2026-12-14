@@ -294,6 +294,42 @@ describe('M3 comparer: balance sheet and P&L', () => {
     expect(r.warnings.join(' ')).toMatch(/does not balance/);
   });
 
+  it('reads "Total for <X>" as the same total as "Total <X>"', () => {
+    const text = fixture('balance_sheet.csv')
+      .toString()
+      .replace('TOTAL ASSETS,', 'Total for Assets,')
+      .replace('   Total Liabilities,', '   Total for Liabilities,');
+    const r = compareReport({
+      ...input('balance-sheet', 'balance_sheet.csv', bsEngine(0n, 918800n)),
+      parsed: parseReport('balance-sheet', Buffer.from(text)),
+    });
+    expect(r.totals.find((t) => t.key === 'assets')).toMatchObject({
+      status: 'match',
+      qbo: ['19000.00'],
+    });
+    expect(r.totals.find((t) => t.key === 'liabilities')).toMatchObject({
+      status: 'match',
+      qbo: ['1200.00'],
+    });
+    expect(r.ties).toBe(true);
+  });
+
+  it('does not tie when a grand total is missing from the file', () => {
+    const text = fixture('balance_sheet.csv')
+      .toString()
+      .replace(/^TOTAL ASSETS,.*\r?\n/m, '');
+    const r = compareReport({
+      ...input('balance-sheet', 'balance_sheet.csv', bsEngine(0n, 918800n)),
+      parsed: parseReport('balance-sheet', Buffer.from(text)),
+    });
+    expect(r.totals.find((t) => t.key === 'assets')).toMatchObject({
+      status: 'missing',
+      qbo: null,
+    });
+    expect(r.ties).toBe(false);
+    expect(r.warnings.join(' ')).toMatch(/no "Total assets" row/);
+  });
+
   it('compares P&L report totals', () => {
     const plAccounts: EngineAccount[] = [
       'Bread Sales',

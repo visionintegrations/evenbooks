@@ -44,6 +44,18 @@ export const TOTALS: Record<string, Array<[string, string]>> = {
   'ap-aging': [['total', 'Total']],
 };
 
+/**
+ * The bottom-line totals of each report. A file without one cannot prove the books tie, so a missing
+ * grand total is reported as 'missing' (even when Evenbooks shows zero) and the run does not tie.
+ */
+export const GRAND_TOTALS: Record<string, string[]> = {
+  'trial-balance': ['total'],
+  'profit-loss': ['net_income'],
+  'balance-sheet': ['assets', 'liabilities_equity'],
+  'ar-aging': ['total'],
+  'ap-aging': ['total'],
+};
+
 export interface CompareInput {
   parsed: ParsedReport;
   engine: EngineReport;
@@ -310,7 +322,10 @@ export function compareReport(input: CompareInput): TieOutResult {
         qbo: null,
         evenbooks: toStrings(eb),
         diff: null,
-        status: nonZero(eb) ? 'missing' : 'match',
+        status:
+          nonZero(eb) || GRAND_TOTALS[report].includes(tkey)
+            ? 'missing'
+            : 'match',
       });
       continue;
     }
@@ -382,8 +397,17 @@ export function compareReport(input: CompareInput): TieOutResult {
   const failingUnmatchedQbo = unmatchedQbo.filter((l) =>
     l.qbo.some((v) => !/^-?0\.00$/.test(v)),
   );
+  const missingGrand = totals.filter(
+    (t) => t.status === 'missing' && GRAND_TOTALS[report].includes(t.key),
+  );
+  for (const t of missingGrand) {
+    warnings.push(
+      `The uploaded file has no "${t.label}" row, so the report cannot be shown to tie.`,
+    );
+  }
   const ties =
     differences === 0 &&
+    missingGrand.length === 0 &&
     failingUnmatchedQbo.length === 0 &&
     unmatchedEvenbooks.length === 0 &&
     selfBalanced;

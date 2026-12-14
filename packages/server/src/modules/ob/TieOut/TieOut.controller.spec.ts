@@ -133,4 +133,23 @@ describe('M3 tie-out controller', () => {
       ),
     ).toBe('FORBIDDEN');
   });
+  it('needs more than report read to delete a saved run', async () => {
+    const { controller, service } = make();
+    const bsReader: any = { ability: ability(['read-balance-sheet:Report']) };
+    expect(await code(controller.deleteRun(1, bsReader))).toBe('FORBIDDEN');
+    const bsEditOnly: any = {
+      ability: ability(['read-balance-sheet:Report', 'Edit:ManualJournal']),
+    };
+    expect(await code(controller.deleteRun(1, bsEditOnly))).toBe('FORBIDDEN');
+    expect(service.deleteRun).not.toHaveBeenCalled();
+    const bsManager: any = {
+      ability: ability([
+        'read-balance-sheet:Report',
+        'Create:ManualJournal',
+        'Edit:ManualJournal',
+      ]),
+    };
+    await controller.deleteRun(1, bsManager);
+    expect(service.deleteRun).toHaveBeenCalledWith(1);
+  });
 });
