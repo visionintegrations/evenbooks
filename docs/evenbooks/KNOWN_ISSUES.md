@@ -26,7 +26,11 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
   pre-discount amount and computes total = subtotal - discount + tax. QuickBooks applies the discount before tax,
   and so does the web app's live totals preview (`packages/web/src/lib/money.ts`, `computeInvoiceTotals`). With a
   discount, the engine's posted tax and total come out higher than the preview. The engine must apply the
-  discount before tax. Fix this when Milestone 3 wires invoices to the API.
+  discount before tax. Fix this when Milestone 3 wires invoices to the API. The same holds for a **line** discount:
+  upstream `ItemEntry.taxAmount` taxes `quantity x rate`, not the amount after the line discount, so a discounted
+  taxed line overstates its tax. Since P4a, sales receipts and credit memos inherit this from invoices (checked in
+  P4b). The fix is an upstream `ItemEntry` getter shared by every sales and purchase form, and changes the GL of
+  existing discounted taxed lines when they are rewritten, so it needs its own change with a data note.
 - Cash basis ignores unapplied payments. The engine's cash-basis rows for a payment received debit the deposit
   account only for the part applied to invoices (`PaymentReceivedCashGL`), so the unapplied part (customer credit,
   A5) is not in the deposit account or Undeposited Funds on cash-basis reports until it is applied. A bank deposit's

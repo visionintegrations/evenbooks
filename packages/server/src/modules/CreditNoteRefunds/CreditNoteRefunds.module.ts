@@ -26,7 +26,8 @@ import { AccountsModule } from '../Accounts/Accounts.module';
     RefundCreditNoteGLEntries,
     RefundCreditNoteGLEntriesSubscriber,
   ],
-  exports: [RefundSyncCreditNoteBalanceService],
+  // Evenbooks P4b: refund receipts create the refund inside their own transaction.
+  exports: [RefundSyncCreditNoteBalanceService, CreateRefundCreditNoteService],
   controllers: [CreditNoteRefundsController],
 })
 export class CreditNoteRefundsModule {}

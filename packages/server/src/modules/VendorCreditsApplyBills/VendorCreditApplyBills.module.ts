@@ -36,6 +36,8 @@ import { VendorCreditsModule } from '../VendorCredit/VendorCredits.module';
     ApplyVendorCreditSyncBillsSubscriber,
     ApplyVendorCreditSyncInvoicedSubscriber,
   ],
+  // Evenbooks P4b: vendor credits applied with bill payments in one transaction.
+  exports: [ApplyVendorCreditToBillsService],
   controllers: [VendorCreditApplyBillsController],
 })
 export class VendorCreditApplyBillsModule {}

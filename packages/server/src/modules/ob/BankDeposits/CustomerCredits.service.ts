@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import * as moment from 'moment';
+import { Knex } from 'knex';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
 import { PaymentReceived } from '@/modules/PaymentReceived/models/PaymentReceived';
 import { UnitOfWork } from '@/modules/Tenancy/TenancyDB/UnitOfWork.service';
@@ -76,7 +77,11 @@ export class CustomerCreditsService {
    * Applies credit inside one transaction: the payment row is locked FOR UPDATE before its
    * lines are read, so concurrent applies serialise instead of overwriting each other.
    */
-  public async applyCredit(dto: ApplyCustomerCreditDto) {
+  public async applyCredit(
+    dto: ApplyCustomerCreditDto,
+    /** P4b: run inside the caller's transaction (receive payment with credits). */
+    outerTrx?: Knex.Transaction,
+  ) {
     return this.uow.withTransaction(async (trx) => {
       const payment = await this.paymentModel()
         .query(trx)
@@ -134,6 +139,6 @@ export class CustomerCreditsService {
         applied: entries,
         remaining: fromMilli(unappliedMilli(after)),
       };
-    });
+    }, outerTrx);
   }
 }

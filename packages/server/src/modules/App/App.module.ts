@@ -137,6 +137,8 @@ import { ObBankFeedModule } from '../ob/BankFeed/BankFeed.module';
 import { ObEstimatesModule } from '../ob/Estimates/Estimates.module';
 import { ObMigrationModule } from '../ob/Migration/Migration.module';
 import { ObSalesTaxModule } from '../ob/SalesTax/SalesTax.module';
+import { ObRefundReceiptsModule } from '../ob/RefundReceipts/RefundReceipts.module';
+import { ObCreditApplicationsModule } from '../ob/CreditApplications/CreditApplications.module';
 import { ObRecurringTransactionsModule } from '../ob/RecurringTransactions/RecurringTransactions.module';
 import { ObTieOutModule } from '../ob/TieOut/TieOut.module';
 import { ObReportsModule } from '../ob/Reports/ObReports.module';
@@ -356,6 +358,8 @@ import { ObTransfersModule } from '../ob/Transfers/Transfers.module';
     ObSalesMailModule,
     ObCreditCardCreditsModule,
     ObTransfersModule,
+    ObRefundReceiptsModule,
+    ObCreditApplicationsModule,
   ],
   controllers: [AppController],
   providers: [

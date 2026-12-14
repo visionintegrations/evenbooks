@@ -108,7 +108,8 @@ Each screen ships with Playwright e2e tests.
   received payments, Bill payments list with edit and void; PR #81, `design/m8-p6-find-fix.md`). Core: P1b sign-in links (forgot password, create account).
 - ◐ **P4 Credits and paid-at-sale forms** (credit memo, sales receipt, refund receipt, vendor credit):
   `design/p4-credits-paid-at-sale.md`. P4a engine fixes: sales tax on sales receipts and credit memos, remaining credit
-  on the posted total, tax return lock for both. Next: P4b refund receipts and atomic credit applications, then web.
+  on the posted total, tax return lock for both (PR #75). P4b: refund receipts + credits applied with payments
+  (engine: `ob/RefundReceipts`, `ob/CreditApplications`, refund account guard). Next: P4c and P4d web screens.
 - ☐ Design-partner parallel run, then make the repo public
 
 ## Needs a human (tracked, not blocking other work)

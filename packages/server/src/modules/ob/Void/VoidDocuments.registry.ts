@@ -79,6 +79,15 @@ const inBankDeposit = (sourceType: string, noun: string): VoidDependantRow => ({
   message: `The ${noun} is included in a bank deposit. Void the deposit or remove the ${noun} from it first.`,
 });
 
+/** P4b (D3): a credit note or refund owned by a live refund receipt is voided through it. */
+const inRefundReceipt = (foreignKey: string): VoidDependantRow => ({
+  table: 'obRefundReceipts',
+  foreignKey,
+  where: { voidedAt: null },
+  message:
+    'This is part of a refund receipt. Open the refund receipt and void it instead.',
+});
+
 const itemEntries = (referenceType: string): VoidLineTable => ({
   table: 'itemsEntries',
   foreignKey: 'referenceId',
@@ -180,6 +189,7 @@ export const VOID_DOCUMENTS: VoidDocumentDescriptor[] = [
     // Evenbooks P4a: tax columns (D1) zero with the rest.
     zeroColumns: ['amount', 'discount', 'adjustment', 'taxAmountWithheld'],
     lines: [itemEntries('CreditNote')],
+    dependantRows: [inRefundReceipt('creditNoteId')],
     dependants: (d) =>
       positive(d.refundedAmount) || positive(d.invoicesAmount)
         ? 'The credit note is refunded or applied to invoices. Remove those first.'
@@ -198,6 +208,7 @@ export const VOID_DOCUMENTS: VoidDocumentDescriptor[] = [
     amountColumn: 'amount',
     zeroColumns: ['amount'],
     lines: [],
+    dependantRows: [inRefundReceipt('refundCreditNoteId')],
     unapplyParent: {
       parentKey: 'creditNoteId',
       amountColumn: 'amount',

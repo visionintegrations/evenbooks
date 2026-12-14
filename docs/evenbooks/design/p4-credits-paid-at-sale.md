@@ -133,7 +133,8 @@ reports and B4 for free; a new posting type would duplicate all of them. The cos
 - Number: the credit note's number (credit-memo sequence); the refund's `reference_no` is the check no. if given.
 - **Refund from** must be a bank, cash or credit-card account (D6). Error `REFUND_ACCOUNT_INVALID`.
 - Statements (`ob/Statements`, Evenbooks-owned) and the All sales list show the pair as **one** "Refund receipt" line;
-  the credit-memo list and the "credits to apply" lists exclude credit notes owned by a live refund receipt.
+  the credit-memo list and the "credits to apply" lists exclude credit notes owned by a live refund receipt. _Moved to
+  P4c:_ P4b ships the engine only; the one-line rows in statements and All sales land with the P4c list work.
 
 ### D3. A refund receipt's halves cannot be changed on their own [P4b]
 
@@ -288,7 +289,7 @@ invoices`, `refunds`), `/vendor-credits` (+ `bills-to-apply`, `apply-to-bills`, 
 - **P4a** (tax columns): `20261227120000_ob_sales_tax_receipts_credit_notes.ts`. `sales_receipts`, `credit_notes`:
   `is_inclusive_tax BOOLEAN DEFAULT false`, `tax_amount_withheld DECIMAL(13,2) DEFAULT 0` (same precision as the
   2024 invoice/bill change, `20240801130829_...`). Existing rows: 0, so existing GL is unchanged. `down` drops them.
-- **P4b**: `20261228120000_ob_credits_paid_at_sale.ts`:
+- **P4b**: `20261228130000_ob_credits_paid_at_sale.ts`:
   - `ob_refund_receipts`: `id`, `credit_note_id` UNIQUE, `refund_credit_note_id` UNIQUE, `customer_id` (idx),
     `refund_account_id`, `amount DECIMAL(13,3)`, `date`, `created_by`, `voided_at`, `voided_by`, `void_reason`,
     timestamps. Never deleted.
@@ -434,7 +435,7 @@ against a live stack; full e2e suite with only known failures.
 
 Scope: `ob/RefundReceipts` (D2-D4), `ob/CreditApplications` (D5, both sides), `RefundAccountGuard` (D6) for all
 refunds, payment details (D7), sync subscribers `suppressErrors: false`, migration
-`20261228120000_ob_credits_paid_at_sale.ts`. No web.
+`20261228130000_ob_credits_paid_at_sale.ts`. No web.
 
 Tests:
 
@@ -476,7 +477,8 @@ atomically, cannot over-apply under concurrency or retry; refunds only touch ban
 ### PR3 = P4c: web, paid-at-sale screens
 
 Scope: shared `SalesFormPage`, sales receipt and refund receipt screens, `VoidTxnDialog` (the More menu's Void), list
-rows in All sales and the customer list, `new-menu.ts` / `use-open-txn.ts` cases, customer row "Create sales
+rows in All sales and the customer list, the refund receipt as one line in statements and All sales (D2, moved from
+P4b), `new-menu.ts` / `use-open-txn.ts` cases, customer row "Create sales
 receipt", data layer with idempotency keys.
 
 Tests: vitest `sales-form-logic.test.ts` (totals, tax, wire mapping per kind), `VoidTxnDialog.test.tsx`, transaction

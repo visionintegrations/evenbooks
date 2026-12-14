@@ -12,6 +12,44 @@ import {
 import { lineTrackingCategories } from '@/modules/ob/Dimensions/dimensions.utils';
 
 /**
+ * Evenbooks P4b: rounds every row to whole cents and puts the rounding remainder on the last
+ * non-zero row, so a partial refund (rows scaled by an unrounded ratio) balances exactly once the ledger
+ * stores each row. The first row (the refund itself) is already in cents and stays as is.
+ * @param {ILedgerEntry[]} entries - Cash basis rows, the refund row first.
+ * @returns {ILedgerEntry[]}
+ */
+const balanceInCents = (entries: ILedgerEntry[]): ILedgerEntry[] => {
+  const toCents = (value: unknown) => Math.round((Number(value) || 0) * 100);
+  const cents = entries.map((entry) => ({
+    debit: toCents(entry.debit),
+    credit: toCents(entry.credit),
+  }));
+  const remainder = cents.reduce((sum, row) => sum + row.credit - row.debit, 0);
+
+  if (remainder !== 0 && cents.length > 1) {
+    // The last row that carries an amount (a zero-amount line must not gain a stray cent).
+    let target = cents.length - 1;
+    for (let i = cents.length - 1; i >= 1; i -= 1) {
+      if (cents[i].debit !== 0 || cents[i].credit !== 0) {
+        target = i;
+        break;
+      }
+    }
+    const last = cents[target];
+    if (last.debit > 0 || last.credit === 0) {
+      last.debit += remainder;
+    } else {
+      last.credit -= remainder;
+    }
+  }
+  return entries.map((entry, index) => ({
+    ...entry,
+    debit: cents[index].debit / 100,
+    credit: cents[index].credit / 100,
+  }));
+};
+
+/**
  * Records the cash basis journal entries of the credit note refund.
  * The cash basis reverses the income previously recognized on payments
  * when the credit note is actually refunded in cash.
@@ -237,13 +275,13 @@ export class RefundCreditNoteCashGL {
       .filter((item) => roundedLineTax(item) !== 0)
       .map((item, index) => this.getCreditNoteTaxEntry(item, index));
 
-    return [
+    return balanceInCents([
       this.refundEntry,
       ...this.discountEntry,
       ...this.adjustmentEntry,
       ...itemsEntries,
       ...taxEntries,
-    ];
+    ]);
   }
 
   /**

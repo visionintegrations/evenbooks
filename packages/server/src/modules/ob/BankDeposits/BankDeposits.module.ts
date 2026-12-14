@@ -52,6 +52,10 @@ const models = [
     TransactionsLockingGuard,
     TransactionsLockingRepository,
   ],
-  exports: [UndepositedFundsService, DepositedTransactionGuardSubscriber],
+  exports: [
+    UndepositedFundsService,
+    DepositedTransactionGuardSubscriber,
+    CustomerCreditsService,
+  ],
 })
 export class ObBankDepositsModule {}
