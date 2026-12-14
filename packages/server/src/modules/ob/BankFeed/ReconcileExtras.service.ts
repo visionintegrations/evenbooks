@@ -16,6 +16,8 @@ import { draftTotalsAfter, hiddenVoidedRefs, refOf } from './reconcile.utils';
 import { ObBankFeedPosting } from './models/ObBankFeedPosting.model';
 import { ObBankDeposit } from '@/modules/ob/BankDeposits/models/ObBankDeposit.model';
 import { BANK_DEPOSIT_REFERENCE } from '@/modules/ob/BankDeposits/BankDeposits.utils';
+import { ObCreditCardCredit } from '@/modules/ob/CreditCardCredits/models/ObCreditCardCredit.model';
+import { CREDIT_CARD_CREDIT_REFERENCE } from '@/modules/ob/CreditCardCredits/CreditCardCredits.utils';
 import { fromMilli, toMilli } from './money';
 import { ReconcileAdjustmentDto } from './dtos/BankFeed.dto';
 
@@ -57,6 +59,10 @@ export class ReconcileExtrasService {
     private readonly postingModel: TenantModelProxy<typeof ObBankFeedPosting>,
     @Inject(ObBankDeposit.name)
     private readonly depositModel: TenantModelProxy<typeof ObBankDeposit>,
+    @Inject(ObCreditCardCredit.name)
+    private readonly cardCreditModel: TenantModelProxy<
+      typeof ObCreditCardCredit
+    >,
   ) {}
 
   /** `${referenceType}:${id}` of the voided Evenbooks documents among the given ledger rows. */
@@ -84,6 +90,16 @@ export class ReconcileExtrasService {
         .whereIn('id', depositIds)
         .whereNotNull('voidedAt');
       list.forEach((d) => voided.add(`${BANK_DEPOSIT_REFERENCE}:${d.id}`));
+    }
+    const cardCreditIds = idsOf(CREDIT_CARD_CREDIT_REFERENCE);
+    if (cardCreditIds.length) {
+      const list = await this.cardCreditModel()
+        .query()
+        .whereIn('id', cardCreditIds)
+        .whereNotNull('voidedAt');
+      list.forEach((c) =>
+        voided.add(`${CREDIT_CARD_CREDIT_REFERENCE}:${c.id}`),
+      );
     }
     return voided;
   }

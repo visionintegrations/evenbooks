@@ -11,6 +11,7 @@ import { BankFeedError, bankFeedError } from './BankFeed.errors';
 import { FEED_ACCOUNT_TYPES } from './BankFeedCommon.service';
 import { BankFeedRulesApplier } from './BankFeedRulesApplier.service';
 import { BankDepositMatchType } from './BankDepositMatchType.service';
+import { CreditCardCreditMatchType } from './CreditCardCreditMatchType.service';
 import { ObBankFeedImport } from './models/ObBankFeedImport.model';
 import { ObBankFeedLine } from './models/ObBankFeedLine.model';
 import { ObBankFeedPosting } from './models/ObBankFeedPosting.model';
@@ -29,6 +30,7 @@ export class BankFeedQueryService {
     private readonly rules: BankFeedRulesApplier,
     private readonly getMatched: GetMatchedTransactions,
     private readonly depositMatches: BankDepositMatchType,
+    private readonly cardCreditMatches: CreditCardCreditMatchType,
     @Inject(Account.name)
     private readonly accountModel: TenantModelProxy<typeof Account>,
     @Inject(UncategorizedBankTransaction.name)
@@ -304,11 +306,17 @@ export class BankFeedQueryService {
       [lineId],
       {} as any,
     );
+    // Evenbooks money-in documents (A5 deposits, M8 P2 card credits) on the line's account.
     const deposits =
       toMilli(line.amount) > 0
-        ? await this.depositMatches.getMatchedTransactions({
-            accountId: line.accountId,
-          })
+        ? [
+            ...(await this.depositMatches.getMatchedTransactions({
+              accountId: line.accountId,
+            })),
+            ...(await this.cardCreditMatches.getMatchedTransactions({
+              accountId: line.accountId,
+            })),
+          ]
         : [];
     const amount = Number(line.amount);
     const date = ymd(line.date);
