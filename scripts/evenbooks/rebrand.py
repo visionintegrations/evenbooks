@@ -52,6 +52,8 @@ sub_file("packages/webapp/src/constants/footerLinks.tsx", [
 
 # 3. Server-side defaults and outgoing mail.
 sub_file("packages/server/src/common/config/two-factor.ts", [("'Bigcapital'", "'Evenbooks'")])
+# The issuer is shown in people's authenticator apps (M8a).
+sub_file(".env.example", [("TWO_FACTOR_ISSUER=Bigcapital", "TWO_FACTOR_ISSUER=Evenbooks")])
 sub_file("packages/server/src/modules/Auth/two-factor/WebAuthn.service.ts", [("      'Bigcapital';", "      'Evenbooks';")])
 # e2e specs assert on translated UI text, so they must follow the rebrand of the language files.
 for spec in (ROOT / "e2e").glob("*.spec.ts"):

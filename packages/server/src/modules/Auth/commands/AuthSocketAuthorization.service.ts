@@ -1,6 +1,13 @@
-import { Inject, Injectable, UnauthorizedException } from '@nestjs/common';
+import {
+  Inject,
+  Injectable,
+  Optional,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { UserTenant } from '@/modules/System/models/UserTenant.model';
+import { SystemUser } from '@/modules/System/models/SystemUser';
+import { isTokenRevoked } from '@/modules/ob/Security/tokenRevocation';
 import type { JwtPayload } from '../Auth.interfaces';
 import { TwoFactorPolicyService } from '../two-factor/TwoFactorPolicy.service';
 import { MfaMethodRegistry } from '../two-factor/methods/MfaMethodRegistry.service';
@@ -13,6 +20,9 @@ export class AuthSocketAuthorizationService {
     private readonly userTenantModel: typeof UserTenant,
     private readonly policy: TwoFactorPolicyService,
     private readonly mfaMethods: MfaMethodRegistry,
+    @Optional()
+    @Inject(SystemUser.name)
+    private readonly systemUserModel?: typeof SystemUser,
   ) {}
 
   /** Verifies the dashboard session and resolves its selected workspace outside HTTP guards. */
@@ -24,7 +34,7 @@ export class AuthSocketAuthorizationService {
     ) {
       throw new UnauthorizedException();
     }
-    const { sub, exp } = await this.jwt.verifyAsync<JwtPayload>(token);
+    const { sub, exp, iat } = await this.jwt.verifyAsync<JwtPayload>(token);
     const userId = Number(sub);
     if (!Number.isSafeInteger(userId) || userId <= 0 || !Number.isFinite(exp)) {
       throw new UnauthorizedException();
@@ -43,6 +53,13 @@ export class AuthSocketAuthorizationService {
 
     if (!membership?.tenant?.isActive) {
       throw new UnauthorizedException();
+    }
+    // Evenbooks M8a: the same session revocation as the HTTP API.
+    if (this.systemUserModel) {
+      const user = await this.systemUserModel.query().findById(userId);
+      if (!user || isTokenRevoked(iat, user.tokensValidAfter)) {
+        throw new UnauthorizedException();
+      }
     }
     if (
       (await this.policy.isRequiredForTenant(membership.tenantId)) &&

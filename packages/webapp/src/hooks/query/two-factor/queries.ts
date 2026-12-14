@@ -24,6 +24,8 @@ import {
   UseMutationOptions,
   UseQueryOptions,
 } from '@tanstack/react-query';
+import { setCookie } from '../../../utils';
+import { useSetAuthToken } from '../../state';
 import { useApiFetcher } from '../../useRequest';
 import { organizationKeys } from '../organization/query-keys';
 import { twoFactorKeys } from './query-keys';
@@ -128,16 +130,27 @@ export function useRegenerateTwoFactorRecoveryCodes(
  * Turns two-factor off (password and a code).
  */
 export function useDisableTwoFactor(
-  props?: UseMutationOptions<void, Error, TwoFactorVerifyBody>,
+  props?: UseMutationOptions<
+    { accessToken?: string },
+    Error,
+    TwoFactorVerifyBody
+  >,
 ) {
   const fetcher = useApiFetcher();
   const queryClient = useQueryClient();
+  const setAuthToken = useSetAuthToken();
 
   return useMutation({
     ...props,
     mutationFn: (values: TwoFactorVerifyBody) =>
       disableTwoFactor(fetcher, values),
     onSuccess: (...args) => {
+      // The server ended the older sessions; keep this one with its new token.
+      const token = args[0]?.accessToken;
+      if (token) {
+        setCookie('token', token, 1);
+        setAuthToken(token);
+      }
       queryClient.invalidateQueries({ queryKey: twoFactorKeys.all() });
       props?.onSuccess?.(...args);
     },

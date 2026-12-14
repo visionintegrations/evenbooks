@@ -1,11 +1,16 @@
 import request = require('supertest');
 import { ExecutionContext, INestApplication } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
+import { Knex } from 'knex';
 import { AppModule } from '../src/modules/App/App.module';
 import { GoogleAuthGuard } from '../src/modules/Auth/guards/Google.guard';
 import { SystemUser } from '../src/modules/System/models/SystemUser';
+import { TenantModel } from '../src/modules/System/models/TenantModel';
+import { SystemKnexConnection } from '../src/modules/System/SystemDB/SystemDB.constants';
 import { TwoFactorService } from '../src/modules/Auth/two-factor/TwoFactor.service';
+import { TwoFactorPolicyService } from '../src/modules/Auth/two-factor/TwoFactorPolicy.service';
 import { generateTotpCode } from '../src/modules/Auth/two-factor/totp';
+import { ObAuthEvent } from '../src/modules/ob/Security/models/ObAuthEvent.model';
 
 /**
  * Evenbooks M8a: two-step sign-in on every sign-in path, session revocation,
@@ -27,22 +32,67 @@ const fakeGoogleGuard = {
 };
 
 const PASSWORD = 'M8a-test-password-1';
+// The shared e2e user (see init-app-test.ts): an administrator of a built company.
+const ADMIN_EMAIL = 'kk@kk.com';
+const ADMIN_PASSWORD = '1231231230';
+
+const http = () => request(app.getHttpServer());
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const uniqueEmail = (prefix: string) =>
+  `${prefix}-${Date.now()}-${Math.floor(Math.random() * 1e6)}@example.com`;
 
 const signup = async (prefix: string) => {
-  const email = `${prefix}-${Date.now()}-${Math.floor(Math.random() * 1e6)}@example.com`;
-  const res = await request(app.getHttpServer())
+  const email = uniqueEmail(prefix);
+  const res = await http()
     .post('/auth/signup')
     .send({ firstName: 'Test', lastName: 'User', email, password: PASSWORD })
     .expect(201);
-  return { email, userId: Number(res.body.user_id) };
+  expect(res.body.access_token).toBeUndefined();
+  return {
+    email,
+    userId: Number(res.body.user_id),
+    tenantId: Number(res.body.tenant_id),
+    organizationId: String(res.body.organization_id),
+  };
 };
+
+const signin = (email: string, password = PASSWORD) =>
+  http().post('/auth/signin').send({ email, password });
 
 const enableTotp = async (userId: number) => {
   const twoFactor = app.get(TwoFactorService);
   const { secret } = await twoFactor.startSetup(userId);
-  await twoFactor.confirmSetup(userId, generateTotpCode(secret));
-  return secret;
+  const recoveryCodes = await twoFactor.confirmSetup(
+    userId,
+    generateTotpCode(secret),
+  );
+  return { secret, recoveryCodes };
 };
+
+const setRequired = (
+  tenantId: number,
+  organizationId: string,
+  required: boolean,
+) =>
+  app
+    .get(TwoFactorPolicyService)
+    .setRequired(tenantId, organizationId, required);
+
+/** A session token for a user without two-step. */
+const tokenFor = async (email: string, password = PASSWORD) => {
+  const res = await signin(email, password).expect(201);
+  expect(res.body.access_token).toBeTruthy();
+  return {
+    token: String(res.body.access_token),
+    organizationId: String(res.body.organization_id),
+  };
+};
+
+const fragmentOf = (location: string) =>
+  new URLSearchParams(new URL(location).hash.replace(/^#/, ''));
+
+const eventsOf = (userId: number) =>
+  ObAuthEvent.query().where('userId', userId).orderBy('id');
 
 beforeAll(async () => {
   const moduleFixture: TestingModule = await Test.createTestingModule({
@@ -65,7 +115,7 @@ describe('Two-step sign-in on every sign-in path (e2e)', () => {
     const { userId } = await signup('m8a-google');
     await enableTotp(userId);
 
-    const res = await request(app.getHttpServer())
+    const res = await http()
       .get('/auth/google/callback')
       .set('x-test-user-id', String(userId))
       .expect(302);
@@ -73,5 +123,371 @@ describe('Two-step sign-in on every sign-in path (e2e)', () => {
     const location = String(res.headers.location);
     expect(location).not.toMatch(/[?&#]token=/);
     expect(location).toContain('challenge_token=');
+
+    const fragment = fragmentOf(location);
+    expect(fragment.get('purpose')).toBe('verify');
+    expect(fragment.get('methods')).toContain('totp');
+  });
+
+  it('Google sign-in without two-step puts the token in the fragment only', async () => {
+    const { userId } = await signup('m8a-google-plain');
+
+    const res = await http()
+      .get('/auth/google/callback')
+      .set('x-test-user-id', String(userId))
+      .expect(302);
+
+    const url = new URL(String(res.headers.location));
+    expect(url.search).not.toContain('token=');
+    const token = fragmentOf(url.toString()).get('token');
+    expect(token).toBeTruthy();
+
+    await http()
+      .get('/auth/two-factor')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+  });
+
+  it('password sign-in asks for the code, and a wrong code gets no token', async () => {
+    const { email, userId } = await signup('m8a-password');
+    const { secret } = await enableTotp(userId);
+
+    const res = await signin(email).expect(201);
+    expect(res.body.two_factor_required).toBe(true);
+    expect(res.body.access_token).toBeUndefined();
+
+    const current = generateTotpCode(secret);
+    const wrong = await http()
+      .post('/auth/signin/2fa')
+      .send({
+        challenge_token: res.body.challenge_token,
+        code: current === '000000' ? '111111' : '000000',
+      })
+      .expect(401);
+    expect(wrong.body.access_token).toBeUndefined();
+  });
+
+  it('a password reset does not skip the code at the next sign-in', async () => {
+    const { email, userId } = await signup('m8a-reset');
+    await enableTotp(userId);
+
+    await http().post('/auth/send_reset_password').send({ email }).expect(201);
+    const knex = app.get<Knex>(SystemKnexConnection);
+    const reset = await knex('password_resets').where({ email }).first();
+
+    await http()
+      .post(`/auth/reset_password/${reset.token}`)
+      .send({ password: 'M8a-new-password-2' })
+      .expect(201);
+
+    const res = await signin(email, 'M8a-new-password-2').expect(201);
+    expect(res.body.two_factor_required).toBe(true);
+    expect(res.body.access_token).toBeUndefined();
+  });
+});
+
+describe('Session revocation (e2e)', () => {
+  it('a token issued before a password reset is refused', async () => {
+    const { email } = await signup('m8a-revoke-reset');
+    const { token } = await tokenFor(email);
+    await sleep(1100);
+
+    await http().post('/auth/send_reset_password').send({ email }).expect(201);
+    const knex = app.get<Knex>(SystemKnexConnection);
+    const reset = await knex('password_resets').where({ email }).first();
+    await http()
+      .post(`/auth/reset_password/${reset.token}`)
+      .send({ password: 'M8a-new-password-3' })
+      .expect(201);
+
+    const res = await http()
+      .get('/auth/two-factor')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(401);
+    expect(res.body.errors[0].type).toBe('SESSION_REVOKED');
+
+    const fresh = await tokenFor(email, 'M8a-new-password-3');
+    await http()
+      .get('/auth/two-factor')
+      .set('Authorization', `Bearer ${fresh.token}`)
+      .expect(200);
+  });
+
+  it('turning two-step off ends other sessions and returns a fresh token', async () => {
+    const { email, userId } = await signup('m8a-revoke-disable');
+    const { token } = await tokenFor(email);
+    const { recoveryCodes } = await enableTotp(userId);
+    await sleep(1100);
+
+    const disabled = await http()
+      .post('/auth/two-factor/disable')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ password: PASSWORD, recovery_code: recoveryCodes[0] })
+      .expect(200);
+    expect(disabled.body.access_token).toBeTruthy();
+
+    const old = await http()
+      .get('/auth/two-factor')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(401);
+    expect(old.body.errors[0].type).toBe('SESSION_REVOKED');
+
+    await http()
+      .get('/auth/two-factor')
+      .set('Authorization', `Bearer ${disabled.body.access_token}`)
+      .expect(200);
+
+    const types = (await eventsOf(userId)).map((event) => event.event);
+    expect(types).toEqual(
+      expect.arrayContaining(['mfa_enabled', 'mfa_disabled']),
+    );
+  });
+
+  it('"sign out everywhere" ends the current session too', async () => {
+    const { email, userId } = await signup('m8a-revoke-all');
+    const { token } = await tokenFor(email);
+    await sleep(1100);
+
+    await http()
+      .post('/ob/auth/sessions/revoke')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+
+    const res = await http()
+      .get('/auth/two-factor')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(401);
+    expect(res.body.errors[0].type).toBe('SESSION_REVOKED');
+    expect((await eventsOf(userId)).map((e) => e.event)).toContain(
+      'sessions_revoked',
+    );
+  });
+});
+
+describe('Two-step in a company: required setting, admin reset, events (e2e)', () => {
+  let admin: { token: string; organizationId: string };
+  let adminTenant: TenantModel;
+  let adminUserId: number;
+
+  const asAdmin = (req: request.Test) =>
+    req
+      .set('Authorization', `Bearer ${admin.token}`)
+      .set('organization-id', admin.organizationId);
+
+  /** Invites a new member into the admin's company and accepts the invite. */
+  const inviteMember = async (prefix: string) => {
+    const email = uniqueEmail(prefix);
+    await asAdmin(http().patch('/invite'))
+      .send({ email, roleId: 1 })
+      .expect(200);
+    const knex = app.get<Knex>(SystemKnexConnection);
+    const invite = await knex('user_invites').where({ email }).first();
+    await http()
+      .post(`/invite/accept/${invite.token}`)
+      .send({ firstName: 'Member', lastName: 'User', password: PASSWORD })
+      .expect(201);
+    const user = await app
+      .get<typeof SystemUser>(SystemUser.name)
+      .query()
+      .findOne({ email });
+    return { email, userId: user.id };
+  };
+
+  beforeAll(async () => {
+    admin = await tokenFor(ADMIN_EMAIL, ADMIN_PASSWORD);
+    adminTenant = await TenantModel.query().findOne({
+      organizationId: admin.organizationId,
+    });
+    adminUserId = (
+      await app
+        .get<typeof SystemUser>(SystemUser.name)
+        .query()
+        .findOne({ email: ADMIN_EMAIL })
+    ).id;
+  });
+
+  afterAll(async () => {
+    if (adminTenant) {
+      await setRequired(adminTenant.id, admin.organizationId, false);
+    }
+  });
+
+  it('an invited member signs in to the second step when the company requires it', async () => {
+    const member = await inviteMember('m8a-invitee');
+    await setRequired(adminTenant.id, admin.organizationId, true);
+    try {
+      const res = await signin(member.email).expect(201);
+      expect(res.body.two_factor_setup_required).toBe(true);
+      expect(res.body.access_token).toBeUndefined();
+    } finally {
+      await setRequired(adminTenant.id, admin.organizationId, false);
+    }
+  });
+
+  it('Google sign-in asks for setup when the company requires two-step', async () => {
+    const member = await inviteMember('m8a-google-setup');
+    await setRequired(adminTenant.id, admin.organizationId, true);
+    try {
+      const res = await http()
+        .get('/auth/google/callback')
+        .set('x-test-user-id', String(member.userId))
+        .expect(302);
+
+      const location = String(res.headers.location);
+      expect(location).not.toMatch(/[?&#]token=/);
+      expect(fragmentOf(location).get('purpose')).toBe('setup');
+    } finally {
+      await setRequired(adminTenant.id, admin.organizationId, false);
+    }
+  });
+
+  it('turning two-step off is refused while the company requires it', async () => {
+    const member = await inviteMember('m8a-disable-required');
+    const { token } = await tokenFor(member.email);
+    const { recoveryCodes } = await enableTotp(member.userId);
+    await setRequired(adminTenant.id, admin.organizationId, true);
+    try {
+      const refused = await http()
+        .post('/auth/two-factor/disable')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ password: PASSWORD, recovery_code: recoveryCodes[0] })
+        .expect(400);
+      expect(refused.body.errors[0].type).toBe(
+        'TWO_FACTOR_REQUIRED_BY_ORGANIZATION',
+      );
+    } finally {
+      await setRequired(adminTenant.id, admin.organizationId, false);
+    }
+    await http()
+      .post('/auth/two-factor/disable')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ password: PASSWORD, recovery_code: recoveryCodes[1] })
+      .expect(200);
+  });
+
+  it('resets a member after the admin re-enters the password', async () => {
+    const member = await inviteMember('m8a-reset-member');
+    const { token: memberToken } = await tokenFor(member.email);
+    await enableTotp(member.userId);
+    await sleep(1100);
+
+    const wrong = await asAdmin(
+      http().post(`/ob/users/${member.userId}/two-factor/reset`),
+    )
+      .send({ password: 'not-the-password' })
+      .expect(401);
+    expect(wrong.body.errors[0].type).toBe('REAUTH_FAILED');
+
+    const res = await asAdmin(
+      http().post(`/ob/users/${member.userId}/two-factor/reset`),
+    )
+      .send({ password: ADMIN_PASSWORD })
+      .expect(200);
+    expect(res.body.reset).toBe(true);
+    expect(await app.get(TwoFactorService).isEnabled(member.userId)).toBe(
+      false,
+    );
+
+    const old = await http()
+      .get('/auth/two-factor')
+      .set('Authorization', `Bearer ${memberToken}`)
+      .expect(401);
+    expect(old.body.errors[0].type).toBe('SESSION_REVOKED');
+
+    const events = await eventsOf(member.userId);
+    const reset = events.find((e) => e.event === 'mfa_reset_by_admin');
+    expect(reset?.actorUserId).toBe(adminUserId);
+    expect(reset?.tenantId).toBe(adminTenant.id);
+
+    const list = await asAdmin(http().get('/ob/users/security')).expect(200);
+    const row = list.body.users.find((u) => u.user_id === member.userId);
+    expect(row.two_factor_enabled).toBe(false);
+
+    const feed = await asAdmin(
+      http().get(`/ob/security/events?user_id=${member.userId}`),
+    ).expect(200);
+    expect(feed.body.events.map((e) => e.event)).toContain(
+      'mfa_reset_by_admin',
+    );
+  });
+
+  it('refuses to reset the admin themselves', async () => {
+    const res = await asAdmin(
+      http().post(`/ob/users/${adminUserId}/two-factor/reset`),
+    )
+      .send({ password: ADMIN_PASSWORD })
+      .expect(400);
+    expect(res.body.errors[0].type).toBe('TWO_FACTOR_RESET_SELF');
+  });
+
+  it('refuses to reset a member who belongs to a company the admin does not run', async () => {
+    const member = await inviteMember('m8a-two-companies');
+    await enableTotp(member.userId);
+    const other = await signup('m8a-other-owner');
+    const knex = app.get<Knex>(SystemKnexConnection);
+    await knex('user_tenants').insert({
+      userId: member.userId,
+      tenantId: other.tenantId,
+      role: 'member',
+    });
+
+    const res = await asAdmin(
+      http().post(`/ob/users/${member.userId}/two-factor/reset`),
+    )
+      .send({ password: ADMIN_PASSWORD })
+      .expect(403);
+    expect(res.body.errors[0].type).toBe('TWO_FACTOR_RESET_OTHER_COMPANY');
+    expect(await app.get(TwoFactorService).isEnabled(member.userId)).toBe(true);
+  });
+
+  it('answers 404 for a user outside the company', async () => {
+    const outsider = await signup('m8a-outsider');
+    const res = await asAdmin(
+      http().post(`/ob/users/${outsider.userId}/two-factor/reset`),
+    )
+      .send({ password: ADMIN_PASSWORD })
+      .expect(404);
+    expect(res.body.errors[0].type).toBe('USER_NOT_FOUND');
+  });
+
+  it('records sign-in events without codes or secrets', async () => {
+    const { email, userId } = await signup('m8a-events');
+    const { secret } = await enableTotp(userId);
+
+    await signin(email, 'wrong-password-123').expect(401);
+    const challenge = await signin(email).expect(201);
+    const current = generateTotpCode(secret);
+    await http()
+      .post('/auth/signin/2fa')
+      .send({
+        challenge_token: challenge.body.challenge_token,
+        code: current === '000000' ? '111111' : '000000',
+      })
+      .expect(401);
+
+    const events = await eventsOf(userId);
+    const types = events.map((e) => e.event);
+    expect(types).toEqual(
+      expect.arrayContaining([
+        'mfa_enabled',
+        'signin_failed',
+        'mfa_challenge_failed',
+      ]),
+    );
+    const dump = JSON.stringify(events);
+    expect(dump).not.toContain(secret);
+    expect(dump).not.toContain(String(challenge.body.challenge_token));
+    expect(dump).not.toContain(PASSWORD);
+
+    // An unknown email is recorded by its hash only.
+    const unknown = uniqueEmail('m8a-unknown');
+    await signin(unknown).expect(401);
+    const anonymous = await ObAuthEvent.query()
+      .whereNull('userId')
+      .where('event', 'signin_failed')
+      .orderBy('id', 'desc')
+      .first();
+    expect(anonymous.detail).toContain('email_hash');
+    expect(anonymous.detail).not.toContain(unknown);
   });
 });

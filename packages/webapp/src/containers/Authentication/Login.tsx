@@ -41,6 +41,23 @@ export function Login() {
     history.replace('/auth/login');
   }, [history, location.search]);
 
+  // Evenbooks M8a: a Google sign-in that needs the second step continues here.
+  useEffect(() => {
+    const state = location.state as
+      | { googleChallenge?: AuthSigninResponse }
+      | undefined;
+    if (!state?.googleChallenge) return;
+
+    const outcome = normalizeSigninResponse(state.googleChallenge);
+    history.replace('/auth/login');
+    if (outcome.kind === 'mfa') {
+      dispatch({
+        type: 'challenge-received',
+        challenge: { ...outcome.challenge, rememberMe: false },
+      });
+    }
+  }, [history, location.state]);
+
   const handleSubmit = (
     values: LoginValues,
     { setSubmitting }: FormikHelpers<LoginValues>,

@@ -21,6 +21,19 @@ const RFC_VECTORS: Array<[number, string]> = [
 ];
 
 describe('TOTP (RFC 6238)', () => {
+  // Evenbooks M8a: the full 8-digit SHA-1 rows of RFC 6238 appendix B.
+  it.each([
+    [59, '94287082'],
+    [1111111109, '07081804'],
+    [1111111111, '14050471'],
+    [1234567890, '89005924'],
+    [2000000000, '69279037'],
+    [20000000000, '65353130'],
+  ])('matches the 8-digit RFC row at T=%d', (time, code) => {
+    const key = Buffer.from('12345678901234567890', 'ascii');
+    expect(hotp(key, Math.floor(time / 30), 8)).toBe(code);
+  });
+
   it.each(RFC_VECTORS)('matches the RFC test vector at T=%d', (time, code) => {
     expect(generateTotpCode(RFC_SECRET, time * 1000)).toBe(code);
   });

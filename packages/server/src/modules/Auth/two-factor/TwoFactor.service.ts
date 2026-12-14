@@ -6,6 +6,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { TransactionOrKnex } from 'objection';
 import { SystemUser } from '@/modules/System/models/SystemUser';
 import { ServiceError } from '@/modules/Items/ServiceError';
@@ -24,6 +25,11 @@ import {
   TWO_FACTOR_ERRORS,
   TWO_FACTOR_PENDING_SETUP_TTL_SECONDS,
 } from './TwoFactor.constants';
+import {
+  OB_AUTH_EVENTS,
+  OB_SECURITY_ERRORS,
+} from '@/modules/ob/Security/Security.constants';
+import { revokeUserTokens } from '@/modules/ob/Security/tokenRevocation';
 
 export interface TwoFactorSecondFactor {
   /** 6-digit code from the authenticator app. */
@@ -71,6 +77,9 @@ export class TwoFactorService {
 
     @Optional()
     private readonly policyService?: TwoFactorPolicyService,
+
+    @Optional()
+    private readonly eventEmitter?: EventEmitter2,
   ) {}
 
   /**
@@ -289,7 +298,12 @@ export class TwoFactorService {
         );
       }
     });
-    return this.replaceRecoveryCodes(userId);
+    const recoveryCodes = await this.replaceRecoveryCodes(userId);
+    await this.eventEmitter?.emitAsync(OB_AUTH_EVENTS.mfaEnabled, {
+      userId,
+      method: 'totp',
+    });
+    return recoveryCodes;
   }
 
   /**
@@ -360,7 +374,7 @@ export class TwoFactorService {
         );
         if (orgRequired) {
           throw new ServiceError(
-            TWO_FACTOR_ERRORS.WEBAUTHN_LAST_METHOD_REQUIRED,
+            OB_SECURITY_ERRORS.REQUIRED_BY_ORGANIZATION,
             'Your organization requires two-factor authentication. Add another method before disabling two-factor authentication.',
             null,
             HttpStatus.BAD_REQUEST,
@@ -375,6 +389,12 @@ export class TwoFactorService {
           .where('userId', userId)
           .delete();
       }
+      // Evenbooks M8a: end the sessions issued before the change.
+      await revokeUserTokens(this.systemUserModel, userId, trx);
+    });
+    await this.eventEmitter?.emitAsync(OB_AUTH_EVENTS.mfaDisabled, {
+      userId,
+      method: 'totp',
     });
   }
 

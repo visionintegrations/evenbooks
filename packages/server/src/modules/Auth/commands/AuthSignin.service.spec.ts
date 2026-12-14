@@ -124,6 +124,27 @@ describe('AuthSigninService', () => {
       expect(clsService.set).not.toHaveBeenCalled();
     });
 
+    it('rejects a token issued before tokens_valid_after (Evenbooks M8a)', async () => {
+      const { service, clsService } = createService({
+        ...user,
+        tokensValidAfter: new Date(10_000),
+      });
+      const payload = {
+        sub: String(userId),
+        iss: JWT_ISSUER,
+        aud: JWT_AUDIENCE,
+        exp: 99,
+      };
+
+      await expect(
+        service.verifyPayload({ ...payload, iat: 9 }),
+      ).rejects.toMatchObject({ response: { code: 'SESSION_REVOKED' } });
+      expect(clsService.set).not.toHaveBeenCalled();
+      await expect(
+        service.verifyPayload({ ...payload, iat: 10 }),
+      ).resolves.toBeTruthy();
+    });
+
     it('throws when the user does not exist', async () => {
       const { service } = createService(null);
       const payload = {

@@ -1,4 +1,6 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { OB_AUTH_EVENTS } from '@/modules/ob/Security/Security.constants';
 import { SystemUser } from '@/modules/System/models/SystemUser';
 import { TenantModel } from '@/modules/System/models/TenantModel';
 import { TwoFactorChallengeService } from './TwoFactorChallenge.service';
@@ -64,6 +66,9 @@ export class TwoFactorSigninService {
     private readonly challengeService: TwoFactorChallengeService,
     private readonly policyService: TwoFactorPolicyService,
     private readonly methodRegistry: MfaMethodRegistry,
+
+    @Optional()
+    private readonly eventEmitter?: EventEmitter2,
   ) {}
 
   /**
@@ -147,10 +152,19 @@ export class TwoFactorSigninService {
     );
 
     if (!valid) {
+      await this.recordFailedCode(challenge.userId, method);
       throw new TwoFactorCodeInvalidException();
     }
     await this.challengeService.markMethod(challenge, method);
-    return this.finish(challenge);
+    const result = await this.finish(challenge);
+
+    if (method === 'recovery_code') {
+      await this.eventEmitter?.emitAsync(OB_AUTH_EVENTS.recoveryCodeUsed, {
+        userId: challenge.userId,
+        method,
+      });
+    }
+    return result;
   }
 
   /**
@@ -312,6 +326,26 @@ export class TwoFactorSigninService {
       throw new TwoFactorChallengeInvalidException();
     }
     return challenge;
+  }
+
+  /**
+   * Evenbooks M8a: records the failed code, and the lockout when this failure
+   * reached the per-user limit.
+   */
+  private async recordFailedCode(
+    userId: number,
+    method: MfaMethodId,
+  ): Promise<void> {
+    if (!this.eventEmitter) return;
+    await this.eventEmitter.emitAsync(OB_AUTH_EVENTS.mfaChallengeFailed, {
+      userId,
+      method,
+    });
+    if (await this.challengeService.isUserLocked(userId)) {
+      await this.eventEmitter.emitAsync(OB_AUTH_EVENTS.mfaLockedOut, {
+        userId,
+      });
+    }
   }
 
   private async finish(

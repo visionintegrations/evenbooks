@@ -1719,6 +1719,8 @@ describe('WebAuthnService', () => {
               first: jest.fn().mockResolvedValue({ id: 7 }),
             }),
           }),
+          // Evenbooks M8a: tokens_valid_after is bumped on disable.
+          patch: () => ({ where: jest.fn().mockResolvedValue(1) }),
         }),
       };
 
@@ -1792,7 +1794,8 @@ describe('WebAuthnService', () => {
       await expect(
         tfService.disable(7, 'valid-pass', { code: '123456' }),
       ).rejects.toMatchObject({
-        errorType: TWO_FACTOR_ERRORS.WEBAUTHN_LAST_METHOD_REQUIRED,
+        // Evenbooks M8a: its own code for the organization rule.
+        errorType: 'TWO_FACTOR_REQUIRED_BY_ORGANIZATION',
       });
       expect(policyService.isRequiredForUser).toHaveBeenCalledWith(7, 3);
       expect(totpDelete).not.toHaveBeenCalled();
