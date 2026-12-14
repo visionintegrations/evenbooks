@@ -52,6 +52,12 @@ const signInRestrictedUser = async (
 
 describe('M7.4c budgets (e2e)', () => {
   beforeAll(async () => {
+    // The e2e shards share one organization, and the upstream budgets spec
+    // ends by switching the budgeting feature off. Turn it back on here.
+    await authed(api().put('/settings'))
+      .send({ options: [{ group: 'features', key: 'budgeting', value: 1 }] })
+      .expect(200);
+
     const account = await authed(api().post('/accounts')).send({
       name: `M7.4c expense ${Date.now()}-${faker.string.alphanumeric({ length: 4 })}`,
       accountType: 'expense',
@@ -271,10 +277,20 @@ describe('M7.4c budgets (e2e)', () => {
     });
     expect(createPrefilled.status).toBe(403);
 
+    const copyName = `M7.4c nope ${faker.string.alphanumeric({ length: 6 })}`;
     const copy = await limited(
       api().post(`/ob/budgets/${customerBudgetId}/copy`),
-    ).send({ name: `M7.4c nope ${faker.string.alphanumeric({ length: 6 })}` });
+    ).send({ name: copyName });
     expect(copy.status).toBe(403);
+    // The rejected copy left no budget (with or without settings) behind.
+    const afterCopy = await authed(api().get('/ob/budgets'));
+    expect(afterCopy.status).toBe(200);
+    expect(afterCopy.body.budgets.some((b: any) => b.name === copyName)).toBe(
+      false,
+    );
+    const upstreamList = await authed(api().get('/budgets'));
+    expect(upstreamList.status).toBe(200);
+    expect(JSON.stringify(upstreamList.body)).not.toContain(copyName);
 
     const grid = await limited(
       api().get(
