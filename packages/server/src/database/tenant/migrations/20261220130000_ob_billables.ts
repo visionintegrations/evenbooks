@@ -54,8 +54,13 @@ export async function up(knex: Knex): Promise<void> {
     table.integer('invoice_markup_line_index').unsigned().nullable();
     table.dateTime('billed_at').nullable();
     table.timestamps();
-    table.unique(['source_type', 'source_id', 'source_line_index']);
-    table.index(['customer_id', 'status']);
+    table.unique(['source_type', 'source_id', 'source_line_index'], {
+      indexName: 'ob_billable_charges_source_unique',
+    });
+    table.index(
+      ['customer_id', 'status'],
+      'ob_billable_charges_customer_status',
+    );
   });
 }
 
