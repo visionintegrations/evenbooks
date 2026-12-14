@@ -1,16 +1,54 @@
 import request = require('supertest');
-import { app } from './init-app-test';
-import { asTenant, signUpFreshTenant, TenantAuth } from './_utils/tenant';
+import { getQueueToken } from '@nestjs/bullmq';
+import { Queue } from 'bullmq';
+import {
+  ComputeItemCostQueue,
+  WriteInventoryTransactionsGLEntriesQueue,
+} from '@/modules/InventoryCost/types/InventoryCost.types';
+import { app, AuthorizationHeader, orgainzationId } from './init-app-test';
 
 // Evenbooks M3: tie-out report against QuickBooks Online report exports.
 // The test builds a trial-balance export from the engine's own report, so it ties on any company.
-// It runs in its own fresh company: the shared e2e company receives delayed background work queued by
-// earlier specs (inventory cost jobs run 10 s after an inventory change), which can move a balance
-// between reading the report and running the tie-out.
+//
+// Specs run one at a time, but earlier specs leave delayed background work behind: an inventory change
+// queues a cost recompute that runs 10 s later and rewrites Inventory Asset / COGS rows. If one lands
+// between reading the report and running the tie-out, the two see different books. So every test first
+// waits until the inventory ledger queues are empty. (A fresh company per spec would be cleaner, but
+// building an organization inside Jest fails: tenant migrations load only .js files. See KNOWN_ISSUES.)
 
 const api = () => request(app.getHttpServer());
-let tenant: TenantAuth;
-const authed = (r: request.Test) => asTenant(tenant, r);
+const authed = (r: request.Test) =>
+  r
+    .set('Authorization', AuthorizationHeader)
+    .set('organization-id', orgainzationId);
+
+const LEDGER_QUEUES = [
+  ComputeItemCostQueue,
+  WriteInventoryTransactionsGLEntriesQueue,
+];
+
+/** Waits until no queued, delayed or running job can still write ledger rows. */
+const waitForLedgerQueues = async () => {
+  const queues = LEDGER_QUEUES.map((name) =>
+    app.get<Queue>(getQueueToken(name), { strict: false }),
+  );
+  let last = '';
+  for (let i = 0; i < 120; i++) {
+    const counts = await Promise.all(
+      queues.map((q) =>
+        q.getJobCounts('active', 'delayed', 'waiting', 'prioritized', 'paused'),
+      ),
+    );
+    const pending = counts.reduce(
+      (s, c) => s + Object.values(c).reduce((a, b) => a + b, 0),
+      0,
+    );
+    if (pending === 0) return;
+    last = JSON.stringify(counts);
+    await new Promise((res) => setTimeout(res, 500));
+  }
+  throw new Error(`ledger queues did not drain: ${last}`);
+};
 
 const AS_OF = '2030-12-31';
 
@@ -75,42 +113,10 @@ const trialBalanceCsv = async (tweak?: (rows: string[][]) => void) => {
 const postRun = (body: Record<string, unknown>) =>
   authed(api().post('/ob/tie-out/runs')).send(body);
 
-/** Accounts of the fresh company, flattened, picked by type (seeded ids are not assumed). */
-const accountIdOfType = async (type: string): Promise<number> => {
-  const res = await authed(api().get('/accounts'));
-  expect(res.status).toBe(200);
-  const flat = (list: any[]): any[] =>
-    list.flatMap((a) => [a, ...flat(a.children ?? [])]);
-  const list = flat(res.body.accounts ?? res.body.data ?? res.body);
-  const id = list.find((a) => a.account_type === type)?.id;
-  if (!id) throw new Error(`no ${type} account in the fresh company`);
-  return id;
-};
-
 describe('Evenbooks M3 tie-out (e2e)', () => {
   let runId: number;
 
-  beforeAll(async () => {
-    tenant = await signUpFreshTenant('M3 Tie-out Co');
-    // Give the fresh books non-zero balances so the tie-out compares real amounts, not only zeros.
-    const [expense, bank, equity] = await Promise.all([
-      accountIdOfType('expense'),
-      accountIdOfType('bank'),
-      accountIdOfType('equity'),
-    ]);
-    const journal = await authed(api().post('/manual-journals')).send({
-      date: '2030-06-15',
-      reference: 'M3-TIE-OUT',
-      journalNumber: `M3-TIE-OUT-${Date.now()}`,
-      publish: true,
-      entries: [
-        { index: 1, debit: 1234.56, credit: 0, accountId: expense },
-        { index: 2, debit: 0, credit: 1000, accountId: bank },
-        { index: 3, debit: 0, credit: 234.56, accountId: equity },
-      ],
-    });
-    expect(journal.status).toBe(201);
-  });
+  beforeEach(waitForLedgerQueues, 90_000);
 
   it('ties a trial balance export built from the same books', async () => {
     const content = await trialBalanceCsv();

@@ -376,6 +376,11 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
   checked that this matches how QuickBooks rounds, so a half-cent balance may show a one-cent difference against
   a real export.
 - Follow-up: tie out a real QuickBooks export that has half-cent balances and confirm (or change) the rounding rule.
-- The `ob-tie-out` e2e spec runs in its own fresh company (2026-12-14). In the shared e2e company, a delayed
-  inventory cost job queued by an earlier spec moved the Inventory Asset balance by a fraction of a cent between
-  the spec reading the trial balance and running the tie-out, which failed main once (run 49310906222).
+- The `ob-tie-out` e2e spec shares the e2e company with every other spec. Inventory cost jobs that earlier
+  specs queue run 10 s later and rewrite Inventory Asset. One landed between the spec reading the trial balance
+  and running the tie-out, and failed main once (run 49310906222, Inventory Asset 72454.95 vs 72454.94). The spec
+  now waits until the inventory ledger queues are empty before each test (2026-12-14).
+- A fresh organization can't be built inside the Jest e2e process: the tenant knex config loads only `.js`
+  migrations (`TenancyDB.module.ts`), and Jest runs the `.ts` sources, so the build fails with `ER_NO_SUCH_TABLE`.
+  The same problem keeps `ob-portal`'s two-org isolation tests on `describe.skip`. Follow-up: let tests load `.ts`
+  migrations, then give the tie-out spec its own company.
