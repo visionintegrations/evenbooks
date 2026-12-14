@@ -486,7 +486,7 @@
         "parameters": [],
         "responses": {
           "302": {
-            "description": "Redirects to the web app with a JWT access token or an error code."
+            "description": "Redirects to the web app with the session (or a second-step challenge) in the URL fragment, or with an error code."
           }
         },
         "tags": [
@@ -1059,8 +1059,8 @@
           }
         },
         "responses": {
-          "204": {
-            "description": "Credential removed."
+          "200": {
+            "description": "Credential removed. When it was the last two-step method, the older sessions end and this one gets a fresh accessToken."
           }
         },
         "tags": [
@@ -43365,6 +43365,189 @@
         ]
       }
     },
+    "/api/ob/users/{id}/two-factor/reset": {
+      "post": {
+        "operationId": "ObSecurityAdminController_reset",
+        "summary": "Turn off another member's two-step verification (administrators; password re-entry required)",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminTwoFactorResetDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks security"
+        ]
+      }
+    },
+    "/api/ob/users/security": {
+      "get": {
+        "operationId": "ObSecurityAdminController_members",
+        "summary": "The company members' two-step verification status",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks security"
+        ]
+      }
+    },
+    "/api/ob/security/events": {
+      "get": {
+        "operationId": "ObSecurityAdminController_events",
+        "summary": "Sign-in and two-step events of the company members",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "userId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "description": "ISO date or date-time, inclusive.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "description": "ISO date or date-time, exclusive.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "pageSize",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "maximum": 100,
+              "default": 50,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks security"
+        ]
+      }
+    },
+    "/api/ob/auth/sessions/revoke": {
+      "post": {
+        "operationId": "ObSessionsController_revoke",
+        "summary": "Sign out of every session, this one included",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks security"
+        ]
+      }
+    },
     "/api/ob/public/invoices/{token}": {
       "get": {
         "operationId": "obPublicInvoiceView",
@@ -77381,6 +77564,26 @@
             "description": "Settle in a different currency than the checkout (simulates a currency mismatch)."
           }
         }
+      },
+      "AdminTwoFactorResetDto": {
+        "type": "object",
+        "properties": {
+          "password": {
+            "type": "string",
+            "description": "The password of the signed-in administrator."
+          },
+          "code": {
+            "type": "string",
+            "description": "A code from the administrator authenticator app, when the administrator uses two-step."
+          },
+          "recoveryCode": {
+            "type": "string",
+            "description": "One of the administrator recovery codes, instead of a code."
+          }
+        },
+        "required": [
+          "password"
+        ]
       },
       "PublicPayInvoiceDto": {
         "type": "object",

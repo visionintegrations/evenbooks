@@ -9443,6 +9443,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/ob/users/{id}/two-factor/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Turn off another member's two-step verification (administrators; password re-entry required) */
+        post: operations["ObSecurityAdminController_reset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/users/security": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The company members' two-step verification status */
+        get: operations["ObSecurityAdminController_members"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/security/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Sign-in and two-step events of the company members */
+        get: operations["ObSecurityAdminController_events"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/auth/sessions/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sign out of every session, this one included */
+        post: operations["ObSessionsController_revoke"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/ob/public/invoices/{token}": {
         parameters: {
             query?: never;
@@ -26998,6 +27066,14 @@ export interface components {
             /** @description Settle in a different currency than the checkout (simulates a currency mismatch). */
             currency?: string;
         };
+        AdminTwoFactorResetDto: {
+            /** @description The password of the signed-in administrator. */
+            password: string;
+            /** @description A code from the administrator authenticator app, when the administrator uses two-step. */
+            code?: string;
+            /** @description One of the administrator recovery codes, instead of a code. */
+            recoveryCode?: string;
+        };
         PublicPayInvoiceDto: {
             /**
              * @description Amount as a decimal string, e.g. "200.00".
@@ -28012,7 +28088,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Redirects to the web app with a JWT access token or an error code. */
+            /** @description Redirects to the web app with the session (or a second-step challenge) in the URL fragment, or with an error code. */
             302: {
                 headers: {
                     [name: string]: unknown;
@@ -28418,8 +28494,8 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Credential removed. */
-            204: {
+            /** @description Credential removed. When it was the last two-step method, the older sessions end and this one gets a fresh accessToken. */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -52709,6 +52785,103 @@ export interface operations {
             path: {
                 providerRef: string;
             };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ObSecurityAdminController_reset: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminTwoFactorResetDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ObSecurityAdminController_members: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ObSecurityAdminController_events: {
+        parameters: {
+            query?: {
+                userId?: number;
+                /** @description ISO date or date-time, inclusive. */
+                from?: string;
+                /** @description ISO date or date-time, exclusive. */
+                to?: string;
+                page?: number;
+                pageSize?: number;
+            };
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ObSessionsController_revoke: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
             cookie?: never;
         };
         requestBody?: never;
