@@ -14,6 +14,11 @@ import { UncategorizedBankTransaction } from '@/modules/BankingTransactions/mode
 import { BankReconciliationTransaction } from '@/modules/BankingReconciliation/models/BankReconciliationTransaction';
 import { UncategorizeBankTransactionService } from '@/modules/BankingCategorize/commands/UncategorizeBankTransaction.service';
 import { UnmatchMatchedBankTransaction } from '@/modules/BankingMatching/commands/UnmatchMatchedTransaction.service';
+import { MatchBankTransactions } from '@/modules/BankingMatching/commands/MatchTransactions';
+import { MatchTransactionEntryDto } from '@/modules/BankingMatching/dtos/MatchBankTransaction.dto';
+import { BankReconciliation } from '@/modules/BankingReconciliation/models/BankReconciliation';
+import { BankReconciliationStatus } from '@/modules/BankingReconciliation/types/BankingReconciliation.types';
+import { AccountTransaction } from '@/modules/Accounts/models/AccountTransaction.model';
 import { events } from '@/common/events/events';
 import { BankFeedError, bankFeedError } from './BankFeed.errors';
 import { BankFeedCommonService } from './BankFeedCommon.service';
@@ -29,6 +34,7 @@ import {
   reversePostingEntries,
 } from './posting.utils';
 import { fromMilli, toMilli } from './money';
+import { untickReference } from './reconcile.utils';
 import { AddBankLineDto, TransferBankLineDto } from './dtos/BankFeed.dto';
 
 const ymd = (d: any) =>
@@ -80,6 +86,13 @@ export class BankFeedPostingService {
     private readonly reconciledModel: TenantModelProxy<
       typeof BankReconciliationTransaction
     >,
+    private readonly matcher: MatchBankTransactions,
+    @Inject(BankReconciliation.name)
+    private readonly reconciliationModel: TenantModelProxy<
+      typeof BankReconciliation
+    >,
+    @Inject(AccountTransaction.name)
+    private readonly ledgerModel: TenantModelProxy<typeof AccountTransaction>,
   ) {}
 
   public async getPosting(id: number, trx?: Knex.Transaction) {
@@ -105,6 +118,19 @@ export class BankFeedPostingService {
       throw bankFeedError(BankFeedError.BANK_FEED_LINE_NOT_IN_REVIEW);
     }
     return line;
+  }
+
+  /**
+   * Match the line to existing records (engine match). The line is locked and must still be in For
+   * review: the engine itself never refuses a line that is already categorized, which would count
+   * the bank money twice.
+   */
+  public match(lineId: number, matches: MatchTransactionEntryDto[]) {
+    return this.uow.withTransaction(async (trx) => {
+      await this.lockReviewLine(lineId, trx);
+      await this.matcher.matchTransaction(lineId, matches, trx);
+      return { id: lineId, status: 'categorized' as const };
+    });
   }
 
   /** Add (one category) or split, from the bank line's amount, date and account. */
@@ -311,7 +337,8 @@ export class BankFeedPostingService {
 
   /**
    * Void: reversing GL rows on the original date (originals kept). Refused while the posting's rows
-   * belong to a completed reconciliation.
+   * belong to a completed reconciliation. Ticks in an in-progress reconcile draft are removed (as in
+   * QuickBooks, an undone transaction drops off the reconcile screen) and its cleared balance follows.
    */
   public async voidInTransaction(
     postingId: number,
@@ -340,6 +367,7 @@ export class BankFeedPostingService {
       ymd(posting.date),
       TransactionsLockingGroup.Financial,
     );
+    await this.untickFromDrafts(posting, trx);
     const entries = await this.entriesFor(posting, trx, false);
     await this.ledgerStorage.commit(
       new Ledger(reversePostingEntries(entries)),
@@ -356,22 +384,72 @@ export class BankFeedPostingService {
     return posting;
   }
 
+  /** Removes the posting's ticks from in-progress reconcile drafts of the accounts it touches. */
+  private async untickFromDrafts(
+    posting: ObBankFeedPosting,
+    trx: Knex.Transaction,
+  ) {
+    const accountIds = [
+      ...new Set([
+        posting.bankAccountId,
+        ...(posting.lines || []).map((l) => l.accountId),
+      ]),
+    ];
+    const drafts = await this.reconciliationModel()
+      .query(trx)
+      .whereIn('accountId', accountIds)
+      .where('status', BankReconciliationStatus.InProgress)
+      .forUpdate();
+    for (const rec of drafts) {
+      const { kept, removed } = untickReference(
+        rec.draftTransactions,
+        BANK_FEED_POSTING_REFERENCE,
+        posting.id,
+      );
+      if (!removed.length) continue;
+      const removedIndexes = new Set(removed.map((k) => Number(k.index ?? 0)));
+      const rows = await this.ledgerModel()
+        .query(trx)
+        .where('accountId', rec.accountId)
+        .where('referenceType', BANK_FEED_POSTING_REFERENCE)
+        .where('referenceId', posting.id);
+      const delta = rows
+        .filter((r) => removedIndexes.has(Number(r.index ?? 0)))
+        .filter((r: any) => r.basis !== 'cash')
+        .reduce((a, r) => a + toMilli(r.debit) - toMilli(r.credit), 0);
+      const cleared = toMilli(rec.clearedBalance) - delta;
+      await this.reconciliationModel()
+        .query(trx)
+        .findById(rec.id)
+        .patch({
+          draftTransactions: kept,
+          clearedBalance: fromMilli(cleared),
+          difference:
+            rec.endingBalance == null
+              ? rec.difference
+              : fromMilli(toMilli(rec.endingBalance) - cleared),
+        } as any);
+    }
+  }
+
   /**
    * Undo from Categorized / Excluded (QuickBooks "Undo"): void the posting (via the engine's
-   * uncategorize, whose event an Evenbooks subscriber handles), unmatch, or un-exclude.
+   * uncategorize, whose event an Evenbooks subscriber handles), unmatch, or un-exclude. The line is
+   * read and locked inside the same transaction as the change.
    */
-  public async undo(lineId: number) {
-    const line = await this.uncategorizedModel()
-      .query()
-      .findById(lineId)
-      .withGraphFetched('matchedBankTransactions');
-    if (!line) throw bankFeedError(BankFeedError.BANK_FEED_LINE_NOT_FOUND);
-    const status = classifyFeedLine(line as any);
-    if (status === 'review') {
-      throw bankFeedError(BankFeedError.BANK_FEED_NOTHING_TO_UNDO);
-    }
-    if (status === 'excluded') {
-      await this.uow.withTransaction(async (trx) => {
+  public undo(lineId: number) {
+    return this.uow.withTransaction(async (trx) => {
+      const line = await this.uncategorizedModel()
+        .query(trx)
+        .findById(lineId)
+        .forUpdate()
+        .withGraphFetched('matchedBankTransactions');
+      if (!line) throw bankFeedError(BankFeedError.BANK_FEED_LINE_NOT_FOUND);
+      const status = classifyFeedLine(line as any);
+      if (status === 'review') {
+        throw bankFeedError(BankFeedError.BANK_FEED_NOTHING_TO_UNDO);
+      }
+      if (status === 'excluded') {
         await this.eventEmitter.emitAsync(
           events.bankTransactions.onUnexcluding,
           {
@@ -390,13 +468,13 @@ export class BankFeedPostingService {
             trx,
           },
         );
-      });
-    } else if (line.categorized) {
-      await this.uncategorizeService.uncategorize(lineId);
-    } else {
-      await this.unmatchService.unmatchMatchedTransaction(lineId);
-    }
-    return { id: lineId, status: 'review' };
+      } else if (line.categorized) {
+        await this.uncategorizeService.uncategorize(lineId, trx);
+      } else {
+        await this.unmatchService.unmatchMatchedTransaction(lineId, trx);
+      }
+      return { id: lineId, status: 'review' };
+    });
   }
 
   /** Excludes a line inside the caller's transaction (used by rules that exclude). */

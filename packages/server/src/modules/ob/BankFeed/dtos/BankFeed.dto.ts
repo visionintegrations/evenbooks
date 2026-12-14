@@ -13,6 +13,7 @@ import {
   IsNumber,
   IsString,
   MaxLength,
+  Min,
   ValidateNested,
 } from 'class-validator';
 import { CSV_DATE_FORMATS, CsvDateFormat } from '../parsers/types';
@@ -211,6 +212,15 @@ export class BankLineIdsDto {
   @Type(() => Number)
   @ApiProperty({ type: [Number] })
   ids: number[];
+}
+
+export class ListBankFeedImportsQueryDto {
+  @IsOptional()
+  @ToNumber()
+  @IsInt()
+  @Min(1)
+  @ApiPropertyOptional({ description: 'Only imports of this bank account' })
+  accountId?: number;
 }
 
 export class GetBankFeedQueryDto {

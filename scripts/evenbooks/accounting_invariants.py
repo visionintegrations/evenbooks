@@ -1458,6 +1458,87 @@ def c1_checks():
 
 
 c1_checks()
+
+
+def c1_review_checks():
+    """PR #19 review fixes: match guard, 1 MB upload, voided items in the report, undo in a reconcile draft."""
+    tag = secrets.token_hex(3)
+    chk = call("POST", "/accounts", {"name": f"C1R Checking {tag}", "accountType": "bank", "currencyCode": "USD"},
+               auth)
+    chk_id = a4_get(chk, "id")
+    exp = call("POST", "/expenses", {"referenceNo": f"C1R-{tag}", "paymentDate": d, "paymentAccountId": chk_id,
+                                     "publish": True,
+                                     "categories": [{"index": 1, "expenseAccountId": acct("Rent"), "amount": 33.33}]},
+               auth)
+    exp_id = a4_get(exp, "id")
+    call("POST", "/ob/bank-feed/imports", {"accountId": chk_id, "content": c1_ofx([
+        (d, "-33.33", f"C1R-A-{tag}", f"RENT {tag}"), (d, "-7.00", f"C1R-B-{tag}", f"BANK FEE {tag}")])}, auth)
+
+    # 1. A categorized (Added) line cannot be matched as well: that would count the bank money twice.
+    rent = c1_line(chk_id, "review", f"RENT {tag}")
+    added = call("POST", f"/ob/bank-feed/transactions/{rent['id']}/add", {"accountId": acct("Rent")}, auth)
+    match = {"matches": [{"referenceType": "Expense", "referenceId": exp_id}]}
+    err = c1_err("POST", f"/ob/bank-feed/transactions/{rent['id']}/match", match)
+    check("C1 matching a categorized line is refused (no double count)",
+          err == "BANK_FEED_LINE_NOT_IN_REVIEW" and near(a5_balance(chk_id), -66.66),
+          f"{err} bank={a5_balance(chk_id)}")
+    call("POST", f"/ob/bank-feed/transactions/{rent['id']}/undo", {}, auth)
+    call("POST", f"/ob/bank-feed/transactions/{rent['id']}/match", match, auth)
+    err = c1_err("POST", f"/ob/bank-feed/transactions/{rent['id']}/match", match)
+    check("C1 a For review line matches once (bank counts the expense only); a second match is refused",
+          err == "BANK_FEED_LINE_NOT_IN_REVIEW" and near(a5_balance(chk_id), -33.33)
+          and c1_line(chk_id, "categorized", f"RENT {tag}") is not None, f"{err} bank={a5_balance(chk_id)}")
+
+    # 2. A statement file of about 1 MB uploads (the JSON body limit is raised for the import routes only).
+    n = 6500
+    big = c1_ofx([(d, "-1.00", f"C1R-BIG-{tag}-{i:05d}", f"BIG ROW {i:05d} {'X' * 40}") for i in range(n)])
+    pv = call("POST", "/ob/bank-feed/imports/preview", {"accountId": chk_id, "content": big}, auth)
+    check(f"C1 a {len(big) // 1024} KB statement file previews (no 413)", a4_get(pv, "total") == n,
+          str(a4_get(pv, "total")))
+
+    # 3. Undo of a posting ticked in an in-progress reconcile draft removes the tick (cleared balance follows).
+    fee = c1_line(chk_id, "review", f"BANK FEE {tag}")
+    fee_post = call("POST", f"/ob/bank-feed/transactions/{fee['id']}/add", {"accountId": acct("Rent")}, auth)
+    fee_id = a4_get(fee_post, "id")
+    rec = call("POST", "/banking/reconciliations",
+               {"accountId": chk_id, "startDate": d, "endDate": d, "endingBalance": -33.33}, auth)
+    rec_id = a4_get(rec, "id")
+    rows = a4_get(call("GET", f"/banking/reconciliations/{rec_id}", auth=auth), "transactions") or []
+    keys = [{"referenceType": a4_get(r, "reference_type"), "referenceId": a4_get(r, "reference_id"),
+             "index": a4_get(r, "index") or 0} for r in rows]
+    call("PUT", f"/banking/reconciliations/{rec_id}", {"transactions": keys}, auth)
+    ticked = [k for k in keys if k["referenceType"] == "BankFeedPosting" and k["referenceId"] == fee_id]
+    call("POST", f"/ob/bank-feed/transactions/{fee['id']}/undo", {}, auth)
+    det = call("GET", f"/banking/reconciliations/{rec_id}", auth=auth)
+    rows = a4_get(det, "transactions") or []
+    still = [r for r in rows if a4_get(r, "reference_type") == "BankFeedPosting"
+             and a4_get(r, "reference_id") == fee_id and a4_get(r, "is_checked")]
+    checked_sum = sum(float(a4_get(r, "debit") or 0) - float(a4_get(r, "credit") or 0)
+                      for r in rows if a4_get(r, "is_checked"))
+    cleared = float(a4_get(det, "cleared_balance"))
+    check("C1 undo removes the posting's ticks from the in-progress reconcile draft",
+          len(ticked) > 0 and not still and near(cleared, float(a4_get(det, "beginning_balance") or 0) + checked_sum),
+          f"ticked={len(ticked)} still={len(still)} cleared={cleared} sum={checked_sum}")
+
+    # 4. The report leaves voided postings (original + reversal) out of the uncleared items and still ties out.
+    rpt = call("GET", f"/ob/reconciliations/{rec_id}/report", auth=auth)
+    summ, det2 = a4_get(rpt, "summary"), a4_get(rpt, "details")
+    unc = (a4_get(det2, "uncleared_as_of_statement_date") or []) + (a4_get(det2, "uncleared_after_statement_date") or [])
+    voided_ids = {a4_get(added, "id"), fee_id}
+    shown = [u for u in unc if a4_get(u, "reference_type") == "BankFeedPosting"
+             and a4_get(u, "reference_id") in voided_ids]
+    tie = (float(a4_get(summ, "cleared_balance"))
+           + float(a4_get(a4_get(summ, "uncleared_as_of_statement_date"), "total")))
+    check("C1 reconciliation report hides voided postings and still ties out",
+          not shown and near(tie, float(a4_get(summ, "register_balance_as_of_statement_date"))),
+          f"shown={len(shown)} tie={tie} summary={str(summ)[:160]}")
+    call("DELETE", f"/banking/reconciliations/{rec_id}", None, auth)
+
+
+try:
+    c1_review_checks()
+except RuntimeError as e:
+    check("C1 review-fix checks ran without an API error", False, str(e)[:300])
 # ---- end C1 bank feed & reconcile (Team Banking) ----
 
 if os.environ.get("EVENBOOKS_SHOW_CREDENTIALS"):

@@ -10,6 +10,10 @@ import { BankFeedError, bankFeedError } from './BankFeed.errors';
 import { BankFeedCommonService } from './BankFeedCommon.service';
 import { BankFeedPostingService } from './BankFeedPosting.service';
 import { BANK_FEED_POSTING_REFERENCE } from './posting.utils';
+import { hiddenVoidedRefs, refOf } from './reconcile.utils';
+import { ObBankFeedPosting } from './models/ObBankFeedPosting.model';
+import { ObBankDeposit } from '@/modules/ob/BankDeposits/models/ObBankDeposit.model';
+import { BANK_DEPOSIT_REFERENCE } from '@/modules/ob/BankDeposits/BankDeposits.utils';
 import { fromMilli, toMilli } from './money';
 import { ReconcileAdjustmentDto } from './dtos/BankFeed.dto';
 
@@ -46,7 +50,40 @@ export class ReconcileExtrasService {
     >,
     @Inject(AccountTransaction.name)
     private readonly ledgerModel: TenantModelProxy<typeof AccountTransaction>,
+    @Inject(ObBankFeedPosting.name)
+    private readonly postingModel: TenantModelProxy<typeof ObBankFeedPosting>,
+    @Inject(ObBankDeposit.name)
+    private readonly depositModel: TenantModelProxy<typeof ObBankDeposit>,
   ) {}
+
+  /** `${referenceType}:${id}` of the voided Evenbooks documents among the given ledger rows. */
+  private async voidedRefs(rows: AccountTransaction[]) {
+    const idsOf = (type: string) => [
+      ...new Set(
+        rows
+          .filter((r) => r.referenceType === type)
+          .map((r) => Number(r.referenceId)),
+      ),
+    ];
+    const postingIds = idsOf(BANK_FEED_POSTING_REFERENCE);
+    const depositIds = idsOf(BANK_DEPOSIT_REFERENCE);
+    const voided = new Set<string>();
+    if (postingIds.length) {
+      const list = await this.postingModel()
+        .query()
+        .whereIn('id', postingIds)
+        .whereNotNull('voidedAt');
+      list.forEach((p) => voided.add(`${BANK_FEED_POSTING_REFERENCE}:${p.id}`));
+    }
+    if (depositIds.length) {
+      const list = await this.depositModel()
+        .query()
+        .whereIn('id', depositIds)
+        .whereNotNull('voidedAt');
+      list.forEach((d) => voided.add(`${BANK_DEPOSIT_REFERENCE}:${d.id}`));
+    }
+    return voided;
+  }
 
   /**
    * Service charge: Dr expense / Cr bank. Interest earned: Dr bank / Cr income. Both dated within the
@@ -216,11 +253,19 @@ export class ReconcileExtrasService {
       .first();
     const firstStart = ymd(first?.startDate ?? rec.startDate);
     const cleared = rows.filter((r) => clearedKeys.has(keyOf(r as any)));
+    // Voided documents (original + same-date reversal, net zero) are not uncleared items, unless a
+    // row of theirs is cleared or reconciled (then both stay so the totals tie out).
+    const hidden = hiddenVoidedRefs(
+      rows as any[],
+      await this.voidedRefs(rows),
+      (r) => clearedKeys.has(keyOf(r)) || reconciledElsewhere.has(keyOf(r)),
+    );
     const open = rows.filter(
       (r) =>
         ymd(r.date) >= firstStart &&
         !clearedKeys.has(keyOf(r as any)) &&
-        !reconciledElsewhere.has(keyOf(r as any)),
+        !reconciledElsewhere.has(keyOf(r as any)) &&
+        !hidden.has(refOf(r as any)),
     );
     const sum = (list: AccountTransaction[]) =>
       list.reduce((a, r) => a + toMilli(r.debit) - toMilli(r.credit), 0);

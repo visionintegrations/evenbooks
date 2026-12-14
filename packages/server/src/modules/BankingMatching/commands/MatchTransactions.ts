@@ -122,6 +122,7 @@ export class MatchBankTransactions {
   /**
    * Matches the given uncategorized transaction to the given references.
    * @param {number} uncategorizedTransactionId
+   * @param {Knex.Transaction} trx - Runs inside the caller's transaction when given.
    * @returns {Promise<void>}
    */
   public async matchTransaction(
@@ -129,6 +130,7 @@ export class MatchBankTransactions {
     matchedTransactionsDto:
       | MatchTransactionEntryDto
       | Array<MatchTransactionEntryDto>,
+    trx?: Knex.Transaction,
   ): Promise<void> {
     const uncategorizedTransactionIds = castArray(uncategorizedTransactionId);
     const matchedTransactions = castArray(matchedTransactionsDto);
@@ -174,6 +176,6 @@ export class MatchBankTransactions {
         matchedTransactions,
         trx,
       } as IBankTransactionMatchedEventPayload);
-    });
+    }, trx);
   }
 }

@@ -6,6 +6,7 @@ import * as path from 'path';
 import './utils/moment-mysql';
 import { AppModule } from './modules/App/App.module';
 import { NestExpressApplication } from '@nestjs/platform-express';
+import { applyBankFeedBodyLimit } from './modules/ob/BankFeed/bodyLimit';
 
 global.__public_dirname = path.join(__dirname, '..', 'public');
 global.__static_dirname = path.join(__dirname, '../static');
@@ -21,6 +22,9 @@ async function bootstrap() {
 
   // create and mount the middleware manually here
   app.use(new ClsMiddleware({}).use);
+
+  // Evenbooks C1: larger JSON limit for statement uploads only (before Nest's global parsers).
+  applyBankFeedBodyLimit(app);
 
   const config = new DocumentBuilder()
     .setTitle('Bigcapital')

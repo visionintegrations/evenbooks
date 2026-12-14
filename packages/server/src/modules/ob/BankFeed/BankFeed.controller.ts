@@ -16,7 +16,6 @@ import { PermissionGuard } from '@/modules/Roles/Permission.guard';
 import { AuthorizationGuard } from '@/modules/Roles/Authorization.guard';
 import { AbilitySubject } from '@/modules/Roles/Roles.types';
 import { CashflowAction } from '@/modules/BankingTransactions/types/BankingTransactions.types';
-import { MatchBankTransactions } from '@/modules/BankingMatching/commands/MatchTransactions';
 import { BankFeedImportService } from './BankFeedImport.service';
 import { BankFeedPostingService } from './BankFeedPosting.service';
 import { BankFeedQueryService } from './BankFeedQuery.service';
@@ -30,6 +29,7 @@ import {
   BankRuleSettingsDto,
   GetBankFeedQueryDto,
   ImportStatementDto,
+  ListBankFeedImportsQueryDto,
   MatchBankLineDto,
   ReconcileAdjustmentDto,
   TestBankRuleDto,
@@ -48,7 +48,6 @@ export class ObBankFeedController {
     private readonly query: BankFeedQueryService,
     private readonly postings: BankFeedPostingService,
     private readonly rules: BankFeedRulesApplier,
-    private readonly matcher: MatchBankTransactions,
   ) {}
 
   @Get('providers')
@@ -97,8 +96,8 @@ export class ObBankFeedController {
     operationId: 'obBankFeedImports',
     summary: 'Import history.',
   })
-  listImports(@Query('account_id') accountId?: string) {
-    return this.imports.list(accountId ? Number(accountId) : undefined);
+  listImports(@Query() q: ListBankFeedImportsQueryDto) {
+    return this.imports.list(q.accountId);
   }
 
   @Get('transactions')
@@ -160,12 +159,8 @@ export class ObBankFeedController {
     operationId: 'obBankFeedMatch',
     summary: 'Match the line to existing records.',
   })
-  async match(
-    @Param('id', ParseIntPipe) id: number,
-    @Body() dto: MatchBankLineDto,
-  ) {
-    await this.matcher.matchTransaction(id, dto.matches);
-    return { id, status: 'categorized' };
+  match(@Param('id', ParseIntPipe) id: number, @Body() dto: MatchBankLineDto) {
+    return this.postings.match(id, dto.matches);
   }
 
   @Post('transactions/:id/undo')
