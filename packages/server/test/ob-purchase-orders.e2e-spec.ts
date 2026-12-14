@@ -326,6 +326,100 @@ describe('Evenbooks M7-3c purchase orders (e2e)', () => {
     expect(line(state, 'category').received).toBe(true);
   });
 
+  const reEntries = (entries: any[]) =>
+    entries.map((e, i) => ({
+      index: i + 1,
+      quantity: e.quantity,
+      rate: e.rate,
+      description: e.description ?? undefined,
+      ...(e.item_id
+        ? { itemId: e.item_id }
+        : { costAccountId: e.cost_account_id }),
+    }));
+  const receivedState = async (poId: number) => {
+    const po = await getPo(poId);
+    return {
+      status: po.status,
+      lines: po.lines.map((l: any) => [
+        l.id,
+        l.received_quantity,
+        l.received_amount,
+      ]),
+    };
+  };
+
+  it('re-saving a received bill with lines reordered and renumbered keeps the receipts', async () => {
+    const po = await newPo();
+    const number = billNo();
+    const bill = await receiveBill(
+      po.body.lines.map((l: any) => ({ purchaseOrderLineId: l.id })),
+      { billNumber: number },
+    );
+    expect(bill.status).toBe(201);
+    const before = await receivedState(po.body.id);
+    expect(before.status).toBe('closed');
+    const stored = (await api.get(`/bills/${bill.body.id}`)).body;
+    const sorted = [...stored.entries].sort((a, b) => a.index - b.index);
+    expect(sorted[0].item_id).toBeTruthy(); // Widget first, as "Add to bill" appends it
+    // What the web form sends: category lines first, renumbered 1..n, memo changed.
+    const catsFirst = [
+      ...sorted.filter((e) => !e.item_id),
+      ...sorted.filter((e) => e.item_id),
+    ];
+    const edit = await api.put(`/bills/${bill.body.id}`, {
+      vendorId,
+      billNumber: number,
+      billDate: today,
+      dueDate: today,
+      note: 'memo only',
+      entries: reEntries(catsFirst),
+    });
+    expect(edit.status).toBe(200);
+    expect(await receivedState(po.body.id)).toEqual(before);
+  });
+
+  it('deleting a non-received line above received ones keeps the receipts', async () => {
+    const po = await newPo();
+    const number = billNo();
+    const bill = await receiveBill(
+      po.body.lines.map((l: any) => ({ purchaseOrderLineId: l.id })),
+      { billNumber: number },
+      [
+        {
+          index: 1,
+          costAccountId: FREIGHT_ACCOUNT,
+          quantity: 1,
+          rate: 7,
+          description: 'Unrelated',
+        },
+      ],
+    );
+    expect(bill.status).toBe(201);
+    const before = await receivedState(po.body.id);
+    expect(before.status).toBe('closed');
+    const stored = (await api.get(`/bills/${bill.body.id}`)).body;
+    const rest = [...stored.entries]
+      .sort((a, b) => a.index - b.index)
+      .filter((e) => e.description !== 'Unrelated');
+    expect(rest).toHaveLength(2);
+    const edit = await api.put(`/bills/${bill.body.id}`, {
+      vendorId,
+      billNumber: number,
+      billDate: today,
+      dueDate: today,
+      entries: reEntries(rest),
+    });
+    expect(edit.status).toBe(200);
+    expect(await receivedState(po.body.id)).toEqual(before);
+  });
+
+  it('simultaneous auto-numbered creates both succeed with distinct numbers', async () => {
+    const [a, b] = await Promise.all([newPo(), newPo()]);
+    expect(a.status).toBe(201);
+    expect(b.status).toBe(201);
+    expect(a.body.po_number).not.toBe(b.body.po_number);
+  });
+
   it('parallel bills receiving the last 4 widgets: no deadlock or 500 (AT7)', async () => {
     const po = await getPo(workedPoId);
     const widget = line(po, 'item');
@@ -334,7 +428,14 @@ describe('Evenbooks M7-3c purchase orders (e2e)', () => {
       receiveBill([{ purchaseOrderLineId: widget.id, quantity: 4 }]),
       receiveBill([{ purchaseOrderLineId: widget.id, quantity: 4 }]),
     ]);
-    results.forEach((r) => expect([201, 400]).toContain(r.status));
+    // Design AT7: both may succeed. A bill whose wrapper reads the line after the other
+    // committed finds it fully received and is refused with exactly PO_LINE_CLOSED.
+    results
+      .filter((r) => r.status !== 201)
+      .forEach((r) => {
+        expect(r.status).toBe(400);
+        expect(r.body.errors?.[0]?.type).toBe('PO_LINE_CLOSED');
+      });
     const ok = results.filter((r) => r.status === 201).length;
     expect(ok).toBeGreaterThanOrEqual(1);
     const after = await getPo(workedPoId);

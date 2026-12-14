@@ -5406,6 +5406,13 @@ def m73c_checks():
           and int(po2["po_number"]) == int(po["po_number"]) + 1, f"{po.get('po_number')} {po2.get('po_number')}")
     a4_expect_error("M7-3c duplicate typed PO number is refused", "PO_NUMBER_EXISTS", "POST", "/ob/purchase-orders",
                     {"vendorId": vend_id, "poDate": d, "poNumber": po["po_number"], "lines": lines})
+    st_e, po2e = a6_call("PUT", f"/ob/purchase-orders/{po2['id']}", {
+        "vendorId": vend_id, "poDate": d, "memo": "M7-3c edit",
+        "lines": [{"id": ln["id"], "lineType": ln["line_type"], "itemId": ln.get("item_id"),
+                   "accountId": ln.get("account_id"), "quantity": ln["quantity"], "rate": ln["rate"],
+                   "amount": 40 if ln["line_type"] == "category" else None,
+                   "description": ln.get("description")} for ln in po2["lines"]]})
+    check("M7-3c PO edit: total 90.00", st_e == 200 and near(po2e.get("total"), 90), f"{st_e} {str(po2e)[:160]}")
     call("POST", f"/ob/purchase-orders/{po2['id']}/close", {}, auth)
     call("POST", f"/ob/purchase-orders/{po2['id']}/reopen", {}, auth)
     call("DELETE", f"/ob/purchase-orders/{po2['id']}", None, auth)
@@ -5457,12 +5464,74 @@ def m73c_checks():
     codes = [o[0] for o in outs]
     ok = codes.count(201)
     w = next(ln for ln in m73c_get(po["id"])["lines"] if ln["id"] == w_line["id"])
-    check("M7-3c parallel receipts: no 500, received = 6 + 4 x successes",
-          all(c in (201, 400) for c in codes) and ok >= 1 and near(w["received_quantity"], 6 + 4 * ok),
-          f"{codes} {w['received_quantity']}")
+    # Design AT7: both may succeed; a bill that reads the line after the other committed is
+    # refused with exactly PO_LINE_CLOSED (the line is fully received by then).
+    late_ok = all(o[0] == 201 or (o[0] == 400 and "PO_LINE_CLOSED" in json.dumps(o[1])) for o in outs)
+    check("M7-3c parallel receipts: each 201 or PO_LINE_CLOSED, received = 6 + 4 x successes",
+          late_ok and ok >= 1 and near(w["received_quantity"], 6 + 4 * ok),
+          f"{codes} {json.dumps([o[1] for o in outs if o[0] != 201])[:160]} {w['received_quantity']}")
     m73c_consistency("after parallel", [po["id"]])
     a4_expect_error("M7-3c a PO with receipts cannot be deleted", "PO_HAS_RECEIPTS", "DELETE",
                     f"/ob/purchase-orders/{po['id']}")
+
+    m73c_reorder_checks(lines, freight)
+
+
+def m73c_reentries(entries):
+    """Engine bill entries -> PUT body entries, renumbered 1..n in the given order."""
+    out = []
+    for i, e in enumerate(entries):
+        row = {"index": i + 1, "quantity": e["quantity"], "rate": e["rate"], "description": e.get("description")}
+        if e.get("item_id"):
+            row["itemId"] = e["item_id"]
+        else:
+            row["costAccountId"] = e["cost_account_id"]
+        out.append(row)
+    return out
+
+
+def m73c_reorder_checks(lines, freight):
+    """Re-saving a received bill with its lines reordered/renumbered keeps the receipts."""
+    def received(po_id):
+        return sorted((ln["id"], m7_amt(ln["received_quantity"]), m7_amt(ln["received_amount"]))
+                      for ln in m73c_get(po_id)["lines"])
+
+    def resave(bill_id, number, entries):
+        return a6_call("PUT", f"/bills/{bill_id}", {"vendorId": vend_id, "billDate": d, "dueDate": d,
+                                                   "billNumber": number, "note": "M7-3c memo only",
+                                                   "entries": m73c_reentries(entries)})
+
+    st, po = m73c_po(lines)
+    pol = [{"purchaseOrderLineId": ln["id"]} for ln in po.get("lines", [])]
+    st_b, bill = m73c_bill(pol)
+    if st != 201 or st_b != 201:
+        check("M7-3c reorder setup", False, f"{st} {st_b} {str(bill)[:160]}")
+        return
+    before = received(po["id"])
+    stored = a5_unwrap(call("GET", f"/bills/{bill['id']}", auth=auth))
+    ents = sorted(stored["entries"], key=lambda e: e["index"])
+    cats_first = [e for e in ents if not e.get("item_id")] + [e for e in ents if e.get("item_id")]
+    st_r, _ = resave(bill["id"], stored["bill_number"], cats_first)
+    after = received(po["id"])
+    check("M7-3c re-saving a received bill with lines reordered keeps receipts and PO closed",
+          st_r == 200 and after == before and m73c_get(po["id"])["status"] == "closed", f"{st_r} {before} {after}")
+
+    # A non-received line above the received ones, then deleted: the received lines move up.
+    st, po = m73c_po(lines)
+    pol = [{"purchaseOrderLineId": ln["id"]} for ln in po.get("lines", [])]
+    st_b, bill = m73c_bill(pol, entries=[{"index": 1, "costAccountId": freight, "quantity": 1, "rate": 7,
+                                          "description": "Unrelated"}])
+    if st != 201 or st_b != 201:
+        check("M7-3c delete-line setup", False, f"{st} {st_b} {str(bill)[:160]}")
+        return
+    before = received(po["id"])
+    stored = a5_unwrap(call("GET", f"/bills/{bill['id']}", auth=auth))
+    ents = [e for e in sorted(stored["entries"], key=lambda e: e["index"]) if e.get("description") != "Unrelated"]
+    st_r, _ = resave(bill["id"], stored["bill_number"], ents)
+    after = received(po["id"])
+    check("M7-3c deleting a non-received line above received ones keeps the receipts",
+          st_r == 200 and after == before and m73c_get(po["id"])["status"] == "closed", f"{st_r} {before} {after}")
+    m73c_consistency("after reorder", [po["id"]])
 
 
 m73c_checks()

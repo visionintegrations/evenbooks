@@ -316,7 +316,9 @@ order". Report catalog: turn on `open-purchase-orders`. Email/PDF of a PO is def
 - A body that carries `purchase_order_lines`, or an `/ob` edit that would change or remove receipts already on the
   document, also needs the PO edit permission (Bill `Edit`, which every PO endpoint uses), because it changes the purchase order.
 - Receipts carry two extra columns, `document_item_id` and `document_account_id`: the line signature at receive time.
-  Re-matching after a plain engine edit uses index + that signature. A kept receipt follows the line's current quantity
+  Re-matching after a plain engine edit uses that signature and is order-insensitive (editors reorder and renumber
+  lines; the web puts category lines first): same index and figures, then same figures, then same index, then any
+  line with the same item/account, each line claimed once; the receipt's stored index follows the line. A kept receipt follows the line's current quantity
   and amount (so a price change on the bill shows on the PO); a mismatched one is removed.
 - Item lines are received by quantity (the bill line uses the PO rate; the user can change the rate on the bill
   afterwards), category lines by amount. Item lines received onto an expense keep the received quantity and take the

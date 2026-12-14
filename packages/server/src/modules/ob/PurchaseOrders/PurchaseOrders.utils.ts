@@ -620,54 +620,88 @@ export const expenseDocumentLine = (c: any, i = 0): DocumentLine => ({
 });
 
 export interface RematchResult {
-  keep: Array<{ id: number; quantityMilli: number; amountMilli: number }>;
+  keep: Array<{
+    id: number;
+    quantityMilli: number;
+    amountMilli: number;
+    /** The document line the receipt now sits on (may differ from the stored index). */
+    documentLineIndex: number;
+  }>;
   remove: number[];
 }
 
 /**
- * Plain engine edits re-create document lines. A receipt survives only when the line at
- * its index still has the same item (item receipts) or account (category receipts); its
- * quantity/amount then follow the line. Anything else is removed (never re-pointed).
+ * Plain engine edits re-create document lines, and editors may reorder and renumber them
+ * (the web puts category lines before item lines). A receipt survives when some line still
+ * has the same item (item receipts) or account (category receipts); its quantity/amount
+ * then follow the line. Matching is order-insensitive, in passes, each line claimed once:
+ *   1. same index and same quantity/amount, 2. any line with the same quantity/amount,
+ *   3. same index, 4. any line with the same item/account.
+ * Within a pass receipts go in their stored line order and take the first free line in
+ * document order. Anything left unmatched is removed (never re-pointed to another item).
  */
 export function rematchReceipts(
   documentType: PoDocumentType,
   receipts: StoredReceipt[],
   docLines: DocumentLine[],
 ): RematchResult {
-  const byIndex = new Map(docLines.map((l) => [l.index, l]));
+  const sameKind = (r: StoredReceipt, line: DocumentLine) =>
+    r.documentItemId
+      ? line.itemId === r.documentItemId
+      : !line.itemId &&
+        (line.accountId === null || line.accountId === r.documentAccountId);
+  const sameFigures = (r: StoredReceipt, line: DocumentLine) =>
+    r.documentItemId
+      ? line.quantityMilli === r.quantityMilli &&
+        line.amountMilli === r.amountMilli
+      : line.amountMilli === r.amountMilli;
+  const passes: Array<(r: StoredReceipt, line: DocumentLine) => boolean> = [
+    (r, l) => l.index === r.documentLineIndex && sameFigures(r, l),
+    (r, l) => sameFigures(r, l),
+    (r, l) => l.index === r.documentLineIndex,
+    () => true,
+  ];
+  const ordered = [...receipts].sort(
+    (a, b) => a.documentLineIndex - b.documentLineIndex || a.id - b.id,
+  );
+  const claimed = new Set<number>();
+  const lineOf = new Map<number, DocumentLine>();
+  for (const pass of passes) {
+    for (const r of ordered) {
+      if (lineOf.has(r.id)) continue;
+      const k = docLines.findIndex(
+        (l, j) => !claimed.has(j) && sameKind(r, l) && pass(r, l),
+      );
+      if (k >= 0) {
+        claimed.add(k);
+        lineOf.set(r.id, docLines[k]);
+      }
+    }
+  }
   const keep: RematchResult['keep'] = [];
   const remove: number[] = [];
   for (const r of receipts) {
-    const line = byIndex.get(r.documentLineIndex);
-    let matches = false;
-    if (line) {
-      if (r.documentItemId) {
-        matches = line.itemId === r.documentItemId;
-      } else {
-        matches =
-          !line.itemId &&
-          (line.accountId === null || line.accountId === r.documentAccountId);
-      }
-    }
-    if (!matches) {
+    const line = lineOf.get(r.id);
+    if (!line) {
       remove.push(r.id);
       continue;
     }
+    const at = { id: r.id, documentLineIndex: line.index };
     if (r.documentItemId) {
       keep.push({
-        id: r.id,
-        quantityMilli: line!.quantityMilli,
-        amountMilli: line!.amountMilli,
+        ...at,
+        quantityMilli: line.quantityMilli,
+        amountMilli: line.amountMilli,
       });
     } else if (documentType === 'expense' && r.quantityMilli > 0) {
       // An item line received as an expense category: the quantity stays as received.
       keep.push({
-        id: r.id,
+        ...at,
         quantityMilli: r.quantityMilli,
-        amountMilli: line!.amountMilli,
+        amountMilli: line.amountMilli,
       });
     } else {
-      keep.push({ id: r.id, quantityMilli: 0, amountMilli: line!.amountMilli });
+      keep.push({ ...at, quantityMilli: 0, amountMilli: line.amountMilli });
     }
   }
   return { keep, remove };

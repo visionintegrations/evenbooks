@@ -53,6 +53,11 @@ export const isDuplicateKey = (e: any) =>
   e?.nativeError?.code === 'ER_DUP_ENTRY' ||
   e?.name === 'UniqueViolationError';
 
+/** Attempts for an auto-numbered create that loses a race for its number. */
+const PO_AUTO_NUMBER_ATTEMPTS = 5;
+const isDeadlock = (e: any) =>
+  e?.code === 'ER_LOCK_DEADLOCK' || e?.nativeError?.code === 'ER_LOCK_DEADLOCK';
+
 /**
  * Evenbooks M7-3c: purchase orders. A PO is a non-posting document: nothing here writes
  * to the ledger, items_entries or inventory_transactions.
@@ -466,6 +471,28 @@ export class PurchaseOrdersService {
 
   public async create(dto: PurchaseOrderDto) {
     const { header, lines, poNumber } = await this.prepare(dto);
+    // An auto-assigned number can race a simultaneous create (the setting is read without
+    // a lock): retry with the next free number. A typed number fails straight away.
+    const attempts = poNumber ? 1 : PO_AUTO_NUMBER_ATTEMPTS;
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await this.createOnce(header, lines, poNumber);
+      } catch (e) {
+        const duplicate =
+          isDuplicateKey(e) ||
+          isDeadlock(e) ||
+          (e as any)?.errorType === PoError.PO_NUMBER_EXISTS;
+        if (duplicate && attempt < attempts) continue;
+        throw e;
+      }
+    }
+  }
+
+  private async createOnce(
+    header: Awaited<ReturnType<PurchaseOrdersService['prepare']>>['header'],
+    lines: NormalisedPoLine[],
+    poNumber: string | null,
+  ) {
     let id: number;
     try {
       id = await this.uow.withTransaction(async (trx) => {

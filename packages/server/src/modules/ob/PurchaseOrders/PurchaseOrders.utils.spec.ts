@@ -459,6 +459,7 @@ describe('M7-3c purchase order utils', () => {
       id: 1,
       quantityMilli: 5_000,
       amountMilli: 27_500,
+      documentLineIndex: 1,
     });
     const dropped = rematchReceipts('bill', receipts, [
       {
@@ -470,6 +471,105 @@ describe('M7-3c purchase order utils', () => {
       },
     ]);
     expect(dropped.remove).toEqual([1, 2]);
+  });
+
+  it('re-matches receipts after lines are reordered and renumbered', () => {
+    const receipts = [
+      {
+        id: 1,
+        purchaseOrderLineId: 11,
+        documentLineIndex: 1,
+        documentItemId: 7,
+        documentAccountId: null,
+        quantityMilli: 6_000,
+        amountMilli: 30_000,
+      },
+      {
+        id: 2,
+        purchaseOrderLineId: 12,
+        documentLineIndex: 2,
+        documentItemId: null,
+        documentAccountId: 50,
+        quantityMilli: 0,
+        amountMilli: 30_000,
+      },
+    ];
+    const freight = {
+      index: 1,
+      itemId: null,
+      accountId: 50,
+      quantityMilli: 1_000,
+      amountMilli: 30_000,
+    };
+    const widget = {
+      index: 2,
+      itemId: 7,
+      accountId: 60,
+      quantityMilli: 6_000,
+      amountMilli: 30_000,
+    };
+    const out = rematchReceipts('bill', receipts, [freight, widget]);
+    expect(out.remove).toEqual([]);
+    expect(out.keep).toEqual([
+      {
+        id: 1,
+        quantityMilli: 6_000,
+        amountMilli: 30_000,
+        documentLineIndex: 2,
+      },
+      { id: 2, quantityMilli: 0, amountMilli: 30_000, documentLineIndex: 1 },
+    ]);
+    // A deleted unrelated line above shifts the received ones up.
+    const below = receipts.map((r) => ({
+      ...r,
+      documentLineIndex: r.documentLineIndex + 1,
+    }));
+    const shifted = rematchReceipts('bill', below, [
+      { ...widget, index: 1 },
+      { ...freight, index: 2 },
+    ]);
+    expect(shifted.remove).toEqual([]);
+    expect(shifted.keep.map((k) => k.documentLineIndex)).toEqual([1, 2]);
+  });
+
+  it('prefers the line with the same figures when an item repeats', () => {
+    const receipt = {
+      id: 1,
+      purchaseOrderLineId: 11,
+      documentLineIndex: 1,
+      documentItemId: 7,
+      documentAccountId: null,
+      quantityMilli: 2_000,
+      amountMilli: 10_000,
+    };
+    const out = rematchReceipts(
+      'bill',
+      [receipt],
+      [
+        {
+          index: 1,
+          itemId: 7,
+          accountId: 60,
+          quantityMilli: 9_000,
+          amountMilli: 45_000,
+        },
+        {
+          index: 2,
+          itemId: 7,
+          accountId: 60,
+          quantityMilli: 2_000,
+          amountMilli: 10_000,
+        },
+      ],
+    );
+    expect(out.keep).toEqual([
+      {
+        id: 1,
+        quantityMilli: 2_000,
+        amountMilli: 10_000,
+        documentLineIndex: 2,
+      },
+    ]);
   });
 
   it('sums receipts per line', () => {

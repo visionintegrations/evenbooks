@@ -156,7 +156,8 @@ export class PurchaseOrderReceiptsSubscriber {
             const old = existing.find((r) => r.id === k.id)!;
             if (
               toMilli(old.quantity) !== k.quantityMilli ||
-              toMilli(old.amount) !== k.amountMilli
+              toMilli(old.amount) !== k.amountMilli ||
+              Number(old.documentLineIndex) !== k.documentLineIndex
             ) {
               await this.receiptModel()
                 .query(trx)
@@ -164,6 +165,7 @@ export class PurchaseOrderReceiptsSubscriber {
                 .patch({
                   quantity: fromMilli(k.quantityMilli),
                   amount: fromMilli(k.amountMilli),
+                  documentLineIndex: k.documentLineIndex,
                 } as any);
             }
           }
