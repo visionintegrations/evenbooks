@@ -6,6 +6,8 @@ import { getSession } from '@/lib/auth/session';
 import { mockSource } from '@/mocks/api';
 import type { Ability } from '@/lib/permissions';
 import { engineSource } from './engine';
+import type { ReportParams } from './engine/reports';
+import type { ReportTable } from '@/features/reports/report-model';
 import type {
   Account,
   ApplyDepositInput,
@@ -70,6 +72,8 @@ import type {
   TaxPaymentDoc,
   TaxPaymentInput,
   TaxPeriods,
+  SavedReport,
+  SavedReportInput,
 } from './types';
 
 export interface DataSource {
@@ -198,6 +202,13 @@ export interface DataSource {
   recordTaxAdjustment(input: TaxAdjustmentInput): Promise<{ id: string }>;
   /** Voids a payment or an adjustment (the engine reverses its entry). */
   voidTaxPayment(id: string, reason: string): Promise<void>;
+  // Reports (design/c3-reports.md).
+  /** Runs a catalogue report; `title` is the catalogue name. */
+  report(key: string, title: string, params: ReportParams): Promise<ReportTable>;
+  /** Saved (custom) reports, shared across the company. */
+  savedReports(): Promise<SavedReport[]>;
+  saveReport(id: string | null, input: SavedReportInput): Promise<{ id: string }>;
+  deleteReport(id: string): Promise<void>;
 }
 
 /** True when the screens read sample data (demo session or signed out). */

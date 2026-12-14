@@ -32144,6 +32144,504 @@
         ]
       }
     },
+    "/api/ob/customer-deposits/settings": {
+      "get": {
+        "operationId": "getCustomerDepositSettings",
+        "summary": "The default Customer Deposits liability account (or null).",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Customer deposits"
+        ]
+      }
+    },
+    "/api/ob/customer-deposits": {
+      "get": {
+        "operationId": "getCustomerDeposits",
+        "summary": "",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "customerId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "includeVoided",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": true,
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "onlyOpen",
+            "required": false,
+            "in": "query",
+            "description": "Only deposits with an unused amount",
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "pageSize",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "maximum": 200,
+              "default": 50,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Customer deposits"
+        ]
+      },
+      "post": {
+        "operationId": "createCustomerDeposit",
+        "summary": "Receive a customer deposit (retainer) into a liability account.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCustomerDepositDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Customer deposits"
+        ]
+      }
+    },
+    "/api/ob/customer-deposits/{id}": {
+      "get": {
+        "operationId": "getCustomerDeposit",
+        "summary": "",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Customer deposits"
+        ]
+      },
+      "delete": {
+        "operationId": "deleteCustomerDeposit",
+        "summary": "Delete (void and hide) a customer deposit.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Customer deposits"
+        ]
+      }
+    },
+    "/api/ob/customer-deposits/{id}/apply": {
+      "post": {
+        "operationId": "applyCustomerDeposit",
+        "summary": "Apply a customer deposit to invoices.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyCustomerDepositDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Customer deposits"
+        ]
+      }
+    },
+    "/api/ob/customer-deposits/{id}/refund": {
+      "post": {
+        "operationId": "refundCustomerDeposit",
+        "summary": "Refund the unused part of a customer deposit.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefundCustomerDepositDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Customer deposits"
+        ]
+      }
+    },
+    "/api/ob/customer-deposits/{id}/void": {
+      "post": {
+        "operationId": "voidCustomerDeposit",
+        "summary": "",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoidCustomerDepositDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Customer deposits"
+        ]
+      }
+    },
+    "/api/ob/customer-deposit-allocations": {
+      "get": {
+        "operationId": "getInvoiceCustomerDepositAllocations",
+        "summary": "Live customer deposit applications to an invoice.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "invoiceId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Customer deposits"
+        ]
+      }
+    },
+    "/api/ob/customer-deposit-allocations/{id}/void": {
+      "post": {
+        "operationId": "voidCustomerDepositAllocation",
+        "summary": "Void a deposit application (back to the invoice) or refund.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoidCustomerDepositDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Customer deposits"
+        ]
+      }
+    },
     "/api/ob/dimensions/settings": {
       "get": {
         "operationId": "DimensionSettingsController_getSettings",
@@ -33254,336 +33752,6 @@
         },
         "tags": [
           "Evenbooks - Integrations"
-        ]
-      }
-    },
-    "/api/ob/migration/qbo/{resource}/dry-run": {
-      "post": {
-        "operationId": "obMigrationQboDryRun",
-        "summary": "Validate a QuickBooks Online CSV/Excel export and show what a commit would do, per row.",
-        "parameters": [
-          {
-            "name": "Authorization",
-            "in": "header",
-            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "example": "Bearer bc_1234567890abcdef"
-            }
-          },
-          {
-            "name": "organization-id",
-            "in": "header",
-            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "resource",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "enum": [
-                "accounts",
-                "customers",
-                "vendors",
-                "items",
-                "invoices",
-                "bills"
-              ],
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "multipart/form-data": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "file": {
-                    "type": "string",
-                    "format": "binary"
-                  },
-                  "source": {
-                    "type": "string"
-                  },
-                  "conversion_date": {
-                    "type": "string",
-                    "example": "2025-12-31"
-                  },
-                  "skip_invalid": {
-                    "type": "boolean"
-                  },
-                  "content": {
-                    "type": "string",
-                    "description": "JSON alternative to file"
-                  },
-                  "encoding": {
-                    "type": "string",
-                    "enum": [
-                      "utf8",
-                      "base64"
-                    ]
-                  }
-                }
-              }
-            },
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "file": {
-                    "type": "string",
-                    "format": "binary"
-                  },
-                  "source": {
-                    "type": "string"
-                  },
-                  "conversion_date": {
-                    "type": "string",
-                    "example": "2025-12-31"
-                  },
-                  "skip_invalid": {
-                    "type": "boolean"
-                  },
-                  "content": {
-                    "type": "string",
-                    "description": "JSON alternative to file"
-                  },
-                  "encoding": {
-                    "type": "string",
-                    "enum": [
-                      "utf8",
-                      "base64"
-                    ]
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "Evenbooks - Migration"
-        ]
-      }
-    },
-    "/api/ob/migration/qbo/{resource}/commit": {
-      "post": {
-        "operationId": "obMigrationQboCommit",
-        "summary": "Import a QuickBooks Online CSV/Excel export. Idempotent by external id: committing the same file again updates the same records.",
-        "parameters": [
-          {
-            "name": "Authorization",
-            "in": "header",
-            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "example": "Bearer bc_1234567890abcdef"
-            }
-          },
-          {
-            "name": "organization-id",
-            "in": "header",
-            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "resource",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "enum": [
-                "accounts",
-                "customers",
-                "vendors",
-                "items",
-                "invoices",
-                "bills"
-              ],
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "multipart/form-data": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "file": {
-                    "type": "string",
-                    "format": "binary"
-                  },
-                  "source": {
-                    "type": "string"
-                  },
-                  "conversion_date": {
-                    "type": "string",
-                    "example": "2025-12-31"
-                  },
-                  "skip_invalid": {
-                    "type": "boolean"
-                  },
-                  "content": {
-                    "type": "string",
-                    "description": "JSON alternative to file"
-                  },
-                  "encoding": {
-                    "type": "string",
-                    "enum": [
-                      "utf8",
-                      "base64"
-                    ]
-                  }
-                }
-              }
-            },
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "file": {
-                    "type": "string",
-                    "format": "binary"
-                  },
-                  "source": {
-                    "type": "string"
-                  },
-                  "conversion_date": {
-                    "type": "string",
-                    "example": "2025-12-31"
-                  },
-                  "skip_invalid": {
-                    "type": "boolean"
-                  },
-                  "content": {
-                    "type": "string",
-                    "description": "JSON alternative to file"
-                  },
-                  "encoding": {
-                    "type": "string",
-                    "enum": [
-                      "utf8",
-                      "base64"
-                    ]
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "Evenbooks - Migration"
-        ]
-      }
-    },
-    "/api/ob/migration/opening-balances/dry-run": {
-      "post": {
-        "operationId": "obMigrationOpeningBalancesDryRun",
-        "summary": "Preview the opening-balance journal for a conversion date (validation, A/R and A/P checks, conflicts).",
-        "parameters": [
-          {
-            "name": "Authorization",
-            "in": "header",
-            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "example": "Bearer bc_1234567890abcdef"
-            }
-          },
-          {
-            "name": "organization-id",
-            "in": "header",
-            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/OpeningBalancesDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "Evenbooks - Migration"
-        ]
-      }
-    },
-    "/api/ob/migration/opening-balances": {
-      "post": {
-        "operationId": "obMigrationOpeningBalancesPost",
-        "summary": "Post opening balances as one journal against Opening Balance Equity. Re-posting edits the same journal.",
-        "parameters": [
-          {
-            "name": "Authorization",
-            "in": "header",
-            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "example": "Bearer bc_1234567890abcdef"
-            }
-          },
-          {
-            "name": "organization-id",
-            "in": "header",
-            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/OpeningBalancesDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "Evenbooks - Migration"
         ]
       }
     },
@@ -35034,6 +35202,15 @@
                 "all"
               ],
               "type": "string"
+            }
+          },
+          {
+            "name": "invoiceId",
+            "required": false,
+            "in": "query",
+            "description": "Only the delayed charges/credits added to this invoice",
+            "schema": {
+              "type": "number"
             }
           },
           {
@@ -36644,10 +36821,10 @@
         ]
       }
     },
-    "/api/ob/estimates/{id}/progress-invoices": {
-      "post": {
-        "operationId": "obEstimateCreateProgressInvoice",
-        "summary": "Create an invoice for a percentage, per-line amounts or the remainder of an estimate.",
+    "/api/ob/estimates/statuses": {
+      "get": {
+        "operationId": "obEstimateStatuses",
+        "summary": "Status (and partially invoiced flag) of many estimates, for lists.",
         "parameters": [
           {
             "name": "Authorization",
@@ -36669,26 +36846,17 @@
             }
           },
           {
-            "name": "id",
+            "name": "ids",
             "required": true,
-            "in": "path",
+            "in": "query",
+            "description": "Comma-separated estimate ids (at most 1000)",
             "schema": {
-              "type": "number"
+              "type": "string"
             }
           }
         ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateProgressInvoiceDto"
-              }
-            }
-          }
-        },
         "responses": {
-          "201": {
+          "200": {
             "description": ""
           }
         },
@@ -36701,73 +36869,6 @@
       "get": {
         "operationId": "obEstimateSummary",
         "summary": "Estimate status, invoiced-to-date and remaining per line, linked invoices.",
-        "parameters": [
-          {
-            "name": "Authorization",
-            "in": "header",
-            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "example": "Bearer bc_1234567890abcdef"
-            }
-          },
-          {
-            "name": "organization-id",
-            "in": "header",
-            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "number"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "Evenbooks - Estimates"
-        ]
-      }
-    },
-    "/api/ob/public/estimates/{token}": {
-      "get": {
-        "operationId": "obPublicEstimateView",
-        "summary": "Customer view of an estimate shared by link.",
-        "parameters": [
-          {
-            "name": "token",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "Evenbooks - Public estimates"
-        ]
-      }
-    },
-    "/api/ob/invoices/{id}/source-estimate": {
-      "get": {
-        "operationId": "obInvoiceSourceEstimate",
-        "summary": "The estimate an invoice was created from (null if none).",
         "parameters": [
           {
             "name": "Authorization",
@@ -36860,51 +36961,77 @@
         ]
       }
     },
-    "/api/ob/public/estimates/{token}/decline": {
-      "post": {
-        "operationId": "obPublicEstimateDecline",
-        "summary": "Decline an estimate shared by link.",
+    "/api/ob/estimates/{id}/memo": {
+      "get": {
+        "operationId": "obEstimateGetMemo",
+        "summary": "Internal memo of an estimate (not shown to the customer).",
         "parameters": [
           {
-            "name": "token",
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
             "required": true,
-            "in": "path",
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
             "schema": {
               "type": "string"
             }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PublicDeclineEstimateDto"
-              }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
             }
           }
-        },
+        ],
         "responses": {
           "200": {
             "description": ""
           }
         },
         "tags": [
-          "Evenbooks - Public estimates"
+          "Evenbooks - Estimates"
         ]
-      }
-    },
-    "/api/ob/public/estimates/{token}/accept": {
-      "post": {
-        "operationId": "obPublicEstimateAccept",
-        "summary": "Accept an estimate shared by link.",
+      },
+      "put": {
+        "operationId": "obEstimateUpdateMemo",
+        "summary": "Set or clear the internal memo of an estimate.",
         "parameters": [
           {
-            "name": "token",
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
             "required": true,
             "in": "path",
             "schema": {
-              "type": "string"
+              "type": "number"
             }
           }
         ],
@@ -36913,7 +37040,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/PublicAcceptEstimateDto"
+                "$ref": "#/components/schemas/UpdateEstimateMemoDto"
               }
             }
           }
@@ -36924,7 +37051,7 @@
           }
         },
         "tags": [
-          "Evenbooks - Public estimates"
+          "Evenbooks - Estimates"
         ]
       }
     },
@@ -36980,6 +37107,47 @@
           "Evenbooks - Estimates"
         ]
       },
+      "get": {
+        "operationId": "obEstimateGetAcceptanceLink",
+        "summary": "The current unexpired acceptance link of an estimate, or null (does not rotate it).",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Estimates"
+        ]
+      },
       "delete": {
         "operationId": "obEstimateRevokeAcceptanceLink",
         "summary": "Revoke the public acceptance link of an estimate.",
@@ -37019,6 +37187,3548 @@
         },
         "tags": [
           "Evenbooks - Estimates"
+        ]
+      }
+    },
+    "/api/ob/estimates/{id}/progress-invoices": {
+      "post": {
+        "operationId": "obEstimateCreateProgressInvoice",
+        "summary": "Create an invoice for a percentage, per-line amounts or the remainder of an estimate.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateProgressInvoiceDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Estimates"
+        ]
+      }
+    },
+    "/api/ob/invoices/{id}/source-estimate": {
+      "get": {
+        "operationId": "obInvoiceSourceEstimate",
+        "summary": "The estimate an invoice was created from (null if none).",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Estimates"
+        ]
+      }
+    },
+    "/api/ob/public/estimates/{token}": {
+      "get": {
+        "operationId": "obPublicEstimateView",
+        "summary": "Customer view of an estimate shared by link.",
+        "parameters": [
+          {
+            "name": "token",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Public estimates"
+        ]
+      }
+    },
+    "/api/ob/public/estimates/{token}/accept": {
+      "post": {
+        "operationId": "obPublicEstimateAccept",
+        "summary": "Accept an estimate shared by link.",
+        "parameters": [
+          {
+            "name": "token",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublicAcceptEstimateDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Public estimates"
+        ]
+      }
+    },
+    "/api/ob/public/estimates/{token}/decline": {
+      "post": {
+        "operationId": "obPublicEstimateDecline",
+        "summary": "Decline an estimate shared by link.",
+        "parameters": [
+          {
+            "name": "token",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublicDeclineEstimateDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Public estimates"
+        ]
+      }
+    },
+    "/api/ob/migration/qbo/{resource}/dry-run": {
+      "post": {
+        "operationId": "obMigrationQboDryRun",
+        "summary": "Validate a QuickBooks Online CSV/Excel export and show what a commit would do, per row.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "resource",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "enum": [
+                "accounts",
+                "customers",
+                "vendors",
+                "items",
+                "invoices",
+                "bills"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  },
+                  "source": {
+                    "type": "string"
+                  },
+                  "conversion_date": {
+                    "type": "string",
+                    "example": "2025-12-31"
+                  },
+                  "skip_invalid": {
+                    "type": "boolean"
+                  },
+                  "content": {
+                    "type": "string",
+                    "description": "JSON alternative to file"
+                  },
+                  "encoding": {
+                    "type": "string",
+                    "enum": [
+                      "utf8",
+                      "base64"
+                    ]
+                  }
+                }
+              }
+            },
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  },
+                  "source": {
+                    "type": "string"
+                  },
+                  "conversion_date": {
+                    "type": "string",
+                    "example": "2025-12-31"
+                  },
+                  "skip_invalid": {
+                    "type": "boolean"
+                  },
+                  "content": {
+                    "type": "string",
+                    "description": "JSON alternative to file"
+                  },
+                  "encoding": {
+                    "type": "string",
+                    "enum": [
+                      "utf8",
+                      "base64"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Migration"
+        ]
+      }
+    },
+    "/api/ob/migration/qbo/{resource}/commit": {
+      "post": {
+        "operationId": "obMigrationQboCommit",
+        "summary": "Import a QuickBooks Online CSV/Excel export. Idempotent by external id: committing the same file again updates the same records.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "resource",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "enum": [
+                "accounts",
+                "customers",
+                "vendors",
+                "items",
+                "invoices",
+                "bills"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  },
+                  "source": {
+                    "type": "string"
+                  },
+                  "conversion_date": {
+                    "type": "string",
+                    "example": "2025-12-31"
+                  },
+                  "skip_invalid": {
+                    "type": "boolean"
+                  },
+                  "content": {
+                    "type": "string",
+                    "description": "JSON alternative to file"
+                  },
+                  "encoding": {
+                    "type": "string",
+                    "enum": [
+                      "utf8",
+                      "base64"
+                    ]
+                  }
+                }
+              }
+            },
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  },
+                  "source": {
+                    "type": "string"
+                  },
+                  "conversion_date": {
+                    "type": "string",
+                    "example": "2025-12-31"
+                  },
+                  "skip_invalid": {
+                    "type": "boolean"
+                  },
+                  "content": {
+                    "type": "string",
+                    "description": "JSON alternative to file"
+                  },
+                  "encoding": {
+                    "type": "string",
+                    "enum": [
+                      "utf8",
+                      "base64"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Migration"
+        ]
+      }
+    },
+    "/api/ob/migration/opening-balances/dry-run": {
+      "post": {
+        "operationId": "obMigrationOpeningBalancesDryRun",
+        "summary": "Preview the opening-balance journal for a conversion date (validation, A/R and A/P checks, conflicts).",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpeningBalancesDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Migration"
+        ]
+      }
+    },
+    "/api/ob/migration/opening-balances": {
+      "post": {
+        "operationId": "obMigrationOpeningBalancesPost",
+        "summary": "Post opening balances as one journal against Opening Balance Equity. Re-posting edits the same journal.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpeningBalancesDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Migration"
+        ]
+      }
+    },
+    "/api/ob/tie-out/context": {
+      "get": {
+        "operationId": "obTieOutContext",
+        "summary": "Defaults for the tie-out set-up screen (the opening-balance conversion date).",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Tie-out"
+        ]
+      }
+    },
+    "/api/ob/tie-out/runs": {
+      "post": {
+        "operationId": "obTieOutCreateRun",
+        "summary": "Upload a QuickBooks Online report export (CSV or Excel) and compare it with the same Evenbooks report.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  },
+                  "report": {
+                    "type": "string",
+                    "enum": [
+                      "trial-balance",
+                      "profit-loss",
+                      "balance-sheet",
+                      "ar-aging",
+                      "ap-aging"
+                    ]
+                  },
+                  "from_date": {
+                    "type": "string",
+                    "example": "2026-01-01"
+                  },
+                  "to_date": {
+                    "type": "string",
+                    "example": "2026-03-31"
+                  },
+                  "as_of": {
+                    "type": "string",
+                    "example": "2025-12-31"
+                  },
+                  "basis": {
+                    "type": "string",
+                    "enum": [
+                      "accrual",
+                      "cash"
+                    ]
+                  },
+                  "source": {
+                    "type": "string",
+                    "example": "qbo-csv"
+                  },
+                  "accept_dates": {
+                    "type": "boolean"
+                  },
+                  "content": {
+                    "type": "string",
+                    "description": "JSON alternative to file"
+                  },
+                  "encoding": {
+                    "type": "string",
+                    "enum": [
+                      "utf8",
+                      "base64"
+                    ]
+                  },
+                  "file_name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "report"
+                ]
+              }
+            },
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  },
+                  "report": {
+                    "type": "string",
+                    "enum": [
+                      "trial-balance",
+                      "profit-loss",
+                      "balance-sheet",
+                      "ar-aging",
+                      "ap-aging"
+                    ]
+                  },
+                  "from_date": {
+                    "type": "string",
+                    "example": "2026-01-01"
+                  },
+                  "to_date": {
+                    "type": "string",
+                    "example": "2026-03-31"
+                  },
+                  "as_of": {
+                    "type": "string",
+                    "example": "2025-12-31"
+                  },
+                  "basis": {
+                    "type": "string",
+                    "enum": [
+                      "accrual",
+                      "cash"
+                    ]
+                  },
+                  "source": {
+                    "type": "string",
+                    "example": "qbo-csv"
+                  },
+                  "accept_dates": {
+                    "type": "boolean"
+                  },
+                  "content": {
+                    "type": "string",
+                    "description": "JSON alternative to file"
+                  },
+                  "encoding": {
+                    "type": "string",
+                    "enum": [
+                      "utf8",
+                      "base64"
+                    ]
+                  },
+                  "file_name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "report"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Tie-out"
+        ]
+      },
+      "get": {
+        "operationId": "obTieOutListRuns",
+        "summary": "Saved tie-out runs, newest first (50 per page).",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "report",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "trial-balance",
+                "profit-loss",
+                "balance-sheet",
+                "ar-aging",
+                "ap-aging"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Tie-out"
+        ]
+      }
+    },
+    "/api/ob/tie-out/runs/{id}": {
+      "get": {
+        "operationId": "obTieOutGetRun",
+        "summary": "A saved tie-out run, compared again with the books as they are now.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Tie-out"
+        ]
+      },
+      "delete": {
+        "operationId": "obTieOutDeleteRun",
+        "summary": "Delete a saved tie-out run (not accounting data).",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Tie-out"
+        ]
+      }
+    },
+    "/api/ob/tie-out/runs/{id}/mappings": {
+      "put": {
+        "operationId": "obTieOutUpdateMappings",
+        "summary": "Map QuickBooks lines to Evenbooks accounts or contacts by hand and compare again; optionally save them as external ids.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Tie-out"
+        ]
+      }
+    },
+    "/api/ob/tie-out/runs/{id}/export.csv": {
+      "get": {
+        "operationId": "obTieOutExportCsv",
+        "summary": "The tie-out result as CSV.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Tie-out"
+        ]
+      }
+    },
+    "/api/ob/fiscal-year": {
+      "get": {
+        "operationId": "obGetFiscalYear",
+        "summary": "Fiscal year start month and the fiscal periods around a date.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "date",
+            "required": false,
+            "in": "query",
+            "description": "Reference date (YYYY-MM-DD); defaults to today.",
+            "schema": {
+              "example": "2026-12-13",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Fiscal Year"
+        ]
+      },
+      "put": {
+        "operationId": "obSetFiscalYear",
+        "summary": "Set the first month of the fiscal year.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetFiscalYearDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Fiscal Year"
+        ]
+      }
+    },
+    "/api/ob/year-end/equity": {
+      "get": {
+        "operationId": "obGetYearEndEquity",
+        "summary": "Retained Earnings (including earlier fiscal years) and current fiscal-year Net Income on a date.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "asOf",
+            "required": true,
+            "in": "query",
+            "description": "Balance Sheet date (YYYY-MM-DD).",
+            "schema": {
+              "example": "2026-12-31",
+              "type": "string"
+            }
+          },
+          {
+            "name": "accountingBasis",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "accrual",
+              "enum": [
+                "accrual",
+                "cash"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "branchesIds",
+            "required": false,
+            "in": "query",
+            "description": "Limit to these branches, as the Balance Sheet branch filter does. Omit for the whole company.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Fiscal Year"
+        ]
+      }
+    },
+    "/api/ob/sales-tax/agencies": {
+      "get": {
+        "operationId": "ObSalesTaxController_getAgencies",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Sales tax"
+        ]
+      },
+      "post": {
+        "operationId": "ObSalesTaxController_createAgency",
+        "summary": "Create a tax agency.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateTaxAgencyDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Sales tax"
+        ]
+      }
+    },
+    "/api/ob/sales-tax/agencies/{id}": {
+      "get": {
+        "operationId": "ObSalesTaxController_getAgency",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Sales tax"
+        ]
+      },
+      "put": {
+        "operationId": "ObSalesTaxController_editAgency",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditTaxAgencyDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Sales tax"
+        ]
+      }
+    },
+    "/api/ob/sales-tax/agencies/{id}/periods": {
+      "get": {
+        "operationId": "ObSalesTaxController_getPeriods",
+        "summary": "The agency's filing periods with amounts.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "fromDate",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "toDate",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Sales tax"
+        ]
+      }
+    },
+    "/api/ob/sales-tax/agencies/{id}/periods/file": {
+      "post": {
+        "operationId": "ObSalesTaxController_file",
+        "summary": "Mark a filing period filed (snapshot amounts).",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PeriodActionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Sales tax"
+        ]
+      }
+    },
+    "/api/ob/sales-tax/agencies/{id}/periods/unfile": {
+      "post": {
+        "operationId": "ObSalesTaxController_unfile",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PeriodActionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Sales tax"
+        ]
+      }
+    },
+    "/api/ob/sales-tax/rates": {
+      "get": {
+        "operationId": "ObSalesTaxController_getRates",
+        "summary": "Every tax rate with its agency and components.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Sales tax"
+        ]
+      }
+    },
+    "/api/ob/sales-tax/rates/{taxRateId}/agency": {
+      "put": {
+        "operationId": "ObSalesTaxController_assignRateAgency",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "taxRateId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssignRateAgencyDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Sales tax"
+        ]
+      }
+    },
+    "/api/ob/sales-tax/combined-rates": {
+      "get": {
+        "operationId": "ObSalesTaxController_getCombinedRates",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Sales tax"
+        ]
+      },
+      "post": {
+        "operationId": "ObSalesTaxController_createCombinedRate",
+        "summary": "Create a combined rate from component rates.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCombinedRateDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Sales tax"
+        ]
+      }
+    },
+    "/api/ob/sales-tax/combined-rates/{id}": {
+      "get": {
+        "operationId": "ObSalesTaxController_getCombinedRate",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Sales tax"
+        ]
+      },
+      "put": {
+        "operationId": "ObSalesTaxController_editCombinedRate",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditCombinedRateDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Sales tax"
+        ]
+      }
+    },
+    "/api/ob/sales-tax/liability": {
+      "get": {
+        "operationId": "ObSalesTaxController_getLiability",
+        "summary": "Sales tax liability report: collected, adjusted, paid and owed per agency.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fromDate",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "toDate",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "agencyId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "basis",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "accrual",
+                "cash"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Sales tax"
+        ]
+      }
+    },
+    "/api/ob/sales-tax/payments": {
+      "get": {
+        "operationId": "ObSalesTaxController_getPayments",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "agencyId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "type",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "payment",
+                "adjustment"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "includeVoided",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Sales tax"
+        ]
+      },
+      "post": {
+        "operationId": "ObSalesTaxController_createPayment",
+        "summary": "Record a sales tax payment to an agency.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Reuse this key when retrying the same operation within 24 hours.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateTaxPaymentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "409": {
+            "description": "The idempotency key was already used with different request parameters."
+          }
+        },
+        "tags": [
+          "Evenbooks - Sales tax"
+        ]
+      }
+    },
+    "/api/ob/sales-tax/payments/{id}": {
+      "get": {
+        "operationId": "ObSalesTaxController_getPayment",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Sales tax"
+        ]
+      }
+    },
+    "/api/ob/sales-tax/adjustments": {
+      "post": {
+        "operationId": "ObSalesTaxController_createAdjustment",
+        "summary": "Record a sales tax adjustment.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Reuse this key when retrying the same operation within 24 hours.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateTaxAdjustmentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "409": {
+            "description": "The idempotency key was already used with different request parameters."
+          }
+        },
+        "tags": [
+          "Evenbooks - Sales tax"
+        ]
+      }
+    },
+    "/api/ob/sales-tax/payments/{id}/void": {
+      "post": {
+        "operationId": "ObSalesTaxController_voidPayment",
+        "summary": "Void a tax payment or adjustment (reverses it).",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoidTaxPaymentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Sales tax"
+        ]
+      }
+    },
+    "/api/ob/recurring-transactions": {
+      "get": {
+        "operationId": "obListRecurringTemplates",
+        "summary": "Lists recurring templates.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Recurring transactions"
+        ]
+      },
+      "post": {
+        "operationId": "obCreateRecurringTemplate",
+        "summary": "Creates a recurring template.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecurringTemplateDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Recurring transactions"
+        ]
+      }
+    },
+    "/api/ob/recurring-transactions/reminders": {
+      "get": {
+        "operationId": "obRecurringReminders",
+        "summary": "Reminder templates whose remind date has come.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Recurring transactions"
+        ]
+      }
+    },
+    "/api/ob/recurring-transactions/{id}": {
+      "get": {
+        "operationId": "obGetRecurringTemplate",
+        "summary": "One recurring template with its transaction.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Recurring transactions"
+        ]
+      },
+      "put": {
+        "operationId": "obEditRecurringTemplate",
+        "summary": "Edits a recurring template.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecurringTemplateDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Recurring transactions"
+        ]
+      },
+      "delete": {
+        "operationId": "obDeleteRecurringTemplate",
+        "summary": "Deletes a template (its transactions stay).",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Recurring transactions"
+        ]
+      }
+    },
+    "/api/ob/recurring-transactions/{id}/runs": {
+      "get": {
+        "operationId": "obRecurringTemplateRuns",
+        "summary": "Transactions generated from the template.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Recurring transactions"
+        ]
+      }
+    },
+    "/api/ob/recurring-transactions/{id}/pause": {
+      "post": {
+        "operationId": "obPauseRecurringTemplate",
+        "summary": "Pauses a template.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Recurring transactions"
+        ]
+      }
+    },
+    "/api/ob/recurring-transactions/{id}/resume": {
+      "post": {
+        "operationId": "obResumeRecurringTemplate",
+        "summary": "Resumes a paused template.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Recurring transactions"
+        ]
+      }
+    },
+    "/api/ob/recurring-transactions/{id}/use": {
+      "post": {
+        "operationId": "obUseRecurringTemplate",
+        "summary": "Creates one transaction from the template now; the schedule is unchanged.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UseRecurringTemplateDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Recurring transactions"
+        ]
+      }
+    },
+    "/api/ob/recurring-transactions/{id}/run": {
+      "post": {
+        "operationId": "obRunRecurringTemplate",
+        "summary": "Generates the next scheduled occurrence now and advances the schedule.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Recurring transactions"
+        ]
+      }
+    },
+    "/api/ob/reports/transactions": {
+      "get": {
+        "operationId": "ObReports_transactions",
+        "summary": "Transaction detail / list (by account, contact or date); the drill-down target of every report cell.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fromDate",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "2026-01-01",
+              "type": "string"
+            }
+          },
+          {
+            "name": "toDate",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "2026-12-31",
+              "type": "string"
+            }
+          },
+          {
+            "name": "basis",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "accrual",
+                "cash"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "classIds",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            }
+          },
+          {
+            "name": "locationIds",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            }
+          },
+          {
+            "name": "trackingOptionIds",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            }
+          },
+          {
+            "name": "trackingUnassignedCategoryIds",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            }
+          },
+          {
+            "name": "showRows",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "active",
+                "all",
+                "nonzero"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "accountIds",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            }
+          },
+          {
+            "name": "includeSubaccounts",
+            "required": false,
+            "in": "query",
+            "description": "Include sub-accounts of account_ids (default true)",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "accountScope",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "pnl",
+                "balance_sheet",
+                "all"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "accountTypes",
+            "required": false,
+            "in": "query",
+            "description": "Engine account types, e.g. income",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "contactIds",
+            "required": false,
+            "in": "query",
+            "description": "0 = no contact of contact_kind",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            }
+          },
+          {
+            "name": "contactKind",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "customer",
+                "vendor"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "transactionTypes",
+            "required": false,
+            "in": "query",
+            "description": "Ledger reference types, e.g. SaleInvoice",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "groupBy",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "account",
+                "contact",
+                "none"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "layout",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "lines",
+                "transactions"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "openingBalance",
+            "required": false,
+            "in": "query",
+            "description": "Beginning balance row per account (needs from_date)",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Reports"
+        ]
+      }
+    },
+    "/api/ob/reports/profit-loss-by-contact": {
+      "get": {
+        "operationId": "ObReports_profitLossByContact",
+        "summary": "Profit and Loss by Customer (or Vendor).",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fromDate",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "2026-01-01",
+              "type": "string"
+            }
+          },
+          {
+            "name": "toDate",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "2026-12-31",
+              "type": "string"
+            }
+          },
+          {
+            "name": "basis",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "accrual",
+                "cash"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "classIds",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            }
+          },
+          {
+            "name": "locationIds",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            }
+          },
+          {
+            "name": "trackingOptionIds",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            }
+          },
+          {
+            "name": "trackingUnassignedCategoryIds",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            }
+          },
+          {
+            "name": "showRows",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "active",
+                "all",
+                "nonzero"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "contactKind",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "customer",
+                "vendor"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Reports"
+        ]
+      }
+    },
+    "/api/ob/reports/contact-summary": {
+      "get": {
+        "operationId": "ObReports_contactSummary",
+        "summary": "Sales / Income by Customer Summary, Expenses by Vendor Summary.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fromDate",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "2026-01-01",
+              "type": "string"
+            }
+          },
+          {
+            "name": "toDate",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "2026-12-31",
+              "type": "string"
+            }
+          },
+          {
+            "name": "basis",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "accrual",
+                "cash"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "classIds",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            }
+          },
+          {
+            "name": "locationIds",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            }
+          },
+          {
+            "name": "trackingOptionIds",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            }
+          },
+          {
+            "name": "trackingUnassignedCategoryIds",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            }
+          },
+          {
+            "name": "showRows",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "active",
+                "all",
+                "nonzero"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "sales_by_customer",
+                "income_by_customer",
+                "expenses_by_vendor"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Reports"
+        ]
+      }
+    },
+    "/api/ob/reports/open-documents": {
+      "get": {
+        "operationId": "ObReports_openDocuments",
+        "summary": "Open Invoices, A/R Aging Detail, Collections, Unpaid Bills, A/P Aging Detail.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fromDate",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "2026-01-01",
+              "type": "string"
+            }
+          },
+          {
+            "name": "toDate",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "2026-12-31",
+              "type": "string"
+            }
+          },
+          {
+            "name": "basis",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "accrual",
+                "cash"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "classIds",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            }
+          },
+          {
+            "name": "locationIds",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            }
+          },
+          {
+            "name": "trackingOptionIds",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            }
+          },
+          {
+            "name": "trackingUnassignedCategoryIds",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            }
+          },
+          {
+            "name": "showRows",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "active",
+                "all",
+                "nonzero"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "type",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "invoice",
+                "bill"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "asDate",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "overdueOnly",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "groupBy",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "contact",
+                "aging"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "contactIds",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Reports"
+        ]
+      }
+    },
+    "/api/ob/reports/document-list": {
+      "get": {
+        "operationId": "ObReports_documentList",
+        "summary": "Invoice List, Bill Payment List.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fromDate",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "2026-01-01",
+              "type": "string"
+            }
+          },
+          {
+            "name": "toDate",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "2026-12-31",
+              "type": "string"
+            }
+          },
+          {
+            "name": "basis",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "accrual",
+                "cash"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "classIds",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            }
+          },
+          {
+            "name": "locationIds",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            }
+          },
+          {
+            "name": "trackingOptionIds",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            }
+          },
+          {
+            "name": "trackingUnassignedCategoryIds",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            }
+          },
+          {
+            "name": "showRows",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "active",
+                "all",
+                "nonzero"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "type",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "invoice",
+                "bill_payment"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "contactIds",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Reports"
+        ]
+      }
+    },
+    "/api/ob/saved-reports": {
+      "get": {
+        "operationId": "SavedReports_list",
+        "summary": "List saved reports.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Reports"
+        ]
+      },
+      "post": {
+        "operationId": "SavedReports_create",
+        "summary": "Save a report customisation.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SavedReportDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Reports"
+        ]
+      }
+    },
+    "/api/ob/saved-reports/{id}": {
+      "get": {
+        "operationId": "SavedReports_get",
+        "summary": "Get a saved report.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Reports"
+        ]
+      },
+      "put": {
+        "operationId": "SavedReports_edit",
+        "summary": "Rename or update a saved report.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditSavedReportDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Reports"
+        ]
+      },
+      "delete": {
+        "operationId": "SavedReports_delete",
+        "summary": "Delete a saved report.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Reports"
         ]
       }
     }
@@ -64555,7 +68265,7 @@
           },
           "dueNextMonthWithinDays": {
             "type": "number",
-            "description": "Due the next month if issued within this many days of the due date"
+            "description": "If the invoice date is fewer than this many days before the due day, the due date moves to the next month."
           },
           "active": {
             "type": "boolean"
@@ -64594,7 +68304,7 @@
           },
           "dueNextMonthWithinDays": {
             "type": "number",
-            "description": "Due the next month if issued within this many days of the due date"
+            "description": "If the invoice date is fewer than this many days before the due day, the due date moves to the next month."
           },
           "active": {
             "type": "boolean"
@@ -64663,12 +68373,13 @@
             "type": "string",
             "enum": [
               "payment_received",
-              "sale_receipt"
+              "sale_receipt",
+              "customer_deposit"
             ]
           },
           "id": {
             "type": "number",
-            "description": "Payment received or sales receipt id"
+            "description": "Payment received, sales receipt or customer deposit (B1) id"
           }
         },
         "required": [
@@ -64798,6 +68509,117 @@
           "entries"
         ]
       },
+      "CreateCustomerDepositDto": {
+        "type": "object",
+        "properties": {
+          "customerId": {
+            "type": "number"
+          },
+          "depositDate": {
+            "type": "string",
+            "example": "2026-12-01"
+          },
+          "amount": {
+            "type": "number",
+            "description": "Amount received"
+          },
+          "depositAccountId": {
+            "type": "number",
+            "description": "Deposit to: bank, cash or Undeposited Funds account"
+          },
+          "liabilityAccountId": {
+            "type": "number",
+            "description": "Other Current Liability account holding the deposit (default: Customer Deposits)"
+          },
+          "referenceNo": {
+            "type": "string"
+          },
+          "paymentMethod": {
+            "type": "string"
+          },
+          "memo": {
+            "type": "string"
+          },
+          "branchId": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "customerId",
+          "depositDate",
+          "amount",
+          "depositAccountId"
+        ]
+      },
+      "ApplyCustomerDepositEntryDto": {
+        "type": "object",
+        "properties": {
+          "invoiceId": {
+            "type": "number"
+          },
+          "amount": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "invoiceId",
+          "amount"
+        ]
+      },
+      "ApplyCustomerDepositDto": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "example": "2026-12-05"
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApplyCustomerDepositEntryDto"
+            }
+          }
+        },
+        "required": [
+          "date",
+          "entries"
+        ]
+      },
+      "RefundCustomerDepositDto": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "example": "2026-12-09"
+          },
+          "accountId": {
+            "type": "number",
+            "description": "Refund from: a bank or cash account"
+          },
+          "amount": {
+            "type": "number"
+          },
+          "referenceNo": {
+            "type": "string"
+          },
+          "memo": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "date",
+          "accountId",
+          "amount"
+        ]
+      },
+      "VoidCustomerDepositDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
       "EditDimensionSettingsDto": {
         "type": "object",
         "properties": {
@@ -64894,55 +68716,6 @@
           "externalId",
           "entityType",
           "entityId"
-        ]
-      },
-      "OpeningBalanceLineDto": {
-        "type": "object",
-        "properties": {
-          "accountId": {
-            "type": "number",
-            "description": "Account id (or give account_name)."
-          },
-          "accountName": {
-            "type": "string",
-            "description": "Account full name, e.g. \"Vehicles:Truck\"."
-          },
-          "debit": {
-            "type": "number",
-            "example": 1000
-          },
-          "credit": {
-            "type": "number",
-            "example": 0
-          }
-        }
-      },
-      "OpeningBalancesDto": {
-        "type": "object",
-        "properties": {
-          "conversionDate": {
-            "type": "string",
-            "example": "2025-12-31",
-            "description": "The last day of the books in QuickBooks; balances are as of this date."
-          },
-          "lines": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/OpeningBalanceLineDto"
-            }
-          },
-          "force": {
-            "type": "boolean",
-            "description": "Post even when other transactions are dated on or before the conversion date, or A/R / A/P differ from the imported open items."
-          },
-          "source": {
-            "type": "string",
-            "description": "External-id source: qbo or qbo-<name> (default qbo-csv)."
-          }
-        },
-        "required": [
-          "conversionDate",
-          "lines"
         ]
       },
       "SetClosingDateDto": {
@@ -65736,6 +69509,68 @@
           "date"
         ]
       },
+      "UpdateEstimateStatusDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "accepted",
+              "rejected",
+              "closed",
+              "converted"
+            ],
+            "description": "New status. 'converted' is set automatically and is rejected here."
+          },
+          "acceptedBy": {
+            "type": "string",
+            "description": "Accepted by (when status=accepted)"
+          },
+          "acceptedDate": {
+            "type": "string",
+            "description": "Accepted date (when status=accepted)"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "UpdateEstimateMemoDto": {
+        "type": "object",
+        "properties": {
+          "memo": {
+            "type": "string",
+            "description": "Internal memo (never shown to the customer). Empty clears it."
+          }
+        }
+      },
+      "CreateAcceptanceLinkDto": {
+        "type": "object",
+        "properties": {
+          "expiryDate": {
+            "type": "string",
+            "description": "Link expiry date (end of day). Default: 30 days from today."
+          }
+        }
+      },
+      "ProgressInvoiceLineDto": {
+        "type": "object",
+        "properties": {
+          "estimateEntryIndex": {
+            "type": "number",
+            "description": "Estimate line index (1-based, as in the estimate entries)"
+          },
+          "amount": {
+            "type": "number",
+            "description": "Amount to invoice for this line"
+          }
+        },
+        "required": [
+          "estimateEntryIndex",
+          "amount"
+        ]
+      },
       "CreateProgressInvoiceDto": {
         "type": "object",
         "properties": {
@@ -65784,6 +69619,18 @@
           "dueDate"
         ]
       },
+      "PublicAcceptEstimateDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Name of the person accepting"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
       "PublicDeclineEstimateDto": {
         "type": "object",
         "properties": {
@@ -65800,68 +69647,412 @@
           "name"
         ]
       },
-      "ProgressInvoiceLineDto": {
+      "OpeningBalanceLineDto": {
         "type": "object",
         "properties": {
-          "estimateEntryIndex": {
+          "accountId": {
             "type": "number",
-            "description": "Estimate line index (1-based, as in the estimate entries)"
+            "description": "Account id (or give account_name)."
+          },
+          "accountName": {
+            "type": "string",
+            "description": "Account full name, e.g. \"Vehicles:Truck\"."
+          },
+          "debit": {
+            "type": "number",
+            "example": 1000
+          },
+          "credit": {
+            "type": "number",
+            "example": 0
+          }
+        }
+      },
+      "OpeningBalancesDto": {
+        "type": "object",
+        "properties": {
+          "conversionDate": {
+            "type": "string",
+            "example": "2025-12-31",
+            "description": "The last day of the books in QuickBooks; balances are as of this date."
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OpeningBalanceLineDto"
+            }
+          },
+          "force": {
+            "type": "boolean",
+            "description": "Post even when other transactions are dated on or before the conversion date, or A/R / A/P differ from the imported open items."
+          },
+          "source": {
+            "type": "string",
+            "description": "External-id source: qbo or qbo-<name> (default qbo-csv)."
+          }
+        },
+        "required": [
+          "conversionDate",
+          "lines"
+        ]
+      },
+      "SetFiscalYearDto": {
+        "type": "object",
+        "properties": {
+          "startMonth": {
+            "type": "number",
+            "example": 4,
+            "description": "First month of the fiscal year, 1 (January) to 12 (December)."
+          }
+        },
+        "required": [
+          "startMonth"
+        ]
+      },
+      "CreateTaxAgencyDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "filingFrequency": {
+            "type": "string",
+            "enum": [
+              "monthly",
+              "quarterly",
+              "annual"
+            ]
+          },
+          "startDate": {
+            "type": "string",
+            "description": "First day of the first filing period (1st of a month)"
+          },
+          "reportingMethod": {
+            "type": "string",
+            "enum": [
+              "accrual",
+              "cash"
+            ]
+          },
+          "registrationNumber": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "filingFrequency"
+        ]
+      },
+      "EditTaxAgencyDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "filingFrequency": {
+            "type": "string",
+            "enum": [
+              "monthly",
+              "quarterly",
+              "annual"
+            ]
+          },
+          "startDate": {
+            "type": "string",
+            "description": "First day of the first filing period (1st of a month)"
+          },
+          "reportingMethod": {
+            "type": "string",
+            "enum": [
+              "accrual",
+              "cash"
+            ]
+          },
+          "registrationNumber": {
+            "type": "string"
+          },
+          "active": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "filingFrequency"
+        ]
+      },
+      "PeriodActionDto": {
+        "type": "object",
+        "properties": {
+          "periodStart": {
+            "type": "string",
+            "example": "2026-10-01"
+          }
+        },
+        "required": [
+          "periodStart"
+        ]
+      },
+      "AssignRateAgencyDto": {
+        "type": "object",
+        "properties": {
+          "agencyId": {
+            "type": "number",
+            "nullable": true,
+            "description": "Agency id, or null to unassign"
+          }
+        },
+        "required": [
+          "agencyId"
+        ]
+      },
+      "CreateCombinedRateDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "componentIds": {
+            "description": "Component tax rate ids",
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          }
+        },
+        "required": [
+          "name",
+          "code",
+          "componentIds"
+        ]
+      },
+      "EditCombinedRateDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "componentIds": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          }
+        }
+      },
+      "CreateTaxPaymentDto": {
+        "type": "object",
+        "properties": {
+          "agencyId": {
+            "type": "number"
+          },
+          "periodStart": {
+            "type": "string",
+            "description": "Start of the filing period paid"
+          },
+          "paymentDate": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "number"
+          },
+          "bankAccountId": {
+            "type": "number",
+            "description": "Bank or cash account paid from"
+          },
+          "referenceNo": {
+            "type": "string"
+          },
+          "memo": {
+            "type": "string"
+          },
+          "fileReturn": {
+            "type": "boolean",
+            "description": "Also file the period"
+          }
+        },
+        "required": [
+          "agencyId",
+          "periodStart",
+          "paymentDate",
+          "amount",
+          "bankAccountId"
+        ]
+      },
+      "CreateTaxAdjustmentDto": {
+        "type": "object",
+        "properties": {
+          "agencyId": {
+            "type": "number"
+          },
+          "periodStart": {
+            "type": "string"
+          },
+          "adjustmentDate": {
+            "type": "string"
           },
           "amount": {
             "type": "number",
-            "description": "Amount to invoice for this line"
-          }
-        },
-        "required": [
-          "estimateEntryIndex",
-          "amount"
-        ]
-      },
-      "UpdateEstimateStatusDto": {
-        "type": "object",
-        "properties": {
-          "status": {
+            "description": "+ increases tax owed, - decreases it"
+          },
+          "accountId": {
+            "type": "number",
+            "description": "Income or expense account"
+          },
+          "reason": {
             "type": "string",
             "enum": [
-              "pending",
-              "accepted",
-              "rejected",
-              "closed",
-              "converted"
-            ],
-            "description": "New status. 'converted' is set automatically and is rejected here."
+              "prior_period_error",
+              "credit",
+              "penalty_interest",
+              "other"
+            ]
           },
-          "acceptedBy": {
-            "type": "string",
-            "description": "Accepted by (when status=accepted)"
-          },
-          "acceptedDate": {
-            "type": "string",
-            "description": "Accepted date (when status=accepted)"
+          "memo": {
+            "type": "string"
           }
         },
         "required": [
-          "status"
+          "agencyId",
+          "periodStart",
+          "adjustmentDate",
+          "amount",
+          "accountId",
+          "reason"
         ]
       },
-      "PublicAcceptEstimateDto": {
+      "VoidTaxPaymentDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
+      "RecurringTemplateDto": {
         "type": "object",
         "properties": {
           "name": {
             "type": "string",
-            "description": "Name of the person accepting"
+            "example": "Monthly rent"
+          },
+          "txnType": {
+            "type": "string",
+            "enum": [
+              "invoice",
+              "sales_receipt",
+              "estimate",
+              "credit_memo",
+              "bill",
+              "expense",
+              "vendor_credit",
+              "journal_entry",
+              "transfer"
+            ]
+          },
+          "scheduleType": {
+            "type": "string",
+            "enum": [
+              "scheduled",
+              "reminder",
+              "unscheduled"
+            ]
+          },
+          "frequency": {
+            "type": "string",
+            "enum": [
+              "day",
+              "week",
+              "month",
+              "year"
+            ]
+          },
+          "repeatInterval": {
+            "type": "number",
+            "example": 1
+          },
+          "startDate": {
+            "type": "string",
+            "example": "2027-01-01"
+          },
+          "endDate": {
+            "type": "string"
+          },
+          "maxOccurrences": {
+            "type": "number",
+            "description": "End after N occurrences."
+          },
+          "daysInAdvance": {
+            "type": "number",
+            "description": "Scheduled: create N days in advance."
+          },
+          "remindDaysBefore": {
+            "type": "number",
+            "description": "Reminder: remind N days before."
+          },
+          "payload": {
+            "type": "object",
+            "description": "The transaction, exactly as the type's create endpoint takes it (e.g. POST /bills)."
           }
         },
         "required": [
-          "name"
+          "name",
+          "txnType",
+          "scheduleType",
+          "payload"
         ]
       },
-      "CreateAcceptanceLinkDto": {
+      "UseRecurringTemplateDto": {
         "type": "object",
         "properties": {
-          "expiryDate": {
+          "date": {
             "type": "string",
-            "description": "Link expiry date (end of day). Default: 30 days from today."
+            "description": "Transaction date; default today."
+          }
+        }
+      },
+      "SavedReportDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "example": "Monthly P&L"
+          },
+          "reportType": {
+            "type": "string",
+            "example": "profit-and-loss-by-month"
+          },
+          "options": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "name",
+          "reportType"
+        ]
+      },
+      "EditSavedReportDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "reportType": {
+            "type": "string"
+          },
+          "options": {
+            "type": "object"
           }
         }
       }

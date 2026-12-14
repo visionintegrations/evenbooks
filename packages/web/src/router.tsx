@@ -12,6 +12,7 @@ import { ShellStateProvider } from '@/app/shell-state';
 import { AppShell, FormLayout } from '@/app/AppShell';
 import { LoginPage } from '@/features/auth/LoginPage';
 import { PlaceholderPage } from '@/features/placeholder/PlaceholderPage';
+import { parseReportSearch, type ReportSearch } from '@/features/reports/viewer-search';
 
 // Screens are code-split per route; the shell, login and placeholder load eagerly.
 const rootRoute = createRootRoute({
@@ -246,10 +247,12 @@ const reportsRoute = createRoute({
   path: '/reports',
   component: lazyRouteComponent(() => import('@/features/reports/ReportsCentrePage'), 'ReportsCentrePage'),
 });
-const pnlRoute = createRoute({
+// One viewer for every report; the customisation lives in the search params (design/c3-reports.md).
+const reportViewerRoute = createRoute({
   getParentRoute: () => appLayout,
-  path: '/reports/profit-and-loss',
-  component: lazyRouteComponent(() => import('@/features/reports/ProfitAndLossPage'), 'ProfitAndLossPage'),
+  path: '/reports/$key',
+  validateSearch: (s: Record<string, unknown>): ReportSearch => parseReportSearch(s),
+  component: lazyRouteComponent(() => import('@/features/reports/ReportRoute'), 'ReportRoute'),
 });
 const tieOutRoute = createRoute({
   getParentRoute: () => appLayout,
@@ -477,11 +480,11 @@ const routeTree = rootRoute.addChildren([
     reconcileHistoryRoute,
     reconcileReportRoute,
     reportsRoute,
-    pnlRoute,
     tieOutRoute,
     tieOutRunRoute,
     accountingSettingsRoute,
     estimatesRoute,
+    reportViewerRoute,
     newTypeRoute,
     splatRoute,
   ]),

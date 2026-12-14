@@ -7,7 +7,9 @@ import {
   validatePaymentReceivedAmounts,
   mergeCreditEntries,
   reverseEntries,
+  reverseStoredRows,
   toMilli,
+  validateLineContacts,
   unappliedMilli,
 } from './BankDeposits.utils';
 
@@ -139,6 +141,40 @@ describe('A5 buildBankDepositEntries', () => {
       expect(r.exchangeRate).toBe(1);
     });
     expect(e.find((r) => r.accountId === 30)?.accountNormal).toBe('credit');
+  });
+
+  it('puts each line on its received-from customer (a deposit splits per customer)', () => {
+    const e = buildBankDepositEntries(
+      {
+        ...deposit,
+        total: 33,
+        cashBackAmount: 0,
+        cashBackAccountId: null,
+      } as any,
+      [
+        {
+          index: 1,
+          type: 'payment_received',
+          accountId: 2,
+          amount: 11,
+          receivedFromId: 501,
+        },
+        {
+          index: 2,
+          type: 'payment_received',
+          accountId: 2,
+          amount: 22,
+          receivedFromId: 502,
+        },
+      ] as any,
+      normals,
+    );
+    const uf = e.filter((r) => r.accountId === 2);
+    expect(uf.map((r) => [r.contactId, r.credit])).toEqual([
+      [501, 11],
+      [502, 22],
+    ]);
+    expect(e.find((r) => r.accountId === 1)?.contactId).toBeUndefined();
   });
 
   it('posts a negative extra line as a debit', () => {
@@ -332,5 +368,99 @@ describe('A5 review fixes', () => {
       ),
     ).toBe(true);
     expect(isAfterDay('2026-12-01', '2026-12-01')).toBe(false);
+  });
+});
+
+describe('A5 deposit line contacts (C3 review)', () => {
+  it('accepts lines without a contact and lines on a known contact', () => {
+    expect(
+      codeOf(() => validateLineContacts([null, 4, undefined, 4], [4])),
+    ).toBeNull();
+  });
+
+  it('rejects an unknown received-from contact with a 400', () => {
+    let err: any;
+    try {
+      validateLineContacts([4, 99], [4]);
+    } catch (e) {
+      err = e;
+    }
+    expect(err?.errorType).toBe(BankDepositError.DEPOSIT_LINE_CONTACT_INVALID);
+    expect(err?.payload).toEqual({ receivedFromId: 99 });
+    expect(err?.status ?? err?.httpStatus).toBe(400);
+  });
+});
+
+describe('A5 void reverses the stored ledger rows (C3 review)', () => {
+  // A deposit posted before line contacts existed: its Undeposited Funds rows have no
+  // contact, even though its lines name customers A (1) and B (2).
+  const stored = [
+    { id: 11, accountId: 10, contactId: null, debit: 33, credit: 0, index: 1 },
+    { id: 12, accountId: 20, contactId: null, debit: 0, credit: 11, index: 3 },
+    { id: 13, accountId: 20, contactId: null, debit: 0, credit: 22, index: 4 },
+  ].map((r) => ({
+    ...r,
+    date: '2026-12-01',
+    currencyCode: 'USD',
+    exchangeRate: 1,
+    referenceType: 'BankDeposit',
+    referenceId: 5,
+    transactionType: null,
+    transactionNumber: 'D-1',
+    referenceNumber: 'D-1',
+    note: null,
+    indexGroup: null,
+    branchId: null,
+    projectId: null,
+    userId: 3,
+    taxRateId: null,
+    taxRate: null,
+    basis: null,
+    account: { accountNormal: 'debit' },
+  }));
+
+  it('swaps sides row for row, keeping each stored contact (none here)', () => {
+    const rev = reverseStoredRows(stored as any);
+    expect(rev).toHaveLength(3);
+    expect(rev.map((e) => [e.accountId, e.contactId ?? null])).toEqual([
+      [10, null],
+      [20, null],
+      [20, null],
+    ]);
+    expect(rev.map((e) => [e.debit, e.credit])).toEqual([
+      [0, 33],
+      [11, 0],
+      [22, 0],
+    ]);
+    expect(rev.every((e) => e.note === 'Voided' && !e.entryId)).toBe(true);
+    expect(rev[0]).toMatchObject({
+      transactionType: 'BankDeposit',
+      transactionId: 5,
+      userId: 3,
+    });
+    expect(sum(rev, 'debit')).toBe(sum(rev, 'credit'));
+  });
+
+  it('nets every contact and account to zero after the void', () => {
+    const rev = reverseStoredRows(stored as any);
+    const net = new Map<string, number>();
+    const add = (k: string, d: number, c: number) =>
+      net.set(k, (net.get(k) ?? 0) + toMilli(d) - toMilli(c));
+    stored.forEach((r) =>
+      add(`${r.accountId}:${r.contactId}`, r.debit, r.credit),
+    );
+    rev.forEach((e) =>
+      add(`${e.accountId}:${e.contactId ?? null}`, e.debit, e.credit),
+    );
+    expect([...net.values()].every((v) => v === 0)).toBe(true);
+  });
+
+  it('keeps a stored contact when the rows have one', () => {
+    const withContact = stored.map((r) =>
+      r.id === 12 ? { ...r, contactId: 1 } : r,
+    );
+    const rev = reverseStoredRows(withContact as any);
+    expect(rev[1].contactId).toBe(1);
+    expect(rev[2].contactId ?? null).toBeNull();
   });
 });

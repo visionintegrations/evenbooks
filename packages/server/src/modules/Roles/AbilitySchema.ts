@@ -409,6 +409,8 @@ export const AbilitySchema: ISubjectAbilitiesSchema[] = [
         label: 'ability.budget_vs_actual_report',
         feature: Features.BUDGETING,
       },
+      // Evenbooks C3: save, edit and delete saved (custom) reports.
+      { key: 'manage-saved-reports', label: 'ability.manage_saved_reports' },
     ],
   },
   {

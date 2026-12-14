@@ -39,6 +39,7 @@
   "AP_aging_summary_report": "A/P aging summary",
   "purchases_by_items": "Purchases by items",
   "sales_by_items_report": "Sales by items",
+  "manage_saved_reports": "Save custom reports",
   "customers_transactions_report": "Customers transactions",
   "vendors_transactions_report": "Vendors transactions",
   "customers_summary_balance_report": "Customers summary balance",

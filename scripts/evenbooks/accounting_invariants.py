@@ -376,7 +376,7 @@ a4_checks()
 # --- end A4 ---
 
 # --- A5 --- Undeposited funds, bank deposits, unapplied payments ----------------------------------------------
-# Runs last; it only adds documents, so earlier totals are untouched. Worked examples: docs/evenbooks/design/a5-*.md.
+# Runs after A4; it only adds documents, so earlier totals are untouched. Worked examples: docs/evenbooks/design/a5-*.md.
 def a5_unwrap(resp):
     return resp.get("data", resp) if isinstance(resp, dict) and "data" in resp else resp
 
@@ -2967,6 +2967,437 @@ def m3_tieout_checks():
 
 m3_tieout_checks()
 # --- end M3 ---
+
+# ---- C3 reports tie-out (Team Banking) ----
+# docs/evenbooks/design/c3-reports.md. Read-only except one saved report; runs last on the books every section built.
+C3_Y0 = f"{d[:4]}-01-01"
+
+
+def c3_g(obj, key, default=None):
+    """Snake or camel key."""
+    if not isinstance(obj, dict):
+        return default
+    camel = key.split("_")[0] + "".join(w.title() for w in key.split("_")[1:])
+    return obj.get(key, obj.get(camel, default))
+
+
+def c3_find(rows, row_id):
+    for r in rows or []:
+        if r.get("id") == row_id:
+            return r
+        hit = c3_find(r.get("children"), row_id)
+        if hit:
+            return hit
+    return None
+
+
+def c3_walk(rows):
+    for r in rows or []:
+        yield r
+        yield from c3_walk(r.get("children"))
+
+
+def c3_cell(row, key):
+    cells = c3_g(row, "cells", {}) or {}
+    v = cells.get(key)
+    if v is None:  # cell keys may be camelised
+        camel = key.split("_")[0] + "".join(w.title() for w in key.split("_")[1:])
+        v = cells.get(camel)
+    return v
+
+
+def c3_ob(path, params=""):
+    return call("GET", f"/ob/reports/{path}?{params}", auth=auth)
+
+
+def c3_node_amount(nodes, node_id):
+    for n in nodes or []:
+        if n.get("id") == node_id:
+            return (n.get("total") or {}).get("amount")
+        got = c3_node_amount(n.get("children"), node_id)
+        if got is not None:
+            return got
+    return None
+
+
+def c3_account_nodes(nodes):
+    for n in nodes or []:
+        if c3_g(n, "node_type") == "ACCOUNT":
+            yield n
+        yield from c3_account_nodes(n.get("children"))
+
+
+def c3_ar_ap_ledger(acc_type, as_date):
+    tb = call("GET", f"/reports/trial-balance-sheet?toDate={as_date}&fromDate=2000-01-01&basis=accrual", auth=auth)
+    ids = {a["id"] for a in call("GET", "/accounts?structure=flat", auth=auth).get("accounts", [])
+           if c3_g(a, "account_type") == acc_type}
+    total = 0.0
+    for n in tb["data"].get("accounts", []):
+        stack = [n]
+        while stack:
+            x = stack.pop()
+            if x.get("id") in ids:
+                total += float(x.get("debit") or 0) - float(x.get("credit") or 0)
+            stack.extend(x.get("children") or [])
+    return total
+
+
+def c3_balance_detail_vs_summary(label):
+    """Customer / Vendor Balance Detail (A/R, A/P ledger lines per contact) total == Balance Summary total."""
+    for kind, acc_type, summary in (("customer", "accounts-receivable", "customer-balance-summary"),
+                                    ("vendor", "accounts-payable", "vendor-balance-summary")):
+        det = c3_ob("transactions", f"toDate={d}&basis=accrual&accountTypes={acc_type}&contactKind={kind}"
+                                    f"&groupBy=contact")
+        det_total = float(c3_cell(c3_find(det["rows"], "grand_total"), "amount") or 0)
+        sm = call("GET", f"/reports/{summary}?asDate={d}", auth=auth)["data"]["total"]
+        sm_total = sm.get("total", sm).get("amount") if isinstance(sm.get("total", sm), dict) else None
+        check(f"C3 {kind.title()} Balance Detail total == {kind.title()} Balance Summary total ({label})",
+              near(det_total, sm_total), f"detail={det_total} summary={sm_total}")
+
+
+def c3_checks():
+    yq = f"fromDate={C3_Y0}&toDate={d}"
+    for basis in ("accrual", "cash"):
+        tbt = call("GET", f"/reports/trial-balance-sheet?{yq}&basis={basis}", auth=auth)["data"]["total"]
+        check(f"C3 trial balance debits == credits ({basis})", near(tbt["debit"], tbt["credit"]),
+              f"debit={tbt['debit']} credit={tbt['credit']}")
+        bsb = call("GET", f"/reports/balance-sheet?{yq}&basis={basis}", auth=auth)["data"]
+        check(f"C3 balance sheet assets == liabilities + equity ({basis})",
+              near(row_total(bsb, "ASSETS"), row_total(bsb, "LIABILITY_EQUITY")),
+              f"A={row_total(bsb, 'ASSETS')} L+E={row_total(bsb, 'LIABILITY_EQUITY')}")
+
+    # P&L net income = change in the balance sheet's earnings (Retained Earnings + Net Income). The B4 year-end
+    # roll only moves profit from Net Income into Retained Earnings, so this holds for any fiscal start month
+    # (C3 runs under a July start, see c3_run below), even when the period crosses the roll.
+    pl_c3 = call("GET", f"/reports/profit-loss-sheet?{yq}&basis=accrual", auth=auth)["data"]
+    ni = row_total(pl_c3, "NET_INCOME")
+    prev_end = f"{int(d[:4]) - 1}-12-31"
+    bs_now = call("GET", f"/reports/balance-sheet?{yq}&basis=accrual", auth=auth)["data"]
+    bs_prev = call("GET", f"/reports/balance-sheet?fromDate={int(d[:4]) - 1}-01-01&toDate={prev_end}&basis=accrual",
+                   auth=auth)["data"]
+    re_id = acct("Retained Earnings")
+    earnings = lambda bs: ((b4_amt(b4_find(bs, lambda n: n.get("id") == re_id
+                                           and n.get("node_type", n.get("nodeType")) != "NET_INCOME")) or 0)
+                           + (c3_node_amount(bs, "NET_INCOME") or 0))
+    delta = earnings(bs_now) - earnings(bs_prev)
+    check("C3 P&L net income == change in balance sheet earnings (retained earnings + net income)", near(ni, delta),
+          f"P&L={ni} BS delta={delta}")
+    st, fyv = a1_call("GET", f"/ob/fiscal-year?date={d}")
+    fy_from = ((fyv.get("data") or {}).get("this_fiscal_year") or {}).get("from")
+    fytd = b4_pl_net(fy_from, d) if fy_from else None
+    check("C3 balance sheet net income == P&L fiscal year-to-date (July start)",
+          fy_from == f"{d[:4] if d[5:7] >= '07' else int(d[:4]) - 1}-07-01"
+          and near(c3_node_amount(bs_now, "NET_INCOME") or 0, fytd),
+          f"fiscal year from={fy_from} bs={c3_node_amount(bs_now, 'NET_INCOME')} pl={fytd}")
+
+    # Drill-down: every P&L account cell == its transaction detail total (same period, basis). The balance sheet
+    # loop below includes Retained Earnings, whose cell carries the B4 roll of every closed fiscal year.
+    bad = []
+    nodes = list(c3_account_nodes(pl_c3))
+    for n in nodes:
+        amt = (n.get("total") or {}).get("amount") or 0
+        res = c3_ob("transactions", f"{yq}&basis=accrual&accountIds={n['id']}")
+        got = c3_cell(c3_find(res["rows"], "grand_total"), "amount")
+        if not near(got, amt):
+            bad.append((n.get("name"), amt, got))
+    check("C3 drill-down: transaction detail total == P&L account cell (every account)", not bad and nodes,
+          f"{len(nodes)} accounts, bad={bad[:3]}")
+    bad = []
+    bs_nodes = list(c3_account_nodes(bs_now))
+    for n in bs_nodes:
+        amt = (n.get("total") or {}).get("amount") or 0
+        res = c3_ob("transactions", f"toDate={d}&basis=accrual&accountIds={n['id']}")
+        got = c3_cell(c3_find(res["rows"], "grand_total"), "amount")
+        if not near(got, amt):
+            bad.append((n.get("name"), amt, got))
+    check("C3 drill-down: transaction detail (all dates) == balance sheet account cell (every account)",
+          not bad and bs_nodes, f"{len(bs_nodes)} accounts, bad={bad[:3]}")
+    detail = c3_ob("transactions", f"{yq}&basis=accrual&accountIds={bank['id']}&openingBalance=true")
+    bank_bs = next(((x.get("total") or {}).get("amount") for x in bs_nodes if x["id"] == bank["id"]), 0)
+    got = c3_cell(c3_find(detail["rows"], f"account_{bank['id']}_total"), "amount")
+    check("C3 balance sheet detail: beginning balance + period = balance sheet", near(got, bank_bs),
+          f"detail={got} bs={bank_bs}")
+
+    # P&L by Customer: columns add up on every row; Total == engine P&L (accrual and cash).
+    for basis in ("accrual", "cash"):
+        pbc = c3_ob("profit-loss-by-contact", f"{yq}&basis={basis}&contactKind=customer")
+        keys = [c["key"] for c in pbc["columns"] if c.get("type") == "money" and c["key"] != "total"]
+        off = [r["id"] for r in c3_walk(pbc["rows"])
+               if not near(sum(float(c3_cell(r, k) or 0) for k in keys), float(c3_cell(r, "total") or 0))]
+        engine_ni = row_total(call("GET", f"/reports/profit-loss-sheet?{yq}&basis={basis}", auth=auth)["data"],
+                              "NET_INCOME")
+        got = c3_cell(c3_find(pbc["rows"], "NET_INCOME"), "total")
+        check(f"C3 P&L by Customer: columns sum to Total on every row ({basis})", not off and len(keys) >= 2,
+              f"{len(keys)} columns, off={off[:3]}")
+        check(f"C3 P&L by Customer: Total == engine P&L net income ({basis})", near(got, engine_ni),
+              f"by-customer={got} engine={engine_ni}")
+    pbc = c3_ob("profit-loss-by-contact", f"{yq}&basis=accrual&contactKind=customer")
+    col = next(c["key"] for c in pbc["columns"] if c["key"].startswith("contact_"))
+    inc_row = c3_find(pbc["rows"], "INCOME")
+    drill = (c3_g(inc_row, "drill") or {})
+    acct_row = next(r for r in c3_walk(c3_find(pbc["rows"], "INCOME").get("children"))
+                    if float(c3_cell(r, col) or 0) != 0)
+    dq = (c3_g(acct_row, "drill") or {}).get(col) or {}
+    params = "&".join(f"{k}={','.join(map(str, v)) if isinstance(v, list) else v}" for k, v in dq.items())
+    res = c3_ob("transactions", params)
+    check("C3 drill-down: P&L by Customer cell == its transaction detail", dq and
+          near(c3_cell(c3_find(res["rows"], "grand_total"), "amount"), float(c3_cell(acct_row, col))),
+          f"cell={c3_cell(acct_row, col)} drill={params[:120]}")
+    del drill
+
+    # P&L by Class / Location (A2): option columns + Not specified == Total == P&L, on the cash basis too.
+    # The A2 section turned class tracking off; P&L by Class needs it on (as in QBO), so turn it back on.
+    call("PUT", "/ob/dimensions/settings", {"trackClasses": True}, auth)
+    for dim in ("class", "location"):
+        for basis in ("accrual", "cash"):
+            try:
+                byd = call("GET", f"/ob/reports/profit-loss-by-dimension?dimension={dim}&{yq}&basis={basis}", auth=auth)
+            except RuntimeError as e:
+                check(f"C3 P&L by {dim} ({basis}) renders", False, str(e)[:120])
+                continue
+            byd = byd.get("data", byd)
+            keys = [c["key"] for c in byd["columns"] if c["key"] != "total"]
+            off = [r["id"] for r in byd["rows"]
+                   if not near(sum(r["values"].get(k, 0) for k in keys), r["values"].get("total", 0))]
+            netrow = next((r for r in byd["rows"] if r["id"] == "NET_INCOME"), None)
+            engine_ni = row_total(call("GET", f"/reports/profit-loss-sheet?{yq}&basis={basis}", auth=auth)["data"],
+                                  "NET_INCOME")
+            check(f"C3 P&L by {dim}: columns (incl. Not specified) sum to Total and Total == P&L ({basis})",
+                  not off and netrow is not None and near(netrow["values"]["total"], engine_ni),
+                  f"off={off[:3]} total={netrow and netrow['values']['total']} P&L={engine_ni}")
+
+    # Sales by Customer == P&L income; Expenses by Vendor == P&L expense sections.
+    pl_ids = {k: row_total(pl_c3, k) or 0 for k in ("INCOME", "OTHER_INCOME", "COST_OF_SALES", "EXPENSES",
+                                                     "OTHER_EXPENSES")}
+    sbc = c3_ob("contact-summary", f"{yq}&basis=accrual&kind=sales_by_customer")
+    got = c3_cell(c3_find(sbc["rows"], "grand_total"), "total")
+    check("C3 Sales by Customer Summary total == P&L income + other income",
+          near(got, pl_ids["INCOME"] + pl_ids["OTHER_INCOME"]), f"got {got} want {pl_ids['INCOME'] + pl_ids['OTHER_INCOME']}")
+    evs = c3_ob("contact-summary", f"{yq}&basis=accrual&kind=expenses_by_vendor")
+    want = pl_ids["COST_OF_SALES"] + pl_ids["EXPENSES"] + pl_ids["OTHER_EXPENSES"]
+    got = c3_cell(c3_find(evs["rows"], "grand_total"), "total")
+    check("C3 Expenses by Vendor Summary total == P&L COGS + expenses + other expenses", near(got, want),
+          f"got {got} want {want}")
+    smith = next((r for r in sbc["rows"] if c3_cell(r, "name") == "Smith Wedding"), None)
+    dq = ((c3_g(smith, "drill") or {}).get("total")) or {}
+    params = "&".join(f"{k}={','.join(map(str, v)) if isinstance(v, list) else v}" for k, v in dq.items())
+    res = c3_ob("transactions", params) if dq else {"rows": []}
+    check("C3 drill-down: Sales by Customer row == its transaction detail", smith is not None and
+          near(c3_cell(c3_find(res["rows"], "grand_total"), "amount"), float(c3_cell(smith, "total"))),
+          f"row={smith and c3_cell(smith, 'total')}")
+
+    data_rows = lambda rep: [r for r in rep["rows"] if c3_g(r, "row_type") == "data"]
+    opts = lambda path: a6_list(call("GET", path, auth=auth), "data", "options", "classes", "locations")
+    events = next((o for o in opts("/ob/classes") if o.get("name") == "Events"), None)
+    south = next((o for o in opts("/ob/locations") if o.get("name") == "South"), None)
+
+    # A/R: open invoices == aging summary; customer balance summary == A/R ledger == Balance Detail.
+    aging_ar = call("GET", f"/reports/receivable-aging-summary?asDate={d}", auth=auth)["data"]["total"]["total"]["amount"]
+    oi = c3_ob("open-documents", f"type=invoice&asDate={d}")
+    oi_total = c3_g(oi.get("totals"), "open_balance")
+    check("C3 Open Invoices total == A/R aging summary total", near(oi_total, aging_ar),
+          f"open={oi_total} aging={aging_ar}")
+    oi_aging = c3_ob("open-documents", f"type=invoice&asDate={d}&groupBy=aging")
+    check("C3 A/R aging detail total == A/R aging summary total",
+          near(c3_g(oi_aging.get("totals"), "open_balance"), aging_ar))
+    ar_ledger = c3_ar_ap_ledger("accounts-receivable", d)
+    cbs = call("GET", f"/reports/customer-balance-summary?asDate={d}", auth=auth)["data"]["total"]
+    cbs_total = cbs.get("total", cbs).get("amount") if isinstance(cbs.get("total", cbs), dict) else None
+    check("C3 customer balance summary total == A/R account balance", near(cbs_total, ar_ledger),
+          f"summary={cbs_total} ledger={ar_ledger}")
+    cn_open = sum(float(c3_g(x, "credits_remaining") or 0)
+                  for x in a6_list(call("GET", "/credit-notes?page_size=1000", auth=auth), "data", "credit_notes"))
+    unapplied = 0.0
+    for cst in a6_list(call("GET", "/customers?page_size=1000", auth=auth), "data", "customers"):
+        try:
+            unapplied += float(a4_get(a5_unwrap(call("GET", f"/ob/customers/{cst['id']}/credits", auth=auth)),
+                                      "total") or 0)
+        except RuntimeError:
+            pass
+    check("C3 A/R account balance == open invoices - open credit memos - unapplied payments",
+          near(ar_ledger, aging_ar - cn_open - unapplied),
+          f"ledger={ar_ledger} open={aging_ar} credit memos={cn_open} unapplied={unapplied}")
+    if events:
+        ag_ev = call("GET", f"/reports/receivable-aging-summary?asDate={d}&classIds={events['id']}",
+                     auth=auth)["data"]["total"]["total"]["amount"]
+        oi_ev = c3_g(c3_ob("open-documents", f"type=invoice&asDate={d}&classIds={events['id']}").get("totals"),
+                     "open_balance")
+        check("C3 A/R aging summary by class == Open Invoices by class (and below the unfiltered total)",
+              near(ag_ev, oi_ev) and float(ag_ev or 0) <= float(aging_ar or 0) + 0.005,
+              f"aging={ag_ev} open={oi_ev} all={aging_ar}")
+    coll = c3_ob("open-documents", f"type=invoice&asDate={d}&overdueOnly=true")
+    overdue = sum(float(c3_cell(r, "open_balance") or 0) for r in c3_walk(coll["rows"])
+                  if c3_g(r, "row_type") == "data")
+    check("C3 Collections report total == sum of overdue open invoices",
+          near(c3_g(coll.get("totals"), "open_balance"), overdue))
+
+    # A/P: unpaid bills == aging; vendor balance summary == A/P ledger == Balance Detail.
+    aging_ap = call("GET", f"/reports/payable-aging-summary?asDate={d}", auth=auth)["data"]["total"]["total"]["amount"]
+    ub = c3_ob("open-documents", f"type=bill&asDate={d}")
+    check("C3 Unpaid Bills total == A/P aging summary total", near(c3_g(ub.get("totals"), "open_balance"), aging_ap),
+          f"unpaid={c3_g(ub.get('totals'), 'open_balance')} aging={aging_ap}")
+    ap_ledger = -c3_ar_ap_ledger("accounts-payable", d)
+    vbs = call("GET", f"/reports/vendor-balance-summary?asDate={d}", auth=auth)["data"]["total"]
+    vbs_total = vbs.get("total", vbs).get("amount") if isinstance(vbs.get("total", vbs), dict) else None
+    check("C3 vendor balance summary total == A/P account balance", near(vbs_total, ap_ledger),
+          f"summary={vbs_total} ledger={ap_ledger}")
+    vc_open = sum(float(c3_g(x, "credits_remaining") or 0)
+                  for x in a6_list(call("GET", "/vendor-credits?page_size=1000", auth=auth), "data", "vendor_credits"))
+    check("C3 A/P account balance == unpaid bills - open vendor credits", near(ap_ledger, aging_ap - vc_open),
+          f"ledger={ap_ledger} unpaid={aging_ap} vendor credits={vc_open}")
+    # Customer / Vendor Balance Detail reconcile to the Summary (as in QBO), not just to the open documents.
+    c3_balance_detail_vs_summary("books as built")
+
+    # Lists render and total.
+    tl = c3_ob("transactions", f"{yq}&layout=transactions&groupBy=none")
+    amounts = [float(c3_cell(r, "amount") or 0) for r in tl["rows"] if c3_g(r, "row_type") == "data"]
+    check("C3 Transaction List by Date: one positive row per transaction, total adds up",
+          amounts and all(a >= 0 for a in amounts)
+          and near(sum(amounts), c3_cell(c3_find(tl["rows"], "grand_total"), "amount")), f"{len(amounts)} rows")
+    il = c3_ob("document-list", f"{yq}&type=invoice")
+    check("C3 Invoice List includes INV-1001", any(c3_cell(r, "num") == "INV-1001" for r in il["rows"]))
+
+    # Class/Location filters reach the document lists (A2 tagged one invoice line "Events"; payments carry none).
+    if events:
+        il_ev = c3_ob("document-list", f"{yq}&type=invoice&classIds={events['id']}")
+        nums = {c3_cell(r, "num") for r in data_rows(il)}
+        got = [c3_cell(r, "num") for r in data_rows(il_ev)]
+        check("C3 Invoice List by class: only (and some) invoices with a line in that class",
+              got and set(got) <= nums and len(got) < len(nums), f"filtered={got} all={len(nums)}")
+    if south:
+        # The books have no bill payment yet: pay 1.00 of an open bill (untagged), after the A/P tie-outs above.
+        open_bill = next((x for x in a6_list(call("GET", "/bills?page_size=200", auth=auth), "bills", "data")
+                          if float(c3_g(x, "due_amount") or 0) >= 1), None)
+        if open_bill:
+            call("POST", "/bill-payments", {"vendorId": c3_g(open_bill, "vendor_id"), "paymentAccountId": bank["id"],
+                                            "paymentDate": d, "paymentNumber": f"C3-BP-{secrets.token_hex(2)}",
+                                            "entries": [{"billId": open_bill["id"], "paymentAmount": 1}]}, auth)
+        bpl = data_rows(c3_ob("document-list", f"{yq}&type=bill_payment"))
+        bpl_s = data_rows(c3_ob("document-list", f"{yq}&type=bill_payment&locationIds={south['id']}"))
+        check("C3 Bill Payment List by location drops payments with no line in that location",
+              bpl and len(bpl_s) < len(bpl), f"filtered={len(bpl_s)} all={len(bpl)}")
+
+    # Beginning balance with a vendor filter: opening + period == that vendor's all-history A/P balance.
+    ap_ids = [a["id"] for a in call("GET", "/accounts?structure=flat", auth=auth).get("accounts", [])
+              if c3_g(a, "account_type") == "accounts-payable"]
+    nxt = time.strftime("%Y-%m-%d", time.localtime(time.mktime(time.strptime(d, "%Y-%m-%d")) + 86400 + 3600))
+    for ap in ap_ids[:1]:
+        # From tomorrow: all of today's activity becomes the beginning balance.
+        base = f"accountIds={ap}&contactIds={vend_id}&contactKind=vendor&groupBy=account&toDate={nxt}"
+        withopen = c3_ob("transactions", f"{base}&fromDate={nxt}&openingBalance=true")
+        opening = c3_find(withopen["rows"], f"account_{ap}_opening")
+        sect = c3_find(withopen["rows"], f"account_{ap}_total")
+        alltime = c3_cell(c3_find(c3_ob("transactions", base)["rows"], "grand_total"), "amount")
+        check("C3 vendor-filtered A/P detail: beginning balance + period == vendor's all-history balance",
+              opening is not None and float(c3_cell(opening, "balance") or 0) != 0
+              and near(c3_cell(sect, "amount") if sect else 0, alltime),
+              f"opening={c3_cell(opening, 'balance') if opening else None} "
+              f"section={c3_cell(sect, 'amount') if sect else None} all={alltime}")
+
+    # Each line keeps its own contact: a journal entry with customer A's A/R line and vendor B's A/P line puts B's
+    # A/P on B (the transaction's lowest contact id is A).
+    jv = call("POST", "/vendors", {"displayName": f"C3 Vendor B {secrets.token_hex(2)}", "currencyCode": "USD"}, auth)
+    vb = jv.get("id") or jv.get("data", {}).get("id")
+    accts_c3 = call("GET", "/accounts?structure=flat", auth=auth).get("accounts", [])
+    ar_id = next(a["id"] for a in accts_c3 if c3_g(a, "account_type") == "accounts-receivable")
+    ap_id = next(a["id"] for a in accts_c3 if c3_g(a, "account_type") == "accounts-payable")
+    call("POST", "/manual-journals", {"date": d, "journalNumber": f"C3-JE-{secrets.token_hex(2)}", "publish": True,
+                                      "entries": [{"index": 1, "debit": 12.34, "accountId": ar_id, "contactId": cust_id},
+                                                  {"index": 2, "credit": 12.34, "accountId": ap_id, "contactId": vb}]},
+         auth)
+    vb_ap = c3_ob("transactions", f"toDate={d}&basis=accrual&accountIds={ap_id}&contactIds={vb}&contactKind=vendor")
+    got = c3_cell(c3_find(vb_ap["rows"], "grand_total"), "amount")
+    check("C3 journal entry: vendor B's A/P line is on vendor B (not the customer on the other line)",
+          near(got, 12.34), f"vendor B A/P={got}")
+
+    # A deposit covering several customers splits per customer: each customer's Undeposited Funds nets to zero.
+    uf_id = a4_get(a5_unwrap(call("GET", "/ob/undeposited-funds", auth=auth)), "id")
+    dep_custs = []
+    for nm, amt in (("C3 Deposit X", 11), ("C3 Deposit Y", 22)):
+        cx = call("POST", "/customers", {"customerType": "business", "displayName": f"{nm} {secrets.token_hex(2)}",
+                                         "currencyCode": "USD"}, auth)
+        cid = cx.get("id") or cx.get("data", {}).get("id")
+        pid = a5_payment(cid, amt, [], uf_id, f"C3-P-{secrets.token_hex(3)}")
+        dep_custs.append((cid, pid, amt))
+    multi_dep = a5_unwrap(call("POST", "/ob/bank-deposits", {
+        "depositAccountId": bank["id"], "depositDate": d,
+        "items": [{"type": "payment_received", "id": pid} for _, pid, _ in dep_custs]}, auth))
+    nets = []
+    for cid, _, amt in dep_custs:
+        r = c3_ob("transactions", f"toDate={d}&basis=accrual&accountIds={uf_id}&contactIds={cid}&contactKind=customer")
+        nets.append(float(c3_cell(c3_find(r["rows"], "grand_total"), "amount") or 0))
+    check("C3 multi-customer deposit: each customer's Undeposited Funds nets to 0 (deposit split per customer)",
+          all(near(n, 0) for n in nets), f"nets={nets}")
+
+    # A deposit line's received-from must be a real contact (it reaches the ledger): 400, nothing posted.
+    other_acct = next(a["id"] for a in accts_c3 if c3_g(a, "account_type") in ("other-income", "income"))
+    def c3_deposit_state():
+        tbt = call("GET", "/reports/trial-balance-sheet" + q, auth=auth)["data"]["total"]
+        deps = a5_unwrap(call("GET", "/ob/bank-deposits?page=1&pageSize=1", auth=auth))
+        return (round(float(tbt["debit"]), 2), round(float(tbt["credit"]), 2),
+                (deps.get("pagination") or {}).get("total"))
+    before = c3_deposit_state()
+    try:
+        call("POST", "/ob/bank-deposits", {"depositAccountId": bank["id"], "depositDate": d,
+                                           "lines": [{"accountId": other_acct, "amount": 1,
+                                                      "receivedFromId": 987654321}]}, auth)
+        bad_contact = "request succeeded"
+    except RuntimeError as e:
+        bad_contact = str(e)
+    check("C3 deposit line with an unknown received-from contact is rejected (400)",
+          "-> 400:" in bad_contact and "DEPOSIT_LINE_CONTACT_INVALID" in bad_contact, bad_contact[:160])
+    after = c3_deposit_state()
+    check("C3 rejected deposit posted nothing (trial balance and deposit count unchanged)",
+          before == after and before[2] is not None, f"before={before} after={after}")
+
+    # Void reverses the stored rows: the deposit and its void net each customer's Undeposited Funds to zero,
+    # so each customer is back to exactly its undeposited payment.
+    call("POST", f"/ob/bank-deposits/{multi_dep['id']}/void", {"reason": "C3 invariants"}, auth)
+    nets = []
+    for cid, _, amt in dep_custs:
+        r = c3_ob("transactions", f"toDate={d}&basis=accrual&accountIds={uf_id}&contactIds={cid}&contactKind=customer")
+        nets.append((float(c3_cell(c3_find(r["rows"], "grand_total"), "amount") or 0), amt))
+    check("C3 voided multi-customer deposit: each customer's Undeposited Funds is back to its payment",
+          all(near(n, amt) for n, amt in nets), f"nets={nets}")
+    c3_balance_detail_vs_summary("after journal entry and prepayments")
+
+    # Saved reports round trip.
+    name = f"C3 Monthly P&L {secrets.token_hex(3)}"
+    sv = call("POST", "/ob/saved-reports", {"name": name, "reportType": "profit-and-loss-by-month",
+                                             "options": {"period": "this_year", "basis": "cash"}}, auth)
+    sv = sv.get("data", sv)
+    listed = call("GET", "/ob/saved-reports", auth=auth)
+    listed = listed.get("data", listed) if isinstance(listed, dict) else listed
+    check("C3 saved report listed with its options", any(x["id"] == sv["id"] and
+                                                         c3_g(x.get("options"), "basis") == "cash" for x in listed))
+    a4_expect_error("C3 saved report name must be unique", "SAVED_REPORT_NAME_TAKEN", "POST", "/ob/saved-reports",
+                    {"name": name, "reportType": "journal"})
+    a4_expect_error("C3 saved report type must be in the catalogue", "REPORT_TYPE_UNKNOWN", "POST", "/ob/saved-reports",
+                    {"name": name + " x", "reportType": "sales-tax-liability"})
+    ed = call("PUT", f"/ob/saved-reports/{sv['id']}", {"name": name + " (edited)"}, auth)
+    check("C3 saved report rename", c3_g(ed.get("data", ed), "name") == name + " (edited)")
+    call("DELETE", f"/ob/saved-reports/{sv['id']}", auth=auth)
+    try:
+        call("GET", f"/ob/saved-reports/{sv['id']}", auth=auth)
+        gone = False
+    except RuntimeError as e:
+        gone = "404" in str(e)
+    check("C3 deleted saved report is gone (404)", gone)
+
+
+def c3_run():
+    """C3 runs under a July fiscal year so no tie-out depends on a January start (B4 roll); then back to January."""
+    st, fy = b4_set_month(7)
+    check("C3 fiscal year start set to July for the tie-outs", st == 200 and fy.get("start_month") == 7,
+          f"status={st} {str(fy)[:120]}")
+    try:
+        c3_checks()
+    finally:
+        b4_set_month(1)
+
+
+c3_run()
+# ---- end C3 reports tie-out ----
 
 if os.environ.get("EVENBOOKS_SHOW_CREDENTIALS"):
     print("\ncredentials for UI login:", email, pw)

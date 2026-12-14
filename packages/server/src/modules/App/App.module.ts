@@ -139,6 +139,7 @@ import { ObMigrationModule } from '../ob/Migration/Migration.module';
 import { ObSalesTaxModule } from '../ob/SalesTax/SalesTax.module';
 import { ObRecurringTransactionsModule } from '../ob/RecurringTransactions/RecurringTransactions.module';
 import { ObTieOutModule } from '../ob/TieOut/TieOut.module';
+import { ObReportsModule } from '../ob/Reports/ObReports.module';
 
 @Module({
   imports: [
@@ -322,6 +323,7 @@ import { ObTieOutModule } from '../ob/TieOut/TieOut.module';
     ObYearEndModule,
     ObSalesTaxModule,
     ObRecurringTransactionsModule,
+    ObReportsModule,
   ],
   controllers: [AppController],
   providers: [
