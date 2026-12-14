@@ -218,16 +218,26 @@ function ExpenseForm({
   const save = inFlight(async (action: 'new' | 'close') => {
     const input = checkedExpense();
     if (!input) return;
+    const cfProblem = cf.check();
+    if (cfProblem) {
+      setServerError(cfProblem);
+      return;
+    }
+    setServerError(null);
     setSaving(true);
     try {
       const saved = await ds().saveExpense(expenseId, input);
       const cfError = await cf.save(saved.id);
-      if (cfError) toast(cfError, 'info');
       await Promise.all(PURCHASE_KEYS.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
       const what = isCheck ? `Check${v.refNo.trim() ? ` ${v.refNo.trim()}` : ''}` : 'Expense';
-      toast(
-        `${what} of ${formatMoney(totals.total, { symbol: true })} saved.${sample ? ' Sample data: nothing was sent to the server.' : ''}`,
-      );
+      const savedText = `${what} of ${formatMoney(totals.total, { symbol: true })} saved.`;
+      if (cfError) {
+        // The expense is saved; stay on it (the custom fields block keeps the values and offers a retry).
+        toast(`${savedText} ${cfError}`, 'error');
+        if (!expenseId) void navigate({ to: '/expenses/$id', params: { id: saved.id }, replace: true });
+        return;
+      }
+      toast(`${savedText}${sample ? ' Sample data: nothing was sent to the server.' : ''}`);
       if (action === 'close') close();
       else {
         setV({ ...blank(), paymentAccountId: v.paymentAccountId });

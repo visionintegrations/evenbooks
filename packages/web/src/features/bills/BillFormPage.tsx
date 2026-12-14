@@ -203,15 +203,25 @@ function BillForm({
   const save = inFlight(async (action: 'new' | 'close') => {
     const input = checkedBill(true);
     if (!input) return;
+    const cfProblem = cf.check();
+    if (cfProblem) {
+      setServerError(cfProblem);
+      return;
+    }
+    setServerError(null);
     setSaving(true);
     try {
       const r = await ds().saveBill(billId, input);
       const cfError = await cf.save(r.id);
-      if (cfError) toast(cfError, 'info');
       await Promise.all(PURCHASE_KEYS.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
-      toast(
-        `Bill ${r.billNo} of ${formatMoney(totals.total, { symbol: true })} saved.${sample ? ' Sample data: nothing was sent to the server.' : ''}`,
-      );
+      const savedText = `Bill ${r.billNo} of ${formatMoney(totals.total, { symbol: true })} saved.`;
+      if (cfError) {
+        // The bill is saved; stay on it (the custom fields block keeps the values and offers a retry).
+        toast(`${savedText} ${cfError}`, 'error');
+        if (!billId) void navigate({ to: '/bills/$id', params: { id: r.id }, replace: true });
+        return;
+      }
+      toast(`${savedText}${sample ? ' Sample data: nothing was sent to the server.' : ''}`);
       if (action === 'close') close();
       else if (billId) void navigate({ to: '/bills/new' });
       else setV(blankBill());

@@ -159,6 +159,11 @@ function CustomerForm({
 
   const onSubmit = handleSubmit(async (values) => {
     setServerError(null);
+    const cfProblem = cf.check();
+    if (cfProblem) {
+      setServerError(cfProblem);
+      return;
+    }
     try {
       const { id } = await ds().saveCustomer(savedId, formToCustomerInput(values), {
         saveProfile: profiles,
@@ -170,7 +175,7 @@ function CustomerForm({
         // The customer saved; stay open on it so the values can be retried.
         setSavedId(id);
         setValue('id', id);
-        toast(cfError, 'info');
+        toast(cfError, 'error');
         return;
       }
       onDone(id);

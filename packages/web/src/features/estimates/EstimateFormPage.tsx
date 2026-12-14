@@ -155,6 +155,11 @@ function EstimateForm({
   const save = inFlight((action: SaveAction | 'save') =>
     handleSubmit(async (values) => {
       setServerError(null);
+      const cfProblem = cf.check();
+      if (cfProblem) {
+        setServerError(cfProblem);
+        return;
+      }
       let result: SavedEstimate;
       try {
         result = await sds().saveEstimate(estimateId, toEstimateInput(values, memo));
@@ -190,7 +195,7 @@ function EstimateForm({
       if (warnings.length) {
         await refresh();
         const warning = `Estimate ${result.estimateNo} saved, but ${warnings.join('; ')}`;
-        toast(warning, 'info');
+        toast(warning, 'error');
         if (estimateId) {
           setServerError(warning);
           reset(values);

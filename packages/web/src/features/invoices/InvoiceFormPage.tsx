@@ -299,7 +299,7 @@ function InvoiceForm({
     handleSubmit(async (values) => {
       setServerError(null);
       const depositTo = depositAccountId || depositAccounts[0]?.id || '';
-      const depositProblem = invoiceDepositProblems(totals.total, depositCents, depositTo);
+      const depositProblem = invoiceDepositProblems(totals.total, depositCents, depositTo) ?? cf.check();
       if (depositProblem) {
         setServerError(depositProblem);
         return;
@@ -322,7 +322,6 @@ function InvoiceForm({
         return;
       }
       const cfError = await cf.save(result.id);
-      if (cfError) toast(cfError, 'info');
       let depositFailed: string | null = null;
       if (depositCents > 0) {
         try {
@@ -353,6 +352,13 @@ function InvoiceForm({
         return;
       }
       setDepositText('');
+      if (cfError) {
+        // The invoice is saved; stay on it (the custom fields block keeps the values and offers a retry).
+        toast(`Invoice ${no} saved. ${cfError}`, 'error');
+        if (invoiceId) reset(values);
+        else void navigate({ to: '/invoices/$id', params: { id: result.id }, replace: true });
+        return;
+      }
       const total = formatMoney(totals.total, { symbol: true });
       if (sample) {
         if (action === 'send') toast(`Invoice ${no} saved (${total}). Sending is simulated in this preview.`);

@@ -76,6 +76,7 @@ describe('CustomFieldsBlock', () => {
           save: async () => null,
           failed: null,
           retry: async () => null,
+          check: () => null,
         }}
       />,
     );

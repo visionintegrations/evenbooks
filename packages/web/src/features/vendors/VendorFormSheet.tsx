@@ -123,6 +123,8 @@ function VendorForm({ vendor, onDone }: { vendor: VendorDetail | null; onDone: (
   const [taxDraft, setTaxDraft] = useState<VendorTaxDraft | null>(null);
   const [taxError, setTaxError] = useState<string | null>(null);
   const draft = taxDraft ?? draftFromProfile(taxProfile);
+  // The vendor this form edits. A new vendor whose custom fields fail to save stays open on its new id.
+  const [savedId, setSavedId] = useState<string | null>(vendor?.id ?? null);
   const form = useForm<VendorFormValues>({
     resolver: zodResolver(vendorSchema),
     defaultValues: vendor ? vendorToForm(vendor) : emptyVendor(currency, todayIso()),
@@ -162,12 +164,24 @@ function VendorForm({ vendor, onDone }: { vendor: VendorDetail | null; onDone: (
           return;
         }
       }
+    const cfProblem = cf.check();
+    if (cfProblem) {
+      setServerError(cfProblem);
+      return;
+    }
+    try {
+      const { id } = await ds().saveVendor(savedId, formToVendorInput(values));
       await Promise.all(PURCHASE_KEYS.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
       toast(
         `Vendor “${values.displayName.trim()}” saved.${sample ? ' Sample data: nothing was sent to the server.' : ''}`,
       );
       const cfError = await cf.save(id);
-      if (cfError) toast(cfError, 'info');
+      if (cfError) {
+        // The vendor saved; stay open on it so the values can be retried.
+        setSavedId(id);
+        toast(cfError, 'error');
+        return;
+      }
       onDone(id);
     } catch (err) {
       if (err instanceof ApiError) {
