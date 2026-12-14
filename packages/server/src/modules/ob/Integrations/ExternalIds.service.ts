@@ -75,6 +75,24 @@ export function normaliseKey(input: {
 }
 
 /** Retries after a lost race; the second pass normally finds the winner's link and edits. */
+/**
+ * Sources starting with `qbo` belong to the QuickBooks migration import (M1/M2). Case-insensitive on purpose,
+ * so `QBO-csv` look-alikes can't be created through the generic integration routes either.
+ */
+export function isReservedSource(source: unknown): boolean {
+  return typeof source === 'string' && /^qbo(-|$)/i.test(source.trim());
+}
+
+/** Throws 400 EXTERNAL_SOURCE_RESERVED for a reserved source; used at the HTTP boundary only. */
+export function assertSourceNotReserved(source: unknown): void {
+  if (isReservedSource(source)) {
+    throw new ServiceError(
+      'EXTERNAL_SOURCE_RESERVED',
+      'Sources starting with qbo are reserved for QuickBooks migration imports.',
+    );
+  }
+}
+
 export const UPSERT_MAX_RETRIES = 2;
 
 const isDeadlockError = (error: any) => {
