@@ -16,7 +16,7 @@ import { Badge } from '@/components/ui/misc';
 import { FormAlert, Loading, LoadError } from '@/components/ui/query-state';
 import { useToast } from '@/components/ui/toast';
 import { q } from '@/data/queries';
-import { sds, type EstimateDetail, type EstimateProgress } from '@/data/sales-docs';
+import { sds, type EstimateDetail, type EstimateProgress, type SavedEstimate } from '@/data/sales-docs';
 import { SALES_DOC_KEYS, sq } from '@/data/sales-docs-queries';
 import { ApiError, errorMessage } from '@/lib/api/errors';
 import { formatMoney } from '@/lib/money';
@@ -153,17 +153,9 @@ function EstimateForm({
   const save = inFlight((action: SaveAction | 'save') =>
     handleSubmit(async (values) => {
       setServerError(null);
-      let result: { id: string; estimateNo: string };
+      let result: SavedEstimate;
       try {
         result = await sds().saveEstimate(estimateId, toEstimateInput(values, memo));
-        // Accepted by / Accepted date record the customer's acceptance (the engine's "Update status").
-        const name = acceptedBy.trim();
-        if (name && (name !== (progress?.acceptedBy ?? '') || acceptedDate !== (progress?.acceptedAt ?? '')))
-          await sds().updateEstimateStatus(result.id, {
-            status: 'accepted',
-            acceptedBy: name,
-            ...(acceptedDate ? { acceptedDate } : {}),
-          });
       } catch (err) {
         if (err instanceof ApiError) {
           for (const [field, message] of Object.entries(err.fieldErrors)) {
@@ -172,6 +164,33 @@ function EstimateForm({
           }
         }
         setServerError(errorMessage(err));
+        return;
+      }
+      // From here the estimate exists: later failures are warnings, and the form must leave "new" so that
+      // saving again updates this estimate instead of creating a duplicate.
+      const warnings: string[] = [];
+      if (result.memoError) warnings.push(`the memo could not be saved: ${result.memoError}`);
+      // Accepted by / Accepted date record the customer's acceptance (the engine's "Update status").
+      const name = acceptedBy.trim();
+      if (name && (name !== (progress?.acceptedBy ?? '') || acceptedDate !== (progress?.acceptedAt ?? ''))) {
+        try {
+          await sds().updateEstimateStatus(result.id, {
+            status: 'accepted',
+            acceptedBy: name,
+            ...(acceptedDate ? { acceptedDate } : {}),
+          });
+        } catch (err) {
+          warnings.push(`the acceptance could not be recorded: ${errorMessage(err)}`);
+        }
+      }
+      if (warnings.length) {
+        await refresh();
+        const warning = `Estimate ${result.estimateNo} saved, but ${warnings.join('; ')}`;
+        toast(warning, 'info');
+        if (estimateId) {
+          setServerError(warning);
+          reset(values);
+        } else void navigate({ to: '/estimates/$id', params: { id: result.id }, replace: true });
         return;
       }
       await refresh();
@@ -405,7 +424,13 @@ function EstimateForm({
               </div>
               <div>
                 <Label htmlFor="memo">Memo</Label>
-                <Textarea id="memo" rows={2} value={memo} onChange={(e) => setMemo(e.target.value)} />
+                <Textarea
+                  id="memo"
+                  rows={2}
+                  maxLength={4000}
+                  value={memo}
+                  onChange={(e) => setMemo(e.target.value)}
+                />
               </div>
             </div>
             <div className="space-y-2">

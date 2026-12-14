@@ -2,7 +2,7 @@
  * Engine side of `sds()`: estimates (upstream `/api/sale-estimates` + B2 `/api/ob/estimates`), delayed
  * charges/credits and statements (B3). Wire shapes are pinned in `sales-docs.test.ts`.
  */
-import { ApiError } from '@/lib/api/errors';
+import { ApiError, errorMessage } from '@/lib/api/errors';
 import { centsToNumber, str, toCents } from '@/lib/api/normalize';
 import type {
   AcceptanceLink,
@@ -16,6 +16,7 @@ import type {
   ProgressBody,
   SalesDocModules,
   SalesDocsSource,
+  SavedEstimate,
   StatementParams,
   StatementPreview,
   StatementRecord,
@@ -383,13 +384,19 @@ export const engineSalesDocs: SalesDocsSource = {
       : await request<RawEstimate>('POST', '/api/sale-estimates', { body });
     const savedId = String(saved.id ?? id);
     // The internal memo is stored apart from the estimate so it never reaches the customer.
+    // A failure here must not reject: the estimate exists now, and a retry from the form would create a second one.
+    const result: SavedEstimate = { id: savedId, estimateNo: saved.estimateNumber ?? input.estimateNo };
     if (id || input.memo) {
-      await request('PUT', '/api/ob/estimates/{id}/memo', {
-        path: { id: savedId },
-        body: { memo: input.memo },
-      });
+      try {
+        await request('PUT', '/api/ob/estimates/{id}/memo', {
+          path: { id: savedId },
+          body: { memo: input.memo },
+        });
+      } catch (err) {
+        result.memoError = errorMessage(err);
+      }
     }
-    return { id: savedId, estimateNo: saved.estimateNumber ?? input.estimateNo };
+    return result;
   },
   deleteEstimate: async (id) => {
     await request('DELETE', '/api/sale-estimates/{id}', { path: { id } });

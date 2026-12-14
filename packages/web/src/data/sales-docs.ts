@@ -192,11 +192,22 @@ export interface StatementPreview {
   openItems: { date: string; type: string; number: string; dueDate: string | null; openBalance: Cents }[];
 }
 
+export interface SavedEstimate {
+  id: string;
+  estimateNo: string;
+  /** Set when the estimate saved but its memo did not: the reason. */
+  memoError?: string;
+}
+
 export interface SalesDocsSource {
   modules(): Promise<SalesDocModules>;
   estimates(): Promise<EstimateSummary[]>;
   estimate(id: string): Promise<EstimateDetail>;
-  saveEstimate(id: string | null, input: EstimateInput): Promise<{ id: string; estimateNo: string }>;
+  /**
+   * Saves the estimate, then its internal memo. A memo failure does not reject (the estimate is already saved, so
+   * retrying would duplicate it): it comes back as `memoError`.
+   */
+  saveEstimate(id: string | null, input: EstimateInput): Promise<SavedEstimate>;
   deleteEstimate(id: string): Promise<void>;
   estimateProgress(id: string): Promise<EstimateProgress>;
   updateEstimateStatus(id: string, update: StatusUpdate): Promise<EstimateProgress>;

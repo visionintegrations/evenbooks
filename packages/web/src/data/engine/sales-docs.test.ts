@@ -120,6 +120,29 @@ describe('sales docs engine source', () => {
     expect(calls[1]!.body).toEqual({ memo: 'call first' });
   });
 
+  it('reports a memo failure without rejecting, so the form never saves the estimate twice', async () => {
+    const calls = stubEngine((req) => {
+      if (path(req) === 'POST /api/sale-estimates')
+        return { status: 201, body: { id: 12, estimate_number: 'E-12' } };
+      if (path(req) === 'PUT /api/ob/estimates/12/memo')
+        return { status: 500, body: { errors: [{ type: 'INTERNAL', message: 'Memo store down' }] } };
+      return undefined;
+    });
+    const res = await sds().saveEstimate(null, {
+      customerId: '3',
+      estimateDate: '2026-12-01',
+      expirationDate: '2026-12-31',
+      estimateNo: '',
+      message: '',
+      memo: 'call first',
+      discount: null,
+      lines: [{ productId: '9', description: 'Work', qty: 1, rate: 50, taxRateId: null }],
+    });
+    expect(res).toMatchObject({ id: '12', estimateNo: 'E-12' });
+    expect(res.memoError).toEqual(expect.any(String));
+    expect(calls.filter((c) => c.method === 'POST')).toHaveLength(1);
+  });
+
   it('reads the memo from the memo endpoint, ignoring engine terms and conditions', async () => {
     stubEngine((req) => {
       if (path(req) === 'GET /api/sale-estimates/12')
