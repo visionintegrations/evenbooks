@@ -42,6 +42,7 @@ the ROADMAP entry, the matching `GAP_ANALYSIS.md` rows, and the relevant parts o
      python scripts/evenbooks/accounting_invariants.py http://localhost:8088
      ```
 
+     Each org build is waited for up to `EVENBOOKS_BUILD_TIMEOUT_MIN` minutes (default 30); raise it on a busy shared stack.
      The stack proxy listens on 127.0.0.1:8088 per `.env`. The containers are shared: coordinate by not recreating
      `mysql`/`redis`, and only recreate `server`. Restore `evenbooks/server:dev` when finished.
 
