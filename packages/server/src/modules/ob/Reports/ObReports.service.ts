@@ -40,8 +40,19 @@ import {
   buildPnlColumns,
   sumByAccountAndColumn,
 } from './pnlColumns';
-import { AccountInfo, Basis, ReportResult, ReportRow } from './report.types';
-import { buildTransactionReport, openingsFromRows } from './transactionReport';
+import {
+  AccountInfo,
+  Basis,
+  LedgerRow,
+  ReportResult,
+  ReportRow,
+} from './report.types';
+import {
+  MAX_TRANSACTION_LINES,
+  buildTransactionReport,
+  byDate,
+  openingsFromRows,
+} from './transactionReport';
 import { yearEndClosingRows } from './yearEndRows';
 import { RETAINED_EARNINGS_SLUG } from '../YearEnd/YearEndLedger';
 import { addDaysIso, fiscalYearContaining } from '../YearEnd/FiscalYear';
@@ -129,18 +140,29 @@ export class ObReportsService {
     // Balance-sheet style drill-downs pass no from_date: all history to to_date.
     const fromDate = q.fromDate ? c.fromDate : undefined;
 
-    let rows = await this.reader.read({
+    const maxRows = opts.maxRows ?? MAX_TRANSACTION_LINES;
+    const filter = {
       fromDate,
       toDate: c.toDate,
       basis: c.basis,
       accountIds,
       transactionTypes: q.transactionTypes,
       dimension: c.dimension,
-    });
+    };
+    let rows: LedgerRow[];
+    // Lines found in the database (rows holds at most maxRows of them).
+    let totalRows: number;
     if (q.contactIds?.length || q.contactKind) {
-      rows = rows.filter((r) =>
+      // The contact is attributed per transaction in code, so this filter
+      // still reads every line of the period before the cap.
+      rows = (await this.reader.read(filter)).filter((r) =>
         matchesContactFilter(r, q.contactIds, q.contactKind),
       );
+      totalRows = rows.length;
+    } else {
+      const first = await this.reader.readFirst(filter, maxRows);
+      rows = first.rows;
+      totalRows = first.total;
     }
     const groupBy = q.groupBy ?? 'account';
     const layout = q.layout ?? 'lines';
@@ -175,9 +197,9 @@ export class ObReportsService {
         startMonth,
         c.toDate,
       );
-      rows = rows.concat(
-        closing.filter((r) => !fromDate || r.date >= fromDate),
-      );
+      const rolled = closing.filter((r) => !fromDate || r.date >= fromDate);
+      rows = rows.concat(rolled);
+      totalRows += rolled.length;
     }
     let openings;
     if (
@@ -227,10 +249,18 @@ export class ObReportsService {
       }
       // Keep accounts with a beginning balance or activity only.
       const active = new Set(rows.map((r) => r.accountId));
+      if (totalRows > rows.length) {
+        // Cut report: lines past the cap still count as activity.
+        (await this.reader.accountIdsWithLines(filter)).forEach((id) =>
+          active.add(id),
+        );
+      }
       [...openings.entries()].forEach(([id, v]) => {
         if (v === ZERO && !active.has(id)) openings.delete(id);
       });
     }
+    // Cut to the shown lines before loading their transactions' other lines.
+    rows = [...rows].sort(byDate).slice(0, maxRows);
     const transactionLines = await this.reader.transactionLines(rows, c.basis);
     const res = buildTransactionReport({
       rows,
@@ -239,7 +269,8 @@ export class ObReportsService {
       groupBy,
       layout,
       openings,
-      maxRows: opts.maxRows,
+      maxRows,
+      totalRows,
     });
     return {
       title:

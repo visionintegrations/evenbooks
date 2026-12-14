@@ -99,23 +99,37 @@ const setup = (
   const invoiceQuery = fakeQuery(opts.invoices ?? []);
   const paymentQuery = fakeQuery(opts.payments ?? []);
   const reads: any[] = [];
+  const firstReads: Array<{ filter: any; limit: number }> = [];
+  const matching = (f: any) =>
+    (opts.ledger ?? []).filter(
+      (r) =>
+        (!f.fromDate || r.date >= f.fromDate) &&
+        (!f.toDate || r.date <= f.toDate) &&
+        (!f.accountIds || f.accountIds.includes(r.accountId)),
+    );
   const reader: any = {
     accounts: async () => opts.accounts ?? ACCOUNTS,
     fiscalStartMonth: async () => opts.startMonth ?? 1,
     contacts: async () => new Map(),
     read: async (f: any) => {
       reads.push(f);
-      return (opts.ledger ?? []).filter(
-        (r) =>
-          (!f.fromDate || r.date >= f.fromDate) &&
-          (!f.toDate || r.date <= f.toDate) &&
-          (!f.accountIds || f.accountIds.includes(r.accountId)),
-      );
+      return matching(f);
     },
+    // Like the database: sorted by date then id, LIMIT applied, total counted.
+    readFirst: async (f: any, limit: number) => {
+      firstReads.push({ filter: f, limit });
+      const all = matching(f).sort(
+        (a, b) => a.date.localeCompare(b.date) || a.id - b.id,
+      );
+      return { rows: all.slice(0, limit), total: all.length };
+    },
+    accountIdsWithLines: jest.fn(
+      async (f: any) => new Set(matching(f).map((r) => r.accountId)),
+    ),
     openingBalances: jest.fn(
       async (_a: unknown, ids: number[]) => new Map(ids.map((id) => [id, 0n])),
     ),
-    transactionLines: async () => new Map(),
+    transactionLines: jest.fn(async () => new Map()),
   };
   const basis: any = { resolve: async (b: string) => b ?? 'accrual' };
   const svc = new ObReportsService(
@@ -125,7 +139,7 @@ const setup = (
     (() => ({ query: () => fakeQuery([]) })) as any,
     (() => ({ query: () => paymentQuery })) as any,
   );
-  return { svc, invoiceQuery, paymentQuery, reader, reads };
+  return { svc, invoiceQuery, paymentQuery, reader, reads, firstReads };
 };
 
 beforeEach(() => scopes.splice(0));
@@ -192,6 +206,69 @@ describe('C3 transaction report truncation', () => {
     );
     expect(res.truncated).toEqual({ shown: 2, total: 3 });
     expect(res.notice).toMatch(/first 2 of 3 lines/);
+  });
+
+  it('caps the query in the database and loads splits for the shown lines only', async () => {
+    const ledger = [1, 2, 3, 4, 5].map((i) =>
+      ledgerRow(i, `2026-03-0${i}`, 2, 1, 0, null),
+    );
+    const { svc, reader, reads, firstReads } = setup({ ledger });
+    const res = await svc.transactions(
+      { fromDate: '2026-03-01', toDate: '2026-03-31', groupBy: 'none' } as any,
+      { maxRows: 2 },
+    );
+    expect(firstReads.map((r) => r.limit)).toEqual([2]);
+    expect(reads).toEqual([]); // no unbounded read
+    const shown = reader.transactionLines.mock.calls[0][0];
+    expect(shown.map((r: LedgerRow) => r.id)).toEqual([1, 2]);
+    const data = res.rows.filter((r) => r.rowType === 'data');
+    expect(data.map((r) => r.id)).toEqual(['line_1', 'line_2']);
+    expect(res.truncated).toEqual({ shown: 2, total: 5 });
+    expect(
+      res.rows.find((r) => r.rowType === 'grand_total')!.cells.amount,
+    ).toBe(2);
+  });
+
+  it('below the cap the report is unchanged and not flagged', async () => {
+    const ledger = [3, 1, 2].map((i) =>
+      ledgerRow(i, `2026-03-0${i}`, 2, 1, 0, null),
+    );
+    const { svc } = setup({ ledger });
+    const res = await svc.transactions(
+      { fromDate: '2026-03-01', toDate: '2026-03-31', groupBy: 'none' } as any,
+      { maxRows: 10 },
+    );
+    expect(res.truncated).toBeUndefined();
+    expect(res.notice).toBeUndefined();
+    const data = res.rows.filter((r) => r.rowType === 'data');
+    expect(data.map((r) => [r.id, r.cells.date, r.link])).toEqual([
+      ['line_1', '2026-03-01', { referenceType: 'Expense', referenceId: 1 }],
+      ['line_2', '2026-03-02', { referenceType: 'Expense', referenceId: 2 }],
+      ['line_3', '2026-03-03', { referenceType: 'Expense', referenceId: 3 }],
+    ]);
+  });
+
+  it('a cut report keeps beginning-balance sections for accounts with lines past the cap', async () => {
+    const ledger = [
+      ledgerRow(1, '2026-03-01', 1, 1, 0, null),
+      ledgerRow(2, '2026-03-02', 1, 1, 0, null),
+      ledgerRow(3, '2026-03-03', 2, 1, 0, null), // past the cap of 2
+    ];
+    const { svc, reader } = setup({ ledger });
+    const res = await svc.transactions(
+      {
+        fromDate: '2026-03-01',
+        toDate: '2026-03-31',
+        groupBy: 'account',
+        openingBalance: true,
+      } as any,
+      { maxRows: 2 },
+    );
+    expect(reader.accountIdsWithLines).toHaveBeenCalled();
+    const sections = res.rows
+      .filter((r) => r.rowType === 'section')
+      .map((r) => r.id);
+    expect(sections).toEqual(['account_1', 'account_2']);
   });
 });
 

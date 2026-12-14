@@ -32,6 +32,22 @@ const toDateString = (value: unknown): string =>
 
 const ID_CHUNK = 1000;
 
+const LEDGER_COLUMNS = [
+  'id',
+  'date',
+  'accountId',
+  'referenceType',
+  'referenceId',
+  'transactionType',
+  'transactionNumber',
+  'referenceNumber',
+  'note',
+  'debit',
+  'credit',
+  'contactId',
+  'index',
+];
+
 /**
  * Evenbooks C3: reads ledger lines for the new reports with the same filters
  * the engine statements use (date range, basis, Class/Location), and adds the
@@ -95,42 +111,80 @@ export class LedgerRowsReader {
     return [...out];
   }
 
+  /** The ledger query for `filter` (date range, basis, accounts, types); no columns chosen. */
+  private ledgerQuery(filter: LedgerFilter) {
+    return this.ledgerModel()
+      .query()
+      .modify('filterDateRange', filter.fromDate ?? null, filter.toDate ?? null)
+      .modify('filterByBasis', filter.basis)
+      .onBuild((q) => {
+        if (filter.accountIds) q.whereIn('accountId', filter.accountIds);
+        if (filter.transactionTypes?.length) {
+          q.whereIn('referenceType', filter.transactionTypes);
+        }
+      });
+  }
+
   public async read(filter: LedgerFilter): Promise<LedgerRow[]> {
     if (filter.accountIds && filter.accountIds.length === 0) return [];
     const raw = await withReportDimensionFilter(
       filter.dimension,
-      async () =>
-        await this.ledgerModel()
-          .query()
-          .select(
-            'id',
-            'date',
-            'accountId',
-            'referenceType',
-            'referenceId',
-            'transactionType',
-            'transactionNumber',
-            'referenceNumber',
-            'note',
-            'debit',
-            'credit',
-            'contactId',
-            'index',
-          )
-          .modify(
-            'filterDateRange',
-            filter.fromDate ?? null,
-            filter.toDate ?? null,
-          )
-          .modify('filterByBasis', filter.basis)
-          .onBuild((q) => {
-            if (filter.accountIds) q.whereIn('accountId', filter.accountIds);
-            if (filter.transactionTypes?.length) {
-              q.whereIn('referenceType', filter.transactionTypes);
-            }
-          }),
+      async () => await this.ledgerQuery(filter).select(...LEDGER_COLUMNS),
     );
-    const rows: LedgerRow[] = (raw as any[]).map((r) => ({
+    return this.toLedgerRows(raw as any[]);
+  }
+
+  /**
+   * The first `limit` lines in report order (date, type, transaction, line
+   * index, id) and the count of every matching line. The limit runs in the
+   * database (`limit + 1` rows tell whether more exist; only then a COUNT
+   * runs), and contacts are looked up for the returned lines only.
+   */
+  public async readFirst(
+    filter: LedgerFilter,
+    limit: number,
+  ): Promise<{ rows: LedgerRow[]; total: number }> {
+    if (filter.accountIds && filter.accountIds.length === 0) {
+      return { rows: [], total: 0 };
+    }
+    const raw = (await withReportDimensionFilter(
+      filter.dimension,
+      async () =>
+        await this.ledgerQuery(filter)
+          .select(...LEDGER_COLUMNS)
+          .orderBy([
+            { column: 'date', order: 'asc' },
+            { column: 'referenceType', order: 'asc' },
+            { column: 'referenceId', order: 'asc' },
+            { column: 'index', order: 'asc' },
+            { column: 'id', order: 'asc' },
+          ])
+          .limit(limit + 1),
+    )) as any[];
+    let total = raw.length;
+    if (raw.length > limit) {
+      const counted = (await withReportDimensionFilter(
+        filter.dimension,
+        async () => await this.ledgerQuery(filter).count('id as count'),
+      )) as any[];
+      total = Number(counted[0]?.count ?? raw.length);
+    }
+    const rows = await this.toLedgerRows(raw.slice(0, limit));
+    return { rows, total };
+  }
+
+  /** The accounts with at least one matching line (keeps empty beginning-balance sections out). */
+  public async accountIdsWithLines(filter: LedgerFilter): Promise<Set<number>> {
+    if (filter.accountIds && filter.accountIds.length === 0) return new Set();
+    const raw = (await withReportDimensionFilter(
+      filter.dimension,
+      async () => await this.ledgerQuery(filter).distinct('accountId'),
+    )) as any[];
+    return new Set(raw.map((r) => r.accountId));
+  }
+
+  private async toLedgerRows(raw: any[]): Promise<LedgerRow[]> {
+    const rows: LedgerRow[] = raw.map((r) => ({
       id: r.id,
       date: toDateString(r.date),
       accountId: r.accountId,

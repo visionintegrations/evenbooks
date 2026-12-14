@@ -51,12 +51,15 @@ export interface TransactionReportInput {
   /** Beginning balances by account (Balance Sheet Detail); normal-signed. */
   openings?: Map<number, Milli>;
   maxRows?: number;
+  /** Lines found when `rows` is already cut (the database applied the limit). */
+  totalRows?: number;
 }
 
 const accountName = (accounts: Map<number, AccountInfo>, id: number) =>
   accounts.get(id)?.name ?? `Account ${id}`;
 
-const byDate = (a: LedgerRow, b: LedgerRow) =>
+/** Report order: date, then type, transaction, line index and id (the database query sorts the same way). */
+export const byDate = (a: LedgerRow, b: LedgerRow) =>
   a.date.localeCompare(b.date) ||
   a.referenceType.localeCompare(b.referenceType) ||
   a.referenceId - b.referenceId ||
@@ -143,14 +146,15 @@ export const buildTransactionReport = (
   const { accounts, transactionLines } = input;
   const maxRows = input.maxRows ?? MAX_TRANSACTION_LINES;
   const sorted = [...input.rows].sort(byDate);
-  const truncated = sorted.length > maxRows;
-  const rows = truncated ? sorted.slice(0, maxRows) : sorted;
+  const rows = sorted.length > maxRows ? sorted.slice(0, maxRows) : sorted;
+  const totalLines = Math.max(input.totalRows ?? 0, sorted.length);
+  const truncated = totalLines > rows.length;
 
   if (input.layout === 'transactions') {
     return {
       ...transactionsLayout(rows, input),
       truncated,
-      totalLines: sorted.length,
+      totalLines,
       shownLines: rows.length,
     };
   }
@@ -298,7 +302,7 @@ export const buildTransactionReport = (
     rows: out,
     total: grand,
     truncated,
-    totalLines: sorted.length,
+    totalLines,
     shownLines: rows.length,
   };
 };
