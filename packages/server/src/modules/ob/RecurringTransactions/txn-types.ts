@@ -151,6 +151,15 @@ export function mulMilli(a: bigint, b: bigint): bigint {
   return neg ? -q : q;
 }
 
+/** `pctMilli` percent (thousandths) of a thousandths amount, rounding half away from zero once. */
+export function percentOfMilli(amount: bigint, pctMilli: bigint): bigint {
+  const p = amount * pctMilli;
+  const neg = p < 0n;
+  const abs = neg ? -p : p;
+  const q = (abs + 50_000n) / 100_000n;
+  return neg ? -q : q;
+}
+
 /** Thousandths to a fixed 2-decimal string when exact to the cent, else 3 decimals. */
 export function fromMilli(milli: bigint): string {
   const neg = milli < 0n;
@@ -169,12 +178,12 @@ function itemLineMilli(line: any): bigint {
   const discount = toMilli(line?.discount);
   if (!discount) return gross;
   if ((line?.discountType ?? PERCENT) === PERCENT) {
-    return gross - mulMilli(gross, discount) / 100n;
+    return gross - percentOfMilli(gross, discount);
   }
   return gross - discount;
 }
 
-/** Template amount (before tax): what the list shows in "Amount". */
+/** Template amount before tax: what the list shows in "Amount before tax". Tax is left out on purpose. */
 export function payloadTotalMilli(type: RecurringTxnType, p: any): bigint {
   switch (type) {
     case 'journal_entry':
@@ -198,7 +207,7 @@ export function payloadTotalMilli(type: RecurringTxnType, p: any): bigint {
       const afterDiscount = !discount
         ? subtotal
         : (p?.discountType ?? PERCENT) === PERCENT
-          ? subtotal - mulMilli(subtotal, discount) / 100n
+          ? subtotal - percentOfMilli(subtotal, discount)
           : subtotal - discount;
       return afterDiscount + toMilli(p?.adjustment);
     }

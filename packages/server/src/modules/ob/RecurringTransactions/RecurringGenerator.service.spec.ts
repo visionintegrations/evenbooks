@@ -248,6 +248,38 @@ describe('B4 RecurringGenerator', () => {
     expect(dates[5]).toBe('2027-05-01');
   });
 
+  it('run-now backs off and retries when another caller already generated the occurrence', async () => {
+    const { generator, created } = setup();
+    const real = (generator as any).generateOccurrence.bind(generator);
+    const spy = jest
+      .spyOn(generator as any, 'generateOccurrence')
+      .mockImplementationOnce(async () => ({
+        status: 'already',
+        occurrenceDate: '2026-12-01',
+      }))
+      .mockImplementation(real);
+    const timer = jest.spyOn(global, 'setTimeout');
+    const r = await generator.runNext(1);
+    expect(spy).toHaveBeenCalledTimes(2);
+    // A back-off pause of 25-100 ms ran between the two attempts.
+    const delays = timer.mock.calls.map((c) => Number(c[1]));
+    expect(delays.some((ms) => ms >= 25 && ms <= 100)).toBe(true);
+    expect(r.occurrenceDate).toBe('2026-12-01');
+    expect(created).toHaveLength(1);
+    timer.mockRestore();
+  });
+
+  it('run-now that only ever finds the occurrence already generated ends in a 409', async () => {
+    const { generator, created } = setup();
+    jest
+      .spyOn(generator as any, 'generateOccurrence')
+      .mockResolvedValue({ status: 'already', occurrenceDate: '2026-12-01' });
+    await expect(generator.runNext(1)).rejects.toMatchObject({
+      errorType: 'RECURRING_OCCURRENCE_ALREADY_GENERATED',
+    });
+    expect(created).toHaveLength(0);
+  });
+
   it('a lost race that keeps losing ends in a 409, not a 500', async () => {
     const { generator, creator } = setup();
     (creator.create as jest.Mock).mockImplementation(async () => {

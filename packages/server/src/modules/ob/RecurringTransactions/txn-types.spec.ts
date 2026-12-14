@@ -7,6 +7,7 @@ import {
   normaliseTemplatePayload,
   payloadContactId,
   payloadTotalMilli,
+  percentOfMilli,
   toMilli,
   txnSpec,
 } from './txn-types';
@@ -48,6 +49,31 @@ describe('B4 transaction types', () => {
       });
       // 200.20 + 45 + 15 - 10 + 0.05
       expect(fromMilli(total)).toBe('250.25');
+    });
+
+    it('rounds percentage discounts half away from zero, like mulMilli, instead of truncating', () => {
+      // 12.5% of 1.230 = 0.15375: rounds to 0.154 (truncating gave 0.153).
+      expect(percentOfMilli(1230n, 12500n)).toBe(154n);
+      expect(percentOfMilli(-1230n, 12500n)).toBe(-154n);
+      expect(
+        payloadTotalMilli('invoice', {
+          entries: [
+            {
+              quantity: 1,
+              rate: '1.23',
+              discount: 12.5,
+              discountType: 'percentage',
+            },
+          ],
+        }),
+      ).toBe(1076n);
+      expect(
+        payloadTotalMilli('invoice', {
+          entries: [{ quantity: 1, rate: '1.23' }],
+          discount: 12.5,
+          discountType: 'percentage',
+        }),
+      ).toBe(1076n);
     });
 
     it('uses debits for journals, categories for expenses, amount for transfers', () => {

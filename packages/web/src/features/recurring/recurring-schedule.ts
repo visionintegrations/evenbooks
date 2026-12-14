@@ -155,5 +155,5 @@ export const scheduleTypeLabel = (t: RecurringScheduleType) =>
 export function lastErrorText(error: string | null | undefined): string {
   if (!error) return '';
   const m = /^[A-Z][A-Z0-9_]+:\s*(.+)$/s.exec(error);
-  return m ? m[1] : error;
+  return m?.[1] ?? error;
 }

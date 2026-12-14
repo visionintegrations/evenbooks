@@ -32,27 +32,27 @@ export interface Schedule {
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 
-/** YYYY-MM-DD; a Date is read in UTC so the result does not depend on the host's time zone. */
+/** YYYY-MM-DD. All date maths here is in UTC so results never depend on the host's time zone or DST. */
 export const toDateString = (value: unknown): string | null => {
   if (value == null || value === '') return null;
   if (value instanceof Date)
     return moment.utc(value).format(RECURRENCE_DATE_FORMAT);
   const s = String(value).slice(0, 10);
-  return ISO.test(s) && moment(s, RECURRENCE_DATE_FORMAT, true).isValid()
+  return ISO.test(s) && moment.utc(s, RECURRENCE_DATE_FORMAT, true).isValid()
     ? s
     : null;
 };
 
 export const shiftDays = (date: string, days: number): string =>
-  moment(date, RECURRENCE_DATE_FORMAT)
+  moment
+    .utc(date, RECURRENCE_DATE_FORMAT)
     .add(days, 'day')
     .format(RECURRENCE_DATE_FORMAT);
 
 export const daysBetween = (from: string, to: string): number =>
-  moment(to, RECURRENCE_DATE_FORMAT).diff(
-    moment(from, RECURRENCE_DATE_FORMAT),
-    'days',
-  );
+  moment
+    .utc(to, RECURRENCE_DATE_FORMAT)
+    .diff(moment.utc(from, RECURRENCE_DATE_FORMAT), 'days');
 
 const maxDate = (a: string, b: string) => (a > b ? a : b);
 

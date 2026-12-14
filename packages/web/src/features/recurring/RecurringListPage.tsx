@@ -158,9 +158,9 @@ export function RecurringListPage() {
       { id: 'contact', header: 'Customer/Vendor', accessorFn: (t) => t.contactName },
       {
         id: 'amount',
-        header: 'Amount',
+        header: 'Amount before tax',
         accessorFn: (t) => t.amount,
-        meta: { align: 'right', width: '120px' },
+        meta: { align: 'right', width: '150px' },
         cell: ({ row: { original: t } }) => <Money>{formatMoney(t.amount, { symbol: true })}</Money>,
       },
       {

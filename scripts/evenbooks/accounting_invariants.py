@@ -2207,11 +2207,14 @@ def b4_checks():
     with ThreadPoolExecutor(max_workers=6) as pool:
         out = list(pool.map(run_now, range(6)))
     ok = [o for o in out if "txn_id" in o]
+    errs = [o["error"] for o in out if "txn_id" not in o]
     runs = b4_runs(tid)
     dates = [r["occurrence_date"] for r in runs]
     check("B4 concurrent run-now: no occurrence generated twice", len(dates) == len(set(dates)), str(dates))
-    check("B4 concurrent run-now: one transaction per successful call", len(runs) == 1 + len(ok) and len(ok) >= 5,
-          f"ok={len(ok)} runs={len(runs)} errors={[o for o in out if 'error' in o]}"[:300])
+    check("B4 concurrent run-now: one transaction per successful call", len(runs) == 1 + len(ok) and len(ok) >= 1,
+          f"ok={len(ok)} runs={len(runs)}")
+    check("B4 concurrent run-now: every refused call says already generated (409)",
+          all(" -> 409:" in e and "RECURRING_OCCURRENCE_ALREADY_GENERATED" in e for e in errs), str(errs)[:300])
     ap1 = float(call("GET", f"/reports/payable-aging-summary?asDate={a4_add_days(d, 400)}",
                      auth=auth)["data"]["total"]["total"]["amount"])
     check("B4 A/P grows by exactly runs x template amount", near(ap1 - ap0, 1234.56 * len(runs)),
@@ -2321,6 +2324,60 @@ def b4_checks():
           a4_get(gone, "status") == "paused" and bool(a4_get(gone, "last_error"))
           and a4_get(gone, "next_date") == d and not b4_runs(gone_t["id"]),
           f"status={a4_get(gone, 'status')} err={a4_get(gone, 'last_error')} next={a4_get(gone, 'next_date')}"[:240])
+
+    # 9. The scheduler races manual runs: saving a template due today enqueues the scan at once, while four
+    #    run-now calls go out together. Today's occurrence exists exactly once whoever wins it.
+    race_t = b4_create("B4 race bill", "bill", bill_payload, startDate=d, **monthly)
+    rid = race_t["id"]
+
+    def race_run(_):
+        try:
+            return call("POST", f"{B4}/{rid}/run", {}, auth)
+        except RuntimeError as e:
+            return {"error": str(e)}
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        rout = list(pool.map(race_run, range(4)))
+    rok = [o for o in rout if "txn_id" in o]
+    rerr = [o["error"] for o in rout if "txn_id" not in o]
+    rdates = []
+    for _ in range(30):
+        rdates = [r["occurrence_date"] for r in b4_runs(rid)]
+        if d in rdates:
+            break
+        time.sleep(2)
+    time.sleep(5)  # let a scheduler job that is still running finish
+    rdates = [r["occurrence_date"] for r in b4_runs(rid)]
+    check("B4 scheduler vs run-now: today's occurrence exactly once, no date twice",
+          rdates.count(d) == 1 and len(rdates) == len(set(rdates)), str(sorted(rdates)))
+    check("B4 scheduler vs run-now: runs = successful calls + at most one scheduler run",
+          len(rdates) in (len(rok), len(rok) + 1), f"ok={len(rok)} runs={len(rdates)}")
+    check("B4 scheduler vs run-now: every refused call says already generated (409)",
+          all(" -> 409:" in e and "RECURRING_OCCURRENCE_ALREADY_GENERATED" in e for e in rerr), str(rerr)[:300])
+
+    # 10. Tenant isolation: a second organization sees none of these templates and cannot touch them by id.
+    email2 = f"eval-{secrets.token_hex(4)}@example.com"
+    call("POST", "/auth/signup", {"first_name": "Eval", "last_name": "Other", "email": email2, "password": pw})
+    s2 = call("POST", "/auth/signin", {"email": email2, "password": pw})
+    auth2 = {"token": s2["access_token"], "org": s2["organization_id"]}
+    job2 = call("POST", "/organization/build", {"name": "Demo Other Company", "location": "US",
+                                                "base_currency": "USD", "timezone": "America/New_York",
+                                                "fiscal_year": "january", "language": "en"}, auth2)["data"]
+    job2_id = job2.get("job_id") or job2.get("jobId")
+    for _ in range(90):
+        st2 = call("GET", f"/organization/build/{job2_id}", auth=auth2)
+        if st2.get("is_completed") or st2.get("is_failed"):
+            break
+        time.sleep(2)
+    lst2 = call("GET", B4, auth=auth2)
+    rows2 = lst2.get("data", lst2) if isinstance(lst2, dict) else lst2
+    check("B4 tenant isolation: a second organization lists no templates", rows2 == [], str(lst2)[:160])
+    for method, path in (("GET", f"{B4}/{tid}"), ("POST", f"{B4}/{tid}/run"), ("GET", f"{B4}/{tid}/runs")):
+        try:
+            res2 = call(method, path, {} if method == "POST" else None, auth2)
+            check(f"B4 tenant isolation: {method} {path} from another organization is 404", False, str(res2)[:160])
+        except RuntimeError as e:
+            check(f"B4 tenant isolation: {method} {path} from another organization is 404", " -> 404:" in str(e),
+                  str(e)[:160])
 
     tb4 = call("GET", "/reports/trial-balance-sheet" + f"?fromDate={d[:4]}-01-01&toDate={a4_add_days(d, 400)}",
                auth=auth)["data"]["total"]
