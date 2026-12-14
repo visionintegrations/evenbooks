@@ -117,8 +117,6 @@ test('one company cannot reach another company’s invoices or portal', async ({
   );
   expect(shareA.token).toBeTruthy();
   const tokenA = await portalLink(request, a, docA.customerId);
-  const tokenB = await portalLink(request, b, docB.customerId);
-  expect(tokenA).not.toBe(tokenB);
   const secretsOfA = ['Northwind Glassworks', docA.invoiceNo, shareA.token as string, tokenA];
   const leaksNothingOfA = async (res: Res) => {
     const text = await res.text();
@@ -140,6 +138,10 @@ test('one company cannot reach another company’s invoices or portal', async ({
     expect(res.status(), res.url()).toBe(404);
     await leaksNothingOfA(res);
   }
+  // B's portal link is made only now: when both first customers share an id, B's POST above made (and
+  // rotated) a link for B's OWN customer, which turns off any earlier B link.
+  const tokenB = await portalLink(request, b, docB.customerId);
+  expect(tokenA).not.toBe(tokenB);
   // A's links still work after B's attempts to turn them off.
   expect((await request.get(`/api/ob/public/invoices/${shareA.token}`)).status()).toBe(200);
   expect((await request.get(`/api/ob/public/portal/${tokenA}`)).status()).toBe(200);
