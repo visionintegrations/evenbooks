@@ -3947,37 +3947,38 @@ def m74d_checks():
           st == 200 and m74d_cents(built_ni) == m74d_cents(ni) and not bad and nodes,
           f"status={st} builder={built_ni} pnl={ni} accounts={len(nodes)} bad={bad[:3]}")
 
-    # Trial balance activity: all-time per-account debit - credit (leaf accounts) and debits == credits.
+    # Trial balance activity: all-time per-account debit - credit (leaf accounts) and debits == credits. Accounts are
+    # matched by id (one builder run per leaf account, filtered on that account), not by label, so duplicate names
+    # cannot give false mismatches; the per-account debits must also add up to the builder's grand total.
+    all_time = {"from": "2000-01-01", "to": "2099-12-31"}
     st, res = m74d_run({"source": "transactions", "columns": ["account", "debit", "credit"], "groupBy": ["account"],
-                        "detail": False, "dateRange": {"from": "2000-01-01", "to": "2099-12-31"}, "basis": "accrual"})
+                        "detail": False, "dateRange": all_time, "basis": "accrual"})
     totals = m74d_grand(res)
-    built = {}
-    for sec in (res.get("rows") or []) if isinstance(res, dict) else []:
-        if c3_g(sec, "row_type") != "section":
-            continue
-        tot = (sec.get("children") or [{}])[-1].get("cells") or {}
-        built[(sec.get("cells") or {}).get("account")] = m74d_cents(tot.get("debit")) - m74d_cents(tot.get("credit"))
-    labels = {a["id"]: (f"{a['code']} {a['name']}" if a.get("code") else a["name"])
-              for a in call("GET", "/accounts?structure=flat", auth=auth).get("accounts", [])}
     tb = call("GET", "/reports/trial-balance-sheet?fromDate=2000-01-01&toDate=2099-12-31&basis=accrual",
               auth=auth)["data"]
-    tb_bad, compared, stack = [], 0, list(tb.get("accounts", []))
+    tb_bad, compared, debit_sum, stack = [], 0, 0, list(tb.get("accounts", []))
     while stack:
         x = stack.pop()
         if x.get("children"):
             stack.extend(x["children"])
             continue
         want = m74d_cents(x.get("debit")) - m74d_cents(x.get("credit"))
-        got = built.get(labels.get(x.get("id")), 0)
+        st_a, one = m74d_run({"source": "transactions", "columns": ["debit", "credit"],
+                              "filters": [{"field": "account", "op": "in", "value": [x.get("id")]}],
+                              "dateRange": all_time, "basis": "accrual"})
+        g = m74d_grand(one)
+        got = m74d_cents(g.get("debit")) - m74d_cents(g.get("credit"))
+        debit_sum += m74d_cents(g.get("debit"))
         compared += 1
-        if want != got:
-            tb_bad.append((labels.get(x.get("id")), want, got))
-    check("m74d_builder_equals_tb_activity: all-time builder debits == credits and every leaf account's "
-          "debit - credit == the trial balance",
+        if st_a != 200 or want != got:
+            tb_bad.append((x.get("id"), x.get("name"), want, got, st_a))
+    check("m74d_builder_equals_tb_activity: all-time builder debits == credits, every leaf account's "
+          "debit - credit (matched by account id) == the trial balance, and the per-account debits add up to the "
+          "builder total",
           st == 200 and m74d_cents(totals.get("debit")) == m74d_cents(totals.get("credit")) and not tb_bad
-          and compared > 0,
+          and compared > 0 and debit_sum == m74d_cents(totals.get("debit")),
           f"status={st} debit={totals.get('debit')} credit={totals.get('credit')} compared={compared} "
-          f"bad={tb_bad[:3]}")
+          f"debit_sum={debit_sum / 100} bad={tb_bad[:3]}")
 
     # Custom field partition: a dropdown on invoices, one tagged invoice and one untagged.
     before = m74a_ledger_state()
