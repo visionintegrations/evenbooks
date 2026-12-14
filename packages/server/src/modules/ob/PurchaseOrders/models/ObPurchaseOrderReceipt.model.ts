@@ -8,6 +8,8 @@ export class ObPurchaseOrderReceipt extends BaseModel {
   documentType!: 'bill' | 'expense';
   documentId!: number;
   documentLineIndex!: number;
+  /** The bill entry or expense category id the receipt sits on (null on older rows). */
+  documentEntryId?: number | null;
   documentItemId?: number | null;
   documentAccountId?: number | null;
   quantity!: number;

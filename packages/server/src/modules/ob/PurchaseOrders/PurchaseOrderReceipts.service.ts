@@ -27,6 +27,7 @@ import {
   expenseDocumentLine,
   rematchReceipts,
   lineStateFromRow,
+  linesCarryIds,
   parseTracking,
   planReceipts,
   poError,
@@ -178,12 +179,14 @@ export class PurchaseOrderReceiptsService {
         id: r.id,
         purchaseOrderLineId: r.purchaseOrderLineId,
         documentLineIndex: r.documentLineIndex,
+        documentEntryId: r.documentEntryId ?? null,
         documentItemId: r.documentItemId ?? null,
         documentAccountId: r.documentAccountId ?? null,
         quantityMilli: toMilli(r.quantity),
         amountMilli: toMilli(r.amount),
       })),
       docLines,
+      linesCarryIds(rows),
     );
     if (result.remove.length) return true;
     return result.keep.some((k) => {

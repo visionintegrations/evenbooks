@@ -8,6 +8,8 @@ import type { CategoryLineInput, ItemLineInput } from '@/data/types';
 
 export interface CategoryRow {
   key: string;
+  /** M7-3c: the saved line's engine id (edit only); kept while the row is edited. */
+  entryId?: string;
   accountId: string;
   description: string;
   amount: string;
@@ -19,6 +21,7 @@ export interface CategoryRow {
 
 export interface ItemRow {
   key: string;
+  entryId?: string;
   productId: string;
   description: string;
   qty: string;
@@ -172,6 +175,8 @@ function billableTags(r: { billable: boolean; customerId: string }, on: boolean 
   return on ? { billable: r.billable, billableCustomerId: r.billable ? r.customerId || null : null } : {};
 }
 
+const entryRef = (r: { entryId?: string }) => (r.entryId ? { entryId: r.entryId } : {});
+
 /**
  * Category rows → lines. `fallbackDescription` fills a blank description (bills: the engine stores a category line
  * as a description-only line and rejects it without a description, so the form passes the account name).
@@ -184,6 +189,7 @@ export function toCategoryLines(
   return rows
     .filter((r) => r.accountId)
     .map((r) => ({
+      ...entryRef(r),
       accountId: r.accountId,
       description: r.description.trim() || fallbackDescription?.(r.accountId) || '',
       amount: categoryCents(r),
@@ -202,6 +208,7 @@ export function toItemLines(
       const qty = cell(r.qty) ?? 1;
       const rate = cell(r.rate) ?? 0;
       return {
+        ...entryRef(r),
         productId: r.productId,
         description: r.description.trim(),
         qty: Number(qty.toFixed(6)),
@@ -217,6 +224,7 @@ export function categoryRowsFrom(lines: CategoryLineInput[]): CategoryRow[] {
   return [
     ...lines.map((l) => ({
       ...newCategoryRow(),
+      ...entryRef(l),
       accountId: l.accountId,
       description: l.description,
       amount: (l.amount / 100).toFixed(2),
@@ -233,6 +241,7 @@ export function itemRowsFrom(lines: ItemLineInput[]): ItemRow[] {
   return [
     ...lines.map((l) => ({
       ...newItemRow(),
+      ...entryRef(l),
       productId: l.productId,
       description: l.description,
       qty: fmt(l.qty),

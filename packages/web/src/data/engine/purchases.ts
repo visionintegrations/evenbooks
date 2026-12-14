@@ -109,6 +109,7 @@ export async function listPurchaseProducts(): Promise<PurchaseProduct[]> {
 // --- Expenses ----------------------------------------------------------------------------------------------------
 
 interface RawExpenseCategory {
+  id?: number;
   index?: number;
   expenseAccountId: number;
   amount: number;
@@ -134,6 +135,22 @@ function billableBody(l: BillableTags) {
   return {
     billable: l.billable,
     billableCustomerId: l.billable && l.billableCustomerId ? Number(l.billableCustomerId) : null,
+  };
+}
+
+/** M7-3c: a raw line's engine id as the line's `entryId`. */
+const entryRefFrom = (r: { id?: number | null }) => (r.id ? { entryId: String(r.id) } : {});
+
+/**
+ * M7-3c: request line ids. Only on edit (`editing`), and each id once (a pasted duplicate becomes a new line), so the
+ * engine keeps those lines and the purchase order receipts on them follow the right line.
+ */
+function entryIds(editing: boolean) {
+  const seen = new Set<string>();
+  return (l: { entryId?: string }) => {
+    if (!editing || !l.entryId || seen.has(l.entryId)) return {};
+    seen.add(l.entryId);
+    return { id: Number(l.entryId) };
   };
 }
 
@@ -180,6 +197,7 @@ export function mapExpenseDetail(
     memo: str(r.description) ?? '',
     locationId: tags.find((t) => t.locationId)?.locationId ?? null,
     lines: cats.map((c, i) => ({
+      ...entryRefFrom(c),
       accountId: String(c.expenseAccountId),
       description: c.description ?? '',
       amount: toCents(c.amount),
@@ -189,8 +207,12 @@ export function mapExpenseDetail(
   };
 }
 
-/** Body for POST/PUT /api/expenses. `publish: true`: a saved QBO expense posts at once. */
-export function expenseBody(input: ExpenseInput, dims: Dimensions): Record<string, unknown> {
+/**
+ * Body for POST/PUT /api/expenses. `publish: true`: a saved QBO expense posts at once. `editing`: send each line's
+ * entry id (PUT only).
+ */
+export function expenseBody(input: ExpenseInput, dims: Dimensions, editing = false): Record<string, unknown> {
+  const idOf = entryIds(editing);
   return {
     paymentDate: input.paymentDate,
     paymentAccountId: Number(input.paymentAccountId),
@@ -202,6 +224,7 @@ export function expenseBody(input: ExpenseInput, dims: Dimensions): Record<strin
     categories: input.lines.map((l, i) => {
       const trackingCategories = trackingFor(dims, l.classId, input.locationId);
       return {
+        ...idOf(l),
         index: i + 1,
         expenseAccountId: Number(l.accountId),
         amount: centsToNumber(l.amount),
@@ -247,7 +270,7 @@ export async function getExpense(id: string): Promise<ExpenseDetail> {
 }
 
 export async function saveExpense(id: string | null, input: ExpenseInput): Promise<{ id: string }> {
-  const body = expenseBody(input, await dimensions());
+  const body = expenseBody(input, await dimensions(), Boolean(id));
   // M7-3c: receiving purchase order lines goes through the Evenbooks wrapper, which appends them.
   if (input.purchaseOrderLines?.length) {
     const poBody = { ...body, purchaseOrderLines: receiptBody(input.purchaseOrderLines) };
@@ -265,6 +288,7 @@ export async function saveExpense(id: string | null, input: ExpenseInput): Promi
 // --- Bills -------------------------------------------------------------------------------------------------------
 
 interface RawBillEntry {
+  id?: number;
   index?: number;
   itemId?: number | null;
   costAccountId?: number | null;
@@ -321,6 +345,7 @@ export function mapBillDetail(r: RawBill, dims: Dimensions): BillDetail {
     categoryLines: tagged
       .filter(({ e }) => !e.itemId)
       .map(({ e, t }) => ({
+        ...entryRefFrom(e),
         accountId: e.costAccountId ? String(e.costAccountId) : '',
         description: e.description ?? '',
         amount: toCents(e.amount ?? Number(e.quantity) * Number(e.rate)),
@@ -330,6 +355,7 @@ export function mapBillDetail(r: RawBill, dims: Dimensions): BillDetail {
     itemLines: tagged
       .filter(({ e }) => e.itemId)
       .map(({ e, t }) => ({
+        ...entryRefFrom(e),
         productId: String(e.itemId),
         description: e.description ?? '',
         qty: Number(e.quantity),
@@ -344,15 +370,18 @@ export function mapBillDetail(r: RawBill, dims: Dimensions): BillDetail {
 /**
  * Body for POST/PUT /api/bills. Category lines become `{costAccountId, quantity: 1, rate: amount}` (the engine's
  * description-only lines); item lines send `itemId`, `quantity`, `rate`. `open: true`: a saved bill posts to A/P.
- * `billNumber` is always sent: without it the engine's uniqueness check fails with a 500.
+ * `billNumber` is always sent: without it the engine's uniqueness check fails with a 500. `editing`: send each line's
+ * entry id (PUT only).
  */
-export function billBody(input: BillInput, dims: Dimensions): Record<string, unknown> {
+export function billBody(input: BillInput, dims: Dimensions, editing = false): Record<string, unknown> {
+  const idOf = entryIds(editing);
   const tag = (classId: string | null) => {
     const trackingCategories = trackingFor(dims, classId, input.locationId);
     return trackingCategories ? { trackingCategories } : {};
   };
   const entries = [
     ...input.categoryLines.map((l) => ({
+      ...idOf(l),
       costAccountId: Number(l.accountId),
       description: l.description || undefined,
       quantity: 1,
@@ -361,6 +390,7 @@ export function billBody(input: BillInput, dims: Dimensions): Record<string, unk
       ...billableBody(l),
     })),
     ...input.itemLines.map((l) => ({
+      ...idOf(l),
       itemId: Number(l.productId),
       description: l.description || undefined,
       quantity: l.qty,
@@ -400,7 +430,7 @@ export async function getBill(id: string): Promise<BillDetail> {
 }
 
 export async function saveBill(id: string | null, input: BillInput): Promise<{ id: string; billNo: string }> {
-  const body = billBody(input, await dimensions());
+  const body = billBody(input, await dimensions(), Boolean(id));
   // M7-3c: receiving purchase order lines goes through the Evenbooks wrapper, which appends them.
   if (input.purchaseOrderLines?.length) {
     const poBody = { ...body, purchaseOrderLines: receiptBody(input.purchaseOrderLines) };

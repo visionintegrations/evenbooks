@@ -27,6 +27,7 @@ export enum PoError {
   PO_ITEM_NEEDS_BILL = 'PO_ITEM_NEEDS_BILL',
   PO_CHANGED = 'PO_CHANGED',
   PO_VENDOR_NOT_FOUND = 'PO_VENDOR_NOT_FOUND',
+  ENTRIES_IDS_NOT_FOUND = 'ENTRIES_IDS_NOT_FOUND',
 }
 
 const MESSAGES: Record<PoError, string> = {
@@ -52,6 +53,8 @@ const MESSAGES: Record<PoError, string> = {
   PO_CHANGED:
     'The purchase order changed while this transaction was being saved. Try again.',
   PO_VENDOR_NOT_FOUND: 'Choose a vendor.',
+  ENTRIES_IDS_NOT_FOUND:
+    'A line on this transaction no longer exists. Reload the transaction and try again.',
 };
 
 export function poError(type: PoError, payload?: unknown) {
@@ -584,6 +587,8 @@ export interface StoredReceipt {
   id: number;
   purchaseOrderLineId: number;
   documentLineIndex: number;
+  /** The bill entry / expense category id the receipt sits on; null on older rows. */
+  documentEntryId?: number | null;
   documentItemId: number | null;
   documentAccountId: number | null;
   quantityMilli: number;
@@ -592,6 +597,8 @@ export interface StoredReceipt {
 
 export interface DocumentLine {
   index: number;
+  /** The stored entry / category id; null for a line the save adds. */
+  entryId?: number | null;
   itemId: number | null;
   /** Bill: cost account (category entries); expense: expense account. */
   accountId: number | null;
@@ -599,11 +606,15 @@ export interface DocumentLine {
   amountMilli: number;
 }
 
+const positiveId = (v: unknown): number | null =>
+  Number.isInteger(Number(v)) && Number(v) > 0 ? Number(v) : null;
+
 export const billDocumentLine = (e: any, i = 0): DocumentLine => {
   const qty = toMilli(e?.quantity ?? 1);
   const rate = toMilli(e?.rate);
   return {
     index: Number(e?.index) || i + 1,
+    entryId: positiveId(e?.id),
     itemId: e?.itemId ? Number(e.itemId) : null,
     accountId: e?.costAccountId ? Number(e.costAccountId) : null,
     quantityMilli: qty,
@@ -613,11 +624,30 @@ export const billDocumentLine = (e: any, i = 0): DocumentLine => {
 
 export const expenseDocumentLine = (c: any, i = 0): DocumentLine => ({
   index: Number(c?.index) || i + 1,
+  entryId: positiveId(c?.id),
   itemId: null,
   accountId: c?.expenseAccountId ? Number(c.expenseAccountId) : null,
   quantityMilli: 0,
   amountMilli: toMilli(c?.amount),
 });
+
+/** Whether a bill/expense edit body names its lines by id (`entries[].id` / `categories[].id`). */
+export const linesCarryIds = (rows: any[] | undefined): boolean =>
+  (rows || []).some((r) => positiveId(r?.id) !== null);
+
+/**
+ * The ids in an edit body that are not lines of the document being edited (another bill, another
+ * expense, or a deleted line). The engine's upsert would refuse or mis-route them, so the save is refused.
+ */
+export function foreignEntryIds(
+  rows: any[] | undefined,
+  storedIds: Array<number | string>,
+): number[] {
+  const own = new Set(storedIds.map(Number));
+  return (rows || [])
+    .map((r) => positiveId(r?.id))
+    .filter((id): id is number => id !== null && !own.has(id));
+}
 
 export interface RematchResult {
   keep: Array<{
@@ -626,24 +656,32 @@ export interface RematchResult {
     amountMilli: number;
     /** The document line the receipt now sits on (may differ from the stored index). */
     documentLineIndex: number;
+    /** That line's entry id (null when the line has none yet). */
+    documentEntryId: number | null;
   }>;
   remove: number[];
 }
 
 /**
- * Plain engine edits re-create document lines, and editors may reorder and renumber them
- * (the web puts category lines before item lines). A receipt survives when some line still
- * has the same item (item receipts) or account (category receipts); its quantity/amount
- * then follow the line. Matching is order-insensitive, in passes, each line claimed once:
- *   1. same index and same quantity/amount, 2. any line with the same quantity/amount,
- *   3. same index, 4. any line with the same item/account.
- * Within a pass receipts go in their stored line order and take the first free line in
- * document order. Anything left unmatched is removed (never re-pointed to another item).
+ * Re-attaches a document's receipts to its lines after an edit; each line takes one receipt.
+ *
+ * 1. Identity (`byId`: the save named its lines by entry id). A receipt with a stored entry id
+ *    follows that entry, whatever its new quantity/amount, as long as it still has the same item
+ *    (item receipts) or account (category receipts). If the entry is gone or its item/account
+ *    changed, the receipt is removed. It never moves to another line.
+ * 2. Fallback (no ids in the save, e.g. an older client or a plain engine edit, or a receipt row
+ *    written before entry ids were stored). A receipt matches only a line with the same item/account
+ *    AND the same quantity and amount (category receipts: the same amount): first a line at the
+ *    same index, else the first free line in document order. Otherwise it is removed: a receipt
+ *    never moves to a line with different figures, so a line that was never received can't
+ *    become received.
+ * Receipts go in their stored line order.
  */
 export function rematchReceipts(
   documentType: PoDocumentType,
   receipts: StoredReceipt[],
   docLines: DocumentLine[],
+  byId = false,
 ): RematchResult {
   const sameKind = (r: StoredReceipt, line: DocumentLine) =>
     r.documentItemId
@@ -655,22 +693,35 @@ export function rematchReceipts(
       ? line.quantityMilli === r.quantityMilli &&
         line.amountMilli === r.amountMilli
       : line.amountMilli === r.amountMilli;
-  const passes: Array<(r: StoredReceipt, line: DocumentLine) => boolean> = [
-    (r, l) => l.index === r.documentLineIndex && sameFigures(r, l),
-    (r, l) => sameFigures(r, l),
-    (r, l) => l.index === r.documentLineIndex,
-    () => true,
-  ];
   const ordered = [...receipts].sort(
     (a, b) => a.documentLineIndex - b.documentLineIndex || a.id - b.id,
   );
   const claimed = new Set<number>();
   const lineOf = new Map<number, DocumentLine>();
-  for (const pass of passes) {
+  const decided = new Set<number>();
+
+  if (byId) {
     for (const r of ordered) {
-      if (lineOf.has(r.id)) continue;
+      const entryId = positiveId(r.documentEntryId);
+      if (entryId === null) continue;
+      decided.add(r.id);
       const k = docLines.findIndex(
-        (l, j) => !claimed.has(j) && sameKind(r, l) && pass(r, l),
+        (l, j) => !claimed.has(j) && positiveId(l.entryId) === entryId,
+      );
+      if (k >= 0 && sameKind(r, docLines[k])) {
+        claimed.add(k);
+        lineOf.set(r.id, docLines[k]);
+      }
+    }
+  }
+  const fallbackPasses: Array<(r: StoredReceipt, l: DocumentLine) => boolean> =
+    [(r, l) => l.index === r.documentLineIndex, () => true];
+  for (const pass of fallbackPasses) {
+    for (const r of ordered) {
+      if (decided.has(r.id) || lineOf.has(r.id)) continue;
+      const k = docLines.findIndex(
+        (l, j) =>
+          !claimed.has(j) && sameKind(r, l) && sameFigures(r, l) && pass(r, l),
       );
       if (k >= 0) {
         claimed.add(k);
@@ -678,6 +729,7 @@ export function rematchReceipts(
       }
     }
   }
+
   const keep: RematchResult['keep'] = [];
   const remove: number[] = [];
   for (const r of receipts) {
@@ -686,7 +738,11 @@ export function rematchReceipts(
       remove.push(r.id);
       continue;
     }
-    const at = { id: r.id, documentLineIndex: line.index };
+    const at = {
+      id: r.id,
+      documentLineIndex: line.index,
+      documentEntryId: positiveId(line.entryId),
+    };
     if (r.documentItemId) {
       keep.push({
         ...at,

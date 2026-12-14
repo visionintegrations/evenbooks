@@ -326,8 +326,10 @@ describe('Evenbooks M7-3c purchase orders (e2e)', () => {
     expect(line(state, 'category').received).toBe(true);
   });
 
-  const reEntries = (entries: any[]) =>
+  // What the web sends on edit: each stored line's entry id (so receipts follow it), renumbered 1..n.
+  const reEntries = (entries: any[], withIds = true) =>
     entries.map((e, i) => ({
+      ...(withIds ? { id: e.id } : {}),
       index: i + 1,
       quantity: e.quantity,
       rate: e.rate,
@@ -411,6 +413,169 @@ describe('Evenbooks M7-3c purchase orders (e2e)', () => {
     });
     expect(edit.status).toBe(200);
     expect(await receivedState(po.body.id)).toEqual(before);
+  });
+
+  const editBill = (id: number, number: string, entries: object[]) =>
+    api.put(`/bills/${id}`, {
+      vendorId,
+      billNumber: number,
+      billDate: today,
+      dueDate: today,
+      entries,
+    });
+  const storedEntries = async (billId: number) =>
+    [...(await api.get(`/bills/${billId}`)).body.entries].sort(
+      (a: any, b: any) => a.index - b.index,
+    );
+
+  it('deleting the received line never hands its receipt to an unreceived line of the same item (ids or not)', async () => {
+    for (const withIds of [true, false]) {
+      const po = await newPo();
+      const widget = line(po.body, 'item');
+      const number = billNo();
+      // Line 1: widget qty 9 typed by the user (not received); line 2: the received widget qty 10.
+      const bill = await receiveBill(
+        [{ purchaseOrderLineId: widget.id }],
+        { billNumber: number },
+        [{ index: 1, itemId: widgetId, quantity: 9, rate: 5 }],
+      );
+      expect(bill.status).toBe(201);
+      expect(line(await getPo(po.body.id), 'item').received_quantity).toBe(10);
+      const unreceived = (await storedEntries(bill.body.id)).filter(
+        (e: any) => Number(e.quantity) === 9,
+      );
+      const edit = await editBill(
+        bill.body.id,
+        number,
+        reEntries(unreceived, withIds),
+      );
+      expect(edit.status).toBe(200);
+      expect(line(await getPo(po.body.id), 'item').received_quantity).toBe(0);
+    }
+  });
+
+  it('with entry ids, a received line edited to a new quantity keeps its receipt (not its identical twin)', async () => {
+    const po = await newPo();
+    const widget = line(po.body, 'item');
+    const number = billNo();
+    const bill = await receiveBill(
+      [{ purchaseOrderLineId: widget.id }],
+      { billNumber: number },
+      [
+        {
+          index: 1,
+          itemId: widgetId,
+          quantity: 10,
+          rate: 5,
+          description: 'Twin',
+        },
+      ],
+    );
+    expect(bill.status).toBe(201);
+    const entries = await storedEntries(bill.body.id);
+    const received = entries.find((e: any) => e.description !== 'Twin');
+    const edit = await editBill(
+      bill.body.id,
+      number,
+      reEntries(
+        entries.map((e: any) =>
+          e.id === received.id ? { ...e, quantity: 8 } : e,
+        ),
+      ),
+    );
+    expect(edit.status).toBe(200);
+    const state = await getPo(po.body.id);
+    expect(line(state, 'item').received_quantity).toBe(8);
+    expect(state.status).toBe('open');
+  });
+
+  it('an entry id from another bill or expense is refused and changes nothing', async () => {
+    const plainBill = async (rate: number) => {
+      const number = billNo();
+      const res = await api.post('/bills', {
+        vendorId,
+        billNumber: number,
+        billDate: today,
+        dueDate: today,
+        open: true,
+        entries: [
+          {
+            index: 1,
+            costAccountId: FREIGHT_ACCOUNT,
+            quantity: 1,
+            rate,
+            description: `Plain ${rate}`,
+          },
+        ],
+      });
+      expect(res.status).toBe(201);
+      return { id: Number(res.body.id), number };
+    };
+    const victim = await plainBill(11);
+    const attacker = await plainBill(12);
+    const victimBefore = await storedEntries(victim.id);
+    const stolen = {
+      id: victimBefore[0].id,
+      index: 1,
+      costAccountId: FREIGHT_ACCOUNT,
+      quantity: 1,
+      rate: 99,
+      description: 'Hijacked',
+    };
+    const viaEngine = await editBill(attacker.id, attacker.number, [stolen]);
+    expect(viaEngine.status).toBe(400);
+    expect(JSON.stringify(viaEngine.body)).toContain('ENTRIES_IDS_NOT_FOUND');
+    const viaOb = await api.put(`/ob/bills/${attacker.id}`, {
+      vendorId,
+      billNumber: attacker.number,
+      billDate: today,
+      dueDate: today,
+      entries: [stolen],
+    });
+    expect(viaOb.status).toBe(400);
+    expect(await storedEntries(victim.id)).toEqual(victimBefore);
+
+    const expenseBody = (categories: object[]) => ({
+      paymentAccountId: 1000,
+      paymentDate: today,
+      payeeId: vendorId,
+      publish: true,
+      categories,
+    });
+    const victimExp = await api.post(
+      '/expenses',
+      expenseBody([
+        { index: 1, expenseAccountId: FREIGHT_ACCOUNT, amount: 13 },
+      ]),
+    );
+    const attackerExp = await api.post(
+      '/expenses',
+      expenseBody([
+        { index: 1, expenseAccountId: FREIGHT_ACCOUNT, amount: 14 },
+      ]),
+    );
+    expect(victimExp.status).toBe(201);
+    expect(attackerExp.status).toBe(201);
+    const victimCats = (await api.get(`/expenses/${victimExp.body.id}`)).body
+      .categories;
+    const hijack = await api.put(
+      `/expenses/${attackerExp.body.id}`,
+      expenseBody([
+        {
+          id: victimCats[0].id,
+          index: 1,
+          expenseAccountId: FREIGHT_ACCOUNT,
+          amount: 99,
+        },
+      ]),
+    );
+    expect(hijack.status).toBe(400);
+    expect(JSON.stringify(hijack.body)).toContain('ENTRIES_IDS_NOT_FOUND');
+    const after = (await api.get(`/expenses/${victimExp.body.id}`)).body
+      .categories;
+    expect(after.map((c: any) => [c.id, Number(c.amount)])).toEqual(
+      victimCats.map((c: any) => [c.id, Number(c.amount)]),
+    );
   });
 
   it('simultaneous auto-numbered creates both succeed with distinct numbers', async () => {

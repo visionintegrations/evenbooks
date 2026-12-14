@@ -268,7 +268,8 @@ The bill/expense wrappers follow B3 exactly. Lines are appended on the server (c
 `billable_customer_id` and tracking categories), the engine service runs with no outer trx, and the context travels in
 a `WeakMap` keyed by the DTO. `onBillCreating`/`onExpenseCreating` lock the PO rows `FOR UPDATE` (sorted by id) and
 check the vendor, open status and line ownership. `onCreated`/`onEdited` write the receipts and recompute status.
-Plain engine edits re-match receipts by index plus item/account. An unmatched receipt is removed and its PO re-opens.
+Edits re-match receipts by entry id first, then (no ids) by item/account plus identical figures (see the
+implementation decisions). An unmatched receipt is removed and its PO re-opens.
 Inventory item lines can only be received onto a **bill** (`PO_ITEM_NEEDS_BILL` on an expense), so the engine's own
 bill moves the stock.
 
@@ -315,11 +316,30 @@ order". Report catalog: turn on `open-purchase-orders`. Email/PDF of a PO is def
   in a wrapper), so 3c adds them in `modules/ob/PurchaseOrders`. Without `purchase_order_lines` they are plain pass-throughs.
 - A body that carries `purchase_order_lines`, or an `/ob` edit that would change or remove receipts already on the
   document, also needs the PO edit permission (Bill `Edit`, which every PO endpoint uses), because it changes the purchase order.
-- Receipts carry two extra columns, `document_item_id` and `document_account_id`: the line signature at receive time.
-  Re-matching after a plain engine edit uses that signature and is order-insensitive (editors reorder and renumber
-  lines; the web puts category lines first): same index and figures, then same figures, then same index, then any
-  line with the same item/account, each line claimed once; the receipt's stored index follows the line. A kept receipt follows the line's current quantity
-  and amount (so a price change on the bill shows on the PO); a mismatched one is removed.
+- Receipts carry `document_entry_id` (the bill entry / expense category id they sit on) and the line signature at
+  receive time, `document_item_id` and `document_account_id`. On every bill/expense edit (`onEdited`, and the `/ob`
+  permission pre-check) receipts are re-matched to the saved lines, each line claimed once, in two steps:
+  1. **Identity.** Edit bodies may carry each line's `id` (`entries[].id` on bills, `categories[].id` on expenses;
+     edit DTOs only, stripped on create). The engine's `upsertGraph` then keeps those entries and their ids. When the
+     body carries ids, a receipt with a stored entry id follows that entry, at whatever quantity/amount it now has, as
+     long as the item (item receipts) or account (category receipts) is unchanged. If the entry was deleted or its item
+     or account changed, the receipt is removed. It never moves to another line. The web sends the ids it loaded on
+     every edit.
+  2. **Fallback** (no ids in the body, e.g. older clients, integrations, the classic UI; or a receipt row written
+     before entry ids were stored). A receipt matches only a line with the same item/account **and** the same
+     quantity and amount (category receipts: the same amount): first one at the receipt's stored index, else the first
+     free one in document order. Otherwise the receipt is removed. It is never attached to a line with different
+     figures, so a line that was never received can't become received (deleting received line 1 next to an
+     unreceived line 2 of the same item but another quantity removes the receipt). Consequence: if a received line's
+     quantity changes and an identical unreceived line exists, the receipt stays on the identical figures (the other
+     line). The PO's received total is unchanged.
+     A kept receipt stores its new index and entry id and follows the line's current quantity and amount (identity step:
+     a price or quantity change on the bill shows on the PO).
+- **Entry ids are checked.** An edit body may only name lines of the document being edited.
+  `PurchaseOrderReceiptsSubscriber` refuses any other id in `onBillEditing`/`onExpenseEditing`
+  (`ENTRIES_IDS_NOT_FOUND`, 400), before the engine's upsert. The engine also checks bill ids itself
+  (`validateEntriesIdsExistance`), and objection's `upsertGraph` refuses a child id that isn't in the relation.
+  Tenants have separate databases, so an id can't reach another tenant.
 - Item lines are received by quantity (the bill line uses the PO rate; the user can change the rate on the bill
   afterwards), category lines by amount. Item lines received onto an expense keep the received quantity and take the
   amount from the expense line.
@@ -448,6 +468,7 @@ Each slice adds its own section before the summary (keep-both on rebases):
 | all   | `packages/server/src/modules/App/App.module.ts`                                                        | Register `ObVendor1099Module`, `ObBillablesModule`, `ObPurchaseOrdersModule`, `ObMileageModule`             |
 | 3b    | `modules/TransactionItemEntry/dto/ItemEntry.dto.ts`, `modules/Expenses/dtos/Expense.dto.ts`            | Optional `billable`, `billableCustomerId` on line DTOs (the validation pipe drops unknown fields, as in A2) |
 | 3b    | `modules/TransactionItemEntry/models/ItemEntry.ts`, `modules/Expenses/models/ExpenseCategory.model.ts` | Model attributes for the two new columns                                                                    |
+| 3c    | `modules/Bills/dtos/Bill.dto.ts`, `modules/Expenses/dtos/Expense.dto.ts`                               | Optional `id` on edit lines (`EditBillEntryDto`, `EditExpenseCategoryDto`) so receipts follow their entry   |
 | 3b/3c | `packages/server/src/i18n/en/audit_log.json`                                                           | Labels for new audit actions (tax ID export, PO close/re-open)                                              |
 
 No change to `constants/metable-options.ts` (the `ob_*` settings groups work without it) and no GL builder change (no
@@ -490,6 +511,7 @@ regenerated per slice. Use factory controllers with explicit `operationId`s wher
     through the plain upstream `/bills` and `/expenses` routes can release its PO receipts and re-open the PO without the
     PO permission. That is the natural reversal of a document the user may already change, delete or void. Adding a
     receipt is always gated: it needs `purchase_order_lines`, which only the `/ob` wrappers accept, with the PO
-    permission. One edge remains: a plain edit that keeps a received line but raises its quantity or amount raises the
-    receipt with it (receipts follow their line), which can close the PO. `/ob` edits that change or remove receipts need
+    permission. One edge remains: a plain edit that keeps a received line (by entry id) but raises its quantity or amount
+    raises the receipt with it (receipts follow their line), which can close the PO. Without entry ids a changed line
+    loses its receipt instead (see the matching rules in 3c). `/ob` edits that change or remove receipts need
     the PO permission.

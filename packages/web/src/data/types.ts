@@ -331,13 +331,21 @@ export interface BillableTags {
   billableCustomerId?: string | null;
 }
 
-export interface CategoryLineInput extends LineTags, BillableTags {
+/**
+ * M7-3c: the stored line's engine id (bill entry / expense category). Sent back on edit so the engine keeps the line
+ * and what points at it (purchase order receipts); never sent on create.
+ */
+export interface EntryRef {
+  entryId?: string;
+}
+
+export interface CategoryLineInput extends LineTags, BillableTags, EntryRef {
   accountId: string;
   description: string;
   amount: Cents;
 }
 
-export interface ItemLineInput extends LineTags, BillableTags {
+export interface ItemLineInput extends LineTags, BillableTags, EntryRef {
   productId: string;
   description: string;
   qty: number;

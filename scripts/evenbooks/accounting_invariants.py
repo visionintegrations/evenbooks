@@ -5477,11 +5477,14 @@ def m73c_checks():
     m73c_reorder_checks(lines, freight)
 
 
-def m73c_reentries(entries):
-    """Engine bill entries -> PUT body entries, renumbered 1..n in the given order."""
+def m73c_reentries(entries, with_ids=True):
+    """Engine bill entries -> PUT body entries, renumbered 1..n in the given order. With ids (what the
+    web sends on edit) the engine keeps each entry and its PO receipt follows it."""
     out = []
     for i, e in enumerate(entries):
         row = {"index": i + 1, "quantity": e["quantity"], "rate": e["rate"], "description": e.get("description")}
+        if with_ids:
+            row["id"] = e["id"]
         if e.get("item_id"):
             row["itemId"] = e["item_id"]
         else:
@@ -5496,10 +5499,16 @@ def m73c_reorder_checks(lines, freight):
         return sorted((ln["id"], m7_amt(ln["received_quantity"]), m7_amt(ln["received_amount"]))
                       for ln in m73c_get(po_id)["lines"])
 
-    def resave(bill_id, number, entries):
+    def resave(bill_id, number, entries, with_ids=True):
         return a6_call("PUT", f"/bills/{bill_id}", {"vendorId": vend_id, "billDate": d, "dueDate": d,
                                                    "billNumber": number, "note": "M7-3c memo only",
-                                                   "entries": m73c_reentries(entries)})
+                                                   "entries": m73c_reentries(entries, with_ids)})
+
+    def stored_entries(bill_id):
+        return sorted(a5_unwrap(call("GET", f"/bills/{bill_id}", auth=auth))["entries"], key=lambda e: e["index"])
+
+    def bill_number(bill_id):
+        return a5_unwrap(call("GET", f"/bills/{bill_id}", auth=auth))["bill_number"]
 
     st, po = m73c_po(lines)
     pol = [{"purchaseOrderLineId": ln["id"]} for ln in po.get("lines", [])]
@@ -5513,8 +5522,13 @@ def m73c_reorder_checks(lines, freight):
     cats_first = [e for e in ents if not e.get("item_id")] + [e for e in ents if e.get("item_id")]
     st_r, _ = resave(bill["id"], stored["bill_number"], cats_first)
     after = received(po["id"])
-    check("M7-3c re-saving a received bill with lines reordered keeps receipts and PO closed",
+    check("M7-3c re-saving a received bill with lines reordered (entry ids) keeps receipts and PO closed",
           st_r == 200 and after == before and m73c_get(po["id"])["status"] == "closed", f"{st_r} {before} {after}")
+    # The same re-save from an old client (no entry ids): identical lines still carry the receipts.
+    st_r, _ = resave(bill["id"], stored["bill_number"], list(reversed(stored_entries(bill["id"]))), with_ids=False)
+    after = received(po["id"])
+    check("M7-3c re-saving reordered lines without entry ids keeps receipts on identical lines",
+          st_r == 200 and after == before, f"{st_r} {before} {after}")
 
     # A non-received line above the received ones, then deleted: the received lines move up.
     st, po = m73c_po(lines)
@@ -5531,7 +5545,60 @@ def m73c_reorder_checks(lines, freight):
     after = received(po["id"])
     check("M7-3c deleting a non-received line above received ones keeps the receipts",
           st_r == 200 and after == before and m73c_get(po["id"])["status"] == "closed", f"{st_r} {before} {after}")
-    m73c_consistency("after reorder", [po["id"]])
+    po_ids = [po["id"]]
+
+    # Deleting the received widget line next to an unreceived widget line (qty 9): the receipt never
+    # moves to the unreceived line, with or without entry ids.
+    widget_line = next(ln for ln in lines if ln["lineType"] == "item")
+    for with_ids in (True, False):
+        st, po = m73c_po(lines)
+        w = next((ln for ln in po.get("lines", []) if ln["line_type"] == "item"), None)
+        st_b, bill = m73c_bill([{"purchaseOrderLineId": w["id"]}] if w else [],
+                               entries=[{"index": 1, "itemId": widget_line["itemId"], "quantity": 9,
+                                         "rate": widget_line["rate"]}])
+        if st != 201 or st_b != 201:
+            check("M7-3c delete-received setup", False, f"{st} {st_b} {str(bill)[:160]}")
+            return
+        keep = [e for e in stored_entries(bill["id"]) if m7_amt(e["quantity"]) == 9]
+        st_r, _ = resave(bill["id"], bill_number(bill["id"]), keep, with_ids)
+        got = next(ln for ln in m73c_get(po["id"])["lines"] if ln["id"] == w["id"])
+        check(f"M7-3c deleting the received line drops its receipt ({'entry ids' if with_ids else 'no ids'})",
+              st_r == 200 and near(got["received_quantity"], 0), f"{st_r} {got['received_quantity']}")
+        po_ids.append(po["id"])
+
+    # Editing the received line's quantity with entry ids: the receipt follows it (not its identical twin).
+    st, po = m73c_po(lines)
+    w = next((ln for ln in po.get("lines", []) if ln["line_type"] == "item"), None)
+    st_b, bill = m73c_bill([{"purchaseOrderLineId": w["id"]}] if w else [],
+                           entries=[{"index": 1, "itemId": widget_line["itemId"], "quantity": widget_line["quantity"],
+                                     "rate": widget_line["rate"], "description": "Twin"}])
+    if st != 201 or st_b != 201:
+        check("M7-3c follow-entry setup", False, f"{st} {st_b} {str(bill)[:160]}")
+        return
+    ents = stored_entries(bill["id"])
+    number = bill_number(bill["id"])
+    edited = [dict(e, quantity=8) if e.get("description") != "Twin" else e for e in ents]
+    st_r, _ = resave(bill["id"], number, edited)
+    got = next(ln for ln in m73c_get(po["id"])["lines"] if ln["id"] == w["id"])
+    check("M7-3c with entry ids a received line edited to qty 8 keeps its receipt (received 8)",
+          st_r == 200 and near(got["received_quantity"], 8), f"{st_r} {got['received_quantity']}")
+    po_ids.append(po["id"])
+
+    # SECURITY: an entry id of another bill is refused and leaves that bill alone.
+    other_ents = stored_entries(bill["id"])
+    st_v, victim = m73c_bill([], entries=[{"index": 1, "costAccountId": freight, "quantity": 1, "rate": 11,
+                                           "description": "Victim"}])
+    if st_v != 201:
+        check("M7-3c foreign-id setup", False, f"{st_v} {str(victim)[:160]}")
+        return
+    victim_before = stored_entries(victim["id"])
+    stolen = [dict(m73c_reentries(other_ents)[0], id=victim_before[0]["id"])]
+    st_x, err = a6_call("PUT", f"/bills/{bill['id']}", {"vendorId": vend_id, "billDate": d, "dueDate": d,
+                                                       "billNumber": number, "entries": stolen})
+    check("M7-3c an entry id from another bill is refused (ENTRIES_IDS_NOT_FOUND) and changes nothing",
+          st_x == 400 and "ENTRIES_IDS_NOT_FOUND" in json.dumps(err)
+          and stored_entries(victim["id"]) == victim_before, f"{st_x} {json.dumps(err)[:120]}")
+    m73c_consistency("after reorder", po_ids)
 
 
 m73c_checks()

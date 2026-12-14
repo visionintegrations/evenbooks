@@ -3,6 +3,8 @@ import { OnEvent } from '@nestjs/event-emitter';
 import { Knex } from 'knex';
 import { events } from '@/common/events/events';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
+import { ItemEntry } from '@/modules/TransactionItemEntry/models/ItemEntry';
+import { ExpenseCategory } from '@/modules/Expenses/models/ExpenseCategory.model';
 import { isMissingTableError } from '@/modules/ob/Customers/ObCustomers.subscriber';
 import {
   OB_DOCUMENT_VOIDED_EVENT,
@@ -18,7 +20,9 @@ import {
   PoError,
   billDocumentLine,
   expenseDocumentLine,
+  foreignEntryIds,
   fromMilli,
+  linesCarryIds,
   poError,
   rematchReceipts,
   toMilli,
@@ -39,7 +43,60 @@ export class PurchaseOrderReceiptsSubscriber {
     private readonly receiptModel: TenantModelProxy<
       typeof ObPurchaseOrderReceipt
     >,
+    @Inject(ItemEntry.name)
+    private readonly itemEntryModel: TenantModelProxy<typeof ItemEntry>,
+    @Inject(ExpenseCategory.name)
+    private readonly expenseCategoryModel: TenantModelProxy<
+      typeof ExpenseCategory
+    >,
   ) {}
+
+  /**
+   * The document's lines as saved (inside the engine's transaction), with their entry ids: kept
+   * entries keep their id, added ones have a new id.
+   */
+  private async storedLines(
+    type: PoDocumentType,
+    documentId: number,
+    trx: Knex.Transaction,
+  ): Promise<DocumentLine[]> {
+    const rows: any[] =
+      type === 'bill'
+        ? await this.itemEntryModel()
+            .query(trx)
+            .where('reference_type', 'Bill')
+            .where('reference_id', documentId)
+        : await this.expenseCategoryModel()
+            .query(trx)
+            .where('expense_id', documentId);
+    return rows
+      .map((r, i) =>
+        type === 'bill' ? billDocumentLine(r, i) : expenseDocumentLine(r, i),
+      )
+      .sort((a, b) => a.index - b.index || (a.entryId ?? 0) - (b.entryId ?? 0));
+  }
+
+  /**
+   * SECURITY: an edit may name its lines by id (so receipts follow them), but only lines of the
+   * document being edited. Ids of another bill/expense (or a deleted line) are refused before the
+   * engine's upsert runs. Tenants have separate databases, so ids can't reach another tenant.
+   */
+  private async assertOwnEntryIds(
+    type: PoDocumentType,
+    documentId: number,
+    rows: any[] | undefined,
+    stored: any[] | undefined,
+    trx: Knex.Transaction,
+  ) {
+    if (!linesCarryIds(rows)) return;
+    const ids = Array.isArray(stored)
+      ? stored.map((e) => e.id)
+      : (await this.storedLines(type, documentId, trx)).map((l) => l.entryId!);
+    const foreign = foreignEntryIds(rows, ids);
+    if (foreign.length) {
+      throw poError(PoError.ENTRIES_IDS_NOT_FOUND, { ids: foreign });
+    }
+  }
 
   private async tolerant<T>(fn: () => Promise<T>): Promise<T | undefined> {
     try {
@@ -118,14 +175,18 @@ export class PurchaseOrderReceiptsSubscriber {
     dto: any,
     type: PoDocumentType,
     documentId: number,
-    docLines: DocumentLine[],
     trx: Knex.Transaction | undefined,
     rematch: boolean,
   ) {
     if (!trx) return;
     const pending = pendingReceipts.get(dto);
+    const byId = linesCarryIds(
+      type === 'bill' ? dto?.entries : dto?.categories,
+    );
     await this.tolerant(async () => {
       const touched = new Set<number>();
+      const docLines =
+        rematch || pending ? await this.storedLines(type, documentId, trx) : [];
       if (rematch) {
         const existing = await this.receiptsOf(type, documentId, trx);
         if (existing.length) {
@@ -138,12 +199,14 @@ export class PurchaseOrderReceiptsSubscriber {
               id: r.id,
               purchaseOrderLineId: r.purchaseOrderLineId,
               documentLineIndex: r.documentLineIndex,
+              documentEntryId: r.documentEntryId ?? null,
               documentItemId: r.documentItemId ?? null,
               documentAccountId: r.documentAccountId ?? null,
               quantityMilli: toMilli(r.quantity),
               amountMilli: toMilli(r.amount),
             })),
             docLines.filter((l) => !appended.has(l.index)),
+            byId,
           );
           existing.forEach((r) => touched.add(r.purchaseOrderId));
           if (result.remove.length) {
@@ -157,7 +220,8 @@ export class PurchaseOrderReceiptsSubscriber {
             if (
               toMilli(old.quantity) !== k.quantityMilli ||
               toMilli(old.amount) !== k.amountMilli ||
-              Number(old.documentLineIndex) !== k.documentLineIndex
+              Number(old.documentLineIndex) !== k.documentLineIndex ||
+              (old.documentEntryId ?? null) !== k.documentEntryId
             ) {
               await this.receiptModel()
                 .query(trx)
@@ -166,6 +230,7 @@ export class PurchaseOrderReceiptsSubscriber {
                   quantity: fromMilli(k.quantityMilli),
                   amount: fromMilli(k.amountMilli),
                   documentLineIndex: k.documentLineIndex,
+                  documentEntryId: k.documentEntryId,
                 } as any);
             }
           }
@@ -182,6 +247,9 @@ export class PurchaseOrderReceiptsSubscriber {
               documentType: type,
               documentId,
               documentLineIndex: r.documentLineIndex,
+              documentEntryId:
+                docLines.find((l) => l.index === r.documentLineIndex)
+                  ?.entryId ?? null,
               documentItemId: r.documentItemId,
               documentAccountId: r.documentAccountId,
               quantity: fromMilli(r.quantityMilli),
@@ -216,11 +284,6 @@ export class PurchaseOrderReceiptsSubscriber {
     });
   }
 
-  private billLines = (dto: any) =>
-    ((dto?.entries || []) as any[]).map((e, i) => billDocumentLine(e, i));
-  private expenseLines = (dto: any) =>
-    ((dto?.categories || []) as any[]).map((c, i) => expenseDocumentLine(c, i));
-
   // ---- Bills ----
 
   @OnEvent(events.bill.onCreating, { suppressErrors: false })
@@ -230,14 +293,7 @@ export class PurchaseOrderReceiptsSubscriber {
 
   @OnEvent(events.bill.onCreated, { suppressErrors: false })
   async onBillCreated({ bill, billDTO, trx }: any) {
-    await this.sync(
-      billDTO,
-      'bill',
-      bill.id,
-      this.billLines(billDTO),
-      trx,
-      false,
-    );
+    await this.sync(billDTO, 'bill', bill.id, trx, false);
   }
 
   @OnEvent(events.bill.onEditing, { suppressErrors: false })
@@ -247,6 +303,13 @@ export class PurchaseOrderReceiptsSubscriber {
       enumerable: false,
       configurable: true,
     });
+    await this.assertOwnEntryIds(
+      'bill',
+      oldBill.id,
+      billDTO?.entries,
+      oldBill?.entries,
+      trx,
+    );
     await this.lockAndValidate(
       billDTO,
       'bill',
@@ -258,14 +321,7 @@ export class PurchaseOrderReceiptsSubscriber {
 
   @OnEvent(events.bill.onEdited, { suppressErrors: false })
   async onBillEdited({ bill, billDTO, trx }: any) {
-    await this.sync(
-      billDTO,
-      'bill',
-      bill.id,
-      this.billLines(billDTO),
-      trx,
-      true,
-    );
+    await this.sync(billDTO, 'bill', bill.id, trx, true);
   }
 
   @OnEvent(events.bill.onDeleting, { suppressErrors: false })
@@ -287,14 +343,7 @@ export class PurchaseOrderReceiptsSubscriber {
 
   @OnEvent(events.expenses.onCreated, { suppressErrors: false })
   async onExpenseCreated({ expenseId, expenseDTO, trx }: any) {
-    await this.sync(
-      expenseDTO,
-      'expense',
-      expenseId,
-      this.expenseLines(expenseDTO),
-      trx,
-      false,
-    );
+    await this.sync(expenseDTO, 'expense', expenseId, trx, false);
   }
 
   @OnEvent(events.expenses.onEditing, { suppressErrors: false })
@@ -304,6 +353,13 @@ export class PurchaseOrderReceiptsSubscriber {
       enumerable: false,
       configurable: true,
     });
+    await this.assertOwnEntryIds(
+      'expense',
+      oldExpense.id,
+      expenseDTO?.categories,
+      oldExpense?.categories,
+      trx,
+    );
     await this.lockAndValidate(
       expenseDTO,
       'expense',
@@ -315,14 +371,7 @@ export class PurchaseOrderReceiptsSubscriber {
 
   @OnEvent(events.expenses.onEdited, { suppressErrors: false })
   async onExpenseEdited({ expenseId, expenseDTO, trx }: any) {
-    await this.sync(
-      expenseDTO,
-      'expense',
-      expenseId,
-      this.expenseLines(expenseDTO),
-      trx,
-      true,
-    );
+    await this.sync(expenseDTO, 'expense', expenseId, trx, true);
   }
 
   @OnEvent(events.expenses.onDeleting, { suppressErrors: false })
