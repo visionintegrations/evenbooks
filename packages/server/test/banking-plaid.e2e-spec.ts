@@ -21,6 +21,7 @@ import { SystemPlaidItem } from '@/modules/BankingPlaid/models/SystemPlaidItem';
 import { RecognizeSyncedBankTranasctionsSubscriber } from '@/modules/BankingPlaid/subscribers/RecognizeSyncedBankTransactions.subscriber';
 import { RecognizeUncategorizedTransactionsJob } from '@/modules/BankingTranasctionsRegonize/_types';
 import { SocketGateway } from '@/modules/Socket/Socket.gateway';
+import { SystemUser } from '@/modules/System/models/SystemUser';
 import { TenantModel } from '@/modules/System/models/TenantModel';
 import { UserTenant } from '@/modules/System/models/UserTenant.model';
 import { SystemKnexConnection } from '@/modules/System/SystemDB/SystemDB.constants';
@@ -102,6 +103,11 @@ describe('Plaid sync workspace resolution', () => {
           useValue: { query: () => UserTenant.query(trx) },
         },
         {
+          // Users are inserted inside the per-test transaction.
+          provide: SystemUser.name,
+          useValue: { query: () => SystemUser.query(trx) },
+        },
+        {
           provide: TwoFactorPolicyService,
           useValue: { isRequiredForTenant },
         },
@@ -181,6 +187,20 @@ describe('Plaid sync workspace resolution', () => {
     await expect(connectDashboard('secondary', token)).rejects.toThrow(
       'Unauthorized',
     );
+  });
+
+  it('rejects a session issued before the user revoked their sessions', async () => {
+    const { userId, token } = await createUser([tenantId]);
+    await trx('users')
+      .where({ id: userId })
+      .update({ tokensValidAfter: new Date(Date.now() + 60_000) });
+    await expect(connectDashboard('secondary', token)).rejects.toThrow(
+      'Unauthorized',
+    );
+    const fresh = app
+      .get(JwtService)
+      .sign({ sub: String(userId), iat_ms: Date.now() + 120_000 });
+    await expect(connectDashboard('secondary', fresh)).resolves.toBeDefined();
   });
 
   it('reconnects after a temporary failure checking workspace access', async () => {
