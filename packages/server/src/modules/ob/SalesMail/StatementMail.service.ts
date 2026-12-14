@@ -64,7 +64,14 @@ export class StatementMailService {
       this.logger.warn(`Statement mail failed: ${String(err)}`);
       throw salesMailError(SALES_MAIL_ERRORS.MAIL_SEND_FAILED);
     }
-    await this.salesMail.record('statement', customerId, to, subject);
+    // The email has gone: a failed log insert must not turn into an error (a retry would mail twice).
+    try {
+      await this.salesMail.record('statement', customerId, to, subject);
+    } catch (err) {
+      this.logger.warn(
+        `Could not record sent statement ${customerId}: ${String(err)}`,
+      );
+    }
     return { sent: true, to };
   }
 }

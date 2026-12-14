@@ -64,6 +64,8 @@ export function SendFormDialog({
   }, []);
 
   const noSmtp = configured.data === false;
+  // Send waits for the SMTP status, and stays off if it cannot be read.
+  const smtpUnknown = configured.data === undefined;
 
   const send = async () => {
     const draft: MailDraft = { to: parseAddresses(to), cc: parseAddresses(cc), subject, message, attachPdf };
@@ -138,7 +140,7 @@ export function SendFormDialog({
               <Button variant="secondary" disabled={busy} onClick={onClose}>
                 Cancel
               </Button>
-              <Button variant="primary" disabled={busy || noSmtp} onClick={() => void send()}>
+              <Button variant="primary" disabled={busy || noSmtp || smtpUnknown} onClick={() => void send()}>
                 {busy ? 'Sending…' : 'Send'}
               </Button>
             </div>

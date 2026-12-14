@@ -14,12 +14,12 @@ import { FormAlert, Loading, LoadError } from '@/components/ui/query-state';
 import { useToast } from '@/components/ui/toast';
 import { sds, type BalanceStatus, type StatementParams } from '@/data/sales-docs';
 import { sq } from '@/data/sales-docs-queries';
-import { errorMessage } from '@/lib/api/errors';
+import { ApiError, errorMessage } from '@/lib/api/errors';
 import { todayIso } from '@/lib/dates';
 import { formatMoney } from '@/lib/money';
 import { sendApi } from '@/data/send';
 import { SendFormDialog } from '@/features/send/SendFormDialog';
-import { statementDraft } from '@/features/send/send-logic';
+import { invalidAddresses, parseAddresses, statementDraft } from '@/features/send/send-logic';
 import {
   defaultSelection,
   defaultStatementForm,
@@ -36,6 +36,10 @@ const BALANCE_STATUSES: { value: BalanceStatus; label: string }[] = [
   { value: 'overdue', label: 'Overdue' },
   { value: 'all', label: 'All' },
 ];
+
+/** Errors that fail every customer alike (no SMTP, mail server refused: 502), so the batch stops. */
+const stopsBatch = (e: unknown) =>
+  e instanceof ApiError && (e.codes.includes('MAIL_NOT_CONFIGURED') || e.status === 502);
 
 export function StatementFormPage() {
   const search = useSearch({ strict: false }) as { customerId?: string };
@@ -128,16 +132,34 @@ export function StatementFormPage() {
     if (!applied) return;
     await sds().saveStatements(applied.params, selectedIds);
     const failed: string[] = [];
-    for (const r of withEmail) {
+    const failedIds: string[] = [];
+    for (const [i, r] of withEmail.entries()) {
+      const to = parseAddresses(r.email);
+      const bad = to.length === 0 ? [r.email] : invalidAddresses(to);
+      if (bad.length) {
+        failed.push(`${r.name} (invalid email address ${bad.join(', ')})`);
+        failedIds.push(r.customerId);
+        continue;
+      }
       try {
-        await sendApi.sendStatement(r.customerId, applied.params, { ...draft, to: [r.email] });
+        await sendApi.sendStatement(r.customerId, applied.params, { ...draft, to });
       } catch (e) {
-        // MAIL_NOT_CONFIGURED fails every customer the same way: stop at once.
-        if (failed.length === 0 && r === withEmail[0]) throw e;
+        if (stopsBatch(e)) {
+          // No SMTP, or the mail server refusing: every remaining customer would fail the same way.
+          if (failedIds.length === i) throw e;
+          for (const rest of withEmail.slice(i)) {
+            failed.push(`${rest.name} (${errorMessage(e)})`);
+            failedIds.push(rest.customerId);
+          }
+          break;
+        }
         failed.push(`${r.name} (${errorMessage(e)})`);
+        failedIds.push(r.customerId);
       }
     }
     await queryClient.invalidateQueries({ queryKey: ['statements'] });
+    // After a partial failure only the unsent customers stay ticked, so a retry does not mail (and log) twice.
+    if (failedIds.length) setSelected(new Set(failedIds));
     setSending(false);
     const sentCount = withEmail.length - failed.length;
     toast(`${sentCount} ${sentCount === 1 ? 'statement' : 'statements'} sent.`);

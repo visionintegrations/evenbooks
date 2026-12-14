@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { BalanceStatus, StatementParams, StatementRecipient } from '@/data/sales-docs';
+import type * as SendModule from '@/data/send';
+import { ApiError } from '@/lib/api/errors';
 import { renderRoute } from '@/test/render-route';
 import { StatementFormPage } from './StatementFormPage';
 
@@ -14,6 +16,19 @@ vi.mock('@/data/sales-docs', () => ({
     saveStatements: async (p: StatementParams, ids: string[]) => saveStatements(p, ids),
   }),
 }));
+
+const sendStatement = vi.fn<(id: string) => Promise<{ sent: boolean; to: string[] }>>();
+vi.mock('@/data/send', async (importOriginal) => {
+  const real = await importOriginal<typeof SendModule>();
+  return {
+    ...real,
+    sendApi: { ...real.sendApi, sendStatement: async (id: string) => sendStatement(id) },
+    sendQueries: {
+      ...real.sendQueries,
+      mailConfigured: () => ({ queryKey: ['send', 'mail-configured'], queryFn: async () => true }),
+    },
+  };
+});
 
 const ROWS: StatementRecipient[] = [
   { customerId: 'c1', name: 'First Customer', email: 'first@example.com', balance: 12000, overdue: false },
@@ -86,5 +101,74 @@ describe('<StatementFormPage />', () => {
     await user.click(screen.getByRole('checkbox', { name: 'Select all customers' }));
     await user.click(screen.getByRole('button', { name: 'Print or Preview' }));
     expect(screen.getByRole('alert')).toHaveTextContent('Select at least one customer.');
+  });
+
+  it('after a partial send failure leaves only the unsent customers ticked, so a retry mails nobody twice', async () => {
+    statementRecipients.mockResolvedValue([
+      ...ROWS,
+      { customerId: 'c3', name: 'Third Customer', email: 'third@example.com', balance: 500, overdue: false },
+    ]);
+    sendStatement.mockReset().mockImplementation(async (id) => {
+      if (id === 'c3') throw new Error('Mail server refused');
+      return { sent: true, to: [] };
+    });
+    const user = userEvent.setup();
+    renderForm();
+    await screen.findByText('Third Customer');
+    await user.click(screen.getByRole('button', { name: 'Save and send' }));
+    await user.click(await screen.findByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/Not sent: Third Customer/));
+    expect(sendStatement.mock.calls.map(([id]) => id)).toEqual(['c1', 'c3']);
+    expect(screen.getByRole('checkbox', { name: 'Select First Customer' })).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Select Third Customer' })).toBeChecked();
+  });
+
+  const sendTo = async (rows: StatementRecipient[]) => {
+    statementRecipients.mockResolvedValue(rows);
+    const user = userEvent.setup();
+    renderForm();
+    await screen.findByText(rows[0]!.name);
+    await user.click(screen.getByRole('button', { name: 'Save and send' }));
+    await user.click(await screen.findByRole('button', { name: 'Send' }));
+  };
+  const row = (customerId: string, name: string, email: string): StatementRecipient => ({
+    customerId,
+    name,
+    email,
+    balance: 100,
+    overdue: false,
+  });
+
+  it('treats a bad address or a per-customer error on the first customer as that customer only', async () => {
+    sendStatement.mockReset().mockImplementation(async (id) => {
+      if (id === 'b') throw new ApiError('Check the address.', 422, ['MAIL_RECIPIENT_INVALID']);
+      return { sent: true, to: [] };
+    });
+    await sendTo([
+      row('a', 'Alpha', 'not-an-address'),
+      row('b', 'Bravo', 'b@example.com'),
+      row('c', 'Charlie', 'c@example.com'),
+    ]);
+    await waitFor(() =>
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        /Not sent: Alpha \(invalid email address not-an-address\); Bravo/,
+      ),
+    );
+    expect(sendStatement.mock.calls.map(([id]) => id)).toEqual(['b', 'c']);
+  });
+
+  it('stops the batch when the mail server refuses (502)', async () => {
+    sendStatement.mockReset().mockImplementation(async (id) => {
+      if (id === 'b') throw new ApiError('The email could not be sent.', 502, ['MAIL_SEND_FAILED']);
+      return { sent: true, to: [] };
+    });
+    await sendTo([
+      row('a', 'Alpha', 'a@example.com'),
+      row('b', 'Bravo', 'b@example.com'),
+      row('c', 'Charlie', 'c@example.com'),
+    ]);
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/Not sent: Bravo .*; Charlie/));
+    expect(sendStatement.mock.calls.map(([id]) => id)).toEqual(['a', 'b']);
+    expect(screen.getByRole('checkbox', { name: 'Select Alpha' })).not.toBeChecked();
   });
 });

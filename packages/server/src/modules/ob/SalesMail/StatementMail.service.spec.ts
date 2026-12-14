@@ -9,7 +9,13 @@ const statement = {
   statementDate: '2026-12-31',
 };
 
-function make(opts: { configured?: boolean; sendFails?: boolean } = {}) {
+function make(
+  opts: {
+    configured?: boolean;
+    sendFails?: boolean;
+    recordFails?: boolean;
+  } = {},
+) {
   const sent: any[] = [];
   const recorded: any[] = [];
   const statements = { preview: jest.fn(async () => statement) };
@@ -22,7 +28,10 @@ function make(opts: { configured?: boolean; sendFails?: boolean } = {}) {
   };
   const salesMail = {
     isConfigured: () => opts.configured ?? true,
-    record: jest.fn(async (...args: any[]) => recorded.push(args)),
+    record: jest.fn(async (...args: any[]) => {
+      if (opts.recordFails) throw new Error('insert failed');
+      recorded.push(args);
+    }),
   };
   const svc = new StatementMailService(
     statements as any,
@@ -99,6 +108,15 @@ describe('StatementMailService', () => {
       errorType: SALES_MAIL_ERRORS.MAIL_SEND_FAILED,
     });
     expect(recorded).toEqual([]);
+  });
+
+  it('still reports sent when the log insert fails after the email went out', async () => {
+    const { svc, sent } = make({ recordFails: true });
+    await expect(svc.send(7, dto())).resolves.toEqual({
+      sent: true,
+      to: ['ar@pine.example'],
+    });
+    expect(sent).toHaveLength(1);
   });
 
   it('escapes the message into simple HTML', () => {

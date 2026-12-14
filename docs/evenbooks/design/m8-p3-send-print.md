@@ -86,11 +86,24 @@ No accounting entries: sending and printing post nothing, so no invariant check 
 - CI needs (for the workflow owner): Gotenberg (from M7e) and a Mailpit service with the server's `MAIL_HOST`
   pointed at it.
 
-## Known issues (2026-12-14 live run on a test slot with Mailpit and Gotenberg)
+## Known issues and follow-ups (updated 2026-12-14)
 
-- `send-print.spec.ts` statement test passes end to end (email in Mailpit, PDF attached). The invoice test passed
-  send + Mailpit + Sent badge in one run, then in the final run timed out (20 s) waiting for the "Sent" badge after
-  reload: the engine sends from a queue, so the sent row can land later than the reload. Needs a poll/reload loop.
-- Print check: headless Chromium downloads a PDF instead of showing it, so the tab URL stays `about:blank`. The
-  spec now waits for the engine's PDF response instead, but Playwright returned an empty body for it (the page
-  reads it as a blob). Assert on status + content-type only, or probe the PDF through `request`.
+Fixed on this branch:
+
+- Invoice send spec: polls Mailpit for the message, then reloads until the "Sent" badge shows (up to 60 s), since
+  the engine sends from a queue. The page itself refetches the sent list at 4, 10 and 20 s after Send.
+- Print check: asserts the engine PDF response's status 200 and `application/pdf` type only (headless Chromium
+  downloads the PDF and the page reads it as a blob, so Playwright sees an empty body). `E2E_REQUIRE_PDF=1` still
+  fails the spec when the PDF service is missing.
+- Statement retry: after a partial failure only the unsent customers stay ticked, so a retry does not email (or
+  add `ob_sent_mails` rows for) customers already sent. The batch stops only on `MAIL_NOT_CONFIGURED` or a 502;
+  any other error, or an invalid address on file, fails that customer alone. A failed `ob_sent_mails` insert
+  after the statement went out is logged, not returned as an error.
+- Send dialog: Send stays disabled until the SMTP status has loaded, and when it cannot be read.
+
+Open follow-ups (from the PR review, not done here):
+
+- `sent_at`: make UTC handling explicit end to end.
+- Sales receipt `sent_to`: check it is recorded from the engine's mail payload.
+- Allow-list: add the note the review asked for.
+- Spec skip annotations: the PDF/mail-absent paths annotate instead of skipping; revisit.

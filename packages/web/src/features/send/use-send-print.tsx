@@ -65,11 +65,12 @@ export function useSendPrint(kind: SendDocKind, docId: string | null, docLabel: 
           await sendApi.send(kind, docId, draft);
           setOpen(false);
           toast(`${label} ${docLabel} is on its way to ${draft.to.join(', ')}.`);
-          // The engine sends from a queue; the sent record appears a moment later.
-          setTimeout(
-            () => void queryClient.invalidateQueries({ queryKey: ['send', 'sent-mails', kind] }),
-            4000,
-          );
+          // The engine sends from a queue; the sent record appears a moment later (or later still under load).
+          for (const ms of [4000, 10_000, 20_000])
+            setTimeout(
+              () => void queryClient.invalidateQueries({ queryKey: ['send', 'sent-mails', kind] }),
+              ms,
+            );
         }}
         onClose={() => setOpen(false)}
       />
