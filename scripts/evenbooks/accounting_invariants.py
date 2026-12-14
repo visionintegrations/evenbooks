@@ -2307,6 +2307,21 @@ def b4_checks():
         except RuntimeError as e:
             check(f"B4 Use creates a {txn_type}", False, str(e)[:200])
 
+    # 8. A failure that cannot fix itself (here: the vendor no longer exists) pauses the template at once with
+    #    last_error, posts nothing and does not advance, instead of retrying on every scan.
+    gone_t = b4_create("B4 missing vendor", "bill",
+                       {**bill_payload, "vendorId": 987654321}, startDate=d, **monthly)
+    gone = gone_t
+    for _ in range(45):
+        gone = call("GET", f"{B4}/{gone_t['id']}", auth=auth)
+        if a4_get(gone, "status") != "active":
+            break
+        time.sleep(2)
+    check("B4 terminal failure pauses the template at once with last_error, nothing posted, not advanced",
+          a4_get(gone, "status") == "paused" and bool(a4_get(gone, "last_error"))
+          and a4_get(gone, "next_date") == d and not b4_runs(gone_t["id"]),
+          f"status={a4_get(gone, 'status')} err={a4_get(gone, 'last_error')} next={a4_get(gone, 'next_date')}"[:240])
+
     tb4 = call("GET", "/reports/trial-balance-sheet" + f"?fromDate={d[:4]}-01-01&toDate={a4_add_days(d, 400)}",
                auth=auth)["data"]["total"]
     check("B4 trial balance still balances", near(tb4["debit"], tb4["credit"]),

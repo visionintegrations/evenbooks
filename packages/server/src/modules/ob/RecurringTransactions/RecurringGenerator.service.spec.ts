@@ -50,6 +50,12 @@ class FakeStore {
     t.lastError = message;
     if (t.failureCount >= 5) t.status = 'paused';
   }
+  async pauseWithError(id: number, message: string) {
+    const t = this.templates.get(id);
+    t.failureCount += 1;
+    t.lastError = message;
+    if (t.status === 'active') t.status = 'paused';
+  }
 }
 
 const template = (over: Partial<ObRecurringTemplate> = {}) =>
@@ -267,22 +273,54 @@ describe('B4 RecurringGenerator', () => {
     });
   });
 
-  it('records a failure without advancing, and pauses after 5', async () => {
+  it('records a transient failure without advancing, and pauses after 5', async () => {
     const { generator, store, creator } = setup();
     (creator.create as jest.Mock).mockRejectedValue(
-      Object.assign(new Error('locked'), {
-        errorType: 'TRANSACTIONS_DATE_LOCKED',
-      }),
+      Object.assign(new Error('connect ETIMEDOUT'), { code: 'ETIMEDOUT' }),
     );
-    for (let i = 0; i < 5; i++) await generator.generateDue();
+    for (let i = 0; i < 4; i++) await generator.generateDue();
+    expect(store.templates.get(1)).toMatchObject({
+      failureCount: 4,
+      status: 'active',
+    });
+    await generator.generateDue();
     expect(store.templates.get(1)).toMatchObject({
       nextDate: '2026-12-01',
       failureCount: 5,
       status: 'paused',
     });
-    expect(store.templates.get(1).lastError).toContain(
-      'TRANSACTIONS_DATE_LOCKED',
+  });
+
+  it.each([
+    ['a closed period', 'TRANSACTIONS_DATE_LOCKED'],
+    ['a deleted contact', 'CONTACT_NOT_FOUND'],
+    ['an invalid payload', 'RECURRING_PAYLOAD_INVALID'],
+  ])(
+    'pauses at once with lastError on %s instead of retrying every scan',
+    async (_label, errorType) => {
+      const { generator, store, creator } = setup();
+      (creator.create as jest.Mock).mockRejectedValue(
+        Object.assign(new Error('rejected'), { errorType }),
+      );
+      await generator.generateDue();
+      expect(store.templates.get(1)).toMatchObject({
+        nextDate: '2026-12-01',
+        status: 'paused',
+      });
+      expect(store.templates.get(1).lastError).toContain(errorType);
+      await generator.generateDue();
+      expect(creator.create).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('pauses at once when a referenced record no longer exists (Objection NotFoundError)', async () => {
+    const { generator, store, creator } = setup();
+    (creator.create as jest.Mock).mockRejectedValue(
+      Object.assign(new Error('NotFoundError'), { name: 'NotFoundError' }),
     );
+    await generator.generateDue();
+    expect(store.templates.get(1).status).toBe('paused');
+    expect(store.templates.get(1).lastError).toMatch(/^RECORD_NOT_FOUND: /);
   });
 
   it('use creates a transaction dated as asked and leaves the schedule alone', async () => {

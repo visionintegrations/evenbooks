@@ -78,6 +78,20 @@ export class RecurringStore {
     return updated > 0;
   }
 
+  /** Records a failure that will not fix itself (see isTerminalError) and pauses the template now. */
+  async pauseWithError(templateId: number, message: string): Promise<void> {
+    const t = await this.findTemplate(templateId);
+    if (!t) return;
+    await this.templateModel()
+      .query()
+      .findById(templateId)
+      .patch({
+        failureCount: Number(t.failureCount) + 1,
+        lastError: message.slice(0, 2000),
+        status: t.status === 'active' ? 'paused' : t.status,
+      } as any);
+  }
+
   /** Records a failed generation; pauses the template after repeated failures. */
   async recordFailure(templateId: number, message: string): Promise<void> {
     const t = await this.findTemplate(templateId);

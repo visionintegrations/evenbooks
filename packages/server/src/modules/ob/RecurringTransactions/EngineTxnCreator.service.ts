@@ -6,7 +6,12 @@ import { ClsService } from 'nestjs-cls';
 import { ObRecurringTemplate } from './models/ObRecurringTemplate.model';
 import { PendingRun, pendingRunStore } from './RecurringRun.context';
 import { TxnCreator } from './RecurringGenerator.service';
-import { RecurringError, recurringError } from './RecurringTransactions.types';
+import { RecurringRunsSubscriber } from './RecurringRuns.subscriber';
+import {
+  isDuplicateKey,
+  RecurringError,
+  recurringError,
+} from './RecurringTransactions.types';
 import { TXN_ENGINE } from './TxnEngineBindings';
 
 const flatten = (errors: ValidationError[], prefix = ''): string[] =>
@@ -39,6 +44,7 @@ export class EngineTxnCreator implements TxnCreator {
   constructor(
     private readonly moduleRef: ModuleRef,
     private readonly cls: ClsService,
+    private readonly runs: RecurringRunsSubscriber,
   ) {}
 
   async create(
@@ -57,13 +63,25 @@ export class EngineTxnCreator implements TxnCreator {
     const record = await pendingRunStore.run(pending, () =>
       binding.create(service, dto, this.cls.get<number>('userId')),
     );
-    if (!pending.txnId) {
-      // The created event did not reach the run subscriber: the transaction exists without a run row.
-      this.logger.error(
-        `Recurring template ${template.id}: ${template.txnType} ${record?.id} created without a run record.`,
-      );
-      return Number(record?.id);
+    if (pending.txnId) return pending.txnId;
+
+    // The created event never reached the run subscriber (it throws, rolling back, when it gets the event
+    // but cannot record it). The transaction is committed, so record its run now: otherwise the next scan
+    // would generate this occurrence again.
+    const txnId = Number(record?.id);
+    this.logger.error(
+      `Recurring template ${template.id}: ${template.txnType} ${txnId} committed without its run row; recording it now.`,
+    );
+    try {
+      if (!txnId) throw new Error('The engine returned no id.');
+      await this.runs.recordCommitted(pending, txnId);
+    } catch (e) {
+      throw recurringError(RecurringError.RUN_NOT_RECORDED, {
+        txnType: template.txnType,
+        txnId,
+        duplicate: isDuplicateKey(e),
+      });
     }
-    return pending.txnId;
+    return txnId;
   }
 }

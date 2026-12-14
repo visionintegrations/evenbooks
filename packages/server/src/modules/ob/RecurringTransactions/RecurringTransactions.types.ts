@@ -56,6 +56,7 @@ export enum RecurringError {
   NOT_PAUSED = 'RECURRING_TEMPLATE_NOT_PAUSED',
   JOURNAL_UNBALANCED = 'RECURRING_JOURNAL_UNBALANCED',
   ALREADY_GENERATED = 'RECURRING_OCCURRENCE_ALREADY_GENERATED',
+  RUN_NOT_RECORDED = 'RECURRING_RUN_NOT_RECORDED',
 }
 
 const MESSAGES: Record<RecurringError, string> = {
@@ -79,6 +80,8 @@ const MESSAGES: Record<RecurringError, string> = {
     'Journal entry debits and credits must be equal.',
   [RecurringError.ALREADY_GENERATED]:
     'This occurrence has already been generated.',
+  [RecurringError.RUN_NOT_RECORDED]:
+    'The transaction was created but its recurring run could not be recorded. Check for a duplicate.',
 };
 
 export const recurringError = (code: RecurringError, payload?: unknown) =>
@@ -96,6 +99,22 @@ export const recurringError = (code: RecurringError, payload?: unknown) =>
 export const isDuplicateKey = (e: any): boolean =>
   (e?.nativeError?.code || e?.code) === 'ER_DUP_ENTRY' ||
   e?.name === 'UniqueViolationError';
+
+/**
+ * Failures that will repeat on every scan until someone changes the data: the engine rejected the
+ * transaction (a ServiceError, e.g. a closed period or a deleted contact), the payload no longer
+ * validates, or a referenced record is gone (Objection NotFoundError). Anything else (connection,
+ * timeout, lock) is transient and retried.
+ */
+export const isTerminalError = (e: any): boolean => {
+  if (!e || isLockConflict(e) || isDuplicateKey(e)) return false;
+  if (e.name === 'NotFoundError') return true;
+  if (typeof e.errorType === 'string' && e.errorType) {
+    const status = Number(e.httpStatus ?? e.getStatus?.() ?? 400);
+    return status < 500;
+  }
+  return false;
+};
 
 /**
  * MySQL lock conflicts between concurrent creates of one occurrence. Two transactions inserting the

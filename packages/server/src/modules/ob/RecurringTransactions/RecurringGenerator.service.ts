@@ -8,6 +8,7 @@ import type { PendingRun } from './RecurringRun.context';
 import {
   isDuplicateKey,
   isLockConflict,
+  isTerminalError,
   MAX_OCCURRENCES_PER_PASS,
   RecurringError,
   recurringError,
@@ -42,9 +43,10 @@ type OccurrenceResult =
 const RUN_NOW_ATTEMPTS = 8;
 
 /**
- * Run-now calls on one template queue behind each other in this process, so a burst of clicks
- * becomes consecutive occurrences instead of racing on one run key. Across processes the unique key,
- * the lock-conflict retry and the compare-and-set advance still keep generation exactly-once.
+ * Run-now calls on one template queue behind each other in THIS PROCESS only, so a burst of clicks
+ * becomes consecutive occurrences instead of racing on one run key. This is a convenience, not the
+ * guard: across processes the unique (template, occurrence) run key, the lock-conflict retry and the
+ * compare-and-set advance keep generation exactly-once.
  */
 const runNowChains = new Map<string, Promise<unknown>>();
 
@@ -83,6 +85,9 @@ export const scheduleOf = (t: ObRecurringTemplate): Schedule => ({
 });
 
 export const errorMessage = (e: any): string => {
+  if (e?.name === 'NotFoundError') {
+    return 'RECORD_NOT_FOUND: A contact, item or account this template uses no longer exists. Edit the template.';
+  }
   const type = e?.errorType || e?.type;
   const msg =
     e?.response?.message && typeof e.response.message !== 'string'
@@ -117,10 +122,15 @@ export class RecurringGenerator {
         try {
           result = await this.generateOccurrence(id, today, false);
         } catch (e) {
-          this.logger.warn(
-            `Recurring template ${id} failed: ${errorMessage(e)}`,
-          );
-          await this.store.recordFailure(id, errorMessage(e));
+          const message = errorMessage(e);
+          if (isTerminalError(e)) {
+            // Retrying cannot help until someone fixes the data: pause and show why.
+            this.logger.warn(`Recurring template ${id} paused: ${message}`);
+            await this.store.pauseWithError(id, message);
+          } else {
+            this.logger.warn(`Recurring template ${id} failed: ${message}`);
+            await this.store.recordFailure(id, message);
+          }
           break;
         }
         if (result.status === 'not_due') break;
@@ -154,8 +164,10 @@ export class RecurringGenerator {
           occurrenceDate: result.occurrenceDate,
         };
       }
-      // Someone else generated that occurrence first, or a lock conflict rolled ours back: try again.
-      if (result.status === 'retry') await pause(25 + Math.random() * 75);
+      // Someone else generated that occurrence first, or a lock conflict rolled ours back: back off, try again.
+      if (result.status === 'retry' || result.status === 'already') {
+        await pause(25 + Math.random() * 75);
+      }
     }
     throw recurringError(RecurringError.ALREADY_GENERATED);
   }

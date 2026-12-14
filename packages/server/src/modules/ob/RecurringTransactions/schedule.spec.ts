@@ -3,6 +3,7 @@ import {
   initialState,
   intervalLabel,
   Schedule,
+  toDateString,
   triggerDate,
   validateSchedule,
 } from './schedule';
@@ -17,6 +18,16 @@ const monthly = (over: Partial<Schedule> = {}): Schedule => ({
 });
 
 describe('B4 schedule', () => {
+  describe('toDateString', () => {
+    it('formats a Date in UTC, so a DATE value never shifts a day on a non-UTC host', () => {
+      // Midnight and late evening UTC: one of the two crosses the local date line on any non-UTC host.
+      expect(toDateString(new Date('2026-12-01T00:00:00Z'))).toBe('2026-12-01');
+      expect(toDateString(new Date('2026-12-01T23:59:00Z'))).toBe('2026-12-01');
+      expect(toDateString('2026-12-01')).toBe('2026-12-01');
+      expect(toDateString('2026-02-30')).toBeNull();
+    });
+  });
+
   describe('validateSchedule', () => {
     it('accepts an unscheduled template with no dates', () => {
       expect(() =>

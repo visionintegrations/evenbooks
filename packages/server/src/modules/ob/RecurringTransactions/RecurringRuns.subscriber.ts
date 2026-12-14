@@ -4,8 +4,12 @@ import { Knex } from 'knex';
 import { events } from '@/common/events/events';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
 import { ObRecurringRun } from './models/ObRecurringRun.model';
-import { pendingRunStore } from './RecurringRun.context';
-import type { RecurringTxnType } from './RecurringTransactions.types';
+import { PendingRun, pendingRunStore } from './RecurringRun.context';
+import {
+  RecurringError,
+  recurringError,
+  type RecurringTxnType,
+} from './RecurringTransactions.types';
 import { TXN_ENGINE } from './TxnEngineBindings';
 
 interface CreatedPayload {
@@ -29,13 +33,32 @@ export class RecurringRunsSubscriber {
     const pending = pendingRunStore.getStore();
     if (!pending || pending.txnId || pending.txnType !== type) return;
     const txnId = Number(TXN_ENGINE[type].idFromEvent(payload));
-    if (!txnId) return;
-    await this.runModel().query(payload.trx).insert({
+    // Never let a template's transaction commit without its run row: throwing rolls the engine back.
+    if (!txnId || !payload.trx) {
+      throw recurringError(RecurringError.RUN_NOT_RECORDED, { type });
+    }
+    await this.insertRun(pending, txnId, payload.trx);
+  }
+
+  /**
+   * Fallback for a create whose created event never reached `record` (an engine change): the transaction
+   * is already committed, so record its run now, outside it, before anything can generate it again.
+   */
+  async recordCommitted(pending: PendingRun, txnId: number): Promise<void> {
+    await this.insertRun(pending, txnId);
+  }
+
+  private async insertRun(
+    pending: PendingRun,
+    txnId: number,
+    trx?: Knex.Transaction,
+  ): Promise<void> {
+    await this.runModel().query(trx).insert({
       templateId: pending.templateId,
       occurrenceKey: pending.occurrenceKey,
       occurrenceDate: pending.occurrenceDate,
       kind: pending.kind,
-      txnType: type,
+      txnType: pending.txnType,
       txnId,
       createdAt: new Date(),
     });

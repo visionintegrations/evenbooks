@@ -5,8 +5,8 @@ import { UserTenant } from '@/modules/System/models/UserTenant.model';
 import { RecurringQueue } from './RecurringQueue.service';
 
 /**
- * Evenbooks B4: enqueues a generation job for every initialized, active tenant, run as the owner
- * (the same tenant and user selection as the engine's recurring invoices scan).
+ * Evenbooks B4: enqueues a generation job for every initialized, active tenant, run as its owner.
+ * A tenant with no active owner is skipped with a warning.
  */
 @Injectable()
 export class RecurringScan {
@@ -34,7 +34,7 @@ export class RecurringScan {
       const user = await this.findTenantUser(tenant.id);
       if (!user) {
         this.logger.warn(
-          `Skipping recurring transactions for ${tenant.organizationId}: no active user.`,
+          `Skipping recurring transactions for ${tenant.organizationId}: no active owner.`,
         );
         continue;
       }
@@ -45,24 +45,20 @@ export class RecurringScan {
     }
   }
 
+  /**
+   * The organization owner, when active. No fallback to another user: generated transactions are
+   * attributed to the acting user, so an arbitrary member must not be picked.
+   */
   private async findTenantUser(tenantId: number): Promise<SystemUser | null> {
     const membership = await this.userTenantModel
       .query()
-      .where('tenantId', tenantId)
-      .orderByRaw("CASE WHEN role = 'owner' THEN 0 ELSE 1 END")
+      .where({ tenantId, role: 'owner' })
       .first();
-    if (membership) {
-      const user = await this.systemUserModel
-        .query()
-        .findById(membership.userId)
-        .modify('active');
-      if (user) return user;
-    }
-    return this.systemUserModel
+    if (!membership) return null;
+    const user = await this.systemUserModel
       .query()
-      .where('tenantId', tenantId)
-      .modify('active')
-      .orderBy('id', 'ASC')
-      .first();
+      .findById(membership.userId)
+      .modify('active');
+    return user ?? null;
   }
 }

@@ -32,10 +32,11 @@ export interface Schedule {
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 
+/** YYYY-MM-DD; a Date is read in UTC so the result does not depend on the host's time zone. */
 export const toDateString = (value: unknown): string | null => {
   if (value == null || value === '') return null;
   if (value instanceof Date)
-    return moment(value).format(RECURRENCE_DATE_FORMAT);
+    return moment.utc(value).format(RECURRENCE_DATE_FORMAT);
   const s = String(value).slice(0, 10);
   return ISO.test(s) && moment(s, RECURRENCE_DATE_FORMAT, true).isValid()
     ? s
