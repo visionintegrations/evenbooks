@@ -11,6 +11,7 @@ import { ProjectsService } from './Projects.service';
 import { EmployeesService } from './Employees.service';
 import { ProjectReportsService } from './ProjectReports.service';
 import { ProjectTagsSubscriber } from './ProjectTags.subscriber';
+import { ProjectUsageSubscriber } from './ProjectUsage.subscriber';
 import {
   ObEmployeesController,
   ObProjectReportsController,
@@ -45,6 +46,7 @@ const models = [
     EmployeesService,
     ProjectReportsService,
     ProjectTagsSubscriber,
+    ProjectUsageSubscriber,
   ],
   exports: [...models, ProjectsService, EmployeesService],
 })

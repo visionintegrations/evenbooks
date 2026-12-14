@@ -6,6 +6,7 @@ import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
 import { isMissingTableError } from '@/modules/ob/Customers/ObCustomers.subscriber';
 import { ObProject } from './models/ObProject.model';
 import {
+  assertNoInvoiceLineProjects,
   documentProjectIds,
   projectIdsOf,
   validateDocumentProjects,
@@ -14,7 +15,7 @@ import {
 /**
  * Evenbooks M7.2 (AR2): every project a document is tagged with exists, is not
  * canceled (unless the document already carried it) and, on invoices, belongs to the
- * invoice's customer. Runs inside the engine's transaction before it writes.
+ * invoice's customer. Invoices carry a project on the header only (v1). Runs inside the engine's transaction before it writes.
  */
 @Injectable()
 export class ProjectTagsSubscriber {
@@ -30,13 +31,19 @@ export class ProjectTagsSubscriber {
     allowedInactive: number[] = [],
   ) {
     if (!ids.length) return;
-    const projects = await this.projectModel().query(trx).whereIn('id', ids);
+    // Share lock: documents tagging the same project don't wait on each other, but a
+    // project edit (FOR UPDATE) waits until this document commits, and vice versa.
+    const projects = await this.projectModel()
+      .query(trx)
+      .whereIn('id', ids)
+      .forShare();
     validateDocumentProjects(projects, ids, customerId, allowedInactive);
   }
 
   @OnEvent(events.saleInvoice.onCreating, { suppressErrors: false })
   async onInvoiceCreating({ saleInvoiceDTO, trx }: any) {
-    // Header and every line: each project must belong to the invoice's customer.
+    // v1: header project only; it must belong to the invoice's customer.
+    assertNoInvoiceLineProjects(saleInvoiceDTO);
     await this.validate(
       documentProjectIds(saleInvoiceDTO),
       Number(saleInvoiceDTO?.customerId),
@@ -46,6 +53,7 @@ export class ProjectTagsSubscriber {
 
   @OnEvent(events.saleInvoice.onEditing, { suppressErrors: false })
   async onInvoiceEditing({ saleInvoiceDTO, oldSaleInvoice, trx }: any) {
+    assertNoInvoiceLineProjects(saleInvoiceDTO);
     await this.validate(
       documentProjectIds(saleInvoiceDTO),
       Number(saleInvoiceDTO?.customerId),

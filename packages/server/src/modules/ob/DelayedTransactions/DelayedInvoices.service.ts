@@ -56,8 +56,11 @@ export class DelayedInvoicesService {
       Number(rest.customerId),
       entries,
       invoiceId,
+      rest.projectId ?? null,
     );
     entries = [...entries, ...time.appended];
+    // AR3a: billed time posts its income under its project.
+    if (time.projectId !== null) rest.projectId = time.projectId;
     const versions = new Map<number, number>();
     let appendedCount = 0;
     if (ids.length) {

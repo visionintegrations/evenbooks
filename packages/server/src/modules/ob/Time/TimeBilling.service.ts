@@ -3,7 +3,11 @@ import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
 import { Contact } from '@/modules/Contacts/models/Contact';
 import { ObEmployee } from '../Projects/models/ObEmployee.model';
 import { ObTimeActivity } from './models/ObTimeActivity.model';
-import { timeInvoiceEntries, validateTimeForInvoice } from './time.utils';
+import {
+  resolveTimeInvoiceProject,
+  timeInvoiceEntries,
+  validateTimeForInvoice,
+} from './time.utils';
 import { PendingTimeLink, versionOf } from './Time.context';
 
 /**
@@ -45,17 +49,25 @@ export class TimeBillingService {
 
   /**
    * Validates the requested entries and builds their invoice lines, numbered after
-   * the highest `index` already in `entries`.
+   * the highest `index` already in `entries`. `projectId` is the invoice header project
+   * to save: the entries' shared project when the header has none (AR3a).
    */
   public async appendLines(
     ids: number[],
     customerId: number,
     entries: any[],
     invoiceId?: number,
-  ): Promise<{ appended: any[]; pending: PendingTimeLink | null }> {
-    if (!ids.length) return { appended: [], pending: null };
+    headerProjectId?: number | null,
+  ): Promise<{
+    appended: any[];
+    pending: PendingTimeLink | null;
+    projectId: number | null;
+  }> {
+    const header = headerProjectId ? Number(headerProjectId) : null;
+    if (!ids.length) return { appended: [], pending: null, projectId: header };
     const rows = await this.timeModel().query().whereIn('id', ids);
     validateTimeForInvoice(rows as any, ids, customerId, invoiceId);
+    const projectId = resolveTimeInvoiceProject(rows as any, header);
     const ordered = ids.map((id) => rows.find((r) => r.id === id)!);
     const start = entries.reduce(
       (m, e, i) => Math.max(m, Number(e?.index) || i + 1),
@@ -73,6 +85,7 @@ export class TimeBillingService {
     });
     return {
       appended,
+      projectId,
       pending: {
         ids,
         versions: new Map(ordered.map((r) => [r.id, versionOf(r.updatedAt)])),

@@ -28,6 +28,8 @@ export enum TimeError {
   TIME_TIMESHEET_TOO_LARGE = 'TIME_TIMESHEET_TOO_LARGE',
   TIME_TIMESHEET_DATE_OUTSIDE_WEEK = 'TIME_TIMESHEET_DATE_OUTSIDE_WEEK',
   TIME_TIMESHEET_ENTRY_UNKNOWN = 'TIME_TIMESHEET_ENTRY_UNKNOWN',
+  TIME_PROJECT_MISMATCH = 'TIME_PROJECT_MISMATCH',
+  TIME_PROJECTS_MIXED = 'TIME_PROJECTS_MIXED',
   CUSTOMER_NOT_FOUND = 'CUSTOMER_NOT_FOUND',
   ITEM_NOT_FOUND = 'ITEM_NOT_FOUND',
 }
@@ -55,6 +57,10 @@ const MESSAGES: Record<TimeError, string> = {
     'Every timesheet cell must fall inside the chosen week.',
   TIME_TIMESHEET_ENTRY_UNKNOWN:
     'A timesheet cell refers to a time entry outside this worker and week.',
+  TIME_PROJECT_MISMATCH:
+    'The time entry belongs to another project than the invoice. Change the invoice project or pick time from that project.',
+  TIME_PROJECTS_MIXED:
+    'The selected time entries belong to different projects (or some have no project). Bill each project on its own invoice.',
   CUSTOMER_NOT_FOUND: 'The customer was not found.',
   ITEM_NOT_FOUND: 'The product or service was not found.',
 };
@@ -266,6 +272,47 @@ export function validateTimeForInvoice(
     }
   }
 }
+
+const toProjectId = (v: unknown): number | null =>
+  v === null || v === undefined || v === '' ? null : Number(v);
+const projectOf = (a: TimeActivityLike) => toProjectId(a.projectId);
+
+/**
+ * AR3a: the invoice project that billed time posts its income under. With no header
+ * project, entries that all share one project give the invoice that project. Entries
+ * that span projects, or carry another project than the header, are refused.
+ * @returns the invoice header project to use (null = none)
+ */
+export function resolveTimeInvoiceProject(
+  activities: TimeActivityLike[],
+  headerProjectId: number | string | null | undefined,
+): number | null {
+  const header = toProjectId(headerProjectId);
+  if (!activities.length) return header;
+  if (header !== null) {
+    const other = activities.find(
+      (a) => projectOf(a) !== null && projectOf(a) !== header,
+    );
+    if (other) {
+      throw timeError(TimeError.TIME_PROJECT_MISMATCH, { id: other.id });
+    }
+    return header;
+  }
+  const projects = new Set(activities.map(projectOf));
+  if (projects.size > 1) throw timeError(TimeError.TIME_PROJECTS_MIXED);
+  return [...projects][0];
+}
+
+/** Ids of linked time entries whose own project differs from the invoice project. */
+export const timeProjectConflicts = (
+  activities: TimeActivityLike[],
+  headerProjectId: number | string | null | undefined,
+): number[] => {
+  const header = toProjectId(headerProjectId);
+  return activities
+    .filter((a) => projectOf(a) !== null && projectOf(a) !== header)
+    .map((a) => a.id);
+};
 
 const dateText = (d?: string | Date) => (d ? isoDate(d as any) : '');
 

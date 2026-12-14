@@ -178,18 +178,27 @@ export class ProjectsService {
 
   public async edit(id: number, dto: ProjectDto) {
     const values = await this.prepare(dto);
-    const current = await this.findOrFail(id);
+    await this.findOrFail(id);
     await this.assertNameFree(values.contactId, values.name, id);
-    if (Number(current.contactId) !== Number(values.contactId)) {
-      // Moving a project to another customer would break the tags on its documents.
-      if (await this.hasLinks(id)) {
-        throw projectError(ProjectError.PROJECT_HAS_TRANSACTIONS);
-      }
-    }
     try {
-      await this.projectModel()
-        .query()
-        .patchAndFetchById(id, values as any);
+      await this.uow.withTransaction(async (trx) => {
+        // The row lock makes a document being tagged with the project (the tag
+        // subscriber takes a share lock) finish first, so the link check sees it.
+        const current = await this.projectModel()
+          .query(trx)
+          .findById(id)
+          .forUpdate();
+        if (!current) throw projectError(ProjectError.PROJECT_NOT_FOUND);
+        if (Number(current.contactId) !== Number(values.contactId)) {
+          // Moving a project to another customer would break the tags on its documents.
+          if (await this.hasLinks(id, trx)) {
+            throw projectError(ProjectError.PROJECT_HAS_TRANSACTIONS);
+          }
+        }
+        await this.projectModel()
+          .query(trx)
+          .patchAndFetchById(id, values as any);
+      });
     } catch (e) {
       if (isDuplicate(e)) throw projectError(ProjectError.PROJECT_NAME_TAKEN);
       throw e;

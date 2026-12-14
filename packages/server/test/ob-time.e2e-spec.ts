@@ -86,6 +86,38 @@ describe('Evenbooks M7.2 time activities (e2e)', () => {
     expect(await trialBalance()).toEqual(before);
   });
 
+  it('refuses deleting a customer, vendor or item that projects or time use', async () => {
+    const owner = await createCustomer();
+    await createProject(owner);
+    const delCustomer = await api().delete(`/customers/${owner}`);
+    expect(delCustomer.status).toBe(400);
+    expect(errorType(delCustomer)).toBe('CONTACT_IN_USE_BY_PROJECTS');
+
+    const vendorId = await createVendor();
+    const service = await createServiceItem(50);
+    const t = await api().post('/ob/time-activities', {
+      workerType: 'vendor',
+      workerId: vendorId,
+      date: today,
+      projectId,
+      itemId: service,
+      billable: true,
+      billRate: 50,
+      minutes: 30,
+    });
+    expect(t.status).toBe(201);
+    const delVendor = await api().delete(`/vendors/${vendorId}`);
+    expect(delVendor.status).toBe(400);
+    expect(errorType(delVendor)).toBe('CONTACT_IN_USE_BY_PROJECTS');
+    const delItem = await api().delete(`/items/${service}`);
+    expect(delItem.status).toBe(400);
+    expect(errorType(delItem)).toBe('ITEM_IN_USE_BY_TIME');
+
+    // Unused records still delete.
+    const spare = await createCustomer();
+    expect((await api().delete(`/customers/${spare}`)).status).toBe(200);
+  });
+
   it('validates duration, service item, rate and customer', async () => {
     const base = { workerType: 'employee', workerId: employeeId, date: today };
     const bad = await api().post('/ob/time-activities', {

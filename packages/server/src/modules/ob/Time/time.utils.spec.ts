@@ -10,6 +10,8 @@ import {
   matchTimeToLines,
   rateToMilli,
   resolveMinutes,
+  resolveTimeInvoiceProject,
+  timeProjectConflicts,
   timeInvoiceEntries,
   validateTimeForInvoice,
   weekDatesOf,
@@ -159,6 +161,51 @@ describe('M7.2 billing (AR3, AR5, AR6)', () => {
     expect(errorType(() => validateTimeForInvoice([billed], [1], 10, 99))).toBe(
       'TIME_ACTIVITY_DUPLICATE',
     );
+  });
+
+  it('defaults the invoice project from the time entries (AR3a)', () => {
+    const a = { ...base, projectId: 3 };
+    const b = { ...base, id: 2, projectId: 3 };
+    // No header project: all entries share project 3, so the invoice takes it.
+    expect(resolveTimeInvoiceProject([a, b], null)).toBe(3);
+    expect(resolveTimeInvoiceProject([a], undefined)).toBe(3);
+    // Same project on the header: kept.
+    expect(resolveTimeInvoiceProject([a, b], 3)).toBe(3);
+    // Entries without a project leave the header as it is.
+    expect(resolveTimeInvoiceProject([base], null)).toBeNull();
+    expect(resolveTimeInvoiceProject([base], 4)).toBe(4);
+    expect(resolveTimeInvoiceProject([], 4)).toBe(4);
+  });
+
+  it('refuses time from another project than the invoice (AR3a)', () => {
+    const a = { ...base, projectId: 3 };
+    expect(errorType(() => resolveTimeInvoiceProject([a], 4))).toBe(
+      'TIME_PROJECT_MISMATCH',
+    );
+    expect(
+      errorType(() =>
+        resolveTimeInvoiceProject([a, { ...base, id: 2, projectId: 5 }], null),
+      ),
+    ).toBe('TIME_PROJECTS_MIXED');
+    // A project entry and a no-project entry would put both under one project.
+    expect(
+      errorType(() => resolveTimeInvoiceProject([a, { ...base, id: 2 }], null)),
+    ).toBe('TIME_PROJECTS_MIXED');
+    try {
+      resolveTimeInvoiceProject([a], 4);
+    } catch (e: any) {
+      expect(e.httpStatus ?? e.status ?? 400).toBe(400);
+    }
+  });
+
+  it('finds linked time whose project no longer matches the invoice', () => {
+    const linked = [
+      { ...base, id: 1, projectId: 3 },
+      { ...base, id: 2, projectId: null },
+      { ...base, id: 3, projectId: 4 },
+    ];
+    expect(timeProjectConflicts(linked, 3)).toEqual([3]);
+    expect(timeProjectConflicts(linked, null)).toEqual([1, 3]);
   });
 
   it('builds one invoice line per entry', () => {

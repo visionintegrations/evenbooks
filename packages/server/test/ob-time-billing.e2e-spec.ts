@@ -270,6 +270,62 @@ describe('Evenbooks M7.2 billable time on invoices (e2e)', () => {
     expect((await time(t3)).status).toBe('unbilled');
   });
 
+  it('bills time under its own project (AR3a)', async () => {
+    const projectA = await createProject(customerId);
+    const projectB = await createProject(customerId);
+    const tA = await timeEntry(projectA, 60, 50);
+    const tB = await timeEntry(projectB, 60, 50);
+    const invoice = (body: object) =>
+      api().post('/ob/sale-invoices', {
+        customerId,
+        invoiceDate: today,
+        dueDate: today,
+        delivered: true,
+        entries: [],
+        ...body,
+      });
+
+    // Another project on the header is refused.
+    const wrong = await invoice({ projectId: projectB, timeActivityIds: [tA] });
+    expect(wrong.status).toBe(400);
+    expect(errorType(wrong)).toBe('TIME_PROJECT_MISMATCH');
+    // Entries from two projects are refused.
+    const mixed = await invoice({ timeActivityIds: [tA, tB] });
+    expect(mixed.status).toBe(400);
+    expect(errorType(mixed)).toBe('TIME_PROJECTS_MIXED');
+    expect((await time(tA)).status).toBe('unbilled');
+
+    // No header project: the invoice takes the entries' project.
+    const ok = await invoice({ timeActivityIds: [tA] });
+    expect(ok.status).toBe(201);
+    const saved = await api().get(`/sale-invoices/${ok.body.id}`);
+    expect(Number((saved.body.data ?? saved.body).project_id)).toBe(projectA);
+    expect(
+      await ledgerLines('SaleInvoice', ok.body.id, String(projectA)),
+    ).not.toHaveLength(0);
+    expect(await ledgerLines('SaleInvoice', ok.body.id, '0')).toHaveLength(0);
+    const summary = (await api().get(`/ob/projects/${projectA}/summary`)).body;
+    expect(summary.income).toBe(50);
+
+    // Moving the invoice to another project while it keeps the time is refused.
+    const moved = await api().put(`/ob/sale-invoices/${ok.body.id}`, {
+      customerId,
+      invoiceDate: today,
+      dueDate: today,
+      delivered: true,
+      projectId: projectB,
+      entries: (saved.body.data ?? saved.body).entries.map((e: any) => ({
+        index: e.index,
+        itemId: e.item_id,
+        quantity: Number(e.quantity),
+        rate: Number(e.rate),
+        description: e.description,
+      })),
+    });
+    expect(moved.status).toBe(400);
+    expect(errorType(moved)).toBe('TIME_PROJECT_MISMATCH');
+  });
+
   it('profitability partitions the P&L (AR7)', async () => {
     const rep = await api().get(
       `/ob/project-reports/project-profitability?from_date=${today}&to_date=${today}`,

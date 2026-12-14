@@ -7,12 +7,20 @@ const projects = [
   { id: 3, contactId: 10, status: 'canceled' },
 ];
 
-/** Fake tenant model: `.query(trx).whereIn('id', ids)` resolves to the matching projects. */
+/**
+ * Fake tenant model: `.query(trx).whereIn('id', ids).forShare()` resolves to the
+ * matching projects; only a share-locked read returns rows.
+ */
+const locks: string[] = [];
 const make = (oldLineProjects: Array<number | null> = []) => {
   const model = () => ({
     query: () => ({
-      whereIn: async (_col: string, ids: number[]) =>
-        projects.filter((p) => ids.includes(p.id)),
+      whereIn: (_col: string, ids: number[]) => ({
+        forShare: async () => {
+          locks.push('share');
+          return projects.filter((p) => ids.includes(p.id));
+        },
+      }),
     }),
   });
   const trx: any = () => ({
@@ -44,16 +52,44 @@ describe('M7.2 project tags on invoices and bills (AR2)', () => {
     ).toEqual([1, 2, 3]);
   });
 
-  it('refuses an invoice line project of another customer', async () => {
+  it('refuses a project on an invoice line: v1 tags invoices by header only', async () => {
     const { sub, trx } = make();
+    for (const handler of ['onInvoiceCreating', 'onInvoiceEditing'] as const) {
+      expect(
+        await errorType(
+          (sub as any)[handler]({
+            saleInvoiceDTO: {
+              customerId: 10,
+              projectId: 1,
+              entries: [{ projectId: 1 }],
+            },
+            oldSaleInvoice: { projectId: 1 },
+            trx,
+          }),
+        ),
+      ).toBe('PROJECT_INVOICE_LINE_PROJECT');
+    }
+    // A null line project is fine.
     expect(
       await errorType(
         sub.onInvoiceCreating({
           saleInvoiceDTO: {
             customerId: 10,
             projectId: 1,
-            entries: [{ projectId: 2 }],
+            entries: [{ projectId: null }, {}],
           },
+          trx,
+        }),
+      ),
+    ).toBeNull();
+  });
+
+  it('refuses an invoice header project of another customer', async () => {
+    const { sub, trx } = make();
+    expect(
+      await errorType(
+        sub.onInvoiceCreating({
+          saleInvoiceDTO: { customerId: 10, projectId: 2, entries: [] },
           trx,
         }),
       ),
@@ -105,5 +141,12 @@ describe('M7.2 project tags on invoices and bills (AR2)', () => {
         }),
       ),
     ).toBeNull();
+  });
+
+  it('share-locks the tagged projects so a customer change waits for the document', async () => {
+    locks.length = 0;
+    const { sub, trx } = make();
+    await sub.onBillCreating({ billDTO: { projectId: 1 }, trx });
+    expect(locks).toEqual(['share']);
   });
 });

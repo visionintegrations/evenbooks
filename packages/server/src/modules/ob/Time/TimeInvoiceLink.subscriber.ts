@@ -13,7 +13,9 @@ import { ObTimeActivity } from './models/ObTimeActivity.model';
 import {
   TimeError,
   matchTimeToLines,
+  resolveTimeInvoiceProject,
   timeError,
+  timeProjectConflicts,
   validateTimeForInvoice,
 } from './time.utils';
 import { pendingTimeLinks, versionOf } from './Time.context';
@@ -50,6 +52,11 @@ export class TimeInvoiceLinkSubscriber {
       Number(dto.customerId),
       invoiceId,
     );
+    // AR3a, re-checked under the row locks: time posts under its own project.
+    const project = resolveTimeInvoiceProject(rows as any, dto.projectId);
+    if (project !== null && Number(dto.projectId) !== project) {
+      throw timeError(TimeError.TIME_PROJECT_MISMATCH);
+    }
     for (const row of rows) {
       if (versionOf(row.updatedAt) !== pending.versions.get(row.id)) {
         throw timeError(TimeError.TIME_ACTIVITY_CHANGED, { id: row.id });
@@ -173,6 +180,14 @@ export class TimeInvoiceLinkSubscriber {
         linked as any,
         lines.filter((l) => !reserved.has(l.index)),
       );
+      // AR3a: time kept on the invoice must still match the invoice project.
+      const conflicts = timeProjectConflicts(
+        linked.filter((t) => matched.has(t.id)) as any,
+        saleInvoiceDTO.projectId,
+      );
+      if (conflicts.length) {
+        throw timeError(TimeError.TIME_PROJECT_MISMATCH, { id: conflicts[0] });
+      }
       await this.release(
         linked.filter((t) => !matched.has(t.id)).map((t) => t.id),
         trx,

@@ -4014,6 +4014,33 @@ def m72_checks():
           and m72_dec(summ2.get("unbilled_time_amount")) == Decimal("600"),
           f"void={st} status={t1c.get('status')} invoice={t1c.get('invoice_id')} income={summ2.get('income')} "
           f"unbilled={summ2.get('unbilled_time_amount')}")
+    # AR3a: billed time posts its income under its own project.
+    proj_a = ok("POST", "/ob/projects", {"name": "Deck build", "customerId": cust})["id"]
+    proj_b = ok("POST", "/ob/projects", {"name": "Fence repair", "customerId": cust})["id"]
+    ta = ok("POST", "/ob/time-activities", {"workerType": "employee", "workerId": emp, "date": "2025-03-12",
+                                            "projectId": proj_a, "itemId": item, "billable": True, "billRate": 50,
+                                            "minutes": 60})
+    st_w, wrong = req("POST", "/ob/sale-invoices", {"customerId": cust, "invoiceDate": "2025-03-12",
+                                                    "dueDate": "2025-03-12", "invoiceNo": "M72-PROJ-BAD",
+                                                    "delivered": True, "projectId": proj_b, "entries": [],
+                                                    "timeActivityIds": [ta["id"]]})
+    inv_a = ok("POST", "/ob/sale-invoices", {"customerId": cust, "invoiceDate": "2025-03-12",
+                                             "dueDate": "2025-03-12", "invoiceNo": "M72-PROJ-A",
+                                             "delivered": True, "entries": [], "timeActivityIds": [ta["id"]]})["id"]
+    saved_a = ok("GET", f"/sale-invoices/{inv_a}")
+    saved_a = saved_a.get("data", saved_a)
+    a_tagged = doc_lines("SaleInvoice", inv_a, proj_a)
+    a_untagged = doc_lines("SaleInvoice", inv_a, 0)
+    summ_a = ok("GET", f"/ob/projects/{proj_a}/summary?from_date={M72_FROM}&to_date={M72_TO}")
+    summ_b = ok("GET", f"/ob/projects/{proj_b}/summary?from_date={M72_FROM}&to_date={M72_TO}")
+    check("m72_time_income_under_its_project: time from project A bills under A (header defaults to A, GL rows "
+          "tagged A, A's income = 50); an invoice for project B pulling A's time is refused",
+          st_w == 400 and err(wrong) == "TIME_PROJECT_MISMATCH"
+          and int(saved_a.get("project_id") or 0) == int(proj_a) and len(a_tagged) >= 2 and not a_untagged
+          and m72_dec(summ_a.get("income")) == Decimal("50") and m72_dec(summ_b.get("income")) == Decimal("0"),
+          f"wrong={st_w}/{err(wrong)} header={saved_a.get('project_id')} tagged={len(a_tagged)} "
+          f"untagged={len(a_untagged)} income_a={summ_a.get('income')} income_b={summ_b.get('income')}")
+
     tbv = tb()
     check("m72 trial balance balances after the M7.2 flow", tbv[0] == tbv[1], f"{tbv}")
 

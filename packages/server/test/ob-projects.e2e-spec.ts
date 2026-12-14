@@ -99,6 +99,17 @@ describe('Evenbooks M7.2 projects (e2e)', () => {
     });
     expect(errorType(mismatch)).toBe('PROJECT_CUSTOMER_MISMATCH');
 
+    // v1: invoices carry the project on the header only.
+    const lineProject = await api().post('/sale-invoices', {
+      customerId,
+      invoiceDate: today,
+      dueDate: today,
+      delivered: true,
+      entries: [{ index: 1, itemId, quantity: 1, rate: 100, projectId }],
+    });
+    expect(lineProject.status).toBe(400);
+    expect(errorType(lineProject)).toBe('PROJECT_INVOICE_LINE_PROJECT');
+
     const inv = await api().post('/sale-invoices', {
       customerId,
       invoiceDate: today,

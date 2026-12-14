@@ -127,6 +127,11 @@ this.bill.projectId`. Projects are non-posting records: an empty project may be 
 - **AR3 Billed time integrity.** A `billed` time activity has a non-null `invoice_id` pointing to a non-voided,
   non-deleted invoice with a line at `invoice_line_index` whose item, quantity (`billable_hours`) and rate match;
   conversely a time entry linked to a voided invoice is `unbilled` with null `invoice_id`.
+- **AR3a Time income under its project.** Billed time posts its income under the time entry's project. With no
+  invoice project, entries that all share one project give the invoice that project; entries from different
+  projects (or a mix of project and no-project time), or from another project than the invoice, are refused
+  (`TIME_PROJECTS_MIXED` / `TIME_PROJECT_MISMATCH`, 400). An edit that moves an invoice to another project while it
+  still carries time from the old one is refused too.
 - **AR4 Amount rule.** For every billed time line: line amount = `round(billable_hours × bill_rate, 2)` and
   `billable_hours = round(minutes / 60, 2)`; Σ billed time amounts on an invoice = Σ of those lines.
 - **AR5 Billed once.** No time activity is linked to two invoices; two parallel invoices pulling the same entry → one
@@ -284,3 +289,22 @@ What shipped in the engine slice, and where it differs from the text above:
   without it the summary omits cost fields and time lists omit `cost_rate`/`labor_cost`.
 - **Cash basis:** invoice income on the cash basis comes from payment GL rows, which carry no project yet, so the
   project summary and profitability report are exact on the accrual basis only. Tagging payment rows is a follow-up.
+- **Invoice project is header only (v1).** Invoice GL rows take the header project, so a `projectId` on an invoice
+  line is refused (`PROJECT_INVOICE_LINE_PROJECT`). Bills keep line projects (line over header).
+- **Locking:** a project edit takes the project row `FOR UPDATE` and re-checks its links in the same transaction;
+  documents tagging a project take a share lock on it, so they don't wait on each other but a customer change waits
+  for them (and they for it).
+- **In use:** deleting a customer with projects or time, a vendor that worked time, or an item used by time answers
+  `CONTACT_IN_USE_BY_PROJECTS` / `ITEM_IN_USE_BY_TIME` (400) before the engine's delete hits the foreign keys.
+
+### Follow-ups (from the PR #45 review)
+
+- No e2e runs as a non-admin role (cost fields hidden, 403s); the ability rules have unit tests only.
+- The `m72_` invariants build their own data; they don't scan an existing company's time for AR3/AR5.
+- The migration's `down()` doesn't drop the projects unique index or `cost_estimate`.
+- Version checks compare `updated_at` at second precision; two edits in the same second look unchanged.
+- Billing time onto an invoice needs only the SaleInvoice permission, not `TimeActivity` view.
+- Time entry create/edit reads the project without a lock; a concurrent project customer change could leave the
+  entry's customer stale (the invoice checks catch it at billing).
+- The delete "in use" check runs before the engine's own transaction (customer/vendor deletes have no transaction
+  at the event); a time entry saved in between still hits the foreign key as a 500.

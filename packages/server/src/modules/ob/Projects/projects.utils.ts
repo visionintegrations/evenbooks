@@ -22,6 +22,7 @@ export enum ProjectError {
   PROJECT_HAS_TRANSACTIONS = 'PROJECT_HAS_TRANSACTIONS',
   PROJECT_STATUS_INVALID = 'PROJECT_STATUS_INVALID',
   PROJECT_DATES_INVALID = 'PROJECT_DATES_INVALID',
+  PROJECT_INVOICE_LINE_PROJECT = 'PROJECT_INVOICE_LINE_PROJECT',
   EMPLOYEE_NOT_FOUND = 'EMPLOYEE_NOT_FOUND',
   EMPLOYEE_NAME_TAKEN = 'EMPLOYEE_NAME_TAKEN',
   EMPLOYEE_IN_USE = 'EMPLOYEE_IN_USE',
@@ -44,6 +45,8 @@ const MESSAGES: Record<ProjectError, string> = {
     'The project has transactions or time. Set it to Canceled instead.',
   PROJECT_STATUS_INVALID: 'That status change is not allowed.',
   PROJECT_DATES_INVALID: 'The end date must be on or after the start date.',
+  PROJECT_INVOICE_LINE_PROJECT:
+    'Set the project on the invoice itself, not on its lines.',
   EMPLOYEE_NOT_FOUND: 'The employee was not found.',
   EMPLOYEE_NAME_TAKEN: 'Another employee already uses that display name.',
   EMPLOYEE_IN_USE:
@@ -135,3 +138,14 @@ export const documentProjectIds = (dto: any): number[] =>
     ...((dto?.entries || []) as any[]).map((e) => e?.projectId),
     ...((dto?.categories || []) as any[]).map((e) => e?.projectId),
   ]);
+
+/**
+ * v1: an invoice is tagged with a project on its header only (its GL rows take the
+ * header project), so a project on an invoice line is refused.
+ */
+export function assertNoInvoiceLineProjects(dto: any) {
+  const lines = (dto?.entries || []) as any[];
+  if (projectIdsOf(lines.map((e) => e?.projectId)).length) {
+    throw projectError(ProjectError.PROJECT_INVOICE_LINE_PROJECT);
+  }
+}
