@@ -141,7 +141,8 @@ export interface DepositLineRow {
 
 /**
  * The deposit journal: Dr deposit account (total), Dr cash-back account, Cr each line's
- * account (Undeposited Funds for payments/receipts). A negative line posts as a debit.
+ * account (Undeposited Funds for payments/receipts) on its received-from contact. A negative
+ * line posts as a debit.
  * Rows are general basis (both cash and accrual reports).
  */
 export function buildBankDepositEntries(
@@ -192,6 +193,8 @@ export function buildBankDepositEntries(
       credit: m > 0 ? fromMilli(m) : 0,
       accountId: line.accountId,
       accountNormal: normal(line.accountId),
+      // Evenbooks C3: the received-from customer, so reports split a deposit per customer.
+      contactId: line.receivedFromId ?? undefined,
       note: line.description || undefined,
       index: i + 3,
     } as ILedgerEntry);

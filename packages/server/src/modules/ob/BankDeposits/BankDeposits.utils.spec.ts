@@ -141,6 +141,40 @@ describe('A5 buildBankDepositEntries', () => {
     expect(e.find((r) => r.accountId === 30)?.accountNormal).toBe('credit');
   });
 
+  it('puts each line on its received-from customer (a deposit splits per customer)', () => {
+    const e = buildBankDepositEntries(
+      {
+        ...deposit,
+        total: 33,
+        cashBackAmount: 0,
+        cashBackAccountId: null,
+      } as any,
+      [
+        {
+          index: 1,
+          type: 'payment_received',
+          accountId: 2,
+          amount: 11,
+          receivedFromId: 501,
+        },
+        {
+          index: 2,
+          type: 'payment_received',
+          accountId: 2,
+          amount: 22,
+          receivedFromId: 502,
+        },
+      ] as any,
+      normals,
+    );
+    const uf = e.filter((r) => r.accountId === 2);
+    expect(uf.map((r) => [r.contactId, r.credit])).toEqual([
+      [501, 11],
+      [502, 22],
+    ]);
+    expect(e.find((r) => r.accountId === 1)?.contactId).toBeUndefined();
+  });
+
   it('posts a negative extra line as a debit', () => {
     const e = buildBankDepositEntries(
       {
