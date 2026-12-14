@@ -45,7 +45,12 @@ async function seed(request: APIRequestContext, headers: Headers) {
   const customer = await json(
     await request.post('/api/customers', {
       headers,
-      data: { customer_type: 'business', display_name: 'Harbor Sail Loft', company_name: 'Harbor Sail Loft' },
+      data: {
+        customer_type: 'business',
+        display_name: 'Harbor Sail Loft',
+        company_name: 'Harbor Sail Loft',
+        currency_code: 'USD',
+      },
     }),
     'customer',
   );
@@ -162,7 +167,13 @@ test('estimates, delayed charges and statements against the engine', async ({ pa
   await pick(page, 'Product or service, line 1', 'Sail repair');
   await page.getByRole('button', { name: 'Add to invoice' }).click();
   const drawer = page.getByRole('dialog', { name: 'Add to invoice' });
-  for (const item of await drawer.getByRole('button', { name: 'Add' }).all()) await item.click();
+  // Each Add turns into Remove, so click the first remaining Add until none are left.
+  const addButtons = drawer.getByRole('button', { name: 'Add', exact: true });
+  await expect(addButtons).toHaveCount(2);
+  await addButtons.first().click();
+  await expect(addButtons).toHaveCount(1);
+  await addButtons.first().click();
+  await expect(drawer.getByRole('button', { name: 'Remove', exact: true })).toHaveCount(2);
   await page.keyboard.press('Escape');
   await expect(
     page.getByRole('table', { name: 'Added delayed charges and credits' }).getByRole('row'),
