@@ -51,3 +51,13 @@ export const canViewCosts = (ability: AbilityLike | undefined): boolean =>
     ability?.can('manage', 'all') ||
       ability?.can(ObProjectAction.ViewCosts, ObProjectSubject.Project),
   );
+
+/**
+ * Contact details, notes and the default bill rate of employees need Employee
+ * `manage-employees`; TimeActivity View alone sees the minimal employee shape.
+ */
+export const canManageEmployees = (ability: AbilityLike | undefined): boolean =>
+  Boolean(
+    ability?.can('manage', 'all') ||
+      ability?.can(ObProjectAction.Manage, ObProjectSubject.Employee),
+  );

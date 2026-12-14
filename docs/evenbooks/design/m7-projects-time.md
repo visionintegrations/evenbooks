@@ -287,6 +287,9 @@ What shipped in the engine slice, and where it differs from the text above:
 - **Abilities:** subject `Project` (View/Create/Edit/Delete plus `view-costs`), `TimeActivity` (View/Create/Edit/
   Delete) and `Employee` (`manage-employees`). Cost rates, labor cost and profitability need `Project:view-costs`;
   without it the summary omits cost fields and time lists omit `cost_rate`/`labor_cost`.
+  `GET /api/ob/employees` and `/employees/:id` need only `TimeActivity:View` (to pick a worker), but without
+  `Employee:manage-employees` they return `id`, `display_name` and `active` only: email, phone, names, notes and
+  `default_bill_rate` need `manage-employees` (`canManageEmployees`).
 - **Cash basis:** invoice income on the cash basis comes from payment GL rows, which carry no project yet, so the
   project summary and profitability report are exact on the accrual basis only. Tagging payment rows is a follow-up.
 - **Invoice project is header only (v1).** Invoice GL rows take the header project, so a `projectId` on an invoice
@@ -299,7 +302,8 @@ What shipped in the engine slice, and where it differs from the text above:
 
 ### Follow-ups (from the PR #45 review)
 
-- No e2e runs as a non-admin role (cost fields hidden, 403s); the ability rules have unit tests only.
+- Only the employee field limit has a non-admin e2e (`ob-projects`: invited `TimeActivity:View` user). Cost-field
+  hiding and the other 403s still have unit tests only.
 - The `m72_` invariants build their own data; they don't scan an existing company's time for AR3/AR5.
 - The migration's `down()` doesn't drop the projects unique index or `cost_estimate`.
 - Version checks compare `updated_at` at second precision; two edits in the same second look unchanged.

@@ -6,7 +6,11 @@ import { Vendor } from '@/modules/Vendors/models/Vendor';
 import { ObEmployee } from './models/ObEmployee.model';
 import { ObCostRate } from './models/ObCostRate.model';
 import { ObTimeActivity } from '../Time/models/ObTimeActivity.model';
-import { ProjectError, projectError } from './projects.utils';
+import {
+  ProjectError,
+  limitEmployeeFields,
+  projectError,
+} from './projects.utils';
 import {
   CostRatesDto,
   EmployeeDto,
@@ -50,7 +54,13 @@ export class EmployeesService {
     };
   }
 
-  public async getList(q: EmployeesQueryDto) {
+  /** `full` = the caller may manage employees; otherwise only the minimal shape. */
+  private shape(e: ObEmployee, full: boolean) {
+    const s = this.serialize(e);
+    return full ? s : limitEmployeeFields(s);
+  }
+
+  public async getList(q: EmployeesQueryDto, full = true) {
     const status = q.status || 'active';
     const rows = await this.employeeModel()
       .query()
@@ -59,13 +69,13 @@ export class EmployeesService {
         if (status === 'inactive') b.where('active', false);
       })
       .orderBy('display_name');
-    return { data: rows.map((r) => this.serialize(r)) };
+    return { data: rows.map((r) => this.shape(r, full)) };
   }
 
-  public async getOne(id: number) {
+  public async getOne(id: number, full = true) {
     const e = await this.employeeModel().query().findById(id);
     if (!e) throw projectError(ProjectError.EMPLOYEE_NOT_FOUND);
-    return this.serialize(e);
+    return this.shape(e, full);
   }
 
   private values(dto: EmployeeDto) {
