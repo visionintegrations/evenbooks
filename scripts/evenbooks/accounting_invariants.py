@@ -2167,7 +2167,7 @@ def b4_runs(tid):
     return call("GET", f"{B4}/{tid}/runs", auth=auth)
 
 
-def b4_checks():
+def b4r_checks():
     from concurrent.futures import ThreadPoolExecutor
     monthly = {"scheduleType": "scheduled", "frequency": "month", "repeatInterval": 1}
     ap0 = float(call("GET", f"/reports/payable-aging-summary?asDate={a4_add_days(d, 400)}",
@@ -2385,7 +2385,7 @@ def b4_checks():
           f"debit={tb4['debit']} credit={tb4['credit']}")
 
 
-b4_checks()
+b4r_checks()
 # ==== end B4 ====
 
 

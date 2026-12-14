@@ -121,6 +121,7 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
   path, likely description-only lines whose account is not reverted on edit, changes it without the matching
   reversal. Reports use the ledger and are right. The invariants read OBE from the trial balance. Investigate
   before the chart of accounts screen shows `amount`.
+
 ## B4 recurring transactions
 
 - **Rare duplicate after a crash when the created event is missing.** Normally the run row is written by the
