@@ -291,6 +291,58 @@ describe('Evenbooks M7-3c purchase orders (e2e)', () => {
     await api.put('/ob/billable/settings', { enabled: false });
   });
 
+  it('a draft bill keeps its PO links but receives nothing until it is opened', async () => {
+    const po = await newPo();
+    const widget = line(po.body, 'item');
+    const freight = line(po.body, 'category');
+    const draft = await receiveBill(
+      [{ purchaseOrderLineId: widget.id }, { purchaseOrderLineId: freight.id }],
+      { open: false },
+    );
+    expect(draft.status).toBe(201);
+    const linked = (await api.get(`/ob/bills/${draft.body.id}/purchase-orders`))
+      .body.data;
+    expect(linked.map((p: any) => p.id)).toEqual([po.body.id]);
+
+    let state = await getPo(po.body.id);
+    expect(state.status).toBe('open');
+    expect(line(state, 'item').received_quantity).toBe(0);
+    expect(line(state, 'item').remaining).toBe(10);
+    expect(line(state, 'category').received).toBe(false);
+    const report = await api.get(
+      `/ob/reports/open-purchase-orders?vendorId=${vendorId}`,
+    );
+    const rows = report.body.rows.filter(
+      (r: any) => r.purchase_order_id === po.body.id,
+    );
+    expect(rows).toHaveLength(2);
+    expect(rows.find((r: any) => r.line_type === 'item')).toMatchObject({
+      received_quantity: 0,
+      remaining_quantity: 10,
+    });
+
+    // The line stays available: a second draft may pull it too.
+    const second = await receiveBill([{ purchaseOrderLineId: widget.id }], {
+      open: false,
+    });
+    expect(second.status).toBe(201);
+    expect((await getPo(po.body.id)).status).toBe('open');
+
+    const opened = await api.patch(`/bills/${draft.body.id}/open`);
+    expect(opened.status).toBe(200);
+    state = await getPo(po.body.id);
+    expect(line(state, 'item').received_quantity).toBe(10);
+    expect(line(state, 'category').received).toBe(true);
+    expect(state.status).toBe('closed');
+
+    // Deleting the still-draft second bill changes nothing.
+    const del = await api.delete(`/bills/${second.body.id}`);
+    expect(del.status).toBe(200);
+    state = await getPo(po.body.id);
+    expect(line(state, 'item').received_quantity).toBe(10);
+    expect(state.status).toBe('closed');
+  });
+
   it('a plain engine bill edit that drops the received line re-opens the PO (AT6)', async () => {
     const po = await newPo();
     const widget = line(po.body, 'item');
