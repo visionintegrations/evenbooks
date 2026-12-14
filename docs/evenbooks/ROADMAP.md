@@ -103,9 +103,8 @@ Each screen ships with Playwright e2e tests.
 - ◐ Remove `packages/webapp` (classic) once `packages/web` covers everything (web parity). Parity audit and
   slice owners (Core: sign-in flows, users; Ops: send and print; Banking: money movement; Sales: credits and
   receipts): `design/m8-web-parity.md`. Merged: P3 send and print (PDF preview and email for invoices,
-  estimates and statements, PR #76). Core: P1b sign-in links (forgot password, create account). In progress: P2
-  money movement (bank deposit, transfer, pay down credit card, credit card credit; PR #77,
-  `design/m8-p2-money-movement.md`).
+  estimates and statements, PR #76), P2 money movement (bank deposit, transfer, pay down credit card, credit card
+  credit; PR #77, `design/m8-p2-money-movement.md`). Core: P1b sign-in links (forgot password, create account).
 - ◐ **P4 Credits and paid-at-sale forms** (credit memo, sales receipt, refund receipt, vendor credit):
   `design/p4-credits-paid-at-sale.md`. P4a engine fixes: sales tax on sales receipts and credit memos, remaining credit
   on the posted total, tax return lock for both. Next: P4b refund receipts and atomic credit applications, then web.
