@@ -6040,7 +6040,8 @@ m7e_checks()
 # --- end M7e ---
 
 
-# --- P4 --- P4a: sales tax on sales receipts and credit memos; remaining credit on the posted total
+# --- P4 --- P4a: sales tax on sales receipts and credit memos; remaining credit on the posted total. P4b: refund
+# receipts, refund account guard, credits applied with payments (one transaction, idempotent).
 # (docs/evenbooks/design/p4-credits-paid-at-sale.md). Runs last and only adds documents (voided, never deleted).
 
 
@@ -6306,6 +6307,151 @@ def p4_checks():
           st_av < 400 and near(p4_num(p4_get(f"/credit-notes/{cmr_id}"), "credits_remaining"), 27),
           f"{st_av} {str(r_av)[:160]}")
     call("POST", f"/ob/sales-tax/agencies/{agency}/periods/unfile", {"period_start": q_start}, auth)
+
+    # --- P4b: refund receipts, refund accounts, credits applied with payments ---
+    bank_id = bank["id"]
+    ar_acct = min(ar_ids)
+
+    # p4_refund_receipt_atomic: refund receipt 100 + 8% from the bank -> customer A/R unchanged,
+    # bank -108, Sales -100, tax -8; halves cannot be voided alone; the ob void puts everything back.
+    ar_before = b3_customer_balance(cust, d)
+    cn_count0 = len(p4_list("/credit-notes", "credit_notes"))
+    st_rr, rr = a1_call("POST", "/ob/refund-receipts", {
+        "customerId": cust, "creditNoteDate": d, "creditNoteNumber": f"P4-RR-{tag}", "refundAccountId": bank_id,
+        "paymentMethod": "check", "checkNumber": "1001", "entries": [line(100)]})
+    rr = a5_unwrap(rr) if st_rr < 400 else {}
+    rr_cn, rr_rf = a4_get(rr, "credit_note_id"), a4_get(rr, "refund_credit_note_id")
+    gl_cn = p4_gl("CreditNote", rr_cn, "accrual") if rr_cn else []
+    gl_rf = p4_gl("RefundCreditNote", rr_rf, "accrual") if rr_rf else []
+    check("p4_refund_receipt_atomic: refunds the whole total 108 from the bank, both halves balanced",
+          st_rr < 400 and near(float(a4_get(rr, "amount") or 0), 108) and near(p4_net(gl_rf, {bank_id}), -108)
+          and near(p4_net(gl_cn, {sales}), 100) and near(p4_net(gl_cn, tax_ids), 8)
+          and near(p4_net(gl_cn + gl_rf, ar_ids), 0) and p4_balanced(gl_cn) and p4_balanced(gl_rf),
+          f"{st_rr} {str(rr)[:160]} cn={gl_cn} rf={gl_rf}")
+    check("p4_refund_receipt_atomic: customer A/R unchanged", near(b3_customer_balance(cust, d), ar_before),
+          f"{ar_before}->{b3_customer_balance(cust, d)}")
+    st_uf, r_uf = a1_call("POST", "/ob/refund-receipts", {
+        "customerId": cust, "creditNoteDate": d, "creditNoteNumber": f"P4-RRU-{tag}", "refundAccountId": uf_id,
+        "entries": [line(10)]})
+    check("p4_refund_receipt_atomic: Refund from = Undeposited Funds refused, no credit memo left behind",
+          st_uf >= 400 and "REFUND_ACCOUNT_INVALID" in json.dumps(r_uf)
+          and len(p4_list("/credit-notes", "credit_notes")) == cn_count0 + 1, f"{st_uf} {str(r_uf)[:160]}")
+    if rr_cn and rr_rf:
+        st_h1, r_h1 = a1_call("POST", f"/credit-notes/{rr_cn}/void", {"reason": "P4b half"})
+        st_h2, r_h2 = a1_call("POST", f"/credit-notes/refunds/{rr_rf}/void", {"reason": "P4b half"})
+        check("p4_refund_receipt_atomic: voiding either half on its own is refused",
+              st_h1 >= 400 and st_h2 >= 400 and "DOCUMENT_HAS_DEPENDANTS" in json.dumps(r_h1)
+              and "DOCUMENT_HAS_DEPENDANTS" in json.dumps(r_h2), f"{st_h1} {st_h2}")
+        st_rv, r_rv = a1_call("POST", f"/ob/refund-receipts/{a4_get(rr, 'id')}/void", {"reason": "P4b"})
+        gl_all = p4_gl("CreditNote", rr_cn, "accrual") + p4_gl("RefundCreditNote", rr_rf, "accrual")
+        check("p4_refund_receipt_atomic: the refund receipt void puts bank, Sales, tax and A/R back",
+              st_rv < 400 and near(p4_net(gl_all, {bank_id}), 0) and near(p4_net(gl_all, {sales}), 0)
+              and near(p4_net(gl_all, tax_ids), 0) and near(b3_customer_balance(cust, d), ar_before),
+              f"{st_rv} {str(r_rv)[:160]}")
+
+    # p4_refund_account_types: refunds into UF or A/R are refused; the A5 UF check holds.
+    cmx = p4_id(call("POST", "/credit-notes", {"customerId": cust, "creditNoteDate": d, "open": True,
+                                               "creditNoteNumber": f"P4-CMX-{tag}",
+                                               "entries": [line(20, taxed=False)]}, auth))
+    for label, acct_id in (("Undeposited Funds", uf_id), ("A/R", ar_acct)):
+        a4_expect_error(f"p4_refund_account_types: credit memo refund from {label} refused", "REFUND_ACCOUNT_INVALID",
+                        "POST", f"/credit-notes/{cmx}/refunds", {"fromAccountId": acct_id, "amount": 5, "date": d})
+    vcx = p4_id(call("POST", "/vendor-credits", {"vendorId": vend_id, "vendorCreditDate": d, "open": True,
+                                                 "vendorCreditNumber": f"P4-VCX-{tag}",
+                                                 "entries": [{"index": 1, "itemId": item_id, "rate": 20,
+                                                              "quantity": 1}]}, auth))
+    for label, acct_id in (("Undeposited Funds", uf_id), ("A/R", ar_acct)):
+        st_vx, r_vx = a1_call("POST", f"/vendor-credits/{vcx}/refund",
+                              {"depositAccountId": acct_id, "amount": 5, "date": d})
+        check(f"p4_refund_account_types: vendor credit refund into {label} refused", st_vx >= 400,
+              f"{st_vx} {str(r_vx)[:120]}")
+    a5_recon("P4b refund accounts")
+
+    # p4_receive_payment_with_credits: invoice 108, credit memo 30, payment 78 in one call.
+    ar_before = b3_customer_balance(cust, d)
+    inv_p = a4_get(a4_invoice(cust, 108), "id")
+    cm_p = p4_id(call("POST", "/credit-notes", {"customerId": cust, "creditNoteDate": d, "open": True,
+                                                "creditNoteNumber": f"P4-CMP-{tag}",
+                                                "entries": [line(30, taxed=False)]}, auth))
+    pay_body = lambda amount: {"customerId": cust, "paymentDate": d, "depositAccountId": uf_id, "amount": amount,
+                               "entries": [{"invoiceId": inv_p, "paymentAmount": amount}]}
+    inv_due = lambda i: p4_num(call("GET", f"/sale-invoices/{i}", auth=auth), "due_amount")
+    cm_left = lambda c: p4_num(p4_get(f"/credit-notes/{c}"), "credits_remaining")
+    n_pay = lambda: len(p4_list("/payments-received", "payment_receives", "data"))
+    pays0 = n_pay()
+    bad_bodies = [
+        ("over-apply", {"customerId": cust, "payment": pay_body(78),
+                        "creditMemos": [{"creditNoteId": cm_p, "entries": [{"invoiceId": inv_p, "amount": 30.01}]}]}),
+        ("duplicate credit", {"customerId": cust, "payment": None,
+                              "creditMemos": [{"creditNoteId": cm_p, "entries": [{"invoiceId": inv_p, "amount": 1}]},
+                                              {"creditNoteId": cm_p, "entries": [{"invoiceId": inv_p, "amount": 1}]}]}),
+        ("split above due", {"customerId": cust, "payment": pay_body(80),
+                             "creditMemos": [{"creditNoteId": cm_p, "entries": [{"invoiceId": inv_p, "amount": 30}]}]}),
+    ]
+    for label, b in bad_bodies:
+        st_b, r_b = a1_call("POST", "/ob/receive-payment", b)
+        check(f"p4_receive_payment_with_credits: {label} body refused and changes nothing",
+              st_b >= 400 and n_pay() == pays0 and near(cm_left(cm_p), 30) and near(inv_due(inv_p), 108),
+              f"{st_b} {str(r_b)[:160]}")
+    st_rp, r_rp = a1_call("POST", "/ob/receive-payment", {
+        "customerId": cust, "payment": pay_body(78),
+        "creditMemos": [{"creditNoteId": cm_p, "entries": [{"invoiceId": inv_p, "amount": 30}]}]})
+    pid = a4_get(a5_unwrap(r_rp), "payment_received_id") if st_rp < 400 else None
+    gl_p = p4_gl("PaymentReceive", pid, "accrual") if pid else []
+    check("p4_receive_payment_with_credits: invoice due 0, credit remaining 0, UF +78, customer A/R unchanged",
+          st_rp < 400 and near(inv_due(inv_p), 0) and near(cm_left(cm_p), 0) and near(p4_net(gl_p, {uf_id}), 78)
+          and p4_balanced(gl_p) and near(b3_customer_balance(cust, d), ar_before),
+          f"{st_rp} {str(r_rp)[:160]} gl={gl_p}")
+    a5_recon("P4b receive payment with credits")
+
+    # p4_credit_apply_double_submit: the same body twice in parallel with one key -> applied once.
+    import threading
+    inv_k = a4_get(a4_invoice(cust, 108), "id")
+    cm_k = p4_id(call("POST", "/credit-notes", {"customerId": cust, "creditNoteDate": d, "open": True,
+                                                "creditNoteNumber": f"P4-CMK-{tag}",
+                                                "entries": [line(30, taxed=False)]}, auth))
+    key = f"p4b-{tag}-{secrets.token_hex(4)}"
+    kbody = {"customerId": cust, "payment": {**pay_body(78), "entries": [{"invoiceId": inv_k, "paymentAmount": 78}]},
+             "creditMemos": [{"creditNoteId": cm_k, "entries": [{"invoiceId": inv_k, "amount": 30}]}]}
+    pays1 = n_pay()
+    outs = [None, None]
+
+    def p4_send(i):
+        outs[i] = a1_call("POST", "/ob/receive-payment", kbody, {"Idempotency-Key": key})
+
+    threads = [threading.Thread(target=p4_send, args=(i,)) for i in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    check("p4_credit_apply_double_submit: one key sent twice in parallel applies the credit once, one payment",
+          any(o and o[0] < 400 for o in outs) and n_pay() == pays1 + 1 and near(cm_left(cm_k), 0)
+          and near(inv_due(inv_k), 0), f"{[o and o[0] for o in outs]} payments {pays1}->{n_pay()}")
+
+    # p4_pay_bills_with_credits: bill 200, vendor credit 50 + payment 150 in one call; refund 20 into the bank.
+    bill_p = p4_id(call("POST", "/bills", {"vendorId": vend_id, "billDate": d, "dueDate": d,
+                                           "billNumber": f"P4-BP-{tag}", "open": True,
+                                           "entries": [{"index": 1, "itemId": item_id, "rate": 200,
+                                                        "quantity": 1}]}, auth))
+    vc_p = p4_id(call("POST", "/vendor-credits", {"vendorId": vend_id, "vendorCreditDate": d, "open": True,
+                                                  "vendorCreditNumber": f"P4-VCP-{tag}",
+                                                  "entries": [{"index": 1, "itemId": item_id, "rate": 70,
+                                                               "quantity": 1}]}, auth))
+    st_pb, r_pb = a1_call("POST", "/ob/pay-bills", {
+        "payments": [{"vendorId": vend_id, "paymentAccountId": bank_id, "paymentDate": d, "amount": 150,
+                      "entries": [{"billId": bill_p, "paymentAmount": 150}]}],
+        "vendorCredits": [{"vendorCreditId": vc_p, "entries": [{"billId": bill_p, "amount": 50}]}]})
+    bill_due = p4_num(call("GET", f"/bills/{bill_p}", auth=auth), "due_amount")
+    bp_ids = a4_get(a5_unwrap(r_pb), "bill_payment_ids") if st_pb < 400 else []
+    gl_bp = p4_gl("BillPayment", bp_ids[0], "accrual") if bp_ids else []
+    check("p4_pay_bills_with_credits: bill due 0 after credit 50 + payment 150; payment Dr A/P 150 / Cr bank",
+          st_pb < 400 and near(bill_due, 0) and near(p4_net(gl_bp, ap_ids), 150)
+          and near(p4_net(gl_bp, {bank_id}), -150) and p4_balanced(gl_bp), f"{st_pb} {str(r_pb)[:160]}")
+    rvf = call("POST", f"/vendor-credits/{vc_p}/refund", {"depositAccountId": bank_id, "amount": 20, "date": d}, auth)
+    gl_rvf = p4_gl("RefundVendorCredit", p4_id(rvf), "accrual") if p4_id(rvf) else []
+    check("p4_pay_bills_with_credits: vendor credit refund 20 into the bank is Dr bank / Cr A/P, balanced",
+          near(p4_net(gl_rvf, {bank_id}), 20) and near(p4_net(gl_rvf, ap_ids), -20) and p4_balanced(gl_rvf),
+          str(gl_rvf))
 
     # p4_all_balanced: every receipt, credit memo, vendor credit and refund balances, voided ones included.
     unbalanced = []

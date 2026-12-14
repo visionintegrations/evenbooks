@@ -24,7 +24,8 @@ import { CreditNoteApplySyncInvoicesCreditedAmountSubscriber } from './subscribe
     CreditNoteApplySyncCreditSubscriber,
     CreditNoteApplySyncInvoicesCreditedAmountSubscriber,
   ],
-  exports: [DeleteCustomerLinkedCreditNoteService],
+  // Evenbooks P4b: credits applied with a payment in one transaction.
+  exports: [DeleteCustomerLinkedCreditNoteService, CreditNoteApplyToInvoices],
   imports: [PaymentsReceivedModule, forwardRef(() => CreditNotesModule)],
   controllers: [CreditNotesApplyInvoiceController],
 })

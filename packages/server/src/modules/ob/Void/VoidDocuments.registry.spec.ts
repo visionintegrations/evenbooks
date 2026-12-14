@@ -91,6 +91,27 @@ describe('void document registry (A1)', () => {
       targetColumn: 'refundedAmount',
     });
   });
+
+  it('P4b: a credit note or refund owned by a live refund receipt is not voided on its own', () => {
+    expect(d('CreditNote').dependantRows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          table: 'obRefundReceipts',
+          foreignKey: 'creditNoteId',
+          where: { voidedAt: null },
+        }),
+      ]),
+    );
+    expect(d('RefundCreditNote').dependantRows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          table: 'obRefundReceipts',
+          foreignKey: 'refundCreditNoteId',
+          where: { voidedAt: null },
+        }),
+      ]),
+    );
+  });
 });
 
 describe('matchDocumentRoute (A1)', () => {
