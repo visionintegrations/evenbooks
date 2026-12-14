@@ -52,7 +52,7 @@ describe('<ProgressForm />', () => {
   it('applies a percentage to every line, rounding each line to the cent', async () => {
     const user = userEvent.setup();
     renderForm();
-    await user.click(await screen.findByLabelText('Percentage of each line'));
+    await user.click(await screen.findByLabelText('Same percentage on every line'));
     await user.type(screen.getByLabelText('Percentage'), '40');
     // 40% of 1,000.00 = 400.00 and of 333.33 = 133.33 (133.332 rounded).
     expect(total()).toHaveTextContent('$533.33');
@@ -61,7 +61,7 @@ describe('<ProgressForm />', () => {
   it('flags a custom amount above what is left on the line', async () => {
     const user = userEvent.setup();
     renderForm();
-    await user.click(await screen.findByLabelText('Custom amount for each line'));
+    await user.click(await screen.findByLabelText('Enter an amount per line'));
     const line1 = screen.getByLabelText('Amount to invoice, line 1');
     await user.type(line1, '700');
     expect(line1).toHaveAttribute('aria-invalid', 'true');

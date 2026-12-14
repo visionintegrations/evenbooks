@@ -732,7 +732,7 @@ function InvoiceForm({
                     <Textarea
                       id="msgStatement"
                       rows={3}
-                      placeholder="If you send statements to customers, this will show up as the description for this invoice."
+                      placeholder="Shown as this invoice's description on customer statements"
                       {...register('messageOnStatement')}
                     />
                   </div>

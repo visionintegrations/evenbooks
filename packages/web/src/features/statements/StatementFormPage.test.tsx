@@ -50,6 +50,7 @@ describe('<StatementFormPage />', () => {
     await user.click(screen.getByRole('button', { name: 'Apply' }));
     expect(screen.getByRole('alert')).toHaveTextContent('The start date is after the end date.');
 
+    expect(screen.getByRole('option', { name: 'Open items, past year' })).toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText('Statement type'), 'open_item');
     expect(screen.queryByLabelText('Start date')).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Apply' }));

@@ -4,7 +4,7 @@ import { addDays } from '@/lib/dates';
 
 export const STATEMENT_TYPES: { value: StatementType; label: string }[] = [
   { value: 'balance_forward', label: 'Balance forward' },
-  { value: 'open_item', label: 'Open item (last 365 days)' },
+  { value: 'open_item', label: 'Open items, past year' },
   { value: 'transaction', label: 'Transaction statement' },
 ];
 

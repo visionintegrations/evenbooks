@@ -106,7 +106,7 @@ test('estimates, delayed charges and statements against the engine', async ({ pa
   await page.reload();
   await expect(row).toContainText('Accepted');
   await row.getByRole('button', { name: 'Create invoice' }).click();
-  await page.getByLabel('Percentage of each line').check();
+  await page.getByLabel('Same percentage on every line').check();
   await page.getByLabel('Percentage', { exact: true }).fill('40');
   await expect(page.getByRole('dialog')).toContainText('$400.00');
   await page.getByRole('button', { name: 'Create invoice', exact: true }).click();
@@ -130,7 +130,7 @@ test('estimates, delayed charges and statements against the engine', async ({ pa
   // Progress invoice 2: custom amount warns above the remainder; the remaining total converts the estimate.
   await page.goto('/estimates');
   await row.getByRole('button', { name: 'Create invoice' }).click();
-  await page.getByLabel('Custom amount for each line').check();
+  await page.getByLabel('Enter an amount per line').check();
   await page.getByLabel('Amount to invoice, line 1').fill('700');
   await expect(page.getByText('Capped at 600.00')).toBeVisible();
   await page.getByLabel('Remaining total').check();

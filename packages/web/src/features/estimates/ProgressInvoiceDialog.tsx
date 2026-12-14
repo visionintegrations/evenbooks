@@ -22,8 +22,8 @@ import {
 
 const MODES: { value: ProgressMode; label: string }[] = [
   { value: 'remaining', label: 'Remaining total' },
-  { value: 'percentage', label: 'Percentage of each line' },
-  { value: 'lines', label: 'Custom amount for each line' },
+  { value: 'percentage', label: 'Same percentage on every line' },
+  { value: 'lines', label: 'Enter an amount per line' },
 ];
 
 /** "Create invoice" from an estimate: invoice the rest, a percentage of every line, or typed amounts per line. */
