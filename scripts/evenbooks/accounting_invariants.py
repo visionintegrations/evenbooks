@@ -2,6 +2,7 @@
 
 Usage: python scripts/evenbooks/accounting_invariants.py [api_base] [out_dir]
   Set EVENBOOKS_SHOW_CREDENTIALS=1 to print the throwaway login for manual UI checks.
+  Set EVENBOOKS_BUILD_TIMEOUT_MIN to change how long each org build is waited for (default 30 minutes).
   api_base defaults to http://localhost:8088 (the docker-compose proxy); CI passes http://localhost:3000.
 Exits non-zero if any invariant fails. Report JSON is written to out_dir (default ./test-results/invariants).
 Add a check here for every accounting rule Evenbooks adds.
@@ -24,6 +25,22 @@ os.makedirs(OUT, exist_ok=True)
 results = []
 # The demo company's timezone. The server dates "today" (recurring schedules) in it, not in the host's timezone.
 ORG_TZ = "America/New_York"
+# Org builds queue behind other runs on shared stacks and slot builds take 1.5-5+ min, so wait generously.
+BUILD_POLL_SECONDS = 2
+
+
+def build_wait_iterations(poll_seconds=BUILD_POLL_SECONDS):
+    """Poll count for an org-build wait loop: EVENBOOKS_BUILD_TIMEOUT_MIN minutes (default 30) / poll interval."""
+    try:
+        minutes = int(os.environ.get("EVENBOOKS_BUILD_TIMEOUT_MIN", "30"))
+    except ValueError:
+        minutes = 30
+    if minutes <= 0:
+        minutes = 30
+    return max(1, minutes * 60 // poll_seconds)
+
+
+BUILD_WAIT_ITERATIONS = build_wait_iterations()
 
 
 def call(method, path, body=None, auth=None):
@@ -57,7 +74,7 @@ job = call("POST", "/organization/build", {"name": "Demo Event Services", "locat
                                            "timezone": ORG_TZ, "fiscal_year": "january", "language": "en"},
            auth)["data"]
 job_id = job.get("job_id") or job.get("jobId")
-for _ in range(450):  # org builds queue behind other runs on shared stacks
+for _ in range(BUILD_WAIT_ITERATIONS):  # org builds queue behind other runs on shared stacks
     st = call("GET", f"/organization/build/{job_id}", auth=auth)
     if st.get("is_completed"):
         break
@@ -1460,7 +1477,7 @@ def b1_parallel_first_deposit(n=4):
                                               "timezone": ORG_TZ, "fiscal_year": "january",
                                               "language": "en"}, au)["data"]
     bj_id = bj.get("job_id") or bj.get("jobId")
-    for _ in range(450):  # 900 s, like the main org build: slot org builds take 1.5-5+ min
+    for _ in range(BUILD_WAIT_ITERATIONS):  # EVENBOOKS_BUILD_TIMEOUT_MIN, like the main org build
         bst = call("GET", f"/organization/build/{bj_id}", auth=au)
         if bst.get("is_completed"):
             break
@@ -1963,7 +1980,7 @@ def m1_new_company():
                                               "timezone": ORG_TZ, "fiscal_year": "january",
                                               "language": "en"}, a)["data"]
     jid = jb.get("job_id") or jb.get("jobId")
-    for _ in range(450):  # 900 s, like the main org build: slot org builds take 1.5-5+ min
+    for _ in range(BUILD_WAIT_ITERATIONS):  # EVENBOOKS_BUILD_TIMEOUT_MIN, like the main org build
         st = call("GET", f"/organization/build/{jid}", auth=a)
         if st.get("is_completed"):
             return a
@@ -5291,7 +5308,7 @@ def m8_checks():
                                               "timezone": ORG_TZ, "fiscal_year": "january", "language": "en"},
               {"token": tok, "org": org})["data"]
     jid = jb.get("job_id") or jb.get("jobId")
-    for _ in range(450):
+    for _ in range(BUILD_WAIT_ITERATIONS):
         st_ = call("GET", f"/organization/build/{jid}", auth={"token": tok, "org": org})
         if st_.get("is_completed"):
             break
