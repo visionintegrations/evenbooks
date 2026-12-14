@@ -7,6 +7,8 @@ import { newCompany } from './session';
  */
 const YEAR = String(new Date().getFullYear());
 
+// Grid cells are labelled "<account number> <name>, <period>" (the number only when the account has one).
+const cellName = (account: string, period: string) => new RegExp(`^(?:\\S+ )?${account}, ${period}`);
 const row = (page: Page, name: string | RegExp) => page.getByRole('row').filter({ hasText: name }).first();
 
 test('new budget → enter cells → save → Budget vs. Actuals shows them', async ({ page, request }) => {
@@ -42,11 +44,11 @@ test('new budget → enter cells → save → Budget vs. Actuals shows them', as
   await expect(page.getByRole('heading', { name: 'Garden studio plan' })).toBeVisible();
 
   // Keyboard entry: January, Tab to February.
-  const jan = page.getByRole('textbox', { name: new RegExp(`^${office.name}, Jan`) }).first();
+  const jan = page.getByRole('textbox', { name: cellName(office.name, 'Jan') }).first();
   await jan.click();
   await jan.fill('120');
   await page.keyboard.press('Tab');
-  const feb = page.getByRole('textbox', { name: new RegExp(`^${office.name}, Feb`) }).first();
+  const feb = page.getByRole('textbox', { name: cellName(office.name, 'Feb') }).first();
   await expect(feb).toBeFocused();
   await feb.fill('30');
   await page.keyboard.press('Enter');
@@ -59,7 +61,7 @@ test('new budget → enter cells → save → Budget vs. Actuals shows them', as
 
   // The saved grid comes back from the engine with the same amounts.
   await page.reload();
-  await expect(page.getByRole('textbox', { name: new RegExp(`^${office.name}, Jan`) }).first()).toHaveValue(
+  await expect(page.getByRole('textbox', { name: cellName(office.name, 'Jan') }).first()).toHaveValue(
     '120.00',
   );
 
