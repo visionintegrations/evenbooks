@@ -25,6 +25,7 @@ import { PERIOD_PRESETS } from './periods';
 import { useFiscalStartMonth } from './use-report-periods';
 import {
   filterRows,
+  headerGroups,
   toCsv,
   type CellValue,
   type ReportColumn,
@@ -32,6 +33,7 @@ import {
   type ReportTable,
 } from './report-model';
 import {
+  BUDGET_PERIOD,
   defaultPeriod,
   drillHeader,
   REFERENCE_LABELS,
@@ -99,12 +101,24 @@ function Viewer({ def, search }: { def: ReportDef; search: ReportSearch }) {
   const today = todayIso();
   // Fiscal-year presets need the company's start month: hold the report until it has loaded.
   const fiscal = useFiscalStartMonth();
+  // Budget reports (M7.4c) run one budget: the one in the URL, else the first budget.
+  const isBudget = def.options.includes('budget');
+  const budgets = useQuery({ ...q.budgets(), enabled: isBudget });
+  const budget = isBudget
+    ? (budgets.data?.find((b) => b.id === search.budgetId) ?? budgets.data?.[0])
+    : undefined;
   const params = useMemo(
-    () => toReportParams(def, search, today, fiscal.startMonth),
-    [def, search, today, fiscal.startMonth],
+    () => ({
+      ...toReportParams(def, search, today, fiscal.startMonth),
+      ...(budget ? { budgetId: budget.id } : {}),
+    }),
+    [def, search, today, fiscal.startMonth, budget],
   );
   const title = search.drill ? 'Transaction Report' : def.name;
-  const report = useQuery({ ...q.report(def.key, title, params), enabled: !fiscal.loading });
+  const report = useQuery({
+    ...q.report(def.key, title, params),
+    enabled: !fiscal.loading && (!isBudget || !budgets.isPending),
+  });
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [customizing, setCustomizing] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -122,7 +136,14 @@ function Viewer({ def, search }: { def: ReportDef; search: ReportSearch }) {
   const has = (o: ReportDef['options'][number]) =>
     drill && (o === 'period' || o === 'asOf' || o === 'basis') ? false : def.options.includes(o);
   const { from, to } = resolveDates(def, search, today, fiscal.startMonth);
-  const period = drill ? drill.period : periodLabel(def, from, to);
+  const period = drill
+    ? drill.period
+    : budget && !from && !to
+      ? `${budget.name}: ${formatDate(budget.fromDate)} - ${formatDate(budget.toDate)}`
+      : periodLabel(def, from, to);
+  const presets = isBudget
+    ? [{ value: BUDGET_PERIOD, label: 'Budget fiscal year' }, ...PERIOD_PRESETS]
+    : PERIOD_PRESETS;
   const preset = search.period ?? (search.from || search.to ? 'custom' : defaultPeriod(def));
   const table = report.data;
   const rows = table ? filterRows(table.rows, table.columns, params.rows ?? 'active') : [];
@@ -161,6 +182,25 @@ function Viewer({ def, search }: { def: ReportDef; search: ReportSearch }) {
       <div className="print:hidden">
         <BackLink />
         <div className="mt-3 flex flex-wrap items-end gap-3 rounded-lg border border-border bg-surface p-4">
+          {isBudget ? (
+            <div>
+              <Label htmlFor="rp-budget">Budget</Label>
+              <Select
+                id="rp-budget"
+                value={budget?.id ?? ''}
+                onChange={(e) => setSearch({ budgetId: e.target.value || undefined })}
+                className="w-56"
+                disabled={!budgets.data?.length}
+              >
+                {budgets.data?.length ? null : <option value="">No budgets yet</option>}
+                {(budgets.data ?? []).map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name} (FY{b.fiscalYear})
+                  </option>
+                ))}
+              </Select>
+            </div>
+          ) : null}
           {has('period') || has('asOf') ? (
             <div>
               <Label htmlFor="rp-period">{has('asOf') ? 'As of' : 'Report period'}</Label>
@@ -170,7 +210,7 @@ function Viewer({ def, search }: { def: ReportDef; search: ReportSearch }) {
                 onChange={(e) => setSearch({ period: e.target.value, from: undefined, to: undefined })}
                 className="w-52"
               >
-                {PERIOD_PRESETS.map((p) => (
+                {presets.map((p) => (
                   <option key={p.value} value={p.value}>
                     {p.label}
                   </option>
@@ -433,15 +473,34 @@ function ReportGrid({
       </Fragment>
     );
   };
+  const groups = headerGroups(table.columns);
   return (
     <div className="mt-6 overflow-x-auto">
       <table className="w-full border-collapse">
         <thead>
+          {groups ? (
+            <tr>
+              {groups.map((g, i) => (
+                <th
+                  key={`${g.label}-${i}`}
+                  scope={g.label ? 'colgroup' : undefined}
+                  colSpan={g.span}
+                  className={cn(
+                    'px-2 pt-1.5 text-center text-xs font-semibold text-muted',
+                    g.label && 'border-b border-border',
+                  )}
+                >
+                  {g.label}
+                </th>
+              ))}
+            </tr>
+          ) : null}
           <tr className="border-b-2 border-fg/40">
             {table.columns.map((c) => (
               <th
                 key={c.key}
                 scope="col"
+                aria-label={c.group ? `${c.group} ${c.label}` : undefined}
                 className={cn(
                   'px-2 py-1.5 text-xs font-semibold uppercase text-muted',
                   c.type === 'money' || c.type === 'number' ? 'text-right' : 'text-left',

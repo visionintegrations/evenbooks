@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { reportDef } from './catalog';
 import {
+  BUDGET_PERIOD,
+  defaultPeriod,
   drillHeader,
   parseReportSearch,
   resolveDates,
@@ -134,5 +136,26 @@ describe('drillHeader', () => {
       to: '2026-06-30',
     });
     expect(drillHeader({ accountIds: ['1'] })).toEqual({ period: 'All dates', basis: '', to: '' });
+  });
+});
+
+describe('budget reports', () => {
+  const bva = reportDef('budget-vs-actuals')!;
+
+  it('opens on the budget fiscal year and passes the budget', () => {
+    expect(defaultPeriod(bva)).toBe(BUDGET_PERIOD);
+    expect(resolveDates(bva, {}, TODAY, 1)).toEqual({ from: '', to: '' });
+    const search = parseReportSearch({ budgetId: '7', columns: 'subdivision', basis: 'cash' });
+    expect(search).toEqual({ budgetId: '7', columns: 'subdivision', basis: 'cash' });
+    expect(toReportParams(bva, search, TODAY, 1)).toMatchObject({
+      from: '',
+      to: '',
+      basis: 'cash',
+      columns: 'subdivision',
+      budgetId: '7',
+    });
+    expect(parseReportSearch({ budgetId: 'x;drop' })).toEqual({});
+    // Other reports ignore a budget id.
+    expect(toReportParams(pnl, search, TODAY, 1).budgetId).toBeUndefined();
   });
 });

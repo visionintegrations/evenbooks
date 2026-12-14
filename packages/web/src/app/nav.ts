@@ -130,7 +130,7 @@ export const HUBS: NavHub[] = [
     label: 'Budgets',
     icon: PiggyBank,
     pinned: false,
-    links: [{ label: 'Budgets', to: '/budgets', planned: true }],
+    links: [{ label: 'Budgets', to: '/budgets' }],
   },
 ];
 

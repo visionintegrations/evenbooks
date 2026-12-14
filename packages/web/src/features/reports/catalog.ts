@@ -6,6 +6,7 @@
 
 export const REPORT_CATEGORIES = [
   'Financial statements',
+  'Business overview',
   'Receivables',
   'Sales',
   'Payables',
@@ -18,7 +19,15 @@ export type ReportCategory = (typeof REPORT_CATEGORIES)[number];
 
 /** Customise options a report supports (the Customize panel shows only these). */
 export type ReportOption =
-  'period' | 'asOf' | 'basis' | 'rows' | 'class' | 'location' | 'customer' | 'vendor';
+  | 'period'
+  | 'asOf'
+  | 'basis'
+  | 'rows'
+  | 'class'
+  | 'location'
+  | 'customer'
+  | 'vendor'
+  | 'budget';
 
 /** "Display columns by" choices (the engine's date periods, or the by-customer / by-dimension reports). */
 export const COLUMNS_BY = [
@@ -29,6 +38,7 @@ export const COLUMNS_BY = [
   'customers',
   'classes',
   'locations',
+  'subdivision',
 ] as const;
 export type ColumnsBy = (typeof COLUMNS_BY)[number];
 
@@ -40,6 +50,7 @@ export const COLUMNS_BY_LABELS: Record<ColumnsBy, string> = {
   customers: 'Customers',
   classes: 'Classes',
   locations: 'Locations',
+  subdivision: 'Subdivision',
 };
 
 export interface ReportDef {
@@ -459,6 +470,30 @@ REPORTS.push(
     options: [],
     available: true,
     saveable: false,
+  },
+);
+
+// M7.4c budget reports (budget picker; not engine saved-report types).
+REPORTS.push(
+  {
+    key: 'budget-overview',
+    name: 'Budget Overview',
+    category: 'Business overview',
+    aliases: ['budget', 'budgets', 'plan'],
+    options: ['period', 'rows', 'budget'],
+    available: true,
+    saveable: false,
+    columnsBy: ['total', 'months', 'quarters', 'subdivision'],
+  },
+  {
+    key: 'budget-vs-actuals',
+    name: 'Budget vs. Actuals',
+    category: 'Business overview',
+    aliases: ['budget', 'budgets', 'variance', 'over budget'],
+    options: ['period', 'basis', 'rows', 'budget'],
+    available: true,
+    saveable: false,
+    columnsBy: ['total', 'months', 'quarters', 'subdivision'],
   },
 );
 

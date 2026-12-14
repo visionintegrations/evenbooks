@@ -37,6 +37,8 @@ export interface ReportParams {
   contactIds?: string[];
   /** Transaction detail opened from a drill-down: the engine's own query, used as-is. */
   drill?: DrillQuery;
+  /** Budget reports (M7.4c): the budget to run. */
+  budgetId?: string;
 }
 
 type Query = Record<string, string | number | boolean | undefined>;
@@ -52,7 +54,8 @@ export type ReportPlan =
   | { kind: 'ob'; path: EnginePath; query: Query }
   | { kind: 'dimension'; query: Query }
   | { kind: 'accounts' }
-  | { kind: 'salesTax'; query: Query };
+  | { kind: 'salesTax'; query: Query }
+  | { kind: 'empty'; notice: string };
 
 const list = (ids?: string[]) => (ids?.length ? ids.join(',') : undefined);
 const date = (d?: string) => (d ? d : undefined);
@@ -261,6 +264,19 @@ export function reportPlan(key: string, p: ReportParams): ReportPlan | null {
       };
     case 'account-list':
       return { kind: 'accounts' };
+    case 'budget-overview':
+    case 'budget-vs-actuals': {
+      if (!p.budgetId) return { kind: 'empty', notice: 'Choose a budget to run this report.' };
+      // M7.4c contract: snake_case query keys; columns total | months | quarters | subdivision.
+      const budgetColumns = (['months', 'quarters', 'subdivision'] as const).find((c) => c === p.columns);
+      return ob(key, {
+        budget_id: p.budgetId,
+        columns: budgetColumns ?? 'total',
+        from_date: base.fromDate,
+        to_date: base.toDate,
+        ...(key === 'budget-vs-actuals' ? { basis: base.basis } : {}),
+      });
+    }
     default:
       return null;
   }
@@ -536,6 +552,8 @@ export async function runReport(key: string, title: string, p: ReportParams): Pr
         throw e;
       }
     }
+    case 'empty':
+      return { title, columns: [{ key: 'name', label: '', type: 'text' }], rows: [], notice: plan.notice };
     case 'accounts': {
       const accounts = await listAccounts();
       return {

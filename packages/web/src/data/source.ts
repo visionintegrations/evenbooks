@@ -99,6 +99,11 @@ import type {
   Timesheet,
   TimesheetInput,
   WorkerType,
+  Budget,
+  BudgetCellChange,
+  BudgetGrid,
+  BudgetInput,
+  BudgetUpdate,
 } from './types';
 
 export interface DataSource {
@@ -284,6 +289,18 @@ export interface DataSource {
   saveBillableSettings(s: BillableSettings): Promise<BillableSettings>;
   billableCharges(opts: { customerId: string; status?: 'unbilled' | 'billed' }): Promise<BillableCharge[]>;
   billableCharge(id: string): Promise<BillableCharge>;
+
+  // M7.4c budgets (design-drafts/m7-item4.md). The two budget reports run through `report()`.
+  budgets(): Promise<Budget[]>;
+  budget(id: string): Promise<Budget>;
+  createBudget(input: BudgetInput): Promise<Budget>;
+  updateBudget(id: string, patch: BudgetUpdate): Promise<Budget>;
+  deleteBudget(id: string): Promise<void>;
+  copyBudget(id: string, input: { name: string; fiscalYear?: number }): Promise<Budget>;
+  /** The grid for one subdivision (the first one when omitted on a subdivided budget). */
+  budgetGrid(id: string, subdivisionId?: string | null): Promise<BudgetGrid>;
+  /** Saves changed cells only; answers the updated grid. */
+  saveBudgetGrid(id: string, subdivisionId: string | null, cells: BudgetCellChange[]): Promise<BudgetGrid>;
 }
 
 /** True when the screens read sample data (demo session or signed out). */

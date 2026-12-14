@@ -85,6 +85,16 @@ import {
 } from './projects';
 import { deleteSavedReport, listSavedReports, runReport, saveReport } from './reports';
 
+import {
+  copyBudget,
+  createBudget,
+  deleteBudget,
+  getBudget,
+  getBudgetGrid,
+  listBudgets,
+  saveBudgetGrid,
+  updateBudget,
+} from './budgets';
 import { listItems, saveItem, setItemActive } from './items';
 import { getVendor, listAllVendors, listBillPayments, saveVendor, setVendorActive } from './vendors';
 import { getJournal, listJournals, nextJournalNumber, saveJournal } from './journals';
@@ -236,4 +246,12 @@ export const engineSource: DataSource = {
   saveBillableSettings,
   billableCharges: listBillableCharges,
   billableCharge: getBillableCharge,
+  budgets: listBudgets,
+  budget: getBudget,
+  createBudget,
+  updateBudget,
+  deleteBudget,
+  copyBudget,
+  budgetGrid: getBudgetGrid,
+  saveBudgetGrid,
 };
