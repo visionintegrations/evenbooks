@@ -268,5 +268,8 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
 - Link revocation runs in the system database, outside the tenant transaction: if a void rolls back after the
   subscriber ran, the share link stays revoked (the safe side; share again).
 - The portal shows at most 500 sent invoices and 100 sent estimates per customer.
+- Emailing a draft invoice (old UI or API) renders the email while the invoice is still a draft, so it goes out
+  without the "View invoice" button; it is marked delivered only after sending. The new web app always saves invoices
+  as sent, so it is not affected.
 - `test/ob-portal.e2e-spec.ts` and the web Playwright specs `portal.spec.ts` / `portal-isolation.spec.ts` need a live
   stack built from this branch; they were not run when M7b was written.

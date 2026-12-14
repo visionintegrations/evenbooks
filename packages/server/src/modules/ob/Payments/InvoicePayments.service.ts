@@ -189,18 +189,19 @@ export class InvoicePaymentsService {
   /**
    * M7b: the public page link for the invoice email button. Reuses the invoice's share link while it
    * is valid for at least another day (so every send carries the same link), otherwise creates one.
-   * `payable` says whether the invoice can be paid online now. Null without a public base URL; `url`
-   * null for a draft or voided invoice (no public link: the email goes out without the button).
+   * `payable` says whether the invoice can be paid online now. `url` null for a draft or voided
+   * invoice (no public link: the email goes out without the button), checked first so it holds even
+   * without a base URL. Null (use the upstream link) only for a sent invoice without a public base URL.
    */
   async mailLink(
     invoiceId: number,
   ): Promise<{ url: string | null; payable: boolean } | null> {
-    const base = portalBaseUrl(this.configService);
-    if (!base) return null;
     const invoice = await this.getInvoice(invoiceId);
     if (await this.unshareableReason(invoice)) {
       return { url: null, payable: false };
     }
+    const base = portalBaseUrl(this.configService);
+    if (!base) return null;
     const tenant = await this.tenancyContext.getTenant();
     const existing = await this.paymentLinkModel
       .query()

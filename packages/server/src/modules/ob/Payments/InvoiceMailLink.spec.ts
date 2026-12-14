@@ -139,6 +139,18 @@ describe('InvoicePaymentsService.mailLink', () => {
     },
   );
 
+  it.each([
+    ['a draft', { delivered: false }],
+    ['a voided', { voided: true }],
+  ])(
+    'gives "no button" (not null, so no upstream link) for %s invoice even without a public base URL',
+    async (_label, over) => {
+      const { s, inserted } = build({ baseUrl: '', ...(over as any) });
+      expect(await s.mailLink(3)).toEqual({ url: null, payable: false });
+      expect(inserted).toHaveLength(0);
+    },
+  );
+
   it('does not reuse an existing link of a voided invoice', async () => {
     const { s } = build({ existing: { linkId: 'old' }, voided: true });
     expect((await s.mailLink(3))?.url).toBeNull();
