@@ -62,9 +62,9 @@ test('fiscal year start month, close the books and fiscal report periods', async
 
   // The P&L period list offers fiscal-year presets computed from April.
   await page.goto('/reports/profit-and-loss');
-  const period = page.locator('#period');
+  const period = page.locator('#rp-period');
   await expect(period.locator('option', { hasText: 'This fiscal year-to-date' })).toHaveCount(1);
   await period.selectOption('last_fiscal_year');
-  await expect(page.locator('#from')).toHaveValue(/^\d{4}-04-01$/);
-  await expect(page.locator('#to')).toHaveValue(/^\d{4}-03-31$/);
+  await expect(page.locator('#rp-from')).toHaveValue(/^\d{4}-04-01$/);
+  await expect(page.locator('#rp-to')).toHaveValue(/^\d{4}-03-31$/);
 });
