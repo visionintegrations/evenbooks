@@ -1,6 +1,6 @@
 # M7d: Stripe follow-ups (processing fees, partial refunds, web Refund action)
 
-Status: engine built 2026-12-14 (branch `ws/m7d-refunds-fees`); web Refund action pending. One PR, after M7c (#47). Builds on `m7-portal-payments.md` (M7a-c), A1 void, A5 deposits.
+Status: engine and web Refund action built 2026-12-14 (branch `ws/m7d-refunds-fees`, PR #63). One PR, after M7c (#47). Builds on `m7-portal-payments.md` (M7a-c), A1 void, A5 deposits.
 Read with `KNOWN_ISSUES.md` § "M7c Stripe adapter and refunds"; the items this slice closes are listed at the end.
 
 Constraint: no Stripe sandbox keys. Everything is exercised through the test provider (`testOutcome`, a new `fee`
@@ -103,6 +103,8 @@ parts)`; `applied_part = amount - credit_part`. The invoice's `payment_amount` d
 - When a closed period or reconciliation refuses a full refund's A1 void, the M7c behaviour stays: the intent is
   flagged `refund_void_failed` (no fallback document; orchestrator decision). `DOCUMENT_HAS_DEPENDANTS` stays
   `refund_deposited`.
+- **Not built yet (follow-up):** posting a refund document when the A1 void of a full refund is refused. Today such a
+  refund stays flagged `refund_void_failed` and the user corrects it by hand.
 - If the credit was applied elsewhere by A5 and the rest exceeds this invoice's payment line, the refund posts
   nothing (`kind = 'none'`), flagged `refund_credit_used`.
   _Why:_ the M7c void path stays for the common full refund (its invariant stays green). A void cannot express a part,

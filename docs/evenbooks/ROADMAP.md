@@ -81,7 +81,8 @@ Each screen ships with Playwright e2e tests.
 - ◐ Customer portal and online payments [S11, P0: required before cut-over even though it is scheduled late]. Merged:
   online payments engine (PR #37), Stripe adapter and full refunds (PR #47), customer portal with tabs, statement and
   estimate accept, shared invoice link with PDF and pay via the payment provider, org isolation covered in web e2e
-  (PR #43). In progress: portal "Viewed" tracking, processing fees, partial refunds and a web Refund button.
+  (PR #43), processing fees, partial refunds and a web Refund button (PR #63). In progress: portal "Viewed" tracking,
+  a web control for voiding a processing fee.
 - ☑ Projects, time tracking, labor cost (engine PR #45, web PR #49)
 - ◐ Purchase orders, 1099s, mileage, billable expenses with markup. Merged: 1099s (PR #44), billable expenses with
   markup (PR #48), mileage engine (PR #53), mileage screens (PR #56). In progress: purchase orders, billable mileage trips.

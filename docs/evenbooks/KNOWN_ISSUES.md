@@ -322,6 +322,11 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
 - **Web Refund action** (Sales transactions and the customer's transaction list): there is no Payment Received detail
   screen, so the action sits on the payment row. Voiding a processing fee (`POST /ob/payments/fees/:id/void`) has no
   web control; it is an API-only correction for now. The dialog shows the fee and its status, read-only.
+- **Test checkout `/:ref/provider-refund` needs no login:** the public test-checkout endpoint
+  `POST /api/ob/payments/test-checkout/:ref/provider-refund` simulates a refund made at the provider and posts it with
+  no sign-in. It exists only while the test payment provider is on; with `OB_PAYMENTS_TEST_PROVIDER_ALLOW_PROD=true`
+  it is reachable on a production build too. Use the test provider for demos and tests only; never enable it in
+  production.
 - **Quarantined in CI (2026-12-14), owner Team Sales:** `packages/web/e2e/online-refund.spec.ts` › "refund an online
   payment in part, then the rest" skips in the Web Playwright tests job, because `.github/workflows/web-e2e.yml` sets
   no test payment provider (`OB_PAYMENTS_TEST_PROVIDER`). It passed locally on a slot with the test provider on.
