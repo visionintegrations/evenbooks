@@ -25,6 +25,16 @@ import {
 const HEADER_SCAN_ROWS = 30;
 export const MAX_INDENT_LEVELS = 20;
 /**
+ * Longest label or section heading cell accepted. Real account names are far shorter; longer cells
+ * are rejected rather than truncated, since truncating could make two different names match.
+ */
+export const MAX_CELL_CHARS = 500;
+/**
+ * Budget for the characters of all candidate names and section paths built from one report. Each row
+ * joins up to MAX_INDENT_LEVELS headings, so without it the output can be many times the upload size.
+ */
+export const MAX_PARSED_CHARS = 20_000_000;
+/**
  * Title and date rows are untrusted upload text: only their first characters are matched, so a huge
  * cell cannot make the regexes below expensive.
  */
@@ -328,7 +338,10 @@ const normName = (s: string) => s.trim().replace(/\s+/g, ' ');
 export function parseReport(
   expected: TieOutReport,
   buffer: Buffer,
+  limits: { maxParsedChars?: number } = {},
 ): ParsedReport {
+  const maxParsedChars = limits.maxParsedChars ?? MAX_PARSED_CHARS;
+  let parsedChars = 0;
   const matrix = readMatrix(buffer);
   const header = findHeader(expected, matrix);
   const titleRows = matrix
@@ -398,6 +411,12 @@ export function parseReport(
     const hasAmount = amountCells.some((v) => cellText(v) !== '');
     if (labelCol < 0 && !hasAmount) continue;
     const label = labelCol >= 0 ? normName(cellText(raw[labelCol])) : '';
+    if (label.length > MAX_CELL_CHARS) {
+      throw fail(
+        'TIEOUT_FILE_INVALID',
+        `Row ${i + 1} has a label longer than ${MAX_CELL_CHARS} characters.`,
+      );
+    }
 
     if (!hasAmount && isReportFooter(label)) {
       const b = /^(cash|accrual)\s+basis/i.exec(label);
@@ -483,6 +502,14 @@ export function parseReport(
     };
     add(label);
     if (number) add(name);
+    for (const c of candidates) parsedChars += c.length;
+    for (const p of sections) parsedChars += p.length;
+    if (parsedChars > maxParsedChars) {
+      throw fail(
+        'TIEOUT_FILE_INVALID',
+        'The report is too large to compare: its nested section names expand past the size limit.',
+      );
+    }
 
     lines.push({
       key: `r${i + 1}`,

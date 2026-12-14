@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as XLSX from 'xlsx';
 import {
+  MAX_CELL_CHARS,
+  MAX_PARSED_CHARS,
   detectReportType,
   parseDateLine,
   parseReport,
@@ -324,6 +326,69 @@ describe('M3 report parser: rejections', () => {
     expect(errorCode(() => parseReport('balance-sheet', csv(rows)))).toBe(
       'TIEOUT_FILE_INVALID',
     );
+  });
+});
+
+describe('M3 report parser: output size bounds', () => {
+  const nested = (label: string, heading = 'Assets') =>
+    csv([
+      'Sample Bakery Co.',
+      'Balance Sheet',
+      'As of March 31, 2026',
+      '',
+      ',Total',
+      heading + ',',
+      ` ${label},1.00`,
+      `Total ${heading},1.00`,
+    ]);
+
+  it('rejects a label cell over the limit', () => {
+    expect(MAX_CELL_CHARS).toBe(500);
+    expect(
+      errorCode(() =>
+        parseReport('balance-sheet', nested('x'.repeat(MAX_CELL_CHARS + 1))),
+      ),
+    ).toBe('TIEOUT_FILE_INVALID');
+  });
+
+  it('rejects a section heading over the limit', () => {
+    expect(
+      errorCode(() =>
+        parseReport(
+          'balance-sheet',
+          nested('Checking', 'H'.repeat(MAX_CELL_CHARS + 1)),
+        ),
+      ),
+    ).toBe('TIEOUT_FILE_INVALID');
+  });
+
+  it('accepts cells exactly at the limit', () => {
+    const label = 'y'.repeat(MAX_CELL_CHARS);
+    const parsed = parseReport('balance-sheet', nested(label));
+    expect(lineOf(parsed, label)?.candidates).toContain(`Assets:${label}`);
+  });
+
+  it('rejects output that passes the cumulative budget, inside the row loop', () => {
+    expect(MAX_PARSED_CHARS).toBe(20_000_000);
+    const rows = [
+      'Sample Bakery Co.',
+      'Balance Sheet',
+      'As of March 31, 2026',
+      '',
+      ',Total',
+    ];
+    for (let i = 0; i < 5; i++)
+      rows.push(`${' '.repeat(i)}${'S'.repeat(400)}${i},`);
+    for (let i = 0; i < 50; i++) rows.push(`${' '.repeat(5)}Leaf ${i},1.00`);
+    const input = csv(rows);
+    // Normal budget: parses fine.
+    expect(parseReport('balance-sheet', input).lines.length).toBe(50);
+    // A lowered budget trips part-way through the rows.
+    expect(
+      errorCode(() =>
+        parseReport('balance-sheet', input, { maxParsedChars: 10_000 }),
+      ),
+    ).toBe('TIEOUT_FILE_INVALID');
   });
 });
 
