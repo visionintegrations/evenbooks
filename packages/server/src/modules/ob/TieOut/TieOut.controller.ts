@@ -62,14 +62,15 @@ function assertView(req: AbilityRequest, report: TieOutReport) {
 }
 
 /**
- * Deleting a saved run changes stored data, so report read alone is not enough. Use the same
- * Create + Edit level as the M2 opening-balance flow it belongs to (manual journals).
+ * Creating, re-mapping or deleting a saved run changes stored data, so report read alone is not
+ * enough. Use the same Create + Edit level as the M2 opening-balance flow it belongs to (manual
+ * journals).
  */
-function assertCanDelete(req: AbilityRequest) {
+function assertCanChangeRun(req: AbilityRequest) {
   for (const action of ['Create', 'Edit']) {
     if (!req.ability?.can(action, AbilitySubject.ManualJournal)) {
       throw new ForbiddenException(
-        `You do not have permission to delete tie-out runs (${action} ${AbilitySubject.ManualJournal})`,
+        `You do not have permission to change tie-out runs (${action} ${AbilitySubject.ManualJournal})`,
       );
     }
   }
@@ -148,6 +149,7 @@ export class ObTieOutController {
       );
     }
     assertView(req, report);
+    assertCanChangeRun(req);
     let buffer = file?.buffer;
     let fileName: string | undefined = file?.originalname;
     if (!buffer && typeof raw.content === 'string') {
@@ -238,6 +240,7 @@ export class ObTieOutController {
   ) {
     const report = await this.tieOut.reportOf(id);
     assertView(req, report);
+    assertCanChangeRun(req);
     const save = truthy(body?.save_as_external_id ?? body?.saveAsExternalId);
     if (save) {
       const subject =
@@ -295,7 +298,7 @@ export class ObTieOutController {
     @Req() req: AbilityRequest,
   ) {
     assertView(req, await this.tieOut.reportOf(id));
-    assertCanDelete(req);
+    assertCanChangeRun(req);
     return this.tieOut.deleteRun(id);
   }
 }

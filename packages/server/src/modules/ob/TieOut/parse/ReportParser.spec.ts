@@ -326,3 +326,35 @@ describe('M3 report parser: rejections', () => {
     );
   });
 });
+
+describe('M3 report parser: hostile title rows', () => {
+  const huge = 'ar '.repeat(333_334).slice(0, 1_000_000);
+
+  it('detects or rejects a 1,000,000-character title row quickly', () => {
+    expect(huge.length).toBe(1_000_000);
+    const started = Date.now();
+    expect(detectReportType(huge)).toBeNull();
+    expect(detectReportType(huge + ' aging')).toBeNull();
+    expect(parseDateLine(huge)).toBeNull();
+    expect(
+      parseDateLine(' '.repeat(500_000) + 'to' + ' '.repeat(500_000)),
+    ).toBeNull();
+    expect(Date.now() - started).toBeLessThan(200);
+  });
+
+  it('still detects a normal aging title within the bounded window', () => {
+    expect(detectReportType('A/R Aging Summary')).toBe('ar-aging');
+    expect(detectReportType('Accounts Payable Aging Summary')).toBe('ap-aging');
+  });
+
+  it('parses an upload whose title cell is huge without hanging', () => {
+    const csv = Buffer.from(
+      `"${huge}"\nTrial Balance\nAs of December 31, 2025\n\n,Debit,Credit\nChecking,100.00,\nEquity,,100.00\nTOTAL,100.00,100.00\n`,
+    );
+    const started = Date.now();
+    const parsed = parseReport('trial-balance', csv);
+    expect(parsed.title).toBe('Trial Balance');
+    expect(parsed.toDate).toBe('2025-12-31');
+    expect(Date.now() - started).toBeLessThan(2000);
+  });
+});

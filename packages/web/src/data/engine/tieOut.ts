@@ -17,14 +17,7 @@ import type { EnginePath } from './http';
 export type TieOutReport = 'trial-balance' | 'profit-loss' | 'balance-sheet' | 'ar-aging' | 'ap-aging';
 export type TieOutBasis = 'accrual' | 'cash';
 export type MatchRule =
-  | 'manual'
-  | 'external-id'
-  | 'fixed'
-  | 'name'
-  | 'leaf-name'
-  | 'number'
-  | 'total'
-  | 'combined';
+  'manual' | 'external-id' | 'fixed' | 'name' | 'leaf-name' | 'number' | 'total' | 'combined';
 
 export interface TieOutLine {
   qboKey: string;

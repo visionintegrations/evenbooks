@@ -24,14 +24,20 @@ import {
 
 const HEADER_SCAN_ROWS = 30;
 export const MAX_INDENT_LEVELS = 20;
+/**
+ * Title and date rows are untrusted upload text: only their first characters are matched, so a huge
+ * cell cannot make the regexes below expensive.
+ */
+export const TITLE_MATCH_CHARS = 200;
+const titleProbe = (text: string) => text.slice(0, TITLE_MATCH_CHARS);
 
 /** Our own keyword list per report type, matched against the title block. */
 const REPORT_KEYWORDS: Array<[TieOutReport, RegExp]> = [
   ['trial-balance', /\btrial\s+balance\b/i],
   ['profit-loss', /\bprofit\s*(and|&)\s*loss\b|\bincome\s+statement\b/i],
   ['balance-sheet', /\bbalance\s+sheet\b|\bfinancial\s+position\b/i],
-  ['ar-aging', /\b(a\/?r|receivables?)\b.*\bag(e)?ing\b/i],
-  ['ap-aging', /\b(a\/?p|payables?)\b.*\bag(e)?ing\b/i],
+  ['ar-aging', /\b(a\/?r|receivables?)\b.{0,80}\bag(e)?ing\b/i],
+  ['ap-aging', /\b(a\/?p|payables?)\b.{0,80}\bag(e)?ing\b/i],
 ];
 
 const AGING_COLUMNS = ['current', '130', '3160', '6190', '91andover', 'total'];
@@ -159,7 +165,7 @@ const ymd = (p: DatePart, end: boolean): string | null => {
 export function parseDateLine(
   text: string,
 ): { from: string | null; to: string } | null {
-  let t = cellText(text);
+  let t = titleProbe(cellText(text));
   const asOf = /^as\s+of\s+(.+)$/i.exec(t);
   if (asOf) {
     const p = parseDatePart(asOf[1]);
@@ -191,14 +197,15 @@ export function parseDateLine(
 }
 
 export function detectReportType(text: string): TieOutReport | null {
+  const probe = titleProbe(text);
   for (const [report, re] of REPORT_KEYWORDS) {
-    if (re.test(text)) return report;
+    if (re.test(probe)) return report;
   }
   return null;
 }
 
 const NUMBER_FIRST = /^(\d[\d.-]{0,19})\s+(.+)$/;
-const NUMBER_LAST = /^(.+?)\s+\((\d[\d.-]*)\)$/;
+const NUMBER_LAST = /^(.+?)\s+\((\d[\d.-]{0,19})\)$/;
 
 /** Splits a leading "1000 Name" or trailing "Name (1000)" account number off a label. */
 export function splitAccountNumber(label: string): {
