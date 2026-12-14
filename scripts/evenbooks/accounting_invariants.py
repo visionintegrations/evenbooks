@@ -3399,6 +3399,152 @@ def c3_run():
 c3_run()
 # ---- end C3 reports tie-out ----
 
+
+# ==== M7a online payments (Team Sales) ====
+# Test provider -> signed webhook -> engine Payment Received (docs/evenbooks/design/m7-portal-payments.md).
+# Needs a server with OB_PAYMENTS_TEST_PROVIDER=true; otherwise these checks are skipped.
+
+
+def m7_public(method, path, body=None, headers=None):
+    h = {"content-type": "application/json", "accept": "application/json", **(headers or {})}
+    data = body if isinstance(body, bytes) else (json.dumps(body).encode() if body is not None else None)
+    req = urllib.request.Request(API + path, method=method, headers=h, data=data)
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            txt = r.read().decode()
+            return r.status, (json.loads(txt) if txt else {})
+    except urllib.error.HTTPError as e:
+        txt = e.read().decode()
+        try:
+            return e.code, json.loads(txt)
+        except ValueError:
+            return e.code, {"raw": txt[:300]}
+
+
+def m7_invoice(amount):
+    res = call("POST", "/sale-invoices", {"customerId": cust_id, "invoiceDate": d, "dueDate": d, "delivered": True,
+                                          "invoiceNo": f"M7-{secrets.token_hex(4)}",
+                                          "entries": [{"index": 1, "itemId": item_id, "rate": amount, "quantity": 1}]},
+               auth)
+    return res.get("id") or res.get("data", {}).get("id")
+
+
+def m7_due(inv_id):
+    return float(a4_get(call("GET", f"/sale-invoices/{inv_id}", auth=auth), "due_amount") or 0)
+
+
+def m7_link(inv_id):
+    return call("POST", f"/ob/invoices/{inv_id}/share-link", {}, auth)["token"]
+
+
+def m7_pay(token, amount):
+    st, res = m7_public("POST", f"/ob/public/invoices/{token}/pay", {"amount": amount, "method": "card"})
+    return res.get("redirect_url", "").split("/pay/test/")[-1] if st == 200 else None
+
+
+def m7_checkout(ref, action, amount=None):
+    return m7_public("POST", f"/ob/payments/test-checkout/{ref}/{action}", {"amount": amount} if amount else {})
+
+
+def m7_deliver(delivery):
+    return m7_public("POST", "/ob/payments/webhooks/test", delivery["body"].encode(),
+                     {"x-ob-test-signature": delivery["signature"]})
+
+
+def m7_intents(inv_id):
+    return call("GET", f"/ob/payments/intents?invoice_id={inv_id}", auth=auth)["data"]
+
+
+def m7_gl_balanced(payment_id):
+    rows = call("GET", f"/reports/transactions-by-reference?referenceType=PaymentReceive&referenceId={payment_id}",
+                auth=auth).get("transactions", [])
+    amt = lambda v: float((v or {}).get("amount", 0) if isinstance(v, dict) else (v or 0))
+    dr = sum(amt(r.get("debit")) for r in rows)
+    cr = sum(amt(r.get("credit")) for r in rows)
+    return bool(rows) and near(dr, cr), dr, cr
+
+
+def m7_checks():
+    from concurrent.futures import ThreadPoolExecutor
+    st, settings = a6_call("GET", "/ob/payments/settings")
+    if st != 200 or not settings.get("enabled"):
+        for name in ("m7_online_payment_posts", "m7_webhook_idempotent", "m7_overpayment_credit",
+                     "m7_failed_posts_nothing", "m7_bad_signature_rejected"):
+            print(f"[SKIP] {name} (test payment provider not enabled on this stack: {st})")
+        return
+    dep_id = settings["deposit_account_id"]
+    accts = call("GET", "/accounts?structure=flat", auth=auth)
+    accts = accts.get("accounts", accts.get("data", accts))
+    ar_acct = next(a["id"] for a in accts if a.get("account_type") == "accounts-receivable")
+
+    # m7_online_payment_posts: pay 40% then the rest.
+    dep0, ar0 = a5_balance(dep_id), a5_balance(ar_acct)
+    inv = m7_invoice(500)
+    token = m7_link(inv)
+    st1, r1 = m7_checkout(m7_pay(token, "200.00"), "approve")
+    st2, r2 = m7_checkout(m7_pay(token, "300.00"), "approve")
+    bal = [m7_gl_balanced(r.get("payment_received_id")) for r in (r1, r2)]
+    check("m7_online_payment_posts: two online payments, each GL balanced",
+          st1 == 200 and st2 == 200 and r1.get("result") == "posted" and r2.get("result") == "posted"
+          and all(b[0] for b in bal), f"{st1} {st2} {r1.get('result')} {r2.get('result')} {bal}")
+    check("m7_online_payment_posts: deposit account +500, invoice balance 0, A/R back to start",
+          near(a5_balance(dep_id) - dep0, 500) and near(m7_due(inv), 0) and near(a5_balance(ar_acct), ar0),
+          f"dep+={a5_balance(dep_id) - dep0} due={m7_due(inv)} ar={a5_balance(ar_acct)} ar0={ar0}")
+
+    # m7_webhook_idempotent: replay one signed event 10 times, sequential and parallel.
+    inv = m7_invoice(400)
+    token = m7_link(inv)
+    st, ok = m7_checkout(m7_pay(token, "400"), "approve")
+    delivery = ok.get("delivery") or {}
+    seq = [m7_deliver(delivery) for _ in range(5)]
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        par = list(pool.map(lambda _: m7_deliver(delivery), range(5)))
+    paid = [i for i in m7_intents(inv) if i.get("payment_received_id")]
+    check("m7_webhook_idempotent: 10 replays (5 sequential, 5 parallel) -> one Payment Received",
+          ok.get("result") == "posted" and all(s_ == 200 and r.get("result") == "duplicate" for s_, r in seq + par)
+          and len(paid) == 1 and near(m7_due(inv), 0),
+          f"{[r.get('result') for _, r in seq + par]} payments={len(paid)}")
+
+    # m7_overpayment_credit: two checkouts of one invoice both paid.
+    inv = m7_invoice(300)
+    ref_a = m7_pay(m7_link(inv), "300")
+    ref_b = m7_pay(m7_link(inv), "300")
+    _, ra = m7_checkout(ref_a, "approve")
+    _, rb = m7_checkout(ref_b, "approve")
+    flagged = next((i for i in m7_intents(inv) if i.get("provider_ref") == ref_b), {})
+    credit = float(flagged.get("received_amount") or 0) - float(flagged.get("applied_amount") or 0)
+    applied = sum(float(i.get("applied_amount") or 0) for i in m7_intents(inv))
+    check("m7_overpayment_credit: applied <= invoice total, excess is customer credit, flagged",
+          ra.get("result") == "posted" and rb.get("result") == "flagged" and near(applied, 300) and near(credit, 300)
+          and flagged.get("needs_review") is True and "overpaid" in (flagged.get("review_reason") or "")
+          and m7_gl_balanced(flagged.get("payment_received_id"))[0],
+          f"{ra.get('result')} {rb.get('result')} applied={applied} credit={credit} {flagged.get('review_reason')}")
+
+    # m7_failed_posts_nothing: decline.
+    inv = m7_invoice(80)
+    dep0 = a5_balance(dep_id)
+    st, r = m7_checkout(m7_pay(m7_link(inv), "80"), "decline")
+    intent = (m7_intents(inv) or [{}])[0]
+    check("m7_failed_posts_nothing: decline -> intent failed, no payment, no GL change",
+          st == 200 and intent.get("status") == "failed" and intent.get("payment_received_id") is None
+          and near(m7_due(inv), 80) and near(a5_balance(dep_id), dep0), f"{st} {intent.get('status')}")
+
+    # m7_bad_signature_rejected: tampered body and forged signature.
+    inv = m7_invoice(90)
+    ref = m7_pay(m7_link(inv), "90")
+    forged = json.dumps({"id": f"evt_{secrets.token_hex(6)}", "type": "payment.succeeded", "providerRef": ref,
+                         "amountMinor": 9000, "currency": "USD", "paidAt": time.strftime("%Y-%m-%dT%H:%M:%SZ")})
+    st_a, _ = m7_deliver({"body": forged, "signature": f"t={int(time.time())},v1={'0' * 64}"})
+    st_b, _ = m7_deliver({"body": delivery.get("body", "").replace("40000", "90000"),
+                          "signature": delivery.get("signature", "")})
+    paid = [i for i in m7_intents(inv) if i.get("payment_received_id")]
+    check("m7_bad_signature_rejected: 400 and no payment", st_a == 400 and st_b == 400 and not paid
+          and near(m7_due(inv), 90), f"{st_a} {st_b} payments={len(paid)}")
+
+
+m7_checks()
+# --- end M7a ---
+
 if os.environ.get("EVENBOOKS_SHOW_CREDENTIALS"):
     print("\ncredentials for UI login:", email, pw)
 passed = sum(ok for _, ok, _ in results)
