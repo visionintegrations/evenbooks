@@ -49,30 +49,37 @@ export class ChangePasswordService {
     input: ChangePasswordInput,
   ): Promise<{ changed: true; token: string }> {
     const { userId, currentPassword, newPassword } = input;
-    const user = await this.systemUserModel.query().findById(userId);
-
-    // Accounts without a password (e.g. Google sign-in only) set one through
-    // "Forgot password?".
-    const currentValid =
-      !!user?.password &&
-      !!currentPassword &&
-      (await user.checkPassword(currentPassword));
-    if (!currentValid) {
-      throw new ServiceError(
-        OB_MEMBERS_ERRORS.CURRENT_PASSWORD_INVALID,
-        'The current password is not correct.',
-      );
-    }
-    if (await user.checkPassword(newPassword)) {
-      throw new ServiceError(
-        OB_MEMBERS_ERRORS.PASSWORD_UNCHANGED,
-        'The new password must be different from the current one.',
-      );
-    }
+    // Hashing doesn't depend on the stored row, so it runs before the lock.
     const hashed = await hashPassword(newPassword);
     const tenantId = await this.authEvents.signinTenantId(userId);
 
+    // The current-password check and the write are one atomic step: the user
+    // row is locked (SELECT ... FOR UPDATE) before it is read, so a parallel
+    // change or reset can't slip in between the check and the patch.
     await this.systemUserModel.transaction(async (trx) => {
+      const user = await this.systemUserModel
+        .query(trx)
+        .findById(userId)
+        .forUpdate();
+
+      // Accounts without a password (e.g. Google sign-in only) set one
+      // through "Forgot password?".
+      const currentValid =
+        !!user?.password &&
+        !!currentPassword &&
+        (await user.checkPassword(currentPassword));
+      if (!currentValid) {
+        throw new ServiceError(
+          OB_MEMBERS_ERRORS.CURRENT_PASSWORD_INVALID,
+          'The current password is not correct.',
+        );
+      }
+      if (await user.checkPassword(newPassword)) {
+        throw new ServiceError(
+          OB_MEMBERS_ERRORS.PASSWORD_UNCHANGED,
+          'The new password must be different from the current one.',
+        );
+      }
       await this.systemUserModel
         .query(trx)
         .findById(userId)

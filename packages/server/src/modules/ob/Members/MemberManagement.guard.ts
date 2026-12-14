@@ -18,6 +18,7 @@ import {
   decideMemberAction,
   MemberFacts,
   memberActionFor,
+  parseRouteId,
 } from './Members.rules';
 
 /**
@@ -75,11 +76,21 @@ export class MemberManagementGuard implements CanActivate {
         : undefined,
     };
 
-    if (action.kind === 'user.edit' || action.kind === 'user.delete') {
-      const target = Number.isFinite(action.targetId)
-        ? await this.tenantUserModel().query().findById(action.targetId)
+    if (
+      action.kind === 'user.edit' ||
+      action.kind === 'user.delete' ||
+      action.kind === 'user.inactivate'
+    ) {
+      // A malformed id is refused by decideMemberAction (MEMBERS_ID_INVALID);
+      // a missing user by USER_NOT_FOUND. Neither falls through to the engine.
+      const target = Number.isSafeInteger(action.targetId)
+        ? await this.tenantUserModel()
+            .query()
+            .findById(action.targetId)
+            .withGraphFetched('role')
         : undefined;
       if (target) {
+        const isAdmin = target.role?.slug === 'admin';
         facts.target = {
           isSelf:
             !!target.systemUserId && Number(target.systemUserId) === userId,
@@ -93,6 +104,10 @@ export class MemberManagementGuard implements CanActivate {
           inviteAccepted: !!target.inviteAcceptedAt,
           roleId: Number(target.roleId),
           email: target.email,
+          isAdmin,
+          otherActiveAdmins: isAdmin
+            ? await this.otherActiveAdmins(Number(target.id))
+            : undefined,
         };
       }
       if (action.kind === 'user.edit') {
@@ -100,10 +115,10 @@ export class MemberManagementGuard implements CanActivate {
         const body = snakeToCamel(request.body ?? {});
         const roleId =
           body.roleId !== undefined && body.roleId !== null
-            ? Number(body.roleId)
+            ? parseRouteId(body.roleId)
             : undefined;
         const newRole =
-          roleId !== undefined && Number.isFinite(roleId)
+          roleId !== undefined && Number.isSafeInteger(roleId)
             ? await this.roleModel().query().findById(roleId)
             : undefined;
         facts.edit = {
@@ -114,9 +129,10 @@ export class MemberManagementGuard implements CanActivate {
       }
     }
     if (action.kind === 'role.edit' && actorIsAdmin) {
-      const role = Number.isFinite(action.roleId)
+      const role = Number.isSafeInteger(action.roleId)
         ? await this.roleModel().query().findById(action.roleId)
         : undefined;
+      facts.roleFound = !!role;
       facts.rolePredefined = !!role?.predefined;
     }
 
@@ -130,5 +146,18 @@ export class MemberManagementGuard implements CanActivate {
       );
     }
     return true;
+  }
+
+  /** Active, accepted users with the built-in Admin role, other than one. */
+  private async otherActiveAdmins(exceptTenantUserId: number) {
+    const rows = await this.tenantUserModel()
+      .query()
+      .joinRelated('role')
+      .where('role.slug', 'admin')
+      .where('users.active', true)
+      .whereNotNull('users.invite_accepted_at')
+      .whereNot('users.id', exceptTenantUserId)
+      .select('users.id');
+    return rows.length;
   }
 }

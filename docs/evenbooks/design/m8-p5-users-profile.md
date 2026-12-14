@@ -43,6 +43,10 @@ company owner or stops a user deleting themselves.
    invite's email can't be edited either: cancel and invite again.)
 6. **Make owner (ownership transfer) is out of scope;** recorded as a follow-up.
 7. E5 and E6 stay as recorded notes with no change.
+8. **An Admin's API key can manage users** (decided in the P5a review: acceptable). The guard checks the role of
+   the user the key belongs to, so a key created by an Admin can invite, edit, deactivate and delete members and
+   edit roles, within the same self, owner and last-Admin rules. API keys can't change a password
+   (`PASSWORD_API_KEY_NOT_ALLOWED`).
 
 ## Agreed with Team Banking (owners of the security screens)
 
@@ -183,7 +187,15 @@ Errors: service errors `{ errors: [{ type, message }] }` via `parseApiError` →
 Guarded upstream routes get these new refusals (`ServiceError`, 400 unless noted): `MEMBERS_ADMIN_REQUIRED` (403),
 `CANNOT_DELETE_SELF`, `MEMBER_OUTRANKS_YOU` (403: a non-owner admin acting on the owner), `OWNER_CANNOT_BE_REMOVED`,
 `OWNER_MUST_STAY_ADMIN`, `EMAIL_READ_ONLY` (email change on an accepted user), `ROLE_PREFINED` on
-`PUT /api/roles/:id`.
+`PUT /api/roles/:id`, `LAST_ADMIN_REQUIRED` (demoting, deactivating or deleting the last active Admin),
+`MEMBERS_ID_INVALID` (a route id, or the edit body's `roleId`, that isn't a whole number, e.g. `5abc`), and the
+engine's own `USER_NOT_FOUND` / `ROLE_NOT_FOUND` (404) for an id that doesn't exist.
+
+**Ids (review fix).** The guard reads `:id` as digits only (`/^\d+$/`). It refuses a malformed id with
+`MEMBERS_ID_INVALID` before any other check, and an admin acting on a user or role that doesn't exist with a 404,
+rather than skipping its target checks and leaving the decision to the engine. A non-admin still gets 403 for a
+missing target, so the 404 doesn't reveal which ids exist. The upstream `:id` params of user edit, delete and get
+and of invite resend also gained `ParseIntPipe` (the roles routes already had it).
 
 ## Engine gaps and the P5a design
 
@@ -205,6 +217,9 @@ Guarded upstream routes get these new refusals (`ServiceError`, 400 unless noted
   member can't edit, delete or demote someone who outranks them (the owner); the owner can't be deleted and keeps
   the Admin role; the owner can't be made inactive (already true: only the owner may, and not themselves). Since
   the owner is always an active Admin, a company always has an admin, which covers "can't remove the last admin".
+  The guard also checks it explicitly (review fix), so it doesn't rest on an owner row always existing: before an
+  Admin is demoted, made inactive or deleted, at least one **other** active Admin (role `admin`, `active`, invite
+  accepted) must remain, or the request gets `LAST_ADMIN_REQUIRED`.
   The users list gains `is_owner` so the web app can show it.
 - **E4. Built-in roles are editable.** `EditRoleService` never calls the predefined check (`DeleteRole` does), so
   `PUT /api/roles/:id` can rename Admin or rewrite Staff. The guard refuses it with `ROLE_PREFINED`.
@@ -212,6 +227,11 @@ Guarded upstream routes get these new refusals (`ServiceError`, 400 unless noted
   without checking other companies' accounts, and a name change updates only this company's user row plus the
   system user, not the same person's rows in other companies. Decision 5 removes the first path; the second goes
   in `KNOWN_ISSUES.md`.
+- **E7 (fixed in the P5a review). Invites are recorded under the inviter's first company.**
+  `SyncSystemSendInvite.subscriber.ts` took the invite's `tenant_id` from the inviter's system user
+  (`users.tenant_id`, the company they signed up with), so an invite sent from a second company (created through
+  `POST /api/workspaces`) was accepted into the first one. It now uses the request's company
+  (`TenancyContext.getTenant()`), for invites and resends; covered by a two-company server e2e.
 - **E6 (noted, no change).** `USER_RECENTLY_INVITED` means both "sent less than 5 minutes ago" and "already
   accepted". The web app offers Resend only on pending rows, so it maps the code to the wait message.
 
@@ -240,6 +260,21 @@ Banking approves in review), and Banking's "recent events" labels in `SecuritySe
 | `user_activated`                                | activate                        | `{ tenant_user_id }`                       |
 | `role_created` / `role_edited` / `role_deleted` | role mutations                  | `{ role_id, name }` (the role's name)      |
 | `password_changed`                              | E2 success                      | none                                       |
+
+**`password_changed` and its company.** `POST /api/ob/auth/password` is tenant-agnostic (a password belongs to the
+person, not to one company), so the request may carry no `organization-id`. The event uses
+`AuthEventsService.signinTenantId(userId)`, the company the user signs in to (default company, then the system
+user's company, then the first active membership), the same company Banking's sign-in events use. So a password
+change shows next to that user's sign-in events in one company's list, rather than being stored with no company
+(which no admin can see) or copied into every company the person belongs to.
+
+**Transactions.** The password change writes its event inside the write transaction, and it checks the current
+password on the user row locked with `SELECT ... FOR UPDATE` in that same transaction, so the check and the write
+are atomic. Member and role events are written by the subscriber **after** the engine's own transaction, not
+inside it (open point from the P5a review): the role and user writes run on the company's tenant database, while
+`ob_auth_events` is in the system database, so one transaction can't hold both, and moving them inside would mean
+changing upstream services. A failed event write is logged and never fails the change; an event without a company
+(no `organization-id` in the request context) is stored with `tenant_id` null and logs a warning.
 
 ### P5a tests (written first)
 

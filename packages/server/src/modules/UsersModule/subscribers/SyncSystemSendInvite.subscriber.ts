@@ -37,8 +37,9 @@ export class SyncSystemSendInviteSubscriber {
     user,
     invitingUser,
   }: IUserInvitedEventPayload) {
-    const authorizedUser = await this.tenancyContext.getSystemUser();
-    const tenantId = authorizedUser.tenantId;
+    // Evenbooks: the company the invite is sent from (the request's
+    // organization), not the inviter's first company.
+    const tenantId = (await this.tenancyContext.getTenant()).id;
 
     // Creates a new system user.
     const systemUser = await this.systemUserModel.query().insert({
@@ -80,8 +81,9 @@ export class SyncSystemSendInviteSubscriber {
     inviteToken,
     user,
   }: IUserInviteResendEventPayload) {
-    const authorizedUser = await this.tenancyContext.getSystemUser();
-    const tenantId = authorizedUser.tenantId;
+    // Evenbooks: the company the invite is sent from (the request's
+    // organization), not the inviter's first company.
+    const tenantId = (await this.tenancyContext.getTenant()).id;
 
     // Clear all invite tokens of the given user id.
     await this.clearInviteTokensByUserId(tenantId, user.systemUserId);

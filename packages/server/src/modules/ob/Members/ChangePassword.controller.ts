@@ -7,11 +7,11 @@ import {
   Req,
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import { Throttle } from '@nestjs/throttler';
 import { ClsService } from 'nestjs-cls';
 import { Request } from 'express';
 import { TenantAgnosticRoute } from '@/modules/Tenancy/TenancyGlobal.guard';
 import { getAuthApiKey } from '@/modules/Auth/Auth.utils';
+import { AuthThrottle } from '@/modules/App/AppThrottle.throttlers';
 import {
   ChangePasswordService,
   isLongLivedToken,
@@ -35,7 +35,8 @@ export class ObChangePasswordController {
 
   @Post('password')
   @HttpCode(200)
-  @Throttle({ auth: {} })
+  // The strict "auth" throttler, as /auth/* (AppThrottle.throttlers.ts).
+  @AuthThrottle()
   @ApiOperation({
     summary:
       'Change your own password; ends your other sessions and returns a new token',

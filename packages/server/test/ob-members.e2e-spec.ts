@@ -423,6 +423,323 @@ describe('Self, owner and last-admin protections (e2e)', () => {
   });
 });
 
+describe('Owner and accepted-user emails stay unchanged (e2e)', () => {
+  let staff: Member;
+  let admin: Member;
+  let ownerTenantUserId: number;
+
+  beforeAll(async () => {
+    staff = await inviteMember('p5a-email-staff');
+    admin = await inviteMember('p5a-email-admin', ADMIN_ROLE_ID);
+    ownerTenantUserId = await tenantUserIdOf(OWNER_EMAIL);
+  });
+
+  const ownerSystemEmail = async () =>
+    (
+      await app
+        .get<typeof SystemUser>(SystemUser.name)
+        .query()
+        .findById(ownerUserId)
+    ).email;
+
+  it("refuses a Staff member editing the owner's email or role, or deleting the owner", async () => {
+    const asStaff = as(staff.token);
+    const email = await asStaff(http().put(`/users/${ownerTenantUserId}`))
+      .send({
+        firstName: 'Test',
+        lastName: 'User',
+        email: uniqueEmail('p5a-owner-email'),
+        roleId: ADMIN_ROLE_ID,
+      })
+      .expect(403);
+    expect(errorType(email)).toBe('MEMBERS_ADMIN_REQUIRED');
+
+    const role = await asStaff(http().put(`/users/${ownerTenantUserId}`))
+      .send({
+        firstName: 'Test',
+        lastName: 'User',
+        email: OWNER_EMAIL,
+        roleId: STAFF_ROLE_ID,
+      })
+      .expect(403);
+    expect(errorType(role)).toBe('MEMBERS_ADMIN_REQUIRED');
+
+    const remove = await asStaff(
+      http().delete(`/users/${ownerTenantUserId}`),
+    ).expect(403);
+    expect(errorType(remove)).toBe('MEMBERS_ADMIN_REQUIRED');
+
+    const invite = await asStaff(http().patch('/invite'))
+      .send({ email: uniqueEmail('p5a-staff-invite'), roleId: ADMIN_ROLE_ID })
+      .expect(403);
+    expect(errorType(invite)).toBe('MEMBERS_ADMIN_REQUIRED');
+
+    expect(await ownerSystemEmail()).toBe(OWNER_EMAIL);
+  });
+
+  it("refuses an admin changing the owner's or another accepted user's email", async () => {
+    const asAdmin = as(admin.token);
+    const owner = await asAdmin(http().put(`/users/${ownerTenantUserId}`))
+      .send({
+        firstName: 'Test',
+        lastName: 'User',
+        email: uniqueEmail('p5a-owner-email'),
+        roleId: ADMIN_ROLE_ID,
+      })
+      .expect(403);
+    expect(errorType(owner)).toBe('MEMBER_OUTRANKS_YOU');
+
+    const member = await asAdmin(http().put(`/users/${staff.tenantUserId}`))
+      .send({
+        firstName: 'Member',
+        lastName: 'User',
+        email: uniqueEmail('p5a-member-email'),
+        roleId: STAFF_ROLE_ID,
+      })
+      .expect(400);
+    expect(errorType(member)).toBe('EMAIL_READ_ONLY');
+
+    // The owner's own email is read-only too.
+    const self = await asOwner(http().put(`/users/${ownerTenantUserId}`))
+      .send({
+        firstName: 'Test',
+        lastName: 'User',
+        email: uniqueEmail('p5a-owner-self'),
+        roleId: ADMIN_ROLE_ID,
+      })
+      .expect(400);
+    expect(errorType(self)).toBe('EMAIL_READ_ONLY');
+
+    // The sign-in emails in the system database are unchanged.
+    expect(await ownerSystemEmail()).toBe(OWNER_EMAIL);
+    const staffUser = await app
+      .get<typeof SystemUser>(SystemUser.name)
+      .query()
+      .findById(staff.systemUserId);
+    expect(staffUser.email).toBe(staff.email);
+  });
+});
+
+describe('Invites from a second company (e2e)', () => {
+  // A user who owns two companies invites from the second one: the invite
+  // must belong to that company, not to the user's first one.
+  it('records the invite under the company it was sent from', async () => {
+    const email = uniqueEmail('p5a-two-co-owner');
+    await http()
+      .post('/auth/signup')
+      .send({ firstName: 'Two', lastName: 'Co', email, password: PASSWORD })
+      .expect(201);
+    const first = await signin(email).expect(201);
+    const token = String(first.body.access_token);
+    const firstOrg = String(first.body.organization_id);
+    const asIn = (org: string) => (req: request.Test) =>
+      req.set('Authorization', `Bearer ${token}`).set('organization-id', org);
+
+    const waitForCompany = async (org: string) => {
+      for (let i = 0; i < 120; i++) {
+        const res = await asIn(org)(http().get('/users'));
+        if (res.status === 200) return;
+        await sleep(2000);
+      }
+      throw new Error(`company ${org} was not built in time`);
+    };
+    const company = {
+      baseCurrency: 'USD',
+      location: 'US',
+      language: 'en',
+      fiscalYear: 'january',
+      timezone: 'America/New_York',
+    };
+    const build = await asIn(firstOrg)(http().post('/organization/build')).send(
+      { name: 'P5a first company', ...company },
+    );
+    expect([200, 201]).toContain(build.status);
+    await waitForCompany(firstOrg);
+
+    const created = await asIn(firstOrg)(http().post('/workspaces'))
+      .send({ name: 'P5a second company', ...company })
+      .expect(200);
+    const secondOrg = String(
+      created.body.organization_id ?? created.body.organizationId,
+    );
+    expect(secondOrg).not.toBe(firstOrg);
+    await waitForCompany(secondOrg);
+    const secondTenantId = Number(
+      (await TenantModel.query().findOne({ organizationId: secondOrg })).id,
+    );
+
+    const invitee = uniqueEmail('p5a-two-co-invitee');
+    await asIn(secondOrg)(http().patch('/invite'))
+      .send({ email: invitee, roleId: STAFF_ROLE_ID })
+      .expect(200);
+    const knex = app.get<Knex>(SystemKnexConnection);
+    const invite = await knex('user_invites').where({ email: invitee }).first();
+    expect(Number(invite.tenantId ?? invite.tenant_id)).toBe(secondTenantId);
+    const invitedSystemUser = await app
+      .get<typeof SystemUser>(SystemUser.name)
+      .query()
+      .findOne({ email: invitee });
+    expect(Number(invitedSystemUser.tenantId)).toBe(secondTenantId);
+
+    await http()
+      .post(`/invite/accept/${invite.token}`)
+      .send({ firstName: 'Invited', lastName: 'User', password: PASSWORD })
+      .expect(201);
+    const memberships = await knex('user_tenants').where({
+      user_id: invitedSystemUser.id,
+    });
+    expect(
+      memberships.map((m: any) => Number(m.tenantId ?? m.tenant_id)),
+    ).toEqual([secondTenantId]);
+    const users = await asIn(secondOrg)(http().get('/users')).expect(200);
+    const row = users.body.find((u: any) => u.email === invitee);
+    expect(row?.invite_accepted_at).toBeTruthy();
+  }, 600_000);
+});
+
+describe('Last active Admin (e2e, review fix C)', () => {
+  // The owner is always an active Admin, so in a consistent company the rule
+  // can't trigger. Every other active Admin (the owner and the Admins earlier
+  // tests invited) is made inactive here, and restored, so the target becomes
+  // the last active one.
+  const setActive = async (ids: number[], active: boolean) =>
+    inTenant(async () => {
+      const users = app.get(TenantUser.name, { strict: false });
+      await users().query().whereIn('id', ids).patch({ active });
+    });
+  const otherActiveAdminIds = async (exceptId: number) =>
+    inTenant(async () => {
+      const users = app.get(TenantUser.name, { strict: false });
+      const rows = await users()
+        .query()
+        .joinRelated('role')
+        .where('role.slug', 'admin')
+        .where('users.active', true)
+        .whereNot('users.id', exceptId)
+        .select('users.id');
+      return rows.map((r: any) => Number(r.id));
+    });
+
+  it('refuses demoting, deactivating or deleting the last active Admin', async () => {
+    const admin = await inviteMember('p5a-last-admin', ADMIN_ROLE_ID);
+    const others = await otherActiveAdminIds(admin.tenantUserId);
+    expect(others).toContain(await tenantUserIdOf(OWNER_EMAIL));
+    await setActive(others, false);
+    try {
+      const demote = await asOwner(http().put(`/users/${admin.tenantUserId}`))
+        .send({
+          firstName: 'Last',
+          lastName: 'Admin',
+          email: admin.email,
+          roleId: STAFF_ROLE_ID,
+        })
+        .expect(400);
+      expect(errorType(demote)).toBe('LAST_ADMIN_REQUIRED');
+
+      const deactivate = await asOwner(
+        http().put(`/users/${admin.tenantUserId}/inactivate`),
+      ).expect(400);
+      expect(errorType(deactivate)).toBe('LAST_ADMIN_REQUIRED');
+
+      const remove = await asOwner(
+        http().delete(`/users/${admin.tenantUserId}`),
+      ).expect(400);
+      expect(errorType(remove)).toBe('LAST_ADMIN_REQUIRED');
+
+      // A name change keeps the role, so it is not a demotion.
+      await asOwner(http().put(`/users/${admin.tenantUserId}`))
+        .send({
+          firstName: 'Renamed',
+          lastName: 'Admin',
+          email: admin.email,
+          roleId: ADMIN_ROLE_ID,
+        })
+        .expect(200);
+    } finally {
+      await setActive(others, true);
+    }
+    // With the owner active again, another active Admin remains.
+    await asOwner(http().delete(`/users/${admin.tenantUserId}`)).expect(200);
+  });
+});
+
+describe('Malformed and missing ids (e2e, review fix A)', () => {
+  let staff: Member;
+
+  beforeAll(async () => {
+    staff = await inviteMember('p5a-ids');
+  });
+
+  it("refuses '5abc' instead of skipping the target checks", async () => {
+    const edit = await asOwner(http().put('/users/5abc'))
+      .send({
+        firstName: 'X',
+        lastName: 'Y',
+        email: 'x@example.com',
+        roleId: STAFF_ROLE_ID,
+      })
+      .expect(400);
+    expect(errorType(edit)).toBe('MEMBERS_ID_INVALID');
+
+    const del = await asOwner(http().delete('/users/5abc')).expect(400);
+    expect(errorType(del)).toBe('MEMBERS_ID_INVALID');
+
+    // Even for a Staff member the id is refused before anything else.
+    const staffDel = await as(staff.token)(
+      http().delete(`/users/${staff.tenantUserId}abc`),
+    ).expect(400);
+    expect(errorType(staffDel)).toBe('MEMBERS_ID_INVALID');
+
+    const role = await asOwner(http().put('/roles/5abc'))
+      .send({
+        roleName: 'p5a-bad-id',
+        roleDescription: 'x',
+        permissions: [{ subject: 'Item', ability: 'View', value: true }],
+      })
+      .expect(400);
+    expect(errorType(role)).toBe('MEMBERS_ID_INVALID');
+
+    // Routes without a target rule rely on ParseIntPipe.
+    await asOwner(http().post('/invite/users/5abc/resend')).expect(400);
+    await asOwner(http().get('/users/5abc')).expect(400);
+  });
+
+  it('refuses a missing user or role with 404 for an admin, 403 for Staff', async () => {
+    const missing = 99999999;
+    const edit = await asOwner(http().put(`/users/${missing}`))
+      .send({
+        firstName: 'X',
+        lastName: 'Y',
+        email: 'x@example.com',
+        roleId: STAFF_ROLE_ID,
+      })
+      .expect(404);
+    expect(errorType(edit)).toBe('USER_NOT_FOUND');
+
+    const del = await asOwner(http().delete(`/users/${missing}`)).expect(404);
+    expect(errorType(del)).toBe('USER_NOT_FOUND');
+
+    const inactivate = await asOwner(
+      http().put(`/users/${missing}/inactivate`),
+    ).expect(404);
+    expect(errorType(inactivate)).toBe('USER_NOT_FOUND');
+
+    const role = await asOwner(http().put(`/roles/${missing}`))
+      .send({
+        roleName: 'p5a-missing',
+        roleDescription: 'x',
+        permissions: [{ subject: 'Item', ability: 'View', value: true }],
+      })
+      .expect(404);
+    expect(errorType(role)).toBe('ROLE_NOT_FOUND');
+
+    const staffDel = await as(staff.token)(
+      http().delete(`/users/${missing}`),
+    ).expect(403);
+    expect(errorType(staffDel)).toBe('MEMBERS_ADMIN_REQUIRED');
+  });
+});
+
 describe('Built-in roles are read-only (e2e)', () => {
   it('refuses editing or deleting the predefined Admin and Staff roles', async () => {
     for (const roleId of [ADMIN_ROLE_ID, STAFF_ROLE_ID]) {

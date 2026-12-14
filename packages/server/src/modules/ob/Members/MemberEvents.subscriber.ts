@@ -168,9 +168,21 @@ export class ObMemberEventsSubscriber {
   /** The acting admin's company: the one the request was made in. */
   private async tenantId(): Promise<number | null> {
     const organizationId = this.cls.get<string>('organizationId');
-    if (!organizationId) return null;
+    if (!organizationId) {
+      // Stored with tenant_id null, so no company's admins can list it.
+      this.logger.warn(
+        'Member event without an organization id: stored with no company, so admins cannot see it.',
+      );
+      return null;
+    }
     const tenant = await this.tenantModel.query().findOne({ organizationId });
-    return tenant ? Number(tenant.id) : null;
+    if (!tenant) {
+      this.logger.warn(
+        `Member event for unknown organization ${organizationId}: stored with no company.`,
+      );
+      return null;
+    }
+    return Number(tenant.id);
   }
 
   private async roleSlug(roleId: number | null | undefined) {

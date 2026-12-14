@@ -49,7 +49,7 @@ export class UsersController {
     },
   })
   async editUser(
-    @Param('id') userId: number,
+    @Param('id', ParseIntPipe) userId: number,
     @Body() editUserDTO: EditUserDto,
   ) {
     await this.usersApplication.editUser(userId, editUserDTO);
@@ -72,7 +72,7 @@ export class UsersController {
       example: { id: 1, message: 'The user has been deleted successfully.' },
     },
   })
-  async deleteUser(@Param('id') userId: number) {
+  async deleteUser(@Param('id', ParseIntPipe) userId: number) {
     await this.usersApplication.deleteUser(userId);
 
     return {
@@ -91,7 +91,7 @@ export class UsersController {
     description: 'User details retrieved successfully.',
     schema: { $ref: getSchemaPath(UserDto) },
   })
-  async getUser(@Param('id') userId: number) {
+  async getUser(@Param('id', ParseIntPipe) userId: number) {
     return this.usersApplication.getUser(userId);
   }
 

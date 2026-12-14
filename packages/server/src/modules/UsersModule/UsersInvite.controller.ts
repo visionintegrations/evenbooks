@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Param,
+  ParseIntPipe,
   Patch,
   Post,
   UseGuards,
@@ -42,7 +43,7 @@ export class UsersInviteController {
    */
   @Post('users/:id/resend')
   @ApiOperation({ summary: 'Resend an invitation to an existing user.' })
-  async resendInvite(@Param('id') userId: number) {
+  async resendInvite(@Param('id', ParseIntPipe) userId: number) {
     const result = await this.usersApplication.resendInvite(userId);
 
     return {
