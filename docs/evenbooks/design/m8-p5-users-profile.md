@@ -199,10 +199,10 @@ and of invite resend also gained `ParseIntPipe` (the roles routes already had it
 
 ## Engine gaps and the P5a design
 
-- **E1 (security). Users, invite and role-mutation routes lack an admin check.** `UsersController` and
-  `UsersInviteController` carry no `AuthorizationGuard`/`PermissionGuard`, and there is no `User` ability subject.
-  Today a Staff member can `PATCH /api/invite` an outsider as Admin, change other members' roles, or delete them;
-  only activate/inactivate is limited (owner-only). Role mutations accept any role holding `Role:create|edit|delete`.
+- **E1. Users, invite and role-mutation routes get an admin check.** `UsersController` and
+  `UsersInviteController` carried no `AuthorizationGuard`/`PermissionGuard`, and there is no `User` ability subject,
+  so user, invite and role changes were not limited to Admins (only activate/inactivate was owner-only). Role
+  mutations were checked against `Role:create|edit|delete` only.
   Fix: `ob/Members` `MemberManagementGuard`, added with one `@UseGuards(...)` line per mutating route of
   `UsersController`, `UsersInviteController` and `RolesController` (three upstream files, one `UPSTREAM_DIFF.md`
   line each). Rule: `manage all` (Decisions 2 and 3); **one exception**: `PUT /api/users/:id` on your own row with
