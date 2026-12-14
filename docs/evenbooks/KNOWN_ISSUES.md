@@ -276,3 +276,10 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
   because `.github/workflows/web-e2e.yml` sets no test payment provider (`OB_PAYMENTS_TEST_PROVIDER`) and runs no
   Gotenberg service. Both passed locally on a slot (with `portal-isolation.spec.ts`, which also passes in CI).
   Follow-up: un-skip them in CI once web-e2e.yml has the test provider env and a Gotenberg service.
+- **Quarantined in CI (2026-12-14), owner Team Sales:** `packages/server/test/ob-portal.e2e-spec.ts` ›
+  "two-org isolation" (2 tests) is `describe.skip`. Signing up a second organisation in the in-process ts-jest app
+  queues an organisation build that fails with `ER_NO_SUCH_TABLE` (`bigcapital_tenant_….ACCOUNTS`), because tenant
+  migrations don't run in that app, so the test times out waiting for org B. The same isolation is covered by the
+  Web Playwright spec `packages/web/e2e/portal-isolation.spec.ts` › "one company cannot reach another company's
+  invoices or portal", which passes in CI. Follow-up: build org B in the CI seed, or run tenant migrations in the
+  in-process app, then un-skip.
