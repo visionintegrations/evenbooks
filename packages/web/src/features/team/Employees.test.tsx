@@ -15,6 +15,12 @@ describe('buildCostRates', () => {
       ],
     });
   });
+  it('ignores rows with a blank rate, even when they carry a date', () => {
+    expect(buildCostRates([r('', '2026-12-14')])).toEqual({ rates: [] });
+    expect(buildCostRates([r('  ', '2026-12-14'), r('30', '2026-01-01')])).toEqual({
+      rates: [{ costRate: 30_000, effectiveFrom: '2026-01-01' }],
+    });
+  });
   it('keeps three-decimal rates exact', () => {
     expect(buildCostRates([r('27.385', '2026-01-01')])).toEqual({
       rates: [{ costRate: 27_385, effectiveFrom: '2026-01-01' }],
@@ -25,6 +31,7 @@ describe('buildCostRates', () => {
       error: 'Enter each cost rate as an amount per hour (up to 3 decimals).',
     });
     expect(buildCostRates([r('30', '')])).toEqual({ error: 'Enter the date each cost rate starts.' });
+    expect(buildCostRates([r('30', '  ')])).toEqual({ error: 'Enter the date each cost rate starts.' });
     expect(buildCostRates([r('30', '2026-01-01'), r('31', '2026-01-01')])).toEqual({
       error: 'Two cost rates start on the same date.',
     });
@@ -55,6 +62,51 @@ describe('employees screen (sample data)', () => {
     expect(await mockSource.costRates('employee', dana.id)).toEqual([
       { costRate: 31_250, effectiveFrom: '2026-02-01' },
     ]);
+  });
+
+  it('adds an employee with only a name: no cost-rate PUT', async () => {
+    const save = vi.spyOn(mockSource, 'saveCostRates');
+    const saveEmp = vi.spyOn(mockSource, 'saveEmployee');
+    renderRoute(EmployeesPage, { routePath: '/team' });
+    expect(await screen.findByText('Sam Ortiz')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Add employee' }));
+    await userEvent.type(screen.getByLabelText('Display name *'), 'Jo Park');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(saveEmp).toHaveBeenCalledWith(null, expect.objectContaining({ displayName: 'Jo Park' })),
+    );
+    expect(save).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Enter each cost rate/)).toBeNull();
+  });
+
+  it('a name-only edit of an employee with no cost rates saves without a cost-rate PUT', async () => {
+    vi.spyOn(mockSource, 'costRates').mockResolvedValue([]);
+    const save = vi.spyOn(mockSource, 'saveCostRates');
+    const saveEmp = vi.spyOn(mockSource, 'saveEmployee');
+    renderRoute(EmployeesPage, { routePath: '/team' });
+    await userEvent.click(await screen.findByText('Sam Ortiz'));
+    await waitFor(() => expect(screen.getByLabelText('Cost rate, row 1')).toHaveValue(''));
+    const name = screen.getByLabelText('Display name *');
+    await userEvent.clear(name);
+    await userEvent.type(name, 'Sam O.');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(saveEmp).toHaveBeenCalledWith('e1', expect.objectContaining({ displayName: 'Sam O.' })),
+    );
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it('refuses a filled cost rate with a blank start date', async () => {
+    const saveEmp = vi.spyOn(mockSource, 'saveEmployee');
+    renderRoute(EmployeesPage, { routePath: '/team' });
+    expect(await screen.findByText('Sam Ortiz')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Add employee' }));
+    await userEvent.type(screen.getByLabelText('Display name *'), 'Jo Park');
+    await userEvent.type(screen.getByLabelText('Cost rate, row 1'), '30');
+    fireEvent.change(screen.getByLabelText('Effective from, row 1'), { target: { value: '' } });
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Enter the date each cost rate starts.')).toBeInTheDocument();
+    expect(saveEmp).not.toHaveBeenCalled();
   });
 
   it('hides cost rates without the view-costs ability', async () => {

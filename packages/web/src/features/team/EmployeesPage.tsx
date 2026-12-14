@@ -33,14 +33,16 @@ let seq = 0;
 
 /** Cost rate rows → engine rates, or the first problem. */
 export function buildCostRates(rows: RateRow[]): { rates: CostRate[] } | { error: string } {
-  const filled = rows.filter((r) => r.rate.trim() || r.from);
+  // A row counts only when it has a rate: the blank row starts with today's date, and that alone is not a rate.
+  const filled = rows.filter((r) => r.rate.trim());
   const rates: CostRate[] = [];
   for (const r of filled) {
     // Exact thousandths: a row loaded as 27.385 goes back as 27.385, never rounded to cents.
     const mills = parseRate(r.rate);
     if (mills === null) return { error: 'Enter each cost rate as an amount per hour (up to 3 decimals).' };
-    if (!r.from) return { error: 'Enter the date each cost rate starts.' };
-    rates.push({ costRate: mills, effectiveFrom: r.from });
+    const from = r.from.trim();
+    if (!from) return { error: 'Enter the date each cost rate starts.' };
+    rates.push({ costRate: mills, effectiveFrom: from });
   }
   if (new Set(rates.map((r) => r.effectiveFrom)).size !== rates.length)
     return { error: 'Two cost rates start on the same date.' };
