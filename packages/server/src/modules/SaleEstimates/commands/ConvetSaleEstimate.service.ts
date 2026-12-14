@@ -26,8 +26,9 @@ export class ConvertSaleEstimate {
     trx?: Knex.Transaction,
   ): Promise<void> {
     // Retrieve details of the given sale estimate.
-    const _saleEstimate = await this.saleEstimateModel()
-      .query()
+    // Evenbooks: read inside the caller's transaction.
+    const oldSaleEstimate = await this.saleEstimateModel()
+      .query(trx)
       .findById(estimateId)
       .throwIfNotFound();
 
@@ -40,7 +41,12 @@ export class ConvertSaleEstimate {
     // Triggers `onSaleEstimateConvertedToInvoice` event.
     await this.eventPublisher.emitAsync(
       events.saleEstimate.onConvertedToInvoice,
-      {},
+      {
+        saleEstimateId: estimateId,
+        saleInvoiceId: invoiceId,
+        oldSaleEstimate,
+        trx,
+      },
     );
   }
 }
