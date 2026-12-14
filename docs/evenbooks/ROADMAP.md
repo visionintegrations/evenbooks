@@ -102,7 +102,8 @@ Each screen ships with Playwright e2e tests.
   Security section in Settings → Advanced), then the rest of the M8c security review.
 - ◐ Remove `packages/webapp` (classic) once `packages/web` covers everything (web parity). Parity audit and
   slice owners (Core: sign-in flows, users; Ops: send and print; Banking: money movement; Sales: credits and
-  receipts): `design/m8-web-parity.md`
+  receipts): `design/m8-web-parity.md`. Merged: P3 send and print (PDF preview and email for invoices,
+  estimates and statements, PR #76).
 - ☐ Design-partner parallel run, then make the repo public
 
 ## Needs a human (tracked, not blocking other work)
