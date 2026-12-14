@@ -306,7 +306,7 @@ describe('readBoundedCsvSheet: separator below title rows (B3)', () => {
     expect(sheet.worksheet.A2.v).toBe('Customer;Email');
   });
 
-  it('detects the separator from the first line that has one', () => {
+  it('detects the separator below title rows without one', () => {
     const sheet = readBoundedCsvSheet(
       'Acme Ltd\nCustomer Contact List\n\nCustomer;Email\nA;a@b.c\n',
       scan,

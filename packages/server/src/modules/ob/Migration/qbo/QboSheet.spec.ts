@@ -175,6 +175,33 @@ describe('readSheetMatrix: OLE signature and text encoding', () => {
     expect(out.rows[0].cells.name).toBe(name);
   });
 
+  it.each([
+    ['a company name', 'Acme, Inc.'],
+    ['a date line', 'Stand 31. Dezember, 2025'],
+  ])(
+    'reads a semicolon file whose title row holds a comma (%s)',
+    (_n, title) => {
+      const matrix = readSheetMatrix(
+        text([title, 'Customer Contact List', '', 'Customer;Email', 'A;a@b.c']),
+      );
+      expect(matrix[3]).toEqual(['Customer', 'Email']);
+      expect(matrix[4]).toEqual(['A', 'a@b.c']);
+    },
+  );
+
+  it('reads a comma file whose title row holds a semicolon', () => {
+    const matrix = readSheetMatrix(
+      text([
+        'Acme; Ltd',
+        'Customer Contact List',
+        '',
+        'Customer,Email',
+        'A,a@b.c',
+      ]),
+    );
+    expect(matrix[3]).toEqual(['Customer', 'Email']);
+  });
+
   it('finds a semicolon header below the QuickBooks title rows (B3)', () => {
     const matrix = readSheetMatrix(
       text([

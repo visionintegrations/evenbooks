@@ -66,7 +66,8 @@ const tooManyColumns = () =>
  * Reads a text upload through the bounded CSV reader: the format is never sniffed (a `.csv` that is really
  * SYLK/HTML/RTF/DIF is refused), the separator comes from a `sep=` hint or the first lines, and rows/columns
  * are capped before any cells are built. QuickBooks title rows sit above the header, so the row cap counts
- * them; 32 KiB allows a 200-column header line.
+ * them. maxHeaderBytes (32 KiB) caps the first line and the separator scan window; the real header line below
+ * the title rows is bounded by the column and cell caps, not by bytes.
  */
 function readCsvWorksheet(buffer: Buffer): XLSX.WorkSheet {
   try {

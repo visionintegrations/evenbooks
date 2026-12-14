@@ -167,7 +167,8 @@ const UTF8_STRICT = new TextDecoder('utf-8', { fatal: true });
 /**
  * Decodes CSV bytes: UTF-8 when they are valid UTF-8 (the BOM is dropped), otherwise Windows-1252 (common
  * for bank and older Excel exports; every byte maps to a character, so this never yields U+FFFD and never
- * refuses the file), with latin1 as the last resort if the runtime lacks that decoder.
+ * refuses the file), with latin1 as the last resort if the runtime lacks that decoder. The choice is for
+ * the whole file: one stray non-UTF-8 byte means every other non-ASCII character is read as Windows-1252.
  */
 function decodeCsvBytes(input: Buffer): string {
   const bytes = withoutBom(input);
@@ -206,24 +207,26 @@ export function assertSheetBounds(
 const LINE_BREAK = /\r\n|\r|\n/;
 
 /**
- * The line to pick the separator from: the first of the first separatorScanLines lines, within
- * min(maxHeaderBytes, SEPARATOR_SCAN_BYTES), that has a candidate separator outside quoted fields. Report
- * exports put title rows (no separator) above the header. Empty when none has one (comma default). Only the
- * separator comes from here: the caps are still checked over the whole text by assertCsvShape.
+ * The text to pick the separator from when separatorScanLines > 1: the first separatorScanLines lines within
+ * min(maxHeaderBytes, SEPARATOR_SCAN_BYTES), quoted fields removed. detectCsvSeparator then counts each
+ * candidate over all of them, so the header and data rows outvote a title row that happens to hold another
+ * candidate ("Acme, Inc." above a semicolon header). Only the separator comes from here: the caps are still
+ * checked over the whole text by assertCsvShape. The quote stripping is simpler than assertCsvShape's rule;
+ * that can only sway the separator choice, never the caps.
  */
-function separatorLine(text: string, limits: Limits): string {
+function separatorWindow(text: string, limits: Limits): string {
   const cap = Math.min(limits.maxHeaderBytes, SEPARATOR_SCAN_BYTES);
   const window = Buffer.from(text.slice(0, cap), 'utf8')
     .subarray(0, cap)
-    .toString('utf8');
-  const lines = window
+    .toString('utf8')
+    .replace(/\uFFFD$/, ''); // a character cut at the byte cap
+  return window
     .replace(/"[^"]*"/g, '')
     .split(LINE_BREAK)
-    .slice(0, limits.separatorScanLines);
-  return (
-    lines.find((line) => CSV_SEPARATORS.some((sep) => line.includes(sep))) ?? ''
-  );
+    .slice(0, limits.separatorScanLines)
+    .join('\n');
 }
+
 const QUOTE = 0x22;
 const CR = 0x0d;
 const LF = 0x0a;
@@ -304,8 +307,8 @@ function assertCsvShape(text: string, separator: CsvSeparator, limits: Limits) {
  * - An Excel `sep=X` hint line is honoured only for the four separators and is removed. Any `sep=` line
  *   left after that is refused: xlsx would let it override FS with any character.
  * - The first line may be at most maxHeaderBytes long.
- * - Without a hint the separator comes from the first line, or with separatorScanLines > 1 from the first
- *   line that has one (separatorLine), so title rows above the header don't decide it.
+ * - Without a hint the separator comes from the first line, or with separatorScanLines > 1 from the leading
+ *   lines together (separatorWindow), so title rows above the header don't decide it.
  * - Records and cells are capped by assertCsvShape.
  */
 function assertCsvBounds(
@@ -331,7 +334,9 @@ function assertCsvBounds(
   const separator =
     hinted ??
     detectCsvSeparator(
-      limits.separatorScanLines > 1 ? separatorLine(text, limits) : headerLine,
+      limits.separatorScanLines > 1
+        ? separatorWindow(text, limits)
+        : headerLine,
     );
   assertCsvShape(text, separator, limits);
   return { text, separator };
