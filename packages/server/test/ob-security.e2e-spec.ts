@@ -1,4 +1,6 @@
 import request = require('supertest');
+import { createHash } from 'crypto';
+import { ConfigService } from '@nestjs/config';
 import { ExecutionContext, INestApplication } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { Knex } from 'knex';
@@ -11,6 +13,8 @@ import { TwoFactorService } from '../src/modules/Auth/two-factor/TwoFactor.servi
 import { TwoFactorPolicyService } from '../src/modules/Auth/two-factor/TwoFactorPolicy.service';
 import { generateTotpCode } from '../src/modules/Auth/two-factor/totp';
 import { ObAuthEvent } from '../src/modules/ob/Security/models/ObAuthEvent.model';
+import { TwoFactorChallengeService } from '../src/modules/Auth/two-factor/TwoFactorChallenge.service';
+import { UsersTwoFactorDisableCommand } from '../src/modules/CLI/commands/UsersTwoFactorDisable.command';
 
 /**
  * Evenbooks M8a: two-step sign-in on every sign-in path, session revocation,
@@ -67,6 +71,66 @@ const enableTotp = async (userId: number) => {
     generateTotpCode(secret),
   );
   return { secret, recoveryCodes };
+};
+
+/**
+ * A TOTP code for the next time step: valid now, and not yet used by the
+ * setup that just consumed the current step's code.
+ */
+const nextCode = (secret: string) =>
+  generateTotpCode(secret, Date.now() + 30 * 1000);
+
+/** Starts a password sign-in that stops at the second step. */
+const pendingChallenge = async (email: string, password = PASSWORD) => {
+  const res = await signin(email, password).expect(201);
+  expect(res.body.two_factor_required).toBe(true);
+  return String(res.body.challenge_token);
+};
+
+const finishChallenge = (challengeToken: string, code: string) =>
+  http()
+    .post('/auth/signin/2fa')
+    .send({ challenge_token: challengeToken, code });
+
+/** The finish of a challenge from before the revocation is refused. */
+const expectChallengeRefused = async (challengeToken: string, code: string) => {
+  const res = await finishChallenge(challengeToken, code).expect(401);
+  expect(res.body.access_token).toBeUndefined();
+  expect(res.body.errors[0].type).toBe('TWO_FACTOR_CHALLENGE_INVALID');
+};
+
+/** The stored row of a sign-in challenge. */
+const challengeRow = (challengeToken: string) =>
+  app
+    .get<Knex>(SystemKnexConnection)('auth_two_factor_challenges')
+    .where(
+      'tokenHash',
+      createHash('sha256').update(challengeToken).digest('hex'),
+    )
+    .first();
+
+/**
+ * The revocation path itself ended the challenge (its expiry is now in the
+ * past), not only the lookup check against tokens_valid_after.
+ */
+const expectChallengeEnded = async (challengeToken: string) => {
+  const row = await challengeRow(challengeToken);
+  expect(row).toBeTruthy();
+  expect(row.consumedAt).toBeNull();
+  expect(new Date(row.expiresAt).getTime()).toBeLessThan(Date.now());
+};
+
+/** A new sign-in after the revocation still works with a valid code. */
+const expectFreshSignin = async (
+  email: string,
+  secret: string,
+  password = PASSWORD,
+) => {
+  const challengeToken = await pendingChallenge(email, password);
+  const res = await finishChallenge(challengeToken, nextCode(secret)).expect(
+    201,
+  );
+  expect(res.body.access_token).toBeTruthy();
 };
 
 const setRequired = (
@@ -264,6 +328,148 @@ describe('Session revocation (e2e)', () => {
   });
 });
 
+describe('Pending sign-in challenges end with the sessions (e2e)', () => {
+  it('a challenge started before a password reset cannot be finished', async () => {
+    const { email, userId } = await signup('m8c-challenge-reset');
+    const { secret } = await enableTotp(userId);
+    const challengeToken = await pendingChallenge(email);
+
+    await http().post('/auth/send_reset_password').send({ email }).expect(201);
+    const knex = app.get<Knex>(SystemKnexConnection);
+    const reset = await knex('password_resets').where({ email }).first();
+    await http()
+      .post(`/auth/reset_password/${reset.token}`)
+      .send({ password: 'M8c-new-password-1' })
+      .expect(201);
+
+    // The reset is audited and the token is consumed: it cannot be reused.
+    expect((await eventsOf(userId)).map((e) => e.event)).toContain(
+      'password_reset_completed',
+    );
+    expect(
+      await knex('password_resets').where({ token: reset.token }).first(),
+    ).toBeUndefined();
+    const reuse = await http()
+      .post(`/auth/reset_password/${reset.token}`)
+      .send({ password: 'M8c-new-password-2' });
+    expect(reuse.status).toBeGreaterThanOrEqual(400);
+    expect(reuse.status).toBeLessThan(500);
+    expect(JSON.stringify(reuse.body)).toContain('TOKEN_INVALID');
+
+    await expectChallengeEnded(challengeToken);
+    await expectChallengeRefused(challengeToken, nextCode(secret));
+    await expectFreshSignin(email, secret, 'M8c-new-password-1');
+  });
+
+  it('a challenge started before "sign out everywhere" cannot be finished', async () => {
+    const { email, userId } = await signup('m8c-challenge-revoke');
+    const { token } = await tokenFor(email);
+    const { secret } = await enableTotp(userId);
+    const challengeToken = await pendingChallenge(email);
+
+    await http()
+      .post('/ob/auth/sessions/revoke')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+
+    await expectChallengeEnded(challengeToken);
+    await expectChallengeRefused(challengeToken, nextCode(secret));
+    await expectFreshSignin(email, secret);
+  });
+
+  it('a challenge started before two-step was turned off cannot be finished after it is turned on again', async () => {
+    const { email, userId } = await signup('m8c-challenge-disable');
+    const { token } = await tokenFor(email);
+    const { recoveryCodes } = await enableTotp(userId);
+    const challengeToken = await pendingChallenge(email);
+
+    await http()
+      .post('/auth/two-factor/disable')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ password: PASSWORD, recovery_code: recoveryCodes[0] })
+      .expect(200);
+    await expectChallengeEnded(challengeToken);
+    const { secret } = await enableTotp(userId);
+
+    await expectChallengeRefused(challengeToken, nextCode(secret));
+    await expectFreshSignin(email, secret);
+  });
+
+  it('a challenge issued before the revocation time is refused even if it was left in place', async () => {
+    const { email, userId } = await signup('m8c-challenge-time');
+    const { secret } = await enableTotp(userId);
+    const challengeToken = await pendingChallenge(email);
+    // Challenge times are stored in whole seconds.
+    await sleep(1100);
+
+    // Revoke without going through a revocation path, as a path that forgot
+    // to clear the pending challenges would.
+    await app
+      .get<typeof SystemUser>(SystemUser.name)
+      .query()
+      .patch({ tokensValidAfter: new Date() })
+      .where('id', userId);
+
+    await expectChallengeRefused(challengeToken, nextCode(secret));
+    await expectFreshSignin(email, secret);
+  });
+});
+
+describe('Two-step turned off by the operator command (e2e)', () => {
+  it('users:two-factor:disable ends the sessions and the pending challenges', async () => {
+    const { email, userId } = await signup('m8c-challenge-cli');
+    const { token } = await tokenFor(email);
+    await enableTotp(userId);
+    const challengeToken = await pendingChallenge(email);
+    await sleep(1100);
+
+    const command = new UsersTwoFactorDisableCommand(app.get(ConfigService));
+    const success = jest
+      .spyOn(command as any, 'success')
+      .mockImplementation(() => undefined);
+    const exit = jest
+      .spyOn(command as any, 'exit')
+      .mockImplementation((error) => {
+        throw error instanceof Error ? error : new Error(String(error));
+      });
+    await command.run([], { email });
+
+    expect(exit).not.toHaveBeenCalled();
+    expect(success).toHaveBeenCalledWith(
+      `Two-factor authentication turned off for ${email}.`,
+    );
+    await expectChallengeEnded(challengeToken);
+    const old = await http()
+      .get('/auth/two-factor')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(401);
+    expect(old.body.errors[0].type).toBe('SESSION_REVOKED');
+    // Two-step is off: the password alone signs in again.
+    await tokenFor(email);
+  });
+});
+
+describe('Finishing a challenge that ended meanwhile (e2e)', () => {
+  it('consume refuses a challenge that expired after it was looked up', async () => {
+    const { userId } = await signup('m8c-consume-expired');
+    const challenges = app.get(TwoFactorChallengeService);
+    const { token } = await challenges.issue(userId, 'verify');
+    const challenge = await challenges.find(token, 'verify');
+    expect(challenge).toBeTruthy();
+    expect(await challenges.registerAttempt(challenge!)).toBe(true);
+
+    // A revocation lands between the code check and the finish.
+    await app
+      .get<Knex>(SystemKnexConnection)('auth_two_factor_challenges')
+      .where('id', challenge!.id)
+      .update({ expiresAt: new Date(Date.now() - 1000) });
+
+    expect(await challenges.consume(challenge!)).toBe(false);
+    const row = await challengeRow(token);
+    expect(row.consumedAt).toBeNull();
+  });
+});
+
 describe('Two-step in a company: required setting, admin reset, events (e2e)', () => {
   let admin: { token: string; organizationId: string };
   let adminTenant: TenantModel;
@@ -407,6 +613,23 @@ describe('Two-step in a company: required setting, admin reset, events (e2e)', (
     expect(feed.body.events.map((e) => e.event)).toContain(
       'mfa_reset_by_admin',
     );
+  });
+
+  it('a member challenge started before an admin reset cannot be finished', async () => {
+    const member = await inviteMember('m8c-challenge-admin');
+    await enableTotp(member.userId);
+    const challengeToken = await pendingChallenge(member.email);
+
+    await asAdmin(http().post(`/ob/users/${member.userId}/two-factor/reset`))
+      .send({ password: ADMIN_PASSWORD })
+      .expect(200);
+    // The admin reset ends the member's pending challenges; the rows stay so
+    // their failed attempts keep counting toward the lockout.
+    await expectChallengeEnded(challengeToken);
+    const { secret } = await enableTotp(member.userId);
+
+    await expectChallengeRefused(challengeToken, nextCode(secret));
+    await expectFreshSignin(member.email, secret);
   });
 
   it('refuses to reset the admin themselves', async () => {

@@ -5333,6 +5333,20 @@ def m8_checks():
     check("M8 the right code returns a session that reads the ledger", st in (200, 201) and bool(session)
           and st_l == 200, f"status={st} ledger={st_l}")
 
+    # 2b. A sign-in challenge issued before "sign out everywhere" can't be finished, even with a valid code; a new
+    # sign-in still works. The code is for the next 30 s step, so the step used above doesn't block it.
+    _, r = m8_req("POST", "/auth/signin", {"email": em, "password": pw_})
+    stale = r.get("challenge_token")
+    st_rv, _ = m8_req("POST", "/ob/auth/sessions/revoke", None, session, org)
+    next_code = m8_totp(secret, time.time() + 30)
+    st, r = m8_req("POST", "/auth/signin/2fa", {"challenge_token": stale, "code": next_code})
+    _, r2 = m8_req("POST", "/auth/signin", {"email": em, "password": pw_})
+    st_ok, r2 = m8_req("POST", "/auth/signin/2fa", {"challenge_token": r2.get("challenge_token"), "code": next_code})
+    session = r2.get("access_token")
+    check("M8 a challenge issued before a session revocation can't be finished; a new sign-in works",
+          st_rv == 200 and st == 401 and "access_token" not in r and m8_err(r) == "TWO_FACTOR_CHALLENGE_INVALID"
+          and st_ok in (200, 201) and bool(session), f"revoke={st_rv} stale={st} {m8_err(r)} fresh={st_ok}")
+
     # 3/4. Turning two-step off is refused while required; once the requirement is off it works and old sessions end.
     st, r = m8_req("POST", "/auth/two-factor/disable", {"password": pw_, "recovery_code": codes[0]}, session, org)
     check("M8 turning two-step off is refused while the company requires it",

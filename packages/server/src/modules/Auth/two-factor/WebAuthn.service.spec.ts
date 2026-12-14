@@ -10,6 +10,7 @@ import { RecoveryCodeMfaMethod } from './methods/RecoveryCodeMfaMethod';
 import { TwoFactorChallengeInvalidException } from './TwoFactor.exceptions';
 import { TWO_FACTOR_ERRORS } from './TwoFactor.constants';
 import { generateTotpCode, generateTotpSecret } from './totp';
+import { TwoFactorChallenge } from './models/TwoFactorChallenge.model';
 
 jest.mock('@simplewebauthn/server', () => ({
   generateRegistrationOptions: jest.fn(),
@@ -292,8 +293,25 @@ describe('WebAuthnService', () => {
     };
   };
 
+  // Revoking sessions also expires the pending sign-in challenges (M8c);
+  // there is no database here, so that query is a no-op.
+  let challengeQuery: jest.SpyInstance;
+
   beforeEach(() => {
     jest.clearAllMocks();
+    const chain: any = {
+      patch: () => chain,
+      where: () => chain,
+      whereNull: () => chain,
+      then: (resolve: (value: number) => void) => resolve(0),
+    };
+    challengeQuery = jest
+      .spyOn(TwoFactorChallenge, 'query')
+      .mockImplementation(() => chain);
+  });
+
+  afterEach(() => {
+    challengeQuery.mockRestore();
   });
 
   describe('resolveRpConfig', () => {

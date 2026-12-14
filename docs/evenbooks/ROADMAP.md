@@ -97,7 +97,7 @@ Each screen ships with Playwright e2e tests.
 
 - ☑ **M8-ops** backup/restore scripts (`scripts/evenbooks/backup.py`, `restore.py`), upgrade path and install docs
   (`docs/evenbooks/UPGRADE.md`, `INSTALL.md`), GHCR images (`.github/workflows/release-images.yml`). Design: `design/m8-ops.md`
-- ◐ Security review, MFA
+- ◐ Security review, MFA. M8a merged; M8c: pending-challenge revocation
 - ◐ Remove `packages/webapp` (classic) once `packages/web` covers everything (web parity). Parity audit and
   slice owners (Core: sign-in flows, users; Ops: send and print; Banking: money movement; Sales: credits and
   receipts): `design/m8-web-parity.md`

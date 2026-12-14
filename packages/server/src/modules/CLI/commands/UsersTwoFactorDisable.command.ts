@@ -2,7 +2,8 @@ import { Command, Option } from 'nest-commander';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { BaseCommand } from './BaseCommand';
-import { revocationTime } from '@/modules/ob/Security/tokenRevocation';
+import { revokeUserTokens } from '@/modules/ob/Security/tokenRevocation';
+import { SystemUser } from '@/modules/System/models/SystemUser';
 
 interface UsersTwoFactorDisableOptions {
   email?: string;
@@ -62,10 +63,9 @@ export class UsersTwoFactorDisableCommand extends BaseCommand {
           removed += await trx('users_two_factor')
             .where('userId', user.id)
             .delete();
-          // Evenbooks M8a: end the sessions issued before the change.
-          await trx('users')
-            .where('id', user.id)
-            .update({ tokensValidAfter: revocationTime() });
+          // Evenbooks M8a/M8c: end the sessions issued before the change and
+          // the sign-in challenges still pending, through the shared helper.
+          await revokeUserTokens(SystemUser, user.id, trx);
         });
       }
       await knex.destroy();
