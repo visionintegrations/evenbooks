@@ -103,7 +103,8 @@ export class ObEstimatesController {
   }
 
   @Get(':id/acceptance-link')
-  @RequirePermission(SaleEstimateAction.View, AbilitySubject.SaleEstimate)
+  // The live link lets anyone accept for the customer, so reading it needs Edit (as create/revoke do).
+  @RequirePermission(SaleEstimateAction.Edit, AbilitySubject.SaleEstimate)
   @ApiOperation({
     summary:
       'The current unexpired acceptance link of an estimate, or null (does not rotate it).',
