@@ -106,8 +106,11 @@ describe('Evenbooks invoice with time, billable charges and delayed charges (e2e
   let c2: number;
   let d1: number;
 
+  let wasEnabled = false;
+
   beforeAll(async () => {
     await cancelLock();
+    wasEnabled = !!(await api().get('/ob/billable/settings')).body?.enabled;
     const s = await api().put('/ob/billable/settings', {
       enabled: true,
       defaultMarkupPercent: 10,
@@ -115,7 +118,8 @@ describe('Evenbooks invoice with time, billable charges and delayed charges (e2e
     expect(s.status).toBe(200);
     customerId = await createCustomer('M7 Mixed Customer');
     itemId = await createServiceItem();
-    userLine.itemId = itemId;
+    // B3 matches delayed lines by item, so the user line uses another item.
+    userLine.itemId = await createServiceItem(200);
     employeeId = await createEmployee(30, '2000-01-01');
     projectA = await createProject(customerId);
     projectB = await createProject(customerId);
@@ -124,6 +128,11 @@ describe('Evenbooks invoice with time, billable charges and delayed charges (e2e
     c1 = await billableCharge(projectA, 100); // + 10 % = 110
     c2 = await billableCharge(projectB, 40);
     d1 = await delayedCharge(50);
+  });
+
+  // Leave the company's billable setting as this spec found it (other specs expect it off).
+  afterAll(async () => {
+    await api().put('/ob/billable/settings', { enabled: wasEnabled });
   });
 
   it('refuses time and charges from different projects, and links nothing', async () => {

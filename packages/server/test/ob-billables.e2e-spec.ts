@@ -35,7 +35,7 @@ const createItem = async (type: 'service' | 'inventory') => {
     purchasable: true,
     sellAccountId: 1026,
     costAccountId: 1019,
-    ...(type === 'inventory' ? { inventoryAccountId: 1008 } : {}),
+    ...(type === 'inventory' ? { inventoryAccountId: 1007 } : {}),
     costPrice: 10,
     sellPrice: 50,
   });
