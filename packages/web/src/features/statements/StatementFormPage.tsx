@@ -14,9 +14,12 @@ import { FormAlert, Loading, LoadError } from '@/components/ui/query-state';
 import { useToast } from '@/components/ui/toast';
 import { sds, type BalanceStatus, type StatementParams } from '@/data/sales-docs';
 import { sq } from '@/data/sales-docs-queries';
-import { errorMessage } from '@/lib/api/errors';
+import { ApiError, errorMessage } from '@/lib/api/errors';
 import { todayIso } from '@/lib/dates';
 import { formatMoney } from '@/lib/money';
+import { sendApi } from '@/data/send';
+import { SendFormDialog } from '@/features/send/SendFormDialog';
+import { invalidAddresses, parseAddresses, statementDraft } from '@/features/send/send-logic';
 import {
   defaultSelection,
   defaultStatementForm,
@@ -34,6 +37,10 @@ const BALANCE_STATUSES: { value: BalanceStatus; label: string }[] = [
   { value: 'all', label: 'All' },
 ];
 
+/** Errors that fail every customer alike (no SMTP, mail server refused: 502), so the batch stops. */
+const stopsBatch = (e: unknown) =>
+  e instanceof ApiError && (e.codes.includes('MAIL_NOT_CONFIGURED') || e.status === 502);
+
 export function StatementFormPage() {
   const search = useSearch({ strict: false }) as { customerId?: string };
   const navigate = useNavigate();
@@ -49,6 +56,7 @@ export function StatementFormPage() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [sending, setSending] = useState(false);
   const recipients = useQuery({
     ...sq.recipients(applied?.params ?? toStatementParams(form), applied?.status ?? status),
     enabled: applied !== null,
@@ -105,6 +113,67 @@ export function StatementFormPage() {
       setError(errorMessage(e));
     } finally {
       setBusy(false);
+    }
+  };
+
+  const selectedRows = rows.filter((r) => selected.has(r.customerId));
+  const withEmail = selectedRows.filter((r) => r.email);
+  const noEmail = selectedRows.filter((r) => !r.email);
+
+  /** Save and send: checks the selection, then the email dialog saves the statements and mails each customer. */
+  const openSend = () => {
+    if (!applied || selectedIds.length === 0) return setError('Select at least one customer.');
+    if (withEmail.length === 0) return setError('None of the selected customers has an email address.');
+    setError(null);
+    setSending(true);
+  };
+
+  const sendAll = async (draft: { subject: string; message: string; attachPdf: boolean; cc: string[] }) => {
+    if (!applied) return;
+    await sds().saveStatements(applied.params, selectedIds);
+    const failed: string[] = [];
+    const failedIds: string[] = [];
+    for (const [i, r] of withEmail.entries()) {
+      const to = parseAddresses(r.email);
+      const bad = to.length === 0 ? [r.email] : invalidAddresses(to);
+      if (bad.length) {
+        failed.push(`${r.name} (invalid email address ${bad.join(', ')})`);
+        failedIds.push(r.customerId);
+        continue;
+      }
+      try {
+        await sendApi.sendStatement(r.customerId, applied.params, { ...draft, to });
+      } catch (e) {
+        if (stopsBatch(e)) {
+          // No SMTP, or the mail server refusing: every remaining customer would fail the same way.
+          if (failedIds.length === i) throw e;
+          for (const rest of withEmail.slice(i)) {
+            failed.push(`${rest.name} (${errorMessage(e)})`);
+            failedIds.push(rest.customerId);
+          }
+          break;
+        }
+        failed.push(`${r.name} (${errorMessage(e)})`);
+        failedIds.push(r.customerId);
+      }
+    }
+    await queryClient.invalidateQueries({ queryKey: ['statements'] });
+    // After a partial failure only the unsent customers stay ticked, so a retry does not mail (and log) twice.
+    if (failedIds.length) setSelected(new Set(failedIds));
+    setSending(false);
+    const sentCount = withEmail.length - failed.length;
+    toast(`${sentCount} ${sentCount === 1 ? 'statement' : 'statements'} sent.`);
+    if (failed.length || noEmail.length) {
+      setError(
+        [
+          failed.length ? `Not sent: ${failed.join('; ')}.` : '',
+          noEmail.length
+            ? `No email address: ${noEmail.map((r) => r.name).join(', ')} (saved, not sent).`
+            : '',
+        ]
+          .filter(Boolean)
+          .join(' '),
+      );
     }
   };
 
@@ -270,10 +339,29 @@ export function StatementFormPage() {
             Print or Preview
           </Button>
         </div>
-        <Button variant="footer-primary" disabled={busy} onClick={() => void saveAndClose()}>
+        <Button variant="footer" disabled={busy} onClick={() => void saveAndClose()}>
           Save and close
         </Button>
+        <Button variant="footer-primary" disabled={busy} onClick={openSend}>
+          Save and send
+        </Button>
       </div>
+      {sending && applied ? (
+        <SendFormDialog
+          title={`Send ${withEmail.length === 1 ? 'statement' : `${withEmail.length} statements`}`}
+          recipientsNote={
+            `Each customer gets their own statement at the email address on file: ${withEmail
+              .map((r) => `${r.name} <${r.email}>`)
+              .join(', ')}.` +
+            (noEmail.length
+              ? ` Saved but not emailed (no address): ${noEmail.map((r) => r.name).join(', ')}.`
+              : '')
+          }
+          loadDraft={async () => statementDraft('', null, applied.params.statementDate)}
+          onSend={sendAll}
+          onClose={() => setSending(false)}
+        />
+      ) : null}
     </div>
   );
 }

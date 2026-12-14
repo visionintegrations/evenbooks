@@ -29,8 +29,9 @@ import { canInvoice, canShareLink, estimateStatus, statusChoices } from './estim
 import { defaultEstimate, estimateResolver, fromEstimateDetail, toEstimateInput } from './estimate-schema';
 import { ProgressInvoiceDialog } from './ProgressInvoiceDialog';
 import { AcceptLinkDialog } from './AcceptLinkDialog';
+import { markPendingSend, sentLabel, useSendPrint } from '@/features/send/use-send-print';
 
-type SaveAction = 'new' | 'close';
+type SaveAction = 'new' | 'close' | 'send';
 
 /** New estimate (spec 3.2). `?customerId=` preselects the customer. */
 export function EstimateFormPage() {
@@ -91,6 +92,7 @@ function EstimateForm({
   const router = useRouter();
   const toast = useToast();
   const cf = useCustomFieldValues('SaleEstimate', estimateId ?? undefined);
+  const sendPrint = useSendPrint('estimate', estimateId, saved?.estimateNo ?? '', true);
   const queryClient = useQueryClient();
   const { data: customers = [] } = useQuery(q.customers());
   const { data: products = [] } = useQuery(q.products());
@@ -213,7 +215,14 @@ function EstimateForm({
           setAcceptedDate('');
         }
       } else if (action === 'close') void navigate({ to: '/estimates' });
-      else if (!estimateId) void navigate({ to: '/estimates/$id', params: { id: result.id }, replace: true });
+      else if (action === 'send' && estimateId) {
+        reset(values);
+        sendPrint.openSend();
+      } else if (action === 'send') {
+        markPendingSend('estimate', result.id);
+        void navigate({ to: '/estimates/$id', params: { id: result.id }, replace: true });
+      } else if (!estimateId)
+        void navigate({ to: '/estimates/$id', params: { id: result.id }, replace: true });
       else reset(values);
     })(),
   );
@@ -259,6 +268,11 @@ function EstimateForm({
           {status ? (
             <div className="flex items-center gap-2 text-xs">
               <Badge tone={status.tone}>{status.label}</Badge>
+              {sendPrint.sent ? (
+                <Badge tone="positive" title={`To ${sendPrint.sent.sentTo}`}>
+                  {sentLabel(sendPrint.sent.sentAt)}
+                </Badge>
+              ) : null}
               {progress && statusChoices(progress.status).length ? (
                 <DropdownMenu>
                   <DropdownMenuTrigger className="inline-flex items-center text-primary hover:underline">
@@ -455,7 +469,19 @@ function EstimateForm({
         <Button variant="footer" onClick={close}>
           Cancel
         </Button>
-        <div className="mx-auto" />
+        <div className="mx-auto">
+          <Button
+            variant="ghost"
+            className="text-footer-bar-fg hover:bg-white/10"
+            onClick={() => {
+              if (!estimateId || formState.isDirty)
+                toast('Save the estimate first, then print or preview it.', 'info');
+              else void sendPrint.printPreview();
+            }}
+          >
+            Print or Preview
+          </Button>
+        </div>
         <Button variant="footer" type="submit" disabled={formState.isSubmitting}>
           Save
         </Button>
@@ -480,11 +506,13 @@ function EstimateForm({
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" side="top">
               <DropdownMenuItem onSelect={() => void save('new')}>Save and new</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => void save('send')}>Save and send</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
       </div>
 
+      {sendPrint.dialog}
       {dialog === 'invoice' && estimateId ? (
         <ProgressInvoiceDialog
           estimateId={estimateId}

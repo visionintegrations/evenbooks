@@ -153,6 +153,7 @@ import { ObReportSchedulesModule } from '../ob/ReportSchedules/ReportSchedules.m
 import { ObSecurityModule } from '../ob/Security/Security.module';
 import { ObPurchaseOrdersModule } from '../ob/PurchaseOrders/PurchaseOrders.module';
 import { ObBillApprovalsModule } from '../ob/BillApprovals/BillApprovals.module';
+import { ObSalesMailModule } from '../ob/SalesMail/SalesMail.module';
 
 @Module({
   imports: [
@@ -350,6 +351,7 @@ import { ObBillApprovalsModule } from '../ob/BillApprovals/BillApprovals.module'
     ObReportSchedulesModule,
     ObPurchaseOrdersModule,
     ObBillApprovalsModule,
+    ObSalesMailModule,
   ],
   controllers: [AppController],
   providers: [
