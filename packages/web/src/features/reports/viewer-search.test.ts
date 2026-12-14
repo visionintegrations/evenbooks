@@ -55,6 +55,18 @@ describe('resolveDates and toReportParams', () => {
   });
 });
 
+describe('display columns by', () => {
+  it('keeps a column choice the report offers and drops the rest', () => {
+    expect(parseReportSearch({ columns: 'months' }).columns).toBe('months');
+    expect(parseReportSearch({ columns: 'weeks' }).columns).toBeUndefined();
+    expect(toReportParams(pnl, { columns: 'customers' }, TODAY).columns).toBe('customers');
+    const bs = reportDef('balance-sheet')!;
+    expect(toReportParams(bs, { columns: 'quarters' }, TODAY).columns).toBe('quarters');
+    expect(toReportParams(bs, { columns: 'customers' }, TODAY).columns).toBeUndefined();
+    expect(toReportParams(aging, { columns: 'months' }, TODAY).columns).toBeUndefined();
+  });
+});
+
 describe('transactionHref', () => {
   it('opens screens the web has and nothing else', () => {
     expect(transactionHref({ referenceType: 'SaleInvoice', referenceId: '5' })).toBe('/invoices/5');

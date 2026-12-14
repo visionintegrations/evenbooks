@@ -107,4 +107,13 @@ test('report viewer: drill-downs, class filter and saved customization', async (
       .getByRole('link', { name: /80\.00/ })
       .first(),
   ).toBeVisible();
+
+  // Display columns by months: one column per month plus the total, and the row still adds to 80.00.
+  await page.goto(`/reports/profit-and-loss?${PERIOD}`);
+  await expect(row(page, office.name)).toBeVisible();
+  const colHeaders = page.getByRole('columnheader');
+  const before = await colHeaders.count();
+  await page.getByLabel('Display columns by').selectOption('months');
+  await expect.poll(() => colHeaders.count()).toBeGreaterThan(before + 1);
+  await expect(row(page, office.name)).toContainText('80.00');
 });

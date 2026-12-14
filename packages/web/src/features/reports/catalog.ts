@@ -27,6 +27,28 @@ export type ReportOption =
   | 'customer'
   | 'vendor';
 
+/** "Display columns by" choices (the engine's date periods, or the by-customer / by-dimension reports). */
+export const COLUMNS_BY = [
+  'total',
+  'months',
+  'quarters',
+  'years',
+  'customers',
+  'classes',
+  'locations',
+] as const;
+export type ColumnsBy = (typeof COLUMNS_BY)[number];
+
+export const COLUMNS_BY_LABELS: Record<ColumnsBy, string> = {
+  total: 'Total only',
+  months: 'Months',
+  quarters: 'Quarters',
+  years: 'Years',
+  customers: 'Customers',
+  classes: 'Classes',
+  locations: 'Locations',
+};
+
 export interface ReportDef {
   key: string;
   name: string;
@@ -38,6 +60,8 @@ export interface ReportDef {
   available: boolean;
   /** False: cannot be saved as a custom report (not an engine saved-report type). Default true. */
   saveable?: boolean;
+  /** "Display columns by" choices the viewer offers (none: total only). */
+  columnsBy?: ColumnsBy[];
 }
 
 const PNL: ReportOption[] = ['period', 'basis', 'rows', 'class', 'location'];
@@ -55,6 +79,7 @@ export const REPORTS: ReportDef[] = [
     aliases: ['income statement', 'p&l', 'pnl'],
     options: PNL,
     available: true,
+    columnsBy: ['total', 'months', 'quarters', 'years', 'customers', 'classes', 'locations'],
   },
   {
     key: 'profit-and-loss-comparison',
@@ -126,6 +151,7 @@ export const REPORTS: ReportDef[] = [
     aliases: ['statement of financial position'],
     options: BS,
     available: true,
+    columnsBy: ['total', 'months', 'quarters', 'years'],
   },
   {
     key: 'balance-sheet-comparison',

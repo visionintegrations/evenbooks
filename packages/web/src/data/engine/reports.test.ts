@@ -98,6 +98,31 @@ describe('reportPlan', () => {
   });
 });
 
+describe('reportPlan display columns by', () => {
+  it('maps date columns to engine periods and customer/class/location columns to their reports', () => {
+    expect(reportPlan('profit-and-loss', { ...P, columns: 'months' })).toMatchObject({
+      kind: 'engine',
+      query: { displayColumnsType: 'date_periods', displayColumnsBy: 'month' },
+      drill: { columns: 'last' },
+    });
+    expect(reportPlan('balance-sheet', { ...P, columns: 'years' })).toMatchObject({
+      kind: 'engine',
+      path: '/api/reports/balance-sheet',
+      query: { displayColumnsType: 'date_periods', displayColumnsBy: 'year' },
+    });
+    expect(reportPlan('profit-and-loss', { ...P, columns: 'customers' })).toMatchObject({
+      kind: 'ob',
+      path: '/api/ob/reports/profit-loss-by-contact',
+    });
+    expect(reportPlan('profit-and-loss', { ...P, columns: 'classes' })).toMatchObject({
+      kind: 'dimension',
+      query: { dimension: 'class' },
+    });
+    const total = reportPlan('profit-and-loss', { ...P, columns: 'total' });
+    expect(total?.kind === 'engine' && 'displayColumnsType' in total.query).toBe(false);
+  });
+});
+
 describe('accountDrillFor', () => {
   it('drills P&L cells with the report period and filters, balance sheet cells as of the end date', () => {
     const pnl = reportPlan('profit-and-loss', { ...P, classIds: ['3'] });

@@ -20,7 +20,7 @@ import { q } from '@/data/queries';
 import { ds, isSampleData } from '@/data/source';
 import { cn } from '@/lib/cn';
 import { formatDate, todayIso } from '@/lib/dates';
-import { reportDef, type ReportDef } from './catalog';
+import { COLUMNS_BY_LABELS, reportDef, type ColumnsBy, type ReportDef } from './catalog';
 import { PERIOD_PRESETS } from './periods';
 import {
   filterRows,
@@ -220,6 +220,27 @@ function Viewer({ def, search }: { def: ReportDef; search: ReportSearch }) {
               <option value="nonzero">Non-zero rows</option>
             </Select>
           </div>
+          {def.columnsBy?.length ? (
+            <div>
+              <Label htmlFor="rp-columns">Display columns by</Label>
+              <Select
+                id="rp-columns"
+                value={params.columns ?? 'total'}
+                onChange={(e) =>
+                  setSearch({
+                    columns: e.target.value === 'total' ? undefined : (e.target.value as ColumnsBy),
+                  })
+                }
+                className="w-40"
+              >
+                {def.columnsBy.map((c) => (
+                  <option key={c} value={c}>
+                    {COLUMNS_BY_LABELS[c]}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          ) : null}
           <div className="ml-auto flex gap-2">
             <Button variant="secondary" onClick={() => setCustomizing(true)}>
               <SlidersHorizontal className="size-4" /> Customize

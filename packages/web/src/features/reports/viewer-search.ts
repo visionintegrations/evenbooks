@@ -3,7 +3,7 @@
  * Back restores the report it came from. Saved reports store the same object.
  */
 import type { ReportParams } from '@/data/engine/reports';
-import type { ReportDef } from './catalog';
+import { COLUMNS_BY, type ColumnsBy, type ReportDef } from './catalog';
 import { periodRange } from './periods';
 import type { DrillQuery } from './report-model';
 
@@ -14,6 +14,8 @@ export interface ReportSearch {
   to?: string;
   basis?: 'accrual' | 'cash';
   rows?: 'active' | 'all' | 'nonzero';
+  /** Display columns by (only choices the report offers are used). */
+  columns?: ColumnsBy;
   classIds?: string[];
   locationIds?: string[];
   contactIds?: string[];
@@ -61,6 +63,9 @@ export function parseReportSearch(s: Record<string, unknown>): ReportSearch {
   if (typeof s.to === 'string' && ISO.test(s.to)) out.to = s.to;
   if (s.basis === 'accrual' || s.basis === 'cash') out.basis = s.basis;
   if (s.rows === 'active' || s.rows === 'all' || s.rows === 'nonzero') out.rows = s.rows;
+  if (typeof s.columns === 'string' && (COLUMNS_BY as readonly string[]).includes(s.columns)) {
+    out.columns = s.columns as ColumnsBy;
+  }
   const classIds = ids(s.classIds);
   const locationIds = ids(s.locationIds);
   const contactIds = ids(s.contactIds);
@@ -107,6 +112,7 @@ export function toReportParams(def: ReportDef, search: ReportSearch, today: stri
     to,
     ...(has('basis') ? { basis: search.basis ?? 'accrual' } : {}),
     rows: search.rows ?? 'active',
+    ...(search.columns && def.columnsBy?.includes(search.columns) ? { columns: search.columns } : {}),
     ...(has('class') && search.classIds ? { classIds: search.classIds } : {}),
     ...(has('location') && search.locationIds ? { locationIds: search.locationIds } : {}),
     ...((has('customer') || has('vendor')) && search.contactIds ? { contactIds: search.contactIds } : {}),

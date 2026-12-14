@@ -16,6 +16,7 @@ import {
   type ReportTable,
   type EngineTableRaw,
 } from '@/features/reports/report-model';
+import type { ColumnsBy } from '@/features/reports/catalog';
 import { formatMoney } from '@/lib/money';
 import type { SavedReport, SavedReportInput } from '../types';
 import { listAccounts } from './accounts';
@@ -28,6 +29,8 @@ export interface ReportParams {
   to?: string;
   basis?: 'accrual' | 'cash';
   rows?: 'active' | 'all' | 'nonzero';
+  /** Display columns by (P&L, Balance Sheet). */
+  columns?: ColumnsBy;
   classIds?: string[];
   locationIds?: string[];
   /** Customer or vendor ids (the report decides which). */
@@ -104,9 +107,20 @@ export function reportPlan(key: string, p: ReportParams): ReportPlan | null {
       ...extra,
     });
 
+  const periods = { months: 'month', quarters: 'quarter', years: 'year' } as const;
+  const period = p.columns && p.columns in periods ? periods[p.columns as keyof typeof periods] : undefined;
+  const byPeriod = period ? { displayColumnsType: 'date_periods', displayColumnsBy: period } : {};
+
   switch (key) {
     case 'profit-and-loss':
-      return engine('profit-loss-sheet', pnl, pnlDrill);
+      if (p.columns === 'customers') return reportPlan('profit-and-loss-by-customer', p);
+      if (p.columns === 'classes') return reportPlan('profit-and-loss-by-class', p);
+      if (p.columns === 'locations') return reportPlan('profit-and-loss-by-location', p);
+      return engine(
+        'profit-loss-sheet',
+        { ...pnl, ...byPeriod },
+        period ? { columns: 'last', periodStart: true } : pnlDrill,
+      );
     case 'profit-and-loss-comparison':
       return engine('profit-loss-sheet', { ...pnl, ...prevYear }, pnlDrill);
     case 'profit-and-loss-by-month':
@@ -139,7 +153,11 @@ export function reportPlan(key: string, p: ReportParams): ReportPlan | null {
     case 'profit-and-loss-detail':
       return txn({ accountScope: 'pnl', groupBy: 'account' });
     case 'balance-sheet':
-      return engine('balance-sheet', pnl, bsDrill);
+      return engine(
+        'balance-sheet',
+        { ...pnl, ...byPeriod },
+        period ? { columns: 'last', periodStart: false } : bsDrill,
+      );
     case 'balance-sheet-comparison':
       return engine('balance-sheet', { ...pnl, ...prevYear }, bsDrill);
     case 'balance-sheet-detail':
