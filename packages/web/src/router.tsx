@@ -467,11 +467,25 @@ const journalEditRoute = createRoute({
   component: lazyRouteComponent(() => import('@/features/journal/JournalEntryPage'), 'JournalEntryEditPage'),
 });
 
+// M1 QuickBooks Online import (Team Ops): the hub and one wizard per data type.
+const migrationRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/migration',
+  component: lazyRouteComponent(() => import('@/features/import/ImportHubPage'), 'ImportHubPage'),
+});
+const migrationResourceRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/migration/$resource',
+  component: lazyRouteComponent(() => import('@/features/import/ImportWizardPage'), 'ImportWizardPage'),
+});
+
 const routeTree = rootRoute.addChildren([
   loginRoute,
   publicEstimateRoute,
   testCheckoutRoute,
   appLayout.addChildren([
+    migrationRoute,
+    migrationResourceRoute,
     indexRoute,
     dashboardRoute,
     customersRoute,
