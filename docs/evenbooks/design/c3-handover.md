@@ -99,9 +99,11 @@ Branch `ws/c3-reports`. Design note: `docs/evenbooks/design/c3-reports.md`. ROAD
 
 ## Follow-ups (from the PR #22 review)
 
-- The 10,000-line cap of the transaction report is applied after every row has loaded (memory and time grow with
-  the books). Cap or paginate in the query instead.
-  Accepted risk: transaction report loads all rows before the 10k cap; only own-org data; fix = DB-level LIMIT + paging.
+- Fixed (`fix/c3-report-db-limit`): the transaction report's 10,000-line cap now runs in the database. The ledger
+  query sorts by date, type, transaction, line index and id with `LIMIT cap + 1`; a COUNT with the same filters
+  (only when there are more) gives the total, and contacts and Split lines load for the shown lines only. Still
+  in memory: a customer/vendor filter (the contact is attributed per transaction in code) reads the period before
+  the cap. Paging is not built.
 - Customer / Vendor Balance Detail: show open items only (open invoices, open credit memos, unapplied payments),
   with the ledger total still tying to the Summary.
 
