@@ -69,6 +69,9 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
   - Fixed 2026-12-13: seven or more simultaneous first deposits could starve the tenant pool (max 7). Waiters on
     the named lock each pinned a connection while the lock holder's account queries needed another. The holder now
     runs the re-read and insert on the same pinned connection that holds the lock, commits, then releases the lock.
+  - `RELEASE_LOCK` runs in a `finally` block, so an error there can hide the original error from the deposit
+    transaction. Log or suppress the release error and rethrow the original.
+  - The B1 invoice view should show a "Deposit applied" line for each deposit application.
 - The engine should round line amounts to cents (QuickBooks does). It stores qty × rate unrounded
   (`DECIMAL(13,3)`), so 3 × 0.125 leaves 0.375 due. The web app shows 0.38, and a payment of 0.38 is rejected as
   more than the balance. For now the invoice and bill item grids warn ("Fraction of a cent") on such lines.
@@ -79,6 +82,13 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
 - The Accounting settings section (B4) lives at `/settings/accounting` until the Account and settings screen
   (M3 slice 3) embeds `AccountingSettingsSection` in its Advanced tab; there is no gear-menu link yet.
   The C3 report centre should pass the company start month (`ds().fiscalYear()`) to its period presets.
+
+## B4 year-end close (B4b)
+
+- The Balance Sheet filtered by branch still needs year-end close coverage, plus an invariant on
+  `/ob/year-end/equity?branchesIds=`.
+- Changing the fiscal start month should return a server-side warning (it moves every closed year boundary).
+- No test checks that the YearEnd cache is isolated per organization.
 
 ## Platform follow-ups
 
@@ -101,6 +111,8 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
   in each server process, so with N replicas the real cap is 3 x N against each tenant's 7-connection pool. Size the
   pool, or move the gate to Redis, before running more than two server replicas. Requests queued longer than 30 s get
   a retryable `503 UPSERT_BUSY`.
+- **CI runs only in UTC.** Add an optional CI job with a non-UTC `TZ`, or pin `timezoneId` in
+  `packages/web/playwright.config.ts`, so date-boundary bugs show up.
 
 ## M1/M2 QuickBooks migration (CSV import, opening balances)
 
@@ -135,6 +147,14 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
   name (JSON `content` without `file_name`). (8) No Playwright test covers `/tie-out` yet (unit and e2e API tests
   only). (9) There is no UI to clear a saved hand mapping; the API clears one when the mapping is sent without an
   id.
+- **More M3 tie-out follow-ups.**
+  - Add a controller test that view-only users can list, get and export tie-out runs, and a positive `createRun` test.
+  - Truncate the stored `title` and the `TIEOUT_REPORT_TYPE_MISMATCH` message text (`titleProbe`) to the cell cap.
+  - An aging export with no open items may have no TOTAL row; handle it as zero rather than a parse failure.
+  - A heading of 495-500 characters passes the 500-character cell cap, but its "Total for ..." row goes over it. Add
+    a test at the exact limit.
+  - On files without a header block, the report-type sniff can read data rows. Limit it to the rows above the first
+    row that holds a number.
 - **Aging summaries ignore the as-of date for buckets (engine, open; found by M3).** A/R and A/P aging summaries
   bucket open items by days overdue as of today (`SaleInvoice.overdueDays`, `Bill.overdueDays` use `moment()`), and
   the A/P "current" query (`dueBillsFromDate`) calls `notOverdue` without the as-of date. For a past as-of date the
@@ -152,3 +172,7 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
 - **Make recurring is on the invoice, bill and expense forms only.** The API already accepts templates for check,
   sales receipt, estimate, credit memo, vendor credit, journal entry and transfer; the action is added to each of
   those forms when the web app builds it.
+- The processor spec should assert that a `userId` in the job payload is ignored (the template creator is used).
+- Add an integration test for the creator gate (only a user who can create the transaction type can own the template).
+- `viewable()` needs a guard for an unknown `txnType`.
+- The recurring row in `UPSTREAM_DIFF.md` is out of date order; move it to its place.
