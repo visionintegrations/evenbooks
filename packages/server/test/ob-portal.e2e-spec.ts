@@ -91,7 +91,7 @@ const signUpOrgB = async (): Promise<Org> => {
     auth: `Bearer ${signin.body.access_token}`,
     org: signin.body.organization_id,
   };
-  await as(o, api().post('/organization/build')).send({
+  const build = await as(o, api().post('/organization/build')).send({
     name: 'M7B ORG B',
     baseCurrency: 'USD',
     location: 'US',
@@ -99,12 +99,22 @@ const signUpOrgB = async (): Promise<Org> => {
     fiscalYear: 'january',
     timezone: 'US/Central',
   });
-  for (let i = 0; i < 60; i++) {
+  // Wait on the build job itself (as the CI seed step does), then for the tenant to answer.
+  const jobId = build.body?.data?.job_id ?? build.body?.data?.jobId;
+  let last = `build answered ${build.status} ${JSON.stringify(build.body)}`;
+  for (let i = 0; i < 100; i++) {
+    if (jobId !== undefined) {
+      const job = await as(o, api().get(`/organization/build/${jobId}`));
+      last = `job ${jobId}: ${job.status} ${JSON.stringify(job.body)}`;
+      if (job.body?.state === 'failed') {
+        throw new Error(`org B build failed: ${last}`);
+      }
+    }
     const r = await as(o, api().get('/customers'));
     if (r.status === 200) return o;
-    await new Promise((res) => setTimeout(res, 1000));
+    await new Promise((res) => setTimeout(res, 2000));
   }
-  throw new Error('org B was not built in time');
+  throw new Error(`org B was not built in time; last: ${last}`);
 };
 
 describe('Evenbooks customer portal (e2e)', () => {
@@ -192,11 +202,15 @@ describe('Evenbooks customer portal (e2e)', () => {
     const convert = jest
       .spyOn(ChromiumlyTenancy.prototype, 'convertHtmlContent')
       .mockResolvedValue(Buffer.from('%PDF-1.4'));
-    const ok = await api()
-      .get(
+    // A supertest request is thenable but has no .finally(), so restore the spy in try/finally.
+    let ok: request.Response;
+    try {
+      ok = await api().get(
         `/ob/public/portal/${tokenX}/statement/pdf?from=2026-01-01&to=2026-03-31`,
-      )
-      .finally(() => convert.mockRestore());
+      );
+    } finally {
+      convert.mockRestore();
+    }
     expect(ok.status).toBe(200);
     expect(ok.headers['content-type']).toContain('application/pdf');
     const bad = await api().get(
@@ -279,7 +293,7 @@ describe('Evenbooks customer portal (e2e)', () => {
       orgB = await signUpOrgB();
       const customerB = await createCustomer(orgB, 'M7b B');
       tokenB = await portalLink(orgB, customerB);
-    }, 120000);
+    }, 300000);
 
     it('org B’s portal token never opens org A’s invoice or shows its number', async () => {
       expect(
