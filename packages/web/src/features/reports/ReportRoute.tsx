@@ -2,6 +2,10 @@ import { getRouteApi } from '@tanstack/react-router';
 import { isSampleData } from '@/data/source';
 import { ProfitAndLossPage } from './ProfitAndLossPage';
 import { ReportViewerPage } from './ReportViewerPage';
+import {
+  MILEAGE_REPORT_KEY,
+  MileageDeductionReportPage,
+} from '@/features/mileage/MileageDeductionReportPage';
 import { Vendor1099ReportPage, VENDOR_1099_REPORT_KEYS } from '@/features/vendor-1099/Vendor1099ReportPage';
 
 const route = getRouteApi('/app/reports/$key');
@@ -13,5 +17,6 @@ export function ReportRoute() {
   if (key === 'profit-and-loss' && isSampleData()) return <ProfitAndLossPage />;
   if ((VENDOR_1099_REPORT_KEYS as readonly string[]).includes(key))
     return <Vendor1099ReportPage reportKey={key} />;
+  if (key === MILEAGE_REPORT_KEY) return <MileageDeductionReportPage />;
   return <ReportViewerPage key={key} reportKey={key} search={search} />;
 }

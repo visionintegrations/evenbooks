@@ -1341,3 +1341,113 @@ export interface BudgetCellChange {
   period: string;
   amount: Cents;
 }
+
+// M7-3d mileage (design/m7-po-1099-mileage.md, design/m7-mileage-web.md). Miles are hundredths, rates per mile
+// are ten-thousandths (lib/scaled.ts), deductions are cents. Trips post nothing to the books.
+export type TripPurposeType = 'business' | 'personal';
+
+export interface Vehicle {
+  id: string;
+  name: string;
+  description: string;
+  active: boolean;
+}
+
+export interface VehicleInput {
+  name: string;
+  description: string;
+  active: boolean;
+}
+
+export interface Trip {
+  id: string;
+  tripDate: string;
+  vehicleId: string;
+  vehicleName: string;
+  /** Hundredths of a mile. */
+  miles: number;
+  purposeType: TripPurposeType;
+  purpose: string;
+  startPlace: string;
+  endPlace: string;
+  customerId: string | null;
+  customerName: string;
+  billable: boolean;
+  /** Cents; null for a personal trip or a business trip no rate covers. */
+  deduction: Cents | null;
+}
+
+export interface TripInput {
+  tripDate: string;
+  vehicleId: string;
+  /** Hundredths of a mile. */
+  miles: number;
+  purposeType: TripPurposeType;
+  purpose: string;
+  startPlace: string;
+  endPlace: string;
+  customerId: string | null;
+  billable: boolean;
+}
+
+export interface TripQuery {
+  from?: string;
+  to?: string;
+  vehicleId?: string;
+  purposeType?: TripPurposeType;
+  customerId?: string;
+  /** 1-based. */
+  page?: number;
+  pageSize?: number;
+}
+
+export interface TripList {
+  rows: Trip[];
+  page: number;
+  pageSize: number;
+  total: number;
+}
+
+export interface MileageRate {
+  id: string;
+  effectiveFrom: string;
+  /** Ten-thousandths per mile. */
+  ratePerMile: number;
+}
+
+export interface MileageRateInput {
+  effectiveFrom: string;
+  ratePerMile: number;
+}
+
+export interface MileageSettings {
+  /** Ten-thousandths per mile; null when not set. */
+  billableRatePerMile: number | null;
+  billableIncomeAccountId: string | null;
+}
+
+export interface MileageReportRow {
+  tripId: string;
+  tripDate: string;
+  purposeType: TripPurposeType;
+  purpose: string;
+  miles: number;
+  ratePerMile: number | null;
+  deduction: Cents;
+}
+
+export interface MileageReportVehicle {
+  vehicleId: string;
+  vehicleName: string;
+  businessMiles: number;
+  personalMiles: number;
+  deduction: Cents;
+  rows: MileageReportRow[];
+}
+
+export interface MileageDeductionReport {
+  fromDate: string;
+  toDate: string;
+  vehicles: MileageReportVehicle[];
+  total: { businessMiles: number; personalMiles: number; deduction: Cents };
+}

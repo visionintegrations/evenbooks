@@ -16,6 +16,8 @@ export class ApiError extends Error {
     public readonly status: number,
     public readonly codes: string[] = [],
     public readonly fieldErrors: FieldErrors = {},
+    /** Service-error payloads by code (e.g. MILEAGE_RATE_MISSING → { dates }). */
+    public readonly payloads: Record<string, unknown> = {},
   ) {
     super(message);
     this.name = 'ApiError';
@@ -203,6 +205,43 @@ const KNOWN: Record<string, { field?: string; message: string }> = {
   },
   BILLABLE_CHARGE_CHANGED: { message: 'A picked billable expense changed meanwhile. Pick it again.' },
   BILLABLE_MARKUP_INVALID: { message: 'The markup must be between 0 and 1000 %.' },
+  // Mileage (M7-3d; design/m7-po-1099-mileage.md).
+  TRIP_NOT_FOUND: { message: 'That trip no longer exists.' },
+  TRIP_BILLED: { message: 'This trip is on an invoice. Change or void that invoice first.' },
+  TRIP_MILES_INVALID: { field: 'miles', message: 'Enter miles above 0, with up to 2 decimal places.' },
+  TRIP_BILLABLE_NEEDS_CUSTOMER: { field: 'customerId', message: 'Pick the customer to bill for this trip.' },
+  TRIP_PERSONAL_NOT_BILLABLE: {
+    field: 'billable',
+    message: 'A personal trip can’t be billed to a customer.',
+  },
+  TRIP_CUSTOMER_NOT_FOUND: { field: 'customerId', message: 'That customer no longer exists.' },
+  MILEAGE_RATE_MISSING: {
+    message: 'Some business trips fall before your first mileage rate. Add a rate that covers those dates.',
+  },
+  MILEAGE_RATE_NOT_FOUND: { message: 'That mileage rate no longer exists.' },
+  MILEAGE_RATE_INVALID: {
+    field: 'ratePerMile',
+    message: 'Enter a rate above 0, with up to 4 decimal places.',
+  },
+  MILEAGE_RATE_DUPLICATE_DATE: { field: 'effectiveFrom', message: 'A rate already starts on this date.' },
+  MILEAGE_ACCOUNT_INVALID: {
+    field: 'billableIncomeAccountId',
+    message: 'That income account no longer exists.',
+  },
+  MILEAGE_DATES_INVALID: { message: 'The end date is before the start date.' },
+  VEHICLE_NOT_FOUND: { field: 'vehicleId', message: 'That vehicle no longer exists.' },
+  VEHICLE_NAME_REQUIRED: { field: 'name', message: 'Enter a name for the vehicle.' },
+  VEHICLE_INACTIVE: {
+    field: 'vehicleId',
+    message: 'This vehicle is inactive. Make it active to log new trips with it.',
+  },
+  VEHICLE_IN_USE: {
+    message: 'This vehicle has trips logged, so it can’t be deleted. Make it inactive to hide it instead.',
+  },
+  CUSTOMER_HAS_TRIPS: {
+    message:
+      'This customer has trips logged. Take the customer off those trips first, or make the customer inactive.',
+  },
 };
 
 /** DTO property (engine, camelCase) → form field, where they differ. */
@@ -232,11 +271,17 @@ const PROPERTY_FIELD: Record<string, string> = {
   expirationDate: 'dueDate',
   transactionNo: 'number',
   lines: 'lines',
+  tripDate: 'tripDate',
+  vehicleId: 'vehicleId',
+  miles: 'miles',
+  effectiveFrom: 'effectiveFrom',
+  ratePerMile: 'ratePerMile',
 };
 
 interface ServiceErrorItem {
   type?: string;
   message?: string | null;
+  payload?: unknown;
 }
 interface ValidationItem {
   property?: string;
@@ -267,7 +312,9 @@ export function parseApiError(status: number, body: unknown): ApiError {
       if (known?.field && !fieldErrors[known.field]) fieldErrors[known.field] = text;
       return text;
     });
-    return new ApiError(messages.join(' '), status, codes, fieldErrors);
+    const payloads: Record<string, unknown> = {};
+    for (const e of b.errors) if (e.type && e.payload !== undefined) payloads[e.type] = e.payload;
+    return new ApiError(messages.join(' '), status, codes, fieldErrors, payloads);
   }
 
   if (Array.isArray(b.message)) {

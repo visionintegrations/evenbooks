@@ -137,7 +137,16 @@ export type ObPath =
   | '/api/ob/reports/custom/run'
   | '/api/ob/reports/custom/validate'
   | '/api/ob/report-groups'
-  | '/api/ob/report-groups/{id}';
+  | '/api/ob/report-groups/{id}'
+  // M7-3d mileage (design/m7-po-1099-mileage.md).
+  | '/api/ob/vehicles'
+  | '/api/ob/vehicles/{id}'
+  | '/api/ob/trips'
+  | '/api/ob/trips/{id}'
+  | '/api/ob/mileage-rates'
+  | '/api/ob/mileage-rates/{id}'
+  | '/api/ob/mileage-settings'
+  | '/api/ob/reports/mileage-deduction';
 
 export type EnginePath = keyof paths | ObPath;
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
