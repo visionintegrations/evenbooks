@@ -5,6 +5,7 @@ import { ServiceError } from '@/modules/Items/ServiceError';
 import { UnitOfWork } from '@/modules/Tenancy/TenancyDB/UnitOfWork.service';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
 import { ObPaymentIntent } from './models/ObPaymentIntent.model';
+import { ObPaymentRefund } from './models/ObPaymentRefund.model';
 import { PaymentProviderRegistry } from './providers/PaymentProviderRegistry';
 import {
   ProviderEvent,
@@ -15,13 +16,14 @@ import { TEST_PROVIDER_ID } from './providers/TestPaymentProvider';
 import { PaymentSettlementService } from './PaymentSettlement.service';
 import { TestCheckoutService } from './TestCheckout.service';
 import { intentView } from './InvoicePayments.service';
-import { milliToMinor } from './Payments.money';
+import { milliToDecimal, milliToMinor, toMilli } from './Payments.money';
 import { PAYMENT_ERRORS } from './Payments.rules';
 import {
   REFUND_ERRORS,
   refundAmountMilli,
   RefundReviewReason,
   RefundRuleError,
+  validateRefundAmount,
   validateRefundRequest,
 } from './Payments.refund';
 
@@ -36,16 +38,49 @@ const nowSql = () => moment().format('YYYY-MM-DD HH:mm:ss');
  */
 export type TestRefundOutcome = 'succeed' | 'fail' | 'hold';
 
+export function refundView(r: ObPaymentRefund) {
+  const num = (v: unknown) =>
+    v === null || v === undefined
+      ? 0
+      : Number(milliToDecimal(toMilli(v as any)));
+  return {
+    id: r.id,
+    intentId: r.intentId,
+    paymentReceivedId: r.paymentReceivedId ?? null,
+    amount: num(r.amount),
+    creditPart: num(r.creditPart),
+    appliedPart: num(r.appliedPart),
+    currencyCode: r.currencyCode,
+    status: r.status,
+    kind: r.kind ?? null,
+    providerRefundId: r.providerRefundId ?? null,
+    refundDate: r.refundDate ? moment(r.refundDate).format('YYYY-MM-DD') : null,
+    reason: r.reason ?? null,
+    reviewReason: r.reviewReason ?? null,
+    source: r.source,
+    requestedBy: r.requestedBy ?? null,
+    createdAt: r.createdAt ?? null,
+    completedAt: r.completedAt ?? null,
+  };
+}
+
+const AMOUNT_ERROR_STATUS: Record<string, HttpStatus> = {
+  [REFUND_ERRORS.AMOUNT_INVALID]: HttpStatus.BAD_REQUEST,
+};
+
 /**
- * Evenbooks M7c: full refunds of online payments.
+ * Evenbooks M7c/M7d: full and partial refunds of online payments.
  *
- * 1. Claim: lock the intent, check it is a settled payment, mark it `refunding` (one refund only).
+ * 1. Claim: lock the intent, check it is a settled payment and the amount fits the refundable
+ *    balance (received minus refunded), insert the refund row (status `requested`, a new attempt
+ *    id) and mark the intent `refunding` (one Evenbooks refund in flight per intent).
  * 2. Ask the provider, outside any DB transaction. A refusal puts the intent back to `succeeded`,
  *    flagged `refund_failed`.
  *    Each request is a new provider attempt (its own idempotency key), so a refused attempt is
  *    never replayed to a later request.
  * 3. The books change only when the provider confirms (`refund.succeeded`): the settlement service
- *    voids the Payment Received (A1) or, for a deposited payment, flags the intent (Q3).
+ *    voids the Payment Received (A1, first refund of the whole amount), posts a refund document
+ *    (any other refund), or, for a deposited payment, flags the intent (Q3).
  *    A refund the provider confirms at once is settled now; the test provider confirms through a
  *    signed webhook delivery, which is returned so tests can replay it.
  * 4. A pending refund the provider later fails (`refund.failed`) puts the intent back to `succeeded`
@@ -63,19 +98,28 @@ export class PaymentRefundService {
 
     @Inject(ObPaymentIntent.name)
     private readonly intentModel: TenantModelProxy<typeof ObPaymentIntent>,
+
+    @Inject(ObPaymentRefund.name)
+    private readonly refundModel: TenantModelProxy<typeof ObPaymentRefund>,
   ) {}
 
   async refund(
     intentId: number,
-    opts: { testOutcome?: TestRefundOutcome } = {},
+    opts: {
+      testOutcome?: TestRefundOutcome;
+      amount?: string;
+      reason?: string;
+      userId?: number | null;
+    } = {},
   ) {
-    const intent = await this.claim(intentId);
     const attemptId = randomBytes(8).toString('hex');
-    const provider = this.registry.enabled(intent.provider);
-    const amountMinor = milliToMinor(
-      refundAmountMilli(intent),
-      intent.currencyCode,
+    const { intent, row, amountMilli } = await this.claim(
+      intentId,
+      attemptId,
+      opts,
     );
+    const provider = this.registry.enabled(intent.provider);
+    const amountMinor = milliToMinor(amountMilli, intent.currencyCode);
     let result: RefundResult;
     try {
       if (!provider) {
@@ -90,13 +134,16 @@ export class PaymentRefundService {
         providerRef: intent.providerRef!,
         amountMinor,
         currency: intent.currencyCode,
-        metadata: { ob_intent_ref: intent.publicRef },
+        metadata: {
+          ob_intent_ref: intent.publicRef,
+          ob_refund_attempt: attemptId,
+        },
         attemptId,
       });
     } catch (e) {
       // The provider was asked and failed: flag it like a refund.failed webhook. Not configured:
       // nothing was attempted, so only release the claim.
-      await this.release(intent.id, !(e instanceof ServiceError));
+      await this.release(intent.id, row.id, !(e instanceof ServiceError));
       if (e instanceof ServiceError) throw e;
       this.logger.warn(
         `Refund of intent ${intent.id} refused by ${intent.provider}: ${
@@ -111,13 +158,19 @@ export class PaymentRefundService {
       );
     }
     // The provider has accepted the refund, so never fail the request here. If the id is not
-    // saved, a refund.succeeded webhook still voids the payment; a refund.failed webhook is
-    // answered 409 (retried by the provider) until an operator records the id (KNOWN_ISSUES M7c).
+    // saved, the refund events still find the row by its attempt id (M7d, D10).
     try {
+      await this.refundModel()
+        .query()
+        .findById(row.id)
+        .whereNull('providerRefundId')
+        .patch({
+          providerRefundId: result.providerRefundId,
+          status: 'pending',
+        } as any);
       await this.intentModel()
         .query()
         .findById(intent.id)
-        .whereNull('providerRefundId')
         .patch({ providerRefundId: result.providerRefundId });
     } catch (e) {
       this.logger.error(
@@ -138,6 +191,7 @@ export class PaymentRefundService {
         feeMinor: null,
         method: null,
         refundId: result.providerRefundId,
+        refundAttemptId: attemptId,
       };
       await this.settlement.settleEvent(
         intent.provider,
@@ -154,21 +208,50 @@ export class PaymentRefundService {
         result.providerRefundId,
         amountMinor,
         opts.testOutcome === 'fail' ? 'refund.failed' : 'refund.succeeded',
+        attemptId,
       );
     }
     const after = await this.intentModel().query().findById(intent.id);
+    const rowAfter = await this.refundModel().query().findById(row.id);
     return {
-      data: intentView(after!),
+      data: intentView(after!, { providerEnabled: !!provider }),
       refund: {
-        providerRefundId: result.providerRefundId,
-        status: result.status,
+        ...refundView(rowAfter ?? row),
+        // `pending` until the provider confirms; then the row's final status.
+        providerStatus: result.status,
       },
       ...(delivery ? { delivery } : {}),
     };
   }
 
-  /** Locks the intent, validates it, and marks it `refunding`. */
-  private claim(intentId: number): Promise<ObPaymentIntent> {
+  /** History of one intent's refunds, newest first. */
+  async listRefunds(intentId: number) {
+    const intent = await this.intentModel().query().findById(intentId);
+    if (!intent) {
+      throw new ServiceError(
+        PAYMENT_ERRORS.INTENT_NOT_FOUND,
+        'Payment not found.',
+        null,
+        HttpStatus.NOT_FOUND,
+      );
+    }
+    const rows = await this.refundModel()
+      .query()
+      .where({ intentId })
+      .orderBy('id', 'desc');
+    return { data: rows.map(refundView) };
+  }
+
+  /** Locks the intent, validates it and the amount, inserts the refund row, marks it `refunding`. */
+  private claim(
+    intentId: number,
+    attemptId: string,
+    opts: { amount?: string; reason?: string; userId?: number | null },
+  ): Promise<{
+    intent: ObPaymentIntent;
+    row: ObPaymentRefund;
+    amountMilli: number;
+  }> {
     return this.uow.withTransaction(async (trx) => {
       const intent = await this.intentModel()
         .query(trx)
@@ -182,25 +265,51 @@ export class PaymentRefundService {
           HttpStatus.NOT_FOUND,
         );
       }
+      let amountMilli: number;
       try {
         validateRefundRequest(intent);
-        refundAmountMilli(intent);
+        const received = refundAmountMilli(intent);
+        const refunded =
+          intent.refundedAmount === null || intent.refundedAmount === undefined
+            ? 0
+            : toMilli(intent.refundedAmount);
+        amountMilli = validateRefundAmount(
+          opts.amount,
+          received - refunded,
+          intent.currencyCode,
+        );
       } catch (e) {
         if (e instanceof RefundRuleError) {
           throw new ServiceError(
             e.code,
             REFUND_MESSAGES[e.code] ?? 'This payment cannot be refunded.',
             null,
-            HttpStatus.CONFLICT,
+            AMOUNT_ERROR_STATUS[e.code] ?? HttpStatus.CONFLICT,
           );
         }
         throw e;
       }
+      const row = await this.refundModel()
+        .query(trx)
+        .insertAndFetch({
+          intentId: intent.id,
+          paymentReceivedId: intent.paymentReceivedId ?? null,
+          provider: intent.provider,
+          attemptId,
+          amount: milliToDecimal(amountMilli),
+          creditPart: '0.000',
+          appliedPart: '0.000',
+          currencyCode: intent.currencyCode,
+          status: 'requested',
+          reason: opts.reason?.slice(0, 500) || null,
+          source: 'app',
+          requestedBy: opts.userId ?? null,
+        } as any);
       await this.intentModel()
         .query(trx)
         .findById(intent.id)
         .patch({ status: 'refunding', refundRequestedAt: nowSql() });
-      return intent;
+      return { intent, row, amountMilli };
     });
   }
 
@@ -208,7 +317,16 @@ export class PaymentRefundService {
    * The refund did not happen: the payment stands, so the intent goes back to `succeeded`. When the
    * provider was asked and failed (`flag`), it is flagged `refund_failed`, as the webhook does.
    */
-  private async release(intentId: number, flag: boolean) {
+  private async release(intentId: number, rowId: number, flag: boolean) {
+    await this.refundModel()
+      .query()
+      .findById(rowId)
+      .whereIn('status', ['requested', 'pending'])
+      .patch({
+        status: 'failed',
+        reviewReason: flag ? REFUND_FAILED_REASON : 'provider_unavailable',
+        completedAt: nowSql(),
+      } as any);
     await this.intentModel()
       .query()
       .findById(intentId)
@@ -228,4 +346,8 @@ const REFUND_MESSAGES: Record<string, string> = {
     'Only a completed online payment can be refunded.',
   [REFUND_ERRORS.IN_PROGRESS]: 'A refund of this payment is already under way.',
   [REFUND_ERRORS.ALREADY_REFUNDED]: 'This payment has already been refunded.',
+  [REFUND_ERRORS.AMOUNT_INVALID]:
+    "Enter an amount above zero, in the currency's smallest unit.",
+  [REFUND_ERRORS.EXCEEDS_BALANCE]:
+    'The amount is more than what can still be refunded on this payment.',
 };

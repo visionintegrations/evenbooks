@@ -15,6 +15,8 @@ import { ObPaymentIntent } from './models/ObPaymentIntent.model';
 import { PaymentsSettingsService } from './PaymentsSettings.service';
 import { PAYMENT_ERRORS } from './Payments.rules';
 import { milliToNumber, toMilli } from './Payments.money';
+import { refundState } from './Payments.refund';
+import { PaymentProviderRegistry } from './providers/PaymentProviderRegistry';
 import {
   CreateInvoiceShareLinkDto,
   InvoicePaymentOptionsDto,
@@ -66,6 +68,7 @@ export class InvoicePaymentsService {
     private readonly paymentLinkModel: typeof PaymentLink,
 
     private readonly voids: VoidDocumentService,
+    private readonly registry: PaymentProviderRegistry,
   ) {}
 
   async getInvoice(invoiceId: number, trx?: Knex.Transaction) {
@@ -264,6 +267,7 @@ export class InvoicePaymentsService {
     invoiceId?: number;
     needsReview?: boolean;
     paymentReceivedId?: number;
+    refundable?: boolean;
   }) {
     const q = this.intentModel().query().orderBy('id', 'desc').limit(200);
     if (filter.invoiceId) q.where('invoiceId', filter.invoiceId);
@@ -273,8 +277,19 @@ export class InvoicePaymentsService {
     if (filter.needsReview !== undefined) {
       q.where('needsReview', filter.needsReview);
     }
+    if (filter.refundable) {
+      // M7d: settled online payments with money left to refund (or a refund in flight).
+      q.whereIn('status', ['succeeded', 'refunding'])
+        .whereNotNull('paymentReceivedId')
+        .whereRaw('received_amount > refunded_amount');
+    }
     const rows = await q;
-    return { data: rows.map(intentView) };
+    const enabled = (provider: string) => !!this.registry.enabled(provider);
+    return {
+      data: rows.map((r) =>
+        intentView(r, { providerEnabled: enabled(r.provider) }),
+      ),
+    };
   }
 
   async resolveIntent(intentId: number, note: string) {
@@ -313,10 +328,28 @@ export class InvoicePaymentsService {
   }
 }
 
-export function intentView(i: ObPaymentIntent) {
+export function intentView(
+  i: ObPaymentIntent,
+  opts: { providerEnabled?: boolean } = {},
+) {
   const num = (v: unknown) =>
     v === null || v === undefined ? null : milliToNumber(toMilli(v as any));
+  const milli = (v: unknown) =>
+    v === null || v === undefined ? 0 : toMilli(v as any);
+  const received = milli(i.receivedAmount);
+  const refunded = milli(i.refundedAmount);
+  const settled =
+    !!i.paymentReceivedId &&
+    ['succeeded', 'refunding', 'refunded'].includes(i.status);
   return {
+    // M7d (D9): refunds and fees.
+    refundedAmount: milliToNumber(refunded),
+    refundableAmount: settled
+      ? milliToNumber(Math.max(0, received - refunded))
+      : 0,
+    refundState: refundState(received, refunded),
+    feeStatus: i.feeStatus ?? null,
+    providerEnabled: opts.providerEnabled ?? null,
     id: i.id,
     publicRef: i.publicRef,
     invoiceId: i.invoiceId,

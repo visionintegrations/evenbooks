@@ -13,6 +13,7 @@ import {
   unappliedMilli,
 } from './BankDeposits.utils';
 import { ApplyCustomerCreditDto } from './dtos/BankDeposit.dto';
+import { refundDocumentTotals } from './RefundedPayments';
 
 /**
  * Evenbooks A5: unapplied customer payments (credit held on A/R) and applying them to
@@ -41,9 +42,16 @@ export class CustomerCreditsService {
         { column: 'payment_date', order: 'asc' },
         { column: 'id', order: 'asc' },
       ]);
+    // M7d: credit already refunded online is no longer the customer's to apply.
+    const refunded = payments.length
+      ? await refundDocumentTotals(
+          this.paymentModel().knex(),
+          payments.map((p) => p.id),
+        )
+      : new Map<number, { amount: number; credit: number }>();
     const credits = payments
       .map((p) => {
-        const unapplied = unappliedMilli(p);
+        const unapplied = unappliedMilli(p) - (refunded.get(p.id)?.credit ?? 0);
         return {
           paymentReceivedId: p.id,
           paymentReceiveNo: p.paymentReceiveNo,

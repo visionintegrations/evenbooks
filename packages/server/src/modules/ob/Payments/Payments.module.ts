@@ -12,6 +12,13 @@ import { ObPaymentIntent } from './models/ObPaymentIntent.model';
 import { ObPaymentEvent } from './models/ObPaymentEvent.model';
 import { ObInvoicePaymentOptions } from './models/ObInvoicePaymentOptions.model';
 import { ObPaymentRoute } from './models/ObPaymentRoute.model';
+import { ObPaymentRefund } from './models/ObPaymentRefund.model';
+import { ObPaymentFee } from './models/ObPaymentFee.model';
+import { LedgerModule } from '@/modules/Ledger/Ledger.module';
+import { AccountTransaction } from '@/modules/Accounts/models/AccountTransaction.model';
+import { RefundSettlementService } from './RefundSettlement.service';
+import { PaymentFeeService } from './PaymentFee.service';
+import { RefundedPaymentGuardSubscriber } from './RefundedPaymentGuard.subscriber';
 import { PaymentProviderRegistry } from './providers/PaymentProviderRegistry';
 import { PaymentsSettingsService } from './PaymentsSettings.service';
 import { InvoicePaymentsService } from './InvoicePayments.service';
@@ -30,6 +37,9 @@ const models = [
   RegisterTenancyModel(ObPaymentIntent),
   RegisterTenancyModel(ObPaymentEvent),
   RegisterTenancyModel(ObInvoicePaymentOptions),
+  RegisterTenancyModel(ObPaymentRefund),
+  RegisterTenancyModel(ObPaymentFee),
+  RegisterTenancyModel(AccountTransaction),
 ];
 
 /**
@@ -40,6 +50,7 @@ const models = [
   imports: [
     TenancyModule,
     SettingsModule,
+    LedgerModule,
     AuditLogsModule,
     PaymentsReceivedModule,
     ObBankDepositsModule,
@@ -62,6 +73,9 @@ const models = [
     PaymentSettlementService,
     TestCheckoutService,
     PaymentRefundService,
+    RefundSettlementService,
+    PaymentFeeService,
+    RefundedPaymentGuardSubscriber,
   ],
   exports: [
     InjectSystemModel(ObPaymentRoute),

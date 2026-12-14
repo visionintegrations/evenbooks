@@ -11,6 +11,7 @@ import { SaleReceipt } from '@/modules/SaleReceipts/models/SaleReceipt';
 import { ObBankDepositLine } from './models/ObBankDepositLine.model';
 import { fromMilli, toMilli } from './BankDeposits.utils';
 import { listUndepositedSources } from './UndepositedSources';
+import { refundDocumentTotals } from './RefundedPayments';
 
 export const UNDEPOSITED_FUNDS_SLUG = 'undeposited-funds';
 
@@ -133,6 +134,14 @@ export class UndepositedFundsService {
       .where('deposit_account_id', account.id)
       .whereNotNull('closed_at')
       .withGraphFetched('[customer, entries]');
+    // M7d: an online payment partly refunded out of Undeposited Funds waits there net of the refunds.
+    const refunded = payments.length
+      ? await refundDocumentTotals(
+          trx ?? this.paymentModel().knex(),
+          payments.map((p) => p.id),
+          account.id,
+        )
+      : new Map<number, { amount: number; credit: number }>();
 
     const items: UndepositedItem[] = [
       ...payments
@@ -146,7 +155,9 @@ export class UndepositedFundsService {
           customerId: p.customerId,
           customerName: (p as any).customer?.displayName || null,
           currencyCode: p.currencyCode,
-          amount: fromMilli(toMilli(p.localAmount)),
+          amount: fromMilli(
+            toMilli(p.localAmount) - (refunded.get(p.id)?.amount ?? 0),
+          ),
         })),
       ...receipts
         .filter((r) => !deposited.sale_receipt.has(r.id))

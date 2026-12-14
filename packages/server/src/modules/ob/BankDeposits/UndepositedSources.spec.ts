@@ -71,6 +71,56 @@ describe('A5 undeposited source registry (B1 customer deposits)', () => {
     expect(items[0]).not.toHaveProperty('description');
   });
 
+  it('M7d: lists an online payment net of its refund documents out of Undeposited Funds, and drops one netted to zero', async () => {
+    const payments = [
+      {
+        id: 21,
+        paymentDate: '2026-12-02',
+        customerId: 5,
+        currencyCode: 'USD',
+        localAmount: 200,
+      },
+      {
+        id: 22,
+        paymentDate: '2026-12-03',
+        customerId: 5,
+        currencyCode: 'USD',
+        localAmount: 80,
+      },
+    ];
+    const refundRows = [
+      { paymentReceivedId: 21, amount: '50.000', creditPart: '0.000' },
+      { paymentReceivedId: 22, amount: '80.000', creditPart: '0.000' },
+    ];
+    const db: any = () => {
+      const q: any = {
+        whereIn: () => q,
+        where: () => q,
+        select: () => q,
+        then: (res: any, rej: any) =>
+          Promise.resolve(refundRows).then(res, rej),
+      };
+      return q;
+    };
+    const paymentProxy = () => {
+      const p: any = proxy(payments)();
+      p.knex = () => db;
+      return p;
+    };
+    const service = new UndepositedFundsService(
+      {} as any,
+      proxy([], { id: 10 }),
+      proxy([]),
+      paymentProxy as any,
+      proxy([]),
+      proxy([{ type: 'customer_deposit', sourceId: 2 }]),
+    );
+    const items = (await service.getItems()).filter(
+      (i) => i.type === 'payment_received',
+    );
+    expect(items).toEqual([expect.objectContaining({ id: 21, amount: 150 })]);
+  });
+
   it('exposes the registered type', () => {
     expect(undepositedItemTypes()).toContain('customer_deposit');
   });

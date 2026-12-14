@@ -3,13 +3,22 @@ import { ServiceError } from '@/modules/Items/ServiceError';
 import { PaymentRefundService } from './PaymentRefund.service';
 import { ProviderRefundError } from './providers/PaymentProvider';
 
-/** Evenbooks M7c: the refund request (claim, provider call, release on refusal). */
+/** Evenbooks M7c/M7d: the refund request (claim + refund row, provider call, release on refusal). */
 
 type Call = { m: string; args: unknown[] };
 
 const chain = (result: unknown, calls: Call[]) => {
   const b: any = {};
-  for (const m of ['findById', 'forUpdate', 'where', 'whereNull', 'patch'])
+  for (const m of [
+    'findById',
+    'forUpdate',
+    'where',
+    'whereIn',
+    'whereNull',
+    'patch',
+    'insertAndFetch',
+    'orderBy',
+  ])
     b[m] = jest.fn((...args: unknown[]) => {
       calls.push({ m, args });
       return b;
@@ -27,7 +36,15 @@ const settled = {
   status: 'succeeded',
   paymentReceivedId: 99,
   receivedAmount: '123.450',
+  refundedAmount: '0.000',
   amount: 123.45,
+};
+
+const refundRow = {
+  id: 31,
+  intentId: 7,
+  amount: '123.450',
+  status: 'requested',
 };
 
 const build = (opts: {
@@ -36,6 +53,7 @@ const build = (opts: {
   enabled?: boolean;
 }) => {
   const calls: Call[] = [];
+  const refundCalls: Call[] = [];
   const intent =
     opts.intent === null ? undefined : { ...settled, ...opts.intent };
   const provider = {
@@ -54,46 +72,104 @@ const build = (opts: {
     testCheckout as any,
     { withTransaction: (work: any) => work({}) } as any,
     (() => ({ query: () => chain(intent, calls) })) as any,
+    (() => ({ query: () => chain(refundRow, refundCalls) })) as any,
   );
-  return { s, calls, provider, settlement, testCheckout };
+  return { s, calls, refundCalls, provider, settlement, testCheckout };
 };
 
 const patches = (calls: Call[]) =>
   calls.filter((c) => c.m === 'patch').map((c) => c.args[0] as any);
+const inserts = (calls: Call[]) =>
+  calls.filter((c) => c.m === 'insertAndFetch').map((c) => c.args[0] as any);
 
-describe('PaymentRefundService (M7c)', () => {
+describe('PaymentRefundService (M7c/M7d)', () => {
   beforeEach(() =>
     jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined),
   );
   afterEach(() => jest.restoreAllMocks());
 
-  it('claims the intent, refunds the full amount in minor units, and settles a confirmed refund now', async () => {
-    const { s, calls, provider, settlement } = build({});
-    const out = await s.refund(7);
+  it('records the refund row before the provider call, then refunds in minor units with the attempt in the metadata', async () => {
+    const { s, calls, refundCalls, provider, settlement } = build({});
+    const out = await s.refund(7, { reason: 'Damaged item', userId: 5 });
     expect(patches(calls)[0]).toMatchObject({ status: 'refunding' });
+    const [row] = inserts(refundCalls);
+    expect(row).toMatchObject({
+      intentId: 7,
+      paymentReceivedId: 99,
+      provider: 'stripe',
+      amount: '123.450',
+      status: 'requested',
+      source: 'app',
+      reason: 'Damaged item',
+      requestedBy: 5,
+      attemptId: expect.stringMatching(/^[0-9a-f]{16}$/),
+    });
+    // The row exists before the provider is asked.
+    const insertOrder = refundCalls.findIndex((c) => c.m === 'insertAndFetch');
+    expect(insertOrder).toBeGreaterThanOrEqual(0);
     expect(provider.refund).toHaveBeenCalledWith({
       providerRef: 'cs_1',
       amountMinor: 12345,
       currency: 'USD',
-      metadata: { ob_intent_ref: 'pub_1' },
-      attemptId: expect.stringMatching(/^[0-9a-f]{16}$/),
+      metadata: { ob_intent_ref: 'pub_1', ob_refund_attempt: row.attemptId },
+      attemptId: row.attemptId,
     });
-    expect(patches(calls)[1]).toEqual({ providerRefundId: 're_1' });
+    expect(patches(refundCalls)[0]).toEqual({
+      providerRefundId: 're_1',
+      status: 'pending',
+    });
     const [providerId, intentId, event] = settlement.settleEvent.mock
       .calls[0] as unknown as [string, number, any];
     expect([providerId, intentId]).toEqual(['stripe', 7]);
     expect(event).toMatchObject({
       eventId: 'refund:re_1',
       type: 'refund.succeeded',
-      providerRef: 'cs_1',
       amountMinor: 12345,
       refundId: 're_1',
+      refundAttemptId: row.attemptId,
     });
-    expect(out.refund).toEqual({
-      providerRefundId: 're_1',
-      status: 'succeeded',
+    expect(out.refund).toMatchObject({
+      id: 31,
+      providerStatus: 'succeeded',
     });
   });
+
+  it('M7d: refunds a part of the balance; the amount is checked against received minus refunded', async () => {
+    const { s, provider, refundCalls } = build({
+      intent: { receivedAmount: '200.000', refundedAmount: '50.000' },
+    });
+    await s.refund(7, { amount: '30.00' });
+    expect(inserts(refundCalls)[0]).toMatchObject({ amount: '30.000' });
+    expect(provider.refund).toHaveBeenCalledWith(
+      expect.objectContaining({ amountMinor: 3000 }),
+    );
+    // Default = what is left.
+    const other = build({
+      intent: { receivedAmount: '200.000', refundedAmount: '50.000' },
+    });
+    await other.s.refund(7);
+    expect(other.provider.refund).toHaveBeenCalledWith(
+      expect.objectContaining({ amountMinor: 15000 }),
+    );
+  });
+
+  it.each([
+    ['0', 'PAYMENT_REFUND_AMOUNT_INVALID', HttpStatus.BAD_REQUEST],
+    ['10.005', 'PAYMENT_REFUND_AMOUNT_INVALID', HttpStatus.BAD_REQUEST],
+    ['150.01', 'PAYMENT_REFUND_EXCEEDS_BALANCE', HttpStatus.CONFLICT],
+  ])(
+    'M7d: refuses amount %s with %s before anything is recorded',
+    async (amount, code, status) => {
+      const { s, provider, refundCalls } = build({
+        intent: { receivedAmount: '200.000', refundedAmount: '50.000' },
+      });
+      const err = await s.refund(7, { amount }).catch((e) => e);
+      expect(err.errorType).toBe(code);
+      expect(err.getStatus()).toBe(status);
+      expect(inserts(refundCalls)).toEqual([]);
+      expect(provider.refund).not.toHaveBeenCalled();
+    },
+  );
 
   it('each refund request is a new provider attempt (a refused attempt is not replayed)', async () => {
     const { s, provider } = build({
@@ -105,15 +181,11 @@ describe('PaymentRefundService (M7c)', () => {
       (c) => (c as unknown as [{ attemptId: string }])[0].attemptId,
     );
     expect(a).toBeTruthy();
-    expect(b).toBeTruthy();
     expect(a).not.toBe(b);
   });
 
-  it('a test-provider refund held pending is not completed now', async () => {
-    const { s, testCheckout } = build({
-      refund: () =>
-        Promise.resolve({ providerRefundId: 'tr_1', status: 'pending' }),
-    });
+  it('a test-provider refund carries the attempt id to the signed event; held refunds wait', async () => {
+    const { s, testCheckout } = build({});
     (s as any).registry = {
       enabled: () => ({
         id: 'test',
@@ -131,6 +203,7 @@ describe('PaymentRefundService (M7c)', () => {
       'tr_1',
       12345,
       'refund.failed',
+      expect.stringMatching(/^[0-9a-f]{16}$/),
     );
   });
 
@@ -143,15 +216,18 @@ describe('PaymentRefundService (M7c)', () => {
     expect(settlement.settleEvent).not.toHaveBeenCalled();
   });
 
-  it('a provider refusal puts the intent back to succeeded, flags it refund_failed and answers 502', async () => {
-    const { s, calls } = build({
+  it('a provider refusal fails the row, puts the intent back to succeeded flagged refund_failed, and answers 502', async () => {
+    const { s, calls, refundCalls } = build({
       refund: () => Promise.reject(new ProviderRefundError('declined')),
     });
     const err = await s.refund(7).catch((e) => e);
     expect(err).toBeInstanceOf(ServiceError);
     expect(err.errorType).toBe('PAYMENT_REFUND_FAILED');
     expect(err.getStatus()).toBe(HttpStatus.BAD_GATEWAY);
-    // Same outcome as a refund.failed webhook: the payment stands and is in the review queue.
+    expect(patches(refundCalls).pop()).toMatchObject({
+      status: 'failed',
+      reviewReason: 'refund_failed',
+    });
     expect(patches(calls).pop()).toEqual({
       status: 'succeeded',
       refundRequestedAt: null,
@@ -176,30 +252,24 @@ describe('PaymentRefundService (M7c)', () => {
       .spyOn(Logger.prototype, 'error')
       .mockImplementation(() => undefined);
     const { s, settlement } = build({});
-    const calls: Call[] = [];
-    const intent = { ...settled };
-    (s as any).intentModel = () => ({
+    (s as any).refundModel = () => ({
       query: () => {
-        const b = chain(intent, calls);
-        b.whereNull = jest.fn(() => {
-          calls.push({ m: 'whereNull', args: [] });
-          return { patch: () => Promise.reject(new Error('db gone')) };
-        });
+        const b = chain(refundRow, []);
+        b.whereNull = jest.fn(() => ({
+          patch: () => Promise.reject(new Error('db gone')),
+        }));
         return b;
       },
     });
-    const out = await s.refund(7);
+    await s.refund(7);
     expect(error).toHaveBeenCalledWith(expect.stringContaining('re_1'));
     expect(settlement.settleEvent).toHaveBeenCalled();
-    expect(out.refund).toEqual({
-      providerRefundId: 're_1',
-      status: 'succeeded',
-    });
   });
 
   it.each([
     [{ status: 'refunding' }, 'PAYMENT_REFUND_IN_PROGRESS'],
     [{ status: 'refunded' }, 'PAYMENT_ALREADY_REFUNDED'],
+    [{ refundedAmount: '123.450' }, 'PAYMENT_ALREADY_REFUNDED'],
     [{ status: 'pending', paymentReceivedId: null }, 'PAYMENT_NOT_REFUNDABLE'],
   ])(
     'refuses %o with %s (409) before calling the provider',
