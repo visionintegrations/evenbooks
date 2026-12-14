@@ -20,11 +20,12 @@ import {
   validateDelayedForInvoice,
 } from './DelayedTransactions.utils';
 import { pendingDelayedLinks, versionOf } from './DelayedTransactions.context';
+import { OB_DOCUMENT_VOIDED_EVENT } from '@/modules/ob/Void/VoidDocument.service';
 
 /**
  * Evenbooks B3: links delayed charges/credits to the invoice that pulled them (inside the
  * engine's transaction) and re-opens them when the invoice drops their lines, changes
- * customer or is deleted.
+ * customer, or is deleted or voided (A1).
  */
 @Injectable()
 export class DelayedInvoiceLinkSubscriber {
@@ -138,12 +139,12 @@ export class DelayedInvoiceLinkSubscriber {
     await this.linkPending(saleInvoiceDTO, saleInvoiceId, trx);
   }
 
-  @OnEvent(events.saleInvoice.onDeleting, { suppressErrors: false })
-  async onDeleting({ saleInvoiceId, trx }: ISaleInvoiceDeletingPayload) {
+  /** Re-opens every delayed doc the invoice pulled (it no longer bills them). */
+  private async reopenForInvoice(invoiceId: number, trx: Knex.Transaction) {
     try {
       const linked = await this.docModel()
         .query(trx)
-        .where('invoice_id', saleInvoiceId)
+        .where('invoice_id', invoiceId)
         .forUpdate();
       await this.reopen(
         linked.map((d) => d.id),
@@ -153,5 +154,25 @@ export class DelayedInvoiceLinkSubscriber {
       if (isMissingTableError(e)) return;
       throw e;
     }
+  }
+
+  @OnEvent(events.saleInvoice.onDeleting, { suppressErrors: false })
+  async onDeleting({ saleInvoiceId, trx }: ISaleInvoiceDeletingPayload) {
+    await this.reopenForInvoice(saleInvoiceId, trx);
+  }
+
+  /** A1: posted invoices are voided, not deleted; a voided invoice bills nothing. */
+  @OnEvent(OB_DOCUMENT_VOIDED_EVENT, { suppressErrors: false })
+  async onVoided({
+    descriptor,
+    documentId,
+    trx,
+  }: {
+    descriptor: { type: string };
+    documentId: number;
+    trx: Knex.Transaction;
+  }) {
+    if (descriptor?.type !== 'SaleInvoice') return;
+    await this.reopenForInvoice(documentId, trx);
   }
 }

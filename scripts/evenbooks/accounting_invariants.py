@@ -1194,14 +1194,14 @@ def b3_checks():
           a4_get(chk, "status") == "closed" and a4_get(crk, "status") == "open" and a4_get(crk, "invoice_id") is None,
           f"{a4_get(chk, 'status')} {a4_get(crk, 'status')}")
 
-    # Delete the invoice: the charge re-opens, A/R back to before
-    call("DELETE", f"/sale-invoices/{inv_id}", auth=auth)
+    # Void the invoice (A1 blocks deleting posted invoices): the charge re-opens, A/R back to before
+    call("POST", f"/sale-invoices/{inv_id}/void", {"reason": "B3 re-open"}, auth=auth)
     opened = a5_unwrap(call("GET", f"/ob/delayed-transactions?customerId={c3}&status=open", auth=auth))
     open_ids = sorted(x["id"] for x in (opened if isinstance(opened, list) else opened.get("data", [])))
-    check("B3 deleting the invoice re-opens its delayed docs",
+    check("B3 voiding the invoice re-opens its delayed docs",
           open_ids == sorted([a4_get(ch, "id"), a4_get(cr, "id")]), str(open_ids))
-    check("B3 customer A/R back after invoice delete", near(b3_customer_balance(c3, d), bal0))
-    b3_tb_ok("after invoice delete")
+    check("B3 customer A/R back after invoice void", near(b3_customer_balance(c3, d), bal0))
+    b3_tb_ok("after invoice void")
 
     # Statement activity: invoice via delayed docs, partial payment, unapplied (A5) payment, credit memo
     inv2 = a5_unwrap(call("POST", "/ob/sale-invoices", {

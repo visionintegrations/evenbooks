@@ -72,7 +72,7 @@ describe('Evenbooks B3 delayed charges and statements (e2e)', () => {
     itemId = parseInt(item.body.id, 10);
   });
 
-  it('pulls a delayed charge and credit onto an invoice, then re-opens them on delete', async () => {
+  it('pulls a delayed charge and credit onto an invoice, then re-opens them on void', async () => {
     const before = await arBalance();
     const charge = await api().post('/ob/delayed-transactions', {
       type: 'charge',
@@ -133,8 +133,11 @@ describe('Evenbooks B3 delayed charges and statements (e2e)', () => {
     });
     expect(edit.status).toBe(400);
 
-    const del = await api().delete(`/sale-invoices/${invoiceId}`);
-    expect(del.status).toBe(200);
+    // A1: posted invoices are voided, not deleted.
+    const voided = await api().post(`/sale-invoices/${invoiceId}/void`, {
+      reason: 'B3 re-open',
+    });
+    expect(voided.status).toBe(200);
     const reopened = await api().get(
       `/ob/delayed-transactions?customerId=${customerId}&status=open`,
     );

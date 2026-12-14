@@ -38,7 +38,7 @@ Workstream B3 [S7, S10] in `ROADMAP.md`. Gap rows S7 and S10 (and risk 6) in `GA
   - `onCreated`/`onEdited`: mark them `closed` with `invoice_id`. A concurrent second invoice waits on the lock and then
     fails `DELAYED_TRANSACTION_NOT_OPEN`, and its whole invoice rolls back.
 - **Un-linking** (works for any client, including the plain engine `PUT /sale-invoices/:id` and `DELETE`):
-  - invoice deleted → every linked delayed transaction re-opens (`invoice_id` NULL, status `open`);
+  - invoice deleted (draft) or voided (A1, posted) → every linked delayed transaction re-opens (`invoice_id` NULL, status `open`);
   - invoice customer changed → all of them re-open;
   - invoice edited → the engine re-creates entries without stable ids, so links are re-checked by **matching**: for each
     linked delayed transaction (oldest first), every one of its lines must still match an unused invoice line with the
@@ -159,7 +159,7 @@ open invoices (100.00 − 150.00 applied first … per actual applications) minu
 - Draft invoices have no GL and are not on statements or open-item lists.
 - Write-offs and credit-note refunds appear on balance-forward/transaction statements as ledger activity.
 - A delayed transaction for one customer can't be pulled onto another customer's invoice.
-- A1 (void) is not merged; when it is, voiding an invoice should re-open its delayed documents like delete does.
+- A1 (void) is merged: voiding an invoice re-opens its delayed documents like delete does (`ob.document.voided` listener).
 
 ## Test plan
 
