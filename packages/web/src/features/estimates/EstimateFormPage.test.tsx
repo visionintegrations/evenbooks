@@ -3,6 +3,7 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { EstimateInput, SavedEstimate } from '@/data/sales-docs';
 import { renderRoute } from '@/test/render-route';
+import type * as EstimateSchema from './estimate-schema';
 import { EstimateFormPage } from './EstimateFormPage';
 
 const saveEstimate = vi.fn<(id: string | null, input: EstimateInput) => Promise<SavedEstimate>>();
@@ -23,7 +24,7 @@ vi.mock('@/data/queries', () => ({
 
 // Validation is covered by estimate-schema tests; here every submit is valid.
 vi.mock('./estimate-schema', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('./estimate-schema')>()),
+  ...(await importOriginal<typeof EstimateSchema>()),
   estimateResolver: async (values: unknown) => ({ values, errors: {} }),
 }));
 
