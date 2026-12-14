@@ -19,6 +19,11 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { ApiCommonHeaders } from '@/common/decorators/ApiCommonHeaders';
 import { AuthorizationGuard } from '@/modules/Roles/Authorization.guard';
+import { PermissionGuard } from '@/modules/Roles/Permission.guard';
+import {
+  RequiredPermission,
+  RequirePermissions,
+} from '@/modules/Roles/RequirePermission.decorator';
 import { VoidDocumentService } from './VoidDocument.service';
 import {
   VOID_DOCUMENTS,
@@ -30,6 +35,16 @@ import { VoidDocumentDto } from './Void.dto';
 /** Void replaces delete, so it needs the document type's Delete permission. */
 const VOID_ACTION = 'Delete';
 const VIEW_ACTION = 'View';
+
+/** Every permission the void route of `descriptor` requires (ANDed). */
+export function voidPermissions(
+  descriptor: VoidDocumentDescriptor,
+): RequiredPermission[] {
+  return (descriptor.voidAbilities ?? [VOID_ACTION]).map((ability) => ({
+    ability,
+    subject: descriptor.abilitySubject,
+  }));
+}
 
 /** Throws 403 unless the request's CASL ability allows `action` on the type. */
 export function assertAbility(
@@ -103,12 +118,13 @@ export const documentVoidController = (descriptor: VoidDocumentDescriptor) => {
   @Controller(descriptor.route)
   @ApiTags('Void')
   @ApiCommonHeaders()
-  @UseGuards(AuthorizationGuard)
+  @UseGuards(AuthorizationGuard, PermissionGuard)
   class DocumentVoidController {
     constructor(readonly voids: VoidDocumentService) {}
 
     @Post(':id/void')
     @HttpCode(200)
+    @RequirePermissions(...voidPermissions(descriptor))
     @ApiOperation({
       summary:
         'Void a posted transaction: keep it with zero amounts and reverse its ledger entries on the original date.',
@@ -119,7 +135,9 @@ export const documentVoidController = (descriptor: VoidDocumentDescriptor) => {
       @Param('id', ParseIntPipe) id: number,
       @Body() dto: VoidDocumentDto,
     ) {
-      assertAbility(req, VOID_ACTION, descriptor);
+      for (const { ability } of voidPermissions(descriptor)) {
+        assertAbility(req, ability, descriptor);
+      }
       const data = await this.voids.voidDocument(descriptor, id, dto?.reason);
       return { message: 'The transaction has been voided.', data };
     }
