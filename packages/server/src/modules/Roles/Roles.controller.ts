@@ -29,6 +29,7 @@ import { AuthorizationGuard } from './Authorization.guard';
 import { AbilitySubject, RoleAction } from './Roles.types';
 import { RequireSubscriptionFeature } from '@/modules/Subscription/decorators/RequireSubscriptionFeature.decorator';
 import { SubscriptionFeature } from '@/modules/Subscription/SubscriptionFeatures';
+import { MemberManagementGuard } from '@/modules/ob/Members/MemberManagement.guard';
 
 @ApiTags('Roles')
 @Controller('roles')
@@ -36,6 +37,8 @@ import { SubscriptionFeature } from '@/modules/Subscription/SubscriptionFeatures
 @ApiExtraModels(RoleResponseDto)
 @ApiCommonHeaders()
 @UseGuards(AuthorizationGuard, PermissionGuard)
+// Evenbooks P5a: below the line above so it runs first (decorators apply bottom-up).
+@UseGuards(MemberManagementGuard)
 export class RolesController {
   constructor(private readonly rolesApp: RolesApplication) {}
 

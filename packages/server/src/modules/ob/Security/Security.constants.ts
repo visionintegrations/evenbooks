@@ -30,7 +30,21 @@ export type ObAuthEventType =
   | 'recovery_code_used'
   | 'password_reset_requested'
   | 'password_reset_completed'
-  | 'sessions_revoked';
+  | 'sessions_revoked'
+  // Evenbooks M8 P5a (Core, additive; approved by Banking): member and role
+  // management and the change of your own password. See
+  // docs/evenbooks/design/m8-p5-users-profile.md §Audit events.
+  | 'user_invited'
+  | 'user_invite_resent'
+  | 'user_invite_cancelled'
+  | 'user_role_changed'
+  | 'user_deleted'
+  | 'user_deactivated'
+  | 'user_activated'
+  | 'role_created'
+  | 'role_edited'
+  | 'role_deleted'
+  | 'password_changed';
 
 export const OB_SECURITY_ERRORS = {
   RESET_OTHER_COMPANY: 'TWO_FACTOR_RESET_OTHER_COMPANY',

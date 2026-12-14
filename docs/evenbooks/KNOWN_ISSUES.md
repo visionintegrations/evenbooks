@@ -86,6 +86,8 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
 - The Accounting settings section (B4) lives at `/settings/accounting` until the Account and settings screen
   (M3 slice 3) embeds `AccountingSettingsSection` in its Advanced tab; there is no gear-menu link yet.
   The C3 report centre should pass the company start month (`ds().fiscalYear()`) to its period presets.
+- A user's name change (`PUT /api/users/:id`, M8 P5 E5) updates this company's user row and the system user, but
+  not the same person's user rows in their other companies, so those companies keep showing the old name.
 
 ## B4 year-end close (B4b)
 

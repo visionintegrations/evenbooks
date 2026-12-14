@@ -1,0 +1,107 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
+import { ServiceError } from '@/modules/Items/ServiceError';
+import { SystemUser } from '@/modules/System/models/SystemUser';
+import { PasswordReset } from '@/modules/Auth/models/PasswordReset';
+import { hashPassword } from '@/modules/Auth/Auth.utils';
+import { AuthSigninService } from '@/modules/Auth/commands/AuthSignin.service';
+import { AuthEventsService } from '../Security/AuthEvents.service';
+import { revokeUserTokens } from '../Security/tokenRevocation';
+import { OB_MEMBERS_ERRORS } from './Members.rules';
+
+export interface ChangePasswordInput {
+  userId: number;
+  currentPassword: string;
+  newPassword: string;
+  /** Issue the new token with the long (30 day) lifetime. */
+  rememberMe: boolean;
+}
+
+/** A token lives longer than two days only when "remember me" was chosen. */
+export function isLongLivedToken(payload: { iat?: number; exp?: number }) {
+  const { iat, exp } = payload ?? {};
+  if (typeof iat !== 'number' || typeof exp !== 'number') return false;
+  return exp - iat > 2 * 24 * 60 * 60;
+}
+
+/**
+ * Evenbooks M8 P5a (E2): a signed-in user changes their own password.
+ *
+ * In one transaction: the new hash, the end of every older session and
+ * pending two-step challenge (PR #67's `revokeUserTokens`), the user's open
+ * reset links, and the `password_changed` event. API keys are left alone:
+ * they belong to integrations, which would otherwise break silently. Then a
+ * token issued after the revocation is returned so the calling tab keeps
+ * working.
+ */
+@Injectable()
+export class ChangePasswordService {
+  constructor(
+    @Inject(SystemUser.name)
+    private readonly systemUserModel: typeof SystemUser,
+    @Inject(PasswordReset.name)
+    private readonly passwordResetModel: typeof PasswordReset,
+    private readonly authEvents: AuthEventsService,
+    private readonly moduleRef: ModuleRef,
+  ) {}
+
+  public async change(
+    input: ChangePasswordInput,
+  ): Promise<{ changed: true; token: string }> {
+    const { userId, currentPassword, newPassword } = input;
+    // Hashing doesn't depend on the stored row, so it runs before the lock.
+    const hashed = await hashPassword(newPassword);
+    const tenantId = await this.authEvents.signinTenantId(userId);
+
+    // The current-password check and the write are one atomic step: the user
+    // row is locked (SELECT ... FOR UPDATE) before it is read, so a parallel
+    // change or reset can't slip in between the check and the patch.
+    await this.systemUserModel.transaction(async (trx) => {
+      const user = await this.systemUserModel
+        .query(trx)
+        .findById(userId)
+        .forUpdate();
+
+      // Accounts without a password (e.g. Google sign-in only) set one
+      // through "Forgot password?".
+      const currentValid =
+        !!user?.password &&
+        !!currentPassword &&
+        (await user.checkPassword(currentPassword));
+      if (!currentValid) {
+        throw new ServiceError(
+          OB_MEMBERS_ERRORS.CURRENT_PASSWORD_INVALID,
+          'The current password is not correct.',
+        );
+      }
+      if (await user.checkPassword(newPassword)) {
+        throw new ServiceError(
+          OB_MEMBERS_ERRORS.PASSWORD_UNCHANGED,
+          'The new password must be different from the current one.',
+        );
+      }
+      await this.systemUserModel
+        .query(trx)
+        .findById(userId)
+        .patch({ password: hashed } as Partial<SystemUser>);
+      await revokeUserTokens(this.systemUserModel, userId, trx);
+      await this.passwordResetModel
+        .query(trx)
+        .where('email', user.email)
+        .delete();
+      await this.authEvents.recordInTransaction(
+        {
+          event: 'password_changed',
+          userId,
+          actorUserId: userId,
+          tenantId,
+        },
+        trx,
+      );
+    });
+
+    const signin = this.moduleRef.get(AuthSigninService, { strict: false });
+    const fresh = await this.systemUserModel.query().findById(userId);
+    return { changed: true, token: signin.signToken(fresh, input.rememberMe) };
+  }
+}

@@ -1,4 +1,12 @@
-import { Body, Controller, Param, Patch, Post } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Param,
+  ParseIntPipe,
+  Patch,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
 import { ApiCreatedResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { UsersApplication } from './Users.application';
 import {
@@ -7,10 +15,12 @@ import {
   SendInviteUserDto,
 } from './dtos/InviteUser.dto';
 import { SkipSubscriptionCheck } from '@/modules/Subscription/decorators/SkipSubscriptionCheck.decorator';
+import { MemberManagementGuard } from '@/modules/ob/Members/MemberManagement.guard';
 
 @Controller('invite')
 @ApiTags('Users')
 @SkipSubscriptionCheck()
+@UseGuards(MemberManagementGuard)
 export class UsersInviteController {
   constructor(private readonly usersApplication: UsersApplication) {}
 
@@ -33,7 +43,7 @@ export class UsersInviteController {
    */
   @Post('users/:id/resend')
   @ApiOperation({ summary: 'Resend an invitation to an existing user.' })
-  async resendInvite(@Param('id') userId: number) {
+  async resendInvite(@Param('id', ParseIntPipe) userId: number) {
     const result = await this.usersApplication.resendInvite(userId);
 
     return {
