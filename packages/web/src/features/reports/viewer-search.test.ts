@@ -38,10 +38,42 @@ describe('parseReportSearch', () => {
   });
 });
 
+describe('fiscal-year periods follow the company start month', () => {
+  it('This fiscal year and Last fiscal year with an April start', () => {
+    expect(resolveDates(pnl, { period: 'this_fiscal_year' }, TODAY, 4)).toEqual({
+      from: '2026-04-01',
+      to: '2027-03-31',
+    });
+    expect(toReportParams(pnl, { period: 'last_fiscal_year' }, TODAY, 4)).toMatchObject({
+      from: '2025-04-01',
+      to: '2026-03-31',
+    });
+    expect(toReportParams(pnl, { period: 'this_fiscal_year_td' }, TODAY, 4)).toMatchObject({
+      from: '2026-04-01',
+      to: TODAY,
+    });
+  });
+
+  it('before the start month, This fiscal year began last calendar year (October start)', () => {
+    expect(resolveDates(pnl, { period: 'this_fiscal_year' }, TODAY, 10)).toEqual({
+      from: '2025-10-01',
+      to: '2026-09-30',
+    });
+  });
+
+  it('calendar presets ignore the fiscal start month', () => {
+    expect(resolveDates(pnl, { period: 'this_year' }, TODAY, 4)).toEqual({
+      from: '2026-01-01',
+      to: '2026-12-31',
+    });
+    expect(resolveDates(pnl, {}, TODAY, 4)).toEqual({ from: '2026-01-01', to: TODAY });
+  });
+});
+
 describe('resolveDates and toReportParams', () => {
   it('defaults period reports to this year-to-date and as-of reports to today', () => {
-    expect(resolveDates(pnl, {}, TODAY)).toEqual({ from: '2026-01-01', to: '2026-05-20' });
-    expect(resolveDates(aging, {}, TODAY)).toEqual({ from: '', to: '2026-05-20' });
+    expect(resolveDates(pnl, {}, TODAY, 1)).toEqual({ from: '2026-01-01', to: '2026-05-20' });
+    expect(resolveDates(aging, {}, TODAY, 1)).toEqual({ from: '', to: '2026-05-20' });
   });
 
   it('uses custom dates and drops filters the report does not support', () => {
@@ -50,9 +82,12 @@ describe('resolveDates and toReportParams', () => {
         pnl,
         { from: '2026-02-01', to: '2026-02-28', classIds: ['3'], contactIds: ['9'] },
         TODAY,
+        1,
       ),
     ).toEqual({ from: '2026-02-01', to: '2026-02-28', basis: 'accrual', rows: 'active', classIds: ['3'] });
-    expect(toReportParams(aging, { period: 'last_month', contactIds: ['9'], basis: 'cash' }, TODAY)).toEqual({
+    expect(
+      toReportParams(aging, { period: 'last_month', contactIds: ['9'], basis: 'cash' }, TODAY, 1),
+    ).toEqual({
       from: '',
       to: '2026-04-30',
       rows: 'active',
@@ -65,11 +100,11 @@ describe('display columns by', () => {
   it('keeps a column choice the report offers and drops the rest', () => {
     expect(parseReportSearch({ columns: 'months' }).columns).toBe('months');
     expect(parseReportSearch({ columns: 'weeks' }).columns).toBeUndefined();
-    expect(toReportParams(pnl, { columns: 'customers' }, TODAY).columns).toBe('customers');
+    expect(toReportParams(pnl, { columns: 'customers' }, TODAY, 1).columns).toBe('customers');
     const bs = reportDef('balance-sheet')!;
-    expect(toReportParams(bs, { columns: 'quarters' }, TODAY).columns).toBe('quarters');
-    expect(toReportParams(bs, { columns: 'customers' }, TODAY).columns).toBeUndefined();
-    expect(toReportParams(aging, { columns: 'months' }, TODAY).columns).toBeUndefined();
+    expect(toReportParams(bs, { columns: 'quarters' }, TODAY, 1).columns).toBe('quarters');
+    expect(toReportParams(bs, { columns: 'customers' }, TODAY, 1).columns).toBeUndefined();
+    expect(toReportParams(aging, { columns: 'months' }, TODAY, 1).columns).toBeUndefined();
   });
 });
 

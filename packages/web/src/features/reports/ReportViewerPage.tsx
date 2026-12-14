@@ -22,6 +22,7 @@ import { cn } from '@/lib/cn';
 import { formatDate, todayIso } from '@/lib/dates';
 import { COLUMNS_BY_LABELS, reportDef, type ColumnsBy, type ReportDef } from './catalog';
 import { PERIOD_PRESETS } from './periods';
+import { useFiscalStartMonth } from './use-report-periods';
 import {
   filterRows,
   toCsv,
@@ -96,9 +97,14 @@ function Viewer({ def, search }: { def: ReportDef; search: ReportSearch }) {
   const navigate = useNavigate();
   const toast = useToast();
   const today = todayIso();
-  const params = useMemo(() => toReportParams(def, search, today), [def, search, today]);
+  // Fiscal-year presets need the company's start month: hold the report until it has loaded.
+  const fiscal = useFiscalStartMonth();
+  const params = useMemo(
+    () => toReportParams(def, search, today, fiscal.startMonth),
+    [def, search, today, fiscal.startMonth],
+  );
   const title = search.drill ? 'Transaction Report' : def.name;
-  const report = useQuery(q.report(def.key, title, params));
+  const report = useQuery({ ...q.report(def.key, title, params), enabled: !fiscal.loading });
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [customizing, setCustomizing] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -115,7 +121,7 @@ function Viewer({ def, search }: { def: ReportDef; search: ReportSearch }) {
   const drill = search.drill ? drillHeader(search.drill) : null;
   const has = (o: ReportDef['options'][number]) =>
     drill && (o === 'period' || o === 'asOf' || o === 'basis') ? false : def.options.includes(o);
-  const { from, to } = resolveDates(def, search, today);
+  const { from, to } = resolveDates(def, search, today, fiscal.startMonth);
   const period = drill ? drill.period : periodLabel(def, from, to);
   const preset = search.period ?? (search.from || search.to ? 'custom' : defaultPeriod(def));
   const table = report.data;

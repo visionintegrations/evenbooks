@@ -1,8 +1,10 @@
 /**
  * Report period presets (spec 6.3: the QuickBooks "Report period" list), computed from today and the company's
- * fiscal year start month. Dates are ISO `YYYY-MM-DD`; weeks start on Sunday.
+ * fiscal year start month (`ds().fiscalYear()`, see `useFiscalStartMonth`). Dates are ISO `YYYY-MM-DD`; weeks start
+ * on Sunday. The fiscal-year presets come from `fiscalPresets` (lib/fiscal-year, B4), the same ranges the engine uses.
  */
 import { addDays, fromIso, toIso } from '@/lib/dates';
+import { fiscalPresets } from '@/lib/fiscal-year';
 
 export interface PeriodPreset {
   value: string;
@@ -47,20 +49,22 @@ export const PERIOD_PRESETS: PeriodPreset[] = [
 const ymd = (y: number, m: number, d: number) => toIso(new Date(y, m, d));
 const endOfMonth = (y: number, m: number) => ymd(y, m + 1, 0);
 
-/** `from`/`to` for a preset ('' = open-ended). `custom` and unknown presets return null. */
+/**
+ * `from`/`to` for a preset ('' = open-ended). `custom` and unknown presets return null. `fiscalStartMonth` (1-12) is
+ * the company's first month of the fiscal year; it has no default so no caller silently assumes January.
+ */
 export function periodRange(
   preset: string,
   today: string,
-  fiscalStartMonth = 1,
+  fiscalStartMonth: number,
 ): { from: string; to: string } | null {
   const t = fromIso(today);
   const y = t.getFullYear();
   const m = t.getMonth();
   const qStart = Math.floor(m / 3) * 3;
   const weekStart = addDays(today, -t.getDay());
-  // Fiscal year containing today.
-  const fm = Math.min(Math.max(fiscalStartMonth, 1), 12) - 1;
-  const fy = m >= fm ? y : y - 1;
+  const fiscal = fiscalPresets(today, fiscalStartMonth).find((p) => p.value === preset);
+  if (fiscal) return { from: fiscal.from, to: fiscal.to };
 
   switch (preset) {
     case 'all':
@@ -103,12 +107,6 @@ export function periodRange(
       return { from: ymd(y - 1, 0, 1), to: ymd(y - 1, 11, 31) };
     case 'next_year':
       return { from: ymd(y + 1, 0, 1), to: ymd(y + 1, 11, 31) };
-    case 'this_fiscal_year':
-      return { from: ymd(fy, fm, 1), to: endOfMonth(fy + 1, fm - 1) };
-    case 'this_fiscal_year_td':
-      return { from: ymd(fy, fm, 1), to: today };
-    case 'last_fiscal_year':
-      return { from: ymd(fy - 1, fm, 1), to: endOfMonth(fy, fm - 1) };
     case 'last_7_days':
       return { from: addDays(today, -6), to: today };
     case 'last_30_days':

@@ -94,7 +94,7 @@ export function resolveDates(
   def: ReportDef,
   search: ReportSearch,
   today: string,
-  fiscalStartMonth = 1,
+  fiscalStartMonth: number,
 ): { from: string; to: string } {
   const preset = search.period ?? (search.from || search.to ? 'custom' : defaultPeriod(def));
   const range = preset === 'custom' ? null : periodRange(preset, today, fiscalStartMonth);
@@ -105,8 +105,13 @@ export function resolveDates(
 }
 
 /** Engine parameters for a viewer search. */
-export function toReportParams(def: ReportDef, search: ReportSearch, today: string): ReportParams {
-  const { from, to } = resolveDates(def, search, today);
+export function toReportParams(
+  def: ReportDef,
+  search: ReportSearch,
+  today: string,
+  fiscalStartMonth: number,
+): ReportParams {
+  const { from, to } = resolveDates(def, search, today, fiscalStartMonth);
   const has = (o: ReportDef['options'][number]) => def.options.includes(o);
   return {
     from,
