@@ -69,7 +69,7 @@ The register reads the Evenbooks transaction report, which already does what a r
 - `Customer` and `Vendor` are added to the engine's attachable-model registry when the module starts (the registry is
   a map the upstream decorator fills); no upstream file changes.
 - Model refs accepted: `SaleInvoice`, `Bill`, `Expense`, `SaleEstimate`, `SaleReceipt`, `CreditNote`,
-  `VendorCredit`, `PaymentReceive`, `BillPayment`, `ManualJournal`, `Customer`, `Vendor`. Labels: invoice no., bill
+  `VendorCredit`, `PaymentReceived`, `BillPayment`, `ManualJournal`, `Customer`, `Vendor`. Labels: invoice no., bill
   no., expense ref no., contact display name; otherwise none.
 - Permissions: the engine's `Attachment` subject (View for list and file, Create for link, Delete for unlink and
   delete). Errors: `ATTACHMENT_NOT_FOUND` (404), `ATTACHMENT_MODEL_INVALID` (400), `ATTACHMENT_RECORD_NOT_FOUND`
