@@ -34,21 +34,7 @@ import { clientIp } from '../Estimates/Estimates.utils';
 import { PublicInvoicesService } from './PublicInvoices.service';
 import { CustomerPortalService } from './CustomerPortal.service';
 import { CustomerPortalLinksService } from './CustomerPortalLinks.service';
-
-const sendPdf = (
-  res: Response,
-  [content, filename]: [Buffer, string],
-  disposition: 'attachment' | 'inline' = 'attachment',
-) => {
-  const name = filename.endsWith('.pdf') ? filename : `${filename}.pdf`;
-  res.set({
-    'Content-Type': 'application/pdf',
-    'Content-Length': content.length,
-    'Content-Disposition': `${disposition}; filename="${name}"`,
-    'Referrer-Policy': 'no-referrer',
-  });
-  res.send(content);
-};
+import { sendPdf } from './Portal.pdf';
 
 /**
  * Evenbooks M7a: public invoice view, PDF and pay behind an `ObInvoice` share token. No auth: the
