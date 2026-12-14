@@ -285,10 +285,7 @@ describe('Evenbooks customer portal (e2e)', () => {
     expect(share.body.token).toBeUndefined();
   });
 
-  // Quarantined (2026-12-14): the in-process ts-jest app runs no tenant migrations, so building a
-  // second organisation fails with ER_NO_SUCH_TABLE (ACCOUNTS). The same isolation is covered by
-  // packages/web/e2e/portal-isolation.spec.ts in CI. See docs/evenbooks/KNOWN_ISSUES.md (M7b).
-  describe.skip('two-org isolation', () => {
+  describe('two-org isolation', () => {
     let orgB: Org;
     let tokenB: string;
 
@@ -311,12 +308,18 @@ describe('Evenbooks customer portal (e2e)', () => {
     });
 
     it('org B’s session cannot read or share org A’s invoice or customer', async () => {
+      // Build each request only when it runs: supertest binds the shared server to an ephemeral port per
+      // request and closes it when that request ends, so requests created up front hit a closed port.
       for (const r of [
-        as(orgB, api().get(`/ob/invoices/${invoiceX}/payment-options`)),
-        as(orgB, api().post(`/ob/invoices/${invoiceX}/share-link`)).send({}),
-        as(orgB, api().post(`/ob/customers/${customerX}/portal-link`)).send({}),
+        () => as(orgB, api().get(`/ob/invoices/${invoiceX}/payment-options`)),
+        () =>
+          as(orgB, api().post(`/ob/invoices/${invoiceX}/share-link`)).send({}),
+        () =>
+          as(orgB, api().post(`/ob/customers/${customerX}/portal-link`)).send(
+            {},
+          ),
       ]) {
-        const res = await r;
+        const res = await r();
         // Org B either has no such row (404) or another row with that id; never org A's data.
         if (res.status < 300) {
           expect(JSON.stringify(res.body)).not.toContain(tokenX);
