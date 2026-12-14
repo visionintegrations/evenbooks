@@ -5,6 +5,8 @@ import {
   dtoHits,
   engineDate,
   findFiledPeriod,
+  SalesTaxPeriodLock,
+  withCodeRates,
 } from './SalesTaxPeriodLock';
 import * as moment from 'moment';
 import { SalesTaxPeriodLockSubscriber } from './SalesTaxPeriodLock.subscriber';
@@ -175,6 +177,11 @@ describe('C2 tax return lock: subscriber', () => {
       invoicePostedHits: jest.fn(async () => posted),
       postedHits: jest.fn(async () => posted),
       invoiceRateIds: jest.fn(async () => invoiceRates),
+      // tax_code 'ST' resolves to rate 12, like the engine's DTO transformer.
+      resolveEntryRates: jest.fn(async (entries: any[]) =>
+        withCodeRates(entries, { ST: 12 }),
+      ),
+      invoicePaymentDates: jest.fn(async () => ['2026-03-02']),
     };
     return { sub: new SalesTaxPeriodLockSubscriber(lock), lock, calls };
   };
@@ -298,5 +305,191 @@ describe('C2 tax return lock: subscriber', () => {
         trx,
       } as any),
     ).rejects.toMatchObject({ errorType: 'SALES_TAX_PERIOD_FILED' });
+  });
+});
+
+describe('C2 tax return lock: tax_code lines', () => {
+  it('resolves a tax code to its rate id, and the code wins over a rate id', () => {
+    expect(
+      withCodeRates(
+        [
+          { taxCode: 'ST' },
+          { taxRateId: 10 },
+          { taxRateId: 10, taxCode: 'ST' },
+          { taxCode: 'NOPE' },
+          {},
+        ],
+        { ST: 12 },
+      ).map((e) => e.taxRateId ?? null),
+    ).toEqual([12, 10, 12, null, null]);
+  });
+
+  const setup = (invoiceRates: number[] = [12]) => {
+    const calls: TaxHit[][] = [];
+    const lock: any = {
+      assertOpen: jest.fn(async (hits: TaxHit[]) => {
+        calls.push(hits);
+      }),
+      invoicePostedHits: jest.fn(async () => []),
+      invoiceRateIds: jest.fn(async () => invoiceRates),
+      resolveEntryRates: jest.fn(async (entries: any[]) =>
+        withCodeRates(entries, { ST: 12 }),
+      ),
+      invoicePaymentDates: jest.fn(async () => ['2026-03-02']),
+    };
+    return { sub: new SalesTaxPeriodLockSubscriber(lock), lock, calls };
+  };
+  const trx: any = {};
+
+  it('pre-check: a new delivered invoice with only tax_code lines is checked', async () => {
+    const { sub, calls, lock } = setup();
+    const entries = [{ taxCode: 'ST' }];
+    await sub.onInvoiceCreating({
+      saleInvoiceDTO: { delivered: true, invoiceDate: '2026-02-15', entries },
+      trx,
+    } as any);
+    expect(lock.resolveEntryRates).toHaveBeenCalledWith(entries, trx);
+    expect(calls[0]).toEqual([
+      { taxRateId: 12, date: '2026-02-15', basis: 'accrual' },
+    ]);
+  });
+
+  it('pre-check: editing into a filed period with tax_code lines is checked', async () => {
+    const { sub, calls } = setup();
+    await sub.onInvoiceEditing({
+      oldSaleInvoice: { id: 7, isDelivered: true },
+      saleInvoiceDTO: {
+        invoiceDate: '2026-02-15',
+        entries: [{ taxCode: 'ST' }],
+      },
+      trx,
+    } as any);
+    expect(calls[0]).toEqual([
+      { taxRateId: 12, date: '2026-02-15', basis: 'accrual' },
+    ]);
+  });
+
+  it('post-check: a created delivered invoice is re-checked from its saved lines', async () => {
+    const { sub, calls, lock } = setup([12]);
+    await sub.onInvoiceCreated({
+      saleInvoice: {
+        id: 9,
+        invoiceDate: '2026-02-15',
+        deliveredAt: '2026-02-15 10:00:00',
+      },
+      trx,
+    } as any);
+    expect(lock.invoiceRateIds).toHaveBeenCalledWith([9], trx);
+    expect(calls[0]).toEqual([
+      { taxRateId: 12, date: '2026-02-15', basis: 'accrual' },
+    ]);
+  });
+
+  it('post-check: a created draft is not checked (it posts nothing)', async () => {
+    const { sub, lock } = setup([12]);
+    await sub.onInvoiceCreated({
+      saleInvoice: { id: 9, invoiceDate: '2026-02-15', deliveredAt: null },
+      trx,
+    } as any);
+    expect(lock.assertOpen).not.toHaveBeenCalled();
+  });
+
+  it('post-check: an edited invoice is re-checked on its new date and its payment dates', async () => {
+    const { sub, calls, lock } = setup([12]);
+    await sub.onInvoiceEdited({
+      saleInvoice: {
+        id: 7,
+        invoiceDate: new Date(2026, 1, 15),
+        deliveredAt: '2026-01-02 09:00:00',
+      },
+      trx,
+    } as any);
+    expect(lock.invoicePaymentDates).toHaveBeenCalledWith(7, trx);
+    expect(calls[0]).toEqual([
+      { taxRateId: 12, date: '2026-02-15', basis: 'accrual' },
+      { taxRateId: 12, date: '2026-03-02', basis: 'cash' },
+    ]);
+  });
+
+  it('post-check: propagates the lock error so the engine transaction rolls back', async () => {
+    const { sub, lock } = setup([12]);
+    lock.assertOpen.mockRejectedValueOnce(
+      Object.assign(new Error('x'), { errorType: 'SALES_TAX_PERIOD_FILED' }),
+    );
+    await expect(
+      sub.onInvoiceCreated({
+        saleInvoice: { id: 9, invoiceDate: '2026-02-15', deliveredAt: 'x' },
+        trx,
+      } as any),
+    ).rejects.toMatchObject({ errorType: 'SALES_TAX_PERIOD_FILED' });
+  });
+});
+
+describe('C2 tax return lock: assertOpen serializes with filing', () => {
+  // A chainable fake query builder that records calls and resolves to `rows`.
+  const fakeModel = (rows: any[], log: string[], name: string) => () => ({
+    query: () => {
+      const qb: any = {};
+      for (const m of ['modify', 'select', 'whereIn', 'where']) {
+        qb[m] = (...args: any[]) => {
+          log.push(`${name}.${m}:${JSON.stringify(args)}`);
+          return qb;
+        };
+      }
+      qb.forShare = () => {
+        log.push(`${name}.forShare`);
+        return qb;
+      };
+      qb.then = (res: any, rej: any) => Promise.resolve(rows).then(res, rej);
+      return qb;
+    },
+  });
+  const build = (filings: any[]) => {
+    const log: string[] = [];
+    const lock = new SalesTaxPeriodLock(
+      fakeModel([{ id: 1, reportingMethod: 'accrual' }], log, 'agency') as any,
+      fakeModel([{ taxRateId: 10, agencyId: 1 }], log, 'rateAgency') as any,
+      fakeModel([], log, 'component') as any,
+      fakeModel(filings, log, 'filing') as any,
+      null as any,
+      null as any,
+      null as any,
+      null as any,
+      null as any,
+      null as any,
+    );
+    return { lock, log };
+  };
+  const hits: TaxHit[] = [
+    { taxRateId: 10, date: '2026-02-15', basis: 'accrual' },
+  ];
+
+  it('takes FOR SHARE on the affected agency rows before reading filings, and reads filings locked', async () => {
+    const { lock, log } = build([]);
+    await lock.assertOpen(hits, {} as any);
+    const agencyShare = log.indexOf('agency.forShare');
+    const firstFiling = log.findIndex((l) => l.startsWith('filing.'));
+    expect(agencyShare).toBeGreaterThanOrEqual(0);
+    expect(log).toContain('agency.whereIn:["id",[1]]');
+    expect(firstFiling).toBeGreaterThan(agencyShare);
+    expect(log).toContain('filing.forShare');
+  });
+
+  it('still rejects a hit in a filed period', async () => {
+    const { lock } = build([
+      { agencyId: 1, periodStart: '2026-01-01', periodEnd: '2026-03-31' },
+    ]);
+    await expect(lock.assertOpen(hits, {} as any)).rejects.toMatchObject({
+      errorType: 'SALES_TAX_PERIOD_FILED',
+    });
+  });
+
+  it('locks nothing when no hit maps to an agency', async () => {
+    const { lock, log } = build([]);
+    await lock.assertOpen(
+      [{ taxRateId: 99, date: '2026-02-15', basis: 'accrual' }],
+      {} as any,
+    );
+    expect(log).not.toContain('agency.forShare');
   });
 });

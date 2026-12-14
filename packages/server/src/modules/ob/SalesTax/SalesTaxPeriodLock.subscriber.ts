@@ -2,7 +2,9 @@ import { Injectable } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
 import { events } from '@/common/events/events';
 import {
+  ISaleInvoiceCreatedPayload,
   ISaleInvoiceCreatingPaylaod,
+  ISaleInvoiceEditedPayload,
   ISaleInvoiceDeletingPayload,
   ISaleInvoiceDeliveringPayload,
   ISaleInvoiceEditingPayload,
@@ -19,6 +21,7 @@ import {
   dtoHits,
   engineDate,
 } from './SalesTaxPeriodLock';
+import { ymd } from './SalesTax.utils';
 
 const OPTS = { suppressErrors: false };
 
@@ -28,6 +31,10 @@ const OPTS = { suppressErrors: false };
  * affected agency. The engine only posts sales tax with a rate from invoices (accrual) and
  * payments received against them (cash), so those are the documents guarded; purchase tax is
  * not part of the liability (see the design note).
+ *
+ * Invoices are checked twice in the engine's transaction: before the write from the DTO
+ * (with `tax_code` resolved like the engine does), and after the write from the saved lines
+ * (`onCreated`/`onEdited`), so the lock holds whatever DTO shape set the rate.
  */
 @Injectable()
 export class SalesTaxPeriodLockSubscriber {
@@ -39,8 +46,33 @@ export class SalesTaxPeriodLockSubscriber {
     trx,
   }: ISaleInvoiceCreatingPaylaod) {
     if (!saleInvoiceDTO?.delivered) return;
+    const entries = await this.lock.resolveEntryRates(
+      saleInvoiceDTO.entries,
+      trx,
+    );
     await this.lock.assertOpen(
-      dtoHits(saleInvoiceDTO.entries, saleInvoiceDTO.invoiceDate, 'accrual'),
+      dtoHits(entries, saleInvoiceDTO.invoiceDate, 'accrual'),
+      trx,
+    );
+  }
+
+  /** Post-write check: the created invoice's saved lines, on its stored date. */
+  @OnEvent(events.saleInvoice.onCreated, OPTS)
+  async onInvoiceCreated({ saleInvoice, trx }: ISaleInvoiceCreatedPayload) {
+    if (!saleInvoice?.deliveredAt) return;
+    await this.lock.assertOpen(
+      await this.savedInvoiceHits(saleInvoice, [], trx),
+      trx,
+    );
+  }
+
+  /** Post-write check: the edited invoice's saved lines, on its new date and its payments' dates. */
+  @OnEvent(events.saleInvoice.onEdited, OPTS)
+  async onInvoiceEdited({ saleInvoice, trx }: ISaleInvoiceEditedPayload) {
+    if (!saleInvoice?.deliveredAt) return;
+    const cashDates = await this.lock.invoicePaymentDates(saleInvoice.id, trx);
+    await this.lock.assertOpen(
+      await this.savedInvoiceHits(saleInvoice, cashDates, trx),
       trx,
     );
   }
@@ -55,19 +87,17 @@ export class SalesTaxPeriodLockSubscriber {
     const before = await this.lock.invoicePostedHits(oldSaleInvoice.id, trx);
     const after: TaxHit[] = [];
     if (saleInvoiceDTO?.delivered || oldSaleInvoice.isDelivered) {
-      after.push(
-        ...dtoHits(
-          saleInvoiceDTO.entries,
-          saleInvoiceDTO.invoiceDate,
-          'accrual',
-        ),
+      const entries = await this.lock.resolveEntryRates(
+        saleInvoiceDTO.entries,
+        trx,
       );
+      after.push(...dtoHits(entries, saleInvoiceDTO.invoiceDate, 'accrual'));
       // Payments already applied re-post the invoice's (new) tax on their own dates.
       const cashDates = new Set(
         before.filter((h) => h.basis === 'cash').map((h) => h.date),
       );
       for (const date of cashDates) {
-        after.push(...dtoHits(saleInvoiceDTO.entries, date, 'cash'));
+        after.push(...dtoHits(entries, date, 'cash'));
       }
     }
     await this.lock.assertOpen([...before, ...after], trx);
@@ -144,6 +174,31 @@ export class SalesTaxPeriodLockSubscriber {
       ),
       trx,
     );
+  }
+
+  /** A saved invoice's tax: its lines' rates, accrual on its date and cash on the given dates. */
+  private async savedInvoiceHits(
+    saleInvoice: { id: number; invoiceDate: unknown },
+    cashDates: string[],
+    trx: any,
+  ): Promise<TaxHit[]> {
+    const rates = await this.lock.invoiceRateIds([saleInvoice.id], trx);
+    if (!rates.length) return [];
+    const date = ymd(saleInvoice.invoiceDate);
+    return [
+      ...rates.map((taxRateId) => ({
+        taxRateId,
+        date,
+        basis: 'accrual' as const,
+      })),
+      ...cashDates.flatMap((d) =>
+        rates.map((taxRateId) => ({
+          taxRateId,
+          date: d,
+          basis: 'cash' as const,
+        })),
+      ),
+    ];
   }
 
   /** A payment's cash-basis tax: the paid invoices' rates on the payment date. */

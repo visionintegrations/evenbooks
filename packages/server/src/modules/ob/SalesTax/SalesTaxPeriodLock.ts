@@ -6,6 +6,8 @@ import { Account } from '@/modules/Accounts/models/Account.model';
 import { AccountTransaction } from '@/modules/Accounts/models/AccountTransaction.model';
 import { ItemEntry } from '@/modules/TransactionItemEntry/models/ItemEntry';
 import { PaymentReceivedEntry } from '@/modules/PaymentReceived/models/PaymentReceivedEntry';
+import { PaymentReceived } from '@/modules/PaymentReceived/models/PaymentReceived';
+import { TaxRateModel } from '@/modules/TaxRates/models/TaxRate.model';
 import { ACCOUNT_TYPE } from '@/constants/accounts';
 import {
   ObTaxAgency,
@@ -121,6 +123,26 @@ export function dtoHits(
   return [...ids].map((taxRateId) => ({ taxRateId, date: day, basis }));
 }
 
+/** A DTO line's tax fields: a rate id or a tax code (`tax_code`). */
+export interface DtoTaxEntry {
+  taxRateId?: number | null;
+  taxCode?: string | null;
+}
+
+/**
+ * Resolves `taxCode` to `taxRateId` the way the engine's DTO transformer does
+ * (`assocTaxRateIdFromCodeToEntries` runs after the rate-id step, so a code wins).
+ * An unknown code resolves to no rate; the engine's validator rejects it anyway.
+ */
+export function withCodeRates<T extends DtoTaxEntry>(
+  entries: T[] | undefined,
+  codeRates: Record<string, number>,
+): T[] {
+  return (entries || []).map((e) =>
+    e?.taxCode ? { ...e, taxRateId: codeRates[e.taxCode] ?? null } : e,
+  );
+}
+
 /**
  * Evenbooks C2: blocks changes to sales transactions whose tax falls in a filed sales tax
  * period ("tax return lock"). The subscriber collects where the tax was (the GL rows already
@@ -152,20 +174,25 @@ export class SalesTaxPeriodLock {
     private readonly paymentEntryModel: TenantModelProxy<
       typeof PaymentReceivedEntry
     >,
+    @Inject(PaymentReceived.name)
+    private readonly paymentModel: TenantModelProxy<typeof PaymentReceived>,
+    @Inject(TaxRateModel.name)
+    private readonly taxRateModel: TenantModelProxy<typeof TaxRateModel>,
   ) {}
 
-  /** Throws SALES_TAX_PERIOD_FILED when any hit falls in a filed period. */
+  /**
+   * Throws SALES_TAX_PERIOD_FILED when any hit falls in a filed period.
+   *
+   * Serializes with filing: it takes FOR SHARE on the affected agency rows (filing holds
+   * FOR UPDATE on its agency row for its whole transaction), then reads the filings with a
+   * locking read too, so it sees a filing committed while it waited rather than this
+   * transaction's older snapshot.
+   */
   public async assertOpen(hits: TaxHit[], trx?: Knex.Transaction) {
     if (!hits.length) return;
-    const filings = await this.filingModel()
-      .query(trx)
-      .modify('active')
-      .select('agency_id', 'period_start', 'period_end');
-    if (!filings.length) return;
-    const [maps, comps, agencies] = await Promise.all([
+    const [maps, comps] = await Promise.all([
       this.rateAgencyModel().query(trx),
       this.componentModel().query(trx),
-      this.agencyModel().query(trx).select('id', 'reporting_method'),
     ]);
     const components: Record<number, RateComponent[]> = {};
     for (const c of comps) {
@@ -174,10 +201,31 @@ export class SalesTaxPeriodLock {
         rate: Number(c.rate),
       });
     }
-    const hit = findFiledPeriod(hits, {
-      rateAgency: Object.fromEntries(
-        maps.map((m) => [m.taxRateId, m.agencyId]),
+    const rateAgency: Record<number, number> = Object.fromEntries(
+      maps.map((m) => [m.taxRateId, m.agencyId]),
+    );
+    const agencyIds = [
+      ...new Set(
+        hits.flatMap((h) =>
+          agenciesOfRate(h.taxRateId, { rateAgency, components }),
+        ),
       ),
+    ].sort((a, b) => a - b);
+    if (!agencyIds.length) return;
+    const agencies = await this.agencyModel()
+      .query(trx)
+      .whereIn('id', agencyIds)
+      .select('id', 'reporting_method')
+      .forShare();
+    const filings = await this.filingModel()
+      .query(trx)
+      .modify('active')
+      .whereIn('agency_id', agencyIds)
+      .select('agency_id', 'period_start', 'period_end')
+      .forShare();
+    if (!filings.length) return;
+    const hit = findFiledPeriod(hits, {
+      rateAgency,
       components,
       agencyBasis: Object.fromEntries(
         agencies.map((a) => [a.id, a.reportingMethod]),
@@ -239,6 +287,38 @@ export class SalesTaxPeriodLock {
       .where('invoice_id', invoiceId)
       .distinct('payment_receive_id');
     return (rows as any[]).map((r) => Number(r.paymentReceiveId));
+  }
+
+  /** DTO lines with `taxCode` resolved to `taxRateId`, as the engine will save them. */
+  public async resolveEntryRates<T extends DtoTaxEntry>(
+    entries: T[] | undefined,
+    trx?: Knex.Transaction,
+  ): Promise<T[]> {
+    const codes = [
+      ...new Set(
+        (entries || []).map((e) => e?.taxCode).filter((c): c is string => !!c),
+      ),
+    ];
+    if (!codes.length) return entries || [];
+    const rows = await this.taxRateModel()
+      .query(trx)
+      .whereIn('code', codes)
+      .select('id', 'code');
+    return withCodeRates(
+      entries,
+      Object.fromEntries((rows as any[]).map((r) => [r.code, Number(r.id)])),
+    );
+  }
+
+  /** The dates of the payments received applied to an invoice (its cash-basis tax dates). */
+  public async invoicePaymentDates(invoiceId: number, trx?: Knex.Transaction) {
+    const ids = await this.paymentIdsOfInvoice(invoiceId, trx);
+    if (!ids.length) return [];
+    const rows = await this.paymentModel()
+      .query(trx)
+      .whereIn('id', ids)
+      .select('payment_date');
+    return [...new Set((rows as any[]).map((r) => ymd(r.paymentDate)))];
   }
 
   /** The tax rates on the given invoices' lines. */
