@@ -12,6 +12,13 @@ on:
     paths:
       - 'packages/web/**'
       - 'shared/**'
+      # Server code the portal-isolation spec exercises (narrow on purpose).
+      - 'packages/server/src/modules/ob/Portal/**'
+      - 'packages/server/src/modules/ob/Payments/**'
+      - 'packages/server/src/modules/ob/Estimates/EstimateStatus.service.ts'
+      - 'packages/server/src/modules/ob/Statements/Statements.service.ts'
+      - 'packages/server/src/modules/ob/Statements/StatementsPdf.service.ts'
+      - 'packages/server/src/modules/Tenancy/TenancyContext.service.ts'
       - '.nvmrc'
       - 'pnpm-lock.yaml'
       - '.github/workflows/web-e2e.yml'
@@ -19,6 +26,13 @@ on:
     paths:
       - 'packages/web/**'
       - 'shared/**'
+      # Server code the portal-isolation spec exercises (narrow on purpose).
+      - 'packages/server/src/modules/ob/Portal/**'
+      - 'packages/server/src/modules/ob/Payments/**'
+      - 'packages/server/src/modules/ob/Estimates/EstimateStatus.service.ts'
+      - 'packages/server/src/modules/ob/Statements/Statements.service.ts'
+      - 'packages/server/src/modules/ob/Statements/StatementsPdf.service.ts'
+      - 'packages/server/src/modules/Tenancy/TenancyContext.service.ts'
       - '.nvmrc'
       - 'pnpm-lock.yaml'
       - '.github/workflows/web-e2e.yml'

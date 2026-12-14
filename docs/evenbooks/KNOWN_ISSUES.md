@@ -279,7 +279,11 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
 - **Quarantined in CI (2026-12-14), owner Team Sales:** `packages/server/test/ob-portal.e2e-spec.ts` ›
   "two-org isolation" (2 tests) is `describe.skip`. Signing up a second organisation in the in-process ts-jest app
   queues an organisation build that fails with `ER_NO_SUCH_TABLE` (`bigcapital_tenant_….ACCOUNTS`), because tenant
-  migrations don't run in that app, so the test times out waiting for org B. The same isolation is covered by the
-  Web Playwright spec `packages/web/e2e/portal-isolation.spec.ts` › "one company cannot reach another company's
-  invoices or portal", which passes in CI. Follow-up: build org B in the CI seed, or run tenant migrations in the
-  in-process app, then un-skip.
+  migrations don't run in that app, so the test fails waiting for org B. The Web Playwright spec
+  `packages/web/e2e/portal-isolation.spec.ts` › "one company cannot reach another company's invoices or portal"
+  covers that isolation in CI, in both directions: the other company's session on invoice payment options,
+  share links and portal links (404); the other company's portal token on invoices, invoice PDF, pay, estimates,
+  accept and decline (404); portal requests sent with the other company's `organization-id` header; and the portal
+  page, summary and statement holding none of the other company's names or invoice numbers. `web-e2e.yml` also runs
+  on changes to the portal server code it exercises. Follow-up: build org B in the CI seed, or run tenant migrations
+  in the in-process app, then un-skip.

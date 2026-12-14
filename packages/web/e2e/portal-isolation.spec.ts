@@ -2,11 +2,13 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
 import { newCompany } from './session';
 
 /**
- * M7b tenant isolation: two companies. Each company has its own database, so both first invoices are id 1. Company A
- * therefore creates extra invoices first, and the checks use an invoice id that exists ONLY in A (A's id > B's
- * highest). Company B's session cannot read, share or turn off A's invoice; B's portal token cannot open A's invoice
- * id (404, never 403); and nothing B can reach shows A's customer, invoice number or tokens. Mirrors
- * packages/server/test/ob-portal.e2e-spec.ts. Invented names only.
+ * M7b tenant isolation, both ways: two companies. Each company has its own database, so ids restart at 1 in each.
+ * The test therefore builds ids that exist in ONLY one company (extra customers and invoices first, and a deleted
+ * draft estimate) and checks, in both directions: the other company's session cannot read, share or turn off a
+ * document (404); the other company's portal token cannot open an invoice or estimate (404, never 403); a portal
+ * request sent with the other company's organization-id header still shows only the token's own company; and no
+ * portal page, summary or statement shows the other company's customers, invoice numbers or tokens. This replaces
+ * the quarantined "two-org isolation" block of packages/server/test/ob-portal.e2e-spec.ts. Invented names only.
  */
 // Two company builds on a busy test stack can take several minutes each.
 test.setTimeout(900_000);
@@ -29,17 +31,41 @@ const today = () =>
     day: '2-digit',
   }).format(new Date());
 
-/** Creates a customer with `count` invoices and returns the LAST invoice (the highest id). */
+const accountsCache = new WeakMap<Headers, string>();
+/** The company's service income account id. */
+async function incomeAccount(request: APIRequestContext, headers: Headers) {
+  const cached = accountsCache.get(headers);
+  if (cached) return cached;
+  const raw = await json(await request.get('/api/accounts', { headers }), 'accounts');
+  const accounts = Array.isArray(raw) ? raw : (raw.accounts ?? raw.data);
+  const id = String(accounts.find((a: { slug: string }) => a.slug === 'sales-of-service-income').id);
+  accountsCache.set(headers, id);
+  return id;
+}
+
+const newCustomer = async (request: APIRequestContext, headers: Headers, name: string) =>
+  idOf(
+    await json(
+      await request.post('/api/customers', {
+        headers,
+        data: { customer_type: 'business', display_name: name, currency_code: 'USD' },
+      }),
+      'customer',
+    ),
+  );
+
+/**
+ * Creates a customer with `count` sent invoices numbered `${prefix}-1..count` (unique per company, so one company's
+ * numbers never appear by chance in the other's) and returns the LAST invoice (the highest id).
+ */
 async function customerWithInvoice(
   request: APIRequestContext,
   headers: Headers,
   name: string,
   rate: number,
+  prefix: string,
   count = 1,
 ) {
-  const raw = await json(await request.get('/api/accounts', { headers }), 'accounts');
-  const accounts = Array.isArray(raw) ? raw : (raw.accounts ?? raw.data);
-  const income = accounts.find((a: { slug: string }) => a.slug === 'sales-of-service-income');
   const item = await json(
     await request.post('/api/items', {
       headers,
@@ -48,26 +74,21 @@ async function customerWithInvoice(
         type: 'service',
         sellable: true,
         sell_price: rate,
-        sell_account_id: income.id,
+        sell_account_id: await incomeAccount(request, headers),
       },
     }),
     'item',
   );
-  const customer = await json(
-    await request.post('/api/customers', {
-      headers,
-      data: { customer_type: 'business', display_name: name, currency_code: 'USD' },
-    }),
-    'customer',
-  );
-  const customerId = idOf(customer);
+  const customerId = await newCustomer(request, headers, name);
+  const invoiceNos: string[] = [];
   let invoiceId = '';
-  for (let i = 0; i < count; i++) {
+  for (let i = 1; i <= count; i++) {
     const invoice = await json(
       await request.post('/api/sale-invoices', {
         headers,
         data: {
           customer_id: customerId,
+          invoice_no: `${prefix}-${i}`,
           invoice_date: today(),
           due_date: today(),
           delivered: true,
@@ -77,13 +98,43 @@ async function customerWithInvoice(
       'invoice',
     );
     invoiceId = idOf(invoice);
+    invoiceNos.push(`${prefix}-${i}`);
   }
   const detail = await json(
     await request.get(`/api/sale-invoices/${invoiceId}`, { headers }),
     'invoice detail',
   );
   const d = detail.data ?? detail.sale_invoice ?? detail;
-  return { customerId, invoiceId, invoiceNo: String(d.invoice_no) };
+  expect(String(d.invoice_no)).toBe(invoiceNos[count - 1]);
+  return { customerId, itemId: idOf(item), invoiceId, invoiceNo: String(d.invoice_no), invoiceNos };
+}
+
+/** Creates an estimate; `send` delivers it (a sent estimate is what the portal shows). */
+async function estimateFor(
+  request: APIRequestContext,
+  headers: Headers,
+  customerId: string,
+  itemId: string,
+  estimateNumber: string,
+  send = true,
+) {
+  const estimate = await json(
+    await request.post('/api/sale-estimates', {
+      headers,
+      data: {
+        customer_id: customerId,
+        estimate_number: estimateNumber,
+        estimate_date: today(),
+        expiration_date: today(),
+        entries: [{ index: 1, item_id: itemId, rate: 50, quantity: 1 }],
+      },
+    }),
+    'estimate',
+  );
+  const id = idOf(estimate);
+  if (send)
+    await json(await request.post(`/api/sale-estimates/${id}/deliver`, { headers }), 'deliver estimate');
+  return id;
 }
 
 const portalLink = async (request: APIRequestContext, headers: Headers, customerId: string) =>
@@ -94,6 +145,15 @@ const portalLink = async (request: APIRequestContext, headers: Headers, customer
     )
   ).token as string;
 
+/** The statement PDF needs Gotenberg, which CI does not run: 200, or the known PDF-unavailable 503. */
+async function expectStatementPdfOrUnavailable(res: Res) {
+  if (res.status() === 503) {
+    expect(await res.text()).toMatch(/PDF_SERVICE_UNAVAILABLE|PDF_RENDER_FAILED/);
+    return;
+  }
+  expect(res.status(), res.url()).toBe(200);
+}
+
 test('one company cannot reach another company’s invoices or portal', async ({ request, browser }) => {
   // Two companies, each with its own browser context (newCompany stores the session in the page).
   const ctxA = await browser.newContext();
@@ -103,13 +163,25 @@ test('one company cannot reach another company’s invoices or portal', async ({
   const { headers: a } = await newCompany(request, pageA);
   const { headers: b } = await newCompany(request, pageB);
 
-  // A gets three invoices, B one, so A's last invoice id exists only in A.
-  const docA = await customerWithInvoice(request, a, 'Northwind Glassworks', 900, 3);
-  const docB = await customerWithInvoice(request, b, 'Southgate Bakery', 120);
+  // A: a spare customer first, then Northwind with three invoices, so A's customer and last invoice ids exist only
+  // in A. B: one customer, one invoice.
+  await newCustomer(request, a, 'Elmwood Spare Co');
+  const docA = await customerWithInvoice(request, a, 'Northwind Glassworks', 900, 'NWG', 3);
+  const docB = await customerWithInvoice(request, b, 'Southgate Bakery', 120, 'SGB');
+  expect(Number(docA.customerId)).toBeGreaterThan(Number(docB.customerId));
   expect(Number(docA.invoiceId)).toBeGreaterThan(Number(docB.invoiceId));
   // Sanity: B really has no invoice with A's id (the upstream route answers 400 or 404 for a missing invoice).
   const missingInB = await request.get(`/api/sale-invoices/${docA.invoiceId}`, { headers: b });
   expect([400, 404]).toContain(missingInB.status());
+
+  // Estimates with ids that don't overlap: A's is id 1; B deletes a draft first, so B's sent estimate is id 2.
+  const estA = await estimateFor(request, a, docA.customerId, docA.itemId, 'NWG-E1');
+  const draftB = await estimateFor(request, b, docB.customerId, docB.itemId, 'SGB-E0', false);
+  await json(await request.delete(`/api/sale-estimates/${draftB}`, { headers: b }), 'delete draft estimate');
+  const estB = await estimateFor(request, b, docB.customerId, docB.itemId, 'SGB-E1');
+  expect(estA).not.toBe(estB);
+  expect([400, 404]).toContain((await request.get(`/api/sale-estimates/${estA}`, { headers: b })).status());
+  expect([400, 404]).toContain((await request.get(`/api/sale-estimates/${estB}`, { headers: a })).status());
 
   const shareA = await json(
     await request.post(`/api/ob/invoices/${docA.invoiceId}/share-link`, { headers: a, data: {} }),
@@ -117,29 +189,29 @@ test('one company cannot reach another company’s invoices or portal', async ({
   );
   expect(shareA.token).toBeTruthy();
   const tokenA = await portalLink(request, a, docA.customerId);
-  const secretsOfA = ['Northwind Glassworks', docA.invoiceNo, shareA.token as string, tokenA];
+  const secretsOfA = [
+    'Northwind Glassworks',
+    'Elmwood Spare Co',
+    ...docA.invoiceNos,
+    'NWG-E1',
+    shareA.token,
+    tokenA,
+  ];
   const leaksNothingOfA = async (res: Res) => {
     const text = await res.text();
-    for (const secret of secretsOfA) expect(text).not.toContain(secret);
+    for (const secret of secretsOfA) expect(text, res.url()).not.toContain(secret);
   };
 
-  // B's own session against A's invoice id: 404 (no such row in B) and nothing of A in the body.
+  // B's own session against A-only ids: 404 (no such row in B) and nothing of A in the body.
   for (const res of [
     await request.get(`/api/ob/invoices/${docA.invoiceId}/payment-options`, { headers: b }),
     await request.post(`/api/ob/invoices/${docA.invoiceId}/share-link`, { headers: b, data: {} }),
     await request.delete(`/api/ob/invoices/${docA.invoiceId}/share-link`, { headers: b }),
     await request.post(`/api/ob/customers/${docA.customerId}/portal-link`, { headers: b, data: {} }),
   ]) {
-    if (res.url().includes('/customers/') && docA.customerId === docB.customerId) {
-      // Both companies' first customer can share an id; B then gets its OWN customer's link, never A's.
-      await leaksNothingOfA(res);
-      continue;
-    }
     expect(res.status(), res.url()).toBe(404);
     await leaksNothingOfA(res);
   }
-  // B's portal link is made only now: when both first customers share an id, B's POST above made (and
-  // rotated) a link for B's OWN customer, which turns off any earlier B link.
   const tokenB = await portalLink(request, b, docB.customerId);
   expect(tokenA).not.toBe(tokenB);
   // A's links still work after B's attempts to turn them off.
@@ -167,14 +239,124 @@ test('one company cannot reach another company’s invoices or portal', async ({
     await leaksNothingOfA(pay);
   }
 
-  // B's portal page and API list only B's documents.
+  // The other direction. B gets a spare customer, then Southgate Annex with three invoices, so B's annex customer
+  // (id 3) and its last invoice (id 4) exist only in B.
+  await newCustomer(request, b, 'Southgate Spare Co');
+  const annexB = await customerWithInvoice(request, b, 'Southgate Annex', 75, 'SGA', 3);
+  expect(Number(annexB.customerId)).toBeGreaterThan(Number(docA.customerId));
+  expect(Number(annexB.invoiceId)).toBeGreaterThan(Number(docA.invoiceId));
+  expect([400, 404]).toContain(
+    (await request.get(`/api/sale-invoices/${annexB.invoiceId}`, { headers: a })).status(),
+  );
+  const secretsOfB = [
+    'Southgate Bakery',
+    'Southgate Annex',
+    'Southgate Spare Co',
+    ...docB.invoiceNos,
+    ...annexB.invoiceNos,
+    'SGB-E0',
+    'SGB-E1',
+    tokenB,
+  ];
+  const leaksNothingOfB = async (res: Res) => {
+    const text = await res.text();
+    for (const secret of secretsOfB) expect(text, res.url()).not.toContain(secret);
+  };
+
+  // A's own session against B-only ids: 404.
+  for (const res of [
+    await request.get(`/api/ob/invoices/${annexB.invoiceId}/payment-options`, { headers: a }),
+    await request.post(`/api/ob/invoices/${annexB.invoiceId}/share-link`, { headers: a, data: {} }),
+    await request.delete(`/api/ob/invoices/${annexB.invoiceId}/share-link`, { headers: a }),
+    await request.post(`/api/ob/customers/${annexB.customerId}/portal-link`, { headers: a, data: {} }),
+  ]) {
+    expect(res.status(), res.url()).toBe(404);
+    await leaksNothingOfB(res);
+  }
+  // A's portal token (alone and with A's session) cannot open B's invoice id.
+  for (const headers of [{}, a]) {
+    for (const suffix of ['', '/pdf']) {
+      const res = await request.get(`/api/ob/public/portal/${tokenA}/invoices/${annexB.invoiceId}${suffix}`, {
+        headers,
+      });
+      expect(res.status(), res.url()).toBe(404);
+      await leaksNothingOfB(res);
+    }
+    const pay = await request.post(`/api/ob/public/portal/${tokenA}/invoices/${annexB.invoiceId}/pay`, {
+      headers,
+      data: { amount: '1.00', method: 'card' },
+    });
+    expect(pay.status()).toBe(404);
+    await leaksNothingOfB(pay);
+  }
+
+  // Mismatched organization-id header, both ways: the public portal takes the company from the token only.
+  const mismatched = [
+    { token: tokenA, own: docA, ownName: 'Northwind Glassworks', other: b, leaks: leaksNothingOfB },
+    { token: tokenB, own: docB, ownName: 'Southgate Bakery', other: a, leaks: leaksNothingOfA },
+  ];
+  for (const m of mismatched) {
+    for (const headers of [m.other, { 'organization-id': m.other['organization-id'] }]) {
+      const view = await request.get(`/api/ob/public/portal/${m.token}`, { headers });
+      expect(view.status(), view.url()).toBe(200);
+      const viewText = await view.text();
+      expect(viewText).toContain(m.ownName);
+      expect(viewText).toContain(m.own.invoiceNo);
+      await m.leaks(view);
+      const one = await request.get(`/api/ob/public/portal/${m.token}/invoices/${m.own.invoiceId}`, {
+        headers,
+      });
+      expect(one.status(), one.url()).toBe(200);
+      expect(await one.text()).toContain(m.own.invoiceNo);
+      await m.leaks(one);
+    }
+  }
+
+  // Estimates, both ways: own estimate 200; the other company's token on that id 404 for view, accept and decline.
+  for (const [own, ownEst, other, otherEst, leaks] of [
+    [tokenA, estA, tokenB, estB, leaksNothingOfB],
+    [tokenB, estB, tokenA, estA, leaksNothingOfA],
+  ] as const) {
+    expect((await request.get(`/api/ob/public/portal/${own}/estimates/${ownEst}`)).status()).toBe(200);
+    for (const res of [
+      await request.get(`/api/ob/public/portal/${own}/estimates/${otherEst}`),
+      await request.post(`/api/ob/public/portal/${own}/estimates/${otherEst}/accept`, {
+        data: { name: 'Pat Example' },
+      }),
+      await request.post(`/api/ob/public/portal/${own}/estimates/${otherEst}/decline`, {
+        data: { name: 'Pat Example' },
+      }),
+    ]) {
+      expect(res.status(), res.url()).toBe(404);
+      await leaks(res);
+    }
+    // The other company's estimate is untouched and still opens with its own token.
+    expect((await request.get(`/api/ob/public/portal/${other}/estimates/${otherEst}`)).status()).toBe(200);
+  }
+
+  // Statement summary, both ways: none of the other company's invoice numbers or names.
+  await leaksNothingOfB(await request.get(`/api/ob/public/portal/${tokenA}`));
+  await leaksNothingOfA(await request.get(`/api/ob/public/portal/${tokenB}`));
+  await expectStatementPdfOrUnavailable(await request.get(`/api/ob/public/portal/${tokenA}/statement/pdf`));
+  await expectStatementPdfOrUnavailable(await request.get(`/api/ob/public/portal/${tokenB}/statement/pdf`));
+
+  // After all of B's attempts, A's invoice is still listed in A's portal.
+  const summaryA = await request.get(`/api/ob/public/portal/${tokenA}`);
+  expect(summaryA.status()).toBe(200);
+  expect(await summaryA.text()).toContain(docA.invoiceNo);
+
+  // Portal pages: each lists only its own company's documents.
   const anon = await browser.newContext({ baseURL: test.info().project.use.baseURL });
   const p = await anon.newPage();
   await p.goto(`/portal/${tokenB}`);
   await expect(p.getByRole('heading', { name: 'Southgate Bakery' })).toBeVisible();
   await expect(p.getByRole('link', { name: docB.invoiceNo, exact: true })).toBeVisible();
   await expect(p.getByText('Northwind Glassworks')).toHaveCount(0);
-  await leaksNothingOfA(await request.get(`/api/ob/public/portal/${tokenB}`, { headers: b }));
+  await p.goto(`/portal/${tokenA}`);
+  await expect(p.getByRole('heading', { name: 'Northwind Glassworks' })).toBeVisible();
+  await expect(p.getByRole('link', { name: docA.invoiceNo, exact: true })).toBeVisible();
+  await expect(p.getByText(/Southgate/)).toHaveCount(0);
+  for (const no of annexB.invoiceNos) await expect(p.getByText(no, { exact: true })).toHaveCount(0);
 
   await Promise.all([anon.close(), ctxA.close(), ctxB.close()]);
 });
