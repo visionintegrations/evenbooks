@@ -86,7 +86,10 @@ export type ObPath =
   | '/api/ob/saved-reports/{id}'
   // M2 opening balances.
   | '/api/ob/migration/opening-balances'
-  | '/api/ob/migration/opening-balances/dry-run';
+  | '/api/ob/migration/opening-balances/dry-run'
+  // M1 QuickBooks Online CSV import (Team Ops, features/import).
+  | '/api/ob/migration/qbo/{resource}/dry-run'
+  | '/api/ob/migration/qbo/{resource}/commit';
 
 export type EnginePath = keyof paths | ObPath;
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
