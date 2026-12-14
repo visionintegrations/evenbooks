@@ -5,6 +5,8 @@
  */
 import { z } from 'zod';
 import type {
+  CreditMemo,
+  CreditMemoInput,
   PaymentMethod,
   RefundReceipt,
   RefundReceiptInput,
@@ -25,7 +27,7 @@ import {
   type InvoiceLine,
 } from '@/features/invoices/invoice-schema';
 
-export type SalesFormKind = 'sales-receipt' | 'refund-receipt';
+export type SalesFormKind = 'sales-receipt' | 'refund-receipt' | 'credit-memo';
 
 export interface SalesFormConfig {
   title: string;
@@ -62,49 +64,73 @@ export const SALES_FORM_CONFIG: Record<SalesFormKind, SalesFormConfig> = {
     listPath: '/sales/all',
     subject: 'CreditNote',
   },
+  'credit-memo': {
+    title: 'Credit memo',
+    noun: 'credit memo',
+    dateLabel: 'Credit memo date',
+    accountLabel: '',
+    totalLabel: 'Total credit',
+    messageLabel: 'Message on credit memo',
+    listPath: '/sales/all',
+    subject: 'CreditNote',
+  },
 };
+
+/** Our own wording for a saved credit memo (amounts are fixed once it posts). */
+export const CREDIT_MEMO_LOCKED_HINT =
+  'Amounts on a saved credit memo can’t change. To correct it, void it and enter a new one.';
 
 /** Our own wording for the read-only amounts of a saved refund receipt (design Q2). */
 export const REFUND_LOCKED_HINT = 'To change amounts, void this refund receipt and enter a new one.';
 export const RECEIPT_LOCKED_HINT = 'To change a saved sales receipt, void it and enter it again.';
 
-export const salesFormSchema = z
-  .object({
-    customerId: z.string().min(1, 'Choose a customer'),
-    date: z.string().min(1, 'Enter the date'),
-    number: z.string().trim().max(255),
-    paymentMethod: z.string(),
-    referenceNo: z.string().max(255),
-    checkNumber: z.string().max(20, 'A check no. can be at most 20 characters'),
-    accountId: z.string().min(1, 'Choose an account'),
-    classId: z.string(),
-    locationId: z.string(),
-    lines: z.array(lineSchema),
-    discountKind: z.enum(['percent', 'value']),
-    discountValue: z.string(),
-    taxRateId: z.string(),
-    message: z.string(),
-    memo: z.string(),
-  })
-  .superRefine((v, ctx) => {
-    const items = v.lines.filter((l) => l.kind === 'item' && (l.productId || l.description || l.amount));
-    if (items.length === 0)
-      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['lines'], message: NO_LINES_MESSAGE });
-    v.lines.forEach((l, i) => {
-      if (l.kind === 'item' && !l.productId && (l.description || l.amount || l.qty || l.rate))
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ['lines'],
-          message: `Choose a product or service on line ${i + 1}`,
-        });
-    });
-    if (v.discountKind === 'percent' && (cellNumber(v.discountValue) ?? 0) > 100)
+const salesFormObject = z.object({
+  customerId: z.string().min(1, 'Choose a customer'),
+  date: z.string().min(1, 'Enter the date'),
+  number: z.string().trim().max(255),
+  paymentMethod: z.string(),
+  referenceNo: z.string().max(255),
+  checkNumber: z.string().max(20, 'A check no. can be at most 20 characters'),
+  accountId: z.string().min(1, 'Choose an account'),
+  classId: z.string(),
+  locationId: z.string(),
+  lines: z.array(lineSchema),
+  discountKind: z.enum(['percent', 'value']),
+  discountValue: z.string(),
+  taxRateId: z.string(),
+  message: z.string(),
+  memo: z.string(),
+});
+
+function refineSalesForm(v: z.infer<typeof salesFormObject>, ctx: z.RefinementCtx) {
+  const items = v.lines.filter((l) => l.kind === 'item' && (l.productId || l.description || l.amount));
+  if (items.length === 0)
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['lines'], message: NO_LINES_MESSAGE });
+  v.lines.forEach((l, i) => {
+    if (l.kind === 'item' && !l.productId && (l.description || l.amount || l.qty || l.rate))
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        path: ['discountValue'],
-        message: 'A discount can’t be more than 100%',
+        path: ['lines'],
+        message: `Choose a product or service on line ${i + 1}`,
       });
   });
+  if (v.discountKind === 'percent' && (cellNumber(v.discountValue) ?? 0) > 100)
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['discountValue'],
+      message: 'A discount can’t be more than 100%',
+    });
+}
+
+export const salesFormSchema = salesFormObject.superRefine(refineSalesForm);
+
+/** A credit memo has no deposit or refund account. */
+export const creditMemoSchema = salesFormObject
+  .extend({ accountId: z.string() })
+  .superRefine(refineSalesForm);
+
+export const schemaFor = (kind: SalesFormKind) =>
+  kind === 'credit-memo' ? creditMemoSchema : salesFormSchema;
 
 export type SalesFormValues = z.infer<typeof salesFormSchema>;
 
@@ -185,6 +211,10 @@ export function toRefundReceiptInput(v: SalesFormValues, checkAllowed: boolean):
   };
 }
 
+export function toCreditMemoInput(v: SalesFormValues): CreditMemoInput {
+  return { ...docInput(v), paymentMethod: null };
+}
+
 export function toRefundReceiptEdit(v: SalesFormValues, checkAllowed: boolean): RefundReceiptTextEdit {
   return {
     message: v.message.trim(),
@@ -195,7 +225,7 @@ export function toRefundReceiptEdit(v: SalesFormValues, checkAllowed: boolean): 
 }
 
 /** A saved receipt → form values (read-only amounts). The first taxed line's rate is the form's rate. */
-export function fromSalesDoc(d: SalesReceipt | RefundReceipt): SalesFormValues {
+export function fromSalesDoc(d: SalesReceipt | RefundReceipt | CreditMemo): SalesFormValues {
   const base = defaultSalesForm();
   const lines: InvoiceLine[] = d.lines.map((l) => ({
     ...newLine(),
@@ -214,7 +244,7 @@ export function fromSalesDoc(d: SalesReceipt | RefundReceipt): SalesFormValues {
     paymentMethod: d.paymentMethod ?? '',
     referenceNo: 'referenceNo' in d ? d.referenceNo : '',
     checkNumber: 'checkNumber' in d ? d.checkNumber : '',
-    accountId: 'depositAccountId' in d ? d.depositAccountId : d.refundAccountId,
+    accountId: 'depositAccountId' in d ? d.depositAccountId : 'refundAccountId' in d ? d.refundAccountId : '',
     classId: d.classId ?? '',
     locationId: d.locationId ?? '',
     lines,
@@ -255,9 +285,48 @@ export function salesFormAbilities(can: (subject: string, action: string) => boo
       edit: can('SaleReceipt', 'Edit'),
       void: can('SaleReceipt', 'Delete'),
     };
+  if (kind === 'credit-memo')
+    return {
+      create: can('CreditNote', 'Create'),
+      edit: can('CreditNote', 'Edit'),
+      void: can('CreditNote', 'Delete'),
+    };
   return {
     create: can('CreditNote', 'Create') && can('CreditNote', 'Refund'),
     edit: can('CreditNote', 'Edit'),
     void: can('CreditNote', 'Delete') && can('CreditNote', 'Refund'),
   };
+}
+
+/** Problems that block "Apply to invoices" on a credit memo (cents); empty when it can be applied. */
+export function applyCreditProblems(
+  remaining: number,
+  alloc: Record<string, number>,
+  invoices: { id: string; invoiceNo: string; balance: number }[],
+): string[] {
+  const out: string[] = [];
+  for (const inv of invoices) {
+    const a = alloc[inv.id] ?? 0;
+    if (a < 0) out.push(`Invoice ${inv.invoiceNo}: the amount can’t be negative.`);
+    else if (a > inv.balance) out.push(`Invoice ${inv.invoiceNo}: the amount is more than its open balance.`);
+  }
+  const total = invoices.reduce((s, inv) => s + Math.max(alloc[inv.id] ?? 0, 0), 0);
+  if (!out.length && total <= 0) out.push('Enter an amount for at least one invoice.');
+  if (total > remaining) out.push('The amounts add up to more than the credit left on this memo.');
+  return out;
+}
+
+/** Problems that block "Give a refund" (cents). */
+export function creditRefundProblems(
+  remaining: number,
+  amount: number | null,
+  accountId: string,
+  date: string,
+): string[] {
+  const out: string[] = [];
+  if (!accountId) out.push('Choose the account the refund is paid from.');
+  if (!date) out.push('Enter the refund date.');
+  if (amount === null || amount <= 0) out.push('Enter an amount above zero.');
+  else if (amount > remaining) out.push('The refund is more than the credit left on this memo.');
+  return out;
 }

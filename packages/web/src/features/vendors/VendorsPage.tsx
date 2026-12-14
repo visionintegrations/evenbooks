@@ -277,6 +277,11 @@ export function RowAction({ vendor, onActive }: { vendor: Vendor; onActive: (act
             Write check
           </DropdownMenuItem>
           <DropdownMenuItem
+            onSelect={() => void navigate({ to: '/vendor-credits/new', search: { vendorId: vendor.id } })}
+          >
+            Create vendor credit
+          </DropdownMenuItem>
+          <DropdownMenuItem
             disabled={!poEnabled}
             onSelect={() => void navigate({ to: '/purchase-orders/new', search: { vendorId: vendor.id } })}
           >

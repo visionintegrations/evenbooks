@@ -27,6 +27,10 @@ export function useOpenTxn() {
           return void navigate({ to: '/sales-receipts/$id', params });
         case '/refund-receipts/$id':
           return void navigate({ to: '/refund-receipts/$id', params });
+        case '/credit-memos/$id':
+          return void navigate({ to: '/credit-memos/$id', params });
+        case '/vendor-credits/$id':
+          return void navigate({ to: '/vendor-credits/$id', params });
         case '/bill-payments/$id':
           return void navigate({ to: '/bill-payments/$id', params });
       }

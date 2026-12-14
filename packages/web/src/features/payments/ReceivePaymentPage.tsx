@@ -17,6 +17,8 @@ import { FormAlert, Loading, LoadError } from '@/components/ui/query-state';
 import { useToast } from '@/components/ui/toast';
 import { q, SALES_KEYS } from '@/data/queries';
 import { ds } from '@/data/source';
+import { newIdempotencyKey, sfs, type OpenCredit } from '@/data/sales-forms';
+import { SALES_FORM_KEYS, sfq } from '@/data/sales-forms-queries';
 import type { OpenInvoice, PaymentDetail } from '@/data/types';
 import { useIsSampleData } from '@/data/use-sample-data';
 import { errorMessage } from '@/lib/api/errors';
@@ -24,7 +26,18 @@ import { applyDateKey, todayIso } from '@/lib/dates';
 import { formatMoney, parseMoney } from '@/lib/money';
 import { useCan } from '@/lib/permissions';
 import { useShortcutHandler } from '@/lib/shortcuts/provider';
-import { autoApply, paymentProblems, paymentTotals, toggleRow, type Allocation } from './payment-allocation';
+import {
+  allocateCredits,
+  autoApply,
+  creditKey,
+  creditProblems,
+  creditToUse,
+  paymentProblems,
+  paymentTotals,
+  toggleRow,
+  type Allocation,
+} from './payment-allocation';
+import { CreditsGrid } from './CreditsGrid';
 import { useInFlight } from '@/lib/use-in-flight';
 import { OutstandingInvoicesGrid, type GridState } from './OutstandingInvoicesGrid';
 import { PaymentTotalsPanel } from './PaymentTotalsPanel';
@@ -33,7 +46,10 @@ import { VoidPaymentDialog } from './VoidPaymentDialog';
 const money = (cents: number) => formatMoney(cents);
 const cents = (text: string) => (text.trim() ? (parseMoney(text) ?? 0) : 0);
 
-/** Receive payment (spec 3.4): customer, amount received, outstanding invoices, amount to apply / credit. */
+/**
+ * Receive payment (spec 3.4): customer, amount received, outstanding invoices, amount to apply / credit. P4d: a new
+ * payment also lists the customer's credits; used credits save with the payment in one engine call (D5).
+ */
 export function ReceivePaymentPage() {
   return <ReceivePaymentForm />;
 }
@@ -74,6 +90,7 @@ function ReceivePaymentForm({ editing }: { editing?: PaymentDetail }) {
   const [depositAccountId, setDepositAccountId] = useState(editing?.depositAccountId ?? '');
   const [memo, setMemo] = useState(editing?.memo ?? '');
   const [texts, setTexts] = useState<Record<string, string>>(editing ? entryTexts(editing) : {});
+  const [creditTexts, setCreditTexts] = useState<Record<string, string>>({});
   const [voiding, setVoiding] = useState(false);
   const voided = Boolean(editing?.voided);
   const readOnly = voided || (editing ? !can('PaymentReceive', 'Edit') : false);
@@ -84,6 +101,12 @@ function ReceivePaymentForm({ editing }: { editing?: PaymentDetail }) {
   // A saved payment brings its own grid (applied invoices with this payment's part, then the other open ones).
   const open = useQuery({ ...q.openInvoices(customerId), enabled: !editing && Boolean(customerId) });
   const invoices = useMemo(() => editing?.invoices ?? open.data ?? [], [editing, open.data]);
+  // A saved payment can't take credits here (they are applied from the credit memo instead).
+  const creditsQuery = useQuery({
+    ...sfq.customerCredits(customerId),
+    enabled: !editing && Boolean(customerId),
+  });
+  const credits = useMemo(() => (editing ? [] : (creditsQuery.data ?? [])), [editing, creditsQuery.data]);
   const gridState: GridState = !customerId
     ? { kind: 'no-customer' }
     : editing
@@ -115,7 +138,15 @@ function ReceivePaymentForm({ editing }: { editing?: PaymentDetail }) {
     [invoices, texts],
   );
   const amountReceived = cents(amountText);
-  const totals = paymentTotals(amountReceived, alloc);
+  const usedOf = (t: Record<string, string>) =>
+    Object.fromEntries(
+      credits.map((c) => [creditKey(c), t[creditKey(c)]?.trim() ? (parseMoney(t[creditKey(c)]!) ?? NaN) : 0]),
+    );
+  const used = usedOf(creditTexts);
+  const sumUsed = (u: Record<string, number>) =>
+    Object.values(u).reduce((s, v) => s + (Number.isNaN(v) || v < 0 ? 0 : v), 0);
+  const creditsUsed = sumUsed(used);
+  const totals = paymentTotals(amountReceived, alloc, creditsUsed);
   const customer = customers.data?.find((c) => c.id === customerId);
 
   const setAlloc = (a: Allocation) =>
@@ -124,6 +155,7 @@ function ReceivePaymentForm({ editing }: { editing?: PaymentDetail }) {
   const pickCustomer = (id: string) => {
     setCustomerId(id);
     setTexts({});
+    setCreditTexts({});
     setAmountText('');
     setErrors({});
   };
@@ -133,19 +165,39 @@ function ReceivePaymentForm({ editing }: { editing?: PaymentDetail }) {
     const c = parseMoney(amountText);
     if (c === null) return;
     setAmountText(money(c));
-    setAlloc(autoApply(c, invoices));
+    setAlloc(autoApply(c + creditsUsed, invoices));
   };
 
   // Ticking a row fills its open balance; Amount received grows to cover what is applied.
   const onToggle = (inv: OpenInvoice, checked: boolean) => {
     const next = toggleRow(alloc, inv, checked);
     setAlloc(next);
-    const applied = paymentTotals(0, next).amountToApply;
-    if (amountReceived < applied || !amountText.trim()) setAmountText(money(applied));
+    const needed = Math.max(paymentTotals(0, next).amountToApply - creditsUsed, 0);
+    if (amountReceived < needed || !amountText.trim()) setAmountText(money(needed));
+  };
+
+  // Credits change → the invoices take them first (oldest first), and Amount received is what is left to pay.
+  const rebalance = (nextCreditTexts: Record<string, string>) => {
+    setCreditTexts(nextCreditTexts);
+    const c = sumUsed(usedOf(nextCreditTexts));
+    let next = alloc;
+    if (paymentTotals(0, alloc).amountToApply < c) {
+      next = autoApply(c, invoices);
+      setAlloc(next);
+    }
+    setAmountText(money(Math.max(paymentTotals(0, next).amountToApply - c, 0)));
+  };
+
+  const onCreditToggle = (credit: OpenCredit, checked: boolean) => {
+    const key = creditKey(credit);
+    const others = sumUsed({ ...used, [key]: 0 });
+    const amount = checked ? creditToUse(credit, others, invoices) : 0;
+    rebalance({ ...creditTexts, [key]: amount ? money(amount) : '' });
   };
 
   const clear = () => {
     setTexts({});
+    setCreditTexts({});
     setAmountText('');
     setReferenceNo('');
     setMemo('');
@@ -166,12 +218,18 @@ function ReceivePaymentForm({ editing }: { editing?: PaymentDetail }) {
     if (!paymentDate) errs.paymentDate = 'Enter the payment date';
     if (!depositAccountId) errs.depositAccountId = 'Choose an account to deposit to';
     if (amountText.trim() && parseMoney(amountText) === null) errs.amount = 'Enter an amount';
-    for (const p of customerId ? paymentProblems(amountReceived, alloc, invoices) : [])
+    for (const p of customerId ? paymentProblems(amountReceived, alloc, invoices, creditsUsed) : [])
       errs[p.field] = errs[p.field] ? `${errs[p.field]} ${p.message}` : p.message;
+    const cp = creditProblems(used, credits);
+    if (cp.length) errs.credits = cp.join(' ');
     setErrors(errs);
     if (Object.keys(errs).length) return;
     setSaving(true);
     try {
+      if (!editing && creditsUsed > 0) {
+        await saveWithCredits(action);
+        return;
+      }
       const input = {
         customerId,
         paymentDate,
@@ -202,6 +260,46 @@ function ReceivePaymentForm({ editing }: { editing?: PaymentDetail }) {
       setSaving(false);
     }
   });
+
+  /** Credits and the payment in one engine transaction; one Idempotency-Key per Save click (D5). */
+  const saveWithCredits = async (action: 'new' | 'close') => {
+    const { uses, cash } = allocateCredits(
+      credits.map((credit) => ({ credit, amount: used[creditKey(credit)] ?? 0 })).filter((x) => x.amount > 0),
+      alloc,
+      invoices,
+    );
+    const cashApplied = Object.values(cash).reduce((s, v) => s + v, 0);
+    const payment =
+      amountReceived > 0 || cashApplied > 0
+        ? {
+            customerId,
+            paymentDate,
+            amount: amountReceived,
+            referenceNo: referenceNo.trim(),
+            depositAccountId,
+            memo: memo.trim(),
+            entries: invoices.map((i) => ({ invoiceId: i.id, amount: cash[i.id] ?? 0 })),
+          }
+        : null;
+    await sfs().receivePaymentWithCredits({ customerId, payment, credits: uses }, newIdempotencyKey());
+    await Promise.all(
+      [...SALES_KEYS, ...SALES_FORM_KEYS].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+    );
+    const extra =
+      totals.amountToCredit > 0
+        ? ` ${formatMoney(totals.amountToCredit, { symbol: true })} kept as credit.`
+        : '';
+    toast(
+      payment
+        ? `Payment of ${formatMoney(amountReceived, { symbol: true })} saved with ${formatMoney(creditsUsed, { symbol: true })} of credits applied.${extra}`
+        : `${formatMoney(creditsUsed, { symbol: true })} of credits applied.`,
+    );
+    if (action === 'close') close();
+    else {
+      pickCustomer('');
+      clear();
+    }
+  };
 
   useShortcutHandler('save-and-new', () => void (!readOnly && save('new')), 1);
   useShortcutHandler('save-and-close', () => void (!readOnly && save('close')), 1);
@@ -361,6 +459,19 @@ function ReceivePaymentForm({ editing }: { editing?: PaymentDetail }) {
             readOnly={readOnly}
           />
           {errors.entries ? <p className="mt-1 text-xs text-danger">{errors.entries}</p> : null}
+
+          {editing || !customerId ? null : (
+            <CreditsGrid
+              credits={credits}
+              texts={creditTexts}
+              onTextsChange={setCreditTexts}
+              onToggle={onCreditToggle}
+              onAmountCommit={rebalance}
+              error={creditsQuery.isError ? creditsQuery.error : undefined}
+              onRetry={() => void creditsQuery.refetch()}
+            />
+          )}
+          {errors.credits ? <p className="mt-1 text-xs text-danger">{errors.credits}</p> : null}
 
           <div className="mt-6 grid gap-8 pb-8 md:grid-cols-[1fr_340px]">
             <div>

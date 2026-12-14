@@ -5,7 +5,6 @@
  */
 import { groupByVendor } from '@/features/bills/pay-bills';
 import { attachmentsBody, mapAttachments, type RawAttachment } from '../attachment-wire';
-import { errorMessage } from '@/lib/api/errors';
 import { bool, centsToNumber, str, toCents } from '@/lib/api/normalize';
 import type {
   BillableTags,
@@ -477,19 +476,40 @@ export function billPaymentBody(
   };
 }
 
-/** One bill payment per vendor, in order. Stops at the first failure and reports what was already paid. */
+/**
+ * Pay bills through `POST /api/ob/pay-bills` (P4b D5): the vendor credits and one bill payment per vendor in one
+ * engine transaction, so it all saves or nothing does (a failure throws). A vendor settled by credit alone gets no
+ * payment. The Save click's `Idempotency-Key` makes a retry return the first result.
+ */
+export function payBillsBody(input: PayBillsInput): Record<string, unknown> {
+  return {
+    payments: groupByVendor(input.payments.filter((l) => l.amount > 0)).map((g) =>
+      billPaymentBody(input, g.vendorId, g.lines),
+    ),
+    vendorCredits: (input.vendorCredits ?? [])
+      .map((c) => ({
+        vendorCreditId: Number(c.vendorCreditId),
+        entries: c.entries
+          .filter((e) => e.amount > 0)
+          .map((e) => ({ billId: Number(e.billId), amount: centsToNumber(e.amount) })),
+      }))
+      .filter((c) => c.entries.length > 0),
+  };
+}
+
 export async function payBills(input: PayBillsInput): Promise<PayBillsResult> {
-  const result: PayBillsResult = { paid: [], failed: null };
-  for (const group of groupByVendor(input.payments)) {
-    try {
-      const saved = await request<{ id: number }>('POST', '/api/bill-payments', {
-        body: billPaymentBody(input, group.vendorId, group.lines),
-      });
-      result.paid.push({ vendorId: group.vendorId, paymentId: String(saved.id), amount: group.amount });
-    } catch (err) {
-      result.failed = { vendorId: group.vendorId, message: errorMessage(err) };
-      break;
-    }
-  }
-  return result;
+  const groups = groupByVendor(input.payments.filter((l) => l.amount > 0));
+  const saved = await request<{ billPaymentIds?: (number | string)[] }>('POST', '/api/ob/pay-bills', {
+    body: payBillsBody(input),
+    ...(input.idempotencyKey ? { headers: { 'Idempotency-Key': input.idempotencyKey } } : {}),
+  });
+  const ids = saved.billPaymentIds ?? [];
+  return {
+    paid: groups.map((g, i) => ({
+      vendorId: g.vendorId,
+      paymentId: ids[i] === undefined ? '' : String(ids[i]),
+      amount: g.amount,
+    })),
+    failed: null,
+  };
 }

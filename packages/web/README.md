@@ -51,6 +51,11 @@ Users and roles, My profile (M8 P5b): Gear → Manage users (`/settings/users`, 
 changes roles, makes users inactive or active and deletes them; the role editor (`/settings/users/roles/...`) builds
 its permission grid from the engine; My profile (`/account/profile`, profile menu and Gear → Your account) changes
 your name and password ([design note](../../docs/evenbooks/design/m8-p5-users-profile.md)).
+Credits (P4d): "+ New" Credit memo (`/credit-memos`, same form through `sfs()`) and Vendor credit
+(`/vendor-credits`, `vcs()` in `src/data/vendor-credits.ts`). A saved credit offers Apply, Refund and Void under
+More; its "Applied to" list removes an application or voids a refund. Receive payment lists the customer's open
+credits under Credits, and Pay bills fills "Credit applied" from the vendor's credits; both save credits and the
+payment in one engine call (`ob/receive-payment`, `ob/pay-bills`) with one Idempotency-Key per Save click.
 
 Register and attachments (M8 P7): **View register** on a balance-sheet account in the chart of accounts (and **Go to
 register** on Banking) opens `/register/$accountId`, the account's lines with a running balance from the engine's
@@ -220,7 +225,7 @@ reports; there is no Interval / Subdivide by change after creation in the UI.
 - Editing an invoice whose lines carry different tax rates collapses them to the single invoice-level rate.
 - With a discount and a non-zero tax rate the engine taxes pre-discount amounts, so the saved total can differ
   from the form preview (the form warns; see `lib/money.ts`).
-- Receive payment: Find by invoice no., payment method, credits grid and editing a saved payment are not built;
+- Receive payment: Find by invoice no. and payment method are not built; a saved payment takes no new credits;
   Bank deposit (A5) comes later. Lists load up to 1,000 rows (no server paging yet).
 - Invoice grid: drag-to-reorder rows, Class/Location columns, shipping/deposit lines, "Make recurring",
   "Customize" and print/preview are visual only.
@@ -232,8 +237,8 @@ reports; there is no Interval / Subdivide by change after creation in the UI.
   the payee/vendor picker (no Vendors screen yet).
 - Bill: vendor terms only compute the due date (bills have no terms column); Bill no. is required (the engine checks
   it across vendors); a category line with no description is saved with the account name as its description.
-- Pay bills: payee/date filters, credits applied, starting check no. and printing are not built. One bill payment is
-  posted per vendor; if one fails, the earlier ones stay saved and the screen says which.
+- Pay bills: payee/date filters, starting check no. and printing are not built. Payments and credits post in one
+  engine call (all or nothing).
 - Chart of accounts: opening balance, account history (register) and Run report are not built. A Class/Location tag
   for a dimension that has since been turned off is dropped when the line is re-saved.
 - Estimates (`/estimates`, `/estimates/new|$id`, public `/estimate/$token`): no email, copy to PO, deposits or

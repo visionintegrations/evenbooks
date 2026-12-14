@@ -2,7 +2,13 @@
  * Sample-data sales receipts and refund receipts (P4c) for demo sessions: in memory, invented data. Create and
  * list work; void needs the engine (sample data posts nothing, so there is nothing to reverse).
  */
-import type { RefundReceipt, SalesDocInput, SalesFormsSource, SalesReceipt } from '@/data/sales-forms';
+import type {
+  CreditMemo,
+  RefundReceipt,
+  SalesDocInput,
+  SalesFormsSource,
+  SalesReceipt,
+} from '@/data/sales-forms';
 import { lineAmount, roundHalfAway } from '@/lib/money';
 import { CUSTOMERS, TAX_RATES } from './fixtures/customers';
 
@@ -31,9 +37,10 @@ function built(input: SalesDocInput) {
 
 let receipts: SalesReceipt[] = [];
 let refunds: RefundReceipt[] = [];
+let memos: CreditMemo[] = [];
 let seq = 0;
 
-const summary = (d: SalesReceipt | RefundReceipt) => ({
+const summary = (d: SalesReceipt | RefundReceipt | CreditMemo) => ({
   id: d.id,
   number: d.number,
   date: d.date,
@@ -44,6 +51,8 @@ const summary = (d: SalesReceipt | RefundReceipt) => ({
 });
 
 const NO_VOID = 'Voiding needs a signed-in company. Sample data posts nothing to reverse.';
+const NO_CREDIT_USE =
+  'Applying or refunding a credit needs a signed-in company. Sample data keeps no invoice balances.';
 
 export const mockSalesForms: SalesFormsSource = {
   salesReceipts: (opts = {}) =>
@@ -91,12 +100,47 @@ export const mockSalesForms: SalesFormsSource = {
     return r ? latency(r) : Promise.reject(new Error('Refund receipt not found'));
   },
   voidRefundReceipt: () => Promise.reject(new Error(NO_VOID)),
-  creditMemos: () => latency([]),
+  creditMemos: (opts = {}) =>
+    latency(
+      memos
+        .filter((m) => !opts.customerId || m.customerId === opts.customerId)
+        .map((m) => ({ ...summary(m), remaining: m.remaining })),
+    ),
+  creditMemo: (id) => {
+    const m = memos.find((x) => x.id === id);
+    return m ? latency(m) : Promise.reject(new Error('Credit memo not found'));
+  },
+  createCreditMemo: (input) => {
+    seq += 1;
+    const b = built(input);
+    const memo: CreditMemo = {
+      ...input,
+      ...b,
+      paymentMethod: null,
+      id: `cm${seq}`,
+      number: input.number.trim() || String(1000 + seq),
+      customerName: nameOf(input.customerId),
+      remaining: b.total,
+      voided: false,
+    };
+    memos = [memo, ...memos];
+    return latency(memo);
+  },
+  voidCreditMemo: () => Promise.reject(new Error(NO_VOID)),
+  creditMemoActivity: () => latency({ applied: [], refunds: [] }),
+  applyCreditMemo: () => Promise.reject(new Error(NO_CREDIT_USE)),
+  removeCreditApplication: () => Promise.reject(new Error(NO_CREDIT_USE)),
+  refundCreditMemo: () => Promise.reject(new Error(NO_CREDIT_USE)),
+  voidCreditRefund: () => Promise.reject(new Error(NO_VOID)),
+  // Sample data keeps no customer credits to use, so Receive payment shows no Credits grid.
+  customerCredits: () => latency([]),
+  receivePaymentWithCredits: () => Promise.reject(new Error(NO_CREDIT_USE)),
 };
 
 /** Test hook: forget everything created in this session. */
 export function resetSalesFormsMock() {
   receipts = [];
   refunds = [];
+  memos = [];
   seq = 0;
 }

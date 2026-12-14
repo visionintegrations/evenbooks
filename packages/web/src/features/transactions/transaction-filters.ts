@@ -38,6 +38,8 @@ export type TxnLink =
   | { to: '/payments/$id'; id: string }
   | { to: '/sales-receipts/$id'; id: string }
   | { to: '/refund-receipts/$id'; id: string }
+  | { to: '/credit-memos/$id'; id: string }
+  | { to: '/vendor-credits/$id'; id: string }
   | { to: '/bill-payments/$id'; id: string };
 
 export interface TxnRow {
@@ -158,7 +160,7 @@ export function refundReceiptRow(r: RefundReceiptSummary): TxnRow {
   };
 }
 
-/** A credit memo: negative amount, its remaining credit as a negative open balance. Opens the customer until P4d. */
+/** A credit memo: negative amount, its remaining credit as a negative open balance. Opens the credit memo form. */
 export function creditMemoRow(c: CreditMemoSummary): TxnRow {
   const open = !c.voided && c.remaining > 0;
   return {
@@ -175,7 +177,7 @@ export function creditMemoRow(c: CreditMemoSummary): TxnRow {
     amount: c.voided ? 0 : -c.total,
     balance: open ? -c.remaining : 0,
     status: c.voided ? VOIDED : open ? { key: 'open', label: 'Unapplied', tone: 'info' } : CLOSED,
-    link: { to: '/customers/$id', id: c.customerId },
+    link: { to: '/credit-memos/$id', id: c.id },
   };
 }
 

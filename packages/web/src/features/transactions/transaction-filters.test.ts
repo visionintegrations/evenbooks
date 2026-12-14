@@ -189,7 +189,7 @@ describe('P4c sales receipt, refund receipt and credit memo rows', () => {
       amount: -5400,
       balance: -2400,
       status: { key: 'open', label: 'Unapplied' },
-      link: { to: '/customers/$id', id: 'c1' },
+      link: { to: '/credit-memos/$id', id: doc.id },
     });
     expect(creditMemoRow({ ...doc, total: 5400, remaining: 0, voided: false }).status.label).toBe('Closed');
   });

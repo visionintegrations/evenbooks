@@ -2,14 +2,16 @@
  * P4c paid-at-sale forms (design/p4-credits-paid-at-sale.md, "Web"): Sales receipt and Refund receipt, one page
  * driven by `SalesFormKind`. New documents use the invoice's line grid and post at once (D8, never a draft). A
  * saved one opens with its amounts read-only and Void under More; a refund receipt can still change its text
- * (message, memo, payment method, check no.), like the engine allows (D3).
+ * (message, memo, payment method, check no.), like the engine allows (D3). P4d adds the Credit memo: it posts
+ * against the customer's balance, and once saved More offers Apply to invoices, Give a refund and Void, with the
+ * "Applied to" history (Remove, void a refund) under the lines.
  */
 import { useMemo, useRef, useState } from 'react';
 import { useParams, useSearch } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useFieldArray, useForm, useWatch, type UseFormReturn } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { ChevronDown, ReceiptText, Undo2 } from 'lucide-react';
+import { ChevronDown, FileMinus, ReceiptText, Undo2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Combobox } from '@/components/ui/combobox';
 import {
@@ -27,6 +29,7 @@ import {
   newIdempotencyKey,
   PAYMENT_METHODS,
   sfs,
+  type CreditMemo,
   type RefundReceipt,
   type SalesReceipt,
 } from '@/data/sales-forms';
@@ -52,6 +55,7 @@ import { useCan } from '@/lib/permissions';
 import { useInFlight } from '@/lib/use-in-flight';
 import {
   checkNumberAllowed,
+  CREDIT_MEMO_LOCKED_HINT,
   defaultSalesForm,
   depositChoices,
   fromSalesDoc,
@@ -60,18 +64,21 @@ import {
   refundChoices,
   SALES_FORM_CONFIG,
   salesFormAbilities,
-  salesFormSchema,
   salesFormTotals,
+  schemaFor,
+  toCreditMemoInput,
   toRefundReceiptEdit,
   toRefundReceiptInput,
   toSalesReceiptInput,
   type SalesFormKind,
   type SalesFormValues,
 } from './sales-form-logic';
+import { ApplyCreditDialog, CreditActivity, CreditRefundDialog } from './CreditMemoActions';
 
 const ICONS: Record<SalesFormKind, React.ReactNode> = {
   'sales-receipt': <ReceiptText className="size-5 text-primary" />,
   'refund-receipt': <Undo2 className="size-5 text-primary" />,
+  'credit-memo': <FileMinus className="size-5 text-primary" />,
 };
 
 const VOID_EFFECT: Record<SalesFormKind, string> = {
@@ -79,6 +86,7 @@ const VOID_EFFECT: Record<SalesFormKind, string> = {
     'Its sale, tax and the money it put in the deposit account are reversed on the receipt date.',
   'refund-receipt':
     'Both its credit and the refund are reversed on the refund date, so the money goes back into the account.',
+  'credit-memo': 'The credit it gave the customer, and its tax, are reversed on the credit memo date.',
 };
 
 export function SalesReceiptNewPage() {
@@ -86,6 +94,13 @@ export function SalesReceiptNewPage() {
 }
 export function RefundReceiptNewPage() {
   return <SalesFormLoader kind="refund-receipt" />;
+}
+export function CreditMemoNewPage() {
+  return <SalesFormLoader kind="credit-memo" />;
+}
+export function CreditMemoViewPage() {
+  const { id } = useParams({ strict: false }) as { id: string };
+  return <SalesFormLoader kind="credit-memo" id={id} />;
 }
 export function SalesReceiptViewPage() {
   const { id } = useParams({ strict: false }) as { id: string };
@@ -114,7 +129,11 @@ function SalesFormLoader({ kind, id }: { kind: SalesFormKind; id?: string }) {
   const accounts = useQuery(q.accounts());
   const dims = useQuery(q.dimensions());
   const doc = useQuery({
-    ...(kind === 'sales-receipt' ? sfq.salesReceipt(id ?? '') : sfq.refundReceipt(id ?? '')),
+    ...(kind === 'sales-receipt'
+      ? sfq.salesReceipt(id ?? '')
+      : kind === 'credit-memo'
+        ? sfq.creditMemo(id ?? '')
+        : sfq.refundReceipt(id ?? '')),
     enabled: Boolean(id),
   } as ReturnType<typeof sfq.salesReceipt>);
   const all = [customers, products, taxRates, deposit, accounts, dims, ...(id ? [doc] : [])];
@@ -134,7 +153,7 @@ function SalesFormLoader({ kind, id }: { kind: SalesFormKind; id?: string }) {
       key={id ?? 'new'}
       kind={kind}
       refs={refs}
-      doc={id ? (doc.data as SalesReceipt | RefundReceipt) : undefined}
+      doc={id ? (doc.data as SalesReceipt | RefundReceipt | CreditMemo) : undefined}
     />
   );
 }
@@ -146,7 +165,7 @@ function SalesForm({
 }: {
   kind: SalesFormKind;
   refs: Refs;
-  doc?: SalesReceipt | RefundReceipt;
+  doc?: SalesReceipt | RefundReceipt | CreditMemo;
 }) {
   const cfg = SALES_FORM_CONFIG[kind];
   const sample = useIsSampleData();
@@ -175,7 +194,7 @@ function SalesForm({
   });
 
   const form = useForm<SalesFormValues>({
-    resolver: zodResolver(salesFormSchema),
+    resolver: zodResolver(schemaFor(kind)),
     defaultValues: doc ? fromSalesDoc(doc) : blank(),
   });
   const { control, register, setValue, handleSubmit, reset, formState } = form;
@@ -189,6 +208,12 @@ function SalesForm({
   const [serverError, setServerError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [voidOpen, setVoidOpen] = useState(false);
+  const [applyOpen, setApplyOpen] = useState(false);
+  const [refundOpen, setRefundOpen] = useState(false);
+  const activityRef = useRef<HTMLElement>(null);
+  const memo = kind === 'credit-memo' && doc ? (doc as CreditMemo) : null;
+  const canApply = Boolean(memo && !voided && memo.remaining > 0 && can('CreditNote', 'Edit'));
+  const canRefund = Boolean(memo && !voided && memo.remaining > 0 && can('CreditNote', 'Refund'));
   const afterSave = useRef<'new' | 'close'>('close');
   const inFlight = useInFlight();
 
@@ -207,6 +232,8 @@ function SalesForm({
         number = res.receipt.number;
         if (!res.paymentDetailsSaved)
           toast(`Sales receipt ${number} saved, but its payment method wasn’t stored. Try again later.`);
+      } else if (kind === 'credit-memo') {
+        number = (await sfs().createCreditMemo(toCreditMemoInput(values), key)).number;
       } else {
         const res = await sfs().createRefundReceipt(toRefundReceiptInput(values, checkAllowed), key);
         number = res.number;
@@ -244,7 +271,7 @@ function SalesForm({
   };
 
   const readOnly = saved; // amounts, lines, date, customer and account
-  const textLocked = voided || (saved && (kind === 'sales-receipt' || !abilities.edit));
+  const textLocked = voided || (saved && (kind !== 'refund-receipt' || !abilities.edit));
   const err = formState.errors;
   const accountOptions =
     kind === 'sales-receipt'
@@ -267,7 +294,7 @@ function SalesForm({
         Close
       </Button>
       <div className="ml-auto flex gap-2">
-        {!voided && abilities.void ? (
+        {!voided && (abilities.void || canApply || canRefund) ? (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="footer">
@@ -275,7 +302,15 @@ function SalesForm({
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              <DropdownMenuItem onSelect={() => setVoidOpen(true)}>Void</DropdownMenuItem>
+              {canApply ? (
+                <DropdownMenuItem onSelect={() => setApplyOpen(true)}>Apply to invoices</DropdownMenuItem>
+              ) : null}
+              {canRefund ? (
+                <DropdownMenuItem onSelect={() => setRefundOpen(true)}>Give a refund</DropdownMenuItem>
+              ) : null}
+              {abilities.void ? (
+                <DropdownMenuItem onSelect={() => setVoidOpen(true)}>Void</DropdownMenuItem>
+              ) : null}
             </DropdownMenuContent>
           </DropdownMenu>
         ) : null}
@@ -345,7 +380,7 @@ function SalesForm({
               />
             </div>
           )}
-          {textLocked ? (
+          {kind === 'credit-memo' ? null : textLocked ? (
             <ReadField label="Payment method">{methodLabel}</ReadField>
           ) : (
             <div>
@@ -370,7 +405,7 @@ function SalesForm({
               </div>
             )
           ) : null}
-          {readOnly ? (
+          {kind === 'credit-memo' ? null : readOnly ? (
             <ReadField label={cfg.accountLabel}>{accountName(v.accountId)}</ReadField>
           ) : (
             <div>
@@ -446,7 +481,9 @@ function SalesForm({
             ? `This ${cfg.noun} is voided.`
             : kind === 'refund-receipt'
               ? REFUND_LOCKED_HINT
-              : RECEIPT_LOCKED_HINT}
+              : kind === 'credit-memo'
+                ? CREDIT_MEMO_LOCKED_HINT
+                : RECEIPT_LOCKED_HINT}
         </p>
       ) : null}
 
@@ -487,8 +524,27 @@ function SalesForm({
           total={total}
           taxRates={refs.taxRates}
           editable={!readOnly}
+          remaining={memo && !voided ? memo.remaining : null}
         />
       </div>
+
+      {memo ? (
+        <>
+          <CreditActivity
+            ref={activityRef}
+            memo={memo}
+            canEdit={!voided && can('CreditNote', 'Edit')}
+            canVoidRefund={!voided && can('CreditNote', 'Delete') && can('CreditNote', 'Refund')}
+          />
+          <ApplyCreditDialog open={applyOpen} memo={memo} onClose={() => setApplyOpen(false)} />
+          <CreditRefundDialog
+            open={refundOpen}
+            memo={memo}
+            accounts={refundOpts}
+            onClose={() => setRefundOpen(false)}
+          />
+        </>
+      ) : null}
 
       {doc ? (
         <VoidTxnDialog
@@ -499,7 +555,21 @@ function SalesForm({
           onVoid={(reason) =>
             kind === 'sales-receipt'
               ? sfs().voidSalesReceipt(doc.id, reason)
-              : sfs().voidRefundReceipt(doc.id, reason)
+              : kind === 'credit-memo'
+                ? sfs().voidCreditMemo(doc.id, reason)
+                : sfs().voidRefundReceipt(doc.id, reason)
+          }
+          unapply={
+            memo
+              ? {
+                  label: 'Show where it’s applied',
+                  onClick: () => {
+                    setVoidOpen(false);
+                    activityRef.current?.scrollIntoView?.({ block: 'start' });
+                    activityRef.current?.focus();
+                  },
+                }
+              : undefined
           }
           onVoided={() => {
             setVoidOpen(false);
@@ -552,6 +622,7 @@ function ReceiptTotals({
   total,
   taxRates,
   editable,
+  remaining = null,
 }: {
   kind: SalesFormKind;
   form: UseFormReturn<SalesFormValues>;
@@ -560,6 +631,8 @@ function ReceiptTotals({
   total: number;
   taxRates: TaxRate[];
   editable: boolean;
+  /** A saved credit memo's credit not yet applied or refunded. */
+  remaining?: number | null;
 }) {
   const { register, control, setValue } = form;
   const taxRateId = useWatch({ control, name: 'taxRateId' });
@@ -633,6 +706,19 @@ function ReceiptTotals({
             <dt className="font-semibold">Balance due</dt>
             <dd className="num font-semibold">{money(0)}</dd>
           </div>
+        </>
+      ) : kind === 'credit-memo' ? (
+        <>
+          <div className={cn(row, 'border-t border-border pt-2.5 text-base')}>
+            <dt className="font-semibold">Total credit</dt>
+            <dd className="num font-semibold">{money(total)}</dd>
+          </div>
+          {remaining !== null ? (
+            <div className={row}>
+              <dt className="text-muted">Credit remaining</dt>
+              <dd className="num text-muted">{money(remaining)}</dd>
+            </div>
+          ) : null}
         </>
       ) : (
         <div className={cn(row, 'border-t border-border pt-2.5 text-base')}>

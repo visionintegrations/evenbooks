@@ -8,7 +8,9 @@ import { Input, Label, Select } from '@/components/ui/input';
 import { FormAlert, Loading, LoadError } from '@/components/ui/query-state';
 import { useToast } from '@/components/ui/toast';
 import { PURCHASE_KEYS, q } from '@/data/queries';
+import { newIdempotencyKey } from '@/data/sales-forms';
 import { ds } from '@/data/source';
+import { vcq } from '@/data/vendor-credits';
 import { useIsSampleData } from '@/data/use-sample-data';
 import { errorMessage } from '@/lib/api/errors';
 import { accountTree, CHECK_PAYMENT_TYPES } from '@/lib/accounts';
@@ -17,20 +19,27 @@ import { formatMoney, parseMoney } from '@/lib/money';
 import { useShortcutHandler } from '@/lib/shortcuts/provider';
 import { DateField, FieldError, FormTitleBar } from '@/features/expenses/purchase-form';
 import {
+  creditUses,
   openBillsOrder,
   payBillsProblems,
   paymentLines,
-  selectAll,
-  toggleBill,
+  tickAll,
+  tickBill,
   totalPayment,
+  vendorCreditTotal,
   type BillAllocation,
+  type CreditAllocation,
+  type OpenVendorCredit,
 } from './pay-bills';
 import { useInFlight } from '@/lib/use-in-flight';
 
 const money = (cents: number) => formatMoney(cents);
 const cents = (text: string) => (text.trim() ? (parseMoney(text) ?? NaN) : 0);
 
-/** Pay bills (spec 3.12): payment account, payment date, open bills to tick, total payment amount. */
+/**
+ * Pay bills (spec 3.12): payment account, payment date, open bills to tick, total payment amount. P4d: a vendor's
+ * open vendor credits fill "Credit applied" first; credits and payments save together in one engine call.
+ */
 export function PayBillsPage() {
   const search = useSearch({ strict: false }) as { billId?: string; vendorId?: string };
   const navigate = useNavigate();
@@ -41,9 +50,11 @@ export function PayBillsPage() {
   const accounts = useQuery(q.accounts());
   const open = useQuery(q.openBills());
   const prefs = useQuery(q.preferences());
+  const vendorCredits = useQuery(vcq.list());
   const [paymentAccountId, setPaymentAccountId] = useState('');
   const [paymentDate, setPaymentDate] = useState(todayIso());
   const [texts, setTexts] = useState<Record<string, string>>({});
+  const [creditTexts, setCreditTexts] = useState<Record<string, string>>({});
   const [preselect, setPreselect] = useState(search.billId);
   const [preselectVendor, setPreselectVendor] = useState(search.vendorId);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -60,6 +71,15 @@ export function PayBillsPage() {
     [accounts.data],
   );
   const payAccount = payAccounts.find((a) => a.id === paymentAccountId);
+  // Open vendor credits; if they can't be read, bills are simply paid without them.
+  const credits: OpenVendorCredit[] = useMemo(
+    () =>
+      (vendorCredits.data ?? [])
+        .filter((c) => !c.voided && c.remaining > 0)
+        .map((c) => ({ id: c.id, vendorId: c.vendorId, date: c.date, remaining: c.remaining })),
+    [vendorCredits.data],
+  );
+  const creditsSettled = vendorCredits.isFetched || vendorCredits.isError;
 
   // Default payment account: Settings → Expenses (when still active), else the first bank account.
   const prefsSettled = prefs.isFetched || prefs.isError;
@@ -74,32 +94,48 @@ export function PayBillsPage() {
 
   // ?vendorId= (Make payment from the Vendors list): tick every open bill of that vendor.
   useEffect(() => {
-    if (!preselectVendor || !open.data) return;
-    setTexts(
-      Object.fromEntries(
-        open.data.filter((b) => b.vendorId === preselectVendor).map((b) => [b.id, money(b.balance)]),
-      ),
-    );
+    if (!preselectVendor || !open.data || !creditsSettled) return;
+    const sorted = [...open.data].sort(openBillsOrder);
+    let state = { pay: {} as BillAllocation, credit: {} as CreditAllocation };
+    for (const b of sorted.filter((x) => x.vendorId === preselectVendor))
+      state = tickBill(state, b, true, credits, sorted);
+    setBoth(state);
     setPreselectVendor(undefined);
-  }, [open.data, preselectVendor]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once the bills and credits are in
+  }, [open.data, preselectVendor, creditsSettled]);
 
   // ?billId= (Make payment from a bill): tick that bill.
   useEffect(() => {
-    if (!preselect || !open.data) return;
+    if (!preselect || !open.data || !creditsSettled) return;
     const b = open.data.find((x) => x.id === preselect);
-    if (b) setTexts({ [b.id]: money(b.balance) });
+    if (b) setBoth(tickBill({ pay: {}, credit: {} }, b, true, credits, open.data));
     setPreselect(undefined);
-  }, [open.data, preselect]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once the bills and credits are in
+  }, [open.data, preselect, creditsSettled]);
 
   const alloc: BillAllocation = useMemo(
     () => Object.fromEntries(bills.map((b) => [b.id, cents(texts[b.id] ?? '')])),
     [bills, texts],
   );
+  const creditAlloc: CreditAllocation = useMemo(
+    () => Object.fromEntries(bills.map((b) => [b.id, cents(creditTexts[b.id] ?? '')])),
+    [bills, creditTexts],
+  );
   const validAlloc = Object.fromEntries(Object.entries(alloc).map(([k, v]) => [k, Number.isNaN(v) ? 0 : v]));
+  const validCredit = Object.fromEntries(
+    Object.entries(creditAlloc).map(([k, v]) => [k, Number.isNaN(v) ? 0 : v]),
+  );
   const total = totalPayment(validAlloc);
-  const setAlloc = (a: BillAllocation) =>
-    setTexts(Object.fromEntries(Object.entries(a).map(([id, c]) => [id, c ? money(c) : ''])));
-  const allSelected = bills.length > 0 && bills.every((b) => (validAlloc[b.id] ?? 0) > 0);
+  const totalCredit = totalPayment(validCredit);
+  const asTexts = (a: Record<string, number>) =>
+    Object.fromEntries(Object.entries(a).map(([id, c]) => [id, c ? money(c) : '']));
+  function setBoth(state: { pay: BillAllocation; credit: CreditAllocation }) {
+    setTexts(asTexts(state.pay));
+    setCreditTexts(asTexts(state.credit));
+  }
+  const selected = (id: string) => (validAlloc[id] ?? 0) > 0 || (validCredit[id] ?? 0) > 0;
+  const allSelected = bills.length > 0 && bills.every((b) => selected(b.id));
+  const hasCredit = (vendorId: string) => vendorCreditTotal(vendorId, credits) > 0;
 
   const close = () => {
     // Back to where the form was opened from; straight to the list when it was opened directly.
@@ -113,10 +149,10 @@ export function PayBillsPage() {
     const errs: Record<string, string> = {};
     if (!paymentAccountId) errs.paymentAccountId = 'Choose a payment account';
     if (!paymentDate) errs.paymentDate = 'Enter the payment date';
-    const bad = bills.filter((b) => Number.isNaN(alloc[b.id]));
+    const bad = bills.filter((b) => Number.isNaN(alloc[b.id]) || Number.isNaN(creditAlloc[b.id]));
     const problems = bad.length
-      ? bad.map((b) => `Enter a valid payment for bill ${b.billNo || b.vendorName}.`)
-      : payBillsProblems(validAlloc, bills);
+      ? bad.map((b) => `Enter a valid amount for bill ${b.billNo || b.vendorName}.`)
+      : payBillsProblems(validAlloc, bills, validCredit, credits);
     if (problems.length) errs.bills = problems.join(' ');
     setErrors(errs);
     if (Object.keys(errs).length) return;
@@ -126,8 +162,13 @@ export function PayBillsPage() {
         paymentAccountId,
         paymentDate,
         payments: paymentLines(validAlloc, bills),
+        vendorCredits: creditUses(validCredit, bills, credits),
+        // One key per Save click: a double click or a retry of this click can't pay or apply twice.
+        idempotencyKey: newIdempotencyKey(),
       });
-      await Promise.all(PURCHASE_KEYS.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
+      await Promise.all(
+        [...PURCHASE_KEYS, ['vendor-credits']].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+      );
       const paid = r.paid.reduce((s, p) => s + p.amount, 0);
       const vendorName = (id: string) => bills.find((b) => b.vendorId === id)?.vendorName ?? 'a vendor';
       if (r.failed) {
@@ -145,8 +186,11 @@ export function PayBillsPage() {
         );
         return;
       }
+      const creditText = totalCredit
+        ? ` ${formatMoney(totalCredit, { symbol: true })} of vendor credit applied.`
+        : '';
       toast(
-        `${r.paid.length} ${r.paid.length === 1 ? 'bill payment' : 'bill payments'} of ${formatMoney(paid, { symbol: true })} saved.${sample ? ' Sample data: nothing was sent to the server.' : ''}`,
+        `${r.paid.length} ${r.paid.length === 1 ? 'bill payment' : 'bill payments'} of ${formatMoney(paid, { symbol: true })} saved.${creditText}${sample ? ' Sample data: nothing was sent to the server.' : ''}`,
       );
       close();
     } catch (err) {
@@ -235,20 +279,21 @@ export function PayBillsPage() {
                     <Checkbox
                       aria-label="Select all bills"
                       checked={allSelected}
-                      onCheckedChange={(c) => setAlloc(selectAll(bills, c === true))}
+                      onCheckedChange={(c) => setBoth(tickAll(bills, c === true, credits))}
                     />
                   </th>
                   <th className="px-2">Payee</th>
                   <th className="px-2">Ref no.</th>
                   <th className="px-2">Due date</th>
                   <th className="px-2 text-right">Open balance</th>
+                  <th className="w-40 px-2 text-right">Credit applied</th>
                   <th className="w-40 px-2 text-right">Payment</th>
                 </tr>
               </thead>
               <tbody>
                 {bills.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="px-3 py-6 text-center text-muted">
+                    <td colSpan={7} className="px-3 py-6 text-center text-muted">
                       No open bills. Bills you enter show here until they are paid.
                     </td>
                   </tr>
@@ -260,8 +305,18 @@ export function PayBillsPage() {
                         <td className="pl-3">
                           <Checkbox
                             aria-label={`Pay bill ${label}`}
-                            checked={(validAlloc[b.id] ?? 0) > 0}
-                            onCheckedChange={(c) => setAlloc(toggleBill(validAlloc, b, c === true))}
+                            checked={selected(b.id)}
+                            onCheckedChange={(c) =>
+                              setBoth(
+                                tickBill(
+                                  { pay: validAlloc, credit: validCredit },
+                                  b,
+                                  c === true,
+                                  credits,
+                                  bills,
+                                ),
+                              )
+                            }
                           />
                         </td>
                         <td className="px-2 py-1.5">{b.vendorName}</td>
@@ -270,6 +325,21 @@ export function PayBillsPage() {
                           {formatDate(b.dueDate)}
                         </td>
                         <td className="num px-2 text-right">{money(b.balance)}</td>
+                        <td className="px-2 py-1">
+                          {hasCredit(b.vendorId) || creditTexts[b.id] ? (
+                            <Input
+                              aria-label={`Credit applied to bill ${label}`}
+                              inputMode="decimal"
+                              className="num h-8 text-right"
+                              value={creditTexts[b.id] ?? ''}
+                              onChange={(e) => setCreditTexts({ ...creditTexts, [b.id]: e.target.value })}
+                              onBlur={() => {
+                                const c = parseMoney(creditTexts[b.id] ?? '');
+                                if (c !== null) setCreditTexts({ ...creditTexts, [b.id]: money(c) });
+                              }}
+                            />
+                          ) : null}
+                        </td>
                         <td className="px-2 py-1">
                           <Input
                             aria-label={`Payment for bill ${label}`}
@@ -290,6 +360,16 @@ export function PayBillsPage() {
               </tbody>
             </table>
           </div>
+          {totalCredit > 0 ? (
+            <p className="mt-2 text-sm text-muted">
+              Vendor credit applied: <span className="num">{formatMoney(totalCredit, { symbol: true })}</span>
+            </p>
+          ) : null}
+          {vendorCredits.isError ? (
+            <p className="mt-2 text-sm text-muted">
+              Vendor credits couldn’t be loaded, so bills are paid in full.
+            </p>
+          ) : null}
           <FieldError>{errors.bills}</FieldError>
           <div className="mt-4 max-w-xl">
             <FormAlert>{serverError}</FormAlert>
@@ -300,7 +380,7 @@ export function PayBillsPage() {
         <Button variant="footer" onClick={close}>
           Cancel
         </Button>
-        <Button variant="footer" onClick={() => setTexts({})}>
+        <Button variant="footer" onClick={() => setBoth({ pay: {}, credit: {} })}>
           Clear payment
         </Button>
         <div className="ml-auto">

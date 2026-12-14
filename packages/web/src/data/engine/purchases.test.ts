@@ -259,9 +259,11 @@ describe('purchases and accounts on the engine', () => {
     expect(exp.attachments).toEqual([{ key: 'org/receipt.pdf' }]);
   });
 
-  it('pays bills with one bill payment per vendor; amount = sum of entries', async () => {
+  it('pays bills and applies vendor credits in one atomic call, one payment per vendor', async () => {
     const calls = stubEngine((req) =>
-      pathOf(req) === 'POST /api/bill-payments' ? { status: 201, body: { id: 9 } } : undefined,
+      pathOf(req) === 'POST /api/ob/pay-bills'
+        ? { status: 201, body: { bill_payment_ids: [9, 10], vendor_credit_ids: [4] } }
+        : undefined,
     );
     const r = await engineSource.payBills({
       paymentAccountId: '1000',
@@ -270,55 +272,58 @@ describe('purchases and accounts on the engine', () => {
         { billId: '1', vendorId: '7', amount: 5_000 },
         { billId: '2', vendorId: '8', amount: 2_550 },
         { billId: '3', vendorId: '7', amount: 1 },
+        { billId: '5', vendorId: '9', amount: 0 },
       ],
+      vendorCredits: [{ vendorCreditId: '4', entries: [{ billId: '5', amount: 1_234 }] }],
+      idempotencyKey: 'k-1',
     });
-    expect(calls.map((c) => c.body)).toEqual([
-      {
-        vendorId: 7,
-        paymentAccountId: 1000,
-        paymentDate: '2026-12-12',
-        amount: 50.01,
-        entries: [
-          { billId: 1, paymentAmount: 50 },
-          { billId: 3, paymentAmount: 0.01 },
-        ],
-      },
-      {
-        vendorId: 8,
-        paymentAccountId: 1000,
-        paymentDate: '2026-12-12',
-        amount: 25.5,
-        entries: [{ billId: 2, paymentAmount: 25.5 }],
-      },
-    ]);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.body).toEqual({
+      payments: [
+        {
+          vendorId: 7,
+          paymentAccountId: 1000,
+          paymentDate: '2026-12-12',
+          amount: 50.01,
+          entries: [
+            { billId: 1, paymentAmount: 50 },
+            { billId: 3, paymentAmount: 0.01 },
+          ],
+        },
+        {
+          vendorId: 8,
+          paymentAccountId: 1000,
+          paymentDate: '2026-12-12',
+          amount: 25.5,
+          entries: [{ billId: 2, paymentAmount: 25.5 }],
+        },
+      ],
+      vendorCredits: [{ vendorCreditId: 4, entries: [{ billId: 5, amount: 12.34 }] }],
+    });
     expect(r).toEqual({
       paid: [
         { vendorId: '7', paymentId: '9', amount: 5_001 },
-        { vendorId: '8', paymentId: '9', amount: 2_550 },
+        { vendorId: '8', paymentId: '10', amount: 2_550 },
       ],
       failed: null,
     });
   });
 
-  it('stops at the first failed vendor and reports what was paid', async () => {
-    let n = 0;
-    stubEngine(() =>
-      ++n === 1
-        ? { status: 201, body: { id: 1 } }
-        : { status: 400, body: { errors: [{ type: 'INVALID_BILL_PAYMENT_AMOUNT' }] } },
-    );
-    const r = await engineSource.payBills({
-      paymentAccountId: '1',
-      paymentDate: 'd',
-      payments: [
-        { billId: '1', vendorId: 'a', amount: 1 },
-        { billId: '2', vendorId: 'b', amount: 1 },
-        { billId: '3', vendorId: 'c', amount: 1 },
-      ],
+  it('sends the Save click’s idempotency key and throws when the engine refuses (nothing is paid)', async () => {
+    let headers: Headers | null = null;
+    stubEngine((req) => {
+      headers = req.headers;
+      return { status: 409, body: { errors: [{ type: 'BILL_EXCEEDS_DUE', message: 'Too much.' }] } };
     });
-    expect(r.paid.map((p) => p.vendorId)).toEqual(['a']);
-    expect(r.failed?.vendorId).toBe('b');
-    expect(n).toBe(2);
+    await expect(
+      engineSource.payBills({
+        paymentAccountId: '1',
+        paymentDate: '2026-12-12',
+        payments: [{ billId: '1', vendorId: 'a', amount: 1 }],
+        idempotencyKey: 'click-1',
+      }),
+    ).rejects.toThrow();
+    expect(headers!.get('Idempotency-Key')).toBe('click-1');
   });
 
   it('lists open bills from /api/bills (the /due route is shadowed upstream)', async () => {
