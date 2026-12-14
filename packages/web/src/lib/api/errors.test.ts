@@ -50,4 +50,17 @@ describe('engine error parsing', () => {
     );
     expect(parseApiError(503, { errors: [{ type: 'PDF_RENDER_FAILED' }] }).message).toMatch(/PDF service/);
   });
+
+  it('maps billable expense codes (M7-3b) to plain English', () => {
+    const billed = parseApiError(400, { errors: [{ type: 'BILLABLE_LINE_BILLED' }] });
+    expect(billed.fieldErrors.lines).toMatch(/already on a customer invoice/);
+    expect(billed.message).toMatch(/already on a customer invoice/);
+    expect(parseApiError(400, { errors: [{ type: 'BILLABLE_CHARGE_NOT_OPEN' }] }).message).toMatch(
+      /already on another invoice/,
+    );
+    expect(parseApiError(400, { errors: [{ type: 'BILLABLE_MARKUP_INVALID' }] }).message).toMatch(/1000/);
+    expect(parseApiError(404, { errors: [{ type: 'BILLABLE_CHARGE_NOT_FOUND' }] }).message).toMatch(
+      /no longer exists/,
+    );
+  });
 });

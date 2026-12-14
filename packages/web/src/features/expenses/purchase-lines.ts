@@ -12,6 +12,9 @@ export interface CategoryRow {
   description: string;
   amount: string;
   classId: string;
+  /** M7-3b: bill this line on to `customerId`. */
+  billable: boolean;
+  customerId: string;
 }
 
 export interface ItemRow {
@@ -21,6 +24,8 @@ export interface ItemRow {
   qty: string;
   rate: string;
   classId: string;
+  billable: boolean;
+  customerId: string;
 }
 
 let seq = 0;
@@ -30,6 +35,8 @@ export const newCategoryRow = (): CategoryRow => ({
   description: '',
   amount: '',
   classId: '',
+  billable: false,
+  customerId: '',
 });
 export const newItemRow = (): ItemRow => ({
   key: `i${++seq}`,
@@ -38,6 +45,8 @@ export const newItemRow = (): ItemRow => ({
   qty: '',
   rate: '',
   classId: '',
+  billable: false,
+  customerId: '',
 });
 
 /** QuickMath cell → number, or null when blank or not a number. */
@@ -75,9 +84,10 @@ export function itemSubCent(r: ItemRow): boolean {
   return isSubCent(Number(qty.toFixed(6)), Number((rate * 100).toFixed(6)));
 }
 
-const categoryUsed = (r: CategoryRow) => Boolean(r.accountId || r.description.trim() || r.amount.trim());
+const categoryUsed = (r: CategoryRow) =>
+  Boolean(r.accountId || r.description.trim() || r.amount.trim() || r.billable || r.customerId);
 const itemUsed = (r: ItemRow) =>
-  Boolean(r.productId || r.description.trim() || r.qty.trim() || r.rate.trim());
+  Boolean(r.productId || r.description.trim() || r.qty.trim() || r.rate.trim() || r.billable || r.customerId);
 
 export interface Totals {
   categories: number;
@@ -111,6 +121,8 @@ export function lineProblems(categories: CategoryRow[], items: ItemRow[] = []): 
       out.push({ field: 'lines', message: `Enter a valid amount on category line ${i + 1}` });
     else if (categoryCents(r) < 0)
       out.push({ field: 'lines', message: `Category line ${i + 1}: the amount can’t be negative` });
+    if (r.billable && !r.customerId)
+      out.push({ field: 'lines', message: `Choose a customer for billable category line ${i + 1}` });
   });
   items.forEach((r, i) => {
     if (!itemUsed(r)) return;
@@ -120,6 +132,8 @@ export function lineProblems(categories: CategoryRow[], items: ItemRow[] = []): 
       out.push({ field: 'lines', message: `Enter a valid quantity and rate on item line ${i + 1}` });
     else if (itemCents(r) < 0)
       out.push({ field: 'lines', message: `Item line ${i + 1}: the amount can’t be negative` });
+    if (r.billable && !r.customerId)
+      out.push({ field: 'lines', message: `Choose a customer for billable item line ${i + 1}` });
   });
   if (!out.length && purchaseTotals(categories, items).total <= 0)
     out.push({ field: 'lines', message: 'The total must be more than zero' });
@@ -139,13 +153,25 @@ export function lineClass(
   return id || null;
 }
 
+/** Grid tags: header Class handling and whether the billable columns are on (M7-3b). */
+export interface LineTagOptions {
+  headerClassId: string;
+  perTransaction: boolean;
+  /** Billable setting on: send `billable` / `billableCustomerId` (the customer only on billable lines). */
+  billable?: boolean;
+}
+
+function billableTags(r: { billable: boolean; customerId: string }, on: boolean | undefined) {
+  return on ? { billable: r.billable, billableCustomerId: r.billable ? r.customerId || null : null } : {};
+}
+
 /**
  * Category rows → lines. `fallbackDescription` fills a blank description (bills: the engine stores a category line
  * as a description-only line and rejects it without a description, so the form passes the account name).
  */
 export function toCategoryLines(
   rows: CategoryRow[],
-  tags: { headerClassId: string; perTransaction: boolean } = { headerClassId: '', perTransaction: false },
+  tags: LineTagOptions = { headerClassId: '', perTransaction: false },
   fallbackDescription?: (accountId: string) => string,
 ): CategoryLineInput[] {
   return rows
@@ -155,12 +181,13 @@ export function toCategoryLines(
       description: r.description.trim() || fallbackDescription?.(r.accountId) || '',
       amount: categoryCents(r),
       classId: lineClass(r, tags.headerClassId, tags.perTransaction),
+      ...billableTags(r, tags.billable),
     }));
 }
 
 export function toItemLines(
   rows: ItemRow[],
-  tags: { headerClassId: string; perTransaction: boolean } = { headerClassId: '', perTransaction: false },
+  tags: LineTagOptions = { headerClassId: '', perTransaction: false },
 ): ItemLineInput[] {
   return rows
     .filter((r) => r.productId)
@@ -173,6 +200,7 @@ export function toItemLines(
         qty: Number(qty.toFixed(6)),
         rate: Number(rate.toFixed(6)),
         classId: lineClass(r, tags.headerClassId, tags.perTransaction),
+        ...billableTags(r, tags.billable),
       };
     });
 }
@@ -186,6 +214,8 @@ export function categoryRowsFrom(lines: CategoryLineInput[]): CategoryRow[] {
       description: l.description,
       amount: (l.amount / 100).toFixed(2),
       classId: l.classId ?? '',
+      billable: l.billable ?? false,
+      customerId: l.billableCustomerId ?? '',
     })),
     newCategoryRow(),
   ];
@@ -201,6 +231,8 @@ export function itemRowsFrom(lines: ItemLineInput[]): ItemRow[] {
       qty: fmt(l.qty),
       rate: fmt(l.rate),
       classId: l.classId ?? '',
+      billable: l.billable ?? false,
+      customerId: l.billableCustomerId ?? '',
     })),
     newItemRow(),
   ];

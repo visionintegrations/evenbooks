@@ -221,6 +221,10 @@ after Amount, before Class, on both the category and item grids, shown when `ob_
 8. Separate markup account: two invoice lines, and the totals tie out.
 9. A plain engine `PUT /sale-invoices/:id` that drops the pulled line releases the charge.
 10. Inventory item lines marked billable are rejected.
+11. Editing the invoice the way the web form does (lines without `sellAccountId`, product-less lines with
+    `itemId: null`) keeps its charges billed: a product-less line sent without an account keeps the account of the
+    saved line it came from (`keepItemlessLineAccounts`, called from `EditSaleInvoice.validate`). Changing the markup
+    line's amount moves the charge's markup with it.
 
 ## M7-3c Purchase orders (`modules/ob/PurchaseOrders`)
 

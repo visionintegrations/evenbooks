@@ -7,6 +7,7 @@ import { groupByVendor } from '@/features/bills/pay-bills';
 import { errorMessage } from '@/lib/api/errors';
 import { bool, centsToNumber, str, toCents } from '@/lib/api/normalize';
 import type {
+  BillableTags,
   BillDetail,
   BillInput,
   BillSummary,
@@ -113,6 +114,26 @@ interface RawExpenseCategory {
   description?: string | null;
   expenseAccount?: { name?: string } | null;
   trackingCategories?: RawTag[] | null;
+  billable?: boolean | number | null;
+  billableCustomerId?: number | null;
+}
+
+/** M7-3b billable fields of a raw line; nothing when the engine doesn't send them (module not installed). */
+function billableFrom(r: { billable?: boolean | number | null; billableCustomerId?: number | null }) {
+  if (r.billable === undefined || r.billable === null) return {};
+  return {
+    billable: bool(r.billable),
+    billableCustomerId: r.billableCustomerId ? String(r.billableCustomerId) : null,
+  };
+}
+
+/** M7-3b billable fields for a request line; omitted unless the form sent them (billable setting on). */
+function billableBody(l: BillableTags) {
+  if (l.billable === undefined) return {};
+  return {
+    billable: l.billable,
+    billableCustomerId: l.billable && l.billableCustomerId ? Number(l.billableCustomerId) : null,
+  };
 }
 
 export interface RawExpense {
@@ -162,6 +183,7 @@ export function mapExpenseDetail(
       description: c.description ?? '',
       amount: toCents(c.amount),
       classId: tags[i]!.classId,
+      ...billableFrom(c),
     })),
   };
 }
@@ -184,6 +206,7 @@ export function expenseBody(input: ExpenseInput, dims: Dimensions): Record<strin
         amount: centsToNumber(l.amount),
         description: l.description || undefined,
         ...(trackingCategories ? { trackingCategories } : {}),
+        ...billableBody(l),
       };
     }),
   };
@@ -241,6 +264,8 @@ interface RawBillEntry {
   rate: number;
   amount?: number | null;
   trackingCategories?: RawTag[] | null;
+  billable?: boolean | number | null;
+  billableCustomerId?: number | null;
 }
 
 export interface RawBill {
@@ -291,6 +316,7 @@ export function mapBillDetail(r: RawBill, dims: Dimensions): BillDetail {
         description: e.description ?? '',
         amount: toCents(e.amount ?? Number(e.quantity) * Number(e.rate)),
         classId: t.classId,
+        ...billableFrom(e),
       })),
     itemLines: tagged
       .filter(({ e }) => e.itemId)
@@ -301,6 +327,7 @@ export function mapBillDetail(r: RawBill, dims: Dimensions): BillDetail {
         rate: Number(e.rate),
         amount: toCents(e.amount ?? Number(e.quantity) * Number(e.rate)),
         classId: t.classId,
+        ...billableFrom(e),
       })),
   };
 }
@@ -322,6 +349,7 @@ export function billBody(input: BillInput, dims: Dimensions): Record<string, unk
       quantity: 1,
       rate: centsToNumber(l.amount),
       ...tag(l.classId),
+      ...billableBody(l),
     })),
     ...input.itemLines.map((l) => ({
       itemId: Number(l.productId),
@@ -329,6 +357,7 @@ export function billBody(input: BillInput, dims: Dimensions): Record<string, unk
       quantity: l.qty,
       rate: l.rate,
       ...tag(l.classId),
+      ...billableBody(l),
     })),
   ].map((e, i) => ({ index: i + 1, ...e }));
   return {

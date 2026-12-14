@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ChevronDown, ChevronRight, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Combobox, type ComboOption } from '@/components/ui/combobox';
 import { Input, Select } from '@/components/ui/input';
 import type { DimensionOption, PurchaseProduct } from '@/data/types';
@@ -19,6 +20,9 @@ import {
 
 /** Class column options, or null when the column is hidden (A2 off or classes per transaction). */
 export type ClassColumn = DimensionOption[] | null;
+
+/** Customer picker options for the M7-3b Billable / Customer columns, or null when billable is off. */
+export type BillableColumn = ComboOption[] | null;
 
 const th = 'h-9 px-2 text-left text-xs font-semibold uppercase tracking-wide text-muted';
 
@@ -52,6 +56,50 @@ function withTrailingRow<T extends { key: string }>(
   return index === rows.length - 1 && typed ? [...rows, blank()] : rows;
 }
 
+/** Billable checkbox + Customer picker cells. Choosing a customer ticks Billable (QBO does the same). */
+function BillableCells({
+  customers,
+  billable,
+  customerId,
+  suffix,
+  onChange,
+}: {
+  customers: ComboOption[];
+  billable: boolean;
+  customerId: string;
+  suffix: string;
+  onChange: (patch: { billable?: boolean; customerId?: string }) => void;
+}) {
+  return (
+    <>
+      <td className="px-2 py-1 text-center">
+        <Checkbox
+          aria-label={`Billable, ${suffix}`}
+          checked={billable}
+          onCheckedChange={(v) => onChange({ billable: v === true })}
+        />
+      </td>
+      <td className="px-2 py-1">
+        <Combobox
+          ariaLabel={`Customer, ${suffix}`}
+          options={customers}
+          value={customerId}
+          onChange={(id) =>
+            onChange(id && !customerId ? { customerId: id, billable: true } : { customerId: id })
+          }
+        />
+      </td>
+    </>
+  );
+}
+
+const billableHeaders = (
+  <>
+    <th className={`${th} w-20 text-center`}>Billable</th>
+    <th className={`${th} w-56`}>Customer</th>
+  </>
+);
+
 function ClassCell({
   options,
   value,
@@ -80,11 +128,13 @@ export function CategoryGrid({
   onChange,
   accounts,
   classes,
+  customers = null,
 }: {
   rows: CategoryRow[];
   onChange: (rows: CategoryRow[]) => void;
   accounts: ComboOption[];
   classes: ClassColumn;
+  customers?: BillableColumn;
 }) {
   const set = (i: number, patch: Partial<CategoryRow>) =>
     onChange(
@@ -105,6 +155,7 @@ export function CategoryGrid({
               <th className={`${th} w-72`}>Category</th>
               <th className={th}>Description</th>
               <th className={`${th} w-36 text-right`}>Amount</th>
+              {customers ? billableHeaders : null}
               {classes ? <th className={`${th} w-40`}>Class</th> : null}
               <th className="w-10">
                 <span className="sr-only">Delete</span>
@@ -140,6 +191,15 @@ export function CategoryGrid({
                     onBlur={() => set(i, { amount: formatMoneyCell(r.amount) })}
                   />
                 </td>
+                {customers ? (
+                  <BillableCells
+                    customers={customers}
+                    billable={r.billable}
+                    customerId={r.customerId}
+                    suffix={`line ${i + 1}`}
+                    onChange={(patch) => set(i, patch)}
+                  />
+                ) : null}
                 {classes ? (
                   <td className="px-2 py-1">
                     <ClassCell
@@ -194,11 +254,13 @@ export function ItemGrid({
   onChange,
   products,
   classes,
+  customers = null,
 }: {
   rows: ItemRow[];
   onChange: (rows: ItemRow[]) => void;
   products: PurchaseProduct[];
   classes: ClassColumn;
+  customers?: BillableColumn;
 }) {
   const set = (i: number, patch: Partial<ItemRow>) =>
     onChange(
@@ -222,6 +284,7 @@ export function ItemGrid({
               <th className={`${th} w-24 text-right`}>Qty</th>
               <th className={`${th} w-28 text-right`}>Rate</th>
               <th className={`${th} w-32 text-right`}>Amount</th>
+              {customers ? billableHeaders : null}
               {classes ? <th className={`${th} w-40`}>Class</th> : null}
               <th className="w-10">
                 <span className="sr-only">Delete</span>
@@ -290,6 +353,15 @@ export function ItemGrid({
                     </span>
                   ) : null}
                 </td>
+                {customers ? (
+                  <BillableCells
+                    customers={customers}
+                    billable={r.billable}
+                    customerId={r.customerId}
+                    suffix={`item line ${i + 1}`}
+                    onChange={(patch) => set(i, patch)}
+                  />
+                ) : null}
                 {classes ? (
                   <td className="px-2 py-1">
                     <ClassCell

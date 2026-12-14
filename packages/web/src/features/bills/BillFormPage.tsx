@@ -117,7 +117,7 @@ function BillForm({
   const cf = useCustomFieldValues('Bill', billId ?? undefined);
   const queryClient = useQueryClient();
   const sample = useIsSampleData();
-  const { accounts, dims, categoryOptions, classColumn } = usePurchaseRefs();
+  const { accounts, dims, categoryOptions, classColumn, billableColumn } = usePurchaseRefs();
   const vendors = useQuery(q.vendors());
   const products = useQuery(q.purchaseProducts());
   const [v, setV] = useState<Values>(initial);
@@ -183,7 +183,7 @@ function BillForm({
     setErrors(errs);
     if (Object.keys(errs).length) return null;
     const perTransaction = Boolean(dims.data?.classes.enabled && dims.data.classes.perTransaction);
-    const tags = { headerClassId: v.headerClassId, perTransaction };
+    const tags = { headerClassId: v.headerClassId, perTransaction, billable: Boolean(billableColumn) };
     return {
       vendorId: v.vendorId,
       billDate: v.billDate,
@@ -369,12 +369,14 @@ function BillForm({
             onChange={(categories) => set({ categories })}
             accounts={categoryOptions}
             classes={classColumn}
+            customers={billableColumn}
           />
           <ItemGrid
             rows={v.items}
             onChange={(items) => set({ items })}
             products={products.data}
             classes={classColumn}
+            customers={billableColumn}
           />
           <FieldError>{errors.lines}</FieldError>
 

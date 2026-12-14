@@ -122,6 +122,26 @@ export class GetDelayedTransactionsQueryDto {
   pageSize?: number;
 }
 
+/** Evenbooks M7-3b: a billable charge picked in the invoice drawer. */
+export class BillableChargePickDto {
+  @ToNumber()
+  @IsInt()
+  @Min(1)
+  @ApiProperty({ type: Number, description: 'Billable charge id' })
+  id: number;
+
+  @IsOptional()
+  @ToNumber()
+  @IsNumber()
+  @Min(0)
+  @Max(1000)
+  @ApiPropertyOptional({
+    type: Number,
+    description: 'Markup percent (0-1000); the company default when left out',
+  })
+  markupPercent?: number;
+}
+
 export class CreateInvoiceWithDelayedDto extends CreateSaleInvoiceDto {
   @IsOptional()
   @IsArray()
@@ -143,6 +163,17 @@ export class CreateInvoiceWithDelayedDto extends CreateSaleInvoiceDto {
       'Unbilled billable time activities to add to the invoice (one line each)',
   })
   timeActivityIds?: number[];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(200)
+  @ValidateNested({ each: true })
+  @Type(() => BillableChargePickDto)
+  @ApiPropertyOptional({
+    type: [BillableChargePickDto],
+    description: 'Unbilled billable charges to add to the invoice (M7-3b)',
+  })
+  billableCharges?: BillableChargePickDto[];
 }
 
 export class EditInvoiceWithDelayedDto extends EditSaleInvoiceDto {
@@ -165,4 +196,15 @@ export class EditInvoiceWithDelayedDto extends EditSaleInvoiceDto {
     description: 'More unbilled billable time activities to add to the invoice',
   })
   timeActivityIds?: number[];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(200)
+  @ValidateNested({ each: true })
+  @Type(() => BillableChargePickDto)
+  @ApiPropertyOptional({
+    type: [BillableChargePickDto],
+    description: 'Unbilled billable charges to add to the invoice (M7-3b)',
+  })
+  billableCharges?: BillableChargePickDto[];
 }

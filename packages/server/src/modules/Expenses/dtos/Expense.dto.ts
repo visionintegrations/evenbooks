@@ -35,6 +35,21 @@ export class ExpenseCategoryDto {
   })
   trackingCategories?: TrackingCategoryAssignmentDto[];
 
+  // Evenbooks M7-3b: billable to a customer (bills, expenses).
+  @IsOptional()
+  @IsBoolean()
+  @ApiProperty({ required: false, description: 'Billable to a customer' })
+  billable?: boolean;
+
+  @IsOptional()
+  @ToNumber()
+  @IsInt()
+  @ApiProperty({
+    required: false,
+    description: 'Customer the line is billable to',
+  })
+  billableCustomerId?: number | null;
+
   @IsInt()
   @IsNotEmpty()
   @ApiProperty({ example: 1, description: 'The index of the expense category' })

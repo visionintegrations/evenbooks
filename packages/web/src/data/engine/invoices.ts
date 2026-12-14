@@ -110,6 +110,11 @@ export function invoiceBody(input: InvoiceInput): Record<string, unknown> {
   if (input.fromEstimateId) body.fromEstimateId = Number(input.fromEstimateId);
   if (input.delayedTransactionIds?.length)
     body.delayedTransactionIds = input.delayedTransactionIds.map(Number);
+  if (input.billableCharges?.length)
+    body.billableCharges = input.billableCharges.map((c) => ({
+      id: Number(c.id),
+      ...(c.markupPercent !== undefined ? { markupPercent: c.markupPercent } : {}),
+    }));
   if (input.termId !== undefined) body.paymentTermId = input.termId === null ? null : Number(input.termId);
   if (input.discount && input.discount.value > 0) {
     body.discount = input.discount.value;
@@ -149,8 +154,9 @@ export async function saveInvoice(
   input: InvoiceInput,
 ): Promise<{ id: string; invoiceNo: string }> {
   const body = invoiceBody(input);
-  // Picked delayed charges/credits go through the B3 endpoint, which adds them as lines and closes them.
-  const viaDelayed = Boolean(input.delayedTransactionIds?.length);
+  // Picked delayed charges/credits and billable charges (M7-3b) go through the B3 endpoint, which adds them as
+  // lines and closes them.
+  const viaDelayed = Boolean(input.delayedTransactionIds?.length || input.billableCharges?.length);
   const saved = id
     ? await request<RawInvoice>(
         'PUT',

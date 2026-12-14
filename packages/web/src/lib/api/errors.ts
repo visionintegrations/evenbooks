@@ -180,6 +180,29 @@ const KNOWN: Record<string, { field?: string; message: string }> = {
   STATEMENT_DATE_RANGE_INVALID: { message: 'The start date is after the end date.' },
   STATEMENT_NO_CUSTOMERS: { message: 'No customers match these settings.' },
   PDF_RENDER_FAILED: { message: 'The PDF service is unavailable. Try again later.' },
+  // M7-3b billable expenses.
+  BILLABLE_DISABLED: {
+    field: 'lines',
+    message: 'Billable expenses are turned off. Turn them on in Settings → Expenses.',
+  },
+  BILLABLE_CUSTOMER_REQUIRED: { field: 'lines', message: 'Choose a customer for every billable line.' },
+  BILLABLE_INVENTORY_ITEM: {
+    field: 'lines',
+    message: 'Inventory items can’t be billable. Untick Billable on that line.',
+  },
+  BILLABLE_LINE_BILLED: {
+    field: 'lines',
+    message:
+      'A billable line is already on a customer invoice, so its amount, category, customer and Billable box can’t change. Void that invoice first.',
+  },
+  BILLABLE_CHARGE_NOT_FOUND: { message: 'A picked billable expense no longer exists.' },
+  BILLABLE_CHARGE_NOT_OPEN: { message: 'A picked billable expense is already on another invoice.' },
+  BILLABLE_CUSTOMER_MISMATCH: { message: 'A picked billable expense belongs to another customer.' },
+  BILLABLE_CURRENCY_MISMATCH: {
+    message: 'A picked billable expense is in a different currency from this invoice.',
+  },
+  BILLABLE_CHARGE_CHANGED: { message: 'A picked billable expense changed meanwhile. Pick it again.' },
+  BILLABLE_MARKUP_INVALID: { message: 'The markup must be between 0 and 1000 %.' },
 };
 
 /** DTO property (engine, camelCase) → form field, where they differ. */

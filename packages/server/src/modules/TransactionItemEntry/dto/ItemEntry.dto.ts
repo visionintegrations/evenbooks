@@ -3,6 +3,7 @@ import { DiscountType } from '@/common/types/Discount';
 import { ApiProperty } from '@nestjs/swagger';
 import {
   IsArray,
+  IsBoolean,
   IsEnum,
   IsIn,
   IsInt,
@@ -50,6 +51,21 @@ export class ItemEntryDto {
     required: false,
   })
   trackingCategories?: TrackingCategoryAssignmentDto[];
+
+  // Evenbooks M7-3b: billable to a customer (bills, expenses).
+  @IsOptional()
+  @IsBoolean()
+  @ApiProperty({ required: false, description: 'Billable to a customer' })
+  billable?: boolean;
+
+  @IsOptional()
+  @ToNumber()
+  @IsInt()
+  @ApiProperty({
+    required: false,
+    description: 'Customer the line is billable to',
+  })
+  billableCustomerId?: number | null;
 
   @IsInt()
   @IsOptional()

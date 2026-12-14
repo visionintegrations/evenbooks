@@ -19,6 +19,8 @@ export const lineSchema = z.object({
 });
 export type InvoiceLine = z.infer<typeof lineSchema>;
 
+export const NO_LINES_MESSAGE = 'Add at least one product or service line';
+
 export const invoiceSchema = z
   .object({
     customerId: z.string().min(1, 'Choose a customer'),
@@ -48,7 +50,7 @@ export const invoiceSchema = z
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['lines'],
-        message: 'Add at least one product or service line',
+        message: NO_LINES_MESSAGE,
       });
     }
     v.lines.forEach((l, i) => {
@@ -268,4 +270,15 @@ export function invoiceStatus(inv: InvoiceSummary, today = todayIso()): { label:
   if (inv.paid > 0) return { label: 'Partially paid', tone: 'info' };
   if (days === 0) return { label: 'Due today', tone: 'warning' };
   return { label: `Due in ${days} ${days === 1 ? 'day' : 'days'}`, tone: 'neutral' };
+}
+
+/**
+ * Resolver result for an invoice that carries picked delayed charges/credits or billable expenses: the engine adds
+ * their lines on save, so "no product line" is not an error. Other errors are kept.
+ */
+export function withoutNoLinesError<R extends { values: object; errors: object }>(r: R, values: object): R {
+  const { lines, ...rest } = r.errors as Record<string, { message?: string; root?: { message?: string } }>;
+  const message = lines?.message ?? lines?.root?.message;
+  if (message !== NO_LINES_MESSAGE) return r;
+  return (Object.keys(rest).length ? { values: {}, errors: rest } : { values, errors: {} }) as unknown as R;
 }

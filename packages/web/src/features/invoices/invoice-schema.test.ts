@@ -4,7 +4,9 @@ import {
   fromInvoiceDetail,
   invoiceSchema,
   invoiceStatus,
+  NO_LINES_MESSAGE,
   toInvoiceInput,
+  withoutNoLinesError,
   lineCents,
   lineSubCent,
   newLine,
@@ -168,5 +170,25 @@ describe('lineSubCent', () => {
     expect(lineSubCent(line({ qty: '4', rate: '0.125' }))).toBe(false);
     expect(lineSubCent(line({ qty: '', rate: '0.125', amount: '0.13' }))).toBe(false);
     expect(lineSubCent(line({ kind: 'subtotal', qty: '3', rate: '0.125' }))).toBe(false);
+  });
+});
+
+describe('invoices with only picked extras (B3 delayed, M7-3b billable)', () => {
+  it('drops the “no product line” error when the engine adds the lines itself', () => {
+    const values = { ...defaultInvoice('1'), customerId: 'c1' };
+    const parsed = invoiceSchema.safeParse(values);
+    expect(parsed.success).toBe(false);
+    const r = { values: {}, errors: { lines: { type: 'custom', message: NO_LINES_MESSAGE } } };
+    expect(withoutNoLinesError(r, values)).toEqual({ values, errors: {} });
+    const other = {
+      values: {},
+      errors: { ...r.errors, customerId: { type: 'x', message: 'Choose a customer' } },
+    };
+    expect(withoutNoLinesError(other, values)).toEqual({
+      values: {},
+      errors: { customerId: { type: 'x', message: 'Choose a customer' } },
+    });
+    const lineProblem = { values: {}, errors: { lines: { type: 'custom', message: 'Choose a product' } } };
+    expect(withoutNoLinesError(lineProblem, values)).toBe(lineProblem);
   });
 });

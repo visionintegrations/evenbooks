@@ -31,6 +31,7 @@ import { resetSalesTaxMock, salesTaxMock } from './sales-tax';
 import { reportsMock, resetReportsMock } from './reports';
 import { resetVendor1099Mock, vendor1099Mock } from './vendor1099';
 import { projectsMock, resetProjectsMock } from './projects';
+import { billableMock, billMockCharges, resetBillableMock } from './billable';
 
 const latency = <T>(value: T, ms = 120): Promise<T> =>
   new Promise((resolve) =>
@@ -234,15 +235,21 @@ export const mockSource: DataSource = {
     });
     const prev = invoices.find((i) => i.id === id);
     const paid = prev?.paid ?? 0;
+    const invoiceId = id ?? `inv${++seq}`;
+    // M7-3b: picked billable expenses are billed and added to the total (the engine adds them as lines).
+    const billed = input.billableCharges?.length
+      ? billMockCharges(input.billableCharges, input.customerId, invoiceId)
+      : 0;
+    const total = t.total + billed;
     const inv: InvoiceDetail = {
-      id: id ?? `inv${++seq}`,
+      id: invoiceId,
       invoiceNo,
       customerId: input.customerId,
       customerName: customers.find((c) => c.id === input.customerId)?.displayName ?? '',
       invoiceDate: input.invoiceDate,
       dueDate: input.dueDate,
-      total: t.total,
-      balance: t.total - paid,
+      total,
+      balance: total - paid,
       paid,
       delivered: true,
       termId: input.termId ?? null,
@@ -250,7 +257,7 @@ export const mockSource: DataSource = {
       message: input.message,
       discount: input.discount,
       lines,
-      subtotal: t.subtotal,
+      subtotal: t.subtotal + billed,
     };
     invoices = prev ? invoices.map((i) => (i.id === inv.id ? inv : i)) : [...invoices, inv];
     recomputeBalances();
@@ -427,6 +434,7 @@ export const mockSource: DataSource = {
   ...reportsMock,
   ...vendor1099Mock,
   ...projectsMock,
+  ...billableMock,
 };
 
 function summarizeMockDeposit(d: CustomerDeposit): CustomerDeposit {
@@ -509,4 +517,5 @@ export function resetMockState(): void {
   resetReportsMock();
   resetVendor1099Mock();
   resetProjectsMock();
+  resetBillableMock();
 }

@@ -13,6 +13,7 @@ import { useIsSampleData } from '@/data/use-sample-data';
 import { CHECK_PAYMENT_TYPES, EXPENSE_PAYMENT_TYPES } from '@/lib/accounts';
 import { cn } from '@/lib/cn';
 import { FiscalYearAndCloseRows } from './AccountingSettingsSection';
+import { BillableSettingsSection } from './BillableSettingsSection';
 import {
   accountingMethodLabel,
   addressPatch,
@@ -631,7 +632,6 @@ function ExpensesSections({ p }: { p: Preferences }) {
               'Show Items table on expense and purchase forms',
               'Show Tags field',
               'Track expenses and items by customer',
-              'Make expenses and items billable',
               'Default bill payment terms',
             ].map((l) => (
               <UnavailableRow key={l} label={l} />
@@ -644,6 +644,7 @@ function ExpensesSections({ p }: { p: Preferences }) {
             : undefined
         }
       />
+      <BillableSettingsSection />
       <SettingsSection
         id="expenses-po"
         title="Purchase orders"

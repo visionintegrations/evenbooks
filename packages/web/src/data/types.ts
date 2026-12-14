@@ -175,6 +175,8 @@ export interface InvoiceInput {
   fromEstimateId?: string;
   /** B3: open delayed charges/credits to add as lines (saved through `/api/ob/sale-invoices`). */
   delayedTransactionIds?: string[];
+  /** M7-3b: unbilled billable charges to add as lines (the engine writes the lines; never sent as entries). */
+  billableCharges?: { id: string; markupPercent?: number }[];
 }
 
 export interface InvoiceDetail extends InvoiceSummary {
@@ -323,13 +325,19 @@ export interface LineTags {
   classId: string | null;
 }
 
-export interface CategoryLineInput extends LineTags {
+/** M7-3b: a purchase line billed on to a customer. Omitted when the billable setting is off. */
+export interface BillableTags {
+  billable?: boolean;
+  billableCustomerId?: string | null;
+}
+
+export interface CategoryLineInput extends LineTags, BillableTags {
   accountId: string;
   description: string;
   amount: Cents;
 }
 
-export interface ItemLineInput extends LineTags {
+export interface ItemLineInput extends LineTags, BillableTags {
   productId: string;
   description: string;
   qty: number;
@@ -1215,4 +1223,43 @@ export interface TimeReportGroup {
   rows: TimeReportRow[];
   minutes: number;
   amount: Cents;
+}
+
+// --- M7-3b billable expenses (modules/ob/Billables) ------------------------------------------------------------
+
+/** Settings → Expenses → Billable expenses. Percent values are plain numbers (e.g. 12.5). */
+export interface BillableSettings {
+  enabled: boolean;
+  defaultMarkupPercent: number;
+  /** Income account the invoice line credits; the engine creates one when billable is first turned on. */
+  incomeAccountId: string | null;
+  /** Markup income account; null = the income account. */
+  markupAccountId: string | null;
+}
+
+export type BillableSourceType = 'expense' | 'bill' | 'trip' | 'time';
+
+/** One billable expense/bill line waiting to go on (or already on) a customer's invoice. */
+export interface BillableCharge {
+  id: string;
+  sourceType: BillableSourceType;
+  sourceId: string;
+  sourceLineIndex: number;
+  sourceDate: string;
+  sourceNumber: string | null;
+  projectId: string | null;
+  customerId: string;
+  description: string | null;
+  cost: Cents;
+  currencyCode: string;
+  status: 'unbilled' | 'billed';
+  markupPercent: number | null;
+  markupAmount: Cents;
+  invoiceId: string | null;
+}
+
+/** A charge picked in the "Add to invoice" drawer with its markup in thousandths of a percent (10 % = 10000). */
+export interface PickedCharge {
+  charge: BillableCharge;
+  markupMilli: number;
 }

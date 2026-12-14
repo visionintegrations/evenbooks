@@ -4,7 +4,7 @@ import { Contact } from '@/modules/Contacts/models/Contact';
 import { ObEmployee } from '../Projects/models/ObEmployee.model';
 import { ObTimeActivity } from './models/ObTimeActivity.model';
 import {
-  resolveTimeInvoiceProject,
+  ProjectTagged,
   timeInvoiceEntries,
   validateTimeForInvoice,
 } from './time.utils';
@@ -49,25 +49,23 @@ export class TimeBillingService {
 
   /**
    * Validates the requested entries and builds their invoice lines, numbered after
-   * the highest `index` already in `entries`. `projectId` is the invoice header project
-   * to save: the entries' shared project when the header has none (AR3a).
+   * the highest `index` already in `entries`. The invoice project (AR3a) is resolved by
+   * the caller over the time and the billable charges together (M7-3b).
    */
   public async appendLines(
     ids: number[],
     customerId: number,
     entries: any[],
     invoiceId?: number,
-    headerProjectId?: number | null,
   ): Promise<{
     appended: any[];
     pending: PendingTimeLink | null;
-    projectId: number | null;
+    /** The pulled entries' own projects, for the invoice-wide project check (M7-3b). */
+    projectRows: ProjectTagged[];
   }> {
-    const header = headerProjectId ? Number(headerProjectId) : null;
-    if (!ids.length) return { appended: [], pending: null, projectId: header };
+    if (!ids.length) return { appended: [], pending: null, projectRows: [] };
     const rows = await this.timeModel().query().whereIn('id', ids);
     validateTimeForInvoice(rows as any, ids, customerId, invoiceId);
-    const projectId = resolveTimeInvoiceProject(rows as any, header);
     const ordered = ids.map((id) => rows.find((r) => r.id === id)!);
     const start = entries.reduce(
       (m, e, i) => Math.max(m, Number(e?.index) || i + 1),
@@ -85,7 +83,7 @@ export class TimeBillingService {
     });
     return {
       appended,
-      projectId,
+      projectRows: ordered.map((r) => ({ id: r.id, projectId: r.projectId })),
       pending: {
         ids,
         versions: new Map(ordered.map((r) => [r.id, versionOf(r.updatedAt)])),

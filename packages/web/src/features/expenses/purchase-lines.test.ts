@@ -124,3 +124,58 @@ describe('itemSubCent', () => {
     expect(itemSubCent(item('p', '1', ''))).toBe(false);
   });
 });
+
+describe('billable lines (M7-3b)', () => {
+  it('a billable line needs a customer', () => {
+    expect(lineProblems([cat('a1', '10', { billable: true })])).toEqual([
+      { field: 'lines', message: 'Choose a customer for billable category line 1' },
+    ]);
+    expect(lineProblems([], [item('p1', '1', '5', { billable: true })])).toEqual([
+      { field: 'lines', message: 'Choose a customer for billable item line 1' },
+    ]);
+    expect(lineProblems([cat('a1', '10', { billable: true, customerId: 'c1' })])).toEqual([]);
+  });
+
+  it('a ticked Billable box makes an otherwise empty row count as used', () => {
+    expect(lineProblems([cat('a1', '10'), cat('', '', { billable: true })])).toEqual([
+      { field: 'lines', message: 'Choose a category on category line 2' },
+      { field: 'lines', message: 'Choose a customer for billable category line 2' },
+    ]);
+  });
+
+  it('sends billable fields only when the setting is on; the customer only for billable lines', () => {
+    const rows = [
+      cat('a1', '10', { billable: true, customerId: 'c1' }),
+      cat('a2', '5', { billable: false, customerId: 'c2' }),
+    ];
+    expect(toCategoryLines(rows)[0]).not.toHaveProperty('billable');
+    const tags = { headerClassId: '', perTransaction: false, billable: true };
+    expect(toCategoryLines(rows, tags).map((l) => [l.billable, l.billableCustomerId])).toEqual([
+      [true, 'c1'],
+      [false, null],
+    ]);
+    expect(toItemLines([item('p1', '1', '5', { billable: true, customerId: 'c3' })], tags)[0]).toMatchObject({
+      billable: true,
+      billableCustomerId: 'c3',
+    });
+  });
+
+  it('loads saved billable lines back into rows', () => {
+    const rows = categoryRowsFrom([
+      {
+        accountId: 'a1',
+        description: '',
+        amount: 100,
+        classId: null,
+        billable: true,
+        billableCustomerId: 'c1',
+      },
+      { accountId: 'a2', description: '', amount: 100, classId: null },
+    ]);
+    expect(rows.map((r) => [r.billable, r.customerId])).toEqual([
+      [true, 'c1'],
+      [false, ''],
+      [false, ''],
+    ]);
+  });
+});

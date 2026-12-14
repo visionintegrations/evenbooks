@@ -111,6 +111,13 @@ export const q = {
   bankAccounts: () => queryOptions({ queryKey: ['bank-accounts'], queryFn: mockApi.bankAccounts }),
   feed: (accountId: string) =>
     queryOptions({ queryKey: ['bank-feed', accountId], queryFn: () => mockApi.feed(accountId) }),
+  billableSettings: () =>
+    queryOptions({ queryKey: ['settings', 'billable'], queryFn: () => ds().billableSettings() }),
+  unbilledCharges: (customerId: string) =>
+    queryOptions({
+      queryKey: ['billable-charges', 'unbilled', customerId],
+      queryFn: () => ds().billableCharges({ customerId, status: 'unbilled' }),
+    }),
   fiscalYear: () => queryOptions({ queryKey: ['settings', 'fiscal-year'], queryFn: () => ds().fiscalYear() }),
   closingDate: () =>
     queryOptions({ queryKey: ['settings', 'closing-date'], queryFn: () => ds().closingDate() }),
@@ -188,7 +195,13 @@ export const q = {
 };
 
 /** Keys every money-moving save invalidates (balances, open invoices, lists). */
-export const SALES_KEYS = [['customers'], ['invoices'], ['payments'], ['list-totals']] as const;
+export const SALES_KEYS = [
+  ['customers'],
+  ['invoices'],
+  ['payments'],
+  ['list-totals'],
+  ['billable-charges'],
+] as const;
 
 /** Keys every customer deposit save invalidates (deposits, invoice balances, account balances). */
 export const DEPOSIT_KEYS = [...SALES_KEYS, ['customer-deposits'], ['accounts']] as const;
@@ -201,6 +214,7 @@ export const PURCHASE_KEYS = [
   ['vendors'],
   ['deposit-accounts'],
   ['bill-payments'],
+  ['billable-charges'],
 ] as const;
 
 /** Keys a product/service save invalidates (the pickers on every form read them). */

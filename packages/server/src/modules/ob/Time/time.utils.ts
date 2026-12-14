@@ -275,16 +275,19 @@ export function validateTimeForInvoice(
 
 const toProjectId = (v: unknown): number | null =>
   v === null || v === undefined || v === '' ? null : Number(v);
-const projectOf = (a: TimeActivityLike) => toProjectId(a.projectId);
+/** Anything billed on an invoice that carries its own project (time entries, billable charges). */
+export type ProjectTagged = Pick<TimeActivityLike, 'id' | 'projectId'>;
+const projectOf = (a: ProjectTagged) => toProjectId(a.projectId);
 
 /**
  * AR3a: the invoice project that billed time posts its income under. With no header
  * project, entries that all share one project give the invoice that project. Entries
  * that span projects, or carry another project than the header, are refused.
+ * M7-3b: the B3 invoice wrapper passes time entries and billable charges together.
  * @returns the invoice header project to use (null = none)
  */
 export function resolveTimeInvoiceProject(
-  activities: TimeActivityLike[],
+  activities: ProjectTagged[],
   headerProjectId: number | string | null | undefined,
 ): number | null {
   const header = toProjectId(headerProjectId);
@@ -305,7 +308,7 @@ export function resolveTimeInvoiceProject(
 
 /** Ids of linked time entries whose own project differs from the invoice project. */
 export const timeProjectConflicts = (
-  activities: TimeActivityLike[],
+  activities: ProjectTagged[],
   headerProjectId: number | string | null | undefined,
 ): number[] => {
   const header = toProjectId(headerProjectId);

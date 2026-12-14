@@ -15,6 +15,7 @@ import { Customer } from '@/modules/Customers/models/Customer';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
 import { EditSaleInvoiceDto } from '../dtos/SaleInvoice.dto';
 import { BatchAllocationsBridge } from '@/modules/TransactionItemEntry/integrations/BatchAllocationsBridge';
+import { keepItemlessLineAccounts } from '@/modules/ob/Billables/Billables.utils';
 
 @Injectable()
 export class EditSaleInvoice {
@@ -122,6 +123,14 @@ export class EditSaleInvoice {
       .forUpdate()
       .withGraphFetched('entries')
       .throwIfNotFound();
+
+    // Evenbooks M7-3b: an item-less line sent back without its account keeps the saved
+    // line's account (the web form doesn't send line accounts), so billable charge lines
+    // can be edited and stay linked.
+    saleInvoiceDTO.entries = keepItemlessLineAccounts(
+      saleInvoiceDTO.entries,
+      oldSaleInvoice.entries,
+    );
 
     // Validate customer existance.
     const customer = await this.customerModel()
