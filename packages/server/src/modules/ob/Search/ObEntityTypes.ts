@@ -43,10 +43,12 @@ export interface ObEntityDef {
   referenceCol?: string;
   amountCol?: string;
   /**
-   * Evenbooks P4a: a SQL expression (on alias `t`) used instead of `amountCol` when the
-   * document's amount is computed, e.g. a total after discount, adjustment and tax.
+   * Evenbooks P4a: a SQL expression used instead of `amountCol` when the document's amount
+   * is computed, e.g. a total after discount, adjustment and tax. Takes the table alias with
+   * its dot as the connection writes it (tenant connections upper-case identifiers, so `t`
+   * becomes `` `T` ``, and MySQL aliases are case-sensitive on Linux).
    */
-  amountSql?: string;
+  amountSql?: (alias: string) => string;
   dateCol?: string;
   /** FK to `contacts` on documents. */
   contactCol?: string;
@@ -148,7 +150,7 @@ export const OB_ENTITY_DEFS: Record<ObEntityType, ObEntityDef> = {
       referenceCol: 'referenceNo',
       amountCol: 'amount',
       // P4a: what the receipt charged (subtotal - discount + adjustment + exclusive tax).
-      amountSql: saleReceiptTotalSql('t.'),
+      amountSql: saleReceiptTotalSql,
       dateCol: 'receiptDate',
       contactCol: 'customerId',
     },
@@ -201,7 +203,7 @@ export const OB_ENTITY_DEFS: Record<ObEntityType, ObEntityDef> = {
       referenceCol: 'referenceNo',
       amountCol: 'amount',
       // P4a: what the credit memo credited (the same total its remaining credit uses).
-      amountSql: creditNoteTotalSql('t.'),
+      amountSql: creditNoteTotalSql,
       dateCol: 'creditNoteDate',
       contactCol: 'customerId',
     },

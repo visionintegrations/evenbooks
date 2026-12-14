@@ -1,4 +1,5 @@
 import knex, { Knex } from 'knex';
+import { knexSnakeCaseMappers } from 'objection';
 import { ObSearchService } from './ObSearch.service';
 import { OB_ENTITY_DEFS } from './ObEntityTypes';
 
@@ -42,6 +43,29 @@ describe('ObSearch document totals (P4a)', () => {
       const { sql: s, bindings } = sql(type, 108);
       expect(s).toMatch(/or ROUND\(.*DISCOUNT_TYPE.*\) = \?/);
       expect(bindings).toContain(108);
+    },
+  );
+
+  it.each(['receipt', 'credit_note'] as const)(
+    '%s total references the table alias as the tenant connection writes it',
+    (type) => {
+      // Tenant connections map identifiers to upper snake case (`t` -> `T`), and MySQL table
+      // aliases are case-sensitive on Linux, so the raw total must use the wrapped alias.
+      const upper = knex({
+        client: 'mysql2',
+        ...knexSnakeCaseMappers({ upperCase: true }),
+      });
+      try {
+        const service = new ObSearchService(() => upper);
+        const { sql: s } = (service as any)
+          .fetchRows(OB_ENTITY_DEFS[type], 'x', 108, 5)
+          .toSQL();
+        expect(s).toContain('as `T`');
+        expect(s).not.toMatch(/\bt\./);
+        expect(s).toMatch(/COALESCE\(`T`\.AMOUNT, 0\)/);
+      } finally {
+        void upper.destroy();
+      }
     },
   );
 
