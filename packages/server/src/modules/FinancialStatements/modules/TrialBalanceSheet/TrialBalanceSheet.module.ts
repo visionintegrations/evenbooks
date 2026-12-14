@@ -23,5 +23,6 @@ import { AccountsModule } from '@/modules/Accounts/Accounts.module';
     TrialBalanceSheetPdfInjectable,
   ],
   controllers: [TrialBalanceSheetController],
+  exports: [TrialBalanceSheetService],
 })
 export class TrialBalanceSheetModule {}

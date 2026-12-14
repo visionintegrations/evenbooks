@@ -2802,6 +2802,171 @@ def c2_checks():
 
 c2_checks()
 # --- end C2 ---
+# --- M3 --- tie-out report against QuickBooks Online report exports (docs/evenbooks/design/m3-tie-out.md)
+# Own fresh company: imports the M1 fixtures, posts the M2 opening balances, then ties the five report exports out.
+M3_REPORTS = os.path.join(M1_FIXTURES, "reports")
+
+
+def m3_report_fixture(name):
+    with open(os.path.join(M3_REPORTS, name), encoding="utf-8") as fh:
+        return fh.read()
+
+
+def m3_run(a, report, content, **dates):
+    return m1_req("POST", "/ob/tie-out/runs", {"report": report, "content": content, "file_name": f"{report}.csv",
+                                               **dates}, a)
+
+
+def m3_failing_unmatched(run):
+    return [l for l in run.get("unmatched_qbo", []) if any(v not in ("0.00", "-0.00") for v in l.get("qbo", []))]
+
+
+def m3_raw_get(a, path):
+    req = urllib.request.Request(API + path, headers={"authorization": f"Bearer {a['token']}",
+                                                      "organization-id": str(a["org"])})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return r.status, r.read().decode()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read().decode()[:300]
+
+
+def m3_tieout_checks():
+    a = m1_new_company()
+    for resource, fname in [("accounts", "accounts.csv"), ("customers", "customers.csv"), ("vendors", "vendors.csv"),
+                            ("items", "items.csv"), ("invoices", "open_invoices.csv"), ("bills", "unpaid_bills.csv")]:
+        st, cm = m1_req("POST", f"/ob/migration/qbo/{resource}/commit",
+                        {"content": m1_fixture(fname), "conversion_date": M1_CONVERSION}, a)
+        if st != 200 or cm.get("failed"):
+            check(f"M3 setup: import {resource}", False, f"{st} {m1_err_code(cm)}")
+            return
+    names = {"Business Checking": (10000, 0), "Business Savings": (2500, 0), "Company Card": (0, 800),
+             "Equipment Loan": (0, 5000), "Accounts Receivable (A/R)": (1500, 0), "Accounts Payable (A/P)": (0, 450)}
+    st, posted = m1_req("POST", "/ob/migration/opening-balances", {"conversion_date": M1_CONVERSION, "lines": [
+        {"account_name": n, "debit": d, "credit": c} for n, (d, c) in names.items()]}, a)
+    if st != 200 or not posted.get("posted"):
+        check("M3 setup: post opening balances", False, f"{st} {m1_err_code(posted)}")
+        return
+
+    st, ctx = m1_req("GET", "/ob/tie-out/context", auth_=a)
+    check("M3 context returns the conversion date", st == 200 and ctx.get("conversion_date") == M1_CONVERSION,
+          f"{st} {ctx}")
+
+    journals = lambda: len(m1_list(a, "/manual-journals?page_size=200", "manual_journals"))
+    tb_q = f"?fromDate=2025-01-01&toDate={M1_CONVERSION}"
+    tb_total = lambda: call("GET", "/reports/trial-balance-sheet" + tb_q, auth=a)["data"]["total"]
+    before = (journals(), tb_total())
+
+    # The engine ages open items by days overdue as of TODAY, not as of the report date (KNOWN_ISSUES.md, M3), so
+    # the aging exports are compared as of today. Every fixture item is more than 90 days overdue by now.
+    m3_today = time.strftime("%Y-%m-%d")
+    m3_aging = {
+        "ar_aging.csv": [("Harbor Light Cafe", "1,200.00"), None, ("   Spring Launch", "300.00"),
+                         ("Total Maple Row Studio", "300.00"), ("TOTAL", "1,500.00")],
+        "ap_aging.csv": [("Paper Trail Supply", "450.00"), ("TOTAL", "450.00")],
+    }
+
+    def m3_fixture_for(fname):
+        if fname not in m3_aging:
+            return m3_report_fixture(fname)
+        title = "A/R Aging Summary" if fname.startswith("ar") else "A/P Aging Summary"
+        rows = ["Sample Event Company", title, "As of " + time.strftime("%B %d, %Y"), "",
+                ",Current,1 - 30,31 - 60,61 - 90,91 and over,Total"]
+        for r in m3_aging[fname]:
+            rows.append("Maple Row Studio,,,,,," if r is None else f'{r[0]},0.00,0.00,0.00,0.00,"{r[1]}","{r[1]}"')
+        return "\n".join(rows) + "\n"
+
+    runs = {}
+    cases = [("trial-balance", "trial_balance.csv", {"as_of": M1_CONVERSION}),
+             ("balance-sheet", "balance_sheet.csv", {"as_of": M1_CONVERSION}),
+             ("profit-loss", "profit_and_loss.csv", {"from_date": "2026-01-01", "to_date": "2026-01-31"}),
+             ("ar-aging", "ar_aging.csv", {"as_of": m3_today}),
+             ("ap-aging", "ap_aging.csv", {"as_of": m3_today})]
+    for report, fname, dates in cases:
+        if report == "trial-balance":
+            raw, ctype = m1_multipart({"report": report, **dates}, fname, m3_report_fixture(fname))
+            st, run = m1_req("POST", "/ob/tie-out/runs", auth_=a, raw=raw, content_type=ctype)
+        else:
+            st, run = m3_run(a, report, m3_fixture_for(fname), **dates)
+        runs[report] = run
+        diffs = [(l.get("qbo_label"), l.get("diff")) for l in run.get("lines", []) if l.get("status") != "match"]
+        tdiffs = [(t.get("key"), t.get("diff")) for t in run.get("totals", []) if t.get("status") == "diff"]
+        check(f"M3 {report} export ties to the cent", st == 201 and run.get("ties") is True
+              and not m3_failing_unmatched(run) and not run.get("unmatched_evenbooks"),
+              f"{st} {m1_err_code(run) or ''} diffs={diffs} totals={tdiffs} "
+              f"unmatched_qbo={[l.get('qbo_label') for l in m3_failing_unmatched(run)]} "
+              f"unmatched_eb={[u.get('label') for u in run.get('unmatched_evenbooks', [])]}"[:500])
+
+    after = (journals(), tb_total())
+    check("M3 creating runs posts nothing (journals and trial balance unchanged)", before == after,
+          f"before={before} after={after}")
+
+    # A copy with one amount off by 0.01: exactly one line differs by 0.01 and the run does not tie.
+    off = m3_report_fixture("trial_balance.csv").replace('Business Savings,"2,500.00"', 'Business Savings,"2,500.01"')
+    off = off.replace('TOTAL,"$14,000.00","$14,000.00"', 'TOTAL,"$14,000.01","$14,000.00"')
+    st, run = m3_run(a, "trial-balance", off, as_of=M1_CONVERSION)
+    bad = [l for l in run.get("lines", []) if l.get("status") == "diff"]
+    check("M3 one-cent change gives exactly one 0.01 difference and no tie", st == 201 and run.get("ties") is False
+          and len(bad) == 1 and bad[0].get("qbo_label") == "Business Savings"
+          and bad[0].get("diff", [None])[0] in ("-0.01", "0.01"),
+          f"{st} ties={run.get('ties')} diffs={[(l.get('qbo_label'), l.get('diff')) for l in bad]}")
+
+    # Engine report endpoints called directly give the same Evenbooks totals as the runs.
+    bs = call("GET", f"/reports/balance-sheet?fromDate={M1_CONVERSION}&toDate={M1_CONVERSION}", auth=a)["data"]
+    bs_run = {t["key"]: t["evenbooks"][0] for t in runs.get("balance-sheet", {}).get("totals", [])}
+    check("M3 balance-sheet run totals equal the engine report", near(float(bs_run.get("assets", "nan")),
+                                                                     row_total(bs, "ASSETS"))
+          and near(float(bs_run.get("liabilities_equity", "nan")), row_total(bs, "LIABILITY_EQUITY")),
+          f"run={bs_run} engine assets={row_total(bs, 'ASSETS')}")
+    ar = call("GET", f"/reports/receivable-aging-summary?asDate={m3_today}&agingDaysBefore=30&agingPeriods=4",
+              auth=a)["data"]["total"]["total"]["amount"]
+    ar_run = next((t for t in runs.get("ar-aging", {}).get("totals", []) if t["key"] == "total"), {})
+    check("M3 A/R aging run total equals the engine report (1,500.00)",
+          near(float((ar_run.get("evenbooks") or ["nan"])[-1]), ar) and near(ar, 1500), f"run={ar_run} engine={ar}")
+
+    # An unknown label stays unmatched until it is mapped by hand; the mapping re-computes the run.
+    renamed = m3_report_fixture("trial_balance.csv").replace("Business Checking,", "Main Operating Acct,")
+    st, run = m3_run(a, "trial-balance", renamed, as_of=M1_CONVERSION)
+    um = run.get("unmatched_qbo", [])
+    check("M3 an unknown account line is unmatched and fails the tie", st == 201 and run.get("ties") is False
+          and [l.get("qbo_label") for l in um] == ["Main Operating Acct"], f"{st} {[l.get('qbo_label') for l in um]}")
+    chk = m1_account(a, name="Business Checking") or {}
+    st, mapped = m1_req("PUT", f"/ob/tie-out/runs/{run.get('id')}/mappings",
+                        {"lines": [{"qbo_key": (um or [{}])[0].get("qbo_key"), "account_id": chk.get("id")}]}, a)
+    rule = next((l.get("match_rule") for l in mapped.get("lines", []) if l.get("qbo_label") == "Main Operating Acct"), None)
+    check("M3 manual mapping re-computes the run and it ties", st == 200 and mapped.get("ties") is True
+          and rule == "manual", f"{st} ties={mapped.get('ties')} rule={rule} {m1_err_code(mapped) or ''}")
+
+    # Dates in the file that differ from the chosen ones need confirmation.
+    st, r = m3_run(a, "balance-sheet", m3_report_fixture("balance_sheet.csv"), as_of="2025-11-30")
+    st2, r2 = m3_run(a, "balance-sheet", m3_report_fixture("balance_sheet.csv"), as_of="2025-11-30",
+                     accept_dates=True)
+    check("M3 differing file dates need confirmation", st == 400 and m1_err_code(r) == "TIEOUT_DATES_MISMATCH"
+          and st2 == 201, f"{st} {m1_err_code(r)} then {st2}")
+    st, r = m3_run(a, "balance-sheet", m3_report_fixture("profit_and_loss.csv"))
+    check("M3 a file for another report is refused", st == 400 and m1_err_code(r) == "TIEOUT_REPORT_TYPE_MISMATCH",
+          f"{st} {m1_err_code(r)}")
+
+    # Saved run: re-read, list, CSV export (formula-safe), cross-company isolation, delete.
+    tb_id = runs.get("trial-balance", {}).get("id")
+    st, again = m1_req("GET", f"/ob/tie-out/runs/{tb_id}", auth_=a)
+    check("M3 a saved run re-reads and still ties", st == 200 and again.get("ties") is True
+          and again.get("at_run_time", {}).get("ties") is True, f"{st} {again.get('ties')}")
+    st, lst = m1_req("GET", "/ob/tie-out/runs?report=trial-balance", auth_=a)
+    check("M3 runs list newest first", st == 200 and len(lst.get("runs", [])) >= 3
+          and lst["runs"][0]["id"] > lst["runs"][-1]["id"], f"{st} {len(lst.get('runs', []))}")
+    st, text = m3_raw_get(a, f"/ob/tie-out/runs/{tb_id}/export.csv")
+    check("M3 CSV export", st == 200 and text.startswith("Section,QuickBooks line") and "Business Checking" in text,
+          f"{st} {text[:80]!r}")
+    st, other = m1_req("GET", f"/ob/tie-out/runs/{tb_id}", auth_=auth)
+    check("M3 another company cannot read the run (404)", st == 404, f"{st} {m1_err_code(other)}")
+    st, _ = m1_req("DELETE", f"/ob/tie-out/runs/{tb_id}", auth_=a)
+    st2, _ = m1_req("GET", f"/ob/tie-out/runs/{tb_id}", auth_=a)
+    check("M3 deleting a run removes it", st == 200 and st2 == 404, f"{st} then {st2}")
+
+
+m3_tieout_checks()
+# --- end M3 ---
 
 if os.environ.get("EVENBOOKS_SHOW_CREDENTIALS"):
     print("\ncredentials for UI login:", email, pw)

@@ -1,0 +1,17 @@
+Sample Bakery Co.
+Trial Balance
+As of March 31, 2026
+
+,Debit,Credit
+Operating Checking,"8,000.00",
+Payroll Account,"1,500.00",
+Accounts Receivable (A/R),"2,000.00",
+Ovens,"10,000.00",
+Ovens:Accumulated Depreciation,,"2,500.00"
+Accounts Payable (A/P),,"1,200.00"
+Opening Balance Equity,,"8,612.00"
+4000 Bread Sales,,"9,188.00"
+TOTAL,"$21,500.00","$21,500.00"
+
+
+"Cash Basis Monday, April 6, 2026 10:15 AM GMT-04:00"

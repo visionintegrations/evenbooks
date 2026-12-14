@@ -1,0 +1,158 @@
+import request = require('supertest');
+import { app, AuthorizationHeader, orgainzationId } from './init-app-test';
+
+// Evenbooks M3: tie-out report against QuickBooks Online report exports.
+// The test builds a trial-balance export from the engine's own report, so it ties on any company.
+
+const api = () => request(app.getHttpServer());
+const authed = (r: request.Test) =>
+  r
+    .set('Authorization', AuthorizationHeader)
+    .set('organization-id', orgainzationId);
+
+const AS_OF = '2030-12-31';
+
+const money = (n: number) => {
+  const cents = Math.round(n * 1000) / 10; // thousandths -> cents, test-side only
+  return (Math.round(cents) / 100).toFixed(2);
+};
+
+/** "Trial Balance" CSV with each account's own net balance, as the export lays it out. */
+const trialBalanceCsv = async (tweak?: (rows: string[][]) => void) => {
+  const res = await authed(
+    api().get(
+      `/reports/trial-balance-sheet?fromDate=2000-01-01&toDate=${AS_OF}`,
+    ),
+  );
+  expect(res.status).toBe(200);
+  const rows: string[][] = [];
+  let debit = 0;
+  let credit = 0;
+  const walk = (nodes: any[], path: string[]) => {
+    for (const n of nodes ?? []) {
+      const children = n.children ?? [];
+      const own =
+        Number(n.balance) -
+        children.reduce((s: number, c: any) => s + Number(c.balance), 0);
+      const name = [...path, n.name].join(':');
+      const amount = Math.round(own * 100) / 100;
+      if (amount > 0) debit += amount;
+      if (amount < 0) credit -= amount;
+      rows.push([
+        name,
+        amount >= 0 ? money(amount) : '',
+        amount < 0 ? money(-amount) : '',
+      ]);
+      walk(children, [...path, n.name]);
+    }
+  };
+  walk(res.body.data.accounts, []);
+  tweak?.(rows);
+  const quote = (s: string) => `"${s.replace(/"/g, '""')}"`;
+  return [
+    'Sample Bakery Co.',
+    'Trial Balance',
+    'As of December 31, 2030',
+    '',
+    ',Debit,Credit',
+    ...rows.map((r) => r.map(quote).join(',')),
+    `TOTAL,${money(debit)},${money(credit)}`,
+  ].join('\n');
+};
+
+const postRun = (body: Record<string, unknown>) =>
+  authed(api().post('/ob/tie-out/runs')).send(body);
+
+describe('Evenbooks M3 tie-out (e2e)', () => {
+  let runId: number;
+
+  it('ties a trial balance export built from the same books', async () => {
+    const content = await trialBalanceCsv();
+    const res = await postRun({
+      report: 'trial-balance',
+      as_of: AS_OF,
+      content,
+      file_name: 'tb.csv',
+    });
+    expect(res.status).toBe(201);
+    expect(res.body.unmatched_evenbooks).toEqual([]);
+    expect(res.body.lines.filter((l: any) => l.status === 'diff')).toEqual([]);
+    expect(res.body.ties).toBe(true);
+    runId = res.body.id;
+  });
+
+  it('accepts a multipart upload', async () => {
+    const content = await trialBalanceCsv();
+    const res = await authed(api().post('/ob/tie-out/runs'))
+      .field('report', 'trial-balance')
+      .field('as_of', AS_OF)
+      .attach('file', Buffer.from(content), 'tb.csv');
+    expect(res.status).toBe(201);
+    expect(res.body.file_name).toBe('tb.csv');
+  });
+
+  it('reports a one-cent change as one difference', async () => {
+    const content = await trialBalanceCsv((rows) => {
+      rows.push(['Nowhere Account', '0.01', '']);
+    });
+    const res = await postRun({
+      report: 'trial-balance',
+      as_of: AS_OF,
+      content,
+    });
+    expect(res.status).toBe(201);
+    expect(res.body.ties).toBe(false);
+    expect(res.body.unmatched_qbo.map((l: any) => l.qbo_label)).toEqual([
+      'Nowhere Account',
+    ]);
+  });
+
+  it('re-reads, lists and exports a saved run', async () => {
+    const get = await authed(api().get(`/ob/tie-out/runs/${runId}`));
+    expect(get.status).toBe(200);
+    expect(get.body.at_run_time.ties).toBe(true);
+    const list = await authed(
+      api().get('/ob/tie-out/runs?report=trial-balance'),
+    );
+    expect(list.status).toBe(200);
+    expect(list.body.runs[0].id).toBeGreaterThanOrEqual(runId);
+    const csv = await authed(api().get(`/ob/tie-out/runs/${runId}/export.csv`));
+    expect(csv.status).toBe(200);
+    expect(csv.text.startsWith('Section,QuickBooks line')).toBe(true);
+  });
+
+  it('refuses wrong report types, multi-column files, differing dates and unknown lines', async () => {
+    const tb = await trialBalanceCsv();
+    let res = await postRun({
+      report: 'balance-sheet',
+      as_of: AS_OF,
+      content: tb,
+    });
+    expect(res.status).toBe(400);
+    expect(JSON.stringify(res.body)).toContain('TIEOUT_REPORT_TYPE_MISMATCH');
+    res = await postRun({
+      report: 'profit-loss',
+      content: 'Co\nProfit and Loss\nJanuary 2030\n\n,Jan,Feb\nRent,1.00,2.00',
+    });
+    expect(JSON.stringify(res.body)).toContain(
+      'TIEOUT_MULTI_COLUMN_UNSUPPORTED',
+    );
+    res = await postRun({
+      report: 'trial-balance',
+      as_of: '2030-11-30',
+      content: tb,
+    });
+    expect(JSON.stringify(res.body)).toContain('TIEOUT_DATES_MISMATCH');
+    res = await authed(api().put(`/ob/tie-out/runs/${runId}/mappings`)).send({
+      lines: [{ qbo_key: 'nope', account_id: 1 }],
+    });
+    expect(res.status).toBe(400);
+  });
+
+  it('deletes a run', async () => {
+    const del = await authed(api().delete(`/ob/tie-out/runs/${runId}`));
+    expect(del.status).toBe(200);
+    const get = await authed(api().get(`/ob/tie-out/runs/${runId}`));
+    expect(get.status).toBe(404);
+  });
+});

@@ -1,6 +1,7 @@
 import { queryOptions } from '@tanstack/react-query';
 import { mockApi } from '@/mocks/api';
 import { ds } from './source';
+import { tieOutApi } from './engine/tieOut';
 
 /**
  * Query definitions shared by the screens. Customers, invoices and payments read `ds()` (sample fixtures for demo
@@ -110,6 +111,14 @@ export const q = {
     queryOptions({ queryKey: ['settings', 'closing-date'], queryFn: () => ds().closingDate() }),
   profitAndLoss: () =>
     queryOptions({ queryKey: ['reports', 'profit-and-loss'], queryFn: mockApi.profitAndLoss }),
+  // M3 tie-out: engine-only (no sample data), so these call the engine client directly. Screens enable them
+  // for signed-in sessions only.
+  tieOutContext: () =>
+    queryOptions({ queryKey: ['tie-out', 'context'], queryFn: tieOutApi.context, staleTime: 60_000 }),
+  tieOutRuns: (page = 1) =>
+    queryOptions({ queryKey: ['tie-out', 'runs', page], queryFn: () => tieOutApi.runs({ page }) }),
+  tieOutRun: (id: string) =>
+    queryOptions({ queryKey: ['tie-out', 'run', id], queryFn: () => tieOutApi.run(id) }),
 };
 
 /** Keys every money-moving save invalidates (balances, open invoices, lists). */

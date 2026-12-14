@@ -31,6 +31,10 @@ const SECTIONS: { title: string; reports: { name: string; to?: string }[] }[] = 
       { name: 'Open Invoices' },
     ],
   },
+  {
+    title: 'Moving from QuickBooks',
+    reports: [{ name: 'Tie out to QuickBooks reports', to: '/tie-out' }],
+  },
 ];
 
 export function ReportsCentrePage() {

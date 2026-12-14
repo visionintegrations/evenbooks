@@ -215,6 +215,16 @@ const pnlRoute = createRoute({
   path: '/reports/profit-and-loss',
   component: lazyRouteComponent(() => import('@/features/reports/ProfitAndLossPage'), 'ProfitAndLossPage'),
 });
+const tieOutRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/tie-out',
+  component: lazyRouteComponent(() => import('@/features/tie-out/TieOutPage'), 'TieOutPage'),
+});
+const tieOutRunRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/tie-out/$runId',
+  component: lazyRouteComponent(() => import('@/features/tie-out/TieOutRunPage'), 'TieOutRunPage'),
+});
 const accountingSettingsRoute = createRoute({
   getParentRoute: () => appLayout,
   path: '/settings/accounting',
@@ -427,6 +437,8 @@ const routeTree = rootRoute.addChildren([
     reconcileReportRoute,
     reportsRoute,
     pnlRoute,
+    tieOutRoute,
+    tieOutRunRoute,
     accountingSettingsRoute,
     estimatesRoute,
     newTypeRoute,
