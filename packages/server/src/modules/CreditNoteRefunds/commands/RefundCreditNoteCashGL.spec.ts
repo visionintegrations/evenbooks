@@ -203,6 +203,75 @@ describe('RefundCreditNoteCashGL', () => {
       expect(sumBy(entries, 'debit')).toBeCloseTo(sumBy(entries, 'credit'), 3);
     });
 
+    it('a partial refund of several odd-cent taxed lines stores whole cents and balances exactly', () => {
+      // Three lines of 33.33 at 8.875% exclusive: tax 2.96 each, total 108.87. Refunding 50.00
+      // scales every row by 50 / 108.87; unrounded rows stored at 3 decimals end a few mills off.
+      const line = (itemId: number) => ({
+        itemId,
+        totalExcludingTax: 33.33,
+        taxAmount: 33.33 * 0.08875,
+        taxRateId: 7,
+        isInclusiveTax: false,
+        sellAccountId: 500,
+        description: 'Odd-cent line',
+      });
+      const refund = buildRefund({
+        amount: 50,
+        creditNote: buildCreditNote({
+          totalLocal: 108.87,
+          entries: [line(10), line(11), line(12)],
+        }),
+      });
+      const entries = ledger(refund);
+      const mills = (value: number) => Math.round((Number(value) || 0) * 1000);
+
+      for (const entry of entries) {
+        expect(mills(entry.debit) % 10).toBe(0);
+        expect(mills(entry.credit) % 10).toBe(0);
+      }
+      const debit = entries.reduce((sum, e) => sum + mills(e.debit), 0);
+      const credit = entries.reduce((sum, e) => sum + mills(e.credit), 0);
+      expect(credit).toBe(50000);
+      expect(debit).toBe(credit);
+    });
+
+    it('a partial refund with a discount and adjustment balances exactly in cents', () => {
+      const refund = buildRefund({
+        amount: 33.33,
+        creditNote: buildCreditNote({
+          totalLocal: 100,
+          discountAmountLocal: 3.33,
+          adjustmentLocal: 1.11,
+          entries: [
+            {
+              itemId: 10,
+              totalExcludingTax: 33.33,
+              taxAmount: 2.22,
+              taxRateId: 7,
+              isInclusiveTax: false,
+              sellAccountId: 500,
+            },
+            {
+              itemId: 11,
+              totalExcludingTax: 66.67,
+              taxAmount: 0,
+              sellAccountId: 501,
+            },
+          ],
+        }),
+      });
+      const entries = ledger(refund);
+      const mills = (value: number) => Math.round((Number(value) || 0) * 1000);
+
+      for (const entry of entries) {
+        expect(mills(entry.debit) % 10).toBe(0);
+        expect(mills(entry.credit) % 10).toBe(0);
+      }
+      expect(entries.reduce((sum, e) => sum + mills(e.debit), 0)).toBe(
+        entries.reduce((sum, e) => sum + mills(e.credit), 0),
+      );
+    });
+
     it('untaxed lines add no tax row', () => {
       const entries = ledger(buildRefund());
       expect(entries.filter((entry) => entry.accountId === 4)).toHaveLength(0);

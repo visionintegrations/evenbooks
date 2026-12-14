@@ -6262,6 +6262,20 @@ def p4_checks():
           bool(refund_id) and near(p4_num(p4_get(f"/credit-notes/{cmr_id}"), "credits_remaining"), 0),
           str(refund)[:160])
 
+    # p4_refund_cash_rounding (P4b follow-up): a partial refund of an odd-cent, multi-line taxed credit memo
+    # scales each cash-basis row by the refund ratio; rows are whole cents and balance exactly.
+    cmo = call("POST", "/credit-notes", {"customerId": cust, "creditNoteDate": d, "open": True,
+                                         "creditNoteNumber": f"P4-CMO-{tag}",
+                                         "entries": [dict(line(33.33), index=i) for i in (1, 2, 3)]}, auth)
+    cmo_id = p4_id(cmo)
+    ro = call("POST", f"/credit-notes/{cmo_id}/refunds", {"fromAccountId": bank["id"], "amount": 50, "date": d},
+              auth)
+    gl_ro = p4_gl("RefundCreditNote", p4_id(ro), "cash") if p4_id(ro) else []
+    whole_cents = all(abs(round(v * 100) - v * 100) < 1e-6 for _, dr, cr in gl_ro for v in (dr, cr))
+    check("p4_refund_cash_rounding: partial refund of odd-cent taxed lines is whole cents and balanced (cash)",
+          bool(gl_ro) and whole_cents and p4_balanced(gl_ro) and near(p4_net(gl_ro, {bank["id"]}), -50),
+          str(gl_ro)[:300])
+
     # p4_tax_period_lock: after filing the quarter, a credit memo and a receipt dated in it are refused.
     call("POST", f"/ob/sales-tax/agencies/{agency}/periods/file", {"period_start": q_start}, auth)
     a4_expect_error("p4_tax_period_lock: sales receipt taxed into a filed period rejected", "SALES_TAX_PERIOD_FILED",
@@ -6281,6 +6295,16 @@ def p4_checks():
     st_cv, r_cv = a1_call("POST", f"/credit-notes/refunds/{refund_id}/void", {"reason": "P4 lock"})
     check("p4_tax_period_lock: voiding a taxed credit memo refund in a filed cash-basis period rejected",
           st_cv >= 400 and "SALES_TAX_PERIOD_FILED" in json.dumps(r_cv), f"{st_cv} {str(r_cv)[:160]}")
+    call("POST", f"/ob/sales-tax/agencies/{agency}/periods/unfile", {"period_start": q_start}, auth)
+    # P4b (follow-up): the same void goes through when only an accrual agency filed the period.
+    call("PUT", f"/ob/sales-tax/agencies/{agency}", {"name": f"P4 Revenue Dept (example) {tag}",
+                                                       "filing_frequency": "quarterly", "start_date": f"{year}-01-01",
+                                                       "reporting_method": "accrual"}, auth)
+    call("POST", f"/ob/sales-tax/agencies/{agency}/periods/file", {"period_start": q_start}, auth)
+    st_av, r_av = a1_call("POST", f"/credit-notes/refunds/{refund_id}/void", {"reason": "P4 lock accrual"})
+    check("p4_tax_period_lock: voiding a taxed credit memo refund in a filed accrual-basis period allowed",
+          st_av < 400 and near(p4_num(p4_get(f"/credit-notes/{cmr_id}"), "credits_remaining"), 27),
+          f"{st_av} {str(r_av)[:160]}")
     call("POST", f"/ob/sales-tax/agencies/{agency}/periods/unfile", {"period_start": q_start}, auth)
 
     # p4_all_balanced: every receipt, credit memo, vendor credit and refund balances, voided ones included.
