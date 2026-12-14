@@ -376,7 +376,7 @@ a4_checks()
 # --- end A4 ---
 
 # --- A5 --- Undeposited funds, bank deposits, unapplied payments ----------------------------------------------
-# Runs last; it only adds documents, so earlier totals are untouched. Worked examples: docs/evenbooks/design/a5-*.md.
+# Runs after A4; it only adds documents, so earlier totals are untouched. Worked examples: docs/evenbooks/design/a5-*.md.
 def a5_unwrap(resp):
     return resp.get("data", resp) if isinstance(resp, dict) and "data" in resp else resp
 
@@ -3305,15 +3305,32 @@ def c3_checks():
         cid = cx.get("id") or cx.get("data", {}).get("id")
         pid = a5_payment(cid, amt, [], uf_id, f"C3-P-{secrets.token_hex(3)}")
         dep_custs.append((cid, pid, amt))
-    call("POST", "/ob/bank-deposits", {"depositAccountId": bank["id"], "depositDate": d,
-                                       "items": [{"type": "payment_received", "id": pid} for _, pid, _ in dep_custs]},
-         auth)
+    multi_dep = a5_unwrap(call("POST", "/ob/bank-deposits", {
+        "depositAccountId": bank["id"], "depositDate": d,
+        "items": [{"type": "payment_received", "id": pid} for _, pid, _ in dep_custs]}, auth))
     nets = []
     for cid, _, amt in dep_custs:
         r = c3_ob("transactions", f"toDate={d}&basis=accrual&accountIds={uf_id}&contactIds={cid}&contactKind=customer")
         nets.append(float(c3_cell(c3_find(r["rows"], "grand_total"), "amount") or 0))
     check("C3 multi-customer deposit: each customer's Undeposited Funds nets to 0 (deposit split per customer)",
           all(near(n, 0) for n in nets), f"nets={nets}")
+
+    # A deposit line's received-from must be a real contact (it reaches the ledger): 400, nothing posted.
+    other_acct = next(a["id"] for a in accts_c3 if c3_g(a, "account_type") in ("other-income", "income"))
+    a4_expect_error("C3 deposit line with an unknown received-from contact is rejected (400)",
+                    "DEPOSIT_LINE_CONTACT_INVALID", "POST", "/ob/bank-deposits",
+                    {"depositAccountId": bank["id"], "depositDate": d,
+                     "lines": [{"accountId": other_acct, "amount": 1, "receivedFromId": 987654321}]})
+
+    # Void reverses the stored rows: the deposit and its void net each customer's Undeposited Funds to zero,
+    # so each customer is back to exactly its undeposited payment.
+    call("POST", f"/ob/bank-deposits/{multi_dep['id']}/void", {"reason": "C3 invariants"}, auth)
+    nets = []
+    for cid, _, amt in dep_custs:
+        r = c3_ob("transactions", f"toDate={d}&basis=accrual&accountIds={uf_id}&contactIds={cid}&contactKind=customer")
+        nets.append((float(c3_cell(c3_find(r["rows"], "grand_total"), "amount") or 0), amt))
+    check("C3 voided multi-customer deposit: each customer's Undeposited Funds is back to its payment",
+          all(near(n, amt) for n, amt in nets), f"nets={nets}")
     c3_balance_detail_vs_summary("after journal entry and prepayments")
 
     # Saved reports round trip.
