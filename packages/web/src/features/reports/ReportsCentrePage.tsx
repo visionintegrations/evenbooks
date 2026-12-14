@@ -108,6 +108,18 @@ function StandardReports({
           </section>
         );
       })}
+      {text ? null : (
+        <section className="rounded-lg border border-border bg-surface">
+          <h2 className="border-b border-border px-4 py-2.5 font-semibold">Moving from QuickBooks</h2>
+          <ul className="px-4 py-2">
+            <li className="py-2 text-sm">
+              <Link to="/tie-out" className="text-primary hover:underline">
+                Tie out to QuickBooks reports
+              </Link>
+            </li>
+          </ul>
+        </section>
+      )}
     </div>
   );
 }
