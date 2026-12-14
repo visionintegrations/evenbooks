@@ -140,4 +140,29 @@ describe('<AcceptInvitePage />', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/login'));
     expect(loadChallenge()).toBeNull();
   });
+
+  it('leaves a saved two-step challenge alone when a signed-out user accepts', async () => {
+    const user = userEvent.setup();
+    saveChallenge({
+      purpose: 'verify',
+      token: 'kept-ch',
+      expiresAt: Date.now() + 60_000,
+      methods: ['totp'],
+      email: 'someone.else@example.test',
+    });
+    stubEngine((req) => {
+      if (path(req) === '/api/invite/check/inv-1') return { body: M.inviteCheck };
+      if (path(req) === '/api/invite/accept/inv-1') return { body: { message: 'ok' } };
+      // Unusable sign-in answer: nothing new is saved, so the old challenge shows whether the page cleared it.
+      return { body: { two_factor_required: true } };
+    });
+    const { router } = renderPage();
+    expect(getSession()).toBeNull();
+    await user.type(await screen.findByLabelText('First name'), 'Sam');
+    await user.type(screen.getByLabelText('Last name'), 'Reed');
+    await user.type(screen.getByLabelText('Password'), 'join-password-1');
+    await user.click(screen.getByRole('button', { name: 'Join company' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/login'));
+    expect(loadChallenge()).toMatchObject({ token: 'kept-ch' });
+  });
 });

@@ -27,19 +27,19 @@ describe('<LoginPage /> links (M8 P1b)', () => {
     const calls = stubEngine((req) =>
       new URL(req.url).pathname === '/api/auth/meta' ? { body: M.metaSignupDisabled } : undefined,
     );
-    renderPage();
-    await waitFor(() => expect(calls.some((c) => c.path === '/api/auth/meta')).toBe(true));
-    // Let the query settle before asserting the link stays hidden.
-    await new Promise((r) => setTimeout(r, 50));
+    const { client } = renderPage();
+    // Wait until the auth/meta query has resolved, so the absence below is the settled state.
+    await waitFor(() => expect(client.getQueryState(['auth-meta'])?.status).toBe('success'));
+    expect(calls.some((c) => c.path === '/api/auth/meta')).toBe(true);
     expect(screen.queryByRole('link', { name: 'Create an account' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Forgot password?' })).toBeInTheDocument();
   });
 
   it('hides the sign-up link when the sign-up setting cannot be read', async () => {
     stubEngine(() => ({ status: 500, body: { message: 'down' } }));
-    renderPage();
+    const { client } = renderPage();
     await screen.findByRole('link', { name: 'Forgot password?' });
-    await new Promise((r) => setTimeout(r, 50));
+    await waitFor(() => expect(client.getQueryState(['auth-meta'])?.status).toBe('error'));
     expect(screen.queryByRole('link', { name: 'Create an account' })).not.toBeInTheDocument();
   });
 });
