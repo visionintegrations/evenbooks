@@ -5,6 +5,8 @@ import { SaleInvoice } from '../SaleInvoices/models/SaleInvoice';
 import { TransformerInjectable } from '../Transformer/TransformerInjectable.service';
 import { PaymentLink } from './models/PaymentLink';
 import { assertPaymentLinkAccessible } from './payment-link.utils';
+// Evenbooks M7e (B1)
+import { assertInvoicePublic } from '../ob/Portal/InvoiceShareGuard';
 import { GetInvoicePaymentLinkMetaTransformer } from '../SaleInvoices/queries/GetInvoicePaymentLink.transformer';
 import { TenantModel } from '../System/models/TenantModel';
 
@@ -58,6 +60,8 @@ export class GetInvoicePaymentLinkMetadata {
       .withGraphFetched('paymentMethods.paymentIntegration')
       .withGraphFetched('pdfTemplate')
       .throwIfNotFound();
+    // Evenbooks M7e (B1): a draft or voided invoice is not public.
+    await assertInvoicePublic(invoice);
 
     return this.transformer.transform(
       invoice,

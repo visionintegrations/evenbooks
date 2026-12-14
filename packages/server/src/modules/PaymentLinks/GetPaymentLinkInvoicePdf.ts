@@ -4,6 +4,10 @@ import { PaymentLink } from './models/PaymentLink';
 import { ClsService } from 'nestjs-cls';
 import { TenantModel } from '../System/models/TenantModel';
 import { assertPaymentLinkAccessible } from './payment-link.utils';
+// Evenbooks M7e (B1)
+import { TenantModelProxy } from '../System/models/TenantBaseModel';
+import { SaleInvoice } from '../SaleInvoices/models/SaleInvoice';
+import { assertInvoicePublic } from '../ob/Portal/InvoiceShareGuard';
 
 @Injectable()
 export class GetPaymentLinkInvoicePdf {
@@ -16,6 +20,10 @@ export class GetPaymentLinkInvoicePdf {
 
     @Inject(TenantModel.name)
     private readonly systemTenantModel: typeof TenantModel,
+
+    // Evenbooks M7e (B1)
+    @Inject(SaleInvoice.name)
+    private readonly saleInvoiceModel: TenantModelProxy<typeof SaleInvoice>,
   ) {}
 
   /**
@@ -44,6 +52,10 @@ export class GetPaymentLinkInvoicePdf {
       callerOrganizationId,
     );
     this.clsService.set('organizationId', tenant.organizationId);
+    // Evenbooks M7e (B1): a draft or voided invoice is not public.
+    await assertInvoicePublic(
+      await this.saleInvoiceModel().query().findById(saleInvoiceId),
+    );
 
     return this.getSaleInvoicePdfService.getSaleInvoicePdf(saleInvoiceId);
   }

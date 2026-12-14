@@ -10,6 +10,7 @@ import { PublicInvoicesService } from './PublicInvoices.service';
 import { CustomerPortalService } from './CustomerPortal.service';
 import { CustomerPortalLinksService } from './CustomerPortalLinks.service';
 import { PortalLinksSubscriber } from './PortalLinks.subscriber';
+import { InvoiceShareGuardSubscriber } from './InvoiceShareGuard.subscriber';
 import { ObInvoiceLinkModule } from './InvoiceLink.module';
 import {
   ObCustomerPortalLinksController,
@@ -41,6 +42,7 @@ import {
     CustomerPortalService,
     CustomerPortalLinksService,
     PortalLinksSubscriber,
+    InvoiceShareGuardSubscriber,
   ],
 })
 export class ObPortalModule {}
