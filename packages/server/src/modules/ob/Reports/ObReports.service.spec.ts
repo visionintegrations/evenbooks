@@ -306,4 +306,32 @@ describe('C3 Retained Earnings drill-down follows the B4 year-end roll', () => {
     } as any);
     expect(reTotal(res)).toBe(0);
   });
+
+  const closedRows = (res: { rows: any[] }) => {
+    const walk = (rs: any[]): any[] =>
+      rs.flatMap((r) => [r, ...walk(r.children ?? [])]);
+    return walk(res.rows).filter(
+      (r) => r.cells?.transaction_type === 'Closed fiscal year',
+    );
+  };
+
+  it('an unfiltered transaction detail across a closed year has no roll row (no double count)', async () => {
+    const { svc } = setup({ ledger, accounts, startMonth: 7 });
+    const res = await svc.transactions({
+      fromDate: '2024-01-01',
+      toDate: '2026-12-13',
+      groupBy: 'account',
+    } as any);
+    expect(closedRows(res)).toEqual([]);
+  });
+
+  it('the Balance Sheet scope still gets the roll', async () => {
+    const { svc } = setup({ ledger, accounts, startMonth: 7 });
+    const res = await svc.transactions({
+      toDate: '2026-12-13',
+      accountScope: 'balance_sheet',
+      groupBy: 'account',
+    } as any);
+    expect(closedRows(res).map((r) => r.cells.amount)).toEqual([70, 500]);
+  });
 });

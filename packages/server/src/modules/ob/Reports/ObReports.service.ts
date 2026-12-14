@@ -145,7 +145,9 @@ export class ObReportsService {
     const groupBy = q.groupBy ?? 'account';
     const layout = q.layout ?? 'lines';
     // B4 year-end roll: closed fiscal years' net income, as the Balance Sheet shows it in Retained Earnings.
-    // Only for line layouts without a contact or transaction-type filter (the roll has neither).
+    // Only for line layouts without a contact or transaction-type filter (the roll has neither), and only when
+    // Retained Earnings is asked for (explicit account ids or the balance-sheet scope). An unfiltered report
+    // already shows the closed years' income and expense lines, so the roll would count that profit twice.
     const retainedEarnings = [...accounts.values()].find(
       (a) => a.slug === RETAINED_EARNINGS_SLUG,
     );
@@ -156,7 +158,7 @@ export class ObReportsService {
       !q.contactIds?.length &&
       !q.contactKind &&
       !q.transactionTypes?.length &&
-      (!accountIds || accountIds.includes(retainedEarnings.id))
+      !!accountIds?.includes(retainedEarnings.id)
     ) {
       const startMonth = await this.reader.fiscalStartMonth();
       const currentStart = fiscalYearContaining(c.toDate, startMonth).from;
