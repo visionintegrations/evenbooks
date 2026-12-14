@@ -1,12 +1,11 @@
 /**
- * Evenbooks C1: CSV bank statements. The file is read with the engine Import module's sheet reader
- * (`Import/sheet_utils`, used read-only), then the bank mapping is applied: date format, single signed
- * amount or debit/credit columns.
+ * Evenbooks C1: CSV bank statements. The file is read with xlsx using the engine Import module's reader
+ * options plus a row limit (`Import/sheet_utils` helpers, used read-only), then the bank mapping is
+ * applied: date format, single signed amount or debit/credit columns.
  */
 import * as XLSX from 'xlsx';
 import {
   extractSheetColumns,
-  parseFirstSheet,
   parseSheetToJson,
 } from '@/modules/Import/sheet_utils';
 import { BankFeedError, bankFeedError } from '../BankFeed.errors';
@@ -55,34 +54,104 @@ export function assertSheetBounds(worksheet: XLSX.WorkSheet) {
   }
 }
 
+/** Longest header (first) line accepted, checked before parsing. */
+export const MAX_CSV_HEADER_BYTES = 8 * 1024;
+
+/** Field separators a bank CSV may use. The first is the default. */
+const SEPARATORS = [',', ';', '\t', '|'] as const;
+type CsvSeparator = (typeof SEPARATORS)[number];
+
+const LINE_BREAK = /\r\n|\r|\n/;
+
+const countOf = (text: string, ch: string) => text.split(ch).length - 1;
+
 /**
- * Reads the CSV with the Import sheet reader, bounded: non-blank lines are counted before parsing (header +
- * MAX_STATEMENT_ROWS) and the header may have at most MAX_CSV_COLUMNS columns.
+ * Picks the field separator from the header line: the candidate that occurs most often, comma on a tie.
+ * It is passed to xlsx explicitly so the reader never sniffs one on its own.
  */
-function readSheet(content: string): [Array<Record<string, any>>, string[]] {
-  assertPlainCsv(content);
+export function detectCsvSeparator(headerLine: string): CsvSeparator {
+  let best: CsvSeparator = ',';
+  let bestCount = countOf(headerLine, ',');
+  for (const sep of SEPARATORS) {
+    const n = countOf(headerLine, sep);
+    if (n > bestCount) {
+      best = sep;
+      bestCount = n;
+    }
+  }
+  return best;
+}
+
+/**
+ * Bounds the CSV before the sheet reader builds any cells. Returns the text to parse and the separator to
+ * read it with.
+ * - An Excel `sep=X` hint line is honoured only for the four separators, and is removed (xlsx would let it
+ *   override FS with any character).
+ * - The header line may be at most MAX_CSV_HEADER_BYTES long.
+ * - Rows are counted on every line break the reader honours (`\r\n`, a lone `\r` or `\n`); blank lines
+ *   do not count.
+ * - Every line may hold fewer than 2 x MAX_CSV_COLUMNS of the chosen separator; the slack allows the
+ *   separator inside quoted values.
+ */
+export function assertCsvBounds(content: string): {
+  text: string;
+  separator: CsvSeparator;
+} {
+  let text = content.replace(/^\uFEFF/, '');
+  let hinted: CsvSeparator | null = null;
+  const hint = /^sep=(.?)(\r\n|\r|\n|$)/i.exec(text);
+  if (hint) {
+    hinted = SEPARATORS.find((sep) => sep === hint[1]) ?? null;
+    if (!hinted) throw bankFeedError(BankFeedError.BANK_FEED_FORMAT_UNKNOWN);
+    text = text.slice(hint[0].length);
+  }
+  const headerEnd = text.search(LINE_BREAK);
+  const headerLine = headerEnd < 0 ? text : text.slice(0, headerEnd);
+  if (Buffer.byteLength(headerLine, 'utf8') > MAX_CSV_HEADER_BYTES) {
+    throw bankFeedError(BankFeedError.BANK_FEED_FORMAT_UNKNOWN);
+  }
+  const separator = hinted ?? detectCsvSeparator(headerLine);
+  const lineBreak = new RegExp(LINE_BREAK.source, 'g');
   let lines = 0;
   let pos = 0;
-  while (pos < content.length) {
-    const nl = content.indexOf('\n', pos);
-    const end = nl < 0 ? content.length : nl;
-    if (content.slice(pos, end).trim() !== '') lines += 1;
+  for (;;) {
+    const match = lineBreak.exec(text);
+    const end = match ? match.index : text.length;
+    const line = text.slice(pos, end);
+    if (line.trim() !== '') lines += 1;
     if (lines > MAX_STATEMENT_ROWS + 1) {
       throw bankFeedError(BankFeedError.BANK_FEED_TOO_MANY_ROWS, {
         max: MAX_STATEMENT_ROWS,
       });
     }
-    pos = end + 1;
+    if (countOf(line, separator) >= MAX_CSV_COLUMNS * 2) {
+      throw bankFeedError(BankFeedError.BANK_FEED_TOO_MANY_COLUMNS, {
+        max: MAX_CSV_COLUMNS,
+      });
+    }
+    if (!match) break;
+    pos = lineBreak.lastIndex;
   }
-  const firstLine = content.slice(0, content.indexOf('\n') >>> 0);
-  if (firstLine.split(',').length > MAX_CSV_COLUMNS * 2) {
-    throw bankFeedError(BankFeedError.BANK_FEED_TOO_MANY_COLUMNS, {
-      max: MAX_CSV_COLUMNS,
-    });
-  }
-  const worksheet = parseFirstSheet(
-    Buffer.from(content.replace(/^\uFEFF/, ''), 'utf8'),
-  );
+  return { text, separator };
+}
+
+/**
+ * Reads the CSV with the Import sheet reader's options, bounded: the text is checked by assertCsvBounds
+ * first, the separator is passed explicitly (FS) so xlsx never guesses one, the reader stops after header +
+ * MAX_STATEMENT_ROWS (+1 so an overflow is still seen), and the parsed range is checked again.
+ */
+function readSheet(content: string): [Array<Record<string, any>>, string[]] {
+  assertPlainCsv(content);
+  const { text, separator } = assertCsvBounds(content);
+  // Check again after a `sep=` line is removed: xlsx sniffs the format from the first bytes it gets.
+  assertPlainCsv(text);
+  const workbook = XLSX.read(Buffer.from(text, 'utf8'), {
+    type: 'buffer',
+    raw: true,
+    FS: separator,
+    sheetRows: MAX_STATEMENT_ROWS + 2,
+  });
+  const worksheet = workbook.Sheets[workbook.SheetNames[0]];
   assertSheetBounds(worksheet);
   return [parseSheetToJson(worksheet), extractSheetColumns(worksheet)];
 }

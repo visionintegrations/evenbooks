@@ -1,3 +1,4 @@
+import * as XLSX from 'xlsx';
 import { parseAmountToMilli, fromMilli } from '../money';
 import { detectFormat, parseOfx, MAX_STATEMENT_ROWS } from './ofx';
 import {
@@ -368,6 +369,136 @@ describe('C1 CSV caps', () => {
     expect(codeOf(() => readCsvColumns(header + '\n2026-12-01,X,1\n'))).toBe(
       'BANK_FEED_TOO_MANY_COLUMNS',
     );
+  });
+});
+
+describe('C1 CSV caps are checked before the sheet is built', () => {
+  const mapping = {
+    dateColumn: 'Date',
+    descriptionColumn: 'Description',
+    amountMode: 'single' as const,
+    amountColumn: 'Amount',
+    dateFormat: 'YYYY-MM-DD' as const,
+  };
+  let readSpy: jest.SpyInstance;
+  beforeEach(() => {
+    readSpy = jest.spyOn(XLSX, 'read');
+  });
+  afterEach(() => readSpy.mockRestore());
+
+  it('counts a lone CR as a row break (xlsx does)', () => {
+    const csv = 'a\r'.repeat(MAX_STATEMENT_ROWS + 5);
+    expect(codeOf(() => readCsvColumns(csv))).toBe('BANK_FEED_TOO_MANY_ROWS');
+    expect(readSpy).not.toHaveBeenCalled();
+  });
+
+  it('caps fields on every line, not only the header', () => {
+    for (const sep of [',', ';', '\t', '|']) {
+      const csv = `h1${sep}h2\n` + `a${sep}`.repeat(MAX_CSV_COLUMNS * 2 + 5);
+      expect(codeOf(() => readCsvColumns(csv))).toBe(
+        'BANK_FEED_TOO_MANY_COLUMNS',
+      );
+    }
+    // The reviewer's payload: `h` then a huge comma line.
+    expect(
+      codeOf(() =>
+        readCsvColumns('h\n' + 'a,'.repeat(MAX_CSV_COLUMNS * 2 + 5)),
+      ),
+    ).toBe('BANK_FEED_TOO_MANY_COLUMNS');
+    expect(readSpy).not.toHaveBeenCalled();
+  });
+
+  it('reads `h` then a huge ; line as one column (the separator is not sniffed per line)', () => {
+    const csv = 'h\n' + 'a;'.repeat(50_000);
+    expect(readCsvColumns(csv)).toEqual(['h']);
+    expect(readSpy.mock.calls[0][1]).toMatchObject({ FS: ',' });
+  });
+
+  it('refuses wide tab, semicolon and pipe headers before parsing', () => {
+    for (const sep of ['\t', ';', '|']) {
+      const header = Array.from(
+        { length: MAX_CSV_COLUMNS * 2 + 5 },
+        (_, i) => `C${i}`,
+      ).join(sep);
+      expect(codeOf(() => readCsvColumns(header + '\n1\n'))).toBe(
+        'BANK_FEED_TOO_MANY_COLUMNS',
+      );
+    }
+    expect(readSpy).not.toHaveBeenCalled();
+  });
+
+  it('refuses a header line over 8 KB before parsing', () => {
+    const csv = 'Date,Description,' + 'x'.repeat(9 * 1024) + '\n1,2,3\n';
+    expect(codeOf(() => readCsvColumns(csv))).toBe('BANK_FEED_FORMAT_UNKNOWN');
+    expect(readSpy).not.toHaveBeenCalled();
+  });
+
+  it('caps fields by the chosen separator, so other characters in values are fine', () => {
+    // Comma file whose description holds many ; and | (they are not separators here).
+    const csv =
+      'Date,Description,Amount\n2026-12-01,' +
+      'a;b|'.repeat(MAX_CSV_COLUMNS * 2) +
+      ',-1.00\n';
+    expect(parseCsvStatement(csv, mapping)).toHaveLength(1);
+  });
+
+  it.each([
+    [',', 'Date,Description,Amount'],
+    [';', 'Date;Description;Amount'],
+    ['\t', 'Date\tDescription\tAmount'],
+    ['|', 'Date|Description|Amount'],
+  ])(
+    'passes the detected separator %j to xlsx and stops after the row cap',
+    (sep, header) => {
+      readCsvColumns(header + '\n2026-12-01' + sep + 'X' + sep + '1\n');
+      expect(readSpy).toHaveBeenCalledTimes(1);
+      expect(readSpy.mock.calls[0][1]).toMatchObject({
+        FS: sep,
+        sheetRows: MAX_STATEMENT_ROWS + 2,
+      });
+    },
+  );
+
+  it('honours a sep= hint only for the four separators, and never passes it to xlsx', () => {
+    const rows = parseCsvStatement(
+      'sep=;\r\nDate;Description;Amount\r\n2026-12-01;X;-1.00\r\n',
+      mapping,
+    );
+    expect(rows.map((r) => r.amountMilli)).toEqual([-1000]);
+    const parsed = readSpy.mock.calls[0][0].toString('utf8');
+    expect(parsed.startsWith('Date;')).toBe(true);
+    expect(readSpy.mock.calls[0][1]).toMatchObject({ FS: ';' });
+
+    expect(codeOf(() => readCsvColumns('sep=a\nDateaDescription\n'))).toBe(
+      'BANK_FEED_FORMAT_UNKNOWN',
+    );
+    expect(codeOf(() => readCsvColumns('sep=,\n<table><tr><td>x'))).toBe(
+      'BANK_FEED_FORMAT_UNKNOWN',
+    );
+    expect(readSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('still reads CRLF, CR-only, ;, tab and | separated statements', () => {
+    for (const [sep, eol] of [
+      [',', '\r\n'],
+      [',', '\r'],
+      [';', '\n'],
+      ['\t', '\n'],
+      ['|', '\r\n'],
+    ]) {
+      const csv = [
+        ['Date', 'Description', 'Amount'],
+        ['2026-12-01', 'COFFEE', '-4.50'],
+        ['2026-12-02', 'DEPOSIT', '15.00'],
+      ]
+        .map((r) => r.join(sep))
+        .join(eol);
+      const rows = parseCsvStatement(csv + eol, mapping);
+      expect(rows.map((r) => [r.date, r.amountMilli, r.description])).toEqual([
+        ['2026-12-01', -4500, 'COFFEE'],
+        ['2026-12-02', 15000, 'DEPOSIT'],
+      ]);
+    }
   });
 });
 
