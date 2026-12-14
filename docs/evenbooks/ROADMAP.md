@@ -109,7 +109,8 @@ Each screen ships with Playwright e2e tests.
 - ◐ **P4 Credits and paid-at-sale forms** (credit memo, sales receipt, refund receipt, vendor credit):
   `design/p4-credits-paid-at-sale.md`. P4a engine fixes: sales tax on sales receipts and credit memos, remaining credit
   on the posted total, tax return lock for both (PR #75). P4b: refund receipts + credits applied with payments
-  (engine: `ob/RefundReceipts`, `ob/CreditApplications`, refund account guard). Next: P4c and P4d web screens.
+  (engine: `ob/RefundReceipts`, `ob/CreditApplications`, refund account guard). P4c: sales/refund receipt screens +
+  void (web); a refund receipt is one line in statements and All sales. Next: P4d credit screens.
 - ☐ Design-partner parallel run, then make the repo public
 
 ## Needs a human (tracked, not blocking other work)

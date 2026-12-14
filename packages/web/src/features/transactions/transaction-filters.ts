@@ -10,11 +10,21 @@ import type {
   PaymentSummary,
   PurchaseOrderSummary,
 } from '@/data/types';
+import type { CreditMemoSummary, RefundReceiptSummary, SalesReceiptSummary } from '@/data/sales-forms';
 import { invoiceStatus, type StatusTone } from '@/features/invoices/invoice-schema';
 import { addDays, todayIso } from '@/lib/dates';
 import type { Cents } from '@/lib/money';
 
-export type TxnKind = 'invoice' | 'payment' | 'expense' | 'bill' | 'bill-payment' | 'purchase-order';
+export type TxnKind =
+  | 'invoice'
+  | 'payment'
+  | 'sales-receipt'
+  | 'refund-receipt'
+  | 'credit-memo'
+  | 'expense'
+  | 'bill'
+  | 'bill-payment'
+  | 'purchase-order';
 export type TxnStatusKey = 'open' | 'overdue' | 'paid';
 
 /** Where a row opens: an existing form, or the contact page when the type has no edit form yet. */
@@ -26,6 +36,8 @@ export type TxnLink =
   | { to: '/customers/$id'; id: string }
   | { to: '/vendors/$id'; id: string }
   | { to: '/payments/$id'; id: string }
+  | { to: '/sales-receipts/$id'; id: string }
+  | { to: '/refund-receipts/$id'; id: string }
   | { to: '/bill-payments/$id'; id: string };
 
 export interface TxnRow {
@@ -53,6 +65,9 @@ export interface TxnRow {
 export const TYPE_LABEL: Record<TxnKind, string> = {
   invoice: 'Invoice',
   payment: 'Payment',
+  'sales-receipt': 'Sales Receipt',
+  'refund-receipt': 'Refund Receipt',
+  'credit-memo': 'Credit Memo',
   expense: 'Expense',
   bill: 'Bill',
   'bill-payment': 'Bill Payment',
@@ -98,6 +113,69 @@ export function paymentRow(p: PaymentSummary, customerNames: Map<string, string>
     balance: 0,
     status: CLOSED,
     link: { to: '/payments/$id', id: p.id },
+  };
+}
+
+const VOIDED = { key: 'paid' as const, label: 'Voided', tone: 'neutral' as const };
+
+/** P4c: a sales receipt is paid in full when saved (open balance 0). */
+export function salesReceiptRow(s: SalesReceiptSummary): TxnRow {
+  return {
+    key: `sales-receipt:${s.id}`,
+    id: s.id,
+    kind: 'sales-receipt',
+    type: TYPE_LABEL['sales-receipt'],
+    date: s.date,
+    dueDate: null,
+    no: s.number,
+    contactId: s.customerId,
+    contactName: s.customerName,
+    category: '',
+    amount: s.voided ? 0 : s.total,
+    balance: 0,
+    status: s.voided ? VOIDED : { key: 'paid', label: 'Paid', tone: 'positive' },
+    link: { to: '/sales-receipts/$id', id: s.id },
+  };
+}
+
+/** P4c (D2): a refund receipt is one row (its credit memo and refund are not listed apart); money out, so negative. */
+export function refundReceiptRow(r: RefundReceiptSummary): TxnRow {
+  return {
+    key: `refund-receipt:${r.id}`,
+    id: r.id,
+    kind: 'refund-receipt',
+    type: TYPE_LABEL['refund-receipt'],
+    date: r.date,
+    dueDate: null,
+    no: r.number,
+    contactId: r.customerId,
+    contactName: r.customerName,
+    category: '',
+    amount: r.voided ? 0 : -r.total,
+    balance: 0,
+    status: r.voided ? VOIDED : CLOSED,
+    link: { to: '/refund-receipts/$id', id: r.id },
+  };
+}
+
+/** A credit memo: negative amount, its remaining credit as a negative open balance. Opens the customer until P4d. */
+export function creditMemoRow(c: CreditMemoSummary): TxnRow {
+  const open = !c.voided && c.remaining > 0;
+  return {
+    key: `credit-memo:${c.id}`,
+    id: c.id,
+    kind: 'credit-memo',
+    type: TYPE_LABEL['credit-memo'],
+    date: c.date,
+    dueDate: null,
+    no: c.number,
+    contactId: c.customerId,
+    contactName: c.customerName,
+    category: '',
+    amount: c.voided ? 0 : -c.total,
+    balance: open ? -c.remaining : 0,
+    status: c.voided ? VOIDED : open ? { key: 'open', label: 'Unapplied', tone: 'info' } : CLOSED,
+    link: { to: '/customers/$id', id: c.customerId },
   };
 }
 

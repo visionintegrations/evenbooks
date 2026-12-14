@@ -197,7 +197,12 @@ export type ObPath =
   | '/api/ob/transfers'
   | '/api/ob/credit-card-credits'
   | '/api/ob/credit-card-credits/{id}'
-  | '/api/ob/credit-card-credits/{id}/void';
+  | '/api/ob/credit-card-credits/{id}/void'
+  // P4b/P4c refund receipts and payment details (design/p4-credits-paid-at-sale.md).
+  | '/api/ob/refund-receipts'
+  | '/api/ob/refund-receipts/{id}'
+  | '/api/ob/refund-receipts/{id}/void'
+  | '/api/ob/payment-details/{type}/{id}';
 
 export type EnginePath = keyof paths | ObPath;
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';

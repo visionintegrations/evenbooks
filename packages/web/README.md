@@ -42,6 +42,12 @@ Find and fix (M8 P6): the top-bar search asks the engine (`GET /api/search`) for
 accounts and opens each result in its form; a received payment opens at `/payments/$id` (from All sales, the
 customer page or search) to change its amount and invoices applied or void it; Expenses & Bills → Bill payments
 (`/bill-payments`) opens, edits and voids bill payments ([design note](../../docs/evenbooks/design/m8-p6-find-fix.md)).
+Paid-at-sale forms (P4c: "+ New" Sales receipt and Refund receipt, routes `/sales-receipts` and `/refund-receipts`
+with `/new` and `/$id`) read and write the engine through `sfs()` (`src/data/sales-forms.ts`): tax, Class/Location
+and payment method on new receipts, Void under More (`components/VoidTxnDialog.tsx`), and a refund receipt is one
+row in All sales and the customer's list ([design note](../../docs/evenbooks/design/p4-credits-paid-at-sale.md)).
+A saved receipt's amounts are read-only (void and enter again); a refund receipt can still change its text.
+
 The dashboard, bank transactions and reports still show **sample data**. "Explore with sample data" runs every
 screen on the in-repo fixtures.
 

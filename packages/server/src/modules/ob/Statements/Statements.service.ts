@@ -1,6 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
 import * as moment from 'moment';
 import { ClsService } from 'nestjs-cls';
+import { Knex } from 'knex';
+import { TENANCY_DB_CONNECTION } from '@/modules/Tenancy/TenancyDB/TenancyDB.constants';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
 import { TenancyContext } from '@/modules/Tenancy/TenancyContext.service';
 import { Account } from '@/modules/Accounts/models/Account.model';
@@ -20,6 +22,7 @@ import {
   matchesBalanceStatus,
   OpenCreditLike,
   OpenInvoiceLike,
+  refundReceiptOwners,
   resolveStatementParams,
   StatementError,
   statementError,
@@ -62,7 +65,37 @@ export class StatementsService {
 
     @Inject(ObStatement.name)
     private readonly statementModel: TenantModelProxy<typeof ObStatement>,
+
+    @Inject(TENANCY_DB_CONNECTION)
+    private readonly tenantKnex?: () => Knex,
   ) {}
+
+  /**
+   * P4 D2: the customer's live refund receipts, so the statement shows each one as a single
+   * "Refund receipt" line instead of its credit memo and refund. Voided ones are left to their
+   * halves, whose reversals net each to zero and drop out.
+   */
+  private async refundReceiptOwners(customerId: number) {
+    if (!this.tenantKnex) return new Map();
+    const rows = await this.tenantKnex()('ob_refund_receipts as r')
+      .leftJoin('credit_notes as c', 'c.id', 'r.credit_note_id')
+      .where('r.customer_id', customerId)
+      .whereNull('r.voided_at')
+      .select(
+        'r.id',
+        'r.credit_note_id as creditNoteId',
+        'r.refund_credit_note_id as refundCreditNoteId',
+        'c.credit_note_number as number',
+      );
+    return refundReceiptOwners(
+      rows.map((r: any) => ({
+        id: Number(r.id),
+        creditNoteId: Number(r.creditNoteId),
+        refundCreditNoteId: Number(r.refundCreditNoteId),
+        number: r.number ?? null,
+      })),
+    );
+  }
 
   private async receivableAccountIds(): Promise<number[]> {
     const accounts = await this.accountModel()
@@ -202,6 +235,7 @@ export class StatementsService {
     const activity = buildActivity(
       rows as any,
       params.startDate || '0000-01-01',
+      await this.refundReceiptOwners(customerId),
     );
     const invoices = await this.openInvoices([customerId], asOf);
     const credits = await this.openCredits(customerId, asOf);

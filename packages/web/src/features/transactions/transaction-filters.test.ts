@@ -3,6 +3,7 @@ import type { BillSummary, InvoiceSummary } from '@/data/types';
 import {
   billPaymentRow,
   billRow,
+  creditMemoRow,
   expenseRow,
   filterTransactions,
   inSalesSegment,
@@ -10,7 +11,9 @@ import {
   NO_FILTER,
   paymentRow,
   rangeStart,
+  refundReceiptRow,
   salesMoneyBar,
+  salesReceiptRow,
 } from './transaction-filters';
 
 const TODAY = '2026-12-13';
@@ -140,5 +143,64 @@ describe('filters', () => {
     expect(rows.filter((r) => inSalesSegment(r, 'paid', TODAY)).map((r) => r.id)).toEqual(['3']);
     const old = invoiceRow(inv('4', { invoiceDate: '2026-10-01', balance: 0, paid: 10_000 }), TODAY);
     expect(inSalesSegment(old, 'paid', TODAY)).toBe(false);
+  });
+});
+
+describe('P4c sales receipt, refund receipt and credit memo rows', () => {
+  const doc = {
+    id: '4',
+    number: 'N-4',
+    date: '2026-12-14',
+    customerId: 'c1',
+    customerName: 'Harbor Kayaks',
+    total: 10_800,
+  };
+
+  it('lists a sales receipt as paid with no open balance, and a voided one at zero', () => {
+    const r = salesReceiptRow({ ...doc, voided: false });
+    expect(r).toMatchObject({
+      key: 'sales-receipt:4',
+      type: 'Sales Receipt',
+      amount: 10_800,
+      balance: 0,
+      status: { key: 'paid', label: 'Paid' },
+      link: { to: '/sales-receipts/$id', id: '4' },
+    });
+    expect(salesReceiptRow({ ...doc, voided: true })).toMatchObject({
+      amount: 0,
+      status: { label: 'Voided' },
+    });
+  });
+
+  it('lists a refund receipt as one negative row', () => {
+    expect(refundReceiptRow({ ...doc, voided: false })).toMatchObject({
+      kind: 'refund-receipt',
+      type: 'Refund Receipt',
+      amount: -10_800,
+      balance: 0,
+      status: { label: 'Closed' },
+      link: { to: '/refund-receipts/$id', id: '4' },
+    });
+  });
+
+  it('shows a credit memo’s remaining credit as a negative open balance', () => {
+    expect(creditMemoRow({ ...doc, total: 5400, remaining: 2400, voided: false })).toMatchObject({
+      type: 'Credit Memo',
+      amount: -5400,
+      balance: -2400,
+      status: { key: 'open', label: 'Unapplied' },
+      link: { to: '/customers/$id', id: 'c1' },
+    });
+    expect(creditMemoRow({ ...doc, total: 5400, remaining: 0, voided: false }).status.label).toBe('Closed');
+  });
+
+  it('filters the new kinds by type', () => {
+    const rows = [
+      salesReceiptRow({ ...doc, voided: false }),
+      refundReceiptRow({ ...doc, id: '5', voided: false }),
+    ];
+    expect(filterTransactions(rows, { ...NO_FILTER, kinds: ['refund-receipt'] }).map((r) => r.id)).toEqual([
+      '5',
+    ]);
   });
 });

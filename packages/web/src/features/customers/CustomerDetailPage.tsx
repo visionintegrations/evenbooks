@@ -27,18 +27,19 @@ import { onlineByPayment } from '@/features/payments/online-refund';
 import { OnlineRefundAction } from '@/features/payments/RefundOnlinePaymentDialog';
 import { PaymentFeeAction } from '@/features/payments/PaymentFeeDialog';
 import { sq } from '@/data/sales-docs-queries';
+import { sfq } from '@/data/sales-forms-queries';
 import { CustomerDelayedTab, CustomerStatementsTab } from './CustomerSalesDocs';
 import { ShareLinkDialog } from '@/features/portal/ShareLinkDialog';
 
 interface TxnRow {
   key: string;
   date: string;
-  type: 'Invoice' | 'Payment';
+  type: 'Invoice' | 'Payment' | 'Sales Receipt' | 'Refund Receipt' | 'Credit Memo';
   no: string;
   amount: number;
   balance: number;
   status: { label: string; tone: StatusTone };
-  to: { kind: 'invoice' | 'payment'; id: string } | null;
+  to: { kind: 'invoice' | 'payment' | 'sales-receipt' | 'refund-receipt'; id: string } | null;
   /** The received payment's id (payments only), for the M7d Refund action. */
   paymentId: string | null;
 }
@@ -114,6 +115,16 @@ export function CustomerDetailPage() {
                   onSelect={() => void navigate({ to: '/receive-payment', search: { customerId: c.id } })}
                 >
                   Payment
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onSelect={() => void navigate({ to: '/sales-receipts/new', search: { customerId: c.id } })}
+                >
+                  Sales receipt
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onSelect={() => void navigate({ to: '/refund-receipts/new', search: { customerId: c.id } })}
+                >
+                  Refund receipt
                 </DropdownMenuItem>
                 {modules?.estimates ? (
                   <DropdownMenuItem
@@ -198,6 +209,10 @@ export function CustomerDetailPage() {
 function TransactionList({ customerId }: { customerId: string }) {
   const invoices = useQuery(q.invoices(customerId));
   const payments = useQuery(q.payments(customerId));
+  // P4c: receipts, refund receipts (one row each, D2) and credit memos; a failure only leaves them out.
+  const receipts = useQuery({ ...sfq.salesReceipts(customerId), retry: false });
+  const refunds = useQuery({ ...sfq.refundReceipts(customerId), retry: false });
+  const memos = useQuery({ ...sfq.creditMemos(customerId), retry: false });
   const online = useQuery(q.onlinePayments());
   const onlineMap = useMemo(() => onlineByPayment(online.data), [online.data]);
   // M7e: payments with a processing fee document, refunded or not (the fee stays reachable after a full refund).
@@ -230,8 +245,47 @@ function TransactionList({ customerId }: { customerId: string }) {
           to: { kind: 'payment' as const, id: p.id },
           paymentId: p.id,
         })),
+        ...(receipts.data ?? []).map((r) => ({
+          key: `sr-${r.id}`,
+          date: r.date,
+          type: 'Sales Receipt' as const,
+          no: r.number,
+          amount: r.voided ? 0 : r.total,
+          balance: 0,
+          status: r.voided
+            ? { label: 'Voided', tone: 'neutral' as const }
+            : { label: 'Paid', tone: 'positive' as const },
+          to: { kind: 'sales-receipt' as const, id: r.id },
+          paymentId: null,
+        })),
+        ...(refunds.data ?? []).map((r) => ({
+          key: `rr-${r.id}`,
+          date: r.date,
+          type: 'Refund Receipt' as const,
+          no: r.number,
+          amount: r.voided ? 0 : -r.total,
+          balance: 0,
+          status: { label: r.voided ? 'Voided' : 'Closed', tone: 'neutral' as const },
+          to: { kind: 'refund-receipt' as const, id: r.id },
+          paymentId: null,
+        })),
+        ...(memos.data ?? []).map((m) => ({
+          key: `cm-${m.id}`,
+          date: m.date,
+          type: 'Credit Memo' as const,
+          no: m.number,
+          amount: m.voided ? 0 : -m.total,
+          balance: m.voided ? 0 : -m.remaining,
+          status: m.voided
+            ? { label: 'Voided', tone: 'neutral' as const }
+            : m.remaining > 0
+              ? { label: 'Unapplied', tone: 'info' as const }
+              : { label: 'Closed', tone: 'neutral' as const },
+          to: null,
+          paymentId: null,
+        })),
       ].sort((a, b) => b.date.localeCompare(a.date)),
-    [invoices.data, payments.data, today],
+    [invoices.data, payments.data, receipts.data, refunds.data, memos.data, today],
   );
   const columns = useMemo<ColumnDef<TxnRow, unknown>[]>(
     () => [
@@ -300,6 +354,10 @@ function TransactionList({ customerId }: { customerId: string }) {
         getRowId={(r) => r.key}
         onRowClick={(r) => {
           if (r.to?.kind === 'payment') void navigate({ to: '/payments/$id', params: { id: r.to.id } });
+          else if (r.to?.kind === 'sales-receipt')
+            void navigate({ to: '/sales-receipts/$id', params: { id: r.to.id } });
+          else if (r.to?.kind === 'refund-receipt')
+            void navigate({ to: '/refund-receipts/$id', params: { id: r.to.id } });
           else if (r.to) void navigate({ to: '/invoices/$id', params: { id: r.to.id } });
         }}
         emptyMessage="No transactions yet."
