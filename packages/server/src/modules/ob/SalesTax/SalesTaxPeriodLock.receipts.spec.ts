@@ -1,4 +1,4 @@
-import { TaxHit } from './SalesTaxPeriodLock';
+import { TaxHit, findFiledPeriod } from './SalesTaxPeriodLock';
 import { SalesTaxPeriodLockSubscriber } from './SalesTaxPeriodLock.subscriber';
 
 /**
@@ -183,6 +183,42 @@ describe('C2 tax return lock: sales receipts and credit memos (P4a)', () => {
         [8],
         trx,
       );
+    });
+
+    it('voiding a refund checks its posted cash tax', async () => {
+      const { sub, lock, calls } = setup();
+      await sub.onDocumentVoided({
+        descriptor: { glTypes: ['RefundCreditNote'] },
+        documentId: 8,
+        trx,
+      } as any);
+      expect(lock.postedHits).toHaveBeenCalledWith(
+        'RefundCreditNote',
+        [8],
+        trx,
+      );
+      expect(calls[0]).toEqual(POSTED);
+    });
+
+    it("a refund's cash tax locks a cash agency's filed period, not an accrual one's", () => {
+      // A refund moves tax only in the cash basis, so voiding it leaves an accrual agency's
+      // filed liability unchanged (the credit memo's accrual rows stay).
+      const hits: TaxHit[] = [
+        { taxRateId: 10, date: '2026-02-20', basis: 'cash' },
+      ];
+      const ctx = (basis: 'accrual' | 'cash') => ({
+        rateAgency: { 10: 1 },
+        components: {},
+        agencyBasis: { 1: basis },
+        filings: [
+          { agencyId: 1, periodStart: '2026-01-01', periodEnd: '2026-03-31' },
+        ],
+      });
+      expect(findFiledPeriod(hits, ctx('accrual'))).toBeNull();
+      expect(findFiledPeriod(hits, ctx('cash'))).toMatchObject({
+        agencyId: 1,
+        date: '2026-02-20',
+      });
     });
 
     it('untaxed credit memos give the lock nothing to check', async () => {

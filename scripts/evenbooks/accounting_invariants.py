@@ -6048,7 +6048,8 @@ def p4_id(res):
 
 
 def p4_gl(ref_type, ref_id, basis=None):
-    """[(account_id, debit, credit)] posted for one document (all bases unless `basis` is accrual or cash)."""
+    """[(account_id, debit, credit)] posted for one document; with no basis, the server uses the organization's
+    basis (pass `basis` = accrual or cash to read one basis)."""
     rows = call("GET", f"/reports/transactions-by-reference?referenceType={ref_type}&referenceId={ref_id}"
                 + (f"&basis={basis}" if basis else ""), auth=auth).get("transactions", [])
     return [(r.get("account_id"), m7_amt(r.get("debit")), m7_amt(r.get("credit"))) for r in rows]
@@ -6116,6 +6117,8 @@ def p4_never_over_used(label):
 
 
 def p4_checks():
+    # Existing data first: a credit used beyond its posted total before P4a's own documents exist.
+    p4_never_over_used("before P4 checks")
     tag = secrets.token_hex(3)
     year, month = int(d[:4]), int(d[5:7])
     q_start = f"{year}-{((month - 1) // 3) * 3 + 1:02d}-01"
@@ -6267,8 +6270,15 @@ def p4_checks():
     a4_expect_error("p4_tax_period_lock: credit memo taxed into a filed period rejected", "SALES_TAX_PERIOD_FILED",
                     "POST", "/credit-notes", {"customerId": cust, "creditNoteDate": d, "open": True,
                                               "creditNoteNumber": f"P4-CML-{tag}", "entries": [line(10)]})
+    call("POST", f"/ob/sales-tax/agencies/{agency}/periods/unfile", {"period_start": q_start}, auth)
+    # A refund moves the credit memo's tax only in the cash basis (its accrual rows are A/R and bank), so
+    # voiding it changes a cash-basis agency's filed liability, not an accrual one's: file as cash to test it.
+    call("PUT", f"/ob/sales-tax/agencies/{agency}", {"name": f"P4 Revenue Dept (example) {tag}",
+                                                       "filing_frequency": "quarterly", "start_date": f"{year}-01-01",
+                                                       "reporting_method": "cash"}, auth)
+    call("POST", f"/ob/sales-tax/agencies/{agency}/periods/file", {"period_start": q_start}, auth)
     st_cv, r_cv = a1_call("POST", f"/credit-notes/refunds/{refund_id}/void", {"reason": "P4 lock"})
-    check("p4_tax_period_lock: voiding a taxed credit memo refund in a filed period rejected",
+    check("p4_tax_period_lock: voiding a taxed credit memo refund in a filed cash-basis period rejected",
           st_cv >= 400 and "SALES_TAX_PERIOD_FILED" in json.dumps(r_cv), f"{st_cv} {str(r_cv)[:160]}")
     call("POST", f"/ob/sales-tax/agencies/{agency}/periods/unfile", {"period_start": q_start}, auth)
 

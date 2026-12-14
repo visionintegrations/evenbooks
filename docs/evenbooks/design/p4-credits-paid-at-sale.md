@@ -415,13 +415,14 @@ Invariants:
 - `p4_credit_remaining_discounted`: a credit memo 100 with discount 10 and a vendor credit 100 with discount 10:
   `credits_remaining` equals the A/R (A/P) row actually posted (90); applying or refunding 90.01 is refused and
   changes nothing; applying 90 works and remaining is 0.
-- `p4_credit_never_over_used` (read-only, all data): for **every** credit note and vendor credit in the tenant,
-  `refunded + applied <= total + 0.005`. Prints each violating document (number, total, used, excess); see D9
+- `p4_credit_never_over_used` (read-only, all data, run first and last in the block): for **every** credit note and
+  vendor credit in the tenant, `refunded + applied <= total + 0.005`. Prints each violating document (number, total, used, excess); see D9
   "Existing data impact".
 - `p4_statement_aging_taxed_credit`: with a taxed credit memo partly applied, the customer statement's balance, the
   A/R aging total for the customer and the ledger A/R balance all agree.
 - `p4_tax_period_lock`: after filing a period, a credit memo and a sales receipt dated in it are refused (no override
-  path, as C2).
+  path, as C2). Voiding a taxed credit-memo refund is refused when a **cash-basis** agency filed the period; a refund
+  moves tax only in the cash basis, so an accrual agency's filed liability does not change and the void is allowed.
 - `p4_all_balanced`: for `SaleReceipt`, `CreditNote`, `RefundCreditNote`, `VendorCredit`, `RefundVendorCredit`,
   debits = credits per reference, including voided ones.
 
