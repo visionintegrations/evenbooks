@@ -123,8 +123,12 @@ test('shared invoice link: PDF, pay with the test provider, paid', async ({ page
   expect(url).toMatch(/\/invoice\/[^/]+$/);
   const token = url.split('/invoice/')[1]!;
 
-  // The customer: a fresh context with no session.
-  const customer = await browser.newContext({ baseURL: page.url().split('/invoices/')[0] });
+  // The customer: a fresh context with no session. Headless Chromium announces itself as "HeadlessChrome", which the
+  // engine ignores as a link scanner (PortalViews.service), so the customer browses with an ordinary desktop UA.
+  const customer = await browser.newContext({
+    baseURL: page.url().split('/invoices/')[0],
+    userAgent: `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${browser.version()} Safari/537.36`,
+  });
   const c = await customer.newPage();
   await c.goto(`/invoice/${token}`);
   await expect(c.getByRole('heading', { name: /^Invoice / })).toBeVisible();
