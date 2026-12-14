@@ -26,3 +26,17 @@ describe('Profit and Loss', () => {
     expect(percentOf(25, 100)).toBe('25.00%');
   });
 });
+
+describe('withFiscalPresets', () => {
+  it('puts fiscal presets after their calendar counterparts', async () => {
+    const { PERIODS, withFiscalPresets } = await import('./pnl');
+    const { fiscalPresets } = await import('@/lib/fiscal-year');
+    const values = withFiscalPresets(PERIODS, fiscalPresets('2026-12-13', 4)).map((p) => p.value);
+    expect(values.slice(values.indexOf('this_year_td'), values.indexOf('this_year_td') + 3)).toEqual([
+      'this_year_td',
+      'this_fiscal_year',
+      'this_fiscal_year_td',
+    ]);
+    expect(values[values.indexOf('last_year') + 1]).toBe('last_fiscal_year');
+  });
+});

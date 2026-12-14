@@ -3,7 +3,8 @@ import { ChevronDown, ChevronRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input, Label, Select } from '@/components/ui/input';
-import { PERIODS, type ReportOptions } from './pnl';
+import { type ReportOptions } from './pnl';
+import { useReportPeriods } from './use-report-periods';
 
 /** Customize drawer (spec 6.3): General · Rows/Columns · Filter · Header/Footer, then Run report. */
 export function CustomizePanel({
@@ -16,6 +17,7 @@ export function CustomizePanel({
   onCancel: () => void;
 }) {
   const [o, setO] = useState(initial);
+  const periods = useReportPeriods();
   const set = <K extends keyof ReportOptions>(k: K, v: ReportOptions[K]) => setO({ ...o, [k]: v });
   const check = (k: keyof ReportOptions, label: string) => (
     <label className="flex items-center gap-2 text-sm">
@@ -35,11 +37,11 @@ export function CustomizePanel({
                 id="c-period"
                 value={o.period}
                 onChange={(e) => {
-                  const p = PERIODS.find((x) => x.value === e.target.value);
+                  const p = periods.find((x) => x.value === e.target.value);
                   setO({ ...o, period: e.target.value, from: p?.from || o.from, to: p?.to || o.to });
                 }}
               >
-                {PERIODS.map((p) => (
+                {periods.map((p) => (
                   <option key={p.value} value={p.value}>
                     {p.label}
                   </option>

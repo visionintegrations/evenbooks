@@ -22,6 +22,7 @@ import { BANK_ACCOUNTS, FEED, type FeedStatus, type FeedTxn } from './fixtures/b
 import { CUSTOMERS, PRODUCTS, TAX_RATES, type Customer } from './fixtures/customers';
 import { NOTIFICATIONS, ORGANIZATIONS } from './fixtures/company';
 import * as dash from './fixtures/dashboard';
+import { resetYearEndMock, yearEndMock } from './year-end';
 import { PNL_SECTIONS } from './fixtures/profit-and-loss';
 import { purchasesMock } from './purchases';
 
@@ -405,6 +406,7 @@ export const mockSource: DataSource = {
     );
     return latency(deposits.find((x) => x.id === d.id)!);
   },
+  ...yearEndMock,
 };
 
 function summarizeMockDeposit(d: CustomerDeposit): CustomerDeposit {
@@ -473,6 +475,7 @@ export const mockApi = {
 
 /** Test helper: reset in-memory state. */
 export function resetMockState(): void {
+  resetYearEndMock();
   feed = structuredClone(FEED);
   nextInvoiceNo = 1043;
   customers = structuredClone(CUSTOMERS);

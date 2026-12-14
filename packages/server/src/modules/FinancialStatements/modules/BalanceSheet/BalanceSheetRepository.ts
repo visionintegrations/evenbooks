@@ -1,4 +1,4 @@
-import { Inject, Injectable, Scope } from '@nestjs/common';
+import { Inject, Injectable, Optional, Scope } from '@nestjs/common';
 import { flow } from 'fp-ts/function';
 import * as A from 'fp-ts/Array';
 import { eqNumber } from 'fp-ts/Eq';
@@ -21,6 +21,12 @@ import type { DateInput } from '@/common/types/Date';
 import { FinancialSheet } from '../../common/FinancialSheet';
 import type { WithAccountingBasis } from '../../common/AccountingBasisService';
 import { statementTransactionsQuery } from '../../common/statementTransactionsQuery';
+// Evenbooks (B4): year-end roll of prior fiscal years' net income into Retained Earnings.
+import {
+  BALANCE_SHEET_YEAR_END_HOOK,
+  BalanceSheetYearEndHook,
+  StatementRowsContext,
+} from '@/modules/ob/YearEnd/YearEndLedger';
 
 @Injectable({ scope: Scope.TRANSIENT })
 export class BalanceSheetRepository extends flow(
@@ -40,6 +46,11 @@ export class BalanceSheetRepository extends flow(
   public readonly accountTransactionModel: TenantModelProxy<
     typeof AccountTransaction
   >;
+
+  // Evenbooks (B4): optional year-end hook (virtual closing rows; nothing is posted).
+  @Optional()
+  @Inject(BALANCE_SHEET_YEAR_END_HOOK)
+  public readonly obYearEndHook?: BalanceSheetYearEndHook;
 
   /**
    * @description Balance sheet query.
@@ -379,21 +390,62 @@ export class BalanceSheetRepository extends flow(
     toDate: Date,
     datePeriodsType: string,
   ) =>
-    statementTransactionsQuery(this.accountTransactionModel, {
-      ...this.transactionFilters,
-      fromDate,
-      toDate,
-      groupBy: datePeriodsType ?? 'month',
-    });
+    this.withObYearEnd(
+      await statementTransactionsQuery(this.accountTransactionModel, {
+        ...this.transactionFilters,
+        fromDate,
+        toDate,
+        groupBy: datePeriodsType ?? 'month',
+      }),
+      { fromDate, toDate, groupBy: datePeriodsType ?? 'month' },
+    );
 
   /**
    * Retrieves the closing balance through the given date.
    */
   public closingAccountsTotal = async (toDate: Date | string) =>
-    statementTransactionsQuery(this.accountTransactionModel, {
-      ...this.transactionFilters,
-      toDate,
-    });
+    this.withObYearEnd(
+      await statementTransactionsQuery(this.accountTransactionModel, {
+        ...this.transactionFilters,
+        toDate,
+      }),
+      { toDate },
+    );
+
+  /** Evenbooks (B4): lets the year-end hook append its virtual closing rows. */
+  private withObYearEnd = async (
+    rows: any,
+    range: Pick<StatementRowsContext, 'fromDate' | 'toDate' | 'groupBy'>,
+  ) =>
+    this.obYearEndHook
+      ? this.obYearEndHook.adjustStatementRows(rows, {
+          ...range,
+          accounts: this.accounts ?? [],
+          closingTotals: (toDate) => this.obUnadjustedClosingTotals(toDate),
+          memo: this.obYearEndMemo,
+        })
+      : rows;
+
+  /**
+   * Evenbooks (B4): per-instance cache (the repository is transient, one per report request, and its filters are
+   * fixed by the query), so the full-ledger aggregates behind the virtual closing rows run once per date.
+   */
+  private readonly obYearEndMemo = new Map<string, Promise<unknown>>();
+
+  private obUnadjustedClosingTotals = (toDate: string) => {
+    const key = `closingTotals:${toDate}`;
+    if (!this.obYearEndMemo.has(key)) {
+      this.obYearEndMemo.set(
+        key,
+        (async () =>
+          await statementTransactionsQuery(this.accountTransactionModel, {
+            ...this.transactionFilters,
+            toDate,
+          }))(),
+      );
+    }
+    return this.obYearEndMemo.get(key) as Promise<any>;
+  };
 
   /** The opening balance is the closing balance on the day before the period. */
   private openingAccountsTotal = (fromDate: DateInput) =>

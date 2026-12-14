@@ -45,7 +45,8 @@ export type ObPath =
   | '/api/ob/customer-deposits/{id}/apply'
   | '/api/ob/customer-deposits/{id}/refund'
   | '/api/ob/customer-deposits/{id}/void'
-  | '/api/ob/customer-deposit-allocations/{id}/void';
+  | '/api/ob/customer-deposit-allocations/{id}/void'
+  | '/api/ob/fiscal-year';
 
 export type EnginePath = keyof paths | ObPath;
 type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';

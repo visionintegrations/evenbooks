@@ -26,6 +26,9 @@ import type {
   PurchaseProduct,
   Vendor,
   Capabilities,
+  ClosingDateInput,
+  ClosingDateSettings,
+  FiscalYearSettings,
   Customer,
   CustomerDetail,
   CustomerInput,
@@ -106,6 +109,12 @@ export interface DataSource {
   voidCustomerDeposit(id: string): Promise<CustomerDeposit>;
   /** Voids one application (the amount goes back to the invoice) or refund. */
   voidDepositAllocation(id: string): Promise<CustomerDeposit>;
+  // Fiscal year and Close the books (design/b4-year-end-close.md).
+  fiscalYear(): Promise<FiscalYearSettings>;
+  saveFiscalYearStartMonth(startMonth: number): Promise<FiscalYearSettings>;
+  closingDate(): Promise<ClosingDateSettings>;
+  saveClosingDate(input: ClosingDateInput): Promise<ClosingDateSettings>;
+  clearClosingDate(): Promise<ClosingDateSettings>;
 }
 
 /** True when the screens read sample data (demo session or signed out). */

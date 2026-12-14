@@ -338,17 +338,23 @@ describe('Balance Sheet (e2e)', () => {
       expect(equityNode.children.find((c) => c.id === ownerId)).toBeDefined();
     });
 
-    it('keeps zero-balance accounts visible by default', () => {
+    // Evenbooks (B4): earlier fiscal years' profit rolls into Retained Earnings (January fiscal year here), so the
+    // 2022 credit sale (500) shows in Retained Earnings and Net Income covers FY2023 only.
+    it('rolls the prior fiscal year profit into retained earnings', () => {
       const retained = findNode(data, accountsByCode['30001'].id);
       expect(retained).toBeDefined();
-      expect(retained.total.amount).toBeCloseTo(0, 2);
+      expectDelta(
+        retained.total.amount,
+        findNodeTotal(baseline.data, accountsByCode['30001'].id),
+        500,
+      );
     });
 
-    it('computes net income as cumulative income minus expenses', () => {
+    it('computes net income as the fiscal year-to-date income minus expenses', () => {
       const netIncome = findNode(data, 'NET_INCOME');
       const beforeNetIncome = findNodeTotal(baseline.data, 'NET_INCOME');
 
-      expectDelta(netIncome.total.amount, beforeNetIncome, 2700);
+      expectDelta(netIncome.total.amount, beforeNetIncome, 2200);
     });
   });
 
@@ -398,9 +404,10 @@ describe('Balance Sheet (e2e)', () => {
       const bank = findNode(data, bankId);
       expectDelta(bank.total.amount, before[bankId] ?? 0, 11600);
 
+      // Evenbooks (B4): FY2023 net income only; the 2022 sale is in Retained Earnings.
       const netIncome = findNode(data, 'NET_INCOME');
       const beforeNetIncome = findNodeTotal(baseline.data, 'NET_INCOME');
-      expectDelta(netIncome.total.amount, beforeNetIncome, 2700);
+      expectDelta(netIncome.total.amount, beforeNetIncome, 2200);
     });
 
     it('includes the out-of-range transaction once the toDate extends', async () => {
@@ -491,7 +498,8 @@ describe('Balance Sheet (e2e)', () => {
       expectDelta(
         netIncome.horizontal_totals[1].total.amount,
         findNodePeriodTotal(baselinePeriods.data, 'NET_INCOME', 1),
-        2700,
+        // Evenbooks (B4): the 2022 profit rolls into Retained Earnings on 2023-01-01.
+        2200,
       );
       expect(netIncome.horizontal_totals[1].total.amount).toBeCloseTo(
         netIncome.total.amount,
@@ -542,13 +550,13 @@ describe('Balance Sheet (e2e)', () => {
       const beforeNetIncome =
         findNode(baselineWeekly.data, 'NET_INCOME')?.horizontal_totals ?? [];
 
-      // The 2022 credit sale (500) opens net income; the Jan 15 cash sale
-      // (3000) is picked up from the third week onwards.
+      // Evenbooks (B4): the 2022 credit sale (500) is a prior fiscal year, so it sits in
+      // Retained Earnings; the Jan 15 cash sale (3000) is picked up from the third week onwards.
       netIncome.horizontal_totals.forEach((total, index) => {
         expectDelta(
           total.total.amount,
           beforeNetIncome[index]?.total.amount ?? 0,
-          500 + (index >= 2 ? 3000 : 0),
+          index >= 2 ? 3000 : 0,
         );
       });
     });

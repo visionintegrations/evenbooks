@@ -177,6 +177,14 @@ const pnlRoute = createRoute({
   path: '/reports/profit-and-loss',
   component: lazyRouteComponent(() => import('@/features/reports/ProfitAndLossPage'), 'ProfitAndLossPage'),
 });
+const accountingSettingsRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/settings/accounting',
+  component: lazyRouteComponent(
+    () => import('@/features/settings/AccountingSettingsSection'),
+    'AccountingSettingsPage',
+  ),
+});
 const newTypeRoute = createRoute({
   getParentRoute: () => appLayout,
   path: '/new/$type',
@@ -292,6 +300,7 @@ const routeTree = rootRoute.addChildren([
     reconcileReportRoute,
     reportsRoute,
     pnlRoute,
+    accountingSettingsRoute,
     newTypeRoute,
     splatRoute,
   ]),
