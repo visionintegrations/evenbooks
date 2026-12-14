@@ -92,7 +92,12 @@ export const RUN_ERRORS = {
   REPORT_TYPE_NOT_SCHEDULABLE: 'REPORT_TYPE_NOT_SCHEDULABLE',
   REPORT_FAILED: 'REPORT_FAILED',
   ATTACHMENT_TOO_LARGE: 'ATTACHMENT_TOO_LARGE',
+  /** The worker stopped between claiming the date and finishing the send. The date is not sent again. */
+  RUN_INTERRUPTED: 'RUN_INTERRUPTED',
 } as const;
+
+/** A run row still `sending` after this long is treated as interrupted (its date stays claimed). */
+export const STALE_SENDING_MS = 60 * 60 * 1000;
 
 export const scheduleError = (
   type: ReportScheduleErrorType,

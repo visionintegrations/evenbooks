@@ -49,12 +49,16 @@ Errors (400 unless noted): `RECIPIENT_NOT_ALLOWED` / `RECIPIENT_INVALID` (payloa
   `RECIPIENTS_NOT_ALLOWED`). Subjects fold line breaks, so no header can be injected; the body escapes all text.
 - **Run as the owner.** The report renders with `run_as_user_id`'s role. Inactive owner → `skipped OWNER_NOT_ACTIVE`;
   lost report or `schedule-reports` ability → `skipped OWNER_NOT_AUTHORISED`; both pause the schedule until an
-  authorised user resumes (and so takes it over). Saved report deleted → `skipped`, schedule ends.
-- **Period.** The saved report's preset is resolved on the run date in the org timezone and fiscal year ("Last
+  authorised user edits and saves it, which makes them the owner. Resume keeps the owner. Audit rows for
+  sends carry `kind` (scheduled/manual) and `triggeredBy` (the caller's user id, or `scheduler`). Saved report deleted → `skipped`, schedule ends.
+- **Period.** The saved report's preset is resolved on the actual send date in the org timezone (a late run uses the day it sends) and fiscal year ("Last
   month" = the month before the send). Presets: the web viewer list minus open-ended/future ones (`all`,
   `since_*`, `next_*`); custom fixed dates are kept. As-of reports use the end date.
-- **Idempotency (AR7).** Claim row first, then render and send, then update. A duplicate claim sends nothing. A
-  crash mid-send leaves `sending`, never a second email. Missed dates are not replayed: one email, then the next
+- **Idempotency (AR7).** Claim row first, then render and send, then update. A duplicate claim sends nothing and
+  moves the schedule to its next unclaimed date. Resume and recurrence edits never pick a date that already has
+  a run row. An exception after the claim fails the run `RUN_INTERRUPTED`; a crash leaves `sending`, never a
+  second email, and the next scan marks a `sending` row older than an hour `RUN_INTERRUPTED` and moves on.
+  A failed send is not retried. Missed dates are not replayed: one email, then the next
   date after today. "End after n" counts sent emails only.
 - **Non-posting (AR1).** Nothing here writes `accounts_transactions`.
 - SMTP not configured → `failed MAIL_NOT_CONFIGURED`, schedule stays active. Attachments + body ≤ 10 MB.

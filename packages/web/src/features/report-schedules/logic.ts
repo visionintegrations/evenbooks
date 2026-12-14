@@ -218,7 +218,7 @@ export function upcomingDates(r: Recurrence, today: string, count = 3): string[]
 // ---------------------------------------------------------------------------------------------------------------
 
 const EMAIL =
-  /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+)$/;
+  /^(?=[^@]{1,64}@)[a-z0-9#$&'*+=?^_`{|}~-]+(?:\.[a-z0-9#$&'*+=?^_`{|}~-]+)*@([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+)$/;
 const DOMAIN = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
 
 export function normalizeEmail(raw: string): string | null {
@@ -252,6 +252,24 @@ export const splitAddresses = (text: string): string[] =>
     .split(/[\s,;]+/)
     .map((s) => s.trim())
     .filter(Boolean);
+
+/** Adds typed text (one or more addresses) to a recipient list, checking each; the first refusal wins. */
+export function addRecipients(
+  text: string,
+  values: string[],
+  users: OrgUser[],
+  allowedDomains: string[],
+): { ok: true; values: string[] } | { ok: false; error: string } {
+  const next = [...values];
+  for (const raw of splitAddresses(text)) {
+    const res = checkRecipient(raw, users, allowedDomains);
+    if (!res.ok) return res;
+    if (!next.includes(res.email)) next.push(res.email);
+  }
+  if (next.length > LIMITS.RECIPIENTS_PER_LIST)
+    return { ok: false, error: `Add at most ${LIMITS.RECIPIENTS_PER_LIST} addresses.` };
+  return { ok: true, values: next };
+}
 
 // ---------------------------------------------------------------------------------------------------------------
 // Form draft
@@ -450,12 +468,14 @@ const RUN_ERRORS: Record<string, string> = {
   MAIL_NOT_CONFIGURED: 'Outgoing email isn’t set up on this server.',
   MAIL_SEND_FAILED: 'The mail server refused the message.',
   RECIPIENTS_NOT_ALLOWED: 'No recipient was allowed when it was time to send.',
-  OWNER_NOT_ACTIVE: 'The schedule’s owner is no longer active. Resume it to take it over.',
-  OWNER_NOT_AUTHORISED: 'The schedule’s owner can no longer run this report. Resume it to take it over.',
+  OWNER_NOT_ACTIVE: 'The schedule’s owner is no longer active. Edit and save it to take it over.',
+  OWNER_NOT_AUTHORISED:
+    'The schedule’s owner can no longer run this report. Edit and save it to take it over.',
   REPORT_NOT_FOUND: 'The custom report was deleted, so the schedule ended.',
   REPORT_TYPE_NOT_SCHEDULABLE: 'This report type can’t be emailed on a schedule.',
   REPORT_FAILED: 'The report couldn’t be built.',
   ATTACHMENT_TOO_LARGE: 'The report was too large to email (10 MB limit).',
+  RUN_INTERRUPTED: 'The send stopped before it finished.',
 };
 
 export const runErrorText = (code: string | null): string =>

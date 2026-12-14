@@ -53,4 +53,25 @@ describe('M7.4e recipient policy (Decision 2)', () => {
     expect(normalizeDomain('*.firm.test')).toBeNull();
     expect(normalizeDomain('firm')).toBeNull();
   });
+
+  it('local part is a plain dot-atom: no routing characters, no stray dots', () => {
+    for (const ok of [
+      'first.last@b.test',
+      "o'neil+tag@b.test",
+      'a_b-c@b.test',
+    ]) {
+      expect(normalizeEmail(ok)).toBe(ok);
+    }
+    for (const bad of [
+      'a%b@c.test',
+      'a!b@c.test',
+      'a/b@c.test',
+      '.a@b.test',
+      'a.@b.test',
+      'a..b@b.test',
+      `${'x'.repeat(65)}@b.test`,
+    ]) {
+      expect(normalizeEmail(bad)).toBeNull();
+    }
+  });
 });

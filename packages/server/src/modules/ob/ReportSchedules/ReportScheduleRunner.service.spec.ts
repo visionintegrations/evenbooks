@@ -7,8 +7,12 @@ function table(rows: any[] = [], unique?: (a: any, b: any) => boolean) {
   const query = () => {
     const q: any = {
       findById: async (id: number) => rows.find((r) => r.id === id),
-      findOne: (field: string, value: unknown) => {
-        const found = rows.find((r) => r[field] === value);
+      findOne: (field: string | Record<string, unknown>, value?: unknown) => {
+        const where: Record<string, unknown> =
+          typeof field === 'string' ? { [field]: value } : field;
+        const found = rows.find((r) =>
+          Object.entries(where).every(([k, v]) => r[k] === v),
+        );
         const chain: any = Promise.resolve(found);
         chain.withGraphFetched = () => Promise.resolve(found);
         return chain;
@@ -49,7 +53,13 @@ jest.mock('@/modules/Roles/TenantAbilities', () => ({
 }));
 
 function setup(
-  over: { mailConfigured?: boolean; orgEmails?: string[]; schedule?: any } = {},
+  over: {
+    mailConfigured?: boolean;
+    orgEmails?: string[];
+    schedule?: any;
+    runs?: any[];
+    policyThrows?: boolean;
+  } = {},
 ) {
   const schedule = {
     id: 1,
@@ -73,7 +83,7 @@ function setup(
   };
   const schedules = table([schedule]);
   const runs = table(
-    [],
+    over.runs ?? [],
     (a, b) => a.scheduleId === b.scheduleId && a.runKey === b.runKey,
   );
   const reports = table([
@@ -101,10 +111,13 @@ function setup(
     })),
   };
   const settings = {
-    policy: async () => ({
-      orgEmails: new Set(over.orgEmails ?? ['owner@books.test']),
-      allowedDomains: [],
-    }),
+    policy: async () => {
+      if (over.policyThrows) throw new Error('database went away');
+      return {
+        orgEmails: new Set(over.orgEmails ?? ['owner@books.test']),
+        allowedDomains: [],
+      };
+    },
   };
   const clock = {
     today: async () => '2027-01-01',
@@ -128,7 +141,7 @@ function setup(
     audit as any,
     cls as any,
   );
-  return { runner, schedule, schedules, runs, mailer, renderer, audit };
+  return { runner, schedule, schedules, runs, mailer, renderer, audit, cls };
 }
 
 describe('M7.4e ReportScheduleRunner', () => {
@@ -252,5 +265,126 @@ describe('M7.4e ReportScheduleRunner', () => {
       subjectId: 1,
       metadata: expect.objectContaining({ recipients: ['owner@books.test'] }),
     });
+  });
+
+  it('a duplicate claim moves the schedule past the date without sending again', async () => {
+    const { runner, schedule, mailer } = setup({
+      runs: [
+        {
+          id: 1,
+          scheduleId: 1,
+          runKey: '2027-01-01',
+          status: 'sent',
+          createdAt: '2027-01-01 06:00:00',
+        },
+      ],
+    });
+    const out = await runner.runScheduled(schedule as any, '2027-01-01');
+    expect(out.status).toBe('duplicate');
+    expect(mailer.send).not.toHaveBeenCalled();
+    expect(schedule).toMatchObject({
+      nextRunDate: '2027-02-01',
+      status: 'active',
+    });
+  });
+
+  it('an exception after the claim fails the run, advances the schedule and never re-sends that date', async () => {
+    const { runner, schedule, runs, mailer } = setup({ policyThrows: true });
+    const copy = { ...schedule };
+    const out = await runner.runScheduled(schedule as any, '2027-01-01');
+    expect(out).toMatchObject({
+      status: 'failed',
+      error: RUN_ERRORS.RUN_INTERRUPTED,
+    });
+    expect(runs.rows[0]).toMatchObject({
+      runKey: '2027-01-01',
+      status: 'failed',
+      error: RUN_ERRORS.RUN_INTERRUPTED,
+    });
+    expect(schedule.nextRunDate).toBe('2027-02-01');
+    const again = await runner.runScheduled(copy as any, '2027-01-01');
+    expect(again.status).toBe('duplicate');
+    expect(mailer.send).not.toHaveBeenCalled();
+    expect(runs.rows).toHaveLength(1);
+  });
+
+  it('a run row stuck in sending (worker died) is marked interrupted and does not block later dates', async () => {
+    const { runner, schedule, runs, mailer } = setup({
+      runs: [
+        {
+          id: 1,
+          scheduleId: 1,
+          runKey: '2027-01-01',
+          status: 'sending',
+          createdAt: '2000-01-01 00:00:00',
+        },
+      ],
+    });
+    const out = await runner.runScheduled(schedule as any, '2027-01-01');
+    expect(out.status).toBe('duplicate');
+    expect(mailer.send).not.toHaveBeenCalled();
+    expect(runs.rows[0]).toMatchObject({
+      status: 'failed',
+      error: RUN_ERRORS.RUN_INTERRUPTED,
+    });
+    expect(schedule.nextRunDate).toBe('2027-02-01');
+    // The next date sends normally.
+    const next = await runner.runScheduled(schedule as any, '2027-02-01');
+    expect(next.status).toBe('sent');
+    expect(mailer.send).toHaveBeenCalledTimes(1);
+  });
+
+  it('a recent sending row (another worker mid-send) is left alone', async () => {
+    const { runner, schedule, runs } = setup({
+      runs: [
+        {
+          id: 1,
+          scheduleId: 1,
+          runKey: '2027-01-01',
+          status: 'sending',
+          createdAt: new Date(),
+        },
+      ],
+    });
+    await runner.runScheduled(schedule as any, '2027-01-01');
+    expect(runs.rows[0].status).toBe('sending');
+  });
+
+  it('a late run resolves "Last month" from the actual send date, not the missed run date', async () => {
+    const { runner, schedule, renderer } = setup({
+      schedule: { nextRunDate: '2026-10-01' },
+    });
+    await runner.runScheduled(schedule as any, '2027-01-15');
+    expect((renderer.render.mock.calls[0] as any)[0]).toMatchObject({
+      period: { fromDate: '2026-12-01', toDate: '2026-12-31' },
+      fileStem: expect.stringContaining('2027-01-15'),
+    });
+  });
+
+  it('audit names the trigger: scheduler for scheduled sends', async () => {
+    const { runner, schedule, audit } = setup();
+    await runner.runScheduled(schedule as any, '2027-01-01');
+    const sent = audit.record.mock.calls.find(
+      (c: any) => c[0].action === 'report_schedule_sent',
+    ) as any;
+    expect(sent[0].metadata).toMatchObject({
+      kind: 'scheduled',
+      triggeredBy: 'scheduler',
+    });
+  });
+
+  it("audit names the admin who sent to recipients now, not the schedule's owner", async () => {
+    const { runner, audit, cls } = setup({ mailConfigured: false });
+    cls.set('userId', 9);
+    await runner.sendNow(1, true, { can: () => true });
+    const failed = audit.record.mock.calls.find(
+      (c: any) => c[0].action === 'report_schedule_send_failed',
+    ) as any;
+    expect(failed[0].metadata).toMatchObject({
+      kind: 'manual',
+      triggeredBy: 9,
+      toCallerOnly: false,
+    });
+    expect(cls.get('userId')).toBe(9);
   });
 });

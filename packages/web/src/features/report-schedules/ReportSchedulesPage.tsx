@@ -309,6 +309,9 @@ function HistorySheet({ schedule }: { schedule: ReportSchedule }) {
         </section>
         <section>
           <h3 className="font-semibold">Sends</h3>
+          <p className="mt-1 text-xs text-muted">
+            A send that fails isn’t tried again. The next email goes out on the next send date.
+          </p>
           {runs.isError ? (
             <LoadError error={runs.error} onRetry={() => void runs.refetch()} />
           ) : runs.isPending ? (

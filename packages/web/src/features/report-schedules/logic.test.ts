@@ -9,6 +9,7 @@ import {
   emptyDraft,
   firstRunOnOrAfter,
   normalizeDomain,
+  normalizeEmail,
   optionsFromSearch,
   parseScheduleSearch,
   periodSupported,
@@ -96,6 +97,12 @@ describe('recipient policy', () => {
     expect(splitAddresses('a@x.io, b@y.io;c@z.io')).toEqual(['a@x.io', 'b@y.io', 'c@z.io']);
     expect(normalizeDomain('@Firm.Example')).toBe('firm.example');
     expect(normalizeDomain('cpa@firm.example')).toBeNull();
+  });
+  it('takes a plain dot-atom local part only', () => {
+    expect(normalizeEmail("first.o'neil+tag@x.io")).toBe("first.o'neil+tag@x.io");
+    for (const bad of ['a%b@x.io', 'a!b@x.io', 'a/b@x.io', '.a@x.io', 'a.@x.io', 'a..b@x.io']) {
+      expect(normalizeEmail(bad)).toBeNull();
+    }
   });
 });
 

@@ -22,6 +22,7 @@ import { ReportScheduleClock } from './ReportScheduleClock.service';
 import { reportKind } from './reportKinds';
 import { periodSupported } from './period';
 import {
+  addDays,
   firstRunOnOrAfter,
   pastEndDate,
   Recurrence,
@@ -50,6 +51,31 @@ export const recurrenceOf = (row: ObReportSchedule): Recurrence => ({
   endDate: toIso(row.endDate),
   endAfter: row.endAfter ?? null,
 });
+
+type RunModel = TenantModelProxy<typeof ObReportScheduleRun>;
+
+/**
+ * The first run date on or after `from` that has no scheduled run row yet (a date is sent at most once,
+ * even after a pause and resume, an edit, or an interrupted send), or null when the schedule has no dates left.
+ */
+export async function firstUnclaimedRunDate(
+  runModel: RunModel,
+  scheduleId: number,
+  rec: Recurrence,
+  from: string,
+): Promise<string | null> {
+  let cursor = from;
+  for (let i = 0; i < 400; i++) {
+    const date = firstRunOnOrAfter(rec, cursor);
+    if (pastEndDate(rec, date)) return null;
+    const claimed = await runModel()
+      .query()
+      .findOne({ scheduleId, runKey: date });
+    if (!claimed) return date;
+    cursor = addDays(date, 1);
+  }
+  return null;
+}
 
 /** Evenbooks M7.4e: report schedule CRUD. Every create, edit, pause, resume and end is audit-logged. */
 @Injectable()
@@ -159,8 +185,16 @@ export class ReportSchedulesService {
       JSON.stringify(recurrenceOf(existing)) !==
       JSON.stringify(normalized.recurrence);
     const next = recurrenceChanged
-      ? this.nextFrom(normalized.recurrence, today)
+      ? await firstUnclaimedRunDate(
+          this.runModel,
+          id,
+          normalized.recurrence,
+          today,
+        )
       : toIso(existing.nextRunDate);
+    if (recurrenceChanged && next === null) {
+      throw scheduleError('END_INVALID', { reason: 'no_dates_left' });
+    }
     const row = await this.model()
       .query()
       .patchAndFetchById(id, {
@@ -199,19 +233,21 @@ export class ReportSchedulesService {
     return this.present(updated);
   }
 
-  /** Resuming skips the dates missed while paused: the next date is on or after today. */
+  /**
+   * Resuming skips the dates missed while paused: the next date is on or after today, and never a date that
+   * was already sent. The owner does not change (only an edit transfers ownership).
+   */
   public async resume(id: number, ability?: AbilityLike) {
     const row = await this.assertCanModify(id, ability);
     if (row.status === 'ended') throw scheduleError('SCHEDULE_ENDED');
     const today = await this.clock.today();
     const rec = recurrenceOf(row);
-    const next = this.nextFrom(rec, today);
+    const next = await firstUnclaimedRunDate(this.runModel, id, rec, today);
     const updated = await this.model()
       .query()
       .patchAndFetchById(id, {
-        status: 'active',
+        status: next === null ? 'ended' : 'active',
         nextRunDate: next,
-        runAsUserId: this.userId(),
         lastError: null,
       } as any);
     await this.auditLog.record({

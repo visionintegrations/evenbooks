@@ -13,15 +13,16 @@ import type { SavedReport } from '@/data/types';
 import { reportDef } from '@/features/reports/catalog';
 import { parseReportSearch } from '@/features/reports/viewer-search';
 import { formatDate, todayIso } from '@/lib/dates';
+import { useSession } from '@/lib/auth/session';
 import { useCan } from '@/lib/permissions';
 import {
+  addRecipients,
   DAY_OPTIONS,
   LIMITS,
   PERIOD_OPTIONS,
   REPEAT_OPTIONS,
   WEEKDAYS,
   cadenceText,
-  checkRecipient,
   defaultSubject,
   draftFromSchedule,
   draftRecurrence,
@@ -33,7 +34,6 @@ import {
   presetOf,
   scheduleAbilities,
   saveErrorOf,
-  splitAddresses,
   upcomingDates,
   type DraftErrors,
   type ScheduleDraft,
@@ -56,7 +56,7 @@ export function EditSchedulePage() {
   return <ScheduleFormLoader id={Number(id)} search={{}} />;
 }
 
-function ScheduleFormLoader({
+export function ScheduleFormLoader({
   id,
   search,
 }: {
@@ -125,6 +125,9 @@ function ScheduleForm({
   const navigate = useNavigate();
   const qc = useQueryClient();
   const toast = useToast();
+  const session = useSession();
+  const userId = session?.mode === 'demo' ? 1 : session?.userId;
+  const takesOwnership = !!schedule && userId !== undefined && schedule.runAsUserId !== userId;
   const schedulable = settings.schedulableReportTypes;
   const choices = savedReports.filter((r) => schedulable.includes(r.reportType));
 
@@ -145,6 +148,9 @@ function ScheduleForm({
     return emptyDraft(today, initial?.id ?? '', initial?.name ?? viewerDef?.name ?? '');
   });
   const [errors, setErrors] = useState<DraftErrors>({});
+  // Address text typed in To / Cc but not added yet: it is added (or refused) when the form is saved.
+  const [pendingTo, setPendingTo] = useState('');
+  const [pendingCc, setPendingCc] = useState('');
   const [serverError, setServerError] = useState<string | null>(null);
   const set = (patch: Partial<ScheduleDraft>) => setDraft((d) => ({ ...d, ...patch }));
 
@@ -159,7 +165,7 @@ function ScheduleForm({
   }, [draft, today]);
 
   const save = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (draft: ScheduleDraft) => {
       const ctx = { today, users, allowedDomains: settings.allowedDomains, isNew };
       // Check the form first with a placeholder report id when the report is saved on the way.
       const probe = draftToInput(
@@ -220,10 +226,35 @@ function ScheduleForm({
       onSubmit={(e) => {
         e.preventDefault();
         setServerError(null);
-        save.mutate();
+        // Flush addresses typed but not added; a refused one blocks the save with its inline error.
+        let next = draft;
+        let blocked = false;
+        for (const [field, text, clear] of [
+          ['to', pendingTo, setPendingTo],
+          ['cc', pendingCc, setPendingCc],
+        ] as const) {
+          if (!text.trim()) continue;
+          const res = addRecipients(text, next[field], users, settings.allowedDomains);
+          if (!res.ok) {
+            setErrors((er) => ({ ...er, [field]: res.error }));
+            blocked = true;
+            continue;
+          }
+          next = { ...next, [field]: res.values };
+          clear('');
+        }
+        if (next !== draft) setDraft(next);
+        if (blocked) return;
+        save.mutate(next);
       }}
     >
       {serverError ? <FormAlert>{serverError}</FormAlert> : null}
+      {takesOwnership ? (
+        <p role="note" className="rounded-lg border border-border bg-surface p-3 text-sm">
+          You’re not the owner of this schedule. When you save it, you become its owner and the report runs
+          with your permissions.
+        </p>
+      ) : null}
 
       <section aria-labelledby="rs-report" className="rounded-lg border border-border bg-surface p-4">
         <h2 id="rs-report" className="font-semibold">
@@ -462,7 +493,8 @@ function ScheduleForm({
         </p>
         <p className="mt-1 text-xs text-muted">
           Emails go out once on each send date, early in the day in the company’s time zone (Settings →
-          Company). A date that was missed while the schedule was paused is not sent later.
+          Company). A date that was missed while the schedule was paused is not sent later. If a send fails,
+          it isn’t tried again: the next email goes out on the next send date.
         </p>
       </section>
 
@@ -482,6 +514,8 @@ function ScheduleForm({
             id="rs-to"
             label="To"
             values={draft.to}
+            text={pendingTo}
+            onTextChange={setPendingTo}
             error={errors.to}
             users={users}
             allowedDomains={settings.allowedDomains}
@@ -495,6 +529,8 @@ function ScheduleForm({
             id="rs-cc"
             label="Cc"
             values={draft.cc}
+            text={pendingCc}
+            onTextChange={setPendingCc}
             error={errors.cc}
             users={users}
             allowedDomains={settings.allowedDomains}
@@ -580,6 +616,8 @@ function RecipientList({
   id,
   label,
   values,
+  text,
+  onTextChange: setText,
   error,
   users,
   allowedDomains,
@@ -589,31 +627,23 @@ function RecipientList({
   id: string;
   label: string;
   values: string[];
+  text: string;
+  onTextChange: (text: string) => void;
   error?: string;
   users: OrgUser[];
   allowedDomains: string[];
   onChange: (v: string[]) => void;
   onError: (msg: string) => void;
 }) {
-  const [text, setText] = useState('');
   const add = () => {
-    const parts = splitAddresses(text);
-    if (!parts.length) return;
-    const next = [...values];
-    for (const raw of parts) {
-      const res = checkRecipient(raw, users, allowedDomains);
-      if (!res.ok) {
-        onError(res.error);
-        return;
-      }
-      if (!next.includes(res.email)) next.push(res.email);
-    }
-    if (next.length > LIMITS.RECIPIENTS_PER_LIST) {
-      onError(`Add at most ${LIMITS.RECIPIENTS_PER_LIST} addresses.`);
+    if (!text.trim()) return;
+    const res = addRecipients(text, values, users, allowedDomains);
+    if (!res.ok) {
+      onError(res.error);
       return;
     }
     setText('');
-    onChange(next);
+    onChange(res.values);
   };
   const nameOf = (email: string) => users.find((u) => u.email === email)?.name;
   return (

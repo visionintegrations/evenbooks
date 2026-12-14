@@ -20,6 +20,7 @@ import {
   RunStatus,
   SCHEDULE_REPORTS,
   scheduleError,
+  STALE_SENDING_MS,
 } from './ReportSchedules.types';
 import { ReportScheduleSettingsService } from './ReportScheduleSettings.service';
 import { ReportScheduleClock } from './ReportScheduleClock.service';
@@ -28,9 +29,19 @@ import { fileStem, ReportRenderer } from './ReportRenderer.service';
 import { reportKind, ReportKind } from './reportKinds';
 import { resolvePeriod, ResolvedPeriod } from './period';
 import { checkRecipients } from './recipients';
-import { isIsoDate, nextRunAfter, pastEndDate, toIso } from './schedule';
+import {
+  addDays,
+  isIsoDate,
+  nextRunAfter,
+  pastEndDate,
+  toIso,
+} from './schedule';
 import { emailHtml } from './emailBody';
-import { AbilityLike, recurrenceOf } from './ReportSchedules.service';
+import {
+  AbilityLike,
+  firstUnclaimedRunDate,
+  recurrenceOf,
+} from './ReportSchedules.service';
 
 const mysqlNow = () => moment().format('YYYY-MM-DD HH:mm:ss');
 
@@ -55,7 +66,12 @@ export interface RunOutcome {
 interface DeliverOptions {
   schedule: ObReportSchedule;
   runDate: string;
+  /** The actual send date (org timezone): relative periods ("Last month") and the file name resolve on it. */
+  sendDate: string;
   runAsUserId: number;
+  kind: RunKind;
+  /** Who started the send: the signed-in caller for send now, or the scheduler. */
+  triggeredBy: number | 'scheduler';
   /** Send now to the caller only: these addresses replace the schedule's To and Cc. */
   overrideTo?: string[];
 }
@@ -119,6 +135,7 @@ export class ReportScheduleRunner {
     today: string,
   ): Promise<RunOutcome> {
     const runDate = toIso(schedule.nextRunDate)!;
+    const sendDate = runDate > today ? runDate : today;
     const run = await this.claim(
       schedule.id,
       runDate,
@@ -127,6 +144,10 @@ export class ReportScheduleRunner {
       null,
     );
     if (!run) {
+      // The date was already claimed (another worker, or an earlier interrupted send): never send it again,
+      // but move the schedule on so it does not stop on this date.
+      await this.releaseStale(schedule.id, runDate);
+      await this.skipPast(schedule, runDate, today);
       return {
         scheduleId: schedule.id,
         runDate,
@@ -135,11 +156,31 @@ export class ReportScheduleRunner {
         error: null,
       };
     }
-    const result = await this.deliver({
-      schedule,
-      runDate,
-      runAsUserId: schedule.runAsUserId,
-    });
+    let result: DeliveryResult;
+    try {
+      result = await this.deliver({
+        schedule,
+        runDate,
+        sendDate,
+        runAsUserId: schedule.runAsUserId,
+        kind: 'scheduled',
+        triggeredBy: 'scheduler',
+      });
+    } catch (error) {
+      this.logger.error(
+        `Report schedule ${schedule.id}: run for ${runDate} was interrupted`,
+        error instanceof Error ? error.stack : String(error),
+      );
+      result = {
+        status: 'failed',
+        error: RUN_ERRORS.RUN_INTERRUPTED,
+        recipients: [],
+        rejected: [],
+        period: null,
+        bytes: null,
+        attachmentNames: [],
+      };
+    }
     await this.finish(run, result);
     await this.advance(schedule, runDate, today, result);
     return {
@@ -189,7 +230,10 @@ export class ReportScheduleRunner {
     const result = await this.deliver({
       schedule,
       runDate: today,
+      sendDate: today,
       runAsUserId: toRecipients ? schedule.runAsUserId : callerId,
+      kind: 'manual',
+      triggeredBy: callerId,
       overrideTo,
     });
     const saved = await this.finish(run!, result);
@@ -264,6 +308,43 @@ export class ReportScheduleRunner {
     }
   }
 
+  /** A claim row left `sending` by a worker that stopped is marked failed; its date stays claimed. */
+  private async releaseStale(scheduleId: number, runKey: string) {
+    const existing = await this.runModel()
+      .query()
+      .findOne({ scheduleId, runKey });
+    if (!existing || existing.status !== 'sending') return;
+    const age = Date.now() - moment(existing.createdAt).valueOf();
+    if (!(age > STALE_SENDING_MS)) return;
+    await this.runModel()
+      .query()
+      .patchAndFetchById(existing.id, {
+        status: 'failed',
+        error: RUN_ERRORS.RUN_INTERRUPTED,
+      } as any);
+  }
+
+  /** Moves the schedule to its first unclaimed date after `runDate` (and not before today). */
+  private async skipPast(
+    schedule: ObReportSchedule,
+    runDate: string,
+    today: string,
+  ) {
+    const after = addDays(runDate, 1);
+    const next = await firstUnclaimedRunDate(
+      this.runModel,
+      schedule.id,
+      recurrenceOf(schedule),
+      after > today ? after : today,
+    );
+    await this.model()
+      .query()
+      .patchAndFetchById(schedule.id, {
+        nextRunDate: next,
+        ...(next === null ? { status: 'ended' } : {}),
+      } as any);
+  }
+
   private finish(run: ObReportScheduleRun, r: DeliveryResult) {
     return this.runModel()
       .query()
@@ -282,7 +363,7 @@ export class ReportScheduleRunner {
   /**
    * Moves the schedule past the run. Missed dates are not replayed: after downtime one email goes out and
    * the next date is after today. "After n times" counts sent emails only. A schedule whose report is gone
-   * ends; one whose owner can no longer run it pauses until an authorised user resumes it.
+   * ends; one whose owner can no longer run it pauses until an authorised user edits and saves it (taking it over).
    */
   private async advance(
     schedule: ObReportSchedule,
@@ -337,7 +418,10 @@ export class ReportScheduleRunner {
         subjectId: opts.schedule.id,
         metadata: {
           runDate: opts.runDate,
-          manual: !!opts.overrideTo,
+          sendDate: opts.sendDate,
+          kind: opts.kind,
+          triggeredBy: opts.triggeredBy,
+          toCallerOnly: !!opts.overrideTo,
           recipients: result.recipients,
           rejected: result.rejected,
           error: result.error,
@@ -419,7 +503,7 @@ export class ReportScheduleRunner {
 
     const period = resolvePeriod(
       report.options ?? {},
-      runDate,
+      opts.sendDate,
       await this.clock.fiscalStartMonth(),
       kind.asOf,
     );
@@ -435,7 +519,7 @@ export class ReportScheduleRunner {
         pdf: !!schedule.attachPdf,
         xlsx: !!schedule.attachXlsx,
         bodyTable: !!schedule.bodyTable,
-        fileStem: fileStem(report.name, runDate),
+        fileStem: fileStem(report.name, opts.sendDate),
       });
     } catch (error) {
       this.logger.error(
