@@ -8,7 +8,9 @@ import { Input } from '@/components/ui/input';
 import { acceptInvite, checkInvite } from '@/data/engine/onboarding';
 import { useNoIndex } from '@/features/portal/public-layout';
 import { ApiError, errorMessage } from '@/lib/api/errors';
+import { getSession } from '@/lib/auth/session';
 import { signin } from '@/lib/auth/signin';
+import { clearChallenge } from '@/lib/auth/two-step';
 import { continueAfterSignin } from './after-signin';
 import { AuthCard, describedBy, ErrorBanner, FormField, Spinner } from './auth-layout';
 import { acceptInviteSchema, PASSWORD_MIN, type AcceptInviteValues } from './setup-logic';
@@ -49,7 +51,10 @@ export function AcceptInvitePage() {
       } else setServerError(errorMessage(e));
       return;
     }
-    // Joined. Sign in as the new member.
+    // Joined. Someone already signed in may still have an old pending two-step challenge saved in this tab; drop
+    // it so the sign-in below starts clean (a new challenge, if any, is saved again by continueAfterSignin).
+    if (getSession()) clearChallenge();
+    // Sign in as the new member.
     // A two-step challenge goes on to the code (or setup) page, as from the sign-in page; any other sign-in
     // problem continues on the sign-in page.
     try {

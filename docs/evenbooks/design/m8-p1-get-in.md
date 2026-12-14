@@ -1,6 +1,6 @@
 # M8 P1 "Get in": sign-up, password reset, invitations, company setup (G2, G3)
 
-Owner: Core. Parent: [m8-web-parity.md](m8-web-parity.md) (G2, G3, slice P1). Status: built (web app + e2e spec), pending review.
+Owner: Core. Parent: [m8-web-parity.md](m8-web-parity.md) (G2, G3, slice P1). Status: P1 merged; P1b (sign-in page links) built, see [P1b](#p1b-sign-in-page-links).
 
 Today `packages/web` has only `/login`. A new person cannot create an account, a user who forgot a password
 cannot recover it, an invited user cannot join, and a fresh account cannot get past sign-in, because the engine
@@ -10,6 +10,7 @@ client signs out on any 401. P1 adds the pages and a small "account gate" so eve
 **Constraint (M8b).** Team Banking owns the sign-in page and its submit path (`features/auth/LoginPage.tsx`,
 `lib/auth/signin.ts`, branch `ws/m8b-mfa-web`). P1 does not edit either. P1 may **call** `signin()` unchanged
 (after sign-up and invitation accept). Links from the sign-in page ship in follow-up P1b (below), after M8b.
+_Superseded by P1b:_ M8b has merged, and P1b adds the two links to `LoginPage.tsx` (submit path untouched).
 
 ## Screens, routes and field order
 
@@ -135,9 +136,12 @@ confirmation on) covers sign up -> `/verify-email` -> mailed link -> Home.
 5. A signed-in user whose company is not built is never signed out by a 401; any app route redirects to `/setup`,
    and a reload during the build resumes the building state (e2e + unit).
 6. Signup disabled on the server hides the sign-up form; error codes in the table show our wording (unit).
-7. `LoginPage.tsx` and `lib/auth/signin.ts` are unchanged in the P1 diff; demo mode is unaffected.
+7. `LoginPage.tsx` and `lib/auth/signin.ts` are unchanged in the P1 diff; demo mode is unaffected. (P1b later
+   edits `LoginPage.tsx` for the links only.)
 8. `pnpm --filter @evenbooks/web test`, `typecheck`, `lint`, the new e2e spec and the full web e2e suite pass
    against a live stack; the invariant script passes (no engine change expected). No QuickBooks text or branding.
+   The e2e criterion covers the P1 flows (sign-up, reset, invite, gate) through their pages; the P1b sign-in
+   links are covered by unit tests only (see P1b).
 
 ## Follow-up P1b (after M8b merges, coordinated with Banking)
 
@@ -147,7 +151,8 @@ accept, routing a two-step challenge from `signin()` into M8b's code step instea
 
 ## Out of scope
 
-- Any change to the sign-in page, its submit path or two-step sign-in (M8b, G6). Links: P1b above.
+- Any change to the sign-in page, its submit path or two-step sign-in (M8b, G6). Links: P1b above (since added;
+  the submit path and two-step sign-in stay out of scope).
 - Sign in with Google on the new pages (engine supports it; later, with P1b).
 - Engine changes (none needed: the 401-before-setup and the unencoded confirmation link are handled in the web app).
 - Multi-company switching, creating a second company (EE Workspaces), subscriptions/billing.
@@ -167,8 +172,8 @@ accept, routing a two-step challenge from `signin()` into M8b's code step instea
    or invitation accept (including a two-step challenge) sends the user to `/login` (without the email: the
    sign-in page takes no email parameter, and P1 does not touch it). Follow-up: P1b routes the challenge into
    M8b's code step.
-4. **Hard constraint:** `features/auth/LoginPage.tsx` and `lib/auth/signin.ts` are not changed. The sign-in page
-   links ship in P1b.
+4. **Hard constraint (P1 only):** `features/auth/LoginPage.tsx` and `lib/auth/signin.ts` are not changed in P1.
+   _Superseded by P1b:_ the sign-in page links are now in `LoginPage.tsx`; `signin.ts` is still unchanged.
 
 ## Build notes
 
@@ -180,3 +185,20 @@ accept, routing a two-step challenge from `signin()` into M8b's code step instea
   come from the browser (`Intl.supportedValuesOf`), falling back to the Settings list.
 - The CI web e2e job runs Mailpit (`axllent/mailpit`, SMTP 1025, API 8025) and sets `MAILPIT_URL`. Locally the
   mail specs skip when `MAILPIT_URL` is unset.
+
+## P1b: sign-in page links
+
+- **Sign-in page links.** `LoginPage` now has a "Forgot password?" link beside the Password label (to
+  `/forgot-password`) and a "New here? Create an account" line under the form (to `/signup`). The sign-up line uses
+  the same `auth/meta` query and cache key as `/signup` (`['auth-meta']`), so it shows only when the engine has
+  sign-up on. While loading or if `auth/meta` fails it stays hidden. P1 deferred these links to keep `LoginPage`
+  untouched.
+- **Stale challenge on invite accept.** If someone who is already signed in accepts an invitation, the page clears
+  any pending two-step challenge saved in this tab (`clearChallenge()` from `lib/auth/two-step.ts`, the same
+  helper and storage key the sign-in flow uses) before it signs in as the new member. Otherwise an old challenge
+  could linger and later send the code page the wrong token. The challenge format and the `/login/verify` and
+  `/login/setup` routing are unchanged.
+- Tests: `LoginPage.links.test.tsx` (links render; sign-up link hidden when sign-up is off or meta fails) and new cases
+  in `AcceptInvitePage.test.tsx` (old challenge cleared when signed in, left alone when signed out). No new
+  Playwright spec: the P1 e2e specs need a live engine and Mailpit, and the unit tests cover these links. The P1
+  e2e criterion (acceptance item 8) still covers the P1 flows themselves.

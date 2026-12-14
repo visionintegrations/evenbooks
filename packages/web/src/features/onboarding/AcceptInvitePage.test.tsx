@@ -2,8 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { configure, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { mockOnboarding as M } from '@/mocks/api';
-import { getSession, setSession } from '@/lib/auth/session';
-import { clearChallenge, loadChallenge } from '@/lib/auth/two-step';
+import { DEMO_SESSION, getSession, setSession } from '@/lib/auth/session';
+import { clearChallenge, loadChallenge, saveChallenge } from '@/lib/auth/two-step';
 import { renderRoute } from '@/test/render-route';
 import { stubEngine } from '@/test/stub-engine';
 import { AcceptInvitePage } from './AcceptInvitePage';
@@ -113,5 +113,56 @@ describe('<AcceptInvitePage />', () => {
     await user.type(screen.getByLabelText('Password'), 'join-password-1');
     await user.click(screen.getByRole('button', { name: 'Join company' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/login'));
+  });
+
+  it('clears an old saved two-step challenge when someone already signed in accepts (M8 P1b)', async () => {
+    const user = userEvent.setup();
+    setSession(DEMO_SESSION);
+    saveChallenge({
+      purpose: 'verify',
+      token: 'stale-ch',
+      expiresAt: Date.now() + 60_000,
+      methods: ['totp'],
+      email: 'someone.else@example.test',
+    });
+    stubEngine((req) => {
+      if (path(req) === '/api/invite/check/inv-1') return { body: M.inviteCheck };
+      if (path(req) === '/api/invite/accept/inv-1') return { body: { message: 'ok' } };
+      // An unusable sign-in answer: nothing new is saved, so only the clear on accept can remove the old one.
+      return { body: { two_factor_required: true } };
+    });
+    const { router } = renderPage();
+    await user.type(await screen.findByLabelText('First name'), 'Sam');
+    await user.type(screen.getByLabelText('Last name'), 'Reed');
+    await user.type(screen.getByLabelText('Password'), 'join-password-1');
+    expect(loadChallenge()).toMatchObject({ token: 'stale-ch' });
+    await user.click(screen.getByRole('button', { name: 'Join company' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/login'));
+    expect(loadChallenge()).toBeNull();
+  });
+
+  it('leaves a saved two-step challenge alone when a signed-out user accepts', async () => {
+    const user = userEvent.setup();
+    saveChallenge({
+      purpose: 'verify',
+      token: 'kept-ch',
+      expiresAt: Date.now() + 60_000,
+      methods: ['totp'],
+      email: 'someone.else@example.test',
+    });
+    stubEngine((req) => {
+      if (path(req) === '/api/invite/check/inv-1') return { body: M.inviteCheck };
+      if (path(req) === '/api/invite/accept/inv-1') return { body: { message: 'ok' } };
+      // Unusable sign-in answer: nothing new is saved, so the old challenge shows whether the page cleared it.
+      return { body: { two_factor_required: true } };
+    });
+    const { router } = renderPage();
+    expect(getSession()).toBeNull();
+    await user.type(await screen.findByLabelText('First name'), 'Sam');
+    await user.type(screen.getByLabelText('Last name'), 'Reed');
+    await user.type(screen.getByLabelText('Password'), 'join-password-1');
+    await user.click(screen.getByRole('button', { name: 'Join company' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/login'));
+    expect(loadChallenge()).toMatchObject({ token: 'kept-ch' });
   });
 });
