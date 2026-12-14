@@ -127,8 +127,9 @@ export class Vendor1099Service {
         );
       }
       // Throws TAX_ID_ENCRYPTION_UNAVAILABLE before anything is written, so a
-      // plain-text ID is never stored.
-      patch.taxIdEncrypted = this.crypto.encrypt(digits);
+      // plain-text ID is never stored. The vendor id is bound into the
+      // ciphertext, so a value copied to another vendor does not decrypt.
+      patch.taxIdEncrypted = this.crypto.encrypt(digits, vendorId);
       patch.taxIdLast4 = digits.slice(-4);
       taxIdChange = 'set';
     }
@@ -138,7 +139,20 @@ export class Vendor1099Service {
       const existing = await trx('obVendorTaxProfiles')
         .where({ vendorId })
         .forUpdate()
-        .first('id');
+        .first('id', 'taxIdType', 'taxIdLast4');
+      // A stored tax ID always has a type (EIN or SSN): the mask and the
+      // filing export depend on it.
+      const hasTaxId =
+        taxIdChange === 'set' ||
+        (taxIdChange === null && !!existing?.taxIdLast4);
+      const taxIdType =
+        dto.tax_id_type !== undefined ? dto.tax_id_type : existing?.taxIdType;
+      if (hasTaxId && !taxIdType) {
+        throw new ServiceError(
+          ERRORS.TAX_ID_TYPE_REQUIRED,
+          'Choose the tax ID type (EIN or SSN) for this tax ID.',
+        );
+      }
       if (existing) {
         await trx('obVendorTaxProfiles')
           .where({ id: existing.id })
@@ -256,14 +270,18 @@ export class Vendor1099Service {
 
   public async detail(yearValue: unknown, vendorIdValue: unknown) {
     const year = parseYear(yearValue);
-    const vendorId =
-      vendorIdValue === undefined || vendorIdValue === ''
-        ? undefined
-        : Number(vendorIdValue);
-    return build1099Detail(
-      await this.reader.load(year),
-      Number.isInteger(vendorId) ? vendorId : undefined,
-    );
+    let vendorId: number | undefined;
+    if (vendorIdValue !== undefined && vendorIdValue !== '') {
+      vendorId = Number(vendorIdValue);
+      // A bad id must not silently widen the report to every vendor.
+      if (!Number.isInteger(vendorId) || vendorId <= 0) {
+        throw new ServiceError(
+          ERRORS.VENDOR_ID_INVALID,
+          'vendor_id must be a positive whole number.',
+        );
+      }
+    }
+    return build1099Detail(await this.reader.load(year), vendorId);
   }
 
   /**
@@ -280,6 +298,7 @@ export class Vendor1099Service {
     const summary = build1099Summary(await this.reader.load(year), include);
 
     const full = new Map<number, string>();
+    let maskedFallbacks = 0;
     if (fullTaxIds) {
       const ids = summary.vendors.map((v) => v.vendor_id);
       const rows = ids.length
@@ -290,10 +309,14 @@ export class Vendor1099Service {
         : [];
       for (const r of rows as any[]) {
         try {
-          full.set(Number(r.vendorId), this.crypto.decrypt(r.taxIdEncrypted));
+          full.set(
+            Number(r.vendorId),
+            this.crypto.decrypt(r.taxIdEncrypted, Number(r.vendorId)),
+          );
         } catch (e) {
           if (e instanceof ServiceError) throw e;
           // Unreadable (key changed): the row falls back to the masked ID.
+          maskedFallbacks += 1;
           this.logger.warn(
             `Tax ID for vendor ${r.vendorId} could not be decrypted; exported masked.`,
           );
@@ -310,6 +333,7 @@ export class Vendor1099Service {
         include,
         fullTaxIds,
         vendors: summary.vendors.length,
+        ...(fullTaxIds ? { maskedFallbacks } : {}),
       },
     });
     return {

@@ -63,6 +63,18 @@ describe('vendor form 1099 fields', () => {
     expect(saveVendor).not.toHaveBeenCalled();
   });
 
+  it('asks for the tax ID type before saving a new ID', async () => {
+    const user = userEvent.setup();
+    const saveVendor = vi.spyOn(mockSource, 'saveVendor');
+    const vendor = await mockSource.vendor('v01');
+    wrap(<VendorFormSheet open onOpenChange={() => {}} vendor={vendor} />);
+    await waitFor(() => expect(screen.getByLabelText('Business ID no.')).toBeEnabled());
+    await user.type(screen.getByLabelText('Business ID no.'), '12-3456789');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Choose the tax ID type (EIN or SSN).')).toBeInTheDocument();
+    expect(saveVendor).not.toHaveBeenCalled();
+  });
+
   it('turns tracking on for a vendor without sending a tax ID', async () => {
     const user = userEvent.setup();
     const save = vi.spyOn(mockSource, 'saveVendorTaxProfile');

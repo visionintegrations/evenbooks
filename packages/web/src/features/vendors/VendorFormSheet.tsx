@@ -144,6 +144,10 @@ function VendorForm({ vendor, onDone }: { vendor: VendorDetail | null; onDone: (
       setTaxError('Enter 9 digits (dashes are fine).');
       return;
     }
+    if (draft.taxId && !draft.taxIdType) {
+      setTaxError('Choose the tax ID type (EIN or SSN).');
+      return;
+    }
     try {
       const { id } = await ds().saveVendor(vendor?.id ?? null, formToVendorInput(values));
       const taxInput = taxAvailable ? draftToInput(draft, taxProfile) : null;

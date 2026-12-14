@@ -7,6 +7,11 @@ import {
 } from './Vendor1099.constants';
 
 describe('M7-3a 1099 thresholds (data by tax year)', () => {
+  it('uses 600 for NEC in 2024', () => {
+    expect(thresholdMilli(2024, 'NEC-1')).toBe(600000n);
+    expect(thresholdsForYear(2024).thresholds['NEC-1']).toBe(600);
+  });
+
   it('uses 600 for NEC and general MISC boxes in 2025', () => {
     expect(thresholdMilli(2025, 'NEC-1')).toBe(600000n);
     expect(thresholdMilli(2025, 'MISC-1')).toBe(600000n);

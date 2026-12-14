@@ -182,6 +182,7 @@ export const vendor1099Mock: Pick<
       throw new Error('A tax ID has 9 digits (dashes are allowed).');
     }
     const type = input.taxIdType !== undefined ? input.taxIdType : (current?.taxIdType ?? null);
+    if (input.taxId && !type) throw new Error('Choose the tax ID type (EIN or SSN) for this tax ID.');
     const last4 =
       input.taxId === null
         ? null
