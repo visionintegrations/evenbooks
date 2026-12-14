@@ -144,7 +144,12 @@ const contactPrefilter = (qb: QB, filter: SpecFilter) => {
     w.whereIn(`${LEDGER_TABLE}.contact_id`, ids).orWhere((none) =>
       none
         .whereNull(`${LEDGER_TABLE}.contact_id`)
-        .whereNot(`${LEDGER_TABLE}.reference_type`, 'BankDeposit')
+        // NULL reference_type must survive: `<>` alone would drop it.
+        .where((rt) =>
+          rt
+            .whereNull(`${LEDGER_TABLE}.reference_type`)
+            .orWhereNot(`${LEDGER_TABLE}.reference_type`, 'BankDeposit'),
+        )
         .where((fb) =>
           fb
             .whereExists((s) =>
@@ -182,7 +187,10 @@ const contactPrefilter = (qb: QB, filter: SpecFilter) => {
 
 const AMOUNT_OPS: Record<string, string> = { eq: '=', gte: '>=', lte: '<=' };
 
-/** `(a - b) op value` on the ledger's decimal columns (value bound as a decimal). */
+/**
+ * `(a - b) op value` on the ledger's decimal columns (value bound as a decimal).
+ * Both columns are nullable; NULL counts as 0, as in the per-row code filter.
+ */
 const signedCompare = (
   qb: QB,
   plus: 'debit' | 'credit',
@@ -191,10 +199,10 @@ const signedCompare = (
   const minus = plus === 'debit' ? 'credit' : 'debit';
   const cols = [`${LEDGER_TABLE}.${plus}`, `${LEDGER_TABLE}.${minus}`];
   const cmp = (op: string, v: unknown) =>
-    qb.whereRaw(`(?? - ??) ${op} CAST(? AS DECIMAL(20,3))`, [
-      ...cols,
-      String(v),
-    ]);
+    qb.whereRaw(
+      `(COALESCE(??, 0) - COALESCE(??, 0)) ${op} CAST(? AS DECIMAL(20,3))`,
+      [...cols, String(v)],
+    );
   if (filter.op === 'between') {
     const [a, b] = filter.value as string[];
     cmp('>=', a);

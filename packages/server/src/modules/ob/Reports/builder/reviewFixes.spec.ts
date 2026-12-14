@@ -141,10 +141,10 @@ describe('M7.4d review fixes: SQL pre-filters for computed fields', () => {
   it('narrows amount by account normal side and net by debit - credit, values bound as decimals', () => {
     const amount = sqlOf([{ field: 'amount', op: 'gte', value: '5' }]);
     expect(amount.sql).toContain(
-      '(`accounts_transactions`.`credit` - `accounts_transactions`.`debit`) >= cast(? as decimal(20,3))',
+      '(coalesce(`accounts_transactions`.`credit`, 0) - coalesce(`accounts_transactions`.`debit`, 0)) >= cast(? as decimal(20,3))',
     );
     expect(amount.sql).toContain(
-      '(`accounts_transactions`.`debit` - `accounts_transactions`.`credit`) >= cast(? as decimal(20,3))',
+      '(coalesce(`accounts_transactions`.`debit`, 0) - coalesce(`accounts_transactions`.`credit`, 0)) >= cast(? as decimal(20,3))',
     );
     expect(amount.bindings).toEqual([1, '5', 1, '5']);
     const net = sqlOf([{ field: 'net', op: 'between', value: ['-10', '10'] }]);
@@ -152,6 +152,28 @@ describe('M7.4d review fixes: SQL pre-filters for computed fields', () => {
     expect(
       sqlOf([{ field: 'amount', op: 'neq', value: '5' }]).sql,
     ).not.toContain('decimal');
+  });
+
+  it('treats a NULL debit or credit as 0 in the amount and net pre-filters', () => {
+    const lines = [
+      'coalesce(`accounts_transactions`.`debit`, 0) - coalesce(`accounts_transactions`.`credit`, 0)',
+      'coalesce(`accounts_transactions`.`credit`, 0) - coalesce(`accounts_transactions`.`debit`, 0)',
+    ];
+    const amount = sqlOf([{ field: 'amount', op: 'gte', value: '5' }]).sql;
+    lines.forEach((l) => expect(amount).toContain(l));
+    const net = sqlOf([{ field: 'net', op: 'lte', value: '0' }]).sql;
+    expect(net).toContain(lines[0]);
+    // No bare (nullable) subtraction is left anywhere.
+    for (const sql of [amount, net]) {
+      expect(sql).not.toMatch(/\(`accounts_transactions`\.`(debit|credit)` -/);
+    }
+  });
+
+  it('keeps contact-less lines with a NULL reference_type in the contact pre-filter', () => {
+    const { sql } = sqlOf([{ field: 'contact', op: 'in', value: [12] }]);
+    expect(sql).toContain(
+      '(`accounts_transactions`.`reference_type` is null or not `accounts_transactions`.`reference_type` = ?)',
+    );
   });
 });
 
