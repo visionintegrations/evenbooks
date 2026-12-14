@@ -35452,6 +35452,867 @@
           "Evenbooks - Statements"
         ]
       }
+    },
+    "/api/ob/bank-feed/providers": {
+      "get": {
+        "operationId": "obBankFeedProviders",
+        "summary": "Bank feed providers (file, aggregators).",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Bank feed"
+        ]
+      }
+    },
+    "/api/ob/bank-feed/accounts": {
+      "get": {
+        "operationId": "obBankFeedAccounts",
+        "summary": "Bank account cards with the For review count.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Bank feed"
+        ]
+      }
+    },
+    "/api/ob/bank-feed/imports/preview": {
+      "post": {
+        "operationId": "obBankFeedImportPreview",
+        "summary": "Parse a statement file without saving.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportStatementDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Bank feed"
+        ]
+      }
+    },
+    "/api/ob/bank-feed/imports": {
+      "post": {
+        "operationId": "obBankFeedImport",
+        "summary": "Import a statement file (CSV, OFX, QFX, QBO).",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportStatementDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Bank feed"
+        ]
+      },
+      "get": {
+        "operationId": "obBankFeedImports",
+        "summary": "Import history.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "accountId",
+            "required": false,
+            "in": "query",
+            "description": "Only imports of this bank account",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Bank feed"
+        ]
+      }
+    },
+    "/api/ob/bank-feed/transactions": {
+      "get": {
+        "operationId": "obBankFeedTransactions",
+        "summary": "Bank lines of one account in a tab.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "accountId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "review",
+                "categorized",
+                "excluded"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Bank feed"
+        ]
+      }
+    },
+    "/api/ob/bank-feed/transactions/accept": {
+      "post": {
+        "operationId": "obBankFeedAccept",
+        "summary": "Accept the rule suggestions of the given lines.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BankLineIdsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Bank feed"
+        ]
+      }
+    },
+    "/api/ob/bank-feed/transactions/{id}/matches": {
+      "get": {
+        "operationId": "obBankFeedMatches",
+        "summary": "Records that can match the line.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Bank feed"
+        ]
+      }
+    },
+    "/api/ob/bank-feed/transactions/{id}/add": {
+      "post": {
+        "operationId": "obBankFeedAdd",
+        "summary": "Add as expense / deposit (one category or split).",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddBankLineDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Bank feed"
+        ]
+      }
+    },
+    "/api/ob/bank-feed/transactions/{id}/transfer": {
+      "post": {
+        "operationId": "obBankFeedTransfer",
+        "summary": "Record as transfer.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransferBankLineDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Bank feed"
+        ]
+      }
+    },
+    "/api/ob/bank-feed/transactions/{id}/match": {
+      "post": {
+        "operationId": "obBankFeedMatch",
+        "summary": "Match the line to existing records.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MatchBankLineDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Bank feed"
+        ]
+      }
+    },
+    "/api/ob/bank-feed/transactions/{id}/undo": {
+      "post": {
+        "operationId": "obBankFeedUndo",
+        "summary": "Undo (back to For review). Voids, never deletes.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Bank feed"
+        ]
+      }
+    },
+    "/api/ob/bank-feed/postings/{id}": {
+      "get": {
+        "operationId": "obBankFeedPosting",
+        "summary": "A bank feed posting with its lines.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Bank feed"
+        ]
+      }
+    },
+    "/api/ob/bank-rules": {
+      "get": {
+        "operationId": "obBankRules",
+        "summary": "Rules in priority order with their settings.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Bank feed"
+        ]
+      }
+    },
+    "/api/ob/bank-rules/test": {
+      "post": {
+        "operationId": "obBankRuleTest",
+        "summary": "Count the For review lines the conditions match.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TestBankRuleDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Bank feed"
+        ]
+      }
+    },
+    "/api/ob/bank-rules/{id}/settings": {
+      "get": {
+        "operationId": "obBankRuleSettings",
+        "summary": "Settings of one rule.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Bank feed"
+        ]
+      },
+      "put": {
+        "operationId": "obBankRuleSettingsSave",
+        "summary": "Save the settings of one rule.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BankRuleSettingsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Bank feed"
+        ]
+      }
+    },
+    "/api/ob/reconciliations/{id}/adjustments": {
+      "post": {
+        "operationId": "obReconcileAdjustments",
+        "summary": "Post service charge / interest earned.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReconcileAdjustmentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Bank feed"
+        ]
+      }
+    },
+    "/api/ob/reconciliations/{id}/report": {
+      "get": {
+        "operationId": "obReconcileReport",
+        "summary": "Reconciliation report.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Bank feed"
+        ]
+      }
     }
   },
   "info": {
@@ -63760,6 +64621,363 @@
             }
           }
         }
+      },
+      "CsvMappingDto": {
+        "type": "object",
+        "properties": {
+          "dateColumn": {
+            "type": "string"
+          },
+          "descriptionColumn": {
+            "type": "string"
+          },
+          "amountMode": {
+            "type": "string",
+            "enum": [
+              "single",
+              "debit_credit"
+            ]
+          },
+          "amountColumn": {
+            "type": "string"
+          },
+          "debitColumn": {
+            "type": "string"
+          },
+          "creditColumn": {
+            "type": "string"
+          },
+          "negate": {
+            "type": "boolean",
+            "description": "Money out is shown as positive"
+          },
+          "dateFormat": {
+            "type": "string",
+            "enum": [
+              "MM/DD/YYYY",
+              "DD/MM/YYYY",
+              "YYYY-MM-DD",
+              "MM/DD/YY",
+              "DD/MM/YY"
+            ]
+          },
+          "payeeColumn": {
+            "type": "string"
+          },
+          "referenceColumn": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "dateColumn",
+          "descriptionColumn",
+          "amountMode",
+          "dateFormat"
+        ]
+      },
+      "ImportStatementDto": {
+        "type": "object",
+        "properties": {
+          "accountId": {
+            "type": "number",
+            "description": "Bank, cash or credit card account"
+          },
+          "content": {
+            "type": "string",
+            "description": "File content as text (max 5 MB)"
+          },
+          "fileName": {
+            "type": "string"
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "ofx",
+              "csv"
+            ]
+          },
+          "csv": {
+            "$ref": "#/components/schemas/CsvMappingDto"
+          }
+        },
+        "required": [
+          "accountId",
+          "content"
+        ]
+      },
+      "BankLineIdsDto": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          }
+        },
+        "required": [
+          "ids"
+        ]
+      },
+      "PostingLineDto": {
+        "type": "object",
+        "properties": {
+          "accountId": {
+            "type": "number",
+            "description": "Category account"
+          },
+          "amount": {
+            "type": "number",
+            "description": "Amount; the lines must add up to the bank amount"
+          },
+          "description": {
+            "type": "string"
+          },
+          "classId": {
+            "type": "number",
+            "description": "A2 Class option id"
+          },
+          "locationId": {
+            "type": "number",
+            "description": "A2 Location option id"
+          }
+        },
+        "required": [
+          "accountId",
+          "amount"
+        ]
+      },
+      "AddBankLineDto": {
+        "type": "object",
+        "properties": {
+          "payeeId": {
+            "type": "number",
+            "description": "Payee (vendor, customer or other contact)"
+          },
+          "accountId": {
+            "type": "number",
+            "description": "Category (when not split)"
+          },
+          "classId": {
+            "type": "number"
+          },
+          "locationId": {
+            "type": "number"
+          },
+          "memo": {
+            "type": "string"
+          },
+          "lines": {
+            "description": "Split lines",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PostingLineDto"
+            }
+          }
+        }
+      },
+      "TransferBankLineDto": {
+        "type": "object",
+        "properties": {
+          "accountId": {
+            "type": "number",
+            "description": "Transferred to (money out) / from (money in)"
+          },
+          "memo": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "accountId"
+        ]
+      },
+      "MatchEntryDto": {
+        "type": "object",
+        "properties": {
+          "referenceType": {
+            "type": "string",
+            "example": "BankDeposit"
+          },
+          "referenceId": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "referenceType",
+          "referenceId"
+        ]
+      },
+      "MatchBankLineDto": {
+        "type": "object",
+        "properties": {
+          "matches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MatchEntryDto"
+            }
+          }
+        },
+        "required": [
+          "matches"
+        ]
+      },
+      "RuleConditionDto": {
+        "type": "object",
+        "properties": {
+          "field": {
+            "type": "string",
+            "enum": [
+              "description",
+              "payee",
+              "amount"
+            ]
+          },
+          "comparator": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "comparator",
+          "value"
+        ]
+      },
+      "TestBankRuleDto": {
+        "type": "object",
+        "properties": {
+          "conditionsType": {
+            "type": "string",
+            "enum": [
+              "and",
+              "or"
+            ]
+          },
+          "conditions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RuleConditionDto"
+            }
+          },
+          "applyIfTransactionType": {
+            "type": "string",
+            "enum": [
+              "deposit",
+              "withdrawal"
+            ]
+          },
+          "applyIfAccountId": {
+            "type": "number",
+            "description": "Bank account; all accounts when empty"
+          }
+        },
+        "required": [
+          "conditionsType",
+          "conditions",
+          "applyIfTransactionType"
+        ]
+      },
+      "RuleSplitDto": {
+        "type": "object",
+        "properties": {
+          "accountId": {
+            "type": "number"
+          },
+          "percent": {
+            "type": "number"
+          },
+          "amount": {
+            "type": "number",
+            "description": "Fixed amount; leave empty on the one remainder line"
+          },
+          "description": {
+            "type": "string"
+          },
+          "classId": {
+            "type": "number"
+          },
+          "locationId": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "accountId"
+        ]
+      },
+      "BankRuleSettingsDto": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "assign",
+              "exclude"
+            ]
+          },
+          "autoAdd": {
+            "type": "boolean",
+            "description": "Post matching lines on import without review"
+          },
+          "payeeId": {
+            "type": "number"
+          },
+          "classId": {
+            "type": "number"
+          },
+          "locationId": {
+            "type": "number"
+          },
+          "splitMode": {
+            "type": "string",
+            "enum": [
+              "none",
+              "percent",
+              "amount"
+            ]
+          },
+          "splits": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RuleSplitDto"
+            }
+          }
+        },
+        "required": [
+          "action",
+          "autoAdd",
+          "splitMode"
+        ]
+      },
+      "ReconcileAdjustmentDto": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string"
+          },
+          "serviceCharge": {
+            "type": "number"
+          },
+          "serviceChargeAccountId": {
+            "type": "number"
+          },
+          "interestEarned": {
+            "type": "number"
+          },
+          "interestAccountId": {
+            "type": "number"
+          },
+          "classId": {
+            "type": "number"
+          },
+          "locationId": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "date"
+        ]
       }
     }
   }
