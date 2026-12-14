@@ -2479,6 +2479,20 @@ def c2_checks():
                     f"/sale-invoices/{inv_id}", c2_invoice(f"C2-{tag}", reference_no="edited"))
     a4_expect_error("C2 lock: deleting an invoice in a filed period rejected", "SALES_TAX_PERIOD_FILED", "DELETE",
                     f"/sale-invoices/{inv_id}")
+    # tax_code lines (the engine resolves the code to a rate) must not bypass the lock.
+    c2_coded = lambda no, date, **extra: {**c2_invoice(no, **extra), "invoice_date": date, "due_date": date,
+                                          "entries": [{"index": 1, "item_id": item_id, "rate": 1000, "quantity": 1,
+                                                       "tax_code": f"C2-SPR-{tag}"}]}
+    a4_expect_error("C2 lock: new invoice with tax_code lines into a filed period rejected",
+                    "SALES_TAX_PERIOD_FILED", "POST", "/sale-invoices", c2_coded(f"C2-LC-{tag}", d))
+    nq = month + 3 - ((month - 1) % 3)
+    q_next = f"{year + (nq > 12)}-{(nq - 1) % 12 + 1:02d}-01"
+    coded_id = c2_id(call("POST", "/sale-invoices", c2_coded(f"C2-LN-{tag}", q_next), auth))
+    check("C2 lock: tax_code invoice in an open period is allowed", bool(coded_id), str(coded_id))
+    if coded_id:
+        a4_expect_error("C2 lock: editing a tax_code invoice into a filed period rejected", "SALES_TAX_PERIOD_FILED",
+                        "PUT", f"/sale-invoices/{coded_id}", c2_coded(f"C2-LN-{tag}", d))
+        call("DELETE", f"/sale-invoices/{coded_id}", auth=auth)
     draft = call("POST", "/sale-invoices", c2_invoice(f"C2-D-{tag}", delivered=False), auth)
     check("C2 lock: a draft invoice (no tax posted) is still allowed", bool(c2_id(draft)), str(draft)[:160])
     per_l = a5_unwrap(call("GET", f"/ob/sales-tax/agencies/{county_a}/periods", auth=auth))
