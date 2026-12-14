@@ -119,6 +119,10 @@ export class ReportSchedulesService {
     return this.presentFor(row, report, ability);
   }
 
+  private reportOf(row: ObReportSchedule) {
+    return this.savedReportModel().query().findById(row.savedReportId);
+  }
+
   /**
    * M7.4d: a schedule on a report the caller can't see (another user's private report) names nothing of it:
    * no report name or type, and no subject or note (the subject defaults to the report name).
@@ -257,7 +261,7 @@ export class ReportSchedulesService {
       subject: AUDIT_SUBJECT,
       subjectId: id,
     });
-    return this.present(updated);
+    return this.presentFor(updated, await this.reportOf(updated), ability);
   }
 
   /**
@@ -283,7 +287,7 @@ export class ReportSchedulesService {
       subjectId: id,
       metadata: { nextRunDate: next },
     });
-    return this.present(updated);
+    return this.presentFor(updated, await this.reportOf(updated), ability);
   }
 
   /** Delete = end: the schedule stops for good and its run history is kept. */

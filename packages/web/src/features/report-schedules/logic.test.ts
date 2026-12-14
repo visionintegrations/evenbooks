@@ -6,6 +6,7 @@ import {
   canManageSchedule,
   checkRecipient,
   draftToInput,
+  editInput,
   emptyDraft,
   firstRunOnOrAfter,
   normalizeDomain,
@@ -138,6 +139,17 @@ describe('draft to engine body', () => {
       body_table: false,
     });
     expect(toBody(res.input)).not.toHaveProperty('weekday');
+  });
+
+  it('an edit of a schedule on a private report never sends its withheld subject or note', () => {
+    const res = draftToInput(draft({ note: '' }), ctx);
+    if (!('input' in res)) throw new Error('expected input');
+    const hidden = toBody(editInput(res.input, { reportPrivate: true }));
+    expect(hidden).not.toHaveProperty('subject');
+    expect(hidden).not.toHaveProperty('note');
+    expect(hidden).toMatchObject({ saved_report_id: 7 });
+    const shown = toBody(editInput(res.input, { reportPrivate: false }));
+    expect(shown).toMatchObject({ subject: 'Owner P&L (scheduled report)', note: '' });
   });
 
   it('refuses outside recipients, missing formats and bad ends', () => {

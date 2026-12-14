@@ -201,6 +201,31 @@ describe('M7.4e ReportSchedulesService', () => {
       }
     });
 
+    it('pause and resume by an owner who can no longer see the report withhold its subject and note', async () => {
+      const redacted = {
+        reportName: null,
+        reportPrivate: true,
+        subject: null,
+        note: null,
+      };
+      const p = setup({
+        report: privateOf8,
+        schedule: { status: 'active', runAsUserId: 9, note: 'Owner note' },
+      });
+      expect(await p.service.pause(1, member)).toMatchObject({
+        status: 'paused',
+        ...redacted,
+      });
+      const r = setup({
+        report: privateOf8,
+        schedule: { runAsUserId: 9, note: 'Owner note' },
+      });
+      expect(await r.service.resume(1, member)).toMatchObject({
+        status: 'active',
+        ...redacted,
+      });
+    });
+
     it('list and get show the name to the creator and to admins', async () => {
       const mine = setup({
         report: privateOf8,

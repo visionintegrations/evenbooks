@@ -573,3 +573,16 @@ export function optionsFromSearch(opts: string | undefined): Record<string, unkn
     return {};
   }
 }
+
+/**
+ * An edit of a schedule whose saved report is private to someone else: the engine withheld its subject and
+ * note, so the form never had them. Leave them out so the stored values are kept.
+ */
+export function editInput(
+  input: ScheduleInput,
+  schedule: { reportPrivate?: boolean } | null | undefined,
+): ScheduleInput {
+  if (!schedule?.reportPrivate) return input;
+  const { subject: _subject, note: _note, ...rest } = input;
+  return rest;
+}

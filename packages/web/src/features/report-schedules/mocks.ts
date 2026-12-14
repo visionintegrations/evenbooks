@@ -138,6 +138,8 @@ const build = (
   return {
     id: base.id ?? nextId++,
     ...input,
+    subject: input.subject ?? base.subject ?? '',
+    note: input.note ?? base.note ?? null,
     ...report,
     repeatLabel: repeatLabel(input),
     nextRunDate: firstRunOnOrAfter(input, today),

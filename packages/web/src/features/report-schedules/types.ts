@@ -67,8 +67,9 @@ export interface ScheduleInput extends Recurrence {
   savedReportId: string;
   to: string[];
   cc: string[];
-  subject: string;
-  note: string;
+  /** Left out on an edit of a schedule whose report is private to someone else (the stored value stays). */
+  subject?: string;
+  note?: string;
   attachPdf: boolean;
   attachXlsx: boolean;
   bodyTable: boolean;

@@ -27,6 +27,7 @@ import {
   draftFromSchedule,
   draftRecurrence,
   draftToInput,
+  editInput,
   emptyDraft,
   optionsFromSearch,
   periodSupported,
@@ -200,7 +201,7 @@ function ScheduleForm({
         savedReportId = createdReportId.current;
       }
       const input = { ...probe.input, savedReportId };
-      return schedule ? rss().edit(schedule.id, input) : rss().create(input);
+      return schedule ? rss().edit(schedule.id, editInput(input, schedule)) : rss().create(input);
     },
     onSuccess: async (row) => {
       if (!row) return;
