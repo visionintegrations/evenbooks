@@ -417,6 +417,8 @@ export const AbilitySchema: ISubjectAbilitiesSchema[] = [
       },
       // Evenbooks C3: save, edit and delete saved (custom) reports.
       { key: 'manage-saved-reports', label: 'ability.manage_saved_reports' },
+      // Evenbooks M7.4e: email saved reports on a schedule.
+      { key: 'schedule-reports', label: 'ability.schedule_reports' },
     ],
   },
   // Evenbooks M7.2: projects, time activities and employees.

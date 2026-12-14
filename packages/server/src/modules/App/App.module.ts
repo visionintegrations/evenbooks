@@ -149,6 +149,7 @@ import { ObTimeModule } from '../ob/Time/Time.module';
 import { ObCustomFieldsModule } from '../ob/CustomFields/CustomFields.module';
 import { ObBudgetsModule } from '../ob/Budgets/ObBudgets.module';
 import { ObMileageModule } from '../ob/Mileage/Mileage.module';
+import { ObReportSchedulesModule } from '../ob/ReportSchedules/ReportSchedules.module';
 
 @Module({
   imports: [
@@ -342,6 +343,7 @@ import { ObMileageModule } from '../ob/Mileage/Mileage.module';
     ObCustomFieldsModule,
     ObBudgetsModule,
     ObMileageModule,
+    ObReportSchedulesModule,
   ],
   controllers: [AppController],
   providers: [
