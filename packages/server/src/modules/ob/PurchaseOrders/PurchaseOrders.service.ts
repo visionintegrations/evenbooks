@@ -33,6 +33,7 @@ import {
   poError,
   poStatus,
   poTotalMilli,
+  receiptCounts,
   sumReceipts,
   toMilli,
   validatePoEdit,
@@ -227,7 +228,9 @@ export class PurchaseOrdersService {
         documentId: b.id,
         documentNumber: b.billNumber ?? null,
         date: b.billDate ? moment(b.billDate).format('YYYY-MM-DD') : null,
-        receivedAmount: sumFor('bill', b.id),
+        // A draft bill is linked but has received nothing yet.
+        draft: !b.openedAt,
+        receivedAmount: b.openedAt ? sumFor('bill', b.id) : 0,
       })),
       ...expenses.map((e: any) => ({
         documentType: 'expense' as const,
@@ -644,6 +647,27 @@ export class PurchaseOrdersService {
 
   // ------------------------------------------------------------ receipts
 
+  /** Ids of the receipts' bills that are open (posted); drafts are left out. */
+  private async openBillIds(
+    receipts: ObPurchaseOrderReceipt[],
+    trx?: Knex.Transaction,
+  ): Promise<Set<number>> {
+    const billIds = [
+      ...new Set(
+        receipts
+          .filter((r) => r.documentType === 'bill')
+          .map((r) => Number(r.documentId)),
+      ),
+    ];
+    if (!billIds.length) return new Set();
+    const open = await this.billModel()
+      .query(trx)
+      .whereIn('id', billIds)
+      .whereNotNull('opened_at')
+      .select('id');
+    return new Set(open.map((b: any) => Number(b.id)));
+  }
+
   /** Locks POs in id order (the serialising lock for every receipt change). */
   public async lockPurchaseOrders(ids: number[], trx: Knex.Transaction) {
     const sorted = [...new Set(ids)].sort((a, b) => a - b);
@@ -669,7 +693,11 @@ export class PurchaseOrdersService {
     const receipts = await this.receiptModel()
       .query(trx)
       .whereIn('purchase_order_id', ids);
-    const sums = sumReceipts(receipts);
+    // Only posted documents receive: a draft bill's receipts are links, not receipts.
+    const openBills = await this.openBillIds(receipts, trx);
+    const sums = sumReceipts(
+      receipts.filter((r) => receiptCounts(r, openBills)),
+    );
     for (const l of lines) {
       const s = sums.get(l.id) ?? { quantityMilli: 0, amountMilli: 0 };
       if (

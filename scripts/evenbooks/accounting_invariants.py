@@ -1459,7 +1459,7 @@ def b1_parallel_first_deposit(n=4):
                                               "timezone": ORG_TZ, "fiscal_year": "january",
                                               "language": "en"}, au)["data"]
     bj_id = bj.get("job_id") or bj.get("jobId")
-    for _ in range(90):
+    for _ in range(450):  # 900 s, like the main org build: slot org builds take 1.5-5+ min
         bst = call("GET", f"/organization/build/{bj_id}", auth=au)
         if bst.get("is_completed"):
             break
@@ -1962,7 +1962,7 @@ def m1_new_company():
                                               "timezone": ORG_TZ, "fiscal_year": "january",
                                               "language": "en"}, a)["data"]
     jid = jb.get("job_id") or jb.get("jobId")
-    for _ in range(90):
+    for _ in range(450):  # 900 s, like the main org build: slot org builds take 1.5-5+ min
         st = call("GET", f"/organization/build/{jid}", auth=a)
         if st.get("is_completed"):
             return a
@@ -5687,6 +5687,39 @@ def m73c_checks():
                     f"/ob/purchase-orders/{po['id']}")
 
     m73c_reorder_checks(lines, freight)
+    m73c_draft_checks(lines)
+
+
+def m73c_draft_checks(lines):
+    """A draft (unposted) bill keeps its PO links but receives nothing until it is opened."""
+    st, po = m73c_po(lines)
+    if st != 201:
+        check("M7-3c draft-bill setup", False, f"{st} {str(po)[:160]}")
+        return
+    w_line = next(ln for ln in po["lines"] if ln["line_type"] == "item")
+    f_line = next(ln for ln in po["lines"] if ln["line_type"] == "category")
+    pulls = [{"purchaseOrderLineId": w_line["id"]}, {"purchaseOrderLineId": f_line["id"]}]
+    st, draft = a6_call("POST", "/ob/bills", {"vendorId": vend_id, "billDate": d, "dueDate": d, "open": False,
+                                              "billNumber": f"M73C-{secrets.token_hex(4)}", "entries": [],
+                                              "purchaseOrderLines": pulls})
+    if st != 201:
+        check("M7-3c draft bill with PO lines saved", False, f"{st} {str(draft)[:160]}")
+        return
+    state = m73c_get(po["id"])
+    rec = {ln["id"]: (float(ln["received_quantity"]), float(ln["received_amount"])) for ln in state["lines"]}
+    linked = a5_unwrap(call("GET", f"/ob/bills/{draft['id']}/purchase-orders", auth=auth))
+    check("M7-3c no PO line received/closed by a draft-only bill (links kept, received 0, PO open)",
+          state["status"] == "open" and all(v == (0.0, 0.0) for v in rec.values())
+          and [p["id"] for p in linked] == [po["id"]], f"{st} {state['status']} {rec} {str(linked)[:120]}")
+    m73c_consistency("draft bill", [po["id"]])
+    call("PATCH", f"/bills/{draft['id']}/open", None, auth)
+    state = m73c_get(po["id"])
+    w = next(ln for ln in state["lines"] if ln["id"] == w_line["id"])
+    f = next(ln for ln in state["lines"] if ln["id"] == f_line["id"])
+    check("M7-3c opening the draft bill records its receipts and closes the PO",
+          state["status"] == "closed" and near(w["received_quantity"], 10) and f["received"],
+          f"{state['status']} {w['received_quantity']} {f['received']}")
+    m73c_consistency("draft bill opened", [po["id"]])
 
 
 def m73c_reentries(entries, with_ids=True):

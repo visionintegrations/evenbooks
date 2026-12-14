@@ -347,12 +347,21 @@ order". Report catalog: turn on `open-purchase-orders`. Email/PDF of a PO is def
   it reads them. The locked re-check in `onCreating`/`onEditing` refuses only manual closes, vendor changes and changed
   item/account (`PO_CHANGED`). So two parallel bills for the last 4 units both succeed (acceptance test 7), and the line
   ends at 14/10.
-- Receipts count from the moment the bill or expense is saved, whether it is open or a draft. A void or delete removes
-  them. A PO closed by hand stays closed when a receipt goes away; re-open it by hand.
+- Expense receipts count from the moment the expense is saved. A draft bill keeps its PO links but counts as received
+  only once it is opened. A void or delete removes them. A PO closed by hand stays closed when a receipt goes away;
+  re-open it by hand.
 - Automatic numbering is on unless `ob_purchase_orders.auto_increment` is set to false. With it off, a blank number
   answers `PO_NUMBER_REQUIRED` (a new error). An unknown or non-vendor contact answers `PO_VENDOR_NOT_FOUND`.
 - A PO's vendor cannot change once anything has been received (`PO_VENDOR_MISMATCH`), and a bill or expense that has
   received PO lines cannot move to another vendor.
+
+**Follow-ups (M7-3c).**
+
+- An e2e for the bill approval path with PO lines.
+- An e2e that edits a draft bill with PO links.
+- An Open POs hint when a line is already linked to a draft bill.
+- Unpublished expenses still count as receipts immediately.
+- Lock ordering in `onBillOpened`.
 
 ## M7-3d Mileage (`modules/ob/Mileage`)
 
