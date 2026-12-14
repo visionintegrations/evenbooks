@@ -80,7 +80,7 @@ Required before the first start:
 | `GARAGE_ADMIN_TOKEN`     | Any long random string, e.g. `openssl rand -base64 32`.                                                                    |
 | `BASE_URL`               | The public URL users open, e.g. `https://books.example.com`. Used in emails and links, and as the default WebAuthn origin. |
 
-`DB_HOST`, `REDIS_HOST`, `CLICKHOUSE_HOST` and the other service addresses are overridden by the compose file, so their
+`DB_HOST`, `REDIS_HOST`, `CLICKHOUSE_HOST`, `GOTENBERG_URL`, `GOTENBERG_DOCS_URL` and the other service addresses are overridden by the compose file, so their
 values in `.env` do not matter for this stack.
 
 Set after first run or when you need them:

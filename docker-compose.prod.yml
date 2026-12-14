@@ -66,6 +66,10 @@ services:
       - QUEUE_PORT=6379
       - CLICKHOUSE_HOST=clickhouse
       - CLICKHOUSE_PORT=8123
+      # PDF printing: the server calls Gotenberg, and Gotenberg loads the page's
+      # assets back from the server, both over the compose network.
+      - GOTENBERG_URL=http://gotenberg:3000
+      - GOTENBERG_DOCS_URL=http://server:3000/public/
 
       # Required secrets: fail fast instead of booting with a broken config.
       - 'APP_JWT_SECRET=${APP_JWT_SECRET:?APP_JWT_SECRET is required in .env - generate one with openssl rand -base64 48}'
@@ -124,8 +128,9 @@ services:
 
   gotenberg:
     image: gotenberg/gotenberg:7
+    # Gotenberg 7 listens on port 3000 inside the container.
     expose:
-      - '9000'
+      - '3000'
     networks:
       - bigcapital_network
 
