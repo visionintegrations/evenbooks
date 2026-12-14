@@ -421,13 +421,31 @@ export class BalanceSheetRepository extends flow(
       ? this.obYearEndHook.adjustStatementRows(rows, {
           ...range,
           accounts: this.accounts ?? [],
-          closingTotals: async (toDate) =>
-            (await statementTransactionsQuery(this.accountTransactionModel, {
-              ...this.transactionFilters,
-              toDate,
-            })) as any,
+          closingTotals: (toDate) => this.obUnadjustedClosingTotals(toDate),
+          memo: this.obYearEndMemo,
         })
       : rows;
+
+  /**
+   * Evenbooks (B4): per-instance cache (the repository is transient, one per report request, and its filters are
+   * fixed by the query), so the full-ledger aggregates behind the virtual closing rows run once per date.
+   */
+  private readonly obYearEndMemo = new Map<string, Promise<unknown>>();
+
+  private obUnadjustedClosingTotals = (toDate: string) => {
+    const key = `closingTotals:${toDate}`;
+    if (!this.obYearEndMemo.has(key)) {
+      this.obYearEndMemo.set(
+        key,
+        (async () =>
+          await statementTransactionsQuery(this.accountTransactionModel, {
+            ...this.transactionFilters,
+            toDate,
+          }))(),
+      );
+    }
+    return this.obYearEndMemo.get(key) as Promise<any>;
+  };
 
   /** The opening balance is the closing balance on the day before the period. */
   private openingAccountsTotal = (fromDate: DateInput) =>

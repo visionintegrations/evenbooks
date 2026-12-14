@@ -31,6 +31,21 @@ describe('<AccountingSettingsSection /> on sample data', () => {
     expect(await screen.findByText('April')).toBeInTheDocument();
   });
 
+  it('warns that a new first month re-cuts closed periods when the books are closed', async () => {
+    const user = userEvent.setup();
+    await mockSource.saveClosingDate({ closingDate: '2025-12-31', mode: 'warn' });
+    renderSection();
+    expect(await screen.findByText(/Closed through/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Edit First month of fiscal year' }));
+    expect(screen.queryByText(/books are closed through/)).not.toBeInTheDocument();
+    await user.selectOptions(screen.getByRole('combobox', { name: 'First month of fiscal year' }), 'April');
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      /books are closed through .*Retained Earnings and Net Income/,
+    );
+    await user.selectOptions(screen.getByRole('combobox', { name: 'First month of fiscal year' }), 'January');
+    expect(screen.queryByText(/books are closed through/)).not.toBeInTheDocument();
+  });
+
   it('closes the books with a password, checking length and confirmation', async () => {
     const user = userEvent.setup();
     renderSection();

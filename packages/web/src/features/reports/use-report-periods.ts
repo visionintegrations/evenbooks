@@ -9,5 +9,7 @@ import { PERIODS, withFiscalPresets } from './pnl';
 export function useReportPeriods(): typeof PERIODS {
   const fy = useQuery(q.fiscalYear());
   const startMonth = fy.data?.startMonth ?? 1;
-  return useMemo(() => withFiscalPresets(PERIODS, fiscalPresets(todayIso(), startMonth)), [startMonth]);
+  // Keyed on today too, so a page left open past midnight (or a fiscal-year boundary) recomputes the ranges.
+  const today = todayIso();
+  return useMemo(() => withFiscalPresets(PERIODS, fiscalPresets(today, startMonth)), [today, startMonth]);
 }

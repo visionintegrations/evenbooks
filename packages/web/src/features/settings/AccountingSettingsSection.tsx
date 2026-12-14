@@ -56,7 +56,7 @@ function Row({
   );
 }
 
-function FiscalYearRow({ fy }: { fy: FiscalYearSettings }) {
+function FiscalYearRow({ fy, closingDate }: { fy: FiscalYearSettings; closingDate: string | null }) {
   const queryClient = useQueryClient();
   const toast = useToast();
   const sample = useIsSampleData();
@@ -116,6 +116,13 @@ function FiscalYearRow({ fy }: { fy: FiscalYearSettings }) {
           years is shown in Retained Earnings and this year&apos;s profit as Net Income. Changing it re-cuts
           the reports; no transactions change.
         </p>
+        {closingDate && month !== fy.startMonth ? (
+          <div role="alert" className="rounded-md border border-warning/40 bg-warning-soft p-3 text-xs">
+            Your books are closed through {formatDate(closingDate)}. A new first month also moves the line
+            between Retained Earnings and Net Income on Balance Sheets for those closed periods, so reports
+            you already filed or shared will no longer match. Total equity stays the same.
+          </div>
+        ) : null}
         {error ? <FormAlert>{error}</FormAlert> : null}
         <div className="flex gap-2">
           <Button variant="secondary" onClick={() => setEditing(false)} disabled={busy}>
@@ -302,7 +309,7 @@ export function AccountingSettingsSection() {
       ) : fy.isError ? (
         <LoadError error={fy.error} onRetry={() => fy.refetch()} />
       ) : (
-        <FiscalYearRow fy={fy.data} />
+        <FiscalYearRow fy={fy.data} closingDate={closing.data?.closingDate ?? null} />
       )}
       {closing.isPending ? (
         <Loading label="Loading closing date…" />

@@ -56,6 +56,8 @@ export class YearEndController {
       query.accountingBasis === 'cash'
         ? AccountingBasis.Cash
         : AccountingBasis.Accrual;
-    return { data: await this.yearEnd.equity(query.asOf, basis) };
+    return {
+      data: await this.yearEnd.equity(query.asOf, basis, query.branchesIds),
+    };
   }
 }

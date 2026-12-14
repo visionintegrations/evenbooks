@@ -46,6 +46,8 @@ export interface StatementRowsContext {
   accounts: YearEndAccount[];
   /** Unadjusted closing totals through a date (same basis/branch filters as the report). */
   closingTotals: (toDate: string) => Promise<StatementRow[]>;
+  /** Optional cache owned by the caller (one per report request) for lookups the hook would otherwise repeat. */
+  memo?: Map<string, Promise<unknown>>;
 }
 
 /** The hook the engine's BalanceSheetRepository calls. */

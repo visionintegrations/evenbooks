@@ -91,8 +91,15 @@ export class YearEndService {
     return fiscalYearView(startMonth, todayIso());
   }
 
-  /** Retained Earnings vs current-year Net Income as the Balance Sheet shows them on `asOf`. */
-  async equity(asOf: string, basis: AccountingBasis = AccountingBasis.Accrual) {
+  /**
+   * Retained Earnings vs current-year Net Income as the Balance Sheet shows them on `asOf`. With `branchesIds` the
+   * figures match a branch-filtered Balance Sheet; without it they cover the whole company.
+   */
+  async equity(
+    asOf: string,
+    basis: AccountingBasis = AccountingBasis.Accrual,
+    branchesIds?: number[],
+  ) {
     const startMonth = await this.startMonth();
     const fiscalYearStart = fiscalYearContaining(asOf, startMonth).from;
     const accounts = await this.accountModel().query();
@@ -108,7 +115,7 @@ export class YearEndService {
     const totals = async (toDate: string) => {
       const rows = (await statementTransactionsQuery(
         this.accountTransactionModel,
-        { toDate, basis },
+        { toDate, basis, branchesIds },
       )) as unknown as {
         accountId: number;
         credit: unknown;
@@ -132,6 +139,7 @@ export class YearEndService {
       fiscalYearStart,
       startMonth,
       accountingBasis: basis,
+      branchesIds: branchesIds?.length ? branchesIds : null,
       retainedEarningsAccountId: re?.id ?? null,
       retainedEarningsPosted: milliToString(through.retained),
       priorYearsNetIncome: milliToString(prior.pnl),

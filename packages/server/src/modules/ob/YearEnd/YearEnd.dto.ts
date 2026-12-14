@@ -1,6 +1,14 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
-import { IsIn, IsInt, IsOptional, Matches, Max, Min } from 'class-validator';
+import { Transform, Type } from 'class-transformer';
+import {
+  IsArray,
+  IsIn,
+  IsInt,
+  IsOptional,
+  Matches,
+  Max,
+  Min,
+} from 'class-validator';
 
 export class SetFiscalYearDto {
   @ApiProperty({
@@ -37,4 +45,19 @@ export class YearEndEquityQueryDto {
   @IsOptional()
   @IsIn(['accrual', 'cash'])
   accountingBasis?: 'accrual' | 'cash';
+
+  @ApiPropertyOptional({
+    type: [Number],
+    description:
+      'Limit to these branches, as the Balance Sheet branch filter does. Omit for the whole company.',
+  })
+  @IsOptional()
+  @Transform(({ value }) =>
+    value === undefined || value === ''
+      ? undefined
+      : (Array.isArray(value) ? value : String(value).split(',')).map(Number),
+  )
+  @IsArray()
+  @IsInt({ each: true })
+  branchesIds?: number[];
 }

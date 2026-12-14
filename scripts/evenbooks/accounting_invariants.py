@@ -2193,6 +2193,83 @@ def b4_set_month(m):
     return st, r.get("data", {})
 
 
+def b4_report(params):
+    """Balance Sheet with raw query params, returning (assets, L+E, RE, NI) nodes."""
+    data = call("GET", f"/reports/balance-sheet?{params}", auth=auth)["data"]
+    top = lambda i: next((n for n in data if n.get("id") == i), None)
+    re = b4_find(data, lambda n: n.get("id") == b4_re_id and n.get("node_type", n.get("nodeType")) != "NET_INCOME")
+    return top("ASSETS"), top("LIABILITY_EQUITY"), re, b4_find(data, lambda n: n.get("id") == "NET_INCOME")
+
+
+def b4_val(node, key="total"):
+    """A node's amount in the total column or a comparison column (previous_year / previous_period)."""
+    if not node:
+        return 0
+    camel = {"previous_year": "previousYear", "previous_period": "previousPeriod"}.get(key, key)
+    v = node.get(key) or node.get(camel)
+    return round(v["amount"], 2) if v else None
+
+
+def b4_hcols(node, key="total"):
+    """A node's date-period column amounts (optionally a comparison inside each column)."""
+    camel = {"previous_year": "previousYear", "previous_period": "previousPeriod"}.get(key, key)
+    cols = (node or {}).get("horizontal_totals") or (node or {}).get("horizontalTotals") or []
+    return [round((c.get(key) or c.get(camel) or {}).get("amount", float("nan")), 2) for c in cols]
+
+
+def b4_asof(day, extra=""):
+    """RE and NI as an as-of (total column) Balance Sheet shows them on `day`."""
+    _, re, ni = b4_bs(day, extra)
+    return round(b4_amt(re) or 0, 2), round(b4_amt(ni) or 0, 2)
+
+
+def b4_roll_crossing_checks():
+    """Balance Sheet variants whose dates cross a fiscal-year roll (April start): each balances and agrees with as-of."""
+    base = "fromDate=2020-01-01&toDate=2020-06-30"
+    # Total column + previous year + previous period. PP of a 182-day range ending 2020-06-30 ends 2019-12-31.
+    for label, basis in (("accrual", ""), ("cash", "&basis=cash")):
+        a, le, re, ni = b4_report(base + "&previousYear=true&previousPeriod=true" + basis)
+        for col, day in (("total", "2020-06-30"), ("previous_year", "2019-06-30"), ("previous_period", "2019-12-31")):
+            want = b4_asof(day, basis)
+            got = (b4_val(re, col) or 0, b4_val(ni, col) or 0)
+            check(f"B4: {label} BS from 2020-01-01, {col} column balances",
+                  None not in (b4_val(a, col), b4_val(le, col)) and near(b4_val(a, col), b4_val(le, col)),
+                  f"assets={b4_val(a, col)} L+E={b4_val(le, col)}")
+            check(f"B4: {label} BS from 2020-01-01, {col} column RE/NI = as of {day}", near(got[0], want[0])
+                  and near(got[1], want[1]), f"got RE/NI={got} as-of={want}")
+    check("B4: as-of figures across the roll (2019-06-30, 2019-12-31, 2020-06-30)",
+          (b4_asof("2019-06-30"), b4_asof("2019-12-31"), b4_asof("2020-06-30")) == ((750, 500), (750, 500), (1250, 0)),
+          str((b4_asof("2019-06-30"), b4_asof("2019-12-31"), b4_asof("2020-06-30"))))
+
+    # Month columns starting after the 2019-04 roll (opening balances carry it), with previous-year columns.
+    a, le, re, ni = b4_report(base + "&displayColumnsType=date_periods&displayColumnsBy=month&previousYear=true")
+    month_ends = ["2020-01-31", "2020-02-29", "2020-03-31", "2020-04-30", "2020-05-31", "2020-06-30"]
+    want = [b4_asof(d) for d in month_ends]
+    check("B4: month columns from 2020-01-01 balance in every column",
+          len(b4_hcols(a)) == 6 and all(near(x, y) for x, y in zip(b4_hcols(a), b4_hcols(le))),
+          f"assets={b4_hcols(a)} L+E={b4_hcols(le)}")
+    check("B4: month columns from 2020-01-01 carry the 2019-04 roll and roll again in April",
+          list(zip(b4_hcols(re), b4_hcols(ni))) == want
+          and want == [(750, 500)] * 3 + [(1250, 0)] * 3, f"RE={b4_hcols(re)} NI={b4_hcols(ni)} as-of={want}")
+    py_want = [b4_asof(d.replace("2020", "2019", 1).replace("2019-02-29", "2019-02-28")) for d in month_ends]
+    check("B4: previous-year month columns balance",
+          all(near(x, y) for x, y in zip(b4_hcols(a, "previous_year"), b4_hcols(le, "previous_year")))
+          and len(b4_hcols(a, "previous_year")) == 6,
+          f"assets={b4_hcols(a, 'previous_year')} L+E={b4_hcols(le, 'previous_year')}")
+    check("B4: previous-year month columns roll the 2018-19 year in April 2019",
+          list(zip(b4_hcols(re, "previous_year"), b4_hcols(ni, "previous_year"))) == py_want,
+          f"RE={b4_hcols(re, 'previous_year')} NI={b4_hcols(ni, 'previous_year')} as-of={py_want}")
+
+    # Calendar-year columns with an April fiscal start: each year column shows the roll inside it.
+    a, le, re, ni = b4_report("fromDate=2019-01-01&toDate=2020-06-30&displayColumnsType=date_periods&displayColumnsBy=year")
+    want = [b4_asof("2019-12-31"), b4_asof("2020-06-30")]
+    check("B4: year columns (April start) balance in every column",
+          len(b4_hcols(a)) == 2 and all(near(x, y) for x, y in zip(b4_hcols(a), b4_hcols(le))),
+          f"assets={b4_hcols(a)} L+E={b4_hcols(le)}")
+    check("B4: year columns (April start) RE/NI = as-of year-end figures",
+          list(zip(b4_hcols(re), b4_hcols(ni))) == want, f"RE={b4_hcols(re)} NI={b4_hcols(ni)} as-of={want}")
+
+
 def b4_checks():
     global b4_re_id
     b4_re_id = acct("Retained Earnings")
@@ -2249,6 +2326,8 @@ def b4_checks():
                       for c in ((n or {}).get("horizontal_totals") or (n or {}).get("horizontalTotals") or [])]
     check("B4: month columns roll the year into RE in April", cols(rep)[-4:] == [0, 700, 700, 750] and cols(nip)[-4:] == [700, 0, 500, 500],
           f"RE={cols(rep)} NI={cols(nip)}")
+
+    b4_roll_crossing_checks()
 
     # Changing the start month re-cuts the split; total equity is unchanged.
     eq_total = b4_amt(re) + b4_amt(ni)

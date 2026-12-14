@@ -64,6 +64,8 @@ this_fiscal_year: {from, to}, last_fiscal_year: {from, to}, this_fiscal_year_to_
 - `GET /api/ob/year-end/equity?as_of=YYYY-MM-DD&accounting_basis=accrual|cash`: the equity split used by the
   invariants and the web app: `{as_of, fiscal_year_start, retained_earnings_posted, prior_years_net_income,
 retained_earnings, net_income, cumulative_net_income}`. Amounts are decimal strings (3 places, the ledger's scale).
+  Optional `branches_ids` (repeat or comma-separated) narrows it to the same branches as a branch-filtered Balance
+  Sheet; without it the figures cover the whole company.
 - Close the books: reuse A1 `GET/PUT/DELETE /api/closing-date`. No new endpoint.
 
 Money: ledger sums are converted to integer thousandths (BigInt) from their decimal strings, added and subtracted as

@@ -30,7 +30,18 @@ export class YearEndLedgerHookService implements BalanceSheetYearEndHook {
       );
       return rows;
     }
-    const metadata = await this.tenancyContext.getTenantMetadata();
-    return adjustStatementRows(rows, ctx, monthFromName(metadata?.fiscalYear));
+    return adjustStatementRows(rows, ctx, await this.startMonth(ctx));
+  }
+
+  /** The tenant's fiscal start month, read once per report request when the caller passes a memo. */
+  private async startMonth(ctx: StatementRowsContext): Promise<number> {
+    const load = () =>
+      this.tenancyContext
+        .getTenantMetadata()
+        .then((metadata) => monthFromName(metadata?.fiscalYear));
+    if (!ctx.memo) return load();
+    const key = 'fiscalStartMonth';
+    if (!ctx.memo.has(key)) ctx.memo.set(key, load());
+    return ctx.memo.get(key) as Promise<number>;
   }
 }
