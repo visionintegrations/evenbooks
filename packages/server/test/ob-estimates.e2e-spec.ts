@@ -1,5 +1,7 @@
 import request = require('supertest');
 import { faker } from '@faker-js/faker';
+import type { Knex } from 'knex';
+import { SystemKnexConnection } from '../src/modules/System/SystemDB/SystemDB.constants';
 import { app, AuthorizationHeader, orgainzationId } from './init-app-test';
 
 // Evenbooks B2: estimate statuses, e-acceptance, conversion fix and progress invoicing.
@@ -268,13 +270,28 @@ describe('Evenbooks estimates (e2e)', () => {
     expect(res.status).toBe(400);
   });
 
+  it('rejects a link expiry date in the past', async () => {
+    const id = await createEstimate();
+    const res = await authed(
+      api().post(`/ob/estimates/${id}/acceptance-link`),
+    ).send({ expiryDate: '2020-01-01' });
+    expect(res.status).toBe(400);
+    expect(res.body.errors[0].type).toBe('ESTIMATE_LINK_INVALID_EXPIRY');
+  });
+
   it('an expired link answers 410 for view and responses', async () => {
     const id = await createEstimate();
     const link = await authed(
       api().post(`/ob/estimates/${id}/acceptance-link`),
-    ).send({ expiryDate: '2020-01-01' });
+    ).send({});
     expect(link.status).toBe(201);
     const token = link.body.token;
+    // Links can only be created 1 to 365 days ahead, so backdate this one in the system DB.
+    const systemKnex = app.get<Knex>(SystemKnexConnection);
+    const updated = await systemKnex('payment_links')
+      .where({ linkId: token })
+      .update({ expiryAt: new Date('2020-01-01T23:59:59Z') });
+    expect(updated).toBe(1);
     await api().get(`/ob/public/estimates/${token}`).expect(410);
     await api()
       .post(`/ob/public/estimates/${token}/accept`)
