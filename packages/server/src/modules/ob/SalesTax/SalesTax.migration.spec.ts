@@ -44,6 +44,16 @@ describe('C2 sales tax migration', () => {
     expect(sql).toContain('ob_tax_rate_components_pair_unique');
   });
 
+  it('allows one active filing per agency period (generated flag in a unique key)', async () => {
+    const sql = (await compile(up)).join('\n');
+    expect(sql).toContain(
+      '`active_flag` TINYINT GENERATED ALWAYS AS (IF(`unfiled_at` IS NULL, 1, NULL)) STORED',
+    );
+    expect(sql).toMatch(
+      /add unique `ob_tax_filings_active_unique`\(`agency_id`, `period_start`, `active_flag`\)/,
+    );
+  });
+
   it('drops every table it creates', async () => {
     const created = (await compile(up))
       .map((s) => s.match(/^create table `([^`]+)`/)?.[1])

@@ -46,9 +46,13 @@ pay or adjust what an agency is owed.
   `registration_number`, `liability_account_id` FK accounts, `active`, timestamps.
 - `ob_tax_rate_agencies`: `tax_rate_id` unique, `agency_id` FK. One agency per (component) rate.
 - `ob_tax_rate_components`: `combined_tax_rate_id`, `component_tax_rate_id`, `rate` (snapshot DECIMAL(13,3)),
-  `index`; unique (combined, component).
+  `index`; unique (combined, component) named `ob_tax_rate_components_pair_unique` (knex's default name is 72
+  chars, over MySQL's 64; a spec compiles the DDL and checks every identifier).
 - `ob_tax_filings`: `agency_id`, `period_start`, `period_end`, `filed_at`, `filed_by`, snapshot `collected`,
-  `adjusted`, `paid`, `owed`; unique (agency, period_start).
+  `adjusted`, `paid`, `owed`, `unfiled_at`, `unfiled_by`. Unfiling sets `unfiled_at` and keeps the row and its
+  snapshot (audit trail). A stored generated column `active_flag` = `IF(unfiled_at IS NULL, 1, NULL)` sits in unique
+  key `ob_tax_filings_active_unique` (agency, period_start, active_flag): any number of unfiled rows, one active
+  filing per period (MySQL has no partial indexes). The agency row lock serializes file/unfile/adjust/void/edit.
 - `ob_tax_payments`: `type`, `agency_id`, `period_start`, `period_end`, `date`, `amount` DECIMAL(13,3) (payments
   positive; adjustments signed: + increases owed, - decreases), `bank_account_id` (payment), `account_id`
   (adjustment), `reason` (`prior_period_error|credit|penalty_interest|other`), `reference_no`, `memo`,
@@ -184,7 +188,11 @@ State 6.25% -> State, County 1.50% -> County, combined **Springfield 7.75%** = S
   (`COMBINED_RATE_COMPONENTS_INVALID` with `reason TAX_CODE_NOT_UNIQUE`).
 - Combined-rate components can change only while the combined rate has no GL rows (history would re-split).
   Reassigning a rate to another agency is rejected once it has GL rows (`TAX_RATE_IN_USE`) unless it was unassigned.
-- Agency frequency/start date are locked once it has a filing or a live payment/adjustment.
+- Agency frequency/start date are locked once it has a filing or a live payment/adjustment; the reporting method is
+  locked once any period is filed (`TAX_AGENCY_METHOD_LOCKED`), since switching basis recomputes filed periods.
+- Concurrency: file, unfile, payment, adjustment, void and agency edit take `SELECT ... FOR UPDATE` on the agency row.
+- `POST /payments` and `POST /adjustments` are idempotent (`Idempotency-Key`, A6) and run in the idempotency
+  transaction. Payments and voids also need the `Cashflow` Create/Delete permission (they move bank money).
 - Base currency only. Financial transactions lock applies to the payment/adjustment date and to its void.
 - Cash basis: invoice tax rows carry the engine's basis; payment/adjustment rows have no basis and count in both.
 
@@ -208,3 +216,13 @@ State 6.25% -> State, County 1.50% -> County, combined **Springfield 7.75%** = S
 - Combined-rate splits are rounded on each report range's total, so per-period splits can differ from an all-time
   split by a cent (the agency totals always add up to the tax collected).
 - Agency and filing-period endpoints have no delete: an unused agency can be made inactive.
+- **Known limitation (review minor 5):** liability report payments/adjustments count by `period_start` within the
+  range while collected tax counts by GL date, so `totals.owed + purchase_tax == ledger_balance` holds only over all
+  time. A range that does not align with filing periods drops payments for periods that started before `from_date`,
+  and there is no opening owed balance; `ledger_balance` is the change over the range, not the amount owed.
+- **Known limitation (review minor 8):** engine soft delete of tax rates is off, so editing a rate's name/code/rate
+  hard-deletes the old row; history rows on the old id then show `#<id>` with rate 0 in the report. Mappings are
+  copied, so amounts stay correct.
+- Tax return lock: concurrent invoice creation and filing are not serialized against each other (the invoice
+  transaction does not lock the agency row), so an invoice committed during the filing transaction could miss the
+  snapshot. Unfiled filing history is kept but not yet exposed by an endpoint.

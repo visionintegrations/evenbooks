@@ -63,11 +63,18 @@ export async function up(knex: Knex): Promise<void> {
     table.decimal('adjusted', 13, 3).notNullable().defaultTo(0);
     table.decimal('paid', 13, 3).notNullable().defaultTo(0);
     table.decimal('owed', 13, 3).notNullable().defaultTo(0);
-    // Unfiling keeps the row and its snapshot (audit trail); at most one row per agency
-    // period has unfiled_at null, enforced under the agency row lock.
+    // Unfiling keeps the row and its snapshot (audit trail). MySQL has no partial indexes,
+    // so `active_flag` is 1 while filed and NULL once unfiled: the unique key allows any
+    // number of unfiled rows but only one active filing per agency period.
     table.dateTime('unfiled_at').nullable();
     table.integer('unfiled_by').unsigned().nullable();
-    table.index(['agency_id', 'period_start']);
+    table.specificType(
+      'active_flag',
+      'TINYINT GENERATED ALWAYS AS (IF(`unfiled_at` IS NULL, 1, NULL)) STORED',
+    );
+    table.unique(['agency_id', 'period_start', 'active_flag'], {
+      indexName: 'ob_tax_filings_active_unique',
+    });
   });
 
   await knex.schema.createTable('ob_tax_payments', (table) => {

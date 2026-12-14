@@ -187,7 +187,8 @@ export class SalesTaxService {
   public async editAgency(id: number, dto: EditTaxAgencyDto) {
     try {
       return await this.uow.withTransaction(async (trx) => {
-        const agency = await this.findAgency(id, trx);
+        // Row lock: the activity / filed checks below must not race file or adjust.
+        const agency = await this.lockAgency(id, trx);
         await this.assertNameFree(dto.name, id, trx);
         const startDate = dto.startDate
           ? validateStartDate(dto.startDate)
@@ -750,7 +751,8 @@ export class SalesTaxService {
     period: FilingPeriod,
     trx: Knex.Transaction,
   ) {
-    // The caller holds the agency row lock, so this check cannot race another filing.
+    // The caller holds the agency row lock, so this check cannot race another filing;
+    // the active-filing unique key (see the migration) is the DB-level backstop.
     if (await this.isFiled(agency.id, period.periodStart, trx)) {
       throw taxError(SalesTaxError.TAX_PERIOD_FILED);
     }

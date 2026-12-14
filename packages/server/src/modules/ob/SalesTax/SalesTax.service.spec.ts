@@ -119,7 +119,7 @@ const setup = (opts: { filed?: boolean; doc?: any } = {}) => {
 
 describe('C2 SalesTaxService: filing integrity', () => {
   it('rejects changing the reporting method once a period is filed', async () => {
-    const { service, filingModel } = setup({ filed: true });
+    const { service, filingModel, agencyModel } = setup({ filed: true });
     const code = await codeOf(
       service.editAgency(1, {
         name: AGENCY.name,
@@ -130,6 +130,7 @@ describe('C2 SalesTaxService: filing integrity', () => {
     );
     expect(code).toBe(SalesTaxError.TAX_AGENCY_METHOD_LOCKED);
     expect(filingModel.queries.some(modifiedActive)).toBe(true);
+    expect(has(agencyModel.queries[0], 'forUpdate')).toBe(true);
   });
 
   it('allows changing the reporting method while nothing is filed', async () => {
