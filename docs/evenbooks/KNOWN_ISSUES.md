@@ -291,11 +291,6 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
 - Emailing a draft invoice (old UI or API) renders the email while the invoice is still a draft, so it goes out
   without the "View invoice" button; it is marked delivered only after sending. The new web app always saves invoices
   as sent, so it is not affected.
-- **Quarantined in CI (2026-12-14), owner Team Sales:** `packages/web/e2e/portal.spec.ts` › "shared invoice link: PDF, pay with the
-  test provider, paid" and › "customer portal: tabs, statement, estimate accept" skip in the Web Playwright tests job,
-  because `.github/workflows/web-e2e.yml` sets no test payment provider (`OB_PAYMENTS_TEST_PROVIDER`) and runs no
-  Gotenberg service. Both passed locally on a slot (with `portal-isolation.spec.ts`, which also passes in CI).
-  Follow-up: un-skip them in CI once web-e2e.yml has the test provider env and a Gotenberg service.
 - **Quarantined in CI (2026-12-14), owner Team Sales:** `packages/server/test/ob-portal.e2e-spec.ts` ›
   "two-org isolation" (2 tests) is `describe.skip`. Signing up a second organisation in the in-process ts-jest app
   queues an organisation build that fails with `ER_NO_SUCH_TABLE` (`bigcapital_tenant_….ACCOUNTS`), because tenant
@@ -363,10 +358,6 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
   no sign-in. It exists only while the test payment provider is on; with `OB_PAYMENTS_TEST_PROVIDER_ALLOW_PROD=true`
   it is reachable on a production build too. Use the test provider for demos and tests only; never enable it in
   production.
-- **Quarantined in CI (2026-12-14), owner Team Sales:** `packages/web/e2e/online-refund.spec.ts` › "refund an online
-  payment in part, then the rest" skips in the Web Playwright tests job, because `.github/workflows/web-e2e.yml` sets
-  no test payment provider (`OB_PAYMENTS_TEST_PROVIDER`). It passed locally on a slot with the test provider on.
-  Follow-up: un-skip it in CI once web-e2e.yml has the test provider env.
 
 ## M3 tie-out: cent rounding
 
