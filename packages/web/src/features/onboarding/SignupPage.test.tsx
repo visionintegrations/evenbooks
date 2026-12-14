@@ -3,6 +3,7 @@ import { configure, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { mockOnboarding as M } from '@/mocks/api';
 import { getSession, setSession } from '@/lib/auth/session';
+import { clearChallenge, loadChallenge } from '@/lib/auth/two-step';
 import { renderRoute } from '@/test/render-route';
 import { stubEngine, type Route } from '@/test/stub-engine';
 import { SignupPage } from './SignupPage';
@@ -130,7 +131,23 @@ describe('<SignupPage />', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Something new.');
   });
 
-  it('goes to the sign-in page when sign-in after sign-up fails (two-step until M8b)', async () => {
+  it('a two-step challenge after sign-up goes on to the code page', async () => {
+    const user = userEvent.setup();
+    stubEngine((req) => {
+      if (path(req) === '/api/auth/meta') return { body: M.meta };
+      if (path(req) === '/api/auth/signup') return { status: 201, body: M.signupCreated };
+      return { body: { two_factor_required: true, challenge_token: 'ch-1', available_methods: ['totp'] } };
+    });
+    const { router } = renderPage();
+    await fill(user);
+    await user.click(screen.getByRole('button', { name: 'Create account' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/login/verify'));
+    expect(getSession()).toBeNull();
+    expect(loadChallenge()).toMatchObject({ purpose: 'verify', token: 'ch-1' });
+    clearChallenge();
+  });
+
+  it('goes to the sign-in page when the sign-in answer after sign-up is unusable', async () => {
     const user = userEvent.setup();
     stubEngine((req) => {
       if (path(req) === '/api/auth/meta') return { body: M.meta };

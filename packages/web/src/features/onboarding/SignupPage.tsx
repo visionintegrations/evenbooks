@@ -8,8 +8,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { authMeta, signup } from '@/data/engine/onboarding';
 import { ApiError, errorMessage } from '@/lib/api/errors';
-import { setSession } from '@/lib/auth/session';
 import { signin } from '@/lib/auth/signin';
+import { continueAfterSignin } from './after-signin';
 import { AuthCard, describedBy, ErrorBanner, FormField, Spinner } from './auth-layout';
 import { PASSWORD_MIN, signupSchema, type SignupValues } from './setup-logic';
 
@@ -52,10 +52,11 @@ export function SignupPage() {
       return;
     }
     // The account exists now. Sign in with it; the account gate then sends the user to set up the company.
-    // Until two-step sign-in lands here (M8b), any sign-in problem continues on the sign-in page.
+    // A two-step challenge goes on to the code (or setup) page, as from the sign-in page; any other sign-in
+    // problem continues on the sign-in page.
     try {
-      setSession(await signin(values.email.trim(), values.password));
-      await navigate({ to: '/dashboard' });
+      const to = continueAfterSignin(await signin(values.email.trim(), values.password));
+      await navigate({ to });
     } catch {
       await navigate({ to: '/login' });
     }

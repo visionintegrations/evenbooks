@@ -3,6 +3,7 @@ import { configure, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { mockOnboarding as M } from '@/mocks/api';
 import { getSession, setSession } from '@/lib/auth/session';
+import { clearChallenge, loadChallenge } from '@/lib/auth/two-step';
 import { renderRoute } from '@/test/render-route';
 import { stubEngine } from '@/test/stub-engine';
 import { AcceptInvitePage } from './AcceptInvitePage';
@@ -21,6 +22,7 @@ describe('<AcceptInvitePage />', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     setSession(null);
+    clearChallenge();
   });
 
   it('shows the company and email, joins, signs in and goes on', async () => {
@@ -79,7 +81,26 @@ describe('<AcceptInvitePage />', () => {
     expect(await screen.findByRole('heading', { name: 'Invitation not valid' })).toBeInTheDocument();
   });
 
-  it('sends the user to sign in when sign-in after joining needs a second step (until M8b)', async () => {
+  it('a company that requires two-step sends the new member to the setup page with the challenge', async () => {
+    const user = userEvent.setup();
+    stubEngine((req) => {
+      if (path(req) === '/api/invite/check/inv-1') return { body: M.inviteCheck };
+      if (path(req) === '/api/invite/accept/inv-1') return { body: { message: 'ok' } };
+      return {
+        body: { two_factor_setup_required: true, challenge_token: 'ch-1', available_methods: ['totp'] },
+      };
+    });
+    const { router } = renderPage();
+    await user.type(await screen.findByLabelText('First name'), 'Sam');
+    await user.type(screen.getByLabelText('Last name'), 'Reed');
+    await user.type(screen.getByLabelText('Password'), 'join-password-1');
+    await user.click(screen.getByRole('button', { name: 'Join company' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/login/setup'));
+    expect(getSession()).toBeNull();
+    expect(loadChallenge()).toMatchObject({ purpose: 'setup', token: 'ch-1' });
+  });
+
+  it('sends the user to sign in when the sign-in answer after joining is unusable', async () => {
     const user = userEvent.setup();
     stubEngine((req) => {
       if (path(req) === '/api/invite/check/inv-1') return { body: M.inviteCheck };

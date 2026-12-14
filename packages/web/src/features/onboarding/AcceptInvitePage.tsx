@@ -8,8 +8,8 @@ import { Input } from '@/components/ui/input';
 import { acceptInvite, checkInvite } from '@/data/engine/onboarding';
 import { useNoIndex } from '@/features/portal/public-layout';
 import { ApiError, errorMessage } from '@/lib/api/errors';
-import { setSession } from '@/lib/auth/session';
 import { signin } from '@/lib/auth/signin';
+import { continueAfterSignin } from './after-signin';
 import { AuthCard, describedBy, ErrorBanner, FormField, Spinner } from './auth-layout';
 import { acceptInviteSchema, PASSWORD_MIN, type AcceptInviteValues } from './setup-logic';
 
@@ -49,10 +49,12 @@ export function AcceptInvitePage() {
       } else setServerError(errorMessage(e));
       return;
     }
-    // Joined. Sign in as the new member; until two-step sign-in lands here (M8b), problems go to the sign-in page.
+    // Joined. Sign in as the new member.
+    // A two-step challenge goes on to the code (or setup) page, as from the sign-in page; any other sign-in
+    // problem continues on the sign-in page.
     try {
-      setSession(await signin(invite.data!.email, values.password));
-      await navigate({ to: '/dashboard' });
+      const to = continueAfterSignin(await signin(invite.data!.email, values.password));
+      await navigate({ to });
     } catch {
       await navigate({ to: '/login' });
     }
