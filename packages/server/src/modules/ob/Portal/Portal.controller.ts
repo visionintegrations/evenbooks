@@ -22,6 +22,7 @@ import { PermissionGuard } from '@/modules/Roles/Permission.guard';
 import { AuthorizationGuard } from '@/modules/Roles/Authorization.guard';
 import { AbilitySubject } from '@/modules/Roles/Roles.types';
 import { CustomerAction } from '@/modules/Customers/types/Customers.types';
+import { SaleInvoiceAction } from '@/modules/SaleInvoices/SaleInvoice.types';
 import {
   CreateInvoiceShareLinkDto,
   PublicPayInvoiceDto,
@@ -35,6 +36,14 @@ import { PublicInvoicesService } from './PublicInvoices.service';
 import { CustomerPortalService } from './CustomerPortal.service';
 import { CustomerPortalLinksService } from './CustomerPortalLinks.service';
 import { sendPdf } from './Portal.pdf';
+import { PortalViewsService, ViewerSession } from './PortalViews.service';
+
+/** M7e: the optional dashboard session and user agent a "viewed" beacon carries. */
+const viewerSession = (req: Request): ViewerSession => ({
+  authorization: req.get('authorization') ?? undefined,
+  organizationId: req.get('organization-id') ?? undefined,
+  userAgent: req.get('user-agent') ?? undefined,
+});
 
 /**
  * Evenbooks M7a: public invoice view, PDF and pay behind an `ObInvoice` share token. No auth: the
@@ -45,7 +54,28 @@ import { sendPdf } from './Portal.pdf';
 @PublicRoute()
 @AuthThrottle()
 export class ObPublicInvoicesController {
-  constructor(private readonly invoices: PublicInvoicesService) {}
+  constructor(
+    private readonly invoices: PublicInvoicesService,
+    private readonly views: PortalViewsService,
+  ) {}
+
+  @Post('invoices/:token/viewed')
+  @HttpCode(204)
+  @ApiParam({ name: 'token', type: 'string' })
+  @ApiOperation({
+    summary:
+      'Beacon from the public invoice page after it rendered: records a customer view. Posts nothing.',
+    operationId: 'obPublicInvoiceViewed',
+  })
+  async viewed(@Param('token') token: string, @Req() req: Request) {
+    const { tenantId, invoiceId } = await this.invoices.viewTarget(token);
+    await this.views.recordView(
+      tenantId,
+      invoiceId,
+      'invoice_link',
+      viewerSession(req),
+    );
+  }
 
   @Get('invoices/:token')
   @ApiParam({ name: 'token', type: 'string' })
@@ -135,7 +165,32 @@ export class ObCustomerPortalLinksController {
 @PublicRoute()
 @AuthThrottle()
 export class ObPublicPortalController {
-  constructor(private readonly portal: CustomerPortalService) {}
+  constructor(
+    private readonly portal: CustomerPortalService,
+    private readonly views: PortalViewsService,
+  ) {}
+
+  @Post(':token/invoices/:invoiceId/viewed')
+  @HttpCode(204)
+  @ApiParam({ name: 'token', type: 'string' })
+  @ApiOperation({
+    summary:
+      'Customer portal: beacon after one invoice rendered; records a customer view. Posts nothing.',
+    operationId: 'obPublicPortalInvoiceViewed',
+  })
+  async invoiceViewed(
+    @Param('token') token: string,
+    @Param('invoiceId', ParseIntPipe) invoiceId: number,
+    @Req() req: Request,
+  ) {
+    const target = await this.portal.invoiceViewTarget(token, invoiceId);
+    await this.views.recordView(
+      target.tenantId,
+      target.invoiceId,
+      'portal',
+      viewerSession(req),
+    );
+  }
 
   @Get(':token')
   @ApiParam({ name: 'token', type: 'string' })
@@ -263,5 +318,34 @@ export class ObPublicPortalController {
       clientIp(req),
       dto.reason,
     );
+  }
+}
+
+/** Evenbooks M7e: when invoices were viewed by the customer (authenticated). */
+@Controller('ob/invoices')
+@ApiTags('Evenbooks - Customer portal')
+@ApiCommonHeaders()
+@UseGuards(AuthorizationGuard, PermissionGuard)
+export class ObInvoiceViewsController {
+  constructor(private readonly views: PortalViewsService) {}
+
+  @Get('views')
+  @RequirePermission(SaleInvoiceAction.View, AbilitySubject.SaleInvoice)
+  @ApiQuery({
+    name: 'ids',
+    type: 'string',
+    description: 'Comma-separated invoice ids (max 200).',
+  })
+  @ApiOperation({
+    summary: 'First and last customer view and view count per invoice.',
+    operationId: 'obInvoiceViews',
+  })
+  async list(@Query('ids') ids: string | undefined) {
+    const list = String(ids ?? '')
+      .split(',')
+      .map((v) => v.trim())
+      .filter(Boolean)
+      .map(Number);
+    return { data: await this.views.invoiceViews(list) };
   }
 }
