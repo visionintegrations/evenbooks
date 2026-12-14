@@ -6904,14 +6904,25 @@ def p7_edit_keeps_links(tag, exp_id, k1, k2):
     check("P7 memo-only edit of an attached expense (web body, attachments sent) keeps the file linked",
           st == 200 and p7_keys(f"/expenses/{exp_id}") == [k1] and k1 in p7_listed("Expense", exp_id),
           f"{st} {str(res)[:120]} keys={p7_keys(f'/expenses/{exp_id}')}")
-    bill = call("POST", "/bills", {"vendorId": vend_id, "billDate": d, "dueDate": d, "billNumber": f"P7-B-{tag}",
-                                   "open": True, "attachments": [{"key": k2}],
-                                   "entries": [{"index": 1, "costAccountId": acct("Rent"), "quantity": 1,
-                                                "rate": 15}]}, auth)
-    bill_id = bill.get("id") or bill.get("data", {}).get("id")
-    entries = [{"id": e.get("id"), "index": e.get("index") or i + 1,
-                "costAccountId": f(e, "costAccountId", "cost_account_id"), "quantity": 1, "rate": e.get("rate")}
-               for i, e in enumerate(p7_detail(f"/bills/{bill_id}").get("entries") or [])]
+    st, bill = a6_call("POST", "/bills", {"vendorId": vend_id, "billDate": d, "dueDate": d, "billNumber": f"P7-B-{tag}",
+                                          "open": True, "attachments": [{"key": k2}],
+                                          "entries": [{"index": 1, "costAccountId": acct("Rent"), "quantity": 1,
+                                                       "rate": 15, "description": f"P7 rent {tag}"}]})
+    bill_id = (bill.get("id") or (bill.get("data") or {}).get("id")) if isinstance(bill, dict) else None
+    if st != 200 or not bill_id:
+        check("P7 note-only edit of an attached bill (web body, attachments sent) keeps the file linked", False,
+              f"POST /bills -> {st} {str(bill)[:160]}")
+        return
+    entries = []
+    for i, e in enumerate(p7_detail(f"/bills/{bill_id}").get("entries") or []):
+        row = {"id": e.get("id"), "index": e.get("index") or i + 1, "quantity": e.get("quantity") or 1,
+               "rate": e.get("rate"), "description": e.get("description") or f"P7 rent {tag}"}
+        item_id = f(e, "itemId", "item_id")
+        if item_id:
+            row["itemId"] = item_id
+        else:
+            row["costAccountId"] = f(e, "costAccountId", "cost_account_id")
+        entries.append(row)
     st, res = a6_call("PUT", f"/bills/{bill_id}", {
         "vendorId": vend_id, "billDate": d, "dueDate": d, "billNumber": f"P7-B-{tag}", "note": f"P7 note edit {tag}",
         "open": True, "entries": entries, "attachments": [{"key": k2}]})
