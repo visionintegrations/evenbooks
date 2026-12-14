@@ -2,6 +2,7 @@ import { queryOptions } from '@tanstack/react-query';
 import { mockApi } from '@/mocks/api';
 import { ds } from './source';
 import { tieOutApi } from './engine/tieOut';
+import type { LiabilityQuery } from './types';
 
 /**
  * Query definitions shared by the screens. Customers, invoices and payments read `ds()` (sample fixtures for demo
@@ -109,6 +110,33 @@ export const q = {
   fiscalYear: () => queryOptions({ queryKey: ['settings', 'fiscal-year'], queryFn: () => ds().fiscalYear() }),
   closingDate: () =>
     queryOptions({ queryKey: ['settings', 'closing-date'], queryFn: () => ds().closingDate() }),
+  salesTaxAbilities: () =>
+    queryOptions({
+      queryKey: ['sales-tax', 'abilities'],
+      queryFn: () => ds().salesTaxAbilities(),
+      staleTime: 5 * 60_000,
+    }),
+  taxAgencies: () => queryOptions({ queryKey: ['sales-tax', 'agencies'], queryFn: () => ds().taxAgencies() }),
+  taxPeriods: (agencyId: string) =>
+    queryOptions({
+      queryKey: ['sales-tax', 'periods', agencyId],
+      queryFn: () => ds().taxPeriods(agencyId),
+      enabled: Boolean(agencyId),
+    }),
+  salesTaxRates: () =>
+    queryOptions({ queryKey: ['sales-tax', 'rates'], queryFn: () => ds().salesTaxRates() }),
+  salesTaxLiability: (query: LiabilityQuery) =>
+    queryOptions({
+      queryKey: [
+        'sales-tax',
+        'liability',
+        query.fromDate ?? '',
+        query.toDate ?? '',
+        query.basis ?? 'accrual',
+      ],
+      queryFn: () => ds().salesTaxLiability(query),
+    }),
+  taxPayments: () => queryOptions({ queryKey: ['sales-tax', 'payments'], queryFn: () => ds().taxPayments() }),
   profitAndLoss: () =>
     queryOptions({ queryKey: ['reports', 'profit-and-loss'], queryFn: mockApi.profitAndLoss }),
   // M3 tie-out: engine-only (no sample data), so these call the engine client directly. Screens enable them
@@ -150,3 +178,6 @@ export const JOURNAL_KEYS = [
   ['bills'],
   ['deposit-accounts'],
 ] as const;
+
+/** Keys every sales tax save invalidates (periods, liability, payments; payments also move bank balances). */
+export const SALES_TAX_KEYS = [['sales-tax'], ['accounts']] as const;

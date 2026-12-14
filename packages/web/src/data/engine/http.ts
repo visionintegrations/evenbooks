@@ -61,7 +61,20 @@ export type ObPath =
   | '/api/ob/tie-out/runs'
   | '/api/ob/tie-out/runs/{id}'
   | '/api/ob/tie-out/runs/{id}/mappings'
-  | '/api/ob/tie-out/runs/{id}/export.csv';
+  | '/api/ob/tie-out/runs/{id}/export.csv'
+  | '/api/ob/sales-tax/agencies'
+  | '/api/ob/sales-tax/agencies/{id}'
+  | '/api/ob/sales-tax/agencies/{id}/periods'
+  | '/api/ob/sales-tax/agencies/{id}/periods/file'
+  | '/api/ob/sales-tax/agencies/{id}/periods/unfile'
+  | '/api/ob/sales-tax/rates'
+  | '/api/ob/sales-tax/rates/{taxRateId}/agency'
+  | '/api/ob/sales-tax/combined-rates'
+  | '/api/ob/sales-tax/combined-rates/{id}'
+  | '/api/ob/sales-tax/liability'
+  | '/api/ob/sales-tax/payments'
+  | '/api/ob/sales-tax/payments/{id}/void'
+  | '/api/ob/sales-tax/adjustments';
 
 export type EnginePath = keyof paths | ObPath;
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';

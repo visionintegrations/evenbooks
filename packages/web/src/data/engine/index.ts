@@ -66,6 +66,22 @@ import {
   savePreferences,
   setDefaultTerm,
 } from './settings';
+import {
+  assignRateAgency,
+  fileTaxReturn,
+  getSalesTaxLiability,
+  getTaxPeriods,
+  listSalesTaxRates,
+  listTaxAgencies,
+  listTaxPayments,
+  recordTaxAdjustment,
+  recordTaxPayment,
+  salesTaxAbilities,
+  saveCombinedRate,
+  saveTaxAgency,
+  unfileTaxReturn,
+  voidTaxPayment,
+} from './sales-tax';
 
 export const engineSource: DataSource = {
   capabilities,
@@ -144,4 +160,18 @@ export const engineSource: DataSource = {
   setDefaultTerm,
   dimensionSettings: getDimensionSettings,
   saveDimensionSettings,
+  salesTaxAbilities,
+  taxAgencies: listTaxAgencies,
+  saveTaxAgency,
+  taxPeriods: getTaxPeriods,
+  fileTaxReturn,
+  unfileTaxReturn,
+  salesTaxRates: listSalesTaxRates,
+  assignRateAgency,
+  saveCombinedRate,
+  salesTaxLiability: getSalesTaxLiability,
+  taxPayments: listTaxPayments,
+  recordTaxPayment,
+  recordTaxAdjustment,
+  voidTaxPayment,
 };

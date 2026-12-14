@@ -15,6 +15,8 @@ Customer deposits / retainers (B1: Sales & Get Paid → Deposits, and the invoic
 the engine ([design note](../../docs/evenbooks/design/b1-deposits-retainers.md)).
 The tie-out report (M3: Gear → Tools or Reports → "Tie out to QuickBooks reports", route `/tie-out`) compares
 uploaded QuickBooks Online report exports with the engine's reports ([design note](../../docs/evenbooks/design/m3-tie-out.md)).
+Sales tax (C2: Taxes → Sales tax: agencies, returns and filing, tax payments, adjustments, rates and the
+liability report) reads and writes the engine ([design note](../../docs/evenbooks/design/c2-sales-tax-web.md)).
 The dashboard, bank transactions and reports still show **sample data**. "Explore with sample data" runs every
 screen on the in-repo fixtures.
 
@@ -162,4 +164,6 @@ Sign-in with two-step verification is not supported yet (the user gets a clear m
   `/delayed-credits/new`, `/delayed/$id`) have no tax, class or location on lines. Statements (`/statements/new`)
   print one PDF per customer (at most 20 at a time) and are not emailed. The invoice save toast can show a blank
   number when delayed lines were added (the engine's `/api/ob/sale-invoices` response has no number).
+- Sales tax: due dates are estimates (the engine has no filing deadline per period); tax on purchases is shown only
+  company-wide on the liability report; new single rates are still added in the tax rate settings of the old app.
 - Bookmarks, pinning/customising hubs, the classic-menu layout preference and Advanced search are not built.

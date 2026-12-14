@@ -118,7 +118,7 @@ export const HUBS: NavHub[] = [
     icon: Calculator,
     pinned: false,
     links: [
-      { label: 'Sales tax', to: '/sales-tax', planned: true },
+      { label: 'Sales tax', to: '/sales-tax' },
       { label: '1099 filings', to: '/1099', planned: true },
     ],
   },
