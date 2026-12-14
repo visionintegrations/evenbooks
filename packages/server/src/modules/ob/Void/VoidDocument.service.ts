@@ -25,12 +25,30 @@ import {
   isDocumentPosted,
 } from './VoidDocuments.registry';
 import { buildVoidReversal, isBalanced, ledgerTotalsMilli } from './VoidLedger';
+import { assertLedgerRowsUnlocked, LedgerGuardCodes } from './ledgerGuards';
 import {
   OB_DOCUMENT_VOIDED_EVENT,
   ObDocumentVoidedPayload,
 } from './Void.events';
 
 export const VOIDS_TABLE = 'obDocumentVoids';
+
+const A1_LEDGER_GUARD_CODES: LedgerGuardCodes = {
+  matched: {
+    code: 'DOCUMENT_MATCHED_TO_BANK',
+    message: 'The document is matched to a bank transaction. Unmatch it first.',
+  },
+  categorized: {
+    code: 'DOCUMENT_FROM_BANK_FEED',
+    message:
+      'The document was created from a bank-feed line. Uncategorize it instead.',
+  },
+  reconciled: {
+    code: 'DOCUMENT_RECONCILED',
+    message:
+      'The document belongs to a bank reconciliation. Undo the reconciliation first.',
+  },
+};
 
 export interface DocumentVoid {
   id: number;
@@ -109,7 +127,6 @@ export class VoidDocumentService {
         documentDate,
         descriptor.lockGroup,
       );
-      await this.validateBankLinks(descriptor, id, trx);
 
       // Ledger rows of the document, locked.
       const glRows = await this.accountTransactionModel()
@@ -120,18 +137,12 @@ export class VoidDocumentService {
         .withGraphFetched('account');
       const glIds = glRows.map((r) => r.id);
 
-      if (glIds.length) {
-        const reconciled = await trx('bankReconciliationTransactions')
-          .whereIn('accountTransactionId', glIds)
-          .first('reconciliationId');
-        if (reconciled) {
-          throw new ServiceError(
-            'DOCUMENT_RECONCILED',
-            'The document belongs to a bank reconciliation. Undo the reconciliation first.',
-            { reconciliationId: reconciled.reconciliationId },
-          );
-        }
-      }
+      // Bank match, bank-feed origin and reconciliation (shared with the M7e fee void).
+      await assertLedgerRowsUnlocked(
+        trx,
+        { glTypes: descriptor.glTypes, referenceId: id, glIds },
+        A1_LEDGER_GUARD_CODES,
+      );
       const tracking = glIds.length
         ? await trx('accountTransactionTrackingCategories').whereIn(
             'accountTransactionId',
@@ -225,33 +236,6 @@ export class VoidDocumentService {
       await this.eventEmitter.emitAsync(OB_DOCUMENT_VOIDED_EVENT, payload);
       return result;
     }, outerTrx as any);
-  }
-
-  private async validateBankLinks(
-    descriptor: VoidDocumentDescriptor,
-    id: number,
-    trx: Knex.Transaction,
-  ) {
-    const matched = await trx('matchedBankTransactions')
-      .whereIn('referenceType', descriptor.glTypes)
-      .where('referenceId', id)
-      .first('id');
-    if (matched) {
-      throw new ServiceError(
-        'DOCUMENT_MATCHED_TO_BANK',
-        'The document is matched to a bank transaction. Unmatch it first.',
-      );
-    }
-    const categorized = await trx('uncategorizedCashflowTransactions')
-      .whereIn('categorizeRefType', descriptor.glTypes)
-      .where('categorizeRefId', id)
-      .first('id');
-    if (categorized) {
-      throw new ServiceError(
-        'DOCUMENT_FROM_BANK_FEED',
-        'The document was created from a bank-feed line. Uncategorize it instead.',
-      );
-    }
   }
 
   private async unapply(
