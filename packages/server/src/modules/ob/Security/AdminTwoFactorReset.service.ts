@@ -8,7 +8,6 @@ import {
 import { TwoFactorService } from '@/modules/Auth/two-factor/TwoFactor.service';
 import { UserTwoFactor } from '@/modules/Auth/two-factor/models/UserTwoFactor.model';
 import { UserWebAuthnCredential } from '@/modules/Auth/two-factor/models/UserWebAuthnCredential.model';
-import { TwoFactorChallenge } from '@/modules/Auth/two-factor/models/TwoFactorChallenge.model';
 import { AuthEventsService } from './AuthEvents.service';
 import { OB_SECURITY_ERRORS } from './Security.constants';
 import { revokeUserTokens } from './tokenRevocation';
@@ -73,8 +72,6 @@ export class AdminTwoFactorResetService {
     private readonly userTwoFactorModel: typeof UserTwoFactor,
     @Inject(UserWebAuthnCredential.name)
     private readonly webAuthnCredentialModel: typeof UserWebAuthnCredential,
-    @Inject(TwoFactorChallenge.name)
-    private readonly challengeModel: typeof TwoFactorChallenge,
     private readonly twoFactorService: TwoFactorService,
     private readonly authEvents: AuthEventsService,
   ) {}
@@ -137,11 +134,8 @@ export class AdminTwoFactorResetService {
         .query(trx)
         .where('userId', targetUserId)
         .delete();
-      await this.challengeModel
-        .query(trx)
-        .where('userId', targetUserId)
-        .whereNull('consumedAt')
-        .delete();
+      // Ends the pending sign-in challenges too; the rows expire rather than
+      // go away, so their failed attempts keep counting toward the lockout.
       await revokeUserTokens(this.systemUserModel, targetUserId, trx);
       await this.authEvents.recordInTransaction(
         {

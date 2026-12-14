@@ -451,6 +451,9 @@ export const mockSource: DataSource = {
   onlineRefunds: () => latency([]),
   onlineFees: () => latency([]),
   ...purchaseOrdersMock,
+  onlineFeePayments: () => latency([]),
+  voidOnlineFee: () => Promise.reject(new Error('Sample data has no processing fees to void.')),
+  invoiceViews: () => latency([]),
 };
 
 function summarizeMockDeposit(d: CustomerDeposit): CustomerDeposit {

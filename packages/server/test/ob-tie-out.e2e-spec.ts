@@ -1,8 +1,20 @@
 import request = require('supertest');
+import { getQueueToken } from '@nestjs/bullmq';
+import { Queue } from 'bullmq';
+import {
+  ComputeItemCostQueue,
+  WriteInventoryTransactionsGLEntriesQueue,
+} from '@/modules/InventoryCost/types/InventoryCost.types';
 import { app, AuthorizationHeader, orgainzationId } from './init-app-test';
 
 // Evenbooks M3: tie-out report against QuickBooks Online report exports.
 // The test builds a trial-balance export from the engine's own report, so it ties on any company.
+//
+// Specs run one at a time, but earlier specs leave delayed background work behind: an inventory change
+// queues a cost recompute that runs 10 s later and rewrites Inventory Asset / COGS rows. If one lands
+// between reading the report and running the tie-out, the two see different books. So every test first
+// waits until the inventory ledger queues are empty. (A fresh company per spec would be cleaner, but
+// building an organization inside Jest fails: tenant migrations load only .js files. See KNOWN_ISSUES.)
 
 const api = () => request(app.getHttpServer());
 const authed = (r: request.Test) =>
@@ -10,12 +22,39 @@ const authed = (r: request.Test) =>
     .set('Authorization', AuthorizationHeader)
     .set('organization-id', orgainzationId);
 
+const LEDGER_QUEUES = [
+  ComputeItemCostQueue,
+  WriteInventoryTransactionsGLEntriesQueue,
+];
+
+/** Waits until no queued, delayed or running job can still write ledger rows. */
+const waitForLedgerQueues = async () => {
+  const queues = LEDGER_QUEUES.map((name) =>
+    app.get<Queue>(getQueueToken(name), { strict: false }),
+  );
+  let last = '';
+  for (let i = 0; i < 120; i++) {
+    const counts = await Promise.all(
+      queues.map((q) =>
+        q.getJobCounts('active', 'delayed', 'waiting', 'prioritized', 'paused'),
+      ),
+    );
+    const pending = counts.reduce(
+      (s, c) => s + Object.values(c).reduce((a, b) => a + b, 0),
+      0,
+    );
+    if (pending === 0) return;
+    last = JSON.stringify(counts);
+    await new Promise((res) => setTimeout(res, 500));
+  }
+  throw new Error(`ledger queues did not drain: ${last}`);
+};
+
 const AS_OF = '2030-12-31';
 
-const money = (n: number) => {
-  const cents = Math.round(n * 1000) / 10; // thousandths -> cents, test-side only
-  return (Math.round(cents) / 100).toFixed(2);
-};
+/** Non-negative integer cents -> "1234.56" (no float arithmetic). */
+const centsText = (cents: number) =>
+  `${Math.floor(cents / 100)}.${String(cents % 100).padStart(2, '0')}`;
 
 /** Engine amount -> exact thousandths (the column is decimal(13,3)). */
 const toMilli = (v: unknown) => Math.round(Number(v ?? 0) * 1000);
@@ -37,8 +76,8 @@ const trialBalanceCsv = async (tweak?: (rows: string[][]) => void) => {
   );
   expect(res.status).toBe(200);
   const rows: string[][] = [];
-  let debit = 0;
-  let credit = 0;
+  let debitCents = 0;
+  let creditCents = 0;
   const walk = (nodes: any[], path: string[]) => {
     for (const n of nodes ?? []) {
       const children = n.children ?? [];
@@ -46,13 +85,13 @@ const trialBalanceCsv = async (tweak?: (rows: string[][]) => void) => {
         toMilli(n.balance) -
         children.reduce((s: number, c: any) => s + toMilli(c.balance), 0);
       const name = [...path, n.name].join(':');
-      const amount = milliToCents(ownMilli) / 100;
-      if (amount > 0) debit += amount;
-      if (amount < 0) credit -= amount;
+      const cents = milliToCents(ownMilli);
+      if (cents > 0) debitCents += cents;
+      if (cents < 0) creditCents -= cents;
       rows.push([
         name,
-        amount >= 0 ? money(amount) : '',
-        amount < 0 ? money(-amount) : '',
+        cents >= 0 ? centsText(cents) : '',
+        cents < 0 ? centsText(-cents) : '',
       ]);
       walk(children, [...path, n.name]);
     }
@@ -67,7 +106,7 @@ const trialBalanceCsv = async (tweak?: (rows: string[][]) => void) => {
     '',
     ',Debit,Credit',
     ...rows.map((r) => r.map(quote).join(',')),
-    `TOTAL,${money(debit)},${money(credit)}`,
+    `TOTAL,${centsText(debitCents)},${centsText(creditCents)}`,
   ].join('\n');
 };
 
@@ -76,6 +115,8 @@ const postRun = (body: Record<string, unknown>) =>
 
 describe('Evenbooks M3 tie-out (e2e)', () => {
   let runId: number;
+
+  beforeEach(waitForLedgerQueues, 90_000);
 
   it('ties a trial balance export built from the same books', async () => {
     const content = await trialBalanceCsv();

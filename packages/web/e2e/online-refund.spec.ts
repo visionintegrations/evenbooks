@@ -5,7 +5,8 @@ import { newCompany } from './session';
  * M7d Refund action for online payments against a live engine with the test payment provider on
  * (OB_PAYMENTS_TEST_PROVIDER=true): an invoice of 200 paid online shows Refund on Sales transactions; a refund of 50
  * reopens the invoice by 50 and leaves 150 refundable; refunding the rest (the default amount) reopens it in full and
- * the action goes away. A stubbed "provider not set up" answer shows the disabled action. Skipped when the server has
+ * the action goes away; the payment's processing fee is then voided from the row's Processing fee action (M7e). A
+ * stubbed "provider not set up" answer shows the disabled action. Skipped when the server has
  * the test provider off (CI: see docs/evenbooks/KNOWN_ISSUES.md). Invented names only.
  */
 test.setTimeout(600_000);
@@ -27,13 +28,18 @@ const today = () =>
     day: '2-digit',
   }).format(new Date());
 
-/** Turns on the test provider for this company; skips the test when the server has it off. */
+/** Turns on the test provider for this company; skips the test when the server has it off (fails in strict mode). */
 async function enableTestProvider(request: APIRequestContext, headers: Headers) {
   const settings = await json(
     await request.get('/api/ob/payments/settings', { headers }),
     'payment settings',
   );
   const provider = (settings.providers ?? []).find((p: { id: string }) => p.id === 'test');
+  // M7e strict mode (CI): a missing test provider fails the test instead of skipping it.
+  if (!provider?.enabled && process.env.E2E_REQUIRE_TEST_PROVIDER === '1')
+    throw new Error(
+      'The test payment provider is off on this server, but E2E_REQUIRE_TEST_PROVIDER=1 requires it.',
+    );
   test.skip(
     !provider?.enabled,
     'The test payment provider is off on this server (OB_PAYMENTS_TEST_PROVIDER).',
@@ -47,8 +53,25 @@ async function enableTestProvider(request: APIRequestContext, headers: Headers) 
   );
 }
 
-/** An invoice of 200 for a new customer, paid in full through the test checkout. */
+/**
+ * An invoice of 200 for a new customer, paid in full through the test checkout with a 3.20 processing fee. The
+ * payment goes to a clearing account (not Undeposited Funds), so the fee is posted as its own document (M7e).
+ */
 async function paidOnline(request: APIRequestContext, headers: Headers) {
+  const clearing = await json(
+    await request.post('/api/accounts', {
+      headers,
+      data: { name: 'Card payments clearing', account_type: 'other-current-asset' },
+    }),
+    'clearing account',
+  );
+  await json(
+    await request.put('/api/ob/payments/settings', {
+      headers,
+      data: { deposit_account_id: Number(idOf(clearing)) },
+    }),
+    'payment deposit account',
+  );
   const raw = await json(await request.get('/api/accounts', { headers }), 'accounts');
   const accounts = Array.isArray(raw) ? raw : (raw.accounts ?? raw.data);
   const income = accounts.find((a: { slug: string }) => a.slug === 'sales-of-service-income');
@@ -98,7 +121,7 @@ async function paidOnline(request: APIRequestContext, headers: Headers) {
   );
   const ref = String(pay.redirect_url).split('/pay/test/')[1];
   const approved = await json(
-    await request.post(`/api/ob/payments/test-checkout/${ref}/approve`, { data: {} }),
+    await request.post(`/api/ob/payments/test-checkout/${ref}/approve`, { data: { fee: '3.20' } }),
     'approve',
   );
   expect(approved.result).toBe('posted');
@@ -159,4 +182,18 @@ test('refund an online payment in part, then the rest', async ({ page, request }
   await page.reload();
   await expect(paymentRow(page)).toBeVisible();
   await expect(paymentRow(page).getByRole('button', { name: /Refund/ })).toHaveCount(0);
+
+  // M7e: the fee of the fully refunded payment can still be opened and voided.
+  await paymentRow(page).getByRole('button', { name: 'Processing fee' }).click();
+  const feeDialog = page.getByRole('dialog', { name: 'Processing fee' });
+  await expect(feeDialog.getByTestId('fee-amount')).toHaveText('$3.20');
+  await expect(feeDialog.getByTestId('fee-status')).toHaveText('Recorded as an expense');
+  await feeDialog.getByLabel('Reason (optional)').fill('Provider waived the fee');
+  await feeDialog.getByRole('button', { name: 'Void fee' }).click();
+  await expect(page.getByText('Processing fee voided')).toBeVisible();
+  await expect(feeDialog).toBeHidden();
+  await paymentRow(page).getByRole('button', { name: 'Processing fee' }).click();
+  await expect(feeDialog.getByTestId('fee-status')).toHaveText(/^Voided on \d{2}\/\d{2}\/\d{4}$/);
+  await expect(feeDialog).toContainText('Provider waived the fee');
+  await expect(feeDialog.getByRole('button', { name: 'Void fee' })).toHaveCount(0);
 });

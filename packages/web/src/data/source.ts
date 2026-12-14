@@ -19,6 +19,7 @@ import type {
   BillableCharge,
   BillableSettings,
   OnlineFee,
+  InvoiceView,
   OnlinePayment,
   OnlineRefund,
   OnlineRefundResult,
@@ -359,6 +360,13 @@ export interface DataSource {
   /** Only while nothing has been received. */
   deletePurchaseOrder(id: string): Promise<void>;
   linkedPurchaseOrders(documentType: 'bill' | 'expense', id: string): Promise<LinkedPurchaseOrder[]>;
+  // M7e (design/m7e-portal-finish.md).
+  /** Online payments with a processing fee document (posted or voided), refunded or not. */
+  onlineFeePayments(): Promise<OnlinePayment[]>;
+  /** Voids a processing fee (reverses it on its fee date). `reason` is optional (500 characters). */
+  voidOnlineFee(id: string, reason?: string): Promise<OnlineFee>;
+  /** Views of these invoices (at most 200 ids per call); invoices never viewed are left out. */
+  invoiceViews(ids: string[]): Promise<InvoiceView[]>;
 }
 
 /** True when the screens read sample data (demo session or signed out). */

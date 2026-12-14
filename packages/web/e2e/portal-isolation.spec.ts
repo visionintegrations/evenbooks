@@ -145,13 +145,48 @@ const portalLink = async (request: APIRequestContext, headers: Headers, customer
     )
   ).token as string;
 
-/** The statement PDF needs Gotenberg, which CI does not run: 200, or the known PDF-unavailable 503. */
+/**
+ * A PDF (statement or invoice) needs Gotenberg: 200, or the known PDF-unavailable 503. In strict mode
+ * (`E2E_REQUIRE_PDF=1`, CI) the 503 fails.
+ */
 async function expectStatementPdfOrUnavailable(res: Res) {
-  if (res.status() === 503) {
+  if (res.status() === 503 && process.env.E2E_REQUIRE_PDF !== '1') {
     expect(await res.text()).toMatch(/PDF_SERVICE_UNAVAILABLE|PDF_RENDER_FAILED/);
     return;
   }
   expect(res.status(), res.url()).toBe(200);
+}
+
+/**
+ * Turns on the test payment provider for a company. Returns false when the server has it off, so the pay checks
+ * that need it are left out (with an annotation); in strict mode (`E2E_REQUIRE_TEST_PROVIDER=1`, CI) that fails.
+ */
+async function enableTestProvider(request: APIRequestContext, headers: Headers): Promise<boolean> {
+  const settings = await json(
+    await request.get('/api/ob/payments/settings', { headers }),
+    'payment settings',
+  );
+  const provider = (settings.providers ?? []).find((p: { id: string }) => p.id === 'test');
+  if (!provider?.enabled) {
+    if (process.env.E2E_REQUIRE_TEST_PROVIDER === '1')
+      throw new Error(
+        'The test payment provider is off on this server, but E2E_REQUIRE_TEST_PROVIDER=1 requires it.',
+      );
+    test.info().annotations.push({
+      type: 'skipped assertion',
+      description:
+        'The test payment provider is off on this server, so the pay positive control did not run.',
+    });
+    return false;
+  }
+  await json(
+    await request.put('/api/ob/payments/settings', {
+      headers,
+      data: { provider: 'test', default_card: true, default_bank: true, allow_partial: true },
+    }),
+    'save payment settings',
+  );
+  return true;
 }
 
 test('one company cannot reach another company’s invoices or portal', async ({ request, browser }) => {
@@ -162,6 +197,7 @@ test('one company cannot reach another company’s invoices or portal', async ({
   const pageB: Page = await ctxB.newPage();
   const { headers: a } = await newCompany(request, pageA);
   const { headers: b } = await newCompany(request, pageB);
+  const canPay = (await enableTestProvider(request, a)) && (await enableTestProvider(request, b));
 
   // A: a spare customer first, then Northwind with three invoices, so A's customer and last invoice ids exist only
   // in A. B: one customer, one invoice.
@@ -238,6 +274,25 @@ test('one company cannot reach another company’s invoices or portal', async ({
     expect(pay.status()).toBe(404);
     await leaksNothingOfA(pay);
   }
+  // M7e: B's token cannot record a view of A's invoice either, and A's invoice has no view.
+  for (const headers of [{}, b]) {
+    const viewed = await request.post(`/api/ob/public/portal/${tokenB}/invoices/${docA.invoiceId}/viewed`, {
+      headers,
+    });
+    expect(viewed.status(), viewed.url()).toBe(404);
+    await leaksNothingOfA(viewed);
+  }
+  const viewsOfA = async () => {
+    const body = await json(
+      await request.get(`/api/ob/invoices/views?ids=${docA.invoiceId}`, { headers: a }),
+      'views of A',
+    );
+    const row = (body.data ?? []).find(
+      (v: { invoice_id: unknown }) => String(v.invoice_id) === docA.invoiceId,
+    );
+    return Number(row?.view_count ?? 0);
+  };
+  expect(await viewsOfA()).toBe(0);
 
   // The other direction. B gets a spare customer, then Southgate Annex with three invoices, so B's annex customer
   // (id 3) and its last invoice (id 4) exist only in B.
@@ -289,12 +344,46 @@ test('one company cannot reach another company’s invoices or portal', async ({
     expect(pay.status()).toBe(404);
     await leaksNothingOfB(pay);
   }
+  for (const headers of [{}, a]) {
+    const viewed = await request.post(`/api/ob/public/portal/${tokenA}/invoices/${annexB.invoiceId}/viewed`, {
+      headers,
+    });
+    expect(viewed.status(), viewed.url()).toBe(404);
+    await leaksNothingOfB(viewed);
+  }
 
   // Mismatched organization-id header, both ways: the public portal takes the company from the token only.
   const mismatched = [
-    { token: tokenA, own: docA, ownName: 'Northwind Glassworks', other: b, leaks: leaksNothingOfB },
-    { token: tokenB, own: docB, ownName: 'Southgate Bakery', other: a, leaks: leaksNothingOfA },
+    {
+      token: tokenA,
+      own: docA,
+      ownEst: estA,
+      ownName: 'Northwind Glassworks',
+      other: b,
+      leaks: leaksNothingOfB,
+    },
+    { token: tokenB, own: docB, ownEst: estB, ownName: 'Southgate Bakery', other: a, leaks: leaksNothingOfA },
   ];
+  /** Starting a checkout on the token's own invoice: 200 with a test checkout reference when the provider is on. */
+  const expectCheckout = async (res: Res) => {
+    if (!canPay) {
+      // Provider off: refused as not payable (400), never a 404 from the header.
+      expect(res.status(), res.url()).toBe(400);
+      return;
+    }
+    expect(res.status(), res.url()).toBe(200);
+    const body = await res.json();
+    expect(String(body.redirect_url)).toMatch(/\/pay\/test\/.+/);
+    expect(body.public_ref).toBeTruthy();
+  };
+  // Positive control (B5): with no extra headers, the token's own invoice starts a checkout.
+  for (const m of mismatched) {
+    await expectCheckout(
+      await request.post(`/api/ob/public/portal/${m.token}/invoices/${m.own.invoiceId}/pay`, {
+        data: { amount: '1.00', method: 'card' },
+      }),
+    );
+  }
   for (const m of mismatched) {
     for (const headers of [m.other, { 'organization-id': m.other['organization-id'] }]) {
       const view = await request.get(`/api/ob/public/portal/${m.token}`, { headers });
@@ -309,6 +398,21 @@ test('one company cannot reach another company’s invoices or portal', async ({
       expect(one.status(), one.url()).toBe(200);
       expect(await one.text()).toContain(m.own.invoiceNo);
       await m.leaks(one);
+      // B5: the PDF, pay, estimate and view routes also ignore the other company's header.
+      const base = `/api/ob/public/portal/${m.token}`;
+      const pdf = await request.get(`${base}/invoices/${m.own.invoiceId}/pdf`, { headers });
+      await expectStatementPdfOrUnavailable(pdf);
+      const pay = await request.post(`${base}/invoices/${m.own.invoiceId}/pay`, {
+        headers,
+        data: { amount: '1.00', method: 'card' },
+      });
+      await expectCheckout(pay);
+      await m.leaks(pay);
+      const est = await request.get(`${base}/estimates/${m.ownEst}`, { headers });
+      expect(est.status(), est.url()).toBe(200);
+      await m.leaks(est);
+      const viewed = await request.post(`${base}/invoices/${m.own.invoiceId}/viewed`, { headers });
+      expect(viewed.status(), viewed.url()).toBe(204);
     }
   }
 

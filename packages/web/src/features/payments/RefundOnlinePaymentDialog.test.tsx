@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ToastProvider } from '@/components/ui/toast';
 import type { OnlinePayment } from '@/data/types';
@@ -12,6 +12,8 @@ const source = {
   onlineFees: vi.fn(),
   onlinePayments: vi.fn(),
   refundOnlinePayment: vi.fn(),
+  voidOnlineFee: vi.fn(),
+  accounts: vi.fn(),
 };
 vi.mock('@/data/source', () => ({ ds: () => source }));
 
@@ -71,7 +73,19 @@ describe('Refund action and dialog (M7d)', () => {
         createdAt: null,
       },
     ]);
-    source.onlineFees.mockResolvedValue([{ id: '3', amount: 320, feeDate: '2026-12-13', voided: false }]);
+    source.onlineFees.mockResolvedValue([
+      {
+        id: '3',
+        intentId: '12',
+        feeAccountId: '60',
+        amount: 320,
+        feeDate: '2026-12-13',
+        voided: false,
+        voidedAt: null,
+        voidReason: null,
+      },
+    ]);
+    source.accounts.mockResolvedValue([]);
   });
 
   it('renders nothing for a payment that was not paid online or a role that cannot refund', () => {
@@ -103,6 +117,15 @@ describe('Refund action and dialog (M7d)', () => {
     expect(dialog).toHaveTextContent('Recorded as an expense');
     expect(await screen.findByRole('table', { name: 'Refunds so far' })).toHaveTextContent('$50.00');
     expect(screen.getByRole('button', { name: 'Refund $150.00' })).toBeEnabled();
+  });
+
+  it('opens the processing fee from its line with Void fee (M7e)', async () => {
+    renderAction(pay());
+    await openDialog();
+    fireEvent.click(await screen.findByRole('button', { name: 'Void fee' }));
+    const feeDialog = await screen.findByRole('dialog', { name: 'Processing fee' });
+    expect(await within(feeDialog).findByTestId('fee-amount')).toHaveTextContent('$3.20');
+    expect(within(feeDialog).getByRole('button', { name: 'Void fee' })).toBeEnabled();
   });
 
   it('checks the amount before calling the engine', async () => {

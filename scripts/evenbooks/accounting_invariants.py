@@ -7,6 +7,7 @@ Exits non-zero if any invariant fails. Report JSON is written to out_dir (defaul
 Add a check here for every accounting rule Evenbooks adds.
 """
 import json
+import re
 import os
 import secrets
 import sys
@@ -5332,6 +5333,20 @@ def m8_checks():
     check("M8 the right code returns a session that reads the ledger", st in (200, 201) and bool(session)
           and st_l == 200, f"status={st} ledger={st_l}")
 
+    # 2b. A sign-in challenge issued before "sign out everywhere" can't be finished, even with a valid code; a new
+    # sign-in still works. The code is for the next 30 s step, so the step used above doesn't block it.
+    _, r = m8_req("POST", "/auth/signin", {"email": em, "password": pw_})
+    stale = r.get("challenge_token")
+    st_rv, _ = m8_req("POST", "/ob/auth/sessions/revoke", None, session, org)
+    next_code = m8_totp(secret, time.time() + 30)
+    st, r = m8_req("POST", "/auth/signin/2fa", {"challenge_token": stale, "code": next_code})
+    _, r2 = m8_req("POST", "/auth/signin", {"email": em, "password": pw_})
+    st_ok, r2 = m8_req("POST", "/auth/signin/2fa", {"challenge_token": r2.get("challenge_token"), "code": next_code})
+    session = r2.get("access_token")
+    check("M8 a challenge issued before a session revocation can't be finished; a new sign-in works",
+          st_rv == 200 and st == 401 and "access_token" not in r and m8_err(r) == "TWO_FACTOR_CHALLENGE_INVALID"
+          and st_ok in (200, 201) and bool(session), f"revoke={st_rv} stale={st} {m8_err(r)} fresh={st_ok}")
+
     # 3/4. Turning two-step off is refused while required; once the requirement is off it works and old sessions end.
     st, r = m8_req("POST", "/auth/two-factor/disable", {"password": pw_, "recovery_code": codes[0]}, session, org)
     check("M8 turning two-step off is refused while the company requires it",
@@ -5856,6 +5871,139 @@ def m73c_duplicate_id_checks(freight):
 
 m73c_checks()
 # --- end M7-3c ---
+
+
+# ==== M7e portal completion ====
+# Viewed tracking posts nothing; a fee void never reverses reconciled rows; a deposit after a partial
+# refund nets Undeposited Funds to zero; a draft or voided invoice gets no public link
+# (design m7e-portal-finish.md).
+
+M7E_BROWSER_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0"
+
+
+def m7e_views(inv_id):
+    _, res = a6_call("GET", f"/ob/invoices/views?ids={inv_id}")
+    row = next((r for r in (res.get("data") or []) if r.get("invoice_id") == inv_id), {})
+    return int(row.get("view_count") or 0)
+
+
+def m7e_err(res):
+    errs = (res or {}).get("errors") or [{}]
+    return errs[0].get("type") or str(res)[:160]
+
+
+def m7e_checks():
+    st, settings = a6_call("GET", "/ob/payments/settings")
+    if st != 200 or not settings.get("enabled") or settings.get("provider") != "test":
+        for name in ("m7e_view_posts_nothing", "m7e_fee_void_reconciled_refused",
+                     "m7e_deposit_after_partial_refund", "m7e_voided_invoice_link_refused"):
+            print(f"[SKIP] {name} (test payment provider not enabled on this stack: {st})")
+        return
+    deposit0 = settings["deposit_account_id"]
+    uf_id = a4_get(a5_unwrap(call("GET", "/ob/undeposited-funds", auth=auth)), "id")
+    accts = call("GET", "/accounts?structure=flat", auth=auth)
+    accts = accts.get("accounts", accts.get("data", accts))
+    ar_acct = next(a["id"] for a in accts if a.get("account_type") == "accounts-receivable")
+    bank = next(a for a in accts if a.get("account_type") == "bank")
+    browser = {"user-agent": M7E_BROWSER_UA}
+
+    # m7e_view_posts_nothing: the beacon records a view and posts nothing.
+    inv = m7_invoice(75)
+    token = m7_link(inv)
+    tb0, ar0 = m73b_tb(), a5_balance(ar_acct)
+    v1, _ = m7_public("POST", f"/ob/public/invoices/{token}/viewed", {}, browser)
+    v2, _ = m7_public("POST", f"/ob/public/invoices/{token}/viewed", {}, browser)
+    n_anon = m7e_views(inv)
+    own, _ = m7_public("POST", f"/ob/public/invoices/{token}/viewed", {},
+                       {**browser, "authorization": f"Bearer {auth['token']}", "organization-id": str(auth["org"])})
+    scan, _ = m7_public("POST", f"/ob/public/invoices/{token}/viewed", {},
+                        {"user-agent": "Mozilla/5.0 HeadlessChrome/131.0"})
+    bad, _ = m7_public("POST", f"/ob/public/invoices/{'x' * 43}/viewed", {}, browser)
+    check("m7e_view_posts_nothing: two anonymous beacons count 2; own staff, scanner and a bad token add nothing",
+          (v1, v2, own, scan) == (204, 204, 204, 204) and bad == 404 and n_anon == 2 and m7e_views(inv) == 2,
+          f"{v1} {v2} own={own} scan={scan} bad={bad} views={n_anon}->{m7e_views(inv)}")
+    check("m7e_view_posts_nothing: trial balance and A/R unchanged by the beacons",
+          m73b_tb() == tb0 and near(a5_balance(ar_acct), ar0), f"tb={tb0}->{m73b_tb()} ar={ar0}->{a5_balance(ar_acct)}")
+
+    # m7e_fee_void_reconciled_refused: the fee's clearing row is reconciled, so the void is refused.
+    clearing = a3_id(call("POST", "/accounts", {"name": f"M7e Clearing {secrets.token_hex(3)}",
+                                                "accountType": "bank"}, auth))
+    sst, _ = a6_call("PUT", "/ob/payments/settings", {"depositAccountId": clearing})
+    inv, ref, intent, ok = m7d_paid(100, fee="3.20")
+    _, fees = a6_call("GET", f"/ob/payments/intents/{intent.get('id')}/fees")
+    fee_id = ((fees.get("data") or [{}])[0]).get("id")
+    bal = a5_balance(clearing)
+    rec = call("POST", "/banking/reconciliations",
+               {"accountId": clearing, "startDate": d, "endDate": d, "endingBalance": bal}, auth)
+    rec_id = a4_get(rec, "id")
+    rows = a4_get(call("GET", f"/banking/reconciliations/{rec_id}", auth=auth), "transactions") or []
+    keys = [{"referenceType": a4_get(r, "reference_type"), "referenceId": a4_get(r, "reference_id"),
+             "index": a4_get(r, "index") or 0} for r in rows]
+    call("POST", f"/banking/reconciliations/{rec_id}/finish", {"transactions": keys, "endingBalance": bal}, auth)
+    tb0 = m73b_tb()
+    vst, vres = a6_call("POST", f"/ob/payments/fees/{fee_id}/void", {"reason": "m7e invariants"})
+    _, fees2 = a6_call("GET", f"/ob/payments/intents/{intent.get('id')}/fees")
+    check("m7e_fee_void_reconciled_refused: 409 PAYMENT_FEE_RECONCILED, fee not voided, GL unchanged",
+          sst == 200 and fee_id and near(bal, 96.80) and vst == 409 and m7e_err(vres) == "PAYMENT_FEE_RECONCILED"
+          and not ((fees2.get("data") or [{}])[0]).get("voided_at")
+          and near(a5_balance(clearing), bal) and m73b_tb() == tb0,
+          f"{sst} fee={fee_id} bal={bal} {vst} {m7e_err(vres)} clearing={a5_balance(clearing)}")
+    call("POST", f"/banking/reconciliations/{rec_id}/undo", {}, auth)
+    vst, _ = a6_call("POST", f"/ob/payments/fees/{fee_id}/void", {"reason": "m7e invariants"})
+    check("m7e_fee_void_reconciled_refused: after undoing the reconciliation the void reverses the fee",
+          vst == 200 and near(a5_balance(clearing), 100.0), f"{vst} clearing={a5_balance(clearing)}")
+
+    # m7e_deposit_after_partial_refund: pay 200 into Undeposited Funds, refund 50, deposit the rest.
+    a6_call("PUT", "/ob/payments/settings", {"depositAccountId": uf_id})
+    inv, ref, intent, ok = m7d_paid(200)
+    pay_id = ok.get("payment_received_id")
+    rst, res = m7d_refund(intent.get("id"), "50.00")
+    items = a5_unwrap(call("GET", "/ob/undeposited-funds/items", auth=auth))
+    offered = next((float(i["amount"]) for i in items if (i["type"], i["id"]) == ("payment_received", pay_id)), None)
+    bank0 = a5_balance(bank["id"])
+    dep = a5_unwrap(call("POST", "/ob/bank-deposits", {
+        "depositAccountId": bank["id"], "depositDate": d, "referenceNo": f"DEP-M7E-{secrets.token_hex(3)}",
+        "items": [{"type": "payment_received", "id": pay_id}]}, auth))
+    items2 = a5_unwrap(call("GET", "/ob/undeposited-funds/items", auth=auth))
+    refund = res.get("refund") or {}
+    debit, credit = m73b_tb()
+    check("m7e_deposit_after_partial_refund: deposit offers 150, bank +150, item gone, every document balanced",
+          rst == 200 and refund.get("kind") == "document" and offered is not None and near(offered, 150)
+          and a4_get(dep, "id") and near(a5_balance(bank["id"]) - bank0, 150)
+          and not any((i["type"], i["id"]) == ("payment_received", pay_id) for i in items2)
+          and m7_gl_balanced(pay_id)[0] and m7d_balanced(m7d_legs("ObPaymentRefund", refund.get("id")))
+          and near(debit, credit),
+          f"{rst} kind={refund.get('kind')} offered={offered} bank={a5_balance(bank['id']) - bank0} tb={debit}/{credit}")
+    a5_recon("M7e after depositing a partially refunded online payment")
+
+    # m7e_voided_invoice_link_refused: upstream generate-link refuses a voided invoice; an old link 404s.
+    inv = m7_invoice(60)
+    gen = call("POST", f"/sale-invoices/{inv}/generate-link", {"publicity": "public"}, auth)
+    link_id = next(iter(re.findall(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", json.dumps(gen))),
+                   None)
+    before, _ = m7_public("GET", f"/payment-links/{link_id}/invoice")
+    a6_call("POST", f"/sale-invoices/{inv}/void", {"reason": "m7e invariants"})
+    after, _ = m7_public("GET", f"/payment-links/{link_id}/invoice")
+    pdf_after, _ = m7_public("GET", f"/payment-links/{link_id}/invoice/pdf")
+    gst, gres = a6_call("POST", f"/sale-invoices/{inv}/generate-link", {"publicity": "public"})
+    draft = call("POST", "/sale-invoices", {"customerId": cust_id, "invoiceDate": d, "dueDate": d, "delivered": False,
+                                            "invoiceNo": f"M7E-{secrets.token_hex(4)}",
+                                            "entries": [{"index": 1, "itemId": item_id, "rate": 10, "quantity": 1}]},
+                 auth)
+    draft_id = draft.get("id") or draft.get("data", {}).get("id")
+    dst, dres = a6_call("POST", f"/sale-invoices/{draft_id}/generate-link", {"publicity": "public"})
+    check("m7e_voided_invoice_link_refused: old link 200 -> 404 after void; generate-link refused for voided and draft",
+          link_id and before == 200 and after == 404 and pdf_after == 404
+          and gst == 400 and m7e_err(gres) == "INVOICE_NOT_SHAREABLE"
+          and dst == 400 and m7e_err(dres) == "INVOICE_NOT_SHAREABLE",
+          f"link={bool(link_id)} {before}->{after} pdf={pdf_after} voided={gst} {m7e_err(gres)} draft={dst} "
+          f"{m7e_err(dres)}")
+
+    a6_call("PUT", "/ob/payments/settings", {"depositAccountId": deposit0})
+
+
+m7e_checks()
+# --- end M7e ---
 
 if os.environ.get("EVENBOOKS_SHOW_CREDENTIALS"):
     print("\ncredentials for UI login:", email, pw)

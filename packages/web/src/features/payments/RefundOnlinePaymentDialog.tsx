@@ -21,6 +21,7 @@ import {
   refundStatusLabel,
   refundToast,
 } from './online-refund';
+import { PaymentFeeDialog } from './PaymentFeeDialog';
 
 const money = (c: number) => formatMoney(c, { symbol: true });
 const REASON_MAX = 500;
@@ -83,6 +84,8 @@ export function RefundOnlinePaymentDialog({
   const [reason, setReason] = useState('');
   const [amountError, setAmountError] = useState<string | null>(null);
   const [serverError, setServerError] = useState<string | null>(null);
+  const [feeOpen, setFeeOpen] = useState(false);
+  const can = useCan();
 
   const invalidate = () =>
     Promise.all(ONLINE_REFUND_KEYS.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
@@ -137,6 +140,18 @@ export function RefundOnlinePaymentDialog({
         <dd className="text-right">
           {fee ? <span className="num">{money(fee.amount)}</span> : null}
           <span className="ml-2 text-xs text-muted">{feeStatusLabel(payment.feeStatus)}</span>
+          {fee && can('PaymentReceive', 'Delete') ? (
+            <button
+              type="button"
+              className="ml-2 text-xs font-medium text-primary hover:underline"
+              onClick={() => setFeeOpen(true)}
+            >
+              Void fee
+            </button>
+          ) : null}
+          <Dialog open={feeOpen} onOpenChange={setFeeOpen}>
+            {feeOpen ? <PaymentFeeDialog intentId={payment.id} onDone={() => setFeeOpen(false)} /> : null}
+          </Dialog>
         </dd>
       </dl>
 

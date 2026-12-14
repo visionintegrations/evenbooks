@@ -205,6 +205,13 @@ export class CustomerPortalService {
     return estimate;
   }
 
+  /** M7e: the tenant and invoice a portal "viewed" beacon is for (404 for another customer's). */
+  async invoiceViewTarget(token: string, invoiceId: number) {
+    const { link } = await this.resolve(token);
+    const invoice = await this.customerInvoice(link, invoiceId);
+    return { tenantId: link.tenantId, invoiceId: invoice.id };
+  }
+
   async invoice(token: string, invoiceId: number) {
     const { link } = await this.resolve(token);
     return this.publicInvoices.invoiceView(

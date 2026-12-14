@@ -10,12 +10,16 @@ import { PublicInvoicesService } from './PublicInvoices.service';
 import { CustomerPortalService } from './CustomerPortal.service';
 import { CustomerPortalLinksService } from './CustomerPortalLinks.service';
 import { PortalLinksSubscriber } from './PortalLinks.subscriber';
+import { InvoiceShareGuardSubscriber } from './InvoiceShareGuard.subscriber';
 import { ObInvoiceLinkModule } from './InvoiceLink.module';
 import {
   ObCustomerPortalLinksController,
   ObPublicInvoicesController,
   ObPublicPortalController,
+  ObInvoiceViewsController,
 } from './Portal.controller';
+import { PortalViewsService } from './PortalViews.service';
+import { AuthModule } from '@/modules/Auth/Auth.module';
 
 /**
  * Evenbooks M7a/M7b: public (token) routes for shared invoices and the customer portal, portal
@@ -29,11 +33,13 @@ import {
     ObEstimatesModule,
     ObStatementsModule,
     ObInvoiceLinkModule,
+    AuthModule,
   ],
   controllers: [
     ObPublicInvoicesController,
     ObCustomerPortalLinksController,
     ObPublicPortalController,
+    ObInvoiceViewsController,
   ],
   providers: [
     InjectSystemModel(PaymentLink),
@@ -41,6 +47,8 @@ import {
     CustomerPortalService,
     CustomerPortalLinksService,
     PortalLinksSubscriber,
+    InvoiceShareGuardSubscriber,
+    PortalViewsService,
   ],
 })
 export class ObPortalModule {}

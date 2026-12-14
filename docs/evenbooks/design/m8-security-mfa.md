@@ -324,6 +324,18 @@ The orchestrator took the default for each question.
 - Q1 skips inactive companies of the target when deciding whether an admin may reset.
 - Pruning of `ob_auth_events`, and a cap on failed sign-ins recorded for unknown emails.
 - Email the member after an admin resets their two-step.
+- An e2e test for removing the last passkey (it should end sessions and pending challenges like the other paths).
+- A challenge inserted in the same second as a revocation can slip past the `tokens_valid_after` check, because
+  challenge times are stored in whole seconds. Closing it needs a millisecond-precision column; accepted risk for now.
+- "Sign out everywhere" makes its two writes (sessions, pending challenges) outside one transaction. The `find()`
+  check against `tokens_valid_after` still refuses an old challenge if the second write fails.
+- A revocation that lands between `consume()` and token signing in `TwoFactorSignin.finish()` survives: re-check
+  `tokens_valid_after` after `consume()`.
+- `TwoFactorSignin.finish()` does not refuse an inactive user.
+- Accepted risk: a password reset takes its revocation time inside the reset transaction, before commit. A sign-in
+  with the old password that completes in that millisecond window can keep its token (the same race existed before).
+- For support: an admin two-step reset keeps the member's failed-attempt counts, so a member who is already locked
+  out stays locked until the lockout window passes.
 
 ### M8b follow-ups (web, not in M8b)
 

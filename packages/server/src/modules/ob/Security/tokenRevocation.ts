@@ -1,4 +1,5 @@
 import { UnauthorizedException } from '@nestjs/common';
+import { TwoFactorChallenge } from '@/modules/Auth/two-factor/models/TwoFactorChallenge.model';
 import { OB_SECURITY_ERRORS } from './Security.constants';
 
 /**
@@ -68,6 +69,65 @@ export function assertTokenNotRevoked(
   }
 }
 
+/**
+ * Whether a sign-in challenge was issued before `validAfter`, i.e. before the
+ * user's sessions were revoked. Challenge times are stored in whole seconds,
+ * so this compares whole seconds, like a token without `iat_ms`: a challenge
+ * issued in the same second as the revocation is not caught here, but
+ * {@link invalidatePendingChallenges} already ended it.
+ */
+export function isChallengeRevoked(
+  createdAt: Date | string | null | undefined,
+  validAfter: Date | string | null | undefined,
+): boolean {
+  if (!validAfter) {
+    return false;
+  }
+  const createdAtMs = createdAt ? new Date(createdAt).getTime() : NaN;
+
+  return isTokenRevoked(
+    Number.isFinite(createdAtMs) ? Math.floor(createdAtMs / 1000) : undefined,
+    validAfter,
+  );
+}
+
+interface ChallengeModel {
+  query(trx?: any): {
+    patch(values: { expiresAt: Date }): {
+      where(
+        column: string,
+        value: number,
+      ): {
+        whereNull(column: string): {
+          where(column: string, op: string, value: Date): PromiseLike<unknown>;
+        };
+      };
+    };
+  };
+}
+
+/**
+ * Ends the user's sign-in challenges that are still pending (password given,
+ * second step not finished), so a challenge started before a revocation
+ * cannot be finished after it. The rows expire rather than go away: their
+ * failed attempts keep counting toward the per-user lockout.
+ */
+export async function invalidatePendingChallenges(
+  userId: number,
+  at: Date,
+  trx?: any,
+  challengeModel: ChallengeModel = TwoFactorChallenge,
+): Promise<void> {
+  // A second early: expiry times are stored in whole seconds.
+  const expired = new Date(at.getTime() - 1000);
+  await challengeModel
+    .query(trx)
+    .patch({ expiresAt: expired })
+    .where('userId', userId)
+    .whereNull('consumedAt')
+    .where('expiresAt', '>', at);
+}
+
 interface PatchableUserModel {
   query(trx?: any): {
     patch(values: { tokensValidAfter: Date }): {
@@ -77,17 +137,20 @@ interface PatchableUserModel {
 }
 
 /**
- * Ends every session of the user issued before now.
+ * Ends every session of the user issued before now, and every sign-in
+ * challenge still pending. Every revocation path calls this.
  */
 export async function revokeUserTokens(
   systemUserModel: PatchableUserModel,
   userId: number,
   trx?: any,
+  challengeModel?: ChallengeModel,
 ): Promise<Date> {
   const at = revocationTime();
   await systemUserModel
     .query(trx)
     .patch({ tokensValidAfter: at })
     .where('id', userId);
+  await invalidatePendingChallenges(userId, at, trx, challengeModel);
   return at;
 }

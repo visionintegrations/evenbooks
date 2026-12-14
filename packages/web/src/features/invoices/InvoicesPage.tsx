@@ -20,7 +20,7 @@ import { useIsSampleData } from '@/data/use-sample-data';
 import { formatDate, todayIso } from '@/lib/dates';
 import { formatMoney } from '@/lib/money';
 import { MoneyBar, type MoneyBarSegment } from '@/features/customers/MoneyBar';
-import { invoiceStatus } from './invoice-schema';
+import { invoiceStatus, viewedLabel } from './invoice-schema';
 import { ShareLinkDialog, type ShareTarget } from '@/features/portal/ShareLinkDialog';
 
 type Segment = 'overdue' | 'notDue' | 'paid';
@@ -34,6 +34,10 @@ export function InvoicesPage() {
   const [search, setSearch] = useState('');
   const [sharing, setSharing] = useState<ShareTarget | null>(null);
   const today = todayIso();
+  // M7e: one views call for the invoices on the visible page (none in sample data).
+  const [pageIds, setPageIds] = useState<string[]>([]);
+  const views = useQuery({ ...q.invoiceViews(pageIds), enabled: pageIds.length > 0 && !sample });
+  const viewById = useMemo(() => new Map((views.data ?? []).map((v) => [v.invoiceId, v])), [views.data]);
 
   const all = useMemo(() => invoices.data ?? [], [invoices.data]);
   const is: Record<Segment, (i: InvoiceSummary) => boolean> = {
@@ -85,9 +89,15 @@ export function InvoicesPage() {
         accessorFn: (i) => invoiceStatus(i, today).label,
         cell: ({ row: { original: i } }) => {
           const st = invoiceStatus(i, today);
+          const viewed = viewedLabel(i, viewById.get(i.id));
           return (
             <div>
               <Badge tone={st.tone}>{st.label}</Badge>
+              {viewed ? (
+                <div className="mt-0.5 text-xs text-muted" title={viewed.title} data-testid="invoice-viewed">
+                  {viewed.line}
+                </div>
+              ) : null}
               {i.paid > 0 && i.balance > 0 ? (
                 <div className="mt-0.5 text-xs text-muted">
                   <span className="num">{formatMoney(i.balance, { symbol: true })}</span> open
@@ -149,7 +159,7 @@ export function InvoicesPage() {
         ),
       },
     ],
-    [navigate, today, sample],
+    [navigate, today, sample, viewById],
   );
 
   return (
@@ -215,6 +225,7 @@ export function InvoicesPage() {
                 data={rows}
                 columns={columns}
                 getRowId={(i) => i.id}
+                onPageRowIds={setPageIds}
                 onRowClick={(i) => void navigate({ to: '/invoices/$id', params: { id: i.id } })}
                 emptyMessage="No invoices match this view."
               />

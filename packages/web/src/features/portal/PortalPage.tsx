@@ -22,6 +22,7 @@ import {
 } from './portal-model';
 import { LinkProblem, OrgHeader, PublicFrame } from './public-layout';
 import { PublicInvoiceView } from './PublicInvoiceView';
+import { useViewBeacon } from './use-view-beacon';
 import { PublicEstimateView } from '@/features/public-estimate/PublicEstimatePage';
 
 export const portalBase = (token: string) => `/api/ob/public/portal/${encodeURIComponent(token)}`;
@@ -277,6 +278,8 @@ function BackToPortal({ token }: { token: string }) {
 export function PortalInvoicePage() {
   const { token, invoiceId } = useParams({ strict: false }) as { token: string; invoiceId: string };
   const base = `${portalBase(token)}/invoices/${encodeURIComponent(invoiceId)}`;
+  // Opening one invoice counts as a view; the portal summary does not (M7e).
+  useViewBeacon(`${base}/viewed`);
   return (
     <PublicFrame>
       <BackToPortal token={token} />

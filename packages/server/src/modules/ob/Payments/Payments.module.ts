@@ -1,4 +1,6 @@
 import { Module } from '@nestjs/common';
+import { TransactionsLockingGuard } from '@/modules/TransactionsLocking/guards/TransactionsLockingGuard';
+import { TransactionsLockingRepository } from '@/modules/TransactionsLocking/TransactionsLockingRepository';
 import { TenancyModule } from '@/modules/Tenancy/Tenancy.module';
 import { RegisterTenancyModel } from '@/modules/Tenancy/TenancyModels/Tenancy.module';
 import { InjectSystemModel } from '@/modules/System/SystemModels/SystemModels.module';
@@ -76,6 +78,8 @@ const models = [
     RefundSettlementService,
     PaymentFeeService,
     RefundedPaymentGuardSubscriber,
+    TransactionsLockingGuard,
+    TransactionsLockingRepository,
   ],
   exports: [
     InjectSystemModel(ObPaymentRoute),

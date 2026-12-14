@@ -1,4 +1,9 @@
-import { isTokenRevoked, revocationTime } from './tokenRevocation';
+import {
+  invalidatePendingChallenges,
+  isChallengeRevoked,
+  isTokenRevoked,
+  revocationTime,
+} from './tokenRevocation';
 import {
   companiesBlockingReset,
   outranks,
@@ -45,6 +50,55 @@ describe('session revocation', () => {
 
   it('accepts the revocation time as a string from the database', () => {
     expect(isTokenRevoked(1, '2026-12-14T10:00:00.000Z')).toBe(true);
+  });
+});
+
+describe('pending sign-in challenges after a revocation', () => {
+  const at = new Date(1_700_000_010_500);
+
+  it('refuses a challenge issued in an earlier second than the revocation', () => {
+    expect(isChallengeRevoked(new Date(1_700_000_009_000), at)).toBe(true);
+    expect(isChallengeRevoked('2023-11-14T22:13:29.000Z', at)).toBe(true);
+  });
+
+  it('keeps a challenge issued in the revocation second or later', () => {
+    // Stored in whole seconds: a challenge from later in that second reads
+    // as the start of it, so the same second must pass (the revocation path
+    // already ended any challenge it found).
+    expect(isChallengeRevoked(new Date(1_700_000_010_000), at)).toBe(false);
+    expect(isChallengeRevoked(new Date(1_700_000_011_000), at)).toBe(false);
+  });
+
+  it('keeps every challenge when nothing was revoked', () => {
+    expect(isChallengeRevoked(new Date(1_700_000_000_000), null)).toBe(false);
+  });
+
+  it('refuses a challenge without an issue time once a revocation exists', () => {
+    expect(isChallengeRevoked(null, at)).toBe(true);
+  });
+
+  it("expires only the user's unconsumed, unexpired challenges", async () => {
+    const calls: unknown[][] = [];
+    const chain: any = {
+      patch: (...args: unknown[]) => (calls.push(['patch', ...args]), chain),
+      where: (...args: unknown[]) => (calls.push(['where', ...args]), chain),
+      whereNull: (...args: unknown[]) => (
+        calls.push(['whereNull', ...args]), chain
+      ),
+      then: (resolve: (v: number) => void) => resolve(1),
+    };
+    const trx = {};
+    const model = { query: jest.fn(() => chain) };
+
+    await invalidatePendingChallenges(7, at, trx, model);
+
+    expect(model.query).toHaveBeenCalledWith(trx);
+    expect(calls).toEqual([
+      ['patch', { expiresAt: new Date(at.getTime() - 1000) }],
+      ['where', 'userId', 7],
+      ['whereNull', 'consumedAt'],
+      ['where', 'expiresAt', '>', at],
+    ]);
   });
 });
 

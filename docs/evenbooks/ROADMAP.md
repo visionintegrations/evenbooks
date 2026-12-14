@@ -79,11 +79,12 @@ Each screen ships with Playwright e2e tests.
 
 ## Milestone 7: customer portal (P0) and P1 features (Phase 6)
 
-- ◐ Customer portal and online payments [S11, P0: required before cut-over even though it is scheduled late]. Merged:
+- ☑ Customer portal and online payments [S11, P0: required before cut-over even though it is scheduled late]. Merged:
   online payments engine (PR #37), Stripe adapter and full refunds (PR #47), customer portal with tabs, statement and
   estimate accept, shared invoice link with PDF and pay via the payment provider, org isolation covered in web e2e
-  (PR #43), processing fees, partial refunds and a web Refund button (PR #63). In progress: portal "Viewed" tracking,
-  a web control for voiding a processing fee.
+  (PR #43), processing fees, partial refunds and a web Refund button (PR #63). Completed in M7e
+  (`design/m7e-portal-finish.md`): invoice "Viewed" indicator, web fee void with reconciliation guard, portal and
+  refund Playwright specs running in CI. Known limits stay in KNOWN_ISSUES (Stripe sandbox run, disputes, Q3 rule).
 - ☑ Projects, time tracking, labor cost (engine PR #45, web PR #49)
 - ◐ Purchase orders, 1099s, mileage, billable expenses with markup. Merged: 1099s (PR #44), billable expenses with
   markup (PR #48), purchase orders (PR #51), mileage engine (PR #53), mileage screens (PR #56). In progress: billable
@@ -96,9 +97,9 @@ Each screen ships with Playwright e2e tests.
 
 - ☑ **M8-ops** backup/restore scripts (`scripts/evenbooks/backup.py`, `restore.py`), upgrade path and install docs
   (`docs/evenbooks/UPGRADE.md`, `INSTALL.md`), GHCR images (`.github/workflows/release-images.yml`). Design: `design/m8-ops.md`
-- ◐ Security review, MFA (`design/m8-security-mfa.md`). Merged: M8a MFA engine gaps (PR #62). In progress: M8b web
-  screens (sign-in code and required setup pages, Sign-in & security, admin Security section in Settings → Advanced),
-  then M8c security review.
+- ◐ Security review, MFA (`design/m8-security-mfa.md`). Merged: M8a MFA engine gaps (PR #62), M8c pending-challenge
+  revocation (PR #67). In progress: M8b web screens (sign-in code and required setup pages, Sign-in & security, admin
+  Security section in Settings → Advanced), then the rest of the M8c security review.
 - ◐ Remove `packages/webapp` (classic) once `packages/web` covers everything (web parity). Parity audit and
   slice owners (Core: sign-in flows, users; Ops: send and print; Banking: money movement; Sales: credits and
   receipts): `design/m8-web-parity.md`

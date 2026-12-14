@@ -149,7 +149,15 @@ import {
 } from './sales-tax';
 
 import { vendor1099Engine } from './vendor1099';
-import { listOnlineFees, listOnlinePayments, listOnlineRefunds, refundOnlinePayment } from './onlinePayments';
+import {
+  listInvoiceViews,
+  listOnlineFeePayments,
+  listOnlineFees,
+  listOnlinePayments,
+  listOnlineRefunds,
+  refundOnlinePayment,
+  voidOnlineFee,
+} from './onlinePayments';
 
 export const engineSource: DataSource = {
   capabilities,
@@ -305,4 +313,7 @@ export const engineSource: DataSource = {
   reopenPurchaseOrder,
   deletePurchaseOrder,
   linkedPurchaseOrders,
+  onlineFeePayments: listOnlineFeePayments,
+  voidOnlineFee,
+  invoiceViews: listInvoiceViews,
 };

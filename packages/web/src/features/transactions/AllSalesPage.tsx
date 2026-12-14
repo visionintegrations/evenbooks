@@ -20,6 +20,7 @@ import { useIsSampleData } from '@/data/use-sample-data';
 import { MoneyBar, type MoneyBarSegment } from '@/features/customers/MoneyBar';
 import { onlineByPayment } from '@/features/payments/online-refund';
 import { OnlineRefundAction } from '@/features/payments/RefundOnlinePaymentDialog';
+import { PaymentFeeAction } from '@/features/payments/PaymentFeeDialog';
 import { formatDate, todayIso } from '@/lib/dates';
 import { formatMoney } from '@/lib/money';
 import {
@@ -51,6 +52,9 @@ export function AllSalesPage() {
   // M7d: online payments that can still be refunded (none in sample data); a failure only hides the action.
   const online = useQuery(q.onlinePayments());
   const onlineMap = useMemo(() => onlineByPayment(online.data), [online.data]);
+  // M7e: payments with a processing fee document, refunded or not (the fee stays reachable after a full refund).
+  const withFee = useQuery(q.onlineFeePayments());
+  const feeMap = useMemo(() => onlineByPayment(withFee.data), [withFee.data]);
   const navigate = useNavigate();
   const open = useOpenTxn();
   const sample = useIsSampleData();
@@ -132,7 +136,7 @@ export function AllSalesPage() {
         id: 'action',
         header: 'Action',
         enableSorting: false,
-        meta: { align: 'right', width: '160px' },
+        meta: { align: 'right', width: '240px' },
         cell: ({ row: { original: r } }) =>
           r.kind === 'invoice' && r.balance > 0 ? (
             <Link
@@ -146,6 +150,7 @@ export function AllSalesPage() {
           ) : (
             <span className="inline-flex items-center gap-3">
               {r.kind === 'payment' ? <OnlineRefundAction payment={onlineMap.get(r.id)} /> : null}
+              {r.kind === 'payment' ? <PaymentFeeAction payment={feeMap.get(r.id)} /> : null}
               <button
                 type="button"
                 className="text-sm font-medium text-primary hover:underline"
@@ -160,7 +165,7 @@ export function AllSalesPage() {
           ),
       },
     ],
-    [open, onlineRefs, onlineMap],
+    [open, onlineRefs, onlineMap, feeMap],
   );
 
   const error = invoices.error ?? payments.error ?? customers.error;

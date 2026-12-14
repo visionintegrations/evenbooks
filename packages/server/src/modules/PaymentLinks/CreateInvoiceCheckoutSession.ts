@@ -9,6 +9,8 @@ import { StripeInvoiceCheckoutSessionPOJO } from '../StripePayment/StripePayment
 import { ModelObject } from 'objection';
 import { ConfigService } from '@nestjs/config';
 import { assertPaymentLinkAccessible } from './payment-link.utils';
+// Evenbooks M7e (B1)
+import { assertInvoicePublic } from '../ob/Portal/InvoiceShareGuard';
 
 const origin = 'http://localhost';
 
@@ -66,6 +68,8 @@ export class CreateInvoiceCheckoutSession {
       .findById(paymentLink.resourceId)
       .withGraphFetched('paymentMethods')
       .throwIfNotFound();
+    // Evenbooks M7e (B1): a draft or voided invoice is not public.
+    await assertInvoicePublic(invoice);
 
     // It will be only one Stripe payment method associated to the invoice.
     const stripePaymentMethod = invoice.paymentMethods?.find(

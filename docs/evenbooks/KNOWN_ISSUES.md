@@ -278,18 +278,19 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
 
 ## M7b customer portal
 
-- Portal view tracking (`ob_portal_views`, the invoice "Viewed" status and the activity panel) is not built.
+- Portal view tracking is built (M7e): `ob_portal_views` and the invoice "Viewed" line. It is best effort: a beacon
+  after the page rendered, scanners skipped by user agent, the company's own signed-in users not counted, but a
+  scanner that runs scripts in a normal-looking browser, or a signed-out staff member, still counts. No activity panel.
+- **`payment_links` unique-index pre-check (M7e review, deferred):** tokens are UUIDv4 or 256-bit random values and the
+  migration is guarded, so a duplicate is not realistic. Revisit with the M8 hash-at-rest work.
+- **Web "Viewed" line and voids (M7e):** the web list has no voided flag per invoice, so it hides the line for an
+  invoice with a zero total (a void zeroes the amounts); a genuine zero-total sent invoice also shows no line.
 - Link revocation runs in the system database, outside the tenant transaction: if a void rolls back after the
   subscriber ran, the share link stays revoked (the safe side; share again).
 - The portal shows at most 500 sent invoices and 100 sent estimates per customer.
 - Emailing a draft invoice (old UI or API) renders the email while the invoice is still a draft, so it goes out
   without the "View invoice" button; it is marked delivered only after sending. The new web app always saves invoices
   as sent, so it is not affected.
-- **Quarantined in CI (2026-12-14), owner Team Sales:** `packages/web/e2e/portal.spec.ts` › "shared invoice link: PDF, pay with the
-  test provider, paid" and › "customer portal: tabs, statement, estimate accept" skip in the Web Playwright tests job,
-  because `.github/workflows/web-e2e.yml` sets no test payment provider (`OB_PAYMENTS_TEST_PROVIDER`) and runs no
-  Gotenberg service. Both passed locally on a slot (with `portal-isolation.spec.ts`, which also passes in CI).
-  Follow-up: un-skip them in CI once web-e2e.yml has the test provider env and a Gotenberg service.
 - **Quarantined in CI (2026-12-14), owner Team Sales:** `packages/server/test/ob-portal.e2e-spec.ts` ›
   "two-org isolation" (2 tests) is `describe.skip`. Signing up a second organisation in the in-process ts-jest app
   queues an organisation build that fails with `ER_NO_SUCH_TABLE` (`bigcapital_tenant_….ACCOUNTS`), because tenant
@@ -342,14 +343,35 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
   not run against a Stripe sandbox. If Stripe has not created the balance transaction yet when the payment webhook
   arrives, the fee is `unknown` until a redelivery.
 - **Web Refund action** (Sales transactions and the customer's transaction list): there is no Payment Received detail
-  screen, so the action sits on the payment row. Voiding a processing fee (`POST /ob/payments/fees/:id/void`) has no
-  web control; it is an API-only correction for now. The dialog shows the fee and its status, read-only.
+  screen, so the action sits on the payment row. Since M7e a processing fee is voided from the Refund dialog or the
+  payment row's "Processing fee" action (`PaymentFeeDialog`); the fee void now refuses a reconciled or bank-matched fee
+  and honours the closing date / transactions lock like an A1 void. The row action lists fees of the newest 200
+  online payments only.
+- **M7e review, deferred (test debt or minor):** M7c 409-then-success redelivery has no e2e (unit specs cover it); no
+  refund concurrency test (`claim()` locks the intent); the test-provider fail plus id-save failure 409 needs a DB
+  write failure and only the test provider; `?refundable=true` is capped at 200 (older rows lose the Refund button);
+  `centsToDecimal` assumes 2 decimals (online pay is base-currency only; fix with multi-currency pay). D6: no refund
+  document is posted when the A1 void of a full refund is refused; it stays flagged `refund_void_failed` (orchestrator
+  decision pending).
 - **Test checkout `/:ref/provider-refund` needs no login:** the public test-checkout endpoint
   `POST /api/ob/payments/test-checkout/:ref/provider-refund` simulates a refund made at the provider and posts it with
   no sign-in. It exists only while the test payment provider is on; with `OB_PAYMENTS_TEST_PROVIDER_ALLOW_PROD=true`
   it is reachable on a production build too. Use the test provider for demos and tests only; never enable it in
   production.
-- **Quarantined in CI (2026-12-14), owner Team Sales:** `packages/web/e2e/online-refund.spec.ts` › "refund an online
-  payment in part, then the rest" skips in the Web Playwright tests job, because `.github/workflows/web-e2e.yml` sets
-  no test payment provider (`OB_PAYMENTS_TEST_PROVIDER`). It passed locally on a slot with the test provider on.
-  Follow-up: un-skip it in CI once web-e2e.yml has the test provider env.
+
+## M3 tie-out: cent rounding
+
+- The engine keeps balances to a tenth of a cent (`decimal(13,3)`), but a QuickBooks export shows whole cents. An
+  inventory or currency balance can therefore carry a fraction of a cent that QuickBooks never shows.
+- Before comparing, the tie-out rounds each engine amount to the cent, half to even (`TieOut/money.ts`). Nobody has
+  checked that this matches how QuickBooks rounds, so a half-cent balance may show a one-cent difference against
+  a real export.
+- Follow-up: tie out a real QuickBooks export that has half-cent balances and confirm (or change) the rounding rule.
+- The `ob-tie-out` e2e spec shares the e2e company with every other spec. Inventory cost jobs that earlier
+  specs queue run 10 s later and rewrite Inventory Asset. One landed between the spec reading the trial balance
+  and running the tie-out, and failed main once (run 49310906222, Inventory Asset 72454.95 vs 72454.94). The spec
+  now waits until the inventory ledger queues are empty before each test (2026-12-14).
+- A fresh organization can't be built inside the Jest e2e process: the tenant knex config loads only `.js`
+  migrations (`TenancyDB.module.ts`), and Jest runs the `.ts` sources, so the build fails with `ER_NO_SUCH_TABLE`.
+  The same problem keeps `ob-portal`'s two-org isolation tests on `describe.skip`. Follow-up: let tests load `.ts`
+  migrations, then give the tie-out spec its own company.
