@@ -1,3 +1,5 @@
+import { HttpStatus } from '@nestjs/common';
+import { ServiceError } from '@/modules/Items/ServiceError';
 import {
   InvoicePaymentsService,
   OB_INVOICE_LINK_TYPE,
@@ -14,6 +16,8 @@ const build = (opts: {
   currency?: string;
   options?: { card: boolean; bank: boolean };
   baseUrl?: string;
+  delivered?: boolean;
+  voided?: boolean;
 }) => {
   const inserted: unknown[] = [];
   const linkQuery = () => {
@@ -54,7 +58,11 @@ const build = (opts: {
     (() => ({
       query: () => ({
         findById: () =>
-          Promise.resolve({ id: 3, currencyCode: opts.currency ?? 'USD' }),
+          Promise.resolve({
+            id: 3,
+            currencyCode: opts.currency ?? 'USD',
+            isDelivered: opts.delivered ?? true,
+          }),
       }),
     })) as any,
     (() => ({
@@ -67,6 +75,7 @@ const build = (opts: {
     })) as any,
     (() => ({})) as any,
     paymentLinkModel as any,
+    { isVoided: () => Promise.resolve(!!opts.voided) } as any,
   );
   return { s, inserted };
 };
@@ -116,5 +125,43 @@ describe('InvoicePaymentsService.mailLink', () => {
   it('returns null without a public base URL (the upstream link is used)', async () => {
     const { s } = build({ existing: { linkId: 't' }, baseUrl: '' });
     expect(await s.mailLink(3)).toBeNull();
+  });
+
+  it.each([
+    ['a draft (never sent)', { delivered: false }],
+    ['voided', { voided: true }],
+  ])(
+    'gives no link for %s invoice: the email goes out without the button',
+    async (_label, over) => {
+      const { s, inserted } = build({ existing: null, ...(over as any) });
+      expect(await s.mailLink(3)).toEqual({ url: null, payable: false });
+      expect(inserted).toHaveLength(0);
+    },
+  );
+
+  it('does not reuse an existing link of a voided invoice', async () => {
+    const { s } = build({ existing: { linkId: 'old' }, voided: true });
+    expect((await s.mailLink(3))?.url).toBeNull();
+  });
+});
+
+describe('InvoicePaymentsService.createShareLink', () => {
+  it('shares a sent, open invoice', async () => {
+    const { s, inserted } = build({});
+    const res = await s.createShareLink(3, {});
+    expect(inserted).toHaveLength(1);
+    expect(res.token).toBe((inserted[0] as any).linkId);
+  });
+
+  it.each([
+    ['a draft', { delivered: false }, 'PAYMENTS_INVOICE_NOT_SENT'],
+    ['a voided', { voided: true }, 'PAYMENTS_INVOICE_VOIDED'],
+  ])('refuses to share %s invoice (400)', async (_l, over, code) => {
+    const { s, inserted } = build(over as any);
+    const err = await s.createShareLink(3, {}).catch((e) => e);
+    expect(err).toBeInstanceOf(ServiceError);
+    expect(err.errorType).toBe(code);
+    expect(err.getStatus()).toBe(HttpStatus.BAD_REQUEST);
+    expect(inserted).toHaveLength(0);
   });
 });

@@ -240,6 +240,27 @@ describe('Evenbooks customer portal (e2e)', () => {
     expect(
       (await api().get(`/ob/public/invoices/${share.body.token}`)).status,
     ).toBe(404);
+    expect(
+      (await api().get(`/ob/public/invoices/${share.body.token}/pdf`)).status,
+    ).toBe(404);
+    // A voided invoice cannot be shared again (the public page 404s for a voided invoice anyway).
+    const again = await as(
+      orgA(),
+      api().post(`/ob/invoices/${id}/share-link`),
+    ).send({});
+    expect(again.status).toBe(400);
+    expect(JSON.stringify(again.body)).toContain('PAYMENTS_INVOICE_VOIDED');
+  });
+
+  it('a draft invoice cannot be shared and has no public page', async () => {
+    const draft = await createInvoice(orgA(), customerX, itemId, 40, false);
+    const share = await as(
+      orgA(),
+      api().post(`/ob/invoices/${draft}/share-link`),
+    ).send({});
+    expect(share.status).toBe(400);
+    expect(JSON.stringify(share.body)).toContain('PAYMENTS_INVOICE_NOT_SENT');
+    expect(share.body.token).toBeUndefined();
   });
 
   describe('two-org isolation', () => {

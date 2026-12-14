@@ -94,7 +94,12 @@ export class PublicInvoicesService {
       .findById(link.resourceId)
       .withGraphFetched('entries.item')
       .withGraphFetched('customer');
-    if (!invoice) {
+    // Only a sent, not-voided invoice is public (as the customer portal), whatever the link says.
+    if (
+      !invoice ||
+      !invoice.deliveredAt ||
+      (await this.voids.isVoided({ type: 'SaleInvoice' } as any, invoice.id))
+    ) {
       throw new ServiceError(
         'PORTAL_LINK_NOT_FOUND',
         'Link not found.',

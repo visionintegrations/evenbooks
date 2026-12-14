@@ -6,11 +6,11 @@ describe('ObInvoiceMailLinkProvider', () => {
   const make = (mailLink: () => Promise<unknown>) =>
     new ObInvoiceMailLinkProvider({ mailLink } as any);
 
-  it('says "Review and pay" when the invoice can be paid online', async () => {
+  it('says "Pay invoice" when the invoice can be paid online', async () => {
     const p = make(() => Promise.resolve({ url: 'u', payable: true }));
     expect(await p.invoiceMailLink(1)).toEqual({
       url: 'u',
-      label: 'Review and pay',
+      label: 'Pay invoice',
     });
   });
 
@@ -32,5 +32,10 @@ describe('ObInvoiceMailLinkProvider', () => {
     expect(await p.invoiceMailLink(1)).toBeNull();
     fail = false;
     expect(await p.invoiceMailLink(1)).toBeNull();
+  });
+
+  it('hides the button for a draft or voided invoice (no link)', async () => {
+    const p = make(() => Promise.resolve({ url: null, payable: false }));
+    expect(await p.invoiceMailLink(1)).toEqual({ hideButton: true });
   });
 });

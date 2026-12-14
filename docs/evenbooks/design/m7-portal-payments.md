@@ -276,8 +276,9 @@ Response DTOs are explicit whitelists (no account ids, costs, internal notes, ot
   out of scope (one invoice per payment in M7).
 - Internal: invoice row action and Save split menu **Share link** (copy dialog with expiry), customer page
   **Share portal link**, invoice activity panel shows Sent / Viewed / Paid online. Wording is our own.
-- Invoice email: the "View invoice" button opens `/invoice/:token` and reads "Review and pay" when online payment
-  is enabled for that invoice. The same link is reused across sends while valid (no new token per send).
+- Invoice email: the "View invoice" button opens `/invoice/:token` and reads "Pay invoice" when online payment
+  is enabled for that invoice. The same link is reused across sends while valid (no new token per send). A draft or
+  voided invoice has no public page: share links are refused (400) and its email goes out without the button.
 
 **Acceptance**
 

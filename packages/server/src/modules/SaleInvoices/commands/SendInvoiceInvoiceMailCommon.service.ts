@@ -84,8 +84,9 @@ export class SendSaleInvoiceMailCommon {
       ? await this.obInvoiceLink.invoiceMailLink(invoiceId)
       : null;
     // Generates the a new payment link for the given invoice.
+    // Evenbooks: a draft or voided invoice has no public page, so the email has no button ('').
     const paymentLink = obLink
-      ? { link: obLink.url }
+      ? { link: 'url' in obLink ? obLink.url : '' }
       : await this.generatePaymentLinkService.generatePaymentLink(
           invoiceId,
           'public',
@@ -99,7 +100,9 @@ export class SendSaleInvoiceMailCommon {
 
         // # Payment link
         viewInvoiceButtonUrl: paymentLink.link,
-        ...(obLink ? { viewInvoiceButtonLabel: obLink.label } : {}),
+        ...(obLink && 'label' in obLink
+          ? { viewInvoiceButtonLabel: obLink.label }
+          : {}),
       },
     );
     return { ...formattedOptions, message };
