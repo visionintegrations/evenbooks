@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setSession } from '@/lib/auth/session';
 import { stubEngine } from '@/test/stub-engine';
 import { REPORTS } from '@/features/reports/catalog';
+import { VENDOR_1099_REPORT_KEYS } from '@/features/vendor-1099/Vendor1099ReportPage';
 import { accountDrillFor, mapDimensionReport, reportPlan } from './reports';
 import { engineSource } from './index';
 
@@ -9,8 +10,18 @@ const P = { from: '2026-01-01', to: '2026-06-30', basis: 'cash' as const, rows: 
 
 describe('reportPlan', () => {
   it('has a plan for every available catalogue report and none for the unavailable ones', () => {
+    // The 1099 reports (M7-3a) are available but ReportRoute opens them on their own screen
+    // (Vendor1099ReportPage, backed by /api/ob/vendor-1099), never the engine-plan viewer, so they have no plan.
+    const ownScreen = new Set<string>(VENDOR_1099_REPORT_KEYS);
     for (const r of REPORTS) {
-      expect(Boolean(reportPlan(r.key, P)), r.key).toBe(r.available);
+      const expected = r.available && !ownScreen.has(r.key);
+      expect(Boolean(reportPlan(r.key, P)), r.key).toBe(expected);
+    }
+  });
+
+  it('lists every own-screen 1099 report in the catalogue as available', () => {
+    for (const key of VENDOR_1099_REPORT_KEYS) {
+      expect(REPORTS.find((r) => r.key === key)?.available, key).toBe(true);
     }
   });
 
