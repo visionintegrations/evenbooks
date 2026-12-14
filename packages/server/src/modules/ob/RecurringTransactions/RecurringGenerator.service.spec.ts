@@ -324,15 +324,19 @@ describe('B4 RecurringGenerator', () => {
   });
 
   it.each([
-    ['a closed period', 'TRANSACTIONS_DATE_LOCKED'],
-    ['a deleted contact', 'CONTACT_NOT_FOUND'],
-    ['an invalid payload', 'RECURRING_PAYLOAD_INVALID'],
+    ['a closed period', 'TRANSACTIONS_DATE_LOCKED', undefined],
+    // A1 closing date: the override hook's rejections are terminal too.
+    ['a closing date override denial', 'CLOSING_DATE_OVERRIDE_FORBIDDEN', 403],
+    ['a closing date password demand', 'CLOSING_DATE_PASSWORD_REQUIRED', 400],
+    ['a wrong closing date password', 'CLOSING_DATE_PASSWORD_INVALID', 403],
+    ['a deleted contact', 'CONTACT_NOT_FOUND', undefined],
+    ['an invalid payload', 'RECURRING_PAYLOAD_INVALID', undefined],
   ])(
     'pauses at once with lastError on %s instead of retrying every scan',
-    async (_label, errorType) => {
+    async (_label, errorType, httpStatus) => {
       const { generator, store, creator } = setup();
       (creator.create as jest.Mock).mockRejectedValue(
-        Object.assign(new Error('rejected'), { errorType }),
+        Object.assign(new Error('rejected'), { errorType, httpStatus }),
       );
       await generator.generateDue();
       expect(store.templates.get(1)).toMatchObject({
