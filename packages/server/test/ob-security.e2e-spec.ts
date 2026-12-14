@@ -275,11 +275,9 @@ describe('Two-step in a company: required setting, admin reset, events (e2e)', (
       .set('organization-id', admin.organizationId);
 
   /** Invites a new member into the admin's company and accepts the invite. */
-  const inviteMember = async (prefix: string) => {
+  const inviteMember = async (prefix: string, roleId = 1) => {
     const email = uniqueEmail(prefix);
-    await asAdmin(http().patch('/invite'))
-      .send({ email, roleId: 1 })
-      .expect(200);
+    await asAdmin(http().patch('/invite')).send({ email, roleId }).expect(200);
     const knex = app.get<Knex>(SystemKnexConnection);
     const invite = await knex('user_invites').where({ email }).first();
     await http()
@@ -460,6 +458,81 @@ describe('Two-step in a company: required setting, admin reset, events (e2e)', (
       .send({ password: ADMIN_PASSWORD })
       .expect(404);
     expect(res.body.errors[0].type).toBe('USER_NOT_FOUND');
+  });
+
+  it('refuses the security lists to a member without manage all', async () => {
+    // Role 2 is the seeded staff role, without `manage all`.
+    const staff = await inviteMember('m8a-staff', 2);
+    const { token } = await tokenFor(staff.email);
+    const asStaff = (req: request.Test) =>
+      req
+        .set('Authorization', `Bearer ${token}`)
+        .set('organization-id', admin.organizationId);
+
+    await asStaff(http().get('/ob/security/events')).expect(403);
+    await asStaff(http().get('/ob/users/security')).expect(403);
+  });
+
+  it("lists only this company's events, never another company's or untagged ones", async () => {
+    const member = await inviteMember('m8a-tenant-scope');
+    const other = await signup('m8a-company-b');
+    const knex = app.get<Knex>(SystemKnexConnection);
+    await knex('user_tenants').insert({
+      userId: member.userId,
+      tenantId: other.tenantId,
+      role: 'member',
+    });
+    const now = new Date();
+    const rows = [
+      {
+        event: 'signin_succeeded',
+        userId: member.userId,
+        tenantId: other.tenantId,
+        detail: JSON.stringify({ method: 'password', mfa: false }),
+        createdAt: now,
+      },
+      {
+        event: 'mfa_enabled',
+        userId: member.userId,
+        tenantId: null,
+        createdAt: now,
+      },
+      {
+        event: 'signin_succeeded',
+        userId: other.userId,
+        tenantId: other.tenantId,
+        createdAt: now,
+      },
+    ];
+    for (const row of rows) {
+      await ObAuthEvent.query().insert(row as any);
+    }
+
+    const own = await asAdmin(
+      http().get(`/ob/security/events?user_id=${member.userId}`),
+    ).expect(200);
+    expect(own.body.events).toEqual([]);
+
+    const all = await asAdmin(
+      http().get('/ob/security/events?page_size=100'),
+    ).expect(200);
+    expect(all.body.events.length).toBeGreaterThan(0);
+    for (const event of all.body.events) {
+      expect(event.tenant_id).toBe(adminTenant.id);
+    }
+    expect(all.body.events.map((e) => e.user_id)).not.toContain(other.userId);
+
+    // A sign-in to company B is not this company's last sign-in.
+    const list = await asAdmin(http().get('/ob/users/security')).expect(200);
+    const row = list.body.users.find((u) => u.user_id === member.userId);
+    expect(row.last_sign_in_at).toBeNull();
+
+    // Company B's admin header with company A's session is refused.
+    await http()
+      .get('/ob/security/events')
+      .set('Authorization', `Bearer ${admin.token}`)
+      .set('organization-id', other.organizationId)
+      .expect((res) => expect([401, 403]).toContain(res.status));
   });
 
   it('records sign-in events without codes or secrets', async () => {

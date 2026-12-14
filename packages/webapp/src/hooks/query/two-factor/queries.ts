@@ -325,16 +325,27 @@ export function useStartWebAuthnDelete(
  * Removes one registered security key or passkey (password or WebAuthn reauth).
  */
 export function useDeleteWebAuthnCredential(
-  props?: UseMutationOptions<void, Error, { id: number } & WebAuthnDeleteBody>,
+  props?: UseMutationOptions<
+    { accessToken?: string },
+    Error,
+    { id: number } & WebAuthnDeleteBody
+  >,
 ) {
   const fetcher = useApiFetcher();
   const queryClient = useQueryClient();
+  const setAuthToken = useSetAuthToken();
 
   return useMutation({
     ...props,
     mutationFn: ({ id, ...body }) =>
       deleteWebAuthnCredential(fetcher, id, body),
     onSuccess: (...args) => {
+      // Removing the last method ends the older sessions; keep this one.
+      const token = args[0]?.accessToken;
+      if (token) {
+        setCookie('token', token, 1);
+        setAuthToken(token);
+      }
       queryClient.invalidateQueries({ queryKey: twoFactorKeys.all() });
       props?.onSuccess?.(...args);
     },

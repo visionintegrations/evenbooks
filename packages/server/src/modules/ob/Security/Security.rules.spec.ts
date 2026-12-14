@@ -5,10 +5,26 @@ import {
 } from './AdminTwoFactorReset.service';
 import { encryptionKeyVerdict } from './EncryptionKeyCheck.service';
 import { buildUrlWithFragment } from './redirectFragment';
+import { serializeDetail } from './AuthEvents.service';
 
 describe('session revocation', () => {
-  it('floors the revocation time to the second', () => {
-    expect(revocationTime(1_700_000_000_987).getTime()).toBe(1_700_000_000_000);
+  it('keeps the revocation time to the millisecond', () => {
+    expect(revocationTime(1_700_000_000_987).getTime()).toBe(1_700_000_000_987);
+  });
+
+  it('compares tokens with a millisecond issue time exactly, within the same second', () => {
+    const at = new Date(1_700_000_010_500);
+    // Issued earlier in the same second as the revocation: refused.
+    expect(isTokenRevoked(1_700_000_010, at, 1_700_000_010_499)).toBe(true);
+    // Issued at or after the revocation (the fresh token): kept.
+    expect(isTokenRevoked(1_700_000_010, at, 1_700_000_010_500)).toBe(false);
+    expect(isTokenRevoked(1_700_000_010, at, 1_700_000_010_501)).toBe(false);
+  });
+
+  it('falls back to whole seconds for tokens without a millisecond issue time', () => {
+    const at = new Date(1_700_000_010_500);
+    expect(isTokenRevoked(1_700_000_009, at)).toBe(true);
+    expect(isTokenRevoked(1_700_000_010, at)).toBe(false);
   });
 
   it('keeps tokens when nothing was revoked', () => {
@@ -94,5 +110,13 @@ describe('buildUrlWithFragment', () => {
 
   it('keeps relative URLs relative', () => {
     expect(buildUrlWithFragment('/auth/cb', { a: 1 })).toBe('/auth/cb#a=1');
+  });
+});
+
+describe('auth event detail', () => {
+  it('stays valid JSON when a value is long', () => {
+    const text = serializeDetail({ reason: 'x'.repeat(1000), mfa: true });
+    expect(JSON.parse(text).reason).toHaveLength(100);
+    expect(JSON.parse(text).mfa).toBe(true);
   });
 });

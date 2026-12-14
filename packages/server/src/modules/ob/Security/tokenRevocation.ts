@@ -3,22 +3,26 @@ import { OB_SECURITY_ERRORS } from './Security.constants';
 
 /**
  * Session revocation (Evenbooks M8a): `users.tokens_valid_after` holds a time
- * in whole seconds; a token whose `iat` is earlier is refused.
+ * in milliseconds; a token issued before it is refused.
  *
- * JWT `iat` has one-second resolution, so the stored time is floored to the
- * second: a token issued right after a revocation (same second) stays valid,
- * e.g. the fresh token handed back after turning two-step off.
+ * New tokens carry `iat_ms`, the issue time in milliseconds, and are compared
+ * exactly. Tokens issued before that claim existed carry only the JWT `iat`
+ * (whole seconds) and fall back to a whole-second comparison.
  */
+export const ISSUED_AT_MS_CLAIM = 'iat_ms';
+
 export function revocationTime(nowMs: number = Date.now()): Date {
-  return new Date(Math.floor(nowMs / 1000) * 1000);
+  return new Date(nowMs);
 }
 
 /**
- * Whether a token issued at `iat` (seconds) was revoked by `validAfter`.
+ * Whether a token issued at `iat` (seconds) or `iatMs` (milliseconds, when
+ * present) was revoked by `validAfter`.
  */
 export function isTokenRevoked(
   iat: number | undefined,
   validAfter: Date | string | null | undefined,
+  iatMs?: number,
 ): boolean {
   if (!validAfter) {
     return false;
@@ -27,6 +31,9 @@ export function isTokenRevoked(
 
   if (!Number.isFinite(validAfterMs)) {
     return false;
+  }
+  if (typeof iatMs === 'number' && Number.isFinite(iatMs)) {
+    return iatMs < validAfterMs;
   }
   if (typeof iat !== 'number' || !Number.isFinite(iat)) {
     return true;
@@ -54,8 +61,9 @@ export class SessionRevokedException extends UnauthorizedException {
 export function assertTokenNotRevoked(
   iat: number | undefined,
   validAfter: Date | string | null | undefined,
+  iatMs?: number,
 ): void {
-  if (isTokenRevoked(iat, validAfter)) {
+  if (isTokenRevoked(iat, validAfter, iatMs)) {
     throw new SessionRevokedException();
   }
 }

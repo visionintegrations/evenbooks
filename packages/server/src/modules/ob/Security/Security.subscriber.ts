@@ -2,6 +2,8 @@ import { Inject, Injectable } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
 import { events } from '@/common/events/events';
 import { SystemUser } from '@/modules/System/models/SystemUser';
+import { TWO_FACTOR_FAILED_ATTEMPTS_WINDOW_SECONDS } from '@/modules/Auth/two-factor/TwoFactor.constants';
+import { ObAuthEvent } from './models/ObAuthEvent.model';
 import type {
   IAuthResetedPasswordEventPayload,
   IAuthSendedResetPassword,
@@ -25,6 +27,13 @@ const MFA_SIGNIN_METHODS = new Set([
 /**
  * Records sign-in and two-step events (Evenbooks M8a) and ends old sessions
  * after a password reset.
+ *
+ * Tenant tagging: company admins see only events tagged with their company.
+ * A sign-in carries its company. Events about the person (failed codes,
+ * lockout, recovery code, two-step on/off, password reset) are tagged with the
+ * company the person signs in to (default, then legacy, then first active
+ * membership), the same choice the sign-in makes. A failed password sign-in
+ * stays untagged: the password was not proven.
  */
 @Injectable()
 export class ObSecuritySubscriber {
@@ -32,6 +41,8 @@ export class ObSecuritySubscriber {
     private readonly authEvents: AuthEventsService,
     @Inject(SystemUser.name)
     private readonly systemUserModel: typeof SystemUser,
+    @Inject(ObAuthEvent.name)
+    private readonly authEventModel: typeof ObAuthEvent,
   ) {}
 
   @OnEvent(events.auth.signIn)
@@ -61,18 +72,38 @@ export class ObSecuritySubscriber {
     await this.authEvents.record({
       event: 'mfa_challenge_failed',
       userId,
+      tenantId: await this.authEvents.signinTenantId(userId),
       detail: method ? { method } : undefined,
     });
   }
 
   @OnEvent(OB_AUTH_EVENTS.mfaLockedOut)
   async onLockedOut({ userId }: ObMfaEventPayload) {
-    await this.authEvents.record({ event: 'mfa_locked_out', userId });
+    // Once per lockout window, not on every failure while locked.
+    const since = new Date(
+      Date.now() - TWO_FACTOR_FAILED_ATTEMPTS_WINDOW_SECONDS * 1000,
+    );
+    const recent = await this.authEventModel
+      .query()
+      .where({ userId, event: 'mfa_locked_out' })
+      .where('createdAt', '>=', since)
+      .select('id')
+      .first();
+    if (recent) return;
+    await this.authEvents.record({
+      event: 'mfa_locked_out',
+      userId,
+      tenantId: await this.authEvents.signinTenantId(userId),
+    });
   }
 
   @OnEvent(OB_AUTH_EVENTS.recoveryCodeUsed)
   async onRecoveryCodeUsed({ userId }: ObMfaEventPayload) {
-    await this.authEvents.record({ event: 'recovery_code_used', userId });
+    await this.authEvents.record({
+      event: 'recovery_code_used',
+      userId,
+      tenantId: await this.authEvents.signinTenantId(userId),
+    });
   }
 
   @OnEvent(OB_AUTH_EVENTS.mfaEnabled)
@@ -80,6 +111,7 @@ export class ObSecuritySubscriber {
     await this.authEvents.record({
       event: 'mfa_enabled',
       userId,
+      tenantId: await this.authEvents.signinTenantId(userId),
       detail: { method: method ?? 'totp' },
     });
   }
@@ -89,6 +121,7 @@ export class ObSecuritySubscriber {
     await this.authEvents.record({
       event: 'mfa_disabled',
       userId,
+      tenantId: await this.authEvents.signinTenantId(userId),
       detail: { method: method ?? 'totp' },
     });
   }
@@ -98,6 +131,7 @@ export class ObSecuritySubscriber {
     await this.authEvents.record({
       event: 'password_reset_requested',
       userId: user?.id,
+      tenantId: user?.id ? await this.authEvents.signinTenantId(user.id) : null,
     });
   }
 
@@ -110,6 +144,7 @@ export class ObSecuritySubscriber {
     await this.authEvents.record({
       event: 'password_reset_completed',
       userId: user.id,
+      tenantId: await this.authEvents.signinTenantId(user.id),
     });
   }
 }

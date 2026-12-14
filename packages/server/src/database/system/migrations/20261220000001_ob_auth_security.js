@@ -1,8 +1,8 @@
 /**
  * Evenbooks M8a: sign-in security (system DB). See docs/evenbooks/design/m8-security-mfa.md.
  *
- * - `users.tokens_valid_after`: a session token issued before this time is refused. Set on
- *   password reset, two-step turned off or reset, and "sign out everywhere".
+ * - `users.tokens_valid_after` (millisecond precision): a session token issued before this time
+ *   is refused. Set on password reset, two-step turned off or reset, and "sign out everywhere".
  * - `ob_auth_events`: sign-in and two-step audit events. They live in the system DB because the
  *   subject is the system user and several events (failed sign-ins, self-service two-step
  *   changes) belong to no company. Never holds codes, secrets or tokens.
@@ -12,7 +12,7 @@
 exports.up = async (knex) => {
   if (!(await knex.schema.hasColumn('users', 'tokens_valid_after'))) {
     await knex.schema.alterTable('users', (table) => {
-      table.dateTime('tokens_valid_after').nullable();
+      table.dateTime('tokens_valid_after', { precision: 3 }).nullable();
     });
   }
   if (!(await knex.schema.hasTable('ob_auth_events'))) {
@@ -22,7 +22,7 @@ exports.up = async (knex) => {
       table.integer('actor_user_id').unsigned().nullable();
       table.bigInteger('tenant_id').unsigned().nullable();
       table.string('event', 40).notNullable();
-      table.string('detail', 255).nullable();
+      table.text('detail').nullable();
       table.string('ip', 64).nullable();
       table.string('user_agent', 255).nullable();
       table.dateTime('created_at').notNullable();

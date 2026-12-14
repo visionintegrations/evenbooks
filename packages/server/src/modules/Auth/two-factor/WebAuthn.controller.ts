@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   HttpCode,
+  Optional,
   Param,
   ParseIntPipe,
   Patch,
@@ -25,6 +26,7 @@ import { RejectApiKeyGuard } from './RejectApiKey.guard';
 import { AllowWithoutTwoFactor } from './TwoFactor.constants';
 import { TwoFactorService } from './TwoFactor.service';
 import { WebAuthnService } from './WebAuthn.service';
+import { AuthSigninService } from '../commands/AuthSignin.service';
 import { TwoFactorRecoveryCodesResponseDto } from './dtos/TwoFactor.dto';
 import {
   WebAuthnCredentialResponseDto,
@@ -61,6 +63,8 @@ export class WebAuthnController {
     private readonly webAuthnService: WebAuthnService,
     private readonly twoFactorService: TwoFactorService,
     private readonly clsService: ClsService,
+    @Optional()
+    private readonly authSignin?: AuthSigninService,
   ) {}
 
   private get userId(): number {
@@ -203,25 +207,38 @@ export class WebAuthnController {
   }
 
   @Post('/:id/delete')
-  @HttpCode(204)
+  @HttpCode(200)
   @ApiOperation({
     summary:
       'Remove a registered security key or passkey (password when set plus an enrolled second factor or recovery code required)',
   })
   @ApiParam({ name: 'id', type: Number })
   @ApiBody({ type: WebAuthnDeleteDto })
-  @ApiResponse({ status: 204, description: 'Credential removed.' })
+  @ApiResponse({
+    status: 200,
+    description:
+      'Credential removed. When it was the last two-step method, the older sessions end and this one gets a fresh accessToken.',
+  })
   async remove(
     @Param('id', ParseIntPipe) id: number,
     @Body() body: WebAuthnDeleteDto,
-  ): Promise<void> {
-    await this.webAuthnService.deleteCredential(this.userId, id, {
-      password: body.password,
-      challengeToken: body.challengeToken,
-      credentialJson: body.credentialJson,
-      code: body.code,
-      recoveryCode: body.recoveryCode,
-    });
+  ): Promise<{ accessToken?: string }> {
+    const { twoFactorTurnedOff } = await this.webAuthnService.deleteCredential(
+      this.userId,
+      id,
+      {
+        password: body.password,
+        challengeToken: body.challengeToken,
+        credentialJson: body.credentialJson,
+        code: body.code,
+        recoveryCode: body.recoveryCode,
+      },
+    );
+    // Evenbooks M8a: minted after the revocation, so it stays valid.
+    const user = twoFactorTurnedOff
+      ? await this.authSignin?.getUserForToken(this.userId)
+      : undefined;
+    return user ? { accessToken: this.authSignin.signToken(user) } : {};
   }
 
   @Post('/recovery-codes/start')

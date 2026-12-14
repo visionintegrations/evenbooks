@@ -69,14 +69,22 @@ new web app shows them read-only in M8b and adds passkey sign-in later (open que
 Keep the upstream tables (system DB: MFA belongs to the person, who may belong to several companies). Add one Evenbooks
 system migration, `database/system/migrations/20261220000001_ob_auth_security.js`:
 
-- `users.tokens_valid_after DATETIME NULL` (system DB). `verifyPayload` rejects a JWT whose `iat` is earlier. Bumped on:
-  MFA disabled, MFA reset by an admin, password reset, password change, recovery codes regenerated (optional), and
+- `users.tokens_valid_after DATETIME(3) NULL` (system DB). `verifyPayload` rejects a JWT issued earlier. New tokens
+  carry `iat_ms` (issue time in milliseconds) and are compared exactly; older tokens without it fall back to `iat` at
+  whole seconds. A fresh token handed back after a change is minted after the bump, so it stays valid. Bumped on:
+  MFA disabled (including removing the last passkey), MFA reset by an admin, password reset, password change, recovery codes regenerated (optional), and
   "sign out everywhere". Upstream edit (one line in `verifyPayload` + the bump calls); logged in `UPSTREAM_DIFF.md`.
 - `ob_auth_events` (system DB): `id`, `user_id`, `actor_user_id` (null for self), `tenant_id` (null when the event is
   not tied to one company), `event` (string), `ip`, `user_agent` (truncated 255), `created_at`. Index
   `(tenant_id, created_at)`, `(user_id, created_at)`. Auth events live here, not in tenant `audit_logs`, because the
   subject is the system user and several events (sign-in failures, self-service MFA changes on tenant-agnostic routes)
-  have no tenant. The admin view lists events for members of the current company only.
+  have no tenant. `detail` is TEXT; string values are shortened before serialising, so it is always valid JSON.
+- **Tenant rule:** company admins see only events tagged with their company (`tenant_id` = current tenant); untagged
+  events are never listed to admins. The tenant is recorded at write time: a sign-in carries its company; the admin
+  reset carries the admin's company; events about the person (failed code, lockout, recovery code used, two-step on/off,
+  password reset, sign out everywhere) take the company the person signs in to (default, then legacy, then first active
+  membership). A failed password sign-in stays untagged. The members list's last sign-in counts only sign-ins to the
+  current company. `mfa_locked_out` is written once per lockout window.
 
 Secrets: unchanged (AES-256-GCM). M8a makes `TWO_FACTOR_ENCRYPTION_KEY` **required in production** (boot warning in
 dev, refuse to start with `NODE_ENV=production` and MFA rows present but no key, configurable), documents generating it
@@ -309,3 +317,10 @@ The orchestrator took the default for each question.
   `TWO_FACTOR_REQUIRE_ENCRYPTION_KEY=false` turns the check off. `pnpm cli:ob:two-factor:reencrypt` (see
   `INSTALL.md`) moves rows from the `APP_JWT_SECRET` fallback to the dedicated key.
 - **Q8 No "remember this device".**
+
+## 7. Follow-ups (not in M8a)
+
+- Sockets re-check revocation only when they connect; an open socket outlives a revoked session until it reconnects.
+- Q1 skips inactive companies of the target when deciding whether an admin may reset.
+- Pruning of `ob_auth_events`, and a cap on failed sign-ins recorded for unknown emails.
+- Email the member after an admin resets their two-step.

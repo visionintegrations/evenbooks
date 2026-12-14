@@ -218,8 +218,15 @@ describe('WebAuthnService', () => {
       }),
     };
 
+    const userPatch = jest.fn();
     const systemUserModel: any = {
       query: () => ({
+        patch: (values: any) => ({
+          where: (_col: string, id: number) => {
+            userPatch(id, values);
+            return Promise.resolve(1);
+          },
+        }),
         findById: jest
           .fn()
           .mockImplementation((id: number) =>
@@ -281,6 +288,7 @@ describe('WebAuthnService', () => {
       policyService,
       userRowForUpdate,
       credForUpdate,
+      userPatch,
     };
   };
 
@@ -1316,7 +1324,8 @@ describe('WebAuthnService', () => {
     });
 
     it('clears shared recovery codes when removing the last key and TOTP is off', async () => {
-      const { service, credentials, twoFactorService } = createFixture();
+      const { service, credentials, twoFactorService, userPatch } =
+        createFixture();
       credentials.push({
         id: 1,
         userId: 7,
@@ -1326,12 +1335,18 @@ describe('WebAuthnService', () => {
         counter: 0,
       });
 
-      await service.deleteCredential(7, 1, {
+      const result = await service.deleteCredential(7, 1, {
         password: 'valid-pass',
         recoveryCode: 'aaaa-bbbb-cccc-dddd',
       });
 
       expect(credentials).toHaveLength(0);
+      // The last method went, so two-step is off and older sessions end.
+      expect(result).toEqual({ twoFactorTurnedOff: true });
+      expect(userPatch).toHaveBeenCalledWith(
+        7,
+        expect.objectContaining({ tokensValidAfter: expect.any(Date) }),
+      );
       expect(twoFactorService.consumeRecoveryCodeById).toHaveBeenCalledWith(
         7,
         42,
@@ -1344,7 +1359,8 @@ describe('WebAuthnService', () => {
     });
 
     it('keeps recovery codes when removing a key while TOTP remains enabled', async () => {
-      const { service, credentials, twoFactorService } = createFixture();
+      const { service, credentials, twoFactorService, userPatch } =
+        createFixture();
       twoFactorService.isEnabled.mockResolvedValue(true);
       credentials.push({
         id: 1,
@@ -1362,6 +1378,7 @@ describe('WebAuthnService', () => {
 
       expect(credentials).toHaveLength(0);
       expect(twoFactorService.clearRecoveryCodes).not.toHaveBeenCalled();
+      expect(userPatch).not.toHaveBeenCalled();
     });
 
     it('allows passwordless (Google-only) accounts to remove a lost key via UV-required WebAuthn assertion from another key', async () => {

@@ -184,7 +184,7 @@ describe('AuthSigninService', () => {
       service.signToken(user);
 
       expect(jwtService.sign).toHaveBeenCalledWith(
-        { sub: String(userId) },
+        { sub: String(userId), iat_ms: expect.any(Number) },
         {
           expiresIn: '1d',
           issuer: JWT_ISSUER,
@@ -199,7 +199,7 @@ describe('AuthSigninService', () => {
       service.signToken(user, true);
 
       expect(jwtService.sign).toHaveBeenCalledWith(
-        { sub: String(userId) },
+        { sub: String(userId), iat_ms: expect.any(Number) },
         expect.objectContaining({ expiresIn: '30d' }),
       );
     });

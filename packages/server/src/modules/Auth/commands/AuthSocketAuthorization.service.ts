@@ -34,7 +34,8 @@ export class AuthSocketAuthorizationService {
     ) {
       throw new UnauthorizedException();
     }
-    const { sub, exp, iat } = await this.jwt.verifyAsync<JwtPayload>(token);
+    const { sub, exp, iat, iat_ms } =
+      await this.jwt.verifyAsync<JwtPayload>(token);
     const userId = Number(sub);
     if (!Number.isSafeInteger(userId) || userId <= 0 || !Number.isFinite(exp)) {
       throw new UnauthorizedException();
@@ -57,7 +58,7 @@ export class AuthSocketAuthorizationService {
     // Evenbooks M8a: the same session revocation as the HTTP API.
     if (this.systemUserModel) {
       const user = await this.systemUserModel.query().findById(userId);
-      if (!user || isTokenRevoked(iat, user.tokensValidAfter)) {
+      if (!user || isTokenRevoked(iat, user.tokensValidAfter, iat_ms)) {
         throw new UnauthorizedException();
       }
     }

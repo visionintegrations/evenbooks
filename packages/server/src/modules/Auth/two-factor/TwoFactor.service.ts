@@ -504,11 +504,19 @@ export class TwoFactorService {
   /**
    * Removes every two-factor record of the user (no checks).
    */
-  public async removeAll(userId: number): Promise<void> {
-    await this.userTwoFactorModel.transaction(async (trx) => {
+  public async removeAll(
+    userId: number,
+    outerTrx?: TransactionOrKnex,
+  ): Promise<void> {
+    const remove = async (trx: TransactionOrKnex) => {
       await this.recoveryCodeModel.query(trx).where('userId', userId).delete();
       await this.userTwoFactorModel.query(trx).where('userId', userId).delete();
-    });
+    };
+    if (outerTrx) {
+      await remove(outerTrx);
+      return;
+    }
+    await this.userTwoFactorModel.transaction(remove);
   }
 
   private async getState(

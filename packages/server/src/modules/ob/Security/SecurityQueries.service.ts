@@ -29,7 +29,7 @@ const parseDetail = (detail: string | null) => {
 
 /**
  * Read side of Evenbooks M8a: the members' two-step status and the auth
- * events of the current company's members. Counts only, never secrets.
+ * events tagged with the current company. Counts only, never secrets.
  */
 @Injectable()
 export class SecurityQueriesService {
@@ -88,6 +88,7 @@ export class SecurityQueriesService {
     const signins = (await this.authEventModel
       .query()
       .whereIn('userId', ids)
+      .where('tenantId', tenantId)
       .where('event', 'signin_succeeded')
       .groupBy('userId')
       .select('userId')
@@ -124,20 +125,16 @@ export class SecurityQueriesService {
     });
   }
 
+  /**
+   * Only events tagged with this company: untagged events (no company) are
+   * never listed to a company admin.
+   */
   public async listEvents(tenantId: number, query: AuthEventsQueryDto) {
-    const ids = await this.memberIds(tenantId);
     const page = query.page ?? 1;
     const pageSize = query.pageSize ?? 50;
 
     const base = () => {
-      const builder = this.authEventModel.query().where((scope) => {
-        scope.where('tenantId', tenantId);
-        if (ids.length > 0) {
-          scope.orWhere((own) =>
-            own.whereNull('tenantId').whereIn('userId', ids),
-          );
-        }
-      });
+      const builder = this.authEventModel.query().where('tenantId', tenantId);
       if (query.userId) builder.where('userId', query.userId);
       if (query.from) builder.where('createdAt', '>=', new Date(query.from));
       if (query.to) builder.where('createdAt', '<', new Date(query.to));

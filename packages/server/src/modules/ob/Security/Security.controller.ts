@@ -11,6 +11,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { ClsService } from 'nestjs-cls';
 import { ApiCommonHeaders } from '@/common/decorators/ApiCommonHeaders';
 import { AuthorizationGuard } from '@/modules/Roles/Authorization.guard';
@@ -48,6 +49,7 @@ export class ObSecurityAdminController {
 
   @Post('users/:id/two-factor/reset')
   @HttpCode(200)
+  @Throttle({ auth: {} })
   @RequirePermission('manage', 'all')
   @ApiOperation({
     summary:
@@ -112,7 +114,11 @@ export class ObSessionsController {
   async revoke() {
     const userId = this.cls.get<number>('userId');
     await revokeUserTokens(this.systemUserModel, userId);
-    await this.authEvents.record({ event: 'sessions_revoked', userId });
+    await this.authEvents.record({
+      event: 'sessions_revoked',
+      userId,
+      tenantId: await this.authEvents.signinTenantId(userId),
+    });
     return { revoked: true };
   }
 }

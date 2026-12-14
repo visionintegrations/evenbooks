@@ -18,7 +18,10 @@ import { UserNotFoundException } from '../exceptions/UserNotFound.exception';
 import { UserInactiveException } from '../exceptions/UserInactive.exception';
 import { NoActiveWorkspaceException } from '../exceptions/NoActiveWorkspace.exception';
 import { AuthSigninResponseDto } from '../dtos/AuthSigninResponse.dto';
-import { assertTokenNotRevoked } from '@/modules/ob/Security/tokenRevocation';
+import {
+  assertTokenNotRevoked,
+  ISSUED_AT_MS_CLAIM,
+} from '@/modules/ob/Security/tokenRevocation';
 import {
   OB_AUTH_EVENTS,
   ObSigninFailedPayload,
@@ -104,7 +107,7 @@ export class AuthSigninService {
     this.assertUserIsActive(user);
     // Evenbooks M8a: refuse tokens issued before a password reset, a two-step
     // change or "sign out everywhere".
-    assertTokenNotRevoked(payload.iat, user.tokensValidAfter);
+    assertTokenNotRevoked(payload.iat, user.tokensValidAfter, payload.iat_ms);
     this.clsService.set('userId', user.id);
     return payload;
   }
@@ -213,6 +216,8 @@ export class AuthSigninService {
   signToken(user: SystemUser, rememberMe = false): string {
     const payload = {
       sub: String(user.id),
+      // Evenbooks M8a: exact issue time for session revocation.
+      [ISSUED_AT_MS_CLAIM]: Date.now(),
     };
     const expiresIn = rememberMe ? '30d' : '1d';
     return this.jwtService.sign(payload, {

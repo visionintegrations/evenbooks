@@ -241,12 +241,13 @@ export async function deleteWebAuthnCredential(
   fetcher: ApiFetcher,
   id: number,
   body: WebAuthnDeleteBody,
-): Promise<void> {
+): Promise<{ accessToken?: string }> {
   const post = fetcher
     .path(TWO_FACTOR_ROUTES.WEBAUTHN_DELETE)
     .method("post")
     .create();
-  await post({ id, ...body } as never);
+  const { data } = await post({ id, ...body } as never);
+  return (data ?? {}) as { accessToken?: string };
 }
 
 export async function startWebAuthnRecoveryCodes(

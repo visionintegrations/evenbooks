@@ -129,22 +129,29 @@ export class AdminTwoFactorResetService {
         HttpStatus.FORBIDDEN,
       );
     }
-    await this.twoFactorService.removeAll(targetUserId);
-    await this.webAuthnCredentialModel
-      .query()
-      .where('userId', targetUserId)
-      .delete();
-    await this.challengeModel
-      .query()
-      .where('userId', targetUserId)
-      .whereNull('consumedAt')
-      .delete();
-    await revokeUserTokens(this.systemUserModel, targetUserId);
-    await this.authEvents.record({
-      event: 'mfa_reset_by_admin',
-      userId: targetUserId,
-      actorUserId,
-      tenantId,
+    // One transaction: the factors go, the sessions end and the event is
+    // written together, or nothing changes.
+    await this.systemUserModel.transaction(async (trx) => {
+      await this.twoFactorService.removeAll(targetUserId, trx);
+      await this.webAuthnCredentialModel
+        .query(trx)
+        .where('userId', targetUserId)
+        .delete();
+      await this.challengeModel
+        .query(trx)
+        .where('userId', targetUserId)
+        .whereNull('consumedAt')
+        .delete();
+      await revokeUserTokens(this.systemUserModel, targetUserId, trx);
+      await this.authEvents.recordInTransaction(
+        {
+          event: 'mfa_reset_by_admin',
+          userId: targetUserId,
+          actorUserId,
+          tenantId,
+        },
+        trx,
+      );
     });
     return { reset: true };
   }
