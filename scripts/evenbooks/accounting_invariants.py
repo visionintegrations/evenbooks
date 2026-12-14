@@ -2385,25 +2385,25 @@ def c2_checks():
                                                                   "rate": rate, "active": True}, auth))
     state_r, county_r, orphan_r = mk_rate("State", 6.25), mk_rate("County", 1.5), mk_rate("Orphan", 2)
     mk_agency = lambda name: c2_id(call("POST", "/ob/sales-tax/agencies", {
-        "name": f"{name} {tag}", "filingFrequency": "quarterly", "startDate": f"{year}-01-01"}, auth))
+        "name": f"{name} {tag}", "filing_frequency": "quarterly", "start_date": f"{year}-01-01"}, auth))
     state_a, county_a = mk_agency("State Revenue Dept (example)"), mk_agency("County Tax Office (example)")
     a4_expect_error("C2 agency name is unique", "TAX_AGENCY_NAME_EXISTS", "POST", "/ob/sales-tax/agencies",
-                    {"name": f"State Revenue Dept (example) {tag}", "filingFrequency": "monthly"})
+                    {"name": f"State Revenue Dept (example) {tag}", "filing_frequency": "monthly"})
     a4_expect_error("C2 agency start must be the 1st of a month", "TAX_PERIOD_START_INVALID", "POST",
-                    "/ob/sales-tax/agencies", {"name": f"Bad {tag}", "filingFrequency": "monthly",
-                                               "startDate": f"{year}-01-15"})
-    call("PUT", f"/ob/sales-tax/rates/{state_r}/agency", {"agencyId": state_a}, auth)
-    call("PUT", f"/ob/sales-tax/rates/{county_r}/agency", {"agencyId": county_a}, auth)
+                    "/ob/sales-tax/agencies", {"name": f"Bad {tag}", "filing_frequency": "monthly",
+                                               "start_date": f"{year}-01-15"})
+    call("PUT", f"/ob/sales-tax/rates/{state_r}/agency", {"agency_id": state_a}, auth)
+    call("PUT", f"/ob/sales-tax/rates/{county_r}/agency", {"agency_id": county_a}, auth)
     a4_expect_error("C2 combined rate needs agencies on every component", "COMPONENT_AGENCY_REQUIRED", "POST",
                     "/ob/sales-tax/combined-rates", {"name": f"Bad {tag}", "code": f"C2-BAD-{tag}",
-                                                     "componentIds": [state_r, orphan_r]})
+                                                     "component_ids": [state_r, orphan_r]})
     comb = a5_unwrap(call("POST", "/ob/sales-tax/combined-rates", {
-        "name": f"Springfield {tag}", "code": f"C2-SPR-{tag}", "componentIds": [state_r, county_r]}, auth))
+        "name": f"Springfield {tag}", "code": f"C2-SPR-{tag}", "component_ids": [state_r, county_r]}, auth))
     comb_r = comb["tax_rate_id"]
     check("C2 combined rate = sum of components (7.75)", near(float(comb["rate"]), 7.75) and comb["is_combined"]
           and [c["tax_rate_id"] for c in comb["components"]] == [state_r, county_r], str(comb)[:200])
     a4_expect_error("C2 a combined rate has no agency of its own", "TAX_RATE_IS_COMBINED", "PUT",
-                    f"/ob/sales-tax/rates/{comb_r}/agency", {"agencyId": state_a})
+                    f"/ob/sales-tax/rates/{comb_r}/agency", {"agency_id": state_a})
     a4_expect_error("C2 component rate percentage is locked", "COMPONENT_RATE_IN_COMBINED", "PUT",
                     f"/tax-rates/{state_r}", {"name": f"State {tag}", "code": f"C2-State-{tag}", "rate": 6.5,
                                               "active": True})
@@ -2430,16 +2430,16 @@ def c2_checks():
 
     bank_before = a5_balance(bank["id"])
     pay = a5_unwrap(call("POST", "/ob/sales-tax/payments", {
-        "agencyId": state_a, "periodStart": q_start, "paymentDate": d, "amount": 62.5, "bankAccountId": bank["id"],
-        "referenceNo": f"TP-{tag}"}, auth))
+        "agency_id": state_a, "period_start": q_start, "payment_date": d, "amount": 62.5, "bank_account_id": bank["id"],
+        "reference_no": f"TP-{tag}"}, auth))
     check("C2 tax payment credits the bank 62.50", near(bank_before - a5_balance(bank["id"]), 62.5))
     income_acct = c2_account_of_type("other-income", "income")
     expense_acct = c2_account_of_type("other-expense", "expense")
     adj_dec = a5_unwrap(call("POST", "/ob/sales-tax/adjustments", {
-        "agencyId": county_a, "periodStart": q_start, "adjustmentDate": d, "amount": -1, "accountId": income_acct,
+        "agency_id": county_a, "period_start": q_start, "adjustment_date": d, "amount": -1, "account_id": income_acct,
         "reason": "credit"}, auth))
-    call("POST", "/ob/sales-tax/adjustments", {"agencyId": county_a, "periodStart": q_start, "adjustmentDate": d,
-                                               "amount": 5, "accountId": expense_acct,
+    call("POST", "/ob/sales-tax/adjustments", {"agency_id": county_a, "period_start": q_start, "adjustment_date": d,
+                                               "amount": 5, "account_id": expense_acct,
                                                "reason": "penalty_interest"}, auth)
     rep2 = c2_liability()
     s2, c2 = c2_agency(rep2, state_a), c2_agency(rep2, county_a)
@@ -2457,21 +2457,21 @@ def c2_checks():
 
     # Filing periods.
     a4_expect_error("C2 period start must be one of the agency's periods", "TAX_PERIOD_INVALID", "POST",
-                    f"/ob/sales-tax/agencies/{county_a}/periods/file", {"periodStart": f"{year}-02-01"})
-    call("POST", f"/ob/sales-tax/agencies/{county_a}/periods/file", {"periodStart": q_start}, auth)
+                    f"/ob/sales-tax/agencies/{county_a}/periods/file", {"period_start": f"{year}-02-01"})
+    call("POST", f"/ob/sales-tax/agencies/{county_a}/periods/file", {"period_start": q_start}, auth)
     per = a5_unwrap(call("GET", f"/ob/sales-tax/agencies/{county_a}/periods", auth=auth))
     cur = next((p for p in per["periods"] if p["period_start"] == q_start), None)
     check("C2 period listed as filed with its amounts", cur is not None and cur["status"] == "filed"
           and near(cur["owed"], cur["collected"] + cur["adjusted"] - cur["paid"])
           and near(cur["filed_amounts"]["owed"], cur["owed"]), str(cur)[:200])
     a4_expect_error("C2 adjustment on a filed period rejected", "TAX_PERIOD_FILED", "POST",
-                    "/ob/sales-tax/adjustments", {"agencyId": county_a, "periodStart": q_start,
-                                                  "adjustmentDate": d, "amount": 2, "accountId": expense_acct,
+                    "/ob/sales-tax/adjustments", {"agency_id": county_a, "period_start": q_start,
+                                                  "adjustment_date": d, "amount": 2, "account_id": expense_acct,
                                                   "reason": "other"})
     a4_expect_error("C2 voiding an adjustment of a filed period rejected", "TAX_PERIOD_FILED", "POST",
                     f"/ob/sales-tax/payments/{adj_dec['id']}/void", {})
     a4_expect_error("C2 filing twice rejected", "TAX_PERIOD_FILED", "POST",
-                    f"/ob/sales-tax/agencies/{county_a}/periods/file", {"periodStart": q_start})
+                    f"/ob/sales-tax/agencies/{county_a}/periods/file", {"period_start": q_start})
     # Tax return lock: sales tax may not land in (or leave) a filed period.
     a4_expect_error("C2 lock: new invoice taxed into a filed period rejected", "SALES_TAX_PERIOD_FILED", "POST",
                     "/sale-invoices", c2_invoice(f"C2-L-{tag}"))
@@ -2486,13 +2486,13 @@ def c2_checks():
     check("C2 lock: filed period live amounts still equal the filed snapshot",
           cur_l is not None and near(cur_l["owed"], cur_l["filed_amounts"]["owed"])
           and near(cur_l["collected"], cur_l["filed_amounts"]["collected"]), str(cur_l)[:200])
-    call("POST", f"/ob/sales-tax/agencies/{county_a}/periods/unfile", {"periodStart": q_start}, auth)
+    call("POST", f"/ob/sales-tax/agencies/{county_a}/periods/unfile", {"period_start": q_start}, auth)
     a4_expect_error("C2 payment amount must be positive", "TAX_PAYMENT_AMOUNT_INVALID", "POST",
-                    "/ob/sales-tax/payments", {"agencyId": state_a, "periodStart": q_start, "paymentDate": d,
-                                               "amount": 0, "bankAccountId": bank["id"]})
+                    "/ob/sales-tax/payments", {"agency_id": state_a, "period_start": q_start, "payment_date": d,
+                                               "amount": 0, "bank_account_id": bank["id"]})
     a4_expect_error("C2 adjustment account must be income or expense", "TAX_ADJUSTMENT_ACCOUNT_INVALID", "POST",
-                    "/ob/sales-tax/adjustments", {"agencyId": county_a, "periodStart": q_start,
-                                                  "adjustmentDate": d, "amount": 1, "accountId": bank["id"],
+                    "/ob/sales-tax/adjustments", {"agency_id": county_a, "period_start": q_start,
+                                                  "adjustment_date": d, "amount": 1, "account_id": bank["id"],
                                                   "reason": "other"})
 
     # Void reverses, never deletes.
@@ -2507,7 +2507,7 @@ def c2_checks():
           f"owed={rep3['totals']['owed']} purchase_tax={rep3['purchase_tax']} ledger={rep3['ledger_balance']}")
     a4_expect_error("C2 void twice rejected", "TAX_PAYMENT_ALREADY_VOIDED", "POST",
                     f"/ob/sales-tax/payments/{pay['id']}/void", {})
-    listed = a5_unwrap(call("GET", f"/ob/sales-tax/payments?agencyId={state_a}", auth=auth))["payments"]
+    listed = a5_unwrap(call("GET", f"/ob/sales-tax/payments?agency_id={state_a}", auth=auth))["payments"]
     check("C2 voided payment still listed", any(x["id"] == pay["id"] and x["status"] == "voided" for x in listed))
     tb = call("GET", "/reports/trial-balance-sheet" + q, auth=auth)["data"]["total"]
     check("C2 trial balance balances after void", near(tb["debit"], tb["credit"]),
