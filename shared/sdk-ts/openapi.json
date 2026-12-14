@@ -37520,6 +37520,164 @@
         ]
       }
     },
+    "/api/ob/fiscal-year": {
+      "get": {
+        "operationId": "obGetFiscalYear",
+        "summary": "Fiscal year start month and the fiscal periods around a date.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "date",
+            "required": false,
+            "in": "query",
+            "description": "Reference date (YYYY-MM-DD); defaults to today.",
+            "schema": {
+              "example": "2026-12-13",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Fiscal Year"
+        ]
+      },
+      "put": {
+        "operationId": "obSetFiscalYear",
+        "summary": "Set the first month of the fiscal year.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetFiscalYearDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Fiscal Year"
+        ]
+      }
+    },
+    "/api/ob/year-end/equity": {
+      "get": {
+        "operationId": "obGetYearEndEquity",
+        "summary": "Retained Earnings (including earlier fiscal years) and current fiscal-year Net Income on a date.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "asOf",
+            "required": true,
+            "in": "query",
+            "description": "Balance Sheet date (YYYY-MM-DD).",
+            "schema": {
+              "example": "2026-12-31",
+              "type": "string"
+            }
+          },
+          {
+            "name": "accountingBasis",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "accrual",
+              "enum": [
+                "accrual",
+                "cash"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "branchesIds",
+            "required": false,
+            "in": "query",
+            "description": "Limit to these branches, as the Balance Sheet branch filter does. Omit for the whole company.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Fiscal Year"
+        ]
+      }
+    },
     "/api/ob/reports/transactions": {
       "get": {
         "operationId": "ObReports_transactions",
@@ -67510,6 +67668,19 @@
         "required": [
           "conversionDate",
           "lines"
+        ]
+      },
+      "SetFiscalYearDto": {
+        "type": "object",
+        "properties": {
+          "startMonth": {
+            "type": "number",
+            "example": 4,
+            "description": "First month of the fiscal year, 1 (January) to 12 (December)."
+          }
+        },
+        "required": [
+          "startMonth"
         ]
       },
       "SavedReportDto": {

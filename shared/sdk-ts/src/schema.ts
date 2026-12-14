@@ -8178,6 +8178,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/ob/fiscal-year": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Fiscal year start month and the fiscal periods around a date. */
+        get: operations["obGetFiscalYear"];
+        /** Set the first month of the fiscal year. */
+        put: operations["obSetFiscalYear"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/year-end/equity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Retained Earnings (including earlier fiscal years) and current fiscal-year Net Income on a date. */
+        get: operations["obGetYearEndEquity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/ob/reports/transactions": {
         parameters: {
             query?: never;
@@ -24328,6 +24363,13 @@ export interface components {
             force?: boolean;
             /** @description External-id source: qbo or qbo-<name> (default qbo-csv). */
             source?: string;
+        };
+        SetFiscalYearDto: {
+            /**
+             * @description First month of the fiscal year, 1 (January) to 12 (December).
+             * @example 4
+             */
+            startMonth: number;
         };
         SavedReportDto: {
             /** @example Monthly P&L */
@@ -46629,6 +46671,85 @@ export interface operations {
                 "application/json": components["schemas"]["OpeningBalancesDto"];
             };
         };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    obGetFiscalYear: {
+        parameters: {
+            query?: {
+                /** @description Reference date (YYYY-MM-DD); defaults to today. */
+                date?: string;
+            };
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    obSetFiscalYear: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetFiscalYearDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    obGetYearEndEquity: {
+        parameters: {
+            query: {
+                /** @description Balance Sheet date (YYYY-MM-DD). */
+                asOf: string;
+                accountingBasis?: "accrual" | "cash";
+                /** @description Limit to these branches, as the Balance Sheet branch filter does. Omit for the whole company. */
+                branchesIds?: number[];
+            };
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             200: {
                 headers: {
