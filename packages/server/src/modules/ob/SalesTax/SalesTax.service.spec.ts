@@ -266,6 +266,7 @@ describe('C2 ObSalesTaxController: route protection', () => {
       meta(REQUIRED_PERMISSION_KEY, name).map((p: any) => p.subject);
     expect(subjects('createPayment')).toEqual(['TaxRate', 'Cashflow']);
     expect(subjects('voidPayment')).toEqual(['TaxRate', 'Cashflow']);
-    expect(subjects('createAdjustment')).toEqual(['TaxRate']);
+    // An adjustment posts a journal entry, so it needs ManualJournal Create.
+    expect(subjects('createAdjustment')).toEqual(['TaxRate', 'ManualJournal']);
   });
 });
