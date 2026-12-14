@@ -173,7 +173,7 @@ test('find and fix: search, edit and void a received payment and a bill payment'
   await page.goto('/');
   await search(page, 'Quarry Road');
   await page
-    .getByRole('link', { name: /Quarry Road Paper/ })
+    .getByRole('link', { name: /^Quarry Road Paper/ })
     .first()
     .click();
   await expect(page).toHaveURL(new RegExp(`/vendors/${s.vendor}$`));
