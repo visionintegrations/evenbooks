@@ -208,7 +208,9 @@ export type ObPath =
   | '/api/ob/attachments/status'
   | '/api/ob/attachments/file'
   | '/api/ob/attachments/link'
-  | '/api/ob/attachments/unlink';
+  | '/api/ob/attachments/unlink'
+  // M8 P5 change password (design/m8-p5-users-profile.md).
+  | '/api/ob/auth/password';
 
 export type EnginePath = keyof paths | ObPath;
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';

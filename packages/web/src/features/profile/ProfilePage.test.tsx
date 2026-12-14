@@ -1,0 +1,118 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { getSession, setSession } from '@/lib/auth/session';
+import { renderRoute } from '@/test/render-route';
+import { stubEngine } from '@/test/stub-engine';
+import { ProfilePage } from './ProfilePage';
+
+const path = (req: Request) => new URL(req.url).pathname;
+
+function engine(password: (body: unknown) => { status?: number; body: unknown }) {
+  let first = 'Robin';
+  return stubEngine((req, body) => {
+    const p = path(req);
+    if (p === '/api/auth/account')
+      return { body: { id: 40, first_name: first, last_name: 'Ash', email: 'robin.ash@example.test' } };
+    if (p === '/api/users')
+      return {
+        body: [
+          {
+            id: 4,
+            first_name: first,
+            last_name: 'Ash',
+            email: 'robin.ash@example.test',
+            system_user_id: 40,
+            role_id: 2,
+            is_invite_accepted: true,
+            active: true,
+          },
+        ],
+      };
+    if (p === '/api/users/4' && req.method === 'PUT') {
+      first = (body as { firstName: string }).firstName;
+      return { body: { id: 4 } };
+    }
+    if (p === '/api/ob/auth/password') return password(body);
+    return undefined;
+  });
+}
+
+const fill = (label: string, value: string) =>
+  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+describe('My profile', () => {
+  beforeEach(() =>
+    setSession({ mode: 'api', token: 'old-tok', organizationId: 'org1', email: 'robin.ash@example.test' }),
+  );
+  afterEach(() => {
+    setSession(null);
+    vi.unstubAllGlobals();
+  });
+
+  it('saves your name through your own user row, keeping role and email', async () => {
+    const calls = engine(() => ({ body: {} }));
+    renderRoute(ProfilePage, { routePath: '/account/profile' });
+    expect(await screen.findByTestId('profile-email')).toHaveTextContent('robin.ash@example.test');
+    expect(screen.getByRole('link', { name: /Sign-in & security/ })).toHaveAttribute(
+      'href',
+      '/account/security',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    fill('First name', 'Robyn');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.getByTestId('profile-name')).toHaveTextContent('Robyn Ash'));
+    expect(calls.find((c) => c.method === 'PUT')).toMatchObject({
+      path: '/api/users/4',
+      body: { firstName: 'Robyn', lastName: 'Ash', email: 'robin.ash@example.test', roleId: 2 },
+    });
+  });
+
+  it('changes the password, swaps the token and stays on the page', async () => {
+    engine(() => ({ body: { changed: true, token: 'new-tok' } }));
+    renderRoute(ProfilePage, { routePath: '/account/profile' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Change password' }));
+    fill('Current password', 'old-password-1');
+    fill('New password', 'new-password-2');
+    fill('Confirm new password', 'new-password-2');
+    fireEvent.click(screen.getByRole('button', { name: 'Save password' }));
+    expect(await screen.findByText('Password changed')).toBeInTheDocument();
+    expect(getSession()?.token).toBe('new-tok');
+  });
+
+  it('shows a wrong current password on its field', async () => {
+    engine(() => ({ status: 400, body: { errors: [{ type: 'CURRENT_PASSWORD_INVALID' }] } }));
+    renderRoute(ProfilePage, { routePath: '/account/profile' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Change password' }));
+    fill('Current password', 'wrong-password');
+    fill('New password', 'new-password-2');
+    fill('Confirm new password', 'new-password-2');
+    fireEvent.click(screen.getByRole('button', { name: 'Save password' }));
+    expect(await screen.findByText('Your current password isn’t right.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Set a password by email' })).toBeInTheDocument();
+    expect(getSession()?.token).toBe('old-tok');
+  });
+
+  it('checks the form before sending', async () => {
+    const calls = engine(() => ({ body: {} }));
+    renderRoute(ProfilePage, { routePath: '/account/profile' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Change password' }));
+    fill('Current password', 'old-password-1');
+    fill('New password', 'short');
+    fireEvent.click(screen.getByRole('button', { name: 'Save password' }));
+    expect(await screen.findByText('Use at least 10 characters.')).toBeInTheDocument();
+    expect(calls.some((c) => c.path === '/api/ob/auth/password')).toBe(false);
+  });
+
+  it('falls back to sign-in when no new token comes back', async () => {
+    engine(() => ({ body: { changed: true } }));
+    const { router } = renderRoute(ProfilePage, { routePath: '/account/profile' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Change password' }));
+    fill('Current password', 'old-password-1');
+    fill('New password', 'new-password-2');
+    fill('Confirm new password', 'new-password-2');
+    fireEvent.click(screen.getByRole('button', { name: 'Save password' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/login'));
+    expect(getSession()).toBeNull();
+    expect(sessionStorage.getItem('evenbooks.signin-notice')).toMatch(/Password changed/);
+  });
+});

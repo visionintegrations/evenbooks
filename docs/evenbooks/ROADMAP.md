@@ -108,7 +108,9 @@ Each screen ships with Playwright e2e tests.
   received payments, Bill payments list with edit and void; PR #81, `design/m8-p6-find-fix.md`).
   P7 register and attachments (G12/G17: account register with running balance from the chart of accounts and
   Banking; attachments on expenses, bills, invoices, customers and vendors, Gear → Attachments;
-  `design/m8-p7-register-attachments.md`). Core: P1b sign-in links (forgot password, create account).
+  `design/m8-p7-register-attachments.md`). ☑ P5 users, roles and profile (`design/m8-p5-users-profile.md`): P5a
+  engine (admin guard, change password, owner protections; PR #83) and P5b web (Manage users with Users and Roles
+  tabs, role editor, My profile with change password). Core: P1b sign-in links (forgot password, create account).
 - ◐ **P4 Credits and paid-at-sale forms** (credit memo, sales receipt, refund receipt, vendor credit):
   `design/p4-credits-paid-at-sale.md`. P4a engine fixes: sales tax on sales receipts and credit memos, remaining credit
   on the posted total, tax return lock for both (PR #75). P4b: refund receipts + credits applied with payments

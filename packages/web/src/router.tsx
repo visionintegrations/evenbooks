@@ -341,6 +341,30 @@ const accountSecurityRoute = createRoute({
   path: '/account/security',
   component: lazyRouteComponent(() => import('@/features/security/SecurityPage'), 'SecurityPage'),
 });
+/** M8 P5b: My profile (name, email, password) beside Sign-in & security. */
+const accountProfileRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/account/profile',
+  component: lazyRouteComponent(() => import('@/features/profile/ProfilePage'), 'ProfilePage'),
+});
+/** M8 P5b: Manage users (Users and Roles tabs) and the role editor. */
+const manageUsersRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/settings/users',
+  validateSearch: (s: Record<string, unknown>): { tab?: 'roles' } =>
+    s.tab === 'roles' ? { tab: 'roles' } : {},
+  component: lazyRouteComponent(() => import('@/features/users/ManageUsersPage'), 'ManageUsersPage'),
+});
+const newRoleRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/settings/users/roles/new',
+  component: lazyRouteComponent(() => import('@/features/users/RoleEditorPage'), 'RoleEditorPage'),
+});
+const editRoleRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/settings/users/roles/$roleId',
+  component: lazyRouteComponent(() => import('@/features/users/RoleEditorPage'), 'RoleEditorPage'),
+});
 const settingsRoute = createRoute({
   getParentRoute: () => appLayout,
   path: '/settings',
@@ -939,6 +963,10 @@ const routeTree = rootRoute.addChildren([
     indexRoute,
     dashboardRoute,
     accountSecurityRoute,
+    accountProfileRoute,
+    manageUsersRoute,
+    newRoleRoute,
+    editRoleRoute,
     customersRoute,
     customerDetailRoute,
     invoicesRoute,

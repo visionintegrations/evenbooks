@@ -27,6 +27,7 @@ import {
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover';
 import { Badge, Kbd } from '@/components/ui/misc';
 import { q } from '@/data/queries';
+import { membersQ } from '@/data/members/queries';
 import { ds } from '@/data/source';
 import { signOut, useSession } from '@/lib/auth/session';
 import { useTheme } from '@/lib/theme';
@@ -273,7 +274,14 @@ function UserMenu() {
   const [theme, , toggle] = useTheme();
   const { setShortcutsOpen } = useShell();
   const navigate = useNavigate();
-  const initials = `${CURRENT_USER.firstName[0]}${CURRENT_USER.lastName[0]}`;
+  // The signed-in person's name (sample data: the fixture user); the email until it loads.
+  const me = useQuery(membersQ.me());
+  const firstName = me.data?.firstName ?? (session?.mode === 'api' ? '' : CURRENT_USER.firstName);
+  const lastName = me.data?.lastName ?? (session?.mode === 'api' ? '' : CURRENT_USER.lastName);
+  const fullName = `${firstName} ${lastName}`.trim();
+  const initials =
+    `${firstName.charAt(0)}${lastName.charAt(0)}`.toUpperCase() ||
+    (session?.email ?? '?').charAt(0).toUpperCase();
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -284,13 +292,13 @@ function UserMenu() {
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-64">
         <div className="px-2 py-2">
-          <p className="font-semibold">
-            {CURRENT_USER.firstName} {CURRENT_USER.lastName}
+          <p className="font-semibold" data-testid="profile-menu-name">
+            {fullName || session?.email}
           </p>
           <p className="text-xs text-muted">{session?.email ?? CURRENT_USER.email}</p>
         </div>
         <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={() => void navigate({ to: '/$', params: { _splat: 'profile' } })}>
+        <DropdownMenuItem onSelect={() => void navigate({ to: '/account/profile' })}>
           <UserRound /> Profile
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => void navigate({ to: '/account/security' })}>

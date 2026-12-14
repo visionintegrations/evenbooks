@@ -44,7 +44,7 @@ const COLUMNS: { heading: string; items: { label: string; to: string }[] }[] = [
       { label: 'Feedback', to: '/feedback' },
       { label: 'Privacy', to: '/privacy' },
       { label: 'Switch company', to: '/switch-company' },
-      { label: 'Your account', to: '/profile' },
+      { label: 'Your account', to: '/account/profile' },
     ],
   },
 ];
