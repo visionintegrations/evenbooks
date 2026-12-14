@@ -97,14 +97,14 @@ describe('QboImportService', () => {
         'Acme Events,',
         'Blue Door Studio,Net 45',
       ]),
-      { source: 'test' },
+      { source: 'qbo-test' },
     );
     expect(out).toMatchObject({ created: 2, matched: 1, failed: 0 });
     expect(paymentTerms.createTerm).toHaveBeenCalledTimes(1);
     expect(externalIds.setExternalId).toHaveBeenCalledWith({
       entityType: 'customer',
       entityId: 50,
-      source: 'test',
+      source: 'qbo-test',
       externalId: 'Acme Events',
     });
     // Parent row (file row 4) is committed before its child (row 2).
@@ -246,6 +246,40 @@ describe('QboImportService', () => {
     ).rejects.toThrow('db down');
   });
 
+  describe('external-id source', () => {
+    it('defaults to qbo-csv and accepts qbo or a qbo- prefix', async () => {
+      const { svc } = makeImport(baseIndex());
+      const file = csv(['Customer', 'New Co']);
+      expect((await svc.dryRun('customers', file, {})).source).toBe('qbo-csv');
+      for (const source of ['qbo', 'qbo-csv', 'QBO-2025', ' qbo-file.1 ']) {
+        const out = await svc.dryRun('customers', file, { source });
+        expect(out.source).toBe(source.trim());
+      }
+    });
+
+    it('rejects a source outside the migration namespace with 400 before writing', async () => {
+      const { svc, externalIds } = makeImport(baseIndex());
+      const file = csv(['Customer', 'New Co']);
+      for (const source of [
+        'shop',
+        'erp',
+        'qbox',
+        'qbo-',
+        'qbo csv',
+        'x-qbo',
+      ]) {
+        await expect(
+          svc.commit('customers', file, { source }),
+        ).rejects.toMatchObject({
+          errorType: 'IMPORT_SOURCE_INVALID',
+          httpStatus: 400,
+        });
+      }
+      expect(externalIds.upsert).not.toHaveBeenCalled();
+      expect(externalIds.setExternalId).not.toHaveBeenCalled();
+    });
+  });
+
   it('builds Parent:Child full names', () => {
     const rows = withFullNames(
       [
@@ -361,6 +395,28 @@ describe('OpeningBalancesService', () => {
         message: expect.stringMatching(/YYYY-MM-DD.*MM\/DD\/YYYY/),
       });
     }
+  });
+
+  it('rejects a source outside the migration namespace with 400', async () => {
+    const upsert = jest.fn();
+    const svc = new OpeningBalancesService(
+      fakeKnex([accounts, [], [], [], [], []]) as any,
+      { upsert } as any,
+      {} as any,
+    );
+    const dto = {
+      conversionDate: '2025-12-31',
+      lines: [{ accountId: 1, debit: 1 }],
+      source: 'erp',
+    };
+    await expect(svc.dryRun(dto)).rejects.toMatchObject({
+      errorType: 'IMPORT_SOURCE_INVALID',
+      httpStatus: 400,
+    });
+    await expect(svc.post(dto)).rejects.toMatchObject({
+      errorType: 'IMPORT_SOURCE_INVALID',
+    });
+    expect(upsert).not.toHaveBeenCalled();
   });
 
   it('dry run lists errors instead of throwing', async () => {

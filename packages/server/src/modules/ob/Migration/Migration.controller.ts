@@ -58,9 +58,11 @@ function resourceOf(value: string): QboResource {
 function assertCan(
   req: AbilityRequest,
   actions: string[],
-  resource: QboResource,
+  resource: QboResource | AbilitySubject,
 ) {
-  const { subject } = OB_ENTITY_DEFS[RESOURCE_ENTITY[resource]];
+  const subject = isQboResource(resource)
+    ? OB_ENTITY_DEFS[RESOURCE_ENTITY[resource]].subject
+    : resource;
   for (const action of actions) {
     if (!req.ability?.can(action, subject)) {
       throw new ForbiddenException(
@@ -171,6 +173,11 @@ export class ObMigrationController {
   ) {
     const resource = resourceOf(resourceParam);
     assertCan(req, ['Create', 'Edit'], resource);
+    // Open invoices and bills post their lines to Opening Balance Equity: the same
+    // permission as the opening-balance routes.
+    if (resource === 'invoices' || resource === 'bills') {
+      assertCan(req, ['Create', 'Edit'], AbilitySubject.ManualJournal);
+    }
     const { buffer, options } = readInput(file, body, req.body);
     return this.qboImport.commit(resource, buffer, options);
   }

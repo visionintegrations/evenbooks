@@ -30,16 +30,17 @@ reference resolution by `Parent:Child` names, per-row errors, and idempotent com
 
 ## API (module `ob/Migration`, all under `/api/ob/migration`)
 
-| Method | Path                        | Body                                                                                | Permission (engine subject)   |
-| ------ | --------------------------- | ----------------------------------------------------------------------------------- | ----------------------------- |
-| POST   | `/qbo/:resource/dry-run`    | multipart `file` (+ `source`, `conversion_date`), or JSON below                     | View                          |
-| POST   | `/qbo/:resource/commit`     | same, plus `skip_invalid`                                                           | Create and Edit               |
-| POST   | `/opening-balances/dry-run` | `{ conversion_date, lines: [{account_id \| account_name, debit, credit}], force? }` | ManualJournal Create and Edit |
-| POST   | `/opening-balances`         | same                                                                                | ManualJournal Create and Edit |
+| Method | Path                        | Body                                                                                | Permission (engine subject)                                                  |
+| ------ | --------------------------- | ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| POST   | `/qbo/:resource/dry-run`    | multipart `file` (+ `source`, `conversion_date`), or JSON below                     | View                                                                         |
+| POST   | `/qbo/:resource/commit`     | same, plus `skip_invalid`                                                           | Create and Edit (invoices and bills also need ManualJournal Create and Edit) |
+| POST   | `/opening-balances/dry-run` | `{ conversion_date, lines: [{account_id \| account_name, debit, credit}], force? }` | ManualJournal Create and Edit                                                |
+| POST   | `/opening-balances`         | same                                                                                | ManualJournal Create and Edit                                                |
 
 - `:resource` ∈ `accounts, customers, vendors, items, invoices, bills` (import in that order).
 - JSON body alternative: `{ content: "<csv text or base64 xlsx>", encoding?: "utf8" | "base64", source?, conversion_date?, skip_invalid? }`.
-- `source` (default `qbo-csv`) is the A6 external-id source. Natural keys: account and customer full name
+- `source` (default `qbo-csv`) is the A6 external-id source. It must be `qbo` or start with `qbo-` (else 400
+  `IMPORT_SOURCE_INVALID`), so a migration cannot match or update records linked by another integration. Natural keys: account and customer full name
   (`Parent:Child`), vendor and item name, invoice number, bill `vendor|number|date`.
 - Dry run response: `{ resource, source, total_rows, valid_rows, error_rows, rows: [{ row, key, action, errors[], warnings[], data }] }`,
   `action` ∈ `create | update | match` (`match` = an unlinked record with the same name exists and will be linked).

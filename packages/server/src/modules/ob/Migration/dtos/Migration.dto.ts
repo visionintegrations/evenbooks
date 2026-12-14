@@ -30,7 +30,7 @@ export class QboImportBodyDto {
   @ApiProperty({
     required: false,
     description:
-      'External-id source for idempotent re-imports (default qbo-csv).',
+      'External-id source for idempotent re-imports: qbo or qbo-<name> (default qbo-csv).',
   })
   @IsOptional()
   @IsString()
@@ -109,7 +109,7 @@ export class OpeningBalancesDto {
 
   @ApiProperty({
     required: false,
-    description: 'External-id source (default qbo-csv).',
+    description: 'External-id source: qbo or qbo-<name> (default qbo-csv).',
   })
   @IsOptional()
   @IsString()

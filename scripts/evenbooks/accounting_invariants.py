@@ -1792,6 +1792,12 @@ def m1m2_checks():
     st, cr = m1_req("POST", "/ob/migration/qbo/accounts/commit", {"content": bad}, a)
     check("M1 commit refuses a file with errors", st == 400 and m1_err_code(cr) == "IMPORT_VALIDATION_FAILED"
           and m1_account(a, name="Good Bank") is None, f"{st} {m1_err_code(cr)}")
+    # Migration external ids stay in the qbo namespace: an import cannot touch another integration's links.
+    st, sr = m1_req("POST", "/ob/migration/qbo/accounts/commit",
+                    {"content": "Account,Type,Detail type\nShop Bank,Bank,Checking\n", "source": "shop"}, a)
+    check("M1 commit rejects a source outside the qbo namespace", st == 400
+          and m1_err_code(sr) == "IMPORT_SOURCE_INVALID" and m1_account(a, name="Shop Bank") is None,
+          f"{st} {m1_err_code(sr)}")
 
     first = {}
     for resource, fname in files:

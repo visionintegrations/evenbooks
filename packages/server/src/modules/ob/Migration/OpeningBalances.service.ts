@@ -11,7 +11,7 @@ import {
 import { ExternalIdsService } from '../Integrations/ExternalIds.service';
 import { toEditDto as validateDto } from '../Integrations/IntegrationsUpsert.service';
 import { runGated } from '../Integrations/UpsertGate';
-import { DEFAULT_MIGRATION_SOURCE, withFullNames } from './QboImport.service';
+import { migrationSource, withFullNames } from './QboImport.service';
 import {
   OPENING_BALANCE_EQUITY_SLUG,
   OpeningAccount,
@@ -126,7 +126,7 @@ export class OpeningBalancesService {
   }
 
   private async resolve(dto: OpeningBalancesDto) {
-    const source = (dto.source || DEFAULT_MIGRATION_SOURCE).trim();
+    const source = migrationSource(dto.source);
     const date = parseConversionDate(dto.conversionDate);
     if (!date) {
       throw new ServiceError(

@@ -23586,7 +23586,7 @@ export interface components {
             lines: components["schemas"]["OpeningBalanceLineDto"][];
             /** @description Post even when other transactions are dated on or before the conversion date, or A/R / A/P differ from the imported open items. */
             force?: boolean;
-            /** @description External-id source (default qbo-csv). */
+            /** @description External-id source: qbo or qbo-<name> (default qbo-csv). */
             source?: string;
         };
         SetClosingDateDto: {

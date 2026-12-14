@@ -64937,7 +64937,7 @@
           },
           "source": {
             "type": "string",
-            "description": "External-id source (default qbo-csv)."
+            "description": "External-id source: qbo or qbo-<name> (default qbo-csv)."
           }
         },
         "required": [

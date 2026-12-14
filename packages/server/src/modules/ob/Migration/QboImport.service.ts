@@ -52,6 +52,31 @@ import {
 
 export const DEFAULT_MIGRATION_SOURCE = 'qbo-csv';
 
+/** Migration external ids live in their own namespace: `qbo` or `qbo-<anything>`. */
+const MIGRATION_SOURCE = /^qbo(-[a-z0-9._-]+)?$/i;
+
+/**
+ * The A6 external-id source a migration reads and writes. It is confined to the `qbo`
+ * namespace so an import cannot match or update records linked by another integration.
+ */
+export function migrationSource(value: unknown): string {
+  const source =
+    value === undefined || value === null || value === ''
+      ? DEFAULT_MIGRATION_SOURCE
+      : typeof value === 'string'
+        ? value.trim()
+        : '';
+  if (!MIGRATION_SOURCE.test(source)) {
+    throw new ServiceError(
+      'IMPORT_SOURCE_INVALID',
+      `source must be "qbo" or start with "qbo-" (default ${DEFAULT_MIGRATION_SOURCE}); other external-id sources belong to integrations.`,
+      null,
+      HttpStatus.BAD_REQUEST,
+    );
+  }
+  return source;
+}
+
 export const RESOURCE_ENTITY: Record<QboResource, ObEntityType> = {
   accounts: 'account',
   customers: 'customer',
@@ -296,7 +321,7 @@ export class QboImportService {
 
   /** Parses the file and plans every row against the company's current data. */
   async plan(resource: QboResource, buffer: Buffer, options: ImportOptions) {
-    const source = (options.source || DEFAULT_MIGRATION_SOURCE).trim();
+    const source = migrationSource(options.source);
     const conversionDate = normaliseConversionDate(
       resource,
       options.conversionDate,
