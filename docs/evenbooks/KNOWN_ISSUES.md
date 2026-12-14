@@ -211,6 +211,12 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
   a project picker on the invoice, or a rule that untagged items fall in with the single tagged project.
 - **Time-only wording:** the `TIME_PROJECT_MISMATCH` and `TIME_PROJECTS_MIXED` messages (Banking's `time.utils.ts`)
   mention only time entries, even on an invoice that pulls only billable charges.
+- **Markup lines without entry ids (pre-existing):** the web sends no entry ids on save and the upstream
+  `ItemEntryDto` has no `id`, so the server can't tell which line was removed. Deleting one of two Markup lines with
+  the same description but different accounts gives the remaining line the wrong account. Fix: the
+  web sends entry ids, plus an optional `id` on `ItemEntryDto` (an upstream file: add an `UPSTREAM_DIFF.md` row).
+- **e2e leaves the setting on:** the `ob-billables` e2e spec turns the billable expenses feature setting on and does
+  not turn it off afterwards, so later specs on the same tenant run with it on.
 
 ## Ops
 
