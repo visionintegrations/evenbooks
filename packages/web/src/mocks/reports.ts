@@ -11,13 +11,16 @@ import { PNL_SECTIONS, type PnlAccountRow } from './fixtures/profit-and-loss';
 const latency = <T>(value: T, ms = 80): Promise<T> =>
   new Promise((resolve) => setTimeout(() => resolve(value), ms));
 
-const units = (cents: number) => cents / 100;
-const total = (rows: PnlAccountRow[]): number =>
-  rows.reduce((s, r) => s + r.current + total(r.children ?? []), 0);
+// Fixture amounts are integer cents: sum them as BigInt (exact; BigInt() rejects a fractional cent) and divide
+// only for display.
+const units = (cents: bigint) => Number(cents) / 100;
+const total = (rows: PnlAccountRow[]): bigint =>
+  rows.reduce((s, r) => s + BigInt(r.current) + total(r.children ?? []), 0n);
 
 function accountRow(r: PnlAccountRow, path: string): ReportRow {
   const id = `${path}/${r.account}`;
-  if (!r.children?.length) return { id, kind: 'data', cells: { name: r.account, total: units(r.current) } };
+  if (!r.children?.length)
+    return { id, kind: 'data', cells: { name: r.account, total: units(BigInt(r.current)) } };
   return {
     id,
     kind: 'section',

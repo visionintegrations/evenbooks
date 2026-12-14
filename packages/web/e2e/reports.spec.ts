@@ -44,6 +44,9 @@ test('report viewer: drill-downs, class filter and saved customization', async (
   await expect(drill).toBeVisible();
   await drill.click();
   await expect(page.getByRole('heading', { name: 'Transaction Report' })).toBeVisible();
+  // The drill runs its own period and basis: the header shows them and the period/basis controls are hidden.
+  await expect(page.getByText(/^\d{2}\/\d{2}\/\d{4} - \d{2}\/\d{2}\/\d{4}$/)).toBeVisible();
+  await expect(page.getByLabel('Report period')).toHaveCount(0);
   await expect(
     page
       .getByRole('row')

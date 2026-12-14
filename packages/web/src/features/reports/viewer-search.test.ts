@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { reportDef } from './catalog';
-import { parseReportSearch, resolveDates, toReportParams, transactionHref } from './viewer-search';
+import {
+  drillHeader,
+  parseReportSearch,
+  resolveDates,
+  toReportParams,
+  transactionHref,
+} from './viewer-search';
 
 const pnl = reportDef('profit-and-loss')!;
 const aging = reportDef('ar-aging-summary')!;
@@ -72,5 +78,26 @@ describe('transactionHref', () => {
     expect(transactionHref({ referenceType: 'SaleInvoice', referenceId: '5' })).toBe('/invoices/5');
     expect(transactionHref({ referenceType: 'Bill', referenceId: '6' })).toBe('/bills/6');
     expect(transactionHref({ referenceType: 'ManualJournal', referenceId: '1' })).toBeNull();
+  });
+});
+
+describe('drillHeader', () => {
+  it("shows the drill's own period and basis, not the viewer's controls", () => {
+    expect(
+      drillHeader({ accountIds: ['1'], fromDate: '2026-01-01', toDate: '2026-03-31', basis: 'cash' }),
+    ).toEqual({
+      period: '01/01/2026 - 03/31/2026',
+      basis: 'Cash Basis',
+      to: '2026-03-31',
+    });
+  });
+
+  it('reads a balance sheet drill (no start date) as all dates through the end date', () => {
+    expect(drillHeader({ accountIds: ['1'], toDate: '2026-06-30', basis: 'accrual' })).toEqual({
+      period: 'All dates through 06/30/2026',
+      basis: 'Accrual Basis',
+      to: '2026-06-30',
+    });
+    expect(drillHeader({ accountIds: ['1'] })).toEqual({ period: 'All dates', basis: '', to: '' });
   });
 });

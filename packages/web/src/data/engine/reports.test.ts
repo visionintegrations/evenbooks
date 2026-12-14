@@ -123,6 +123,55 @@ describe('reportPlan display columns by', () => {
   });
 });
 
+describe('reportPlan filters reach the engine', () => {
+  const F = { ...P, classIds: ['3'], locationIds: ['9'] };
+
+  it('A/R and A/P aging summaries pass Class/Location', () => {
+    expect(reportPlan('ar-aging-summary', F)).toMatchObject({ query: { classIds: '3', locationIds: '9' } });
+    expect(reportPlan('ap-aging-summary', F)).toMatchObject({ query: { classIds: '3', locationIds: '9' } });
+  });
+
+  it('P&L by classes / locations / customers keeps the other filters and the rows option', () => {
+    expect(reportPlan('profit-and-loss', { ...F, columns: 'classes' })).toMatchObject({
+      kind: 'dimension',
+      query: { dimension: 'class', locationIds: '9', classIds: '3' },
+    });
+    expect(reportPlan('profit-and-loss', { ...F, columns: 'locations' })).toMatchObject({
+      kind: 'dimension',
+      query: { dimension: 'location', classIds: '3', locationIds: '9' },
+    });
+    expect(reportPlan('profit-and-loss', { ...F, rows: 'nonzero', columns: 'customers' })).toMatchObject({
+      kind: 'ob',
+      query: { classIds: '3', locationIds: '9', showRows: 'nonzero' },
+    });
+  });
+
+  it('Invoice List and Bill Payment List pass Class/Location', () => {
+    expect(reportPlan('invoice-list', F)).toMatchObject({ query: { classIds: '3', locationIds: '9' } });
+    expect(reportPlan('bill-payment-list', F)).toMatchObject({ query: { classIds: '3', locationIds: '9' } });
+  });
+
+  it('Customer / Vendor Balance Detail read the A/R / A/P ledger per contact, all dates through the as-of date', () => {
+    const ar = reportPlan('customer-balance-detail', { ...P, contactIds: ['7'] });
+    expect(ar).toMatchObject({
+      kind: 'ob',
+      path: '/api/ob/reports/transactions',
+      query: {
+        accountTypes: 'accounts-receivable',
+        contactKind: 'customer',
+        contactIds: '7',
+        groupBy: 'contact',
+        toDate: '2026-06-30',
+        basis: 'accrual',
+      },
+    });
+    expect(ar?.kind === 'ob' && ar.query.fromDate).toBeFalsy();
+    expect(reportPlan('vendor-balance-detail', P)).toMatchObject({
+      query: { accountTypes: 'accounts-payable', contactKind: 'vendor', groupBy: 'contact' },
+    });
+  });
+});
+
 describe('accountDrillFor', () => {
   it('drills P&L cells with the report period and filters, balance sheet cells as of the end date', () => {
     const pnl = reportPlan('profit-and-loss', { ...P, classIds: ['3'] });

@@ -212,14 +212,14 @@ export const REPORTS: ReportDef[] = [
     key: 'customer-balance-detail',
     name: 'Customer Balance Detail',
     category: 'Receivables',
-    options: AGING_AR,
+    options: ['asOf', 'customer'],
     available: true,
   },
   {
     key: 'invoice-list',
     name: 'Invoice List',
     category: 'Receivables',
-    options: ['period', 'customer'],
+    options: ['period', 'customer', 'class', 'location'],
     available: true,
   },
   {
@@ -305,7 +305,7 @@ export const REPORTS: ReportDef[] = [
     key: 'bill-payment-list',
     name: 'Bill Payment List',
     category: 'Payables',
-    options: ['period', 'vendor'],
+    options: ['period', 'vendor', 'class', 'location'],
     available: true,
   },
   {
@@ -327,7 +327,7 @@ export const REPORTS: ReportDef[] = [
     key: 'vendor-balance-detail',
     name: 'Vendor Balance Detail',
     category: 'Payables',
-    options: AGING_AP,
+    options: ['asOf', 'vendor'],
     available: true,
   },
 

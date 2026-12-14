@@ -4,6 +4,7 @@
  */
 import type { ReportParams } from '@/data/engine/reports';
 import { COLUMNS_BY, type ColumnsBy, type ReportDef } from './catalog';
+import { formatDate } from '@/lib/dates';
 import { periodRange } from './periods';
 import type { DrillQuery } from './report-model';
 
@@ -118,6 +119,26 @@ export function toReportParams(def: ReportDef, search: ReportSearch, today: stri
     ...((has('customer') || has('vendor')) && search.contactIds ? { contactIds: search.contactIds } : {}),
     ...(search.drill ? { drill: search.drill } : {}),
   };
+}
+
+/**
+ * Header of a drill-down view: the drill query's own period and basis (the viewer hides its period and basis
+ * controls there). A balance sheet drill has no start date: "All dates through <end>".
+ */
+export function drillHeader(drill: DrillQuery): { period: string; basis: string; to: string } {
+  const iso = (v: unknown) => (typeof v === 'string' && ISO.test(v) ? v : '');
+  const from = iso(drill.fromDate);
+  const to = iso(drill.toDate);
+  const period =
+    from && to
+      ? `${formatDate(from)} - ${formatDate(to)}`
+      : to
+        ? `All dates through ${formatDate(to)}`
+        : from
+          ? `Since ${formatDate(from)}`
+          : 'All dates';
+  const basis = drill.basis === 'cash' ? 'Cash Basis' : drill.basis === 'accrual' ? 'Accrual Basis' : '';
+  return { period, basis, to };
 }
 
 /** Where a detail row opens: the web's own screen for the transaction, or null. */

@@ -107,6 +107,20 @@ export function reportPlan(key: string, p: ReportParams): ReportPlan | null {
       ...extra,
     });
 
+  const dims = { classIds: base.classIds, locationIds: base.locationIds };
+  // Customer / Vendor Balance Detail: every A/R (A/P) ledger line per contact through the as-of date, so the total
+  // is the contact's balance and ties to the Balance Summary (open invoices less credit memos and unapplied
+  // payments). Accrual: A/R and A/P exist on that basis only.
+  const balanceDetail = (accountTypes: string, contactKind: 'customer' | 'vendor') =>
+    ob('transactions', {
+      toDate: date(p.to),
+      basis: 'accrual',
+      accountTypes,
+      contactKind,
+      contactIds: contacts,
+      groupBy: 'contact',
+    });
+
   const periods = { months: 'month', quarters: 'quarter', years: 'year' } as const;
   const period = p.columns && p.columns in periods ? periods[p.columns as keyof typeof periods] : undefined;
   const byPeriod = period ? { displayColumnsType: 'date_periods', displayColumnsBy: period } : {};
@@ -141,15 +155,19 @@ export function reportPlan(key: string, p: ReportParams): ReportPlan | null {
     case 'profit-and-loss-by-location':
       return {
         kind: 'dimension',
+        // The other dimension's filter applies too (the server drops the grouped one from the base filter).
+        // Rows to show is applied by the viewer (the endpoint has no rows option).
         query: {
           dimension: key.endsWith('class') ? 'class' : 'location',
           fromDate: base.fromDate,
           toDate: base.toDate,
           basis: base.basis,
+          classIds: base.classIds,
+          locationIds: base.locationIds,
         },
       };
     case 'profit-and-loss-by-customer':
-      return ob('profit-loss-by-contact', { ...base, contactKind: 'customer' });
+      return ob('profit-loss-by-contact', { ...base, contactKind: 'customer', showRows: p.rows });
     case 'profit-and-loss-detail':
       return txn({ accountScope: 'pnl', groupBy: 'account' });
     case 'balance-sheet':
@@ -172,9 +190,9 @@ export function reportPlan(key: string, p: ReportParams): ReportPlan | null {
       return engine('journal', { fromDate: base.fromDate, toDate: base.toDate });
 
     case 'ar-aging-summary':
-      return engine('receivable-aging-summary', { ...asOf, customersIds: contacts });
+      return engine('receivable-aging-summary', { ...asOf, ...dims, customersIds: contacts });
     case 'ap-aging-summary':
-      return engine('payable-aging-summary', { ...asOf, vendorsIds: contacts });
+      return engine('payable-aging-summary', { ...asOf, ...dims, vendorsIds: contacts });
     case 'customer-balance-summary':
       return engine('customer-balance-summary', { ...asOf, customersIds: contacts });
     case 'vendor-balance-summary':
@@ -184,18 +202,21 @@ export function reportPlan(key: string, p: ReportParams): ReportPlan | null {
     case 'collections':
       return open('invoice', 'contact', { overdueOnly: true });
     case 'open-invoices':
-    case 'customer-balance-detail':
       return open('invoice', 'contact');
+    case 'customer-balance-detail':
+      return balanceDetail('accounts-receivable', 'customer');
     case 'ap-aging-detail':
       return open('bill', 'aging');
     case 'unpaid-bills':
-    case 'vendor-balance-detail':
       return open('bill', 'contact');
+    case 'vendor-balance-detail':
+      return balanceDetail('accounts-payable', 'vendor');
     case 'invoice-list':
       return ob('document-list', {
         type: 'invoice',
         fromDate: base.fromDate,
         toDate: base.toDate,
+        ...dims,
         contactIds: contacts,
       });
     case 'bill-payment-list':
@@ -203,6 +224,7 @@ export function reportPlan(key: string, p: ReportParams): ReportPlan | null {
         type: 'bill_payment',
         fromDate: base.fromDate,
         toDate: base.toDate,
+        ...dims,
         contactIds: contacts,
       });
 

@@ -32,6 +32,7 @@ import {
 } from './report-model';
 import {
   defaultPeriod,
+  drillHeader,
   REFERENCE_LABELS,
   resolveDates,
   toReportParams,
@@ -110,13 +111,23 @@ function Viewer({ def, search }: { def: ReportDef; search: ReportSearch }) {
       replace: true,
     });
 
-  const has = (o: ReportDef['options'][number]) => def.options.includes(o);
+  // A drill-down runs the engine's drill query as-is, so its period and basis controls are hidden.
+  const drill = search.drill ? drillHeader(search.drill) : null;
+  const has = (o: ReportDef['options'][number]) =>
+    drill && (o === 'period' || o === 'asOf' || o === 'basis') ? false : def.options.includes(o);
   const { from, to } = resolveDates(def, search, today);
+  const period = drill ? drill.period : periodLabel(def, from, to);
   const preset = search.period ?? (search.from || search.to ? 'custom' : defaultPeriod(def));
   const table = report.data;
   const rows = table ? filterRows(table.rows, table.columns, params.rows ?? 'active') : [];
-  const basisLabel = params.basis ? (params.basis === 'cash' ? 'Cash Basis' : 'Accrual Basis') : '';
-  const header = [title, periodLabel(def, from, to), basisLabel].filter(Boolean);
+  const basisLabel = drill
+    ? drill.basis
+    : params.basis
+      ? params.basis === 'cash'
+        ? 'Cash Basis'
+        : 'Accrual Basis'
+      : '';
+  const header = [title, period, basisLabel].filter(Boolean);
 
   const exportCsv = () => {
     if (!table) return;
@@ -124,7 +135,7 @@ function Viewer({ def, search }: { def: ReportDef; search: ReportSearch }) {
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${def.key}-${to || today}.csv`;
+    a.download = `${def.key}-${(drill ? drill.to : to) || today}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -242,7 +253,7 @@ function Viewer({ def, search }: { def: ReportDef; search: ReportSearch }) {
             </div>
           ) : null}
           <div className="ml-auto flex gap-2">
-            <Button variant="secondary" onClick={() => setCustomizing(true)}>
+            <Button variant="secondary" onClick={() => setCustomizing(true)} disabled={Boolean(drill)}>
               <SlidersHorizontal className="size-4" /> Customize
             </Button>
             <Button
@@ -282,7 +293,7 @@ function Viewer({ def, search }: { def: ReportDef; search: ReportSearch }) {
       <section className="mt-3 rounded-lg border border-border bg-surface px-6 py-6 print:border-0">
         <header className="text-center">
           <h1 className="text-xl font-semibold">{title}</h1>
-          <p className="text-sm text-muted">{periodLabel(def, from, to)}</p>
+          <p className="text-sm text-muted">{period}</p>
           {table?.sample || isSampleData() ? <Badge className="mt-2">Sample data</Badge> : null}
         </header>
         {report.isPending ? (
