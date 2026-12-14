@@ -61,6 +61,52 @@ Branch `ws/c3-reports`. Design note: `docs/evenbooks/design/c3-reports.md`. ROAD
   customers/classes/locations reuse the P&L by Customer / by Class / by Location plans. Saved in the URL/options as
   `columns`.
 
+## Done in session 3 (2026-12-13): PR #22 review fixes
+
+- OpenAPI: `shared/sdk-ts/openapi.json` + `src/schema.ts` regenerated (clean regeneration, only the 7 C3 paths added).
+  The C1 branch regenerates the same files, so expect a conflict there: resolve by regenerating after the merge.
+- Line contacts (`ob/Reports/lineContacts.ts`, spec): each ledger line keeps its own `contactId`; the transaction's
+  contact is only the fallback. Invariants: a journal entry with customer A's A/R and vendor B's A/P puts B's A/P on
+  B; a deposit covering two customers nets each customer's Undeposited Funds to zero.
+- Filters now sent: A/R and A/P aging summaries pass Class/Location (invariant: aging summary by class == Open
+  Invoices by class); P&L "Display columns by" classes/locations keeps the other dimension filter (the A2 endpoint
+  has no rows option, the viewer's client-side rows filter applies), by customers sends `showRows`; Invoice List and
+  Bill Payment List offer Class/Location.
+- Customer / Vendor Balance Detail: built from the A/R / A/P ledger lines per contact (`/ob/reports/transactions`,
+  `accountTypes`, `contactKind`, `groupBy=contact`, all dates through the as-of date, accrual), so the total is the
+  contact's balance and ties to the Balance Summary. The old "A/R ledger = open invoices - credits - unapplied"
+  identity check stays; new invariant: Detail total == Summary total (A/R and A/P, before and after the journal entry
+  and prepayments). Their Class/Location options were removed (the Summary has none, so a filtered detail could not
+  tie out). It lists every A/R or A/P line, not only open items as QBO does (follow-up below).
+- Drill-down view: period and basis controls and Customize are hidden/disabled (the drill query runs as-is); title,
+  print and CSV header show the drill's own period and basis (`drillHeader`, "All dates through <date>" for a balance
+  sheet drill). The e2e spec asserts this.
+- A5 bank deposits: each Undeposited Funds credit line now posts on its received-from customer
+  (`buildBankDepositEntries`, spec), so a deposit splits per customer. Deposits posted before this keep their rows.
+- **Live run 2026-12-13, image `c3c` (all fixes except the deposit contact), slot 2, fresh org: 198/199 pass.** The
+  one failure was the new multi-customer deposit check (nets 11/22), which led to the A5 deposit fix above (unit tested,
+  jest 74/74). Rebuilding the image with that fix (`c3d`) was stopped when the PC ran low on memory, so **next step:
+  build `c3d`, run `slot.py invariants N --worktree ...` and the reports Playwright e2e** (the e2e was not rerun this
+  session; it now also asserts the drill header). Server jest (Reports + BankDeposits), web typecheck, lint and the
+  reports vitest (49 tests) pass.
+- Nits: Bill Payment List multiplies amount x exchange rate in BigInt (`milliTimesRate`); the sample P&L sums cents
+  as BigInt.
+
+## Follow-ups (from the PR #22 review)
+
+- The 10,000-line cap of the transaction report is applied after every row has loaded (memory and time grow with
+  the books). Cap or paginate in the query instead.
+- Customer / Vendor Balance Detail: show open items only (open invoices, open credit memos, unapplied payments),
+  with the ledger total still tying to the Summary.
+
+## Rebase notes
+
+- Team Sales PR #24 (year-end close) will probably merge first. It adds `use-report-periods.ts`, a
+  `withFiscalPresets` helper in `pnl.ts`, a hook that replaces PERIODS in `ProfitAndLossPage.tsx` and
+  `CustomizePanel.tsx`, `ds().fiscalYear()`, and an engine hook in BalanceSheetRepository that rolls year-end net
+  income into Retained Earnings. On rebase: `periods.ts` reads the company start month from `ds().fiscalYear()` and
+  their helper is dropped; rerun the C3 balance-sheet and trial-balance tie-out invariants against the rollover.
+
 ## Left
 
 1. Viewer extras not built: compare-to previous period/year toggles inside the viewer (the comparison reports
@@ -74,7 +120,7 @@ Branch `ws/c3-reports`. Design note: `docs/evenbooks/design/c3-reports.md`. ROAD
 
 - The wire is snake_case and the web `camelize`s responses, so report cell keys become camelCase; column keys
   (values) must be camelised the same way (`mapObReport` does this).
-- Invoice income lines carry no contact; the reader attributes each line to its transaction's contact (first
+- Invoice income lines carry no contact; the reader keeps a line's own contact, else uses its transaction's contact (first
   contact on the transaction, else the expense payee), without the dimension filter.
 - The engine aging counts open invoices only; the A/R ledger also nets unapplied payments and open credit memos.
 - `/ob/reports/*` URLs are not "report requests" for the A2 hook, so the reader sets the filter explicitly
