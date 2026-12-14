@@ -10,9 +10,17 @@ import {
   parseTaxAmount,
   paymentProblems,
   periodStatus,
+  adjustmentPeriods,
+  canVoid,
+  paymentDefaultPeriod,
+  paymentPeriods,
+  salesTaxAbilities,
   salesTaxErrorMessage,
   signedAdjustment,
+  toggleComponent,
+  totalOwed,
 } from './sales-tax-logic';
+import { canWith, UNREADABLE } from '@/lib/permissions';
 
 const period = (periodStart: string, periodEnd: string, filed = false, owed = 0): TaxPeriod => ({
   periodStart,
@@ -164,5 +172,116 @@ describe('account choices', () => {
     const { payFromAccounts, adjustmentAccounts } = await import('./sales-tax-logic');
     expect(payFromAccounts(all).map((a) => a.id)).toEqual(['1', '2']);
     expect(adjustmentAccounts(all).map((a) => a.id)).toEqual(['4', '5']);
+  });
+});
+
+describe('periods a payment or adjustment can target (mirrors SalesTax.service)', () => {
+  const today = '2026-12-13';
+  const periods = [
+    period('2026-07-01', '2026-09-30', true, 81025),
+    period('2026-10-01', '2026-12-31', false, 29),
+    period('2027-01-01', '2027-03-31', false, 0),
+  ];
+
+  it('pays any started period, filed or not, newest first', () => {
+    expect(paymentPeriods(periods, today).map((p) => p.periodStart)).toEqual(['2026-10-01', '2026-07-01']);
+  });
+
+  it('adjusts only unfiled started periods', () => {
+    expect(adjustmentPeriods(periods, today).map((p) => p.periodStart)).toEqual(['2026-10-01']);
+  });
+
+  it('defaults a payment to the oldest filed period still owed, else the current period', () => {
+    expect(paymentDefaultPeriod(periods, today)?.periodStart).toBe('2026-07-01');
+    const paid = [period('2026-07-01', '2026-09-30', true, 0), period('2026-10-01', '2026-12-31', false, 29)];
+    expect(paymentDefaultPeriod(paid, today)?.periodStart).toBe('2026-10-01');
+    expect(paymentDefaultPeriod([], today)).toBeNull();
+  });
+
+  it('voids a payment in a filed period, but not an adjustment', () => {
+    expect(canVoid({ type: 'payment', periodStart: '2026-07-01' }, periods)).toBe(true);
+    expect(canVoid({ type: 'adjustment', periodStart: '2026-07-01' }, periods)).toBe(false);
+    expect(canVoid({ type: 'adjustment', periodStart: '2026-10-01' }, periods)).toBe(true);
+  });
+});
+
+describe('total owed', () => {
+  it('adds every period of every agency, filed-but-unpaid included, in integer cents', () => {
+    const a = [
+      period('2026-07-01', '2026-09-30', true, 81025),
+      period('2026-10-01', '2026-12-31', false, 29),
+    ];
+    const b = [period('2026-11-01', '2026-11-30', false, 10)];
+    expect(totalOwed([a, b])).toBe(81064);
+    expect(totalOwed([])).toBe(0);
+  });
+});
+
+describe('sales tax abilities (the pairs SalesTax.controller checks)', () => {
+  const ab = (...pairs: [string, string][]) =>
+    canWith(pairs.map(([subject, action]) => ({ subject, action })));
+
+  it('gives Add agency to Create and Edit agency to Edit, separately', () => {
+    expect(salesTaxAbilities(ab(['TaxRate', 'Create']))).toMatchObject({
+      create: true,
+      edit: false,
+      file: false,
+    });
+    expect(salesTaxAbilities(ab(['TaxRate', 'Edit']))).toMatchObject({
+      create: false,
+      edit: true,
+      file: true,
+    });
+  });
+
+  it('needs both permissions for money-moving actions', () => {
+    expect(salesTaxAbilities(ab(['TaxRate', 'View']))).toEqual({
+      create: false,
+      edit: false,
+      file: false,
+      pay: false,
+      adjust: false,
+      voidPayment: false,
+      voidAdjustment: false,
+    });
+    expect(
+      salesTaxAbilities(
+        ab(['TaxRate', 'Create'], ['TaxRate', 'Delete'], ['Cashflow', 'Create'], ['ManualJournal', 'Delete']),
+      ),
+    ).toMatchObject({ pay: true, adjust: false, voidPayment: false, voidAdjustment: true });
+  });
+
+  it('shows everything when the role could not be read, nothing while loading', () => {
+    expect(Object.values(salesTaxAbilities(canWith(UNREADABLE))).every(Boolean)).toBe(true);
+    expect(Object.values(salesTaxAbilities(canWith(undefined))).some(Boolean)).toBe(false);
+  });
+});
+
+describe('combined rate components', () => {
+  const original = ['r1', 'r2', 'r3'];
+
+  it('keeps the original order when a part is unticked and ticked again', () => {
+    const without = toggleComponent(original, 'r1', false, original);
+    expect(without).toEqual(['r2', 'r3']);
+    expect(toggleComponent(without, 'r1', true, original)).toEqual(original);
+  });
+
+  it('adds new parts after the original ones, in the order ticked', () => {
+    const more = toggleComponent(original, 'r9', true, original);
+    expect(toggleComponent(more, 'r5', true, original)).toEqual(['r1', 'r2', 'r3', 'r9', 'r5']);
+    expect(toggleComponent(['r2'], 'r1', true, [])).toEqual(['r2', 'r1']);
+  });
+});
+
+describe('more engine codes in plain words', () => {
+  it.each([
+    ['SALES_TAX_DATE_INVALID', /date/i],
+    ['TAX_LEDGER_UNBALANCED', /balance/i],
+    ['TAX_RATE_NOT_FOUND', /rate/i],
+    ['COMBINED_RATE_NOT_FOUND', /combined rate/i],
+  ])('%s', (code, words) => {
+    const msg = salesTaxErrorMessage(new ApiError('engine text', 400, [code]));
+    expect(msg).not.toBe('engine text');
+    expect(msg).toMatch(words);
   });
 });

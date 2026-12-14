@@ -99,6 +99,13 @@ To wire another screen:
    engine impl `data/engine/sales-docs.ts`, queries `data/sales-docs-queries.ts`). They need the B2/B3 engine
    modules; sample sessions hide them. See `docs/evenbooks/design/m3-estimates-delayed-statements.md`.
 
+**Permissions**: hide what the user's role can't do with `useCan()` from `src/lib/permissions.ts`, using the
+engine's subject and action names: `const can = useCan(); can('Bill', 'Create') ? <Button>…</Button> : null`.
+Check the same pairs the engine's controller checks (some actions need two). The role comes from
+`/api/dashboard/boot`, cached per session. While it loads every check is false (actions appear once, never
+flash); if it can't be read every check is true, and the engine still refuses with a 403. Map a feature's
+actions in a pure function over `can` (see `salesTaxAbilities` in `features/sales-tax/sales-tax-logic.ts`).
+
 The **API client** (`src/lib/api/client.ts`) is `openapi-fetch` typed with the SDK's `paths`. A middleware adds
 `authorization: Bearer <token>` and `organization-id` for API sessions, and signs the user out on a 401.
 

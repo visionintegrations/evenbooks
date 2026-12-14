@@ -22,6 +22,7 @@ import { formatMoney } from '@/lib/money';
 import { useInFlight } from '@/lib/use-in-flight';
 import {
   adjustmentAccounts,
+  adjustmentPeriods,
   adjustmentProblems,
   agencyProblems,
   combinedRateProblems,
@@ -29,13 +30,16 @@ import {
   METHOD_LABEL,
   parseTaxAmount,
   payFromAccounts,
+  paymentPeriods,
   paymentProblems,
   periodLabel,
   REASON_LABEL,
   salesTaxErrorMessage,
   signedAdjustment,
+  toggleComponent,
   type Problems,
 } from './sales-tax-logic';
+import { useSalesTaxAbilities } from './use-sales-tax-abilities';
 
 const money = (c: number) => formatMoney(c, { symbol: true });
 
@@ -84,25 +88,31 @@ function Footer({ onCancel, saving, label }: { onCancel: () => void; saving: boo
   );
 }
 
-/** Period choices: open periods first (newest first), so a payment or adjustment lands where it can. */
+/**
+ * Period choices, newest first, only where the engine accepts them: a payment may go to any started period,
+ * filed or not; an adjustment only to an unfiled one.
+ */
 function PeriodSelect({
   id,
+  kind,
   periods,
   value,
   onChange,
 }: {
   id: string;
+  kind: 'payment' | 'adjustment';
   periods: TaxPeriod[];
   value: string;
   onChange: (v: string) => void;
 }) {
-  const open = periods.filter((p) => !p.filed).sort((a, b) => b.periodStart.localeCompare(a.periodStart));
+  const today = todayIso();
+  const choices = kind === 'payment' ? paymentPeriods(periods, today) : adjustmentPeriods(periods, today);
   return (
     <Select id={id} value={value} onChange={(e) => onChange(e.target.value)}>
       <option value="">Choose a period</option>
-      {open.map((p) => (
+      {choices.map((p) => (
         <option key={p.periodStart} value={p.periodStart}>
-          {periodLabel(p)} · owed {money(p.owed)}
+          {periodLabel(p)} · {p.filed ? 'filed · ' : ''}owed {money(p.owed)}
         </option>
       ))}
     </Select>
@@ -244,6 +254,7 @@ export function TaxPaymentDialog({
   onDone: () => void;
 }) {
   const accounts = useQuery(q.accounts());
+  const can = useSalesTaxAbilities();
   const toast = useToast();
   const invalidate = useInvalidateSalesTax();
   const owedFor = (start: string) => periods.find((p) => p.periodStart === start)?.owed ?? 0;
@@ -262,6 +273,9 @@ export function TaxPaymentDialog({
   const [saving, setSaving] = useState(false);
   const inFlight = useInFlight();
   const banks = payFromAccounts(accounts.data ?? []);
+  const alreadyFiled = periods.find((p) => p.periodStart === periodStart)?.filed ?? false;
+  // Filing needs TaxRate Edit; the engine refuses the whole payment without it, so only offer it to who can.
+  const filing = fileReturn && can.file && !alreadyFiled;
 
   const submit = inFlight(async () => {
     setServerError(null);
@@ -279,10 +293,10 @@ export function TaxPaymentDialog({
         bankAccountId,
         referenceNo,
         memo,
-        fileReturn,
+        fileReturn: filing,
       });
       await invalidate();
-      toast(`Tax payment of ${money(cents)} recorded${fileReturn ? ' and the return filed' : ''}.`);
+      toast(`Tax payment of ${money(cents)} recorded${filing ? ' and the return filed' : ''}.`);
       onDone();
     } catch (err) {
       setServerError(salesTaxErrorMessage(err));
@@ -304,6 +318,7 @@ export function TaxPaymentDialog({
         <Field id="pay-period" label="Period" error={problems.periodStart}>
           <PeriodSelect
             id="pay-period"
+            kind="payment"
             periods={periods}
             value={periodStart}
             onChange={(v) => {
@@ -358,10 +373,12 @@ export function TaxPaymentDialog({
             <Input id="pay-memo" value={memo} onChange={(e) => setMemo(e.target.value)} />
           </Field>
         </div>
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={fileReturn} onChange={(e) => setFileReturn(e.target.checked)} />
-          Also mark this period’s return as filed
-        </label>
+        {can.file && !alreadyFiled ? (
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={fileReturn} onChange={(e) => setFileReturn(e.target.checked)} />
+            Also mark this period’s return as filed
+          </label>
+        ) : null}
         <FormAlert>{serverError}</FormAlert>
         <Footer onCancel={onDone} saving={saving} label="Record payment" />
       </form>
@@ -439,7 +456,13 @@ export function TaxAdjustmentDialog({
         noValidate
       >
         <Field id="adj-period" label="Period" error={problems.periodStart}>
-          <PeriodSelect id="adj-period" periods={periods} value={periodStart} onChange={setPeriod} />
+          <PeriodSelect
+            id="adj-period"
+            kind="adjustment"
+            periods={periods}
+            value={periodStart}
+            onChange={setPeriod}
+          />
         </Field>
         <div className="grid grid-cols-2 gap-3">
           <Field id="adj-date" label="Adjustment date" error={problems.adjustmentDate}>
@@ -625,8 +648,10 @@ export function VoidTaxDocDialog({ doc, onDone }: { doc: TaxPaymentDoc; onDone: 
       description={`${money(doc.amount)} · ${periodLabel(doc)}`}
     >
       <p className="text-sm">
-        Voiding reverses its journal entry and keeps the record, marked as voided. The period must not be
-        filed.
+        Voiding reverses its journal entry and keeps the record, marked as voided.
+        {doc.type === 'adjustment'
+          ? ' An adjustment can only be voided while its period isn’t filed.'
+          : ' A payment can be voided even if its period is filed.'}
       </p>
       <div className="mt-3">
         <Label htmlFor="void-reason">Reason (optional)</Label>
@@ -660,8 +685,10 @@ export function CombinedRateDialog({
   const invalidate = useInvalidateSalesTax();
   const [name, setName] = useState(rate?.name ?? '');
   const [code, setCode] = useState(rate?.code ?? '');
-  const [description, setDescription] = useState('');
-  const [componentIds, setComponents] = useState<string[]>(rate?.components.map((c) => c.id) ?? []);
+  // null: the saved description couldn't be read; leave it alone unless the user types one.
+  const [description, setDescription] = useState(rate?.description ?? '');
+  const original = rate?.components.map((c) => c.id) ?? [];
+  const [componentIds, setComponents] = useState<string[]>(original);
   const [problems, setProblems] = useState<Problems>({});
   const [serverError, setServerError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -676,7 +703,13 @@ export function CombinedRateDialog({
     if (Object.keys(p).length) return;
     setSaving(true);
     try {
-      await ds().saveCombinedRate(rate?.id ?? null, { name, code, description, componentIds });
+      const unknown = rate !== null && rate.description === null && description === '';
+      await ds().saveCombinedRate(rate?.id ?? null, {
+        name,
+        code,
+        description: unknown ? undefined : description,
+        componentIds,
+      });
       await invalidate();
       toast(rate ? 'Combined rate saved.' : 'Combined rate added.');
       onDone();
@@ -721,9 +754,7 @@ export function CombinedRateDialog({
                     type="checkbox"
                     checked={componentIds.includes(r.id)}
                     onChange={(e) =>
-                      setComponents(
-                        e.target.checked ? [...componentIds, r.id] : componentIds.filter((x) => x !== r.id),
-                      )
+                      setComponents(toggleComponent(componentIds, r.id, e.target.checked, original))
                     }
                   />
                   <span className="flex-1">{r.name}</span>

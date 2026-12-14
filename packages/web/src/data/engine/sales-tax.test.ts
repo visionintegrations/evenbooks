@@ -3,7 +3,6 @@ import { setSession } from '@/lib/auth/session';
 import { ApiError } from '@/lib/api/errors';
 import { stubEngine } from '@/test/stub-engine';
 import { engineSource } from './index';
-import { abilitiesFrom, resetSalesTaxAbilities } from './sales-tax';
 
 const path = (req: Request) => `${req.method} ${new URL(req.url).pathname}`;
 
@@ -43,7 +42,6 @@ describe('engine sales tax', () => {
   beforeEach(() => setSession({ mode: 'api', token: 'tok', organizationId: 'org1', email: 'a@example.com' }));
   afterEach(() => {
     vi.unstubAllGlobals();
-    resetSalesTaxAbilities();
     setSession(null);
   });
 
@@ -208,13 +206,22 @@ describe('engine sales tax', () => {
             ],
           },
         };
+      if (path(req) === 'GET /api/tax-rates')
+        return { body: [{ id: 8, name: 'State + City', rate: 8.25, description: 'Downtown shops' }] };
       if (path(req) === 'PUT /api/ob/sales-tax/rates/5/agency') return { body: {} };
       if (path(req) === 'POST /api/ob/sales-tax/combined-rates') return { body: {} };
+      if (path(req) === 'PUT /api/ob/sales-tax/combined-rates/8') return { body: {} };
       return undefined;
     });
     const rates = await engineSource.salesTaxRates();
     expect(rates[0]).toMatchObject({ id: '5', rate: 6.25, isCombined: false, agencyId: '3' });
-    expect(rates[1]).toMatchObject({ id: '8', isCombined: true, agencyId: null });
+    expect(rates[1]).toMatchObject({
+      id: '8',
+      isCombined: true,
+      agencyId: null,
+      description: 'Downtown shops',
+    });
+    expect(rates[0]!.description).toBe('');
     expect(rates[1]!.components[0]).toEqual({
       id: '5',
       name: 'State',
@@ -229,10 +236,44 @@ describe('engine sales tax', () => {
       description: '',
       componentIds: ['5', '6'],
     });
-    expect(calls.slice(1).map((c) => c.body)).toEqual([
+    // Editing: an emptied description is sent (it clears); an unknown one (undefined) is left out.
+    await engineSource.saveCombinedRate('8', {
+      name: 'SC',
+      code: 'SC',
+      description: '',
+      componentIds: ['6', '5'],
+    });
+    await engineSource.saveCombinedRate('8', { name: 'SC', code: 'SC', componentIds: ['6', '5'] });
+    expect(calls.filter((c) => c.method !== 'GET').map((c) => c.body)).toEqual([
       { agencyId: null },
       { name: 'State + City', code: 'SC', componentIds: [5, 6] },
+      { name: 'SC', code: 'SC', description: '', componentIds: [6, 5] },
+      { name: 'SC', code: 'SC', componentIds: [6, 5] },
     ]);
+  });
+
+  it('still lists rates when their descriptions cannot be read', async () => {
+    stubEngine((req) => {
+      if (path(req) === 'GET /api/ob/sales-tax/rates')
+        return {
+          body: {
+            rates: [
+              {
+                tax_rate_id: 5,
+                name: 'State',
+                code: 'ST',
+                rate: 6,
+                active: true,
+                is_combined: false,
+                components: [],
+              },
+            ],
+          },
+        };
+      return { status: 500, body: {} };
+    });
+    const rates = await engineSource.salesTaxRates();
+    expect(rates[0]).toMatchObject({ id: '5', description: null });
   });
 
   it('maps the liability report and its query', async () => {
@@ -319,62 +360,8 @@ describe('engine sales tax', () => {
     ]);
   });
 
-  it('reads abilities from the boot endpoint; an admin can do everything', async () => {
-    stubEngine((req) =>
-      path(req) === 'GET /api/dashboard/boot'
-        ? { body: { abilities: [{ subject: 'all', action: 'manage' }], features: [] } }
-        : undefined,
-    );
-    expect(await engineSource.salesTaxAbilities()).toEqual({
-      manage: true,
-      file: true,
-      pay: true,
-      adjust: true,
-      voidPayment: true,
-      voidAdjustment: true,
-    });
-  });
-
-  it('falls back to allowing everything when abilities cannot be read (the engine still checks)', async () => {
-    stubEngine(() => ({ status: 500, body: {} }));
-    expect((await engineSource.salesTaxAbilities()).file).toBe(true);
-  });
-
   it('turns an engine 403 into an ApiError', async () => {
     stubEngine(() => ({ status: 403, body: { statusCode: 403, message: 'You do not have permission' } }));
     await expect(engineSource.fileTaxReturn('3', '2026-10-01')).rejects.toBeInstanceOf(ApiError);
-  });
-});
-
-describe('ability mapping', () => {
-  const ab = (...pairs: [string, string][]) => pairs.map(([subject, action]) => ({ subject, action }));
-
-  it('needs both permissions the engine checks for each action', () => {
-    expect(abilitiesFrom(ab(['TaxRate', 'View']))).toEqual({
-      manage: false,
-      file: false,
-      pay: false,
-      adjust: false,
-      voidPayment: false,
-      voidAdjustment: false,
-    });
-    const r = abilitiesFrom(
-      ab(
-        ['TaxRate', 'View'],
-        ['TaxRate', 'Create'],
-        ['TaxRate', 'Edit'],
-        ['TaxRate', 'Delete'],
-        ['Cashflow', 'Create'],
-        ['ManualJournal', 'Delete'],
-      ),
-    );
-    expect(r).toEqual({
-      manage: true,
-      file: true,
-      pay: true,
-      adjust: false,
-      voidPayment: false,
-      voidAdjustment: true,
-    });
   });
 });

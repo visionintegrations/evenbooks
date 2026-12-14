@@ -12,6 +12,7 @@ import { formatDate } from '@/lib/dates';
 import { formatMoney } from '@/lib/money';
 import { VoidTaxDocDialog } from './SalesTaxDialogs';
 import { SalesTaxHeader } from './SalesTaxHeader';
+import { useSalesTaxAbilities } from './use-sales-tax-abilities';
 import { periodLabel, REASON_LABEL } from './sales-tax-logic';
 
 const money = (c: number) => formatMoney(c, { symbol: true });
@@ -20,8 +21,7 @@ const money = (c: number) => formatMoney(c, { symbol: true });
 export function SalesTaxPaymentsPage() {
   const payments = useQuery(q.taxPayments());
   const agencies = useQuery(q.taxAgencies());
-  const abilities = useQuery(q.salesTaxAbilities());
-  const can = abilities.data;
+  const can = useSalesTaxAbilities();
   const [type, setType] = useState<TaxDocType | ''>('');
   const [agencyId, setAgencyId] = useState('');
   const [showVoided, setShowVoided] = useState(true);
@@ -34,7 +34,7 @@ export function SalesTaxPaymentsPage() {
   const rows = (payments.data ?? []).filter(
     (d) => (!type || d.type === type) && (!agencyId || d.agencyId === agencyId) && (showVoided || !d.voided),
   );
-  const canVoid = (d: TaxPaymentDoc) => (d.type === 'payment' ? can?.voidPayment : can?.voidAdjustment);
+  const canVoid = (d: TaxPaymentDoc) => (d.type === 'payment' ? can.voidPayment : can.voidAdjustment);
 
   const columns: ColumnDef<TaxPaymentDoc, unknown>[] = [
     {

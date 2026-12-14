@@ -20,6 +20,7 @@ import { formatDate, todayIso } from '@/lib/dates';
 import { formatMoney } from '@/lib/money';
 import { AgencyDialog, FileReturnDialog, TaxAdjustmentDialog, TaxPaymentDialog } from './SalesTaxDialogs';
 import { SalesTaxHeader } from './SalesTaxHeader';
+import { useSalesTaxAbilities } from './use-sales-tax-abilities';
 import {
   currentPeriod,
   estimatedDueDate,
@@ -28,7 +29,9 @@ import {
   periodLabel,
   periodStatus,
   STATUS_LABEL,
+  paymentDefaultPeriod,
   STATUS_TONE,
+  totalOwed,
   type PeriodStatus,
 } from './sales-tax-logic';
 
@@ -51,8 +54,7 @@ const money = (c: number) => formatMoney(c, { symbol: true });
 /** Sales tax overview (Taxes → Sales tax): what each agency is owed for its current period, and what to do next. */
 export function SalesTaxOverviewPage() {
   const agencies = useQuery(q.taxAgencies());
-  const abilities = useQuery(q.salesTaxAbilities());
-  const can = abilities.data;
+  const can = useSalesTaxAbilities();
   const navigate = useNavigate();
   const [dialog, setDialog] = useState<Dialogs>(null);
   const [showInactive, setShowInactive] = useState(false);
@@ -76,7 +78,8 @@ export function SalesTaxOverviewPage() {
       failed: Boolean(pq?.isError),
     };
   });
-  const totalOwed = rows.reduce((s, r) => s + (r.period && !r.period.filed ? r.period.owed : 0), 0);
+  // Every period's owed amount from the engine (filed-but-unpaid included), summed in integer cents.
+  const owed = totalOwed(rows.map((r) => r.periods));
 
   const viewReturn = (r: Row) =>
     void navigate({
@@ -154,7 +157,7 @@ export function SalesTaxOverviewPage() {
       enableSorting: false,
       meta: { align: 'right', width: '170px' },
       cell: ({ row: { original: r } }) => {
-        const fileable = r.period && !r.period.filed && r.status !== 'upcoming' && can?.file;
+        const fileable = r.period && !r.period.filed && r.status !== 'upcoming' && can.file;
         return (
           <div className="inline-flex items-center justify-end" onClick={(e) => e.stopPropagation()}>
             {fileable ? (
@@ -183,7 +186,7 @@ export function SalesTaxOverviewPage() {
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
                 <DropdownMenuItem onSelect={() => viewReturn(r)}>View returns</DropdownMenuItem>
-                {can?.pay ? (
+                {can.pay ? (
                   <DropdownMenuItem
                     disabled={!r.agency.active || r.loading}
                     onSelect={() => setDialog({ kind: 'payment', row: r })}
@@ -191,7 +194,7 @@ export function SalesTaxOverviewPage() {
                     Record tax payment
                   </DropdownMenuItem>
                 ) : null}
-                {can?.adjust ? (
+                {can.adjust ? (
                   <DropdownMenuItem
                     disabled={!r.agency.active || r.loading}
                     onSelect={() => setDialog({ kind: 'adjustment', row: r })}
@@ -199,7 +202,7 @@ export function SalesTaxOverviewPage() {
                     Record adjustment
                   </DropdownMenuItem>
                 ) : null}
-                {can?.manage ? (
+                {can.edit ? (
                   <DropdownMenuItem onSelect={() => setDialog({ kind: 'agency', agency: r.agency })}>
                     Edit agency
                   </DropdownMenuItem>
@@ -212,7 +215,7 @@ export function SalesTaxOverviewPage() {
     },
   ];
 
-  const addAgency = can?.manage ? (
+  const addAgency = can.create ? (
     <Button variant="primary" onClick={() => setDialog({ kind: 'agency', agency: null })}>
       Add agency
     </Button>
@@ -244,12 +247,11 @@ export function SalesTaxOverviewPage() {
         <>
           <div className="mt-4 flex flex-wrap items-center gap-4">
             <div className="rounded-md border border-border bg-surface px-4 py-2">
-              <p className="text-xs font-semibold uppercase tracking-wide text-muted">
-                Owed for current periods
-              </p>
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted">Total owed</p>
               <p className="num text-xl font-semibold" data-testid="sales-tax-owed">
-                {money(totalOwed)}
+                {money(owed)}
               </p>
+              <p className="text-xs text-muted">All periods, including filed returns not yet paid</p>
             </div>
             <label className="flex items-center gap-2 text-sm">
               <input
@@ -284,9 +286,7 @@ export function SalesTaxOverviewPage() {
           <TaxPaymentDialog
             agency={dialog.row.agency}
             periods={dialog.row.periods}
-            periodStart={
-              dialog.row.period && !dialog.row.period.filed ? dialog.row.period.periodStart : undefined
-            }
+            periodStart={paymentDefaultPeriod(dialog.row.periods, today)?.periodStart}
             onDone={() => setDialog(null)}
           />
         ) : dialog?.kind === 'adjustment' ? (

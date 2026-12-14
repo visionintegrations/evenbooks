@@ -10,6 +10,7 @@ import type {
   TaxPeriod,
 } from '@/data/types';
 import { fromIso, toIso, todayIso } from '@/lib/dates';
+import { canVoid } from '@/features/sales-tax/sales-tax-logic';
 
 const latency = <T>(value: T, ms = 80): Promise<T> =>
   new Promise((resolve) => setTimeout(() => resolve(structuredClone(value)), ms));
@@ -50,6 +51,7 @@ const seedRates = (): SalesTaxRate[] => [
     agencyId: 'ag1',
     agencyName: 'Northfield State Tax Office',
     components: [],
+    description: '',
   },
   {
     id: 'r2',
@@ -61,6 +63,7 @@ const seedRates = (): SalesTaxRate[] => [
     agencyId: 'ag2',
     agencyName: 'Riverbend City Finance',
     components: [],
+    description: '',
   },
   {
     id: 'r3',
@@ -81,6 +84,7 @@ const seedRates = (): SalesTaxRate[] => [
       },
       { id: 'r2', name: 'Riverbend city', rate: 1.5, agencyId: 'ag2', agencyName: 'Riverbend City Finance' },
     ],
+    description: 'Shops inside Riverbend',
   },
 ];
 
@@ -127,6 +131,7 @@ function findAgency(id: string): TaxAgency {
   return a;
 }
 
+/** Adjustments (and voiding them) need an unfiled period; payments don't (SalesTax.service). */
 function assertOpen(agencyId: string, periodStart: string) {
   if (filings.has(key(agencyId, periodStart)))
     throw new Error(
@@ -139,7 +144,6 @@ function periodEndOf(a: TaxAgency, periodStart: string): string {
 }
 
 type SalesTaxMethods =
-  | 'salesTaxAbilities'
   | 'taxAgencies'
   | 'saveTaxAgency'
   | 'taxPeriods'
@@ -155,8 +159,6 @@ type SalesTaxMethods =
   | 'voidTaxPayment';
 
 export const salesTaxMock: Pick<DataSource, SalesTaxMethods> = {
-  salesTaxAbilities: () =>
-    latency({ manage: true, file: true, pay: true, adjust: true, voidPayment: true, voidAdjustment: true }),
   taxAgencies: () => latency(agencies),
   saveTaxAgency: (id, input) => {
     const name = input.name.trim();
@@ -225,8 +227,10 @@ export const salesTaxMock: Pick<DataSource, SalesTaxMethods> = {
       const r = rates.find((x) => x.id === cid)!;
       return { id: r.id, name: r.name, rate: r.rate, agencyId: r.agencyId, agencyName: r.agencyName };
     });
+    const before = id ? rates.find((r) => r.id === id) : undefined;
     const rate: SalesTaxRate = {
       id: id ?? `r${100 + seq++}`,
+      description: input.description?.trim() ?? before?.description ?? '',
       name: input.name.trim(),
       code: input.code.trim(),
       rate: components.reduce((s, c) => s + c.rate, 0),
@@ -289,11 +293,6 @@ export const salesTaxMock: Pick<DataSource, SalesTaxMethods> = {
   taxPayments: () => latency([...docs].sort((a, b) => b.date.localeCompare(a.date))),
   recordTaxPayment: (input) => {
     const a = findAgency(input.agencyId);
-    try {
-      assertOpen(input.agencyId, input.periodStart);
-    } catch (err) {
-      return Promise.reject(err);
-    }
     const doc: TaxPaymentDoc = {
       id: `tp${seq++}`,
       type: 'payment',
@@ -311,7 +310,9 @@ export const salesTaxMock: Pick<DataSource, SalesTaxMethods> = {
       voidReason: '',
     };
     docs = [...docs, doc];
-    if (input.fileReturn) filings.set(key(a.id, input.periodStart), amountsFor(a, input.periodStart));
+    // Files the period too, unless it is already filed (its snapshot then stays as filed).
+    if (input.fileReturn && !filings.has(key(a.id, input.periodStart)))
+      filings.set(key(a.id, input.periodStart), amountsFor(a, input.periodStart));
     return latency({ id: doc.id });
   },
   recordTaxAdjustment: (input) => {
@@ -343,11 +344,13 @@ export const salesTaxMock: Pick<DataSource, SalesTaxMethods> = {
   voidTaxPayment: (id, reason) => {
     const doc = docs.find((d) => d.id === id);
     if (!doc) return Promise.reject(new Error('That payment or adjustment no longer exists.'));
-    try {
-      assertOpen(doc.agencyId, doc.periodStart);
-    } catch (err) {
-      return Promise.reject(err);
-    }
+    const filed = filings.has(key(doc.agencyId, doc.periodStart));
+    if (!canVoid(doc, [{ periodStart: doc.periodStart, filed }]))
+      return Promise.reject(
+        new Error(
+          'This period is already filed. Reopen (unfile) it first, or record the change in the next period.',
+        ),
+      );
     docs = docs.map((d) => (d.id === id ? { ...d, voided: true, voidReason: reason } : d));
     return latency(undefined);
   },

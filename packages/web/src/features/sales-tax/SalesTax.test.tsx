@@ -12,11 +12,12 @@ import {
 import type { ReactNode } from 'react';
 import { Dialog } from '@/components/ui/dialog';
 import { ToastProvider } from '@/components/ui/toast';
-import type { TaxAgency, TaxPeriod } from '@/data/types';
+import type { SalesTaxRate, TaxAgency, TaxPeriod } from '@/data/types';
 import { ApiError } from '@/lib/api/errors';
 import { mockSource, resetMockState } from '@/mocks/api';
-import { TaxPaymentDialog } from './SalesTaxDialogs';
+import { CombinedRateDialog, TaxPaymentDialog } from './SalesTaxDialogs';
 import { SalesTaxOverviewPage } from './SalesTaxOverviewPage';
+import { SalesTaxRatesPage } from './SalesTaxRatesPage';
 
 globalThis.ResizeObserver ??= class {
   observe() {}
@@ -24,14 +25,7 @@ globalThis.ResizeObserver ??= class {
   disconnect() {}
 } as unknown as typeof ResizeObserver;
 
-const NONE = {
-  manage: false,
-  file: false,
-  pay: false,
-  adjust: false,
-  voidPayment: false,
-  voidAdjustment: false,
-};
+const role = (...pairs: [string, string][]) => pairs.map(([subject, action]) => ({ subject, action }));
 
 function wrap(children: ReactNode) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -42,26 +36,27 @@ function wrap(children: ReactNode) {
   );
 }
 
-function renderOverview() {
+function renderPage(path: string, component: () => ReactNode) {
   const root = createRootRoute();
-  const page = createRoute({
-    getParentRoute: () => root,
-    path: '/sales-tax',
-    component: SalesTaxOverviewPage,
-  });
-  const stub = (path: string) => createRoute({ getParentRoute: () => root, path, component: () => null });
+  const paths = [
+    '/sales-tax',
+    '/sales-tax/agencies/$agencyId',
+    '/sales-tax/payments',
+    '/sales-tax/rates',
+    '/sales-tax/liability',
+  ];
   const router = createRouter({
-    routeTree: root.addChildren([
-      page,
-      stub('/sales-tax/agencies/$agencyId'),
-      stub('/sales-tax/payments'),
-      stub('/sales-tax/rates'),
-      stub('/sales-tax/liability'),
-    ]),
-    history: createMemoryHistory({ initialEntries: ['/sales-tax'] }),
+    routeTree: root.addChildren(
+      paths.map((p) =>
+        createRoute({ getParentRoute: () => root, path: p, component: p === path ? component : () => null }),
+      ),
+    ),
+    history: createMemoryHistory({ initialEntries: [path] }),
   });
   return render(wrap(<RouterProvider router={router} />));
 }
+
+const renderOverview = () => renderPage('/sales-tax', SalesTaxOverviewPage);
 
 describe('<SalesTaxOverviewPage /> on sample data', () => {
   beforeEach(() => resetMockState());
@@ -80,12 +75,97 @@ describe('<SalesTaxOverviewPage /> on sample data', () => {
   });
 
   it('hides actions the role does not allow', async () => {
-    vi.spyOn(mockSource, 'salesTaxAbilities').mockResolvedValue(NONE);
+    vi.spyOn(mockSource, 'abilities').mockResolvedValue(role(['TaxRate', 'View']));
     renderOverview();
     const table = await screen.findByRole('table', { name: 'Tax agencies' });
     await waitFor(() => expect(within(table).getAllByRole('button', { name: 'View return' }).length).toBe(2));
     expect(screen.queryByRole('button', { name: 'Add agency' })).not.toBeInTheDocument();
     expect(within(table).queryByRole('button', { name: 'File return' })).not.toBeInTheDocument();
+  });
+
+  it('offers Add agency to a role with Create only (the engine checks Create and Edit separately)', async () => {
+    vi.spyOn(mockSource, 'abilities').mockResolvedValue(role(['TaxRate', 'View'], ['TaxRate', 'Create']));
+    renderOverview();
+    expect(await screen.findByRole('button', { name: 'Add agency' })).toBeInTheDocument();
+  });
+});
+
+describe('<SalesTaxRatesPage /> permissions', () => {
+  beforeEach(() => resetMockState());
+  afterEach(() => vi.restoreAllMocks());
+
+  it('splits Create (new combined rate) from Edit (assign agency, edit combined rate)', async () => {
+    const spy = vi
+      .spyOn(mockSource, 'abilities')
+      .mockResolvedValue(role(['TaxRate', 'View'], ['TaxRate', 'Create']));
+    const { unmount } = renderPage('/sales-tax/rates', SalesTaxRatesPage);
+    expect(await screen.findByRole('button', { name: 'New combined rate' })).toBeInTheDocument();
+    await screen.findByRole('table', { name: 'Combined rates' });
+    expect(screen.queryByRole('button', { name: /^Edit / })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/^Agency for /)).not.toBeInTheDocument();
+    unmount();
+
+    spy.mockResolvedValue(role(['TaxRate', 'View'], ['TaxRate', 'Edit']));
+    renderPage('/sales-tax/rates', SalesTaxRatesPage);
+    expect((await screen.findAllByRole('button', { name: /^Edit / })).length).toBeGreaterThan(0);
+    expect(screen.getAllByLabelText(/^Agency for /).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: 'New combined rate' })).not.toBeInTheDocument();
+  });
+});
+
+describe('sample-data rules (mirror SalesTax.service)', () => {
+  beforeEach(() => resetMockState());
+
+  async function filedPeriod() {
+    const { periods } = await mockSource.taxPeriods('ag1');
+    const p = periods[0]!;
+    await mockSource.fileTaxReturn('ag1', p.periodStart);
+    return p;
+  }
+
+  it('pays a filed period, and voids that payment', async () => {
+    const p = await filedPeriod();
+    const { id } = await mockSource.recordTaxPayment({
+      agencyId: 'ag1',
+      periodStart: p.periodStart,
+      paymentDate: '2026-12-01',
+      amount: 1000,
+      bankAccountId: 'b1',
+      referenceNo: '',
+      memo: '',
+      fileReturn: true,
+    });
+    const after = (await mockSource.taxPeriods('ag1')).periods[0]!;
+    expect(after.owed).toBe(p.owed - 1000);
+    expect(after.filedAmounts?.owed).toBe(p.owed); // the filed snapshot stays as it was
+    await expect(mockSource.voidTaxPayment(id, '')).resolves.toBeUndefined();
+  });
+
+  it('refuses an adjustment, or voiding one, in a filed period', async () => {
+    const { periods } = await mockSource.taxPeriods('ag1');
+    const p = periods[0]!;
+    const { id } = await mockSource.recordTaxAdjustment({
+      agencyId: 'ag1',
+      periodStart: p.periodStart,
+      adjustmentDate: '2026-12-01',
+      amount: -500,
+      accountId: 'a1',
+      reason: 'credit',
+      memo: '',
+    });
+    await mockSource.fileTaxReturn('ag1', p.periodStart);
+    await expect(
+      mockSource.recordTaxAdjustment({
+        agencyId: 'ag1',
+        periodStart: p.periodStart,
+        adjustmentDate: '2026-12-01',
+        amount: -500,
+        accountId: 'a1',
+        reason: 'credit',
+        memo: '',
+      }),
+    ).rejects.toThrow(/already filed/);
+    await expect(mockSource.voidTaxPayment(id, '')).rejects.toThrow(/already filed/);
   });
 });
 
@@ -115,16 +195,37 @@ describe('<TaxPaymentDialog />', () => {
   beforeEach(() => resetMockState());
   afterEach(() => vi.restoreAllMocks());
 
-  function renderDialog(onDone = vi.fn()) {
+  function renderDialog(onDone = vi.fn(), periods = [PERIOD]) {
     render(
       wrap(
         <Dialog open>
-          <TaxPaymentDialog agency={AGENCY} periods={[PERIOD]} onDone={onDone} />
+          <TaxPaymentDialog agency={AGENCY} periods={periods} onDone={onDone} />
         </Dialog>,
       ),
     );
     return onDone;
   }
+
+  it('lists filed periods too: a return is usually filed first, then paid', async () => {
+    renderDialog(vi.fn(), [{ ...PERIOD, filed: true, filedAt: '2026-10-05' }]);
+    const option = within(screen.getByLabelText('Period')).getByRole('option', { name: /filed/ });
+    expect((option as HTMLOptionElement).value).toBe('2026-07-01');
+  });
+
+  it('offers "also mark as filed" only to a role that can file', async () => {
+    const spy = vi
+      .spyOn(mockSource, 'abilities')
+      .mockResolvedValue(role(['TaxRate', 'Create'], ['Cashflow', 'Create']));
+    renderDialog();
+    await screen.findByLabelText('Pay from');
+    await waitFor(() => expect(spy).toHaveBeenCalled());
+    expect(screen.queryByLabelText(/Also mark this period/)).not.toBeInTheDocument();
+  });
+
+  it('shows "also mark as filed" when the role can file', async () => {
+    renderDialog();
+    expect(await screen.findByLabelText(/Also mark this period/)).toBeInTheDocument();
+  });
 
   it('requires a period, an account and an amount more than zero, then saves cents', async () => {
     const user = userEvent.setup();
@@ -170,5 +271,92 @@ describe('<TaxPaymentDialog />', () => {
     expect(await screen.findByText(/This period is already filed/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Record payment' }));
     expect(await screen.findByText(/Your role doesn’t allow this/)).toBeInTheDocument();
+  });
+});
+
+const RATES: SalesTaxRate[] = [
+  {
+    id: 'r1',
+    name: 'State',
+    code: 'S',
+    rate: 6.25,
+    active: true,
+    isCombined: false,
+    agencyId: 'ag1',
+    agencyName: 'A',
+    components: [],
+    description: null,
+  },
+  {
+    id: 'r2',
+    name: 'City',
+    code: 'C',
+    rate: 1.5,
+    active: true,
+    isCombined: false,
+    agencyId: 'ag2',
+    agencyName: 'B',
+    components: [],
+    description: null,
+  },
+  {
+    id: 'r3',
+    name: 'City + State',
+    code: 'CS',
+    rate: 7.75,
+    active: true,
+    isCombined: true,
+    agencyId: null,
+    agencyName: null,
+    description: 'Downtown shops',
+    // Saved order: City first (the list below shows State first).
+    components: [
+      { id: 'r2', name: 'City', rate: 1.5, agencyId: 'ag2', agencyName: 'B' },
+      { id: 'r1', name: 'State', rate: 6.25, agencyId: 'ag1', agencyName: 'A' },
+    ],
+  },
+];
+
+describe('<CombinedRateDialog /> editing', () => {
+  beforeEach(() => resetMockState());
+  afterEach(() => vi.restoreAllMocks());
+
+  it('shows the saved description and keeps the saved part order after untick + retick', async () => {
+    const user = userEvent.setup();
+    const save = vi.spyOn(mockSource, 'saveCombinedRate').mockResolvedValue(undefined);
+    const onDone = vi.fn();
+    render(
+      wrap(
+        <Dialog open>
+          <CombinedRateDialog rate={RATES[2]!} rates={RATES} onDone={onDone} />
+        </Dialog>,
+      ),
+    );
+    expect(screen.getByLabelText('Description (optional)')).toHaveValue('Downtown shops');
+    const city = screen.getByRole('checkbox', { name: /City/ });
+    await user.click(city);
+    await user.click(city);
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(save).toHaveBeenCalledWith(
+      'r3',
+      expect.objectContaining({ componentIds: ['r2', 'r1'], description: 'Downtown shops' }),
+    );
+  });
+
+  it('leaves the description alone when it could not be read', async () => {
+    const user = userEvent.setup();
+    const save = vi.spyOn(mockSource, 'saveCombinedRate').mockResolvedValue(undefined);
+    const onDone = vi.fn();
+    render(
+      wrap(
+        <Dialog open>
+          <CombinedRateDialog rate={{ ...RATES[2]!, description: null }} rates={RATES} onDone={onDone} />
+        </Dialog>,
+      ),
+    );
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(save.mock.calls[0]![1].description).toBeUndefined();
   });
 });

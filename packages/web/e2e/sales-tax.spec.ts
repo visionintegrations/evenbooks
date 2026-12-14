@@ -48,7 +48,9 @@ test('sales tax hub: add an agency, see it on the overview, open the liability r
     .getByRole('button', { name: 'Mark as filed' })
     .click();
   await expect(panel.getByText('Filed', { exact: true })).toBeVisible();
-  await expect(panel.getByRole('button', { name: 'Record tax payment' })).toBeDisabled();
+  // A filed period still takes payments (file, then pay); only adjustments are refused.
+  await expect(panel.getByRole('button', { name: 'Record tax payment' })).toBeEnabled();
+  await expect(panel.getByRole('button', { name: 'Record adjustment' })).toBeDisabled();
   const agencyId = res.agencies[0].id;
   const periods = await (
     await request.get(`/api/ob/sales-tax/agencies/${agencyId}/periods`, { headers })

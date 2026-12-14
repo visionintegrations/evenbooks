@@ -9,7 +9,6 @@ import type {
   LiabilityRateLine,
   LiabilityReport,
   ReportingMethod,
-  SalesTaxAbilities,
   SalesTaxRate,
   TaxAdjustmentInput,
   TaxAgency,
@@ -121,7 +120,7 @@ const rateLine = (r: RawRateLine): LiabilityRateLine => ({
   collected: toCents(r.collected),
 });
 
-export const mapRate = (r: RawRate): SalesTaxRate => ({
+export const mapRate = (r: RawRate, description: string | null = null): SalesTaxRate => ({
   id: String(r.taxRateId),
   name: r.name,
   code: r.code ?? '',
@@ -137,6 +136,7 @@ export const mapRate = (r: RawRate): SalesTaxRate => ({
     agencyId: id(c.agencyId),
     agencyName: c.agencyName ?? null,
   })),
+  description,
 });
 
 export const mapPayment = (p: RawPayment): TaxPaymentDoc => ({
@@ -226,9 +226,21 @@ export async function unfileTaxReturn(agencyId: string, periodStart: string): Pr
 
 // ------------------------------------------------------------------ rates
 
+/**
+ * The sales tax rates endpoint has no descriptions; they come from the engine's tax rate list. If that list can't
+ * be read the rates still load, with `description: null` (an edit then leaves the description unchanged).
+ */
 export async function listSalesTaxRates(): Promise<SalesTaxRate[]> {
-  const r = await request<{ rates: RawRate[] }>('GET', '/api/ob/sales-tax/rates');
-  return (r.rates ?? []).map(mapRate);
+  const [r, plain] = await Promise.all([
+    request<{ rates: RawRate[] }>('GET', '/api/ob/sales-tax/rates'),
+    request<{ id: number; description?: string | null }[]>('GET', '/api/tax-rates').catch(() => null),
+  ]);
+  const descriptions = Array.isArray(plain)
+    ? new Map(plain.map((t) => [String(t.id), t.description ?? '']))
+    : null;
+  return (r.rates ?? []).map((rate) =>
+    mapRate(rate, descriptions ? (descriptions.get(String(rate.taxRateId)) ?? '') : null),
+  );
 }
 
 export async function assignRateAgency(taxRateId: string, agencyId: string | null): Promise<void> {
@@ -242,7 +254,13 @@ export async function saveCombinedRate(rateId: string | null, input: CombinedRat
   const body = {
     name: input.name.trim(),
     code: input.code.trim(),
-    description: input.description.trim() || undefined,
+    // A new rate leaves an empty description out; an edit sends it (empty clears it) unless it is unknown.
+    description:
+      input.description === undefined
+        ? undefined
+        : rateId
+          ? input.description.trim()
+          : input.description.trim() || undefined,
     componentIds: input.componentIds.map(Number),
   };
   if (rateId) {
@@ -347,54 +365,4 @@ export async function voidTaxPayment(paymentId: string, reason: string): Promise
     path: { id: paymentId },
     body: reason.trim() ? { reason: reason.trim() } : {},
   });
-}
-
-// ------------------------------------------------------------------ abilities
-
-const ALL: SalesTaxAbilities = {
-  manage: true,
-  file: true,
-  pay: true,
-  adjust: true,
-  voidPayment: true,
-  voidAdjustment: true,
-};
-
-/**
- * The same pairs the engine's controller checks (SalesTax.controller.ts): a payment also needs Cashflow Create,
- * an adjustment ManualJournal Create, and voiding needs the matching Delete.
- */
-export function abilitiesFrom(list: { subject: string; action: string }[]): SalesTaxAbilities {
-  if (list.some((a) => a.subject === 'all' && a.action === 'manage')) return { ...ALL };
-  const can = (subject: string, action: string) =>
-    list.some((a) => a.subject === subject && (a.action === action || a.action === 'manage'));
-  const tax = (action: string) => can('TaxRate', action);
-  return {
-    manage: tax('Create') && tax('Edit'),
-    file: tax('Edit'),
-    pay: tax('Create') && can('Cashflow', 'Create'),
-    adjust: tax('Create') && can('ManualJournal', 'Create'),
-    voidPayment: tax('Delete') && can('Cashflow', 'Delete'),
-    voidAdjustment: tax('Delete') && can('ManualJournal', 'Delete'),
-  };
-}
-
-let abilitiesPromise: Promise<SalesTaxAbilities> | null = null;
-
-/** Cached per session. If the abilities can't be read, every action shows and the engine's own check decides. */
-export function salesTaxAbilities(): Promise<SalesTaxAbilities> {
-  abilitiesPromise ??= request<{ abilities?: { subject: string; action: string }[] }>(
-    'GET',
-    '/api/dashboard/boot',
-  )
-    .then((r) => (Array.isArray(r.abilities) ? abilitiesFrom(r.abilities) : { ...ALL }))
-    .catch(() => {
-      abilitiesPromise = null;
-      return { ...ALL };
-    });
-  return abilitiesPromise;
-}
-
-export function resetSalesTaxAbilities(): void {
-  abilitiesPromise = null;
 }

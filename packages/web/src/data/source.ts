@@ -4,6 +4,7 @@
  */
 import { getSession } from '@/lib/auth/session';
 import { mockSource } from '@/mocks/api';
+import type { Ability } from '@/lib/permissions';
 import { engineSource } from './engine';
 import type {
   Account,
@@ -62,7 +63,6 @@ import type {
   CombinedRateInput,
   LiabilityQuery,
   LiabilityReport,
-  SalesTaxAbilities,
   SalesTaxRate,
   TaxAdjustmentInput,
   TaxAgency,
@@ -74,6 +74,8 @@ import type {
 
 export interface DataSource {
   capabilities(): Promise<Capabilities>;
+  /** The user's role abilities; null when they can't be read (screens then show everything; the engine checks). */
+  abilities(): Promise<Ability[] | null>;
   /** Company base currency (new customers default to it). */
   baseCurrency(): Promise<string>;
   customers(opts?: { includeInactive?: boolean }): Promise<Customer[]>;
@@ -182,8 +184,6 @@ export interface DataSource {
   saveDimensionSettings(s: DimensionSettings): Promise<void>;
 
   // C2 sales tax (design/c2-sales-tax-web.md).
-  /** What the user's role allows; every action when the abilities can't be read (the engine still checks). */
-  salesTaxAbilities(): Promise<SalesTaxAbilities>;
   taxAgencies(): Promise<TaxAgency[]>;
   saveTaxAgency(id: string | null, input: TaxAgencyInput): Promise<{ id: string }>;
   taxPeriods(agencyId: string): Promise<TaxPeriods>;

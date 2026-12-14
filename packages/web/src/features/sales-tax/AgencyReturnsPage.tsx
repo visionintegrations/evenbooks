@@ -12,6 +12,7 @@ import { formatMoney } from '@/lib/money';
 import { cn } from '@/lib/cn';
 import { AgencyDialog, FileReturnDialog, TaxAdjustmentDialog, TaxPaymentDialog } from './SalesTaxDialogs';
 import { SalesTaxHeader } from './SalesTaxHeader';
+import { useSalesTaxAbilities } from './use-sales-tax-abilities';
 import {
   currentPeriod,
   estimatedDueDate,
@@ -36,7 +37,7 @@ export function AgencyReturnsPage() {
   const navigate = route.useNavigate();
   const agencies = useQuery(q.taxAgencies());
   const periods = useQuery(q.taxPeriods(agencyId));
-  const abilities = useQuery(q.salesTaxAbilities());
+  const can = useSalesTaxAbilities();
   const [dialog, setDialog] = useState<Dialogs>(null);
   const today = todayIso();
   const agency = agencies.data?.find((a) => a.id === agencyId);
@@ -54,11 +55,7 @@ export function AgencyReturnsPage() {
   return (
     <div className="mx-auto max-w-[1280px] px-6 py-5">
       <SalesTaxHeader
-        actions={
-          agency && abilities.data?.manage ? (
-            <Button onClick={() => setDialog('agency')}>Edit agency</Button>
-          ) : null
-        }
+        actions={agency && can.edit ? <Button onClick={() => setDialog('agency')}>Edit agency</Button> : null}
       >
         <p className="mt-1 text-sm text-muted">
           <Link to="/sales-tax" className="text-primary hover:underline">
@@ -184,9 +181,8 @@ function ReturnPanel({
   today: string;
   onAction: (d: Dialogs) => void;
 }) {
-  const abilities = useQuery(q.salesTaxAbilities());
+  const can = useSalesTaxAbilities();
   const payments = useQuery(q.taxPayments());
-  const can = abilities.data;
   const status = periodStatus(period, today);
   const docs = (payments.data ?? []).filter(
     (d) => d.agencyId === agency.id && d.periodStart === period.periodStart,
@@ -235,26 +231,27 @@ function ReturnPanel({
       )}
 
       <div className="mt-4 flex flex-wrap gap-2">
-        {can?.file && !period.filed ? (
+        {can.file && !period.filed ? (
           <Button variant="primary" disabled={status === 'upcoming'} onClick={() => onAction('file')}>
             File return
           </Button>
         ) : null}
-        {can?.file && period.filed ? <Button onClick={() => onAction('unfile')}>Reopen return</Button> : null}
-        {can?.pay ? (
-          <Button disabled={!agency.active || period.filed} onClick={() => onAction('payment')}>
+        {can.file && period.filed ? <Button onClick={() => onAction('unfile')}>Reopen return</Button> : null}
+        {can.pay ? (
+          <Button disabled={!agency.active} onClick={() => onAction('payment')}>
             Record tax payment
           </Button>
         ) : null}
-        {can?.adjust ? (
+        {can.adjust ? (
           <Button disabled={!agency.active || period.filed} onClick={() => onAction('adjustment')}>
             Record adjustment
           </Button>
         ) : null}
       </div>
-      {period.filed && (can?.pay || can?.adjust) ? (
+      {period.filed && can.adjust ? (
         <p className="mt-2 text-xs text-muted">
-          A filed period is locked. Reopen it, or record changes in the next period.
+          Adjustments can’t go into a filed period. Reopen it, or record the change in the next period.
+          Payments are fine.
         </p>
       ) : null}
 

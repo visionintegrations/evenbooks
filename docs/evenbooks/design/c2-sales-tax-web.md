@@ -32,7 +32,9 @@ the amounts frozen at filing when filed. Purchase tax is shown only as a note: t
 not per agency. Actions: File return (confirm), Unfile, Record payment, Record adjustment.
 
 **Tax payment form** (dialog): Period, Payment date, Amount (defaults to owed), Pay from (bank/cash account), Ref
-no., Memo, "Also file this return". **Adjustment form**: Period, Date, Reason (prior-period correction, credit,
+no., Memo, "Also file this return" (only for roles that can file). As in the engine, a payment can go to any started
+period, filed or not (file, then pay), and can be voided in a filed period; adjustments, and voiding them, need an
+unfiled period. The overview's total owed adds every period's engine amount, so filed-but-unpaid returns count. **Adjustment form**: Period, Date, Reason (prior-period correction, credit,
 penalty/interest, other), Increase/Decrease owed + Amount, Account (income/expense), Memo.
 
 ## Code layout
@@ -42,9 +44,10 @@ bodies like other `/api/ob` calls, paths added to `ObPath`), `mocks/sales-tax.ts
 `queries.ts` entries, and `features/sales-tax/` (pages + `sales-tax-logic.ts`: status, due date, current period,
 form validation, friendly errors). Money is integer cents; parsing uses `parseMoney`.
 
-**Permissions:** the app has no permission pattern yet. The engine's `GET /api/dashboard/boot` returns the user's
-abilities; a small reader maps them to `canFile`, `canPay`, `canAdjust`, `canVoid`, `canManage` and hides those
-actions. If abilities can't be read, actions show and the engine's 403 is turned into a plain message.
+**Permissions:** a shared `useCan()` / `can(subject, action)` (`lib/permissions.ts`) reads the role from
+`GET /api/dashboard/boot`; `salesTaxAbilities` maps it to create (Add agency, new combined rate), edit (Edit agency,
+assign rate, edit combined rate), file, pay, adjust and void, with the same pairs as the controller. While loading,
+actions are hidden; if abilities can't be read, actions show and the engine's 403 is turned into a plain message.
 
 **Errors** in our words: `SALES_TAX_PERIOD_FILED`/`TAX_PERIOD_FILED` (period already filed: unfile it or use the next
 period), 403 (you need permission), `SALES_TAX_FEATURE_NOT_ENABLED` (turn on sales tax first), plus the agency/rate

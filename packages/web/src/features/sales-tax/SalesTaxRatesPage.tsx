@@ -11,6 +11,7 @@ import { ds } from '@/data/source';
 import type { SalesTaxRate } from '@/data/types';
 import { CombinedRateDialog, useInvalidateSalesTax } from './SalesTaxDialogs';
 import { SalesTaxHeader } from './SalesTaxHeader';
+import { useSalesTaxAbilities } from './use-sales-tax-abilities';
 import { salesTaxErrorMessage } from './sales-tax-logic';
 
 const pct = (n: number) => `${Number(n.toFixed(4))}%`;
@@ -19,13 +20,12 @@ const pct = (n: number) => `${Number(n.toFixed(4))}%`;
 export function SalesTaxRatesPage() {
   const rates = useQuery(q.salesTaxRates());
   const agencies = useQuery(q.taxAgencies());
-  const abilities = useQuery(q.salesTaxAbilities());
+  const can = useSalesTaxAbilities();
   const toast = useToast();
   const invalidate = useInvalidateSalesTax();
   const [editing, setEditing] = useState<SalesTaxRate | null | 'new'>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const canManage = Boolean(abilities.data?.manage);
 
   const all = rates.data ?? [];
   const singles = all.filter((r) => !r.isCombined);
@@ -49,7 +49,7 @@ export function SalesTaxRatesPage() {
     <div className="mx-auto max-w-[1280px] px-6 py-5">
       <SalesTaxHeader
         actions={
-          canManage ? (
+          can.create ? (
             <Button variant="primary" disabled={singles.length < 2} onClick={() => setEditing('new')}>
               New combined rate
             </Button>
@@ -94,7 +94,7 @@ export function SalesTaxRatesPage() {
                     <td className="px-2">{r.code}</td>
                     <td className="num px-2 text-right">{pct(r.rate)}</td>
                     <td className="px-2 py-1">
-                      {canManage ? (
+                      {can.edit ? (
                         <Select
                           aria-label={`Agency for ${r.name}`}
                           value={r.agencyId ?? ''}
@@ -149,7 +149,7 @@ export function SalesTaxRatesPage() {
                     </td>
                     <td className="num px-2 text-right">{pct(r.rate)}</td>
                     <td className="px-2 text-right">
-                      {canManage ? (
+                      {can.edit ? (
                         <button
                           type="button"
                           className="text-sm font-medium text-primary hover:underline"

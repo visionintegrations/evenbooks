@@ -1,6 +1,14 @@
 /** Sales tax rules for the screens (design/c2-sales-tax-web.md). Pure functions; the engine stays authoritative. */
-import type { AdjustmentReason, FilingFrequency, ReportingMethod, TaxPeriod } from '@/data/types';
+import type {
+  AdjustmentReason,
+  FilingFrequency,
+  ReportingMethod,
+  SalesTaxAbilities,
+  TaxDocType,
+  TaxPeriod,
+} from '@/data/types';
 import { ApiError, errorMessage } from '@/lib/api/errors';
+import type { Can } from '@/lib/permissions';
 import { formatDate, fromIso, toIso } from '@/lib/dates';
 import { parseMoney, type Cents } from '@/lib/money';
 
@@ -70,6 +78,76 @@ export function currentPeriod(periods: TaxPeriod[], today: string): TaxPeriod | 
   const pending = sorted.find((p) => !p.filed && p.periodEnd < today);
   if (pending) return pending;
   return sorted.find((p) => p.periodStart <= today && today <= p.periodEnd) ?? sorted[sorted.length - 1]!;
+}
+
+/*
+ * Which periods take what (SalesTax.service): a payment goes to any period that has started, filed or not (the
+ * usual flow is file, then pay by the due date). Adjustments, and voiding an adjustment, need an unfiled period.
+ */
+const newestFirst = (periods: TaxPeriod[]) =>
+  [...periods].sort((a, b) => b.periodStart.localeCompare(a.periodStart));
+
+export function paymentPeriods(periods: TaxPeriod[], today: string): TaxPeriod[] {
+  return newestFirst(periods.filter((p) => p.periodStart <= today));
+}
+
+export function adjustmentPeriods(periods: TaxPeriod[], today: string): TaxPeriod[] {
+  return paymentPeriods(periods, today).filter((p) => !p.filed);
+}
+
+/** The period a new payment starts on: the oldest filed return still owed, else the overview's current period. */
+export function paymentDefaultPeriod(periods: TaxPeriod[], today: string): TaxPeriod | null {
+  const owedFiled = [...periods]
+    .sort((a, b) => a.periodStart.localeCompare(b.periodStart))
+    .find((p) => p.filed && p.owed > 0 && p.periodStart <= today);
+  return owedFiled ?? currentPeriod(periods, today);
+}
+
+/** A payment can always be voided; an adjustment only while its period is unfiled. */
+export function canVoid(
+  doc: { type: TaxDocType; periodStart: string },
+  periods: { periodStart: string; filed: boolean }[],
+): boolean {
+  if (doc.type === 'payment') return true;
+  return !periods.find((p) => p.periodStart === doc.periodStart)?.filed;
+}
+
+/** What every agency is owed across all its periods (filed-but-unpaid included), in integer cents. */
+export function totalOwed(periodsByAgency: TaxPeriod[][]): Cents {
+  return periodsByAgency.reduce((sum, periods) => sum + periods.reduce((s, p) => s + p.owed, 0), 0);
+}
+
+/** The pairs the engine's SalesTax.controller checks for each action. */
+export function salesTaxAbilities(can: Can): SalesTaxAbilities {
+  const tax = (action: string) => can('TaxRate', action);
+  return {
+    create: tax('Create'),
+    edit: tax('Edit'),
+    file: tax('Edit'),
+    pay: tax('Create') && can('Cashflow', 'Create'),
+    adjust: tax('Create') && can('ManualJournal', 'Create'),
+    voidPayment: tax('Delete') && can('Cashflow', 'Delete'),
+    voidAdjustment: tax('Delete') && can('ManualJournal', 'Delete'),
+  };
+}
+
+/**
+ * Tick or untick a part of a combined rate. Parts already saved keep their saved order (the engine treats a new
+ * order as a change, which a rate already on transactions refuses); new parts follow in the order ticked.
+ */
+export function toggleComponent(
+  current: string[],
+  id: string,
+  checked: boolean,
+  original: string[],
+): string[] {
+  if (!checked) return current.filter((x) => x !== id);
+  if (current.includes(id)) return current;
+  const next = [...current, id];
+  const rank = new Map(
+    next.map((x, i) => [x, original.includes(x) ? original.indexOf(x) : original.length + i]),
+  );
+  return next.sort((a, b) => rank.get(a)! - rank.get(b)!);
 }
 
 export function periodLabel(p: { periodStart: string; periodEnd: string }): string {
@@ -162,6 +240,11 @@ const FRIENDLY: Record<string, string> = {
   TAX_PAYMENT_ALREADY_VOIDED: 'This was already voided.',
   TAX_PAYMENT_NOT_FOUND: 'That payment or adjustment no longer exists.',
   TAX_AGENCY_NOT_FOUND: 'That agency no longer exists.',
+  SALES_TAX_DATE_INVALID: 'That date isn’t a real calendar date. Check the date and try again.',
+  TAX_LEDGER_UNBALANCED:
+    'Evenbooks stopped this save because its tax entry would not balance. Nothing was saved. Please try again, and tell your administrator if it keeps happening.',
+  TAX_RATE_NOT_FOUND: 'That tax rate no longer exists. Refresh the page to see the current rates.',
+  COMBINED_RATE_NOT_FOUND: 'That combined rate no longer exists. Refresh the page to see the current rates.',
 };
 
 export const NO_PERMISSION =

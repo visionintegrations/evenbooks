@@ -135,6 +135,8 @@ const DEPOSIT_ACCOUNTS: DepositAccount[] = [
 
 export const mockSource: DataSource = {
   capabilities: () => latency({ customerProfiles: true, customerProfilesUnavailable: false }),
+  // Sample data: the demo user can do everything.
+  abilities: () => latency([{ subject: 'all', action: 'manage' }]),
   listTotals: () =>
     latency({ customers: customers.length, invoices: invoices.length, payments: payments.length }),
   baseCurrency: () => latency('USD'),

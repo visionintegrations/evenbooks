@@ -812,12 +812,15 @@ export interface SalesTaxRate {
   agencyId: string | null;
   agencyName: string | null;
   components: SalesTaxRateComponent[];
+  /** null when it couldn't be read (an edit then leaves it unchanged). */
+  description: string | null;
 }
 
 export interface CombinedRateInput {
   name: string;
   code: string;
-  description: string;
+  /** undefined: leave the saved description as it is. */
+  description?: string;
   componentIds: string[];
 }
 
@@ -898,8 +901,11 @@ export interface TaxAdjustmentInput {
 
 /** What the signed-in user may do in Sales tax (from the engine's role abilities). */
 export interface SalesTaxAbilities {
-  /** Add/edit agencies and rates. */
-  manage: boolean;
+  /** Add agencies and combined rates (TaxRate Create). */
+  create: boolean;
+  /** Edit agencies, assign rates, edit combined rates (TaxRate Edit). */
+  edit: boolean;
+  /** File and reopen returns (TaxRate Edit). */
   file: boolean;
   pay: boolean;
   adjust: boolean;

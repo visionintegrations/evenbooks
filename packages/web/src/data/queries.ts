@@ -14,6 +14,9 @@ export const q = {
     queryOptions({ queryKey: ['organizations'], queryFn: mockApi.organizations, staleTime: Infinity }),
   notifications: () => queryOptions({ queryKey: ['notifications'], queryFn: mockApi.notifications }),
   // Short stale time: a server-error answer ("unavailable") must not stick for the session.
+  /** The role (lib/permissions.ts `useCan`); cleared with the rest of the cache when the session changes. */
+  abilities: () =>
+    queryOptions({ queryKey: ['abilities'], queryFn: () => ds().abilities(), staleTime: 5 * 60_000 }),
   capabilities: () =>
     queryOptions({ queryKey: ['capabilities'], queryFn: () => ds().capabilities(), staleTime: 30_000 }),
   listTotals: () => queryOptions({ queryKey: ['list-totals'], queryFn: () => ds().listTotals() }),
@@ -110,12 +113,6 @@ export const q = {
   fiscalYear: () => queryOptions({ queryKey: ['settings', 'fiscal-year'], queryFn: () => ds().fiscalYear() }),
   closingDate: () =>
     queryOptions({ queryKey: ['settings', 'closing-date'], queryFn: () => ds().closingDate() }),
-  salesTaxAbilities: () =>
-    queryOptions({
-      queryKey: ['sales-tax', 'abilities'],
-      queryFn: () => ds().salesTaxAbilities(),
-      staleTime: 5 * 60_000,
-    }),
   taxAgencies: () => queryOptions({ queryKey: ['sales-tax', 'agencies'], queryFn: () => ds().taxAgencies() }),
   taxPeriods: (agencyId: string) =>
     queryOptions({
