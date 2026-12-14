@@ -1,14 +1,17 @@
 import {
   Body,
   Controller,
+  ForbiddenException,
   Get,
   Param,
   ParseIntPipe,
   Post,
   Put,
   Query,
+  Req,
   UseGuards,
 } from '@nestjs/common';
+import { Request } from 'express';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ApiCommonHeaders } from '@/common/decorators/ApiCommonHeaders';
 import { Knex } from 'knex';
@@ -30,6 +33,7 @@ import { SalesTaxFeatureGuard } from '@/modules/TaxRates/SalesTaxFeatureGuard';
 import { RequireSubscriptionFeature } from '@/modules/Subscription/decorators/RequireSubscriptionFeature.decorator';
 import { SubscriptionFeature } from '@/modules/Subscription/SubscriptionFeatures';
 import { SalesTaxService } from './SalesTax.service';
+import { TaxDocType } from './SalesTax.utils';
 import {
   AssignRateAgencyDto,
   CreateCombinedRateDto,
@@ -46,6 +50,19 @@ import {
 } from './dtos/SalesTax.dto';
 
 const S = AbilitySubject.TaxRate;
+
+/**
+ * The second permission voiding needs, by kind: a payment moved money out of a bank
+ * (Cashflow Delete), an adjustment is a journal entry (ManualJournal Delete).
+ */
+export function voidAbilityFor(type: TaxDocType) {
+  return type === 'adjustment'
+    ? {
+        ability: ManualJournalAction.Delete,
+        subject: AbilitySubject.ManualJournal,
+      }
+    : { ability: CashflowAction.Delete, subject: AbilitySubject.Cashflow };
+}
 
 /** Evenbooks C2: sales tax centre (agencies, combined rates, liability, filing, payments). */
 @Controller('ob/sales-tax')
@@ -207,15 +224,23 @@ export class ObSalesTaxController {
   }
 
   @Post('payments/:id/void')
-  @RequirePermissions(
-    { ability: TaxRateAction.DELETE, subject: S },
-    { ability: CashflowAction.Delete, subject: AbilitySubject.Cashflow },
-  )
+  // Plus Cashflow Delete (payment) or ManualJournal Delete (adjustment), checked once the
+  // record is loaded: see voidAbilityFor.
+  @RequirePermission(TaxRateAction.DELETE, S)
   @ApiOperation({ summary: 'Void a tax payment or adjustment (reverses it).' })
   voidPayment(
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: VoidTaxPaymentDto,
+    @Req() req: Request,
   ) {
-    return this.salesTax.voidPayment(id, dto);
+    const ability = (req as any).ability;
+    return this.salesTax.voidPayment(id, dto, (type) => {
+      const need = voidAbilityFor(type);
+      if (!ability?.can(need.ability, need.subject)) {
+        throw new ForbiddenException(
+          `You do not have permission to delete ${need.subject}`,
+        );
+      }
+    });
   }
 }

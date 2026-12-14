@@ -1,5 +1,6 @@
 import { SalesTaxService } from './SalesTax.service';
-import { ObSalesTaxController } from './SalesTax.controller';
+import { ForbiddenException } from '@nestjs/common';
+import { ObSalesTaxController, voidAbilityFor } from './SalesTax.controller';
 import { SalesTaxError } from './SalesTax.utils';
 import { IDEMPOTENT_ROUTE } from '@/modules/Idempotency/Idempotency.decorator';
 import { REQUIRED_PERMISSION_KEY } from '@/modules/Roles/RequirePermission.decorator';
@@ -230,6 +231,53 @@ describe('C2 SalesTaxService: filing integrity', () => {
   });
 });
 
+describe('C2 voiding a tax payment or adjustment: per-kind permission', () => {
+  const doc = (type: string) => ({
+    id: 3,
+    type,
+    agencyId: 1,
+    periodStart: '2026-01-01',
+    date: '2026-02-01',
+  });
+
+  it('the service authorizes the loaded kind before locking or posting anything', async () => {
+    const { service, agencyModel } = setup({ doc: doc('adjustment') });
+    const authorize = jest.fn(() => {
+      throw Object.assign(new Error('no'), { status: 403 });
+    });
+    await expect(service.voidPayment(3, {}, authorize)).rejects.toMatchObject({
+      status: 403,
+    });
+    expect(authorize).toHaveBeenCalledWith('adjustment');
+    expect(agencyModel.queries).toHaveLength(0);
+  });
+
+  it('an adjustment needs ManualJournal Delete; a payment needs Cashflow Delete', () => {
+    expect(voidAbilityFor('adjustment')).toEqual({
+      ability: 'Delete',
+      subject: 'ManualJournal',
+    });
+    expect(voidAbilityFor('payment')).toEqual({
+      ability: 'Delete',
+      subject: 'Cashflow',
+    });
+  });
+
+  it("the controller checks the request's ability for the loaded kind (403 otherwise)", async () => {
+    const svc = { voidPayment: jest.fn(async () => ({})) };
+    const controller = new ObSalesTaxController(svc as any);
+    const can = jest.fn(
+      (action: string, subject: string) =>
+        action === 'Delete' && subject === 'Cashflow',
+    );
+    await controller.voidPayment(3, {}, { ability: { can } } as any);
+    const authorize = (svc.voidPayment.mock.calls[0] as any[])[2];
+    expect(() => authorize('payment')).not.toThrow();
+    expect(() => authorize('adjustment')).toThrow(ForbiddenException);
+    expect(can).toHaveBeenCalledWith('Delete', 'ManualJournal');
+  });
+});
+
 describe('C2 SalesTaxService: purchase tax (US sales tax, no input credit)', () => {
   it('excludes bill and vendor-credit tax from collected and reports it as purchase_tax', async () => {
     const { service, transactionModel } = setup();
@@ -265,7 +313,8 @@ describe('C2 ObSalesTaxController: route protection', () => {
     const subjects = (name: string) =>
       meta(REQUIRED_PERMISSION_KEY, name).map((p: any) => p.subject);
     expect(subjects('createPayment')).toEqual(['TaxRate', 'Cashflow']);
-    expect(subjects('voidPayment')).toEqual(['TaxRate', 'Cashflow']);
+    // Voiding checks its second ability once the record's kind is known (see below).
+    expect(subjects('voidPayment')).toEqual(['TaxRate']);
     // An adjustment posts a journal entry, so it needs ManualJournal Create.
     expect(subjects('createAdjustment')).toEqual(['TaxRate', 'ManualJournal']);
   });

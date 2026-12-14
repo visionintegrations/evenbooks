@@ -26,6 +26,7 @@ import {
   LiabilityInput,
   RateComponent,
   SalesTaxError,
+  TaxDocType,
   TAX_ADJUSTMENT_REFERENCE,
   TAX_PAYMENT_REFERENCE,
   PURCHASE_TAX_REFERENCES,
@@ -948,10 +949,20 @@ export class SalesTaxService {
   }
 
   /** Void: reversing GL rows on the document date; the document stays, `status voided`. */
-  public voidPayment(id: number, dto: VoidTaxPaymentDto = {}) {
+  /**
+   * `authorize` runs once the record is loaded, before anything is locked or posted: the
+   * controller uses it to require the kind's own permission (a payment moves money, an
+   * adjustment is a journal entry).
+   */
+  public voidPayment(
+    id: number,
+    dto: VoidTaxPaymentDto = {},
+    authorize?: (type: TaxDocType) => void,
+  ) {
     return this.uow.withTransaction(async (trx) => {
       const doc = await this.paymentModel().query(trx).findById(id).forUpdate();
       if (!doc) throw taxError(SalesTaxError.TAX_PAYMENT_NOT_FOUND);
+      authorize?.(doc.type as TaxDocType);
       if (doc.voidedAt)
         throw taxError(SalesTaxError.TAX_PAYMENT_ALREADY_VOIDED);
       await this.lockingGuard.transactionsLockingGuard(
