@@ -2,6 +2,7 @@ import { RecurringGenerator, TxnCreator } from './RecurringGenerator.service';
 import { RecurringStore } from './RecurringStore.service';
 import { ObRecurringTemplate } from './models/ObRecurringTemplate.model';
 import { CreatorGate, creatorDenied } from './RecurringCreatorGate.service';
+import { initialState, Schedule } from './schedule';
 
 /** An in-memory RecurringStore with the same compare-and-set and unique-key semantics. */
 class FakeStore {
@@ -458,5 +459,76 @@ describe('B4 RecurringGenerator', () => {
         errorType: code,
       });
     }
+  });
+
+  describe('a start date already in the past in company time (today is 2026-12-13)', () => {
+    // The template as the create endpoint stores it: initialState(schedule, today).
+    const created = (schedule: Partial<Schedule>, today = '2026-12-13') => {
+      const s = {
+        scheduleType: 'scheduled',
+        repeatInterval: 1,
+        daysInAdvance: 0,
+        ...schedule,
+      } as Schedule;
+      return { ...s, ...initialState(s, today) } as any;
+    };
+
+    it('generates a template created yesterday whose occurrence the scheduler has not run yet', async () => {
+      // Created on 12-12 with start 12-12: next 12-12. The scan did not run before midnight.
+      const {
+        generator,
+        created: txns,
+        store,
+      } = setup(
+        created({ frequency: 'month', startDate: '2026-12-12' }, '2026-12-12'),
+      );
+      expect(store.templates.get(1).nextDate).toBe('2026-12-12');
+      await generator.generateDue();
+      expect(txns.map((c) => c.date)).toEqual(['2026-12-12']);
+      expect(store.templates.get(1)).toMatchObject({
+        previousDate: '2026-12-12',
+        nextDate: '2027-01-12',
+        occurrencesCount: 1,
+      });
+    });
+
+    it('catches up every missed occurrence of a past-due template on the next run', async () => {
+      const { generator, created: txns } = setup(
+        created({ frequency: 'day', startDate: '2026-12-10' }, '2026-12-10'),
+      );
+      await generator.generateDue();
+      expect(txns.map((c) => c.date)).toEqual([
+        '2026-12-10',
+        '2026-12-11',
+        '2026-12-12',
+        '2026-12-13',
+      ]);
+    });
+
+    it('a daily template created today with start yesterday generates today on the next run', async () => {
+      const {
+        generator,
+        created: txns,
+        store,
+      } = setup(created({ frequency: 'day', startDate: '2026-12-12' }));
+      await generator.generateDue();
+      expect(txns.map((c) => c.date)).toEqual(['2026-12-13']);
+      expect(store.templates.get(1).nextDate).toBe('2026-12-14');
+    });
+
+    it('a monthly template created today with start yesterday follows the no-back-fill policy', async () => {
+      // Design note b4-recurring.md: first occurrence on or after max(start, today).
+      const {
+        generator,
+        created: txns,
+        store,
+      } = setup(created({ frequency: 'month', startDate: '2026-12-12' }));
+      await generator.generateDue();
+      expect(txns).toHaveLength(0);
+      expect(store.templates.get(1)).toMatchObject({
+        nextDate: '2027-01-12',
+        status: 'active',
+      });
+    });
   });
 });
