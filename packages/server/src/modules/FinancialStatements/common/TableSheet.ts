@@ -2,6 +2,7 @@ import * as xlsx from 'xlsx';
 import { ITableData } from '../types/Table.types';
 import { FinancialTableStructure } from './FinancialTableStructure';
 import { flattenTableColumns } from '../utils/Table.utils';
+import { escapeWorksheetText } from '@/modules/ob/common/outputEscape';
 
 interface ITableSheet {
   convertToXLSX(sheetName?: string): xlsx.WorkBook;
@@ -72,6 +73,9 @@ export class TableSheet implements ITableSheet {
     });
     // Add custom headers to the worksheet
     xlsx.utils.sheet_add_aoa(worksheet, [headers], { origin: 'A1' });
+
+    // Evenbooks: text cells that start with a formula character are written as text.
+    escapeWorksheetText(worksheet);
 
     // Convert worksheet to CSV format
     const csvOutput = xlsx.utils.sheet_to_csv(worksheet);

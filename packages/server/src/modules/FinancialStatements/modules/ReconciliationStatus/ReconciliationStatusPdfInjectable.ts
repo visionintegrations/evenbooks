@@ -1,5 +1,4 @@
 import { Injectable } from '@nestjs/common';
-import { escape } from 'lodash';
 import { I18nService } from 'nestjs-i18n';
 import { TableSheetPdf } from '../../common/TableSheetPdf';
 import { ReconciliationStatusTableInjectable } from './ReconciliationStatusTableInjectable';
@@ -39,9 +38,9 @@ export class ReconciliationStatusPdfInjectable {
     const { table, meta } = await this.reconciliationStatusTable.table(query);
     const mode = getReconciliationReportStatusLabel(this.i18n, meta.status);
 
-    // The shared PDF template accepts HTML in cells.
+    // TableSheetPdf HTML-escapes every cell value before rendering.
     const pdfTable = mapCellValues(table, (cell) =>
-      escape(localizeReconciliationStatusCell(this.i18n, cell)),
+      localizeReconciliationStatusCell(this.i18n, cell),
     );
 
     return this.tableSheetPdf.convertToPdf(

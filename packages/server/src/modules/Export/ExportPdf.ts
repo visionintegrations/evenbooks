@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { ChromiumlyTenancy } from '../ChromiumlyTenancy/ChromiumlyTenancy.service';
 import { renderExportResourceTableTemplateHtml } from '@bigcapital/pdf-templates';
 import { mapPdfRows } from './utils';
+import { escapeHtml } from '@/modules/ob/common/outputEscape';
 
 @Injectable()
 export class ExportPdf {
@@ -26,7 +27,14 @@ export class ExportPdf {
     sheetTitle: string = '',
     sheetDescription: string = '',
   ) {
-    const rows = mapPdfRows(columns, data);
+    // Evenbooks: the template inserts cell values as HTML, so escape them here.
+    const rows = mapPdfRows(columns, data).map((row) => ({
+      ...row,
+      cells: row.cells.map((cell) => ({
+        ...cell,
+        value: escapeHtml(cell.value),
+      })),
+    }));
 
     const htmlContent = renderExportResourceTableTemplateHtml({
       table: { rows, columns },

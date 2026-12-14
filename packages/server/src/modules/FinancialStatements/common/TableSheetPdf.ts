@@ -13,6 +13,7 @@ import {
   TableColumn,
 } from '@bigcapital/pdf-templates';
 import { isNegativeAmount } from '@bigcapital/utils';
+import { escapeHtml } from '@/modules/ob/common/outputEscape';
 
 /**
  * Colours the cells marked as negative amounts when a report is printed with
@@ -162,6 +163,17 @@ export class TableSheetPdf {
       FinancialTableStructure.flatNestedTree(rows, {
         nestedPrefix: '<span style="padding-left: 15px;"></span>',
       });
-    return tableClassNames(flatNestedTreeRows(rows));
+    // Evenbooks: the template inserts cell values as HTML (for the indent prefix), so every
+    // value is HTML-escaped before the prefix is added.
+    const escapeRows = (rows: ITableRow[]): ITableRow[] =>
+      rows.map((row) => ({
+        ...row,
+        cells: row.cells.map((cell) => ({
+          ...cell,
+          value: escapeHtml(cell.value),
+        })),
+        ...(row.children ? { children: escapeRows(row.children) } : {}),
+      }));
+    return tableClassNames(flatNestedTreeRows(escapeRows(rows)));
   };
 }

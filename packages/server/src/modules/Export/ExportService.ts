@@ -13,6 +13,7 @@ import { ResourceService } from '../Resource/ResourceService';
 import { getExportableService } from './decorators/ExportableModel.decorator';
 import { ContextIdFactory, ModuleRef } from '@nestjs/core';
 import { I18nService } from 'nestjs-i18n';
+import { escapeWorksheetText } from '@/modules/ob/common/outputEscape';
 
 @Injectable()
 export class ExportResourceService {
@@ -225,6 +226,10 @@ export class ExportResourceService {
    */
   private exportWorkbook(workbook: any, format: string) {
     if (format.toLowerCase() === 'csv') {
+      // Evenbooks: text cells that start with a formula character are written as text.
+      for (const name of workbook.SheetNames) {
+        escapeWorksheetText(workbook.Sheets[name]);
+      }
       return xlsx.write(workbook, { type: 'buffer', bookType: 'csv' });
     } else if (format.toLowerCase() === 'xlsx') {
       return xlsx.write(workbook, { type: 'buffer', bookType: 'xlsx' });

@@ -133,6 +133,47 @@ const readHeaderLabels = (html: string): string[] =>
   [...html.matchAll(/<th\b[^>]*>(.*?)<\/th>/g)].map((match) => match[1]);
 
 describe('TableSheetPdf', () => {
+  it('renders markup in cell values and labels as text, keeping the nested indent', async () => {
+    const markupTable: ITableData = {
+      columns: [
+        { key: 'name', label: '<b>Account</b>' },
+        { key: 'total', label: 'Total' },
+      ],
+      rows: [
+        {
+          rowTypes: ['AGGREGATE'],
+          id: 'P',
+          cells: [
+            { key: 'name', value: 'Parent' },
+            { key: 'total', value: '' },
+          ],
+          children: [
+            {
+              rowTypes: ['ACCOUNT'],
+              id: 'C',
+              cells: [
+                {
+                  key: 'name',
+                  value: '<iframe src="https://example.invalid/"></iframe>',
+                },
+                { key: 'total', value: '$1.00' },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    const html = await renderPdfHtml(undefined, undefined, markupTable);
+
+    expect(html).not.toContain('<iframe');
+    expect(html).not.toContain('<b>Account</b>');
+    expect(html).toContain(
+      '&lt;iframe src=&quot;https://example.invalid/&quot;&gt;&lt;/iframe&gt;',
+    );
+    expect(html).toContain('&lt;b&gt;Account&lt;/b&gt;');
+    expect(html).toContain('<span style="padding-left: 15px;"></span>');
+  });
+
   it('renders the report custom CSS verbatim in a <style> after the template styles', async () => {
     const html = await renderPdfHtml(HtmlTableCustomCss);
 

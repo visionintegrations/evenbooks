@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import * as path from 'path';
 import { promises as fs } from 'fs';
+import { randomUUID } from 'crypto';
 import { PageProperties, PdfFormat } from '@/libs/chromiumly/_types';
 import { UrlConverter } from '@/libs/chromiumly/UrlConvert';
 import { Chromiumly } from '@/libs/chromiumly/Chromiumly';
@@ -26,7 +27,8 @@ export class ChromiumlyHtmlConvert {
   async writeTempHtmlFile(
     content: string,
   ): Promise<[string, () => Promise<void>]> {
-    const filename = `document-print-${Date.now()}.html`;
+    // Evenbooks: unique per render, so concurrent renders never share a file.
+    const filename = `document-print-${randomUUID()}.html`;
     const filePath = getPdfFilePath(filename);
 
     await fs.writeFile(filePath, content);
@@ -35,7 +37,7 @@ export class ChromiumlyHtmlConvert {
       .insert({ key: filename, mimeType: 'text/html' });
 
     const cleanup = async () => {
-      await fs.unlink(filePath);
+      await fs.unlink(filePath).catch(() => undefined);
       await this.documentModel().query().where('key', filename).delete();
     };
     return [filename, cleanup];
@@ -59,13 +61,15 @@ export class ChromiumlyHtmlConvert {
     const url = path.join(Chromiumly.GOTENBERG_DOCS_ENDPOINT, fileDir);
     const urlConverter = new UrlConverter();
 
-    const buffer = await urlConverter.convert({
-      url,
-      properties,
-      pdfFormat,
-    });
-    await cleanupTempFile();
-
-    return buffer;
+    try {
+      return await urlConverter.convert({
+        url,
+        properties,
+        pdfFormat,
+      });
+    } finally {
+      // Evenbooks: remove the temp HTML even when the conversion fails.
+      await cleanupTempFile();
+    }
   }
 }

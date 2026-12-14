@@ -105,7 +105,8 @@ describe('readBoundedCsvSheet', () => {
       opts,
     );
     expect(sheet.rows).toHaveLength(2);
-    expect(sheet.rows[0].Desc).toBe('one\ntwo\nthree, ; |');
+    // xlsx 0.20 keeps a CRLF inside a quoted cell as written (0.18 turned it into LF).
+    expect(sheet.rows[0].Desc).toBe('one\ntwo\r\nthree, ; |');
   });
 
   it('counts the cells xlsx builds when a quote re-opens mid-record', () => {

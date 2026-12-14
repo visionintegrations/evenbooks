@@ -1,5 +1,6 @@
 import * as XLSX from 'xlsx';
 import { first } from 'lodash';
+import { readBoundedImportWorkbook } from '@/modules/ob/common/boundedImportSheet';
 
 /**
  * Parses the given sheet buffer to workbook.
@@ -7,7 +8,8 @@ import { first } from 'lodash';
  * @returns {XLSX.WorkBook}
  */
 export function parseWorkbook(buffer: Buffer): XLSX.WorkBook {
-  return XLSX.read(buffer, { type: 'buffer', raw: true });
+  // Evenbooks: inflate, row and column caps; text is read by the bounded CSV reader.
+  return readBoundedImportWorkbook(buffer);
 }
 
 /**

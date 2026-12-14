@@ -147,7 +147,7 @@ describe('Reconciliation Status exports', () => {
           key: 'status',
           value: statusLabel,
         });
-        expect(pdfTable.rows[0].cells[0].value).toBe('=Bank &amp; Co. (USD)');
+        expect(pdfTable.rows[0].cells[0].value).toBe('=Bank & Co. (USD)');
         expect(pdfTitle).toBe(`${sheetName} (${statusLabel})`);
         expect(pdfDateRange).toBe(dateRange);
       });
