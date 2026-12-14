@@ -136,6 +136,7 @@ import { ObStatementsModule } from '../ob/Statements/Statements.module';
 import { ObBankFeedModule } from '../ob/BankFeed/BankFeed.module';
 import { ObEstimatesModule } from '../ob/Estimates/Estimates.module';
 import { ObMigrationModule } from '../ob/Migration/Migration.module';
+import { ObSalesTaxModule } from '../ob/SalesTax/SalesTax.module';
 
 @Module({
   imports: [
@@ -316,6 +317,7 @@ import { ObMigrationModule } from '../ob/Migration/Migration.module';
     ObEstimatesModule,
     ObMigrationModule,
     ObYearEndModule,
+    ObSalesTaxModule,
   ],
   controllers: [AppController],
   providers: [
