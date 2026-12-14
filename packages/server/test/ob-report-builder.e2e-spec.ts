@@ -375,7 +375,9 @@ describe('Evenbooks report builder (e2e)', () => {
       200,
     );
     const after = await authed(api().get(`/ob/saved-reports/${saved.body.id}`));
-    expect(after.body.group_id ?? after.body.groupId).toBeNull();
+    expect(after.status).toBe(200);
+    // `null ?? undefined` is undefined, so normalise a cleared link to null.
+    expect(after.body.group_id ?? after.body.groupId ?? null).toBeNull();
     await authed(api().delete(`/ob/saved-reports/${saved.body.id}`)).expect(
       200,
     );
