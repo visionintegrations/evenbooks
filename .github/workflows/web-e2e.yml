@@ -170,6 +170,8 @@ jobs:
           GOTENBERG_URL=http://127.0.0.1:3100
           GOTENBERG_DOCS_URL=http://host.docker.internal:3000/public/
           OB_PAYMENTS_TEST_PROVIDER=true
+          # CI ONLY: this job runs NODE_ENV=production with the local fake provider (no keys, no egress). Never set
+          # this in .env.example, docker-compose or any real deployment.
           OB_PAYMENTS_TEST_PROVIDER_ALLOW_PROD=true
           OB_PORTAL_BASE_URL=http://127.0.0.1:5220
           EOF
