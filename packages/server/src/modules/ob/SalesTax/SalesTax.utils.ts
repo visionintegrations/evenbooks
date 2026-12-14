@@ -52,6 +52,7 @@ export enum SalesTaxError {
   TAX_LEDGER_UNBALANCED = 'TAX_LEDGER_UNBALANCED',
   SALES_TAX_PERIOD_FILED = 'SALES_TAX_PERIOD_FILED',
   TAX_AGENCY_METHOD_LOCKED = 'TAX_AGENCY_METHOD_LOCKED',
+  SALES_TAX_DATE_INVALID = 'SALES_TAX_DATE_INVALID',
 }
 
 const MESSAGES: Record<SalesTaxError, string> = {
@@ -95,6 +96,7 @@ const MESSAGES: Record<SalesTaxError, string> = {
     "This transaction's sales tax falls in a filed sales tax period. Unfile that period first, or date the change in an open period.",
   TAX_AGENCY_METHOD_LOCKED:
     'The reporting method cannot change once a period of the agency is filed.',
+  SALES_TAX_DATE_INVALID: 'The transaction date is not a valid date.',
 };
 
 const NOT_FOUND = new Set<SalesTaxError>([

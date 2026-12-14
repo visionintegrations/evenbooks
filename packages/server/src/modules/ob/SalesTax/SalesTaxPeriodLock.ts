@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { Knex } from 'knex';
+import * as moment from 'moment';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
 import { Account } from '@/modules/Accounts/models/Account.model';
 import { AccountTransaction } from '@/modules/Accounts/models/AccountTransaction.model';
@@ -90,6 +91,20 @@ export function findFiledPeriod(
   return null;
 }
 
+/**
+ * A DTO date as the engine stores it: `formatDateFields` turns the invoice/payment date
+ * into `moment(value).format('YYYY-MM-DD')`, and the GL rows take that stored date. Using
+ * the same parse here means a non-padded date or an ISO datetime with an offset resolves to
+ * the same day the GL row will carry. Unparseable input is a 400.
+ */
+export function engineDate(value: unknown): string {
+  const m = moment(value as any);
+  if (value === null || value === undefined || value === '' || !m.isValid()) {
+    throw taxError(SalesTaxError.SALES_TAX_DATE_INVALID, { date: value });
+  }
+  return m.format('YYYY-MM-DD');
+}
+
 /** Rates on a DTO's entries, as hits on one date and basis. */
 export function dtoHits(
   entries: Array<{ taxRateId?: number | null }> | undefined,
@@ -101,7 +116,9 @@ export function dtoHits(
   for (const e of entries || []) {
     if (e?.taxRateId) ids.add(Number(e.taxRateId));
   }
-  return [...ids].map((taxRateId) => ({ taxRateId, date: ymd(date), basis }));
+  if (!ids.size) return [];
+  const day = engineDate(date);
+  return [...ids].map((taxRateId) => ({ taxRateId, date: day, basis }));
 }
 
 /**

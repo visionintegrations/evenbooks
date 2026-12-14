@@ -3,8 +3,10 @@ import {
   TaxHit,
   agenciesOfRate,
   dtoHits,
+  engineDate,
   findFiledPeriod,
 } from './SalesTaxPeriodLock';
+import * as moment from 'moment';
 import { SalesTaxPeriodLockSubscriber } from './SalesTaxPeriodLock.subscriber';
 
 // Agency 1 (accrual) owns rate 10, agency 2 (cash) owns rate 11; rate 30 combines 10 + 11.
@@ -118,6 +120,48 @@ describe('C2 tax return lock: findFiledPeriod', () => {
       ),
     ).toEqual([{ taxRateId: 10, date: '2026-02-15', basis: 'accrual' }]);
     expect(dtoHits([{ taxRateId: 10 }], undefined, 'accrual')).toEqual([]);
+  });
+});
+
+describe('C2 tax return lock: DTO date normalisation', () => {
+  // The engine stores DTO dates as moment(value).format('YYYY-MM-DD') (formatDateFields).
+  const engine = (v: string) => moment(v).format('YYYY-MM-DD');
+
+  it('normalises a non-padded date like the engine', () => {
+    expect(engineDate('2026-3-5')).toBe(engine('2026-3-5'));
+    expect(engineDate('2026-3-5')).toBe('2026-03-05');
+  });
+
+  it('normalises an ISO datetime with an offset like the engine', () => {
+    const v = '2026-03-31T23:30:00-05:00';
+    expect(engineDate(v)).toBe(engine(v));
+    expect(engineDate(v)).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+
+  it('a non-padded date inside a filed period is still caught', () => {
+    const hits = dtoHits([{ taxRateId: 10 }], '2026-3-5', 'accrual');
+    expect(findFiledPeriod(hits, ctx([Q1_A1]))?.date).toBe('2026-03-05');
+  });
+
+  it('an offset datetime lands on the day the engine stores, inside or outside the period', () => {
+    const v = '2026-03-31T23:30:00-05:00';
+    const hit = findFiledPeriod(
+      dtoHits([{ taxRateId: 10 }], v, 'accrual'),
+      ctx([Q1_A1]),
+    );
+    expect(hit === null).toBe(engine(v) > '2026-03-31');
+  });
+
+  it('rejects an unparseable date with SALES_TAX_DATE_INVALID', () => {
+    for (const bad of ['not a date', '2026-13-45', '']) {
+      let code: string | null = null;
+      try {
+        dtoHits([{ taxRateId: 10 }], bad || ' ', 'accrual');
+      } catch (e: any) {
+        code = e.errorType;
+      }
+      expect(code).toBe('SALES_TAX_DATE_INVALID');
+    }
   });
 });
 

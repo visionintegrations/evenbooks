@@ -17,8 +17,8 @@ import {
   SalesTaxPeriodLock,
   TaxHit,
   dtoHits,
+  engineDate,
 } from './SalesTaxPeriodLock';
-import { ymd } from './SalesTax.utils';
 
 const OPTS = { suppressErrors: false };
 
@@ -83,7 +83,7 @@ export class SalesTaxPeriodLockSubscriber {
     await this.lock.assertOpen(
       rates.map((taxRateId) => ({
         taxRateId,
-        date: ymd(oldSaleInvoice.invoiceDate),
+        date: engineDate(oldSaleInvoice.invoiceDate),
         basis: 'accrual' as const,
       })),
       trx,
@@ -160,9 +160,11 @@ export class SalesTaxPeriodLockSubscriber {
       ),
     ];
     const rates = await this.lock.invoiceRateIds(invoiceIds, trx);
+    if (!rates.length) return [];
+    const date = engineDate(dto.paymentDate);
     return rates.map((taxRateId) => ({
       taxRateId,
-      date: ymd(dto.paymentDate),
+      date,
       basis: 'cash' as const,
     }));
   }
