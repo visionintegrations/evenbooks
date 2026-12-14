@@ -89,6 +89,11 @@ Branch `ws/c3-reports`. Design note: `docs/evenbooks/design/c3-reports.md`. ROAD
   build `c3d`, run `slot.py invariants N --worktree ...` and the reports Playwright e2e** (the e2e was not rerun this
   session; it now also asserts the drill header). Server jest (Reports + BankDeposits), web typecheck, lint and the
   reports vitest (49 tests) pass.
+- Deposit fixes (commit `e5f555ef6`, tests in `ob/BankDeposits/BankDeposits.utils.spec.ts`): create rejects a line
+  whose received-from id is not a customer of the org with `DEPOSIT_LINE_CONTACT_INVALID` (400) instead of a 500 from
+  the contact-balance writer; void reverses the deposit's stored ledger rows (contact included) instead of rebuilding
+  them from the lines, so older contact-less deposits reverse exactly what they posted; the reports give `BankDeposit`
+  rows no fallback customer, so the bank debit and cash-back lines stay contact-less.
 - Nits: Bill Payment List multiplies amount x exchange rate in BigInt (`milliTimesRate`); the sample P&L sums cents
   as BigInt.
 
@@ -96,6 +101,7 @@ Branch `ws/c3-reports`. Design note: `docs/evenbooks/design/c3-reports.md`. ROAD
 
 - The 10,000-line cap of the transaction report is applied after every row has loaded (memory and time grow with
   the books). Cap or paginate in the query instead.
+  Accepted risk: transaction report loads all rows before the 10k cap; only own-org data; fix = DB-level LIMIT + paging.
 - Customer / Vendor Balance Detail: show open items only (open invoices, open credit memos, unapplied payments),
   with the ledger total still tying to the Summary.
 
