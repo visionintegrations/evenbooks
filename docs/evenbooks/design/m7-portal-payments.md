@@ -188,8 +188,12 @@ Public (`@PublicRoute() @AuthThrottle()`):
 | GET    | `/api/ob/public/payments/:public_ref` | status for the return page (`pending`, `succeeded`, `failed`)                                               |
 
 Webhook (public, not on the 30/min auth throttle; body limit 256 KB; signature required):
-`POST /api/ob/payments/webhooks/:provider` → 200 `{received: true}` on success, duplicate or unknown ref (logged);
-400 on bad/missing signature; 404 for an unknown or disabled provider.
+`POST /api/ob/payments/webhooks/:provider` → 200 `{received: true}` on success or duplicate; 200 `flagged` when the
+engine refuses the posting (closed period, etc.: the event is recorded and the intent goes to the review queue with
+reason `posting_failed`); 409 `WEBHOOK_UNKNOWN_REF` for an unknown checkout reference (logged at error, so the
+provider retries); 400 on bad/missing signature; 404 for an unknown or disabled provider. The pay endpoint writes the
+system-DB route row before it returns the checkout URL; if it cannot, the intent is marked failed and the customer gets
+503 `PORTAL_CHECKOUT_UNAVAILABLE`. Online pay also needs a known organization base currency (exchange rate 1).
 
 Errors: `PORTAL_LINK_NOT_FOUND` (404), `PORTAL_LINK_EXPIRED` (410), `PAYMENTS_NOT_ENABLED`, `PAYMENT_METHOD_NOT_OFFERED`,
 `PORTAL_INVOICE_NOT_PAYABLE` (draft, voided, paid), `PORTAL_CURRENCY_UNSUPPORTED`, plus R2 errors.

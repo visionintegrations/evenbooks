@@ -44,12 +44,25 @@ export const ONLINE_PAYMENT_AUDIT_SUBJECT = 'PaymentReceive';
 
 export interface WebhookOutcome {
   received: true;
-  result: PaymentEventResult | 'duplicate' | 'unknown_ref';
+  result: PaymentEventResult | 'duplicate';
   paymentReceivedId?: number | null;
 }
 
 const nowSql = () => moment().format('YYYY-MM-DD HH:mm:ss');
 const OPEN_STATUSES = ['created', 'pending'];
+export const POSTING_FAILED_REASON = 'posting_failed';
+
+/** The engine refused to create the Payment Received (closed period, validation, ...). */
+class EnginePostingError extends Error {
+  constructor(readonly original: unknown) {
+    super('engine refused the payment');
+  }
+}
+
+const engineErrorText = (e: unknown): string => {
+  const err = e as { errorType?: string; message?: string } | null;
+  return [err?.errorType, err?.message].filter(Boolean).join(': ') || 'error';
+};
 
 /**
  * Evenbooks M7a: webhook -> verified provider event -> engine Payment Received, exactly once.
@@ -144,10 +157,17 @@ export class PaymentSettlementService {
       ? await this.tenantModel.query().findById(route.tenantId)
       : null;
     if (!route || !tenant) {
-      this.logger.warn(
-        `Ignored ${provider.id} event ${event.eventId}: unknown checkout reference`,
+      // Non-2xx so the provider retries: the route row may not be written yet, and a paid
+      // checkout must never be acknowledged and lost.
+      this.logger.error(
+        `Unknown checkout reference in ${provider.id} event ${event.eventId}; asking the provider to retry`,
       );
-      return { received: true, result: 'unknown_ref' };
+      throw new ServiceError(
+        'WEBHOOK_UNKNOWN_REF',
+        'Unknown checkout reference.',
+        null,
+        HttpStatus.CONFLICT,
+      );
     }
     await this.actAsOrganizationOwner(tenant);
     const sha = createHash('sha256').update(rawBody).digest('hex');
@@ -164,11 +184,85 @@ export class PaymentSettlementService {
       .modify('active')
       .orderBy('id', 'asc')
       .first();
+    if (!owner) {
+      throw new Error(
+        `Organization ${tenant.organizationId} has no active user to post online payments as.`,
+      );
+    }
     this.cls.set('organizationId', tenant.organizationId);
-    if (owner) this.cls.set('userId', owner.id);
+    this.cls.set('userId', owner.id);
   }
 
   private async settle(
+    provider: string,
+    intentId: number,
+    event: ProviderEvent,
+    payloadSha256: string,
+  ): Promise<WebhookOutcome> {
+    try {
+      return await this.settleInTransaction(
+        provider,
+        intentId,
+        event,
+        payloadSha256,
+      );
+    } catch (e) {
+      if (!(e instanceof EnginePostingError)) throw e;
+      return this.flagPostingFailure(
+        provider,
+        intentId,
+        event,
+        payloadSha256,
+        e.original,
+      );
+    }
+  }
+
+  /**
+   * The engine refused the posting, so everything rolled back. Record the event as flagged and put
+   * the intent in the review queue in a second small transaction, then answer 2xx: the money is
+   * visible for manual review instead of the provider retrying a 500 forever.
+   */
+  private async flagPostingFailure(
+    provider: string,
+    intentId: number,
+    event: ProviderEvent,
+    payloadSha256: string,
+    original: unknown,
+  ): Promise<WebhookOutcome> {
+    const text = engineErrorText(original);
+    this.logger.error(
+      `Could not post ${provider} event ${event.eventId} (intent ${intentId}): ${text}; flagged for review`,
+    );
+    return this.uow.withTransaction(async (trx) => {
+      try {
+        await this.eventModel()
+          .query(trx)
+          .insert({
+            provider,
+            providerEventId: event.eventId,
+            intentId,
+            type: event.type,
+            payloadSha256,
+            result: 'flagged',
+            error: `${POSTING_FAILED_REASON}: ${text}`.slice(0, 500),
+            receivedAt: nowSql(),
+          });
+      } catch (e) {
+        if (isDuplicateKeyError(e)) {
+          return { received: true as const, result: 'duplicate' as const };
+        }
+        throw e;
+      }
+      await this.intentModel().query(trx).findById(intentId).patch({
+        needsReview: true,
+        reviewReason: POSTING_FAILED_REASON,
+      });
+      return { received: true as const, result: 'flagged' as const };
+    });
+  }
+
+  private settleInTransaction(
     provider: string,
     intentId: number,
     event: ProviderEvent,
@@ -297,28 +391,35 @@ export class PaymentSettlementService {
         `${milliToDecimal(settlement.creditMilli)} left as customer credit.`,
       );
     }
-    const payment = await this.createPaymentReceived.createPaymentReceived(
-      {
-        customerId: intent.customerId,
-        paymentDate: date,
-        amount: milliToNumber(received),
-        exchangeRate: 1,
-        referenceNo: `Online payment ${intent.publicRef.slice(0, 8)}`,
-        statement: notes.join(' '),
-        depositAccountId: await this.settings.depositAccountId(trx),
-        branchId: invoice?.branchId,
-        entries:
-          settlement.appliedMilli > 0
-            ? [
-                {
-                  invoiceId: intent.invoiceId,
-                  paymentAmount: milliToNumber(settlement.appliedMilli),
-                },
-              ]
-            : [],
-      } as any,
-      trx,
-    );
+    const depositAccountId = await this.settings.depositAccountId(trx);
+    let payment: { id: number };
+    try {
+      payment = await this.createPaymentReceived.createPaymentReceived(
+        {
+          customerId: intent.customerId,
+          paymentDate: date,
+          amount: milliToNumber(received),
+          exchangeRate: 1,
+          referenceNo: `Online payment ${intent.publicRef.slice(0, 8)}`,
+          statement: notes.join(' '),
+          depositAccountId,
+          branchId: invoice?.branchId,
+          // No entries (voided invoice, overpayment): the whole amount is customer credit.
+          entries:
+            settlement.appliedMilli > 0
+              ? [
+                  {
+                    invoiceId: intent.invoiceId,
+                    paymentAmount: milliToNumber(settlement.appliedMilli),
+                  },
+                ]
+              : [],
+        } as any,
+        trx,
+      );
+    } catch (e) {
+      throw new EnginePostingError(e);
+    }
     await this.intentModel()
       .query(trx)
       .findById(intent.id)

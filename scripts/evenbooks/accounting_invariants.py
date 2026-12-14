@@ -3442,8 +3442,9 @@ def m7_pay(token, amount):
     return res.get("redirect_url", "").split("/pay/test/")[-1] if st == 200 else None
 
 
-def m7_checkout(ref, action, amount=None):
-    return m7_public("POST", f"/ob/payments/test-checkout/{ref}/{action}", {"amount": amount} if amount else {})
+def m7_checkout(ref, action, amount=None, currency=None):
+    body = {k: v for k, v in (("amount", amount), ("currency", currency)) if v}
+    return m7_public("POST", f"/ob/payments/test-checkout/{ref}/{action}", body)
 
 
 def m7_deliver(delivery):
@@ -3455,21 +3456,31 @@ def m7_intents(inv_id):
     return call("GET", f"/ob/payments/intents?invoice_id={inv_id}", auth=auth)["data"]
 
 
-def m7_gl_balanced(payment_id):
+def m7_amt(v):
+    return float((v or {}).get("amount", 0) if isinstance(v, dict) else (v or 0))
+
+
+def m7_legs(payment_id):
+    """[(account_id, debit, credit)] posted for one Payment Received."""
     rows = call("GET", f"/reports/transactions-by-reference?referenceType=PaymentReceive&referenceId={payment_id}",
                 auth=auth).get("transactions", [])
-    amt = lambda v: float((v or {}).get("amount", 0) if isinstance(v, dict) else (v or 0))
-    dr = sum(amt(r.get("debit")) for r in rows)
-    cr = sum(amt(r.get("credit")) for r in rows)
-    return bool(rows) and near(dr, cr), dr, cr
+    return [(r.get("account_id"), m7_amt(r.get("debit")), m7_amt(r.get("credit"))) for r in rows]
+
+
+def m7_gl_balanced(payment_id):
+    legs = m7_legs(payment_id)
+    dr = sum(l[1] for l in legs)
+    cr = sum(l[2] for l in legs)
+    return bool(legs) and near(dr, cr), dr, cr
 
 
 def m7_checks():
     from concurrent.futures import ThreadPoolExecutor
     st, settings = a6_call("GET", "/ob/payments/settings")
     if st != 200 or not settings.get("enabled"):
-        for name in ("m7_online_payment_posts", "m7_webhook_idempotent", "m7_overpayment_credit",
-                     "m7_failed_posts_nothing", "m7_bad_signature_rejected"):
+        for name in ("m7_online_payment_posts", "m7_partial_payment_balance", "m7_deposit_default_undeposited",
+                     "m7_webhook_idempotent", "m7_overpayment_credit", "m7_currency_mismatch_posts_nothing",
+                     "m7_voided_invoice_credit_only", "m7_failed_posts_nothing", "m7_bad_signature_rejected"):
             print(f"[SKIP] {name} (test payment provider not enabled on this stack: {st})")
         return
     dep_id = settings["deposit_account_id"]
@@ -3482,6 +3493,7 @@ def m7_checks():
     inv = m7_invoice(500)
     token = m7_link(inv)
     st1, r1 = m7_checkout(m7_pay(token, "200.00"), "approve")
+    due_after_partial = m7_due(inv)
     st2, r2 = m7_checkout(m7_pay(token, "300.00"), "approve")
     bal = [m7_gl_balanced(r.get("payment_received_id")) for r in (r1, r2)]
     check("m7_online_payment_posts: two online payments, each GL balanced",
@@ -3490,6 +3502,19 @@ def m7_checks():
     check("m7_online_payment_posts: deposit account +500, invoice balance 0, A/R back to start",
           near(a5_balance(dep_id) - dep0, 500) and near(m7_due(inv), 0) and near(a5_balance(ar_acct), ar0),
           f"dep+={a5_balance(dep_id) - dep0} due={m7_due(inv)} ar={a5_balance(ar_acct)} ar0={ar0}")
+
+    # m7_partial_payment_balance: 200 of 500 leaves exactly 300 open.
+    check("m7_partial_payment_balance: a 200 payment on a 500 invoice leaves a 300 balance",
+          r1.get("result") == "posted" and near(due_after_partial, 300), f"due={due_after_partial}")
+
+    # m7_deposit_default_undeposited: with no setting, online payments land in Undeposited Funds.
+    uf = a5_unwrap(call("GET", "/ob/undeposited-funds", auth=auth))
+    uf_id = a4_get(uf, "id")
+    legs = m7_legs(r1.get("payment_received_id"))
+    debit_accts = sorted({l[0] for l in legs if l[1] > 0})
+    check("m7_deposit_default_undeposited: deposit account defaults to Undeposited Funds and takes the debit",
+          uf_id is not None and dep_id == uf_id and debit_accts == [uf_id],
+          f"setting={dep_id} uf={uf_id} debits={debit_accts}")
 
     # m7_webhook_idempotent: replay one signed event 10 times, sequential and parallel.
     inv = m7_invoice(400)
@@ -3519,6 +3544,34 @@ def m7_checks():
           and flagged.get("needs_review") is True and "overpaid" in (flagged.get("review_reason") or "")
           and m7_gl_balanced(flagged.get("payment_received_id"))[0],
           f"{ra.get('result')} {rb.get('result')} applied={applied} credit={credit} {flagged.get('review_reason')}")
+
+    # m7_currency_mismatch_posts_nothing: provider settles in another currency.
+    inv = m7_invoice(60)
+    dep0, ar0 = a5_balance(dep_id), a5_balance(ar_acct)
+    _, org = a6_call("GET", "/organization/current")
+    other = "USD" if (org.get("metadata") or {}).get("base_currency") == "JPY" else "JPY"
+    st, r = m7_checkout(m7_pay(m7_link(inv), "60"), "approve", currency=other)
+    intent = (m7_intents(inv) or [{}])[0]
+    check("m7_currency_mismatch_posts_nothing: flagged, no payment, no GL change",
+          st == 200 and r.get("result") == "flagged" and intent.get("review_reason") == "currency_mismatch"
+          and intent.get("needs_review") is True and intent.get("payment_received_id") is None
+          and near(m7_due(inv), 60) and near(a5_balance(dep_id), dep0) and near(a5_balance(ar_acct), ar0),
+          f"{st} {r.get('result')} {intent.get('review_reason')} dep+={a5_balance(dep_id) - dep0}")
+
+    # m7_voided_invoice_credit_only: invoice voided while the customer is at checkout.
+    inv = m7_invoice(120)
+    ref = m7_pay(m7_link(inv), "120")
+    vst, _ = a6_call("POST", f"/sale-invoices/{inv}/void", {"reason": "M7a invariant"})
+    dep0, ar0 = a5_balance(dep_id), a5_balance(ar_acct)
+    st, r = m7_checkout(ref, "approve")
+    intent = (m7_intents(inv) or [{}])[0]
+    legs = m7_legs(intent.get("payment_received_id")) if intent.get("payment_received_id") else []
+    only = sorted((l[0], round(l[1], 2), round(l[2], 2)) for l in legs)
+    check("m7_voided_invoice_credit_only: balanced customer credit only (deposit Dr 120, A/R Cr 120), flagged",
+          vst in (200, 201) and r.get("result") == "flagged" and "invoice_voided" in (intent.get("review_reason") or "")
+          and near(float(intent.get("applied_amount") or 0), 0) and only == sorted([(dep_id, 120, 0), (ar_acct, 0, 120)])
+          and near(a5_balance(dep_id) - dep0, 120) and near(a5_balance(ar_acct) - ar0, -120),
+          f"void={vst} {r.get('result')} {intent.get('review_reason')} legs={only}")
 
     # m7_failed_posts_nothing: decline.
     inv = m7_invoice(80)

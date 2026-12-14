@@ -95,6 +95,7 @@ export class TestCheckoutService {
     providerRef: string,
     outcome: 'approve' | 'decline',
     amount?: string,
+    currency?: string,
   ) {
     const intent = await this.load(providerRef);
     if (intent.status !== 'pending') {
@@ -113,7 +114,8 @@ export class TestCheckoutService {
       type: outcome === 'approve' ? 'payment.succeeded' : 'payment.failed',
       providerRef,
       amountMinor,
-      currency: intent.currencyCode,
+      // A different settlement currency simulates a provider paying out in another currency (R4).
+      currency: currency ?? intent.currencyCode,
       paidAt: new Date().toISOString(),
       method: intent.method ?? 'card',
     });

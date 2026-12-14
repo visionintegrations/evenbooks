@@ -329,10 +329,88 @@ describe('Evenbooks online payments (e2e)', () => {
     const [i] = await intents(id);
     expect(i.review_reason).toContain('invoice_voided');
     expect(i.applied_amount).toBe(0);
-    expectBalanced(await fetchLegs('PaymentReceive', i.payment_received_id));
+    // The engine accepts a Payment Received with no entries: deposit Dr 120 / A/R Cr 120.
+    const payment = await authed(
+      api().get(`/payments-received/${i.payment_received_id}`),
+    );
+    expect(payment.status).toBe(200);
+    const pr = payment.body.data ?? payment.body;
+    expect(pr.amount).toBe(120);
+    expect(pr.entries ?? []).toHaveLength(0);
+    const legs = await fetchLegs('PaymentReceive', i.payment_received_id);
+    expect(legs.length).toBeGreaterThanOrEqual(2);
+    expectBalanced(legs);
+    const settings = await authed(api().get('/ob/payments/settings'));
+    const debit = legs.find((l) => l.debit.amount > 0);
+    const credit = legs.find((l) => l.credit.amount > 0);
+    expect(debit?.accountId).toBe(settings.body.deposit_account_id);
+    expect(debit?.debit.amount).toBe(120);
+    expect(credit?.credit.amount).toBe(120);
+    expect(credit?.contactId).toBe(customerId);
     // The public page no longer offers payment.
     const view = await api().get(`/ob/public/invoices/${token}`);
     expect(view.body.payment.payable).toBe(false);
+  });
+
+  it('R4: approving in another currency posts nothing and is flagged', async () => {
+    const id = await createInvoice(60);
+    const token = await shareLink(id);
+    const started = await pay(token, '60');
+    const ok = await api()
+      .post(
+        `/ob/payments/test-checkout/${providerRefOf(started.body.redirect_url)}/approve`,
+      )
+      .send({ currency: baseCurrency === 'JPY' ? 'USD' : 'JPY' });
+    expect(ok.status).toBe(200);
+    expect(ok.body.result).toBe('flagged');
+    expect(await paymentsOf(id)).toHaveLength(0);
+    expect((await invoice(id)).due_amount).toBe(60);
+  });
+
+  it('an unknown checkout reference answers 409 so the provider retries', async () => {
+    const res = await deliver(
+      sign({
+        id: `evt_${faker.string.alphanumeric(16)}`,
+        type: 'payment.succeeded',
+        providerRef: `tst_unknown_${faker.string.alphanumeric(12)}`,
+        amountMinor: 1000,
+        currency: baseCurrency,
+        paidAt: new Date().toISOString(),
+      }),
+    );
+    expect(res.status).toBe(409);
+  });
+
+  it('an engine refusal to post (locked period) is flagged for review and answers 2xx', async () => {
+    const id = await createInvoice(70);
+    const token = await shareLink(id);
+    const started = await pay(token, '70');
+    const ref = providerRefOf(started.body.redirect_url);
+    const lock = await authed(api().put('/transactions-locking/lock')).send({
+      module: 'sales',
+      lock_to_date: '2099-12-31',
+      reason: 'M7a e2e: engine refuses the posting',
+    });
+    expect(lock.status).toBe(200);
+    try {
+      const ok = await approve(ref);
+      expect(ok.status).toBe(200);
+      expect(ok.body.result).toBe('flagged');
+      const [i] = await intents(id);
+      expect(i.needs_review).toBe(true);
+      expect(i.review_reason).toBe('posting_failed');
+      expect(i.payment_received_id).toBeNull();
+      // A redelivery of the same event is a duplicate, not another 500.
+      const again = await deliver(ok.body.delivery);
+      expect(again.status).toBe(200);
+      expect(again.body.result).toBe('duplicate');
+    } finally {
+      await authed(api().put('/transactions-locking/cancel-lock')).send({
+        module: 'sales',
+        reason: 'M7a e2e cleanup',
+      });
+    }
+    expect((await invoice(id)).due_amount).toBe(70);
   });
 
   it('R7: a declined checkout posts nothing', async () => {

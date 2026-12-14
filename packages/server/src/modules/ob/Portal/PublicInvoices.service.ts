@@ -128,7 +128,8 @@ export class PublicInvoicesService {
     } else if (!invoice.isDelivered || voided || balanceMilli <= 0) {
       reason = PAYMENT_ERRORS.INVOICE_NOT_PAYABLE;
     } else if (
-      meta?.baseCurrency &&
+      // The posting uses exchange rate 1, so an unknown base currency cannot be paid online.
+      !meta?.baseCurrency ||
       invoice.currencyCode !== meta.baseCurrency
     ) {
       reason = PAYMENT_ERRORS.CURRENCY_UNSUPPORTED;
@@ -291,6 +292,30 @@ export class PublicInvoicesService {
       metadata: { ob_intent_ref: publicRef },
       checkoutBaseUrl: base,
     });
+    // The route is how the webhook finds this tenant: write it before the customer can pay. If it
+    // cannot be written, the checkout must not be used.
+    try {
+      await this.routeModel.query().insert({
+        provider: provider.id,
+        providerRef: checkout.providerRef,
+        tenantId: link.tenantId,
+        intentId: intent.id,
+        publicRef,
+        createdAt: new Date(),
+      } as any);
+    } catch {
+      await this.intentModel().query().findById(intent.id).patch({
+        providerRef: checkout.providerRef,
+        status: 'failed',
+        completedAt: nowSql(),
+      });
+      throw new ServiceError(
+        'PORTAL_CHECKOUT_UNAVAILABLE',
+        'Online payment is not available right now. Try again later.',
+        null,
+        HttpStatus.SERVICE_UNAVAILABLE,
+      );
+    }
     await this.intentModel()
       .query()
       .findById(intent.id)
@@ -299,14 +324,6 @@ export class PublicInvoicesService {
         status: 'pending',
         expiresAt: moment(checkout.expiresAt).format('YYYY-MM-DD HH:mm:ss'),
       });
-    await this.routeModel.query().insert({
-      provider: provider.id,
-      providerRef: checkout.providerRef,
-      tenantId: link.tenantId,
-      intentId: intent.id,
-      publicRef,
-      createdAt: new Date(),
-    } as any);
     return { redirectUrl: checkout.redirectUrl, publicRef };
   }
 

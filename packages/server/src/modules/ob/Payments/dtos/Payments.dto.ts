@@ -135,4 +135,13 @@ export class TestCheckoutApproveDto {
       'Approve a different amount than the checkout (simulates a partial capture).',
   })
   amount?: string;
+
+  @IsOptional()
+  @IsString()
+  @Matches(/^[A-Z]{3}$/)
+  @ApiPropertyOptional({
+    description:
+      'Settle in a different currency than the checkout (simulates a currency mismatch).',
+  })
+  currency?: string;
 }

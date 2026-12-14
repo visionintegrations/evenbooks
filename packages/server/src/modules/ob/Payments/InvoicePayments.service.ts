@@ -141,14 +141,17 @@ export class InvoicePaymentsService {
       ? moment(dto.expiryDate).endOf('day').toDate()
       : moment().add(linkDays, 'days').endOf('day').toDate();
     const token = generatePublicToken();
-    await this.revokeShareLink(invoiceId);
-    await this.paymentLinkModel.query().insert({
-      linkId: token,
-      publicity: 'public',
-      expiryAt,
-      resourceId: invoiceId,
-      resourceType: OB_INVOICE_LINK_TYPE,
-      tenantId: tenant.id,
+    // Rotate atomically: never zero links or two links for one invoice.
+    await this.paymentLinkModel.transaction(async (trx) => {
+      await this.revokeShareLink(invoiceId, trx);
+      await this.paymentLinkModel.query(trx).insert({
+        linkId: token,
+        publicity: 'public',
+        expiryAt,
+        resourceId: invoiceId,
+        resourceType: OB_INVOICE_LINK_TYPE,
+        tenantId: tenant.id,
+      });
     });
     return {
       token,
@@ -157,10 +160,10 @@ export class InvoicePaymentsService {
     };
   }
 
-  async revokeShareLink(invoiceId: number) {
+  async revokeShareLink(invoiceId: number, trx?: Knex.Transaction) {
     const tenant = await this.tenancyContext.getTenant();
     await this.paymentLinkModel
-      .query()
+      .query(trx)
       .where({
         resourceType: OB_INVOICE_LINK_TYPE,
         resourceId: invoiceId,

@@ -218,7 +218,12 @@ export class ObTestCheckoutController {
     @Param('providerRef') providerRef: string,
     @Body() dto: TestCheckoutApproveDto,
   ) {
-    return this.testCheckout.respond(providerRef, 'approve', dto.amount);
+    return this.testCheckout.respond(
+      providerRef,
+      'approve',
+      dto.amount,
+      dto.currency,
+    );
   }
 
   @Post(':providerRef/decline')
