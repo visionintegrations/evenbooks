@@ -23,6 +23,7 @@ export enum BankDepositError {
   DEPOSIT_LINE_AMOUNT_INVALID = 'DEPOSIT_LINE_AMOUNT_INVALID',
   DEPOSIT_LINE_CONTACT_INVALID = 'DEPOSIT_LINE_CONTACT_INVALID',
   DEPOSIT_LEDGER_UNBALANCED = 'DEPOSIT_LEDGER_UNBALANCED',
+  DEPOSIT_LEDGER_ROWS_MISSING = 'DEPOSIT_LEDGER_ROWS_MISSING',
   CASH_BACK_INVALID = 'CASH_BACK_INVALID',
   UNDEPOSITED_ITEM_NOT_FOUND = 'UNDEPOSITED_ITEM_NOT_FOUND',
   UNDEPOSITED_ITEM_NOT_IN_UNDEPOSITED_FUNDS = 'UNDEPOSITED_ITEM_NOT_IN_UNDEPOSITED_FUNDS',
@@ -53,6 +54,8 @@ const MESSAGES: Record<BankDepositError, string> = {
   DEPOSIT_LINE_CONTACT_INVALID:
     'The received-from name on a deposit line was not found.',
   DEPOSIT_LEDGER_UNBALANCED: 'The deposit journal does not balance.',
+  DEPOSIT_LEDGER_ROWS_MISSING:
+    'The ledger entries of this deposit were not found, so it cannot be voided.',
   CASH_BACK_INVALID:
     'Cash back needs an account and an amount between zero and the deposit subtotal.',
   UNDEPOSITED_ITEM_NOT_FOUND: 'A selected payment was not found.',

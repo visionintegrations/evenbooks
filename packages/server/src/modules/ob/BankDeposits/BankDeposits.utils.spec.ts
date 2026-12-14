@@ -416,7 +416,7 @@ describe('A5 void reverses the stored ledger rows (C3 review)', () => {
     taxRateId: null,
     taxRate: null,
     basis: null,
-    account: { accountNormal: r.accountId === 10 ? 'debit' : 'debit' },
+    account: { accountNormal: 'debit' },
   }));
 
   it('swaps sides row for row, keeping each stored contact (none here)', () => {

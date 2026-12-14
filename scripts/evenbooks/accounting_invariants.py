@@ -3317,10 +3317,24 @@ def c3_checks():
 
     # A deposit line's received-from must be a real contact (it reaches the ledger): 400, nothing posted.
     other_acct = next(a["id"] for a in accts_c3 if c3_g(a, "account_type") in ("other-income", "income"))
-    a4_expect_error("C3 deposit line with an unknown received-from contact is rejected (400)",
-                    "DEPOSIT_LINE_CONTACT_INVALID", "POST", "/ob/bank-deposits",
-                    {"depositAccountId": bank["id"], "depositDate": d,
-                     "lines": [{"accountId": other_acct, "amount": 1, "receivedFromId": 987654321}]})
+    def c3_deposit_state():
+        tbt = call("GET", "/reports/trial-balance-sheet" + q, auth=auth)["data"]["total"]
+        deps = a5_unwrap(call("GET", "/ob/bank-deposits?page=1&pageSize=1", auth=auth))
+        return (round(float(tbt["debit"]), 2), round(float(tbt["credit"]), 2),
+                (deps.get("pagination") or {}).get("total"))
+    before = c3_deposit_state()
+    try:
+        call("POST", "/ob/bank-deposits", {"depositAccountId": bank["id"], "depositDate": d,
+                                           "lines": [{"accountId": other_acct, "amount": 1,
+                                                      "receivedFromId": 987654321}]}, auth)
+        bad_contact = "request succeeded"
+    except RuntimeError as e:
+        bad_contact = str(e)
+    check("C3 deposit line with an unknown received-from contact is rejected (400)",
+          "-> 400:" in bad_contact and "DEPOSIT_LINE_CONTACT_INVALID" in bad_contact, bad_contact[:160])
+    after = c3_deposit_state()
+    check("C3 rejected deposit posted nothing (trial balance and deposit count unchanged)",
+          before == after and before[2] is not None, f"before={before} after={after}")
 
     # Void reverses the stored rows: the deposit and its void net each customer's Undeposited Funds to zero,
     # so each customer is back to exactly its undeposited payment.

@@ -31,6 +31,7 @@ import {
   fromMilli,
   reverseStoredRows,
   isAfterDay,
+  isBalanced,
   sourceKey,
   toMilli,
   validateLineContacts,
@@ -428,10 +429,16 @@ export class BankDepositsService {
       .where('referenceType', BANK_DEPOSIT_REFERENCE)
       .where('referenceId', id)
       .withGraphFetched('account');
-    await this.ledgerStorage.commit(
-      new Ledger(reverseStoredRows(stored as any)),
-      trx,
-    );
+    // Refuse before anything is released: voiding without reversing would overstate
+    // Undeposited Funds.
+    if (!stored.length) {
+      throw depositError(BankDepositError.DEPOSIT_LEDGER_ROWS_MISSING);
+    }
+    const reversal = reverseStoredRows(stored as any);
+    if (!isBalanced(reversal)) {
+      throw depositError(BankDepositError.DEPOSIT_LEDGER_UNBALANCED);
+    }
+    await this.ledgerStorage.commit(new Ledger(reversal), trx);
 
     await this.lineModel()
       .query(trx)
