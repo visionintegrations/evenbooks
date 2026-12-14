@@ -3,18 +3,27 @@
  *
  * Every controller route must say who may call it: `@RequirePermission(s)` on
  * the handler or controller, `@PublicRoute()`, `@PermissionCheckedInHandler()`,
- * or an entry in ROUTE_PERMISSION_ALLOW_LIST with a reason. A new route that
+ * a recognised admin guard, or an entry in ROUTE_PERMISSION_ALLOW_LIST (or the
+ * temporary PENDING_GUARD_ROUTES) with a reason. A new route that
  * has none of these fails this test.
  */
 import 'reflect-metadata';
 import * as fs from 'fs';
 import * as path from 'path';
 import { RequestMethod } from '@nestjs/common';
-import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
+import {
+  GUARDS_METADATA,
+  METHOD_METADATA,
+  PATH_METADATA,
+} from '@nestjs/common/constants';
 import { REQUIRED_PERMISSION_KEY } from '@/modules/Roles/RequirePermission.decorator';
 import { IS_PUBLIC_ROUTE } from '@/modules/Auth/Auth.constants';
 import { PERMISSION_CHECKED_IN_HANDLER } from './PermissionCheckedInHandler.decorator';
-import { ROUTE_PERMISSION_ALLOW_LIST } from './RoutePermissions.allowList';
+import {
+  PENDING_GUARD_ROUTES,
+  RECOGNISED_ADMIN_GUARDS,
+  ROUTE_PERMISSION_ALLOW_LIST,
+} from './RoutePermissions.allowList';
 
 const MODULES_DIR = path.resolve(__dirname, '..', '..');
 
@@ -47,6 +56,15 @@ const hasPermissionMetadata = (target: object) => {
   return Array.isArray(value) && value.length > 0;
 };
 
+const hasRecognisedAdminGuard = (target: object) => {
+  const guards: unknown[] = Reflect.getMetadata(GUARDS_METADATA, target) ?? [];
+  return guards.some(
+    (guard) =>
+      typeof guard === 'function' &&
+      RECOGNISED_ADMIN_GUARDS.includes((guard as { name: string }).name),
+  );
+};
+
 const collectRoutes = (): RouteInfo[] => {
   const routes: RouteInfo[] = [];
   const seen = new Set<unknown>();
@@ -63,7 +81,8 @@ const collectRoutes = (): RouteInfo[] => {
       const classCovered =
         hasPermissionMetadata(ctrl) ||
         Reflect.getMetadata(IS_PUBLIC_ROUTE, ctrl) === true ||
-        Reflect.getMetadata(PERMISSION_CHECKED_IN_HANDLER, ctrl) === true;
+        Reflect.getMetadata(PERMISSION_CHECKED_IN_HANDLER, ctrl) === true ||
+        hasRecognisedAdminGuard(ctrl);
 
       for (const name of Object.getOwnPropertyNames(ctrl.prototype)) {
         if (name === 'constructor') continue;
@@ -78,7 +97,9 @@ const collectRoutes = (): RouteInfo[] => {
         const handlerCovered =
           hasPermissionMetadata(handler) ||
           Reflect.getMetadata(IS_PUBLIC_ROUTE, handler) === true ||
-          Reflect.getMetadata(PERMISSION_CHECKED_IN_HANDLER, handler) === true;
+          Reflect.getMetadata(PERMISSION_CHECKED_IN_HANDLER, handler) ===
+            true ||
+          hasRecognisedAdminGuard(handler);
 
         for (const base of asArray(controllerPaths)) {
           for (const sub of asArray(
@@ -100,8 +121,9 @@ const collectRoutes = (): RouteInfo[] => {
 
 describe('Route permission inventory', () => {
   const routes = collectRoutes();
+  const allEntries = [...ROUTE_PERMISSION_ALLOW_LIST, ...PENDING_GUARD_ROUTES];
   const allowed = new Map(
-    ROUTE_PERMISSION_ALLOW_LIST.map((entry) => [entry.route, entry.reason]),
+    allEntries.map((entry) => [entry.route, entry.reason]),
   );
 
   it('finds the controllers', () => {
@@ -115,6 +137,7 @@ describe('Route permission inventory', () => {
     expect(missing).toEqual([]);
   });
 
+  // A pending entry turns stale once its guard lands: remove it then.
   it('allow-list entries name real routes that have no permission metadata', () => {
     const uncovered = new Set(
       routes.filter((r) => !r.covered).map((r) => r.key),
@@ -124,9 +147,9 @@ describe('Route permission inventory', () => {
   });
 
   it('every allow-list entry has a reason and appears once', () => {
-    const keys = ROUTE_PERMISSION_ALLOW_LIST.map((e) => e.route);
+    const keys = allEntries.map((e) => e.route);
     expect(new Set(keys).size).toBe(keys.length);
-    for (const entry of ROUTE_PERMISSION_ALLOW_LIST) {
+    for (const entry of allEntries) {
       expect(entry.reason.trim().length).toBeGreaterThan(10);
     }
   });

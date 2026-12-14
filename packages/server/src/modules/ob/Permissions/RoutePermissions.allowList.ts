@@ -56,23 +56,6 @@ export const ROUTE_PERMISSION_ALLOW_LIST: RoutePermissionAllowListEntry[] = [
       'GET /organization/build/:buildJobId',
     ],
   ),
-  ...entries(
-    'Member, invite and API key management: access rules live with the users and API key modules',
-    [
-      'PUT /users/:id',
-      'DELETE /users/:id',
-      'GET /users/:id',
-      'GET /users',
-      'PUT /users/:id/activate',
-      'PUT /users/:id/inactivate',
-      'PATCH /invite',
-      'POST /invite/users/:id/resend',
-      'POST /invite/bulk',
-      'POST /api-keys/generate',
-      'PUT /api-keys/:id/revoke',
-      'GET /api-keys',
-    ],
-  ),
   // Company configuration that every member's screens read (no amounts).
   ...entries('Configuration read used by every screen; no amounts', [
     'GET /organization/current',
@@ -197,3 +180,33 @@ export const ROUTE_PERMISSION_ALLOW_LIST: RoutePermissionAllowListEntry[] = [
     'DELETE /ob/tie-out/runs/:id',
   ]),
 ];
+
+/**
+ * Admin guards that count as a permission declaration in the inventory test
+ * (matched by class name on the controller or handler `@UseGuards`).
+ */
+export const RECOGNISED_ADMIN_GUARDS = ['MemberManagementGuard'];
+
+/**
+ * Temporary: routes whose admin-only guard is added by the member-management
+ * and API key changes. The inventory test reports an entry here as stale once
+ * the route carries permission metadata or a recognised admin guard, so this
+ * list empties itself as those changes land.
+ */
+export const PENDING_GUARD_ROUTES: RoutePermissionAllowListEntry[] = entries(
+  'Guard added by the member-management and API key changes',
+  [
+    'PUT /users/:id',
+    'DELETE /users/:id',
+    'GET /users/:id',
+    'GET /users',
+    'PUT /users/:id/activate',
+    'PUT /users/:id/inactivate',
+    'PATCH /invite',
+    'POST /invite/users/:id/resend',
+    'POST /invite/bulk',
+    'POST /api-keys/generate',
+    'PUT /api-keys/:id/revoke',
+    'GET /api-keys',
+  ],
+);
