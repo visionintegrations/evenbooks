@@ -1,5 +1,12 @@
 import * as crypto from 'crypto';
-import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
+import {
+  HttpStatus,
+  Inject,
+  Injectable,
+  Logger,
+  Optional,
+} from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { ConfigService } from '@nestjs/config';
 import {
   generateAuthenticationOptions,
@@ -25,6 +32,8 @@ import {
   WEBAUTHN_CHALLENGE_TTL_SECONDS,
 } from './TwoFactor.constants';
 import { TwoFactorChallengeInvalidException } from './TwoFactor.exceptions';
+import { OB_AUTH_EVENTS } from '@/modules/ob/Security/Security.constants';
+import { revokeUserTokens } from '@/modules/ob/Security/tokenRevocation';
 
 export interface WebAuthnCredentialView {
   id: number;
@@ -162,6 +171,9 @@ export class WebAuthnService {
     private readonly twoFactorService: TwoFactorService,
     private readonly policyService: TwoFactorPolicyService,
     private readonly configService: ConfigService,
+
+    @Optional()
+    private readonly eventEmitter?: EventEmitter2,
   ) {}
 
   /**
@@ -947,7 +959,7 @@ export class WebAuthnService {
       code?: string;
       recoveryCode?: string;
     },
-  ): Promise<void> {
+  ): Promise<{ twoFactorTurnedOff: boolean }> {
     const user = await this.systemUserModel.query().findById(userId);
     if (!user) {
       throw new ServiceError(
@@ -1056,74 +1068,88 @@ export class WebAuthnService {
     // Serialize MFA removals per user inside one transaction so concurrent
     // deletions cannot bypass the last-key org policy or skip recovery-code
     // cleanup.
-    await this.credentialModel.transaction(async (trx) => {
-      await this.systemUserModel
-        .query(trx)
-        .where('id', userId)
-        .forUpdate()
-        .first();
+    const twoFactorTurnedOff = await this.credentialModel.transaction(
+      async (trx) => {
+        await this.systemUserModel
+          .query(trx)
+          .where('id', userId)
+          .forUpdate()
+          .first();
 
-      const currentCreds = await this.credentialModel
-        .query(trx)
-        .where('userId', userId)
-        .forUpdate();
-      const target = currentCreds.find((c) => c.id === credentialRecordId);
+        const currentCreds = await this.credentialModel
+          .query(trx)
+          .where('userId', userId)
+          .forUpdate();
+        const target = currentCreds.find((c) => c.id === credentialRecordId);
 
-      if (!target) {
-        throw new ServiceError(
-          TWO_FACTOR_ERRORS.WEBAUTHN_CREDENTIAL_NOT_FOUND,
-          'Security key or passkey not found.',
-          null,
-          HttpStatus.NOT_FOUND,
-        );
-      }
-
-      const isLastKey = currentCreds.length === 1;
-      const totpEnabled = isLastKey
-        ? await this.twoFactorService.isEnabled(userId, trx)
-        : false;
-
-      if (isLastKey && !totpEnabled) {
-        const orgRequired = await this.policyService.isRequiredForUser(
-          userId,
-          user.tenantId,
-        );
-        if (orgRequired) {
+        if (!target) {
           throw new ServiceError(
-            TWO_FACTOR_ERRORS.WEBAUTHN_LAST_METHOD_REQUIRED,
-            'Your organization requires two-factor authentication. Add another method before removing your last key.',
+            TWO_FACTOR_ERRORS.WEBAUTHN_CREDENTIAL_NOT_FOUND,
+            'Security key or passkey not found.',
             null,
-            HttpStatus.BAD_REQUEST,
+            HttpStatus.NOT_FOUND,
           );
         }
-      }
 
-      if (matchedRecoveryCodeId !== null) {
-        const consumed = await this.twoFactorService.consumeRecoveryCodeById(
-          userId,
-          matchedRecoveryCodeId,
-          trx,
-        );
-        if (!consumed) {
-          throw new ServiceError(
-            TWO_FACTOR_ERRORS.VERIFICATION_FAILED,
-            'The recovery code is not correct.',
-            null,
-            HttpStatus.BAD_REQUEST,
+        const isLastKey = currentCreds.length === 1;
+        const totpEnabled = isLastKey
+          ? await this.twoFactorService.isEnabled(userId, trx)
+          : false;
+
+        if (isLastKey && !totpEnabled) {
+          const orgRequired = await this.policyService.isRequiredForUser(
+            userId,
+            user.tenantId,
           );
+          if (orgRequired) {
+            throw new ServiceError(
+              TWO_FACTOR_ERRORS.WEBAUTHN_LAST_METHOD_REQUIRED,
+              'Your organization requires two-factor authentication. Add another method before removing your last key.',
+              null,
+              HttpStatus.BAD_REQUEST,
+            );
+          }
         }
-      }
 
-      await this.credentialModel
-        .query(trx)
-        .where({ id: target.id, userId })
-        .delete();
+        if (matchedRecoveryCodeId !== null) {
+          const consumed = await this.twoFactorService.consumeRecoveryCodeById(
+            userId,
+            matchedRecoveryCodeId,
+            trx,
+          );
+          if (!consumed) {
+            throw new ServiceError(
+              TWO_FACTOR_ERRORS.VERIFICATION_FAILED,
+              'The recovery code is not correct.',
+              null,
+              HttpStatus.BAD_REQUEST,
+            );
+          }
+        }
 
-      // Clear shared recovery codes when no primary MFA method remains.
-      if (isLastKey && !totpEnabled) {
-        await this.twoFactorService.clearRecoveryCodes(userId, trx);
-      }
-    });
+        await this.credentialModel
+          .query(trx)
+          .where({ id: target.id, userId })
+          .delete();
+
+        // Clear shared recovery codes when no primary MFA method remains.
+        if (isLastKey && !totpEnabled) {
+          await this.twoFactorService.clearRecoveryCodes(userId, trx);
+          // Evenbooks M8a: two-step is now off, so end the older sessions, as
+          // turning two-step off does.
+          await revokeUserTokens(this.systemUserModel as any, userId, trx);
+          return true;
+        }
+        return false;
+      },
+    );
+    if (twoFactorTurnedOff) {
+      await this.eventEmitter?.emitAsync(OB_AUTH_EVENTS.mfaDisabled, {
+        userId,
+        method: 'webauthn',
+      });
+    }
+    return { twoFactorTurnedOff };
   }
 
   /**

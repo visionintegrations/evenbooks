@@ -5029,6 +5029,129 @@ def m74e_checks():
 
 m74e_checks()
 # ---- end Ops M7.4e scheduled reports ----
+# ==== M8: MFA (Team Banking; design/m8-security-mfa.md) ====
+# Access rules, not accounting rules, but they protect the books. Runs last, on its own throwaway company, so it cannot
+# break the checks above. EVENBOOKS_SKIP_MFA=1 skips it. The invited-member case (an unenrolled member is refused)
+# needs the emailed invite token, so it lives in packages/server/test/ob-security.e2e-spec.ts; here the owner cannot
+# reach "required but not enrolled" at all (TWO_FACTOR_ENABLE_OWN_FIRST).
+import base64  # noqa: E402
+import hashlib  # noqa: E402
+import hmac  # noqa: E402
+import struct  # noqa: E402
+
+
+def m8_totp(secret, at=None):
+    """RFC 6238 TOTP (SHA-1, 6 digits, 30 s) from the standard library."""
+    key = base64.b32decode(secret.upper() + "=" * (-len(secret) % 8))
+    counter = int((time.time() if at is None else at) // 30)
+    digest = hmac.new(key, struct.pack(">Q", counter), hashlib.sha1).digest()
+    offset = digest[-1] & 0x0F
+    code = (struct.unpack(">I", digest[offset:offset + 4])[0] & 0x7FFFFFFF) % 1_000_000
+    return f"{code:06d}"
+
+
+def m8_req(method, path, body=None, token=None, org=None):
+    """Returns (status, json); token/org optional (sign-in calls have neither)."""
+    h = {"content-type": "application/json", "accept": "application/json"}
+    if token:
+        h["authorization"] = f"Bearer {token}"
+    if org:
+        h["organization-id"] = str(org)
+    req = urllib.request.Request(API + path, method=method, headers=h,
+                                 data=json.dumps(body).encode() if body is not None else None)
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            txt = r.read().decode()
+            return r.status, (json.loads(txt) if txt else {})
+    except urllib.error.HTTPError as e:
+        txt = e.read().decode()
+        try:
+            return e.code, json.loads(txt)
+        except ValueError:
+            return e.code, {"raw": txt[:300]}
+
+
+def m8_err(resp):
+    errs = resp.get("errors") or []
+    return errs[0].get("type") if errs and isinstance(errs[0], dict) else resp.get("code")
+
+
+def m8_checks():
+    if os.environ.get("EVENBOOKS_SKIP_MFA") == "1":
+        print("[SKIP] M8 MFA checks (EVENBOOKS_SKIP_MFA=1)")
+        return
+    rfc_key = base64.b32encode(b"12345678901234567890").decode()
+    check("M8 TOTP helper matches the RFC 6238 vector (T=59 -> 287082)", m8_totp(rfc_key, 59) == "287082")
+
+    em = f"m8-{secrets.token_hex(4)}@example.com"
+    pw_ = "Eval-" + secrets.token_urlsafe(12)
+    call("POST", "/auth/signup", {"first_name": "Eval", "last_name": "Security", "email": em, "password": pw_})
+    si = call("POST", "/auth/signin", {"email": em, "password": pw_})
+    tok, org = si["access_token"], si["organization_id"]
+    jb = call("POST", "/organization/build", {"name": "Demo Security Co", "location": "US", "base_currency": "USD",
+                                              "timezone": ORG_TZ, "fiscal_year": "january", "language": "en"},
+              {"token": tok, "org": org})["data"]
+    jid = jb.get("job_id") or jb.get("jobId")
+    for _ in range(450):
+        st_ = call("GET", f"/organization/build/{jid}", auth={"token": tok, "org": org})
+        if st_.get("is_completed"):
+            break
+        if st_.get("is_failed"):
+            raise SystemExit("M8 org build failed")
+        time.sleep(2)
+
+    st, r = m8_req("PUT", "/organization/two-factor", {"required": True}, tok, org)
+    check("M8 an admin without two-step cannot require it (no 'required but unenrolled' owner)",
+          st == 400 and m8_err(r) == "TWO_FACTOR_ENABLE_OWN_FIRST", f"status={st} {m8_err(r)}")
+
+    # 1. Enrol TOTP and require it for the company.
+    st, setup = m8_req("POST", "/auth/two-factor/setup", None, tok, org)
+    secret = setup.get("secret", "")
+    st2, conf = m8_req("POST", "/auth/two-factor/setup/confirm", {"code": m8_totp(secret)}, tok, org)
+    used_step = int(time.time() // 30)
+    codes = conf.get("recovery_codes") or []
+    st3, _ = m8_req("PUT", "/organization/two-factor", {"required": True}, tok, org)
+    check("M8 two-step enrolled and required for the company", st == 200 and st2 == 200 and len(codes) == 10
+          and st3 == 200, f"setup={st} confirm={st2} codes={len(codes)} require={st3}")
+
+    # 2. Password-only sign-in gets a challenge and no session; a wrong code is refused; the right code signs in.
+    st, r = m8_req("POST", "/auth/signin", {"email": em, "password": pw_})
+    challenge = r.get("challenge_token")
+    check("M8 password-only sign-in returns two_factor_required and no access_token",
+          st in (200, 201) and r.get("two_factor_required") is True and "access_token" not in r and bool(challenge),
+          f"status={st} keys={sorted(r)[:6]}")
+    st, r = m8_req("GET", "/accounts", token=challenge, org=org)
+    check("M8 the challenge token is not a session (ledger read refused)", st == 401, f"status={st}")
+    right = m8_totp(secret)
+    st, r = m8_req("POST", "/auth/signin/2fa", {"challenge_token": challenge,
+                                               "code": "111111" if right == "000000" else "000000"})
+    check("M8 a wrong code is refused, without a token", st == 401 and "access_token" not in r, f"status={st}")
+    while int(time.time() // 30) <= used_step:  # each code works once: wait for the next 30 s step
+        time.sleep(1)
+    _, r = m8_req("POST", "/auth/signin", {"email": em, "password": pw_})
+    st, r = m8_req("POST", "/auth/signin/2fa", {"challenge_token": r.get("challenge_token"), "code": m8_totp(secret)})
+    session = r.get("access_token")
+    st_l, _ = m8_req("GET", "/accounts", token=session, org=org)
+    check("M8 the right code returns a session that reads the ledger", st in (200, 201) and bool(session)
+          and st_l == 200, f"status={st} ledger={st_l}")
+
+    # 3/4. Turning two-step off is refused while required; once the requirement is off it works and old sessions end.
+    st, r = m8_req("POST", "/auth/two-factor/disable", {"password": pw_, "recovery_code": codes[0]}, session, org)
+    check("M8 turning two-step off is refused while the company requires it",
+          st == 400 and m8_err(r) == "TWO_FACTOR_REQUIRED_BY_ORGANIZATION", f"status={st} {m8_err(r)}")
+    st, _ = m8_req("PUT", "/organization/two-factor", {"required": False}, session, org)
+    time.sleep(1.2)  # session tokens carry whole-second issue times
+    st2, r = m8_req("POST", "/auth/two-factor/disable", {"password": pw_, "recovery_code": codes[1]}, session, org)
+    fresh = r.get("access_token")
+    st_old, old = m8_req("GET", "/accounts", token=session, org=org)
+    st_new, _ = m8_req("GET", "/accounts", token=fresh, org=org)
+    check("M8 with the requirement off, two-step turns off and the old session gets SESSION_REVOKED",
+          st == 200 and st2 == 200 and st_old == 401 and m8_err(old) == "SESSION_REVOKED" and st_new == 200,
+          f"unrequire={st} disable={st2} old={st_old} {m8_err(old)} fresh={st_new}")
+
+
+m8_checks()
+# ==== end M8 ====
 
 if os.environ.get("EVENBOOKS_SHOW_CREDENTIALS"):
     print("\ncredentials for UI login:", email, pw)

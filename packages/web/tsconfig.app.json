@@ -22,5 +22,7 @@
       "@bigcapital/sdk-ts/schema": ["../../shared/sdk-ts/src/schema.ts"]
     }
   },
-  "include": ["src"]
+  "include": ["src"],
+  // Runs SDK source under vitest; the SDK has its own typecheck (shared/sdk-ts tsc).
+  "exclude": ["src/lib/api/sdk-two-factor.test.ts"]
 }

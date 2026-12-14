@@ -93,7 +93,13 @@ Set after first run or when you need them:
   account. Once your own account exists, consider `SIGNUP_DISABLED=true` and invite users from inside the app.
 - `TWO_FACTOR_ENCRYPTION_KEY` (`openssl rand -base64 32`): encrypts users' TOTP secrets. Without it a key derived
   from `APP_JWT_SECRET` is used, so rotating the JWT secret would lock out users with 2FA. Set it before users
-  enable two-factor sign-in.
+  enable two-factor sign-in. **Required in production:** with `NODE_ENV=production` and any two-step data stored, the
+  server refuses to start without it (`TWO_FACTOR_REQUIRE_ENCRYPTION_KEY=false` turns that into a warning). Back it
+  up with your other secrets: losing it locks every two-step user out (only recovery codes still work). If users set
+  up two-step before you set the key, set it and then move their secrets to it:
+  `docker compose exec server node dist/cli.js ob:two-factor:reencrypt` (add `--dry-run` to only count). To rotate
+  the key later, put the old one in another variable, e.g. `OLD_TWO_FACTOR_KEY`, set the new one, and run the same
+  command with `--old-key-env OLD_TWO_FACTOR_KEY`.
 - `TAX_ID_ENCRYPTION_KEY` (`openssl rand -base64 32`): encrypts vendor tax IDs (EIN/SSN) for 1099 tracking. There
   is no fallback key: while it is empty the server refuses to store tax IDs (it never stores them in plain text), and
   the 1099 flag and reports still work with masked or missing IDs. Keep it out of git and back it up with your other

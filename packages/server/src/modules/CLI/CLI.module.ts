@@ -18,6 +18,7 @@ import { UsersTwoFactorDisableCommand } from './commands/UsersTwoFactorDisable.c
 import { UsersRevokeOrphanInvitesCommand } from './commands/UsersRevokeOrphanInvites.command';
 import { StripeSyncPlansCommand } from './commands/StripeSyncPlans.command';
 import { AnalyticsCoreModule } from '../Analytics/AnalyticsCore.module';
+import { TwoFactorReencryptCommand } from '../ob/Security/commands/TwoFactorReencrypt.command';
 
 @Module({
   imports: [
@@ -44,6 +45,7 @@ import { AnalyticsCoreModule } from '../Analytics/AnalyticsCore.module';
     UsersTwoFactorDisableCommand,
     UsersRevokeOrphanInvitesCommand,
     StripeSyncPlansCommand,
+    TwoFactorReencryptCommand,
   ],
 })
 export class CLIModule {}

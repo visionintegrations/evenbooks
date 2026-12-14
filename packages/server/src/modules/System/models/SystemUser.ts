@@ -14,6 +14,8 @@ export class SystemUser extends BaseModel {
   public readonly verifyToken: string;
   public readonly verified: boolean;
   public readonly inviteAcceptedAt!: string;
+  /** Evenbooks M8a: session tokens issued before this time are refused. */
+  public tokensValidAfter?: Date | null;
 
   static get tableName() {
     return 'users';

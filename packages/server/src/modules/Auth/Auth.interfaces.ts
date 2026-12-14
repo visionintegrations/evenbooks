@@ -9,6 +9,8 @@ export interface JwtPayload {
   iss?: string;
   aud?: string;
   iat: number;
+  /** Evenbooks M8a: issue time in milliseconds, for exact session revocation. */
+  iat_ms?: number;
   exp: number;
 }
 

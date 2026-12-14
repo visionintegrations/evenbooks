@@ -18,6 +18,14 @@ import { UserNotFoundException } from '../exceptions/UserNotFound.exception';
 import { UserInactiveException } from '../exceptions/UserInactive.exception';
 import { NoActiveWorkspaceException } from '../exceptions/NoActiveWorkspace.exception';
 import { AuthSigninResponseDto } from '../dtos/AuthSigninResponse.dto';
+import {
+  assertTokenNotRevoked,
+  ISSUED_AT_MS_CLAIM,
+} from '@/modules/ob/Security/tokenRevocation';
+import {
+  OB_AUTH_EVENTS,
+  ObSigninFailedPayload,
+} from '@/modules/ob/Security/Security.constants';
 
 @Injectable()
 export class AuthSigninService {
@@ -54,12 +62,25 @@ export class AuthSigninService {
         .findOne({ email })
         .throwIfNotFound();
     } catch (_err) {
+      await this.emitSigninFailed({ email, reason: 'credentials' });
       throw new InvalidEmailPasswordException(email);
     }
     // Accounts created through Google (or pending invites) may not have a
     // password set yet, in which case password sign-in is not available.
     if (!user.password || !(await user.checkPassword(password))) {
+      await this.emitSigninFailed({
+        email,
+        userId: user.id,
+        reason: 'credentials',
+      });
       throw new InvalidEmailPasswordException(email);
+    }
+    if (!user.active) {
+      await this.emitSigninFailed({
+        email,
+        userId: user.id,
+        reason: 'inactive',
+      });
     }
     this.assertUserIsActive(user);
     return user;
@@ -84,8 +105,21 @@ export class AuthSigninService {
       throw new UserNotFoundException(String(payload.sub));
     }
     this.assertUserIsActive(user);
+    // Evenbooks M8a: refuse tokens issued before a password reset, a two-step
+    // change or "sign out everywhere".
+    assertTokenNotRevoked(payload.iat, user.tokensValidAfter, payload.iat_ms);
     this.clsService.set('userId', user.id);
     return payload;
+  }
+
+  /** Evenbooks M8a: the user a fresh token is signed for. */
+  async getUserForToken(userId: number): Promise<SystemUser | undefined> {
+    return this.systemUserModel.query().findById(userId);
+  }
+
+  /** Evenbooks M8a: recorded in `ob_auth_events`. */
+  private async emitSigninFailed(payload: ObSigninFailedPayload) {
+    await this.eventEmitter.emitAsync(OB_AUTH_EVENTS.signinFailed, payload);
   }
 
   /**
@@ -182,6 +216,8 @@ export class AuthSigninService {
   signToken(user: SystemUser, rememberMe = false): string {
     const payload = {
       sub: String(user.id),
+      // Evenbooks M8a: exact issue time for session revocation.
+      [ISSUED_AT_MS_CLAIM]: Date.now(),
     };
     const expiresIn = rememberMe ? '30d' : '1d';
     return this.jwtService.sign(payload, {

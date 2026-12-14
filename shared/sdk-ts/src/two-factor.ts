@@ -118,12 +118,18 @@ export async function regenerateTwoFactorRecoveryCodes(
   return data as TwoFactorRecoveryCodesResponse;
 }
 
+/**
+ * Turns two-factor off. The server ends the other sessions and returns a
+ * fresh token for this one (Evenbooks M8a).
+ */
 export async function disableTwoFactor(
   fetcher: ApiFetcher,
   body: TwoFactorVerifyBody,
-): Promise<void> {
+): Promise<{ accessToken?: string }> {
   const post = fetcher.path(TWO_FACTOR_ROUTES.DISABLE).method("post").create();
-  await post(body as never);
+  const { data } = await post(body as never);
+  const wire = (data ?? {}) as { access_token?: string; accessToken?: string };
+  return { accessToken: wire.access_token ?? wire.accessToken };
 }
 
 export async function fetchOrganizationTwoFactor(
@@ -235,12 +241,15 @@ export async function deleteWebAuthnCredential(
   fetcher: ApiFetcher,
   id: number,
   body: WebAuthnDeleteBody,
-): Promise<void> {
+): Promise<{ accessToken?: string }> {
   const post = fetcher
     .path(TWO_FACTOR_ROUTES.WEBAUTHN_DELETE)
     .method("post")
     .create();
-  await post({ id, ...body } as never);
+  const { data } = await post({ id, ...body } as never);
+  // The engine answers in snake_case; callers may also see the camelCase form.
+  const wire = (data ?? {}) as { access_token?: string; accessToken?: string };
+  return { accessToken: wire.access_token ?? wire.accessToken };
 }
 
 export async function startWebAuthnRecoveryCodes(

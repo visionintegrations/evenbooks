@@ -282,12 +282,15 @@ describe('Two-factor authentication (e2e)', () => {
       .send({ required: false })
       .expect(200);
 
-    await request(app.getHttpServer())
+    // Turning two-step off ends the earlier sessions and returns a fresh token.
+    const disabled = await request(app.getHttpServer())
       .post('/auth/two-factor/disable')
       .set('Authorization', AuthorizationHeader)
       .set('organization-id', orgainzationId)
       .send({ password, recovery_code: recoveryCodes[1] })
       .expect(200);
+    expect(disabled.body.access_token).toBeTruthy();
+    const freshHeader = `Bearer ${disabled.body.access_token}`;
 
     // Restore the org requirement directly via TwoFactorPolicyService (the
     // HTTP endpoint rejects enabling required=true while the caller has no 2FA).
@@ -300,7 +303,7 @@ describe('Two-factor authentication (e2e)', () => {
 
     const blocked = await request(app.getHttpServer())
       .get('/items')
-      .set('Authorization', AuthorizationHeader)
+      .set('Authorization', freshHeader)
       .set('organization-id', orgainzationId)
       .expect(401);
     expect(blocked.body.code).toBe('TWO_FACTOR_SETUP_REQUIRED');
@@ -326,10 +329,10 @@ describe('Two-factor authentication (e2e)', () => {
     expect(confirmed.body.access_token).toBeTruthy();
     expect(confirmed.body.recovery_codes).toHaveLength(10);
 
-    // The old session works again now that the user has two-factor.
+    // The session works again now that the user has two-factor.
     await request(app.getHttpServer())
       .get('/items')
-      .set('Authorization', AuthorizationHeader)
+      .set('Authorization', freshHeader)
       .set('organization-id', orgainzationId)
       .expect(200);
   });

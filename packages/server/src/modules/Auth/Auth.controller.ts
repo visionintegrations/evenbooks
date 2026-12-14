@@ -65,6 +65,10 @@ import {
   WebAuthnOptionsResponseDto,
 } from './two-factor/dtos/WebAuthn.dto';
 import { AuthThrottle } from '../App/AppThrottle.throttlers';
+import {
+  buildUrlWithFragment,
+  challengeFragment,
+} from '../ob/Security/redirectFragment';
 
 @Controller('/auth')
 @ApiTags('Auth')
@@ -399,7 +403,7 @@ export class AuthController {
   @ApiResponse({
     status: 302,
     description:
-      'Redirects to the web app with a JWT access token or an error code.',
+      'Redirects to the web app with the session (or a second-step challenge) in the URL fragment, or with an error code.',
   })
   async googleAuthCallback(
     @Request() req: Request & { user: SystemUser },
@@ -445,7 +449,28 @@ export class AuthController {
     const failureRedirectUrl = this.configService.get<string>(
       'google.failureRedirectUrl',
     );
+    const successRedirectUrl = this.configService.get<string>(
+      'google.successRedirectUrl',
+    );
+    const tenant = await this.authSignin.resolveSigninTenant(user);
 
+    if (!tenant) {
+      res.redirect(
+        buildUrlWithQuery(failureRedirectUrl, {
+          error: 'no_active_workspace',
+        }),
+      );
+      return;
+    }
+    // Evenbooks M8a: the same second step as a password sign-in.
+    const challenge = await this.twoFactorSignin.begin(user, tenant, false);
+
+    if (challenge) {
+      res.redirect(
+        buildUrlWithFragment(successRedirectUrl, challengeFragment(challenge)),
+      );
+      return;
+    }
     let signinResponse: AuthSigninResponseDto;
 
     try {
@@ -465,11 +490,9 @@ export class AuthController {
       }
       throw error;
     }
-    const successRedirectUrl = this.configService.get<string>(
-      'google.successRedirectUrl',
-    );
+    // Evenbooks M8a: the token travels in the URL fragment, never the query.
     res.redirect(
-      buildUrlWithQuery(successRedirectUrl, {
+      buildUrlWithFragment(successRedirectUrl, {
         token: signinResponse.accessToken,
         user_id: signinResponse.userId,
         tenant_id: signinResponse.tenantId,

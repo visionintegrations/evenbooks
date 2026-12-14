@@ -23,6 +23,7 @@ import { TenantAgnosticRoute } from '@/modules/Tenancy/TenancyGlobal.guard';
 import { TwoFactorService } from './TwoFactor.service';
 import { WebAuthnService } from './WebAuthn.service';
 import { RejectApiKeyGuard } from './RejectApiKey.guard';
+import { AuthSigninService } from '../commands/AuthSignin.service';
 import {
   AllowWithoutTwoFactor,
   TWO_FACTOR_ERRORS,
@@ -55,6 +56,8 @@ export class TwoFactorController {
     private readonly clsService: ClsService,
     @Optional()
     private readonly webAuthnService?: WebAuthnService,
+    @Optional()
+    private readonly authSignin?: AuthSigninService,
   ) {}
 
   private get userId(): number {
@@ -193,9 +196,13 @@ export class TwoFactorController {
       code: body.code,
       recoveryCode: body.recoveryCode,
     });
+    // Evenbooks M8a: turning it off ends the other sessions; this one gets a
+    // fresh token.
+    const user = await this.authSignin?.getUserForToken(this.userId);
     return {
       code: 200,
       message: 'Two-factor authentication has been turned off.',
+      ...(user ? { accessToken: this.authSignin.signToken(user) } : {}),
     };
   }
 }
