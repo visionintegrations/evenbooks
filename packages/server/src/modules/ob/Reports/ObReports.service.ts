@@ -29,6 +29,7 @@ import {
   ZERO,
   milliTimesRate,
   milliToNumber,
+  normalAmount,
   sumMilli,
   toMilli,
 } from './money';
@@ -41,6 +42,9 @@ import {
 } from './pnlColumns';
 import { AccountInfo, Basis, ReportResult, ReportRow } from './report.types';
 import { buildTransactionReport, openingsFromRows } from './transactionReport';
+import { yearEndClosingRows } from './yearEndRows';
+import { RETAINED_EARNINGS_SLUG } from '../YearEnd/YearEndLedger';
+import { addDaysIso, fiscalYearContaining } from '../YearEnd/FiscalYear';
 
 const DIMENSION_KEYS = [
   'classIds',
@@ -140,6 +144,39 @@ export class ObReportsService {
     }
     const groupBy = q.groupBy ?? 'account';
     const layout = q.layout ?? 'lines';
+    // B4 year-end roll: closed fiscal years' net income, as the Balance Sheet shows it in Retained Earnings.
+    // Only for line layouts without a contact or transaction-type filter (the roll has neither).
+    const retainedEarnings = [...accounts.values()].find(
+      (a) => a.slug === RETAINED_EARNINGS_SLUG,
+    );
+    let closing: typeof rows = [];
+    if (
+      retainedEarnings &&
+      layout === 'lines' &&
+      !q.contactIds?.length &&
+      !q.contactKind &&
+      !q.transactionTypes?.length &&
+      (!accountIds || accountIds.includes(retainedEarnings.id))
+    ) {
+      const startMonth = await this.reader.fiscalStartMonth();
+      const currentStart = fiscalYearContaining(c.toDate, startMonth).from;
+      const pnlIds = ObReportsService.scopeIds(accounts, PNL_ACCOUNT_TYPES);
+      const pnlRows = await this.reader.read({
+        toDate: addDaysIso(currentStart, -1),
+        basis: c.basis,
+        accountIds: pnlIds,
+        dimension: c.dimension,
+      });
+      closing = yearEndClosingRows(
+        pnlRows,
+        retainedEarnings.id,
+        startMonth,
+        c.toDate,
+      );
+      rows = rows.concat(
+        closing.filter((r) => !fromDate || r.date >= fromDate),
+      );
+    }
     let openings;
     if (
       q.openingBalance &&
@@ -173,6 +210,17 @@ export class ObReportsService {
           fromDate,
           c.basis,
           c.dimension,
+        );
+      }
+      if (retainedEarnings && openings.has(retainedEarnings.id)) {
+        const before = closing.filter((r) => r.date < fromDate);
+        openings.set(
+          retainedEarnings.id,
+          before.reduce(
+            (sum, r) =>
+              sum + normalAmount(r.debit, r.credit, retainedEarnings.normal),
+            openings.get(retainedEarnings.id)!,
+          ),
         );
       }
       // Keep accounts with a beginning balance or activity only.

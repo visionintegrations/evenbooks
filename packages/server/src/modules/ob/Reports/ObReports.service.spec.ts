@@ -92,20 +92,24 @@ const setup = (
     invoices?: unknown[];
     payments?: unknown[];
     ledger?: LedgerRow[];
+    accounts?: Map<number, AccountInfo>;
+    startMonth?: number;
   } = {},
 ) => {
   const invoiceQuery = fakeQuery(opts.invoices ?? []);
   const paymentQuery = fakeQuery(opts.payments ?? []);
   const reads: any[] = [];
   const reader: any = {
-    accounts: async () => ACCOUNTS,
+    accounts: async () => opts.accounts ?? ACCOUNTS,
+    fiscalStartMonth: async () => opts.startMonth ?? 1,
     contacts: async () => new Map(),
     read: async (f: any) => {
       reads.push(f);
       return (opts.ledger ?? []).filter(
         (r) =>
           (!f.fromDate || r.date >= f.fromDate) &&
-          (!f.toDate || r.date <= f.toDate),
+          (!f.toDate || r.date <= f.toDate) &&
+          (!f.accountIds || f.accountIds.includes(r.accountId)),
       );
     },
     openingBalances: jest.fn(
@@ -188,5 +192,118 @@ describe('C3 transaction report truncation', () => {
     );
     expect(res.truncated).toEqual({ shown: 2, total: 3 });
     expect(res.notice).toMatch(/first 2 of 3 lines/);
+  });
+});
+
+describe('C3 Retained Earnings drill-down follows the B4 year-end roll', () => {
+  // 1 Checking, 2 Office (expense), 7 Sales (income), 9 Retained Earnings.
+  const accounts = new Map<number, AccountInfo>([
+    ...ACCOUNTS,
+    [
+      7,
+      {
+        id: 7,
+        name: 'Sales',
+        accountType: 'income',
+        normal: 'credit',
+        code: null,
+        parentAccountId: null,
+      },
+    ],
+    [
+      9,
+      {
+        id: 9,
+        name: 'Retained Earnings',
+        accountType: 'equity',
+        normal: 'credit',
+        code: null,
+        parentAccountId: null,
+        slug: 'retained-earnings',
+      },
+    ],
+  ]);
+  // July fiscal year: FY ends 2025-06-30 (net 100 - 30 = 70) and 2026-06-30 (net 500).
+  const ledger = [
+    ledgerRow(1, '2025-03-01', 7, 0, 100, null),
+    ledgerRow(2, '2025-06-30', 2, 30, 0, null),
+    ledgerRow(3, '2025-07-01', 7, 0, 500, null),
+    ledgerRow(4, '2026-08-01', 7, 0, 40, null), // current fiscal year: stays in Net Income
+    ledgerRow(5, '2026-02-01', 9, 0, 5, null), // posted directly to Retained Earnings
+  ];
+  const reTotal = (res: { rows: any[] }) =>
+    res.rows.find((r) => r.rowType === 'grand_total').cells.amount;
+
+  it('adds one line per closed fiscal year, dated the next fiscal start', async () => {
+    const { svc } = setup({ ledger, accounts, startMonth: 7 });
+    const res = await svc.transactions({
+      toDate: '2026-12-13',
+      accountIds: [9],
+      groupBy: 'account',
+    } as any);
+    const lines = res.rows
+      .flatMap((r) => r.children ?? [])
+      .filter((r) => r.rowType === 'data');
+    expect(lines.map((r) => [r.cells.date, r.cells.amount])).toEqual([
+      ['2025-07-01', 70],
+      ['2026-02-01', 5],
+      ['2026-07-01', 500],
+    ]);
+    expect(lines[0].cells.transaction_type).toBe('Closed fiscal year');
+    expect(reTotal(res)).toBe(575);
+  });
+
+  it('a January fiscal year closes calendar years instead', async () => {
+    const { svc } = setup({ ledger, accounts, startMonth: 1 });
+    const res = await svc.transactions({
+      toDate: '2026-12-13',
+      accountIds: [9],
+    } as any);
+    // 2025 closes on 2026-01-01 (70 + 500); 2026 is still the current year.
+    expect(reTotal(res)).toBe(575);
+    const res2 = await svc.transactions({
+      toDate: '2026-06-30',
+      accountIds: [9],
+    } as any);
+    expect(reTotal(res2)).toBe(575);
+  });
+
+  it('on the last day of a fiscal year nothing of that year has rolled yet', async () => {
+    const { svc } = setup({ ledger, accounts, startMonth: 7 });
+    const res = await svc.transactions({
+      toDate: '2026-06-30',
+      accountIds: [9],
+    } as any);
+    expect(reTotal(res)).toBe(75);
+  });
+
+  it('a period with beginning balances counts earlier closes in the opening', async () => {
+    const { svc } = setup({ ledger, accounts, startMonth: 7 });
+    const res = await svc.transactions({
+      fromDate: '2026-01-01',
+      toDate: '2026-12-13',
+      accountIds: [9],
+      openingBalance: true,
+      groupBy: 'account',
+    } as any);
+    const section = res.rows.find((r) => r.id.startsWith('account_9'))!;
+    const opening = section.children!.find((r) => r.id.endsWith('_opening'))!;
+    expect(opening.cells.balance).toBe(70);
+    const lines = section.children!.filter(
+      (r) => r.rowType === 'data' && !r.id.endsWith('_opening'),
+    );
+    expect(lines.map((r) => r.cells.amount)).toEqual([5, 500]);
+    // Ending balance = the Balance Sheet's Retained Earnings on 2026-12-13.
+    expect(lines[lines.length - 1].cells.balance).toBe(575);
+  });
+
+  it('a contact filter leaves the roll out (it has no customer or vendor)', async () => {
+    const { svc } = setup({ ledger, accounts, startMonth: 7 });
+    const res = await svc.transactions({
+      toDate: '2026-12-13',
+      accountIds: [9],
+      contactKind: 'customer',
+    } as any);
+    expect(reTotal(res)).toBe(0);
   });
 });

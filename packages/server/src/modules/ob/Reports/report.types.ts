@@ -32,6 +32,8 @@ export interface AccountInfo {
   normal: string;
   parentAccountId: number | null;
   active?: boolean;
+  /** Engine account slug (e.g. 'retained-earnings'). */
+  slug?: string | null;
 }
 
 export type CellValue = string | number | null;
@@ -110,6 +112,8 @@ export const TRANSACTION_TYPE_LABELS: Record<string, string> = {
   VendorOpeningBalance: 'Vendor Opening Balance',
   LandedCost: 'Landed Cost',
   WarehouseTransfer: 'Inventory Transfer',
+  // Virtual line: a closed fiscal year's net income rolled into Retained Earnings (yearEndRows.ts).
+  ObYearEndClose: 'Closed fiscal year',
 };
 
 const CASHFLOW_LABELS: Record<string, string> = {

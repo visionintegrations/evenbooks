@@ -6,6 +6,8 @@ import { AccountTransaction } from '@/modules/Accounts/models/AccountTransaction
 import { Contact } from '@/modules/Contacts/models/Contact';
 import { Expense } from '@/modules/Expenses/models/Expense.model';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
+import { TenancyContext } from '@/modules/Tenancy/TenancyContext.service';
+import { monthFromName } from '../YearEnd/FiscalYear';
 import { ReportDimensionFilter } from '../Dimensions/dimensions.utils';
 import { withReportDimensionFilter } from '../Dimensions/reportDimensionScope';
 import { assignRowContacts } from './lineContacts';
@@ -46,7 +48,14 @@ export class LedgerRowsReader {
     private readonly contactModel: TenantModelProxy<typeof Contact>,
     @Inject(Expense.name)
     private readonly expenseModel: TenantModelProxy<typeof Expense>,
+    private readonly tenancyContext: TenancyContext,
   ) {}
+
+  /** The company's fiscal year start month, 1-12 (B4 setting; January when unset). */
+  public async fiscalStartMonth(): Promise<number> {
+    const metadata = await this.tenancyContext.getTenantMetadata();
+    return monthFromName(metadata?.fiscalYear);
+  }
 
   public async accounts(): Promise<Map<number, AccountInfo>> {
     const accounts = await this.accountModel().query();
@@ -61,6 +70,7 @@ export class LedgerRowsReader {
           normal: a.accountNormal,
           parentAccountId: a.parentAccountId ?? null,
           active: Boolean(a.active),
+          slug: a.slug ?? null,
         },
       ]),
     );
