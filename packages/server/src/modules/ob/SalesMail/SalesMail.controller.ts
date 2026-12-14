@@ -7,8 +7,11 @@ import {
   ParseIntPipe,
   Post,
   Query,
+  Req,
   UseGuards,
 } from '@nestjs/common';
+import type { Ability } from '@casl/ability';
+import { Request } from 'express';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ApiCommonHeaders } from '@/common/decorators/ApiCommonHeaders';
 import { RequirePermissions } from '@/modules/Roles/RequirePermission.decorator';
@@ -22,6 +25,9 @@ import { SalesMailService } from './SalesMail.service';
 import { StatementMailService } from './StatementMail.service';
 import { SendStatementMailDto, SentMailsQueryDto } from './dtos/SalesMail.dto';
 import { parseDocIds } from './SalesMail.rules';
+import { assertCanViewSentMails } from './SalesMail.permissions';
+
+type AbilityRequest = Request & { ability?: Ability };
 
 const VIEW_CUSTOMER = {
   ability: CustomerAction.View,
@@ -58,14 +64,15 @@ export class ObSalesMailController {
     return { configured: this.salesMail.isConfigured() };
   }
 
+  /** Guarded per document type (the matching view ability), checked in the handler. */
   @Get('sent-mails')
-  @RequirePermissions(VIEW_CUSTOMER)
   @ApiOperation({
     operationId: 'listObSentMails',
     summary: 'Latest email sent for each of the given documents.',
   })
-  sentMails(@Query() query: SentMailsQueryDto) {
-    return this.salesMail.latest(query.docType, parseDocIds(query.docIds));
+  sentMails(@Query() query: SentMailsQueryDto, @Req() req: AbilityRequest) {
+    const docType = assertCanViewSentMails(query.docType, req.ability);
+    return this.salesMail.latest(docType, parseDocIds(query.docIds));
   }
 
   @Post('customers/:id/statement/mail')
