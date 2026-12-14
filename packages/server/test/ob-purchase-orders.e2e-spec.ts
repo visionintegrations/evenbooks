@@ -440,5 +440,42 @@ describe('Evenbooks M7-3c purchase orders (e2e)', () => {
       ],
     });
     expect(plain.status).toBe(201);
+
+    // An expense that already received a PO line (saved by the admin): the clerk may
+    // re-save it unchanged, but not drop or change the received line.
+    const received = await api.post('/ob/expenses', body);
+    expect(received.status).toBe(201);
+    const stored = (await api.get(`/expenses/${received.body.id}`)).body;
+    const cats = stored.categories.map((c: any) => ({
+      index: c.index,
+      expenseAccountId: c.expense_account_id,
+      amount: c.amount,
+      description: c.description,
+    }));
+    const base = {
+      paymentAccountId: 1000,
+      paymentDate: today,
+      payeeId: vendorId,
+      categories: cats,
+    };
+    const same = await clerk(
+      request(app.getHttpServer()).put(`/ob/expenses/${received.body.id}`),
+    ).send({ ...base, description: 'memo only' });
+    expect(same.status).toBe(200);
+    const dropped = await clerk(
+      request(app.getHttpServer()).put(`/ob/expenses/${received.body.id}`),
+    ).send({
+      ...base,
+      categories: [
+        {
+          index: 9,
+          expenseAccountId: FREIGHT_ACCOUNT,
+          amount: 5,
+          description: 'y',
+        },
+      ],
+    });
+    expect(dropped.status).toBe(403);
+    expect((await getPo(po.body.id)).lines[0].received).toBe(true);
   });
 });

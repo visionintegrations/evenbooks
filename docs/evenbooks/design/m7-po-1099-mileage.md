@@ -309,6 +309,29 @@ order". Report catalog: turn on `open-purchase-orders`. Email/PDF of a PO is def
 8. Editing a PO line below its received quantity answers `PO_LINE_BELOW_RECEIVED`. Deleting a PO with receipts answers `PO_HAS_RECEIPTS`.
 9. A bill for another vendor can't receive the PO (`PO_VENDOR_MISMATCH`).
 
+**Implementation decisions (M7-3c, 2026-12-14).** Where the note above was silent or could not be followed literally:
+
+- `/ob/bills` and `/ob/expenses` did not exist before this slice (3b validates billable lines in engine subscribers, not
+  in a wrapper), so 3c adds them in `modules/ob/PurchaseOrders`. Without `purchase_order_lines` they are plain pass-throughs.
+- A body that carries `purchase_order_lines`, or an `/ob` edit that would change or remove receipts already on the
+  document, also needs the PO edit permission (Bill `Edit`, which every PO endpoint uses), because it changes the purchase order.
+- Receipts carry two extra columns, `document_item_id` and `document_account_id`: the line signature at receive time.
+  Re-matching after a plain engine edit uses index + that signature. A kept receipt follows the line's current quantity
+  and amount (so a price change on the bill shows on the PO); a mismatched one is removed.
+- Item lines are received by quantity (the bill line uses the PO rate; the user can change the rate on the bill
+  afterwards), category lines by amount. Item lines received onto an expense keep the received quantity and take the
+  amount from the expense line.
+- The wrapper refuses lines that are already received or closed (`PO_LINE_CLOSED`) and closed POs (`PO_CLOSED`) when
+  it reads them. The locked re-check in `onCreating`/`onEditing` refuses only manual closes, vendor changes and changed
+  item/account (`PO_CHANGED`). So two parallel bills for the last 4 units both succeed (acceptance test 7), and the line
+  ends at 14/10.
+- Receipts count from the moment the bill or expense is saved, whether it is open or a draft. A void or delete removes
+  them. A PO closed by hand stays closed when a receipt goes away; re-open it by hand.
+- Automatic numbering is on unless `ob_purchase_orders.auto_increment` is set to false. With it off, a blank number
+  answers `PO_NUMBER_REQUIRED` (a new error). An unknown or non-vendor contact answers `PO_VENDOR_NOT_FOUND`.
+- A PO's vendor cannot change once anything has been received (`PO_VENDOR_MISMATCH`), and a bill or expense that has
+  received PO lines cannot move to another vendor.
+
 ## M7-3d Mileage (`modules/ob/Mileage`)
 
 **Behaviour.** The user keeps a list of vehicles and logs trips. Each trip has a date, vehicle, miles, purpose type
@@ -461,3 +484,7 @@ regenerated per slice. Use factory controllers with explicit `operationId`s wher
 11. **Kilometres.** _Default:_ miles only for v1 (the deduction rules are US-specific). The unit can be added later as a company setting.
 12. **Mileage rate values.** _Default:_ no rates are seeded (to avoid stale tax data). The user enters them, and the report refuses to compute without one.
 13. **PO email and PDF.** _Default:_ deferred to a follow-up that reuses the invoice PDF and mail pipeline. Print preview comes first.
+14. **M7-3c receipts released by delete/void (accepted).** Deleting or voiding a bill or expense, including through the
+    plain upstream `/bills` and `/expenses` endpoints, removes its PO receipts and re-opens the PO without the PO permission.
+    That is the natural reversal of a document the user may already delete or void. Edits through `/ob/bills` and
+    `/ob/expenses` that change or remove receipts do need the PO permission.

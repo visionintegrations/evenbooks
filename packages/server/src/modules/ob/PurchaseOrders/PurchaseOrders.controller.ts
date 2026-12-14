@@ -40,9 +40,11 @@ import {
 export function assertCanReceivePurchaseOrders(
   req: { ability?: { can: (a: string, s: string) => boolean } },
   body: Record<string, any>,
+  changesExistingReceipts = false,
 ) {
   const lines = body?.purchaseOrderLines;
-  if (!Array.isArray(lines) || lines.length === 0) return;
+  const pulls = Array.isArray(lines) && lines.length > 0;
+  if (!pulls && !changesExistingReceipts) return;
   if (!req?.ability?.can(BillAction.Edit, AbilitySubject.Bill)) {
     throw new ForbiddenException(
       'You do not have permission to receive purchase orders.',
@@ -146,6 +148,18 @@ export class ObPurchaseOrderBillsController {
     private readonly purchaseOrders: PurchaseOrdersService,
   ) {}
 
+  /** Edits that pull PO lines, or change/remove receipts already on the document, need PO rights. */
+  private async guardEdit(
+    req: any,
+    type: 'bill' | 'expense',
+    id: number,
+    body: Record<string, any>,
+  ) {
+    if (req?.ability?.can(BillAction.Edit, AbilitySubject.Bill)) return;
+    const changes = await this.receipts.editChangesReceipts(type, id, body);
+    assertCanReceivePurchaseOrders(req, body, changes);
+  }
+
   @Post()
   @RequirePermission(BillAction.Create, AbilitySubject.Bill)
   @ApiBody({ type: CreateBillWithPurchaseOrdersDto })
@@ -167,12 +181,12 @@ export class ObPurchaseOrderBillsController {
     summary:
       'Edit a bill; purchase_order_lines adds more purchase order lines to it.',
   })
-  edit(
+  async edit(
     @Param('id', ParseIntPipe) id: number,
     @Body() body: Record<string, any>,
     @Req() req: any,
   ) {
-    assertCanReceivePurchaseOrders(req, body);
+    await this.guardEdit(req, 'bill', id, body);
     return this.receipts.editBill(id, body);
   }
 
@@ -198,6 +212,18 @@ export class ObPurchaseOrderExpensesController {
     private readonly purchaseOrders: PurchaseOrdersService,
   ) {}
 
+  /** Edits that pull PO lines, or change/remove receipts already on the document, need PO rights. */
+  private async guardEdit(
+    req: any,
+    type: 'bill' | 'expense',
+    id: number,
+    body: Record<string, any>,
+  ) {
+    if (req?.ability?.can(BillAction.Edit, AbilitySubject.Bill)) return;
+    const changes = await this.receipts.editChangesReceipts(type, id, body);
+    assertCanReceivePurchaseOrders(req, body, changes);
+  }
+
   @Post()
   @RequirePermission(ExpenseAction.Create, AbilitySubject.Expense)
   @ApiBody({ type: CreateExpenseWithPurchaseOrdersDto })
@@ -219,12 +245,12 @@ export class ObPurchaseOrderExpensesController {
     summary:
       'Edit an expense or check; purchase_order_lines adds more purchase order lines to it.',
   })
-  edit(
+  async edit(
     @Param('id', ParseIntPipe) id: number,
     @Body() body: Record<string, any>,
     @Req() req: any,
   ) {
-    assertCanReceivePurchaseOrders(req, body);
+    await this.guardEdit(req, 'expense', id, body);
     return this.receipts.editExpense(id, body);
   }
 

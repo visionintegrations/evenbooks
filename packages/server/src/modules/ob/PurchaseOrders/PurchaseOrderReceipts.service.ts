@@ -15,6 +15,7 @@ import { Item } from '@/modules/Items/models/Item';
 import { Account } from '@/modules/Accounts/models/Account.model';
 import { ObPurchaseOrder } from './models/ObPurchaseOrder.model';
 import { ObPurchaseOrderLine } from './models/ObPurchaseOrderLine.model';
+import { ObPurchaseOrderReceipt } from './models/ObPurchaseOrderReceipt.model';
 import { pendingReceipts } from './PurchaseOrders.context';
 import {
   PoDocumentType,
@@ -22,6 +23,9 @@ import {
   PoForReceipt,
   PoLineForReceipt,
   ReceiveRequest,
+  billDocumentLine,
+  expenseDocumentLine,
+  rematchReceipts,
   lineStateFromRow,
   parseTracking,
   planReceipts,
@@ -47,6 +51,10 @@ export class PurchaseOrderReceiptsService {
     private readonly poModel: TenantModelProxy<typeof ObPurchaseOrder>,
     @Inject(ObPurchaseOrderLine.name)
     private readonly lineModel: TenantModelProxy<typeof ObPurchaseOrderLine>,
+    @Inject(ObPurchaseOrderReceipt.name)
+    private readonly receiptModel: TenantModelProxy<
+      typeof ObPurchaseOrderReceipt
+    >,
     @Inject(Vendor.name)
     private readonly vendorModel: TenantModelProxy<typeof Vendor>,
     @Inject(Item.name)
@@ -143,6 +151,48 @@ export class PurchaseOrderReceiptsService {
       },
       lastIndex,
     );
+  }
+
+  /**
+   * Whether an edit body would change or remove the document's existing receipts (the
+   * same re-match the subscriber runs), so the controller can require PO rights.
+   */
+  public async editChangesReceipts(
+    type: PoDocumentType,
+    documentId: number,
+    body: Record<string, any>,
+  ): Promise<boolean> {
+    const existing = await this.receiptModel()
+      .query()
+      .where('document_type', type)
+      .where('document_id', documentId);
+    if (!existing.length) return false;
+    const rows: any[] =
+      (type === 'bill' ? body?.entries : body?.categories) || [];
+    const docLines = rows.map((r, i) =>
+      type === 'bill' ? billDocumentLine(r, i) : expenseDocumentLine(r, i),
+    );
+    const result = rematchReceipts(
+      type,
+      existing.map((r) => ({
+        id: r.id,
+        purchaseOrderLineId: r.purchaseOrderLineId,
+        documentLineIndex: r.documentLineIndex,
+        documentItemId: r.documentItemId ?? null,
+        documentAccountId: r.documentAccountId ?? null,
+        quantityMilli: toMilli(r.quantity),
+        amountMilli: toMilli(r.amount),
+      })),
+      docLines,
+    );
+    if (result.remove.length) return true;
+    return result.keep.some((k) => {
+      const old = existing.find((r) => r.id === k.id)!;
+      return (
+        toMilli(old.quantity) !== k.quantityMilli ||
+        toMilli(old.amount) !== k.amountMilli
+      );
+    });
   }
 
   private requestsOf(body: Record<string, any>): ReceiveRequest[] {
