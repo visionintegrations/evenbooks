@@ -2153,6 +2153,125 @@ def m1m2_checks():
 
 m1m2_checks()
 # --- end M1/M2 migration checks ---
+# --- B4 year-end --- Fiscal year and year-end close (docs/evenbooks/design/b4-year-end-close.md)
+# Runs last, on an isolated stretch of history (2019-2020) before any other seeded activity.
+def b4_find(nodes, pred):
+    for n in nodes or []:
+        if pred(n):
+            return n
+        hit = b4_find(n.get("children"), pred)
+        if hit:
+            return hit
+    return None
+
+
+def b4_bs(to_date, extra=""):
+    data = call("GET", f"/reports/balance-sheet?fromDate={to_date[:4]}-01-01&toDate={to_date}{extra}", auth=auth)["data"]
+    re = b4_find(data, lambda n: n.get("id") == b4_re_id and n.get("node_type", n.get("nodeType")) != "NET_INCOME")
+    ni = b4_find(data, lambda n: n.get("id") == "NET_INCOME")
+    return data, re, ni
+
+
+def b4_amt(node):
+    return node["total"]["amount"] if node else None
+
+
+def b4_pl_net(from_date, to_date):
+    return row_total(call("GET", f"/reports/profit-loss-sheet?fromDate={from_date}&toDate={to_date}", auth=auth)["data"],
+                     "NET_INCOME")
+
+
+def b4_journal(no, day, debit_id, credit_id, amount, headers=None):
+    return a1_call("POST", "/manual-journals", {
+        "date": day, "journalNumber": no, "publish": True, "description": "B4 year-end check",
+        "entries": [{"index": 1, "accountId": debit_id, "debit": amount, "credit": 0},
+                    {"index": 2, "accountId": credit_id, "debit": 0, "credit": amount}]}, headers)
+
+
+def b4_set_month(m):
+    st, r = a1_call("PUT", "/ob/fiscal-year", {"start_month": m})
+    return st, r.get("data", {})
+
+
+def b4_checks():
+    global b4_re_id
+    b4_re_id = acct("Retained Earnings")
+    income_id, rent_id = acct("Sales of Product Income"), acct("Rent")
+    a1_call("DELETE", "/closing-date")
+
+    st, fy = b4_set_month(4)
+    check("B4: set fiscal year start month to April", st == 200 and fy.get("start_month") == 4, f"status={st} {str(fy)[:160]}")
+    st, r = a1_call("PUT", "/ob/fiscal-year", {"start_month": 13})
+    check("B4: start month outside 1-12 is refused", st == 400, f"status={st}")
+    st, r = a1_call("GET", "/ob/fiscal-year?date=2028-02-15")
+    fyv = r.get("data", {})
+    check("B4: fiscal periods for an April year (leap-year end)",
+          fyv.get("this_fiscal_year") == {"from": "2027-04-01", "to": "2028-03-31"}
+          and fyv.get("last_fiscal_year") == {"from": "2026-04-01", "to": "2027-03-31"}, str(fyv)[:200])
+
+    # Worked example: FY ending 2019-03-31 earns 1000 - 300 = 700; 500 in the next year; 50 posted straight to RE.
+    posts = [b4_journal("B4-1", "2019-02-10", bank["id"], income_id, 1000),
+             b4_journal("B4-2", "2019-03-05", rent_id, bank["id"], 300),
+             b4_journal("B4-3", "2019-05-01", bank["id"], income_id, 500),
+             b4_journal("B4-4", "2019-06-01", bank["id"], b4_re_id, 50)]
+    check("B4: seed journals across the fiscal-year boundary", all(st in (200, 201) for st, _ in posts),
+          str([st for st, _ in posts]))
+
+    as_of = "2019-06-30"
+    data, re, ni = b4_bs(as_of)
+    assets, le = row_total(data, "ASSETS"), row_total(data, "LIABILITY_EQUITY")
+    check("B4: balance sheet balances after the fiscal-year boundary", near(assets, le), f"assets={assets} L+E={le}")
+    prior = b4_pl_net("1900-01-01", "2019-03-31")
+    check("B4: retained earnings = posted RE + cumulative prior-year net income",
+          near(b4_amt(re), 50 + prior) and near(prior, 700), f"RE={b4_amt(re)} prior_ni={prior}")
+    fytd = b4_pl_net("2019-04-01", as_of)
+    check("B4: P&L resets at the fiscal-year start (BS net income = P&L fiscal year-to-date)",
+          near(b4_amt(ni), fytd) and near(fytd, 500), f"bs_net_income={b4_amt(ni)} pl_fytd={fytd}")
+    eq = a1_call("GET", f"/ob/year-end/equity?as_of={as_of}")[1].get("data", {})
+    check("B4: equity endpoint agrees with the balance sheet",
+          near(float(eq.get("retained_earnings", "nan")), b4_amt(re)) and near(float(eq.get("net_income", "nan")), b4_amt(ni))
+          and eq.get("fiscal_year_start") == "2019-04-01", str(eq)[:240])
+
+    # Last day of the old year: the year's profit is still Net Income, nothing rolled yet.
+    _, re_end, ni_end = b4_bs("2019-03-31")
+    check("B4: on the fiscal year-end date the year is still in Net Income", near(b4_amt(ni_end), 700) and near(b4_amt(re_end) or 0, 0),
+          f"RE={b4_amt(re_end)} NI={b4_amt(ni_end)}")
+
+    # Next boundary: as of 2020-06-30 both years are in RE and current NI is 0.
+    data2, re2, ni2 = b4_bs("2020-06-30")
+    check("B4: balance sheet balances one more year on", near(row_total(data2, "ASSETS"), row_total(data2, "LIABILITY_EQUITY")))
+    check("B4: two closed years roll into retained earnings", near(b4_amt(re2), 1250) and near(b4_amt(ni2), 0),
+          f"RE={b4_amt(re2)} NI={b4_amt(ni2)}")
+
+    # Month columns agree with the as-of figures (virtual entry lands in April).
+    datap, rep, nip = b4_bs(as_of, "&displayColumnsType=date_periods&displayColumnsBy=month")
+    cols = lambda n: [round(c["total"]["amount"], 2)
+                      for c in ((n or {}).get("horizontal_totals") or (n or {}).get("horizontalTotals") or [])]
+    check("B4: month columns roll the year into RE in April", cols(rep)[-4:] == [0, 700, 700, 750] and cols(nip)[-4:] == [700, 0, 500, 500],
+          f"RE={cols(rep)} NI={cols(nip)}")
+
+    # Changing the start month re-cuts the split; total equity is unchanged.
+    eq_total = b4_amt(re) + b4_amt(ni)
+    st, _ = b4_set_month(1)
+    _, re_j, ni_j = b4_bs(as_of)
+    check("B4: changing the start month moves RE/NI but not total equity",
+          st == 200 and near(b4_amt(ni_j), 1200) and near(b4_amt(re_j), 50) and near(b4_amt(re_j) + b4_amt(ni_j), eq_total),
+          f"RE={b4_amt(re_j)} NI={b4_amt(ni_j)}")
+    time.sleep(2)
+    st_a, rows = a1_audit_rows("FiscalYear")
+    check("B4: fiscal year change is audit-logged", st_a == 200 and len(rows) >= 2, f"status={st_a} rows={len(rows)}")
+
+    # Close the books (A1 closing date) protects the closed year.
+    pw = "Close-" + secrets.token_urlsafe(8)
+    st, _ = a1_call("PUT", "/closing-date", {"closing_date": "2019-12-31", "mode": "password", "password": pw})
+    st2, r2 = b4_journal("B4-5", "2019-12-15", bank["id"], income_id, 1)
+    check("B4: closed year needs the closing-date password", st == 200 and st2 == 400
+          and a1_error_type(r2) == "CLOSING_DATE_PASSWORD_REQUIRED", f"set={st} post={st2} {a1_error_type(r2)}")
+    a1_call("DELETE", "/closing-date")
+
+
+b4_checks()
+# --- end B4 year-end ---
 
 if os.environ.get("EVENBOOKS_SHOW_CREDENTIALS"):
     print("\ncredentials for UI login:", email, pw)
