@@ -264,6 +264,14 @@ const tieOutRunRoute = createRoute({
   path: '/tie-out/$runId',
   component: lazyRouteComponent(() => import('@/features/tie-out/TieOutRunPage'), 'TieOutRunPage'),
 });
+const openingBalancesRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/migration/opening-balances',
+  component: lazyRouteComponent(
+    () => import('@/features/opening-balances/OpeningBalancesPage'),
+    'OpeningBalancesPage',
+  ),
+});
 const accountingSettingsRoute = createRoute({
   getParentRoute: () => appLayout,
   path: '/settings/accounting',
@@ -482,6 +490,7 @@ const routeTree = rootRoute.addChildren([
     reportsRoute,
     tieOutRoute,
     tieOutRunRoute,
+    openingBalancesRoute,
     accountingSettingsRoute,
     estimatesRoute,
     reportViewerRoute,

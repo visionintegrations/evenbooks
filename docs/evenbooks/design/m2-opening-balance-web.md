@@ -1,6 +1,6 @@
 # M2 (web): opening-balance wizard
 
-Status: design note, no code yet. Engine side is merged (`packages/server/src/modules/ob/Migration/`, design in
+Status: built (`packages/web/src/features/opening-balances/`). Engine side is merged (`packages/server/src/modules/ob/Migration/`, design in
 [`m1-csv-import.md`](m1-csv-import.md), "M2" section). This note covers only the `packages/web` screen.
 
 ## Problem
@@ -176,6 +176,19 @@ cents-only plug and the A/R/A/P skip), with the "Sample data" badge. Invented ac
 10. Users without ManualJournal Create+Edit see the permission panel and cannot post.
 11. Only the agreed shared lines change (ObPath block, router block); no engine or upstream file changes.
 12. Vitest, typecheck, lint, the e2e spec on a 5200-5219 `--strictPort` server, and the invariants all pass.
+
+## Follow-ups
+
+- Re-entry opens in trial-balance mode (accepted for v1): the posted journal can't tell a typed Opening Balance
+  Equity row from the engine's difference line, so every journal line, OBE included, comes back as a grid row.
+  A/R and A/P rows are not in the journal (they are only checked), so they don't come back either. The optional
+  engine `GET` above would fix both.
+- Done step: there is no Balance Sheet report screen yet, so the link goes to Reports; point it at the Balance
+  Sheet when that screen lands. "Back to Import data" is a plain link to `/migration` until the hub route exists.
+- The sample chart of accounts has no Opening Balance Equity account, so sample sessions show the difference on a
+  sample-only OBE line and can't try trial-balance mode.
+- The OBE account is found by name ("Opening Balance Equity", equity type) because the web account list carries
+  no slug.
 
 ## Out of scope
 
