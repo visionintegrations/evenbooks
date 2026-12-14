@@ -141,6 +141,7 @@ import { ObRecurringTransactionsModule } from '../ob/RecurringTransactions/Recur
 import { ObTieOutModule } from '../ob/TieOut/TieOut.module';
 import { ObReportsModule } from '../ob/Reports/ObReports.module';
 import { ObPaymentsModule } from '../ob/Payments/Payments.module';
+import { ObWorkerShutdownModule } from '../ob/WorkerShutdown/WorkerShutdown.module';
 import { ObPortalModule } from '../ob/Portal/Portal.module';
 import { ObVendor1099Module } from '../ob/Vendor1099/Vendor1099.module';
 import { ObProjectsModule } from '../ob/Projects/Projects.module';
@@ -332,6 +333,7 @@ import { ObBudgetsModule } from '../ob/Budgets/ObBudgets.module';
     ObRecurringTransactionsModule,
     ObReportsModule,
     ObPaymentsModule,
+    ObWorkerShutdownModule,
     ObPortalModule,
     ObVendor1099Module,
     ObProjectsModule,

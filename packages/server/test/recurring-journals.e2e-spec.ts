@@ -215,8 +215,7 @@ describe('Recurring Journals (e2e)', () => {
     expect(resumed.body.status).toBe('active');
   });
 
-  // Quarantined 2026-12-14 (flaky on CI, see KNOWN_ISSUES "Recurring background-generation specs"; owner Team Sales).
-  it.skip('generates a due journal in the background', async () => {
+  it('generates a due journal in the background', async () => {
     const recurring = await request(app.getHttpServer())
       .post('/recurring-journals')
       .set('organization-id', orgainzationId)
