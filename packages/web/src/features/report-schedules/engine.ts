@@ -12,7 +12,10 @@ import type {
   ScheduleRun,
 } from './types';
 
-type RawSchedule = Omit<ReportSchedule, 'savedReportId'> & { savedReportId: number | string };
+type RawSchedule = Omit<ReportSchedule, 'savedReportId' | 'subject'> & {
+  savedReportId: number | string;
+  subject: string | null;
+};
 
 interface RawRun {
   id: number;
@@ -46,6 +49,7 @@ export const mapSchedule = (r: RawSchedule): ReportSchedule => ({
   everyN: Number(r.everyN ?? 1),
   to: r.to ?? [],
   cc: r.cc ?? [],
+  subject: r.subject ?? '',
   note: r.note ?? null,
   startDate: day(r.startDate) ?? '',
   nextRunDate: day(r.nextRunDate),

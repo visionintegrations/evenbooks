@@ -183,18 +183,36 @@ describe('M7.4e ReportSchedulesService', () => {
       ).rejects.toMatchObject({ errorType: 'SAVED_REPORT_REQUIRED' });
     });
 
-    it("list and get hide the name of a report the caller can't see", async () => {
-      const { service } = setup({ report: privateOf8 });
+    it("list and get hide the name, subject and note of a report the caller can't see", async () => {
+      const { service } = setup({
+        report: privateOf8,
+        schedule: { note: 'Owner note' },
+      });
       const [listed] = await service.list(false, member);
-      expect(listed.reportName).toBeNull();
-      expect((await service.get(1, member)).reportName).toBeNull();
+      const got = await service.get(1, member);
+      for (const s of [listed, got]) {
+        expect(s).toMatchObject({
+          reportName: null,
+          reportType: null,
+          reportPrivate: true,
+          subject: null,
+          note: null,
+        });
+      }
     });
 
     it('list and get show the name to the creator and to admins', async () => {
-      const mine = setup({ report: privateOf8, userId: 8 });
-      expect((await mine.service.get(1, member)).reportName).toBe(
-        'Monthly P&L',
-      );
+      const mine = setup({
+        report: privateOf8,
+        userId: 8,
+        schedule: { note: 'Owner note' },
+      });
+      expect(await mine.service.get(1, member)).toMatchObject({
+        reportName: 'Monthly P&L',
+        reportPrivate: false,
+        subject: 'Monthly P&L',
+        note: 'Owner note',
+      });
       const adm = setup({ report: privateOf8 });
       const [listed] = await adm.service.list(false, admin);
       expect(listed.reportName).toBe('Monthly P&L');

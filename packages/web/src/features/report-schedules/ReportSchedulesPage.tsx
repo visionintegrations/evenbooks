@@ -163,7 +163,7 @@ export function ReportSchedulesPage() {
                   return (
                     <tr key={s.id} className="border-b border-border">
                       <td className="py-2 pr-3 font-medium">
-                        {s.reportName ?? (s.reportType ? 'Private report' : 'Deleted report')}
+                        {s.reportName ?? (s.reportPrivate ? 'Private report' : 'Deleted report')}
                       </td>
                       <td className="py-2 pr-3">
                         {s.reportType ? (reportDef(s.reportType)?.name ?? s.reportType) : ''}

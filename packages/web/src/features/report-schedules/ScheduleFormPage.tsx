@@ -314,7 +314,7 @@ function ScheduleForm({
                 <option value="">Choose a report</option>
                 {schedule && !selected ? (
                   <option value={schedule.savedReportId}>
-                    {schedule.reportName ?? (schedule.reportType ? 'Private report' : 'Deleted report')}
+                    {schedule.reportName ?? (schedule.reportPrivate ? 'Private report' : 'Deleted report')}
                   </option>
                 ) : null}
                 {choices.map((r) => (

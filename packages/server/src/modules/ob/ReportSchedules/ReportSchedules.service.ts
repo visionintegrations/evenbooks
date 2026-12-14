@@ -107,7 +107,7 @@ export class ReportSchedulesService {
       );
     const byId = new Map(reports.map((r) => [r.id, r]));
     return rows.map((r) =>
-      this.present(r, this.visible(byId.get(r.savedReportId), ability)),
+      this.presentFor(r, byId.get(r.savedReportId), ability),
     );
   }
 
@@ -116,15 +116,30 @@ export class ReportSchedulesService {
     const report = await this.savedReportModel()
       .query()
       .findById(row.savedReportId);
-    return this.present(row, this.visible(report, ability));
+    return this.presentFor(row, report, ability);
   }
 
-  /** The report when the caller may see it; otherwise undefined (presented as a null name). */
-  private visible(report: ObSavedReport | undefined, ability?: AbilityLike) {
-    return report &&
+  /**
+   * M7.4d: a schedule on a report the caller can't see (another user's private report) names nothing of it:
+   * no report name or type, and no subject or note (the subject defaults to the report name).
+   */
+  private presentFor(
+    row: ObReportSchedule,
+    report: ObSavedReport | undefined,
+    ability?: AbilityLike,
+  ) {
+    if (
+      !report ||
       canViewSavedReport(report, this.cls.get<number>('userId'), ability)
-      ? report
-      : undefined;
+    ) {
+      return this.present(row, report);
+    }
+    return {
+      ...this.present(row),
+      reportPrivate: true,
+      subject: null,
+      note: null,
+    };
   }
 
   public async mustFind(id: number) {
@@ -407,6 +422,7 @@ export class ReportSchedulesService {
       savedReportId: row.savedReportId,
       reportName: report?.name ?? null,
       reportType: report?.reportType ?? null,
+      reportPrivate: false,
       repeat: row.repeatType,
       repeatLabel: repeatLabel({ repeat: row.repeatType, everyN: row.everyN }),
       everyN: row.everyN,

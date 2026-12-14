@@ -28,6 +28,8 @@ export interface ReportSchedule extends Recurrence {
   savedReportId: string;
   reportName: string | null;
   reportType: string | null;
+  /** The saved report is private to another user: its name, subject and note are withheld. */
+  reportPrivate?: boolean;
   repeatLabel: string;
   nextRunDate: string | null;
   remainingRuns: number | null;

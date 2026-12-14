@@ -490,7 +490,9 @@ export class ReportScheduleRunner {
       .query()
       .patch(lastRun as any)
       .where('id', schedule.id);
-    // A sent email still counts towards "end after n", unless an edit reset the counter meanwhile.
+    // A sent email still counts towards "end after n", unless an edit reset the counter meanwhile. Known
+    // limit: an edit that resets the counter to the very value we read is indistinguishable here (it would
+    // need a schedule version column), so that rare case loses one run from the new count.
     if (
       r.status === 'sent' &&
       remaining !== null &&
