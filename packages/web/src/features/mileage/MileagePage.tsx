@@ -4,7 +4,7 @@
  * standard rate in force on the trip date (design/m7-po-1099-mileage.md).
  */
 import { useMemo, useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import type { ColumnDef } from '@tanstack/react-table';
 import { Info } from 'lucide-react';
@@ -93,7 +93,8 @@ function TripsTab() {
     page,
     pageSize: TRIPS_PAGE_SIZE,
   };
-  const trips = useQuery(mileageQ.trips(query));
+  // The previous page stays on screen while the next one loads (paging, filters).
+  const trips = useQuery({ ...mileageQ.trips(query), placeholderData: keepPreviousData });
   const filter =
     <T,>(setter: (v: T) => void) =>
     (v: T) => {

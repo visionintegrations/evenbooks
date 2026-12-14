@@ -1,5 +1,5 @@
 /**
- * Pure rules for the mileage screens (M7-3d-b; design/m7-mileage-web.md): trip and vehicle form checks, the
+ * Pure rules for the mileage screens (M7-3d-b; design/m7-po-1099-mileage.md): trip and vehicle form checks, the
  * request input built from form text, the rate table rules and role abilities. Miles and rates stay exact
  * integers (lib/scaled.ts); nothing here does float maths on them.
  */

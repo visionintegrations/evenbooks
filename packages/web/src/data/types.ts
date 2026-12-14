@@ -1342,7 +1342,7 @@ export interface BudgetCellChange {
   amount: Cents;
 }
 
-// M7-3d mileage (design/m7-po-1099-mileage.md, design/m7-mileage-web.md). Miles are hundredths, rates per mile
+// M7-3d mileage (design/m7-po-1099-mileage.md). Miles are hundredths, rates per mile
 // are ten-thousandths (lib/scaled.ts), deductions are cents. Trips post nothing to the books.
 export type TripPurposeType = 'business' | 'personal';
 

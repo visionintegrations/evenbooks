@@ -312,7 +312,7 @@ export interface DataSource {
   /** Saves changed cells only; answers the updated grid. */
   saveBudgetGrid(id: string, subdivisionId: string | null, cells: BudgetCellChange[]): Promise<BudgetGrid>;
 
-  // M7-3d mileage (design/m7-po-1099-mileage.md, design/m7-mileage-web.md). Trips post nothing.
+  // M7-3d mileage (design/m7-po-1099-mileage.md). Trips post nothing.
   /** Every vehicle, active and inactive, by name. */
   vehicles(): Promise<Vehicle[]>;
   saveVehicle(id: string | null, input: VehicleInput): Promise<Vehicle>;

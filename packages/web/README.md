@@ -20,6 +20,8 @@ liability report) reads and writes the engine ([design note](../../docs/evenbook
 Projects, time tracking and labor cost (M7.2: Projects, Time and Team hubs, Single time activity and Weekly timesheet
 in "+ New") read and write the engine ([design note](../../docs/evenbooks/design/m7-projects-time-web.md)); adding
 billable time to an invoice comes with the shared billable drawer.
+Mileage (M7-3d: Expenses & Bills → Mileage, Settings → Expenses → Mileage rates and Billable mileage, and the
+Mileage Deduction report) reads and writes the engine ([design note](../../docs/evenbooks/design/m7-po-1099-mileage.md), "3d-b web").
 The dashboard, bank transactions and reports still show **sample data**. "Explore with sample data" runs every
 screen on the in-repo fixtures.
 

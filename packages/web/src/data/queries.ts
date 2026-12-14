@@ -244,7 +244,7 @@ export const JOURNAL_KEYS = [
 /** Keys every sales tax save invalidates (periods, liability, payments; payments also move bank balances). */
 export const SALES_TAX_KEYS = [['sales-tax'], ['accounts']] as const;
 
-/** M7-3d mileage queries (design/m7-mileage-web.md). Every mileage save invalidates `['mileage']`. */
+/** M7-3d mileage queries (design/m7-po-1099-mileage.md). Every mileage save invalidates `['mileage']`. */
 export const mileageQ = {
   vehicles: () => queryOptions({ queryKey: ['mileage', 'vehicles'], queryFn: () => ds().vehicles() }),
   trips: (query: TripQuery = {}) =>
