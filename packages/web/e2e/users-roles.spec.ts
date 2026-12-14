@@ -175,6 +175,38 @@ test('role editor: create, built-in read-only, delete disabled while in use', as
   await expect(page.getByRole('menuitem', { name: /Delete/ })).toHaveAttribute('data-disabled', '');
 });
 
+test('a cancelled invitation link stops working', async ({ page, request }) => {
+  test.skip(!MAILPIT_URL, 'MAILPIT_URL is not set: no mailbox to read the invitation from.');
+  await newCompany(request, page);
+  await openManageUsers(page);
+
+  const t = tag();
+  const email = `p5b.cancelled.${t}@example.test`;
+  const since = new Date(Date.now() - 5_000).toISOString();
+  await invite(page, email);
+  const link = await mailedAuthPath(request, email, { after: since });
+  const token = link.match(/^\/auth\/invite\/([^/]+)\/accept$/)?.[1];
+  expect(token).toBeTruthy();
+
+  // Before cancelling, the mailed token is valid.
+  await ok(await request.get(`/api/invite/check/${token}`), 'check invite before cancel');
+
+  await rowMenu(page, email, 'Cancel invitation');
+  await page
+    .getByRole('dialog', { name: 'Cancel invitation' })
+    .getByRole('button', { name: 'Cancel invitation' })
+    .click();
+  await expect(page.getByText(`Invitation to ${email} cancelled`)).toBeVisible();
+
+  // After cancelling, the same token is refused for both checking and accepting.
+  const check = await request.get(`/api/invite/check/${token}`);
+  expect(check.ok()).toBe(false);
+  const accept = await request.post(`/api/invite/accept/${token}`, {
+    data: { first_name: 'Lee', last_name: 'Park', password: `Pw-${t}-cancelled` },
+  });
+  expect(accept.ok()).toBe(false);
+});
+
 test('accept, change role, inactive and active again, delete; Staff sees read-only', async ({
   browser,
   page,
@@ -225,6 +257,12 @@ test('accept, change role, inactive and active again, delete; Staff sees read-on
   await edit.getByLabel('Role').selectOption({ label: roleName });
   await edit.getByRole('button', { name: 'Save' }).click();
   await expect(row).toContainText(roleName);
+
+  // The engine enforces the custom role for the member: invoices (granted) load, bills (not granted) are refused.
+  const invoicesAsMember = await request.get('/api/sale-invoices?page_size=1', { headers: member.headers });
+  expect(invoicesAsMember.status()).toBe(200);
+  const billsAsMember = await request.get('/api/bills?page_size=1', { headers: member.headers });
+  expect(billsAsMember.status()).toBe(403);
 
   // Inactive: the member can no longer sign in; active again: they can.
   await rowMenu(page, email, 'Make inactive');

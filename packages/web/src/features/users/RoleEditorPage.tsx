@@ -32,15 +32,40 @@ import { useViewer } from './use-viewer';
 
 const BACK = { to: '/settings/users', search: { tab: 'roles' } } as const;
 
+/** A role id from the URL: a positive whole number, `null` for a new role, or `'invalid'` for anything else. */
+export function parseRoleId(raw: string | undefined): number | null | 'invalid' {
+  if (raw === undefined || raw === '') return null;
+  if (!/^\d+$/.test(raw)) return 'invalid';
+  const id = Number(raw);
+  return Number.isSafeInteger(id) && id > 0 ? id : 'invalid';
+}
+
+const isRoleMissing = (error: unknown) =>
+  error instanceof ApiError && (error.status === 404 || error.codes.includes('ROLE_NOT_FOUND'));
+
+function RoleNotFound() {
+  return (
+    <div className="mx-auto max-w-4xl space-y-3 px-6 py-5">
+      <h1 className="text-2xl font-semibold tracking-tight">Role not found</h1>
+      <p className="text-sm text-muted">
+        This role doesn’t exist or was deleted. Pick a role from the list instead.
+      </p>
+      <Link {...BACK} className="inline-flex items-center gap-1 text-sm text-primary hover:underline">
+        <ArrowLeft className="size-4" /> Back to roles
+      </Link>
+    </div>
+  );
+}
+
 export function RoleEditorPage() {
   const params = useParams({ strict: false }) as { roleId?: string };
-  const roleId = params.roleId ? Number(params.roleId) : null;
+  const parsed = parseRoleId(params.roleId);
+  const roleId = typeof parsed === 'number' ? parsed : null;
   const schema = useQuery(membersQ.schema());
-  const role = useQuery({
-    ...membersQ.role(roleId ?? 0),
-    enabled: roleId !== null && Number.isFinite(roleId),
-  });
+  const role = useQuery({ ...membersQ.role(roleId ?? 0), enabled: roleId !== null });
 
+  if (parsed === 'invalid') return <RoleNotFound />;
+  if (role.isError && isRoleMissing(role.error)) return <RoleNotFound />;
   if (schema.isPending || (roleId !== null && role.isPending)) return <Loading />;
   if (schema.isError) return <LoadError error={schema.error} onRetry={() => void schema.refetch()} />;
   if (role.isError) return <LoadError error={role.error} onRetry={() => void role.refetch()} />;
