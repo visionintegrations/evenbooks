@@ -38,7 +38,11 @@ export type FeedResult =
       ruleName: string | null;
       lines: FeedResultLine[];
     }
-  | { type: 'match'; matches: { referenceType: string; referenceId: string }[] }
+  | {
+      type: 'match';
+      /** `label` names the document ("Invoice INV-2001"); null for records the engine created itself. */
+      matches: { referenceType: string; referenceId: string; label?: string | null }[];
+    }
   | { type: 'engine'; referenceType: string | null };
 
 export interface FeedLine {

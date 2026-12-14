@@ -1,5 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import * as moment from 'moment';
+import { I18nService } from 'nestjs-i18n';
+import { getReconciliationTransactionTypeLabel } from '@/modules/BankingReconciliation/reconciliation-localization';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
 import { UnitOfWork } from '@/modules/Tenancy/TenancyDB/UnitOfWork.service';
 import { AccountTransaction } from '@/modules/Accounts/models/AccountTransaction.model';
@@ -38,6 +40,7 @@ const generalBasis = (q: any) =>
 export class ReconcileExtrasService {
   constructor(
     private readonly uow: UnitOfWork,
+    private readonly i18n: I18nService,
     private readonly common: BankFeedCommonService,
     private readonly postings: BankFeedPostingService,
     @Inject(BankReconciliation.name)
@@ -240,6 +243,12 @@ export class ReconcileExtrasService {
       referenceId: r.referenceId,
       index: r.index,
       transactionType: r.transactionType ?? r.referenceType,
+      // The reconcile screen's label (e.g. "Payment received" rather than "PaymentReceive").
+      transactionTypeLabel: getReconciliationTransactionTypeLabel(
+        this.i18n,
+        r.referenceType,
+        r.transactionType ?? null,
+      ),
       referenceNo: r.referenceNumber ?? r.transactionNumber ?? null,
       note: r.note ?? null,
       amount: fromMilli(toMilli(r.debit) - toMilli(r.credit)),

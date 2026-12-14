@@ -10,6 +10,7 @@ import type { CsvDateFormat, CsvMapping, FeedAccount, ImportPreview } from '@/da
 import { errorMessage } from '@/lib/api/errors';
 import { formatDate } from '@/lib/dates';
 import { formatMoney } from '@/lib/money';
+import { guessCsvMapping } from './csvMapping';
 
 const MAX_BYTES = 5 * 1024 * 1024;
 const DATE_FORMATS: CsvDateFormat[] = ['MM/DD/YYYY', 'DD/MM/YYYY', 'YYYY-MM-DD', 'MM/DD/YY', 'DD/MM/YY'];
@@ -60,19 +61,11 @@ export function UploadWizard({
       setError(null);
       setPreview(p);
       if (p.needsMapping && !csv) {
-        const cols = p.columns;
-        const find = (re: RegExp) => cols.find((c) => re.test(c)) ?? '';
-        setMapping({
-          dateColumn: find(/date/i) || (cols[0] ?? ''),
-          descriptionColumn: find(/desc|memo|name|detail/i) || (cols[1] ?? ''),
-          amountMode: find(/debit/i) && find(/credit/i) ? 'debit_credit' : 'single',
-          amountColumn: find(/amount/i) || (cols[2] ?? ''),
-          debitColumn: find(/debit/i),
-          creditColumn: find(/credit/i),
-          negate: false,
-          dateFormat: 'MM/DD/YYYY',
-        });
-        setStep('map');
+        const { mapping: guess, confident } = guessCsvMapping(p.columns, p.sample);
+        setMapping(guess);
+        // Columns named Date / Description / Amount: map them and go straight to the review.
+        if (confident) runPreview.mutate(guess);
+        else setStep('map');
       } else setStep('review');
     },
     onError: (e) => setError(errorMessage(e)),

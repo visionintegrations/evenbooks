@@ -35,6 +35,21 @@ describe('mockBanking', () => {
     expect(review.map((l) => l.id)).toContain(first!.id);
   });
 
+  it('shows the category name and the chosen payee on a categorized line', async () => {
+    const lines = await mockBanking.transactions('ba1', 'review');
+    const spent = lines.find((l) => l.amount < 0)!;
+    await mockBanking.add(spent.id, {
+      payeeId: 'v02',
+      memo: '',
+      accountId: 'exp2',
+      classId: null,
+      locationId: null,
+    });
+    const done = (await mockBanking.transactions('ba1', 'categorized')).find((l) => l.id === spent.id)!;
+    expect(done.payee).toBe('Bright Spark Electric');
+    expect(done.result?.type === 'posting' && done.result.lines[0]?.accountName).toBe('Office supplies');
+  });
+
   it('rejects a split that does not add up to the bank amount', async () => {
     const lines = await mockBanking.transactions('ba1', 'review');
     const spent = lines.find((l) => l.amount < 0)!;

@@ -12,7 +12,7 @@ import type { ReconciliationSummary } from '@/data/banking/types';
 import { useIsSampleData } from '@/data/use-sample-data';
 import { ConfirmDialog } from '@/features/banking/rules/ConfirmDialog';
 import { errorMessage } from '@/lib/api/errors';
-import { formatDate } from '@/lib/dates';
+import { formatDate, localDateOf } from '@/lib/dates';
 import { formatMoney } from '@/lib/money';
 
 const STATUS: Record<
@@ -165,7 +165,7 @@ function HistoryTable({
               <tr key={r.id} className="border-b border-border last:border-b-0 hover:bg-surface-hover">
                 <td className="num px-3 py-2">{formatDate(r.endDate)}</td>
                 <td className="num px-3 py-2">
-                  {r.reconciledAt ? formatDate(r.reconciledAt.slice(0, 10)) : '—'}
+                  {r.reconciledAt ? formatDate(localDateOf(r.reconciledAt)) : '—'}
                 </td>
                 <td className="num px-3 py-2 text-right">
                   {r.endingBalance === null ? '—' : formatMoney(r.endingBalance)}

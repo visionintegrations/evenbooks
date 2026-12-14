@@ -16,6 +16,8 @@ import { ObBankFeedLine } from './models/ObBankFeedLine.model';
 import { ObBankFeedPosting } from './models/ObBankFeedPosting.model';
 import { BANK_FEED_POSTING_REFERENCE, classifyFeedLine } from './posting.utils';
 import { toMilli } from './money';
+import { MatchTransactionsTypesRegistry } from '@/modules/BankingMatching/commands/MatchTransactionsTypesRegistry';
+import { matchDocumentLabel } from './reconcile.utils';
 
 const ymd = (d: any) =>
   d instanceof Date ? moment(d).format('YYYY-MM-DD') : String(d).slice(0, 10);
@@ -247,10 +249,13 @@ export class BankFeedQueryService {
             : matches.length
               ? {
                   type: 'match',
-                  matches: matches.map((m: any) => ({
-                    referenceType: m.referenceType,
-                    referenceId: m.referenceId,
-                  })),
+                  matches: await Promise.all(
+                    matches.map(async (m: any) => ({
+                      referenceType: m.referenceType,
+                      referenceId: m.referenceId,
+                      label: await this.matchLabel(m),
+                    })),
+                  ),
                 }
               : {
                   type: 'engine',
@@ -266,6 +271,32 @@ export class BankFeedQueryService {
   }
 
   /** Match candidates: the engine's (invoices, bills, expenses, journals, cashflow) + A5 deposits. */
+  /**
+   * "Invoice INV-2001" for a matched record of a registered match type. Records the engine creates
+   * as a side effect (the payment of a matched invoice) have no label, so the screen shows the
+   * document the user picked.
+   */
+  private async matchLabel(m: { referenceType: string; referenceId: number }) {
+    let service: any = null;
+    try {
+      service = MatchTransactionsTypesRegistry.getInstance().get(
+        m.referenceType,
+      );
+    } catch {
+      service = null;
+    }
+    if (!service) return null;
+    try {
+      const pojo: any = await service.getMatchedTransaction(m.referenceId);
+      return matchDocumentLabel(
+        m.referenceType,
+        pojo?.transactionNo || pojo?.referenceNo || null,
+      );
+    } catch {
+      return matchDocumentLabel(m.referenceType, null);
+    }
+  }
+
   public async matches(lineId: number) {
     const line = await this.uncategorizedModel().query().findById(lineId);
     if (!line) throw bankFeedError(BankFeedError.BANK_FEED_LINE_NOT_FOUND);

@@ -56,3 +56,32 @@ export function untickReference<T extends DraftKey>(
   }
   return { kept, removed };
 }
+
+/** Friendly names of engine reference types (QuickBooks vocabulary), shared by match labels and reports. */
+export const REFERENCE_TYPE_LABELS: Record<string, string> = {
+  SaleInvoice: 'Invoice',
+  PaymentReceive: 'Payment',
+  Bill: 'Bill',
+  BillPayment: 'Bill payment',
+  Expense: 'Expense',
+  ManualJournal: 'Journal entry',
+  CashflowTransaction: 'Bank transaction',
+  BankDeposit: 'Deposit',
+  BankFeedPosting: 'Bank feed',
+  CreditNote: 'Credit memo',
+  VendorCredit: 'Vendor credit',
+  SaleReceipt: 'Sales receipt',
+  RefundCreditNote: 'Refund',
+  RefundVendorCredit: 'Vendor refund',
+};
+
+/** "Invoice INV-2001"; the type alone when there is no number. */
+export function matchDocumentLabel(
+  referenceType: string,
+  number: string | null,
+): string {
+  const type =
+    REFERENCE_TYPE_LABELS[referenceType] ??
+    referenceType.replace(/([a-z])([A-Z])/g, '$1 $2');
+  return number ? `${type} ${number}` : type;
+}

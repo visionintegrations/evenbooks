@@ -21,6 +21,7 @@ import type {
   RuleInput,
 } from '@/data/banking/types';
 import { BANK_ACCOUNTS, FEED, type FeedTxn } from './fixtures/banking';
+import { ACCOUNTS, VENDORS } from './fixtures/purchases';
 
 const latency = <T>(value: T, ms = 80): Promise<T> =>
   new Promise((resolve) => setTimeout(() => resolve(structuredClone(value)), ms));
@@ -182,6 +183,11 @@ function settle(l: MockLine, result: FeedResult) {
   if (l.status !== 'review') throw new Error('This transaction is no longer for review.');
   l.status = 'categorized';
   l.result = result;
+}
+
+/** Name of any sample account (category, bank or card), as the editor's lists show it. */
+function accountName(id: string): string | null {
+  return ACCOUNTS.find((a) => a.id === id)?.name ?? account(id)?.name ?? null;
 }
 
 function account(id: string): { name: string; accountType: string; booksBalance: number } | null {
@@ -351,8 +357,14 @@ export const mockBanking: BankingSource = {
       type: 'posting',
       kind: l.amount < 0 ? 'expense' : 'deposit',
       ruleName: null,
-      lines: parts.map((p) => ({ accountId: p.accountId, accountName: null, amount: p.amount })),
+      lines: parts.map((p) => ({
+        accountId: p.accountId,
+        accountName: accountName(p.accountId),
+        amount: p.amount,
+      })),
     });
+    const payee = input.payeeId ? VENDORS.find((v) => v.id === input.payeeId)?.displayName : null;
+    if (payee) l.payee = payee;
     return latency(undefined);
   },
 
@@ -363,7 +375,7 @@ export const mockBanking: BankingSource = {
       type: 'posting',
       kind: 'transfer',
       ruleName: null,
-      lines: [{ accountId, accountName: account(accountId)?.name ?? null, amount: Math.abs(l.amount) }],
+      lines: [{ accountId, accountName: accountName(accountId), amount: Math.abs(l.amount) }],
     });
     return latency(undefined);
   },
@@ -371,7 +383,17 @@ export const mockBanking: BankingSource = {
   match: async (lineId, matches) => {
     const l = line(lineId);
     if (!matches.length) throw new Error('Pick at least one record.');
-    settle(l, { type: 'match', matches });
+    const labelOf = (m: { referenceType: string; referenceId: string }) =>
+      l.candidates.find((c) => c.referenceType === m.referenceType && c.referenceId === m.referenceId)
+        ?.label ?? null;
+    settle(l, {
+      type: 'match',
+      matches: matches.map((m) => ({
+        referenceType: m.referenceType,
+        referenceId: m.referenceId,
+        label: labelOf(m),
+      })),
+    });
     return latency(undefined);
   },
 

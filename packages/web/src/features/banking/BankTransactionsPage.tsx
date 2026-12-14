@@ -24,6 +24,7 @@ import { formatDate } from '@/lib/dates';
 import { formatMoney } from '@/lib/money';
 import { FeedRowEditor, type FeedAction } from './FeedRowEditor';
 import { UploadWizard } from './UploadWizard';
+import { matchLabel } from '@/data/banking/labels';
 
 /** Bank transactions (spec 5.1): account cards, For review / Categorized / Excluded, inline row editor. */
 export function BankTransactionsPage() {
@@ -478,7 +479,7 @@ function LinkAccountDialog({
 function resultLabel(f: FeedLine): string {
   const r: FeedResult | null = f.result;
   if (!r) return '';
-  if (r.type === 'match') return `Matched · ${r.matches.length} record${r.matches.length === 1 ? '' : 's'}`;
+  if (r.type === 'match') return matchLabel(r.matches);
   if (r.type === 'engine') return r.referenceType ?? 'Recorded';
   const kind = {
     expense: 'Expense',

@@ -1,4 +1,9 @@
-import { hiddenVoidedRefs, refOf, untickReference } from './reconcile.utils';
+import {
+  hiddenVoidedRefs,
+  matchDocumentLabel,
+  refOf,
+  untickReference,
+} from './reconcile.utils';
 
 const row = (
   referenceType: string,
@@ -70,5 +75,15 @@ describe('C1 undo: untick a posting from an in-progress reconcile draft', () => 
       kept: [],
       removed: [],
     });
+  });
+});
+
+describe('C1 match label', () => {
+  it('names the document in QuickBooks words', () => {
+    expect(matchDocumentLabel('SaleInvoice', 'INV-2001')).toBe(
+      'Invoice INV-2001',
+    );
+    expect(matchDocumentLabel('ManualJournal', null)).toBe('Journal entry');
+    expect(matchDocumentLabel('SomeNewType', '7')).toBe('Some New Type 7');
   });
 });

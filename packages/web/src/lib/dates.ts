@@ -74,3 +74,14 @@ export function formatDate(iso: string): string {
 export function daysBetween(fromIsoDate: string, toIsoDate: string): number {
   return Math.round((fromIso(toIsoDate).getTime() - fromIso(fromIsoDate).getTime()) / 86_400_000);
 }
+
+/**
+ * Local calendar date (`YYYY-MM-DD`) of a server timestamp such as `reconciledAt`. A timestamp with no
+ * zone (`2026-12-13 01:30:00`, MySQL style) is UTC. Plain dates pass through unchanged.
+ */
+export function localDateOf(ts: string): string {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(ts)) return ts;
+  const zoned = /([zZ]|[+-]\d{2}:?\d{2})$/.test(ts) ? ts : `${ts.replace(' ', 'T')}Z`;
+  const d = new Date(zoned);
+  return Number.isNaN(d.getTime()) ? ts.slice(0, 10) : toIso(d);
+}

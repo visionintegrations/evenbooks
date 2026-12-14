@@ -81,7 +81,8 @@ export function FeedRowEditor({
   const classesOn = !!dims?.classes.enabled;
   const locationsOn = !!dims?.locations.enabled;
 
-  const chosen = picked ?? (candidates[0]?.perfect ? [key(candidates[0])] : []);
+  // Pre-tick a perfect match, or the only candidate there is.
+  const chosen = picked ?? (candidates[0]?.perfect || candidates.length === 1 ? [key(candidates[0]!)] : []);
   const pickedTotal = candidates.filter((c) => chosen.includes(key(c))).reduce((t, c) => t + c.amount, 0);
   const splitTotal = (split ?? []).reduce((t, r) => t + (parseMoney(r.amount) ?? 0), 0);
 

@@ -27,6 +27,7 @@ import type {
   ReconciliationSummary,
   RuleInput,
 } from './types';
+import { referenceTypeLabel } from './labels';
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- engine payloads are mapped field by field below. */
 
@@ -68,6 +69,7 @@ export function mapFeedLine(r: any, status: FeedStatus): FeedLine {
             matches: (res.matches ?? []).map((m: any) => ({
               referenceType: m.referenceType,
               referenceId: String(m.referenceId),
+              label: m.label ?? null,
             })),
           }
         : { type: 'engine', referenceType: res.referenceType ?? null };
@@ -89,7 +91,7 @@ const mapCandidate =
   (m: any): MatchCandidate => ({
     referenceType: m.transactionType,
     referenceId: String(m.transactionId),
-    label: [m.transactionType?.replace(/([a-z])([A-Z])/g, '$1 $2'), m.transactionNo || m.referenceNo]
+    label: [referenceTypeLabel(m.transactionType), m.transactionNo || m.referenceNo]
       .filter(Boolean)
       .join(' '),
     date: m.date,
@@ -173,13 +175,14 @@ const mapRecSummary = (r: any): ReconciliationSummary => ({
 const mapReportRows = (rows: any[] = []) =>
   rows.map((r) => ({
     date: r.date,
-    type: r.transactionType ?? r.referenceType,
+    type: r.transactionTypeLabel ?? r.transactionType ?? r.referenceType,
     refNo: r.referenceNo ?? '',
     memo: r.note ?? '',
     amount: toCents(r.amount),
   }));
 
 const countTotal = (x: any) => ({ count: Number(x?.count ?? 0), total: toCents(x?.total) });
+const negateTotal = (x: { count: number; total: number }) => ({ count: x.count, total: -Math.abs(x.total) });
 
 export const engineBanking: BankingSource = {
   async providers(): Promise<FeedProvider[]> {
@@ -459,7 +462,8 @@ export const engineBanking: BankingSource = {
       endDate: res.reconciliation?.endDate,
       status: res.reconciliation?.status,
       beginningBalance: toCents(s.beginningBalance),
-      paymentsCleared: countTotal(s.paymentsCleared),
+      // The engine reports the payments total as a positive amount; QuickBooks shows it as money out.
+      paymentsCleared: negateTotal(countTotal(s.paymentsCleared)),
       depositsCleared: countTotal(s.depositsCleared),
       clearedBalance: toCents(s.clearedBalance),
       statementEndingBalance: centsOrNull(s.statementEndingBalance),

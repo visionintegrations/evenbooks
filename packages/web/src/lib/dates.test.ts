@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyDateKey, dueDateFor } from './dates';
+import { applyDateKey, dueDateFor, localDateOf, toIso } from './dates';
 
 describe('terms → due date', () => {
   it.each([
@@ -23,4 +23,20 @@ describe('QBO date-field keys', () => {
   ])('%s', (key, expected) => expect(applyDateKey('2026-02-28', key, now)).toBe(expected));
 
   it('ignores other keys', () => expect(applyDateKey('2026-02-28', 'x', now)).toBeNull());
+});
+
+describe('localDateOf', () => {
+  const local = (iso: string) => toIso(new Date(iso));
+
+  it('turns a UTC timestamp into the local calendar date', () => {
+    expect(localDateOf('2026-12-13T02:30:00.000Z')).toBe(local('2026-12-13T02:30:00.000Z'));
+  });
+
+  it('reads a zone-less (MySQL) timestamp as UTC', () => {
+    expect(localDateOf('2026-12-13 02:30:00')).toBe(local('2026-12-13T02:30:00Z'));
+  });
+
+  it('passes a plain date through', () => {
+    expect(localDateOf('2026-12-13')).toBe('2026-12-13');
+  });
 });

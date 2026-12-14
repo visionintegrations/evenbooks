@@ -88,7 +88,7 @@ describe('<BankTransactionsPage /> on sample data', () => {
     renderPage();
     await screen.findByRole('tab', { name: /Business Checking/ });
     await user.click(screen.getByRole('button', { name: 'Upload from file' }));
-    const csv = 'Date,Description,Amount\n12/11/2026,NEW SUPPLIER,-42.10\n12/12/2026,NEW CLIENT,300.00\n';
+    const csv = 'Posted,Details,Amount\n12/11/2026,NEW SUPPLIER,-42.10\n12/12/2026,NEW CLIENT,300.00\n';
     await user.upload(
       await screen.findByLabelText(/Bank file/),
       new File([csv], 'stmt.csv', { type: 'text/csv' }),
@@ -103,5 +103,21 @@ describe('<BankTransactionsPage /> on sample data', () => {
     expect(await screen.findByText(/Imported 2 transactions/)).toBeInTheDocument();
     const table = screen.getByRole('table', { name: /review transactions/ });
     expect(await within(table).findByText('NEW CLIENT')).toBeInTheDocument();
+  });
+
+  it('maps Date / Description / Amount columns itself and goes straight to the review', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByRole('tab', { name: /Business Checking/ });
+    await user.click(screen.getByRole('button', { name: 'Upload from file' }));
+    const csv = 'date,DESCRIPTION,Amount\n2026-12-11,ISO SUPPLIER,-12.00\n';
+    await user.upload(
+      await screen.findByLabelText(/Bank file/),
+      new File([csv], 'iso.csv', { type: 'text/csv' }),
+    );
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled());
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    const review = await screen.findByRole('table', { name: 'Transactions to import' });
+    expect(within(review).getByText('ISO SUPPLIER')).toBeInTheDocument();
   });
 });
