@@ -297,13 +297,12 @@ function CloseBooksRow({ closing }: { closing: ClosingDateSettings }) {
   );
 }
 
-/** Account and settings › Advanced › Accounting: fiscal year and Close the books. Embeddable in a settings tab. */
-export function AccountingSettingsSection() {
+/** The fiscal year and Close the books rows, without a heading (embedded in Settings › Advanced). */
+export function FiscalYearAndCloseRows() {
   const fy = useQuery(q.fiscalYear());
   const closing = useQuery(q.closingDate());
   return (
-    <div>
-      <h2 className="mb-1 text-lg font-semibold">Accounting</h2>
+    <>
       {fy.isPending ? (
         <Loading label="Loading fiscal year…" />
       ) : fy.isError ? (
@@ -318,11 +317,21 @@ export function AccountingSettingsSection() {
       ) : (
         <CloseBooksRow closing={closing.data} />
       )}
+    </>
+  );
+}
+
+/** Account and settings › Advanced › Accounting: fiscal year and Close the books. */
+export function AccountingSettingsSection() {
+  return (
+    <div>
+      <h2 className="mb-1 text-lg font-semibold">Accounting</h2>
+      <FiscalYearAndCloseRows />
     </div>
   );
 }
 
-/** Standalone page until the Account and settings screen embeds the section in its Advanced tab. */
+/** Standalone page (the same rows also appear in Settings › Advanced). */
 export function AccountingSettingsPage() {
   return (
     <div className="mx-auto max-w-4xl px-6 py-6">

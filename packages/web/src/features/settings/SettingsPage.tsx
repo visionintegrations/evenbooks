@@ -12,6 +12,7 @@ import type { Account, CompanySettings, DimensionSettings, Preferences } from '@
 import { useIsSampleData } from '@/data/use-sample-data';
 import { CHECK_PAYMENT_TYPES, EXPENSE_PAYMENT_TYPES } from '@/lib/accounts';
 import { cn } from '@/lib/cn';
+import { FiscalYearAndCloseRows } from './AccountingSettingsSection';
 import {
   accountingMethodLabel,
   addressPatch,
@@ -27,8 +28,6 @@ import {
   invoiceNumberingLabel,
   invoiceNumberingPatch,
   LOCATION_LABELS,
-  monthLabel,
-  MONTHS,
   SETTINGS_TABS,
   tabFrom,
   timezoneChoices,
@@ -742,13 +741,15 @@ function AdvancedSections({ c, p }: { c: CompanySettings; p: Preferences }) {
         title="Accounting"
         read={
           <>
-            <SettingRow label="First month of fiscal year">{monthLabel(c.fiscalYear)}</SettingRow>
             <SettingRow label="Accounting method">{accountingMethodLabel(p.accountingBasis)}</SettingRow>
-            <UnavailableRow label="Close the books" note="Not available yet (closing date and password)" />
           </>
         }
-        editor={(close) => <AccountingEditor c={c} p={p} close={close} />}
+        editor={(close) => <AccountingEditor p={p} close={close} />}
       />
+      {/* B4: first month of fiscal year (audited, closing-date aware) and Close the books. */}
+      <div className="border-b border-border px-5 [&>section:first-child]:border-t-0">
+        <FiscalYearAndCloseRows />
+      </div>
       <SettingsSection
         id="adv-coa"
         title="Chart of accounts"
@@ -803,10 +804,8 @@ function AdvancedSections({ c, p }: { c: CompanySettings; p: Preferences }) {
   );
 }
 
-function AccountingEditor({ c, p, close }: { c: CompanySettings; p: Preferences; close: () => void }) {
-  const saveCompany = useSaveCompany();
+function AccountingEditor({ p, close }: { p: Preferences; close: () => void }) {
   const savePrefs = useSavePreferences(p);
-  const [fiscalYear, setFiscalYear] = useState(c.fiscalYear);
   const [basis, setBasis] = useState(p.accountingBasis);
   const [errors, setErrors] = useState<Record<string, string>>({});
   return (
@@ -816,19 +815,9 @@ function AccountingEditor({ c, p, close }: { c: CompanySettings; p: Preferences;
       errors={errors}
       setErrors={setErrors}
       onSave={async () => {
-        if (fiscalYear !== c.fiscalYear) await saveCompany({ fiscalYear });
         await savePrefs({ accountingBasis: basis });
       }}
     >
-      <Field id="set-fiscal" label="First month of fiscal year" className="max-w-xs">
-        <Select id="set-fiscal" value={fiscalYear} onChange={(e) => setFiscalYear(e.target.value)}>
-          {MONTHS.map((m) => (
-            <option key={m} value={m}>
-              {monthLabel(m)}
-            </option>
-          ))}
-        </Select>
-      </Field>
       <Field id="set-basis" label="Accounting method" className="max-w-xs">
         <Select
           id="set-basis"

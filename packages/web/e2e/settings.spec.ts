@@ -84,15 +84,18 @@ test('settings: company, sales, expenses and advanced save to the engine', async
   await page.goto('/expenses/new');
   await expect(page.locator('#exp-account option:checked')).toHaveText('Petty Cash');
 
-  // Advanced: accounting method and fiscal year; categories when A2 is installed.
+  // Advanced: accounting method; the fiscal year and Close the books rows (B4) sit below it; categories when A2 is installed.
   await page.goto('/settings?tab=advanced');
   await page.getByRole('button', { name: 'Edit Accounting' }).click();
-  await page.locator('#set-fiscal').selectOption('april');
   await page.locator('#set-basis').selectOption('cash');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await saved(page);
-  await expect(section(page, 'Accounting')).toContainText('April');
   await expect(section(page, 'Accounting')).toContainText('Cash');
+  await page.getByRole('button', { name: 'Edit First month of fiscal year' }).click();
+  await page.getByRole('combobox', { name: 'First month of fiscal year' }).selectOption('April');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('April', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Edit Close the books' })).toBeVisible();
   expect((await get('/api/organization/current')).metadata.fiscal_year).toBe('april');
   settings = await get('/api/settings');
   expect(setting('organization', 'accounting_basis')).toBe('cash');
