@@ -15,6 +15,8 @@ import {
 } from './models/ObSalesTax.models';
 import { SalesTaxService } from './SalesTax.service';
 import { TaxRateSyncSubscriber } from './TaxRateSync.subscriber';
+import { SalesTaxPeriodLock } from './SalesTaxPeriodLock';
+import { SalesTaxPeriodLockSubscriber } from './SalesTaxPeriodLock.subscriber';
 import { ObSalesTaxController } from './SalesTax.controller';
 
 const models = [
@@ -35,6 +37,8 @@ const models = [
   providers: [
     SalesTaxService,
     TaxRateSyncSubscriber,
+    SalesTaxPeriodLock,
+    SalesTaxPeriodLockSubscriber,
     SalesTaxFeatureGuard,
     TransactionsLockingGuard,
     TransactionsLockingRepository,

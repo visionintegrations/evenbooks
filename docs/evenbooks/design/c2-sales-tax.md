@@ -158,6 +158,17 @@ State 6.25% -> State, County 1.50% -> County, combined **Springfield 7.75%** = S
 - **Payments for filed periods** are allowed (file first, pay later, or a top-up). **Adjustments for a filed period**
   are rejected (`TAX_PERIOD_FILED`), as is voiding one: unfile the period first, or adjust the next period (QBO
   "prior period error"). Voiding a payment of a filed period is allowed and does not unfile it.
+- **Tax return lock.** Once a period is filed, a sales document whose sales tax falls in it (before or after the
+  change) is rejected with 400 `SALES_TAX_PERIOD_FILED` (payload `agency_id`, `period_start`, `period_end`, `date`,
+  `tax_rate_id`) until the period is unfiled. Guarded (`SalesTaxPeriodLock.subscriber.ts`, engine `*ing` events
+  inside the engine transaction): invoice create (delivered only), edit, deliver and delete; payment received create,
+  edit and delete. Where the tax was comes from the posted Sales Tax Payable rows (an invoice's accrual rows plus the
+  cash rows of payments against it); where it will be comes from the DTO's line rates and date. A hit counts for an
+  agency only in its reporting basis (accrual invoice rows lock accrual agencies, payment cash rows lock cash
+  agencies); a combined rate locks its components' agencies. Drafts post nothing and are allowed. Credit notes and
+  sales receipts post no rate-tagged tax in the engine, and purchase tax is not in the liability (below), so they are
+  not locked. Any change to a locked document is blocked, even one that leaves the tax unchanged (QBO also warns on
+  any change to a filed period); the engine has no invoice void, so delete is the only removal path.
 - `file_return: true` on a payment files the period (snapshot taken after the payment).
 - Overpayment is allowed; owed goes negative (credit with the agency).
 - Engine rate edits create a new row: a subscriber copies the agency mapping to the new id. Editing or deleting a rate
@@ -177,7 +188,8 @@ State 6.25% -> State, County 1.50% -> County, combined **Springfield 7.75%** = S
   exactly, negative, rounding), GL builder (payment, adjustment +/-, balanced, reversal), liability aggregation.
 - Invariants script **C2** section: agencies, rates, combined rate; invoice with the combined rate; report split;
   payment and adjustments post balanced journals; totals owed == Sales Tax Payable balance; filing; adjustment on
-  filed period rejected; void reverses; trial balance balances.
+  filed period rejected; void reverses; trial balance balances; tax return lock (new, edited and deleted invoice in a
+  filed period rejected, draft allowed, filed snapshot still equals live amounts).
 
 ## Upstream files touched
 

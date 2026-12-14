@@ -50,6 +50,8 @@ export enum SalesTaxError {
   TAX_PAYMENT_ACCOUNT_INVALID = 'TAX_PAYMENT_ACCOUNT_INVALID',
   TAX_ADJUSTMENT_ACCOUNT_INVALID = 'TAX_ADJUSTMENT_ACCOUNT_INVALID',
   TAX_LEDGER_UNBALANCED = 'TAX_LEDGER_UNBALANCED',
+  SALES_TAX_PERIOD_FILED = 'SALES_TAX_PERIOD_FILED',
+  TAX_AGENCY_METHOD_LOCKED = 'TAX_AGENCY_METHOD_LOCKED',
 }
 
 const MESSAGES: Record<SalesTaxError, string> = {
@@ -89,6 +91,10 @@ const MESSAGES: Record<SalesTaxError, string> = {
   TAX_ADJUSTMENT_ACCOUNT_INVALID:
     'The adjustment account must be an active income or expense account.',
   TAX_LEDGER_UNBALANCED: 'The tax journal does not balance.',
+  SALES_TAX_PERIOD_FILED:
+    "This transaction's sales tax falls in a filed sales tax period. Unfile that period first, or date the change in an open period.",
+  TAX_AGENCY_METHOD_LOCKED:
+    'The reporting method cannot change once a period of the agency is filed.',
 };
 
 const NOT_FOUND = new Set<SalesTaxError>([

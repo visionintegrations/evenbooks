@@ -69,6 +69,13 @@ export class ObTaxFiling extends BaseModel {
   get timestamps() {
     return [];
   }
+
+  static get modifiers() {
+    return {
+      /** Filings in force (not unfiled). */
+      active(_query: any) {},
+    };
+  }
 }
 
 /** Evenbooks C2: a sales tax payment or adjustment against an agency period. */

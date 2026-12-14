@@ -2410,10 +2410,11 @@ def c2_checks():
           f"owed={rep0['totals']['owed']} ledger={rep0['ledger_balance']}")
 
     # Invoice 1,000.00 at Springfield 7.75%: tax 77.50 split State 62.50 / County 15.00.
-    call("POST", "/sale-invoices", {"customerId": cust_id, "invoiceDate": d, "dueDate": d, "delivered": True,
-                                    "invoiceNo": f"C2-{tag}",
-                                    "entries": [{"index": 1, "itemId": item_id, "rate": 1000, "quantity": 1,
-                                                 "taxRateId": comb_r}]}, auth)
+    c2_invoice = lambda no, **extra: {"customer_id": cust_id, "invoice_date": d, "due_date": d, "delivered": True,
+                                      "invoice_no": no, "entries": [{"index": 1, "item_id": item_id, "rate": 1000,
+                                                                     "quantity": 1, "tax_rate_id": comb_r}],
+                                      **extra}
+    inv_id = c2_id(call("POST", "/sale-invoices", c2_invoice(f"C2-{tag}"), auth))
     rep1 = c2_liability()
     s1, c1 = c2_agency(rep1, state_a), c2_agency(rep1, county_a)
     check("C2 combined tax split to State 62.50", near(s1["collected"] - s0["collected"], 62.5), str(s1))
@@ -2466,6 +2467,20 @@ def c2_checks():
                     f"/ob/sales-tax/payments/{adj_dec['id']}/void", {})
     a4_expect_error("C2 filing twice rejected", "TAX_PERIOD_FILED", "POST",
                     f"/ob/sales-tax/agencies/{county_a}/periods/file", {"periodStart": q_start})
+    # Tax return lock: sales tax may not land in (or leave) a filed period.
+    a4_expect_error("C2 lock: new invoice taxed into a filed period rejected", "SALES_TAX_PERIOD_FILED", "POST",
+                    "/sale-invoices", c2_invoice(f"C2-L-{tag}"))
+    a4_expect_error("C2 lock: editing an invoice in a filed period rejected", "SALES_TAX_PERIOD_FILED", "PUT",
+                    f"/sale-invoices/{inv_id}", c2_invoice(f"C2-{tag}", reference_no="edited"))
+    a4_expect_error("C2 lock: deleting an invoice in a filed period rejected", "SALES_TAX_PERIOD_FILED", "DELETE",
+                    f"/sale-invoices/{inv_id}")
+    draft = call("POST", "/sale-invoices", c2_invoice(f"C2-D-{tag}", delivered=False), auth)
+    check("C2 lock: a draft invoice (no tax posted) is still allowed", bool(c2_id(draft)), str(draft)[:160])
+    per_l = a5_unwrap(call("GET", f"/ob/sales-tax/agencies/{county_a}/periods", auth=auth))
+    cur_l = next((p for p in per_l["periods"] if p["period_start"] == q_start), None)
+    check("C2 lock: filed period live amounts still equal the filed snapshot",
+          cur_l is not None and near(cur_l["owed"], cur_l["filed_amounts"]["owed"])
+          and near(cur_l["collected"], cur_l["filed_amounts"]["collected"]), str(cur_l)[:200])
     call("POST", f"/ob/sales-tax/agencies/{county_a}/periods/unfile", {"periodStart": q_start}, auth)
     a4_expect_error("C2 payment amount must be positive", "TAX_PAYMENT_AMOUNT_INVALID", "POST",
                     "/ob/sales-tax/payments", {"agencyId": state_a, "periodStart": q_start, "paymentDate": d,
