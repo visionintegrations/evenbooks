@@ -121,6 +121,18 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
   path, likely description-only lines whose account is not reverted on edit, changes it without the matching
   reversal. Reports use the ledger and are right. The invariants read OBE from the trial balance. Investigate
   before the chart of accounts screen shows `amount`.
+- **M3 tie-out follow-ups.** (1) No link from the end of the import flow to `/tie-out` yet, because the web app has
+  no `/import` route; add it when the import screens land. (2) The XLSX parser reads nesting from leading spaces
+  only; QuickBooks cell indent styles are ignored (follow M1's `QboSheet`). (3) Drill-down links go to the account
+  register / contact pages until the C3 report-centre routes exist; repoint `features/tie-out/drillDown.ts` then.
+  (4) A P&L tie-out for a period starting on or before the M2 conversion date cannot tie (no year-to-date income or
+  expense is posted); the screen and the result warn. See `docs/evenbooks/design/m3-tie-out.md`, "Decisions".
+- **Aging summaries ignore the as-of date for buckets (engine, open; found by M3).** A/R and A/P aging summaries
+  bucket open items by days overdue as of today (`SaleInvoice.overdueDays`, `Bill.overdueDays` use `moment()`), and
+  the A/P "current" query (`dueBillsFromDate`) calls `notOverdue` without the as-of date. For a past as-of date the
+  Current/1-30/.../91+ split is wrong (totals per contact are right). Live example: an invoice due 2025-12-15 shows
+  in 91+ on an aging "as of 2025-12-31" instead of 1-30. A tie-out of a past-dated QuickBooks aging export therefore
+  shows bucket differences. Fix upstream (compute overdue days from `query.asDate`, update `AgingSummary.spec.ts`).
 
 ## B4 recurring transactions
 

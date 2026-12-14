@@ -138,6 +138,7 @@ import { ObEstimatesModule } from '../ob/Estimates/Estimates.module';
 import { ObMigrationModule } from '../ob/Migration/Migration.module';
 import { ObSalesTaxModule } from '../ob/SalesTax/SalesTax.module';
 import { ObRecurringTransactionsModule } from '../ob/RecurringTransactions/RecurringTransactions.module';
+import { ObTieOutModule } from '../ob/TieOut/TieOut.module';
 
 @Module({
   imports: [
@@ -317,6 +318,7 @@ import { ObRecurringTransactionsModule } from '../ob/RecurringTransactions/Recur
     ObBankFeedModule,
     ObEstimatesModule,
     ObMigrationModule,
+    ObTieOutModule,
     ObYearEndModule,
     ObSalesTaxModule,
     ObRecurringTransactionsModule,

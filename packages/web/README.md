@@ -13,6 +13,8 @@ entry, the Sales and Expense transaction lists and Settings
 payment terms (A4) appear when the engine has them.
 Customer deposits / retainers (B1: Sales & Get Paid → Deposits, and the invoice Deposit field) read and write
 the engine ([design note](../../docs/evenbooks/design/b1-deposits-retainers.md)).
+The tie-out report (M3: Gear → Tools or Reports → "Tie out to QuickBooks reports", route `/tie-out`) compares
+uploaded QuickBooks Online report exports with the engine's reports ([design note](../../docs/evenbooks/design/m3-tie-out.md)).
 The dashboard, bank transactions and reports still show **sample data**. "Explore with sample data" runs every
 screen on the in-repo fixtures.
 

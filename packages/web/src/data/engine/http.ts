@@ -56,7 +56,12 @@ export type ObPath =
   | '/api/ob/recurring-transactions/{id}/pause'
   | '/api/ob/recurring-transactions/{id}/resume'
   | '/api/ob/recurring-transactions/{id}/use'
-  | '/api/ob/recurring-transactions/{id}/run';
+  | '/api/ob/recurring-transactions/{id}/run'
+  | '/api/ob/tie-out/context'
+  | '/api/ob/tie-out/runs'
+  | '/api/ob/tie-out/runs/{id}'
+  | '/api/ob/tie-out/runs/{id}/mappings'
+  | '/api/ob/tie-out/runs/{id}/export.csv';
 
 export type EnginePath = keyof paths | ObPath;
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';

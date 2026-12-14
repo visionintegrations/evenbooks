@@ -23,5 +23,6 @@ import { TenancyModule } from '@/modules/Tenancy/Tenancy.module';
     APAgingSummaryApplication,
   ],
   controllers: [APAgingSummaryController],
+  exports: [APAgingSummaryService],
 })
 export class APAgingSummaryModule {}
