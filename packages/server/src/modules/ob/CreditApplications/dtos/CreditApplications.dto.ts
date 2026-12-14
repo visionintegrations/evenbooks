@@ -18,7 +18,7 @@ export class InvoiceAmountDto {
   invoiceId: number;
 
   @ToNumber()
-  @IsNumber({ maxDecimalPlaces: 3 })
+  @IsNumber({ maxDecimalPlaces: 2 })
   @ApiProperty()
   amount: number;
 }
@@ -30,7 +30,7 @@ export class BillAmountDto {
   billId: number;
 
   @ToNumber()
-  @IsNumber({ maxDecimalPlaces: 3 })
+  @IsNumber({ maxDecimalPlaces: 2 })
   @ApiProperty()
   amount: number;
 }

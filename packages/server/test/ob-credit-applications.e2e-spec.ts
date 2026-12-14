@@ -9,6 +9,7 @@ import {
   createVendor,
   getBaseCurrency,
 } from './_utils/gl';
+import { allow, signInRestrictedUser } from './_utils/restricted-user';
 
 // Evenbooks P4b (D5): credits applied together with the payment in one transaction; summed
 // entries cannot exceed what is due or what a credit has left, even under parallel double submit.
@@ -163,6 +164,25 @@ describe('Credits applied with payments (e2e)', () => {
     }).expect(409);
     expect(errorType(over)).toBe('CREDIT_EXCEEDS_REMAINING');
     expect(await due(invoiceId)).toBeCloseTo(100, 2);
+    expect(await remaining(creditNoteId)).toBeCloseTo(30, 2);
+  });
+
+  it('a role with payment Create but not credit memo Edit gets 403 applying credits, and nothing changes', async () => {
+    const invoiceId = await invoice(108);
+    const creditNoteId = await creditMemo(30);
+    const clerk = await signInRestrictedUser([
+      ...allow('PaymentReceive', ['View', 'Create']),
+      ...allow('CreditNote', ['View']),
+    ]);
+    const res = await clerk(request(server()).post('/ob/receive-payment')).send(
+      {
+        customerId,
+        payment: paymentFor(invoiceId, 78),
+        creditMemos: [{ creditNoteId, entries: [{ invoiceId, amount: 30 }] }],
+      },
+    );
+    expect(res.status).toBe(403);
+    expect(await due(invoiceId)).toBeCloseTo(108, 2);
     expect(await remaining(creditNoteId)).toBeCloseTo(30, 2);
   });
 

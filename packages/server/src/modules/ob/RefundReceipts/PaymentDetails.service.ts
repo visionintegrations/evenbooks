@@ -8,6 +8,9 @@ import {
   PaymentDetailType,
 } from './dtos/RefundReceipt.dto';
 
+export const PAYMENT_DETAILS_DOCUMENT_VOIDED =
+  'PAYMENT_DETAILS_DOCUMENT_VOIDED';
+
 /** The document table each payment-details type belongs to. */
 const DOCUMENT_TABLE: Record<PaymentDetailType, string> = {
   sale_receipt: 'sales_receipts',
@@ -39,6 +42,24 @@ export class PaymentDetailsService {
         `Payment details are kept for ${PAYMENT_DETAIL_TYPES.join(', ')} only.`,
       );
     }
+  }
+
+  /** A voided refund receipt has `voided_at`; a voided sales receipt has an A1 void record. */
+  private async isVoided(
+    knex: Knex | Knex.Transaction,
+    type: PaymentDetailType,
+    id: number,
+  ): Promise<boolean> {
+    if (type === 'refund_receipt') {
+      const row = await knex('ob_refund_receipts')
+        .where('id', id)
+        .first('voided_at');
+      return !!(row?.voidedAt ?? row?.voided_at);
+    }
+    const voided = await knex('ob_document_voids')
+      .where({ document_type: 'SaleReceipt', document_id: id })
+      .first('id');
+    return !!voided;
   }
 
   public async get(
@@ -76,6 +97,12 @@ export class PaymentDetailsService {
         HttpStatus.NOT_FOUND,
       );
     }
+    if (await this.isVoided(knex, type, id)) {
+      throw new ServiceError(
+        PAYMENT_DETAILS_DOCUMENT_VOIDED,
+        'This document is voided, so its payment details cannot change.',
+      );
+    }
     const values: Record<string, unknown> = {};
     if (dto.paymentMethod !== undefined) {
       values.payment_method = dto.paymentMethod;
@@ -84,17 +111,9 @@ export class PaymentDetailsService {
       values.check_number = dto.checkNumber || null;
     }
     const now = new Date();
-    const existing = await knex('ob_document_payment_details')
-      .where({ reference_type: type, reference_id: id })
-      .first('id');
-    if (existing) {
-      if (Object.keys(values).length) {
-        await knex('ob_document_payment_details')
-          .where('id', existing.id)
-          .update({ ...values, updated_at: now });
-      }
-    } else {
-      await knex('ob_document_payment_details').insert({
+    // One statement, so two concurrent first writes cannot both insert (unique index).
+    await knex('ob_document_payment_details')
+      .insert({
         reference_type: type,
         reference_id: id,
         payment_method: null,
@@ -102,8 +121,9 @@ export class PaymentDetailsService {
         ...values,
         created_at: now,
         updated_at: now,
-      });
-    }
+      })
+      .onConflict(['reference_type', 'reference_id'])
+      .merge({ ...values, updated_at: now });
     return this.get(type, id, trx);
   }
 }

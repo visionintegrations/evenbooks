@@ -13,7 +13,7 @@ import { lineTrackingCategories } from '@/modules/ob/Dimensions/dimensions.utils
 
 /**
  * Evenbooks P4b: rounds every row to whole cents and puts the rounding remainder on the last
- * row, so a partial refund (rows scaled by an unrounded ratio) balances exactly once the ledger
+ * non-zero row, so a partial refund (rows scaled by an unrounded ratio) balances exactly once the ledger
  * stores each row. The first row (the refund itself) is already in cents and stays as is.
  * @param {ILedgerEntry[]} entries - Cash basis rows, the refund row first.
  * @returns {ILedgerEntry[]}
@@ -27,7 +27,15 @@ const balanceInCents = (entries: ILedgerEntry[]): ILedgerEntry[] => {
   const remainder = cents.reduce((sum, row) => sum + row.credit - row.debit, 0);
 
   if (remainder !== 0 && cents.length > 1) {
-    const last = cents[cents.length - 1];
+    // The last row that carries an amount (a zero-amount line must not gain a stray cent).
+    let target = cents.length - 1;
+    for (let i = cents.length - 1; i >= 1; i -= 1) {
+      if (cents[i].debit !== 0 || cents[i].credit !== 0) {
+        target = i;
+        break;
+      }
+    }
+    const last = cents[target];
     if (last.debit > 0 || last.credit === 0) {
       last.debit += remainder;
     } else {

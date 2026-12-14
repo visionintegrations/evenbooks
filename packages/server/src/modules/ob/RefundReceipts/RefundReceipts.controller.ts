@@ -16,7 +16,10 @@ import { Request } from 'express';
 import { Knex } from 'knex';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ApiCommonHeaders } from '@/common/decorators/ApiCommonHeaders';
-import { RequirePermission } from '@/modules/Roles/RequirePermission.decorator';
+import {
+  RequirePermission,
+  RequirePermissions,
+} from '@/modules/Roles/RequirePermission.decorator';
 import { PermissionGuard } from '@/modules/Roles/Permission.guard';
 import { AuthorizationGuard } from '@/modules/Roles/Authorization.guard';
 import { AbilitySubject } from '@/modules/Roles/Roles.types';
@@ -48,7 +51,11 @@ export class ObRefundReceiptsController {
 
   @Post()
   @Idempotent()
-  @RequirePermission(CreditNoteAction.Create, S)
+  // A refund receipt is a credit memo plus a cash refund: it needs both rights.
+  @RequirePermissions(
+    { ability: CreditNoteAction.Create, subject: S },
+    { ability: CreditNoteAction.Refund, subject: S },
+  )
   @ApiOperation({
     summary: 'Create a refund receipt (credit and refund, both or neither).',
   })
@@ -86,7 +93,10 @@ export class ObRefundReceiptsController {
   }
 
   @Post(':id/void')
-  @RequirePermission(CreditNoteAction.Delete, S)
+  @RequirePermissions(
+    { ability: CreditNoteAction.Delete, subject: S },
+    { ability: CreditNoteAction.Refund, subject: S },
+  )
   @ApiOperation({ summary: 'Void both halves of a refund receipt.' })
   void(
     @Param('id', ParseIntPipe) id: number,

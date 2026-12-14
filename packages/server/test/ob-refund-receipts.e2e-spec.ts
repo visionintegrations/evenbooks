@@ -11,6 +11,7 @@ import {
   fetchLegs,
   getBaseCurrency,
 } from './_utils/gl';
+import { allow, signInRestrictedUser } from './_utils/restricted-user';
 
 // Evenbooks P4b (D2-D4, D6): a refund receipt is a credit memo and its full refund, created and
 // voided together; its halves cannot be changed alone; refunds use bank, cash or card accounts.
@@ -213,5 +214,91 @@ describe('Refund receipts (e2e)', () => {
       })
       .expect(400);
     expect(errorType(res)).toBe('REFUND_ACCOUNT_INVALID');
+  });
+  describe('authorization and saved-receipt rules (P4b review)', () => {
+    it('a role with credit memo Create but not Refund gets 403 and nothing is created', async () => {
+      const clerk = await signInRestrictedUser(
+        allow('CreditNote', ['View', 'Create', 'Edit']),
+      );
+      const before = await creditNoteCount();
+      const res = await clerk(
+        request(app.getHttpServer()).post('/ob/refund-receipts'),
+      ).send({
+        customerId,
+        creditNoteDate: '2022-05-01',
+        creditNoteNumber: faker.string.uuid(),
+        refundAccountId: bankAccountId,
+        branchId: 1,
+        warehouseId: 1,
+        entries: [{ index: 1, itemId, quantity: 1, rate: 100, taxRateId }],
+      });
+      expect(res.status).toBe(403);
+      expect(await creditNoteCount()).toBe(before);
+    });
+
+    it('a role with credit memo Delete but not Refund cannot void a refund receipt', async () => {
+      const receipt = body(await create().expect(201));
+      const clerk = await signInRestrictedUser(
+        allow('CreditNote', ['View', 'Delete']),
+      );
+      const res = await clerk(
+        request(app.getHttpServer()).post(
+          `/ob/refund-receipts/${receipt.id}/void`,
+        ),
+      ).send({ reason: 'not allowed' });
+      expect(res.status).toBe(403);
+      const after = body(
+        await request(app.getHttpServer())
+          .get(`/ob/refund-receipts/${receipt.id}`)
+          .set(authHeaders())
+          .expect(200),
+      );
+      expect(after.voided).toBe(false);
+    });
+
+    it('a new check no. also moves the refund reference no.', async () => {
+      const receipt = body(await create({ checkNumber: '2001' }).expect(201));
+      expect(receipt.reference_no).toBe('2001');
+      const edited = body(
+        await request(app.getHttpServer())
+          .patch(`/ob/refund-receipts/${receipt.id}`)
+          .set(authHeaders())
+          .send({ checkNumber: '2002' })
+          .expect(200),
+      );
+      expect(edited.check_number).toBe('2002');
+      expect(edited.reference_no).toBe('2002');
+    });
+
+    it('refuses payment details on a voided refund receipt', async () => {
+      const receipt = body(await create().expect(201));
+      await request(app.getHttpServer())
+        .post(`/ob/refund-receipts/${receipt.id}/void`)
+        .set(authHeaders())
+        .send({ reason: 'Entered twice' })
+        .expect(201);
+      const res = await request(app.getHttpServer())
+        .put(`/ob/payment-details/refund_receipt/${receipt.id}`)
+        .set(authHeaders())
+        .send({ checkNumber: '9999' });
+      expect(res.status).toBe(400);
+      expect(errorType(res)).toBe('PAYMENT_DETAILS_DOCUMENT_VOIDED');
+    });
+
+    it('two concurrent first PUTs of payment details both succeed (no 500)', async () => {
+      const receipt = body(
+        await create({
+          paymentMethod: undefined,
+          checkNumber: undefined,
+        }).expect(201),
+      );
+      const put = (checkNumber: string) =>
+        request(app.getHttpServer())
+          .put(`/ob/payment-details/refund_receipt/${receipt.id}`)
+          .set(authHeaders())
+          .send({ paymentMethod: 'check', checkNumber });
+      const [a, b] = await Promise.all([put('3001'), put('3002')]);
+      expect([a.status, b.status]).toEqual([200, 200]);
+    });
   });
 });

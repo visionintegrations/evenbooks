@@ -80,6 +80,7 @@ const setup = (
       },
     ],
     refund_credit_note_transactions: [{ id: 6, referenceNo: '1001' }],
+    credit_notes: [{ id: 5, creditNoteNumber: 'CN-5' }],
   });
   const log: string[] = [];
   const uow = {
@@ -311,6 +312,29 @@ describe('RefundReceiptsService (P4 D2-D4)', () => {
     );
     expect(t.createCreditNote.creditCreditNote).not.toHaveBeenCalled();
     expect(t.voids.voidDocument).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['2002', '2002'],
+    ['', 'CN-5'],
+  ])(
+    'PATCH of check no. %p alone sets the refund reference no. to %p (as create does)',
+    async (checkNumber, referenceNo) => {
+      const t = setup();
+      await t.service.edit(77, { checkNumber }, ['checkNumber']);
+      const ref = t.writes.find(
+        (w) => w.table === 'refund_credit_note_transactions',
+      );
+      expect(ref.values).toEqual({ reference_no: referenceNo });
+    },
+  );
+
+  it('PATCH of a note alone leaves the refund reference no. as is', async () => {
+    const t = setup();
+    await t.service.edit(77, { note: 'x' }, ['note']);
+    expect(
+      t.writes.find((w) => w.table === 'refund_credit_note_transactions'),
+    ).toBeUndefined();
   });
 
   it.each([

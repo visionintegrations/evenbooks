@@ -238,10 +238,22 @@ export class RefundReceiptsService {
           .where('id', row.creditNoteId)
           .update(creditNoteValues);
       }
-      if (dto.referenceNo !== undefined) {
+      // Create sets the refund's reference no. from the check no., so a new check no. moves it
+      // too, unless the same request sets the reference no. itself.
+      let referenceNo = dto.referenceNo;
+      if (referenceNo === undefined && dto.checkNumber !== undefined) {
+        const creditNote = await trx('credit_notes')
+          .where('id', row.creditNoteId)
+          .first('credit_note_number');
+        referenceNo =
+          dto.checkNumber ||
+          (creditNote?.creditNoteNumber ?? creditNote?.credit_note_number) ||
+          null;
+      }
+      if (referenceNo !== undefined) {
         await trx('refund_credit_note_transactions')
           .where('id', row.refundCreditNoteId)
-          .update({ reference_no: dto.referenceNo });
+          .update({ reference_no: referenceNo });
       }
       if (dto.paymentMethod !== undefined || dto.checkNumber !== undefined) {
         await this.paymentDetails.put(

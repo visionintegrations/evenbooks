@@ -6349,7 +6349,8 @@ def p4_checks():
               and near(p4_net(gl_all, tax_ids), 0) and near(b3_customer_balance(cust, d), ar_before),
               f"{st_rv} {str(r_rv)[:160]}")
 
-    # p4_refund_account_types: refunds into UF or A/R are refused; the A5 UF check holds.
+    # p4_refund_account_types: refunds into UF, A/R or a fixed asset are refused, a credit card is allowed
+    # for a credit memo refund; the A5 UF check holds.
     cmx = p4_id(call("POST", "/credit-notes", {"customerId": cust, "creditNoteDate": d, "open": True,
                                                "creditNoteNumber": f"P4-CMX-{tag}",
                                                "entries": [line(20, taxed=False)]}, auth))
@@ -6360,11 +6361,19 @@ def p4_checks():
                                                  "vendorCreditNumber": f"P4-VCX-{tag}",
                                                  "entries": [{"index": 1, "itemId": item_id, "rate": 20,
                                                               "quantity": 1}]}, auth))
-    for label, acct_id in (("Undeposited Funds", uf_id), ("A/R", ar_acct)):
-        st_vx, r_vx = a1_call("POST", f"/vendor-credits/{vcx}/refund",
-                              {"depositAccountId": acct_id, "amount": 5, "date": d})
-        check(f"p4_refund_account_types: vendor credit refund into {label} refused", st_vx >= 400,
-              f"{st_vx} {str(r_vx)[:120]}")
+    # Upstream already refuses UF and A/R for vendor-credit refunds but allows a fixed asset; the
+    # Evenbooks guard is what refuses the fixed asset, so test that case and its error code.
+    fixed_id = a3_id(call("POST", "/accounts", {"name": f"P4 Refund Equipment {tag}",
+                                                "accountType": "fixed-asset"}, auth))
+    a4_expect_error("p4_refund_account_types: vendor credit refund into a fixed asset refused",
+                    "REFUND_ACCOUNT_INVALID", "POST", f"/vendor-credits/{vcx}/refund",
+                    {"depositAccountId": fixed_id, "amount": 5, "date": d})
+    card_id = a3_id(call("POST", "/accounts", {"name": f"P4 Refund Card {tag}",
+                                               "accountType": "credit-card"}, auth))
+    st_cc, r_cc = a1_call("POST", f"/credit-notes/{cmx}/refunds", {"fromAccountId": card_id, "amount": 5, "date": d})
+    check("p4_refund_account_types: credit memo refund from a credit card account allowed",
+          st_cc < 400 and near(p4_num(p4_get(f"/credit-notes/{cmx}"), "credits_remaining"), 15),
+          f"{st_cc} {str(r_cc)[:160]}")
     a5_recon("P4b refund accounts")
 
     # p4_receive_payment_with_credits: invoice 108, credit memo 30, payment 78 in one call.

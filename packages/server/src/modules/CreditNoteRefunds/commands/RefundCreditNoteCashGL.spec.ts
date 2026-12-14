@@ -272,6 +272,32 @@ describe('RefundCreditNoteCashGL', () => {
       );
     });
 
+    it('puts the rounding remainder on the last non-zero row, never on a zero-amount line', () => {
+      const refund = buildRefund({
+        // 10.00 of 30.03: each 10.01 line scales to 3.333, stored 3.33; one cent is left over.
+        amount: 10,
+        creditNote: buildCreditNote({
+          totalLocal: 30.03,
+          entries: [
+            { itemId: 10, totalExcludingTax: 10.01, sellAccountId: 500 },
+            { itemId: 11, totalExcludingTax: 10.01, sellAccountId: 501 },
+            { itemId: 12, totalExcludingTax: 10.01, sellAccountId: 503 },
+            { itemId: 13, totalExcludingTax: 0, sellAccountId: 502 },
+          ],
+        }),
+      });
+      const entries = ledger(refund);
+      const mills = (value: number) => Math.round((Number(value) || 0) * 1000);
+      const zeroLine = entries.find((entry) => entry.accountId === 502);
+
+      expect(mills(zeroLine.debit)).toBe(0);
+      expect(entries.find((entry) => entry.accountId === 503).debit).toBe(3.34);
+      expect(mills(zeroLine.credit)).toBe(0);
+      expect(entries.reduce((sum, e) => sum + mills(e.debit), 0)).toBe(
+        entries.reduce((sum, e) => sum + mills(e.credit), 0),
+      );
+    });
+
     it('untaxed lines add no tax row', () => {
       const entries = ledger(buildRefund());
       expect(entries.filter((entry) => entry.accountId === 4)).toHaveLength(0);

@@ -133,7 +133,8 @@ reports and B4 for free; a new posting type would duplicate all of them. The cos
 - Number: the credit note's number (credit-memo sequence); the refund's `reference_no` is the check no. if given.
 - **Refund from** must be a bank, cash or credit-card account (D6). Error `REFUND_ACCOUNT_INVALID`.
 - Statements (`ob/Statements`, Evenbooks-owned) and the All sales list show the pair as **one** "Refund receipt" line;
-  the credit-memo list and the "credits to apply" lists exclude credit notes owned by a live refund receipt.
+  the credit-memo list and the "credits to apply" lists exclude credit notes owned by a live refund receipt. _Moved to
+  P4c:_ P4b ships the engine only; the one-line rows in statements and All sales land with the P4c list work.
 
 ### D3. A refund receipt's halves cannot be changed on their own [P4b]
 
@@ -476,7 +477,8 @@ atomically, cannot over-apply under concurrency or retry; refunds only touch ban
 ### PR3 = P4c: web, paid-at-sale screens
 
 Scope: shared `SalesFormPage`, sales receipt and refund receipt screens, `VoidTxnDialog` (the More menu's Void), list
-rows in All sales and the customer list, `new-menu.ts` / `use-open-txn.ts` cases, customer row "Create sales
+rows in All sales and the customer list, the refund receipt as one line in statements and All sales (D2, moved from
+P4b), `new-menu.ts` / `use-open-txn.ts` cases, customer row "Create sales
 receipt", data layer with idempotency keys.
 
 Tests: vitest `sales-form-logic.test.ts` (totals, tax, wire mapping per kind), `VoidTxnDialog.test.tsx`, transaction
