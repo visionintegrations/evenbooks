@@ -125,7 +125,7 @@ describe('report builder logic', () => {
     };
     const state = specToState(spec);
     expect(state.period).toBe('custom');
-    expect(state.filters[0].id).toMatch(/^chip-/);
+    expect(state.filters[0]?.id).toMatch(/^chip-/);
     expect(stateToSpec(state, '2026-05-10', 1)).toEqual(spec);
   });
 

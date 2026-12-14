@@ -5,6 +5,7 @@ import { ArrowDown, ArrowLeft, ArrowUp, GripVertical, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Input, Label, Select } from '@/components/ui/input';
+import { Money } from '@/components/ui/misc';
 import { FormAlert, Loading } from '@/components/ui/query-state';
 import { useToast } from '@/components/ui/toast';
 import { q } from '@/data/queries';
@@ -99,7 +100,7 @@ function Builder({
   const { startMonth } = useFiscalStartMonth();
   const fields = useQuery(rbq.fields(state.source));
   const set = (patch: Partial<BuilderState>) => setState((s) => ({ ...s, ...patch }));
-  const list = fields.data ?? [];
+  const list = useMemo(() => fields.data ?? [], [fields.data]);
   const byKey = useMemo(() => new Map(list.map((f) => [f.key, f])), [list]);
 
   const spec = useMemo(() => stateToSpec(state, todayIso(), startMonth), [state, startMonth]);
@@ -659,6 +660,8 @@ function PreviewTable({ table }: { table: ReportTable }) {
                         >
                           {text}
                         </a>
+                      ) : numeric ? (
+                        <Money>{text}</Money>
                       ) : (
                         text
                       )}

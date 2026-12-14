@@ -53,7 +53,7 @@ export function moveColumn(columns: string[], from: number, to: number): string[
   if (from === to || from < 0 || to < 0 || from >= columns.length || to >= columns.length) return columns;
   const next = [...columns];
   const [item] = next.splice(from, 1);
-  next.splice(to, 0, item);
+  if (item !== undefined) next.splice(to, 0, item);
   return next;
 }
 
@@ -113,8 +113,10 @@ export function chipLabel(
 ): string {
   const field = fields.find((f) => f.key === chip.field);
   const label = field?.label ?? chip.field;
-  const show = (v: string | number) =>
-    field?.options?.find((o) => o.value === String(v))?.label ?? names[`${chip.field}:${v}`] ?? String(v);
+  const show = (v: string | number | undefined) =>
+    field?.options?.find((o) => o.value === String(v))?.label ??
+    names[`${chip.field}:${v}`] ??
+    String(v ?? '');
   const op = OP_LABELS[chip.op];
   if (chip.op === 'is_empty' || chip.op === 'not_empty') return `${label} ${op}`;
   if (Array.isArray(chip.value)) {

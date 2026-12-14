@@ -573,6 +573,8 @@ interface SavedReportRaw {
   createdBy?: number | null;
   createdAt?: string | null;
   updatedAt?: string | null;
+  groupId?: number | null;
+  shared?: boolean | number | null;
 }
 
 const mapSaved = (r: SavedReportRaw): SavedReport => {
@@ -590,6 +592,8 @@ const mapSaved = (r: SavedReportRaw): SavedReport => {
     reportType: r.reportType,
     options,
     createdAt: r.createdAt ?? null,
+    groupId: r.groupId ?? null,
+    shared: r.shared === undefined || r.shared === null ? true : Boolean(r.shared),
   };
 };
 
