@@ -266,6 +266,19 @@ describe('PaymentRefundService (M7c/M7d)', () => {
     expect(settlement.settleEvent).toHaveBeenCalled();
   });
 
+  it('a settlement failure after the provider refunded is logged, not thrown: the request still answers', async () => {
+    const error = jest
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => undefined);
+    const { s, settlement } = build({});
+    settlement.settleEvent.mockImplementation(() =>
+      Promise.reject(new Error('ledger down')),
+    );
+    const out = await s.refund(7);
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('ledger down'));
+    expect(out.refund).toMatchObject({ id: 31, providerStatus: 'succeeded' });
+  });
+
   it.each([
     [{ status: 'refunding' }, 'PAYMENT_REFUND_IN_PROGRESS'],
     [{ status: 'refunded' }, 'PAYMENT_ALREADY_REFUNDED'],

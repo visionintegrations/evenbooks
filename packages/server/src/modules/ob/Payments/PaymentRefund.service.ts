@@ -193,12 +193,21 @@ export class PaymentRefundService {
         refundId: result.providerRefundId,
         refundAttemptId: attemptId,
       };
-      await this.settlement.settleEvent(
-        intent.provider,
-        intent.id,
-        event,
-        createHash('sha256').update(JSON.stringify(event)).digest('hex'),
-      );
+      // The money has already left the provider: a settlement failure must not fail the request.
+      // The provider's refund webhook (retried until it succeeds) settles it.
+      try {
+        await this.settlement.settleEvent(
+          intent.provider,
+          intent.id,
+          event,
+          createHash('sha256').update(JSON.stringify(event)).digest('hex'),
+        );
+      } catch (e) {
+        this.logger.error(
+          `Could not settle ${intent.provider} refund ${result.providerRefundId} on intent ${intent.id} ` +
+            `(the refund webhook settles it): ${e instanceof Error ? e.message : 'error'}`,
+        );
+      }
     } else if (
       intent.provider === TEST_PROVIDER_ID &&
       opts.testOutcome !== 'hold'

@@ -380,12 +380,10 @@ describe('Evenbooks online payment refunds (e2e)', () => {
     expect(legsTotal(legs)).toEqual({ debit: 50, credit: 50 });
     // The transactions-by-reference report knows the refund document type.
     const byRef = await authed(
-      api()
-        .get('/reports/transactions-by-reference')
-        .query({
-          referenceType: 'ObPaymentRefund',
-          referenceId: res.body.refund.id,
-        }),
+      api().get('/reports/transactions-by-reference').query({
+        referenceType: 'ObPaymentRefund',
+        referenceId: res.body.refund.id,
+      }),
     );
     expect(byRef.status).toBe(200);
     expect(byRef.body.transactions.length).toBeGreaterThan(0);

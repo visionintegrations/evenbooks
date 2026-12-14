@@ -81,6 +81,7 @@ const build = (opts: {
     (() => ({})) as any,
     paymentLinkModel as any,
     { isVoided: () => Promise.resolve(!!opts.voided) } as any,
+    { enabled: () => null } as any,
   );
   return { s, inserted };
 };
