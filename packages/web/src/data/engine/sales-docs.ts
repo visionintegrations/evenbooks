@@ -465,15 +465,14 @@ export const engineSalesDocs: SalesDocsSource = {
     }>('GET', '/api/ob/statements/recipients', {
       query: { ...statementQuery(params), customerBalanceStatus: status },
     });
-    return (res.recipients ?? []).map(
-      (r): StatementRecipient => ({
-        customerId: String(r.customerId),
-        name: r.displayName,
-        email: r.email ?? '',
-        balance: toCents(r.balance),
-        overdue: Boolean(r.overdue),
-      }),
-    );
+    const recipients: StatementRecipient[] = (res.recipients ?? []).map((r) => ({
+      customerId: String(r.customerId),
+      name: r.displayName,
+      email: r.email ?? '',
+      balance: toCents(r.balance),
+      overdue: Boolean(r.overdue),
+    }));
+    return recipients;
   },
   statementPreview: async (customerId, params) => {
     const r = await request<RawPreview>('GET', '/api/ob/customers/{id}/statement', {
