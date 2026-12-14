@@ -46,6 +46,8 @@ without learning a new product.** It is a fork of Bigcapital.
 - **Case-colliding paths:** upstream tracks `modules/ee/Workspaces/` beside `modules/EE/`. Evenbooks moved it into
   `modules/EE/Workspaces/` (see UPSTREAM_DIFF) so Windows/macOS checkouts build. After an upstream sync, check
   again with `git ls-files | tr A-Z a-z | sort | uniq -d` (and the same check on directories).
+- **Prettier versions differ per package** (web 3.10.x, server/webapp 3.3.x; the root one is undeclared). Format by hand
+  with `pnpm -C packages/<pkg> exec prettier`, never the root binary. The pre-commit hook already does this.
 - **Known upstream e2e failures:** see `docs/evenbooks/KNOWN_ISSUES.md`. Don't spend time on them unless your change touches that area.
 
 ## Quick commands
