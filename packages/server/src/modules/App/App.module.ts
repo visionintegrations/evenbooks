@@ -128,6 +128,8 @@ import { AccountDetailTypesModule } from '../ob/AccountDetailTypes/AccountDetail
 import { ObBankDepositsModule } from '../ob/BankDeposits/BankDeposits.module';
 import { ObSearchModule } from '../ob/Search/ObSearch.module';
 import { ObIntegrationsModule } from '../ob/Integrations/Integrations.module';
+import { ObDelayedTransactionsModule } from '../ob/DelayedTransactions/DelayedTransactions.module';
+import { ObStatementsModule } from '../ob/Statements/Statements.module';
 
 @Module({
   imports: [
@@ -301,6 +303,8 @@ import { ObIntegrationsModule } from '../ob/Integrations/Integrations.module';
     ObIntegrationsModule,
     ObBooksClosingModule,
     ObVoidModule,
+    ObDelayedTransactionsModule,
+    ObStatementsModule,
   ],
   controllers: [AppController],
   providers: [
