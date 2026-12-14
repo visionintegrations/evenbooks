@@ -113,6 +113,16 @@ The **API client** (`src/lib/api/client.ts`) is `openapi-fetch` typed with the S
 (`evenbooks.session`). The `app` and `form` layout routes redirect to `/login?redirect=…` without a session.
 Sign-in with two-step verification is not supported yet (the user gets a clear message).
 
+### Import data (M1)
+
+**Gear > Import data** opens the hub at `/migration` (`features/import/ImportHubPage.tsx`): the QuickBooks Online
+data types in import order, each card showing its last status, then a link to the opening-balance wizard at
+`/migration/opening-balances` (`features/opening-balances/`). Each card opens the per-type wizard at
+`/migration/$resource` (`ImportWizardPage.tsx`): upload a CSV or Excel export, check it (column mapping and an engine dry-run with
+per-row issues), then import (commit) and see the summary. The engine client is `data/engine/qboImport.ts`
+(`/api/ob/migration/qbo/{resource}/dry-run|commit`); rules live in `import-logic.ts`; sample sessions use
+`features/import/mocks.ts`. Design: `docs/evenbooks/design/m1-import-web.md`.
+
 ## Conventions
 
 - **Vocabulary is QBO's** (spec section 10): "Customers", "Products & services", "Receive payment", "Bank
