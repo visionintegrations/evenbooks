@@ -250,6 +250,7 @@ export class BillableInvoiceLinkSubscriber {
       );
       // A line sent without its account is matched on the account it was saved with
       // (e.g. a product line's default sell account), not on a missing value.
+      // This savedAccount fallback only matters for product lines (product-less lines are filled in EditSaleInvoice).
       const savedEntries = ((saleInvoice as any)?.entries || []) as any[];
       const savedAccount = (index: number) =>
         savedEntries.find((x) => Number(x.index) === index)?.sellAccountId ??

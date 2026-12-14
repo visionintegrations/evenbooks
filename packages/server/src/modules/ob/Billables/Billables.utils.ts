@@ -450,9 +450,12 @@ export interface AccountedEntry {
 
 /**
  * An invoice line without a product (a billable charge or markup line) that a client sends
- * back without its sell account keeps the account of the saved line it came from: the line
- * with the same entry id, else the unused saved item-less line with the same description
- * (preferring the same index). The packages/web invoice form, for example, sends only
+ * back without its sell account keeps the account of the saved line it came from. Two passes:
+ * first a line with an entry id takes the saved line with that id; then the remaining id-less
+ * lines take the remaining saved item-less lines with the same description, in order of
+ * appearance (the k-th "Markup" line takes the k-th unused saved "Markup" line). Indexes are
+ * ignored, since inserting lines above shifts them. Each saved line is used once; a line with
+ * no match stays without an account. The packages/web invoice form, for example, sends only
  * index, product, description, quantity and rate. Lines with a product, or that carry their
  * own account, are left as they are. Returns new entry objects; the input is not changed.
  */
@@ -464,18 +467,28 @@ export function keepItemlessLineAccounts<T extends AccountedEntry>(
   const pool = (saved || []).filter((s) => !s.itemId && s.sellAccountId);
   const used = new Set<AccountedEntry>();
   const text = (e: AccountedEntry) => (e.description || '').trim();
-  return list.map((e, k) => {
-    if (e.itemId || e.sellAccountId || !text(e)) return e;
-    const index = Number(e.index ?? k + 1);
-    const free = pool.filter((s) => !used.has(s));
-    const match =
-      (e.id != null
-        ? free.find((s) => Number(s.id) === Number(e.id))
-        : undefined) ??
-      free.find((s) => Number(s.index) === index && text(s) === text(e)) ??
-      free.find((s) => text(s) === text(e));
-    if (!match) return e;
+  const needs = (e: T) => !e.itemId && !e.sellAccountId && !!text(e);
+  const matches = new Map<number, AccountedEntry>();
+  // Pass 1: lines that carry an entry id take that saved line.
+  list.forEach((e, k) => {
+    if (!needs(e) || e.id == null) return;
+    const match = pool.find(
+      (s) => !used.has(s) && Number(s.id) === Number(e.id),
+    );
+    if (!match) return;
     used.add(match);
-    return { ...e, sellAccountId: Number(match.sellAccountId) };
+    matches.set(k, match);
+  });
+  // Pass 2: id-less lines take unused saved lines by description, in order.
+  list.forEach((e, k) => {
+    if (!needs(e) || e.id != null) return;
+    const match = pool.find((s) => !used.has(s) && text(s) === text(e));
+    if (!match) return;
+    used.add(match);
+    matches.set(k, match);
+  });
+  return list.map((e, k) => {
+    const match = matches.get(k);
+    return match ? { ...e, sellAccountId: Number(match.sellAccountId) } : e;
   });
 }

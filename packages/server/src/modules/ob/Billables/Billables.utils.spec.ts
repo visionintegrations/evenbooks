@@ -624,4 +624,59 @@ describe('keepItemlessLineAccounts (client omits the line account on edit)', () 
     );
     expect(out.map((e: any) => e.sellAccountId)).toEqual([500, undefined]);
   });
+
+  it('keeps two same-description lines in order when a product line inserted above shifts their indexes', () => {
+    const twoMarkups = [
+      {
+        id: 1,
+        index: 1,
+        itemId: null,
+        description: 'Markup',
+        sellAccountId: 601,
+      },
+      {
+        id: 2,
+        index: 2,
+        itemId: null,
+        description: 'Markup',
+        sellAccountId: 602,
+      },
+    ];
+    const out = keepItemlessLineAccounts(
+      [
+        { index: 1, itemId: 9, description: 'Labor' },
+        { index: 2, description: 'Markup' },
+        { index: 3, description: 'Markup' },
+      ],
+      twoMarkups,
+    );
+    expect(out.map((e: any) => e.sellAccountId)).toEqual([undefined, 601, 602]);
+  });
+
+  it('does not let an id-less earlier line take the saved line a later line has the id of', () => {
+    const twoMarkups = [
+      {
+        id: 1,
+        index: 1,
+        itemId: null,
+        description: 'Markup',
+        sellAccountId: 601,
+      },
+      {
+        id: 2,
+        index: 2,
+        itemId: null,
+        description: 'Markup',
+        sellAccountId: 602,
+      },
+    ];
+    const out = keepItemlessLineAccounts(
+      [
+        { index: 1, description: 'Markup' },
+        { id: 1, index: 2, description: 'Markup' },
+      ],
+      twoMarkups,
+    );
+    expect(out.map((e: any) => e.sellAccountId)).toEqual([602, 601]);
+  });
 });
