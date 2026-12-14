@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { CustomFieldsBlock, useCustomFieldValues } from '@/features/custom-fields';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -103,6 +104,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 function VendorForm({ vendor, onDone }: { vendor: VendorDetail | null; onDone: (id?: string) => void }) {
   const queryClient = useQueryClient();
   const toast = useToast();
+  const cf = useCustomFieldValues('Vendor', vendor?.id ?? undefined);
   const sample = useIsSampleData();
   const { data: currency = 'USD' } = useQuery(q.baseCurrency());
   const [serverError, setServerError] = useState<string | null>(null);
@@ -121,6 +123,8 @@ function VendorForm({ vendor, onDone }: { vendor: VendorDetail | null; onDone: (
   const [taxDraft, setTaxDraft] = useState<VendorTaxDraft | null>(null);
   const [taxError, setTaxError] = useState<string | null>(null);
   const draft = taxDraft ?? draftFromProfile(taxProfile);
+  // The vendor this form edits. A new vendor whose custom fields fail to save stays open on its new id.
+  const [savedId, setSavedId] = useState<string | null>(vendor?.id ?? null);
   const form = useForm<VendorFormValues>({
     resolver: zodResolver(vendorSchema),
     defaultValues: vendor ? vendorToForm(vendor) : emptyVendor(currency, todayIso()),
@@ -148,14 +152,21 @@ function VendorForm({ vendor, onDone }: { vendor: VendorDetail | null; onDone: (
       setTaxError('Choose the tax ID type (EIN or SSN).');
       return;
     }
+    const cfProblem = cf.check();
+    if (cfProblem) {
+      setServerError(cfProblem);
+      return;
+    }
     try {
-      const { id } = await ds().saveVendor(vendor?.id ?? null, formToVendorInput(values));
+      const { id } = await ds().saveVendor(savedId, formToVendorInput(values));
       const taxInput = taxAvailable ? draftToInput(draft, taxProfile) : null;
       if (taxInput) {
         try {
           await ds().saveVendorTaxProfile(id, taxInput);
           await queryClient.invalidateQueries({ queryKey: ['vendor-tax-profile'] });
         } catch (err) {
+          // The vendor saved; stay open on it so a retry updates it rather than creating another.
+          setSavedId(id);
           setTaxError(`The vendor was saved, but its 1099 details were not: ${errorMessage(err)}`);
           return;
         }
@@ -164,6 +175,13 @@ function VendorForm({ vendor, onDone }: { vendor: VendorDetail | null; onDone: (
       toast(
         `Vendor “${values.displayName.trim()}” saved.${sample ? ' Sample data: nothing was sent to the server.' : ''}`,
       );
+      const cfError = await cf.save(id);
+      if (cfError) {
+        // The vendor saved; stay open on it so the values can be retried.
+        setSavedId(id);
+        toast(cfError, 'error');
+        return;
+      }
       onDone(id);
     } catch (err) {
       if (err instanceof ApiError) {
@@ -260,6 +278,7 @@ function VendorForm({ vendor, onDone }: { vendor: VendorDetail | null; onDone: (
         </Section>
 
         <Section title="Additional info">
+          <CustomFieldsBlock state={cf} className="mt-0 mb-3" />
           <div className="grid grid-cols-2 gap-3">
             <Field id="vend-account-no" label="Account no." error={errors.accountNo?.message}>
               <Input id="vend-account-no" {...register('accountNo')} />

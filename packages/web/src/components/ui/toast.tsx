@@ -1,10 +1,10 @@
 import { createContext, useCallback, useContext, useState, type ReactNode } from 'react';
-import { CheckCircle2, Info, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react';
 
 interface Toast {
   id: number;
   text: string;
-  tone: 'success' | 'info';
+  tone: 'success' | 'info' | 'error';
 }
 
 const ToastContext = createContext<(text: string, tone?: Toast['tone']) => void>(() => {});
@@ -31,6 +31,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           >
             {t.tone === 'success' ? (
               <CheckCircle2 className="size-4 text-accent" />
+            ) : t.tone === 'error' ? (
+              <AlertCircle aria-label="Error" className="size-4 text-danger" />
             ) : (
               <Info className="size-4" />
             )}

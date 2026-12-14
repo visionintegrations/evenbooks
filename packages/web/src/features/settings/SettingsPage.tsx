@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { useNavigate, useRouter, useSearch } from '@tanstack/react-router';
+import { Link, useNavigate, useRouter, useSearch } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -457,7 +457,6 @@ function SalesSections({ p }: { p: Preferences }) {
             {[
               'Preferred delivery method',
               'Shipping',
-              'Custom fields',
               'Service date',
               'Discount',
               'Deposit',
@@ -466,6 +465,11 @@ function SalesSections({ p }: { p: Preferences }) {
             ].map((l) => (
               <UnavailableRow key={l} label={l} />
             ))}
+            <SettingRow label="Custom fields">
+              <Link to="/settings/custom-fields" className="text-primary hover:underline">
+                Manage custom fields
+              </Link>
+            </SettingRow>
           </>
         }
       />

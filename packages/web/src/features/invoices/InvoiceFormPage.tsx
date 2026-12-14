@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { CustomFieldsBlock, useCustomFieldValues } from '@/features/custom-fields';
 import { Link, useNavigate, useParams, useRouter, useSearch } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useFieldArray, useForm, useWatch, type UseFormReturn } from 'react-hook-form';
@@ -171,6 +172,7 @@ function InvoiceForm({
   const navigate = useNavigate();
   const router = useRouter();
   const toast = useToast();
+  const cf = useCustomFieldValues('SaleInvoice', invoiceId ?? undefined);
   const queryClient = useQueryClient();
   const sample = useIsSampleData();
   const { data: customers = [] } = useQuery(q.customers());
@@ -297,7 +299,7 @@ function InvoiceForm({
     handleSubmit(async (values) => {
       setServerError(null);
       const depositTo = depositAccountId || depositAccounts[0]?.id || '';
-      const depositProblem = invoiceDepositProblems(totals.total, depositCents, depositTo);
+      const depositProblem = invoiceDepositProblems(totals.total, depositCents, depositTo) ?? cf.check();
       if (depositProblem) {
         setServerError(depositProblem);
         return;
@@ -319,6 +321,7 @@ function InvoiceForm({
         setServerError(errorMessage(err));
         return;
       }
+      const cfError = await cf.save(result.id);
       let depositFailed: string | null = null;
       if (depositCents > 0) {
         try {
@@ -349,6 +352,13 @@ function InvoiceForm({
         return;
       }
       setDepositText('');
+      if (cfError) {
+        // The invoice is saved; stay on it (the custom fields block keeps the values and offers a retry).
+        toast(`Invoice ${no} saved. ${cfError}`, 'error');
+        if (invoiceId) reset(values);
+        else void navigate({ to: '/invoices/$id', params: { id: result.id }, replace: true });
+        return;
+      }
       const total = formatMoney(totals.total, { symbol: true });
       if (sample) {
         if (action === 'send') toast(`Invoice ${no} saved (${total}). Sending is simulated in this preview.`);
@@ -686,6 +696,7 @@ function InvoiceForm({
                 </>
               ) : null}
             </div>
+            <CustomFieldsBlock state={cf} />
           </div>
 
           <LineGrid form={form} lines={lines} products={products} cols={cols} />

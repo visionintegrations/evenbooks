@@ -23,7 +23,7 @@ export class VoidedDocumentEditGuardSubscriber {
     private readonly tenantKnex: () => Knex,
   ) {}
 
-  private async assertNotVoided(
+  public async assertNotVoided(
     type: string,
     id: number | undefined,
     trx?: Knex.Transaction,

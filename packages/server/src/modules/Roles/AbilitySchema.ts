@@ -458,6 +458,8 @@ export const AbilitySchema: ISubjectAbilitiesSchema[] = [
         key: PreferencesAction.Mutate,
         label: 'ability.mutate_system_preferences',
       },
+      // Evenbooks M7.4a: add, edit and deactivate custom fields.
+      { key: 'manage-custom-fields', label: 'ability.manage_custom_fields' },
     ],
   },
   {

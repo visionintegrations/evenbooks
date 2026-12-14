@@ -3815,6 +3815,92 @@ def m7a_checks():
 
 m7a_checks()
 # ---- end M7-3a 1099 tracking ----
+# ---- Ops M7.4a custom fields ----
+# docs/evenbooks/design/m7-custom-fields.md. AR1: defining fields and saving values never touches the ledger.
+
+
+def m74a_ledger_state():
+    """(GL row count over all dates, trial balance totals) for the main company."""
+    det = c3_ob("transactions", "fromDate=2000-01-01&toDate=2099-12-31&basis=accrual&layout=transactions&groupBy=none")
+    rows = sum(1 for r in c3_walk(det.get("rows")) if c3_g(r, "row_type") == "data")
+    tbt = call("GET", "/reports/trial-balance-sheet?fromDate=2000-01-01&toDate=2099-12-31", auth=auth)["data"]["total"]
+    return rows, round(float(tbt["debit"]), 2), round(float(tbt["credit"]), 2)
+
+
+def m74a_checks():
+    tag = secrets.token_hex(3)
+    bill = call("POST", "/bills", {"vendorId": vend_id, "billDate": d, "dueDate": d, "billNumber": f"CF-{tag}",
+                                   "open": True, "entries": [{"index": 1, "itemId": item_id, "rate": 40,
+                                                              "quantity": 1}]}, auth)
+    bill_id = bill.get("id") or bill.get("data", {}).get("id")
+    new_inv = lambda no: call("POST", "/sale-invoices", {
+        "customerId": cust_id, "invoiceDate": d, "dueDate": d, "delivered": True, "invoiceNo": no,
+        "entries": [{"index": 1, "itemId": item_id, "rate": 45, "quantity": 1}]}, auth)
+    inv = new_inv(f"CF-{tag}")
+    inv_id = inv.get("id") or inv.get("data", {}).get("id")
+    voided = new_inv(f"CFV-{tag}")
+    voided_id = voided.get("id") or voided.get("data", {}).get("id")
+    st_v, _ = m1_req("POST", f"/sale-invoices/{voided_id}/void", {"reason": "M7.4a invariant"}, auth)
+    before = m74a_ledger_state()
+
+    specs = [("text", f"PO number {tag}", None, ["SaleInvoice", "Bill"], "PO-77", "PO-77"),
+             ("number", f"Crew size {tag}", None, ["SaleInvoice"], "12.50", "12.5"),
+             ("date", f"Event date {tag}", None, ["SaleInvoice", "Customer"], "2026-06-30", "2026-06-30"),
+             ("dropdown", f"Sales rep {tag}", ["North", "South"], ["SaleInvoice", "Bill"], "South", "South")]
+    fields = {}
+    for dtype, name, options, targets, _, _ in specs:
+        body = {"name": name, "data_type": dtype, "targets": [{"entity_type": t} for t in targets]}
+        if options:
+            body["options"] = options
+        st, f = m1_req("POST", "/ob/custom-fields", body, auth)
+        fields[dtype] = f.get("id") if st == 201 else None
+    check("M7.4a defines one custom field of each type", all(fields.values()), str(fields))
+    if not all(fields.values()):
+        return
+
+    st_i, _ = m1_req("PUT", f"/ob/custom-field-values/SaleInvoice/{inv_id}", {"values": [
+        {"field_id": fields[t], "value": raw} for t, _, _, _, raw, _ in specs]}, auth)
+    st_b, _ = m1_req("PUT", f"/ob/custom-field-values/Bill/{bill_id}", {"values": [
+        {"field_id": fields["text"], "value": "PO-88"}, {"field_id": fields["dropdown"], "value": "North"}]}, auth)
+    st_c, _ = m1_req("PUT", f"/ob/custom-field-values/Customer/{cust_id}", {"values": [
+        {"field_id": fields["date"], "value": "2026-01-02"}]}, auth)
+    st, got = m1_req("GET", f"/ob/custom-field-values/SaleInvoice/{inv_id}", auth_=auth)
+    by_id = {f.get("field_id"): f.get("value") for f in got.get("fields", [])}
+    want = {fields[t]: shown for t, _, _, _, _, shown in specs}
+    check("m74a_value_roundtrip_types: text, number, date and dropdown values read back as saved",
+          (st_i, st_b, st_c, st) == (200, 200, 200, 200) and all(by_id.get(k) == v for k, v in want.items()),
+          f"status={(st_i, st_b, st_c, st)} got={by_id} want={want}")
+
+    st, err = m1_req("PUT", f"/ob/custom-field-values/SaleInvoice/{inv_id}", {"values": [
+        {"field_id": fields["dropdown"], "value": "East"}]}, auth)
+    check("M7.4a an unknown dropdown choice is refused (400 CUSTOM_FIELD_VALUE_INVALID)",
+          st == 400 and "CUSTOM_FIELD_VALUE_INVALID" in json.dumps(err), f"{st} {str(err)[:160]}")
+    st, err = m1_req("PUT", f"/ob/custom-field-values/Bill/{bill_id}", {"values": [
+        {"field_id": fields["number"], "value": "3"}]}, auth)
+    check("M7.4a a field not used for bills is refused on a bill (400 CUSTOM_FIELD_NOT_APPLICABLE)",
+          st == 400 and "CUSTOM_FIELD_NOT_APPLICABLE" in json.dumps(err), f"{st} {str(err)[:160]}")
+    st, err = m1_req("PUT", f"/ob/custom-fields/{fields['text']}", {"data_type": "number"}, auth)
+    check("M7.4a the data type is locked once a value exists (400 CUSTOM_FIELD_TYPE_LOCKED)",
+          st == 400 and "CUSTOM_FIELD_TYPE_LOCKED" in json.dumps(err), f"{st} {str(err)[:160]}")
+
+    st, err = m1_req("PUT", f"/ob/custom-field-values/SaleInvoice/{voided_id}", {"values": [
+        {"field_id": fields["text"], "value": "PO-X"}]}, auth)
+    check("M7.4a a voided invoice refuses custom field writes (400 DOCUMENT_VOIDED)",
+          st_v in (200, 201) and st == 400 and "DOCUMENT_VOIDED" in json.dumps(err), f"void={st_v} {st} {str(err)[:160]}")
+
+    st, _ = m1_req("POST", f"/ob/custom-fields/{fields['number']}/deactivate", {}, auth)
+    st2, got = m1_req("GET", f"/ob/custom-field-values/SaleInvoice/{inv_id}", auth_=auth)
+    num = next((f for f in got.get("fields", []) if f.get("field_id") == fields["number"]), {})
+    check("M7.4a a deactivated field still shows its value read-only on the old invoice",
+          st == 201 and num.get("value") == "12.5" and num.get("read_only") is True, f"{st} {st2} {num}")
+
+    after = m74a_ledger_state()
+    check("m74a_custom_fields_non_posting: GL row count and trial balance unchanged by fields and values",
+          before == after and before[1] == before[2], f"before={before} after={after}")
+
+
+m74a_checks()
+# ---- end Ops M7.4a custom fields ----
 
 
 # ---- M7.2 projects, time tracking and labor cost (design/m7-projects-time.md) ----

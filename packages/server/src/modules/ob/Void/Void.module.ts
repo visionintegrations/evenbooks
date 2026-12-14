@@ -35,6 +35,6 @@ import { VoidedDocumentEditGuardSubscriber } from './VoidedDocumentEditGuard.sub
     AuthorizationGuard,
     { provide: APP_INTERCEPTOR, useClass: PostedDocumentGuardInterceptor },
   ],
-  exports: [VoidDocumentService],
+  exports: [VoidDocumentService, VoidedDocumentEditGuardSubscriber],
 })
 export class ObVoidModule {}

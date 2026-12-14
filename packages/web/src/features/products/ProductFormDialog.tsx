@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { CustomFieldsBlock, useCustomFieldValues } from '@/features/custom-fields';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Boxes, Package, Wrench, Layers } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -155,6 +156,7 @@ function ProductForm({
   onDone: () => void;
 }) {
   const toast = useToast();
+  const cf = useCustomFieldValues('Item', item?.id ?? undefined);
   const queryClient = useQueryClient();
   const sample = useIsSampleData();
   const { data: accounts = [] } = useQuery(q.accounts());
@@ -165,6 +167,8 @@ function ProductForm({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [serverError, setServerError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  // The item this form edits. A new item whose custom fields fail to save stays open on its new id.
+  const [savedId, setSavedId] = useState<string | null>(item?.id ?? null);
   const set = (patch: Partial<ProductFormValues>) => setV((cur) => ({ ...cur, ...patch }));
 
   // Accounts can load after the dialog opened: fill the defaults then.
@@ -184,13 +188,25 @@ function ProductForm({
     const errs = validateProduct(val);
     setErrors(errs);
     if (Object.keys(errs).length) return;
+    const cfProblem = cf.check();
+    if (cfProblem) {
+      setServerError(cfProblem);
+      return;
+    }
     setSaving(true);
     try {
-      await ds().saveItem(item?.id ?? null, toItemInput(val));
+      const savedItem = await ds().saveItem(savedId, toItemInput(val));
+      const cfError = await cf.save(savedItem.id);
       await Promise.all(ITEM_KEYS.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
       toast(
         `Product/service “${val.name.trim()}” saved.${sample ? ' Sample data: nothing was sent to the server.' : ''}`,
       );
+      if (cfError) {
+        // The item saved; stay open on it so the values can be retried.
+        setSavedId(savedItem.id);
+        toast(cfError, 'error');
+        return;
+      }
       onDone();
     } catch (err) {
       if (err instanceof ApiError) setErrors(err.fieldErrors);
@@ -412,6 +428,7 @@ function ProductForm({
           ) : null}
         </section>
       </div>
+      <CustomFieldsBlock state={cf} title="Additional info" />
       <div className="mt-4">
         <FormAlert>{serverError}</FormAlert>
       </div>

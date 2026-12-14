@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { CustomFieldsBlock, useCustomFieldValues } from '@/features/custom-fields';
 import { useNavigate, useParams, useRouter, useSearch } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useFieldArray, useForm, useWatch, type UseFormReturn } from 'react-hook-form';
@@ -89,6 +90,7 @@ function EstimateForm({
   const navigate = useNavigate();
   const router = useRouter();
   const toast = useToast();
+  const cf = useCustomFieldValues('SaleEstimate', estimateId ?? undefined);
   const queryClient = useQueryClient();
   const { data: customers = [] } = useQuery(q.customers());
   const { data: products = [] } = useQuery(q.products());
@@ -153,6 +155,11 @@ function EstimateForm({
   const save = inFlight((action: SaveAction | 'save') =>
     handleSubmit(async (values) => {
       setServerError(null);
+      const cfProblem = cf.check();
+      if (cfProblem) {
+        setServerError(cfProblem);
+        return;
+      }
       let result: SavedEstimate;
       try {
         result = await sds().saveEstimate(estimateId, toEstimateInput(values, memo));
@@ -170,6 +177,8 @@ function EstimateForm({
       // saving again updates this estimate instead of creating a duplicate.
       const warnings: string[] = [];
       if (result.memoError) warnings.push(`the memo could not be saved: ${result.memoError}`);
+      const cfError = await cf.save(result.id);
+      if (cfError) warnings.push(cfError);
       // Accepted by / Accepted date record the customer's acceptance (the engine's "Update status").
       const name = acceptedBy.trim();
       if (name && (name !== (progress?.acceptedBy ?? '') || acceptedDate !== (progress?.acceptedAt ?? ''))) {
@@ -186,7 +195,7 @@ function EstimateForm({
       if (warnings.length) {
         await refresh();
         const warning = `Estimate ${result.estimateNo} saved, but ${warnings.join('; ')}`;
-        toast(warning, 'info');
+        toast(warning, 'error');
         if (estimateId) {
           setServerError(warning);
           reset(values);
@@ -393,6 +402,7 @@ function EstimateForm({
                 ) : null}
               </div>
             </div>
+            <CustomFieldsBlock state={cf} />
           </div>
 
           {locked ? (
