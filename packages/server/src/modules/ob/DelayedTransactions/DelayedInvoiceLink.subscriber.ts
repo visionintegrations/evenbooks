@@ -20,7 +20,10 @@ import {
   validateDelayedForInvoice,
 } from './DelayedTransactions.utils';
 import { pendingDelayedLinks, versionOf } from './DelayedTransactions.context';
-import { OB_DOCUMENT_VOIDED_EVENT } from '@/modules/ob/Void/VoidDocument.service';
+import {
+  OB_DOCUMENT_VOIDED_EVENT,
+  ObDocumentVoidedPayload,
+} from '@/modules/ob/Void/Void.events';
 
 /**
  * Evenbooks B3: links delayed charges/credits to the invoice that pulled them (inside the
@@ -163,15 +166,7 @@ export class DelayedInvoiceLinkSubscriber {
 
   /** A1: posted invoices are voided, not deleted; a voided invoice bills nothing. */
   @OnEvent(OB_DOCUMENT_VOIDED_EVENT, { suppressErrors: false })
-  async onVoided({
-    descriptor,
-    documentId,
-    trx,
-  }: {
-    descriptor: { type: string };
-    documentId: number;
-    trx: Knex.Transaction;
-  }) {
+  async onVoided({ descriptor, documentId, trx }: ObDocumentVoidedPayload) {
     if (descriptor?.type !== 'SaleInvoice') return;
     await this.reopenForInvoice(documentId, trx);
   }

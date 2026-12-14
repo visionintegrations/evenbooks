@@ -25,9 +25,12 @@ import {
   isDocumentPosted,
 } from './VoidDocuments.registry';
 import { buildVoidReversal, isBalanced, ledgerTotalsMilli } from './VoidLedger';
+import {
+  OB_DOCUMENT_VOIDED_EVENT,
+  ObDocumentVoidedPayload,
+} from './Void.events';
 
 export const VOIDS_TABLE = 'obDocumentVoids';
-export const OB_DOCUMENT_VOIDED_EVENT = 'ob.document.voided';
 
 export interface DocumentVoid {
   id: number;
@@ -211,12 +214,13 @@ export class VoidDocumentService {
         },
       });
       const result = toDocumentVoid({ id: voidId, ...voidRow });
-      await this.eventEmitter.emitAsync(OB_DOCUMENT_VOIDED_EVENT, {
+      const payload: ObDocumentVoidedPayload = {
         descriptor,
         documentId: id,
         void: result,
         trx,
-      });
+      };
+      await this.eventEmitter.emitAsync(OB_DOCUMENT_VOIDED_EVENT, payload);
       return result;
     });
   }

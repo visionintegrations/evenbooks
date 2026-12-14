@@ -147,6 +147,40 @@ describe('Evenbooks B3 delayed charges and statements (e2e)', () => {
     expect(await arBalance()).toBe(before);
   });
 
+  it('re-opens a delayed charge when its draft invoice is deleted', async () => {
+    const charge = await api().post('/ob/delayed-transactions', {
+      type: 'charge',
+      customerId,
+      transactionDate: today,
+      lines: [{ itemId, quantity: 1, rate: 40 }],
+    });
+    expect(charge.status).toBe(201);
+
+    const draft = await api().post('/ob/sale-invoices', {
+      customerId,
+      invoiceDate: today,
+      dueDate: today,
+      delivered: false,
+      entries: [{ index: 1, itemId, quantity: 1, rate: 10 }],
+      delayedTransactionIds: [charge.body.id],
+    });
+    expect(draft.status).toBe(201);
+    const closed = await api().get(
+      `/ob/delayed-transactions/${charge.body.id}`,
+    );
+    expect(closed.body.status).toBe('closed');
+    expect(closed.body.invoice_id).toBe(draft.body.id);
+
+    // A1 only blocks deleting posted documents; a draft can still be deleted.
+    const deleted = await api().delete(`/sale-invoices/${draft.body.id}`);
+    expect(deleted.status).toBe(200);
+    const reopened = await api().get(
+      `/ob/delayed-transactions/${charge.body.id}`,
+    );
+    expect(reopened.body.status).toBe('open');
+    expect(reopened.body.invoice_id).toBeNull();
+  });
+
   it('statement ending balance ties to the customer balance for every type', async () => {
     await api().post('/sale-invoices', {
       customerId,
