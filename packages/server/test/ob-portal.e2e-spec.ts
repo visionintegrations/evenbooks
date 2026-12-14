@@ -5,6 +5,7 @@ process.env.OB_PAYMENTS_TEST_WEBHOOK_SECRET = 'm7b-e2e-test-provider-secret';
 
 import request = require('supertest');
 import { faker } from '@faker-js/faker';
+import { ChromiumlyTenancy } from '@/modules/ChromiumlyTenancy/ChromiumlyTenancy.service';
 import { app, AuthorizationHeader, orgainzationId } from './init-app-test';
 import { expectBalanced, fetchLegs, getBaseCurrency } from './_utils/gl';
 
@@ -84,7 +85,8 @@ const signUpOrgB = async (): Promise<Org> => {
   const signin = await api()
     .post('/auth/signin')
     .send({ email: body.email, password: body.password });
-  expect(signin.status).toBe(200);
+  // Nest answers a POST with 201 unless the route sets another code.
+  expect([200, 201]).toContain(signin.status);
   const o = {
     auth: `Bearer ${signin.body.access_token}`,
     org: signin.body.organization_id,
@@ -186,9 +188,15 @@ describe('Evenbooks customer portal (e2e)', () => {
   });
 
   it('statement PDF downloads; a range over 24 months is 400', async () => {
-    const ok = await api().get(
-      `/ob/public/portal/${tokenX}/statement/pdf?from=2026-01-01&to=2026-03-31`,
-    );
+    // CI has no Gotenberg: stub the converter (as financial-statements-pdf.e2e-spec does).
+    const convert = jest
+      .spyOn(ChromiumlyTenancy.prototype, 'convertHtmlContent')
+      .mockResolvedValue(Buffer.from('%PDF-1.4'));
+    const ok = await api()
+      .get(
+        `/ob/public/portal/${tokenX}/statement/pdf?from=2026-01-01&to=2026-03-31`,
+      )
+      .finally(() => convert.mockRestore());
     expect(ok.status).toBe(200);
     expect(ok.headers['content-type']).toContain('application/pdf');
     const bad = await api().get(

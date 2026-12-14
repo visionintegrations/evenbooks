@@ -18,6 +18,7 @@ const build = (opts: {
   baseUrl?: string;
   delivered?: boolean;
   voided?: boolean;
+  missing?: boolean;
 }) => {
   const inserted: unknown[] = [];
   const linkQuery = () => {
@@ -58,11 +59,15 @@ const build = (opts: {
     (() => ({
       query: () => ({
         findById: () =>
-          Promise.resolve({
-            id: 3,
-            currencyCode: opts.currency ?? 'USD',
-            isDelivered: opts.delivered ?? true,
-          }),
+          Promise.resolve(
+            opts.missing
+              ? undefined
+              : {
+                  id: 3,
+                  currencyCode: opts.currency ?? 'USD',
+                  isDelivered: opts.delivered ?? true,
+                },
+          ),
       }),
     })) as any,
     (() => ({
@@ -175,5 +180,22 @@ describe('InvoicePaymentsService.createShareLink', () => {
     expect(err.errorType).toBe(code);
     expect(err.getStatus()).toBe(HttpStatus.BAD_REQUEST);
     expect(inserted).toHaveLength(0);
+  });
+});
+
+describe('InvoicePaymentsService.revokeInvoiceShareLink', () => {
+  it('turns off the link of an existing invoice', async () => {
+    const { s } = build({});
+    await expect(s.revokeInvoiceShareLink(3)).resolves.toEqual({
+      invoiceId: 3,
+      revoked: true,
+    });
+  });
+
+  it('answers 404 when the company has no such invoice', async () => {
+    const { s } = build({ missing: true });
+    const err = await s.revokeInvoiceShareLink(99).catch((e) => e);
+    expect(err).toBeInstanceOf(ServiceError);
+    expect(err.getStatus()).toBe(HttpStatus.NOT_FOUND);
   });
 });

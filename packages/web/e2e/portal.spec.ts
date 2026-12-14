@@ -20,11 +20,11 @@ const json = async (res: Res, what: string) => {
 };
 /**
  * Checks a PDF download. When the server reports that its PDF service is unavailable (503
- * PDF_SERVICE_UNAVAILABLE, e.g. no Gotenberg on a local test stack) only this assertion is skipped,
+ * PDF_SERVICE_UNAVAILABLE, or PDF_RENDER_FAILED from the statement service, e.g. no Gotenberg on a test stack) only this assertion is skipped,
  * with an annotation on the test; any other answer must be a 200 PDF.
  */
 async function expectPdf(res: Res, what: string) {
-  if (res.status() === 503 && (await res.text()).includes('PDF_SERVICE_UNAVAILABLE')) {
+  if (res.status() === 503 && /PDF_SERVICE_UNAVAILABLE|PDF_RENDER_FAILED/.test(await res.text())) {
     test.info().annotations.push({
       type: 'skipped assertion',
       description: `${what}: the server's PDF service is unavailable (PDF_SERVICE_UNAVAILABLE), so the PDF was not checked.`,
@@ -111,7 +111,7 @@ test('shared invoice link: PDF, pay with the test provider, paid', async ({ page
   await page.goto(`/invoices/${invoiceId}`);
   await page.getByRole('button', { name: 'Share link' }).click();
   await page.getByRole('button', { name: 'Create link' }).click();
-  const url = await page.getByLabel('Link').inputValue();
+  const url = await page.getByLabel('Link', { exact: true }).inputValue();
   expect(url).toMatch(/\/invoice\/[^/]+$/);
   const token = url.split('/invoice/')[1]!;
 
@@ -187,7 +187,7 @@ test('customer portal: tabs, statement, estimate accept', async ({ page, request
   await page.goto(`/customers/${customerId}`);
   await page.getByRole('button', { name: 'Share portal link' }).click();
   await page.getByRole('button', { name: 'Create link' }).click();
-  const url = await page.getByLabel('Link').inputValue();
+  const url = await page.getByLabel('Link', { exact: true }).inputValue();
   const token = url.split('/portal/')[1]!;
 
   const ctx = await browser.newContext({ baseURL: page.url().split('/customers/')[0] });

@@ -238,6 +238,15 @@ export class InvoicePaymentsService {
     );
   }
 
+  /**
+   * DELETE /ob/invoices/:id/share-link: turns off the invoice's link, and answers 404 when this
+   * company has no such invoice (the same answer as the other invoice routes).
+   */
+  async revokeInvoiceShareLink(invoiceId: number) {
+    await this.getInvoice(invoiceId);
+    return this.revokeShareLink(invoiceId);
+  }
+
   async revokeShareLink(invoiceId: number, trx?: Knex.Transaction) {
     const tenant = await this.tenancyContext.getTenant();
     await this.paymentLinkModel

@@ -180,7 +180,7 @@ export class ObInvoicePaymentsController {
     operationId: 'obInvoiceRevokeShareLink',
   })
   revokeShareLink(@Param('id', ParseIntPipe) id: number) {
-    return this.invoicePayments.revokeShareLink(id);
+    return this.invoicePayments.revokeInvoiceShareLink(id);
   }
 }
 

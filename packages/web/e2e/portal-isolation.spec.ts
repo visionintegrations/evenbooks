@@ -107,8 +107,9 @@ test('one company cannot reach another company’s invoices or portal', async ({
   const docA = await customerWithInvoice(request, a, 'Northwind Glassworks', 900, 3);
   const docB = await customerWithInvoice(request, b, 'Southgate Bakery', 120);
   expect(Number(docA.invoiceId)).toBeGreaterThan(Number(docB.invoiceId));
-  // Sanity: B really has no invoice with A's id.
-  expect((await request.get(`/api/sale-invoices/${docA.invoiceId}`, { headers: b })).status()).toBe(404);
+  // Sanity: B really has no invoice with A's id (the upstream route answers 400 or 404 for a missing invoice).
+  const missingInB = await request.get(`/api/sale-invoices/${docA.invoiceId}`, { headers: b });
+  expect([400, 404]).toContain(missingInB.status());
 
   const shareA = await json(
     await request.post(`/api/ob/invoices/${docA.invoiceId}/share-link`, { headers: a, data: {} }),
@@ -144,7 +145,9 @@ test('one company cannot reach another company’s invoices or portal', async ({
   expect((await request.get(`/api/ob/public/portal/${tokenA}`)).status()).toBe(200);
 
   // Control: B's portal token opens B's own invoice, so the 404s below are about the tenant, not the route.
-  expect((await request.get(`/api/ob/public/portal/${tokenB}/invoices/${docB.invoiceId}`)).status()).toBe(200);
+  expect((await request.get(`/api/ob/public/portal/${tokenB}/invoices/${docB.invoiceId}`)).status()).toBe(
+    200,
+  );
   // B's portal token (sent with B's session too) cannot open A's invoice id: 404, never 403 (no existence oracle).
   for (const headers of [{}, b]) {
     for (const suffix of ['', '/pdf']) {
