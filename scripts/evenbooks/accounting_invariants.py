@@ -6879,10 +6879,45 @@ def p7_download(key):
         return e.code, b"", ""
 
 
-def p7_keys(path):
+def p7_detail(path):
     obj = call("GET", path, auth=auth)
-    obj = obj.get("data", obj) if isinstance(obj, dict) and isinstance(obj.get("data"), dict) else obj
+    return obj.get("data", obj) if isinstance(obj, dict) and isinstance(obj.get("data"), dict) else obj
+
+
+def p7_keys(path):
+    obj = p7_detail(path)
     return sorted(a["key"] for a in (obj.get("attachments") or []))
+
+
+def p7_edit_keeps_links(tag, exp_id, k1, k2):
+    """An unrelated edit (memo/note) sent the way the web forms send it, `attachments` included, keeps the file."""
+    def f(row, camel, snake):  # detail GETs answer snake_case on the wire
+        return row.get(camel, row.get(snake))
+
+    exp = p7_detail(f"/expenses/{exp_id}")
+    cats = [{"id": c.get("id"), "index": c.get("index") or i + 1,
+             "expenseAccountId": f(c, "expenseAccountId", "expense_account_id"), "amount": c.get("amount")}
+            for i, c in enumerate(exp.get("categories") or [])]
+    st, res = a6_call("PUT", f"/expenses/{exp_id}", {
+        "referenceNo": f"P7-EXP-{tag}", "paymentDate": d, "paymentAccountId": bank["id"],
+        "description": f"P7 memo edit {tag}", "publish": True, "categories": cats, "attachments": [{"key": k1}]})
+    check("P7 memo-only edit of an attached expense (web body, attachments sent) keeps the file linked",
+          st == 200 and p7_keys(f"/expenses/{exp_id}") == [k1] and k1 in p7_listed("Expense", exp_id),
+          f"{st} {str(res)[:120]} keys={p7_keys(f'/expenses/{exp_id}')}")
+    bill = call("POST", "/bills", {"vendorId": vend_id, "billDate": d, "dueDate": d, "billNumber": f"P7-B-{tag}",
+                                   "open": True, "attachments": [{"key": k2}],
+                                   "entries": [{"index": 1, "costAccountId": acct("Rent"), "quantity": 1,
+                                                "rate": 15}]}, auth)
+    bill_id = bill.get("id") or bill.get("data", {}).get("id")
+    entries = [{"id": e.get("id"), "index": e.get("index") or i + 1,
+                "costAccountId": f(e, "costAccountId", "cost_account_id"), "quantity": 1, "rate": e.get("rate")}
+               for i, e in enumerate(p7_detail(f"/bills/{bill_id}").get("entries") or [])]
+    st, res = a6_call("PUT", f"/bills/{bill_id}", {
+        "vendorId": vend_id, "billDate": d, "dueDate": d, "billNumber": f"P7-B-{tag}", "note": f"P7 note edit {tag}",
+        "open": True, "entries": entries, "attachments": [{"key": k2}]})
+    check("P7 note-only edit of an attached bill (web body, attachments sent) keeps the file linked",
+          st == 200 and p7_keys(f"/bills/{bill_id}") == [k2] and k2 in p7_listed("Bill", bill_id),
+          f"{st} {str(res)[:120]} keys={p7_keys(f'/bills/{bill_id}')}")
 
 
 def p7_listed(model_ref=None, model_id=None):
@@ -6929,6 +6964,7 @@ def p7_attachment_checks():
     st, body, disp = p7_download(k1)
     check("P7 download returns the stored bytes under the original name",
           st == 200 and body == b"P7 receipt bytes " + tag.encode() and f"p7 receipt {tag}.txt" in disp, f"{st} {disp}")
+    p7_edit_keeps_links(tag, exp_id, k1, k2)
     # Edit without the file (as the web does: the full list, then an awaited ob unlink of the removed keys).
     call("PUT", f"/expenses/{exp_id}", {"referenceNo": f"P7-EXP-{tag}", "paymentDate": d,
                                         "paymentAccountId": bank["id"], "attachments": [],

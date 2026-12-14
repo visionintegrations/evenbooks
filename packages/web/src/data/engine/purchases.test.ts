@@ -210,6 +210,55 @@ describe('purchases and accounts on the engine', () => {
     expect(cats(expenseBody(exp, DIMS))).toEqual([undefined]);
   });
 
+  it('M8 P7: editing an attached bill or expense (memo only) sends its files again, so they stay linked', () => {
+    const files = [
+      { key: 'org/receipt.pdf', originName: 'receipt.pdf', size: 5, mimeType: 'application/pdf' },
+    ];
+    const d = mapBillDetail(
+      {
+        id: 3,
+        vendorId: 7,
+        billDate: '2026-12-01',
+        entries: [{ id: 41, index: 1, costAccountId: 1021, quantity: 1, rate: 200 }],
+        attachments: files,
+      },
+      DIMS,
+    );
+    // The form keeps the loaded files and sends their keys on save (useFormAttachments.keys()).
+    const keys = (d.attachments ?? []).map((f) => f.key);
+    const bill = billBody(
+      {
+        vendorId: '7',
+        billDate: '2026-12-01',
+        dueDate: '2026-12-31',
+        billNo: 'B-1',
+        memo: 'changed memo',
+        locationId: null,
+        categoryLines: d.categoryLines,
+        itemLines: d.itemLines,
+        attachments: keys,
+      },
+      DIMS,
+      true,
+    );
+    expect(bill.attachments).toEqual([{ key: 'org/receipt.pdf' }]);
+    const exp = expenseBody(
+      {
+        payeeId: '7',
+        paymentAccountId: '1000',
+        paymentDate: '2026-12-01',
+        refNo: '',
+        memo: 'changed memo',
+        locationId: null,
+        lines: [{ entryId: '61', accountId: '1021', description: '', amount: 500, classId: null }],
+        attachments: keys,
+      },
+      DIMS,
+      true,
+    );
+    expect(exp.attachments).toEqual([{ key: 'org/receipt.pdf' }]);
+  });
+
   it('pays bills with one bill payment per vendor; amount = sum of entries', async () => {
     const calls = stubEngine((req) =>
       pathOf(req) === 'POST /api/bill-payments' ? { status: 201, body: { id: 9 } } : undefined,
