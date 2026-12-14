@@ -1513,12 +1513,15 @@ def c1_review_checks():
     rows = a4_get(det, "transactions") or []
     still = [r for r in rows if a4_get(r, "reference_type") == "BankFeedPosting"
              and a4_get(r, "reference_id") == fee_id and a4_get(r, "is_checked")]
-    checked_sum = sum(float(a4_get(r, "debit") or 0) - float(a4_get(r, "credit") or 0)
-                      for r in rows if a4_get(r, "is_checked"))
-    cleared = float(a4_get(det, "cleared_balance"))
+    live_cleared = float(a4_get(a4_get(det, "reconciliation"), "cleared_balance"))
+    # The stored draft (list endpoint) must agree with the rows: tick count and cleared balance.
+    lst = call("GET", f"/banking/reconciliations?account_id={chk_id}", auth=auth).get("data") or []
+    stored = next((x for x in lst if a4_get(x, "id") == rec_id), {})
+    n_checked = len([r for r in rows if a4_get(r, "is_checked")])
     check("C1 undo removes the posting's ticks from the in-progress reconcile draft",
-          len(ticked) > 0 and not still and near(cleared, float(a4_get(det, "beginning_balance") or 0) + checked_sum),
-          f"ticked={len(ticked)} still={len(still)} cleared={cleared} sum={checked_sum}")
+          len(ticked) > 0 and not still and a4_get(stored, "transactions_count") == n_checked
+          and near(float(a4_get(stored, "cleared_balance")), live_cleared),
+          f"ticked={len(ticked)} still={len(still)} stored={str(stored)[:160]} live={live_cleared} n={n_checked}")
 
     # 4. The report leaves voided postings (original + reversal) out of the uncleared items and still ties out.
     rpt = call("GET", f"/ob/reconciliations/{rec_id}/report", auth=auth)

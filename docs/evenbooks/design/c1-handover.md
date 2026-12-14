@@ -59,6 +59,41 @@ Items 1-4 of the previous list are done (see "Done since the crash" below). What
   rules 4, reconcile 3). `src/test/setup.ts` now extends vitest's own `expect` with jest-dom matchers, because a
   fresh `pnpm install` hoists vitest 2.x and `@testing-library/jest-dom/vitest` then binds to the wrong one.
 
+## PR #19 review fixes (2026-12-13)
+
+- **Match guard (blocker)**: `POST ob/bank-feed/transactions/:id/match` now runs `BankFeedPostingService.match()`:
+  `lockReviewLine()` (FOR UPDATE, must be For review), then the engine match in the same transaction. The engine's
+  `MatchBankTransactions.matchTransaction` got an optional `trx` (logged in UPSTREAM_DIFF).
+- **Upload size**: `bodyLimit.ts` mounts a 7 MB JSON parser on `/api/ob/bank-feed/imports*` only (called from
+  `main.ts` before Nest's global parsers). Gotcha: the wrapper must not be named `jsonParser`, or Nest thinks
+  JSON parsing is already set up and skips its global parser, so every other route gets no body.
+- **Report**: voided BankFeedPostings and BankDeposits (original + same-date reversal, net zero) are left out of
+  the uncleared lists. If a row of a voided document is cleared or reconciled, both rows stay so totals tie out.
+- **Undo during an in-progress reconcile**: chosen design = **remove the tick** (not refuse). The engine auto-ticks
+  every bank-feed row when a reconcile starts, so refusing would block nearly every undo during reconcile.
+  `voidInTransaction` removes the posting's keys from in-progress drafts of every account it touches (bank and
+  transfer side) and lowers the stored cleared balance / difference to match. Completed reconciliations still refuse.
+- **Nits**: undo reads the line FOR UPDATE inside its transaction (engine `uncategorize` and
+  `unmatchMatchedTransaction` take an optional `trx`); `GET imports` validates `account_id` with a DTO.
+- **Browser-check display fixes**: sample-data add keeps category name + payee; match label names the document
+  ("Matched · Invoice INV-2001", server sends `label` per match, unlabeled = engine-created payment); a single match
+  candidate is pre-ticked; report rows use the reconcile screen's type labels; checks and payments cleared shows as a
+  negative; "Reconciled on" is the local date; CSV with Date/Description/Amount headers skips mapping, ISO dates
+  detected. QBO-sounding sentences reworded (rule 4).
+- **Verified**: server jest `src/modules/ob/BankFeed` (77 tests), web vitest, lint, typecheck; live invariants on a
+  slot 3: 180/180 (C1 26/26, including the 5 new review checks).
+
+## Follow-ups (from the browser check, not fixed)
+
+- The first live rule gets priority 0.
+- Undeposited Funds appears as a bank-feed account card.
+- The category list is unsorted and mixes account types.
+- Test rule shows a count instead of the list of matching lines.
+- An undone posting and its void both show (unticked) on the engine reconcile screen; the report hides them.
+- Sample reconciliation `rec1` has inconsistent counts.
+- The Split Add button stays enabled while the split is unbalanced.
+- `shared/sdk-ts/openapi.json` has no C1 endpoints yet; regenerate it before merge.
+
 ## Gotchas
 
 - `git fetch` fails in agent worktrees, so use local refs.
