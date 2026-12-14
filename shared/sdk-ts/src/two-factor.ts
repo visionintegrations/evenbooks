@@ -247,7 +247,9 @@ export async function deleteWebAuthnCredential(
     .method("post")
     .create();
   const { data } = await post({ id, ...body } as never);
-  return (data ?? {}) as { accessToken?: string };
+  // The engine answers in snake_case; callers may also see the camelCase form.
+  const wire = (data ?? {}) as { access_token?: string; accessToken?: string };
+  return { accessToken: wire.access_token ?? wire.accessToken };
 }
 
 export async function startWebAuthnRecoveryCodes(
