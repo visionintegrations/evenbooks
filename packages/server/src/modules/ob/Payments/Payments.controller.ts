@@ -152,6 +152,16 @@ export class ObPaymentsController {
     return this.refunds.listRefunds(id);
   }
 
+  @Get('intents/:id/fees')
+  @RequirePermission(PaymentReceiveAction.View, AbilitySubject.PaymentReceive)
+  @ApiOperation({
+    summary: 'Processing fee documents of one online payment.',
+    operationId: 'obPaymentsListFees',
+  })
+  async listFees(@Param('id', ParseIntPipe) id: number) {
+    return { data: await this.fees.list(id) };
+  }
+
   @Post('fees/:id/void')
   @HttpCode(200)
   @RequirePermission(PaymentReceiveAction.Delete, AbilitySubject.PaymentReceive)

@@ -1,4 +1,4 @@
-// Evenbooks M7c: full refunds of online payments on the test provider (no Stripe in CI).
+// Evenbooks M7c/M7d: full and partial refunds of online payments on the test provider (no Stripe in CI).
 // The test provider must be on before the app boots (init-app-test boots it in beforeAll).
 process.env.OB_PAYMENTS_TEST_PROVIDER = 'true';
 // A fixed HMAC secret for the simulated provider only (not a payment key), so tests can sign events.
@@ -135,7 +135,13 @@ describe('Evenbooks online payment refunds (e2e)', () => {
 
     const res = await refund(intentId);
     expect(res.status).toBe(200);
-    expect(res.body.refund.status).toBe('pending');
+    // M7d: the refund row; the test provider confirmed it through the webhook path.
+    expect(res.body.refund).toMatchObject({
+      status: 'succeeded',
+      kind: 'void',
+      provider_status: 'pending',
+      amount: 250,
+    });
     expect(res.body.refund.provider_refund_id).toMatch(/^tr_/);
     expect(res.body.delivery.result).toBe('posted');
     expect(res.body.data).toMatchObject({
@@ -332,5 +338,196 @@ describe('Evenbooks online payment refunds (e2e)', () => {
     expect(res.status).toBe(409);
     expect(res.body.errors?.[0]?.type).toBe('PAYMENT_NOT_REFUNDABLE');
     expect((await refund(999999)).status).toBe(404);
+  });
+
+  // ---- M7d: partial refunds ----
+
+  const legsTotal = (legs: Awaited<ReturnType<typeof fetchLegs>>) => ({
+    debit:
+      Math.round(legs.reduce((a, l) => a + l.debit.amount, 0) * 1000) / 1000,
+    credit:
+      Math.round(legs.reduce((a, l) => a + l.credit.amount, 0) * 1000) / 1000,
+  });
+
+  it('M7d: a partial refund posts a balanced refund document and reopens the invoice by that amount', async () => {
+    const invoiceId = await createInvoice(200);
+    const { intentId, paymentId } = await payOnline(invoiceId, '200');
+    const paymentLegs = (await fetchLegs('PaymentReceive', paymentId)).length;
+
+    const res = await refund(intentId, {
+      amount: '50.00',
+      reason: 'One item returned',
+    });
+    expect(res.status).toBe(200);
+    expect(res.body.refund).toMatchObject({
+      status: 'succeeded',
+      kind: 'document',
+      amount: 50,
+      credit_part: 0,
+      applied_part: 50,
+      reason: 'One item returned',
+      source: 'app',
+    });
+    expect(res.body.data).toMatchObject({
+      status: 'succeeded',
+      refunded_amount: 50,
+      refundable_amount: 150,
+      refund_state: 'partial',
+      provider_enabled: true,
+    });
+    const legs = await fetchLegs('ObPaymentRefund', res.body.refund.id);
+    expectBalanced(legs);
+    expect(legsTotal(legs)).toEqual({ debit: 50, credit: 50 });
+    expect(await dueOf(invoiceId)).toBe(50);
+    // The payment itself is untouched and not voided.
+    expect((await fetchLegs('PaymentReceive', paymentId)).length).toBe(
+      paymentLegs,
+    );
+    const voided = await authed(
+      api().get(`/payments-received/${paymentId}/void`),
+    );
+    expect(voided.status).toBe(404);
+
+    // Refunded payments are listed for the web Refund action.
+    const listed = await authed(
+      api().get(
+        `/ob/payments/intents?refundable=true&payment_received_id=${paymentId}`,
+      ),
+    );
+    expect(listed.body.data.map((i: any) => i.id)).toEqual([intentId]);
+  });
+
+  it('M7d: two partial refunds reach refunded; a third is refused; the payment cannot be voided', async () => {
+    const invoiceId = await createInvoice(200);
+    const { intentId, paymentId } = await payOnline(invoiceId, '200');
+    const first = await refund(intentId, { amount: '50' });
+    expect(first.body.refund.kind).toBe('document');
+    const over = await refund(intentId, { amount: '150.01' });
+    expect(over.status).toBe(409);
+    expect(over.body.errors?.[0]?.type).toBe('PAYMENT_REFUND_EXCEEDS_BALANCE');
+    const bad = await refund(intentId, { amount: '10.005' });
+    expect(bad.status).toBe(400);
+    expect(bad.body.errors?.[0]?.type).toBe('PAYMENT_REFUND_AMOUNT_INVALID');
+
+    const rest = await refund(intentId);
+    expect(rest.status).toBe(200);
+    expect(rest.body.refund).toMatchObject({ kind: 'document', amount: 150 });
+    expect(rest.body.data).toMatchObject({
+      status: 'refunded',
+      refundable_amount: 0,
+      refund_state: 'full',
+    });
+    expect(await dueOf(invoiceId)).toBe(200);
+
+    const third = await refund(intentId, { amount: '1' });
+    expect(third.status).toBe(409);
+    const replay = await deliver(rest.body.delivery);
+    expect(replay.body.result).toBe('duplicate');
+
+    const a1 = await authed(
+      api().post(`/payments-received/${paymentId}/void`),
+    ).send({
+      reason: 'e2e',
+    });
+    expect(a1.status).toBeGreaterThanOrEqual(400);
+    const history = await authed(
+      api().get(`/ob/payments/intents/${intentId}/refunds`),
+    );
+    expect(history.body.data.map((r: any) => r.amount)).toEqual([150, 50]);
+  });
+
+  it('M7d: refunding an overpayment takes the customer credit first and leaves the invoice paid', async () => {
+    const invoiceId = await createInvoice(100);
+    const link = await authed(
+      api().post(`/ob/invoices/${invoiceId}/share-link`),
+    ).send({});
+    const started = await api()
+      .post(`/ob/public/invoices/${link.body.token}/pay`)
+      .send({ amount: '100', method: 'card' });
+    const ref = started.body.redirect_url.split('/pay/test/')[1];
+    const ok = await api()
+      .post(`/ob/payments/test-checkout/${ref}/approve`)
+      .send({ amount: '130' });
+    expect(ok.body.payment_received_id).toBeTruthy();
+    const intents = await authed(
+      api().get(`/ob/payments/intents?invoice_id=${invoiceId}`),
+    );
+    const intent = intents.body.data.find((i: any) => i.provider_ref === ref);
+
+    const res = await refund(intent.id, { amount: '30' });
+    expect(res.status).toBe(200);
+    expect(res.body.refund).toMatchObject({
+      kind: 'document',
+      credit_part: 30,
+      applied_part: 0,
+    });
+    expect(await dueOf(invoiceId)).toBe(0);
+  });
+
+  it('M7d: a partial refund of a deposited payment posts nothing and is flagged (Q3)', async () => {
+    const invoiceId = await createInvoice(80);
+    const { intentId, paymentId } = await payOnline(invoiceId, '80');
+    const payment = await authed(api().get(`/payments-received/${paymentId}`));
+    const paymentDate = (payment.body.data ?? payment.body).payment_date;
+    const accounts = await authed(api().get('/accounts?structure=flat'));
+    const list = accounts.body.accounts ?? accounts.body.data ?? accounts.body;
+    const bank = list.find((a: any) => a.account_type === 'bank');
+    const deposit = await authed(api().post('/ob/bank-deposits')).send({
+      depositAccountId: bank.id,
+      depositDate: String(paymentDate).slice(0, 10),
+      referenceNo: `DEP-M7D-${faker.string.alphanumeric(6)}`,
+      items: [{ type: 'payment_received', id: paymentId }],
+    });
+    expect([200, 201]).toContain(deposit.status);
+
+    const res = await refund(intentId, { amount: '20' });
+    expect(res.status).toBe(200);
+    expect(res.body.refund).toMatchObject({
+      kind: 'none',
+      review_reason: 'refund_deposited',
+    });
+    expect(res.body.data).toMatchObject({
+      status: 'succeeded',
+      needs_review: true,
+      review_reason: 'refund_deposited',
+      refundable_amount: 60,
+    });
+    expect(await fetchLegs('ObPaymentRefund', res.body.refund.id)).toEqual([]);
+    expect(await dueOf(invoiceId)).toBe(0);
+  });
+
+  it('M7d: a refund made at the provider (no attempt id) posts one document; the same refund again changes nothing', async () => {
+    const invoiceId = await createInvoice(100);
+    const { intentId, ref } = await payOnline(invoiceId, '100');
+    const res = await api()
+      .post(`/ob/payments/test-checkout/${ref}/provider-refund`)
+      .send({ amount: '30.00' });
+    expect(res.status).toBe(200);
+    expect(res.body.result).toBe('posted');
+    const history = await authed(
+      api().get(`/ob/payments/intents/${intentId}/refunds`),
+    );
+    expect(history.body.data).toHaveLength(1);
+    expect(history.body.data[0]).toMatchObject({
+      source: 'provider',
+      kind: 'document',
+      amount: 30,
+    });
+    expect(await dueOf(invoiceId)).toBe(30);
+
+    // The same refund id under a new event id: already settled.
+    const again = await deliver(
+      sign({
+        id: `evt_${faker.string.alphanumeric(16)}`,
+        type: 'refund.succeeded',
+        providerRef: ref,
+        amountMinor: 3000,
+        currency: (await intentOf(invoiceId, intentId)).currency_code,
+        paidAt: new Date().toISOString(),
+        refundId: res.body.refund_id,
+      }),
+    );
+    expect(again.body.result).toBe('ignored');
+    expect(await dueOf(invoiceId)).toBe(30);
   });
 });

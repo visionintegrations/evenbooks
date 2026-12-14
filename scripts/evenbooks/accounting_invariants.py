@@ -5153,6 +5153,185 @@ def m8_checks():
 m8_checks()
 # ==== end M8 ====
 
+
+# ==== M7d processing fees and partial refunds ====
+# Fees post as their own balanced document only when the payment did not land in Undeposited Funds;
+# a refund that is not a first full refund posts a balanced refund document (Dr A/R / Cr deposit
+# account), credit first, and never voids the payment (design m7d-refunds-fees.md).
+
+
+def m7d_legs(ref_type, ref_id):
+    rows = call("GET", f"/reports/transactions-by-reference?referenceType={ref_type}&referenceId={ref_id}",
+                auth=auth).get("transactions", [])
+    return [(r.get("account_id"), m7_amt(r.get("debit")), m7_amt(r.get("credit"))) for r in rows]
+
+
+def m7d_balanced(legs):
+    return bool(legs) and near(sum(l[1] for l in legs), sum(l[2] for l in legs))
+
+
+def m7d_paid(amount, fee=None, approve_amount=None):
+    inv = m7_invoice(amount)
+    ref = m7_pay(m7_link(inv), str(amount))
+    body = {k: v for k, v in (("fee", fee), ("amount", approve_amount)) if v}
+    st, ok = m7_public("POST", f"/ob/payments/test-checkout/{ref}/approve", body)
+    intent = next((i for i in m7_intents(inv) if i.get("provider_ref") == ref), {})
+    return inv, ref, intent, ok
+
+
+def m7d_intent(intent_id, inv):
+    return next((i for i in m7_intents(inv) if i.get("id") == intent_id), {})
+
+
+def m7d_refund(intent_id, amount=None):
+    body = {"amount": amount} if amount else {}
+    return a6_call("POST", f"/ob/payments/intents/{intent_id}/refund", body)
+
+
+def m7d_checks():
+    st, settings = a6_call("GET", "/ob/payments/settings")
+    if st != 200 or not settings.get("enabled") or settings.get("provider") != "test":
+        print(f"[SKIP] m7d fees and partial refunds (test payment provider not enabled on this stack: {st})")
+        return
+    uf_id = settings["deposit_account_id"]
+    accts = call("GET", "/accounts?structure=flat", auth=auth)
+    accts = accts.get("accounts", accts.get("data", accts))
+    ar_acct = next(a["id"] for a in accts if a.get("account_type") == "accounts-receivable")
+    bank = next(a for a in accts if a.get("account_type") == "bank")
+
+    # m7_fee_posting: a clearing account as the deposit account.
+    clearing = a3_id(call("POST", "/accounts", {"name": f"Payments Clearing {secrets.token_hex(3)}",
+                                                "accountType": "other-current-asset"}, auth))
+    sst, _ = a6_call("PUT", "/ob/payments/settings", {"depositAccountId": clearing})
+    _, settings = a6_call("GET", "/ob/payments/settings")
+    fee_acct = settings.get("fee_account_id")
+    fee0 = a5_balance(fee_acct) if fee_acct else 0.0
+    inv, ref, intent, ok = m7d_paid(100, fee="3.20")
+    intent = m7d_intent(intent.get("id"), inv)
+    _, settings = a6_call("GET", "/ob/payments/settings")
+    fee_acct = settings.get("fee_account_id")
+    _, fees = a6_call("GET", f"/ob/payments/intents/{intent.get('id')}/fees")
+    fees = fees.get("data") or []
+    fee_legs = m7d_legs("ObPaymentFee", fees[0]["id"]) if fees else []
+    check("m7_fee_posting: one balanced fee document, clearing = 96.80, fee account +3.20",
+          sst == 200 and ok.get("result") == "posted" and intent.get("fee_status") == "posted"
+          and len(fees) == 1 and m7d_balanced(fee_legs) and near(a5_balance(clearing), 96.80)
+          and near(a5_balance(fee_acct) - fee0, 3.20),
+          f"{sst} {ok.get('result')} {intent.get('fee_status')} fees={len(fees)} clearing={a5_balance(clearing)}")
+    replay = m7_deliver(ok["delivery"]) if ok.get("delivery") else (0, {})
+    _, fees2 = a6_call("GET", f"/ob/payments/intents/{intent.get('id')}/fees")
+    check("m7_fee_posting: a replayed payment webhook posts no second fee",
+          replay[0] == 200 and replay[1].get("result") == "duplicate" and len(fees2.get("data") or []) == 1
+          and near(a5_balance(clearing), 96.80), f"{replay[0]} {replay[1].get('result')}")
+    rst, res = m7d_refund(intent.get("id"))
+    _, fees3 = a6_call("GET", f"/ob/payments/intents/{intent.get('id')}/fees")
+    check("m7_fee_posting: a full refund leaves the fee standing (clearing = -3.20)",
+          rst == 200 and (res.get("data") or {}).get("status") == "refunded"
+          and not ((fees3.get("data") or [{}])[0].get("voided_at")) and near(a5_balance(clearing), -3.20),
+          f"{rst} clearing={a5_balance(clearing)}")
+    # Fee void (corrections only): reverses the fee rows once.
+    inv, ref, intent, ok = m7d_paid(40, fee="1.50")
+    _, fees = a6_call("GET", f"/ob/payments/intents/{intent.get('id')}/fees")
+    fee_id = ((fees.get("data") or [{}])[0]).get("id")
+    c_before = a5_balance(clearing)
+    vst, _ = a6_call("POST", f"/ob/payments/fees/{fee_id}/void", {"reason": "invariants"})
+    vst2, _ = a6_call("POST", f"/ob/payments/fees/{fee_id}/void", {})
+    legs = m7d_legs("ObPaymentFee", fee_id) if fee_id else []
+    check("m7_fee_posting: voiding a fee reverses it once (balanced, nets to zero)",
+          vst == 200 and vst2 == 409 and near(a5_balance(clearing) - c_before, 1.50)
+          and m7d_balanced(legs) and all(v == 0 for v in m7c_net_by_account(legs).values()),
+          f"{vst} {vst2} delta={a5_balance(clearing) - c_before}")
+    # Undeposited Funds: no fee document.
+    a6_call("PUT", "/ob/payments/settings", {"depositAccountId": uf_id})
+    inv, ref, intent, ok = m7d_paid(50, fee="1.00")
+    intent = m7d_intent(intent.get("id"), inv)
+    _, fees = a6_call("GET", f"/ob/payments/intents/{intent.get('id')}/fees")
+    check("m7_fee_posting: with Undeposited Funds no fee document, fee_status on_deposit",
+          ok.get("result") == "posted" and intent.get("fee_status") == "on_deposit" and not (fees.get("data") or []),
+          f"{intent.get('fee_status')} fees={len(fees.get('data') or [])}")
+
+    # m7_partial_refund_balances: pay 200 into Undeposited Funds, refund 50 then the rest.
+    uf0, ar0 = a5_balance(uf_id), a5_balance(ar_acct)
+    inv, ref, intent, ok = m7d_paid(200)
+    pay_id = ok.get("payment_received_id")
+    rst, res = m7d_refund(intent.get("id"), "50.00")
+    refund = res.get("refund") or {}
+    data = res.get("data") or {}
+    legs = m7d_legs("ObPaymentRefund", refund.get("id")) if refund.get("id") else []
+    net = m7c_net_by_account(legs)
+    check("m7_partial_refund_balances: refund 50 posts Dr A/R 50 / Cr Undeposited Funds 50, balanced",
+          rst == 200 and refund.get("kind") == "document" and m7d_balanced(legs)
+          and near(net.get(ar_acct, 0), 50) and near(net.get(uf_id, 0), -50),
+          f"{rst} kind={refund.get('kind')} net={net}")
+    check("m7_partial_refund_balances: invoice due 50, intent succeeded with 150 refundable",
+          near(m7_due(inv), 50) and data.get("status") == "succeeded" and near(data.get("refundable_amount") or 0, 150)
+          and data.get("refund_state") == "partial",
+          f"due={m7_due(inv)} {data.get('status')} refundable={data.get('refundable_amount')}")
+    a5_recon("M7d after a partial online refund")
+    delivery = res.get("delivery") or {}
+    rst2, res2 = m7d_refund(intent.get("id"))
+    data2 = res2.get("data") or {}
+    vst, _ = a6_call("GET", f"/payments-received/{pay_id}/void")
+    check("m7_partial_refund_balances: refunding the rest -> due 200, refunded, payment not voided, A/R and UF back",
+          rst2 == 200 and (res2.get("refund") or {}).get("kind") == "document" and near(m7_due(inv), 200)
+          and data2.get("status") == "refunded" and vst == 404
+          and near(a5_balance(uf_id), uf0) and near(a5_balance(ar_acct), ar0 + 200),
+          f"{rst2} due={m7_due(inv)} {data2.get('status')} void={vst} uf={a5_balance(uf_id) - uf0}")
+    rst3, res3 = m7d_refund(intent.get("id"), "1.00")
+    replay = m7_deliver(delivery) if delivery.get("body") else (0, {})
+    a1st, a1 = a6_call("POST", f"/payments-received/{pay_id}/void", {"reason": "invariants"})
+    check("m7_partial_refund_balances: a third refund 409, replay duplicate, A1 void of the payment refused",
+          rst3 == 409 and replay[0] == 200 and replay[1].get("result") == "duplicate" and a1st >= 400,
+          f"third={rst3} replay={replay[1].get('result')} void={a1st}")
+    a5_recon("M7d after refunding an online payment in two parts")
+
+    # m7_refund_credit_first: invoice 100 overpaid by 30 (customer credit), refund 30.
+    inv, ref, intent, ok = m7d_paid(100, approve_amount="130")
+    rst, res = m7d_refund(intent.get("id"), "30.00")
+    refund = res.get("refund") or {}
+    check("m7_refund_credit_first: refunding the overpaid part takes the credit and leaves the invoice paid",
+          ok.get("payment_received_id") and rst == 200 and refund.get("kind") == "document"
+          and near(refund.get("credit_part") or 0, 30) and near(refund.get("applied_part") or 0, 0)
+          and near(m7_due(inv), 0),
+          f"{rst} {refund.get('kind')} credit={refund.get('credit_part')} applied={refund.get('applied_part')} "
+          f"due={m7_due(inv)}")
+
+    # m7_provider_refund: a refund made at the provider (no Evenbooks attempt id).
+    inv, ref, intent, ok = m7d_paid(100)
+    pst, pres = m7_public("POST", f"/ob/payments/test-checkout/{ref}/provider-refund", {"amount": "30.00"})
+    _, hist = a6_call("GET", f"/ob/payments/intents/{intent.get('id')}/refunds")
+    hist = hist.get("data") or []
+    replay = m7_deliver(pres["delivery"]) if pres.get("delivery") else (0, {})
+    _, hist2 = a6_call("GET", f"/ob/payments/intents/{intent.get('id')}/refunds")
+    row = hist[0] if hist else {}
+    legs = m7d_legs("ObPaymentRefund", row.get("id")) if row.get("id") else []
+    check("m7_provider_refund: a provider-started refund of 30 posts one balanced document; a replay changes nothing",
+          pst == 200 and pres.get("result") == "posted" and len(hist) == 1 and row.get("source") == "provider"
+          and row.get("kind") == "document" and m7d_balanced(legs) and near(m7_due(inv), 30)
+          and replay[1].get("result") == "duplicate" and len(hist2.get("data") or []) == 1,
+          f"{pst} {pres.get('result')} rows={len(hist)} kind={row.get('kind')} due={m7_due(inv)}")
+
+    # m7_partial_refund_deposited: a deposited payment's partial refund posts nothing (Q3).
+    inv, ref, intent, ok = m7d_paid(80)
+    pay_id = ok.get("payment_received_id")
+    dst, _ = a6_call("POST", "/ob/bank-deposits", {
+        "depositAccountId": bank["id"], "depositDate": d, "referenceNo": f"DEP-M7D-{secrets.token_hex(3)}",
+        "items": [{"type": "payment_received", "id": pay_id}]})
+    legs_before = m7_legs(pay_id)
+    rst, res = m7d_refund(intent.get("id"), "20.00")
+    data = res.get("data") or {}
+    refund = res.get("refund") or {}
+    check("m7_partial_refund_deposited: nothing posted, flagged refund_deposited, refundable 60",
+          dst in (200, 201) and rst == 200 and refund.get("kind") == "none"
+          and data.get("review_reason") == "refund_deposited" and near(data.get("refundable_amount") or 0, 60)
+          and len(m7_legs(pay_id)) == len(legs_before) and near(m7_due(inv), 0),
+          f"dep={dst} {rst} kind={refund.get('kind')} {data.get('review_reason')}")
+    a5_recon("M7d after the refund checks")
+
+
+m7d_checks()
+# --- end M7d ---
+
 if os.environ.get("EVENBOOKS_SHOW_CREDENTIALS"):
     print("\ncredentials for UI login:", email, pw)
 passed = sum(ok for _, ok, _ in results)
