@@ -104,13 +104,6 @@ jobs:
           --health-cmd="curl -fsS http://localhost:3000/health"
           --health-interval=5s --health-timeout=5s --health-retries=24
 
-      # M8 P3: test mailbox for send-print.spec.ts. SMTP on 1025 matches MAIL_HOST/MAIL_PORT below; API on 8025.
-      mailpit:
-        image: axllent/mailpit:v1.21
-        ports:
-          - 1025:1025
-          - 8025:8025
-
     steps:
       - uses: actions/checkout@v4
 
