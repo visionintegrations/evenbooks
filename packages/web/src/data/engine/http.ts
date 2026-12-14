@@ -192,7 +192,12 @@ export type ObPath =
   // M8 P3 send and print (Team Ops, features/send).
   | '/api/ob/mail/status'
   | '/api/ob/sent-mails'
-  | '/api/ob/customers/{id}/statement/mail';
+  | '/api/ob/customers/{id}/statement/mail'
+  // M8 P2 money movement (design/m8-p2-money-movement.md).
+  | '/api/ob/transfers'
+  | '/api/ob/credit-card-credits'
+  | '/api/ob/credit-card-credits/{id}'
+  | '/api/ob/credit-card-credits/{id}/void';
 
 export type EnginePath = keyof paths | ObPath;
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';

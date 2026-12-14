@@ -345,6 +345,82 @@ const KNOWN: Record<string, { field?: string; message: string }> = {
   },
   TENANT_ALREADY_BUILT: { message: 'Your company is already set up.' },
   TENANT_IS_BUILDING: { message: 'Your company is being set up.' },
+  // M8 P2 bank deposits (ob/bank-deposits).
+  DEPOSIT_EMPTY: { field: 'items', message: 'Tick a payment or add funds to deposit.' },
+  DEPOSIT_TOTAL_NOT_POSITIVE: { field: 'total', message: 'The deposit total must be more than zero.' },
+  DEPOSIT_ACCOUNT_INVALID: {
+    field: 'depositAccountId',
+    message: 'Deposit into an active bank or cash account other than Undeposited Funds.',
+  },
+  DEPOSIT_ACCOUNT_CURRENCY_UNSUPPORTED: {
+    field: 'depositAccountId',
+    message: 'Only accounts in your home currency can take a deposit for now.',
+  },
+  DEPOSIT_LINE_ACCOUNT_INVALID: {
+    field: 'lines',
+    message:
+      'An added line uses an account a deposit can’t post to (A/R, A/P, Undeposited Funds or the deposit account).',
+  },
+  DEPOSIT_LINE_AMOUNT_INVALID: { field: 'lines', message: 'An added line has an amount that isn’t valid.' },
+  DEPOSIT_LINE_CONTACT_INVALID: {
+    field: 'lines',
+    message: 'The “Received from” name on a line no longer exists.',
+  },
+  CASH_BACK_INVALID: { field: 'cashBack', message: 'Check the cash back account and amount.' },
+  DEPOSIT_DATE_BEFORE_ITEM: {
+    field: 'depositDate',
+    message: 'The deposit date can’t be before a payment in it.',
+  },
+  UNDEPOSITED_ITEM_ALREADY_DEPOSITED: {
+    field: 'items',
+    message: 'A ticked payment was already deposited. Reload the list and try again.',
+  },
+  UNDEPOSITED_ITEM_DUPLICATE: { field: 'items', message: 'A payment was ticked twice.' },
+  UNDEPOSITED_ITEM_NOT_IN_UNDEPOSITED_FUNDS: {
+    field: 'items',
+    message: 'A ticked payment is no longer waiting in Undeposited Funds.',
+  },
+  // M8 P2 transfers and credit card payments (ob/transfers).
+  TRANSFER_SAME_ACCOUNT: { field: 'toAccountId', message: 'The two accounts must be different.' },
+  TRANSFER_AMOUNT_INVALID: {
+    field: 'amount',
+    message: 'Enter an amount more than zero with at most two decimals.',
+  },
+  TRANSFER_FROM_ACCOUNT_INVALID: {
+    field: 'fromAccountId',
+    message: 'That account can’t send this money. Choose an active bank, cash or credit card account.',
+  },
+  TRANSFER_TO_ACCOUNT_INVALID: {
+    field: 'toAccountId',
+    message: 'That account can’t receive this money. Check the account type.',
+  },
+  TRANSFER_CURRENCY_UNSUPPORTED: {
+    field: 'fromAccountId',
+    message: 'Both accounts must be in your home currency for now.',
+  },
+  POSTED_DOCUMENT_CANNOT_BE_DELETED: { message: 'Posted transactions can’t be deleted. Void it instead.' },
+  // M8 P2 credit card credits (ob/credit-card-credits).
+  CARD_CREDIT_NOT_FOUND: { message: 'This credit card credit no longer exists.' },
+  CARD_CREDIT_ALREADY_VOIDED: { message: 'This credit card credit is already voided.' },
+  CARD_CREDIT_EMPTY: { field: 'lines', message: 'Add at least one category line.' },
+  CARD_CREDIT_TOTAL_NOT_POSITIVE: { field: 'lines', message: 'The total must be more than zero.' },
+  CARD_CREDIT_ACCOUNT_INVALID: {
+    field: 'cardAccountId',
+    message: 'Choose an active credit card account.',
+  },
+  CARD_CREDIT_CURRENCY_UNSUPPORTED: {
+    field: 'cardAccountId',
+    message: 'Only credit cards in your home currency can take a credit for now.',
+  },
+  CARD_CREDIT_LINE_ACCOUNT_INVALID: {
+    field: 'lines',
+    message: 'A category line uses an account a credit can’t post to (the card itself, A/R or A/P).',
+  },
+  CARD_CREDIT_LINE_AMOUNT_INVALID: {
+    field: 'lines',
+    message: 'A category line has an amount that isn’t valid.',
+  },
+  CARD_CREDIT_PAYEE_INVALID: { field: 'payeeId', message: 'Choose a vendor as the payee.' },
 };
 
 /** DTO property (engine, camelCase) → form field, where they differ. */
