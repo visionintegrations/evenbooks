@@ -254,6 +254,11 @@ const reportViewerRoute = createRoute({
   validateSearch: (s: Record<string, unknown>): ReportSearch => parseReportSearch(s),
   component: lazyRouteComponent(() => import('@/features/reports/ReportRoute'), 'ReportRoute'),
 });
+const vendor1099Route = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/1099',
+  component: lazyRouteComponent(() => import('@/features/vendor-1099/Vendor1099Page'), 'Vendor1099Page'),
+});
 const tieOutRoute = createRoute({
   getParentRoute: () => appLayout,
   path: '/tie-out',
@@ -513,6 +518,7 @@ const routeTree = rootRoute.addChildren([
     reconcileReportRoute,
     reportsRoute,
     tieOutRoute,
+    vendor1099Route,
     tieOutRunRoute,
     openingBalancesRoute,
     accountingSettingsRoute,

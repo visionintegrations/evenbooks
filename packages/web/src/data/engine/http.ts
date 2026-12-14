@@ -89,7 +89,14 @@ export type ObPath =
   | '/api/ob/migration/opening-balances/dry-run'
   // M1 QuickBooks Online CSV import (Team Ops, features/import).
   | '/api/ob/migration/qbo/{resource}/dry-run'
-  | '/api/ob/migration/qbo/{resource}/commit';
+  | '/api/ob/migration/qbo/{resource}/commit'
+  // M7-3a 1099 tracking.
+  | '/api/ob/vendors/{id}/tax-profile'
+  | '/api/ob/1099/boxes'
+  | '/api/ob/1099/account-boxes'
+  | '/api/ob/reports/1099-summary'
+  | '/api/ob/reports/1099-detail'
+  | '/api/ob/reports/1099-summary/export';
 
 export type EnginePath = keyof paths | ObPath;
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';

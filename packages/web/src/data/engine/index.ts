@@ -84,6 +84,8 @@ import {
   voidTaxPayment,
 } from './sales-tax';
 
+import { vendor1099Engine } from './vendor1099';
+
 export const engineSource: DataSource = {
   capabilities,
   baseCurrency,
@@ -179,4 +181,5 @@ export const engineSource: DataSource = {
   savedReports: listSavedReports,
   saveReport,
   deleteReport: deleteSavedReport,
+  ...vendor1099Engine,
 };

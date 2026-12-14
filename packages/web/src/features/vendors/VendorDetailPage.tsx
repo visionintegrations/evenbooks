@@ -15,6 +15,7 @@ import { Badge, Money } from '@/components/ui/misc';
 import { Loading, LoadError } from '@/components/ui/query-state';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { q } from '@/data/queries';
+import { ds } from '@/data/source';
 import type { BillPaymentSummary, BillSummary, ExpenseSummary, VendorDetail } from '@/data/types';
 import { formatAddress } from '@/data/engine/customers';
 import { formatDate, todayIso } from '@/lib/dates';
@@ -291,10 +292,29 @@ function Details({ v }: { v: VendorDetail }) {
         <Row label="Terms">
           <span className="text-subtle">Not available yet</span>
         </Row>
-        <Row label="Track payments for 1099">
-          <span className="text-subtle">Not available yet</span>
-        </Row>
+        <Tax1099Rows vendorId={v.id} />
       </dl>
     </div>
+  );
+}
+
+/** M7-3a: the 1099 flag and masked business ID, when the engine has the 1099 module. */
+function Tax1099Rows({ vendorId }: { vendorId: string }) {
+  const profile = useQuery({
+    queryKey: ['vendor-tax-profile', vendorId],
+    queryFn: () => ds().vendorTaxProfile(vendorId),
+  });
+  if (!profile.data) {
+    return (
+      <Row label="Track payments for 1099">
+        <span className="text-subtle">{profile.isPending ? '…' : 'Not available yet'}</span>
+      </Row>
+    );
+  }
+  return (
+    <>
+      <Row label="Business ID no.">{profile.data.taxIdMasked}</Row>
+      <Row label="Track payments for 1099">{profile.data.track1099 ? 'Yes' : 'No'}</Row>
+    </>
   );
 }
