@@ -80,7 +80,9 @@ item = call("POST", "/items", {"name": "Event Staffing (hour)", "type": "service
                                "costAccountId": acct("Cost of Goods Sold")}, auth)
 item_id = item.get("id") or item.get("data", {}).get("id")
 
-d = time.strftime("%Y-%m-%d")
+# "Today" for the demo company is its own date (ORG_TZ), the date the server uses (recurring schedules, B4). After
+# 21:00 Pacific, New York is already on tomorrow. One date for every section keeps reports dated "as of d" in step.
+d = datetime.datetime.now(zoneinfo.ZoneInfo(ORG_TZ)).date().isoformat()
 inv1 = call("POST", "/sale-invoices", {"customerId": cust_id, "invoiceDate": d, "dueDate": d, "delivered": True,
                                        "invoiceNo": "INV-1001",
                                        "entries": [{"index": 1, "itemId": item_id, "rate": 45, "quantity": 40}]}, auth)
@@ -2173,9 +2175,6 @@ def b4_runs(tid):
 
 def b4r_checks():
     from concurrent.futures import ThreadPoolExecutor
-    # The scheduler's "today" is the company's, so B4 dates follow ORG_TZ: after 21:00 Pacific, New York (and the
-    # server) is already on tomorrow, and a host-local start date would sit in the past.
-    d = datetime.datetime.now(zoneinfo.ZoneInfo(ORG_TZ)).date().isoformat()
     monthly = {"scheduleType": "scheduled", "frequency": "month", "repeatInterval": 1}
     ap0 = float(call("GET", f"/reports/payable-aging-summary?asDate={a4_add_days(d, 400)}",
                      auth=auth)["data"]["total"]["total"]["amount"])
