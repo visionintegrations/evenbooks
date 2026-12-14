@@ -7,6 +7,7 @@ import {
   findObeAccount,
   forceReasons,
   blockingErrors,
+  confirmableErrors,
   lineRowIndexes,
   openingProblems,
   openingTotals,
@@ -82,6 +83,17 @@ describe('opening balances logic', () => {
   it('debits Opening Balance Equity when credits are larger, with no float drift', () => {
     const rows = [row('1', '0.1'), row('2', '0.2'), row('4', '', '0.31')];
     expect(openingTotals(rows, '3')).toMatchObject({ obe: -1, tbMode: false });
+  });
+
+  it('leaves A/R and A/P out of the Opening Balance Equity difference, like the engine', () => {
+    const rows = [row('1', '100'), row('6', '30'), row('4', '', '20')];
+    expect(openingTotals(rows, '3', refs.accountType)).toEqual({
+      debit: 13_000,
+      credit: 2_000,
+      tbMode: false,
+      obe: 8_000,
+      outOfBalance: 0,
+    });
   });
 
   it('switches to trial-balance mode when Opening Balance Equity is in the grid', () => {
@@ -176,6 +188,7 @@ describe('opening balances logic', () => {
       forceReasons(preview({ errors: [mismatch], conflicts: { count: 2, earliestDate: null, types: [] } })),
     ).toEqual({ conflicts: true, arAp: true, any: true });
     expect(blockingErrors(preview({ errors: [mismatch, dup] }))).toEqual([dup]);
+    expect(confirmableErrors(preview({ errors: [mismatch, dup] }))).toEqual([mismatch]);
   });
 
   it('warns when the date is on or before the closing date', () => {

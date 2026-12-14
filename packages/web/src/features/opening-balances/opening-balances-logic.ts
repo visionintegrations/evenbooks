@@ -54,22 +54,31 @@ export interface OpeningTotals {
   credit: Cents;
   /** Opening Balance Equity is one of the rows: the grid is a full trial balance and must balance itself. */
   tbMode: boolean;
-  /** Without an OBE row: the Opening Balance Equity line, positive = credit, negative = debit. 0 in TB mode. */
+  /**
+   * Without an OBE row: the Opening Balance Equity line, positive = credit, negative = debit. 0 in TB mode.
+   * A/R and A/P rows are left out: the engine only checks them against the imported open items, never posts them.
+   */
   obe: Cents;
   /** In TB mode: debits minus credits (0 when balanced). 0 otherwise. */
   outOfBalance: Cents;
 }
 
-export function openingTotals(rows: JournalRow[], obeId: string | undefined): OpeningTotals {
+export function openingTotals(
+  rows: JournalRow[],
+  obeId: string | undefined,
+  accountType: (accountId: string) => string | undefined = () => undefined,
+): OpeningTotals {
   const used = rows.filter(rowUsed);
   const debit = used.reduce((s, r) => s + rowDebit(r), 0);
   const credit = used.reduce((s, r) => s + rowCredit(r), 0);
   const tbMode = Boolean(obeId) && used.some((r) => r.accountId === obeId);
+  const posted = used.filter((r) => !isReceivableOrPayable(accountType(r.accountId)));
+  const postedNet = posted.reduce((s, r) => s + rowDebit(r) - rowCredit(r), 0);
   return {
     debit,
     credit,
     tbMode,
-    obe: tbMode ? 0 : debit - credit,
+    obe: tbMode ? 0 : postedNet,
     outOfBalance: tbMode ? debit - credit : 0,
   };
 }
@@ -167,6 +176,10 @@ export function forceReasons(p: OpeningPreview) {
 /** Errors that no confirmation can override (A/R / A/P differences post with `force`). */
 export const blockingErrors = (p: OpeningPreview): OpeningPlanError[] =>
   p.errors.filter((e) => e.code !== 'AR_AP_MISMATCH');
+
+/** Differences the user can post over after ticking the confirmation (A/R / A/P vs the imported open items). */
+export const confirmableErrors = (p: OpeningPreview): OpeningPlanError[] =>
+  p.errors.filter((e) => e.code === 'AR_AP_MISMATCH');
 
 /** Engine reference types in words, for the conflicts card. */
 export function conflictTypeLabel(type: string): string {

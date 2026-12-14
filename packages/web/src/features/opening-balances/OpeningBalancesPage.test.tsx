@@ -240,9 +240,17 @@ describe('OpeningBalancesPage', () => {
     await pick(user, 'Account, line 3', 'Accounts Rec');
     expect(screen.getByText(/Checked against your imported open invoices, not posted/)).toBeInTheDocument();
     await user.type(screen.getByRole('textbox', { name: 'Debits, line 3' }), '300');
+    // A/R is never posted, so it doesn't move the Opening Balance Equity difference.
+    expect(screen.getByTestId('ob-difference')).toHaveTextContent(
+      'Opening Balance Equity will be credited $9,200.00',
+    );
     await user.click(screen.getByRole('button', { name: 'Next' }));
     const table = await screen.findByRole('table', { name: 'A/R and A/P check' });
     expect(within(table).getByText('$50.00 Dr')).toBeInTheDocument();
+    // A difference you can post over is not listed as something to fix first.
+    expect(screen.queryByText('Fix these before posting')).toBeNull();
+    expect(screen.getByTestId('ob-confirmable')).toHaveTextContent('Line 3: A/R differs.');
+    expect(screen.getByRole('button', { name: 'Post opening balances' })).toBeEnabled();
     await user.click(screen.getByRole('button', { name: 'Post opening balances' }));
     const dialog = await screen.findByRole('dialog');
     expect(dialog).toHaveTextContent('doesn’t match the open invoices or bills');
@@ -250,6 +258,34 @@ describe('OpeningBalancesPage', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Post anyway' }));
     await screen.findByText('Opening balances posted');
     expect(posts[0]!.body).toMatchObject({ force: true });
+  });
+
+  it('starts the confirmation unticked again after a forced post fails', async () => {
+    const user = userEvent.setup();
+    const { posts } = engine({
+      preview: { conflicts: { count: 1, earliest_date: '2025-11-03', types: ['Expense'] } },
+      post: () => ({
+        status: 400,
+        body: { errors: [{ statusCode: 400, type: 'CLOSING_DATE_WARNING', message: 'x' }] },
+      }),
+    });
+    render();
+    await enterExample(user);
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await user.click(await screen.findByRole('button', { name: 'Post opening balances' }));
+    let dialog = await screen.findByRole('dialog', { name: 'Post opening balances anyway?' });
+    await user.click(within(dialog).getByRole('checkbox', { name: /I understand, post anyway/ }));
+    await user.click(within(dialog).getByRole('button', { name: 'Post anyway' }));
+    const closing = await screen.findByRole('dialog', { name: 'The books are closed for this date' });
+    expect(posts).toHaveLength(1);
+    await user.click(within(closing).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    await user.click(screen.getByRole('button', { name: 'Post opening balances' }));
+    dialog = await screen.findByRole('dialog', { name: 'Post opening balances anyway?' });
+    expect(within(dialog).getByRole('checkbox', { name: /I understand, post anyway/ })).not.toBeChecked();
+    expect(within(dialog).getByRole('button', { name: 'Post anyway' })).toBeDisabled();
+    expect(posts).toHaveLength(1);
   });
 
   it('warns about the closing date on step 1 and retries with the acknowledge header', async () => {

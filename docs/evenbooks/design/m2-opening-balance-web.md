@@ -189,6 +189,11 @@ cents-only plug and the A/R/A/P skip), with the "Sample data" badge. Invented ac
   sample-only OBE line and can't try trial-balance mode.
 - The OBE account is found by name ("Opening Balance Equity", equity type) because the web account list carries
   no slug.
+- No component test yet for a post that fails with 409 `CONVERSION_DATE_AFTER_TRANSACTIONS` after a clean review
+  (transactions dated on or before the conversion date appear between review and post).
+- `WizardLoader` silently drops posted-journal lines whose account isn't in the account list (deleted or not
+  returned); show a notice so the user knows the re-entry grid is incomplete.
+- The e2e spec should also check the Balance Sheet / report totals after posting, not only the journal.
 
 ## Out of scope
 

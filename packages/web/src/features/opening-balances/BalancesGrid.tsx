@@ -56,7 +56,7 @@ export function BalancesGrid({
     for (const p of problems) if (p.row !== null && !m.has(p.row)) m.set(p.row, p.message);
     return m;
   }, [problems]);
-  const t = openingTotals(rows, obeId);
+  const t = openingTotals(rows, obeId, (id) => typeOf.get(id));
 
   return (
     <div>

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
@@ -27,6 +27,10 @@ export function ForceConfirmDialog({
   onConfirm: () => void;
 }) {
   const [ticked, setTicked] = useState(false);
+  // The parent also closes the dialog itself (after a post attempt), so start unticked on every open.
+  useEffect(() => {
+    if (open) setTicked(false);
+  }, [open]);
   const change = (o: boolean) => {
     if (!o) setTicked(false);
     onOpenChange(o);

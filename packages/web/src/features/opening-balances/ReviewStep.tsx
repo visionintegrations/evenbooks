@@ -3,14 +3,43 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/misc';
 import { formatDate } from '@/lib/dates';
 import { formatMoney } from '@/lib/money';
-import { conflictTypeLabel } from './opening-balances-logic';
-import type { OpeningPreview } from './types';
+import { blockingErrors, conflictTypeLabel, confirmableErrors } from './opening-balances-logic';
+import type { OpeningPlanError, OpeningPreview } from './types';
 
 const th = 'h-9 px-3 text-left text-xs font-semibold uppercase tracking-wide text-muted';
 const money = (c: number) => formatMoney(c, { symbol: true });
 const amount = (c: number) => (c ? money(c) : '');
 /** Debit-positive balance in words. */
 const signed = (c: number) => (c < 0 ? `${money(-c)} Cr` : c > 0 ? `${money(c)} Dr` : money(0));
+
+function ErrorList({
+  errors,
+  rowOfLine,
+  onFixRow,
+}: {
+  errors: OpeningPlanError[];
+  rowOfLine: number[];
+  onFixRow: (row: number | null) => void;
+}) {
+  return (
+    <ul className="mt-2 space-y-1">
+      {errors.map((e, i) => {
+        const row = e.line !== null ? (rowOfLine[e.line] ?? null) : null;
+        return (
+          <li key={i} className="flex flex-wrap items-center gap-2">
+            <span>
+              {row !== null ? `Line ${row + 1}: ` : ''}
+              {e.message}
+            </span>
+            <Button size="sm" variant="link" onClick={() => onFixRow(row)}>
+              {row !== null ? `Go to line ${row + 1}` : 'Back to balances'}
+            </Button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
 
 /** Step 3: exactly what the engine will post (its dry-run answer, not the grid's arithmetic). */
 export function ReviewStep({
@@ -24,6 +53,8 @@ export function ReviewStep({
   onFixRow: (row: number | null) => void;
 }) {
   const p = preview;
+  const blocking = blockingErrors(p);
+  const confirmable = confirmableErrors(p);
   // The engine appends the Opening Balance Equity difference as the last line.
   const obeIndex = p.openingBalanceEquity !== 0 ? p.lines.length - 1 : -1;
   const conflictDetails = [
@@ -32,25 +63,21 @@ export function ReviewStep({
   ];
   return (
     <div className="space-y-5">
-      {p.errors.length ? (
+      {blocking.length ? (
         <div role="alert" className="rounded-md border border-danger/40 bg-danger-soft p-4 text-sm">
           <p className="font-medium text-danger">Fix these before posting</p>
-          <ul className="mt-2 space-y-1">
-            {p.errors.map((e, i) => {
-              const row = e.line !== null ? (rowOfLine[e.line] ?? null) : null;
-              return (
-                <li key={i} className="flex flex-wrap items-center gap-2">
-                  <span>
-                    {row !== null ? `Line ${row + 1}: ` : ''}
-                    {e.message}
-                  </span>
-                  <Button size="sm" variant="link" onClick={() => onFixRow(row)}>
-                    {row !== null ? `Go to line ${row + 1}` : 'Back to balances'}
-                  </Button>
-                </li>
-              );
-            })}
-          </ul>
+          <ErrorList errors={blocking} rowOfLine={rowOfLine} onFixRow={onFixRow} />
+        </div>
+      ) : null}
+
+      {confirmable.length ? (
+        <div
+          role="status"
+          className="rounded-md border border-warning/40 bg-warning-soft p-4 text-sm"
+          data-testid="ob-confirmable"
+        >
+          <p className="font-medium">You can post with these differences after confirming</p>
+          <ErrorList errors={confirmable} rowOfLine={rowOfLine} onFixRow={onFixRow} />
         </div>
       ) : null}
 
