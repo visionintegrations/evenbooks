@@ -1,0 +1,414 @@
+// Jest Snapshot v1, https://goo.gl/fbAQLP
+
+exports[`readSheetMatrix: bounded CSV reading parses fixture accounts.csv exactly as before 1`] = `
+{
+  "columns": {
+    "description": "Description",
+    "detailType": "Detail type",
+    "name": "Account",
+    "type": "Type",
+  },
+  "headerRow": 4,
+  "missing": [],
+  "rows": [
+    {
+      "cells": {
+        "description": "Main operating account",
+        "detailType": "Checking",
+        "name": "Business Checking",
+        "type": "Bank",
+      },
+      "row": 5,
+    },
+    {
+      "cells": {
+        "description": "",
+        "detailType": "Savings",
+        "name": "Business Savings",
+        "type": "Bank",
+      },
+      "row": 6,
+    },
+    {
+      "cells": {
+        "description": "",
+        "detailType": "Accounts Receivable (A/R)",
+        "name": "Accounts Receivable (A/R)",
+        "type": "Accounts receivable (A/R)",
+      },
+      "row": 7,
+    },
+    {
+      "cells": {
+        "description": "",
+        "detailType": "Prepaid Expenses",
+        "name": "Prepaid Insurance",
+        "type": "Other Current Assets",
+      },
+      "row": 8,
+    },
+    {
+      "cells": {
+        "description": "",
+        "detailType": "Machinery & Equipment",
+        "name": "Equipment",
+        "type": "Fixed Assets",
+      },
+      "row": 9,
+    },
+    {
+      "cells": {
+        "description": "Van used for event deliveries",
+        "detailType": "Vehicles",
+        "name": "Equipment:Delivery Van",
+        "type": "Fixed Assets",
+      },
+      "row": 10,
+    },
+    {
+      "cells": {
+        "description": "",
+        "detailType": "Accounts Payable (A/P)",
+        "name": "Accounts Payable (A/P)",
+        "type": "Accounts payable (A/P)",
+      },
+      "row": 11,
+    },
+    {
+      "cells": {
+        "description": "",
+        "detailType": "Credit Card",
+        "name": "Company Card",
+        "type": "Credit Card",
+      },
+      "row": 12,
+    },
+    {
+      "cells": {
+        "description": "",
+        "detailType": "Notes Payable",
+        "name": "Equipment Loan",
+        "type": "Long Term Liabilities",
+      },
+      "row": 13,
+    },
+    {
+      "cells": {
+        "description": "",
+        "detailType": "Opening Balance Equity",
+        "name": "Opening Balance Equity",
+        "type": "Equity",
+      },
+      "row": 14,
+    },
+    {
+      "cells": {
+        "description": "",
+        "detailType": "Retained Earnings",
+        "name": "Retained Earnings",
+        "type": "Equity",
+      },
+      "row": 15,
+    },
+    {
+      "cells": {
+        "description": "",
+        "detailType": "Service/Fee Income",
+        "name": "Consulting Income",
+        "type": "Income",
+      },
+      "row": 16,
+    },
+    {
+      "cells": {
+        "description": "",
+        "detailType": "Sales of Product Income",
+        "name": "Merchandise Sales",
+        "type": "Income",
+      },
+      "row": 17,
+    },
+    {
+      "cells": {
+        "description": "",
+        "detailType": "Office/General Administrative Expenses",
+        "name": "Office Supplies",
+        "type": "Expenses",
+      },
+      "row": 18,
+    },
+    {
+      "cells": {
+        "description": "",
+        "detailType": "Cost of labor - COS",
+        "name": "Contract Labor",
+        "type": "Cost of Goods Sold",
+      },
+      "row": 19,
+    },
+  ],
+}
+`;
+
+exports[`readSheetMatrix: bounded CSV reading parses fixture customers.csv exactly as before 1`] = `
+{
+  "columns": {
+    "city": "City",
+    "company": "Company name",
+    "email": "Email",
+    "name": "Customer",
+    "openingBalance": "Open balance",
+    "phone": "Phone numbers",
+    "state": "State",
+    "street": "Billing address",
+    "terms": "Terms",
+    "zip": "ZIP",
+  },
+  "headerRow": 4,
+  "missing": [],
+  "rows": [
+    {
+      "cells": {
+        "city": "Port Town",
+        "company": "Harbor Light Cafe LLC",
+        "email": "ap@harborlight.example",
+        "name": "Harbor Light Cafe",
+        "openingBalance": "1,200.00",
+        "phone": "555-0100",
+        "state": "ME",
+        "street": "12 Pier Road",
+        "terms": "Net 30",
+        "zip": "04001",
+      },
+      "row": 5,
+    },
+    {
+      "cells": {
+        "city": "",
+        "company": "",
+        "email": "hello@maplerow.example",
+        "name": "Maple Row Studio",
+        "openingBalance": "300.00",
+        "phone": "555-0101",
+        "state": "",
+        "street": "",
+        "terms": "Net 45",
+        "zip": "",
+      },
+      "row": 6,
+    },
+    {
+      "cells": {
+        "city": "",
+        "company": "",
+        "email": "",
+        "name": "Maple Row Studio:Spring Launch",
+        "openingBalance": "300.00",
+        "phone": "",
+        "state": "",
+        "street": "",
+        "terms": "Net 45",
+        "zip": "",
+      },
+      "row": 7,
+    },
+    {
+      "cells": {
+        "city": "",
+        "company": "",
+        "email": "events@quietpines.example",
+        "name": "Quiet Pines Retreat",
+        "openingBalance": "0.00",
+        "phone": "",
+        "state": "",
+        "street": "",
+        "terms": "Due on receipt",
+        "zip": "",
+      },
+      "row": 8,
+    },
+  ],
+}
+`;
+
+exports[`readSheetMatrix: bounded CSV reading parses fixture items.csv exactly as before 1`] = `
+{
+  "columns": {
+    "cost": "Purchase Cost",
+    "expenseAccount": "Expense Account",
+    "incomeAccount": "Income Account",
+    "inventoryAccount": "Inventory Asset Account",
+    "name": "Product/Service Name",
+    "price": "Sales Price / Rate",
+    "purchaseDescription": "Purchase Description",
+    "qtyOnHand": "Quantity On Hand",
+    "salesDescription": "Sales Description",
+    "sku": "SKU",
+    "type": "Type",
+  },
+  "headerRow": 1,
+  "missing": [],
+  "rows": [
+    {
+      "cells": {
+        "cost": "",
+        "expenseAccount": "",
+        "incomeAccount": "Consulting Income",
+        "inventoryAccount": "",
+        "name": "Consulting Hour",
+        "price": "150.00",
+        "purchaseDescription": "",
+        "qtyOnHand": "",
+        "salesDescription": "Event planning consultation",
+        "sku": "CONS-1",
+        "type": "Service",
+      },
+      "row": 2,
+    },
+    {
+      "cells": {
+        "cost": "30.00",
+        "expenseAccount": "Contract Labor",
+        "incomeAccount": "Merchandise Sales",
+        "inventoryAccount": "",
+        "name": "Printed Banner",
+        "price": "80.00",
+        "purchaseDescription": "Banner printing",
+        "qtyOnHand": "",
+        "salesDescription": "Custom printed banner",
+        "sku": "BAN-1",
+        "type": "Non-inventory",
+      },
+      "row": 3,
+    },
+    {
+      "cells": {
+        "cost": "10.00",
+        "expenseAccount": "",
+        "incomeAccount": "Merchandise Sales",
+        "inventoryAccount": "",
+        "name": "Gift Box",
+        "price": "25.00",
+        "purchaseDescription": "Gift box stock",
+        "qtyOnHand": "5",
+        "salesDescription": "Welcome gift box",
+        "sku": "GIFT-1",
+        "type": "Inventory",
+      },
+      "row": 4,
+    },
+  ],
+}
+`;
+
+exports[`readSheetMatrix: bounded CSV reading parses fixture open_invoices.csv exactly as before 1`] = `
+{
+  "columns": {
+    "amount": "Amount",
+    "date": "Date",
+    "dueDate": "Due date",
+    "num": "Num",
+    "openBalance": "Open balance",
+    "terms": "Terms",
+    "txnType": "Transaction type",
+  },
+  "headerRow": 5,
+  "missing": [],
+  "rows": [
+    {
+      "cells": {
+        "amount": "1,500.00",
+        "customer": "Harbor Light Cafe",
+        "date": "11/15/2025",
+        "dueDate": "12/15/2025",
+        "num": "1001",
+        "openBalance": "1,200.00",
+        "terms": "Net 30",
+        "txnType": "Invoice",
+      },
+      "row": 7,
+    },
+    {
+      "cells": {
+        "amount": "300.00",
+        "customer": "Maple Row Studio:Spring Launch",
+        "date": "12/10/2025",
+        "dueDate": "01/24/2026",
+        "num": "1002",
+        "openBalance": "300.00",
+        "terms": "Net 45",
+        "txnType": "Invoice",
+      },
+      "row": 10,
+    },
+  ],
+}
+`;
+
+exports[`readSheetMatrix: bounded CSV reading parses fixture unpaid_bills.csv exactly as before 1`] = `
+{
+  "columns": {
+    "amount": "Amount",
+    "date": "Date",
+    "dueDate": "Due date",
+    "num": "Num",
+    "openBalance": "Open balance",
+    "txnType": "Transaction type",
+  },
+  "headerRow": 5,
+  "missing": [],
+  "rows": [
+    {
+      "cells": {
+        "amount": "450.00",
+        "date": "12/05/2025",
+        "dueDate": "01/04/2026",
+        "num": "V-77",
+        "openBalance": "450.00",
+        "txnType": "Bill",
+        "vendor": "Paper Trail Supply",
+      },
+      "row": 7,
+    },
+  ],
+}
+`;
+
+exports[`readSheetMatrix: bounded CSV reading parses fixture vendors.csv exactly as before 1`] = `
+{
+  "columns": {
+    "company": "Company name",
+    "email": "Email",
+    "name": "Vendor",
+    "openingBalance": "Open balance",
+    "phone": "Phone numbers",
+    "terms": "Terms",
+  },
+  "headerRow": 4,
+  "missing": [],
+  "rows": [
+    {
+      "cells": {
+        "company": "Paper Trail Supply Inc.",
+        "email": "orders@papertrail.example",
+        "name": "Paper Trail Supply",
+        "openingBalance": "450.00",
+        "phone": "555-0200",
+        "terms": "Net 30",
+      },
+      "row": 5,
+    },
+    {
+      "cells": {
+        "company": "",
+        "email": "billing@granite.example",
+        "name": "Granite Utilities",
+        "openingBalance": "0.00",
+        "phone": "555-0201",
+        "terms": "",
+      },
+      "row": 6,
+    },
+  ],
+}
+`;

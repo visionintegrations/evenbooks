@@ -88,7 +88,9 @@ the migration import (an AsyncLocalStorage flag, `OpeningBalanceLines.context.ts
 still reject it.
 
 Upload limits: 10 MB per file, 100 MB uncompressed for Excel (every zip entry is inflated with a running output cap before parsing; declared sizes are not trusted), 50,000
-rows and 200 columns (`IMPORT_FILE_TOO_LARGE`, 400).
+rows and 200 columns (`IMPORT_FILE_TOO_LARGE`, 400, with `payload.limit` = `bytes` / `uncompressed` / `rows` /
+`columns`). CSV uploads go through `readBoundedCsvSheet` (`ob/common/boundedSheet.ts`): the format is never sniffed
+(a `.csv` that is really SYLK/HTML/RTF/DIF is `IMPORT_FILE_INVALID`) and rows/columns are capped before cells are built.
 
 M2 posts one manual journal dated `conversion_date` (`journal_number` `OPENING-BALANCE`, upserted by external id
 `opening-balance`, so re-posting edits it). Lines are the balance-sheet accounts given, except A/R and A/P (their
@@ -143,3 +145,5 @@ credit balance = 6,700 + 1,500 − 450 = 7,750.00 = total assets 14,000.00 − l
 - Credit memos, unapplied payments and vendor credits in the open-item reports; multi-currency.
 - Mid-year conversions: year-to-date income and expense balances are not posted (balance-sheet accounts only).
 - Inventory quantities on hand (use an inventory adjustment); vendor terms; item categories.
+- Excel (xlsx/xls) uploads are bounded by the 10 MB / 100 MB inflate caps, `sheetRows` and the post-parse range check,
+  not by a pre-parse cell cap like CSV.
