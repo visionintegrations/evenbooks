@@ -1693,6 +1693,8 @@ try:
 except RuntimeError as e:
     check("C1 closing-date checks ran without an API error", False, str(e)[:300])
 # ---- end C1 bank feed & reconcile (Team Banking) ----
+
+
 # --- M1/M2 migration checks --- QuickBooks Online CSV import + opening balances (docs/evenbooks/design/m1-csv-import.md)
 # Runs in its own freshly built company so the imported books can be tied out exactly.
 M1_FIXTURES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "qbo")
