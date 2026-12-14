@@ -3,7 +3,7 @@ import { newCompany } from './session';
 
 /**
  * B2/B3 screens against a live engine: estimate → acceptance link answered signed out → progress invoices →
- * Converted; delayed charge + credit added to an invoice (closed, then reopened when the invoice is deleted);
+ * Converted; delayed charge + credit added to an invoice (closed, then reopened when the invoice is voided);
  * a customer statement that ties to the customer balance. Invented names only.
  */
 test.setTimeout(300_000);
@@ -181,8 +181,11 @@ test('estimates, delayed charges and statements against the engine', async ({ pa
   const inv = await json(await request.get(`/api/sale-invoices/${invoiceId}`, { headers }), 'invoice');
   expect((inv.data ?? inv).total).toBe(1200);
 
-  // Deleting the invoice reopens them.
-  await json(await request.delete(`/api/sale-invoices/${invoiceId}`, { headers }), 'delete invoice');
+  // Voiding the invoice reopens them (A1: posted invoices are voided, never deleted).
+  await json(
+    await request.post(`/api/sale-invoices/${invoiceId}/void`, { headers, data: { reason: 'e2e reopen' } }),
+    'void invoice',
+  );
   expect((await listDelayed()).map((d) => d.status)).toEqual(['open', 'open']);
 
   // Statement from the customer: its balance ties to the customer's balance.
