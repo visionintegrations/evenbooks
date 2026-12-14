@@ -524,6 +524,12 @@ class RoundTripTest(unittest.TestCase):
         self.assertIn("server, garage", str(cm.exception))
         self.assertEqual(dst.data, {}, "nothing changed")
 
+    def test_dry_run_reports_the_running_refusal(self):
+        with self.assertRaises(backup.BackupError) as cm:
+            restore.restore(self.archive, FakeDb(), force=True, dry_run=True, skip_storage=True,
+                            running_services=["server", "garage"])
+        self.assertIn("--allow-running", str(cm.exception))
+
     def test_force_alone_does_not_override_running_check(self):
         dst = FakeDb()
         with self.assertRaises(backup.BackupError) as cm:

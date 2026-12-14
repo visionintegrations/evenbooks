@@ -92,7 +92,7 @@ def restore(archive, db, target_prefix="", force=False, storage=None, storage_vo
     if running_services and not target_prefix:
         msg = (f"{', '.join(running_services)} still running; stop them before restoring over live data "
                "(docker compose ... stop server webapp garage)")
-        if not (allow_running or dry_run):
+        if not allow_running:  # also in a dry run, so the preview shows the refusal the real run would hit
             raise BackupError(msg + ", or pass --allow-running")
         log(f"WARNING: {msg}")
     with tarfile.open(archive) as tf:
