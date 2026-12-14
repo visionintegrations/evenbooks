@@ -444,7 +444,7 @@ function SalesSections({ p }: { p: Preferences }) {
         title="Products and services"
         read={
           <>
-            <SettingRow label="Track inventory quantity on hand">On</SettingRow>
+            <SettingRow label="Inventory quantity tracking">On</SettingRow>
             <UnavailableRow label="Show SKU column" />
             <UnavailableRow label="Turn on price rules" />
           </>

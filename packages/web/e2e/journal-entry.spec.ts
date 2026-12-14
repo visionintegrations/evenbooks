@@ -21,8 +21,6 @@ interface Entry {
 }
 
 test('journal entry: balanced grid, A/P name rule, edit and reverse', async ({ page, request }) => {
-  // The shared stack builds a fresh company first, which can take minutes under load.
-  test.setTimeout(300_000);
   const { headers } = await newCompany(request, page);
   const vendor = await (
     await request.post('/api/vendors', { headers, data: { display_name: 'Cedar Lane Hardware' } })

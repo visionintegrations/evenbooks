@@ -9,8 +9,8 @@ form patterns. No engine changes; engine gaps found on the way are listed at the
 - §4.3 Products and services: columns Name, SKU, Type, Sales description, Sales price, Cost, Taxable, Qty on hand,
   Reorder point, Action (**Edit** ▾ Make inactive). Filters Status / Type. Item form: **type chooser first**
   (Inventory / Non-inventory / Service / Bundle), then Name, SKU; Inventory: qty on hand, reorder point, inventory
-  asset account; Sales ("I sell this product/service to my customers."): description, price/rate, income account,
-  taxable; Purchasing ("I purchase this product/service from a vendor."): description, cost, expense account,
+  asset account; a sales section (enabled by a "sold to customers" checkbox): description, price/rate, income account,
+  taxable; a purchasing section (enabled by a "bought from vendors" checkbox): description, cost, expense account,
   preferred vendor.
 - §4.2 Vendors: money bar (Overdue, Open bills, Paid last 30 days), columns Vendor/Company, Phone, Email, Open
   balance, Action (**Create bill** or **Make payment** when there is an open balance ▾ Create expense, Write check,

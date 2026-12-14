@@ -4,7 +4,8 @@ import { newCompany } from './session';
 /** Invented names only. */
 const section = (page: Page, title: string) => page.getByRole('region', { name: title, exact: true });
 const saved = async (page: Page) => {
-  await expect(page.getByText(/^Settings saved\.$/)).toBeVisible();
+  // The previous save's toast may still be showing; check the newest one.
+  await expect(page.getByText(/^Settings saved\.$/).last()).toBeVisible();
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toHaveCount(0);
 };
 
@@ -23,7 +24,9 @@ test('settings: company, sales, expenses and advanced save to the engine', async
   await expect(page.getByRole('button', { name: 'Edit Address' })).toBeDisabled();
   await page.locator('#set-company-name').fill('');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByText('Enter your company name')).toBeVisible();
+  // The field shows the error; the form also announces it once in a screen-reader-only alert.
+  await expect(page.locator('#set-company-name')).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.getByRole('alert').filter({ hasText: 'Enter your company name' })).toHaveCount(1);
   await page.locator('#set-company-name').fill('Maple Lane Studio');
   await page.locator('#set-tax-number').fill('12-3456789');
   await page.getByRole('button', { name: 'Save', exact: true }).click();

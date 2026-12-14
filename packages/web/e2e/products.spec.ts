@@ -24,7 +24,6 @@ test('products and services: create service and inventory, edit, make inactive',
   page,
   request,
 }) => {
-  test.setTimeout(240_000); // the shared stack can take a while to build a company
   const { headers } = await newCompany(request, page);
   // The engine creates tax rates inactive; activate it so the item form offers it.
   const rate: { id: number } = await (
@@ -74,7 +73,7 @@ test('products and services: create service and inventory, edit, make inactive',
     .getByRole('listitem')
     .filter({ hasText: /^Inventory/ })
     .click();
-  await expect(page.getByLabel('I sell this product/service to my customers.')).toBeDisabled();
+  await expect(page.getByLabel('Sold to customers')).toBeDisabled();
   await expect(page.getByLabel('Initial quantity on hand')).toBeDisabled();
   await page.getByLabel('Name').fill('Cedar planter box');
   await page.getByLabel('SKU').fill('CPB-2');

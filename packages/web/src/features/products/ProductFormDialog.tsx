@@ -295,9 +295,9 @@ function ProductForm({
               checked={val.sellable}
               disabled={inventory}
               onCheckedChange={(c) => set({ sellable: c === true })}
-              aria-label="I sell this product/service to my customers."
+              aria-label="Sold to customers"
             />
-            I sell this product/service to my customers.
+            Sold to customers
           </label>
           <Err>{errors.sellable}</Err>
           {val.sellable ? (
@@ -360,9 +360,9 @@ function ProductForm({
               checked={val.purchasable}
               disabled={inventory}
               onCheckedChange={(c) => set({ purchasable: c === true })}
-              aria-label="I purchase this product/service from a vendor."
+              aria-label="Bought from vendors"
             />
-            I purchase this product/service from a vendor.
+            Bought from vendors
           </label>
           {val.purchasable ? (
             <div className="mt-3 grid gap-3 md:grid-cols-2">
