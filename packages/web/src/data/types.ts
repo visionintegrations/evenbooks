@@ -1284,6 +1284,11 @@ export interface Budget {
   /** True once any amount is saved (Subdivide by is then locked). */
   hasLines: boolean;
   createdAt: string | null;
+  /**
+   * Set by Add budget only: cents of pre-filled actuals left out because they had no class, location or
+   * customer (a subdivided budget has no "Not specified" row).
+   */
+  prefillUnassigned?: number;
 }
 
 export interface BudgetInput {

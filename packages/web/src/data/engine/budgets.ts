@@ -95,17 +95,22 @@ export async function getBudget(id: string): Promise<Budget> {
 }
 
 export async function createBudget(input: BudgetInput): Promise<Budget> {
-  const raw = await request<{ budget: BudgetRaw }>('POST', '/api/ob/budgets', {
-    body: {
-      name: input.name,
-      fiscal_year: input.fiscalYear,
-      interval: input.interval,
-      subdivide_by: input.subdivideBy,
-      prefill_year: input.prefillYear,
-      ...(input.basis ? { basis: input.basis } : {}),
+  const raw = await request<{ budget: BudgetRaw; unassignedTotal?: number | string }>(
+    'POST',
+    '/api/ob/budgets',
+    {
+      body: {
+        name: input.name,
+        fiscal_year: input.fiscalYear,
+        interval: input.interval,
+        subdivide_by: input.subdivideBy,
+        prefill_year: input.prefillYear,
+        ...(input.basis ? { basis: input.basis } : {}),
+      },
     },
-  });
-  return mapBudget(raw.budget);
+  );
+  const unassigned = toCents(raw.unassignedTotal ?? 0);
+  return { ...mapBudget(raw.budget), ...(unassigned ? { prefillUnassigned: unassigned } : {}) };
 }
 
 export async function updateBudget(id: string, patch: BudgetUpdate): Promise<Budget> {

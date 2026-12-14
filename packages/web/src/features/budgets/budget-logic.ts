@@ -3,6 +3,7 @@
  * form → engine input mapping. Pure, tested in `budget-logic.test.ts`.
  */
 import type { Can } from '@/lib/permissions';
+import { formatMoney } from '@/lib/money';
 import { MONTHS } from '@/lib/fiscal-year';
 import type { Budget, BudgetInput, BudgetInterval, BudgetSubdivideBy } from '@/data/types';
 import { INTERVAL_LABELS, SUBDIVIDE_LABELS } from './budget-grid';
@@ -148,3 +149,10 @@ export function toBudgetInput(f: BudgetForm): BudgetInput {
 
 /** Name offered when copying a budget. */
 export const copyName = (name: string): string => `${name} (copy)`;
+
+/** After Add budget: a short note when a subdivided pre-fill had to leave out actuals with no subdivision. */
+export function prefillNote(b: Budget): string | null {
+  if (!b.prefillUnassigned || b.subdivideBy === 'none') return null;
+  const what = SUBDIVIDE_LABELS[b.subdivideBy].toLowerCase();
+  return `Pre-filled actuals of ${formatMoney(b.prefillUnassigned)} had no ${what}, so they were not added to this budget.`;
+}

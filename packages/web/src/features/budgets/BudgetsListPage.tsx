@@ -29,6 +29,7 @@ import {
   listRow,
   ROW_ACTION_LABELS,
   rowActions,
+  prefillNote,
   type BudgetRowAction,
 } from './budget-logic';
 
@@ -156,7 +157,7 @@ export function BudgetsListPage() {
           <p className="mt-1 text-sm text-muted">
             {abilities.create
               ? 'Select Add budget to set amounts for each income and expense account.'
-              : 'Budgets your company adds will show here.'}
+              : 'This company has no budgets yet. Someone who can add budgets can set one up.'}
           </p>
         </div>
       ) : (
@@ -179,7 +180,8 @@ export function BudgetsListPage() {
           const b = await ds().createBudget(input);
           await refresh();
           setAdding(false);
-          toast(`Budget “${b.name}” added. Enter amounts and select Save.`);
+          const note = prefillNote(b);
+          toast(`Budget “${b.name}” added. Enter amounts and select Save.${note ? ` ${note}` : ''}`);
           openGrid(b);
         }}
       />

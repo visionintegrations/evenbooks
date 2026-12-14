@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { mockSource, resetMockState } from '@/mocks/api';
@@ -30,6 +30,24 @@ describe('Budgets (sample data)', () => {
     await waitFor(() => expect(router.state.location.pathname).toMatch(/^\/budgets\/bud\d+$/));
     const created = (await mockSource.budgets()).find((b) => b.name === 'Quarterly plan');
     expect(created).toMatchObject({ interval: 'quarter', subdivideBy: 'none', fiscalYear: fy });
+  });
+
+  it('notes pre-filled actuals that had no class after Add budget', async () => {
+    const real = mockSource.createBudget;
+    const spy = vi.spyOn(mockSource, 'createBudget').mockImplementation(async (input) => ({
+      ...(await real(input)),
+      subdivideBy: 'class',
+      prefillUnassigned: 7250,
+    }));
+    const user = userEvent.setup();
+    renderRoute(() => <BudgetsListPage />, { routePath: '/budgets' });
+    await user.click(await screen.findByRole('button', { name: 'Add budget' }));
+    await user.type(await screen.findByLabelText('Name'), 'Class plan');
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    expect(
+      await screen.findByText(/had no class, so they were not added to this budget/),
+    ).toBeInTheDocument();
+    spy.mockRestore();
   });
 
   it('enters, pastes and saves amounts; a quarter is split to months with the remainder last', async () => {

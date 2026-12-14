@@ -10,6 +10,7 @@ import {
   fiscalYearLabel,
   fiscalYearOptions,
   listRow,
+  prefillNote,
   rangeLabel,
   rowActions,
   toBudgetInput,
@@ -121,5 +122,21 @@ describe('budget list and form', () => {
     });
     expect(toBudgetInput({ ...filled, prefill: 'actuals', prefillYear: 2025 }).prefillYear).toBe(2025);
     expect(copyName('Plan')).toBe('Plan (copy)');
+  });
+});
+
+describe('pre-fill note', () => {
+  it('says how much of the actuals had no class, location or customer', () => {
+    expect(prefillNote({ ...BUDGET, prefillUnassigned: 7250 })).toBe(
+      'Pre-filled actuals of 72.50 had no class, so they were not added to this budget.',
+    );
+    expect(prefillNote({ ...BUDGET, subdivideBy: 'customer', prefillUnassigned: 100 })).toContain(
+      'had no customer',
+    );
+  });
+
+  it('says nothing when everything was added', () => {
+    expect(prefillNote(BUDGET)).toBeNull();
+    expect(prefillNote({ ...BUDGET, prefillUnassigned: 0 })).toBeNull();
   });
 });

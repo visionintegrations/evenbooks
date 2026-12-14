@@ -253,3 +253,29 @@ describe('budgets on the engine', () => {
     expect(t.columns.map((c) => row?.cells[c.key])).toEqual(['Net Income', 100, 80, -20, 80]);
   });
 });
+
+describe('engine budgets: pre-fill left-overs', () => {
+  beforeEach(() => {
+    setSession({ mode: 'api', token: 'tok', organizationId: 'org1', email: 'a@example.com' });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    setSession(null);
+  });
+
+  it('maps unassigned_total from the create response to cents', async () => {
+    stubEngine((req) =>
+      pathOf(req) === 'POST /api/ob/budgets'
+        ? { body: { budget: BUDGET, unassigned_total: 72.5 } }
+        : undefined,
+    );
+    const b = await engineSource.createBudget({
+      name: 'Operating plan',
+      fiscalYear: 2026,
+      interval: 'quarter',
+      subdivideBy: 'class',
+      prefillYear: 2025,
+    });
+    expect(b.prefillUnassigned).toBe(7250);
+  });
+});
