@@ -19,7 +19,8 @@ Status: ☐ todo · ◐ in progress · ☑ done
 
 - ☑ QuickBooks Online UX parity spec (`UX_PARITY_SPEC.md`)
 - ☑ Engine API inventory and gap analysis
-- ◐ `packages/web`: stack, design system, app shell, "+ New", auth, 5 mockup screens (ADR-0002)
+- ☑ `packages/web`: stack, design system, app shell, "+ New", auth, 5 mockup screens (ADR-0002). Done: shell, navigation,
+  sign-in and the Milestone 3 screens are live on the engine; remaining gaps are tracked in `design/m8-web-parity.md`
 
 ## Milestone 2: engine foundations (parallel workstreams)
 
@@ -96,7 +97,8 @@ Each screen ships with Playwright e2e tests.
 - ☑ **M8-ops** backup/restore scripts (`scripts/evenbooks/backup.py`, `restore.py`), upgrade path and install docs
   (`docs/evenbooks/UPGRADE.md`, `INSTALL.md`), GHCR images (`.github/workflows/release-images.yml`). Design: `design/m8-ops.md`
 - ◐ Security review, MFA
-- ☐ Remove `packages/webapp` (classic) once `packages/web` covers everything
+- ◐ Remove `packages/webapp` (classic) once `packages/web` covers everything (web parity). Parity audit:
+  `design/m8-web-parity.md`
 - ☐ Design-partner parallel run, then make the repo public
 
 ## Needs a human (tracked, not blocking other work)
