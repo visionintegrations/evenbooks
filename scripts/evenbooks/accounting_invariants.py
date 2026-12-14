@@ -3787,11 +3787,21 @@ def m7a_checks():
     st, r = req("GET", "/ob/reports/1099-summary?year=1899")
     check("M7-3a invalid year refused", st == 400 and m1_err_code(r) == "YEAR_INVALID", f"status={st}")
 
-    st, csv_ = req("GET", "/ob/reports/1099-summary/export?year=2026&include=all")
-    raw_csv = csv_.get("raw", "") if isinstance(csv_, dict) else ""
-    check("M7-3a CSV export answers with masked IDs only", st == 200 and "3456789" not in raw_csv, f"status={st}")
-    st, csv_ = req("GET", "/ob/reports/1099-summary/export?year=2026&include=all&full_tax_ids=true")
-    check("M7-3a admin may export full tax IDs", st == 200, f"status={st}")
+    def export_csv(qs):
+        # The export answers text/csv, so it can't go through the JSON helper.
+        h = {"accept": "text/csv", "authorization": f"Bearer {a['token']}", "organization-id": str(a["org"])}
+        rq = urllib.request.Request(API + "/ob/reports/1099-summary/export?" + qs, method="GET", headers=h)
+        try:
+            with urllib.request.urlopen(rq, timeout=120) as r:
+                return r.status, r.read().decode()
+        except urllib.error.HTTPError as e:
+            return e.code, e.read().decode()
+
+    st, raw_csv = export_csv("year=2026&include=all")
+    check("M7-3a CSV export answers with masked IDs only",
+          st == 200 and "Fieldwork" in raw_csv and "3456789" not in raw_csv, f"status={st} {raw_csv[:160]!r}")
+    st, raw_csv = export_csv("year=2026&include=all&full_tax_ids=true")
+    check("M7-3a admin may export full tax IDs", st == 200 and "Fieldwork" in raw_csv, f"status={st} {raw_csv[:160]!r}")
     st, logs = m1_req("GET", "/audit-logs?subject=Vendor&page=1&page_size=100", auth_=a)
     rows = logs.get("data") or []
     acts = [str(x.get("action", "")).lower() for x in rows]
