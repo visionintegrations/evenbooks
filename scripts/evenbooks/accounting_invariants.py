@@ -1355,8 +1355,15 @@ def b1_checks():
           a4_get(applied, "status") == "closed" and near(float(a4_get(applied, "remaining")), 0.0))
     alloc = a5_unwrap(call("GET", f"/ob/customer-deposit-allocations?invoice_id={inv_id}", auth=auth))
     check("B1 invoice lists the deposit applied", near(float(a4_get(alloc, "total")), 1000.0), str(alloc)[:160])
-    a4_expect_error("B1 invoice with a live application cannot be deleted", "INVOICE_HAS_CUSTOMER_DEPOSITS",
-                    "DELETE", f"/sale-invoices/{inv_id}")
+    # With A1, the posted-delete guard refuses first; B1's own guard covers a delete that gets past it.
+    try:
+        call("DELETE", f"/sale-invoices/{inv_id}", auth=auth)
+        check("B1 invoice with a live application cannot be deleted", False, "request succeeded")
+    except RuntimeError as e:
+        check("B1 invoice with a live application cannot be deleted",
+              "INVOICE_HAS_CUSTOMER_DEPOSITS" in str(e) or "POSTED_DOCUMENT_CANNOT_BE_DELETED" in str(e), str(e)[:160])
+    a4_expect_error("B1/A1 invoice with a live application cannot be voided", "DOCUMENT_HAS_DEPENDANTS",
+                    "POST", f"/sale-invoices/{inv_id}/void", {"reason": "invariants"})
     a4_expect_error("B1 deposit with live applications cannot be voided", "CUSTOMER_DEPOSIT_HAS_ALLOCATIONS",
                     "POST", f"/ob/customer-deposits/{dep_id}/void", {})
 
