@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Link, useNavigate, useParams, useRouter } from '@tanstack/react-router';
+import { Link, useNavigate, useParams, useRouter, useSearch } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { FileText } from 'lucide-react';
 import { Combobox } from '@/components/ui/combobox';
@@ -87,7 +87,8 @@ const fromDetail = (d: BillDetail): Values => ({
 
 /** New bill: `/bills/new` (spec 3.11). */
 export function BillFormPage() {
-  return <BillForm key="new" billId={null} initial={blankBill()} />;
+  const { vendorId } = useSearch({ strict: false }) as { vendorId?: string };
+  return <BillForm key="new" billId={null} initial={{ ...blankBill(), vendorId: vendorId ?? '' }} />;
 }
 
 /** Edit a saved bill: `/bills/$id`. */

@@ -7,8 +7,10 @@ engine (`packages/server`) through the engine's OpenAPI spec.
 Status: **Milestone 3 in progress.** Invoices (list + form), Customers (list, detail, form) and Receive payment
 read and write the engine for signed-in users ([design note](../../docs/evenbooks/design/m3-web-wiring.md)), as do
 Expense / Check, Bill / Pay bills and the Chart of accounts
-([design note](../../docs/evenbooks/design/m3-expenses-bills-coa.md)). Class / Location (A2) and account detail
-types (A3) appear when the engine has them.
+([design note](../../docs/evenbooks/design/m3-expenses-bills-coa.md)), and Products and services, Vendors, Journal
+entry, the Sales and Expense transaction lists and Settings
+([design note](../../docs/evenbooks/design/m3-slice3.md)). Class / Location (A2), account detail types (A3) and
+payment terms (A4) appear when the engine has them.
 Customer deposits / retainers (B1: Sales & Get Paid → Deposits, and the invoice Deposit field) read and write
 the engine ([design note](../../docs/evenbooks/design/b1-deposits-retainers.md)).
 The dashboard, bank transactions and reports still show **sample data**. "Explore with sample data" runs every

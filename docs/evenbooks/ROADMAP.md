@@ -46,10 +46,10 @@ Wire the mockup screens to the real API, then build the rest of the spec's top-1
 - ☑ Expense / Check (design note `design/m3-expenses-bills-coa.md`)
 - ☑ Bill / Pay bills (one bill payment per vendor)
 - ☑ Chart of accounts (list, create/edit, sub-accounts, make inactive; A3 detail types when installed)
-- ☐ Products and services
-- ☐ Sales and expense lists
-- ☐ Journal entry
-- ☐ Settings
+- ☑ Products and services (list, create/edit service, non-inventory and inventory, make inactive; design note `design/m3-slice3.md`)
+- ☑ Vendors (list, detail, create/edit) and Sales / Expense transaction lists (filters link into the forms)
+- ☑ Journal entry (balanced grid, Name on A/R and A/P lines, Class/Location with A2, Reverse)
+- ☑ Settings (company info, sales and expense preferences the engine supports; the rest shown disabled)
 
 Each screen ships with Playwright e2e tests.
 

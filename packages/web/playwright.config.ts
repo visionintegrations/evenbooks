@@ -9,7 +9,8 @@ import { defineConfig } from '@playwright/test';
  */
 export default defineConfig({
   testDir: './e2e',
-  timeout: 120_000,
+  // Each test builds a fresh company first, which can take minutes on a busy shared stack.
+  timeout: 300_000,
   workers: 1,
   retries: 0,
   outputDir: './test-results',

@@ -119,6 +119,39 @@ const recurringRoute = createRoute({
   path: '/recurring',
   component: lazyRouteComponent(() => import('@/features/recurring/RecurringListPage'), 'RecurringListPage'),
 });
+const productsRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/products',
+  // ?new=1 opens the New product/service form ("+ New" → Add product/service).
+  validateSearch: (s: Record<string, unknown>): { new?: '1' } =>
+    s.new === '1' || s.new === 1 ? { new: '1' } : {},
+  component: lazyRouteComponent(() => import('@/features/products/ProductsPage'), 'ProductsPage'),
+});
+const vendorsRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/vendors',
+  // ?new=1 opens the New vendor form ("+ New" → Add vendor).
+  validateSearch: (s: Record<string, unknown>): { new?: '1' } =>
+    s.new === '1' || s.new === 1 ? { new: '1' } : {},
+  component: lazyRouteComponent(() => import('@/features/vendors/VendorsPage'), 'VendorsPage'),
+});
+const vendorDetailRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/vendors/$id',
+  component: lazyRouteComponent(() => import('@/features/vendors/VendorDetailPage'), 'VendorDetailPage'),
+});
+const allSalesRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/sales/all',
+  component: lazyRouteComponent(() => import('@/features/transactions/AllSalesPage'), 'AllSalesPage'),
+});
+const settingsRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/settings',
+  validateSearch: (s: Record<string, unknown>): { tab?: string } =>
+    typeof s.tab === 'string' ? { tab: s.tab } : {},
+  component: lazyRouteComponent(() => import('@/features/settings/SettingsPage'), 'SettingsPage'),
+});
 const bankingRoute = createRoute({
   getParentRoute: () => appLayout,
   path: '/banking',
@@ -196,6 +229,8 @@ const newTypeRoute = createRoute({
   // "+ New" → Add customer opens the customer form over the Customers list.
   beforeLoad: ({ params }) => {
     if (params.type === 'customer') throw redirect({ to: '/customers', search: { new: '1' } });
+    if (params.type === 'vendor') throw redirect({ to: '/vendors', search: { new: '1' } });
+    if (params.type === 'product') throw redirect({ to: '/products', search: { new: '1' } });
   },
   component: function NewType() {
     const { type } = newTypeRoute.useParams();
@@ -257,15 +292,22 @@ const depositNewRoute = createRoute({
     'CustomerDepositFormPage',
   ),
 });
+/** ?vendorId= pre-fills the vendor/payee (actions on the Vendors list and vendor page). */
+const vendorSearch = (s: Record<string, unknown>): { vendorId?: string } => {
+  const vendorId = idSearch(s.vendorId);
+  return vendorId ? { vendorId } : {};
+};
 
 const expenseNewRoute = createRoute({
   getParentRoute: () => formLayout,
   path: '/expenses/new',
+  validateSearch: vendorSearch,
   component: lazyRouteComponent(() => import('@/features/expenses/ExpenseFormPage'), 'ExpenseFormPage'),
 });
 const checkNewRoute = createRoute({
   getParentRoute: () => formLayout,
   path: '/checks/new',
+  validateSearch: vendorSearch,
   component: lazyRouteComponent(() => import('@/features/expenses/ExpenseFormPage'), 'CheckFormPage'),
 });
 const expenseEditRoute = createRoute({
@@ -276,6 +318,7 @@ const expenseEditRoute = createRoute({
 const billNewRoute = createRoute({
   getParentRoute: () => formLayout,
   path: '/bills/new',
+  validateSearch: vendorSearch,
   component: lazyRouteComponent(() => import('@/features/bills/BillFormPage'), 'BillFormPage'),
 });
 const billEditRoute = createRoute({
@@ -286,9 +329,9 @@ const billEditRoute = createRoute({
 const payBillsRoute = createRoute({
   getParentRoute: () => formLayout,
   path: '/pay-bills',
-  validateSearch: (s: Record<string, unknown>): { billId?: string } => {
+  validateSearch: (s: Record<string, unknown>): { billId?: string; vendorId?: string } => {
     const billId = idSearch(s.billId);
-    return billId ? { billId } : {};
+    return { ...(billId ? { billId } : {}), ...vendorSearch(s) };
   },
   component: lazyRouteComponent(() => import('@/features/bills/PayBillsPage'), 'PayBillsPage'),
 });
@@ -342,6 +385,21 @@ const publicEstimateRoute = createRoute({
     'PublicEstimatePage',
   ),
 });
+const journalNewRoute = createRoute({
+  getParentRoute: () => formLayout,
+  path: '/journal-entries/new',
+  // ?reverseOf= opens a new entry that reverses a saved one (Reverse, spec 3.17).
+  validateSearch: (s: Record<string, unknown>): { reverseOf?: string } => {
+    const reverseOf = idSearch(s.reverseOf);
+    return reverseOf ? { reverseOf } : {};
+  },
+  component: lazyRouteComponent(() => import('@/features/journal/JournalEntryPage'), 'JournalEntryPage'),
+});
+const journalEditRoute = createRoute({
+  getParentRoute: () => formLayout,
+  path: '/journal-entries/$id',
+  component: lazyRouteComponent(() => import('@/features/journal/JournalEntryPage'), 'JournalEntryEditPage'),
+});
 
 const routeTree = rootRoute.addChildren([
   loginRoute,
@@ -357,6 +415,11 @@ const routeTree = rootRoute.addChildren([
     chartOfAccountsRoute,
     depositsRoute,
     recurringRoute,
+    productsRoute,
+    vendorsRoute,
+    vendorDetailRoute,
+    allSalesRoute,
+    settingsRoute,
     bankingRoute,
     rulesRoute,
     reconcileRoute,
@@ -387,6 +450,8 @@ const routeTree = rootRoute.addChildren([
     delayedCreditNewRoute,
     delayedEditRoute,
     statementNewRoute,
+    journalNewRoute,
+    journalEditRoute,
   ]),
 ]);
 

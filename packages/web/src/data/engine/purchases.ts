@@ -25,11 +25,13 @@ import { request } from './http';
 
 // --- Vendors -----------------------------------------------------------------------------------------------------
 
-interface RawVendor {
+export interface RawVendor {
   id: number;
   displayName: string;
   companyName?: string | null;
   email?: string | null;
+  workPhone?: string | null;
+  personalPhone?: string | null;
   billingAddress1?: string | null;
   billingAddress2?: string | null;
   billingAddressCity?: string | null;
@@ -53,6 +55,7 @@ export function mapVendor(v: RawVendor): Vendor {
     displayName: v.displayName,
     company: str(v.companyName),
     email: str(v.email),
+    phone: str(v.workPhone) ?? str(v.personalPhone),
     mailingAddress: [v.displayName, str(v.billingAddress1), str(v.billingAddress2), cityLine]
       .filter(Boolean)
       .join('\n'),

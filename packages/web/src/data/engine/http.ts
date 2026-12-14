@@ -59,7 +59,7 @@ export type ObPath =
   | '/api/ob/recurring-transactions/{id}/run';
 
 export type EnginePath = keyof paths | ObPath;
-type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
+type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 interface RequestOpts {
   path?: Record<string, string | number>;

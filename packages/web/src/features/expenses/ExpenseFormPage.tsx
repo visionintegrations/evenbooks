@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useParams, useRouter } from '@tanstack/react-router';
+import { useNavigate, useParams, useRouter, useSearch } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Receipt, SquarePen } from 'lucide-react';
 import { Combobox } from '@/components/ui/combobox';
@@ -73,12 +73,28 @@ const fromDetail = (d: ExpenseDetail): Values => ({
 
 /** New expense: `/expenses/new` (spec 3.9). */
 export function ExpenseFormPage() {
-  return <ExpenseForm key="new-expense" kind="expense" expenseId={null} initial={blank()} />;
+  const { vendorId } = useSearch({ strict: false }) as { vendorId?: string };
+  return (
+    <ExpenseForm
+      key="new-expense"
+      kind="expense"
+      expenseId={null}
+      initial={{ ...blank(), payeeId: vendorId ?? '' }}
+    />
+  );
 }
 
 /** New check: `/checks/new` (spec 3.10). */
 export function CheckFormPage() {
-  return <ExpenseForm key="new-check" kind="check" expenseId={null} initial={blank()} />;
+  const { vendorId } = useSearch({ strict: false }) as { vendorId?: string };
+  return (
+    <ExpenseForm
+      key="new-check"
+      kind="check"
+      expenseId={null}
+      initial={{ ...blank(), payeeId: vendorId ?? '' }}
+    />
+  );
 }
 
 /** Edit a saved expense or check: `/expenses/$id`. */
@@ -129,13 +145,16 @@ function ExpenseForm({
   );
   const paymentAccount = paymentAccounts.find((a) => a.id === v.paymentAccountId);
 
-  // Default payment account: the first bank account (QBO remembers the last one used).
+  // Default payment account: Settings → Expenses (when it fits this form), else the first bank account.
+  const prefs = useQuery(q.preferences());
+  const prefsSettled = prefs.isFetched || prefs.isError;
   useEffect(() => {
-    if (!v.paymentAccountId && paymentAccounts.length) {
-      const bank = paymentAccounts.find((a) => a.accountType === 'bank') ?? paymentAccounts[0]!;
+    if (!v.paymentAccountId && paymentAccounts.length && prefsSettled) {
+      const preferred = paymentAccounts.find((a) => a.active && a.id === prefs.data?.expensePaymentAccountId);
+      const bank = preferred ?? paymentAccounts.find((a) => a.accountType === 'bank') ?? paymentAccounts[0]!;
       setV((cur) => ({ ...cur, paymentAccountId: bank.id }));
     }
-  }, [paymentAccounts, v.paymentAccountId]);
+  }, [paymentAccounts, v.paymentAccountId, prefsSettled, prefs.data]);
 
   const payeeOptions = useMemo(
     () => [
