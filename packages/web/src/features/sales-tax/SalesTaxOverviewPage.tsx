@@ -44,10 +44,9 @@ interface Row {
   failed: boolean;
 }
 
-type Dialogs =
-  | { kind: 'agency'; agency: TaxAgency | null }
-  | { kind: 'payment' | 'adjustment' | 'file'; row: Row }
-  | null;
+type AgencyDialogState = { kind: 'agency'; agency: TaxAgency | null };
+type RowDialogState = { kind: 'payment' | 'adjustment' | 'file'; row: Row };
+type Dialogs = AgencyDialogState | RowDialogState | null;
 
 const money = (c: number) => formatMoney(c, { symbol: true });
 
