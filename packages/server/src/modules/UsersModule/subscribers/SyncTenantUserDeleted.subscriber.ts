@@ -1,5 +1,8 @@
 import { events } from '@/common/events/events';
 import { SystemUser } from '@/modules/System/models/SystemUser';
+import { UserTenant } from '@/modules/System/models/UserTenant.model';
+import { ApiKeyModel } from '@/modules/Auth/models/ApiKey.model';
+import { TenancyContext } from '@/modules/Tenancy/TenancyContext.service';
 import { Inject, Injectable } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
 import { Knex } from 'knex';
@@ -18,12 +21,23 @@ export class SyncTenantUserDeleteSubscriber {
 
     @Inject(SystemKnexConnection)
     private readonly systemKnex: Knex,
+
+    @Inject(UserTenant.name)
+    private readonly userTenantModel: typeof UserTenant,
+
+    @Inject(ApiKeyModel.name)
+    private readonly apiKeyModel: typeof ApiKeyModel,
+
+    private readonly tenancyContext: TenancyContext,
   ) {}
 
   /**
-   * Deletes the system user once tenant user be deleted.
-   * The pending invite tokens are revoked in the same transaction so a
-   * removed invitee can never accept their invitation afterwards.
+   * Removes the deleted member from this company in the system database.
+   *
+   * In one transaction: the member's pending invites and API keys for this
+   * company are removed, and so is their membership of this company. The
+   * system user itself is deleted only once it belongs to no company at all,
+   * together with any API keys and invites it still has.
    * @param {ITenantUserDeletedPayload} payload -
    */
   @OnEvent(events.tenantUser.onDeleted)
@@ -35,14 +49,44 @@ export class SyncTenantUserDeleteSubscriber {
     if (!systemUserId) {
       return;
     }
+    const tenant = await this.tenancyContext.getTenant();
+
+    if (!tenant) {
+      throw new Error('Tenant not found');
+    }
     await this.systemKnex.transaction(async (trx) => {
-      // Revoke all pending invite tokens of the deleted user.
+      // Revoke the pending invite tokens of the deleted user in this company.
+      await this.userInviteModel
+        .query(trx)
+        .where({ userId: systemUserId, tenantId: tenant.id })
+        .delete();
+
+      // Remove the user's API keys for this company.
+      await this.apiKeyModel
+        .query(trx)
+        .where({ userId: systemUserId, tenantId: tenant.id })
+        .delete();
+
+      // Remove the user's membership of this company.
+      await this.userTenantModel
+        .query(trx)
+        .where({ userId: systemUserId, tenantId: tenant.id })
+        .delete();
+
+      const remaining = await this.userTenantModel
+        .query(trx)
+        .where('userId', systemUserId)
+        .resultSize();
+
+      if (remaining > 0) {
+        return;
+      }
+      // The user belongs to no company any more: delete them entirely.
       await this.userInviteModel
         .query(trx)
         .where('userId', systemUserId)
         .delete();
-
-      // Delete the system user.
+      await this.apiKeyModel.query(trx).where('userId', systemUserId).delete();
       await this.systemUserModel.query(trx).where('id', systemUserId).delete();
     });
   }

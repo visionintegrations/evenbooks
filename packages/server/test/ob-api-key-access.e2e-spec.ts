@@ -144,6 +144,22 @@ describe('API keys follow the user who created them (e2e)', () => {
     await withKey(key).expect(401);
   });
 
+  it('refuses a key of a member who was deleted from the company', async () => {
+    const member = await inviteMember('m8c-key-deleted');
+    const key = await createKey(member.token);
+    await withKey(key).expect(200);
+
+    const tenantUserId = await tenantUserIdOf(member.email);
+    await asAdmin(http().delete(`/users/${tenantUserId}`)).expect(200);
+
+    await withKey(key).expect(401);
+    const keys = await app
+      .get<Knex>(SystemKnexConnection)('api_keys')
+      .where({ user_id: member.userId })
+      .whereNull('revoked_at');
+    expect(keys).toHaveLength(0);
+  });
+
   it('refuses a key created before "sign out everywhere", and accepts one created after', async () => {
     const member = await inviteMember('m8c-key-signout');
     const key = await createKey(member.token);
@@ -214,5 +230,46 @@ describe('Only administrators manage API keys (e2e)', () => {
       200,
     );
     await withKey(String(created.body.key)).expect(401);
+  });
+});
+
+describe('An API key acts only on its own company (e2e)', () => {
+  it('ignores an organization-id header of another company', async () => {
+    // A second company: a fresh signup creates its own tenant.
+    const email = uniqueEmail('m8c-key-other-company');
+    await http()
+      .post('/auth/signup')
+      .send({
+        firstName: 'Other',
+        lastName: 'Company',
+        email,
+        password: PASSWORD,
+      })
+      .expect(201);
+    const otherUser = await app
+      .get<typeof SystemUser>(SystemUser.name)
+      .query()
+      .findOne({ email });
+    const otherTenant = await TenantModel.query().findById(otherUser.tenantId);
+    expect(otherTenant.organizationId).not.toEqual(admin.organizationId);
+
+    const created = await asAdmin(http().post('/api-keys/generate'))
+      .send({ name: 'own company key' })
+      .expect(201);
+    const key = String(created.body.key);
+
+    const name = `M8c own company ${Date.now()}`;
+    const account = await http()
+      .post('/accounts')
+      .set('Authorization', `Bearer ${key}`)
+      .set('organization-id', otherTenant.organizationId)
+      .send({ name, accountType: 'cash', code: `K${Date.now() % 1e6}` })
+      .expect(201);
+
+    // The account landed in the key's own company.
+    const own = await asAdmin(
+      http().get(`/accounts/${account.body.id}`),
+    ).expect(200);
+    expect(own.body.name ?? own.body.data?.name).toEqual(name);
   });
 });
