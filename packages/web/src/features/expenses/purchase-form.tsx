@@ -9,12 +9,25 @@ import { q } from '@/data/queries';
 import type { ComboOption } from '@/components/ui/combobox';
 import { accountTree, accountTypeLabel, EXPENSE_CATEGORY_TYPES } from '@/lib/accounts';
 import { applyDateKey } from '@/lib/dates';
-import type { ClassColumn } from './PurchaseGrids';
+import type { BillableColumn, ClassColumn } from './PurchaseGrids';
 
-/** Accounts, dimensions and the category picker options every purchase form needs. */
+/**
+ * Accounts, dimensions and the category picker options every purchase form needs, plus the customer options for
+ * the M7-3b Billable / Customer columns (null while billable is off or loading).
+ */
 export function usePurchaseRefs() {
   const accounts = useQuery(q.accounts());
   const dims = useQuery(q.dimensions());
+  const billableSettings = useQuery(q.billableSettings());
+  const billableOn = Boolean(billableSettings.data?.enabled);
+  const customers = useQuery({ ...q.customers(), enabled: billableOn });
+  const billableColumn = useMemo<BillableColumn>(
+    () =>
+      billableOn && customers.data
+        ? customers.data.map((c) => ({ value: c.id, label: c.displayName }))
+        : null,
+    [billableOn, customers.data],
+  );
   const categoryOptions = useMemo<ComboOption[]>(
     () =>
       accountTree(
@@ -25,7 +38,7 @@ export function usePurchaseRefs() {
   );
   const classColumn: ClassColumn =
     dims.data?.classes.enabled && !dims.data.classes.perTransaction ? dims.data.classes.options : null;
-  return { accounts, dims, categoryOptions, classColumn };
+  return { accounts, dims, categoryOptions, classColumn, billableColumn };
 }
 
 export function DateField({

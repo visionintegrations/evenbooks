@@ -16,6 +16,7 @@ import type {
 } from '@/data/types';
 import { groupByVendor } from '@/features/bills/pay-bills';
 import { lineAmount } from '@/lib/money';
+import { syncMockCharges } from './billable';
 import { CUSTOMERS } from './fixtures/customers';
 import { ACCOUNTS, PURCHASE_PRODUCTS, VENDORS } from './fixtures/purchases';
 
@@ -294,6 +295,7 @@ export const purchasesMock: PurchasesMock = {
     };
     adjustBalance(input.paymentAccountId, spendEffect(input.paymentAccountId, total));
     expenses = old ? expenses.map((e) => (e.id === eid ? detail : e)) : [detail, ...expenses];
+    syncMockCharges('expense', eid, input.paymentDate, input.refNo, input.lines);
     return latency({ id: eid });
   },
   bills: () => latency(bills.map(billSummary)),
@@ -328,6 +330,7 @@ export const purchasesMock: PurchasesMock = {
       itemLines,
     };
     bills = old ? bills.map((b) => (b.id === bid ? detail : b)) : [detail, ...bills];
+    syncMockCharges('bill', bid, input.billDate, input.billNo, [...input.categoryLines, ...itemLines]);
     adjustBalance('ap', total - (old?.total ?? 0));
     recomputeVendors();
     return latency({ id: bid, billNo: input.billNo });

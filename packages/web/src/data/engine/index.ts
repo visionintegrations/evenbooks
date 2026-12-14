@@ -15,6 +15,12 @@ import {
 import { listAccounts, listAccountTypes, listDetailTypes, saveAccount, setAccountActive } from './accounts';
 import { dimensions } from './dimensions';
 import {
+  getBillableCharge,
+  getBillableSettings,
+  listBillableCharges,
+  saveBillableSettings,
+} from './billable';
+import {
   applyCustomerDeposit,
   customerDepositSettings,
   getCustomerDeposit,
@@ -226,4 +232,8 @@ export const engineSource: DataSource = {
   timesheet: getTimesheet,
   saveTimesheet,
   projectTimeReport: getTimeReport,
+  billableSettings: getBillableSettings,
+  saveBillableSettings,
+  billableCharges: listBillableCharges,
+  billableCharge: getBillableCharge,
 };

@@ -16,6 +16,8 @@ import type {
   RefundDepositInput,
   AccountInput,
   AccountTypeInfo,
+  BillableCharge,
+  BillableSettings,
   BillDetail,
   BillPaymentSummary,
   CompanySettings,
@@ -276,6 +278,12 @@ export interface DataSource {
   saveTimesheet(input: TimesheetInput): Promise<void>;
   /** Time by employee for one project. */
   projectTimeReport(projectId: string): Promise<TimeReportGroup[]>;
+  // M7-3b billable expenses (design/m7-po-1099-mileage.md).
+  /** Off (and nothing to edit) when the engine has no billable module. */
+  billableSettings(): Promise<BillableSettings>;
+  saveBillableSettings(s: BillableSettings): Promise<BillableSettings>;
+  billableCharges(opts: { customerId: string; status?: 'unbilled' | 'billed' }): Promise<BillableCharge[]>;
+  billableCharge(id: string): Promise<BillableCharge>;
 }
 
 /** True when the screens read sample data (demo session or signed out). */

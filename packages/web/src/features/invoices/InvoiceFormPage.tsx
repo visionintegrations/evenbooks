@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { CustomFieldsBlock, useCustomFieldValues } from '@/features/custom-fields';
 import { Link, useNavigate, useParams, useRouter, useSearch } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -31,7 +31,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { useToast } from '@/components/ui/toast';
 import { q, SALES_KEYS } from '@/data/queries';
 import { ds } from '@/data/source';
-import type { CustomerDetail, InvoiceDetail, Product } from '@/data/types';
+import type { CustomerDetail, InvoiceDetail, PickedCharge, Product } from '@/data/types';
 import { useIsSampleData } from '@/data/use-sample-data';
 import { emptyCustomer, formToCustomerInput } from '@/features/customers/customer-schema';
 import { MakeRecurringButton } from '@/features/recurring/MakeRecurring';
@@ -56,6 +56,7 @@ import {
   subtotalLine,
   toInvoiceInput,
   totalsFor,
+  withoutNoLinesError,
   type InvoiceValues,
 } from './invoice-schema';
 import { useInFlight } from '@/lib/use-in-flight';
@@ -63,7 +64,12 @@ import { sq, SALES_DOC_KEYS } from '@/data/sales-docs-queries';
 import type { DelayedTxn, SourceEstimate } from '@/data/sales-docs';
 import { invoiceFromEstimate } from '@/features/estimates/estimate-schema';
 import { pickedTotal } from '@/features/delayed/delayed-lines';
-import { AddToInvoiceDrawer, PickedDelayedRows } from '@/features/delayed/AddToInvoiceDrawer';
+import {
+  AddToInvoiceDrawer,
+  PickedChargeRows,
+  PickedDelayedRows,
+} from '@/features/delayed/AddToInvoiceDrawer';
+import { pickedChargesTotal, toBillableChargeInputs } from '@/features/delayed/billable-lines';
 
 type SaveAction = 'send' | 'new' | 'close' | 'share';
 const SAVE_LABELS: Record<SaveAction, string> = {
@@ -201,9 +207,18 @@ function InvoiceForm({
   // B3 "Add to invoice": picked delayed charges/credits, added as lines by the engine on save.
   const [picked, setPicked] = useState<DelayedTxn[]>([]);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  // M7-3b: picked billable expenses (cost + markup), added as lines by the engine on save.
+  const [pickedCharges, setPickedCharges] = useState<PickedCharge[]>([]);
+  // With picked extras the invoice needs no product line of its own (the engine writes their lines).
+  const hasExtras = useRef(false);
+  hasExtras.current = picked.length > 0 || pickedCharges.length > 0;
+  const baseResolver = useMemo(() => zodResolver(invoiceSchema), []);
 
   const form = useForm<InvoiceValues>({
-    resolver: zodResolver(invoiceSchema),
+    resolver: async (values, ctx, opts) => {
+      const r = await baseResolver(values, ctx, opts);
+      return hasExtras.current ? withoutNoLinesError(r, values) : r;
+    },
     defaultValues: initial,
     mode: 'onSubmit',
   });
@@ -222,7 +237,14 @@ function InvoiceForm({
   const customer = customers.find((c) => c.id === watched.customerId);
   const paid = saved?.paid ?? 0;
   const delayedTotal = pickedTotal(picked);
-  const balanceDue = totals.balanceDue - paid - Math.max(depositCents, 0) + delayedTotal;
+  const chargesTotal = pickedChargesTotal(pickedCharges);
+  const extrasTotal = delayedTotal + chargesTotal;
+  const balanceDue = totals.balanceDue - paid - Math.max(depositCents, 0) + extrasTotal;
+  const billable = useQuery(q.billableSettings()).data;
+  const unbilledCharges = useQuery({
+    ...q.unbilledCharges(watched.customerId ?? ''),
+    enabled: Boolean(billable?.enabled && watched.customerId),
+  }).data;
   const openDelayed = useQuery({
     ...sq.openDelayed(watched.customerId ?? ''),
     enabled: Boolean(modules?.delayed && watched.customerId),
@@ -230,6 +252,7 @@ function InvoiceForm({
   // Picks belong to one customer: changing the customer drops them.
   useEffect(() => {
     setPicked((p) => (p.length && p[0]!.customerId !== watched.customerId ? [] : p));
+    setPickedCharges((p) => (p.length && p[0]!.charge.customerId !== watched.customerId ? [] : p));
   }, [watched.customerId]);
   const profile = customerDetail && customerDetail.id === watched.customerId ? customerDetail.profile : null;
   const overCredit =
@@ -310,6 +333,7 @@ function InvoiceForm({
           ...toInvoiceInput(values, { sendTerms }),
           ...(fromEstimate && !invoiceId ? { fromEstimateId: fromEstimate.estimateId } : {}),
           ...(picked.length ? { delayedTransactionIds: picked.map((t) => t.id) } : {}),
+          ...(pickedCharges.length ? { billableCharges: toBillableChargeInputs(pickedCharges) } : {}),
         });
       } catch (err) {
         if (err instanceof ApiError) {
@@ -342,6 +366,7 @@ function InvoiceForm({
         [...SALES_KEYS, ...SALES_DOC_KEYS].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
       );
       setPicked([]);
+      setPickedCharges([]);
       if (action !== 'save') setLastAction(action);
       const no = result.invoiceNo;
       if (depositFailed) {
@@ -523,11 +548,21 @@ function InvoiceForm({
               .
             </div>
           ) : null}
-          {openDelayed && openDelayed.length > 0 ? (
+          {(openDelayed && openDelayed.length > 0) || (unbilledCharges && unbilledCharges.length > 0) ? (
             <div className="mb-4 flex items-center justify-between rounded-md border border-border bg-surface px-4 py-2 text-sm">
               <span>
-                This customer has {openDelayed.length} open delayed{' '}
-                {openDelayed.length === 1 ? 'charge or credit' : 'charges or credits'}.
+                {openDelayed && openDelayed.length > 0 ? (
+                  <>
+                    This customer has {openDelayed.length} open delayed{' '}
+                    {openDelayed.length === 1 ? 'charge or credit' : 'charges or credits'}.{' '}
+                  </>
+                ) : null}
+                {unbilledCharges && unbilledCharges.length > 0 ? (
+                  <>
+                    {unbilledCharges.length} billable{' '}
+                    {unbilledCharges.length === 1 ? 'expense is' : 'expenses are'} ready to invoice.
+                  </>
+                ) : null}
               </span>
               <Button size="sm" onClick={() => setDrawerOpen(true)}>
                 Add to invoice
@@ -705,12 +740,20 @@ function InvoiceForm({
             picked={picked}
             onRemove={(id) => setPicked(picked.filter((t) => t.id !== id))}
           />
+          <PickedChargeRows
+            picked={pickedCharges}
+            onRemove={(id) => setPickedCharges(pickedCharges.filter((p) => p.charge.id !== id))}
+          />
           <AddToInvoiceDrawer
             open={drawerOpen}
             onOpenChange={setDrawerOpen}
             available={openDelayed ?? []}
             picked={picked}
             onChange={setPicked}
+            charges={unbilledCharges ?? []}
+            pickedCharges={pickedCharges}
+            onChargesChange={setPickedCharges}
+            defaultMarkupPercent={billable?.defaultMarkupPercent ?? 0}
           />
 
           <div className="mt-2 flex gap-2">
@@ -814,12 +857,19 @@ function InvoiceForm({
                       }
                 }
               />
-              {picked.length ? (
+              {picked.length || pickedCharges.length ? (
                 <p className="text-right text-sm" role="status">
-                  Delayed charges and credits{' '}
-                  <span className="num font-medium">{formatMoney(delayedTotal, { symbol: true })}</span> are
+                  {picked.length && pickedCharges.length
+                    ? 'Delayed charges, credits and billable expenses'
+                    : picked.length
+                      ? 'Delayed charges and credits'
+                      : 'Billable expenses'}{' '}
+                  <span className="num font-medium">{formatMoney(extrasTotal, { symbol: true })}</span> are
                   added on save (total{' '}
-                  <span className="num">{formatMoney(totals.total + delayedTotal, { symbol: true })}</span>).
+                  <span className="num" data-testid="invoice-total-with-extras">
+                    {formatMoney(totals.total + extrasTotal, { symbol: true })}
+                  </span>
+                  ).
                 </p>
               ) : null}
               {!sample && totals.discount > 0 && totals.tax > 0 ? (

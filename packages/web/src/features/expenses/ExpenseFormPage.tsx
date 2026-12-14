@@ -123,7 +123,7 @@ function ExpenseForm({
   const cf = useCustomFieldValues('Expense', expenseId ?? undefined);
   const queryClient = useQueryClient();
   const sample = useIsSampleData();
-  const { accounts, dims, categoryOptions, classColumn } = usePurchaseRefs();
+  const { accounts, dims, categoryOptions, classColumn, billableColumn } = usePurchaseRefs();
   const vendors = useQuery(q.vendors());
   const customers = useQuery(q.customers());
   const [v, setV] = useState<Values>(initial);
@@ -211,7 +211,11 @@ function ExpenseForm({
       refNo: v.refNo,
       memo: v.memo,
       locationId: dims.data?.locations.enabled ? v.locationId || null : null,
-      lines: toCategoryLines(v.rows, { headerClassId: v.headerClassId, perTransaction }),
+      lines: toCategoryLines(v.rows, {
+        headerClassId: v.headerClassId,
+        perTransaction,
+        billable: Boolean(billableColumn),
+      }),
     };
   };
 
@@ -378,6 +382,7 @@ function ExpenseForm({
             onChange={(rows) => set({ rows })}
             accounts={categoryOptions}
             classes={classColumn}
+            customers={billableColumn}
           />
           <FieldError>{errors.lines}</FieldError>
 

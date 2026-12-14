@@ -120,7 +120,11 @@ export type ObPath =
   | '/api/ob/time-activities/{id}'
   | '/api/ob/timesheets'
   | '/api/ob/project-reports/project-profitability'
-  | '/api/ob/project-reports/time-activities';
+  | '/api/ob/project-reports/time-activities'
+  // M7-3b billable expenses.
+  | '/api/ob/billable/settings'
+  | '/api/ob/billable-charges'
+  | '/api/ob/billable-charges/{id}';
 
 export type EnginePath = keyof paths | ObPath;
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
