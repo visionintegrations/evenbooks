@@ -64,6 +64,17 @@ export const q = {
     queryOptions({ queryKey: ['online-payments', 'refunds', id], queryFn: () => ds().onlineRefunds(id) }),
   onlineFees: (id: string) =>
     queryOptions({ queryKey: ['online-payments', 'fees', id], queryFn: () => ds().onlineFees(id) }),
+  /** M7e: online payments with a fee document (refunded or not), for the Processing fee row action. */
+  onlineFeePayments: () =>
+    queryOptions({ queryKey: ['online-payments', 'with-fee'], queryFn: () => ds().onlineFeePayments() }),
+  /** M7e: views of one page of invoices (sources summed). */
+  invoiceViews: (ids: string[]) =>
+    queryOptions({
+      queryKey: ['invoices', 'views', ids.join(',')],
+      queryFn: () => ds().invoiceViews(ids),
+      enabled: ids.length > 0,
+      staleTime: 30_000,
+    }),
   dimensions: () =>
     queryOptions({ queryKey: ['dimensions'], queryFn: () => ds().dimensions(), staleTime: 60_000 }),
   vendors: () => queryOptions({ queryKey: ['vendors'], queryFn: () => ds().vendors() }),

@@ -1501,9 +1501,22 @@ export interface OnlineRefund {
 
 export interface OnlineFee {
   id: string;
+  intentId: string;
+  feeAccountId: string | null;
   amount: Cents;
   feeDate: string;
   voided: boolean;
+  /** Engine datetime `YYYY-MM-DD HH:mm:ss` (M7e). */
+  voidedAt: string | null;
+  voidReason: string | null;
+}
+
+/** M7e: how often a sent invoice's link or portal page was opened (sources summed). Datetimes `YYYY-MM-DD HH:mm:ss`. */
+export interface InvoiceView {
+  invoiceId: string;
+  firstViewedAt: string | null;
+  lastViewedAt: string | null;
+  viewCount: number;
 }
 
 export interface OnlineRefundResult {

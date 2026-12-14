@@ -25,6 +25,9 @@ const json = async (res: Res, what: string) => {
  */
 async function expectPdf(res: Res, what: string) {
   if (res.status() === 503 && /PDF_SERVICE_UNAVAILABLE|PDF_RENDER_FAILED/.test(await res.text())) {
+    // M7e strict mode (CI): a missing PDF service is a failure, not a skipped assertion.
+    if (process.env.E2E_REQUIRE_PDF === '1')
+      throw new Error(`${what}: the PDF service is unavailable but E2E_REQUIRE_PDF=1 requires it.`);
     test.info().annotations.push({
       type: 'skipped assertion',
       description: `${what}: the server's PDF service is unavailable (PDF_SERVICE_UNAVAILABLE), so the PDF was not checked.`,
@@ -85,13 +88,18 @@ async function seed(request: APIRequestContext, headers: Headers) {
   return { customerId, itemId: idOf(item), invoiceId: idOf(invoice) };
 }
 
-/** Turns on the test provider for this company; skips the test when the server has it off. */
+/** Turns on the test provider for this company; skips the test when the server has it off (fails in strict mode). */
 async function enableTestProvider(request: APIRequestContext, headers: Headers) {
   const settings = await json(
     await request.get('/api/ob/payments/settings', { headers }),
     'payment settings',
   );
   const test_ = (settings.providers ?? []).find((p: { id: string }) => p.id === 'test');
+  // M7e strict mode (CI): a missing test provider fails the test instead of skipping it.
+  if (!test_?.enabled && process.env.E2E_REQUIRE_TEST_PROVIDER === '1')
+    throw new Error(
+      'The test payment provider is off on this server, but E2E_REQUIRE_TEST_PROVIDER=1 requires it.',
+    );
   test.skip(!test_?.enabled, 'The test payment provider is off on this server (OB_PAYMENTS_TEST_PROVIDER).');
   await json(
     await request.put('/api/ob/payments/settings', {
@@ -122,6 +130,12 @@ test('shared invoice link: PDF, pay with the test provider, paid', async ({ page
   await expect(c.getByRole('heading', { name: /^Invoice / })).toBeVisible();
   await expect(c.locator('meta[name="robots"]')).toHaveAttribute('content', 'noindex');
   await expect(c.getByRole('navigation')).toHaveCount(0);
+
+  // M7e: the signed-out open is a view. The page sends its beacon after ~1.5 s, so poll the signed-in list.
+  await expect(async () => {
+    await page.goto('/invoices');
+    await expect(page.getByTestId('invoice-viewed').first()).toContainText(/^Viewed /, { timeout: 3_000 });
+  }).toPass({ timeout: 30_000 });
 
   await expectPdf(await c.request.get(`/api/ob/public/invoices/${token}/pdf`), 'Invoice PDF');
 

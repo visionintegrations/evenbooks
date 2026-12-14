@@ -25,6 +25,7 @@ import { invoiceStatus, type StatusTone } from '@/features/invoices/invoice-sche
 import { CustomerFormSheet } from './CustomerFormSheet';
 import { onlineByPayment } from '@/features/payments/online-refund';
 import { OnlineRefundAction } from '@/features/payments/RefundOnlinePaymentDialog';
+import { PaymentFeeAction } from '@/features/payments/PaymentFeeDialog';
 import { sq } from '@/data/sales-docs-queries';
 import { CustomerDelayedTab, CustomerStatementsTab } from './CustomerSalesDocs';
 import { ShareLinkDialog } from '@/features/portal/ShareLinkDialog';
@@ -199,6 +200,9 @@ function TransactionList({ customerId }: { customerId: string }) {
   const payments = useQuery(q.payments(customerId));
   const online = useQuery(q.onlinePayments());
   const onlineMap = useMemo(() => onlineByPayment(online.data), [online.data]);
+  // M7e: payments with a processing fee document, refunded or not (the fee stays reachable after a full refund).
+  const withFee = useQuery(q.onlineFeePayments());
+  const feeMap = useMemo(() => onlineByPayment(withFee.data), [withFee.data]);
   const navigate = useNavigate();
   const today = todayIso();
   const rows = useMemo<TxnRow[]>(
@@ -263,12 +267,17 @@ function TransactionList({ customerId }: { customerId: string }) {
         id: 'action',
         header: 'Action',
         enableSorting: false,
-        meta: { align: 'right', width: '150px' },
+        meta: { align: 'right', width: '230px' },
         cell: ({ row: { original: r } }) =>
-          r.paymentId ? <OnlineRefundAction payment={onlineMap.get(r.paymentId)} /> : null,
+          r.paymentId ? (
+            <span className="inline-flex items-center gap-3">
+              <OnlineRefundAction payment={onlineMap.get(r.paymentId)} />
+              <PaymentFeeAction payment={feeMap.get(r.paymentId)} />
+            </span>
+          ) : null,
       },
     ],
-    [onlineMap],
+    [onlineMap, feeMap],
   );
   if (invoices.isError || payments.isError)
     return (
