@@ -54,6 +54,17 @@ describe('+ New menu', () => {
     expect(NEW_MENU[1]!.items.find((i) => i.label === 'Purchase order')!.to).toBe('/purchase-orders/new');
   });
 
+  it('shows the M8 P2 money movement forms without planned features, on their own routes', () => {
+    const v = visibleNewMenu(NEW_MENU, { full: true, showPlanned: false, search: '' });
+    const items = v.flatMap((c) => c.items);
+    const to = (label: string) => items.find((i) => i.label === label)?.to;
+    expect(to('Bank deposit')).toBe('/bank-deposits/new');
+    expect(to('Transfer')).toBe('/transfers/new');
+    expect(to('Pay down credit card')).toBe('/pay-down-credit-card/new');
+    expect(to('Credit card credit')).toBe('/credit-card-credits/new');
+    expect(items.some((i) => i.to === '/new/transfer')).toBe(false);
+  });
+
   it('search filters across all columns, ignoring compact mode', () => {
     const v = labels(visibleNewMenu(NEW_MENU, { full: false, showPlanned: true, search: 'credit' }));
     expect(v[0]).toEqual(['Credit memo', 'Delayed credit']);

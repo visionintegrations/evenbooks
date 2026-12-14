@@ -37,7 +37,7 @@ const SHORTCUTS = [
   { label: 'Record expense', to: '/new/expense', icon: Receipt },
   { label: 'Receive payment', to: '/new/receive-payment', icon: Wallet },
   { label: 'Pay bills', to: '/new/pay-bills', icon: Send },
-  { label: 'Add bank deposit', to: '/new/bank-deposit', icon: Landmark },
+  { label: 'Add bank deposit', to: '/bank-deposits/new', icon: Landmark },
 ];
 
 /** Home dashboard (spec 1.4): shortcuts strip + widget grid, privacy toggle, customise. */

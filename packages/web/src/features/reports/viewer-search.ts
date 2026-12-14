@@ -168,6 +168,11 @@ export function transactionHref(link: { referenceType: string; referenceId: stri
       return `/expenses/${id}`;
     case 'PurchaseOrder':
       return `/purchase-orders/${id}`;
+    // M8 P2. Cashflow transactions (transfers and also other bank transactions) have no screen of their own yet.
+    case 'BankDeposit':
+      return `/bank-deposits/${id}`;
+    case 'CreditCardCredit':
+      return `/credit-card-credits/${id}`;
     default:
       return null;
   }
@@ -186,4 +191,6 @@ export const REFERENCE_LABELS: Record<string, string> = {
   PurchaseOrder: 'Purchase order',
   ManualJournal: 'Journal entry',
   InventoryAdjustment: 'Inventory qty adjust',
+  BankDeposit: 'Deposit',
+  CreditCardCredit: 'Credit card credit',
 };

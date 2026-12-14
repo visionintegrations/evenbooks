@@ -73,7 +73,7 @@ export const NEW_MENU: NewMenuColumn[] = [
         requires: 'purchaseOrders',
       }),
       n('Vendor credit', 'vendor-credit', true),
-      n('Credit card credit', 'credit-card-credit', false),
+      n('Credit card credit', 'credit-card-credit', true, { to: '/credit-card-credits/new' }),
       n('Print checks', 'print-checks', false),
       n('Add vendor', 'vendor', true),
     ],
@@ -89,11 +89,11 @@ export const NEW_MENU: NewMenuColumn[] = [
   {
     heading: 'Other',
     items: [
-      n('Bank deposit', 'bank-deposit', false, { compact: true }),
-      n('Transfer', 'transfer', true, { compact: true }),
+      n('Bank deposit', 'bank-deposit', true, { to: '/bank-deposits/new', compact: true }),
+      n('Transfer', 'transfer', true, { to: '/transfers/new', compact: true }),
       n('Journal entry', 'journal-entry', true, { to: '/journal-entries/new', compact: true }),
       n('Inventory qty adjustment', 'inventory-adjustment', true),
-      n('Pay down credit card', 'pay-down-credit-card', false),
+      n('Pay down credit card', 'pay-down-credit-card', true, { to: '/pay-down-credit-card/new' }),
       n('Add product/service', 'product', true),
     ],
   },
