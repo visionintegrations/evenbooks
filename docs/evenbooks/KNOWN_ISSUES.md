@@ -121,3 +121,14 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
   path, likely description-only lines whose account is not reverted on edit, changes it without the matching
   reversal. Reports use the ledger and are right. The invariants read OBE from the trial balance. Investigate
   before the chart of accounts screen shows `amount`.
+
+## B4 recurring transactions
+
+- **Rare duplicate after a crash when the created event is missing.** Normally the run row is written by the
+  type's created-event subscriber inside the engine's own transaction, so an occurrence is generated exactly once.
+  If the engine commits without firing that event, `EngineTxnCreator` writes the run row right after the commit.
+  A server crash in that gap leaves a posted transaction with no run row, and the next scan generates that one
+  occurrence again. Void the extra transaction if it happens.
+- **Make recurring is on the invoice, bill and expense forms only.** The API already accepts templates for check,
+  sales receipt, estimate, credit memo, vendor credit, journal entry and transfer; the action is added to each of
+  those forms when the web app builds it.

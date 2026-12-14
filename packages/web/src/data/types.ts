@@ -509,3 +509,63 @@ export interface ClosingDateInput {
   /** New password; omitted keeps the stored one. */
   password?: string;
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Recurring transactions (B4, docs/evenbooks/design/b4-recurring.md)
+// ---------------------------------------------------------------------------------------------------------------
+
+export type RecurringTxnType =
+  | 'invoice'
+  | 'sales_receipt'
+  | 'estimate'
+  | 'credit_memo'
+  | 'bill'
+  | 'expense'
+  | 'vendor_credit'
+  | 'journal_entry'
+  | 'transfer';
+export type RecurringScheduleType = 'scheduled' | 'reminder' | 'unscheduled';
+export type RecurringFrequency = 'day' | 'week' | 'month' | 'year';
+export type RecurringStatus = 'active' | 'paused' | 'completed';
+
+/** The "Make recurring" header: template name, type and schedule (QBO field order). */
+export interface RecurringScheduleInput {
+  name: string;
+  scheduleType: RecurringScheduleType;
+  frequency: RecurringFrequency;
+  repeatInterval: number;
+  startDate: string;
+  /** One end condition at most: a date or a count. */
+  endDate: string | null;
+  maxOccurrences: number | null;
+  daysInAdvance: number;
+  remindDaysBefore: number;
+}
+
+export interface RecurringTemplate extends RecurringScheduleInput {
+  id: string;
+  txnType: RecurringTxnType;
+  /** "Bill", "Journal Entry", … as the engine labels it. */
+  txnTypeLabel: string;
+  status: RecurringStatus;
+  intervalLabel: string;
+  previousDate: string | null;
+  nextDate: string | null;
+  contactName: string;
+  /** Before tax. */
+  amount: Cents;
+  lastError: string | null;
+}
+
+/** The transaction a form turns into a template. */
+export type RecurringSource =
+  | { txnType: 'invoice'; input: InvoiceInput }
+  | { txnType: 'expense'; input: ExpenseInput }
+  | { txnType: 'bill'; input: BillInput };
+
+/** A transaction created from a template ("Use" or "Run now"). */
+export interface RecurringResult {
+  txnType: RecurringTxnType;
+  txnId: string;
+  date: string;
+}

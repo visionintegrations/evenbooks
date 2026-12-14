@@ -137,6 +137,7 @@ import { ObBankFeedModule } from '../ob/BankFeed/BankFeed.module';
 import { ObEstimatesModule } from '../ob/Estimates/Estimates.module';
 import { ObMigrationModule } from '../ob/Migration/Migration.module';
 import { ObSalesTaxModule } from '../ob/SalesTax/SalesTax.module';
+import { ObRecurringTransactionsModule } from '../ob/RecurringTransactions/RecurringTransactions.module';
 
 @Module({
   imports: [
@@ -318,6 +319,7 @@ import { ObSalesTaxModule } from '../ob/SalesTax/SalesTax.module';
     ObMigrationModule,
     ObYearEndModule,
     ObSalesTaxModule,
+    ObRecurringTransactionsModule,
   ],
   controllers: [AppController],
   providers: [

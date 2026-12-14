@@ -90,6 +90,17 @@ const KNOWN: Record<string, { field?: string; message: string }> = {
     field: 'paymentAccountId',
     message: 'Pay bills from a bank or cash account.',
   },
+  // Recurring transactions (B4).
+  RECURRING_TEMPLATE_NAME_EXISTS: { field: 'name', message: 'Another template already uses this name.' },
+  RECURRING_TEMPLATE_NOT_FOUND: { message: 'That recurring template no longer exists.' },
+  RECURRING_END_DATE_INVALID: { field: 'endDate', message: 'The end date is before the start date.' },
+  RECURRING_TEMPLATE_PAUSED: { message: 'This template is paused. Resume it first.' },
+  RECURRING_TEMPLATE_COMPLETED: { message: 'This template has no occurrences left.' },
+  RECURRING_TEMPLATE_UNSCHEDULED: { message: 'Unscheduled templates have no next date. Use it instead.' },
+  RECURRING_OCCURRENCE_ALREADY_GENERATED: {
+    message: 'That occurrence was just created by someone else. Refresh and try again.',
+  },
+  RECURRING_PAYLOAD_INVALID: { message: 'The transaction in this template is not valid.' },
   INVALID_BILL_PAYMENT_AMOUNT: { message: 'A payment is more than the bill’s open balance.' },
   BILLS_NOT_OPENED_YET: { message: 'A selected bill has not been posted yet.' },
   // Chart of accounts.

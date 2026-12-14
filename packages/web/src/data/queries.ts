@@ -82,6 +82,10 @@ export const q = {
       queryKey: ['customer-deposits', 'list', opts.customerId ?? 'all', Boolean(opts.onlyOpen)],
       queryFn: () => ds().customerDeposits(opts),
     }),
+  recurring: () =>
+    queryOptions({ queryKey: ['recurring', 'list'], queryFn: () => ds().recurringTemplates() }),
+  recurringReminders: () =>
+    queryOptions({ queryKey: ['recurring', 'reminders'], queryFn: () => ds().recurringReminders() }),
   dashboard: () => queryOptions({ queryKey: ['dashboard'], queryFn: mockApi.dashboard }),
   bankAccounts: () => queryOptions({ queryKey: ['bank-accounts'], queryFn: mockApi.bankAccounts }),
   feed: (accountId: string) =>

@@ -43,6 +43,10 @@ import type {
   PaymentTerm,
   Product,
   TaxRate,
+  RecurringResult,
+  RecurringScheduleInput,
+  RecurringSource,
+  RecurringTemplate,
 } from './types';
 
 export interface DataSource {
@@ -115,6 +119,19 @@ export interface DataSource {
   closingDate(): Promise<ClosingDateSettings>;
   saveClosingDate(input: ClosingDateInput): Promise<ClosingDateSettings>;
   clearClosingDate(): Promise<ClosingDateSettings>;
+  // Recurring transactions (design/b4-recurring.md).
+  recurringTemplates(): Promise<RecurringTemplate[]>;
+  /** Reminder templates whose remind date has come. */
+  recurringReminders(): Promise<RecurringTemplate[]>;
+  /** "Make recurring": the form's transaction plus the schedule header. */
+  createRecurring(source: RecurringSource, schedule: RecurringScheduleInput): Promise<{ id: string }>;
+  updateRecurringSchedule(id: string, schedule: RecurringScheduleInput): Promise<void>;
+  setRecurringPaused(id: string, paused: boolean): Promise<void>;
+  deleteRecurring(id: string): Promise<void>;
+  /** "Use": one transaction now, dated today; the schedule is unchanged. */
+  useRecurring(id: string): Promise<RecurringResult>;
+  /** "Run now": the next scheduled occurrence, created early; the schedule advances. */
+  runRecurring(id: string): Promise<RecurringResult>;
 }
 
 /** True when the screens read sample data (demo session or signed out). */

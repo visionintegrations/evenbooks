@@ -8,7 +8,7 @@ import { FormAlert, Loading, LoadError } from '@/components/ui/query-state';
 import { useToast } from '@/components/ui/toast';
 import { PURCHASE_KEYS, q } from '@/data/queries';
 import { ds } from '@/data/source';
-import type { ExpenseDetail } from '@/data/types';
+import type { ExpenseDetail, ExpenseInput } from '@/data/types';
 import { useIsSampleData } from '@/data/use-sample-data';
 import { ApiError, errorMessage } from '@/lib/api/errors';
 import { accountTree, CHECK_PAYMENT_TYPES, EXPENSE_PAYMENT_TYPES } from '@/lib/accounts';
@@ -34,6 +34,7 @@ import {
   type CategoryRow,
 } from './purchase-lines';
 import { useInFlight } from '@/lib/use-in-flight';
+import { MakeRecurringButton } from '@/features/recurring/MakeRecurring';
 
 type Kind = 'expense' | 'check';
 
@@ -169,7 +170,8 @@ function ExpenseForm({
   };
 
   const inFlight = useInFlight();
-  const save = inFlight(async (action: 'new' | 'close') => {
+  /** Checks the form and returns the expense to save, or null (errors shown). */
+  const checkedExpense = (): ExpenseInput | null => {
     setServerError(null);
     const errs: Record<string, string> = {};
     if (!v.paymentAccountId)
@@ -179,19 +181,25 @@ function ExpenseForm({
     const problems = lineProblems(v.rows);
     if (problems.length) errs.lines = problems.map((p) => p.message).join('. ');
     setErrors(errs);
-    if (Object.keys(errs).length) return;
+    if (Object.keys(errs).length) return null;
+    const perTransaction = Boolean(dims.data?.classes.enabled && dims.data.classes.perTransaction);
+    return {
+      payeeId: v.payeeId,
+      paymentAccountId: v.paymentAccountId,
+      paymentDate: v.paymentDate,
+      refNo: v.refNo,
+      memo: v.memo,
+      locationId: dims.data?.locations.enabled ? v.locationId || null : null,
+      lines: toCategoryLines(v.rows, { headerClassId: v.headerClassId, perTransaction }),
+    };
+  };
+
+  const save = inFlight(async (action: 'new' | 'close') => {
+    const input = checkedExpense();
+    if (!input) return;
     setSaving(true);
     try {
-      const perTransaction = Boolean(dims.data?.classes.enabled && dims.data.classes.perTransaction);
-      await ds().saveExpense(expenseId, {
-        payeeId: v.payeeId,
-        paymentAccountId: v.paymentAccountId,
-        paymentDate: v.paymentDate,
-        refNo: v.refNo,
-        memo: v.memo,
-        locationId: dims.data?.locations.enabled ? v.locationId || null : null,
-        lines: toCategoryLines(v.rows, { headerClassId: v.headerClassId, perTransaction }),
-      });
+      await ds().saveExpense(expenseId, input);
       await Promise.all(PURCHASE_KEYS.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
       const what = isCheck ? `Check${v.refNo.trim() ? ` ${v.refNo.trim()}` : ''}` : 'Expense';
       toast(
@@ -372,6 +380,16 @@ function ExpenseForm({
           setServerError(null);
         }}
         onSaveNew={() => void save('new')}
+        extra={
+          <MakeRecurringButton
+            txnLabel={isCheck ? 'Check' : 'Expense'}
+            defaultName=""
+            buildSource={() => {
+              const input = checkedExpense();
+              return input ? { txnType: 'expense', input } : null;
+            }}
+          />
+        }
       />
     </form>
   );

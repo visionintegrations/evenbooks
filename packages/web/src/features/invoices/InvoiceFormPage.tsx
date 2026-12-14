@@ -33,6 +33,7 @@ import { ds } from '@/data/source';
 import type { CustomerDetail, InvoiceDetail, Product } from '@/data/types';
 import { useIsSampleData } from '@/data/use-sample-data';
 import { emptyCustomer, formToCustomerInput } from '@/features/customers/customer-schema';
+import { MakeRecurringButton } from '@/features/recurring/MakeRecurring';
 import { ApiError, errorMessage } from '@/lib/api/errors';
 import { cn } from '@/lib/cn';
 import { applyDateKey } from '@/lib/dates';
@@ -838,9 +839,17 @@ function InvoiceForm({
           <Button variant="ghost" className="text-footer-bar-fg hover:bg-white/10">
             Print or Preview
           </Button>
-          <Button variant="ghost" className="text-footer-bar-fg hover:bg-white/10">
-            Make recurring
-          </Button>
+          <MakeRecurringButton
+            variant="ghost"
+            className="text-footer-bar-fg hover:bg-white/10"
+            txnLabel="Invoice"
+            defaultName={customers.find((c) => c.id === watched.customerId)?.displayName ?? ''}
+            buildSource={async () => {
+              setServerError(null);
+              if (!(await form.trigger())) return null;
+              return { txnType: 'invoice', input: toInvoiceInput(getValues(), { sendTerms }) };
+            }}
+          />
           <Button variant="ghost" className="text-footer-bar-fg hover:bg-white/10">
             Customize
           </Button>

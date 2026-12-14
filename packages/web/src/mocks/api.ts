@@ -25,6 +25,7 @@ import * as dash from './fixtures/dashboard';
 import { resetYearEndMock, yearEndMock } from './year-end';
 import { PNL_SECTIONS } from './fixtures/profit-and-loss';
 import { purchasesMock } from './purchases';
+import { makeRecurringMock, resetRecurringMock } from './recurring';
 
 const latency = <T>(value: T, ms = 120): Promise<T> =>
   new Promise((resolve) =>
@@ -407,6 +408,13 @@ export const mockSource: DataSource = {
     return latency(deposits.find((x) => x.id === d.id)!);
   },
   ...yearEndMock,
+  ...makeRecurringMock((source) =>
+    source.txnType === 'invoice'
+      ? mockSource.saveInvoice(null, source.input)
+      : source.txnType === 'bill'
+        ? mockSource.saveBill(null, source.input)
+        : mockSource.saveExpense(null, source.input),
+  ),
 };
 
 function summarizeMockDeposit(d: CustomerDeposit): CustomerDeposit {
@@ -484,4 +492,5 @@ export function resetMockState(): void {
   payments = [];
   deposits = [];
   seq = 100;
+  resetRecurringMock();
 }

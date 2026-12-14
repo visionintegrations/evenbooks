@@ -53,7 +53,7 @@ export const HUBS: NavHub[] = [
       { label: 'Reconcile', to: '/reconcile' },
       { label: 'Rules', to: '/rules' },
       { label: 'Chart of accounts', to: '/chart-of-accounts' },
-      { label: 'Recurring transactions', to: '/recurring', planned: true },
+      { label: 'Recurring transactions', to: '/recurring' },
       { label: 'My accountant', to: '/my-accountant', planned: true },
     ],
   },
