@@ -238,6 +238,20 @@ describe('M3 report parser: rejections', () => {
     ).toBe('TIEOUT_REPORT_TYPE_MISMATCH');
   });
 
+  it('reports a type mismatch, not a header error, when the header does not fit the picked report', () => {
+    // A trial balance's Debit/Credit header looks like a multi-column P&L/BS header.
+    expect(
+      errorCode(() =>
+        parseReport('balance-sheet', fixture('trial_balance.csv')),
+      ),
+    ).toBe('TIEOUT_REPORT_TYPE_MISMATCH');
+    expect(
+      errorCode(() =>
+        parseReport('trial-balance', fixture('profit_and_loss.csv')),
+      ),
+    ).toBe('TIEOUT_REPORT_TYPE_MISMATCH');
+  });
+
   it('rejects multi-column P&L / BS exports', () => {
     const file = csv([
       'Sample Bakery Co.',

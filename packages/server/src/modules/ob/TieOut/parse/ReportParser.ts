@@ -343,7 +343,30 @@ export function parseReport(
   const maxParsedChars = limits.maxParsedChars ?? MAX_PARSED_CHARS;
   let parsedChars = 0;
   const matrix = readMatrix(buffer);
-  const header = findHeader(expected, matrix);
+  let header: ReturnType<typeof findHeader>;
+  try {
+    header = findHeader(expected, matrix);
+  } catch (err) {
+    // The header search depends on the picked report, so a file for another report usually fails
+    // here first (a trial balance's Debit/Credit row looks like a multi-column P&L header). Name the
+    // real problem when the title says which report it is.
+    for (const r of matrix.slice(0, 5)) {
+      const text = (r || [])
+        .map((c) => cellText(c))
+        .filter(Boolean)
+        .join(' ');
+      const type = text ? detectReportType(text) : null;
+      if (type && type !== expected) {
+        throw fail(
+          'TIEOUT_REPORT_TYPE_MISMATCH',
+          `The file looks like a different report ("${text}") from the one picked (${expected}).`,
+          { detected: type, expected },
+        );
+      }
+      if (type) break;
+    }
+    throw err;
+  }
   const titleRows = matrix
     .slice(0, header.idx >= 0 ? header.idx : Math.min(matrix.length, 5))
     .map((r) =>
