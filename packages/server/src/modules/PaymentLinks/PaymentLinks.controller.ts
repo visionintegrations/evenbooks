@@ -6,11 +6,13 @@ import { ApiCommonHeaders } from '@/common/decorators/ApiCommonHeaders';
 import { GetInvoicePaymentLinkResponseWrapperDto } from './dtos/GetInvoicePaymentLinkResponse.dto';
 import { CreateStripeCheckoutSessionResponseDto } from './dtos/CreateStripeCheckoutSessionResponse.dto';
 import { PublicRoute } from '../Auth/guards/jwt.guard';
+import { AuthThrottle } from '../App/AppThrottle.throttlers';
 
 @Controller('payment-links')
 @ApiTags('Payment Links')
 @ApiCommonHeaders()
 @PublicRoute()
+@AuthThrottle()
 export class PaymentLinksController {
   constructor(private readonly paymentLinkApp: PaymentLinksApplication) {}
 

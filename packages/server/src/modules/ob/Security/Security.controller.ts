@@ -11,7 +11,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import { Throttle } from '@nestjs/throttler';
+import { AuthThrottle } from '@/modules/App/AppThrottle.throttlers';
 import { ClsService } from 'nestjs-cls';
 import { ApiCommonHeaders } from '@/common/decorators/ApiCommonHeaders';
 import { AuthorizationGuard } from '@/modules/Roles/Authorization.guard';
@@ -49,7 +49,7 @@ export class ObSecurityAdminController {
 
   @Post('users/:id/two-factor/reset')
   @HttpCode(200)
-  @Throttle({ auth: {} })
+  @AuthThrottle()
   @RequirePermission('manage', 'all')
   @ApiOperation({
     summary:

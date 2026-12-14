@@ -1,4 +1,12 @@
-import { Controller, Post, Param, Get, Put, Body } from '@nestjs/common';
+import {
+  Controller,
+  Post,
+  Param,
+  Get,
+  Put,
+  Body,
+  UseGuards,
+} from '@nestjs/common';
 import { GenerateApiKey } from './commands/GenerateApiKey.service';
 import { GetApiKeysService } from './queries/GetApiKeys.service';
 import {
@@ -20,6 +28,9 @@ import {
 } from './dtos/ApiKey.dto';
 import { IsString, MaxLength } from 'class-validator';
 import { IsOptional } from '@/common/decorators/Validators';
+import { AuthorizationGuard } from '@/modules/Roles/Authorization.guard';
+import { PermissionGuard } from '@/modules/Roles/Permission.guard';
+import { RequirePermission } from '@/modules/Roles/RequirePermission.decorator';
 
 class GenerateApiKeyDto {
   @IsOptional()
@@ -41,6 +52,9 @@ class GenerateApiKeyDto {
   ApiKeyRevokeResponseDto,
   ApiKeyListResponseDto,
 )
+// Evenbooks M8c: the company's keys are managed by administrators only.
+@UseGuards(AuthorizationGuard, PermissionGuard)
+@RequirePermission('manage', 'all')
 export class AuthApiKeysController {
   constructor(
     private readonly getApiKeysService: GetApiKeysService,

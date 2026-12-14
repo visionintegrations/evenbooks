@@ -56,6 +56,10 @@ export class AcceptInviteUserService {
     token: string,
     inviteUserDTO: InviteUserDto,
   ): Promise<void> {
+    // Evenbooks M8c: refuse an unknown or expired token before the costly
+    // password hash. The transaction below checks it again under a lock.
+    await this.getInviteTokenOrThrowError(token);
+
     // Hash the given password.
     const hashedPassword = await hashPassword(inviteUserDTO.password);
 

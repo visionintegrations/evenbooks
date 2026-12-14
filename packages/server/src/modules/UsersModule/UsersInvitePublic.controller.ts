@@ -1,12 +1,14 @@
 import { Body, Controller, Get, Param, Post } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { PublicRoute } from '@/modules/Auth/guards/jwt.guard';
+import { AuthThrottle } from '@/modules/App/AppThrottle.throttlers';
 import { UsersApplication } from './Users.application';
 import { InviteUserDto } from './dtos/InviteUser.dto';
 
 @Controller('invite')
 @ApiTags('Users')
 @PublicRoute()
+@AuthThrottle()
 export class UsersInvitePublicController {
   constructor(private readonly usersApplication: UsersApplication) {}
 
