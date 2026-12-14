@@ -12,6 +12,12 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
 | `e2e/dashboard-bank-accounts.spec.ts` | loads selected bank account details and saves widget changes                             | 60 s timeout                                                                  |
 | `e2e/workspace-invites.spec.ts`       | invites teammates and retries failed invitations; requires a role when no default exists | timeout / text mismatch                                                       |
 
+## CI workflows
+
+- "Generate OpenAPI SDK Types" fails on `main` at its "Create Pull Request" step. The repository does not allow
+  GitHub Actions to create pull requests. This is a repository setting, not a code regression, and it is left as
+  is on purpose. Ignore this failure when watching `main`.
+
 ## Engine behaviours to replace (from `GAP_ANALYSIS.md`)
 
 - Voided documents are not flagged in the engine list/detail responses yet; read `GET /api/voids` (A1 follow-up for the web app).
