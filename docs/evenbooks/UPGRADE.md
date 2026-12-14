@@ -120,6 +120,21 @@ New companies are migrated when they are created.
 refuses to store them. Never rotate it once IDs are stored, and keep a copy with your backups (the backup archive
 does not contain `.env`, and encrypted IDs cannot be read without the key).
 
+**Credits used beyond their total (credits release).** Before this release a credit memo or vendor credit with a
+header discount or a negative adjustment could be applied or refunded up to its line subtotal, which is more than it
+took off A/R or A/P. The upgrade changes no stored data. From this release the remaining credit is the posted total
+(after discount, adjustment and sales tax), so such a credit shows 0 remaining and cannot be used further. To find
+credits already over-used, run the invariant script against the upgraded stack
+(`python scripts/evenbooks/accounting_invariants.py <api_base>`): the read-only check `p4_credit_never_over_used`
+lists every credit memo and vendor credit whose refunds plus applications exceed its total, with number, total, used
+and excess. For each one:
+
+- Excess application: unapply it from the invoice or bill, then apply no more than the remaining credit.
+- Excess refund: void the refund and record a refund for the correct amount.
+- If the document is in a closed period, use the closing-date override that voiding already requires.
+- Then compare the customer's or vendor's balance with their statement, and run the script again until the check
+  passes.
+
 Do not recreate `mysql` or `redis` during an upgrade, and never start the `auto-update` service.
 
 ## Rolling back

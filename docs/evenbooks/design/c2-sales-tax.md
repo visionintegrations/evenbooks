@@ -63,7 +63,7 @@ pay or adjust what an agency is owed.
 ## API (module `modules/ob/SalesTax`, prefix `/ob/sales-tax`)
 
 | Method | Path                                     | Notes                                                                                                  |
-| ------ | ---------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| ------ | ---------------------------------------- | ------------------------------------------------------------------------------------------------------ | ------------------ |
 | GET    | `/agencies`, `/agencies/:id`             | list / detail (with its rates)                                                                         |
 | POST   | `/agencies`                              | `{name, filing_frequency, start_date?, reporting_method?, registration_number?}`                       |
 | PUT    | `/agencies/:id`                          | same fields + `active`; frequency/start locked once filed or paid                                      |
@@ -229,9 +229,9 @@ State 6.25% -> State, County 1.50% -> County, combined **Springfield 7.75%** = S
 - Tax return lock concurrency: the lock check takes `FOR SHARE` on the affected agency rows (filing holds
   `FOR UPDATE` on its agency row) and reads filings with a locking read, so an invoice or payment save waits for a
   filing in progress and then sees it. Unfiled filing history is kept but not yet exposed by an endpoint.
-- **Engine gap (follow-up):** credit notes and sales receipts post no sales tax at all, so a refund or credit never
-  reduces tax owed (wrong for US sales tax). When the engine starts posting their tax, the tax return lock must cover
-  them too (create, edit, delete, and refunds of credit notes).
+- **Engine gap (closed in P4a):** credit notes and sales receipts posted no sales tax at all, so a refund or credit
+  never reduced tax owed. P4a (`design/p4-credits-paid-at-sale.md` D1) posts their tax like invoices, and the tax
+  return lock now covers them (create, edit, delete, void, and refunds of credit notes).
 - **Migration rename (dev only):** the tenant migration was renamed from `20261215120000_ob_sales_tax.ts` to
   `20261216090000_ob_sales_tax.ts`. A dev tenant DB that already ran the old name fails with knex's "corrupt migration
   directory" error: reset that dev DB (or delete the old row from the tenant's migrations table and drop the `ob_tax_*`
