@@ -25,7 +25,11 @@ import { CreateItemDto } from '@/modules/Items/dtos/Item.dto';
 import { CreateSaleInvoiceDto } from '@/modules/SaleInvoices/dtos/SaleInvoice.dto';
 import { CreateSaleEstimateDto } from '@/modules/SaleEstimates/dtos/SaleEstimate.dto';
 import { OB_ENTITY_DEFS } from '../Search/ObEntityTypes';
-import { ExternalIdsService, validateEntityType } from './ExternalIds.service';
+import {
+  ExternalIdsService,
+  assertSourceNotReserved,
+  validateEntityType,
+} from './ExternalIds.service';
 import { IntegrationsUpsertService } from './IntegrationsUpsert.service';
 import {
   ExternalIdKeyQueryDto,
@@ -55,7 +59,10 @@ const createAndEdit = (subject: AbilitySubject) =>
     { ability: 'Edit', subject },
   );
 
-/** Evenbooks A6: integration API (external ids, upsert-by-external-id). */
+/**
+ * Evenbooks A6: integration API (external ids, upsert-by-external-id). Write routes refuse `qbo*` sources
+ * (reserved for the migration import, whose services call ExternalIdsService directly).
+ */
 @Controller('integrations')
 @ApiTags('Evenbooks - Integrations')
 @ApiCommonHeaders()
@@ -71,6 +78,7 @@ export class IntegrationsController {
   @ApiOperation({ summary: "Link a record to an external system's id." })
   setExternalId(@Body() dto: SetExternalIdDto, @Req() req: AbilityRequest) {
     assertCan(req, 'Edit', dto.entityType);
+    assertSourceNotReserved(dto.source);
     return this.externalIds.setExternalId(dto);
   }
 
@@ -102,6 +110,7 @@ export class IntegrationsController {
   ) {
     const row = await this.externalIds.getById(id);
     assertCan(req, 'Edit', row.entityType);
+    assertSourceNotReserved(row.source);
     await this.externalIds.deleteById(id);
     return { id, message: 'The external id link has been removed.' };
   }
@@ -116,6 +125,7 @@ export class IntegrationsController {
     @Query() key: ExternalIdKeyQueryDto,
     @Body() dto: CreateCustomerDto,
   ) {
+    assertSourceNotReserved(key.source);
     return this.upserts.upsertCustomer(key, dto);
   }
 
@@ -129,6 +139,7 @@ export class IntegrationsController {
     @Query() key: ExternalIdKeyQueryDto,
     @Body() dto: CreateVendorDto,
   ) {
+    assertSourceNotReserved(key.source);
     return this.upserts.upsertVendor(key, dto);
   }
 
@@ -139,6 +150,7 @@ export class IntegrationsController {
     description: UPSERT_DESCRIPTION,
   })
   upsertItem(@Query() key: ExternalIdKeyQueryDto, @Body() dto: CreateItemDto) {
+    assertSourceNotReserved(key.source);
     return this.upserts.upsertItem(key, dto);
   }
 
@@ -152,6 +164,7 @@ export class IntegrationsController {
     @Query() key: ExternalIdKeyQueryDto,
     @Body() dto: CreateSaleInvoiceDto,
   ) {
+    assertSourceNotReserved(key.source);
     return this.upserts.upsertInvoice(key, dto);
   }
 
@@ -165,6 +178,7 @@ export class IntegrationsController {
     @Query() key: ExternalIdKeyQueryDto,
     @Body() dto: CreateSaleEstimateDto,
   ) {
+    assertSourceNotReserved(key.source);
     return this.upserts.upsertEstimate(key, dto);
   }
 }

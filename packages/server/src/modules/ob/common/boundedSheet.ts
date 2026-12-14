@@ -17,6 +17,10 @@ export const MAX_CSV_COLUMNS = 50;
 /** Longest header (first) line accepted, checked before parsing. */
 export const MAX_CSV_HEADER_BYTES = 8 * 1024;
 
+/** How far an opted-in separator scan looks: lines, and bytes (also never past maxHeaderBytes). */
+export const SEPARATOR_SCAN_LINES = 20;
+const SEPARATOR_SCAN_BYTES = 32 * 1024;
+
 /** Field separators a CSV may use. The first is the default. */
 export const CSV_SEPARATORS = [',', ';', '\t', '|'] as const;
 export type CsvSeparator = (typeof CSV_SEPARATORS)[number];
@@ -51,6 +55,12 @@ export interface BoundedCsvOptions {
   maxCells?: number;
   /** Longest header line in UTF-8 bytes. Default MAX_CSV_HEADER_BYTES. */
   maxHeaderBytes?: number;
+  /**
+   * Without a `sep=` hint, how many leading lines to search for the separator (at most
+   * SEPARATOR_SCAN_LINES, and never past maxHeaderBytes or 32 KiB). Default 1: the first line only. Report
+   * exports with title rows above the header (QuickBooks) pass more.
+   */
+  separatorScanLines?: number;
 }
 
 interface Limits {
@@ -58,6 +68,7 @@ interface Limits {
   maxColumns: number;
   maxCells: number;
   maxHeaderBytes: number;
+  separatorScanLines: number;
 }
 
 /**
@@ -86,6 +97,10 @@ function limitsOf(opts: BoundedCsvOptions): Limits {
     maxColumns,
     maxCells: opts.maxCells ?? (opts.maxRows + 1) * maxColumns,
     maxHeaderBytes: opts.maxHeaderBytes ?? MAX_CSV_HEADER_BYTES,
+    separatorScanLines: Math.min(
+      opts.separatorScanLines ?? 1,
+      SEPARATOR_SCAN_LINES,
+    ),
   };
 }
 
@@ -132,6 +147,42 @@ function assertPlainTextRoute(text: string, bytes: Buffer) {
   }
 }
 
+const UTF8_BOM = [0xef, 0xbb, 0xbf];
+const withoutBom = (bytes: Buffer) =>
+  UTF8_BOM.every((b, i) => bytes[i] === b) ? bytes.subarray(3) : bytes;
+
+/**
+ * Runs the first-byte sniffs on the raw bytes (after a UTF-8 BOM), before any decoding, on a byte-for-byte
+ * latin1 view, so a non-text payload is refused whatever encoding the text turns out to have.
+ */
+function assertPlainBytes(input: Buffer) {
+  const bytes = withoutBom(input);
+  const head = bytes.subarray(0, 64).toString('latin1');
+  assertPlainCsv(head);
+  assertPlainTextRoute(head, bytes);
+}
+
+const UTF8_STRICT = new TextDecoder('utf-8', { fatal: true });
+
+/**
+ * Decodes CSV bytes: UTF-8 when they are valid UTF-8 (the BOM is dropped), otherwise Windows-1252 (common
+ * for bank and older Excel exports; every byte maps to a character, so this never yields U+FFFD and never
+ * refuses the file), with latin1 as the last resort if the runtime lacks that decoder. The choice is for
+ * the whole file: one stray non-UTF-8 byte means every other non-ASCII character is read as Windows-1252.
+ */
+function decodeCsvBytes(input: Buffer): string {
+  const bytes = withoutBom(input);
+  try {
+    return UTF8_STRICT.decode(bytes);
+  } catch {
+    try {
+      return new TextDecoder('windows-1252').decode(bytes);
+    } catch {
+      return bytes.toString('latin1');
+    }
+  }
+}
+
 /**
  * Checks a worksheet's declared range before anything expands it (header + maxRows rows). This does not
  * sniff or pre-scan anything: use readBoundedCsvSheet for untrusted input.
@@ -154,6 +205,28 @@ export function assertSheetBounds(
 }
 
 const LINE_BREAK = /\r\n|\r|\n/;
+
+/**
+ * The text to pick the separator from when separatorScanLines > 1: the first separatorScanLines lines within
+ * min(maxHeaderBytes, SEPARATOR_SCAN_BYTES), quoted fields removed. detectCsvSeparator then counts each
+ * candidate over all of them, so the header and data rows outvote a title row that happens to hold another
+ * candidate ("Acme, Inc." above a semicolon header). Only the separator comes from here: the caps are still
+ * checked over the whole text by assertCsvShape. The quote stripping is simpler than assertCsvShape's rule;
+ * that can only sway the separator choice, never the caps.
+ */
+function separatorWindow(text: string, limits: Limits): string {
+  const cap = Math.min(limits.maxHeaderBytes, SEPARATOR_SCAN_BYTES);
+  const window = Buffer.from(text.slice(0, cap), 'utf8')
+    .subarray(0, cap)
+    .toString('utf8')
+    .replace(/\uFFFD$/, ''); // a character cut at the byte cap
+  return window
+    .replace(/"[^"]*"/g, '')
+    .split(LINE_BREAK)
+    .slice(0, limits.separatorScanLines)
+    .join('\n');
+}
+
 const QUOTE = 0x22;
 const CR = 0x0d;
 const LF = 0x0a;
@@ -233,7 +306,9 @@ function assertCsvShape(text: string, separator: CsvSeparator, limits: Limits) {
  * read it with.
  * - An Excel `sep=X` hint line is honoured only for the four separators and is removed. Any `sep=` line
  *   left after that is refused: xlsx would let it override FS with any character.
- * - The header line may be at most maxHeaderBytes long.
+ * - The first line may be at most maxHeaderBytes long.
+ * - Without a hint the separator comes from the first line, or with separatorScanLines > 1 from the leading
+ *   lines together (separatorWindow), so title rows above the header don't decide it.
  * - Records and cells are capped by assertCsvShape.
  */
 function assertCsvBounds(
@@ -256,7 +331,13 @@ function assertCsvBounds(
   if (Buffer.byteLength(headerLine, 'utf8') > limits.maxHeaderBytes) {
     throw new BoundedSheetError('FORMAT_UNKNOWN');
   }
-  const separator = hinted ?? detectCsvSeparator(headerLine);
+  const separator =
+    hinted ??
+    detectCsvSeparator(
+      limits.separatorScanLines > 1
+        ? separatorWindow(text, limits)
+        : headerLine,
+    );
   assertCsvShape(text, separator, limits);
   return { text, separator };
 }
@@ -279,8 +360,14 @@ export function readBoundedCsvSheet(
   input: string | Buffer,
   opts: BoundedCsvOptions,
 ): BoundedCsvSheet {
-  const content = typeof input === 'string' ? input : input.toString('utf8');
   const limits = limitsOf(opts);
+  let content: string;
+  if (typeof input === 'string') {
+    content = input;
+  } else {
+    assertPlainBytes(input);
+    content = decodeCsvBytes(input);
+  }
   assertPlainCsv(content);
   const { text, separator } = assertCsvBounds(content, limits);
   // Check again after a `sep=` line is removed: xlsx sniffs the format from the first bytes it gets.
@@ -289,8 +376,9 @@ export function readBoundedCsvSheet(
   assertPlainTextRoute(text, bytes);
   let workbook: XLSX.WorkBook;
   try {
-    workbook = XLSX.read(bytes, {
-      type: 'buffer',
+    // Decoded text, not bytes: xlsx reads a delimited buffer as latin1, which garbles UTF-8.
+    workbook = XLSX.read(text, {
+      type: 'string',
       raw: true,
       FS: separator,
       sheetRows: limits.maxRows + 2,

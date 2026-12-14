@@ -1,6 +1,11 @@
 import { inflateRawSync } from 'node:zlib';
 import * as XLSX from 'xlsx';
 import { ServiceError } from '@/modules/Items/ServiceError';
+import {
+  BoundedSheetError,
+  SEPARATOR_SCAN_LINES,
+  readBoundedCsvSheet,
+} from '../../common/boundedSheet';
 import { QBO_COLUMNS, QboResource } from './QboColumns';
 import {
   CellValue,
@@ -33,17 +38,66 @@ export const MAX_UNCOMPRESSED_BYTES = 100 * 1024 * 1024;
 export const MAX_SHEET_ROWS = 50_000;
 export const MAX_SHEET_COLUMNS = 200;
 
-const tooLarge = (message: string) =>
+/** Which upload limit was passed, so a client can word the message exactly. */
+export type QboFileLimit = 'bytes' | 'uncompressed' | 'rows' | 'columns';
+
+const tooLarge = (limit: QboFileLimit, message: string) =>
   new ServiceError('IMPORT_FILE_TOO_LARGE', message, {
+    limit,
     maxFileBytes: MAX_FILE_BYTES,
     maxRows: MAX_SHEET_ROWS,
     maxColumns: MAX_SHEET_COLUMNS,
   });
 
+const unreadable = () =>
+  new ServiceError(
+    'IMPORT_FILE_INVALID',
+    'The file could not be read as CSV or Excel.',
+  );
+const tooManyRows = () =>
+  tooLarge(
+    'rows',
+    `The file has more than ${MAX_SHEET_ROWS} rows; split it into smaller files.`,
+  );
+const tooManyColumns = () =>
+  tooLarge('columns', `The file has more than ${MAX_SHEET_COLUMNS} columns.`);
+
+/**
+ * Reads a text upload through the bounded CSV reader: the format is never sniffed (a `.csv` that is really
+ * SYLK/HTML/RTF/DIF is refused), the separator comes from a `sep=` hint or the first lines, and rows/columns
+ * are capped before any cells are built. QuickBooks title rows sit above the header, so the row cap counts
+ * them. maxHeaderBytes (32 KiB) caps the first line and the separator scan window; the real header line below
+ * the title rows is bounded by the column and cell caps, not by bytes.
+ */
+function readCsvWorksheet(buffer: Buffer): XLSX.WorkSheet {
+  try {
+    return readBoundedCsvSheet(buffer, {
+      maxRows: MAX_SHEET_ROWS + HEADER_SCAN_ROWS,
+      maxColumns: MAX_SHEET_COLUMNS,
+      maxHeaderBytes: 32 * 1024,
+      // QuickBooks reports put a company name, a report title and a blank line above the header.
+      separatorScanLines: SEPARATOR_SCAN_LINES,
+    }).worksheet;
+  } catch (e) {
+    if (!(e instanceof BoundedSheetError)) throw e; // RangeError (bad limits) stays a 500
+    if (e.reason === 'TOO_MANY_ROWS') throw tooManyRows();
+    if (e.reason === 'TOO_MANY_COLUMNS') throw tooManyColumns();
+    throw unreadable();
+  }
+}
+
+/** The full 8-byte OLE compound-file signature of a legacy xls workbook. */
+const OLE_SIGNATURE = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
+
 /** True for xlsx (zip) and legacy xls (OLE) payloads; anything else is read as text. */
 const isZip = (buffer: Buffer) => buffer[0] === 0x50 && buffer[1] === 0x4b;
-const isBinaryWorkbook = (buffer: Buffer) =>
-  isZip(buffer) || (buffer[0] === 0xd0 && buffer[1] === 0xcf);
+const isOle = (buffer: Buffer) =>
+  buffer.length >= OLE_SIGNATURE.length &&
+  OLE_SIGNATURE.every((byte, i) => buffer[i] === byte);
+/** Starts like OLE but is not: neither a workbook nor a plausible CSV. */
+const isBrokenOle = (buffer: Buffer) =>
+  buffer[0] === 0xd0 && buffer[1] === 0xcf && !isOle(buffer);
+const isBinaryWorkbook = (buffer: Buffer) => isZip(buffer) || isOle(buffer);
 
 /**
  * Inflates every entry of a zip (xlsx) with a running output cap and returns the total uncompressed
@@ -116,7 +170,7 @@ export function zipInflatedSize(
 /** Reads the first sheet as an array of rows (blank rows kept, so indexes are file rows). */
 export function readSheetMatrix(buffer: Buffer): CellValue[][] {
   if (buffer.length > MAX_FILE_BYTES) {
-    throw tooLarge('The file is larger than 10 MB.');
+    throw tooLarge('bytes', 'The file is larger than 10 MB.');
   }
   if (isZip(buffer)) {
     const size = zipInflatedSize(buffer);
@@ -127,37 +181,42 @@ export function readSheetMatrix(buffer: Buffer): CellValue[][] {
       );
     }
     if (size === 'too-large') {
-      throw tooLarge('The Excel file expands to more than 100 MB.');
+      throw tooLarge(
+        'uncompressed',
+        'The Excel file expands to more than 100 MB.',
+      );
     }
   }
-  // Parse at most one row past the cap, so an oversized sheet is reported rather than loaded.
-  const opts = { raw: true, sheetRows: MAX_SHEET_ROWS + HEADER_SCAN_ROWS + 1 };
-  let workbook: XLSX.WorkBook;
-  try {
-    workbook = isBinaryWorkbook(buffer)
-      ? XLSX.read(buffer, { ...opts, type: 'buffer' })
-      : XLSX.read(buffer.toString('utf8').replace(/^\uFEFF/, ''), {
-          ...opts,
-          type: 'string',
-        });
-  } catch {
-    throw new ServiceError(
-      'IMPORT_FILE_INVALID',
-      'The file could not be read as CSV or Excel.',
-    );
+  if (isBrokenOle(buffer)) throw unreadable();
+  let sheet: XLSX.WorkSheet | undefined;
+  if (isBinaryWorkbook(buffer)) {
+    // Parse at most one row past the cap, so an oversized sheet is reported rather than loaded.
+    // Known gap: xlsx/xls is bounded by the byte/inflate caps, sheetRows and the range check below,
+    // not by a pre-parse cell cap.
+    try {
+      const workbook = XLSX.read(buffer, {
+        type: 'buffer',
+        raw: true,
+        sheetRows: MAX_SHEET_ROWS + HEADER_SCAN_ROWS + 1,
+      });
+      sheet = workbook.Sheets[workbook.SheetNames[0]];
+    } catch {
+      throw unreadable();
+    }
+  } else {
+    sheet = readCsvWorksheet(buffer);
   }
-  const sheet = workbook.Sheets[workbook.SheetNames[0]];
   if (!sheet) return [];
+  // Checked again on the full range: sheetRows truncation counts blank lines, which the bounded
+  // reader's record count skips, so a file padded with blank lines is refused rather than cut short.
   const ref = sheet['!fullref'] || sheet['!ref'];
   if (ref) {
     const range = XLSX.utils.decode_range(ref);
     if (range.e.r - range.s.r + 1 > MAX_SHEET_ROWS + HEADER_SCAN_ROWS) {
-      throw tooLarge(
-        `The file has more than ${MAX_SHEET_ROWS} rows; split it into smaller files.`,
-      );
+      throw tooManyRows();
     }
     if (range.e.c - range.s.c + 1 > MAX_SHEET_COLUMNS) {
-      throw tooLarge(`The file has more than ${MAX_SHEET_COLUMNS} columns.`);
+      throw tooManyColumns();
     }
   }
   return XLSX.utils.sheet_to_json<CellValue[]>(sheet, {

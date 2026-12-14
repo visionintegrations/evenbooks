@@ -29,7 +29,7 @@ const COLUMNS: { heading: string; items: { label: string; to: string }[] }[] = [
   {
     heading: 'Tools',
     items: [
-      { label: 'Import data', to: '/import' },
+      { label: 'Import data', to: '/migration' },
       { label: 'Export data', to: '/export' },
       { label: 'Reconcile', to: '/reconcile' },
       { label: 'Tie out to QuickBooks reports', to: '/tie-out' },
