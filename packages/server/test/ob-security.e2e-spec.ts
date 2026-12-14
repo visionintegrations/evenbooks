@@ -420,6 +420,18 @@ describe('Two-step in a company: required setting, admin reset, events (e2e)', (
     expect(res.body.errors[0].type).toBe('TWO_FACTOR_RESET_SELF');
   });
 
+  it('refuses a non-owner administrator resetting the company owner', async () => {
+    const member = await inviteMember('m8a-admin-member');
+    const { token } = await tokenFor(member.email);
+    const res = await http()
+      .post(`/ob/users/${adminUserId}/two-factor/reset`)
+      .set('Authorization', `Bearer ${token}`)
+      .set('organization-id', admin.organizationId)
+      .send({ password: PASSWORD })
+      .expect(403);
+    expect(res.body.errors[0].type).toBe('TWO_FACTOR_RESET_NOT_ALLOWED');
+  });
+
   it('refuses to reset a member who belongs to a company the admin does not run', async () => {
     const member = await inviteMember('m8a-two-companies');
     await enableTotp(member.userId);

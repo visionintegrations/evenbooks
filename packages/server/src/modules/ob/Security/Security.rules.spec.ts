@@ -1,5 +1,8 @@
 import { isTokenRevoked, revocationTime } from './tokenRevocation';
-import { companiesBlockingReset } from './AdminTwoFactorReset.service';
+import {
+  companiesBlockingReset,
+  outranks,
+} from './AdminTwoFactorReset.service';
 import { encryptionKeyVerdict } from './EncryptionKeyCheck.service';
 import { buildUrlWithFragment } from './redirectFragment';
 
@@ -40,6 +43,16 @@ describe('admin reset rule (decision Q1)', () => {
 
   it('blocks a company the admin does not own', () => {
     expect(companiesBlockingReset([5, 7, 9], 5, [7])).toEqual([9]);
+  });
+});
+
+describe('admin reset role rule', () => {
+  it('refuses a member resetting the owner', () => {
+    expect(outranks('owner', 'member')).toBe(true);
+  });
+  it('allows the owner or a peer member', () => {
+    expect(outranks('member', 'owner')).toBe(false);
+    expect(outranks('member', 'member')).toBe(false);
   });
 });
 

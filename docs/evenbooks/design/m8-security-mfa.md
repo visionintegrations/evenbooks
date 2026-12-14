@@ -121,6 +121,8 @@ available_methods}` (or `two_factor_setup_required`). The challenge token is the
     cannot reset themselves (use the self flows).
   - Because MFA is per person across companies, the reset is allowed only when every active company the target belongs
     to has the actor as an administrator; otherwise `TWO_FACTOR_RESET_OTHER_COMPANY` (403). Q1.
+  - The target must not outrank the actor in the current company (a non-owner administrator cannot reset the
+    owner); otherwise `TWO_FACTOR_RESET_NOT_ALLOWED` (403).
   - Effect: `TwoFactorService.removeAll(userId)` (exists, unused today), WebAuthn credentials removed, recovery codes
     cleared, `tokens_valid_after` bumped, email to the target. If the company requires MFA the target sets it up again at
     next sign-in.
@@ -150,7 +152,7 @@ work.
 | POST   | `/api/ob/auth/sessions/revoke`       | Sign out everywhere (self)                                                                                               |
 
 New codes, same envelope as `TwoFactor.exceptions.ts` (`errors[0].type`): `TWO_FACTOR_RESET_OTHER_COMPANY` (403),
-`TWO_FACTOR_RESET_SELF` (400), `TWO_FACTOR_REQUIRED_BY_ORGANIZATION` (400), `REAUTH_FAILED` (401), `SESSION_REVOKED`
+`TWO_FACTOR_RESET_SELF` (400), `TWO_FACTOR_RESET_NOT_ALLOWED` (403), `TWO_FACTOR_REQUIRED_BY_ORGANIZATION` (400), `REAUTH_FAILED` (401), `SESSION_REVOKED`
 (401, from `verifyPayload`). Existing codes are reused unchanged.
 
 ### 2.8 Web screens (`packages/web`)

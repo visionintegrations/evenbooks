@@ -1,7 +1,10 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { ServiceError } from '@/modules/Items/ServiceError';
 import { SystemUser } from '@/modules/System/models/SystemUser';
-import { UserTenant } from '@/modules/System/models/UserTenant.model';
+import {
+  UserTenant,
+  UserTenantRole,
+} from '@/modules/System/models/UserTenant.model';
 import { TwoFactorService } from '@/modules/Auth/two-factor/TwoFactor.service';
 import { UserTwoFactor } from '@/modules/Auth/two-factor/models/UserTwoFactor.model';
 import { UserWebAuthnCredential } from '@/modules/Auth/two-factor/models/UserWebAuthnCredential.model';
@@ -35,6 +38,22 @@ export function companiesBlockingReset(
   const owned = new Set(actorOwnedTenantIds);
   return targetTenantIds.filter(
     (tenantId) => tenantId !== currentTenantId && !owned.has(tenantId),
+  );
+}
+
+const ROLE_RANK: Record<UserTenantRole, number> = { owner: 2, member: 1 };
+
+/**
+ * True when the target's company role ranks above the actor's (e.g. a member
+ * with admin rights must not reset the company owner). Pure, for unit tests.
+ */
+export function outranks(
+  targetRole: UserTenantRole | undefined,
+  actorRole: UserTenantRole | undefined,
+): boolean {
+  return (
+    (ROLE_RANK[targetRole ?? 'member'] ?? 1) >
+    (ROLE_RANK[actorRole ?? 'member'] ?? 1)
   );
 }
 
@@ -81,6 +100,18 @@ export class AdminTwoFactorResetService {
     }
     await this.assertReauthenticated(input);
 
+    // A member cannot reset someone who outranks them in this company: the
+    // company owner's two-step is changed only by the owner (self flows).
+    const roles = await this.rolesIn(tenantId, [actorUserId, targetUserId]);
+    if (outranks(roles.get(targetUserId), roles.get(actorUserId))) {
+      throw new ServiceError(
+        OB_SECURITY_ERRORS.RESET_NOT_ALLOWED,
+        'You cannot reset two-step verification for this user.',
+        null,
+        HttpStatus.FORBIDDEN,
+      );
+    }
+
     const actorOwned = await this.userTenantModel
       .query()
       .where({ userId: actorUserId, role: 'owner' })
@@ -116,6 +147,18 @@ export class AdminTwoFactorResetService {
       tenantId,
     });
     return { reset: true };
+  }
+
+  private async rolesIn(
+    tenantId: number,
+    userIds: number[],
+  ): Promise<Map<number, UserTenantRole>> {
+    const rows = await this.userTenantModel
+      .query()
+      .where('tenantId', tenantId)
+      .whereIn('userId', userIds)
+      .select('userId', 'role');
+    return new Map(rows.map((row) => [Number(row.userId), row.role]));
   }
 
   private async activeMemberships(userId: number): Promise<number[]> {
