@@ -14,8 +14,8 @@ Workstream C3 in `ROADMAP.md` (Milestone 5). Gap rows [R1] standard report set, 
 ## How QBO behaves (UX_PARITY_SPEC §6)
 
 - §6.1/6.2 Reports page: tabs **Standard reports** / **Custom reports** (/ Management reports, skipped). Search box
-  "Find report by name". Collapsible categories: Favorites, Business overview, Who owes you, Sales and customers,
-  What you owe, Expenses and vendors, Sales tax (C2's), Employees, For my accountant. A star toggles a favourite.
+  "Search reports". Collapsible categories (own wording, rule 12): Favorites, Financial statements, Receivables, Sales,
+  Payables, Expenses and purchases, Sales tax (C2's), Employees, Ledgers and accountant tools. A star toggles a favourite.
 - §6.3 Viewer: header bar (Report period presets with From/To, Display columns by, Show non-zero or active only,
   Compare another period, Accounting method, Run report), toolbar (Collapse, Sort, Print, Export), and the
   Customize drawer (General / Rows/Columns / Filter / Header/Footer).

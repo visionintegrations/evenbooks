@@ -67,7 +67,7 @@ test('report viewer: drill-downs, class filter and saved customization', async (
   await expect(row(page, office.name)).not.toContainText('80.00');
 
   // Save the customization; it keeps the dates and the class filter.
-  await page.getByRole('button', { name: 'Save customization' }).click();
+  await page.getByRole('button', { name: 'Save as custom report' }).click();
   await page.getByLabel('Custom report name').fill('Garden events P&L');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   const saved = (await call('get', '/api/ob/saved-reports')) as unknown;

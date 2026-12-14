@@ -68,9 +68,9 @@ export function CustomizePanel({
             <div>
               <p className="mb-1.5 text-[13px] font-medium text-muted">Number format</p>
               <div className="space-y-1.5">
-                {check('thousands', 'Divide by 1000')}
-                {check('withoutCents', 'Without cents')}
-                {check('exceptZero', 'Except zero amounts')}
+                {check('thousands', 'Show in thousands')}
+                {check('withoutCents', 'Round to whole dollars')}
+                {check('exceptZero', 'Leave zero amounts blank')}
               </div>
             </div>
             <div>
@@ -106,21 +106,21 @@ export function CustomizePanel({
               </Select>
             </div>
             <div>
-              <Label htmlFor="c-rows">Show non-zero or active only</Label>
+              <Label htmlFor="c-rows">Rows to show</Label>
               <Select
                 id="c-rows"
                 value={o.showRows}
                 onChange={(e) => set('showRows', e.target.value as ReportOptions['showRows'])}
               >
-                <option value="active">Active rows/active columns</option>
-                <option value="all">All rows/all columns</option>
-                <option value="nonzero">Non-zero rows/non-zero columns</option>
+                <option value="active">Active rows only</option>
+                <option value="all">Every row</option>
+                <option value="nonzero">Rows with amounts</option>
               </Select>
             </div>
             <div>
-              <p className="mb-1.5 text-[13px] font-medium text-muted">Compare another period</p>
+              <p className="mb-1.5 text-[13px] font-medium text-muted">Comparison</p>
               <div className="space-y-1.5">
-                {check('comparePrevious', 'Previous period (PP)')}
+                {check('comparePrevious', 'Prior period')}
                 <div className="space-y-1.5 pl-6">
                   {check('compareDollarChange', '$ change')}
                   {check('comparePercentChange', '% change')}
@@ -148,7 +148,7 @@ export function CustomizePanel({
             {check('showTitle', 'Report title')}
             {check('showPeriod', 'Report period')}
             {check('showPrepared', 'Date prepared')}
-            {check('showBasis', 'Report basis (cash vs. accrual)')}
+            {check('showBasis', 'Accounting method')}
           </div>
         </Section>
       </div>

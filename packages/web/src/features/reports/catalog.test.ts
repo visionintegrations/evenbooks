@@ -73,9 +73,9 @@ describe('report catalogue', () => {
     const groups = byCategory(REPORTS);
     expect(groups.map((g) => g.category)).toEqual([...REPORT_CATEGORIES]);
     expect(byCategory(searchReports('vendor')).map((g) => g.category)).toEqual([
-      'What you owe',
-      'Expenses and vendors',
+      'Payables',
+      'Expenses and purchases',
     ]);
-    expect(reportDef('trial-balance')?.category).toBe('For my accountant');
+    expect(reportDef('trial-balance')?.category).toBe('Ledgers and accountant tools');
   });
 });

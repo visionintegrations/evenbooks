@@ -5,13 +5,13 @@
  */
 
 export const REPORT_CATEGORIES = [
-  'Business overview',
-  'Who owes you',
-  'Sales and customers',
-  'What you owe',
-  'Expenses and vendors',
+  'Financial statements',
+  'Receivables',
+  'Sales',
+  'Payables',
+  'Expenses and purchases',
   'Sales tax',
-  'For my accountant',
+  'Ledgers and accountant tools',
 ] as const;
 
 export type ReportCategory = (typeof REPORT_CATEGORIES)[number];
@@ -47,11 +47,11 @@ const AGING_AR: ReportOption[] = ['asOf', 'customer', 'class', 'location'];
 const AGING_AP: ReportOption[] = ['asOf', 'vendor', 'class', 'location'];
 
 export const REPORTS: ReportDef[] = [
-  // Business overview
+  // Financial statements
   {
     key: 'profit-and-loss',
     name: 'Profit and Loss',
-    category: 'Business overview',
+    category: 'Financial statements',
     aliases: ['income statement', 'p&l', 'pnl'],
     options: PNL,
     available: true,
@@ -59,7 +59,7 @@ export const REPORTS: ReportDef[] = [
   {
     key: 'profit-and-loss-comparison',
     name: 'Profit and Loss Comparison',
-    category: 'Business overview',
+    category: 'Financial statements',
     aliases: ['previous year'],
     options: PNL,
     available: true,
@@ -67,7 +67,7 @@ export const REPORTS: ReportDef[] = [
   {
     key: 'profit-and-loss-by-month',
     name: 'Profit and Loss by Month',
-    category: 'Business overview',
+    category: 'Financial statements',
     aliases: ['monthly'],
     options: PNL,
     available: true,
@@ -75,7 +75,7 @@ export const REPORTS: ReportDef[] = [
   {
     key: 'quarterly-profit-and-loss',
     name: 'Quarterly Profit and Loss Summary',
-    category: 'Business overview',
+    category: 'Financial statements',
     aliases: ['quarter'],
     options: PNL,
     available: true,
@@ -83,7 +83,7 @@ export const REPORTS: ReportDef[] = [
   {
     key: 'profit-and-loss-percent-of-income',
     name: 'Profit and Loss as % of total income',
-    category: 'Business overview',
+    category: 'Financial statements',
     aliases: ['percent', 'percentage'],
     options: PNL,
     available: true,
@@ -91,7 +91,7 @@ export const REPORTS: ReportDef[] = [
   {
     key: 'profit-and-loss-by-class',
     name: 'Profit and Loss by Class',
-    category: 'Business overview',
+    category: 'Financial statements',
     aliases: ['class', 'department'],
     options: ['period', 'basis'],
     available: true,
@@ -99,7 +99,7 @@ export const REPORTS: ReportDef[] = [
   {
     key: 'profit-and-loss-by-location',
     name: 'Profit and Loss by Location',
-    category: 'Business overview',
+    category: 'Financial statements',
     aliases: ['location', 'site'],
     options: ['period', 'basis'],
     available: true,
@@ -107,7 +107,7 @@ export const REPORTS: ReportDef[] = [
   {
     key: 'profit-and-loss-by-customer',
     name: 'Profit and Loss by Customer',
-    category: 'Business overview',
+    category: 'Financial statements',
     aliases: ['job', 'project'],
     options: LEDGER,
     available: true,
@@ -115,14 +115,14 @@ export const REPORTS: ReportDef[] = [
   {
     key: 'profit-and-loss-detail',
     name: 'Profit and Loss Detail',
-    category: 'Business overview',
+    category: 'Financial statements',
     options: LEDGER,
     available: true,
   },
   {
     key: 'balance-sheet',
     name: 'Balance Sheet',
-    category: 'Business overview',
+    category: 'Financial statements',
     aliases: ['statement of financial position'],
     options: BS,
     available: true,
@@ -130,31 +130,31 @@ export const REPORTS: ReportDef[] = [
   {
     key: 'balance-sheet-comparison',
     name: 'Balance Sheet Comparison',
-    category: 'Business overview',
+    category: 'Financial statements',
     options: BS,
     available: true,
   },
   {
     key: 'balance-sheet-detail',
     name: 'Balance Sheet Detail',
-    category: 'Business overview',
+    category: 'Financial statements',
     options: LEDGER,
     available: true,
   },
   {
     key: 'statement-of-cash-flows',
     name: 'Statement of Cash Flows',
-    category: 'Business overview',
+    category: 'Financial statements',
     aliases: ['cash flow'],
     options: ['period', 'rows'],
     available: true,
   },
 
-  // Who owes you
+  // Receivables
   {
     key: 'ar-aging-summary',
     name: 'Accounts receivable aging summary',
-    category: 'Who owes you',
+    category: 'Receivables',
     aliases: ['a/r aging', 'ar aging', 'receivables'],
     options: AGING_AR,
     available: true,
@@ -162,7 +162,7 @@ export const REPORTS: ReportDef[] = [
   {
     key: 'ar-aging-detail',
     name: 'Accounts receivable aging detail',
-    category: 'Who owes you',
+    category: 'Receivables',
     aliases: ['a/r aging detail'],
     options: AGING_AR,
     available: true,
@@ -170,7 +170,7 @@ export const REPORTS: ReportDef[] = [
   {
     key: 'collections',
     name: 'Collections Report',
-    category: 'Who owes you',
+    category: 'Receivables',
     aliases: ['overdue'],
     options: AGING_AR,
     available: true,
@@ -178,59 +178,59 @@ export const REPORTS: ReportDef[] = [
   {
     key: 'customer-balance-summary',
     name: 'Customer Balance Summary',
-    category: 'Who owes you',
+    category: 'Receivables',
     options: ['asOf', 'customer'],
     available: true,
   },
   {
     key: 'customer-balance-detail',
     name: 'Customer Balance Detail',
-    category: 'Who owes you',
+    category: 'Receivables',
     options: AGING_AR,
     available: true,
   },
   {
     key: 'invoice-list',
     name: 'Invoice List',
-    category: 'Who owes you',
+    category: 'Receivables',
     options: ['period', 'customer'],
     available: true,
   },
   {
     key: 'open-invoices',
     name: 'Open Invoices',
-    category: 'Who owes you',
+    category: 'Receivables',
     aliases: ['unpaid invoices'],
     options: AGING_AR,
     available: true,
   },
 
-  // Sales and customers
+  // Sales
   {
     key: 'sales-by-customer-summary',
     name: 'Sales by Customer Summary',
-    category: 'Sales and customers',
+    category: 'Sales',
     options: LEDGER,
     available: true,
   },
   {
     key: 'sales-by-customer-detail',
     name: 'Sales by Customer Detail',
-    category: 'Sales and customers',
+    category: 'Sales',
     options: [...LEDGER, 'customer'],
     available: true,
   },
   {
     key: 'income-by-customer-summary',
     name: 'Income by Customer Summary',
-    category: 'Sales and customers',
+    category: 'Sales',
     options: LEDGER,
     available: true,
   },
   {
     key: 'sales-by-product-summary',
     name: 'Sales by Product/Service Summary',
-    category: 'Sales and customers',
+    category: 'Sales',
     aliases: ['items', 'sales by item'],
     options: ['period'],
     available: true,
@@ -238,14 +238,14 @@ export const REPORTS: ReportDef[] = [
   {
     key: 'transaction-list-by-customer',
     name: 'Transaction List by Customer',
-    category: 'Sales and customers',
+    category: 'Sales',
     options: [...LEDGER, 'customer'],
     available: true,
   },
   {
     key: 'inventory-valuation-summary',
     name: 'Inventory Valuation Summary',
-    category: 'Sales and customers',
+    category: 'Sales',
     aliases: ['stock'],
     options: ['asOf'],
     available: true,
@@ -253,16 +253,16 @@ export const REPORTS: ReportDef[] = [
   {
     key: 'inventory-valuation-detail',
     name: 'Inventory Valuation Detail',
-    category: 'Sales and customers',
+    category: 'Sales',
     options: ['period'],
     available: true,
   },
 
-  // What you owe
+  // Payables
   {
     key: 'ap-aging-summary',
     name: 'Accounts payable aging summary',
-    category: 'What you owe',
+    category: 'Payables',
     aliases: ['a/p aging', 'ap aging', 'payables'],
     options: AGING_AP,
     available: true,
@@ -270,7 +270,7 @@ export const REPORTS: ReportDef[] = [
   {
     key: 'ap-aging-detail',
     name: 'Accounts payable aging detail',
-    category: 'What you owe',
+    category: 'Payables',
     aliases: ['a/p aging detail'],
     options: AGING_AP,
     available: true,
@@ -278,14 +278,14 @@ export const REPORTS: ReportDef[] = [
   {
     key: 'bill-payment-list',
     name: 'Bill Payment List',
-    category: 'What you owe',
+    category: 'Payables',
     options: ['period', 'vendor'],
     available: true,
   },
   {
     key: 'unpaid-bills',
     name: 'Unpaid Bills',
-    category: 'What you owe',
+    category: 'Payables',
     aliases: ['open bills'],
     options: AGING_AP,
     available: true,
@@ -293,30 +293,30 @@ export const REPORTS: ReportDef[] = [
   {
     key: 'vendor-balance-summary',
     name: 'Vendor Balance Summary',
-    category: 'What you owe',
+    category: 'Payables',
     options: ['asOf', 'vendor'],
     available: true,
   },
   {
     key: 'vendor-balance-detail',
     name: 'Vendor Balance Detail',
-    category: 'What you owe',
+    category: 'Payables',
     options: AGING_AP,
     available: true,
   },
 
-  // Expenses and vendors
+  // Expenses and purchases
   {
     key: 'expenses-by-vendor-summary',
     name: 'Expenses by Vendor Summary',
-    category: 'Expenses and vendors',
+    category: 'Expenses and purchases',
     options: LEDGER,
     available: true,
   },
   {
     key: 'purchases-by-product-detail',
     name: 'Purchases by Product/Service Detail',
-    category: 'Expenses and vendors',
+    category: 'Expenses and purchases',
     aliases: ['purchases by item'],
     options: ['period'],
     available: true,
@@ -324,16 +324,16 @@ export const REPORTS: ReportDef[] = [
   {
     key: 'transaction-list-by-vendor',
     name: 'Transaction List by Vendor',
-    category: 'Expenses and vendors',
+    category: 'Expenses and purchases',
     options: [...LEDGER, 'vendor'],
     available: true,
   },
 
-  // For my accountant
+  // Ledgers and accountant tools
   {
     key: 'account-list',
     name: 'Account List',
-    category: 'For my accountant',
+    category: 'Ledgers and accountant tools',
     aliases: ['chart of accounts'],
     options: [],
     available: true,
@@ -341,7 +341,7 @@ export const REPORTS: ReportDef[] = [
   {
     key: 'general-ledger',
     name: 'General Ledger',
-    category: 'For my accountant',
+    category: 'Ledgers and accountant tools',
     aliases: ['gl'],
     options: ['period', 'basis', 'class', 'location'],
     available: true,
@@ -349,7 +349,7 @@ export const REPORTS: ReportDef[] = [
   {
     key: 'journal',
     name: 'Journal',
-    category: 'For my accountant',
+    category: 'Ledgers and accountant tools',
     aliases: ['journal entries'],
     options: ['period'],
     available: true,
@@ -357,7 +357,7 @@ export const REPORTS: ReportDef[] = [
   {
     key: 'trial-balance',
     name: 'Trial Balance',
-    category: 'For my accountant',
+    category: 'Ledgers and accountant tools',
     aliases: ['tb'],
     options: BS,
     available: true,
@@ -365,45 +365,51 @@ export const REPORTS: ReportDef[] = [
   {
     key: 'transaction-detail-by-account',
     name: 'Transaction Detail by Account',
-    category: 'For my accountant',
+    category: 'Ledgers and accountant tools',
     options: LEDGER,
     available: true,
   },
   {
     key: 'transaction-list-by-date',
     name: 'Transaction List by Date',
-    category: 'For my accountant',
+    category: 'Ledgers and accountant tools',
     options: LEDGER,
     available: true,
   },
 
   // Listed so users see they are coming (QBO has them; Evenbooks does not yet).
-  { key: 'audit-log', name: 'Audit Log', category: 'For my accountant', options: [], available: false },
+  {
+    key: 'audit-log',
+    name: 'Audit Log',
+    category: 'Ledgers and accountant tools',
+    options: [],
+    available: false,
+  },
   {
     key: 'reconciliation-reports',
     name: 'Reconciliation Reports',
-    category: 'For my accountant',
+    category: 'Ledgers and accountant tools',
     options: [],
     available: false,
   },
   {
     key: 'vendor-1099',
     name: '1099 Transaction Detail Report',
-    category: 'Expenses and vendors',
+    category: 'Expenses and purchases',
     options: [],
     available: false,
   },
   {
     key: 'estimates-by-customer',
     name: 'Estimates by Customer',
-    category: 'Sales and customers',
+    category: 'Sales',
     options: [],
     available: false,
   },
   {
     key: 'open-purchase-orders',
     name: 'Open Purchase Order List',
-    category: 'Expenses and vendors',
+    category: 'Expenses and purchases',
     options: [],
     available: false,
   },

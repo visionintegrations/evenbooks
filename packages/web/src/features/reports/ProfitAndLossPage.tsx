@@ -292,20 +292,20 @@ export function ProfitAndLossPage() {
             </Select>
           </div>
           <div>
-            <Label htmlFor="rows">Show non-zero or active only</Label>
+            <Label htmlFor="rows">Rows to show</Label>
             <Select
               id="rows"
               className="w-60"
               value={draft.showRows}
               onChange={(e) => setDraft({ ...draft, showRows: e.target.value as ReportOptions['showRows'] })}
             >
-              <option value="active">Active rows/active columns</option>
-              <option value="all">All rows/all columns</option>
-              <option value="nonzero">Non-zero rows/non-zero columns</option>
+              <option value="active">Active rows only</option>
+              <option value="all">Every row</option>
+              <option value="nonzero">Rows with amounts</option>
             </Select>
           </div>
           <div>
-            <Label htmlFor="compare">Compare another period</Label>
+            <Label htmlFor="compare">Comparison</Label>
             <Select
               id="compare"
               className="w-48"
@@ -313,7 +313,7 @@ export function ProfitAndLossPage() {
               onChange={(e) => setDraft({ ...draft, comparePrevious: e.target.value === 'previous' })}
             >
               <option value="none">Select period</option>
-              <option value="previous">Previous period (PP)</option>
+              <option value="previous">Prior period</option>
             </Select>
           </div>
           <fieldset>
@@ -401,7 +401,7 @@ export function ProfitAndLossPage() {
             size="sm"
             onClick={() => toast('Saved customizations arrive with the reports centre (Phase 3).', 'info')}
           >
-            <Save /> Save customization
+            <Save /> Save as custom report
           </Button>
         </div>
       </div>

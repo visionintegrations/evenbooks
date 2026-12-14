@@ -208,7 +208,7 @@ function Viewer({ def, search }: { def: ReportDef; search: ReportSearch }) {
             </fieldset>
           ) : null}
           <div>
-            <Label htmlFor="rp-rows">Show non-zero or active only</Label>
+            <Label htmlFor="rp-rows">Rows to show</Label>
             <Select
               id="rp-rows"
               value={params.rows ?? 'active'}
@@ -229,7 +229,7 @@ function Viewer({ def, search }: { def: ReportDef; search: ReportSearch }) {
               onClick={() => setSaving(true)}
               disabled={Boolean(search.drill) || def.saveable === false}
             >
-              <Save className="size-4" /> Save customization
+              <Save className="size-4" /> Save as custom report
             </Button>
           </div>
         </div>

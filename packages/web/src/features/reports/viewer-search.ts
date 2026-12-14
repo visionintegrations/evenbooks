@@ -19,7 +19,7 @@ export interface ReportSearch {
   contactIds?: string[];
   /** Transaction detail opened from a cell: the engine's drill query. */
   drill?: DrillQuery;
-  /** The saved report being viewed (for "Save customization" to update it). */
+  /** The saved report being viewed (for "Save as custom report" to update it). */
   saved?: string;
 }
 

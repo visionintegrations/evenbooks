@@ -235,7 +235,7 @@ export function toCsv(
   return lines.join('\r\n') + '\r\n';
 }
 
-/** Applies "Show non-zero or active only" to rows: hides data rows whose money cells are all zero/blank. */
+/** Applies "Rows to show" to rows: hides data rows whose money cells are all zero/blank. */
 export function filterRows(
   rows: ReportRow[],
   columns: ReportColumn[],

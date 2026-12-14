@@ -35,8 +35,8 @@ export function ReportsCentrePage() {
         <h1 className="text-2xl font-semibold">Reports</h1>
         <Input
           type="search"
-          placeholder="Find report by name"
-          aria-label="Find report by name"
+          placeholder="Search reports"
+          aria-label="Search reports"
           className="w-72"
           value={text}
           onChange={(e) => setText(e.target.value)}
@@ -175,7 +175,7 @@ function CustomReports({ text }: { text: string }) {
       <p className="py-8 text-center text-sm text-muted">
         {saved.data.length
           ? `No custom reports match “${text}”.`
-          : 'No custom reports yet. Run a report, choose Customize, then Save customization.'}
+          : 'No custom reports yet. Open a report, adjust it, then save it as a custom report.'}
       </p>
     );
   }
