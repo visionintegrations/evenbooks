@@ -1,3 +1,4 @@
+import * as XLSX from 'xlsx';
 import { parseAmountToMilli, fromMilli } from '../money';
 import { detectFormat, parseOfx, MAX_STATEMENT_ROWS } from './ofx';
 import {
@@ -368,6 +369,228 @@ describe('C1 CSV caps', () => {
     expect(codeOf(() => readCsvColumns(header + '\n2026-12-01,X,1\n'))).toBe(
       'BANK_FEED_TOO_MANY_COLUMNS',
     );
+  });
+});
+
+describe('C1 CSV caps are checked before the sheet is built', () => {
+  const mapping = {
+    dateColumn: 'Date',
+    descriptionColumn: 'Description',
+    amountMode: 'single' as const,
+    amountColumn: 'Amount',
+    dateFormat: 'YYYY-MM-DD' as const,
+  };
+  let readSpy: jest.SpyInstance;
+  beforeEach(() => {
+    readSpy = jest.spyOn(XLSX, 'read');
+  });
+  afterEach(() => readSpy.mockRestore());
+
+  const refusedEarly = (content: string) => {
+    const code = codeOf(() => readCsvColumns(content));
+    expect(readSpy).not.toHaveBeenCalled();
+    return code;
+  };
+  const fields = (n: number, sep = ',') =>
+    Array.from({ length: n }, (_, i) => `C${i}`).join(sep);
+
+  it('caps columns at 50', () => {
+    expect(MAX_CSV_COLUMNS).toBe(50);
+  });
+
+  it('counts a lone CR as a row break (xlsx does)', () => {
+    expect(refusedEarly('a\r'.repeat(MAX_STATEMENT_ROWS + 5))).toBe(
+      'BANK_FEED_TOO_MANY_ROWS',
+    );
+  });
+
+  it(`refuses a ${MAX_CSV_COLUMNS + 1}-column file before parsing`, () => {
+    expect(refusedEarly(fields(MAX_CSV_COLUMNS + 1) + '\n1,2,3\n')).toBe(
+      'BANK_FEED_TOO_MANY_COLUMNS',
+    );
+  });
+
+  it('refuses wide tab, semicolon and pipe headers before parsing', () => {
+    for (const sep of ['\t', ';', '|']) {
+      expect(refusedEarly(fields(MAX_CSV_COLUMNS + 1, sep) + '\n1\n')).toBe(
+        'BANK_FEED_TOO_MANY_COLUMNS',
+      );
+    }
+  });
+
+  it('caps cells on every record, not only the header', () => {
+    for (const sep of [',', ';', '\t', '|']) {
+      const csv = `h1${sep}h2\n` + `a${sep}`.repeat(MAX_CSV_COLUMNS + 1);
+      expect(refusedEarly(csv)).toBe('BANK_FEED_TOO_MANY_COLUMNS');
+    }
+    // The reviewer's payload: `h` then a huge comma line.
+    expect(refusedEarly('h\n' + 'a,'.repeat(50_000))).toBe(
+      'BANK_FEED_TOO_MANY_COLUMNS',
+    );
+  });
+
+  it('refuses a quoted field that joins physical lines into one huge record', () => {
+    // xlsx toggles quote mode only when a field starts with a quote, so each `",` re-opens a quoted field
+    // and the newlines inside never end the record.
+    const csv = 'h\n"' + ('\n",' + ','.repeat(398) + ',"').repeat(200);
+    expect(refusedEarly(csv)).toBe('BANK_FEED_TOO_MANY_COLUMNS');
+  });
+
+  it('refuses stacked or malformed sep= hint lines (xlsx would honour them over FS)', () => {
+    expect(refusedEarly('sep=,\nsep=;\nh\n' + 'a;'.repeat(1000))).toBe(
+      'BANK_FEED_FORMAT_UNKNOWN',
+    );
+    expect(refusedEarly('sep=ab\nh\n' + 'a;'.repeat(1000))).toBe(
+      'BANK_FEED_FORMAT_UNKNOWN',
+    );
+    expect(refusedEarly('\uFEFFsep=;\n\uFEFFsep=|\nh\n')).toBe(
+      'BANK_FEED_FORMAT_UNKNOWN',
+    );
+  });
+
+  it('refuses text xlsx would route to another reader despite FS (DBF, SocialCalc, SYLK, XML)', () => {
+    // DBF: first byte 0x30/0x31 with bytes 2 and 3 <= 0x0C / 0x1F.
+    expect(refusedEarly('1,\n\n2026-12-01,X,1\n')).toBe(
+      'BANK_FEED_FORMAT_UNKNOWN',
+    );
+    expect(refusedEarly('0;\n\n2026-12-01;X;1\n')).toBe(
+      'BANK_FEED_FORMAT_UNKNOWN',
+    );
+    // SocialCalc ignores FS.
+    expect(refusedEarly('socialcalc:version:1.5\ncell:A1:t:x\n')).toBe(
+      'BANK_FEED_FORMAT_UNKNOWN',
+    );
+    // A bare `ID` first record is SYLK.
+    expect(refusedEarly('ID\nC;Y1;X1;K"Date"\nE\n')).toBe(
+      'BANK_FEED_FORMAT_UNKNOWN',
+    );
+    // Tab + control byte (BIFF) and a 3-byte character followed by `<` (XML).
+    expect(refusedEarly('\t\u0001Date\n')).toBe('BANK_FEED_FORMAT_UNKNOWN');
+    expect(refusedEarly('\uFF0C<x/>\n')).toBe('BANK_FEED_FORMAT_UNKNOWN');
+  });
+
+  it('still reads CSVs whose header starts with ID or a digit', () => {
+    expect(readCsvColumns('ID,Date,Amount\n7,2026-12-01,1\n')).toEqual([
+      'ID',
+      'Date',
+      'Amount',
+    ]);
+    expect(readCsvColumns('1099 Box,Date,Amount\n7,2026-12-01,1\n')).toEqual([
+      '1099 Box',
+      'Date',
+      'Amount',
+    ]);
+  });
+
+  it('maps any error thrown by xlsx to the format error', () => {
+    readSpy.mockImplementation(() => {
+      throw new TypeError("Cannot read properties of undefined (reading 'l')");
+    });
+    expect(codeOf(() => readCsvColumns('Date,Amount\n2026-12-01,1\n'))).toBe(
+      'BANK_FEED_FORMAT_UNKNOWN',
+    );
+  });
+
+  it('refuses a header line over 8 KB before parsing', () => {
+    expect(
+      refusedEarly('Date,Description,' + 'x'.repeat(9 * 1024) + '\n1,2,3\n'),
+    ).toBe('BANK_FEED_FORMAT_UNKNOWN');
+  });
+
+  it('accepts a quoted description with many commas (one cell)', () => {
+    const desc = '"' + 'pay, '.repeat(450) + '"';
+    const rows = parseCsvStatement(
+      `Date,Description,Amount\n2026-12-01,${desc},-1.00\n`,
+      mapping,
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0].amountMilli).toBe(-1000);
+  });
+
+  it('does not count newlines inside quoted values as rows', () => {
+    const csv =
+      'Date,Description,Amount\n' +
+      '2026-12-01,"LINE ONE\nLINE TWO\r\nLINE THREE",-1.00\n'.repeat(
+        MAX_STATEMENT_ROWS,
+      );
+    expect(parseCsvStatement(csv, mapping)).toHaveLength(MAX_STATEMENT_ROWS);
+  });
+
+  it('caps cells by the chosen separator, so other characters in values are fine', () => {
+    const csv =
+      'Date,Description,Amount\n2026-12-01,' +
+      'a;b|'.repeat(MAX_CSV_COLUMNS * 4) +
+      ',-1.00\n';
+    expect(parseCsvStatement(csv, mapping)).toHaveLength(1);
+  });
+
+  it('ignores separators inside quoted header fields when detecting', () => {
+    readCsvColumns('"Date; posted";"Note, memo|x";Amount\n1;2;3\n');
+    expect(readSpy.mock.calls[0][1]).toMatchObject({ FS: ';' });
+  });
+
+  it('reads `h` then a huge ; line as one column (the separator is not sniffed per line)', () => {
+    expect(readCsvColumns('h\n' + 'a;'.repeat(50_000))).toEqual(['h']);
+    expect(readSpy.mock.calls[0][1]).toMatchObject({ FS: ',' });
+  });
+
+  it.each([
+    [',', 'Date,Description,Amount'],
+    [';', 'Date;Description;Amount'],
+    ['\t', 'Date\tDescription\tAmount'],
+    ['|', 'Date|Description|Amount'],
+  ])(
+    'passes the detected separator %j to xlsx and stops after the row cap',
+    (sep, header) => {
+      readCsvColumns(header + '\n2026-12-01' + sep + 'X' + sep + '1\n');
+      expect(readSpy).toHaveBeenCalledTimes(1);
+      expect(readSpy.mock.calls[0][1]).toMatchObject({
+        FS: sep,
+        sheetRows: MAX_STATEMENT_ROWS + 2,
+      });
+    },
+  );
+
+  it('honours a single sep= hint for the four separators, and never passes it to xlsx', () => {
+    const rows = parseCsvStatement(
+      'sep=;\r\nDate;Description;Amount\r\n2026-12-01;X;-1.00\r\n',
+      mapping,
+    );
+    expect(rows.map((r) => r.amountMilli)).toEqual([-1000]);
+    const parsed = readSpy.mock.calls[0][0].toString('utf8');
+    expect(parsed.startsWith('Date;')).toBe(true);
+    expect(readSpy.mock.calls[0][1]).toMatchObject({ FS: ';' });
+
+    expect(codeOf(() => readCsvColumns('sep=a\nDateaDescription\n'))).toBe(
+      'BANK_FEED_FORMAT_UNKNOWN',
+    );
+    expect(codeOf(() => readCsvColumns('sep=,\n<table><tr><td>x'))).toBe(
+      'BANK_FEED_FORMAT_UNKNOWN',
+    );
+    expect(readSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('still reads CRLF, CR-only, ;, tab and | separated statements', () => {
+    for (const [sep, eol] of [
+      [',', '\r\n'],
+      [',', '\r'],
+      [';', '\n'],
+      ['\t', '\n'],
+      ['|', '\r\n'],
+    ]) {
+      const csv = [
+        ['Date', 'Description', 'Amount'],
+        ['2026-12-01', 'COFFEE', '-4.50'],
+        ['2026-12-02', 'DEPOSIT', '15.00'],
+      ]
+        .map((r) => r.join(sep))
+        .join(eol);
+      const rows = parseCsvStatement(csv + eol, mapping);
+      expect(rows.map((r) => [r.date, r.amountMilli, r.description])).toEqual([
+        ['2026-12-01', -4500, 'COFFEE'],
+        ['2026-12-02', 15000, 'DEPOSIT'],
+      ]);
+    }
   });
 });
 

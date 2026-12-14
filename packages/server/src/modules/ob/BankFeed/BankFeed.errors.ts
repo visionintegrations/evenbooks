@@ -44,7 +44,7 @@ const MESSAGES: Record<BankFeedError, string> = {
     'That deposit is already matched to another bank transaction.',
   BANK_FEED_MATCH_ACCOUNT_MISMATCH:
     'A deposit can only match money in on the bank account it was deposited to.',
-  BANK_FEED_TOO_MANY_COLUMNS: 'The CSV file has more than 200 columns.',
+  BANK_FEED_TOO_MANY_COLUMNS: 'The CSV file has more than 50 columns.',
   BANK_FEED_TOO_MANY_ROWS:
     'The file has more than 10,000 transactions. Split it into smaller date ranges.',
   BANK_FEED_FORMAT_UNKNOWN:
