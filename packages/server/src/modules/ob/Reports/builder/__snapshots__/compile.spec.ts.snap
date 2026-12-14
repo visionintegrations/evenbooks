@@ -1,0 +1,37 @@
+// Jest Snapshot v1, https://goo.gl/fbAQLP
+
+exports[`M7.4d builder compiler compiles list filters (snapshot) 1`] = `
+{
+  "bindings": [
+    true,
+    "100",
+    5,
+    "Customer",
+    "%West%",
+    "",
+  ],
+  "sql": "select \`ID\` from \`CONTACTS\` where \`ACTIVE\` = ? and \`BALANCE\` >= ? and exists (select 1 from \`OB_CUSTOM_FIELD_VALUES\` as \`CFV\` where \`CFV\`.\`FIELD_ID\` = ? and \`CFV\`.\`ENTITY_ID\` = \`CONTACTS\`.\`ID\` and \`CFV\`.\`ENTITY_TYPE\` = ? and \`CFV\`.\`VALUE_TEXT\` LIKE ? ESCAPE '\\\\') and (\`EMAIL\` is null or \`EMAIL\` = ?)",
+}
+`;
+
+exports[`M7.4d builder compiler compiles transaction filters to parameterised SQL (snapshot) 1`] = `
+{
+  "bindings": [
+    1,
+    2,
+    "SaleInvoice",
+    "Bill",
+    "%50\\%\\_off' OR 1=1%",
+    "10",
+    "2026-01-01",
+    "2026-03-31",
+    1,
+    9,
+    2,
+    4,
+    "North",
+    7,
+  ],
+  "sql": "select \`ID\` from \`ACCOUNTS_TRANSACTIONS\` where \`ACCOUNT_ID\` in (?, ?) and \`REFERENCE_TYPE\` in (?, ?) and \`NOTE\` LIKE ? ESCAPE '\\\\' and \`DEBIT\` >= ? and \`DATE\` >= ? and \`DATE\` <= ? and exists (select 1 from \`ACCOUNT_TRANSACTION_TRACKING_CATEGORIES\` as \`TRK\` where \`TRK\`.\`ACCOUNT_TRANSACTION_ID\` = \`ACCOUNTS_TRANSACTIONS\`.\`ID\` and \`TRK\`.\`CATEGORY_ID\` = ? and \`TRK\`.\`OPTION_ID\` in (?)) and not exists (select 1 from \`ACCOUNT_TRANSACTION_TRACKING_CATEGORIES\` as \`TRK\` where \`TRK\`.\`ACCOUNT_TRANSACTION_ID\` = \`ACCOUNTS_TRANSACTIONS\`.\`ID\` and \`TRK\`.\`CATEGORY_ID\` = ?) and exists (select 1 from \`OB_CUSTOM_FIELD_VALUES\` as \`CFV\` where \`CFV\`.\`FIELD_ID\` = ? and \`CFV\`.\`ENTITY_ID\` = \`ACCOUNTS_TRANSACTIONS\`.\`REFERENCE_ID\` and \`CFV\`.\`ENTITY_TYPE\` = \`ACCOUNTS_TRANSACTIONS\`.\`REFERENCE_TYPE\` and \`CFV\`.\`VALUE_TEXT\` = ?) and not exists (select 1 from \`OB_CUSTOM_FIELD_VALUES\` as \`CFV\` where \`CFV\`.\`FIELD_ID\` = ? and \`CFV\`.\`ENTITY_ID\` = \`ACCOUNTS_TRANSACTIONS\`.\`REFERENCE_ID\` and \`CFV\`.\`ENTITY_TYPE\` = \`ACCOUNTS_TRANSACTIONS\`.\`REFERENCE_TYPE\` and \`CFV\`.\`VALUE_NUMBER\` is not null)",
+}
+`;

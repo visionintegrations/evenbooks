@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import type { Knex } from 'knex';
 import * as moment from 'moment';
 import { chunk } from 'lodash';
 import { Account } from '@/modules/Accounts/models/Account.model';
@@ -182,6 +183,39 @@ export class LedgerRowsReader {
     }
     const rows = await this.toLedgerRows(raw.slice(0, limit));
     return { rows, total };
+  }
+
+  /**
+   * Evenbooks M7.4d: lines for the report builder, in report order. `apply`
+   * adds the builder's compiled (parameterised) conditions to the Knex query;
+   * at most `limit` lines are returned (`overflow` tells whether more exist)
+   * and the query is cancelled after `timeoutMs`.
+   */
+  public async readForBuilder(
+    filter: LedgerFilter,
+    apply: (qb: Knex.QueryBuilder) => void,
+    opts: { limit: number; timeoutMs: number },
+  ): Promise<{ rows: LedgerRow[]; overflow: boolean }> {
+    if (filter.accountIds && filter.accountIds.length === 0) {
+      return { rows: [], overflow: false };
+    }
+    const raw = (await this.ledgerQuery(filter)
+      .onBuildKnex((kq: Knex.QueryBuilder) => apply(kq))
+      .select(...LEDGER_COLUMNS)
+      .orderBy([
+        { column: 'date', order: 'asc' },
+        { column: 'referenceType', order: 'asc' },
+        { column: 'referenceId', order: 'asc' },
+        { column: 'index', order: 'asc' },
+        { column: 'id', order: 'asc' },
+      ])
+      .limit(opts.limit + 1)
+      .timeout(opts.timeoutMs, { cancel: true })) as any[];
+    const overflow = raw.length > opts.limit;
+    const rows = await this.toLedgerRows(
+      overflow ? raw.slice(0, opts.limit) : raw,
+    );
+    return { rows, overflow };
   }
 
   /** The accounts with at least one matching line (keeps empty beginning-balance sections out). */

@@ -49,6 +49,8 @@ export const REPORT_TYPES = [
   'project-profitability',
   'time-activities',
   'unbilled-time',
+  // Evenbooks M7.4d: report builder spec (options.spec).
+  'custom',
 ] as const;
 
 export type ReportType = (typeof REPORT_TYPES)[number];
@@ -59,6 +61,7 @@ export const SAVED_REPORT_ERRORS = {
   SAVED_REPORT_NAME_TAKEN: 'SAVED_REPORT_NAME_TAKEN',
   SAVED_REPORT_NOT_FOUND: 'SAVED_REPORT_NOT_FOUND',
   SAVED_REPORT_OPTIONS_INVALID: 'SAVED_REPORT_OPTIONS_INVALID',
+  REPORT_GROUP_NOT_FOUND: 'REPORT_GROUP_NOT_FOUND',
 } as const;
 
 export const MAX_OPTIONS_BYTES = 16 * 1024;
@@ -68,6 +71,8 @@ export interface SavedReportInput {
   name?: string;
   reportType?: string;
   options?: unknown;
+  groupId?: number | null;
+  shared?: boolean;
 }
 
 /** Normalises and validates a saved report; returns the error type or the clean value. */
@@ -81,12 +86,16 @@ export const validateSavedReport = (
         name?: string;
         reportType?: ReportType;
         options?: Record<string, unknown>;
+        groupId?: number | null;
+        shared?: boolean;
       };
     } => {
   const value: {
     name?: string;
     reportType?: ReportType;
     options?: Record<string, unknown>;
+    groupId?: number | null;
+    shared?: boolean;
   } = {};
 
   if (!partial || input.name !== undefined) {
@@ -117,6 +126,24 @@ export const validateSavedReport = (
       return { error: 'SAVED_REPORT_OPTIONS_INVALID' };
     }
     value.options = options as Record<string, unknown>;
+    if (
+      (value.reportType ?? input.reportType) === 'custom' &&
+      (typeof (options as any).spec !== 'object' ||
+        (options as any).spec === null)
+    ) {
+      return { error: 'SAVED_REPORT_OPTIONS_INVALID' };
+    }
   }
+  // Evenbooks M7.4d: group and visibility.
+  if (input.groupId !== undefined) {
+    if (
+      input.groupId !== null &&
+      (!Number.isInteger(input.groupId) || input.groupId <= 0)
+    ) {
+      return { error: 'REPORT_GROUP_NOT_FOUND' };
+    }
+    value.groupId = input.groupId;
+  }
+  if (input.shared !== undefined) value.shared = Boolean(input.shared);
   return { value };
 };

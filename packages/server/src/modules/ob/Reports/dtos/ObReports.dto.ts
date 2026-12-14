@@ -231,6 +231,17 @@ export class SavedReportDto {
   @IsObject()
   @ApiPropertyOptional({ type: Object })
   options?: Record<string, unknown>;
+
+  /** Evenbooks M7.4d: report group (null = none) and visibility (default shared). */
+  @IsOptional()
+  @IsInt()
+  @ApiPropertyOptional({ nullable: true })
+  groupId?: number | null;
+
+  @IsOptional()
+  @IsBoolean()
+  @ApiPropertyOptional({ default: true })
+  shared?: boolean;
 }
 
 export class EditSavedReportDto {
@@ -249,4 +260,15 @@ export class EditSavedReportDto {
   @IsObject()
   @ApiPropertyOptional({ type: Object })
   options?: Record<string, unknown>;
+
+  /** Evenbooks M7.4d: report group (null = none) and visibility (default shared). */
+  @IsOptional()
+  @IsInt()
+  @ApiPropertyOptional({ nullable: true })
+  groupId?: number | null;
+
+  @IsOptional()
+  @IsBoolean()
+  @ApiPropertyOptional({ default: true })
+  shared?: boolean;
 }
