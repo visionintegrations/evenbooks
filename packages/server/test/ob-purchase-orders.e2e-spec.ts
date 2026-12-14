@@ -24,6 +24,18 @@ const api = {
 
 const today = new Date().toISOString().slice(0, 10);
 const FREIGHT_ACCOUNT = 1021; // seeded expense account
+// Item accounts are looked up by type: seeded ids differ between companies.
+const itemAccounts = { sell: 0, cost: 0, inventory: 0 };
+const flattenAccounts = (list: any[]): any[] =>
+  list.flatMap((a) => [a, ...flattenAccounts(a.children ?? [])]);
+const loadItemAccounts = async () => {
+  const body = (await api.get('/accounts')).body;
+  const list = flattenAccounts(body.accounts ?? body.data ?? body);
+  const byType = (t: string) => list.find((a) => a.account_type === t)?.id;
+  itemAccounts.sell = byType('income');
+  itemAccounts.cost = byType('cost-of-goods-sold');
+  itemAccounts.inventory = byType('inventory');
+};
 let vendorId: number;
 let otherVendorId: number;
 let customerId: number;
@@ -36,12 +48,15 @@ const createItem = async (type: 'service' | 'inventory') => {
     type,
     sellable: true,
     purchasable: true,
-    sellAccountId: 1026,
-    costAccountId: 1019,
-    ...(type === 'inventory' ? { inventoryAccountId: 1008 } : {}),
+    sellAccountId: itemAccounts.sell,
+    costAccountId: itemAccounts.cost,
+    ...(type === 'inventory'
+      ? { inventoryAccountId: itemAccounts.inventory }
+      : {}),
     costPrice: 5,
     sellPrice: 10,
   });
+  expect(res.status).toBe(201);
   return Number(res.body.id);
 };
 
@@ -113,6 +128,7 @@ describe('Evenbooks M7-3c purchase orders (e2e)', () => {
         currencyCode: 'USD',
       })
     ).body.id;
+    await loadItemAccounts();
     widgetId = await createItem('inventory');
     serviceId = await createItem('service');
   });
