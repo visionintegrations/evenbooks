@@ -5,6 +5,7 @@ import { ClsService } from 'nestjs-cls';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
 import { UnitOfWork } from '@/modules/Tenancy/TenancyDB/UnitOfWork.service';
 import { TenancyContext } from '@/modules/Tenancy/TenancyContext.service';
+import { TENANCY_DB_CONNECTION } from '@/modules/Tenancy/TenancyDB/TenancyDB.constants';
 import { Account } from '@/modules/Accounts/models/Account.model';
 import { AccountTransaction } from '@/modules/Accounts/models/AccountTransaction.model';
 import { ACCOUNT_TYPE } from '@/constants/accounts';
@@ -90,6 +91,9 @@ export class CustomerDepositsService {
 
     @Inject(SaleInvoice.name)
     private readonly invoiceModel: TenantModelProxy<typeof SaleInvoice>,
+
+    @Inject(TENANCY_DB_CONNECTION)
+    private readonly tenantKnex: () => Knex,
   ) {}
 
   // ---------------------------------------------------------------- reads
@@ -326,46 +330,64 @@ export class CustomerDepositsService {
 
   /**
    * Finds the default liability account, creating it on first use (write paths only). Runs
-   * outside any deposit transaction. Creation runs under a per-tenant MySQL named lock held on
-   * its own pinned connection; the work inside uses plain autocommit statements, so the new
-   * account is committed BEFORE the lock is released. The next holder's re-read therefore sees
-   * it, and two concurrent first deposits can't create two accounts.
+   * outside any deposit transaction. Creation takes a per-tenant MySQL named lock on ONE
+   * pinned pool connection, and the re-read and insert run on that same connection: GET_LOCK,
+   * find/insert, COMMIT, then RELEASE_LOCK. The holder never needs a second connection, so
+   * waiters parked on GET_LOCK (each pinning a connection) can't starve it out of the tenant
+   * pool (max 7). The account is committed before the lock is released, so the next holder's
+   * re-read sees it and two concurrent first deposits can't create two accounts.
    */
   private async ensureLiabilityAccount(baseCurrency: string | null) {
     const found = await this.findLiabilityAccount();
     if (found) return found;
-    // The transaction only pins one connection for GET_LOCK/RELEASE_LOCK (session-scoped).
-    return this.uow.withTransaction((lockConnection) =>
-      withNamedLock(
-        lockConnection,
+    const knex = this.tenantKnex();
+    const connection = await knex.client.acquireConnection();
+    // A transaction on an external connection leaves it pinned after commit/rollback.
+    const onPinned = async <T>(work: (trx: Knex.Transaction) => Promise<T>) => {
+      const trx = await knex.transaction({ connection } as any);
+      try {
+        const result = await work(trx);
+        await trx.commit();
+        return result;
+      } catch (error) {
+        await trx.rollback();
+        throw error;
+      }
+    };
+    try {
+      return await withNamedLock(
+        { raw: (sql, bindings) => onPinned((trx) => trx.raw(sql, bindings)) },
         'ob_customer_deposits_account',
-        async () => {
-          const again = await this.findLiabilityAccount();
-          if (again) return again;
-          const codeTaken = await this.accountModel()
-            .query()
-            .findOne('code', '20007');
-          // An inactive or other-type account may hold the slug: then the new one goes without it.
-          const slugTaken = await this.accountModel()
-            .query()
-            .findOne('slug', CUSTOMER_DEPOSITS_SLUG);
-          return this.accountModel()
-            .query()
-            .insertAndFetch({
-              name: CUSTOMER_DEPOSITS_NAME,
-              slug: slugTaken ? null : CUSTOMER_DEPOSITS_SLUG,
-              accountType: ACCOUNT_TYPE.OTHER_CURRENT_LIABILITY,
-              code: codeTaken ? null : '20007',
-              description:
-                'Retainers and deposits received before work is invoiced.',
-              active: true,
-              index: 1,
-              predefined: false,
-              currencyCode: baseCurrency,
-            } as any);
-        },
-      ),
-    );
+        () =>
+          onPinned(async (trx) => {
+            const again = await this.findLiabilityAccount(trx);
+            if (again) return again;
+            const codeTaken = await this.accountModel()
+              .query(trx)
+              .findOne('code', '20007');
+            // An inactive or other-type account may hold the slug: then the new one goes without it.
+            const slugTaken = await this.accountModel()
+              .query(trx)
+              .findOne('slug', CUSTOMER_DEPOSITS_SLUG);
+            return this.accountModel()
+              .query(trx)
+              .insertAndFetch({
+                name: CUSTOMER_DEPOSITS_NAME,
+                slug: slugTaken ? null : CUSTOMER_DEPOSITS_SLUG,
+                accountType: ACCOUNT_TYPE.OTHER_CURRENT_LIABILITY,
+                code: codeTaken ? null : '20007',
+                description:
+                  'Retainers and deposits received before work is invoiced.',
+                active: true,
+                index: 1,
+                predefined: false,
+                currencyCode: baseCurrency,
+              } as any);
+          }),
+      );
+    } finally {
+      await knex.client.releaseConnection(connection);
+    }
   }
 
   // ---------------------------------------------------------------- allocations

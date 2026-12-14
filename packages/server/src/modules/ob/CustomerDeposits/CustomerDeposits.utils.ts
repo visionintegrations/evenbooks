@@ -415,11 +415,11 @@ export function pickInvoiceArAccounts(
 }
 
 /**
- * Runs `fn` while holding a MySQL named lock on the transaction's connection, so concurrent
- * callers run one after another. The lock is always released, as soon as `fn` settles: work
- * that must be visible to the next holder has to be committed by then (so don't write through
- * the lock's own transaction, which commits only after the release). If the lock can't be taken in
- * time, throws the retryable CUSTOMER_DEPOSIT_BUSY ServiceError (HTTP 409).
+ * Runs `fn` while holding a MySQL named lock, so concurrent callers run one after another.
+ * `runner.raw` must always run on the same pinned connection (named locks are session-scoped).
+ * The lock is always released, as soon as `fn` settles: work that must be visible to the next
+ * holder has to be committed by then. If the lock can't be taken in time, throws the retryable
+ * CUSTOMER_DEPOSIT_BUSY ServiceError (HTTP 409).
  */
 export async function withNamedLock<T>(
   trx: { raw: (sql: string, bindings?: any[]) => Promise<any> },

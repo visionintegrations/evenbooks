@@ -60,6 +60,15 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
     before the deposit transaction opens, under the named lock. Each deposit transaction locks its account and customer
     rows first, in id order. A remaining deadlock or lock wait timeout re-runs the transaction (3 attempts in all),
     then becomes 409 `CUSTOMER_DEPOSIT_BUSY`.
+  - Lock order differs from the engine's Payment Received. A deposit locks its account rows, then the customer row.
+    The engine's payment takes a foreign-key share lock on the contact first, then updates the bank account balance.
+    The two can deadlock against each other. If the deposit loses, it retries (above). If the engine request loses,
+    it now gets a clean error (the sequential balance updates reject instead of carrying on in a rolled-back
+    transaction), and the user has to resubmit. Later fix: align the engine's lock order (lock the contact and
+    account rows up front, in the same order as B1).
+  - Fixed 2026-12-13: seven or more simultaneous first deposits could starve the tenant pool (max 7). Waiters on
+    the named lock each pinned a connection while the lock holder's account queries needed another. The holder now
+    runs the re-read and insert on the same pinned connection that holds the lock, commits, then releases the lock.
 - The engine should round line amounts to cents (QuickBooks does). It stores qty × rate unrounded
   (`DECIMAL(13,3)`), so 3 × 0.125 leaves 0.375 due. The web app shows 0.38, and a payment of 0.38 is rejected as
   more than the balance. For now the invoice and bill item grids warn ("Fraction of a cent") on such lines.
