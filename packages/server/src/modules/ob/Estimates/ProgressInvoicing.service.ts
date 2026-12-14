@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { Inject, Injectable } from '@nestjs/common';
+import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { Knex } from 'knex';
 import { sumBy } from 'lodash';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
@@ -13,12 +13,14 @@ import { EstimateLinksService } from './EstimateLinks.service';
 import { CreateProgressInvoiceDto } from './dtos/Estimates.dto';
 import {
   computeProgressAmounts,
+  DocumentAmounts,
   ERRORS,
   fromMilli,
   isFullyInvoiced,
   LineProgress,
   prorateDocumentAmount,
   ProgressRuleError,
+  sameDocumentAmounts,
   toMilli,
 } from './Estimates.utils';
 
@@ -32,6 +34,8 @@ export interface PendingProgressInvoice {
     invoiceEntryIndex: number;
     amount: number;
   }>;
+  /** Document discount/adjustment put on the invoice DTO (re-checked under the estimate lock). */
+  documentAmounts?: DocumentAmounts;
   consumed: boolean;
 }
 
@@ -153,6 +157,7 @@ export class ProgressInvoicingService {
       estimateId,
       percentage: dto.mode === 'percentage' ? Number(dto.percentage) : null,
       lines: pendingLines,
+      documentAmounts: docAmounts,
       consumed: false,
     };
     const invoice = await pendingProgressStore.run(pending, () =>
@@ -161,7 +166,10 @@ export class ProgressInvoicingService {
     return { invoiceId: invoice.id, estimateId };
   }
 
-  /** Estimate-level discount and adjustment for this progress invoice. */
+  /**
+   * Estimate-level discount and adjustment for this progress invoice. Pass `trx` (with the
+   * estimate row locked) for the authoritative value; without it the result is a pre-lock estimate.
+   */
   private async documentAmounts(
     estimate: {
       discount: number;
@@ -171,17 +179,18 @@ export class ProgressInvoicingService {
     priorInvoiceIds: number[],
     progress: LineProgress[],
     amounts: Map<number, number>,
-  ) {
+    trx?: Knex.Transaction,
+  ): Promise<DocumentAmounts> {
     const completes = isFullyInvoiced(progress, amounts);
     const baseTotal = fromMilli(sumBy(progress, (p) => toMilli(p.base)));
     const nowBase = fromMilli(sumBy([...amounts.values()], (a) => toMilli(a)));
     const prior = priorInvoiceIds.length
       ? await this.saleInvoiceModel()
-          .query()
+          .query(trx)
           .whereIn('id', priorInvoiceIds)
           .select('discount', 'discountType', 'adjustment')
       : [];
-    const out: Record<string, unknown> = {};
+    const out: DocumentAmounts = {};
 
     if (Number(estimate.discount)) {
       if (estimate.discountType === DiscountType.Percentage) {
@@ -222,11 +231,17 @@ export class ProgressInvoicingService {
    * first serializes concurrent progress invoices of one estimate. Taking it later (from
    * `onCreated`) deadlocks, because the engine's GL and contact-balance writes run in parallel
    * listeners of the same event and hold their locks while waiting for the estimate.
+   *
+   * The document discount and adjustment shares are recomputed here, after the lock, from the
+   * current links and prior invoices. The engine builds the invoice model from the DTO before
+   * its transaction starts, so a share that differs from the one on the DTO (another invoice of
+   * this estimate committed or was edited in between) cannot be corrected in place: the create
+   * is rejected with PROGRESS_INVOICE_STALE (409) and the caller retries.
    */
   async lockPendingEstimate(trx: Knex.Transaction) {
     const pending = pendingProgressStore.getStore();
     if (!pending || pending.consumed) return false;
-    await this.recheckPending(pending, trx);
+    await this.recheckPending(pending, trx, true);
     return true;
   }
 
@@ -252,10 +267,14 @@ export class ProgressInvoicingService {
     return true;
   }
 
-  /** Locks the estimate (FOR UPDATE) and fails if a pending line exceeds what remains. */
+  /**
+   * Locks the estimate (FOR UPDATE) and fails if a pending line exceeds what remains or (with
+   * `checkDocument`) the document amounts no longer match the locked state.
+   */
   private async recheckPending(
     pending: PendingProgressInvoice,
     trx: Knex.Transaction,
+    checkDocument = false,
   ) {
     const estimate = await this.links.getEstimate(
       pending.estimateId,
@@ -279,6 +298,22 @@ export class ProgressInvoicingService {
           { index: line.estimateEntryIndex },
         );
       }
+    }
+    if (!checkDocument) return;
+    const current = await this.documentAmounts(
+      estimate,
+      links.filter((l) => l.kind === 'progress').map((l) => l.invoiceId),
+      progress,
+      new Map(pending.lines.map((l) => [l.estimateEntryIndex, l.amount])),
+      trx,
+    );
+    if (!sameDocumentAmounts(current, pending.documentAmounts ?? {})) {
+      throw new ServiceError(
+        ERRORS.PROGRESS_INVOICE_STALE,
+        'The estimate changed while this invoice was being created. Try again.',
+        { expected: current },
+        HttpStatus.CONFLICT,
+      );
     }
   }
 

@@ -41,6 +41,8 @@ export const ERRORS = {
   PROGRESS_INVOICE_INVENTORY_PARTIAL: 'PROGRESS_INVOICE_INVENTORY_PARTIAL',
   PROGRESS_INVOICE_INVALID_PERCENTAGE: 'PROGRESS_INVOICE_INVALID_PERCENTAGE',
   ESTIMATE_INVALID_IDS: 'ESTIMATE_INVALID_IDS',
+  PROGRESS_INVOICE_STALE: 'PROGRESS_INVOICE_STALE',
+  ESTIMATE_LINK_INVALID_EXPIRY: 'ESTIMATE_LINK_INVALID_EXPIRY',
 };
 
 /** Money in thousandths (the engine stores decimal(13,3)). */
@@ -453,4 +455,78 @@ export function publicEstimateView(input: {
       amount: summary.lines.find((l) => l.index === e.index)?.amount,
     })),
   };
+}
+
+export interface DocumentAmounts {
+  discount?: number;
+  discountType?: string;
+  adjustment?: number;
+}
+
+/** Same document discount (amount and type) and adjustment, compared in thousandths. */
+export function sameDocumentAmounts(
+  a: DocumentAmounts,
+  b: DocumentAmounts,
+): boolean {
+  return (
+    toMilli(a.discount) === toMilli(b.discount) &&
+    (a.discountType ?? null) === (b.discountType ?? null) &&
+    toMilli(a.adjustment) === toMilli(b.adjustment)
+  );
+}
+
+export const LINK_EXPIRY_MIN_DAYS = 1;
+export const LINK_EXPIRY_MAX_DAYS = 365;
+
+/**
+ * Days from `today` to an acceptance link's expiry date (`YYYY-MM-DD`, the link expires at the
+ * end of that day). Throws ProgressRuleError(ESTIMATE_LINK_INVALID_EXPIRY) unless the date is
+ * valid and 1 to 365 days ahead.
+ */
+export function acceptanceLinkExpiryDays(
+  expiryDate: string,
+  today: Date = new Date(),
+): number {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(expiryDate ?? ''));
+  const date = m
+    ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]))
+    : null;
+  const valid =
+    date !== null &&
+    date.getFullYear() === Number(m[1]) &&
+    date.getMonth() === Number(m[2]) - 1 &&
+    date.getDate() === Number(m[3]);
+  const start = new Date(
+    today.getFullYear(),
+    today.getMonth(),
+    today.getDate(),
+  );
+  // Round: a DST change makes a local-midnight difference a few hours off a whole day.
+  const days = valid
+    ? Math.round((date.getTime() - start.getTime()) / 86_400_000)
+    : NaN;
+  if (
+    !Number.isInteger(days) ||
+    days < LINK_EXPIRY_MIN_DAYS ||
+    days > LINK_EXPIRY_MAX_DAYS
+  ) {
+    throw new ProgressRuleError(ERRORS.ESTIMATE_LINK_INVALID_EXPIRY, {
+      min: LINK_EXPIRY_MIN_DAYS,
+      max: LINK_EXPIRY_MAX_DAYS,
+    });
+  }
+  return days;
+}
+
+/**
+ * The client address recorded with a public estimate response. `req.ip` honours Express's
+ * `trust proxy` setting: X-Forwarded-For is used only when the operator configures it, otherwise
+ * it is the socket address (a client cannot spoof it with a header). Truncated to the column size.
+ */
+export function clientIp(req: {
+  ip?: string;
+  socket?: { remoteAddress?: string };
+}): string | null {
+  const ip = req.ip || req.socket?.remoteAddress || null;
+  return ip ? ip.slice(0, 64) : null;
 }

@@ -56,3 +56,70 @@ describe('ProgressInvoicingService.lockPendingEstimate', () => {
     });
   });
 });
+
+describe('ProgressInvoicingService document amounts under the estimate lock', () => {
+  const trx = {} as any;
+  // Estimate: one line (base 900), amount discount 100. Invoice #11 already billed 300 and its
+  // discount was edited to 40, so this 600 invoice completes the estimate and takes 100 - 40.
+  const make = () => {
+    const links = {
+      getEstimate: jest.fn().mockResolvedValue({
+        isConvertedToInvoice: false,
+        discount: 100,
+        discountType: 'amount',
+        adjustment: 0,
+      }),
+      getLinks: jest
+        .fn()
+        .mockResolvedValue([{ kind: 'progress', invoiceId: 11, lines: [] }]),
+      lineProgress: jest
+        .fn()
+        .mockReturnValue([
+          { index: 1, base: 900, invoiced: 300, remaining: 600 },
+        ]),
+    };
+    const whereIn = jest.fn(() => ({
+      select: jest
+        .fn()
+        .mockResolvedValue([
+          { discount: 40, discountType: 'amount', adjustment: 0 },
+        ]),
+    }));
+    const saleInvoiceModel = () => ({ query: jest.fn(() => ({ whereIn })) });
+    const service = new ProgressInvoicingService(
+      links as any,
+      {} as any,
+      saleInvoiceModel as any,
+    );
+    return { service, whereIn };
+  };
+  const pending = (discount: number): PendingProgressInvoice => ({
+    estimateId: 7,
+    percentage: null,
+    lines: [{ estimateEntryIndex: 1, invoiceEntryIndex: 1, amount: 600 }],
+    documentAmounts: { discount, discountType: 'amount' },
+    consumed: false,
+  });
+
+  it('rejects an invoice whose discount share was computed from a stale read', async () => {
+    const { service, whereIn } = make();
+    // Computed before invoice #11 committed: 600 / 900 x 100, not the remainder.
+    await expect(
+      pendingProgressStore.run(pending(66.67), () =>
+        service.lockPendingEstimate(trx),
+      ),
+    ).rejects.toMatchObject({
+      errorType: ERRORS.PROGRESS_INVOICE_STALE,
+    });
+    expect(whereIn).toHaveBeenCalledWith('id', [11]);
+  });
+
+  it('accepts an invoice whose discount share matches the locked read', async () => {
+    const { service } = make();
+    await expect(
+      pendingProgressStore.run(pending(60), () =>
+        service.lockPendingEstimate(trx),
+      ),
+    ).resolves.toBe(true);
+  });
+});

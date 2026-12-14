@@ -19,12 +19,16 @@ import {
   UpdateEstimateStatusDto,
 } from './dtos/Estimates.dto';
 import {
+  acceptanceLinkExpiryDays,
   acceptanceLinkView,
   deriveEstimateStatus,
   ERRORS,
   fromMilli,
   generateAcceptanceToken,
   isFullyInvoiced,
+  LINK_EXPIRY_MAX_DAYS,
+  LINK_EXPIRY_MIN_DAYS,
+  ProgressRuleError,
   publicEstimateView,
   toMilli,
 } from './Estimates.utils';
@@ -227,9 +231,20 @@ export class EstimateStatusService {
     }
     const tenant = await this.tenancyContext.getTenant();
     const token = generateAcceptanceToken();
-    const expiryAt = dto.expiryDate
-      ? moment(dto.expiryDate).endOf('day').toDate()
-      : moment().add(DEFAULT_LINK_DAYS, 'days').endOf('day').toDate();
+    let days = DEFAULT_LINK_DAYS;
+    if (dto.expiryDate) {
+      try {
+        days = acceptanceLinkExpiryDays(dto.expiryDate);
+      } catch (e) {
+        if (!(e instanceof ProgressRuleError)) throw e;
+        throw new ServiceError(
+          ERRORS.ESTIMATE_LINK_INVALID_EXPIRY,
+          `The link expiry date must be ${LINK_EXPIRY_MIN_DAYS} to ${LINK_EXPIRY_MAX_DAYS} days from today.`,
+          e.payload,
+        );
+      }
+    }
+    const expiryAt = moment().add(days, 'days').endOf('day').toDate();
 
     await this.revokeAcceptanceLink(estimateId);
     await this.paymentLinkModel.query().insert({

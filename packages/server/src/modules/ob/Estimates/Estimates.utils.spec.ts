@@ -1,9 +1,11 @@
+import * as express from 'express';
+import * as request from 'supertest';
 import {
+  acceptanceLinkExpiryDays,
   acceptanceLinkView,
   buildLineProgress,
   buildStatusRows,
-  MAX_STATUS_IDS,
-  parseIdList,
+  clientIp,
   computeProgressAmounts,
   convertedEstimateChange,
   deriveEstimateStatus,
@@ -11,9 +13,12 @@ import {
   generateAcceptanceToken,
   isFullyInvoiced,
   lineBase,
+  MAX_STATUS_IDS,
+  parseIdList,
   prorateDocumentAmount,
   ProgressRuleError,
   publicEstimateView,
+  sameDocumentAmounts,
 } from './Estimates.utils';
 
 const lines = [
@@ -338,6 +343,34 @@ describe('parseIdList', () => {
   });
 });
 
+describe('acceptanceLinkExpiryDays', () => {
+  const today = new Date(2026, 5, 15, 13, 30);
+
+  it('counts whole days from today to the chosen expiry date', () => {
+    expect(acceptanceLinkExpiryDays('2026-06-16', today)).toBe(1);
+    expect(acceptanceLinkExpiryDays('2026-07-15', today)).toBe(30);
+    expect(acceptanceLinkExpiryDays('2027-06-15', today)).toBe(365);
+  });
+
+  it('rejects today, past dates, more than 365 days and invalid dates', () => {
+    expect(errorOf(() => acceptanceLinkExpiryDays('2026-06-15', today))).toBe(
+      ERRORS.ESTIMATE_LINK_INVALID_EXPIRY,
+    );
+    expect(errorOf(() => acceptanceLinkExpiryDays('2026-06-01', today))).toBe(
+      ERRORS.ESTIMATE_LINK_INVALID_EXPIRY,
+    );
+    expect(errorOf(() => acceptanceLinkExpiryDays('2027-06-16', today))).toBe(
+      ERRORS.ESTIMATE_LINK_INVALID_EXPIRY,
+    );
+    expect(errorOf(() => acceptanceLinkExpiryDays('2999-01-01', today))).toBe(
+      ERRORS.ESTIMATE_LINK_INVALID_EXPIRY,
+    );
+    expect(errorOf(() => acceptanceLinkExpiryDays('not-a-date', today))).toBe(
+      ERRORS.ESTIMATE_LINK_INVALID_EXPIRY,
+    );
+  });
+});
+
 describe('buildStatusRows', () => {
   const at = '2026-12-01T00:00:00Z';
   it('derives each status and flags open estimates with invoices as partially invoiced', () => {
@@ -479,5 +512,61 @@ describe('publicEstimateView', () => {
     expect(json).not.toContain('boss@example.com');
     expect(view).not.toHaveProperty('termsConditions');
     expect(view).not.toHaveProperty('memo');
+  });
+});
+
+describe('sameDocumentAmounts', () => {
+  it('compares amounts in thousandths and the discount type', () => {
+    expect(sameDocumentAmounts({}, {})).toBe(true);
+    expect(
+      sameDocumentAmounts(
+        { discount: 10, discountType: 'amount', adjustment: 1.5 },
+        { discount: 10.0001, discountType: 'amount', adjustment: 1.5 },
+      ),
+    ).toBe(true);
+    expect(sameDocumentAmounts({ discount: 10 }, { discount: 10.01 })).toBe(
+      false,
+    );
+    expect(
+      sameDocumentAmounts(
+        { discount: 10, discountType: 'amount' },
+        { discount: 10, discountType: 'percentage' },
+      ),
+    ).toBe(false);
+    expect(sameDocumentAmounts({ adjustment: 2 }, {})).toBe(false);
+  });
+});
+
+describe('clientIp', () => {
+  const app = (trustProxy: boolean) => {
+    const a = express();
+    if (trustProxy) a.set('trust proxy', true);
+    a.get('/', (req, res) => {
+      res.json({ ip: clientIp(req) });
+    });
+    return a;
+  };
+
+  it('ignores X-Forwarded-For when trust proxy is not configured', async () => {
+    const res = await request(app(false))
+      .get('/')
+      .set('X-Forwarded-For', '203.0.113.9');
+    expect(res.body.ip).not.toBe('203.0.113.9');
+    expect(res.body.ip).toMatch(/127\.0\.0\.1|::1/);
+  });
+
+  it('uses X-Forwarded-For when trust proxy is configured', async () => {
+    const res = await request(app(true))
+      .get('/')
+      .set('X-Forwarded-For', '203.0.113.9');
+    expect(res.body.ip).toBe('203.0.113.9');
+  });
+
+  it('falls back to the socket address and truncates to the column size', () => {
+    expect(clientIp({ socket: { remoteAddress: '10.0.0.1' } } as any)).toBe(
+      '10.0.0.1',
+    );
+    expect(clientIp({ ip: 'x'.repeat(80) } as any)).toHaveLength(64);
+    expect(clientIp({} as any)).toBeNull();
   });
 });

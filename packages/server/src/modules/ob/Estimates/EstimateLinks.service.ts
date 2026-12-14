@@ -137,9 +137,12 @@ export class EstimateLinksService {
 
   /**
    * The estimate's invoice links with their lines. With `lock` (inside `trx`, after the estimate
-   * row is locked) both reads are current reads (FOR UPDATE): a plain consistent read under
-   * REPEATABLE READ can return a snapshot older than a concurrent invoice that committed while
-   * this transaction waited for the estimate lock, which would let two invoices over-invoice.
+   * row is locked) both reads are current reads (FOR UPDATE) of the latest committed rows. The
+   * engine's transactions (UnitOfWork) run at READ UNCOMMITTED, so a plain read can see another
+   * transaction's uncommitted links (which may still roll back); if a caller's transaction runs at
+   * MySQL's default REPEATABLE READ instead, a plain read can return a snapshot older than an
+   * invoice that committed while this transaction waited for the estimate lock. Either way a
+   * plain read could let two invoices over-invoice one estimate.
    */
   async getLinks(
     estimateId: number,
@@ -322,11 +325,24 @@ export class EstimateLinksService {
     await this.responseModel().query(trx).where({ estimateId }).delete();
   }
 
-  /** Removes an invoice's links (invoice deleted) and reopens affected estimates. */
+  /**
+   * Removes an invoice's links (invoice deleted or voided) and reopens affected estimates. The
+   * estimate rows are locked (in id order) before the link rows are deleted, the same lock order
+   * as conversion, progress invoicing and invoice edits (estimate, then links), so a concurrent
+   * progress invoice on the same estimate queues instead of deadlocking.
+   */
   async removeInvoiceLinks(invoiceId: number, trx: Knex.Transaction) {
     if (!(await this.tablesReady())) return;
     const links = await this.linkModel().query(trx).where({ invoiceId });
     if (links.length === 0) return;
+    const estimateIds = [...new Set(links.map((l) => l.estimateId))].sort(
+      (a, b) => a - b,
+    );
+    await this.saleEstimateModel()
+      .query(trx)
+      .whereIn('id', estimateIds)
+      .orderBy('id')
+      .forUpdate();
     await this.lineModel().query(trx).where({ invoiceId }).delete();
     await this.linkModel().query(trx).where({ invoiceId }).delete();
     for (const link of links) {
