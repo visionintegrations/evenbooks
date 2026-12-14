@@ -1430,6 +1430,63 @@ def b1_checks():
 
 
 b1_checks()
+
+
+def b1_parallel_first_deposit(n=4):
+    """In a fresh org, n concurrent first deposits on the default account make one Customer Deposits account."""
+    import threading
+
+    em = f"eval-{secrets.token_hex(4)}@example.com"
+    pwd = "Eval-" + secrets.token_urlsafe(12)
+    call("POST", "/auth/signup", {"first_name": "Eval", "last_name": "User", "email": em, "password": pwd})
+    si = call("POST", "/auth/signin", {"email": em, "password": pwd})
+    au = {"token": si["access_token"], "org": si["organization_id"]}
+    bj = call("POST", "/organization/build", {"name": "Parallel Deposits Co", "location": "US", "base_currency": "USD",
+                                              "timezone": "America/New_York", "fiscal_year": "january",
+                                              "language": "en"}, au)["data"]
+    bj_id = bj.get("job_id") or bj.get("jobId")
+    for _ in range(90):
+        bst = call("GET", f"/organization/build/{bj_id}", auth=au)
+        if bst.get("is_completed"):
+            break
+        if bst.get("is_failed"):
+            raise SystemExit("B1 parallel org build failed")
+        time.sleep(2)
+    accs = call("GET", "/accounts", auth=au)
+    accs = accs.get("accounts", accs.get("data", accs))
+    bank_p = next(a for a in accs if a.get("account_type") in ("bank", "cash"))
+    cr = call("POST", "/customers", {"customerType": "business", "displayName": "Parallel Retainers",
+                                     "currencyCode": "USD"}, au)
+    cid = cr.get("id") or cr.get("data", {}).get("id")
+
+    out = []
+    start = threading.Barrier(n)
+
+    def one(i):
+        start.wait()
+        try:
+            r = a5_unwrap(call("POST", "/ob/customer-deposits",
+                               {"customerId": cid, "depositDate": d, "amount": 100 + i,
+                                "depositAccountId": bank_p["id"], "referenceNo": f"PAR-{i}",
+                                "paymentMethod": "check"}, au))
+            out.append((True, a4_get(r, "liability_account_id")))
+        except Exception as e:  # noqa: BLE001 - every failure is a check failure
+            out.append((False, str(e)[:160]))
+
+    threads = [threading.Thread(target=one, args=(i,)) for i in range(n)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    accs = call("GET", "/accounts", auth=au)
+    accs = accs.get("accounts", accs.get("data", accs))
+    cd = [a for a in accs if a.get("slug") == "customer-deposits"]
+    check(f"B1 {n} parallel first deposits all succeed", len(out) == n and all(ok for ok, _ in out),
+          str([v for ok, v in out if not ok])[:200])
+    check(f"B1 {n} parallel first deposits create exactly one Customer Deposits account",
+          len(cd) == 1 and all(v == cd[0]["id"] for ok, v in out if ok),
+          str([(a["id"], a.get("name")) for a in cd]) + " used=" + str({v for ok, v in out if ok}))
+
+
+b1_parallel_first_deposit()
 # ==== end B1 ====
 
 # --- B2 --- Estimates: conversion fix, e-acceptance, progress invoicing --------------------------------------

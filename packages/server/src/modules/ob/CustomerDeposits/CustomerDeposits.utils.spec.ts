@@ -1,3 +1,5 @@
+import { HttpStatus } from '@nestjs/common';
+import { ServiceError } from '@/modules/Items/ServiceError';
 import {
   CUSTOMER_DEPOSIT_APPLICATION_REFERENCE,
   CUSTOMER_DEPOSIT_REFERENCE,
@@ -362,4 +364,20 @@ describe('review follow-ups', () => {
     const busy: any = { raw: jest.fn(async () => [[{ got: 0 }]]) };
     await expect(withNamedLock(busy, 'k', async () => 1)).rejects.toThrow();
   });
+
+  it.each([[[[{ got: 0 }]]], [[[{ got: null }]]]])(
+    'throws the retryable CUSTOMER_DEPOSIT_BUSY ServiceError (409) when GET_LOCK fails or times out',
+    async (lockResult) => {
+      const work = jest.fn(async () => 1);
+      const busy: any = { raw: jest.fn(async () => lockResult) };
+      const err: any = await withNamedLock(busy, 'k', work).catch((e) => e);
+      expect(err).toBeInstanceOf(ServiceError);
+      expect(err.errorType).toBe(CustomerDepositError.CUSTOMER_DEPOSIT_BUSY);
+      expect(err.httpStatus).toBe(HttpStatus.CONFLICT);
+      expect(err.payload).toEqual({ lock: 'k', retryable: true });
+      expect(work).not.toHaveBeenCalled();
+      // Never release a lock that was not taken.
+      expect(busy.raw).toHaveBeenCalledTimes(1);
+    },
+  );
 });

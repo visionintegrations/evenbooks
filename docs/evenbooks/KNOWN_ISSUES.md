@@ -45,8 +45,12 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
     row, but the engine's payment path doesn't, so both can pass their due-amount checks.
   - Applying a deposit is checked against customer-deposit permissions only. It may also need the SaleInvoice edit
     permission, because it changes the invoice's paid amount.
-  - The service's concurrency paths are covered only by the live invariants: row locks on deposits and invoices,
-    and the named lock that creates the Customer Deposits account. No unit or integration test covers them.
+  - Concurrency coverage is partial. The live invariants fire 4 parallel first deposits in a fresh org and check
+    that all succeed and exactly one Customer Deposits account exists (the named lock). A unit test checks that a
+    failed or timed-out lock returns the retryable `CUSTOMER_DEPOSIT_BUSY` (409). Still untested: an engine payment
+    racing a deposit application on the same invoice (see above), and the locking InnoDB re-read inside the named
+    lock (`findLiabilityAccount(trx, true)`). The row locks on deposits and invoices only run serially in the
+    invariants and have no parallel test.
 - The engine should round line amounts to cents (QuickBooks does). It stores qty × rate unrounded
   (`DECIMAL(13,3)`), so 3 × 0.125 leaves 0.375 due. The web app shows 0.38, and a payment of 0.38 is rejected as
   more than the balance. For now the invoice and bill item grids warn ("Fraction of a cent") on such lines.

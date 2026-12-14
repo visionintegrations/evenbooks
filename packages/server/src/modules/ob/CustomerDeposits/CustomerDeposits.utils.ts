@@ -40,6 +40,7 @@ export enum CustomerDepositError {
   CUSTOMER_DEPOSIT_HAS_ALLOCATIONS = 'CUSTOMER_DEPOSIT_HAS_ALLOCATIONS',
   CUSTOMER_DEPOSIT_LEDGER_UNBALANCED = 'CUSTOMER_DEPOSIT_LEDGER_UNBALANCED',
   INVOICE_HAS_CUSTOMER_DEPOSITS = 'INVOICE_HAS_CUSTOMER_DEPOSITS',
+  CUSTOMER_DEPOSIT_BUSY = 'CUSTOMER_DEPOSIT_BUSY',
 }
 
 const MESSAGES: Record<CustomerDepositError, string> = {
@@ -73,6 +74,8 @@ const MESSAGES: Record<CustomerDepositError, string> = {
   CUSTOMER_DEPOSIT_LEDGER_UNBALANCED: 'The deposit journal does not balance.',
   INVOICE_HAS_CUSTOMER_DEPOSITS:
     'A customer deposit is applied to this invoice. Void the application first.',
+  CUSTOMER_DEPOSIT_BUSY:
+    'Another customer deposit is being set up right now. Try again in a moment.',
 };
 
 const NOT_FOUND = new Set<CustomerDepositError>([
@@ -88,7 +91,11 @@ export const customerDepositError = (
     code,
     MESSAGES[code],
     payload,
-    NOT_FOUND.has(code) ? HttpStatus.NOT_FOUND : HttpStatus.BAD_REQUEST,
+    NOT_FOUND.has(code)
+      ? HttpStatus.NOT_FOUND
+      : code === CustomerDepositError.CUSTOMER_DEPOSIT_BUSY
+        ? HttpStatus.CONFLICT
+        : HttpStatus.BAD_REQUEST,
   );
 
 export type AllocationType = 'invoice' | 'refund';
@@ -409,7 +416,8 @@ export function pickInvoiceArAccounts(
 
 /**
  * Runs `fn` while holding a MySQL named lock on the transaction's connection, so concurrent
- * callers run one after another. The lock is always released.
+ * callers run one after another. The lock is always released. If the lock can't be taken in
+ * time, throws the retryable CUSTOMER_DEPOSIT_BUSY ServiceError (HTTP 409).
  */
 export async function withNamedLock<T>(
   trx: { raw: (sql: string, bindings?: any[]) => Promise<any> },
@@ -424,7 +432,10 @@ export async function withNamedLock<T>(
   );
   const got = Number(res?.[0]?.[0]?.got ?? 0);
   if (got !== 1) {
-    throw new Error(`Could not acquire lock ${name}`);
+    throw customerDepositError(CustomerDepositError.CUSTOMER_DEPOSIT_BUSY, {
+      lock: name,
+      retryable: true,
+    });
   }
   try {
     return await fn();
