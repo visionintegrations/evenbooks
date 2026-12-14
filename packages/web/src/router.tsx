@@ -830,6 +830,48 @@ const reportScheduleRoutes = [
   recipientDomainsRoute,
 ];
 
+// M8 P6 find and fix transactions (design/m8-p6-find-fix.md): Bill payments list, saved received and bill payment
+// forms, and product / account edit forms opened by id (from the top-bar search).
+const billPaymentsRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/bill-payments',
+  component: lazyRouteComponent(
+    () => import('@/features/bill-payments/BillPaymentsPage'),
+    'BillPaymentsPage',
+  ),
+});
+const productEditRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/products/$id',
+  component: lazyRouteComponent(() => import('@/features/products/ProductsPage'), 'ProductsPage'),
+});
+const accountEditRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/chart-of-accounts/$id',
+  component: lazyRouteComponent(
+    () => import('@/features/accounts/ChartOfAccountsPage'),
+    'ChartOfAccountsPage',
+  ),
+});
+const paymentEditRoute = createRoute({
+  getParentRoute: () => formLayout,
+  path: '/payments/$id',
+  component: lazyRouteComponent(
+    () => import('@/features/payments/ReceivePaymentPage'),
+    'ReceivePaymentEditPage',
+  ),
+});
+const billPaymentEditRoute = createRoute({
+  getParentRoute: () => formLayout,
+  path: '/bill-payments/$id',
+  component: lazyRouteComponent(
+    () => import('@/features/bill-payments/BillPaymentFormPage'),
+    'BillPaymentFormPage',
+  ),
+});
+const findFixAppRoutes = [billPaymentsRoute, productEditRoute, accountEditRoute];
+const findFixFormRoutes = [paymentEditRoute, billPaymentEditRoute];
+
 const routeTree = rootRoute.addChildren([
   loginRoute,
   loginVerifyRoute,
@@ -898,6 +940,7 @@ const routeTree = rootRoute.addChildren([
     reportBuilderRoute,
     newTypeRoute,
     ...reportScheduleRoutes,
+    ...findFixAppRoutes,
     splatRoute,
   ]),
   formLayout.addChildren([
@@ -926,6 +969,7 @@ const routeTree = rootRoute.addChildren([
     timesheetRoute,
     timeEditRoute,
     ...moneyRoutes,
+    ...findFixFormRoutes,
   ]),
 ]);
 

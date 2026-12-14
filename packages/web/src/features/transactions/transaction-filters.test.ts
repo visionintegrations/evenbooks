@@ -64,11 +64,11 @@ describe('transaction rows', () => {
       type: 'Payment',
       contactName: 'Cove Kite Shop',
       status: { key: 'paid', label: 'Closed' },
-      link: { to: '/customers/$id', id: 'c1' },
+      link: { to: '/payments/$id', id: 'p1' },
     });
   });
 
-  it('bill status: open, partially paid, overdue, paid; bill payment opens the vendor', () => {
+  it('bill status: open, partially paid, overdue, paid; bill payment opens its form', () => {
     expect(billRow(bill('1', {}), TODAY).status.label).toBe('Open');
     expect(billRow(bill('2', { paid: 1_000, balance: 4_000 }), TODAY).status).toMatchObject({
       key: 'open',
@@ -86,7 +86,7 @@ describe('transaction rows', () => {
         paymentAccountName: 'Bank Account',
         amount: 1_000,
       }).link,
-    ).toEqual({ to: '/vendors/$id', id: 'v1' });
+    ).toEqual({ to: '/bill-payments/$id', id: '9' });
   });
 });
 

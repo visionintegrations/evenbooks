@@ -1,5 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useParams } from '@tanstack/react-router';
 import { ChevronDown, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -34,6 +35,17 @@ export function ChartOfAccountsPage() {
   const [editing, setEditing] = useState<Account | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+
+  // M8 P6: `/chart-of-accounts/$id` (a search result) opens that account's edit form once the list loads.
+  const routeId = (useParams({ strict: false }) as { id?: string }).id;
+  const [openedId, setOpenedId] = useState<string | null>(null);
+  useEffect(() => {
+    const hit = routeId && routeId !== openedId ? accounts.data?.find((a) => a.id === routeId) : undefined;
+    if (!hit) return;
+    setOpenedId(routeId!);
+    setEditing(hit);
+    setFormOpen(true);
+  }, [routeId, openedId, accounts.data]);
 
   const all = useMemo(() => accounts.data ?? [], [accounts.data]);
   const rows = useMemo(() => {

@@ -38,7 +38,7 @@ interface TxnRow {
   amount: number;
   balance: number;
   status: { label: string; tone: StatusTone };
-  to: { kind: 'invoice'; id: string } | null;
+  to: { kind: 'invoice' | 'payment'; id: string } | null;
   /** The received payment's id (payments only), for the M7d Refund action. */
   paymentId: string | null;
 }
@@ -227,7 +227,7 @@ function TransactionList({ customerId }: { customerId: string }) {
           amount: -p.amount,
           balance: 0,
           status: { label: 'Closed', tone: 'neutral' as const },
-          to: null,
+          to: { kind: 'payment' as const, id: p.id },
           paymentId: p.id,
         })),
       ].sort((a, b) => b.date.localeCompare(a.date)),
@@ -299,7 +299,8 @@ function TransactionList({ customerId }: { customerId: string }) {
         columns={columns}
         getRowId={(r) => r.key}
         onRowClick={(r) => {
-          if (r.to) void navigate({ to: '/invoices/$id', params: { id: r.to.id } });
+          if (r.to?.kind === 'payment') void navigate({ to: '/payments/$id', params: { id: r.to.id } });
+          else if (r.to) void navigate({ to: '/invoices/$id', params: { id: r.to.id } });
         }}
         emptyMessage="No transactions yet."
       />

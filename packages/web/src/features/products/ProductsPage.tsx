@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useNavigate, useSearch } from '@tanstack/react-router';
+import { useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { ChevronDown, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -48,6 +48,17 @@ export function ProductsPage() {
       setFormOpen(true);
     }
   }, [search0.new]);
+
+  // M8 P6: `/products/$id` (a search result) opens that product's edit form once the list loads.
+  const routeId = (useParams({ strict: false }) as { id?: string }).id;
+  const [openedId, setOpenedId] = useState<string | null>(null);
+  useEffect(() => {
+    const hit = routeId && routeId !== openedId ? items.data?.find((i) => i.id === routeId) : undefined;
+    if (!hit) return;
+    setOpenedId(routeId!);
+    setEditing(hit);
+    setFormOpen(true);
+  }, [routeId, openedId, items.data]);
 
   const all = useMemo(() => items.data ?? [], [items.data]);
   const rows = useMemo(() => filterItems(all, { status, type, search }), [all, status, type, search]);

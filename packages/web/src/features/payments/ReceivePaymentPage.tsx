@@ -1,30 +1,62 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useRouter, useSearch } from '@tanstack/react-router';
+import { useNavigate, useParams, useRouter, useSearch } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { HandCoins, X } from 'lucide-react';
+import { ChevronDown, HandCoins, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
 import { Combobox } from '@/components/ui/combobox';
+import { Dialog } from '@/components/ui/dialog';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Input, Label, Select, Textarea } from '@/components/ui/input';
 import { Badge } from '@/components/ui/misc';
 import { FormAlert, Loading, LoadError } from '@/components/ui/query-state';
 import { useToast } from '@/components/ui/toast';
 import { q, SALES_KEYS } from '@/data/queries';
 import { ds } from '@/data/source';
-import type { OpenInvoice } from '@/data/types';
+import type { OpenInvoice, PaymentDetail } from '@/data/types';
 import { useIsSampleData } from '@/data/use-sample-data';
 import { errorMessage } from '@/lib/api/errors';
-import { applyDateKey, formatDate, todayIso } from '@/lib/dates';
+import { applyDateKey, todayIso } from '@/lib/dates';
 import { formatMoney, parseMoney } from '@/lib/money';
+import { useCan } from '@/lib/permissions';
 import { useShortcutHandler } from '@/lib/shortcuts/provider';
 import { autoApply, paymentProblems, paymentTotals, toggleRow, type Allocation } from './payment-allocation';
 import { useInFlight } from '@/lib/use-in-flight';
+import { OutstandingInvoicesGrid, type GridState } from './OutstandingInvoicesGrid';
+import { PaymentTotalsPanel } from './PaymentTotalsPanel';
+import { VoidPaymentDialog } from './VoidPaymentDialog';
 
 const money = (cents: number) => formatMoney(cents);
 const cents = (text: string) => (text.trim() ? (parseMoney(text) ?? 0) : 0);
 
 /** Receive payment (spec 3.4): customer, amount received, outstanding invoices, amount to apply / credit. */
 export function ReceivePaymentPage() {
+  return <ReceivePaymentForm />;
+}
+
+/** M8 P6: a saved payment (`/payments/$id`) in the same form: change the amount or invoices applied, or void it. */
+export function ReceivePaymentEditPage() {
+  const { id } = useParams({ strict: false }) as { id: string };
+  const detail = useQuery(paymentDetailQuery(id));
+  if (detail.isError)
+    return <LoadError className="mt-10" error={detail.error} onRetry={() => void detail.refetch()} />;
+  if (!detail.data) return <Loading label="Loading payment…" />;
+  return <ReceivePaymentForm key={`${id}:${detail.dataUpdatedAt}`} editing={detail.data} />;
+}
+
+export const paymentDetailQuery = (id: string) => ({
+  queryKey: ['payments', 'detail', id],
+  queryFn: () => ds().payment(id),
+});
+
+const entryTexts = (p: PaymentDetail) =>
+  Object.fromEntries(p.entries.filter((e) => e.amount > 0).map((e) => [e.invoiceId, money(e.amount)]));
+
+function ReceivePaymentForm({ editing }: { editing?: PaymentDetail }) {
   const search = useSearch({ strict: false }) as { customerId?: string; invoiceId?: string };
   const navigate = useNavigate();
   const router = useRouter();
@@ -34,19 +66,33 @@ export function ReceivePaymentPage() {
   const customers = useQuery(q.customers());
   const accounts = useQuery(q.depositAccounts());
 
-  const [customerId, setCustomerId] = useState(search.customerId ?? '');
-  const [amountText, setAmountText] = useState('');
-  const [paymentDate, setPaymentDate] = useState(todayIso());
-  const [referenceNo, setReferenceNo] = useState('');
-  const [depositAccountId, setDepositAccountId] = useState('');
-  const [memo, setMemo] = useState('');
-  const [texts, setTexts] = useState<Record<string, string>>({});
+  const can = useCan();
+  const [customerId, setCustomerId] = useState(editing?.customerId ?? search.customerId ?? '');
+  const [amountText, setAmountText] = useState(editing ? money(editing.amount) : '');
+  const [paymentDate, setPaymentDate] = useState(editing?.paymentDate ?? todayIso());
+  const [referenceNo, setReferenceNo] = useState(editing?.referenceNo ?? '');
+  const [depositAccountId, setDepositAccountId] = useState(editing?.depositAccountId ?? '');
+  const [memo, setMemo] = useState(editing?.memo ?? '');
+  const [texts, setTexts] = useState<Record<string, string>>(editing ? entryTexts(editing) : {});
+  const [voiding, setVoiding] = useState(false);
+  const voided = Boolean(editing?.voided);
+  const readOnly = voided || (editing ? !can('PaymentReceive', 'Edit') : false);
   const [serverError, setServerError] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
-  const [preselectInvoice, setPreselectInvoice] = useState(search.invoiceId);
-  const open = useQuery(q.openInvoices(customerId));
-  const invoices = useMemo(() => open.data ?? [], [open.data]);
+  const [preselectInvoice, setPreselectInvoice] = useState(editing ? undefined : search.invoiceId);
+  // A saved payment brings its own grid (applied invoices with this payment's part, then the other open ones).
+  const open = useQuery({ ...q.openInvoices(customerId), enabled: !editing && Boolean(customerId) });
+  const invoices = useMemo(() => editing?.invoices ?? open.data ?? [], [editing, open.data]);
+  const gridState: GridState = !customerId
+    ? { kind: 'no-customer' }
+    : editing
+      ? { kind: 'ready' }
+      : open.isError
+        ? { kind: 'error', error: open.error, onRetry: () => void open.refetch() }
+        : open.isPending
+          ? { kind: 'loading' }
+          : { kind: 'ready' };
 
   // Default Deposit to = Undeposited Funds (QBO default), once accounts load.
   useEffect(() => {
@@ -126,7 +172,7 @@ export function ReceivePaymentPage() {
     if (Object.keys(errs).length) return;
     setSaving(true);
     try {
-      const r = await ds().savePayment({
+      const input = {
         customerId,
         paymentDate,
         amount: amountReceived,
@@ -134,16 +180,18 @@ export function ReceivePaymentPage() {
         depositAccountId,
         memo: memo.trim(),
         entries: invoices.map((i) => ({ invoiceId: i.id, amount: alloc[i.id] ?? 0 })),
-      });
+      };
+      const r = editing ? await ds().updatePayment(editing.id, input) : await ds().savePayment(input);
       await Promise.all(SALES_KEYS.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
       const credit =
         totals.amountToCredit > 0
           ? ` ${formatMoney(totals.amountToCredit, { symbol: true })} kept as credit.`
           : '';
       toast(
-        `Payment ${r.paymentNo} of ${formatMoney(amountReceived, { symbol: true })} saved.${credit}${sample ? ' Sample data: nothing was sent to the server.' : ''}`,
+        `Payment ${r.paymentNo || editing?.paymentNo || ''} of ${formatMoney(amountReceived, { symbol: true })} saved.${credit}${sample ? ' Sample data: nothing was sent to the server.' : ''}`,
       );
       if (action === 'close') close();
+      else if (editing) void navigate({ to: '/receive-payment' });
       else {
         pickCustomer('');
         clear();
@@ -155,8 +203,19 @@ export function ReceivePaymentPage() {
     }
   });
 
-  useShortcutHandler('save-and-new', () => void save('new'), 1);
-  useShortcutHandler('save-and-close', () => void save('close'), 1);
+  useShortcutHandler('save-and-new', () => void (!readOnly && save('new')), 1);
+  useShortcutHandler('save-and-close', () => void (!readOnly && save('close')), 1);
+
+  const voidPayment = async (reason: string) => {
+    if (!editing) return;
+    await ds().voidPayment(editing.id, reason);
+    await Promise.all(
+      [...SALES_KEYS, ['accounts'], ['deposit-accounts']].map((queryKey) =>
+        queryClient.invalidateQueries({ queryKey }),
+      ),
+    );
+    toast(`Payment ${editing.paymentNo} voided.`);
+  };
   useShortcutHandler('new-expense', close, 1);
 
   if (customers.isError || accounts.isError)
@@ -184,7 +243,10 @@ export function ReceivePaymentPage() {
     >
       <div className="flex h-14 shrink-0 items-center gap-3 border-b border-border bg-surface px-5">
         <HandCoins className="size-5 text-primary" />
-        <h1 className="text-lg font-semibold">Receive payment</h1>
+        <h1 className="text-lg font-semibold">
+          {editing ? `Payment ${editing.paymentNo}`.trim() : 'Receive payment'}
+        </h1>
+        {voided ? <Badge tone="danger">Voided</Badge> : null}
         {sample ? <Badge tone="warning">Sample data</Badge> : null}
         <button
           type="button"
@@ -201,17 +263,26 @@ export function ReceivePaymentPage() {
           <div className="flex flex-wrap items-start justify-between gap-6">
             <div className="w-72">
               <Label htmlFor="pay-customer">Customer</Label>
-              <Combobox
-                id="pay-customer"
-                ariaLabel="Customer"
-                placeholder="Choose a customer"
-                options={customers.data
-                  .filter((c) => c.active || c.id === customerId)
-                  .map((c) => ({ value: c.id, label: c.displayName, sub: c.company }))}
-                value={customerId}
-                onChange={pickCustomer}
-                invalid={Boolean(errors.customerId)}
-              />
+              {editing ? (
+                // The engine refuses a customer change on a saved payment.
+                <Input
+                  id="pay-customer"
+                  value={editing.customerName || customer?.displayName || ''}
+                  readOnly
+                />
+              ) : (
+                <Combobox
+                  id="pay-customer"
+                  ariaLabel="Customer"
+                  placeholder="Choose a customer"
+                  options={customers.data
+                    .filter((c) => c.active || c.id === customerId)
+                    .map((c) => ({ value: c.id, label: c.displayName, sub: c.company }))}
+                  value={customerId}
+                  onChange={pickCustomer}
+                  invalid={Boolean(errors.customerId)}
+                />
+              )}
               {errors.customerId ? <p className="mt-1 text-xs text-danger">{errors.customerId}</p> : null}
               {customer?.email ? <p className="mt-1 text-xs text-muted">{customer.email}</p> : null}
             </div>
@@ -280,84 +351,15 @@ export function ReceivePaymentPage() {
             </div>
           </div>
 
-          <h2 className="mt-6 text-base font-semibold">Outstanding transactions</h2>
-          <div className="mt-2 overflow-x-auto rounded-md border border-border bg-surface">
-            <table
-              className="w-full min-w-[760px] border-collapse text-sm"
-              aria-label="Outstanding transactions"
-            >
-              <thead>
-                <tr className="border-b border-border bg-surface-2 text-left text-xs font-semibold uppercase tracking-wide text-muted">
-                  <th className="h-9 w-10 pl-3">
-                    <span className="sr-only">Apply</span>
-                  </th>
-                  <th className="px-2">Description</th>
-                  <th className="px-2">Due date</th>
-                  <th className="px-2 text-right">Original amount</th>
-                  <th className="px-2 text-right">Open balance</th>
-                  <th className="w-40 px-2 text-right">Payment</th>
-                </tr>
-              </thead>
-              <tbody>
-                {!customerId ? (
-                  <tr>
-                    <td colSpan={6} className="px-3 py-6 text-center text-muted">
-                      Choose a customer to see their open invoices.
-                    </td>
-                  </tr>
-                ) : open.isError ? (
-                  <tr>
-                    <td colSpan={6} className="p-3">
-                      <LoadError error={open.error} onRetry={() => void open.refetch()} />
-                    </td>
-                  </tr>
-                ) : open.isPending ? (
-                  <tr>
-                    <td colSpan={6}>
-                      <Loading label="Loading open invoices…" />
-                    </td>
-                  </tr>
-                ) : invoices.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} className="px-3 py-6 text-center text-muted">
-                      This customer has no open invoices. Anything you receive is kept as a credit.
-                    </td>
-                  </tr>
-                ) : (
-                  invoices.map((inv) => (
-                    <tr key={inv.id} className="border-b border-border last:border-b-0">
-                      <td className="pl-3">
-                        <Checkbox
-                          aria-label={`Apply to invoice ${inv.invoiceNo}`}
-                          checked={(alloc[inv.id] ?? 0) > 0}
-                          onCheckedChange={(v) => onToggle(inv, v === true)}
-                        />
-                      </td>
-                      <td className="px-2 py-1.5">
-                        Invoice # {inv.invoiceNo} ({formatDate(inv.invoiceDate)})
-                      </td>
-                      <td className="num px-2">{formatDate(inv.dueDate)}</td>
-                      <td className="num px-2 text-right">{money(inv.total)}</td>
-                      <td className="num px-2 text-right">{money(inv.balance)}</td>
-                      <td className="px-2 py-1">
-                        <Input
-                          aria-label={`Payment for invoice ${inv.invoiceNo}`}
-                          inputMode="decimal"
-                          className="num h-8 text-right"
-                          value={texts[inv.id] ?? ''}
-                          onChange={(e) => setTexts({ ...texts, [inv.id]: e.target.value })}
-                          onBlur={() => {
-                            const c = parseMoney(texts[inv.id] ?? '');
-                            if (c !== null) setTexts({ ...texts, [inv.id]: money(c) });
-                          }}
-                        />
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
+          <OutstandingInvoicesGrid
+            state={gridState}
+            invoices={invoices}
+            alloc={alloc}
+            texts={texts}
+            onTextsChange={setTexts}
+            onToggle={onToggle}
+            readOnly={readOnly}
+          />
           {errors.entries ? <p className="mt-1 text-xs text-danger">{errors.entries}</p> : null}
 
           <div className="mt-6 grid gap-8 pb-8 md:grid-cols-[1fr_340px]">
@@ -367,18 +369,7 @@ export function ReceivePaymentPage() {
             </div>
             <div className="space-y-2">
               <FormAlert>{serverError}</FormAlert>
-              <dl className="rounded-md border border-border bg-surface px-4 py-3 text-sm">
-                <div className="flex justify-between py-1.5">
-                  <dt>Amount to apply</dt>
-                  <dd className="num">{formatMoney(totals.amountToApply, { symbol: true })}</dd>
-                </div>
-                <div className="flex justify-between py-1.5">
-                  <dt>Amount to credit</dt>
-                  <dd className={totals.amountToCredit < 0 ? 'num text-danger' : 'num'}>
-                    {formatMoney(totals.amountToCredit, { symbol: true })}
-                  </dd>
-                </div>
-              </dl>
+              <PaymentTotalsPanel totals={totals} />
             </div>
           </div>
         </div>
@@ -388,18 +379,47 @@ export function ReceivePaymentPage() {
         <Button variant="footer" onClick={close}>
           Cancel
         </Button>
-        <Button variant="footer" onClick={clear}>
-          Clear payment
-        </Button>
-        <div className="ml-auto flex gap-2">
-          <Button variant="footer" onClick={() => void save('new')} disabled={saving}>
-            Save and new
+        {readOnly ? null : (
+          <Button variant="footer" onClick={clear}>
+            Clear payment
           </Button>
-          <Button variant="footer-primary" type="submit" disabled={saving}>
-            {saving ? 'Saving…' : 'Save and close'}
-          </Button>
-        </div>
+        )}
+        {editing && !voided && can('PaymentReceive', 'Delete') ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="footer">
+                More <ChevronDown className="size-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start">
+              <DropdownMenuItem onSelect={() => setVoiding(true)}>Void</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : null}
+        {readOnly ? null : (
+          <div className="ml-auto flex gap-2">
+            <Button variant="footer" onClick={() => void save('new')} disabled={saving}>
+              Save and new
+            </Button>
+            <Button variant="footer-primary" type="submit" disabled={saving}>
+              {saving ? 'Saving…' : 'Save and close'}
+            </Button>
+          </div>
+        )}
       </div>
+      {editing ? (
+        <Dialog open={voiding} onOpenChange={setVoiding}>
+          {voiding ? (
+            <VoidPaymentDialog
+              title={`Void payment ${editing.paymentNo}?`.replace(' ?', '?')}
+              description={`${formatMoney(editing.amount, { symbol: true })} from ${editing.customerName}`}
+              appliesTo="invoices"
+              onVoid={voidPayment}
+              onDone={() => setVoiding(false)}
+            />
+          ) : null}
+        </Dialog>
+      ) : null}
     </form>
   );
 }
