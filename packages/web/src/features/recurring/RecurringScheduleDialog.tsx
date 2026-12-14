@@ -129,7 +129,7 @@ export function RecurringScheduleDialog({
           {v.scheduleType === 'scheduled' ? (
             <div className="mt-3 flex items-center gap-2 text-sm">
               <Label htmlFor="rt-daysInAdvance" className="mb-0">
-                Create
+                Post
               </Label>
               <Input
                 {...field('daysInAdvance')}
@@ -138,7 +138,7 @@ export function RecurringScheduleDialog({
                 value={v.daysInAdvance}
                 onChange={(e) => set({ daysInAdvance: e.target.value })}
               />
-              <span>days in advance</span>
+              <span>days early (dated on the scheduled day)</span>
             </div>
           ) : null}
           {v.scheduleType === 'reminder' ? (
@@ -153,7 +153,7 @@ export function RecurringScheduleDialog({
                 value={v.remindDaysBefore}
                 onChange={(e) => set({ remindDaysBefore: e.target.value })}
               />
-              <span>days before the transaction date</span>
+              <span>days early</span>
             </div>
           ) : null}
           <FieldError id="rt-daysInAdvance-error">{errors.daysInAdvance}</FieldError>
