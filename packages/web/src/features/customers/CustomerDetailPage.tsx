@@ -23,6 +23,8 @@ import { formatDate, todayIso } from '@/lib/dates';
 import { formatMoney } from '@/lib/money';
 import { invoiceStatus, type StatusTone } from '@/features/invoices/invoice-schema';
 import { CustomerFormSheet } from './CustomerFormSheet';
+import { onlineByPayment } from '@/features/payments/online-refund';
+import { OnlineRefundAction } from '@/features/payments/RefundOnlinePaymentDialog';
 import { sq } from '@/data/sales-docs-queries';
 import { CustomerDelayedTab, CustomerStatementsTab } from './CustomerSalesDocs';
 import { ShareLinkDialog } from '@/features/portal/ShareLinkDialog';
@@ -36,6 +38,8 @@ interface TxnRow {
   balance: number;
   status: { label: string; tone: StatusTone };
   to: { kind: 'invoice'; id: string } | null;
+  /** The received payment's id (payments only), for the M7d Refund action. */
+  paymentId: string | null;
 }
 
 /** Customer detail page (spec 4.1): header with balances, Edit, New transaction; Transaction list and details. */
@@ -193,6 +197,8 @@ export function CustomerDetailPage() {
 function TransactionList({ customerId }: { customerId: string }) {
   const invoices = useQuery(q.invoices(customerId));
   const payments = useQuery(q.payments(customerId));
+  const online = useQuery(q.onlinePayments());
+  const onlineMap = useMemo(() => onlineByPayment(online.data), [online.data]);
   const navigate = useNavigate();
   const today = todayIso();
   const rows = useMemo<TxnRow[]>(
@@ -207,6 +213,7 @@ function TransactionList({ customerId }: { customerId: string }) {
           balance: i.balance,
           status: invoiceStatus(i, today),
           to: { kind: 'invoice' as const, id: i.id },
+          paymentId: null,
         })),
         ...(payments.data ?? []).map((p) => ({
           key: `pay-${p.id}`,
@@ -217,6 +224,7 @@ function TransactionList({ customerId }: { customerId: string }) {
           balance: 0,
           status: { label: 'Closed', tone: 'neutral' as const },
           to: null,
+          paymentId: p.id,
         })),
       ].sort((a, b) => b.date.localeCompare(a.date)),
     [invoices.data, payments.data, today],
@@ -251,8 +259,16 @@ function TransactionList({ customerId }: { customerId: string }) {
         accessorFn: (r) => r.status.label,
         cell: ({ row: { original: r } }) => <Badge tone={r.status.tone}>{r.status.label}</Badge>,
       },
+      {
+        id: 'action',
+        header: 'Action',
+        enableSorting: false,
+        meta: { align: 'right', width: '150px' },
+        cell: ({ row: { original: r } }) =>
+          r.paymentId ? <OnlineRefundAction payment={onlineMap.get(r.paymentId)} /> : null,
+      },
     ],
-    [],
+    [onlineMap],
   );
   if (invoices.isError || payments.isError)
     return (

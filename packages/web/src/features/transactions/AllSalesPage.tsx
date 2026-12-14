@@ -18,6 +18,8 @@ import { q } from '@/data/queries';
 import { opq } from '@/data/online-payments';
 import { useIsSampleData } from '@/data/use-sample-data';
 import { MoneyBar, type MoneyBarSegment } from '@/features/customers/MoneyBar';
+import { onlineByPayment } from '@/features/payments/online-refund';
+import { OnlineRefundAction } from '@/features/payments/RefundOnlinePaymentDialog';
 import { formatDate, todayIso } from '@/lib/dates';
 import { formatMoney } from '@/lib/money';
 import {
@@ -46,6 +48,9 @@ export function AllSalesPage() {
   const invoices = useQuery(q.invoices());
   const payments = useQuery(q.payments());
   const customers = useQuery(q.customers());
+  // M7d: online payments that can still be refunded (none in sample data); a failure only hides the action.
+  const online = useQuery(q.onlinePayments());
+  const onlineMap = useMemo(() => onlineByPayment(online.data), [online.data]);
   const navigate = useNavigate();
   const open = useOpenTxn();
   const sample = useIsSampleData();
@@ -139,20 +144,23 @@ export function AllSalesPage() {
               Receive payment
             </Link>
           ) : (
-            <button
-              type="button"
-              className="text-sm font-medium text-primary hover:underline"
-              onClick={(e) => {
-                e.stopPropagation();
-                open(r);
-              }}
-            >
-              {r.kind === 'invoice' ? 'View/Edit' : 'View'}
-            </button>
+            <span className="inline-flex items-center gap-3">
+              {r.kind === 'payment' ? <OnlineRefundAction payment={onlineMap.get(r.id)} /> : null}
+              <button
+                type="button"
+                className="text-sm font-medium text-primary hover:underline"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  open(r);
+                }}
+              >
+                {r.kind === 'invoice' ? 'View/Edit' : 'View'}
+              </button>
+            </span>
           ),
       },
     ],
-    [open, onlineRefs],
+    [open, onlineRefs, onlineMap],
   );
 
   const error = invoices.error ?? payments.error ?? customers.error;

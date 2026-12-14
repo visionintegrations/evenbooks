@@ -161,7 +161,11 @@ export type ObPath =
   | '/api/ob/report-schedules/{id}/resume'
   | '/api/ob/report-schedules/{id}/send-now'
   | '/api/ob/report-schedules/{id}/runs'
-  | '/api/ob/report-schedules/{id}/preview';
+  | '/api/ob/report-schedules/{id}/preview'
+  // M7d online payment refunds and fees.
+  | '/api/ob/payments/intents/{id}/refund'
+  | '/api/ob/payments/intents/{id}/refunds'
+  | '/api/ob/payments/intents/{id}/fees';
 
 export type EnginePath = keyof paths | ObPath;
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';

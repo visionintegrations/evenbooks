@@ -1451,3 +1451,50 @@ export interface MileageDeductionReport {
   vehicles: MileageReportVehicle[];
   total: { businessMiles: number; personalMiles: number; deduction: Cents };
 }
+
+// M7d online payment refunds and processing fees (design/m7d-refunds-fees.md, "API for the web").
+
+/** One online (card or bank) payment that settled into a received payment. Money in integer cents. */
+export interface OnlinePayment {
+  id: string;
+  paymentReceivedId: string | null;
+  invoiceId: string | null;
+  customerId: string | null;
+  /** `succeeded`, `refunding` (a refund in flight), `refunded`, … */
+  status: string;
+  received: Cents;
+  refunded: Cents;
+  refundable: Cents;
+  refundState: 'none' | 'partial' | 'full';
+  fee: Cents | null;
+  feeStatus: string | null;
+  /** The provider is configured on this server now; false = refunds can't be sent from here. */
+  providerEnabled: boolean;
+  reviewReason: string | null;
+}
+
+export interface OnlineRefund {
+  id: string;
+  amount: Cents;
+  /** `requested | pending | succeeded | failed`. */
+  status: string;
+  /** Once settled: `void` (payment voided), `document` (refund posted), `none` (nothing posted). */
+  kind: string | null;
+  reason: string | null;
+  reviewReason: string | null;
+  source: 'app' | 'provider';
+  refundDate: string | null;
+  createdAt: string | null;
+}
+
+export interface OnlineFee {
+  id: string;
+  amount: Cents;
+  feeDate: string;
+  voided: boolean;
+}
+
+export interface OnlineRefundResult {
+  payment: OnlinePayment;
+  refund: OnlineRefund;
+}
