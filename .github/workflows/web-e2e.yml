@@ -90,8 +90,10 @@ jobs:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-playwright-${{ hashFiles('**/pnpm-lock.yaml') }}
 
+      # No --with-deps: the runner image already has Chromium's system libraries, and Playwright's apt list asks
+      # for packages Ubuntu 26.04 renamed (libasound2 -> libasound2t64). Same as e2e.yml.
       - name: Install Playwright browsers
-        run: pnpm exec playwright install --with-deps chromium
+        run: pnpm exec playwright install chromium
 
       # Only the engine and its shared packages; the web app runs from source on the dev server.
       - name: Build shared packages and server
@@ -161,6 +163,8 @@ jobs:
         env:
           WEB_BASE_URL: http://127.0.0.1:5220
           PLAYWRIGHT_HTML_OPEN: never
+          # The engine built from this checkout includes the bounded CSV reader, so import.spec.ts runs its case.
+          E2E_ENGINE_HAS_BOUNDED_CSV: '1'
 
       - name: Server log on failure
         if: failure()

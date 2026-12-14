@@ -212,8 +212,8 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
 
 ## Ops
 
-- **Web Playwright tests (`.github/workflows/web-e2e.yml`) quarantined specs** (2026-12-14):
+- **Web Playwright tests (`.github/workflows/web-e2e.yml`) quarantined or watched specs** (2026-12-14):
   - `packages/web/e2e/reports.spec.ts` › "report viewer: drill-downs, class filter and saved customization"
     (`test.fixme`): the report page throws `Cannot read properties of undefined (reading 'report_type')`.
-- `packages/web/e2e/sales.spec.ts` › "customer → invoice → receive payment against the engine" hit the 5-minute
-  test timeout on the busy shared dev stack (slot 1). It is not quarantined: check its first CI run on a fresh engine.
+  - `packages/web/e2e/sales.spec.ts` › "customer → invoice → receive payment against the engine" hit the 5-minute
+    test timeout on the busy shared dev stack (slot 1). It is not quarantined: check its first CI run on a fresh engine.
