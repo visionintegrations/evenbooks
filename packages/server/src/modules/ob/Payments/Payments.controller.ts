@@ -75,6 +75,7 @@ export class ObPaymentsController {
   @RequirePermission(PaymentReceiveAction.View, AbilitySubject.PaymentReceive)
   @ApiQuery({ name: 'invoice_id', required: false, type: Number })
   @ApiQuery({ name: 'needs_review', required: false, type: Boolean })
+  @ApiQuery({ name: 'payment_received_id', required: false, type: Number })
   @ApiOperation({
     summary: 'Online payment attempts (invoice activity and review queue).',
     operationId: 'obPaymentsListIntents',
@@ -82,8 +83,13 @@ export class ObPaymentsController {
   listIntents(@Query() query: Record<string, string | undefined>) {
     const invoiceId = query.invoiceId ?? query.invoice_id;
     const needsReview = query.needsReview ?? query.needs_review;
+    const paymentReceivedId =
+      query.paymentReceivedId ?? query.payment_received_id;
     return this.invoicePayments.listIntents({
       invoiceId: invoiceId ? Number(invoiceId) || undefined : undefined,
+      paymentReceivedId: paymentReceivedId
+        ? Number(paymentReceivedId) || undefined
+        : undefined,
       needsReview:
         needsReview === undefined
           ? undefined
@@ -174,7 +180,7 @@ export class ObInvoicePaymentsController {
     operationId: 'obInvoiceRevokeShareLink',
   })
   revokeShareLink(@Param('id', ParseIntPipe) id: number) {
-    return this.invoicePayments.revokeShareLink(id);
+    return this.invoicePayments.revokeInvoiceShareLink(id);
   }
 }
 

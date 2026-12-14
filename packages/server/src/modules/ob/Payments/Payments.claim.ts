@@ -41,12 +41,18 @@ function isTransientInfraError(error: object): boolean {
  * webhook must answer 5xx so the provider retries.
  */
 export function isEngineRefusal(error: unknown): boolean {
-  if (!error || typeof error !== 'object') return false;
-  if (isTransientInfraError(error)) return false;
-  if (error instanceof ServiceError) return true;
-  if (error instanceof HttpException) {
-    const status = error.getStatus();
-    return status >= 400 && status < 500;
+  const seen = new Set<unknown>();
+  let current: unknown = error;
+  // Follow `cause` (a wrapped refusal is still a refusal); any transient layer makes it transient.
+  while (current && typeof current === 'object' && !seen.has(current)) {
+    seen.add(current);
+    if (isTransientInfraError(current)) return false;
+    if (current instanceof ServiceError) return true;
+    if (current instanceof HttpException) {
+      const status = current.getStatus();
+      return status >= 400 && status < 500;
+    }
+    current = (current as { cause?: unknown }).cause;
   }
   return false;
 }

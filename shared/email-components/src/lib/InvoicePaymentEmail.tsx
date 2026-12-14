@@ -142,15 +142,17 @@ export const InvoicePaymentEmail: React.FC<
           </Section>
 
           <Text style={invoiceMessageStyle}>{invoiceMessage}</Text>
-          <Button
-            href={viewInvoiceButtonUrl}
-            style={{
-              ...viewInvoiceButtonStyle,
-              backgroundColor: primaryColor,
-            }}
-          >
-            {viewInvoiceButtonLabel}
-          </Button>
+          {viewInvoiceButtonUrl && (
+            <Button
+              href={viewInvoiceButtonUrl}
+              style={{
+                ...viewInvoiceButtonStyle,
+                backgroundColor: primaryColor,
+              }}
+            >
+              {viewInvoiceButtonLabel}
+            </Button>
+          )}
 
           <Section style={totalsSectionStyle}>
             {items.map((item, index) => (

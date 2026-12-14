@@ -25,6 +25,7 @@ import { invoiceStatus, type StatusTone } from '@/features/invoices/invoice-sche
 import { CustomerFormSheet } from './CustomerFormSheet';
 import { sq } from '@/data/sales-docs-queries';
 import { CustomerDelayedTab, CustomerStatementsTab } from './CustomerSalesDocs';
+import { ShareLinkDialog } from '@/features/portal/ShareLinkDialog';
 
 interface TxnRow {
   key: string;
@@ -43,6 +44,8 @@ export function CustomerDetailPage() {
   const customer = useQuery(q.customer(id));
   const navigate = useNavigate();
   const [editing, setEditing] = useState(false);
+  const [sharing, setSharing] = useState(false);
+  const sample = useIsSampleData();
   const queryClient = useQueryClient();
   const modules = useQuery(sq.modules()).data;
 
@@ -89,6 +92,7 @@ export function CustomerDetailPage() {
           </dl>
           <div className="flex gap-2">
             <Button onClick={() => setEditing(true)}>Edit</Button>
+            {sample ? null : <Button onClick={() => setSharing(true)}>Share portal link</Button>}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="primary">
@@ -145,6 +149,12 @@ export function CustomerDetailPage() {
       </div>
 
       <CustomerFormSheet open={editing} onOpenChange={setEditing} customer={c} />
+      {sharing ? (
+        <ShareLinkDialog
+          target={{ kind: 'portal', id: c.id, label: c.displayName }}
+          onClose={() => setSharing(false)}
+        />
+      ) : null}
 
       <Tabs defaultValue="transactions" className="mt-6">
         <TabsList>

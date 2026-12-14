@@ -70,6 +70,8 @@ import {
   PickedDelayedRows,
 } from '@/features/delayed/AddToInvoiceDrawer';
 import { pickedChargesTotal, toBillableChargeInputs } from '@/features/delayed/billable-lines';
+import { OnlinePaymentsSection, useOnlinePayments } from '@/features/portal/OnlinePaymentsSection';
+import { ShareLinkDialog } from '@/features/portal/ShareLinkDialog';
 
 type SaveAction = 'send' | 'new' | 'close' | 'share';
 const SAVE_LABELS: Record<SaveAction, string> = {
@@ -181,6 +183,9 @@ function InvoiceForm({
   const cf = useCustomFieldValues('SaleInvoice', invoiceId ?? undefined);
   const queryClient = useQueryClient();
   const sample = useIsSampleData();
+  const online = useOnlinePayments(invoiceId, !sample);
+  const shareSearch = useSearch({ strict: false }) as { share?: string };
+  const [sharing, setSharing] = useState(Boolean(invoiceId) && shareSearch.share === '1' && !sample);
   const { data: customers = [] } = useQuery(q.customers());
   const { data: products = [] } = useQuery(q.products());
   const { data: taxRates = [] } = useQuery(q.taxRates());
@@ -362,11 +367,19 @@ function InvoiceForm({
           depositFailed = errorMessage(err);
         }
       }
+      let optionsFailed: string | null = null;
+      try {
+        await online.persist(result.id);
+      } catch (err) {
+        optionsFailed = errorMessage(err);
+      }
       await Promise.all(
         [...SALES_KEYS, ...SALES_DOC_KEYS].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
       );
       setPicked([]);
       setPickedCharges([]);
+      if (optionsFailed)
+        toast(`Invoice saved, but its online payment options were not: ${optionsFailed}`, 'info');
       if (action !== 'save') setLastAction(action);
       const no = result.invoiceNo;
       if (depositFailed) {
@@ -389,8 +402,8 @@ function InvoiceForm({
         if (action === 'send') toast(`Invoice ${no} saved (${total}). Sending is simulated in this preview.`);
         else if (action === 'share') toast(`Invoice ${no} saved. Share link copied (simulated).`);
         else toast(`Invoice ${no} saved (${total}). Sample data: nothing was sent to the server.`);
-      } else if (action === 'send' || action === 'share') {
-        toast(`Invoice ${no} saved (${total}). Emailing and share links are not available yet.`, 'info');
+      } else if (action === 'send') {
+        toast(`Invoice ${no} saved (${total}). Emailing is not available yet.`, 'info');
       } else {
         toast(`Invoice ${no} saved (${total}).`);
       }
@@ -400,6 +413,18 @@ function InvoiceForm({
         else reset(defaultInvoice(next, new Date(), defaultTermFor(terms) ?? null));
       } else if (action === 'close') {
         void navigate({ to: '/invoices' });
+      } else if (action === 'share' && !sample) {
+        if (invoiceId) {
+          reset(values);
+          setSharing(true);
+        } else {
+          void navigate({
+            to: '/invoices/$id',
+            params: { id: result.id },
+            search: { share: '1' },
+            replace: true,
+          });
+        }
       } else if (!invoiceId) {
         // Further saves edit the invoice just created.
         void navigate({ to: '/invoices/$id', params: { id: result.id }, replace: true });
@@ -880,8 +905,17 @@ function InvoiceForm({
               ) : null}
             </div>
           </div>
+          <div className="pb-8">
+            <OnlinePaymentsSection state={online} />
+          </div>
         </div>
       </div>
+      {sharing && invoiceId ? (
+        <ShareLinkDialog
+          target={{ kind: 'invoice', id: invoiceId, label: saved?.invoiceNo ?? '' }}
+          onClose={() => setSharing(false)}
+        />
+      ) : null}
 
       {/* Sticky dark footer bar */}
       <div className="flex h-14 shrink-0 items-center gap-2 bg-footer-bar px-5 text-footer-bar-fg">
@@ -900,6 +934,15 @@ function InvoiceForm({
           <Button variant="ghost" className="text-footer-bar-fg hover:bg-white/10">
             Print or Preview
           </Button>
+          {invoiceId && !sample ? (
+            <Button
+              variant="ghost"
+              className="text-footer-bar-fg hover:bg-white/10"
+              onClick={() => setSharing(true)}
+            >
+              Share link
+            </Button>
+          ) : null}
           <MakeRecurringButton
             variant="ghost"
             className="text-footer-bar-fg hover:bg-white/10"

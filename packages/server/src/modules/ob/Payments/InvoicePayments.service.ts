@@ -9,6 +9,7 @@ import { SaleInvoice } from '@/modules/SaleInvoices/models/SaleInvoice';
 import { PaymentLink } from '@/modules/PaymentLinks/models/PaymentLink';
 import { AuditLogService } from '@/modules/EE/AuditLogs/AuditLog.service';
 import { generatePublicToken } from '../Portal/PublicToken';
+import { VoidDocumentService } from '../Void/VoidDocument.service';
 import { ObInvoicePaymentOptions } from './models/ObInvoicePaymentOptions.model';
 import { ObPaymentIntent } from './models/ObPaymentIntent.model';
 import { PaymentsSettingsService } from './PaymentsSettings.service';
@@ -63,6 +64,8 @@ export class InvoicePaymentsService {
 
     @Inject(PaymentLink.name)
     private readonly paymentLinkModel: typeof PaymentLink,
+
+    private readonly voids: VoidDocumentService,
   ) {}
 
   async getInvoice(invoiceId: number, trx?: Knex.Transaction) {
@@ -132,9 +135,32 @@ export class InvoicePaymentsService {
     return this.getPaymentOptions(invoiceId);
   }
 
-  /** Creates (and rotates) the public share link of an invoice; 256-bit token, as B2. */
+  /** Why the invoice cannot have a public link (draft or voided), or null when it can. */
+  private async unshareableReason(invoice: SaleInvoice) {
+    if (!invoice.isDelivered) return PAYMENT_ERRORS.INVOICE_NOT_SENT;
+    if (await this.voids.isVoided({ type: 'SaleInvoice' } as any, invoice.id)) {
+      return PAYMENT_ERRORS.INVOICE_VOIDED;
+    }
+    return null;
+  }
+
+  /**
+   * Creates (and rotates) the public share link of an invoice; 256-bit token, as B2. Only a sent,
+   * not-voided invoice can be shared (the public page would 404 anyway).
+   */
   async createShareLink(invoiceId: number, dto: CreateInvoiceShareLinkDto) {
-    await this.getInvoice(invoiceId);
+    const invoice = await this.getInvoice(invoiceId);
+    const reason = await this.unshareableReason(invoice);
+    if (reason) {
+      throw new ServiceError(
+        reason,
+        reason === PAYMENT_ERRORS.INVOICE_VOIDED
+          ? 'A voided invoice cannot be shared.'
+          : 'Send the invoice before sharing it: a draft invoice cannot be shared.',
+        null,
+        HttpStatus.BAD_REQUEST,
+      );
+    }
     const tenant = await this.tenancyContext.getTenant();
     const { linkDays } = await this.settings.read();
     const expiryAt = dto.expiryDate
@@ -160,6 +186,67 @@ export class InvoicePaymentsService {
     };
   }
 
+  /**
+   * M7b: the public page link for the invoice email button. Reuses the invoice's share link while it
+   * is valid for at least another day (so every send carries the same link), otherwise creates one.
+   * `payable` says whether the invoice can be paid online now. `url` null for a draft or voided
+   * invoice (no public link: the email goes out without the button), checked first so it holds even
+   * without a base URL. Null (use the upstream link) only for a sent invoice without a public base URL.
+   */
+  async mailLink(
+    invoiceId: number,
+  ): Promise<{ url: string | null; payable: boolean } | null> {
+    const invoice = await this.getInvoice(invoiceId);
+    if (await this.unshareableReason(invoice)) {
+      return { url: null, payable: false };
+    }
+    const base = portalBaseUrl(this.configService);
+    if (!base) return null;
+    const tenant = await this.tenancyContext.getTenant();
+    const existing = await this.paymentLinkModel
+      .query()
+      .where({
+        resourceType: OB_INVOICE_LINK_TYPE,
+        resourceId: invoiceId,
+        tenantId: tenant.id,
+      })
+      .where('expiryAt', '>', moment().add(1, 'day').toDate())
+      .orderBy('id', 'desc')
+      .first();
+    const token =
+      existing?.linkId ?? (await this.createShareLink(invoiceId, {})).token;
+    return {
+      url: `${base}/invoice/${token}`,
+      payable: await this.onlinePayable(invoice),
+    };
+  }
+
+  /** Whether an online payment could be offered for the invoice (provider, methods, currency). */
+  private async onlinePayable(invoice: SaleInvoice) {
+    const provider = await this.settings.activeProvider();
+    if (!provider) return false;
+    const options = await this.effectiveOptions(invoice.id);
+    const methods = provider.methods();
+    const offered =
+      (options.card && methods.includes('card')) ||
+      (options.bank && methods.includes('bank'));
+    const meta = await this.tenancyContext.getTenantMetadata();
+    return (
+      offered &&
+      !!meta?.baseCurrency &&
+      invoice.currencyCode === meta.baseCurrency
+    );
+  }
+
+  /**
+   * DELETE /ob/invoices/:id/share-link: turns off the invoice's link, and answers 404 when this
+   * company has no such invoice (the same answer as the other invoice routes).
+   */
+  async revokeInvoiceShareLink(invoiceId: number) {
+    await this.getInvoice(invoiceId);
+    return this.revokeShareLink(invoiceId);
+  }
+
   async revokeShareLink(invoiceId: number, trx?: Knex.Transaction) {
     const tenant = await this.tenancyContext.getTenant();
     await this.paymentLinkModel
@@ -173,9 +260,16 @@ export class InvoicePaymentsService {
     return { invoiceId, revoked: true };
   }
 
-  async listIntents(filter: { invoiceId?: number; needsReview?: boolean }) {
+  async listIntents(filter: {
+    invoiceId?: number;
+    needsReview?: boolean;
+    paymentReceivedId?: number;
+  }) {
     const q = this.intentModel().query().orderBy('id', 'desc').limit(200);
     if (filter.invoiceId) q.where('invoiceId', filter.invoiceId);
+    if (filter.paymentReceivedId) {
+      q.where('paymentReceivedId', filter.paymentReceivedId);
+    }
     if (filter.needsReview !== undefined) {
       q.where('needsReview', filter.needsReview);
     }

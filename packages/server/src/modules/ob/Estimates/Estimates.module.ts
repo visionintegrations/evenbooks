@@ -47,5 +47,7 @@ const models = [
     EstimateStatusService,
     ProgressInvoicingService,
   ],
+  // M7b: the customer portal shows and answers estimates through B2's rules.
+  exports: [EstimateStatusService],
 })
 export class ObEstimatesModule {}

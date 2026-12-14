@@ -90,4 +90,41 @@ describe('Evenbooks M7a engine refusal vs transient failure', () => {
     expect(isEngineRefusal(new InternalServerErrorException())).toBe(false);
     expect(isEngineRefusal(null)).toBe(false);
   });
+
+  describe('isEngineRefusal follows cause (M7b follow-up)', () => {
+    const wrap = (message: string, cause: unknown) =>
+      Object.assign(new Error(message), { cause });
+    it('a wrapped engine refusal is still a refusal', () => {
+      const wrapped = wrap(
+        'wrapped',
+        new ServiceError('TRANSACTIONS_DATE_LOCKED', 'locked'),
+      );
+      expect(isEngineRefusal(wrapped)).toBe(true);
+      const twice = wrap('outer', wrapped);
+      expect(isEngineRefusal(twice)).toBe(true);
+    });
+
+    it('a wrapped transient error is not a refusal', () => {
+      const wrapped = wrap(
+        'wrapped',
+        Object.assign(new Error('Deadlock'), { code: 'ER_LOCK_DEADLOCK' }),
+      );
+      expect(isEngineRefusal(wrapped)).toBe(false);
+    });
+
+    it('a transient error wrapping a refusal stays transient', () => {
+      const e = Object.assign(new Error('lost'), {
+        code: 'ECONNRESET',
+        cause: new ServiceError('X', 'x'),
+      });
+      expect(isEngineRefusal(e)).toBe(false);
+    });
+
+    it('a cause cycle does not loop forever', () => {
+      const a: any = new Error('a');
+      const b: any = wrap('b', a);
+      a.cause = b;
+      expect(isEngineRefusal(a)).toBe(false);
+    });
+  });
 });

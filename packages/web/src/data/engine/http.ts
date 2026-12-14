@@ -146,7 +146,13 @@ export type ObPath =
   | '/api/ob/mileage-rates'
   | '/api/ob/mileage-rates/{id}'
   | '/api/ob/mileage-settings'
-  | '/api/ob/reports/mileage-deduction';
+  | '/api/ob/reports/mileage-deduction'
+  // M7 online payments and the customer portal.
+  | '/api/ob/payments/settings'
+  | '/api/ob/payments/intents'
+  | '/api/ob/invoices/{id}/payment-options'
+  | '/api/ob/invoices/{id}/share-link'
+  | '/api/ob/customers/{id}/portal-link';
 
 export type EnginePath = keyof paths | ObPath;
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';

@@ -162,4 +162,58 @@ describe('PublicInvoicesService review fixes', () => {
     const pay = await (s as any).payability(invoice);
     expect(pay.reason).toBeNull();
   });
+
+  it('moves the intent to pending only while it is still created (M7b follow-up)', async () => {
+    const { s, intentCalls } = build({});
+    await s.pay('tok', { amount: '100', method: 'card' } as any, null);
+    const pendingAt = intentCalls.findIndex(
+      (c) => c.m === 'patch' && (c.args[0] as any)?.status === 'pending',
+    );
+    expect(pendingAt).toBeGreaterThan(-1);
+    // The guard is on the same query, after the findById that starts it.
+    const before = intentCalls.slice(0, pendingAt).reverse();
+    const guard = before.findIndex(
+      (c) =>
+        c.m === 'whereIn' &&
+        c.args[0] === 'status' &&
+        JSON.stringify(c.args[1]) === JSON.stringify(['created']),
+    );
+    const start = before.findIndex((c) => c.m === 'findById');
+    expect(guard).toBeGreaterThan(-1);
+    expect(guard).toBeLessThan(start);
+  });
+
+  it('keeps the original checkout error when marking the intent failed also fails (M7b follow-up)', async () => {
+    const logged = jest
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => undefined);
+    const { s, provider, intentCalls } = build({});
+    const boom = new Error('provider down');
+    provider.createCheckout.mockImplementationOnce(() => Promise.reject(boom));
+    const failPatch = new Error('tenant db down');
+    const origPatch = (s as any).intentModel;
+    (s as any).intentModel = () => ({
+      query: () => {
+        const q = origPatch().query();
+        const p = q.patch;
+        q.patch = jest.fn((...args: any[]) =>
+          args[0]?.status === 'failed'
+            ? {
+                then: (_ok: any, ko: any) =>
+                  Promise.reject(failPatch).then(_ok, ko),
+              }
+            : p(...args),
+        );
+        return q;
+      },
+    });
+    await expect(
+      s.pay('tok', { amount: '100', method: 'card' } as any, null),
+    ).rejects.toBe(boom);
+    expect(logged).toHaveBeenCalledWith(
+      expect.stringContaining('tenant db down'),
+    );
+    expect(intentCalls.length).toBeGreaterThan(0);
+    logged.mockRestore();
+  });
 });

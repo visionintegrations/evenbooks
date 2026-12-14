@@ -9,7 +9,7 @@ export const SETTINGS_TABS = [
   { id: 'usage', label: 'Usage', available: false },
   { id: 'sales', label: 'Sales', available: true },
   { id: 'expenses', label: 'Expenses', available: true },
-  { id: 'payments', label: 'Payments', available: false },
+  { id: 'payments', label: 'Payments', available: true },
   { id: 'time', label: 'Time', available: false },
   { id: 'advanced', label: 'Advanced', available: true },
 ] as const;

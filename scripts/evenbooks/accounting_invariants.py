@@ -3615,13 +3615,79 @@ def m7_checks():
     inv = m7_invoice(90)
     ref = m7_pay(m7_link(inv), "90")
     forged = json.dumps({"id": f"evt_{secrets.token_hex(6)}", "type": "payment.succeeded", "providerRef": ref,
-                         "amountMinor": 9000, "currency": "USD", "paidAt": time.strftime("%Y-%m-%dT%H:%M:%SZ")})
+                         "amountMinor": 9000, "currency": "USD", "paidAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
     st_a, _ = m7_deliver({"body": forged, "signature": f"t={int(time.time())},v1={'0' * 64}"})
     st_b, _ = m7_deliver({"body": delivery.get("body", "").replace("40000", "90000"),
                           "signature": delivery.get("signature", "")})
     paid = [i for i in m7_intents(inv) if i.get("payment_received_id")]
     check("m7_bad_signature_rejected: 400 and no payment", st_a == 400 and st_b == 400 and not paid
           and near(m7_due(inv), 90), f"{st_a} {st_b} payments={len(paid)}")
+
+    m7b_portal_checks(dep_id, ar_acct)
+
+
+def m7b_portal_checks(dep_id, ar_acct):
+    """M7b: a customer portal payment posts like any online payment; portal tokens are scoped."""
+    try:
+        portal = call("POST", f"/ob/customers/{cust_id}/portal-link", {}, auth)
+    except RuntimeError as e:
+        for name in ("m7_portal_payment_end_to_end", "m7_portal_scoping"):
+            print(f"[SKIP] {name} (no M7b portal routes on this stack: {str(e)[:80]})")
+        return
+    ptoken = portal["token"]
+
+    # m7_portal_payment_end_to_end: portal token -> pay -> one balanced Payment Received, A/R drops.
+    inv = m7_invoice(250)
+    dep0, ar0 = a5_balance(dep_id), a5_balance(ar_acct)
+    st, res = m7_public("POST", f"/ob/public/portal/{ptoken}/invoices/{inv}/pay", {"amount": "250.00", "method": "card"})
+    ref = res.get("redirect_url", "").split("/pay/test/")[-1] if st == 200 else None
+    cst, _ = m7_checkout(ref, "approve") if ref else (st, {})
+    paid = [i for i in m7_intents(inv) if i.get("payment_received_id")]
+    vst, view = m7_public("GET", f"/ob/public/portal/{ptoken}/invoices/{inv}")
+    check("m7_portal_payment_end_to_end: one balanced payment, invoice paid, A/R down and deposit up by 250",
+          st == 200 and cst == 200 and len(paid) == 1 and m7_gl_balanced(paid[0]["payment_received_id"])
+          and near(m7_due(inv), 0) and vst == 200 and near(float(view["invoice"]["balance_due"]), 0)
+          and near(a5_balance(ar_acct) - ar0, -250) and near(a5_balance(dep_id) - dep0, 250),
+          f"pay={st} approve={cst} payments={len(paid)} due={m7_due(inv)}")
+
+    # m7_portal_scoping: customer Y's invoice is 404 through X's portal; org B's token never sees org A.
+    other = call("POST", "/customers", {"customerType": "business", "displayName": f"Portal Other {secrets.token_hex(3)}",
+                                        "currencyCode": "USD"}, auth)
+    other_id = other.get("id") or other.get("data", {}).get("id")
+    inv_y = call("POST", "/sale-invoices", {"customerId": other_id, "invoiceDate": d, "dueDate": d, "delivered": True,
+                                            "invoiceNo": f"M7B-{secrets.token_hex(4)}",
+                                            "entries": [{"index": 1, "itemId": item_id, "rate": 40, "quantity": 1}]},
+                 auth)
+    inv_y = inv_y.get("id") or inv_y.get("data", {}).get("id")
+    sy, _ = m7_public("GET", f"/ob/public/portal/{ptoken}/invoices/{inv_y}")
+    spy, _ = m7_public("POST", f"/ob/public/portal/{ptoken}/invoices/{inv_y}/pay", {"amount": "40.00", "method": "card"})
+    _, summ = m7_public("GET", f"/ob/public/portal/{ptoken}")
+    listed = [i.get("id") for i in summ.get("open_invoices", []) + summ.get("paid_invoices", [])]
+
+    email_b = f"eval-{secrets.token_hex(4)}@example.com"
+    call("POST", "/auth/signup", {"first_name": "Eval", "last_name": "Portal", "email": email_b, "password": pw})
+    sb = call("POST", "/auth/signin", {"email": email_b, "password": pw})
+    auth_b = {"token": sb["access_token"], "org": sb["organization_id"]}
+    jb = call("POST", "/organization/build", {"name": "Demo Portal Other Co", "location": "US", "base_currency": "USD",
+                                              "timezone": "America/New_York", "fiscal_year": "january",
+                                              "language": "en"}, auth_b)["data"]
+    jb_id = jb.get("job_id") or jb.get("jobId")
+    for _ in range(90):
+        stb = call("GET", f"/organization/build/{jb_id}", auth=auth_b)
+        if stb.get("is_completed") or stb.get("is_failed"):
+            break
+        time.sleep(2)
+    cust_b = call("POST", "/customers", {"customerType": "business", "displayName": "Portal Org B Customer",
+                                         "currencyCode": "USD"}, auth_b)
+    cust_b = cust_b.get("id") or cust_b.get("data", {}).get("id")
+    token_b = call("POST", f"/ob/customers/{cust_b}/portal-link", {}, auth_b)["token"]
+    sb_inv, _ = m7_public("GET", f"/ob/public/portal/{token_b}/invoices/{inv}")
+    sb_sum, sum_b = m7_public("GET", f"/ob/public/portal/{token_b}")
+    leaked = str(inv) in [str(i.get("id")) for i in sum_b.get("open_invoices", []) + sum_b.get("paid_invoices", [])]
+    check("m7_portal_scoping: other customer's invoice 404 (view, pay) and unlisted; org B token cannot read org A",
+          sy == 404 and spy == 404 and inv_y not in listed and sb_inv == 404 and sb_sum == 200 and not leaked
+          and not sum_b.get("open_invoices") and not sum_b.get("paid_invoices"),
+          f"y={sy}/{spy} listed={inv_y in listed} orgB={sb_inv}/{sb_sum} leaked={leaked}")
 
 
 m7_checks()

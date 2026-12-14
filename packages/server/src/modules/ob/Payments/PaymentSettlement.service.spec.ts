@@ -77,6 +77,7 @@ const build = (opts: {
   intent?: Record<string, unknown>;
   deposited?: boolean;
   voidDocument?: () => Promise<unknown>;
+  eventFail?: Record<string, Error>;
 }) => {
   const eventCalls: Call[] = [];
   const intentCalls: Call[] = [];
@@ -120,7 +121,7 @@ const build = (opts: {
     voids as any,
     { record: jest.fn(() => Promise.resolve()) } as any,
     (() => ({ query: () => chain(theIntent, intentCalls) })) as any,
-    (() => ({ query: () => chain(1, eventCalls) })) as any,
+    (() => ({ query: () => chain(1, eventCalls, opts.eventFail) })) as any,
     (() => ({
       query: () => chain({ id: 3, dueAmount: 100, branchId: null }, []),
     })) as any,
@@ -245,6 +246,58 @@ describe('PaymentSettlementService review fixes', () => {
     (s as any).settings.depositAccountId = () =>
       Promise.reject(new Error('connection lost'));
     await expect(webhook(s)).rejects.toThrow('connection lost');
+  });
+
+  describe('flagPostingFailure reports the real state (M7b follow-up)', () => {
+    const flag = (s: PaymentSettlementService) =>
+      (s as any).flagPostingFailure(
+        'test',
+        intent.id,
+        event,
+        'sha',
+        new ServiceError('TRANSACTIONS_DATE_LOCKED', 'locked'),
+      );
+
+    it('an intent that already succeeded is not flagged and the outcome says ignored', async () => {
+      const { s, eventCalls, intentCalls } = build({
+        intent: { status: 'succeeded', paymentReceivedId: 99 },
+      });
+      const out = await flag(s);
+      expect(out).toEqual({
+        received: true,
+        result: 'ignored',
+        paymentReceivedId: 99,
+      });
+      expect(
+        intentCalls.filter(
+          (c) => c.m === 'patch' && (c.args[0] as any)?.needsReview,
+        ),
+      ).toHaveLength(0);
+      // The event row records what really happened.
+      const patches = eventCalls.filter((c) => c.m === 'patch');
+      expect(patches[patches.length - 1]?.args[0]).toMatchObject({
+        result: 'ignored',
+      });
+    });
+
+    it('a duplicate event answers duplicate and does not touch the intent', async () => {
+      const dup = Object.assign(new Error('dup'), { code: 'ER_DUP_ENTRY' });
+      const { s, intentCalls } = build({ eventFail: { insert: dup } });
+      const out = await flag(s);
+      expect(out).toEqual({ received: true, result: 'duplicate' });
+      expect(intentCalls.filter((c) => c.m === 'patch')).toHaveLength(0);
+    });
+
+    it('an open intent is flagged for review', async () => {
+      const { s, intentCalls } = build({});
+      const out = await flag(s);
+      expect(out).toEqual({ received: true, result: 'flagged' });
+      const patches = intentCalls.filter((c) => c.m === 'patch');
+      expect(patches[patches.length - 1].args[0]).toMatchObject({
+        needsReview: true,
+        reviewReason: 'posting_failed',
+      });
+    });
   });
 });
 
