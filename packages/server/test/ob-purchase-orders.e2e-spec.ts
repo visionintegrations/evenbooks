@@ -1,0 +1,376 @@
+import request = require('supertest');
+import { faker } from '@faker-js/faker';
+import { app, AuthorizationHeader, orgainzationId } from './init-app-test';
+
+/**
+ * Evenbooks M7-3c: purchase orders (non-posting), received onto bills and expenses
+ * through /ob/bills and /ob/expenses. See docs/evenbooks/design/m7-po-1099-mileage.md.
+ */
+const auth = (r: request.Test) =>
+  r
+    .set('organization-id', orgainzationId)
+    .set('Authorization', AuthorizationHeader);
+const api = {
+  get: (url: string) => auth(request(app.getHttpServer()).get(url)),
+  post: (url: string, body: object = {}) =>
+    auth(request(app.getHttpServer()).post(url)).send(body),
+  put: (url: string, body: object) =>
+    auth(request(app.getHttpServer()).put(url)).send(body),
+  patch: (url: string) => auth(request(app.getHttpServer()).patch(url)),
+  delete: (url: string) => auth(request(app.getHttpServer()).delete(url)),
+};
+
+const today = new Date().toISOString().slice(0, 10);
+const FREIGHT_ACCOUNT = 1021; // seeded expense account
+let vendorId: number;
+let otherVendorId: number;
+let customerId: number;
+let widgetId: number; // inventory item
+let serviceId: number;
+
+const createItem = async (type: 'service' | 'inventory') => {
+  const res = await api.post('/items', {
+    name: `PO ${type} ${Date.now()}-${faker.string.alphanumeric({ length: 5 })}`,
+    type,
+    sellable: true,
+    purchasable: true,
+    sellAccountId: 1026,
+    costAccountId: 1019,
+    ...(type === 'inventory' ? { inventoryAccountId: 1008 } : {}),
+    costPrice: 5,
+    sellPrice: 10,
+  });
+  return Number(res.body.id);
+};
+
+const newPo = (over: object = {}) =>
+  api.post('/ob/purchase-orders', {
+    vendorId,
+    poDate: today,
+    lines: [
+      { lineType: 'item', itemId: widgetId, quantity: 10, rate: 5 },
+      {
+        lineType: 'category',
+        accountId: FREIGHT_ACCOUNT,
+        amount: 30,
+        description: 'Freight',
+      },
+    ],
+    ...over,
+  });
+
+const getPo = async (id: number) =>
+  (await api.get(`/ob/purchase-orders/${id}`)).body;
+
+const billNo = () => `PO-B-${Date.now()}-${faker.string.alphanumeric(4)}`;
+
+const receiveBill = (
+  lines: object[],
+  over: object = {},
+  entries: object[] = [],
+) =>
+  api.post('/ob/bills', {
+    vendorId,
+    billNumber: billNo(),
+    billDate: today,
+    dueDate: today,
+    open: true,
+    entries,
+    purchaseOrderLines: lines,
+    ...over,
+  });
+
+const ledger = async () => {
+  const tb = await api.get(
+    `/reports/trial-balance-sheet?fromDate=${today}&toDate=${today}`,
+  );
+  const bs = await api.get(
+    `/reports/balance-sheet?fromDate=${today}&toDate=${today}`,
+  );
+  return JSON.stringify([tb.body?.data, bs.body?.data]);
+};
+
+const line = (po: any, type: 'item' | 'category') =>
+  po.lines.find((l: any) => l.line_type === type);
+
+describe('Evenbooks M7-3c purchase orders (e2e)', () => {
+  beforeAll(async () => {
+    await api.put('/transactions-locking/cancel-lock', {
+      reason: 'Cancel lock for e2e test',
+    });
+    vendorId = (
+      await api.post('/vendors', { displayName: `M7-3c Vendor ${Date.now()}` })
+    ).body.id;
+    otherVendorId = (
+      await api.post('/vendors', { displayName: `M7-3c Other ${Date.now()}` })
+    ).body.id;
+    customerId = (
+      await api.post('/customers', {
+        displayName: `M7-3c Customer ${Date.now()}`,
+        customerType: 'business',
+        currencyCode: 'USD',
+      })
+    ).body.id;
+    widgetId = await createItem('inventory');
+    serviceId = await createItem('service');
+  });
+
+  it('create, edit, close and delete leave the ledger unchanged (AT1)', async () => {
+    const before = await ledger();
+    const po = await newPo();
+    expect(po.status).toBe(201);
+    expect(po.body.total).toBe(80);
+    expect(po.body.status).toBe('open');
+    const id = po.body.id;
+    const edited = await api.put(`/ob/purchase-orders/${id}`, {
+      vendorId,
+      poDate: today,
+      memo: 'edited',
+      lines: po.body.lines.map((l: any) => ({
+        id: l.id,
+        lineType: l.line_type,
+        itemId: l.item_id ?? undefined,
+        accountId: l.account_id ?? undefined,
+        quantity: l.quantity,
+        rate: l.rate,
+        amount: l.line_type === 'category' ? 40 : undefined,
+        description: l.description ?? undefined,
+      })),
+    });
+    expect(edited.status).toBe(200);
+    expect(edited.body.total).toBe(90);
+    const closed = await api.post(`/ob/purchase-orders/${id}/close`);
+    expect(closed.body.status).toBe('closed');
+    const reopened = await api.post(`/ob/purchase-orders/${id}/reopen`);
+    expect(reopened.body.status).toBe('open');
+    const del = await api.delete(`/ob/purchase-orders/${id}`);
+    expect(del.status).toBe(200);
+    expect((await api.get(`/ob/purchase-orders/${id}`)).status).toBe(404);
+    expect(await ledger()).toBe(before);
+  });
+
+  it('auto-numbers and rejects a duplicate typed number (AT2)', async () => {
+    const a = await newPo();
+    const b = await newPo();
+    expect(Number(b.body.po_number)).toBe(Number(a.body.po_number) + 1);
+    const dup = await newPo({ poNumber: a.body.po_number });
+    expect(dup.status).toBe(400);
+    expect(JSON.stringify(dup.body)).toContain('PO_NUMBER_EXISTS');
+  });
+
+  let workedPoId: number;
+  let secondBillId: number;
+
+  it('worked example: partial receipt, auto close, void re-opens with 6/10 (AT3)', async () => {
+    const po = await newPo();
+    workedPoId = po.body.id;
+    const widget = line(po.body, 'item');
+    const freight = line(po.body, 'category');
+
+    const b9 = await receiveBill([
+      { purchaseOrderLineId: widget.id, quantity: 6 },
+      { purchaseOrderLineId: freight.id },
+    ]);
+    expect(b9.status).toBe(201);
+    let state = await getPo(workedPoId);
+    expect(state.status).toBe('open');
+    expect(line(state, 'item').received_quantity).toBe(6);
+    expect(line(state, 'category').received).toBe(true);
+    const bill9 = (await api.get(`/bills/${b9.body.id}`)).body;
+    expect(Number(bill9.amount ?? bill9.total)).toBe(60);
+    const linked = (await api.get(`/ob/bills/${b9.body.id}/purchase-orders`))
+      .body.data;
+    expect(linked.map((p: any) => p.id)).toEqual([workedPoId]);
+
+    const b10 = await receiveBill([{ purchaseOrderLineId: widget.id }]);
+    expect(b10.status).toBe(201);
+    secondBillId = b10.body.id;
+    state = await getPo(workedPoId);
+    expect(state.status).toBe('closed');
+    expect(line(state, 'item').received_quantity).toBe(10);
+
+    const voided = await api.post(`/bills/${secondBillId}/void`, {
+      reason: 'e2e',
+    });
+    expect(voided.status).toBe(200);
+    state = await getPo(workedPoId);
+    expect(state.status).toBe('open');
+    expect(line(state, 'item').received_quantity).toBe(6);
+    expect(line(state, 'item').remaining).toBe(4);
+  });
+
+  it('a category line closes from an expense; an inventory line onto an expense fails (AT4)', async () => {
+    const po = await api.post('/ob/purchase-orders', {
+      vendorId,
+      poDate: today,
+      lines: [
+        { lineType: 'category', accountId: FREIGHT_ACCOUNT, amount: 25 },
+        { lineType: 'item', itemId: widgetId, quantity: 2, rate: 5 },
+        { lineType: 'item', itemId: serviceId, quantity: 3, rate: 4 },
+      ],
+    });
+    expect(po.status).toBe(201);
+    const [cat, inv, svc] = po.body.lines;
+    const expense = (lines: object[]) =>
+      api.post('/ob/expenses', {
+        paymentAccountId: 1000,
+        paymentDate: today,
+        payeeId: vendorId,
+        publish: true,
+        categories: [],
+        purchaseOrderLines: lines,
+      });
+    const bad = await expense([{ purchaseOrderLineId: inv.id }]);
+    expect(bad.status).toBe(400);
+    expect(JSON.stringify(bad.body)).toContain('PO_ITEM_NEEDS_BILL');
+    const ok = await expense([
+      { purchaseOrderLineId: cat.id },
+      { purchaseOrderLineId: svc.id },
+    ]);
+    expect(ok.status).toBe(201);
+    const state = await getPo(po.body.id);
+    expect(state.lines[0].received).toBe(true);
+    expect(state.lines[2].received_quantity).toBe(3);
+    expect(state.status).toBe('open'); // inventory line still open
+    const exp = (await api.get(`/expenses/${ok.body.id}`)).body;
+    expect(Number(exp.total_amount ?? exp.amount)).toBe(37);
+  });
+
+  it('a billable PO line carries onto the bill and makes a charge when opened (AT5)', async () => {
+    const settings = await api.put('/ob/billable/settings', { enabled: true });
+    expect(settings.status).toBe(200);
+    const po = await api.post('/ob/purchase-orders', {
+      vendorId,
+      poDate: today,
+      lines: [
+        {
+          lineType: 'category',
+          accountId: FREIGHT_ACCOUNT,
+          amount: 45,
+          billable: true,
+          billableCustomerId: customerId,
+        },
+      ],
+    });
+    expect(po.status).toBe(201);
+    const draft = await receiveBill(
+      [{ purchaseOrderLineId: po.body.lines[0].id }],
+      { open: false },
+    );
+    expect(draft.status).toBe(201);
+    const charges = async () =>
+      (
+        await api.get(
+          `/ob/billable-charges?customerId=${customerId}&status=unbilled`,
+        )
+      ).body.data.filter((c: any) => c.source_id === draft.body.id);
+    expect(await charges()).toHaveLength(0);
+    const opened = await api.patch(`/bills/${draft.body.id}/open`);
+    expect(opened.status).toBe(200);
+    const list = await charges();
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({ source_type: 'bill', cost_amount: 45 });
+    await api.put('/ob/billable/settings', { enabled: false });
+  });
+
+  it('a plain engine bill edit that drops the received line re-opens the PO (AT6)', async () => {
+    const po = await newPo();
+    const widget = line(po.body, 'item');
+    const freight = line(po.body, 'category');
+    const number = billNo();
+    const bill = await receiveBill(
+      [{ purchaseOrderLineId: widget.id }, { purchaseOrderLineId: freight.id }],
+      { billNumber: number },
+    );
+    expect(bill.status).toBe(201);
+    expect((await getPo(po.body.id)).status).toBe('closed');
+    const stored = (await api.get(`/bills/${bill.body.id}`)).body;
+    const keep = stored.entries.find((e: any) => !e.item_id);
+    const edit = await api.put(`/bills/${bill.body.id}`, {
+      vendorId,
+      billNumber: number,
+      billDate: today,
+      dueDate: today,
+      entries: [
+        {
+          index: keep.index,
+          costAccountId: keep.cost_account_id,
+          quantity: 1,
+          rate: 30,
+          description: keep.description,
+        },
+      ],
+    });
+    expect(edit.status).toBe(200);
+    const state = await getPo(po.body.id);
+    expect(state.status).toBe('open');
+    expect(line(state, 'item').received_quantity).toBe(0);
+    expect(line(state, 'category').received).toBe(true);
+  });
+
+  it('parallel bills receiving the last 4 widgets: no deadlock or 500 (AT7)', async () => {
+    const po = await getPo(workedPoId);
+    const widget = line(po, 'item');
+    expect(widget.received_quantity).toBe(6);
+    const results = await Promise.all([
+      receiveBill([{ purchaseOrderLineId: widget.id, quantity: 4 }]),
+      receiveBill([{ purchaseOrderLineId: widget.id, quantity: 4 }]),
+    ]);
+    results.forEach((r) => expect([201, 400]).toContain(r.status));
+    const ok = results.filter((r) => r.status === 201).length;
+    expect(ok).toBeGreaterThanOrEqual(1);
+    const after = await getPo(workedPoId);
+    expect(line(after, 'item').received_quantity).toBe(6 + 4 * ok);
+    expect(after.status).toBe('closed');
+  });
+
+  it('a received line cannot drop below received; a PO with receipts cannot be deleted (AT8)', async () => {
+    const po = await getPo(workedPoId);
+    const res = await api.put(`/ob/purchase-orders/${workedPoId}`, {
+      vendorId,
+      poDate: today,
+      lines: po.lines.map((l: any) => ({
+        id: l.id,
+        lineType: l.line_type,
+        itemId: l.item_id ?? undefined,
+        accountId: l.account_id ?? undefined,
+        quantity: l.line_type === 'item' ? 2 : l.quantity,
+        rate: l.rate,
+        amount: l.line_type === 'category' ? l.amount : undefined,
+      })),
+    });
+    expect(res.status).toBe(400);
+    expect(JSON.stringify(res.body)).toContain('PO_LINE_BELOW_RECEIVED');
+    const del = await api.delete(`/ob/purchase-orders/${workedPoId}`);
+    expect(del.status).toBe(400);
+    expect(JSON.stringify(del.body)).toContain('PO_HAS_RECEIPTS');
+  });
+
+  it('a bill for another vendor cannot receive the PO (AT9)', async () => {
+    const po = await newPo();
+    const res = await receiveBill(
+      [{ purchaseOrderLineId: line(po.body, 'item').id }],
+      { vendorId: otherVendorId },
+    );
+    expect(res.status).toBe(400);
+    expect(JSON.stringify(res.body)).toContain('PO_VENDOR_MISMATCH');
+  });
+
+  it('lists the open lines in the Open Purchase Orders report', async () => {
+    const po = await newPo();
+    const res = await api.get(
+      `/ob/reports/open-purchase-orders?vendorId=${vendorId}`,
+    );
+    expect(res.status).toBe(200);
+    const rows = res.body.rows.filter(
+      (r: any) => r.purchase_order_id === po.body.id,
+    );
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatchObject({
+      ordered_quantity: 10,
+      received_quantity: 0,
+      remaining_quantity: 10,
+      open_amount: 50,
+    });
+  });
+});

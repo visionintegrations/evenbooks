@@ -5332,6 +5332,142 @@ def m7d_checks():
 m7d_checks()
 # --- end M7d ---
 
+# ==== M7-3c purchase orders (Team Core) ====
+# Non-posting purchase orders received onto bills and expenses (docs/evenbooks/design/m7-po-1099-mileage.md).
+
+
+def m73c_ledger():
+    """Trial balance totals + inventory valuation: what a PO must never move."""
+    tb = m73b_tb()
+    st, inv = a6_call("GET", f"/reports/inventory-valuation?asDate={d}")
+    return tb, json.dumps((inv or {}).get("data", inv), sort_keys=True) if st == 200 else st
+
+
+def m73c_po(lines, vendor=None):
+    return a6_call("POST", "/ob/purchase-orders", {"vendorId": vendor or vend_id, "poDate": d, "lines": lines})
+
+
+def m73c_get(po_id):
+    return a5_unwrap(call("GET", f"/ob/purchase-orders/{po_id}", auth=auth))
+
+
+def m73c_bill(po_lines, vendor=None, entries=None):
+    return a6_call("POST", "/ob/bills", {"vendorId": vendor or vend_id, "billDate": d, "dueDate": d, "open": True,
+                                         "billNumber": f"M73C-{secrets.token_hex(4)}", "entries": entries or [],
+                                         "purchaseOrderLines": po_lines})
+
+
+def m73c_bill_gl(bill_id):
+    """Sorted [(account_id, debit, credit)] of the bill's ledger rows."""
+    rows = call("GET", f"/reports/transactions-by-reference?referenceType=Bill&referenceId={bill_id}",
+                auth=auth).get("transactions", [])
+    return sorted((r.get("account_id"), m7_amt(r.get("debit")), m7_amt(r.get("credit"))) for r in rows)
+
+
+def m73c_consistency(label, po_ids):
+    """received_* == sum of receipts (via linked docs) and status == the closing rule, for each PO."""
+    bad_status, bad_sum = [], []
+    for pid in po_ids:
+        po = m73c_get(pid)
+        done = [ln["closed"] or ln["received"] for ln in po["lines"]]
+        expect = "closed" if po.get("closed_manually") or (done and all(done)) else "open"
+        if po["status"] != expect:
+            bad_status.append((pid, po["status"], expect))
+        rec_total = sum(float(x["received_amount"]) for x in po.get("linked_documents") or [])
+        line_total = sum(float(ln["received_amount"]) for ln in po["lines"])
+        if not near(rec_total, line_total):
+            bad_sum.append((pid, rec_total, line_total))
+    check(f"M7-3c PO closed exactly when every line is received or closed ({label})", not bad_status,
+          str(bad_status)[:200])
+    check(f"M7-3c line received amounts == sum of receipts ({label})", not bad_sum, str(bad_sum)[:200])
+
+
+def m73c_checks():
+    from concurrent.futures import ThreadPoolExecutor
+    widget = call("POST", "/items", {"name": f"M73C Widget {secrets.token_hex(3)}", "type": "inventory",
+                                     "sellable": True, "purchasable": True, "sellPrice": 9, "costPrice": 5,
+                                     "sellAccountId": acct("Sales of Product Income"),
+                                     "costAccountId": acct("Cost of Goods Sold"),
+                                     "inventoryAccountId": acct("Inventory Asset")}, auth)
+    widget_id = widget.get("id") or widget.get("data", {}).get("id")
+    freight = acct("Rent")
+    lines = [{"lineType": "item", "itemId": widget_id, "quantity": 10, "rate": 5},
+             {"lineType": "category", "accountId": freight, "amount": 30, "description": "Freight"}]
+
+    # The PO itself posts nothing: create, edit, close, re-open, delete.
+    led0 = m73c_ledger()
+    st, po = m73c_po(lines)
+    check("M7-3c create PO 1001-style: total 80.00, open", st == 201 and near(po.get("total"), 80)
+          and po.get("status") == "open", f"{st} {str(po)[:160]}")
+    if st != 201:
+        return
+    st2, po2 = m73c_po(lines)
+    check("M7-3c auto-numbering increments", st2 == 201 and str(po2.get("po_number")).isdigit()
+          and int(po2["po_number"]) == int(po["po_number"]) + 1, f"{po.get('po_number')} {po2.get('po_number')}")
+    a4_expect_error("M7-3c duplicate typed PO number is refused", "PO_NUMBER_EXISTS", "POST", "/ob/purchase-orders",
+                    {"vendorId": vend_id, "poDate": d, "poNumber": po["po_number"], "lines": lines})
+    call("POST", f"/ob/purchase-orders/{po2['id']}/close", {}, auth)
+    call("POST", f"/ob/purchase-orders/{po2['id']}/reopen", {}, auth)
+    call("DELETE", f"/ob/purchase-orders/{po2['id']}", None, auth)
+    check("M7-3c PO create/edit/close/delete leaves the ledger and inventory unchanged", m73c_ledger() == led0,
+          f"{led0[0]} {m73c_ledger()[0]}")
+
+    # Worked example.
+    w_line = next(ln for ln in po["lines"] if ln["line_type"] == "item")
+    f_line = next(ln for ln in po["lines"] if ln["line_type"] == "category")
+    st, b9 = m73c_bill([{"purchaseOrderLineId": w_line["id"], "quantity": 6}, {"purchaseOrderLineId": f_line["id"]}])
+    state = m73c_get(po["id"])
+    w = next(ln for ln in state["lines"] if ln["id"] == w_line["id"])
+    check("M7-3c bill receiving 6 widgets + freight leaves the PO open at 6/10",
+          st == 201 and state["status"] == "open" and near(w["received_quantity"], 6), f"{st} {state['status']}")
+    # Same bill entered by hand (no PO) has the same ledger.
+    st_h, manual = a6_call("POST", "/bills", {"vendorId": vend_id, "billDate": d, "dueDate": d, "open": True,
+                                              "billNumber": f"M73C-{secrets.token_hex(4)}", "entries": [
+                                                  {"index": 1, "itemId": widget_id, "quantity": 6, "rate": 5},
+                                                  {"index": 2, "costAccountId": freight, "quantity": 1, "rate": 30,
+                                                   "description": "Freight"}]})
+    gl_po, gl_manual = m73c_bill_gl(b9.get("id")), m73c_bill_gl(manual.get("id"))
+    check("M7-3c receiving bill's GL balances and equals a bill entered without the PO",
+          st_h in (200, 201) and bool(gl_po) and near(sum(x[1] for x in gl_po), 60)
+          and near(sum(x[1] for x in gl_po), sum(x[2] for x in gl_po)) and gl_po == gl_manual,
+          f"po={gl_po} manual={gl_manual}")
+    st, b10 = m73c_bill([{"purchaseOrderLineId": w_line["id"]}])
+    check("M7-3c second bill closes the PO", st == 201 and m73c_get(po["id"])["status"] == "closed", f"{st}")
+    m73c_consistency("after receipts", [po["id"]])
+    call("POST", f"/bills/{b10['id']}/void", {"reason": "M7-3c"}, auth)
+    state = m73c_get(po["id"])
+    w = next(ln for ln in state["lines"] if ln["id"] == w_line["id"])
+    check("M7-3c voiding the receiving bill re-opens the PO at 6/10",
+          state["status"] == "open" and near(w["received_quantity"], 6), f"{state['status']} {w['received_quantity']}")
+    m73c_consistency("after void", [po["id"]])
+
+    # Vendor and expense rules.
+    st, err = m73c_bill([{"purchaseOrderLineId": w_line["id"]}], vendor=cust_id)
+    check("M7-3c a bill for another contact cannot receive the PO", st == 400 and "PO_" in json.dumps(err),
+          f"{st} {json.dumps(err)[:120]}")
+    st, err = a6_call("POST", "/ob/expenses", {"paymentAccountId": bank["id"], "paymentDate": d, "payeeId": vend_id,
+                                               "publish": True, "categories": [],
+                                               "purchaseOrderLines": [{"purchaseOrderLineId": w_line["id"]}]})
+    check("M7-3c an inventory PO line onto an expense is refused", st == 400 and "PO_ITEM_NEEDS_BILL" in json.dumps(err),
+          f"{st}")
+
+    # Parallel bills for the last 4 widgets: both may land (over-receipt is allowed), never a 500.
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        outs = list(pool.map(lambda _: m73c_bill([{"purchaseOrderLineId": w_line["id"], "quantity": 4}]), range(2)))
+    codes = [o[0] for o in outs]
+    ok = codes.count(201)
+    w = next(ln for ln in m73c_get(po["id"])["lines"] if ln["id"] == w_line["id"])
+    check("M7-3c parallel receipts: no 500, received = 6 + 4 x successes",
+          all(c in (201, 400) for c in codes) and ok >= 1 and near(w["received_quantity"], 6 + 4 * ok),
+          f"{codes} {w['received_quantity']}")
+    m73c_consistency("after parallel", [po["id"]])
+    a4_expect_error("M7-3c a PO with receipts cannot be deleted", "PO_HAS_RECEIPTS", "DELETE",
+                    f"/ob/purchase-orders/{po['id']}")
+
+
+m73c_checks()
+# --- end M7-3c ---
+
 if os.environ.get("EVENBOOKS_SHOW_CREDENTIALS"):
     print("\ncredentials for UI login:", email, pw)
 passed = sum(ok for _, ok, _ in results)

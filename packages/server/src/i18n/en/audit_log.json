@@ -35,8 +35,11 @@
   "subject.BankAccount": "Bank Account",
   "subject.RecognizedTransaction": "Recognized Transaction",
   "subject.BankReconciliation": "Reconciliation",
+  "subject.PurchaseOrder": "Purchase Order",
 
   "action.created": "Created",
+  "action.purchase_order_closed": "Purchase order closed",
+  "action.purchase_order_reopened": "Purchase order re-opened",
   "action.edited": "Edited",
   "action.deleted": "Deleted",
   "action.opened": "Opened",
