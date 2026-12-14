@@ -11,6 +11,8 @@ import {
   TWO_FACTOR_MAX_FAILED_ATTEMPTS_PER_USER,
 } from './TwoFactor.constants';
 import type { MfaMethodId } from './methods/MfaMethod.types';
+import { SystemUser } from '@/modules/System/models/SystemUser';
+import { isChallengeRevoked } from '@/modules/ob/Security/tokenRevocation';
 
 export interface IssuedTwoFactorChallenge {
   token: string;
@@ -28,6 +30,8 @@ export class TwoFactorChallengeService {
   constructor(
     @Inject(TwoFactorChallenge.name)
     private readonly challengeModel: typeof TwoFactorChallenge,
+    @Inject(SystemUser.name)
+    private readonly systemUserModel: typeof SystemUser,
   ) {}
 
   /**
@@ -92,7 +96,8 @@ export class TwoFactorChallengeService {
   }
 
   /**
-   * Finds a usable challenge: right purpose, not expired, not used, attempts left.
+   * Finds a usable challenge: right purpose, not expired, not used, attempts
+   * left, and not issued before the user's sessions were revoked.
    */
   public async find(
     token: string,
@@ -111,6 +116,19 @@ export class TwoFactorChallengeService {
       challenge.consumedAt ||
       new Date(challenge.expiresAt).getTime() <= Date.now() ||
       challenge.attempts >= TWO_FACTOR_MAX_ATTEMPTS_PER_CHALLENGE
+    ) {
+      return null;
+    }
+    // Evenbooks M8c: every revocation path also ends the pending challenges;
+    // this check refuses one that was left in place anyway.
+    const user = await this.systemUserModel
+      .query()
+      .findById(challenge.userId)
+      .select('id', 'tokensValidAfter');
+
+    if (
+      !user ||
+      isChallengeRevoked(challenge.createdAt, user.tokensValidAfter)
     ) {
       return null;
     }

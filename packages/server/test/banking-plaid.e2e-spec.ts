@@ -203,6 +203,29 @@ describe('Plaid sync workspace resolution', () => {
     await expect(connectDashboard('secondary', fresh)).resolves.toBeDefined();
   });
 
+  it('compares a session carrying iat_ms to the millisecond', async () => {
+    const { userId } = await createUser([tenantId]);
+    const issuedMs = Date.now();
+    // Revoked 1 ms after the token was issued, usually within the same
+    // second: a whole-second comparison would let this token through.
+    await trx('users')
+      .where({ id: userId })
+      .update({ tokensValidAfter: new Date(issuedMs + 1) });
+    const jwt = app.get(JwtService);
+    const iat = Math.floor(issuedMs / 1000);
+
+    const revoked = jwt.sign({ sub: String(userId), iat, iat_ms: issuedMs });
+    await expect(connectDashboard('secondary', revoked)).rejects.toThrow(
+      'Unauthorized',
+    );
+    const after = jwt.sign({
+      sub: String(userId),
+      iat,
+      iat_ms: issuedMs + 1,
+    });
+    await expect(connectDashboard('secondary', after)).resolves.toBeDefined();
+  });
+
   it('reconnects after a temporary failure checking workspace access', async () => {
     const { token } = await createUser([tenantId]);
     isRequiredForTenant.mockRejectedValueOnce(
