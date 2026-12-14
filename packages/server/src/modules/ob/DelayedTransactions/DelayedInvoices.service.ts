@@ -12,6 +12,8 @@ import {
   validateDelayedForInvoice,
 } from './DelayedTransactions.utils';
 import { pendingDelayedLinks, versionOf } from './DelayedTransactions.context';
+import { TimeBillingService } from '../Time/TimeBilling.service';
+import { pendingTimeLinks } from '../Time/Time.context';
 
 /**
  * Evenbooks B3: invoice create/edit that pulls open delayed charges/credits onto the
@@ -24,6 +26,7 @@ export class DelayedInvoicesService {
 
   constructor(
     private readonly invoicesApp: SaleInvoiceApplication,
+    private readonly timeBilling: TimeBillingService,
 
     @Inject(ObDelayedTransaction.name)
     private readonly docModel: TenantModelProxy<typeof ObDelayedTransaction>,
@@ -37,12 +40,24 @@ export class DelayedInvoicesService {
     body: Record<string, any>,
     metatype: new () => T,
     invoiceId?: number,
-  ): Promise<{ dto: T; ids: number[] }> {
-    const { delayedTransactionIds, ...rest } = body || {};
+  ): Promise<{ dto: T; ids: number[]; timeIds: number[] }> {
+    const { delayedTransactionIds, timeActivityIds, ...rest } = body || {};
     const ids: number[] = Array.isArray(delayedTransactionIds)
       ? delayedTransactionIds.map((x: unknown) => Number(x))
       : [];
     let entries: any[] = Array.isArray(rest.entries) ? [...rest.entries] : [];
+    // Evenbooks M7.2: billable time lines go before delayed lines, so the delayed
+    // subscriber's "last N entries are pulled lines" rule still holds.
+    const timeIds: number[] = Array.isArray(timeActivityIds)
+      ? timeActivityIds.map((x: unknown) => Number(x))
+      : [];
+    const time = await this.timeBilling.appendLines(
+      timeIds,
+      Number(rest.customerId),
+      entries,
+      invoiceId,
+    );
+    entries = [...entries, ...time.appended];
     const versions = new Map<number, number>();
     let appendedCount = 0;
     if (ids.length) {
@@ -67,19 +82,27 @@ export class DelayedInvoicesService {
     )) as T;
     if (ids.length)
       pendingDelayedLinks.set(dto, { ids, versions, appendedCount });
-    return { dto, ids };
+    if (time.pending) pendingTimeLinks.set(dto, time.pending);
+    return { dto, ids, timeIds };
   }
 
   public async createInvoice(body: Record<string, any>) {
-    const { dto, ids } = await this.buildDto(body, CreateSaleInvoiceDto);
+    const { dto, ids, timeIds } = await this.buildDto(
+      body,
+      CreateSaleInvoiceDto,
+    );
     const invoice = await this.invoicesApp.createSaleInvoice(
       dto as CreateSaleInvoiceDto,
     );
-    return { id: invoice.id, delayedTransactionIds: ids };
+    return {
+      id: invoice.id,
+      delayedTransactionIds: ids,
+      timeActivityIds: timeIds,
+    };
   }
 
   public async editInvoice(invoiceId: number, body: Record<string, any>) {
-    const { dto, ids } = await this.buildDto(
+    const { dto, ids, timeIds } = await this.buildDto(
       body,
       EditSaleInvoiceDto,
       invoiceId,
@@ -88,6 +111,10 @@ export class DelayedInvoicesService {
       invoiceId,
       dto as EditSaleInvoiceDto,
     );
-    return { id: invoiceId, delayedTransactionIds: ids };
+    return {
+      id: invoiceId,
+      delayedTransactionIds: ids,
+      timeActivityIds: timeIds,
+    };
   }
 }

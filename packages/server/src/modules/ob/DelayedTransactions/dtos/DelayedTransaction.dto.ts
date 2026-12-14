@@ -132,6 +132,17 @@ export class CreateInvoiceWithDelayedDto extends CreateSaleInvoiceDto {
     description: 'Open delayed charges/credits to add to the invoice',
   })
   delayedTransactionIds?: number[];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(200)
+  @IsInt({ each: true })
+  @ApiPropertyOptional({
+    type: [Number],
+    description:
+      'Unbilled billable time activities to add to the invoice (one line each)',
+  })
+  timeActivityIds?: number[];
 }
 
 export class EditInvoiceWithDelayedDto extends EditSaleInvoiceDto {
@@ -144,4 +155,14 @@ export class EditInvoiceWithDelayedDto extends EditSaleInvoiceDto {
     description: 'More open delayed charges/credits to add to the invoice',
   })
   delayedTransactionIds?: number[];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(200)
+  @IsInt({ each: true })
+  @ApiPropertyOptional({
+    type: [Number],
+    description: 'More unbilled billable time activities to add to the invoice',
+  })
+  timeActivityIds?: number[];
 }

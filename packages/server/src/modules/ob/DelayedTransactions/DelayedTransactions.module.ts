@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { TenancyModule } from '@/modules/Tenancy/Tenancy.module';
 import { RegisterTenancyModel } from '@/modules/Tenancy/TenancyModels/Tenancy.module';
 import { SaleInvoicesModule } from '@/modules/SaleInvoices/SaleInvoices.module';
+import { ObTimeModule } from '../Time/Time.module';
 import { ObDelayedTransaction } from './models/ObDelayedTransaction.model';
 import { ObDelayedTransactionLine } from './models/ObDelayedTransactionLine.model';
 import { DelayedTransactionsService } from './DelayedTransactions.service';
@@ -22,7 +23,7 @@ const models = [
  * See docs/evenbooks/design/b3-delayed-charges-statements.md.
  */
 @Module({
-  imports: [TenancyModule, SaleInvoicesModule, ...models],
+  imports: [TenancyModule, SaleInvoicesModule, ObTimeModule, ...models],
   controllers: [ObDelayedTransactionsController, ObDelayedInvoicesController],
   providers: [
     DelayedTransactionsService,

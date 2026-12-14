@@ -3816,6 +3816,210 @@ def m7a_checks():
 m7a_checks()
 # ---- end M7-3a 1099 tracking ----
 
+
+# ---- M7.2 projects, time tracking and labor cost (design/m7-projects-time.md) ----
+# Own fresh company and fixed 2025 dates, so nothing depends on other checks, the wall clock or the timezone.
+from decimal import ROUND_HALF_UP, Decimal  # noqa: E402
+
+M72_FROM, M72_TO = "2025-01-01", "2025-12-31"
+
+
+def m72_dec(v):
+    return Decimal(str(v if v is not None else 0))
+
+
+def m72_round2(v):
+    return m72_dec(v).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+def m72_walk(rows):
+    for r in rows or []:
+        yield r
+        yield from m72_walk(r.get("children"))
+
+
+def m72_checks():
+    import threading
+
+    a = m1_new_company()
+
+    def req(method, path, body=None):
+        return m1_req(method, path, body, a)
+
+    def ok(method, path, body=None):
+        st, r = req(method, path, body)
+        if st >= 300:
+            raise RuntimeError(f"M7.2 {method} {path} -> {st}: {str(r)[:400]}")
+        return r
+
+    def err(r):
+        errs = (r or {}).get("errors") or []
+        return errs[0].get("type") if errs else None
+
+    def tb():
+        t = ok("GET", f"/reports/trial-balance-sheet?fromDate={M72_FROM}&toDate={M72_TO}")["data"]["total"]
+        return m72_dec(t["debit"]), m72_dec(t["credit"])
+
+    def gl_lines(extra=""):
+        r = ok("GET", f"/ob/reports/transactions?from_date={M72_FROM}&to_date={M72_TO}&account_scope=all"
+                      f"&group_by=none&layout=lines{extra}")
+        return [x for x in m72_walk(r.get("rows")) if x.get("link")]
+
+    def doc_lines(ref_type, ref_id, project_ids):
+        return [x for x in gl_lines(f"&transaction_types={ref_type}&project_ids={project_ids}")
+                if x["link"].get("reference_type") == ref_type and int(x["link"].get("reference_id")) == int(ref_id)]
+
+    def pnl_net():
+        r = ok("GET", f"/reports/profit-loss-sheet?fromDate={M72_FROM}&toDate={M72_TO}")["data"]
+        return m72_dec(row_total(r, "NET_INCOME") or 0)
+
+    accs = ok("GET", "/accounts")
+    accs = accs.get("accounts", accs.get("data", accs))
+    names = {x["name"]: x["id"] for x in accs}
+    cust = ok("POST", "/customers", {"customerType": "business", "displayName": "Harbor Kitchen Client",
+                                     "currencyCode": "USD"})["id"]
+    vend = ok("POST", "/vendors", {"displayName": "Cabinet Subcontractor", "currencyCode": "USD"})["id"]
+    item = int(ok("POST", "/items", {"name": "Carpentry labor (hour)", "type": "service", "sellable": True,
+                                     "purchasable": True, "sellPrice": 80, "costPrice": 30,
+                                     "sellAccountId": names["Sales of Product Income"],
+                                     "costAccountId": names["Cost of Goods Sold"]})["id"])
+
+    # AR1: projects, employees, cost rates and time post nothing.
+    tb0, lines0, net0 = tb(), len(gl_lines()), pnl_net()
+    proj = ok("POST", "/ob/projects", {"name": "Kitchen remodel", "customerId": cust, "startDate": "2025-03-01"})["id"]
+    emp = ok("POST", "/ob/employees", {"displayName": "Pat Carpenter"})["id"]
+    ok("PUT", f"/ob/cost-rates/employee/{emp}", {"rates": [{"costRate": 30, "effectiveFrom": "2025-01-01"}]})
+    t1 = ok("POST", "/ob/time-activities", {"workerType": "employee", "workerId": emp, "date": "2025-03-03",
+                                            "projectId": proj, "itemId": item, "billable": True, "billRate": 80,
+                                            "startTime": "08:00", "endTime": "16:30", "breakMinutes": 60,
+                                            "description": "Cabinets"})
+    tmp = ok("POST", "/ob/time-activities", {"workerType": "employee", "workerId": emp, "date": "2025-03-04",
+                                             "projectId": proj, "minutes": 45})
+    ok("PUT", f"/ob/time-activities/{tmp['id']}", {"workerType": "employee", "workerId": emp, "date": "2025-03-04",
+                                                   "projectId": proj, "minutes": 50})
+    ok("DELETE", f"/ob/time-activities/{tmp['id']}")
+    ok("PUT", "/ob/timesheets", {"workerType": "employee", "workerId": emp, "weekOf": "2025-03-10",
+                                 "rows": [{"projectId": proj, "cells": [{"date": "2025-03-11", "minutes": 0}]}]})
+    tb1, lines1, net1 = tb(), len(gl_lines()), pnl_net()
+    check("m72_time_non_posting: projects/employees/cost rates/time leave GL rows, TB and P&L unchanged",
+          tb0 == tb1 and lines0 == lines1 and net0 == net1 and t1.get("minutes") == 450
+          and m72_dec(t1.get("labor_cost")) == Decimal("225"),
+          f"tb {tb0}->{tb1} lines {lines0}->{lines1} net {net0}->{net1} minutes={t1.get('minutes')} "
+          f"labor={t1.get('labor_cost')}")
+
+    # Worked example: contractor bill 400 tagged to the project; invoice pulls the 7h30 @ 80.
+    bill = ok("POST", "/bills", {"vendorId": vend, "billDate": "2025-03-04", "dueDate": "2025-03-04",
+                                 "billNumber": "M72-B-1", "open": True, "projectId": proj,
+                                 "entries": [{"index": 1, "description": "Subcontract cabinets",
+                                              "costAccountId": names["Cost of Goods Sold"], "quantity": 1,
+                                              "rate": 400}]})
+    inv = ok("POST", "/ob/sale-invoices", {"customerId": cust, "invoiceDate": "2025-03-05", "dueDate": "2025-03-05",
+                                           "invoiceNo": "M72-INV-9", "delivered": True, "projectId": proj,
+                                           "entries": [], "timeActivityIds": [t1["id"]]})
+    inv_id = inv["id"]
+    # An untagged invoice, so "no project" is not empty in the partition check.
+    ok("POST", "/sale-invoices", {"customerId": cust, "invoiceDate": "2025-03-06", "dueDate": "2025-03-06",
+                                  "invoiceNo": "M72-INV-10", "delivered": True,
+                                  "entries": [{"index": 1, "itemId": item, "quantity": 1, "rate": 55.55}]})
+
+    tagged = doc_lines("SaleInvoice", inv_id, proj)
+    untagged = doc_lines("SaleInvoice", inv_id, 0)
+    bill_untagged = doc_lines("Bill", bill["id"], 0)
+    check("m72_project_tag_on_invoice_gl: every GL row of a project invoice (and bill) carries the project",
+          len(tagged) >= 2 and not untagged and not bill_untagged,
+          f"tagged={len(tagged)} untagged={len(untagged)} bill_untagged={len(bill_untagged)}")
+    cust2 = ok("POST", "/customers", {"customerType": "business", "displayName": "Second Client",
+                                      "currencyCode": "USD"})["id"]
+    st, mism = req("POST", "/sale-invoices", {"customerId": cust2, "invoiceDate": "2025-03-05",
+                                              "dueDate": "2025-03-05", "invoiceNo": "M72-BAD", "delivered": True,
+                                              "projectId": proj,
+                                              "entries": [{"index": 1, "itemId": item, "quantity": 1, "rate": 1}]})
+    check("m72_project_tag_on_invoice_gl: invoice for another customer than the project is refused",
+          st == 400 and err(mism) == "PROJECT_CUSTOMER_MISMATCH", f"status={st} type={err(mism)}")
+
+    t1b = ok("GET", f"/ob/time-activities/{t1['id']}")
+    invoice = ok("GET", f"/sale-invoices/{inv_id}")
+    invoice = invoice.get("data", invoice)
+    lines = invoice.get("entries") or []
+    line = next((x for x in lines if int(x.get("index")) == int(t1b.get("invoice_line_index") or -1)), None)
+    hours = m72_round2(Decimal(450) / Decimal(60))
+    check("m72_billed_time_links_live_invoice: billed time points at a live invoice line with its item, hours and rate",
+          t1b.get("status") == "billed" and t1b.get("invoice_id") == inv_id and line is not None
+          and int(line.get("item_id")) == item and m72_dec(line.get("quantity")) == hours
+          and m72_dec(line.get("rate")) == Decimal("80"),
+          f"status={t1b.get('status')} invoice={t1b.get('invoice_id')} line={line and (line.get('item_id'), line.get('quantity'), line.get('rate'))}")
+    amount = m72_round2(m72_dec(line and line.get("quantity")) * m72_dec(line and line.get("rate")))
+    check("m72_time_line_amount_rule: line amount = round(round(minutes/60,2) x rate, 2) and the invoice total ties",
+          amount == Decimal("600.00") and m72_dec(t1b.get("billable_amount")) == amount
+          and m72_round2(invoice.get("total")) == amount,
+          f"line={amount} entry={t1b.get('billable_amount')} invoice={invoice.get('total')}")
+    # 20 min @ 100.00 = 0.33 h -> 33.00, billed by exactly one of 4 parallel invoices.
+    t2 = ok("POST", "/ob/time-activities", {"workerType": "employee", "workerId": emp, "date": "2025-03-07",
+                                            "projectId": proj, "itemId": item, "billable": True, "billRate": 100,
+                                            "minutes": 20})
+    out = []
+    gate = threading.Barrier(4)
+
+    def pull(i):
+        gate.wait()
+        out.append(req("POST", "/ob/sale-invoices", {"customerId": cust, "invoiceDate": "2025-03-07",
+                                                     "dueDate": "2025-03-07", "invoiceNo": f"M72-PAR-{i}",
+                                                     "delivered": True, "projectId": proj, "entries": [],
+                                                     "timeActivityIds": [t2["id"]]}))
+
+    threads = [threading.Thread(target=pull, args=(i,)) for i in range(4)]
+    [th.start() for th in threads]
+    [th.join() for th in threads]
+    wins = [r for st_, r in out if st_ < 300]
+    losers = [err(r) for st_, r in out if st_ >= 300]
+    t2b = ok("GET", f"/ob/time-activities/{t2['id']}")
+    win_inv = ok("GET", f"/sale-invoices/{wins[0]['id']}") if len(wins) == 1 else {}
+    win_inv = win_inv.get("data", win_inv)
+    st, again = req("POST", "/ob/sale-invoices", {"customerId": cust, "invoiceDate": "2025-03-07",
+                                                  "dueDate": "2025-03-07", "invoiceNo": "M72-AGAIN",
+                                                  "delivered": True, "entries": [], "timeActivityIds": [t1["id"]]})
+    check("m72_time_billed_once: 4 parallel pulls bill the entry once; re-pulling billed time is refused",
+          len(wins) == 1 and all(x in ("TIME_ACTIVITY_NOT_UNBILLED", "TIME_ACTIVITY_CHANGED") for x in losers)
+          and t2b.get("invoice_id") == wins[0]["id"] and m72_round2(win_inv.get("total")) == Decimal("33.00")
+          and st == 400 and err(again) == "TIME_ACTIVITY_NOT_UNBILLED",
+          f"wins={len(wins)} losers={losers} total={win_inv.get('total')} again={st}/{err(again)}")
+
+    # AR7: profitability ties to the GL and partitions the P&L.
+    summ = ok("GET", f"/ob/projects/{proj}/summary?from_date={M72_FROM}&to_date={M72_TO}")
+    inc_rep = ok("GET", f"/ob/reports/transactions?from_date={M72_FROM}&to_date={M72_TO}&project_ids={proj}"
+                        f"&account_types=income,other-income&group_by=none&layout=lines")
+    inc_gl = m72_dec((inc_rep.get("totals") or {}).get("amount"))
+    want = {"income": Decimal("633"), "costs_in_books": Decimal("400"),
+            "labor_cost": Decimal("235"), "profit": Decimal("-2")}
+    got = {k: m72_dec(summ.get(k)) for k in want}
+    check("m72_profitability_ties_to_pnl: project income = its GL income lines; worked example + 20 min entry",
+          got == want and inc_gl == got["income"], f"got={got} want={want} gl_income={inc_gl}")
+    rep = ok("GET", f"/ob/project-reports/project-profitability?from_date={M72_FROM}&to_date={M72_TO}")
+    rows = list(rep.get("rows") or []) + [rep.get("no_project") or {}]
+    part = sum((m72_dec(r.get("income")) - m72_dec(r.get("costs_in_books")) for r in rows), Decimal(0))
+    net = pnl_net()
+    check("m72_projects_partition_pnl: sum over projects + no project of income - costs in books = P&L net income",
+          part == net and m72_dec((rep.get("no_project") or {}).get("income")) == Decimal("55.55"),
+          f"partition={part} pnl_net={net} no_project={rep.get('no_project')}")
+
+    # Void (A1): reversal tagged, income nets to zero for that invoice, time back to Unbilled.
+    st, _ = req("POST", f"/sale-invoices/{inv_id}/void", {"reason": "M7.2 check"})
+    t1c = ok("GET", f"/ob/time-activities/{t1['id']}")
+    summ2 = ok("GET", f"/ob/projects/{proj}/summary?from_date={M72_FROM}&to_date={M72_TO}")
+    still_untagged = doc_lines("SaleInvoice", inv_id, 0)
+    check("m72_void_releases_time: voiding the invoice returns its time to Unbilled and project income drops 600",
+          st == 200 and t1c.get("status") == "unbilled" and t1c.get("invoice_id") is None
+          and m72_dec(summ2.get("income")) == Decimal("33") and not still_untagged
+          and m72_dec(summ2.get("unbilled_time_amount")) == Decimal("600"),
+          f"void={st} status={t1c.get('status')} invoice={t1c.get('invoice_id')} income={summ2.get('income')} "
+          f"unbilled={summ2.get('unbilled_time_amount')}")
+    tbv = tb()
+    check("m72 trial balance balances after the M7.2 flow", tbv[0] == tbv[1], f"{tbv}")
+
+
+m72_checks()
+# ---- end M7.2 ----
+
 if os.environ.get("EVENBOOKS_SHOW_CREDENTIALS"):
     print("\ncredentials for UI login:", email, pw)
 passed = sum(ok for _, ok, _ in results)

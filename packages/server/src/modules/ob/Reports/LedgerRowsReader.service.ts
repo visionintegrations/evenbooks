@@ -22,6 +22,8 @@ export interface LedgerFilter {
   /** Restrict to these accounts (null = all). */
   accountIds?: number[] | null;
   transactionTypes?: string[];
+  /** Evenbooks M7.2: only lines tagged with these projects (0 = no project). */
+  projectIds?: number[];
   dimension: ReportDimensionFilter | null;
 }
 
@@ -46,6 +48,7 @@ const LEDGER_COLUMNS = [
   'credit',
   'contactId',
   'index',
+  'projectId',
 ];
 
 /**
@@ -121,6 +124,14 @@ export class LedgerRowsReader {
         if (filter.accountIds) q.whereIn('accountId', filter.accountIds);
         if (filter.transactionTypes?.length) {
           q.whereIn('referenceType', filter.transactionTypes);
+        }
+        if (filter.projectIds?.length) {
+          const ids = filter.projectIds.filter((id) => id > 0);
+          const none = filter.projectIds.includes(0);
+          q.where((w) => {
+            if (ids.length) w.whereIn('projectId', ids);
+            if (none) w.orWhereNull('projectId');
+          });
         }
       });
   }
@@ -200,6 +211,7 @@ export class LedgerRowsReader {
       contactName: null,
       contactKind: null,
       index: r.index ?? null,
+      projectId: r.projectId ?? null,
     }));
     await this.attachTransactionContacts(rows);
     return rows;
