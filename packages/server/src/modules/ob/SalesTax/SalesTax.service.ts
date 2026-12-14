@@ -197,6 +197,13 @@ export class SalesTaxService {
         if (periodsChanged && (await this.agencyHasActivity(id, trx))) {
           throw taxError(SalesTaxError.TAX_AGENCY_PERIODS_IN_USE);
         }
+        const methodChanged =
+          !!dto.reportingMethod &&
+          dto.reportingMethod !== agency.reportingMethod;
+        if (methodChanged && (await this.hasActiveFiling(id, trx))) {
+          // Switching cash/accrual would silently recompute filed periods.
+          throw taxError(SalesTaxError.TAX_AGENCY_METHOD_LOCKED);
+        }
         await this.agencyModel()
           .query(trx)
           .findById(id)
@@ -235,11 +242,27 @@ export class SalesTaxService {
     if (clash) throw taxError(SalesTaxError.TAX_AGENCY_NAME_EXISTS);
   }
 
-  private async agencyHasActivity(id: number, trx: Knex.Transaction) {
+  private async hasActiveFiling(id: number, trx: Knex.Transaction) {
     const filing = await this.filingModel()
       .query(trx)
+      .modify('active')
       .where('agency_id', id)
       .first();
+    return Boolean(filing);
+  }
+
+  /**
+   * Row lock on the agency: serializes filing, unfiling, adjusting and voiding for one
+   * agency so a filing snapshot never misses a concurrent adjustment.
+   */
+  private async lockAgency(id: number, trx: Knex.Transaction) {
+    const agency = await this.agencyModel().query(trx).findById(id).forUpdate();
+    if (!agency) throw taxError(SalesTaxError.TAX_AGENCY_NOT_FOUND);
+    return agency;
+  }
+
+  private async agencyHasActivity(id: number, trx: Knex.Transaction) {
+    const filing = await this.hasActiveFiling(id, trx);
     const doc = await this.paymentModel()
       .query(trx)
       .where('agency_id', id)
@@ -638,6 +661,7 @@ export class SalesTaxService {
     );
     const filings = await this.filingModel()
       .query()
+      .modify('active')
       .where('agency_id', agencyId);
     const filed = new Map(filings.map((f) => [ymd(f.periodStart), f]));
     const out = [];
@@ -695,11 +719,12 @@ export class SalesTaxService {
 
   public fileReturn(agencyId: number, periodStart: string) {
     return this.uow.withTransaction(async (trx) => {
-      const agency = await this.findAgency(agencyId, trx);
+      const agency = await this.lockAgency(agencyId, trx);
       const period = this.resolvePeriod(agency, periodStart);
       await this.fileInTransaction(agency, period, trx);
       return this.filingModel()
         .query(trx)
+        .modify('active')
         .findOne({ agency_id: agencyId, period_start: period.periodStart });
     });
   }
@@ -709,10 +734,10 @@ export class SalesTaxService {
     period: FilingPeriod,
     trx: Knex.Transaction,
   ) {
-    const existing = await this.filingModel()
-      .query(trx)
-      .findOne({ agency_id: agency.id, period_start: period.periodStart });
-    if (existing) throw taxError(SalesTaxError.TAX_PERIOD_FILED);
+    // The caller holds the agency row lock, so this check cannot race another filing.
+    if (await this.isFiled(agency.id, period.periodStart, trx)) {
+      throw taxError(SalesTaxError.TAX_PERIOD_FILED);
+    }
     const ctx = await this.loadContext(trx);
     const amounts = await this.periodAmounts(ctx, agency, period, trx);
     try {
@@ -734,17 +759,22 @@ export class SalesTaxService {
 
   public unfileReturn(agencyId: number, periodStart: string) {
     return this.uow.withTransaction(async (trx) => {
-      const agency = await this.findAgency(agencyId, trx);
+      const agency = await this.lockAgency(agencyId, trx);
       const period = periodFromStart(
         agency.startDate,
         agency.filingFrequency,
         periodStart,
       );
-      const deleted = await this.filingModel()
+      // Keep the filing and its snapshot for the audit trail; mark it unfiled.
+      const unfiled = await this.filingModel()
         .query(trx)
+        .modify('active')
         .where({ agency_id: agencyId, period_start: period.periodStart })
-        .delete();
-      if (!deleted) throw taxError(SalesTaxError.TAX_PERIOD_NOT_FILED);
+        .patch({
+          unfiledAt: moment().format('YYYY-MM-DD HH:mm:ss'),
+          unfiledBy: this.cls.get('userId') ?? null,
+        } as any);
+      if (!unfiled) throw taxError(SalesTaxError.TAX_PERIOD_NOT_FILED);
       return { agencyId, ...period, status: 'open' };
     });
   }
@@ -769,6 +799,7 @@ export class SalesTaxService {
   ) {
     const f = await this.filingModel()
       .query(trx)
+      .modify('active')
       .findOne({ agency_id: agencyId, period_start: periodStart });
     return Boolean(f);
   }
@@ -796,7 +827,7 @@ export class SalesTaxService {
     return doc;
   }
 
-  public createPayment(dto: CreateTaxPaymentDto) {
+  public createPayment(dto: CreateTaxPaymentDto, outerTrx?: Knex.Transaction) {
     return this.uow.withTransaction(async (trx) => {
       const date = ymd(dto.paymentDate);
       await this.lockingGuard.transactionsLockingGuard(
@@ -845,10 +876,13 @@ export class SalesTaxService {
         await this.fileInTransaction(agency, period, trx);
       }
       return this.getPayment(doc.id, trx);
-    });
+    }, outerTrx);
   }
 
-  public createAdjustment(dto: CreateTaxAdjustmentDto) {
+  public createAdjustment(
+    dto: CreateTaxAdjustmentDto,
+    outerTrx?: Knex.Transaction,
+  ) {
     return this.uow.withTransaction(async (trx) => {
       const date = ymd(dto.adjustmentDate);
       await this.lockingGuard.transactionsLockingGuard(
@@ -890,7 +924,7 @@ export class SalesTaxService {
         } as any);
       await this.postDoc(doc, agency, false, trx);
       return this.getPayment(doc.id, trx);
-    });
+    }, outerTrx);
   }
 
   /** Void: reversing GL rows on the document date; the document stays, `status voided`. */
@@ -904,13 +938,13 @@ export class SalesTaxService {
         ymd(doc.date),
         TransactionsLockingGroup.Financial,
       );
+      const agency = await this.lockAgency(doc.agencyId, trx);
       if (
         doc.type === 'adjustment' &&
         (await this.isFiled(doc.agencyId, ymd(doc.periodStart), trx))
       ) {
         throw taxError(SalesTaxError.TAX_PERIOD_FILED);
       }
-      const agency = await this.findAgency(doc.agencyId, trx);
       await this.postDoc(doc, agency, true, trx);
       await this.paymentModel()
         .query(trx)
@@ -959,8 +993,9 @@ export class SalesTaxService {
     );
   }
 
+  /** The agency, row-locked for the rest of the transaction; must be active. */
   private async activeAgency(id: number, trx: Knex.Transaction) {
-    const agency = await this.findAgency(id, trx);
+    const agency = await this.lockAgency(id, trx);
     if (!agency.active) throw taxError(SalesTaxError.TAX_AGENCY_INACTIVE);
     return agency;
   }

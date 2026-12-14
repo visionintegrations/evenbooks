@@ -1,0 +1,237 @@
+import { SalesTaxService } from './SalesTax.service';
+import { ObSalesTaxController } from './SalesTax.controller';
+import { SalesTaxError } from './SalesTax.utils';
+import { IDEMPOTENT_ROUTE } from '@/modules/Idempotency/Idempotency.decorator';
+import { REQUIRED_PERMISSION_KEY } from '@/modules/Roles/RequirePermission.decorator';
+
+type Call = [string, any[]];
+
+/**
+ * A fake model proxy: every query records its chained calls and resolves to
+ * `resolve(calls)`. Lets the tests assert row locks, modifiers and writes.
+ */
+const fakeModel = (resolve: (calls: Call[]) => any) => {
+  const queries: Call[][] = [];
+  const proxy: any = () => ({
+    query: (trx?: unknown) => {
+      const calls: Call[] = [['query', [trx]]];
+      queries.push(calls);
+      const builder: any = new Proxy(
+        {},
+        {
+          get: (_t, prop: string) => {
+            if (prop === 'then') {
+              return (res: any, rej: any) =>
+                Promise.resolve()
+                  .then(() => resolve(calls))
+                  .then(res, rej);
+            }
+            return (...args: any[]) => {
+              calls.push([prop, args]);
+              return builder;
+            };
+          },
+        },
+      );
+      return builder;
+    },
+  });
+  proxy.queries = queries;
+  return proxy;
+};
+const has = (calls: Call[], method: string) =>
+  calls.some(([m]) => m === method);
+const modifiedActive = (calls: Call[]) =>
+  calls.some(([m, a]) => m === 'modify' && a[0] === 'active');
+
+const codeOf = async (p: Promise<unknown>) => {
+  try {
+    await p;
+  } catch (e: any) {
+    return e.errorType;
+  }
+  return null;
+};
+
+const AGENCY = {
+  id: 1,
+  name: 'State Dept (example)',
+  filingFrequency: 'quarterly',
+  startDate: '2026-01-01',
+  reportingMethod: 'accrual',
+  active: true,
+  liabilityAccountId: 50,
+};
+
+const setup = (opts: { filed?: boolean; doc?: any } = {}) => {
+  const outerTrxSeen: unknown[] = [];
+  const uow: any = {
+    withTransaction: async (work: any, trx?: unknown) => {
+      outerTrxSeen.push(trx);
+      return work(trx || { id: 'inner' });
+    },
+  };
+  const agencyModel = fakeModel((calls) => {
+    // The name-uniqueness lookup finds no other agency.
+    if (calls.some(([m, a]) => m === 'where' && a[0] === 'name'))
+      return undefined;
+    return has(calls, 'findById') || has(calls, 'first') ? AGENCY : [AGENCY];
+  });
+  const filingModel = fakeModel((calls) => {
+    if (has(calls, 'patch')) return opts.filed ? 1 : 0;
+    if (has(calls, 'findOne') || has(calls, 'first'))
+      return opts.filed ? { id: 9 } : undefined;
+    return [];
+  });
+  const paymentModel = fakeModel((calls) =>
+    has(calls, 'findById') ? opts.doc : has(calls, 'first') ? undefined : [],
+  );
+  const empty = () => fakeModel(() => []);
+  const service = new SalesTaxService(
+    uow,
+    { get: () => 5 } as any,
+    { getTenantMetadata: async () => ({ baseCurrency: 'USD' }) } as any,
+    { commit: jest.fn() } as any,
+    { transactionsLockingGuard: jest.fn() } as any,
+    agencyModel,
+    empty(),
+    empty(),
+    filingModel,
+    paymentModel,
+    empty(),
+    empty(),
+    empty(),
+  );
+  return { service, agencyModel, filingModel, paymentModel, outerTrxSeen };
+};
+
+describe('C2 SalesTaxService: filing integrity', () => {
+  it('rejects changing the reporting method once a period is filed', async () => {
+    const { service, filingModel } = setup({ filed: true });
+    const code = await codeOf(
+      service.editAgency(1, {
+        name: AGENCY.name,
+        filingFrequency: 'quarterly',
+        startDate: '2026-01-01',
+        reportingMethod: 'cash',
+      } as any),
+    );
+    expect(code).toBe(SalesTaxError.TAX_AGENCY_METHOD_LOCKED);
+    expect(filingModel.queries.some(modifiedActive)).toBe(true);
+  });
+
+  it('allows changing the reporting method while nothing is filed', async () => {
+    const { service } = setup({ filed: false });
+    const code = await codeOf(
+      service.editAgency(1, {
+        name: AGENCY.name,
+        filingFrequency: 'quarterly',
+        startDate: '2026-01-01',
+        reportingMethod: 'cash',
+      } as any),
+    );
+    expect(code).toBeNull();
+  });
+
+  it('takes a row lock on the agency when filing', async () => {
+    const { service, agencyModel } = setup({ filed: true });
+    const code = await codeOf(service.fileReturn(1, '2026-01-01'));
+    expect(code).toBe(SalesTaxError.TAX_PERIOD_FILED);
+    expect(has(agencyModel.queries[0], 'forUpdate')).toBe(true);
+  });
+
+  it('unfiling marks the filing unfiled (keeps the snapshot), under the agency lock', async () => {
+    const { service, agencyModel, filingModel } = setup({ filed: true });
+    const res: any = await service.unfileReturn(1, '2026-01-01');
+    expect(res.status).toBe('open');
+    expect(has(agencyModel.queries[0], 'forUpdate')).toBe(true);
+    const write = filingModel.queries.find((c) => has(c, 'patch'))!;
+    expect(write).toBeDefined();
+    expect(modifiedActive(write)).toBe(true);
+    const patch = write.find(([m]) => m === 'patch')![1][0];
+    expect(patch.unfiledAt).toBeTruthy();
+    expect(patch.unfiledBy).toBe(5);
+    expect(filingModel.queries.some((c) => has(c, 'delete'))).toBe(false);
+  });
+
+  it('unfiling an open period is rejected', async () => {
+    const { service } = setup({ filed: false });
+    expect(await codeOf(service.unfileReturn(1, '2026-01-01'))).toBe(
+      SalesTaxError.TAX_PERIOD_NOT_FILED,
+    );
+  });
+
+  it('adjusting locks the agency row before checking the filing, and uses the outer (idempotency) transaction', async () => {
+    const { service, agencyModel, outerTrxSeen } = setup({ filed: true });
+    const outer = { id: 'idempotency' };
+    const code = await codeOf(
+      service.createAdjustment(
+        {
+          agencyId: 1,
+          periodStart: '2026-01-01',
+          adjustmentDate: '2026-02-01',
+          amount: 5,
+          accountId: 7,
+          reason: 'other',
+        } as any,
+        outer as any,
+      ),
+    );
+    expect(code).toBe(SalesTaxError.TAX_PERIOD_FILED);
+    expect(outerTrxSeen).toEqual([outer]);
+    expect(agencyModel.queries[0][0][1][0]).toBe(outer);
+    expect(has(agencyModel.queries[0], 'forUpdate')).toBe(true);
+  });
+
+  it('creating a payment uses the outer (idempotency) transaction and locks the agency', async () => {
+    const { service, agencyModel, outerTrxSeen } = setup();
+    const outer = { id: 'idempotency' };
+    await codeOf(
+      service.createPayment(
+        {
+          agencyId: 1,
+          periodStart: '2026-01-01',
+          paymentDate: '2026-02-01',
+          amount: 5,
+          bankAccountId: 7,
+        } as any,
+        outer as any,
+      ),
+    );
+    expect(outerTrxSeen).toEqual([outer]);
+    expect(has(agencyModel.queries[0], 'forUpdate')).toBe(true);
+  });
+
+  it('voiding an adjustment locks the agency row before checking the filing', async () => {
+    const doc = {
+      id: 3,
+      type: 'adjustment',
+      agencyId: 1,
+      periodStart: '2026-01-01',
+      date: '2026-02-01',
+    };
+    const { service, agencyModel } = setup({ filed: true, doc });
+    const code = await codeOf(service.voidPayment(3));
+    expect(code).toBe(SalesTaxError.TAX_PERIOD_FILED);
+    expect(has(agencyModel.queries[0], 'forUpdate')).toBe(true);
+  });
+});
+
+describe('C2 ObSalesTaxController: route protection', () => {
+  const proto = ObSalesTaxController.prototype as any;
+  const meta = (key: unknown, name: string) =>
+    Reflect.getMetadata(key, proto[name]);
+
+  it('payments and adjustments are idempotent create routes', () => {
+    expect(meta(IDEMPOTENT_ROUTE, 'createPayment')).toBe(true);
+    expect(meta(IDEMPOTENT_ROUTE, 'createAdjustment')).toBe(true);
+  });
+
+  it('paying and voiding also need a banking (Cashflow) permission', () => {
+    const subjects = (name: string) =>
+      meta(REQUIRED_PERMISSION_KEY, name).map((p: any) => p.subject);
+    expect(subjects('createPayment')).toEqual(['TaxRate', 'Cashflow']);
+    expect(subjects('voidPayment')).toEqual(['TaxRate', 'Cashflow']);
+    expect(subjects('createAdjustment')).toEqual(['TaxRate']);
+  });
+});

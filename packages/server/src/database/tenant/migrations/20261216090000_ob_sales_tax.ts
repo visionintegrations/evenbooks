@@ -63,7 +63,11 @@ export async function up(knex: Knex): Promise<void> {
     table.decimal('adjusted', 13, 3).notNullable().defaultTo(0);
     table.decimal('paid', 13, 3).notNullable().defaultTo(0);
     table.decimal('owed', 13, 3).notNullable().defaultTo(0);
-    table.unique(['agency_id', 'period_start']);
+    // Unfiling keeps the row and its snapshot (audit trail); at most one row per agency
+    // period has unfiled_at null, enforced under the agency row lock.
+    table.dateTime('unfiled_at').nullable();
+    table.integer('unfiled_by').unsigned().nullable();
+    table.index(['agency_id', 'period_start']);
   });
 
   await knex.schema.createTable('ob_tax_payments', (table) => {

@@ -61,6 +61,8 @@ export class ObTaxFiling extends BaseModel {
   adjusted!: number;
   paid!: number;
   owed!: number;
+  unfiledAt?: Date | string | null;
+  unfiledBy?: number | null;
 
   static get tableName() {
     return 'ob_tax_filings';
@@ -73,7 +75,9 @@ export class ObTaxFiling extends BaseModel {
   static get modifiers() {
     return {
       /** Filings in force (not unfiled). */
-      active(_query: any) {},
+      active(query: any) {
+        query.whereNull('unfiled_at');
+      },
     };
   }
 }

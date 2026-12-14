@@ -11,11 +11,20 @@ import {
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ApiCommonHeaders } from '@/common/decorators/ApiCommonHeaders';
-import { RequirePermission } from '@/modules/Roles/RequirePermission.decorator';
+import { Knex } from 'knex';
+import {
+  RequirePermission,
+  RequirePermissions,
+} from '@/modules/Roles/RequirePermission.decorator';
 import { PermissionGuard } from '@/modules/Roles/Permission.guard';
 import { AuthorizationGuard } from '@/modules/Roles/Authorization.guard';
 import { AbilitySubject } from '@/modules/Roles/Roles.types';
 import { TaxRateAction } from '@/modules/TaxRates/TaxRates.types';
+import { CashflowAction } from '@/modules/BankingTransactions/types/BankingTransactions.types';
+import {
+  Idempotent,
+  IdempotencyTransaction,
+} from '@/modules/Idempotency/Idempotency.decorator';
 import { SalesTaxFeatureGuard } from '@/modules/TaxRates/SalesTaxFeatureGuard';
 import { RequireSubscriptionFeature } from '@/modules/Subscription/decorators/RequireSubscriptionFeature.decorator';
 import { SubscriptionFeature } from '@/modules/Subscription/SubscriptionFeatures';
@@ -164,21 +173,36 @@ export class ObSalesTaxController {
   }
 
   @Post('payments')
-  @RequirePermission(TaxRateAction.CREATE, S)
+  @Idempotent()
+  // A tax payment moves money out of a bank account.
+  @RequirePermissions(
+    { ability: TaxRateAction.CREATE, subject: S },
+    { ability: CashflowAction.Create, subject: AbilitySubject.Cashflow },
+  )
   @ApiOperation({ summary: 'Record a sales tax payment to an agency.' })
-  createPayment(@Body() dto: CreateTaxPaymentDto) {
-    return this.salesTax.createPayment(dto);
+  createPayment(
+    @Body() dto: CreateTaxPaymentDto,
+    @IdempotencyTransaction() trx?: Knex.Transaction,
+  ) {
+    return this.salesTax.createPayment(dto, trx);
   }
 
   @Post('adjustments')
+  @Idempotent()
   @RequirePermission(TaxRateAction.CREATE, S)
   @ApiOperation({ summary: 'Record a sales tax adjustment.' })
-  createAdjustment(@Body() dto: CreateTaxAdjustmentDto) {
-    return this.salesTax.createAdjustment(dto);
+  createAdjustment(
+    @Body() dto: CreateTaxAdjustmentDto,
+    @IdempotencyTransaction() trx?: Knex.Transaction,
+  ) {
+    return this.salesTax.createAdjustment(dto, trx);
   }
 
   @Post('payments/:id/void')
-  @RequirePermission(TaxRateAction.DELETE, S)
+  @RequirePermissions(
+    { ability: TaxRateAction.DELETE, subject: S },
+    { ability: CashflowAction.Delete, subject: AbilitySubject.Cashflow },
+  )
   @ApiOperation({ summary: 'Void a tax payment or adjustment (reverses it).' })
   voidPayment(
     @Param('id', ParseIntPipe) id: number,
