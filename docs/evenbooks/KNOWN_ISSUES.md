@@ -215,6 +215,15 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
 - **Shared billable drawer:** time is billed through `time_activity_ids` on the B3 invoice wrapper until Core's
   `ob_billable_charges` table and drawer land; then time adds `source_type = 'time'`.
 
+## M7-3b billable expenses
+
+- **Mixed project tags in the invoice drawer:** the web invoice form has no project picker. Picking one billable
+  expense tagged with a project and one untagged expense is refused with `TIME_PROJECTS_MIXED`, and the user can't
+  resolve it from the form. This follows the agreed shared time rule (AR3a). Follow-up, to agree with Team Banking:
+  a project picker on the invoice, or a rule that untagged items fall in with the single tagged project.
+- **Time-only wording:** the `TIME_PROJECT_MISMATCH` and `TIME_PROJECTS_MIXED` messages (Banking's `time.utils.ts`)
+  mention only time entries, even on an invoice that pulls only billable charges.
+
 ## Ops
 
 - **Web Playwright tests (`.github/workflows/web-e2e.yml`) quarantined or watched specs** (2026-12-14):
