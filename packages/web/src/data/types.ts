@@ -1627,3 +1627,68 @@ export interface LinkedPurchaseOrder {
   poNumber: string;
   status: PurchaseOrderStatus;
 }
+
+// --- M8 P1 "Get in": sign-up, password reset, invitations, company setup (design/m8-p1-get-in.md) ---
+
+export interface AuthMeta {
+  signupDisabled: boolean;
+  googleEnabled: boolean;
+}
+
+export interface SignupInput {
+  firstName: string;
+  lastName: string;
+  email: string;
+  password: string;
+}
+
+/** The signed-in user (`GET /api/auth/account`). */
+export interface UserAccount {
+  id: number;
+  firstName: string;
+  lastName: string;
+  email: string;
+  verified: boolean;
+}
+
+export interface InviteCheck {
+  email: string;
+  organizationName: string;
+}
+
+export interface AcceptInviteInput {
+  firstName: string;
+  lastName: string;
+  password: string;
+}
+
+/** The parts of `GET /api/organization/current` the account gate and setup page read. */
+export interface OrganizationStatus {
+  organizationId: string;
+  name: string;
+  isReady: boolean;
+  isBuildRunning: boolean;
+  buildJobId: string | null;
+}
+
+/** `POST /api/organization/build` body, in the web app's words. */
+export interface BuildOrganizationInput {
+  name: string;
+  industry?: string;
+  /** ISO 3166-1 alpha-2. */
+  country: string;
+  /** ISO 4217. */
+  baseCurrency: string;
+  /** IANA zone. */
+  timezone: string;
+  /** Lower-case month, 'january'..'december'. */
+  fiscalYearStart: string;
+}
+
+export type BuildJobState = 'waiting' | 'running' | 'completed' | 'failed';
+
+export interface BuildJobStatus {
+  id: string;
+  state: BuildJobState;
+  progress: number;
+}

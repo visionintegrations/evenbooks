@@ -325,6 +325,26 @@ const KNOWN: Record<string, { field?: string; message: string }> = {
   },
   PO_CHANGED: { message: 'The purchase order changed meanwhile. Open the list again and re-add the lines.' },
   PO_VENDOR_NOT_FOUND: { field: 'vendorId', message: 'Choose a vendor that still exists.' },
+  // M8 P1 get in: sign-up, password reset, invitations, company setup (design/m8-p1-get-in.md).
+  EMAIL_EXISTS: {
+    field: 'email',
+    message: 'An account already uses this email. Sign in or reset your password.',
+  },
+  SIGNUP_RESTRICTED: { field: 'email', message: 'This server doesn’t accept sign-ups from that email.' },
+  SIGNUP_RESTRICTED_NOT_ALLOWED: {
+    field: 'email',
+    message: 'This server doesn’t accept sign-ups from that email.',
+  },
+  SIGNUP_CONFIRM_TOKEN_INVALID: { message: 'This confirmation link isn’t valid or was already used.' },
+  USER_ALREADY_VERIFIED: { message: 'Your email is already confirmed.' },
+  TOKEN_INVALID: { message: 'This reset link isn’t valid or was already used.' },
+  TOKEN_EXPIRED: { message: 'This reset link has expired.' },
+  USER_NOT_FOUND: { message: 'This reset link isn’t valid or was already used.' },
+  INVITE_TOKEN_INVALID: {
+    message: 'This invitation is no longer valid. Ask the person who invited you to send a new one.',
+  },
+  TENANT_ALREADY_BUILT: { message: 'Your company is already set up.' },
+  TENANT_IS_BUILDING: { message: 'Your company is being set up.' },
 };
 
 /** DTO property (engine, camelCase) → form field, where they differ. */
@@ -359,6 +379,9 @@ const PROPERTY_FIELD: Record<string, string> = {
   miles: 'miles',
   effectiveFrom: 'effectiveFrom',
   ratePerMile: 'ratePerMile',
+  firstName: 'firstName',
+  lastName: 'lastName',
+  password: 'password',
 };
 
 interface ServiceErrorItem {
@@ -383,9 +406,13 @@ function flattenValidation(items: ValidationItem[], prefix = ''): { property: st
   });
 }
 
+export const TOO_MANY_ATTEMPTS = 'Too many attempts. Wait a minute and try again.';
+
 export function parseApiError(status: number, body: unknown): ApiError {
   const b = (body ?? {}) as { errors?: ServiceErrorItem[]; message?: unknown };
   const fieldErrors: FieldErrors = {};
+  // The throttler answers `{ statusCode: 429, message: 'ThrottlerException: ...' }`; say it in our words.
+  if (status === 429) return new ApiError(TOO_MANY_ATTEMPTS, status);
 
   if (Array.isArray(b.errors) && b.errors.length) {
     const codes = b.errors.map((e) => e.type ?? '').filter(Boolean);

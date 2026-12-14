@@ -541,3 +541,5 @@ export function resetMockState(): void {
   resetMileageMock();
   resetPurchaseOrdersMock();
 }
+
+export { mockOnboarding } from './onboarding';

@@ -86,6 +86,13 @@ jobs:
           - 6379:6379
         options: --health-cmd="redis-cli ping" --health-interval=10s --health-timeout=5s --health-retries=5
 
+      # Catches the engine's mail (SMTP :1025) so the get-in spec can read reset and invitation links (API :8025).
+      mailpit:
+        image: axllent/mailpit:v1.21
+        ports:
+          - 1025:1025
+          - 8025:8025
+
       # Same major as docker-compose.yml; pinned, never latest. Port 3100, not 9000 (S3_ENDPOINT uses :9000).
       # Gotenberg loads the PDF assets back from the host server (GOTENBERG_DOCS_URL) via host.docker.internal.
       gotenberg:
@@ -163,7 +170,7 @@ jobs:
           S3_SECRET_ACCESS_KEY=test-secret-key
           S3_ENDPOINT=http://localhost:9000
           S3_BUCKET=test-bucket
-          MAIL_HOST=localhost
+          MAIL_HOST=127.0.0.1
           MAIL_PORT=1025
           MAIL_FROM_NAME=Evenbooks
           MAIL_FROM_ADDRESS=test@example.com
@@ -214,6 +221,7 @@ jobs:
         env:
           WEB_BASE_URL: http://127.0.0.1:5220
           PLAYWRIGHT_HTML_OPEN: never
+          MAILPIT_URL: http://127.0.0.1:8025
           # The engine built from this checkout includes the bounded CSV reader, so import.spec.ts runs its case.
           E2E_ENGINE_HAS_BOUNDED_CSV: '1'
           # M7e strict mode: the portal and refund specs fail (not skip) when the test provider or the PDF service

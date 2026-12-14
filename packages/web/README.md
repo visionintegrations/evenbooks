@@ -28,6 +28,11 @@ Two-step sign-in (M8b): accounts with two-step verification get a code page afte
 or `/login/setup` when the company requires it), the account menu has **Sign-in & security** (`/account/security`)
 and administrators get a Security section in Settings → Advanced
 ([design note](../../docs/evenbooks/design/m8-security-mfa.md)).
+Getting in (M8 P1: `/signup`, `/forgot-password`, the mailed `/auth/reset_password/$token`,
+`/auth/invite/$token/accept` and `/auth/email_confirmation` links, `/verify-email` and `/setup`) works against the
+engine; an account gate (`lib/auth/account-gate.ts`) sends a signed-in user with an unconfirmed email or an
+unbuilt company to the right step before any tenant call can sign them out
+([design note](../../docs/evenbooks/design/m8-p1-get-in.md)). Links to these pages from the sign-in page come in P1b.
 The dashboard, bank transactions and reports still show **sample data**. "Explore with sample data" runs every
 screen on the in-repo fixtures.
 
