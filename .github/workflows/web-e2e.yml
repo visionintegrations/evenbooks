@@ -1,0 +1,176 @@
+# Evenbooks: Playwright suite for the new web app (packages/web/e2e). The specs sign up a throwaway user and build a
+# company through the web app's /api proxy, so they need a live engine. The engine is brought up the same way as in
+# e2e.yml (MariaDB + Redis services, built server on :3000); the web app runs on its Vite dev server.
+name: Web E2E
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - develop
+    paths:
+      - 'packages/web/**'
+      - 'shared/**'
+      - '.nvmrc'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/web-e2e.yml'
+  pull_request:
+    paths:
+      - 'packages/web/**'
+      - 'shared/**'
+      - '.nvmrc'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/web-e2e.yml'
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: 'bash'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test_web_e2e:
+    runs-on: ubuntu-latest
+    name: Web Playwright tests
+    timeout-minutes: 60
+
+    services:
+      mysql:
+        image: mariadb:10.6
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: bigcapital_system
+          MYSQL_USER: bigcapital
+          MYSQL_PASSWORD: bigcapital
+        ports:
+          - 3306:3306
+        options: --health-cmd="mysqladmin ping" --health-interval=10s --health-timeout=5s --health-retries=5
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: --health-cmd="redis-cli ping" --health-interval=10s --health-timeout=5s --health-retries=5
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+
+      - uses: pnpm/action-setup@v2
+        with:
+          version: 9
+
+      - name: Get pnpm store directory
+        id: pnpm-cache
+        run: echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_OUTPUT
+
+      - name: Setup pnpm cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.pnpm-cache.outputs.STORE_PATH }}
+          key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-pnpm-store-
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Setup Playwright browser cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('**/pnpm-lock.yaml') }}
+
+      - name: Install Playwright browsers
+        run: pnpm exec playwright install --with-deps chromium
+
+      # Only the engine and its shared packages; the web app runs from source on the dev server.
+      - name: Build shared packages and server
+        run: pnpm build:server
+
+      - name: Create server .env file
+        run: |
+          cat > packages/server/.env << EOF
+          DB_HOST=127.0.0.1
+          DB_USER=bigcapital
+          DB_PASSWORD=bigcapital
+          DB_ROOT_PASSWORD=root
+          DB_CHARSET=utf8
+          SYSTEM_DB_NAME=bigcapital_system
+          TENANT_DB_NAME_PERFIX=bigcapital_tenant_
+          BASE_URL=http://localhost:3000
+          APP_JWT_SECRET=test-app-jwt-secret
+          SIGNUP_DISABLED=false
+          SIGNUP_EMAIL_CONFIRMATION=false
+          THROTTLE_GLOBAL_TTL=60000
+          THROTTLE_GLOBAL_LIMIT=300
+          THROTTLE_AUTH_TTL=60000
+          THROTTLE_AUTH_LIMIT=300
+          REDIS_HOST=127.0.0.1
+          REDIS_PORT=6379
+          S3_REGION=us-east-1
+          S3_ACCESS_KEY_ID=test-access-key
+          S3_SECRET_ACCESS_KEY=test-secret-key
+          S3_ENDPOINT=http://localhost:9000
+          S3_BUCKET=test-bucket
+          MAIL_HOST=localhost
+          MAIL_PORT=1025
+          MAIL_FROM_NAME=Evenbooks
+          MAIL_FROM_ADDRESS=test@example.com
+          EOF
+
+      - name: Grant tenant database privileges
+        run: |
+          CID=$(docker ps -qf "ancestor=mariadb:10.6" | head -1)
+          docker exec "$CID" mysql -uroot -proot -e \
+            "GRANT ALL PRIVILEGES ON *.* TO 'bigcapital'@'%' WITH GRANT OPTION; FLUSH PRIVILEGES;"
+
+      - name: Run database migrations
+        run: pnpm system:migrate:latest
+
+      - name: Start server in background
+        run: |
+          cd packages/server && NODE_ENV=production node dist/main > /tmp/evenbooks-server.log 2>&1 &
+          for i in $(seq 1 60); do
+            curl -sf http://127.0.0.1:3000/api/auth/meta > /dev/null && exit 0
+            sleep 2
+          done
+          echo '::error::Server failed to become ready.'
+          tail -100 /tmp/evenbooks-server.log
+          exit 1
+
+      - name: Start web dev server in background
+        run: |
+          cd packages/web && pnpm exec vite --host 127.0.0.1 --port 5220 --strictPort > /tmp/evenbooks-web.log 2>&1 &
+          curl --fail --silent --show-error --retry 30 --retry-connrefused --retry-delay 1 http://127.0.0.1:5220/ -o /dev/null
+        env:
+          EVENBOOKS_API_URL: http://127.0.0.1:3000
+
+      - name: Run web Playwright tests
+        working-directory: packages/web
+        run: pnpm exec playwright test --reporter=list,html
+        env:
+          WEB_BASE_URL: http://127.0.0.1:5220
+          PLAYWRIGHT_HTML_OPEN: never
+
+      - name: Server log on failure
+        if: failure()
+        run: tail -200 /tmp/evenbooks-server.log || true
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: web-playwright-report
+          path: |
+            packages/web/playwright-report/
+            packages/web/test-results/
+          retention-days: 14
