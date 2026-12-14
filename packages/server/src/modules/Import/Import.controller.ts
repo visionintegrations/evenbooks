@@ -49,7 +49,9 @@ export class ImportController {
    */
   private async assertCanImport(req: AbilityRequest, importId: string) {
     if (canManageAll(req.ability)) return;
-    const meta = await this.importResourceApp.importMeta(importId);
+    const meta = await this.importResourceApp
+      .importMeta(importId)
+      .catch(() => null);
     assertResourceAbility(req.ability, 'Create', meta?.resource);
   }
 

@@ -87,14 +87,14 @@ describe('Route permissions for a least-privilege role (e2e)', () => {
   });
 
   describe('import and export', () => {
-    it('an invoices-only role cannot upload a manual journal import', async () => {
-      await invoicesOnly(api().post('/import/file'))
-        .field('resource', 'ManualJournal')
-        .attach('file', Buffer.from('Date,Account,Debit,Credit\n'), {
-          filename: 'journal.csv',
-          contentType: 'text/csv',
-        })
+    it('an invoices-only role cannot map, preview or run an import it may not create', async () => {
+      // An unknown import id has no resource, so only the administrator may proceed.
+      const importId = faker.string.uuid();
+      await invoicesOnly(api().post(`/import/${importId}/mapping`))
+        .send({ mapping: [] })
         .expect(403);
+      await invoicesOnly(api().get(`/import/${importId}/preview`)).expect(403);
+      await invoicesOnly(api().post(`/import/${importId}/import`)).expect(403);
     });
 
     it('an invoices-only role cannot download the manual journal sample', async () => {
