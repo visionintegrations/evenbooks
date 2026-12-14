@@ -4,7 +4,7 @@ import { newCompany } from './session';
 
 /** M8 P2 money movement against the engine: bank deposit, transfer, pay down, card credit. Invented names only. */
 const pick = async (page: Page, label: string, text: string) => {
-  const box = page.getByRole('combobox', { name: label });
+  const box = page.getByRole('combobox', { name: label, exact: true });
   await box.click();
   await box.fill(text);
   await page
