@@ -26,6 +26,7 @@ export enum BillableError {
   BILLABLE_CHARGE_CHANGED = 'BILLABLE_CHARGE_CHANGED',
   BILLABLE_MARKUP_INVALID = 'BILLABLE_MARKUP_INVALID',
   BILLABLE_ACCOUNT_INVALID = 'BILLABLE_ACCOUNT_INVALID',
+  BILLABLE_TIME_CHARGE = 'BILLABLE_TIME_CHARGE',
 }
 
 const MESSAGES: Record<BillableError, string> = {
@@ -37,13 +38,15 @@ const MESSAGES: Record<BillableError, string> = {
   BILLABLE_CHARGE_NOT_FOUND: 'The billable charge was not found.',
   BILLABLE_CHARGE_NOT_OPEN: 'The billable charge is already on an invoice.',
   BILLABLE_CUSTOMER_MISMATCH:
-    'The billable charge belongs to another customer.',
+    'The billable charge belongs to another customer, or the invoice has billable charges and its customer cannot change.',
   BILLABLE_CURRENCY_MISMATCH:
     'The billable charge is in a different currency from the invoice.',
   BILLABLE_CHARGE_CHANGED:
     'The billable charge changed while the invoice was being saved. Try again.',
   BILLABLE_MARKUP_INVALID: 'Markup must be between 0 and 1000 %.',
   BILLABLE_ACCOUNT_INVALID: 'Choose an income account.',
+  BILLABLE_TIME_CHARGE:
+    'Time is added to an invoice from its time activities, not as a billable charge.',
 };
 
 export function billableError(type: BillableError, payload?: unknown) {
@@ -328,49 +331,111 @@ export interface InvoiceEntryLike {
 
 export const entryAmountMilli = (e: InvoiceEntryLike) => billEntryCostMilli(e);
 
+export interface RematchEntry extends InvoiceEntryLike {
+  sellAccountId?: number | string | null;
+}
+
+export interface RematchCharge {
+  id: number;
+  description?: string | null;
+  costAmount: number | string;
+  invoiceLineIndex?: number | null;
+  invoiceMarkupLineIndex?: number | null;
+}
+
+/** The accounts the charge's lines were posted to (null = not known, not checked). */
+export interface RematchAccounts {
+  costAccountId: number | null;
+  markupAccountId: number | null;
+}
+
 /**
- * Matches linked charges to the invoice's entries by stored index, description and sign.
- * Kept charges get markup = their lines' amount − cost.
+ * Matches linked charges to the invoice's entries after an edit. Each charge claims one cost
+ * line (sell account + description + positive amount), preferring its stored index, so a
+ * deleted earlier line doesn't release it. Its markup line (if any) is the unclaimed Markup
+ * line right after the cost line, else the one at the stored index; a missing markup line only
+ * clears the link. Kept charges get markup = their lines' amount - cost and their new indexes.
+ * A charge is released only when no cost line matches.
  */
 export function rematchCharges(
-  linked: Array<{
-    id: number;
-    description?: string | null;
-    costAmount: number | string;
-    invoiceLineIndex?: number | null;
-    invoiceMarkupLineIndex?: number | null;
-  }>,
-  entries: InvoiceEntryLike[],
+  linked: RematchCharge[],
+  entries: RematchEntry[],
+  accountsOf: (c: RematchCharge) => RematchAccounts = () => ({
+    costAccountId: null,
+    markupAccountId: null,
+  }),
 ) {
-  const at = (i: number | null | undefined) =>
-    i == null
-      ? undefined
-      : entries.find((e, k) => Number(e.index ?? k + 1) === Number(i));
-  const keep: Array<{ id: number; markupAmount: number }> = [];
+  const indexAt = (k: number) => Number(entries[k].index ?? k + 1);
+  const claimed = new Set<number>();
+  const accountOk = (k: number, account: number | null) =>
+    account == null || Number(entries[k].sellAccountId) === Number(account);
+  const costOk = (c: RematchCharge, k: number) =>
+    k >= 0 &&
+    k < entries.length &&
+    !claimed.has(k) &&
+    (entries[k].description || '').trim() ===
+      chargeLineDescription(c.description) &&
+    entryAmountMilli(entries[k]) > 0 &&
+    accountOk(k, accountsOf(c).costAccountId);
+  const markupOk = (c: RematchCharge, k: number) =>
+    k >= 0 &&
+    k < entries.length &&
+    !claimed.has(k) &&
+    (entries[k].description || '').trim() === MARKUP_LINE_DESCRIPTION &&
+    entryAmountMilli(entries[k]) >= 0 &&
+    accountOk(k, accountsOf(c).markupAccountId);
+  const positionOf = (i: number | null | undefined) =>
+    i == null ? -1 : entries.findIndex((_, k) => indexAt(k) === Number(i));
+
+  // Pass 1: charges whose stored line still matches; pass 2: search the other lines.
+  const costAt = new Map<number, number>();
+  for (const c of linked) {
+    const k = positionOf(c.invoiceLineIndex);
+    if (costOk(c, k)) {
+      costAt.set(c.id, k);
+      claimed.add(k);
+    }
+  }
+  for (const c of linked) {
+    if (costAt.has(c.id)) continue;
+    const k = entries.findIndex((_, j) => costOk(c, j));
+    if (k >= 0) {
+      costAt.set(c.id, k);
+      claimed.add(k);
+    }
+  }
+
+  const keep: Array<{
+    id: number;
+    markupAmount: number;
+    lineIndex: number;
+    markupLineIndex: number | null;
+  }> = [];
   const release: number[] = [];
   for (const c of linked) {
-    const line = at(c.invoiceLineIndex);
-    const ok =
-      line &&
-      (line.description || '').trim() ===
-        chargeLineDescription(c.description) &&
-      entryAmountMilli(line) > 0;
-    let total = ok ? entryAmountMilli(line!) : 0;
-    let markupOk = true;
-    if (ok && c.invoiceMarkupLineIndex != null) {
-      const m = at(c.invoiceMarkupLineIndex);
-      markupOk =
-        !!m &&
-        (m.description || '').trim() === MARKUP_LINE_DESCRIPTION &&
-        entryAmountMilli(m) >= 0;
-      if (markupOk) total += entryAmountMilli(m!);
+    const k = costAt.get(c.id);
+    if (k === undefined) {
+      release.push(c.id);
+      continue;
     }
-    if (!ok || !markupOk) release.push(c.id);
-    else
-      keep.push({
-        id: c.id,
-        markupAmount: fromMilli(total - toMilli(c.costAmount)),
-      });
+    let total = entryAmountMilli(entries[k]);
+    let markupLineIndex: number | null = null;
+    if (c.invoiceMarkupLineIndex != null) {
+      const m = [k + 1, positionOf(c.invoiceMarkupLineIndex)].find((j) =>
+        markupOk(c, j),
+      );
+      if (m !== undefined) {
+        claimed.add(m);
+        total += entryAmountMilli(entries[m]);
+        markupLineIndex = indexAt(m);
+      }
+    }
+    keep.push({
+      id: c.id,
+      markupAmount: fromMilli(total - toMilli(c.costAmount)),
+      lineIndex: indexAt(k),
+      markupLineIndex,
+    });
   }
   return { keep, release };
 }

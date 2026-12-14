@@ -90,6 +90,9 @@ export class BillableInvoicesService {
         throw billableError(BillableError.BILLABLE_CHARGE_NOT_FOUND, {
           id: r.id,
         });
+      if (c.sourceType === 'time') {
+        throw billableError(BillableError.BILLABLE_TIME_CHARGE, { id: c.id });
+      }
       if (c.status !== 'unbilled') {
         throw billableError(BillableError.BILLABLE_CHARGE_NOT_OPEN, {
           id: c.id,

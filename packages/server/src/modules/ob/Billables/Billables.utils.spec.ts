@@ -352,16 +352,205 @@ describe('Evenbooks M7-3b billable utils', () => {
       ]);
       expect(out.release).toEqual([]);
       expect(out.keep).toEqual([
-        { id: 1, markupAmount: 30 },
-        { id: 2, markupAmount: 5 },
+        { id: 1, markupAmount: 30, lineIndex: 2, markupLineIndex: null },
+        { id: 2, markupAmount: 5, lineIndex: 3, markupLineIndex: 4 },
       ]);
     });
-    it('releases a charge whose line is gone or changed', () => {
+    it('releases a charge only when its cost line is gone', () => {
       const out = rematchCharges(linked, [
         { index: 2, description: 'Something else', quantity: 1, rate: 230 },
         { index: 3, description: 'Fuel', quantity: 1, rate: 50 },
       ]);
-      expect(out.release).toEqual([1, 2]);
+      expect(out.release).toEqual([1]);
+      expect(out.keep).toEqual([
+        { id: 2, markupAmount: 0, lineIndex: 3, markupLineIndex: null },
+      ]);
+    });
+    it('follows a line whose index shifted after an earlier line was deleted', () => {
+      const two = [
+        {
+          id: 7,
+          description: 'Tiles',
+          costAmount: 40,
+          invoiceLineIndex: 2,
+          invoiceMarkupLineIndex: null,
+        },
+      ];
+      // The web renumbers lines 1..n, so line 2 is now line 1.
+      const out = rematchCharges(two, [
+        { index: 1, description: 'Tiles', quantity: 1, rate: 44 },
+      ]);
+      expect(out.release).toEqual([]);
+      expect(out.keep).toEqual([
+        { id: 7, markupAmount: 4, lineIndex: 1, markupLineIndex: null },
+      ]);
+    });
+    it('matches one line per charge and prefers the stored index', () => {
+      const same = [
+        { id: 1, description: 'Fuel', costAmount: 10, invoiceLineIndex: 2 },
+        { id: 2, description: 'Fuel', costAmount: 20, invoiceLineIndex: 1 },
+      ];
+      const out = rematchCharges(same, [
+        { index: 1, description: 'Fuel', quantity: 1, rate: 22 },
+        { index: 2, description: 'Fuel', quantity: 1, rate: 11 },
+      ]);
+      expect(out.keep).toEqual([
+        { id: 1, markupAmount: 1, lineIndex: 2, markupLineIndex: null },
+        { id: 2, markupAmount: 2, lineIndex: 1, markupLineIndex: null },
+      ]);
+      const one = rematchCharges(same, [
+        { index: 1, description: 'Fuel', quantity: 1, rate: 22 },
+      ]);
+      expect(one.keep.map((k) => k.id)).toEqual([2]);
+      expect(one.release).toEqual([1]);
+    });
+    it('checks the sell account and ignores zero or negative lines', () => {
+      const one = [
+        { id: 3, description: 'Fuel', costAmount: 10, invoiceLineIndex: 1 },
+      ];
+      const accounts = () => ({ costAccountId: 500, markupAccountId: 501 });
+      const wrongAccount = rematchCharges(
+        one,
+        [
+          {
+            index: 1,
+            description: 'Fuel',
+            quantity: 1,
+            rate: 10,
+            sellAccountId: 9,
+          },
+        ],
+        accounts,
+      );
+      expect(wrongAccount.release).toEqual([3]);
+      const negative = rematchCharges(
+        one,
+        [
+          {
+            index: 1,
+            description: 'Fuel',
+            quantity: 1,
+            rate: -10,
+            sellAccountId: 500,
+          },
+          {
+            index: 2,
+            description: 'Fuel',
+            quantity: 1,
+            rate: 12,
+            sellAccountId: 500,
+          },
+        ],
+        accounts,
+      );
+      expect(negative.keep).toEqual([
+        { id: 3, markupAmount: 2, lineIndex: 2, markupLineIndex: null },
+      ]);
+    });
+    it('uses the line discount in the amount', () => {
+      const one = [
+        { id: 4, description: 'Fuel', costAmount: 90, invoiceLineIndex: 1 },
+      ];
+      const out = rematchCharges(one, [
+        {
+          index: 1,
+          description: 'Fuel',
+          quantity: 1,
+          rate: 100,
+          discount: 10,
+          discountType: 'percentage',
+        },
+      ]);
+      expect(out.keep[0].markupAmount).toBe(0);
+    });
+    it('separate markup line: follows it when shifted, keeps the charge when it is removed or changed', () => {
+      const split = [
+        {
+          id: 5,
+          description: 'Paint',
+          costAmount: 200,
+          invoiceLineIndex: 3,
+          invoiceMarkupLineIndex: 4,
+        },
+      ];
+      const accounts = () => ({ costAccountId: 500, markupAccountId: 501 });
+      const shifted = rematchCharges(
+        split,
+        [
+          {
+            index: 1,
+            description: 'Paint',
+            quantity: 1,
+            rate: 200,
+            sellAccountId: 500,
+          },
+          {
+            index: 2,
+            description: 'Markup',
+            quantity: 1,
+            rate: 20,
+            sellAccountId: 501,
+          },
+        ],
+        accounts,
+      );
+      expect(shifted.keep).toEqual([
+        { id: 5, markupAmount: 20, lineIndex: 1, markupLineIndex: 2 },
+      ]);
+      const removed = rematchCharges(
+        split,
+        [
+          {
+            index: 3,
+            description: 'Paint',
+            quantity: 1,
+            rate: 200,
+            sellAccountId: 500,
+          },
+        ],
+        accounts,
+      );
+      expect(removed.release).toEqual([]);
+      expect(removed.keep).toEqual([
+        { id: 5, markupAmount: 0, lineIndex: 3, markupLineIndex: null },
+      ]);
+      const changed = rematchCharges(
+        split,
+        [
+          {
+            index: 3,
+            description: 'Paint',
+            quantity: 1,
+            rate: 200,
+            sellAccountId: 500,
+          },
+          {
+            index: 4,
+            description: 'Markup',
+            quantity: 1,
+            rate: 35,
+            sellAccountId: 501,
+          },
+        ],
+        accounts,
+      );
+      expect(changed.keep).toEqual([
+        { id: 5, markupAmount: 35, lineIndex: 3, markupLineIndex: 4 },
+      ]);
+      const costGone = rematchCharges(
+        split,
+        [
+          {
+            index: 4,
+            description: 'Markup',
+            quantity: 1,
+            rate: 20,
+            sellAccountId: 501,
+          },
+        ],
+        accounts,
+      );
+      expect(costGone.release).toEqual([5]);
     });
   });
 });

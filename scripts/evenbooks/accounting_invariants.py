@@ -4252,6 +4252,15 @@ def m73b_tb():
     return float(a4_get(t, "debit") or 0), float(a4_get(t, "credit") or 0)
 
 
+def m73b_line_amount(e):
+    """Line amount after its discount: qty x rate, less a percentage or an amount discount."""
+    gross = float(e.get("quantity") or 0) * float(e.get("rate") or 0)
+    disc = float(e.get("discount") or 0)
+    if e.get("discount_type") == "percentage":
+        return round(gross - gross * disc / 100, 2)
+    return round(gross - disc, 2)
+
+
 def m73b_link_checks(label):
     """Every billed charge links to exactly one non-void invoice; unbilled to none; lines and sources tie out."""
     rows = m73b_charges()
@@ -4265,15 +4274,22 @@ def m73b_link_checks(label):
             by_source.setdefault((c["source_type"], c["source_id"]), []).append(c)
         elif c.get("invoice_id") or c.get("invoice_line_index"):
             bad_links.append(c["id"])
+    st, settings = a6_call("GET", "/ob/billable/settings")
+    billable_accts = {settings.get("income_account_id"), settings.get("markup_account_id")} - {None}
+    bad_accts = []
     for inv_id, cs in by_invoice.items():
         inv = call("GET", f"/sale-invoices/{inv_id}", auth=auth)
         entries = a4_get(inv, "entries") or []
-        amt = {int(e["index"]): float(e.get("quantity") or 0) * float(e.get("rate") or 0) for e in entries}
+        amt = {int(e["index"]): m73b_line_amount(e) for e in entries}
         lines = sum(amt.get(int(c["invoice_line_index"]), 0) + amt.get(int(c.get("invoice_markup_line_index") or -1), 0)
                     for c in cs)
         linked = sum(float(c["cost_amount"]) + float(c["markup_amount"]) for c in cs)
         if not near(lines, linked):
             bad_lines.append((inv_id, lines, linked))
+        # Every line posted to the billable income / markup accounts is a linked charge line.
+        posted = sum(m73b_line_amount(e) for e in entries if e.get("sell_account_id") in billable_accts)
+        if not near(posted, linked):
+            bad_accts.append((inv_id, posted, linked))
     for (stype, sid), cs in by_source.items():
         src = call("GET", f"/{'expenses' if stype == 'expense' else 'bills'}/{sid}", auth=auth)
         if not near(float(a4_get(src, "invoiced_amount") or 0), sum(float(c["cost_amount"]) for c in cs)):
@@ -4281,6 +4297,8 @@ def m73b_link_checks(label):
     check(f"M7-3b billed charge -> exactly one non-void invoice, unbilled -> none ({label})", not bad_links,
           f"n={len(rows)} bad={bad_links}")
     check(f"M7-3b invoice billable lines == linked cost + markup ({label})", not bad_lines, str(bad_lines)[:200])
+    check(f"M7-3b invoice lines on billable income + markup accounts == linked cost + markup ({label})",
+          st == 200 and not bad_accts, f"{st} {str(bad_accts)[:200]}")
     check(f"M7-3b source invoiced_amount == billed cost ({label})", not bad_src, str(bad_src))
 
 

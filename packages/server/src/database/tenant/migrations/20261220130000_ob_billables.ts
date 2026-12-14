@@ -19,7 +19,11 @@ export async function up(knex: Knex): Promise<void> {
     });
   }
   // Upstream DECIMAL(8,2) UNSIGNED overflows above 999,999.99.
+  // Existing NULLs would make the NOT NULL alter fail, so zero them first.
   for (const table of ['bills', 'expenses_transactions']) {
+    await knex(table)
+      .whereNull('invoiced_amount')
+      .update({ invoiced_amount: 0 });
     await knex.schema.alterTable(table, (t) => {
       t.decimal('invoiced_amount', 13, 3).notNullable().defaultTo(0).alter();
     });
@@ -71,6 +75,12 @@ export async function down(knex: Knex): Promise<void> {
       t.dropForeign(['billable_customer_id']);
       t.dropColumn('billable_customer_id');
       t.dropColumn('billable');
+    });
+  }
+  // Back to the upstream column (DECIMAL(8,2) UNSIGNED, nullable).
+  for (const table of ['bills', 'expenses_transactions']) {
+    await knex.schema.alterTable(table, (t) => {
+      t.decimal('invoiced_amount').unsigned().nullable().defaultTo(0).alter();
     });
   }
 }

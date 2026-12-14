@@ -90,6 +90,34 @@ const invoiceWith = (chargeList: object[], customer = customerId) =>
     billableCharges: chargeList,
   });
 
+const reports = async () => {
+  const tb = await api.get(
+    `/reports/trial-balance-sheet?fromDate=${today}&toDate=${today}`,
+  );
+  const pl = await api.get(
+    `/reports/profit-loss-sheet?fromDate=${today}&toDate=${today}`,
+  );
+  return JSON.stringify([tb.body?.data, pl.body?.data]);
+};
+
+const invoiceCount = async () => {
+  const res = await api.get('/sale-invoices?page=1&pageSize=1');
+  return Number(res.body?.pagination?.total);
+};
+
+const getCharge = async (id: number) =>
+  (await api.get(`/ob/billable-charges/${id}`)).body;
+
+/** A plain engine edit (what the web sends when nothing new is pulled in). */
+const editInvoice = (id: number, entries: object[], customer = customerId) =>
+  api.put(`/sale-invoices/${id}`, {
+    customerId: customer,
+    invoiceDate: today,
+    dueDate: today,
+    delivered: true,
+    entries,
+  });
+
 describe('Evenbooks M7-3b billable expenses (e2e)', () => {
   beforeAll(async () => {
     await api.put('/transactions-locking/cancel-lock', {
@@ -149,6 +177,38 @@ describe('Evenbooks M7-3b billable expenses (e2e)', () => {
       status: 'unbilled',
       description: 'Materials',
     });
+  });
+
+  it('marking an existing line billable leaves the trial balance and P&L unchanged', async () => {
+    const exp = await postExpense(
+      75,
+      {},
+      { billable: false, billableCustomerId: null },
+    );
+    expect(exp.status).toBe(201);
+    const before = await reports();
+    const edit = await api.put(`/expenses/${exp.body.id}`, {
+      exchangeRate: 1,
+      paymentAccountId: 1000,
+      referenceNo: faker.string.alphanumeric(10),
+      publish: true,
+      paymentDate: today,
+      categories: [
+        {
+          index: 1,
+          expenseAccountId: 1021,
+          amount: 75,
+          description: 'Materials',
+          billable: true,
+          billableCustomerId: customerId,
+        },
+      ],
+    });
+    expect(edit.status).toBe(200);
+    expect(
+      (await charges()).find((c) => c.source_id === exp.body.id),
+    ).toBeTruthy();
+    expect(await reports()).toBe(before);
   });
 
   it('needs a customer, and refuses inventory items', async () => {
@@ -312,6 +372,8 @@ describe('Evenbooks M7-3b billable expenses (e2e)', () => {
   it('two parallel invoices for one charge: exactly one succeeds', async () => {
     const exp = await postExpense(40);
     const charge = (await charges()).find((c) => c.source_id === exp.body.id);
+    const countBefore = await invoiceCount();
+    const arBefore = await arBalance();
     const [a, b] = await Promise.all([
       invoiceWith([{ id: charge.id }]),
       invoiceWith([{ id: charge.id }]),
@@ -320,6 +382,68 @@ describe('Evenbooks M7-3b billable expenses (e2e)', () => {
     expect(statuses).toEqual([201, 400]);
     const loser = a.status === 400 ? a : b;
     expect(JSON.stringify(loser.body)).toContain('BILLABLE_CHARGE_NOT_OPEN');
+    // The losing request wrote nothing: one invoice, one 44.00 A/R increase.
+    expect(await invoiceCount()).toBe(countBefore + 1);
+    expect(await arBalance()).toBe(arBefore + 44);
+    const winner = a.status === 201 ? a : b;
+    expect((await getCharge(charge.id)).invoice_id).toBe(winner.body.id);
+  });
+
+  it('deleting an earlier line keeps a later charge billed and re-points its index', async () => {
+    const e1 = await postExpense(10, {}, { description: 'Gravel' });
+    const e2 = await postExpense(20, {}, { description: 'Sand' });
+    const list = await charges();
+    const c1 = list.find((c) => c.source_id === e1.body.id);
+    const c2 = list.find((c) => c.source_id === e2.body.id);
+    const inv = await invoiceWith([
+      { id: c1.id, markupPercent: 0 },
+      { id: c2.id, markupPercent: 0 },
+    ]);
+    expect(inv.status).toBe(201);
+    expect((await getCharge(c2.id)).invoice_line_index).toBe(2);
+    // The web renumbers the remaining line to 1.
+    const edit = await editInvoice(inv.body.id, [
+      {
+        index: 1,
+        description: 'Sand',
+        quantity: 1,
+        rate: 20,
+        sellAccountId: incomeAccountId,
+      },
+    ]);
+    expect(edit.status).toBe(200);
+    expect(await getCharge(c2.id)).toMatchObject({
+      status: 'billed',
+      invoice_id: inv.body.id,
+      invoice_line_index: 1,
+    });
+    expect((await getCharge(c1.id)).status).toBe('unbilled');
+  });
+
+  it('refuses to change the customer of an invoice with billable charges', async () => {
+    const exp = await postExpense(15);
+    const charge = (await charges()).find((c) => c.source_id === exp.body.id);
+    const inv = await invoiceWith([{ id: charge.id, markupPercent: 0 }]);
+    expect(inv.status).toBe(201);
+    const edit = await editInvoice(
+      inv.body.id,
+      [
+        {
+          index: 1,
+          description: 'Materials',
+          quantity: 1,
+          rate: 15,
+          sellAccountId: incomeAccountId,
+        },
+      ],
+      otherCustomerId,
+    );
+    expect(edit.status).toBe(400);
+    expect(JSON.stringify(edit.body)).toContain('BILLABLE_CUSTOMER_MISMATCH');
+    const after = await getCharge(charge.id);
+    expect(after).toMatchObject({ status: 'billed', invoice_id: inv.body.id });
+    const invoice = (await api.get(`/sale-invoices/${inv.body.id}`)).body;
+    expect((invoice.data ?? invoice).customer_id).toBe(customerId);
   });
 
   it('a plain engine edit that drops the pulled line releases the charge', async () => {
@@ -361,6 +485,48 @@ describe('Evenbooks M7-3b billable expenses (e2e)', () => {
       incomeAccountId,
       markupAcc.id,
     ]);
+
+    const cost = {
+      index: 1,
+      description: 'Materials',
+      quantity: 1,
+      rate: 200,
+      sellAccountId: incomeAccountId,
+    };
+    const markup = (rate: number) => ({
+      index: 2,
+      description: 'Markup',
+      quantity: 1,
+      rate,
+      sellAccountId: markupAcc.id,
+    });
+    // Changing only the markup line keeps the charge; markup follows the line.
+    expect((await editInvoice(inv.body.id, [cost, markup(30)])).status).toBe(
+      200,
+    );
+    expect(await getCharge(charge.id)).toMatchObject({
+      status: 'billed',
+      markup_amount: 30,
+      invoice_line_index: 1,
+      invoice_markup_line_index: 2,
+    });
+    // Removing only the markup line keeps the charge and clears the markup link.
+    expect((await editInvoice(inv.body.id, [cost])).status).toBe(200);
+    expect(await getCharge(charge.id)).toMatchObject({
+      status: 'billed',
+      markup_amount: 0,
+      invoice_line_index: 1,
+      invoice_markup_line_index: null,
+    });
+    // Removing the cost line releases it.
+    expect(
+      (
+        await editInvoice(inv.body.id, [
+          { index: 1, itemId: serviceItemId, quantity: 1, rate: 5 },
+        ])
+      ).status,
+    ).toBe(200);
+    expect((await getCharge(charge.id)).status).toBe('unbilled');
     await api.put('/ob/billable/settings', {
       markupAccountId: incomeAccountId,
     });

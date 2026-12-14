@@ -28,7 +28,8 @@ import {
 
 /**
  * Evenbooks M7-3b: marks pulled charges billed inside the engine's invoice transaction, and
- * releases them when the invoice drops their lines, changes customer, or is deleted or voided.
+ * releases them when the invoice drops their lines or is deleted or voided. An invoice with
+ * linked charges cannot change customer.
  */
 @Injectable()
 export class BillableInvoiceLinkSubscriber {
@@ -58,6 +59,9 @@ export class BillableInvoiceLinkSubscriber {
         throw billableError(BillableError.BILLABLE_CHARGE_NOT_FOUND, {
           id: p.id,
         });
+      if (c.sourceType === 'time') {
+        throw billableError(BillableError.BILLABLE_TIME_CHARGE, { id: c.id });
+      }
       if (c.status !== 'unbilled') {
         throw billableError(BillableError.BILLABLE_CHARGE_NOT_OPEN, {
           id: c.id,
@@ -154,7 +158,23 @@ export class BillableInvoiceLinkSubscriber {
   }
 
   @OnEvent(events.saleInvoice.onEditing, { suppressErrors: false })
-  async onEditing({ saleInvoiceDTO, trx }: ISaleInvoiceEditingPayload) {
+  async onEditing({
+    saleInvoiceDTO,
+    oldSaleInvoice,
+    trx,
+  }: ISaleInvoiceEditingPayload) {
+    // An invoice that bills charges keeps its customer: the charges belong to that customer.
+    if (
+      Number(saleInvoiceDTO.customerId) !== Number(oldSaleInvoice.customerId)
+    ) {
+      const linked = await this.linked(oldSaleInvoice.id, trx);
+      if (linked?.length) {
+        throw billableError(BillableError.BILLABLE_CUSTOMER_MISMATCH, {
+          invoiceId: oldSaleInvoice.id,
+          ids: linked.map((c) => c.id),
+        });
+      }
+    }
     await this.validatePending(saleInvoiceDTO, trx);
   }
 
@@ -168,31 +188,43 @@ export class BillableInvoiceLinkSubscriber {
     const linked = await this.linked(saleInvoiceId, trx);
     if (linked === null) return;
     if (linked.length) {
-      const customerChanged =
-        Number(saleInvoiceDTO.customerId) !== Number(oldSaleInvoice.customerId);
-      if (customerChanged) {
-        await this.charges.releaseCharges(linked, trx);
-      } else {
-        const { keep, release } = rematchCharges(
-          linked,
-          (saleInvoiceDTO.entries || []) as any[],
-        );
-        await this.charges.releaseCharges(
-          linked.filter((c) => release.includes(c.id)),
-          trx,
-        );
-        for (const k of keep) {
-          const c = linked.find((x) => x.id === k.id)!;
-          if (toMilli(c.markupAmount) !== toMilli(k.markupAmount)) {
-            await this.charges
-              .charges()
-              .query(trx)
-              .findById(k.id)
-              .patch({
-                markupAmount: k.markupAmount,
-                updatedAt: new Date(),
-              } as any);
-          }
+      // The accounts each charge's lines were posted to, read from the invoice before the edit.
+      const oldEntries = ((oldSaleInvoice as any)?.entries || []) as any[];
+      const accountAt = (i: number | null | undefined) => {
+        if (i == null) return null;
+        const e = oldEntries.find((x) => Number(x.index) === Number(i));
+        return e?.sellAccountId ? Number(e.sellAccountId) : null;
+      };
+      // Lines appended for charges pulled in by this same edit are not candidates.
+      const pulled = new Set(
+        pendingBillableLinks.get(saleInvoiceDTO)?.lineIndexes ?? [],
+      );
+      const entries = ((saleInvoiceDTO.entries || []) as any[])
+        .map((e, k) => ({ ...e, index: Number(e.index ?? k + 1) }))
+        .filter((e) => !pulled.has(e.index));
+      const { keep, release } = rematchCharges(linked, entries, (c) => ({
+        costAccountId: accountAt(c.invoiceLineIndex),
+        markupAccountId: accountAt(c.invoiceMarkupLineIndex),
+      }));
+      await this.charges.releaseCharges(
+        linked.filter((c) => release.includes(c.id)),
+        trx,
+      );
+      for (const k of keep) {
+        const c = linked.find((x) => x.id === k.id)!;
+        const patch: Record<string, unknown> = {};
+        if (toMilli(c.markupAmount) !== toMilli(k.markupAmount))
+          patch.markupAmount = k.markupAmount;
+        if (Number(c.invoiceLineIndex) !== k.lineIndex)
+          patch.invoiceLineIndex = k.lineIndex;
+        if ((c.invoiceMarkupLineIndex ?? null) !== k.markupLineIndex)
+          patch.invoiceMarkupLineIndex = k.markupLineIndex;
+        if (Object.keys(patch).length) {
+          await this.charges
+            .charges()
+            .query(trx)
+            .findById(k.id)
+            .patch({ ...patch, updatedAt: new Date() } as any);
         }
       }
     }
