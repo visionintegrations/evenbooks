@@ -1,5 +1,5 @@
 import { Knex } from 'knex';
-import { VoidDocumentDescriptor } from './VoidDocuments.registry';
+import type { VoidDocumentDescriptor } from './VoidDocuments.registry';
 import type { DocumentVoid } from './VoidDocument.service';
 
 /**
