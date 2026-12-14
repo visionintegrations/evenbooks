@@ -488,6 +488,16 @@ REPORTS.push(
     columnsBy: ['total', 'months', 'quarters', 'subdivision'],
   },
 );
+// Mileage (M7-3d): own screen (MileageDeductionReportPage), not an engine saved-report type.
+REPORTS.push({
+  key: 'mileage-deduction',
+  name: 'Mileage Deduction',
+  category: 'Expenses and purchases',
+  aliases: ['mileage', 'miles', 'vehicle', 'trips'],
+  options: [],
+  available: true,
+  saveable: false,
+});
 
 const BY_KEY = new Map(REPORTS.map((r) => [r.key, r]));
 

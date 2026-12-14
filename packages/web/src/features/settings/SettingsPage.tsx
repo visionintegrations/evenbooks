@@ -12,6 +12,7 @@ import type { Account, CompanySettings, DimensionSettings, Preferences } from '@
 import { useIsSampleData } from '@/data/use-sample-data';
 import { CHECK_PAYMENT_TYPES, EXPENSE_PAYMENT_TYPES } from '@/lib/accounts';
 import { cn } from '@/lib/cn';
+import { MileageSettingsSections } from '@/features/mileage/MileageSettingsSections';
 import { FiscalYearAndCloseRows } from './AccountingSettingsSection';
 import { BillableSettingsSection } from './BillableSettingsSection';
 import {
@@ -660,6 +661,7 @@ function ExpensesSections({ p }: { p: Preferences }) {
         title="Messages"
         read={<UnavailableRow label="Default email message to vendors" />}
       />
+      <MileageSettingsSections />
     </>
   );
 }

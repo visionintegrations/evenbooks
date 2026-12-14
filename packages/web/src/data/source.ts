@@ -104,6 +104,16 @@ import type {
   BudgetGrid,
   BudgetInput,
   BudgetUpdate,
+  MileageDeductionReport,
+  MileageRate,
+  MileageRateInput,
+  MileageSettings,
+  Trip,
+  TripInput,
+  TripList,
+  TripQuery,
+  Vehicle,
+  VehicleInput,
 } from './types';
 
 export interface DataSource {
@@ -301,6 +311,26 @@ export interface DataSource {
   budgetGrid(id: string, subdivisionId?: string | null): Promise<BudgetGrid>;
   /** Saves changed cells only; answers the updated grid. */
   saveBudgetGrid(id: string, subdivisionId: string | null, cells: BudgetCellChange[]): Promise<BudgetGrid>;
+
+  // M7-3d mileage (design/m7-po-1099-mileage.md). Trips post nothing.
+  /** Every vehicle, active and inactive, by name. */
+  vehicles(): Promise<Vehicle[]>;
+  saveVehicle(id: string | null, input: VehicleInput): Promise<Vehicle>;
+  /** Refused with VEHICLE_IN_USE when the vehicle has trips. */
+  deleteVehicle(id: string): Promise<void>;
+  /** One page of trips, newest first, with each business trip's deduction. */
+  trips(query?: TripQuery): Promise<TripList>;
+  trip(id: string): Promise<Trip>;
+  saveTrip(id: string | null, input: TripInput): Promise<{ id: string }>;
+  deleteTrip(id: string): Promise<void>;
+  /** Standard mileage rates, latest start date first. */
+  mileageRates(): Promise<MileageRate[]>;
+  saveMileageRate(id: string | null, input: MileageRateInput): Promise<MileageRate>;
+  deleteMileageRate(id: string): Promise<void>;
+  mileageSettings(): Promise<MileageSettings>;
+  saveMileageSettings(input: MileageSettings): Promise<MileageSettings>;
+  /** Refused with MILEAGE_RATE_MISSING (payload `{ dates }`) when a business trip has no rate. */
+  mileageDeduction(query: { from: string; to: string; vehicleId?: string }): Promise<MileageDeductionReport>;
 }
 
 /** True when the screens read sample data (demo session or signed out). */

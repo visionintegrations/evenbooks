@@ -33,6 +33,7 @@ import { resetVendor1099Mock, vendor1099Mock } from './vendor1099';
 import { projectsMock, resetProjectsMock } from './projects';
 import { billableMock, billMockCharges, resetBillableMock } from './billable';
 import { budgetReport, budgetsMock, resetBudgetsMock } from './budgets';
+import { mileageMock, resetMileageMock } from './mileage';
 
 const latency = <T>(value: T, ms = 120): Promise<T> =>
   new Promise((resolve) =>
@@ -442,6 +443,7 @@ export const mockSource: DataSource = {
       ? latency(budgetReport(key, title, params), 80)
       : reportsMock.report(key, title, params),
   ...budgetsMock,
+  ...mileageMock,
 };
 
 function summarizeMockDeposit(d: CustomerDeposit): CustomerDeposit {
@@ -526,4 +528,5 @@ export function resetMockState(): void {
   resetProjectsMock();
   resetBillableMock();
   resetBudgetsMock();
+  resetMileageMock();
 }

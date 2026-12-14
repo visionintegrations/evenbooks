@@ -2,7 +2,7 @@ import { queryOptions } from '@tanstack/react-query';
 import { mockApi } from '@/mocks/api';
 import { ds } from './source';
 import { tieOutApi } from './engine/tieOut';
-import type { LiabilityQuery, TimeActivityQuery, WorkerType } from './types';
+import type { LiabilityQuery, TimeActivityQuery, TripQuery, WorkerType } from './types';
 import type { ReportParams } from './engine/reports';
 
 /**
@@ -243,6 +243,22 @@ export const JOURNAL_KEYS = [
 
 /** Keys every sales tax save invalidates (periods, liability, payments; payments also move bank balances). */
 export const SALES_TAX_KEYS = [['sales-tax'], ['accounts']] as const;
+
+/** M7-3d mileage queries (design/m7-po-1099-mileage.md). Every mileage save invalidates `['mileage']`. */
+export const mileageQ = {
+  vehicles: () => queryOptions({ queryKey: ['mileage', 'vehicles'], queryFn: () => ds().vehicles() }),
+  trips: (query: TripQuery = {}) =>
+    queryOptions({ queryKey: ['mileage', 'trips', query], queryFn: () => ds().trips(query) }),
+  trip: (id: string) => queryOptions({ queryKey: ['mileage', 'trip', id], queryFn: () => ds().trip(id) }),
+  rates: () => queryOptions({ queryKey: ['mileage', 'rates'], queryFn: () => ds().mileageRates() }),
+  settings: () => queryOptions({ queryKey: ['mileage', 'settings'], queryFn: () => ds().mileageSettings() }),
+  deduction: (from: string, to: string, vehicleId?: string) =>
+    queryOptions({
+      queryKey: ['mileage', 'deduction', from, to, vehicleId ?? ''],
+      queryFn: () => ds().mileageDeduction({ from, to, vehicleId }),
+      enabled: Boolean(from && to),
+    }),
+};
 
 /** Keys a project or time save invalidates (lists, summaries, profitability, timesheets). */
 export const PROJECT_KEYS = [['projects'], ['time'], ['employees']] as const;

@@ -83,6 +83,21 @@ import {
   setEmployeeActive,
   setProjectStatus,
 } from './projects';
+import {
+  deleteMileageRate,
+  deleteTrip,
+  deleteVehicle,
+  getMileageDeduction,
+  getMileageSettings,
+  getTrip,
+  listMileageRates,
+  listTrips,
+  listVehicles,
+  saveMileageRate,
+  saveMileageSettings,
+  saveTrip,
+  saveVehicle,
+} from './mileage';
 import { deleteSavedReport, listSavedReports, runReport, saveReport } from './reports';
 
 import {
@@ -254,4 +269,17 @@ export const engineSource: DataSource = {
   copyBudget,
   budgetGrid: getBudgetGrid,
   saveBudgetGrid,
+  vehicles: listVehicles,
+  saveVehicle,
+  deleteVehicle,
+  trips: listTrips,
+  trip: getTrip,
+  saveTrip,
+  deleteTrip,
+  mileageRates: listMileageRates,
+  saveMileageRate,
+  deleteMileageRate,
+  mileageSettings: getMileageSettings,
+  saveMileageSettings,
+  mileageDeduction: getMileageDeduction,
 };

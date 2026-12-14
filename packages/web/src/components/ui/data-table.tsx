@@ -41,6 +41,11 @@ export interface DataTableProps<T> {
   onRowClick?: (row: T) => void;
   emptyMessage?: string;
   ariaLabel: string;
+  /**
+   * Server-side paging: `data` is one page the server returned (page is 1-based). The pager then shows the
+   * server's position and total and asks for other pages through `onPage`.
+   */
+  serverPage?: { page: number; pageSize: number; total: number; onPage: (page: number) => void };
 }
 
 /**
@@ -63,6 +68,7 @@ export function DataTable<T>({
   onRowClick,
   emptyMessage = 'No results.',
   ariaLabel,
+  serverPage,
 }: DataTableProps<T>) {
   const [sorting, setSorting] = useState<SortingState>([]);
   const [localSelection, setLocalSelection] = useState<RowSelectionState>({});
@@ -118,13 +124,36 @@ export function DataTable<T>({
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
     getPaginationRowModel: getPaginationRowModel(),
-    initialState: { pagination: { pageSize, pageIndex: 0 } },
+    initialState: {
+      pagination: { pageSize: serverPage ? Math.max(data.length, 1) : pageSize, pageIndex: 0 },
+    },
+    ...(serverPage ? { manualPagination: true } : {}),
   });
 
   const { pageIndex } = table.getState().pagination;
-  const total = data.length;
-  const from = total === 0 ? 0 : pageIndex * pageSize + 1;
-  const to = Math.min(total, (pageIndex + 1) * pageSize);
+  const size = serverPage?.pageSize ?? pageSize;
+  const index = serverPage ? serverPage.page - 1 : pageIndex;
+  const total = serverPage?.total ?? data.length;
+  const from = total === 0 ? 0 : index * size + 1;
+  const to = Math.min(total, (index + 1) * size);
+  const lastIndex = Math.max(0, Math.ceil(total / size) - 1);
+  const pager = serverPage
+    ? {
+        canPrev: index > 0,
+        canNext: index < lastIndex,
+        first: () => serverPage.onPage(1),
+        prev: () => serverPage.onPage(index),
+        next: () => serverPage.onPage(index + 2),
+        last: () => serverPage.onPage(lastIndex + 1),
+      }
+    : {
+        canPrev: table.getCanPreviousPage(),
+        canNext: table.getCanNextPage(),
+        first: () => table.firstPage(),
+        prev: () => table.previousPage(),
+        next: () => table.nextPage(),
+        last: () => table.lastPage(),
+      };
   const cellPad = compact ? 'px-3 py-1' : 'px-3 py-2';
   const visibleCount = table.getVisibleLeafColumns().length;
 
@@ -255,16 +284,16 @@ export function DataTable<T>({
         <button
           type="button"
           className="hover:text-fg disabled:opacity-40"
-          disabled={!table.getCanPreviousPage()}
-          onClick={() => table.firstPage()}
+          disabled={!pager.canPrev}
+          onClick={pager.first}
         >
           First
         </button>
         <button
           type="button"
           className="hover:text-fg disabled:opacity-40"
-          disabled={!table.getCanPreviousPage()}
-          onClick={() => table.previousPage()}
+          disabled={!pager.canPrev}
+          onClick={pager.prev}
         >
           Previous
         </button>
@@ -274,16 +303,16 @@ export function DataTable<T>({
         <button
           type="button"
           className="hover:text-fg disabled:opacity-40"
-          disabled={!table.getCanNextPage()}
-          onClick={() => table.nextPage()}
+          disabled={!pager.canNext}
+          onClick={pager.next}
         >
           Next
         </button>
         <button
           type="button"
           className="hover:text-fg disabled:opacity-40"
-          disabled={!table.getCanNextPage()}
-          onClick={() => table.lastPage()}
+          disabled={!pager.canNext}
+          onClick={pager.last}
         >
           Last
         </button>

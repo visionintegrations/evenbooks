@@ -172,6 +172,14 @@ const projectDetailRoute = createRoute({
   path: '/projects/$id',
   component: lazyRouteComponent(() => import('@/features/projects/ProjectDetailPage'), 'ProjectDetailPage'),
 });
+// M7-3d mileage (design/m7-po-1099-mileage.md). ?tab=vehicles opens the Vehicles tab.
+const mileageRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/mileage',
+  validateSearch: (s: Record<string, unknown>): { tab?: 'vehicles' } =>
+    s.tab === 'vehicles' ? { tab: 'vehicles' } : {},
+  component: lazyRouteComponent(() => import('@/features/mileage/MileagePage'), 'MileagePage'),
+});
 const timeRoute = createRoute({
   getParentRoute: () => appLayout,
   path: '/time',
@@ -594,6 +602,7 @@ const routeTree = rootRoute.addChildren([
     projectsRoute,
     projectDetailRoute,
     timeRoute,
+    mileageRoute,
     teamRoute,
     allSalesRoute,
     settingsRoute,

@@ -361,6 +361,35 @@ _Expenses and purchases_. The invoice drawer's billable section shows trips.
   M7-3b charges (`source_type = 'trip'`), `TRIP_BILLED` blocks edit/delete while billed, and the invariant "a billed
   trip links to exactly one non-void invoice" is added then.
 
+**3d-b web** (built 2026-12-14, `packages/web/src/features/mileage`)
+
+- Expenses & Bills → **Mileage** (`/mileage`, nav link after Vendors): Trips tab with From/To, Vehicle, Purpose type
+  and Customer filters, server paging (50 a page, `page`/`page_size`) and columns Date, Vehicle, Purpose type,
+  Miles, Purpose, Customer, Deduction. A business trip no rate covers shows "No rate" with a hint and a link to the
+  rate table. "Add trip" / edit drawer in that field order, then Start and End place. The Billable box appears only
+  for a business trip with a customer; it is stored only. Delete asks first. Vehicles tab (`?tab=vehicles`): add,
+  edit, make inactive/active, delete; `VEHICLE_IN_USE` is shown as a notice that suggests making it inactive.
+- Settings → Expenses: **Mileage rates** (table editor; deletes, then edits, then new rates are sent) and
+  **Billable mileage** (rate per mile and an income or other-income account). Rates need Mileage Manage, the billable
+  section Preferences Mutate; write actions are hidden otherwise, as the engine checks.
+- Report centre → Expenses and purchases → **Mileage Deduction** (own screen, not a saved-report type): rows per
+  vehicle with the rate used, vehicle subtotals and a grand total. `MILEAGE_RATE_MISSING` lists the uncovered dates
+  (the web keeps service-error payloads on `ApiError.payloads`).
+- Exact values: miles (hundredths) and rates (ten-thousandths) are integers in the web (`lib/scaled.ts`), parsed
+  from text digit by digit and sent as decimal strings; more decimals than the column holds are refused, never
+  rounded. Engine error codes map to our own messages in `lib/api/errors.ts`. Sample data mirrors the engine rules.
+- `DataTable` gained an optional `serverPage` prop for server-side paging.
+
+**3d-b follow-ups**
+
+- Billing: the Billable flag is stored only until 3d-c. When 3d-c lands, the invoice billable drawer shows trips,
+  billed trips lock in the form (`TRIP_BILLED`) and the Trips list should show a billed status.
+- Customer page: no trips tab yet; the Trips list's customer filter covers it for now.
+- Report: no Customize panel, saving, export or print yet (own screen, like the 1099 reports); customer names are
+  not on report rows because the engine returns only `customer_id` there.
+- The trips list has no column sorting across pages (engine order is newest first); the table sorts the shown page only.
+- Live-engine e2e: `e2e/mileage.spec.ts` runs on sample data; a live-stack spec can follow once the engine PR merges.
+
 **Rounding.** Each business trip's deduction is miles × the rate in force on its date, rounded half up to cents.
 The report's vehicle and grand totals are the sums of those rounded trip amounts, so the trip rows always add up to
 the totals shown. The arithmetic is exact (miles in hundredths, rates in ten-thousandths, integer maths), never JS
