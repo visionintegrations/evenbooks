@@ -1,6 +1,8 @@
 import { Inject, Injectable, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ModuleRef } from '@nestjs/core';
+import { HeadBucketCommand, S3Client } from '@aws-sdk/client-s3';
+import { S3_CLIENT } from '@/modules/S3/S3.module';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
 import { DocumentModel } from '@/modules/Attachments/models/Document.model';
 import { DocumentLinkModel } from '@/modules/Attachments/models/DocumentLink.model';
@@ -20,6 +22,10 @@ import {
   OB_ATTACHMENT_ERRORS,
   storageConfigured,
 } from './ObAttachments.rules';
+
+/** How long a storage reachability result is reused before the bucket is probed again. */
+export const STORAGE_STATUS_TTL_MS = 30_000;
+const STORAGE_PROBE_TIMEOUT_MS = 3_000;
 
 type RecordModel = () => {
   query: () => {
@@ -45,15 +51,45 @@ export class ObAttachmentsService implements OnModuleInit {
 
     @Inject(DocumentLinkModel.name)
     private readonly linkModel: TenantModelProxy<typeof DocumentLinkModel>,
+
+    @Inject(S3_CLIENT)
+    private readonly s3: S3Client,
   ) {}
+
+  private storageProbe?: { at: number; result: Promise<boolean> };
 
   /** Customers and vendors become attachable for the engine's own link endpoint too. */
   onModuleInit() {
     CONTACT_REFS.forEach((ref) => getAttachableModelsMap().set(ref, true));
   }
 
-  status() {
-    return { configured: storageConfigured(this.config.get('s3')) };
+  /**
+   * Storage counts as configured only when the S3 settings are complete AND the bucket answers a
+   * HeadBucket call (settings pointing at an unreachable endpoint would otherwise fail every upload).
+   * The result is cached briefly so the screens can ask on every load.
+   */
+  async status() {
+    const s3 = this.config.get('s3');
+    if (!storageConfigured(s3)) return { configured: false };
+    const now = Date.now();
+    if (
+      !this.storageProbe ||
+      now - this.storageProbe.at > STORAGE_STATUS_TTL_MS
+    ) {
+      this.storageProbe = { at: now, result: this.bucketReachable(s3.bucket) };
+    }
+    return { configured: await this.storageProbe.result };
+  }
+
+  private async bucketReachable(bucket: string): Promise<boolean> {
+    try {
+      await this.s3.send(new HeadBucketCommand({ Bucket: bucket }), {
+        abortSignal: AbortSignal.timeout(STORAGE_PROBE_TIMEOUT_MS),
+      });
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   private recordModel(ref: AttachableRef): RecordModel {
@@ -89,6 +125,15 @@ export class ObAttachmentsService implements OnModuleInit {
     let documents: DocumentModel[];
     let links: DocumentLinkModel[];
     if (filter.modelRef) {
+      // A record filter needs both halves; never query with modelId NaN.
+      if (filter.modelId == null || !Number.isInteger(Number(filter.modelId)))
+        throw attachmentError(
+          OB_ATTACHMENT_ERRORS.ATTACHMENT_RECORD_NOT_FOUND,
+          {
+            modelRef: filter.modelRef,
+            modelId: filter.modelId,
+          },
+        );
       const ref = assertAttachableRef(filter.modelRef);
       const own = await this.linkModel()
         .query()

@@ -1,4 +1,7 @@
-import { ObAttachmentsService } from './ObAttachments.service';
+import {
+  ObAttachmentsService,
+  STORAGE_STATUS_TTL_MS,
+} from './ObAttachments.service';
 import { getAttachableModelsMap } from '@/modules/Attachments/decorators/InjectAttachable.decorator';
 
 /** A tiny objection-like query stub over arrays (where/whereIn/findOne/findById/findByIds/insert/delete). */
@@ -30,7 +33,7 @@ function table(rows: Record<string, any>[]) {
   return () => ({ query });
 }
 
-function setup() {
+function setup(s3Send: jest.Mock = jest.fn(async () => ({}))) {
   const documents = [
     {
       id: 1,
@@ -76,8 +79,9 @@ function setup() {
     deleteAttachment as any,
     table(documents) as any,
     table(links) as any,
+    { send: s3Send } as any,
   );
-  return { svc, links, deleteAttachment };
+  return { svc, links, deleteAttachment, s3Send };
 }
 
 describe('ObAttachmentsService (M8 P7)', () => {
@@ -87,8 +91,35 @@ describe('ObAttachmentsService (M8 P7)', () => {
     expect(getAttachableModelsMap().get('Vendor')).toBe(true);
   });
 
-  it('reports storage status from the S3 config', () => {
-    expect(setup().svc.status()).toEqual({ configured: true });
+  it('reports storage configured only when the bucket answers HeadBucket, cached briefly', async () => {
+    const { svc, s3Send } = setup();
+    expect(await svc.status()).toEqual({ configured: true });
+    expect(await svc.status()).toEqual({ configured: true });
+    expect(s3Send).toHaveBeenCalledTimes(1);
+    expect(s3Send.mock.calls[0][0].input).toEqual({ Bucket: 'b' });
+  });
+
+  it('reports storage not configured when the bucket is unreachable, and probes again after the TTL', async () => {
+    const s3Send = jest.fn(async (): Promise<unknown> => {
+      throw new Error('connect ECONNREFUSED 127.0.0.1:9000');
+    });
+    const { svc } = setup(s3Send);
+    const now = jest.spyOn(Date, 'now').mockReturnValue(1_000);
+    try {
+      expect(await svc.status()).toEqual({ configured: false });
+      now.mockReturnValue(1_000 + STORAGE_STATUS_TTL_MS + 1);
+      s3Send.mockImplementation(async () => ({}));
+      expect(await svc.status()).toEqual({ configured: true });
+      expect(s3Send).toHaveBeenCalledTimes(2);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it('rejects a record filter without a modelId instead of querying NaN', async () => {
+    await expect(
+      setup().svc.list({ modelRef: 'Expense' }),
+    ).rejects.toMatchObject({ errorType: 'ATTACHMENT_RECORD_NOT_FOUND' });
   });
 
   it('lists every file with labelled links, or one record’s files', async () => {
