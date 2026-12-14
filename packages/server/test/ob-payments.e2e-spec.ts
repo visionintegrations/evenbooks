@@ -347,9 +347,9 @@ describe('Evenbooks online payments (e2e)', () => {
     expect(debit?.debit.amount).toBe(120);
     expect(credit?.credit.amount).toBe(120);
     expect(credit?.contactId).toBe(customerId);
-    // The public page no longer offers payment.
+    // M7b: a voided invoice is no longer viewable through its public link.
     const view = await api().get(`/ob/public/invoices/${token}`);
-    expect(view.body.payment.payable).toBe(false);
+    expect(view.status).toBe(404);
   });
 
   it('R4: approving in another currency posts nothing and is flagged', async () => {
