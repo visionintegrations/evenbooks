@@ -1,0 +1,360 @@
+import { createHash } from 'crypto';
+import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
+import { ClsService } from 'nestjs-cls';
+import { Knex } from 'knex';
+import * as moment from 'moment';
+import { ServiceError } from '@/modules/Items/ServiceError';
+import { UnitOfWork } from '@/modules/Tenancy/TenancyDB/UnitOfWork.service';
+import { TenancyContext } from '@/modules/Tenancy/TenancyContext.service';
+import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
+import { TenantModel } from '@/modules/System/models/TenantModel';
+import { SystemUser } from '@/modules/System/models/SystemUser';
+import { SaleInvoice } from '@/modules/SaleInvoices/models/SaleInvoice';
+import { CreatePaymentReceivedService } from '@/modules/PaymentReceived/commands/CreatePaymentReceived.serivce';
+import { AuditLogService } from '@/modules/EE/AuditLogs/AuditLog.service';
+import { ClosingDateService } from '../BooksClosing/ClosingDate.service';
+import { VoidDocumentService } from '../Void/VoidDocument.service';
+import { ObPaymentIntent } from './models/ObPaymentIntent.model';
+import {
+  ObPaymentEvent,
+  PaymentEventResult,
+} from './models/ObPaymentEvent.model';
+import { ObPaymentRoute } from './models/ObPaymentRoute.model';
+import { PaymentProviderRegistry } from './providers/PaymentProviderRegistry';
+import {
+  ProviderEvent,
+  WebhookSignatureError,
+} from './providers/PaymentProvider';
+import { PaymentsSettingsService } from './PaymentsSettings.service';
+import { isDuplicateKeyError, KeyedLock } from './Payments.claim';
+import {
+  milliToDecimal,
+  milliToNumber,
+  minorToMilli,
+  toMilli,
+} from './Payments.money';
+import {
+  allocateSettlement,
+  PAYMENT_ERRORS,
+  postingDate,
+} from './Payments.rules';
+
+export const WEBHOOK_BODY_LIMIT = 256 * 1024;
+export const ONLINE_PAYMENT_AUDIT_SUBJECT = 'PaymentReceive';
+
+export interface WebhookOutcome {
+  received: true;
+  result: PaymentEventResult | 'duplicate' | 'unknown_ref';
+  paymentReceivedId?: number | null;
+}
+
+const nowSql = () => moment().format('YYYY-MM-DD HH:mm:ss');
+const OPEN_STATUSES = ['created', 'pending'];
+
+/**
+ * Evenbooks M7a: webhook -> verified provider event -> engine Payment Received, exactly once.
+ *
+ * Idempotency (design key decision 7): (1) unique (provider, provider_event_id) claim row inserted
+ * in the same transaction as the Payment Received; (2) the intent row is locked FOR UPDATE and a
+ * settled intent is never posted again, even for a different event id; (3) unique
+ * payment_received_id on the intent. Concurrent deliveries of one checkout are also serialized
+ * in-process so they do not starve the tenant connection pool.
+ *
+ * Actor (design Q6): the webhook runs as the organization's first active user (the owner), the
+ * mechanism the upstream Stripe webhook uses; the intent row and the `Online payment` reference
+ * mark the payment's source.
+ */
+@Injectable()
+export class PaymentSettlementService {
+  private readonly logger = new Logger('ObPaymentsWebhook');
+  private readonly lock = new KeyedLock();
+
+  constructor(
+    private readonly registry: PaymentProviderRegistry,
+    private readonly settings: PaymentsSettingsService,
+    private readonly uow: UnitOfWork,
+    private readonly cls: ClsService,
+    private readonly tenancyContext: TenancyContext,
+    private readonly createPaymentReceived: CreatePaymentReceivedService,
+    private readonly closingDate: ClosingDateService,
+    private readonly voids: VoidDocumentService,
+    private readonly auditLog: AuditLogService,
+
+    @Inject(ObPaymentIntent.name)
+    private readonly intentModel: TenantModelProxy<typeof ObPaymentIntent>,
+
+    @Inject(ObPaymentEvent.name)
+    private readonly eventModel: TenantModelProxy<typeof ObPaymentEvent>,
+
+    @Inject(SaleInvoice.name)
+    private readonly invoiceModel: TenantModelProxy<typeof SaleInvoice>,
+
+    @Inject(ObPaymentRoute.name)
+    private readonly routeModel: typeof ObPaymentRoute,
+
+    @Inject(TenantModel.name)
+    private readonly tenantModel: typeof TenantModel,
+
+    @Inject(SystemUser.name)
+    private readonly systemUserModel: typeof SystemUser,
+  ) {}
+
+  /** Verifies and settles one webhook delivery. Bad signature -> 400; unknown provider -> 404. */
+  async handleWebhook(
+    providerId: string,
+    rawBody: Buffer,
+    headers: Record<string, string | string[] | undefined>,
+  ): Promise<WebhookOutcome> {
+    const provider = this.registry.enabled(providerId);
+    if (!provider) {
+      throw new ServiceError(
+        PAYMENT_ERRORS.PROVIDER_NOT_FOUND,
+        'Unknown payment provider.',
+        null,
+        HttpStatus.NOT_FOUND,
+      );
+    }
+    if (rawBody.length > WEBHOOK_BODY_LIMIT) {
+      throw new ServiceError(
+        'WEBHOOK_BODY_TOO_LARGE',
+        'Webhook body too large.',
+        null,
+        HttpStatus.PAYLOAD_TOO_LARGE,
+      );
+    }
+    let event: ProviderEvent;
+    try {
+      event = provider.verifyWebhook(rawBody, headers);
+    } catch (e) {
+      // Log only the reason: never the body or the signature.
+      this.logger.warn(
+        `Rejected ${provider.id} webhook: ${e instanceof WebhookSignatureError ? e.message : 'invalid'}`,
+      );
+      throw new ServiceError(
+        'WEBHOOK_SIGNATURE_INVALID',
+        'Invalid webhook signature.',
+        null,
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+    const route = await this.routeModel
+      .query()
+      .findOne({ provider: provider.id, providerRef: event.providerRef });
+    const tenant = route
+      ? await this.tenantModel.query().findById(route.tenantId)
+      : null;
+    if (!route || !tenant) {
+      this.logger.warn(
+        `Ignored ${provider.id} event ${event.eventId}: unknown checkout reference`,
+      );
+      return { received: true, result: 'unknown_ref' };
+    }
+    await this.actAsOrganizationOwner(tenant);
+    const sha = createHash('sha256').update(rawBody).digest('hex');
+    return this.lock.run(`${provider.id}:${event.providerRef}`, () =>
+      this.settle(provider.id, route.intentId, event, sha),
+    );
+  }
+
+  /** Switches CLS to the tenant and its first active user (design Q6). */
+  async actAsOrganizationOwner(tenant: TenantModel) {
+    const owner = await this.systemUserModel
+      .query()
+      .where({ tenantId: tenant.id })
+      .modify('active')
+      .orderBy('id', 'asc')
+      .first();
+    this.cls.set('organizationId', tenant.organizationId);
+    if (owner) this.cls.set('userId', owner.id);
+  }
+
+  private async settle(
+    provider: string,
+    intentId: number,
+    event: ProviderEvent,
+    payloadSha256: string,
+  ): Promise<WebhookOutcome> {
+    return this.uow.withTransaction(async (trx) => {
+      // (1) The claim: a duplicate event id posts nothing.
+      try {
+        await this.eventModel().query(trx).insert({
+          provider,
+          providerEventId: event.eventId,
+          intentId,
+          type: event.type,
+          payloadSha256,
+          result: 'ignored',
+          receivedAt: nowSql(),
+        });
+      } catch (e) {
+        if (isDuplicateKeyError(e)) {
+          return { received: true as const, result: 'duplicate' as const };
+        }
+        throw e;
+      }
+      const markEvent = async (result: PaymentEventResult, error?: string) => {
+        await this.eventModel()
+          .query(trx)
+          .where({ provider, providerEventId: event.eventId })
+          .patch({ result, error: error ?? null });
+      };
+
+      // (2) The intent lock.
+      const intent = await this.intentModel()
+        .query(trx)
+        .findById(intentId)
+        .forUpdate();
+      if (!intent) {
+        await markEvent('ignored', 'intent not found');
+        return { received: true as const, result: 'ignored' as const };
+      }
+
+      if (
+        event.type === 'payment.failed' ||
+        event.type === 'checkout.expired'
+      ) {
+        // R7: failure posts nothing; only the status changes.
+        if (OPEN_STATUSES.includes(intent.status)) {
+          await this.intentModel()
+            .query(trx)
+            .findById(intent.id)
+            .patch({
+              status: event.type === 'payment.failed' ? 'failed' : 'expired',
+              completedAt: nowSql(),
+            });
+        }
+        await markEvent('ignored');
+        return { received: true as const, result: 'ignored' as const };
+      }
+      if (event.type !== 'payment.succeeded') {
+        await markEvent('ignored', 'refund events are handled in M7c');
+        return { received: true as const, result: 'ignored' as const };
+      }
+      // (3) A settled intent is never posted twice.
+      if (intent.paymentReceivedId || intent.status === 'succeeded') {
+        await markEvent('ignored', 'intent already settled');
+        return { received: true as const, result: 'ignored' as const };
+      }
+      return this.postPayment(trx, intent, event, markEvent);
+    });
+  }
+
+  private async postPayment(
+    trx: Knex.Transaction,
+    intent: ObPaymentIntent,
+    event: ProviderEvent,
+    markEvent: (r: PaymentEventResult, error?: string) => Promise<unknown>,
+  ): Promise<WebhookOutcome> {
+    const invoice = await this.invoiceModel()
+      .query(trx)
+      .findById(intent.invoiceId);
+    const currencyMatches =
+      event.currency.toUpperCase() === intent.currencyCode.toUpperCase();
+    const voided =
+      !invoice ||
+      (await this.voids.isVoided(
+        { type: 'SaleInvoice' } as any,
+        intent.invoiceId,
+      ));
+    const settlement = allocateSettlement({
+      receivedMilli: currencyMatches
+        ? minorToMilli(event.amountMinor, event.currency)
+        : 0,
+      balanceMilli: invoice ? toMilli(invoice.dueAmount) : 0,
+      intentAmountMilli: toMilli(intent.amount),
+      currencyMatches,
+      invoiceVoided: voided,
+    });
+    const reason = settlement.reasons.join(',') || null;
+
+    if (!settlement.post) {
+      await this.intentModel().query(trx).findById(intent.id).patch({
+        needsReview: true,
+        reviewReason: reason,
+      });
+      await markEvent('flagged', reason ?? undefined);
+      return { received: true, result: 'flagged' };
+    }
+
+    const received = settlement.appliedMilli + settlement.creditMilli;
+    const meta = await this.tenancyContext.getTenantMetadata();
+    const closing = await this.closingDate.getClosingDate();
+    const { date, originalDate } = postingDate(
+      event.paidAt,
+      meta?.timezone,
+      closing.closingDate,
+    );
+    const methodLabel =
+      (event.method ?? intent.method) === 'bank' ? 'bank transfer' : 'card';
+    const notes = [`Paid online by ${methodLabel} (${intent.provider}).`];
+    if (originalDate) {
+      notes.push(
+        `Paid on ${originalDate}; posted on the first day after the closing date.`,
+      );
+    }
+    if (settlement.creditMilli > 0) {
+      notes.push(
+        `${milliToDecimal(settlement.creditMilli)} left as customer credit.`,
+      );
+    }
+    const payment = await this.createPaymentReceived.createPaymentReceived(
+      {
+        customerId: intent.customerId,
+        paymentDate: date,
+        amount: milliToNumber(received),
+        exchangeRate: 1,
+        referenceNo: `Online payment ${intent.publicRef.slice(0, 8)}`,
+        statement: notes.join(' '),
+        depositAccountId: await this.settings.depositAccountId(trx),
+        branchId: invoice?.branchId,
+        entries:
+          settlement.appliedMilli > 0
+            ? [
+                {
+                  invoiceId: intent.invoiceId,
+                  paymentAmount: milliToNumber(settlement.appliedMilli),
+                },
+              ]
+            : [],
+      } as any,
+      trx,
+    );
+    await this.intentModel()
+      .query(trx)
+      .findById(intent.id)
+      .patch({
+        status: 'succeeded',
+        method: event.method ?? intent.method ?? null,
+        receivedAmount: milliToDecimal(received),
+        appliedAmount: milliToDecimal(settlement.appliedMilli),
+        feeAmount:
+          event.feeMinor !== null
+            ? milliToDecimal(minorToMilli(event.feeMinor, event.currency))
+            : null,
+        paymentReceivedId: payment.id,
+        needsReview: settlement.reasons.length > 0,
+        reviewReason: reason,
+        completedAt: nowSql(),
+      });
+    const result: PaymentEventResult = settlement.reasons.length
+      ? 'flagged'
+      : 'posted';
+    await markEvent(result, reason ?? undefined);
+    await this.auditLog.record({
+      action: 'online_payment_received',
+      subject: ONLINE_PAYMENT_AUDIT_SUBJECT,
+      subjectId: payment.id,
+      metadata: {
+        source: 'online_payment',
+        provider: intent.provider,
+        intentId: intent.id,
+        invoiceId: intent.invoiceId,
+        amount: milliToDecimal(received),
+        applied: milliToDecimal(settlement.appliedMilli),
+        reviewReason: reason,
+      },
+      trx,
+    });
+    return { received: true, result, paymentReceivedId: payment.id };
+  }
+}

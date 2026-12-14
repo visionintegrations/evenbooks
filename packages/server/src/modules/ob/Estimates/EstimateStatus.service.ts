@@ -13,6 +13,7 @@ import { SaleInvoice } from '@/modules/SaleInvoices/models/SaleInvoice';
 import { Customer } from '@/modules/Customers/models/Customer';
 import { PaymentLink } from '@/modules/PaymentLinks/models/PaymentLink';
 import { ServiceError } from '@/modules/Items/ServiceError';
+import { resolvePublicToken } from '../Portal/PublicToken';
 import { EstimateLinksService } from './EstimateLinks.service';
 import {
   CreateAcceptanceLinkDto,
@@ -303,39 +304,23 @@ export class EstimateStatusService {
 
   /** Resolves a public token to its estimate id and switches the request to its tenant. */
   private async resolveToken(token: string): Promise<number> {
-    const link =
-      typeof token === 'string' && token.length >= 32 && token.length <= 64
-        ? await this.paymentLinkModel
+    const link = await resolvePublicToken(
+      token,
+      [RESOURCE_TYPE],
+      {
+        findLink: (t, types) =>
+          this.paymentLinkModel
             .query()
-            .findOne('linkId', token)
-            .where('resourceType', RESOURCE_TYPE)
-        : null;
-    if (!link) {
-      throw new ServiceError(
-        ERRORS.ESTIMATE_LINK_NOT_FOUND,
-        'Link not found.',
-        null,
-        HttpStatus.NOT_FOUND,
-      );
-    }
-    if (link.expiryAt && moment(link.expiryAt).isBefore(moment())) {
-      throw new ServiceError(
-        ERRORS.ESTIMATE_LINK_EXPIRED,
-        'This link has expired.',
-        null,
-        HttpStatus.GONE,
-      );
-    }
-    const tenant = await this.systemTenantModel.query().findById(link.tenantId);
-    if (!tenant) {
-      throw new ServiceError(
-        ERRORS.ESTIMATE_LINK_NOT_FOUND,
-        'Link not found.',
-        null,
-        HttpStatus.NOT_FOUND,
-      );
-    }
-    this.cls.set('organizationId', tenant.organizationId);
+            .findOne('linkId', t)
+            .whereIn('resourceType', types) as any,
+        findTenant: (id) => this.systemTenantModel.query().findById(id) as any,
+        setOrganization: (orgId) => this.cls.set('organizationId', orgId),
+      },
+      {
+        notFound: ERRORS.ESTIMATE_LINK_NOT_FOUND,
+        expired: ERRORS.ESTIMATE_LINK_EXPIRED,
+      },
+    );
     return link.resourceId;
   }
 

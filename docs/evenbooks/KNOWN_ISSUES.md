@@ -176,3 +176,14 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
 - Add an integration test for the creator gate (only a user who can create the transaction type can own the template).
 - `viewable()` needs a guard for an unknown `txnType`.
 - The recurring row in `UPSTREAM_DIFF.md` is out of date order; move it to its place.
+
+## M7a online payments
+
+- Public share tokens (B2 estimate links, M7 invoice links) are stored raw in `payment_links.link_id`. Hash them at
+  rest (SHA-256) in the M8 security review; "copy link again" would then have to rotate the token.
+- Online pay is base-currency only (`PORTAL_CURRENCY_UNSUPPORTED`); foreign-currency invoices need an exchange-rate
+  and FX gain/loss rule first (design Q2).
+- Refund events (`refund.succeeded`) are recorded and ignored until M7c; a deposited payment's refund needs the Q3
+  accounting decision.
+- Share links are not yet revoked automatically when an invoice is voided (the pay endpoint refuses voided
+  invoices, and a payment that still arrives becomes flagged customer credit). Add the subscriber with M7b.

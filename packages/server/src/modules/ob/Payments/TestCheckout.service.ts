@@ -1,0 +1,139 @@
+import { randomBytes } from 'crypto';
+import { HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { ServiceError } from '@/modules/Items/ServiceError';
+import { TenancyContext } from '@/modules/Tenancy/TenancyContext.service';
+import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
+import { TenantModel } from '@/modules/System/models/TenantModel';
+import { SaleInvoice } from '@/modules/SaleInvoices/models/SaleInvoice';
+import { ObPaymentIntent } from './models/ObPaymentIntent.model';
+import { ObPaymentRoute } from './models/ObPaymentRoute.model';
+import { PaymentProviderRegistry } from './providers/PaymentProviderRegistry';
+import {
+  TEST_PROVIDER_ID,
+  TEST_SIGNATURE_HEADER,
+} from './providers/TestPaymentProvider';
+import { PaymentSettlementService } from './PaymentSettlement.service';
+import { PAYMENT_ERRORS } from './Payments.rules';
+import {
+  milliToMinor,
+  milliToNumber,
+  minorToMilli,
+  toMilli,
+} from './Payments.money';
+
+/**
+ * Evenbooks M7a: the test provider's checkout (`/pay/test/:providerRef` in the web app). Approve and
+ * Decline make the server sign an event and deliver it through the normal webhook path; the
+ * signed delivery is returned so tests can replay it (duplicates, parallel deliveries).
+ * Only reachable while the test provider is enabled (never in production without the demo flag).
+ */
+@Injectable()
+export class TestCheckoutService {
+  constructor(
+    private readonly registry: PaymentProviderRegistry,
+    private readonly settlement: PaymentSettlementService,
+    private readonly tenancyContext: TenancyContext,
+
+    @Inject(ObPaymentIntent.name)
+    private readonly intentModel: TenantModelProxy<typeof ObPaymentIntent>,
+
+    @Inject(SaleInvoice.name)
+    private readonly invoiceModel: TenantModelProxy<typeof SaleInvoice>,
+
+    @Inject(ObPaymentRoute.name)
+    private readonly routeModel: typeof ObPaymentRoute,
+
+    @Inject(TenantModel.name)
+    private readonly tenantModel: typeof TenantModel,
+  ) {}
+
+  private notFound() {
+    return new ServiceError(
+      PAYMENT_ERRORS.INTENT_NOT_FOUND,
+      'Checkout not found.',
+      null,
+      HttpStatus.NOT_FOUND,
+    );
+  }
+
+  private async load(providerRef: string) {
+    if (!this.registry.enabled(TEST_PROVIDER_ID)) throw this.notFound();
+    const route =
+      typeof providerRef === 'string' && providerRef.length <= 100
+        ? await this.routeModel
+            .query()
+            .findOne({ provider: TEST_PROVIDER_ID, providerRef })
+        : null;
+    const tenant = route
+      ? await this.tenantModel.query().findById(route.tenantId)
+      : null;
+    if (!route || !tenant) throw this.notFound();
+    await this.settlement.actAsOrganizationOwner(tenant);
+    const intent = await this.intentModel().query().findById(route.intentId);
+    if (!intent) throw this.notFound();
+    return intent;
+  }
+
+  async view(providerRef: string) {
+    const intent = await this.load(providerRef);
+    const invoice = await this.invoiceModel()
+      .query()
+      .findById(intent.invoiceId);
+    const meta = await this.tenancyContext.getTenantMetadata();
+    return {
+      providerRef,
+      status: intent.status,
+      amount: milliToNumber(toMilli(intent.amount)),
+      currencyCode: intent.currencyCode,
+      method: intent.method ?? null,
+      invoiceNo: invoice?.invoiceNo ?? null,
+      organizationName: meta?.name ?? null,
+    };
+  }
+
+  async respond(
+    providerRef: string,
+    outcome: 'approve' | 'decline',
+    amount?: string,
+  ) {
+    const intent = await this.load(providerRef);
+    if (intent.status !== 'pending') {
+      throw new ServiceError(
+        PAYMENT_ERRORS.CHECKOUT_NOT_OPEN,
+        'This checkout is no longer open.',
+        null,
+        HttpStatus.CONFLICT,
+      );
+    }
+    const amountMinor = amount
+      ? milliToMinor(toMilli(amount), intent.currencyCode)
+      : milliToMinor(toMilli(intent.amount), intent.currencyCode);
+    const { body, signature } = this.registry.test.signEvent({
+      id: `evt_${randomBytes(12).toString('base64url')}`,
+      type: outcome === 'approve' ? 'payment.succeeded' : 'payment.failed',
+      providerRef,
+      amountMinor,
+      currency: intent.currencyCode,
+      paidAt: new Date().toISOString(),
+      method: intent.method ?? 'card',
+    });
+    const result = await this.settlement.handleWebhook(
+      TEST_PROVIDER_ID,
+      Buffer.from(body),
+      { [TEST_SIGNATURE_HEADER]: signature },
+    );
+    const after = await this.intentModel().query().findById(intent.id);
+    return {
+      status: after?.status ?? intent.status,
+      amount: milliToNumber(minorToMilli(amountMinor, intent.currencyCode)),
+      result: result.result,
+      paymentReceivedId: after?.paymentReceivedId ?? null,
+      delivery: {
+        provider: TEST_PROVIDER_ID,
+        signatureHeader: TEST_SIGNATURE_HEADER,
+        signature,
+        body,
+      },
+    };
+  }
+}

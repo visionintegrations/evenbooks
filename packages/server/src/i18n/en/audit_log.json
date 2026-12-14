@@ -61,6 +61,8 @@
   "subject.ClosingDate": "Closing date",
   "action.voided": "Voided",
   "action.closing_date_set": "Closing date set",
+  "action.online_payment_received": "Online payment received",
+  "action.online_payment_review_resolved": "Online payment review cleared",
   "action.closing_date_cleared": "Closing date cleared",
   "action.closing_date_override": "Closing date override",
   "action.closing_date_override_failed": "Closing date override failed",
