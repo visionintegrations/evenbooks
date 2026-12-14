@@ -21,6 +21,7 @@ import { AuthorizationGuard } from '@/modules/Roles/Authorization.guard';
 import { AbilitySubject } from '@/modules/Roles/Roles.types';
 import { TaxRateAction } from '@/modules/TaxRates/TaxRates.types';
 import { CashflowAction } from '@/modules/BankingTransactions/types/BankingTransactions.types';
+import { ManualJournalAction } from '@/modules/ManualJournals/types/ManualJournals.types';
 import {
   Idempotent,
   IdempotencyTransaction,
@@ -189,7 +190,14 @@ export class ObSalesTaxController {
 
   @Post('adjustments')
   @Idempotent()
-  @RequirePermission(TaxRateAction.CREATE, S)
+  // An adjustment posts a journal entry to the GL.
+  @RequirePermissions(
+    { ability: TaxRateAction.CREATE, subject: S },
+    {
+      ability: ManualJournalAction.Create,
+      subject: AbilitySubject.ManualJournal,
+    },
+  )
   @ApiOperation({ summary: 'Record a sales tax adjustment.' })
   createAdjustment(
     @Body() dto: CreateTaxAdjustmentDto,
