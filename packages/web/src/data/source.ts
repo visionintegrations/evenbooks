@@ -18,6 +18,10 @@ import type {
   AccountTypeInfo,
   BillableCharge,
   BillableSettings,
+  OnlineFee,
+  OnlinePayment,
+  OnlineRefund,
+  OnlineRefundResult,
   BillDetail,
   BillPaymentSummary,
   CompanySettings,
@@ -331,6 +335,13 @@ export interface DataSource {
   saveMileageSettings(input: MileageSettings): Promise<MileageSettings>;
   /** Refused with MILEAGE_RATE_MISSING (payload `{ dates }`) when a business trip has no rate. */
   mileageDeduction(query: { from: string; to: string; vehicleId?: string }): Promise<MileageDeductionReport>;
+  // M7d online payment refunds (design/m7d-refunds-fees.md). Sample data has no online payments.
+  /** Settled online payments that can still be refunded (or have a refund in flight). */
+  onlinePayments(): Promise<OnlinePayment[]>;
+  /** Sends a full or partial refund to the payment provider. */
+  refundOnlinePayment(id: string, input: { amount: number; reason: string }): Promise<OnlineRefundResult>;
+  onlineRefunds(id: string): Promise<OnlineRefund[]>;
+  onlineFees(id: string): Promise<OnlineFee[]>;
 }
 
 /** True when the screens read sample data (demo session or signed out). */

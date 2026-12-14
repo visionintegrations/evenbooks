@@ -66,6 +66,8 @@ export interface VoidDependantRow {
   table: string;
   foreignKey: string;
   value?: (id: number) => string | number;
+  /** M7d: extra column filters (e.g. only live refund documents). */
+  where?: Record<string, unknown>;
   message: string;
 }
 
@@ -151,7 +153,16 @@ export const VOID_DOCUMENTS: VoidDocumentDescriptor[] = [
       targetTable: 'salesInvoices',
       targetColumn: 'paymentAmount',
     },
-    dependantRows: [inBankDeposit('payment_received', 'payment')],
+    dependantRows: [
+      inBankDeposit('payment_received', 'payment'),
+      // M7d (D7): a partial online refund posted a refund document against this payment.
+      {
+        table: 'obPaymentRefunds',
+        foreignKey: 'paymentReceivedId',
+        where: { kind: 'document', status: 'succeeded' },
+        message: 'This payment has refunds recorded against it.',
+      },
+    ],
   },
   {
     type: 'CreditNote',

@@ -33,6 +33,25 @@ export interface ProviderEvent {
   method: PaymentMethod | null;
   /** M7c: the provider's refund id on `refund.succeeded` and `refund.failed` events. */
   refundId?: string | null;
+  /**
+   * M7d: the Evenbooks refund attempt id (`ob_refund_attempt` refund metadata), so a refund event
+   * finds its refund row even before the provider's refund id is saved. Absent on refunds made
+   * outside Evenbooks.
+   */
+  refundAttemptId?: string | null;
+  /**
+   * M7d: other provider references of the same payment (Stripe: the payment intent id), written as
+   * extra webhook routes at settlement so refunds made in the provider dashboard find the intent.
+   */
+  altRefs?: string[];
+}
+
+/** M7d: the provider's processing fee of a settled payment. */
+export interface ProviderFee {
+  feeMinor: number;
+  currency: string;
+  /** The provider's id for the fee record (Stripe: the balance transaction). */
+  ref: string | null;
 }
 
 export interface CreateCheckoutInput {
@@ -100,6 +119,11 @@ export interface PaymentProvider {
     rawBody: Buffer,
     headers: Record<string, string | string[] | undefined>,
   ): ProviderEvent | null;
-  /** M7c: refund a settled payment (full amount only in M7c). Throws ProviderRefundError. */
+  /** M7c/M7d: refund a settled payment, in full or in part. Throws ProviderRefundError. */
   refund(input: RefundInput): Promise<RefundResult>;
+  /**
+   * M7d, optional: the processing fee of a settled payment, for providers whose events carry none.
+   * Returns null when it is not known (yet). Called outside any DB transaction; never throws.
+   */
+  lookupFee?(providerRef: string): Promise<ProviderFee | null>;
 }

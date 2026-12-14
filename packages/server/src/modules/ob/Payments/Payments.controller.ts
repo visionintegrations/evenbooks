@@ -36,8 +36,12 @@ import {
   RefundIntentDto,
   ResolveIntentDto,
   TestCheckoutApproveDto,
+  TestProviderRefundDto,
   UpdatePaymentsSettingsDto,
+  VoidPaymentFeeDto,
 } from './dtos/Payments.dto';
+import { PaymentFeeService } from './PaymentFee.service';
+import { TenancyContext } from '@/modules/Tenancy/TenancyContext.service';
 
 /** Evenbooks M7a: Settings -> Payments and the online payments review queue. */
 @Controller('ob/payments')
@@ -49,6 +53,8 @@ export class ObPaymentsController {
     private readonly settings: PaymentsSettingsService,
     private readonly invoicePayments: InvoicePaymentsService,
     private readonly refunds: PaymentRefundService,
+    private readonly fees: PaymentFeeService,
+    private readonly tenancyContext: TenancyContext,
   ) {}
 
   @Get('settings')
@@ -76,6 +82,7 @@ export class ObPaymentsController {
   @ApiQuery({ name: 'invoice_id', required: false, type: Number })
   @ApiQuery({ name: 'needs_review', required: false, type: Boolean })
   @ApiQuery({ name: 'payment_received_id', required: false, type: Number })
+  @ApiQuery({ name: 'refundable', required: false, type: Boolean })
   @ApiOperation({
     summary: 'Online payment attempts (invoice activity and review queue).',
     operationId: 'obPaymentsListIntents',
@@ -85,11 +92,13 @@ export class ObPaymentsController {
     const needsReview = query.needsReview ?? query.needs_review;
     const paymentReceivedId =
       query.paymentReceivedId ?? query.payment_received_id;
+    const refundable = query.refundable;
     return this.invoicePayments.listIntents({
       invoiceId: invoiceId ? Number(invoiceId) || undefined : undefined,
       paymentReceivedId: paymentReceivedId
         ? Number(paymentReceivedId) || undefined
         : undefined,
+      refundable: refundable === 'true' || refundable === '1',
       needsReview:
         needsReview === undefined
           ? undefined
@@ -113,18 +122,58 @@ export class ObPaymentsController {
 
   @Post('intents/:id/refund')
   @HttpCode(200)
-  // A refund voids the Payment Received, so it needs the same right as a void.
+  // A refund undoes money received, so it needs the same right as a void.
   @RequirePermission(PaymentReceiveAction.Delete, AbilitySubject.PaymentReceive)
   @ApiOperation({
     summary:
-      'Refund an online payment in full; the payment is voided once the provider confirms.',
+      'Refund an online payment in full or in part; the books change once the provider confirms.',
     operationId: 'obPaymentsRefundIntent',
   })
-  refundIntent(
+  async refundIntent(
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: RefundIntentDto,
   ) {
-    return this.refunds.refund(id, { testOutcome: dto?.testOutcome });
+    const user = await this.tenancyContext.getSystemUser().catch(() => null);
+    return this.refunds.refund(id, {
+      testOutcome: dto?.testOutcome,
+      amount: dto?.amount,
+      reason: dto?.reason,
+      userId: user?.id ?? null,
+    });
+  }
+
+  @Get('intents/:id/refunds')
+  @RequirePermission(PaymentReceiveAction.View, AbilitySubject.PaymentReceive)
+  @ApiOperation({
+    summary: 'Refunds of one online payment, newest first.',
+    operationId: 'obPaymentsListRefunds',
+  })
+  listRefunds(@Param('id', ParseIntPipe) id: number) {
+    return this.refunds.listRefunds(id);
+  }
+
+  @Get('intents/:id/fees')
+  @RequirePermission(PaymentReceiveAction.View, AbilitySubject.PaymentReceive)
+  @ApiOperation({
+    summary: 'Processing fee documents of one online payment.',
+    operationId: 'obPaymentsListFees',
+  })
+  async listFees(@Param('id', ParseIntPipe) id: number) {
+    return { data: await this.fees.list(id) };
+  }
+
+  @Post('fees/:id/void')
+  @HttpCode(200)
+  @RequirePermission(PaymentReceiveAction.Delete, AbilitySubject.PaymentReceive)
+  @ApiOperation({
+    summary: 'Void a processing fee document (corrections only).',
+    operationId: 'obPaymentsVoidFee',
+  })
+  voidFee(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: VoidPaymentFeeDto,
+  ) {
+    return this.fees.voidFee(id, dto?.reason);
   }
 }
 
@@ -248,6 +297,26 @@ export class ObTestCheckoutController {
       'approve',
       dto.amount,
       dto.currency,
+      dto.fee,
+    );
+  }
+
+  @Post(':providerRef/provider-refund')
+  @HttpCode(200)
+  @ApiParam({ name: 'providerRef', type: 'string' })
+  @ApiOperation({
+    summary:
+      'Simulate a refund made in the provider dashboard (no Evenbooks attempt id).',
+    operationId: 'obTestCheckoutProviderRefund',
+  })
+  providerRefund(
+    @Param('providerRef') providerRef: string,
+    @Body() dto: TestProviderRefundDto,
+  ) {
+    return this.testCheckout.providerRefund(
+      providerRef,
+      dto.amount,
+      dto.outcome,
     );
   }
 

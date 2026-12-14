@@ -12,6 +12,7 @@ import {
 } from '../BankDeposits/UndepositedFunds.service';
 import { PaymentProviderRegistry } from './providers/PaymentProviderRegistry';
 import { PAYMENT_ERRORS } from './Payments.rules';
+import { FEE_ERRORS } from './Payments.fees';
 import { UpdatePaymentsSettingsDto } from './dtos/Payments.dto';
 
 export const PAYMENTS_SETTINGS_GROUP = 'ob_payments';
@@ -19,10 +20,15 @@ export const DEFAULT_LINK_DAYS = 180;
 
 /** Deposit accounts an online payment may land in (besides Undeposited Funds). */
 const DEPOSIT_ACCOUNT_TYPES = ['bank', 'cash', 'other-current-asset'];
+/** M7d (D1): accounts a processing fee may post to. */
+const FEE_ACCOUNT_TYPES = ['expense', 'other-expense'];
+export const PAYMENT_FEE_ACCOUNT_SLUG = 'ob-payment-processing-fees';
 
 export interface PaymentsSettings {
   provider: string | null;
   depositAccountId: number | null;
+  /** M7d: where processing fees post; null = the seeded "Payment processing fees" account. */
+  feeAccountId: number | null;
   defaultCard: boolean;
   defaultBank: boolean;
   allowPartial: boolean;
@@ -63,6 +69,7 @@ export class PaymentsSettingsService {
     return {
       provider: get('provider') || null,
       depositAccountId: asId(get('deposit_account_id')),
+      feeAccountId: asId(get('fee_account_id')),
       defaultCard: asBool(get('default_card'), true),
       defaultBank: asBool(get('default_bank'), true),
       allowPartial: asBool(get('allow_partial'), true),
@@ -90,6 +97,11 @@ export class PaymentsSettingsService {
     const account = depositAccountId
       ? await this.accountModel().query().findById(depositAccountId)
       : null;
+    const feeAccount = settings.feeAccountId
+      ? await this.accountModel().query().findById(settings.feeAccountId)
+      : await this.accountModel()
+          .query()
+          .findOne('slug', PAYMENT_FEE_ACCOUNT_SLUG);
     return {
       providers: this.registry.list().map((p) => ({
         id: p.id,
@@ -101,6 +113,8 @@ export class PaymentsSettingsService {
       enabled: !!active,
       depositAccountId,
       depositAccountName: account?.name ?? null,
+      feeAccountId: feeAccount?.id ?? null,
+      feeAccountName: feeAccount?.name ?? null,
       defaultCard: settings.defaultCard,
       defaultBank: settings.defaultBank,
       allowPartial: settings.allowPartial,
@@ -111,6 +125,9 @@ export class PaymentsSettingsService {
   async updateSettings(dto: UpdatePaymentsSettingsDto) {
     if (dto.depositAccountId !== undefined && dto.depositAccountId !== null) {
       await this.assertDepositAccount(dto.depositAccountId);
+    }
+    if (dto.feeAccountId !== undefined && dto.feeAccountId !== null) {
+      await this.assertFeeAccount(dto.feeAccountId);
     }
     if (dto.provider) {
       const provider = this.registry.get(dto.provider);
@@ -127,6 +144,9 @@ export class PaymentsSettingsService {
     if (dto.provider !== undefined) set('provider', dto.provider || '');
     if (dto.depositAccountId !== undefined) {
       set('deposit_account_id', dto.depositAccountId ?? '');
+    }
+    if (dto.feeAccountId !== undefined) {
+      set('fee_account_id', dto.feeAccountId ?? '');
     }
     if (dto.defaultCard !== undefined) set('default_card', !!dto.defaultCard);
     if (dto.defaultBank !== undefined) set('default_bank', !!dto.defaultBank);
@@ -149,6 +169,57 @@ export class PaymentsSettingsService {
     }
     const uf = await this.undepositedFunds.ensureAccount(trx);
     return uf.id;
+  }
+
+  /**
+   * M7d (D1): the account processing fees post to: the configured one (checked again, it may have
+   * changed), else "Payment processing fees", created on first use.
+   */
+  async feeAccount(trx?: Knex.Transaction): Promise<Account> {
+    const settings = await this.read(trx);
+    if (settings.feeAccountId) {
+      return this.assertFeeAccount(settings.feeAccountId, trx);
+    }
+    const found = await this.accountModel()
+      .query(trx)
+      .findOne('slug', PAYMENT_FEE_ACCOUNT_SLUG);
+    if (found) return found;
+    const meta = await this.tenancyContext.getTenantMetadata();
+    return this.accountModel()
+      .query(trx)
+      .insertAndFetch({
+        name: 'Payment processing fees',
+        slug: PAYMENT_FEE_ACCOUNT_SLUG,
+        accountType: 'expense',
+        code: null,
+        description: 'Fees charged by the online payment provider.',
+        active: true,
+        index: 1,
+        predefined: false,
+        currencyCode: meta?.baseCurrency,
+      } as any);
+  }
+
+  /** An expense or other expense account in the base currency. */
+  private async assertFeeAccount(
+    accountId: number,
+    trx?: Knex.Transaction,
+  ): Promise<Account> {
+    const account = await this.accountModel().query(trx).findById(accountId);
+    const meta = await this.tenancyContext.getTenantMetadata();
+    if (
+      !account ||
+      !FEE_ACCOUNT_TYPES.includes(account.accountType) ||
+      (!!meta?.baseCurrency && account.currencyCode !== meta.baseCurrency)
+    ) {
+      throw new ServiceError(
+        FEE_ERRORS.FEE_ACCOUNT_INVALID,
+        'Choose an expense account in the home currency for processing fees.',
+        null,
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+    return account;
   }
 
   /** Undeposited Funds, or a bank / cash / other current asset account in the base currency. */

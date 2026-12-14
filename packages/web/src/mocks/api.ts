@@ -444,6 +444,11 @@ export const mockSource: DataSource = {
       : reportsMock.report(key, title, params),
   ...budgetsMock,
   ...mileageMock,
+  // Sample data has no online (card or bank) payments, so there is nothing to refund.
+  onlinePayments: () => latency([]),
+  refundOnlinePayment: () => Promise.reject(new Error('Sample data has no online payments to refund.')),
+  onlineRefunds: () => latency([]),
+  onlineFees: () => latency([]),
 };
 
 function summarizeMockDeposit(d: CustomerDeposit): CustomerDeposit {

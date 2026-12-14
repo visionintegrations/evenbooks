@@ -22,6 +22,7 @@ import {
 } from './models/ObBankDepositLine.model';
 import { UndepositedFundsService } from './UndepositedFunds.service';
 import { getUndepositedSource } from './UndepositedSources';
+import { refundDocumentTotals } from './RefundedPayments';
 import {
   BANK_DEPOSIT_REFERENCE,
   BankDepositError,
@@ -288,13 +289,21 @@ export class BankDepositsService {
             s,
           );
         }
+        // M7d: net of online refunds taken out of Undeposited Funds (what the provider pays out).
+        const refunded =
+          (await refundDocumentTotals(trx, [p.id], ufAccountId)).get(p.id)
+            ?.amount ?? 0;
+        const net = toMilli(p.localAmount) - refunded;
+        if (net <= 0) {
+          throw depositError(BankDepositError.UNDEPOSITED_ITEM_NOT_FOUND, s);
+        }
         items.push({
           ...s,
           date: ymd(p.paymentDate),
           customerId: p.customerId,
           referenceNo: p.referenceNo || p.paymentReceiveNo || null,
           description: `Payment ${p.paymentReceiveNo || p.id}`,
-          amount: fromMilli(toMilli(p.localAmount)),
+          amount: fromMilli(net),
         });
       } else if (s.type === 'sale_receipt') {
         const r = await this.receiptModel()

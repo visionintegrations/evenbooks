@@ -4,6 +4,7 @@
  */
 const systemMigration = require('@/database/system/migrations/20261219120000_ob_payments_system.js');
 import * as tenantMigration from '@/database/tenant/migrations/20261219120000_ob_payments';
+import * as m7dMigration from '@/database/tenant/migrations/20261223120000_ob_payment_refunds_fees';
 
 const fakeKnex = (tables: string[], indexes: string[]) => {
   const schema = {
@@ -88,5 +89,98 @@ describe('Evenbooks M7a migrations are idempotent', () => {
     const { knex, schema } = fakeKnex([], []);
     await tenantMigration.down(knex);
     expect(schema.dropTableIfExists).toHaveBeenCalledTimes(3);
+  });
+});
+
+/** M7d: refunds and fees migration (idempotent, backfills M7c refunds). */
+const m7dKnex = (opts: {
+  tables: string[];
+  columns: string[];
+  refunded?: Record<string, unknown>[];
+}) => {
+  const ops: { table: string; op: string; arg?: unknown }[] = [];
+  const schema = {
+    hasTable: jest.fn((t: string) => Promise.resolve(opts.tables.includes(t))),
+    hasColumn: jest.fn((_t: string, c: string) =>
+      Promise.resolve(opts.columns.includes(c)),
+    ),
+    createTable: jest.fn(() => Promise.resolve()),
+    alterTable: jest.fn(() => Promise.resolve()),
+    dropTableIfExists: jest.fn(() => Promise.resolve()),
+  };
+  const knex: any = jest.fn((table: string) => {
+    const b: any = {
+      where: () => b,
+      update: (arg: unknown) => {
+        ops.push({ table, op: 'update', arg });
+        return Promise.resolve(1);
+      },
+      select: () => Promise.resolve(opts.refunded ?? []),
+      insert: (arg: unknown) => {
+        ops.push({ table, op: 'insert', arg });
+        return Promise.resolve([1]);
+      },
+    };
+    return b;
+  });
+  knex.schema = schema;
+  knex.raw = (sql: string) => ({ sql });
+  knex.fn = { now: () => 'now()' };
+  return { knex, schema, ops };
+};
+
+describe('Evenbooks M7d migration 20261223120000_ob_payment_refunds_fees', () => {
+  it('adds the intent columns, backfills refunded intents, and creates both tables', async () => {
+    const { knex, schema, ops } = m7dKnex({
+      tables: [],
+      columns: [],
+      refunded: [
+        {
+          id: 4,
+          payment_received_id: 40,
+          provider: 'test',
+          provider_refund_id: 'tr_1',
+          received_amount: '200.000',
+          currency_code: 'USD',
+          refunded_at: '2026-12-01 10:00:00',
+        },
+      ],
+    });
+    await m7dMigration.up(knex);
+    expect(schema.alterTable).toHaveBeenCalledWith(
+      'ob_payment_intents',
+      expect.any(Function),
+    );
+    expect(ops[0]).toMatchObject({ table: 'ob_payment_intents', op: 'update' });
+    const created = schema.createTable.mock.calls.map((c: unknown[]) => c[0]);
+    expect(created).toEqual(['ob_payment_refunds', 'ob_payment_fees']);
+    const backfill = ops.find((o) => o.op === 'insert');
+    expect(backfill?.table).toBe('ob_payment_refunds');
+    expect((backfill?.arg as any[])[0]).toMatchObject({
+      intent_id: 4,
+      provider_refund_id: 'tr_1',
+      amount: '200.000',
+      status: 'succeeded',
+      kind: 'void',
+    });
+  });
+
+  it('is a no-op when it already ran', async () => {
+    const { knex, schema, ops } = m7dKnex({
+      tables: ['ob_payment_refunds', 'ob_payment_fees'],
+      columns: ['refunded_amount', 'fee_status'],
+    });
+    await m7dMigration.up(knex);
+    expect(schema.alterTable).not.toHaveBeenCalled();
+    expect(schema.createTable).not.toHaveBeenCalled();
+    expect(ops).toEqual([]);
+  });
+
+  it('down() drops both tables and only the columns that exist', async () => {
+    const { knex, schema } = m7dKnex({ tables: [], columns: ['fee_status'] });
+    await m7dMigration.down(knex);
+    expect(schema.dropTableIfExists).toHaveBeenCalledWith('ob_payment_fees');
+    expect(schema.dropTableIfExists).toHaveBeenCalledWith('ob_payment_refunds');
+    expect(schema.alterTable).toHaveBeenCalledTimes(1);
   });
 });

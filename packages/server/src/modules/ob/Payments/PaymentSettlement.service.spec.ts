@@ -2,6 +2,7 @@ import { HttpStatus, Logger } from '@nestjs/common';
 import { KnexTimeoutError } from 'knex';
 import { ServiceError } from '@/modules/Items/ServiceError';
 import { PaymentSettlementService } from './PaymentSettlement.service';
+import { RefundSettlementService } from './RefundSettlement.service';
 
 /**
  * M7a review fixes: an unknown checkout reference must make the provider retry (non-2xx), the webhook
@@ -68,6 +69,44 @@ const intent = {
   method: 'card',
 };
 
+/** M7d: the refund rows. `findOne` = the matched row; a plain list = confirmed refunds. */
+const refundStub = (
+  calls: Call[],
+  opts: { row?: unknown; confirmed?: unknown[] } = {},
+) => ({
+  query: () => {
+    const used = new Set<string>();
+    const b: any = {};
+    for (const m of [
+      'findOne',
+      'findById',
+      'forUpdate',
+      'where',
+      'whereNot',
+      'whereIn',
+      'insertAndFetch',
+      'patch',
+    ])
+      b[m] = jest.fn((...args: unknown[]) => {
+        calls.push({ m, args });
+        used.add(m);
+        return b;
+      });
+    b.first = jest.fn(() => Promise.resolve(undefined));
+    b.then = (ok: any, ko: any) => {
+      const result = used.has('insertAndFetch')
+        ? { id: 50, source: 'provider', status: 'pending' }
+        : used.has('patch')
+          ? 1
+          : used.has('findOne')
+            ? opts.row
+            : (opts.confirmed ?? []);
+      return Promise.resolve(result).then(ok, ko);
+    };
+    return b;
+  },
+});
+
 const build = (opts: {
   route?: unknown;
   owner?: unknown;
@@ -78,7 +117,14 @@ const build = (opts: {
   deposited?: boolean;
   voidDocument?: () => Promise<unknown>;
   eventFail?: Record<string, Error>;
+  /** M7d: the refund row the event matches, and earlier confirmed refunds. */
+  refundRow?: unknown;
+  confirmed?: unknown[];
 }) => {
+  const refundCalls: Call[] = [];
+  const invoiceCalls: Call[] = [];
+  const ledger = { commit: jest.fn(() => Promise.resolve()) };
+  const fees = { ensureFee: jest.fn(() => Promise.resolve('on_deposit')) };
   const eventCalls: Call[] = [];
   const intentCalls: Call[] = [];
   const trxs: number[] = [];
@@ -105,6 +151,74 @@ const build = (opts: {
       opts.createPayment ?? (() => Promise.resolve({ id: 99 })),
     ),
   };
+  const intentModel = (() => ({
+    query: () => chain(theIntent, intentCalls),
+  })) as any;
+  const refunds = new RefundSettlementService(
+    voids as any,
+    { record: jest.fn(() => Promise.resolve()) } as any,
+    ledger as any,
+    { getClosingDate: () => Promise.resolve({ closingDate: null }) } as any,
+    {
+      getTenantMetadata: () =>
+        Promise.resolve({ timezone: 'UTC', baseCurrency: 'USD' }),
+    } as any,
+    { get: () => 11 } as any,
+    intentModel,
+    (() =>
+      refundStub(refundCalls, {
+        row: opts.refundRow,
+        confirmed: opts.confirmed,
+      })) as any,
+    (() => ({
+      query: () => {
+        const b: any = chain(
+          {
+            id: 99,
+            amount: 100,
+            customerId: 4,
+            depositAccountId: 5,
+            paymentDate: '2026-01-10',
+            currencyCode: 'USD',
+            paymentReceiveNo: 'PR-1',
+            entries: [{ invoiceId: 3, paymentAmount: 100 }],
+          },
+          [],
+        );
+        b.withGraphFetched = () => b;
+        return b;
+      },
+    })) as any,
+    (() => ({
+      query: () => chain({ id: 3, paymentAmount: 100 }, invoiceCalls),
+    })) as any,
+    (() => ({
+      query: () => {
+        const b: any = chain(
+          [
+            {
+              accountId: 5,
+              debit: 100,
+              credit: 0,
+              account: { accountType: 'cash', accountNormal: 'debit' },
+            },
+            {
+              accountId: 20,
+              debit: 0,
+              credit: 100,
+              account: {
+                accountType: 'accounts-receivable',
+                accountNormal: 'debit',
+              },
+            },
+          ],
+          [],
+        );
+        b.withGraphFetched = () => b;
+        return b;
+      },
+    })) as any,
+  );
   const s = new PaymentSettlementService(
     {
       enabled: () => ({ id: 'test', verifyWebhook: () => theEvent }),
@@ -120,7 +234,9 @@ const build = (opts: {
     { getClosingDate: () => Promise.resolve({ closingDate: null }) } as any,
     voids as any,
     { record: jest.fn(() => Promise.resolve()) } as any,
-    (() => ({ query: () => chain(theIntent, intentCalls) })) as any,
+    refunds,
+    fees as any,
+    intentModel,
     (() => ({ query: () => chain(1, eventCalls, opts.eventFail) })) as any,
     (() => ({
       query: () => chain({ id: 3, dueAmount: 100, branchId: null }, []),
@@ -146,6 +262,10 @@ const build = (opts: {
     voids,
     eventCalls,
     intentCalls,
+    refundCalls,
+    invoiceCalls,
+    ledger,
+    fees,
     createPaymentReceived,
   };
 };
@@ -372,18 +492,112 @@ describe('PaymentSettlementService M7c refunds', () => {
     });
   });
 
-  it('a partial refund leaves the payment standing and flags it', async () => {
-    const { s, voids, intentCalls } = build({
+  it('M7d: a partial refund posts a balanced refund document and reopens the invoice by that amount', async () => {
+    const { s, voids, intentCalls, refundCalls, invoiceCalls, ledger } = build({
       event: { ...refundEvent, amountMinor: 4000 },
+      intent: refunding,
+      refundRow: { id: 31, source: 'app', status: 'pending' },
+    });
+    expect((await webhook(s)).result).toBe('posted');
+    expect(voids.voidDocument).not.toHaveBeenCalled();
+    const entries = (ledger.commit.mock.calls[0] as any)[0].entries;
+    const dr = entries.reduce((a: number, e: any) => a + e.debit, 0);
+    const cr = entries.reduce((a: number, e: any) => a + e.credit, 0);
+    expect(dr).toBe(40);
+    expect(cr).toBe(40);
+    expect(entries[0]).toMatchObject({
+      accountId: 20,
+      debit: 40,
+      contactId: 4,
+      transactionType: 'ObPaymentRefund',
+      transactionId: 31,
+    });
+    expect(entries[1]).toMatchObject({ accountId: 5, credit: 40 });
+    // No credit on the payment: the whole refund reopens the invoice.
+    expect(lastPatch(invoiceCalls)).toEqual({ paymentAmount: 60 });
+    expect(lastPatch(refundCalls)).toMatchObject({
+      status: 'succeeded',
+      kind: 'document',
+      creditPart: '0.000',
+      appliedPart: '40.000',
+    });
+    expect(lastPatch(intentCalls)).toMatchObject({
+      refundedAmount: '40.000',
+      status: 'succeeded',
+    });
+  });
+
+  it('M7d: a second partial refund that reaches the received amount marks the intent refunded, never voids', async () => {
+    const { s, voids, intentCalls } = build({
+      event: { ...refundEvent, amountMinor: 6000 },
+      intent: { ...refunding, refundedAmount: '40.000' },
+      refundRow: { id: 32, source: 'app', status: 'pending' },
+      confirmed: [{ id: 31, status: 'succeeded' }],
+    });
+    expect((await webhook(s)).result).toBe('posted');
+    expect(voids.voidDocument).not.toHaveBeenCalled();
+    expect(lastPatch(intentCalls)).toMatchObject({
+      refundedAmount: '100.000',
+      status: 'refunded',
+    });
+  });
+
+  it('M7d: a refund over the refundable balance posts nothing and is flagged', async () => {
+    const { s, voids, intentCalls, ledger } = build({
+      event: { ...refundEvent, amountMinor: 20000 },
       intent: refunding,
     });
     expect((await webhook(s)).result).toBe('flagged');
     expect(voids.voidDocument).not.toHaveBeenCalled();
+    expect(ledger.commit).not.toHaveBeenCalled();
     expect(lastPatch(intentCalls)).toMatchObject({
-      status: 'refunding',
+      refundedAmount: '0.000',
       needsReview: true,
       reviewReason: 'refund_amount_mismatch',
     });
+  });
+
+  it('M7d: a provider-started refund (no row) gets its own row and is settled', async () => {
+    const { s, refundCalls } = build({
+      event: { ...refundEvent, amountMinor: 3000, refundId: 're_dash' },
+      intent: { ...refunding, status: 'succeeded' },
+    });
+    expect((await webhook(s)).result).toBe('posted');
+    const inserted = refundCalls.find((c) => c.m === 'insertAndFetch')
+      ?.args[0] as any;
+    expect(inserted).toMatchObject({
+      source: 'provider',
+      providerRefundId: 're_dash',
+      amount: '30.000',
+    });
+  });
+
+  it('M7d: a refund id already settled is ignored', async () => {
+    const { s, intentCalls } = build({
+      event: refundEvent,
+      intent: refunding,
+      refundRow: { id: 31, status: 'succeeded' },
+    });
+    expect((await webhook(s)).result).toBe('ignored');
+    expect(intentCalls.filter((c) => c.m === 'patch')).toHaveLength(0);
+  });
+
+  it('M7d: settles the fee after a payment.succeeded event, also on a duplicate delivery', async () => {
+    const { s, fees } = build({});
+    await webhook(s);
+    expect(fees.ensureFee).toHaveBeenCalledWith(
+      7,
+      expect.objectContaining({ feeMinor: null }),
+    );
+    const dup = Object.assign(new Error('Duplicate entry'), {
+      code: 'ER_DUP_ENTRY',
+      errno: 1062,
+    });
+    (s as any).eventModel = () => ({
+      query: () => chain(1, [], { insert: dup }),
+    });
+    expect((await webhook(s)).result).toBe('duplicate');
+    expect(fees.ensureFee).toHaveBeenCalledTimes(2);
   });
 
   it('a repeat refund event after the refund is done changes nothing', async () => {
@@ -445,7 +659,24 @@ describe('PaymentSettlementService M7c refunds', () => {
       expect(intentCalls.filter((c) => c.m === 'patch')).toHaveLength(0);
     });
 
-    it('an attempt still waiting for its refund id is not claimed: 409 so the provider retries', async () => {
+    it('M7d: matched by the attempt id when the refund id was never saved: no 409, the row fails', async () => {
+      const { s, intentCalls, refundCalls } = build({
+        event: { ...failedEvent, refundAttemptId: 'abc123' },
+        intent: { ...pendingRefund, providerRefundId: null },
+        refundRow: { id: 31, source: 'app', status: 'requested' },
+      });
+      expect((await webhook(s)).result).toBe('flagged');
+      expect(lastPatch(refundCalls)).toMatchObject({
+        status: 'failed',
+        providerRefundId: 're_1',
+      });
+      expect(lastPatch(intentCalls)).toMatchObject({
+        status: 'succeeded',
+        reviewReason: 'refund_failed',
+      });
+    });
+
+    it('an M7c attempt (no row) still waiting for its refund id is not claimed: 409 so the provider retries', async () => {
       const { s, intentCalls } = build({
         event: failedEvent,
         intent: { ...pendingRefund, providerRefundId: null },

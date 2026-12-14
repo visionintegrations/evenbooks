@@ -242,6 +242,27 @@ const KNOWN: Record<string, { field?: string; message: string }> = {
     message:
       'This customer has trips logged. Take the customer off those trips first, or make the customer inactive.',
   },
+  // M7d online payment refunds (design/m7d-refunds-fees.md).
+  PAYMENT_REFUND_AMOUNT_INVALID: {
+    field: 'amount',
+    message: 'Enter an amount more than zero, in whole cents.',
+  },
+  PAYMENT_REFUND_EXCEEDS_BALANCE: {
+    field: 'amount',
+    message: 'That is more than is left to refund on this payment.',
+  },
+  PAYMENT_REFUND_IN_PROGRESS: {
+    message: 'A refund for this payment is already on its way. Wait for it to finish.',
+  },
+  PAYMENT_ALREADY_REFUNDED: { message: 'This payment has already been refunded in full.' },
+  PAYMENT_NOT_REFUNDABLE: { message: 'This payment can’t be refunded from here.' },
+  PAYMENT_PROVIDER_UNAVAILABLE: {
+    message: 'The payment provider isn’t set up on this server, so refunds can’t be sent from here.',
+  },
+  PAYMENT_REFUND_FAILED: {
+    message: 'The payment provider didn’t accept the refund. Nothing was changed; try again later.',
+  },
+  PAYMENT_INTENT_NOT_FOUND: { message: 'This online payment no longer exists.' },
 };
 
 /** DTO property (engine, camelCase) → form field, where they differ. */

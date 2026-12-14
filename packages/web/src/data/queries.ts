@@ -57,6 +57,13 @@ export const q = {
       queryKey: ['payments', customerId ?? 'all'],
       queryFn: () => ds().payments({ customerId }),
     }),
+  /** M7d: online payments that can still be refunded, keyed by received payment in `onlineByPayment`. */
+  onlinePayments: () =>
+    queryOptions({ queryKey: ['online-payments', 'refundable'], queryFn: () => ds().onlinePayments() }),
+  onlineRefunds: (id: string) =>
+    queryOptions({ queryKey: ['online-payments', 'refunds', id], queryFn: () => ds().onlineRefunds(id) }),
+  onlineFees: (id: string) =>
+    queryOptions({ queryKey: ['online-payments', 'fees', id], queryFn: () => ds().onlineFees(id) }),
   dimensions: () =>
     queryOptions({ queryKey: ['dimensions'], queryFn: () => ds().dimensions(), staleTime: 60_000 }),
   vendors: () => queryOptions({ queryKey: ['vendors'], queryFn: () => ds().vendors() }),
@@ -212,6 +219,9 @@ export const SALES_KEYS = [
   ['list-totals'],
   ['billable-charges'],
 ] as const;
+
+/** Keys an online refund invalidates (invoice balances reopen, the refundable list changes). */
+export const ONLINE_REFUND_KEYS = [...SALES_KEYS, ['online-payments'], ['accounts']] as const;
 
 /** Keys every customer deposit save invalidates (deposits, invoice balances, account balances). */
 export const DEPOSIT_KEYS = [...SALES_KEYS, ['customer-deposits'], ['accounts']] as const;

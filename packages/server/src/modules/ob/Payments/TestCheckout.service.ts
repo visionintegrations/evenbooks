@@ -96,6 +96,7 @@ export class TestCheckoutService {
     outcome: 'approve' | 'decline',
     amount?: string,
     currency?: string,
+    fee?: string,
   ) {
     const intent = await this.load(providerRef);
     if (intent.status !== 'pending') {
@@ -118,6 +119,15 @@ export class TestCheckoutService {
       currency: currency ?? intent.currencyCode,
       paidAt: new Date().toISOString(),
       method: intent.method ?? 'card',
+      // M7d: the simulated processing fee, in the settlement currency's minor units.
+      ...(fee
+        ? {
+            feeMinor: milliToMinor(
+              toMilli(fee),
+              currency ?? intent.currencyCode,
+            ),
+          }
+        : {}),
     });
     const result = await this.settlement.handleWebhook(
       TEST_PROVIDER_ID,
@@ -149,6 +159,7 @@ export class TestCheckoutService {
     refundId: string,
     amountMinor: number,
     type: 'refund.succeeded' | 'refund.failed' = 'refund.succeeded',
+    refundAttemptId?: string | null,
   ) {
     const { body, signature } = this.registry.test.signEvent({
       id: `evt_${randomBytes(12).toString('base64url')}`,
@@ -158,6 +169,7 @@ export class TestCheckoutService {
       currency: intent.currencyCode,
       paidAt: new Date().toISOString(),
       refundId,
+      ...(refundAttemptId ? { refundAttemptId } : {}),
     });
     const result = await this.settlement.handleWebhook(
       TEST_PROVIDER_ID,
@@ -170,6 +182,43 @@ export class TestCheckoutService {
       signatureHeader: TEST_SIGNATURE_HEADER,
       signature,
       body,
+    };
+  }
+
+  /**
+   * M7d: simulates a refund made in the provider's dashboard: a signed refund event with a new
+   * refund id and no Evenbooks attempt id, delivered through the normal webhook path.
+   */
+  async providerRefund(
+    providerRef: string,
+    amount: string,
+    outcome: 'succeed' | 'fail' = 'succeed',
+  ) {
+    const intent = await this.load(providerRef);
+    let amountMinor: number;
+    try {
+      amountMinor = milliToMinor(toMilli(amount), intent.currencyCode);
+    } catch {
+      throw new ServiceError(
+        'PAYMENT_REFUND_AMOUNT_INVALID',
+        'Invalid refund amount.',
+        null,
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+    const refundId = `tr_${randomBytes(12).toString('base64url')}`;
+    const delivery = await this.deliverRefund(
+      intent,
+      refundId,
+      amountMinor,
+      outcome === 'fail' ? 'refund.failed' : 'refund.succeeded',
+    );
+    const after = await this.intentModel().query().findById(intent.id);
+    return {
+      refundId,
+      status: after?.status ?? intent.status,
+      result: delivery.result,
+      delivery,
     };
   }
 }

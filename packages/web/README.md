@@ -22,6 +22,8 @@ in "+ New") read and write the engine ([design note](../../docs/evenbooks/design
 billable time to an invoice comes with the shared billable drawer.
 Mileage (M7-3d: Expenses & Bills → Mileage, Settings → Expenses → Mileage rates and Billable mileage, and the
 Mileage Deduction report) reads and writes the engine ([design note](../../docs/evenbooks/design/m7-po-1099-mileage.md), "3d-b web").
+Online payments can be refunded in full or in part (M7d: **Refund** on a payment row in Sales transactions or the
+customer's transaction list; [design note](../../docs/evenbooks/design/m7d-refunds-fees.md)).
 The dashboard, bank transactions and reports still show **sample data**. "Explore with sample data" runs every
 screen on the in-repo fixtures.
 

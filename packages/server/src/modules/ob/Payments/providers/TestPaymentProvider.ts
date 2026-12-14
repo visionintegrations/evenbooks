@@ -55,6 +55,8 @@ export interface TestEventBody {
   method?: string | null;
   feeMinor?: number | null;
   refundId?: string | null;
+  /** M7d: the Evenbooks refund attempt (absent on a simulated provider-started refund). */
+  refundAttemptId?: string | null;
 }
 
 /**
@@ -187,6 +189,10 @@ export class TestPaymentProvider implements PaymentProvider {
       feeMinor: Number.isSafeInteger(e.feeMinor) ? e.feeMinor : null,
       ...(typeof e.refundId === 'string' && e.refundId.length <= 100
         ? { refundId: e.refundId }
+        : {}),
+      ...(typeof e.refundAttemptId === 'string' &&
+      /^[0-9a-f]{1,32}$/.test(e.refundAttemptId)
+        ? { refundAttemptId: e.refundAttemptId }
         : {}),
     };
   }

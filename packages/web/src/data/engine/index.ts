@@ -139,6 +139,7 @@ import {
 } from './sales-tax';
 
 import { vendor1099Engine } from './vendor1099';
+import { listOnlineFees, listOnlinePayments, listOnlineRefunds, refundOnlinePayment } from './onlinePayments';
 
 export const engineSource: DataSource = {
   capabilities,
@@ -282,4 +283,8 @@ export const engineSource: DataSource = {
   mileageSettings: getMileageSettings,
   saveMileageSettings,
   mileageDeduction: getMileageDeduction,
+  onlinePayments: listOnlinePayments,
+  refundOnlinePayment,
+  onlineRefunds: listOnlineRefunds,
+  onlineFees: listOnlineFees,
 };

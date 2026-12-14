@@ -38,6 +38,15 @@ export class UpdatePaymentsSettingsDto {
   depositAccountId?: number | null;
 
   @IsOptional()
+  @ToNumber()
+  @IsInt()
+  @ApiPropertyOptional({
+    description:
+      'M7d: expense account for processing fees; null resets to "Payment processing fees".',
+  })
+  feeAccountId?: number | null;
+
+  @IsOptional()
   @Transform(toBool)
   @IsBoolean()
   @ApiPropertyOptional()
@@ -100,6 +109,24 @@ export class ResolveIntentDto {
 
 export class RefundIntentDto {
   @IsOptional()
+  @Transform(numberToString)
+  @IsString()
+  @ApiPropertyOptional({
+    description:
+      'M7d: amount to refund as a decimal string, e.g. "50.00". Defaults to the refundable balance.',
+    example: '50.00',
+  })
+  amount?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  @ApiPropertyOptional({
+    description: 'M7d: why the money goes back (kept on the refund).',
+  })
+  reason?: string;
+
+  @IsOptional()
   @IsIn(['succeed', 'fail', 'hold'])
   @ApiPropertyOptional({
     description:
@@ -155,4 +182,37 @@ export class TestCheckoutApproveDto {
       'Settle in a different currency than the checkout (simulates a currency mismatch).',
   })
   currency?: string;
+
+  @IsOptional()
+  @Transform(numberToString)
+  @IsString()
+  @Matches(/^\d{1,10}(\.\d{1,3})?$/)
+  @ApiPropertyOptional({
+    description:
+      'M7d: processing fee the simulated provider charges, e.g. "3.20".',
+  })
+  fee?: string;
+}
+
+export class TestProviderRefundDto {
+  @Transform(numberToString)
+  @IsString()
+  @Matches(/^\d{1,10}(\.\d{1,3})?$/)
+  @ApiProperty({
+    description: 'Amount the simulated provider refunds, e.g. "30.00".',
+  })
+  amount: string;
+
+  @IsOptional()
+  @IsIn(['succeed', 'fail'])
+  @ApiPropertyOptional({ enum: ['succeed', 'fail'] })
+  outcome?: 'succeed' | 'fail';
+}
+
+export class VoidPaymentFeeDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  @ApiPropertyOptional()
+  reason?: string;
 }

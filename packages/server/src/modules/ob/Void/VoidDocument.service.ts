@@ -348,7 +348,10 @@ export async function assertNoDependantRows(
     const value = dep.value ? dep.value(id) : id;
     let row: unknown;
     try {
-      row = await trx(dep.table).where(dep.foreignKey, value).first('id');
+      row = await trx(dep.table)
+        .where(dep.foreignKey, value)
+        .where(dep.where ?? {})
+        .first('id');
     } catch (e) {
       if (isMissingTable(e)) continue;
       throw e;
