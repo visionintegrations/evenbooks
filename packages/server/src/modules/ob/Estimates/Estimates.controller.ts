@@ -9,10 +9,11 @@ import {
   ParseIntPipe,
   Post,
   Put,
+  Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { ApiOperation, ApiParam, ApiTags } from '@nestjs/swagger';
+import { ApiOperation, ApiParam, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { ApiCommonHeaders } from '@/common/decorators/ApiCommonHeaders';
 import {
   RequirePermission,
@@ -26,14 +27,17 @@ import { SaleInvoiceAction } from '@/modules/SaleInvoices/SaleInvoice.types';
 import { PublicRoute } from '@/modules/Auth/guards/jwt.guard';
 import { AuthThrottle } from '@/modules/App/AppThrottle.throttlers';
 import { EstimateStatusService } from './EstimateStatus.service';
+import { EstimateMemoService } from './EstimateMemo.service';
 import { ProgressInvoicingService } from './ProgressInvoicing.service';
 import {
   CreateAcceptanceLinkDto,
   CreateProgressInvoiceDto,
   PublicAcceptEstimateDto,
   PublicDeclineEstimateDto,
+  UpdateEstimateMemoDto,
   UpdateEstimateStatusDto,
 } from './dtos/Estimates.dto';
+import { parseIdList } from './Estimates.utils';
 
 /** Evenbooks B2: estimate status, acceptance links and progress invoicing. */
 @Controller('ob/estimates')
@@ -44,7 +48,24 @@ export class ObEstimatesController {
   constructor(
     private readonly status: EstimateStatusService,
     private readonly progress: ProgressInvoicingService,
+    private readonly memos: EstimateMemoService,
   ) {}
+
+  @Get('statuses')
+  @RequirePermission(SaleEstimateAction.View, AbilitySubject.SaleEstimate)
+  @ApiQuery({
+    name: 'ids',
+    type: 'string',
+    description: 'Comma-separated estimate ids (at most 1000)',
+  })
+  @ApiOperation({
+    summary:
+      'Status (and partially invoiced flag) of many estimates, for lists.',
+    operationId: 'obEstimateStatuses',
+  })
+  getStatuses(@Query('ids') ids: unknown) {
+    return this.status.getStatuses(parseIdList(ids));
+  }
 
   @Get(':id/summary')
   @RequirePermission(SaleEstimateAction.View, AbilitySubject.SaleEstimate)
@@ -71,6 +92,29 @@ export class ObEstimatesController {
     return this.status.updateStatus(id, dto);
   }
 
+  @Get(':id/memo')
+  @RequirePermission(SaleEstimateAction.View, AbilitySubject.SaleEstimate)
+  @ApiOperation({
+    summary: 'Internal memo of an estimate (not shown to the customer).',
+    operationId: 'obEstimateGetMemo',
+  })
+  getMemo(@Param('id', ParseIntPipe) id: number) {
+    return this.memos.getMemo(id);
+  }
+
+  @Put(':id/memo')
+  @RequirePermission(SaleEstimateAction.Edit, AbilitySubject.SaleEstimate)
+  @ApiOperation({
+    summary: 'Set or clear the internal memo of an estimate.',
+    operationId: 'obEstimateUpdateMemo',
+  })
+  updateMemo(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: UpdateEstimateMemoDto,
+  ) {
+    return this.memos.setMemo(id, dto.memo);
+  }
+
   @Post(':id/acceptance-link')
   @RequirePermission(SaleEstimateAction.Edit, AbilitySubject.SaleEstimate)
   @ApiOperation({
@@ -82,6 +126,18 @@ export class ObEstimatesController {
     @Body() dto: CreateAcceptanceLinkDto,
   ) {
     return this.status.createAcceptanceLink(id, dto);
+  }
+
+  @Get(':id/acceptance-link')
+  // The live link lets anyone accept for the customer, so reading it needs Edit (as create/revoke do).
+  @RequirePermission(SaleEstimateAction.Edit, AbilitySubject.SaleEstimate)
+  @ApiOperation({
+    summary:
+      'The current unexpired acceptance link of an estimate, or null (does not rotate it).',
+    operationId: 'obEstimateGetAcceptanceLink',
+  })
+  getAcceptanceLink(@Param('id', ParseIntPipe) id: number) {
+    return this.status.getAcceptanceLink(id);
   }
 
   @Delete(':id/acceptance-link')

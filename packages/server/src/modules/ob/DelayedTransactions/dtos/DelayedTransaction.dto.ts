@@ -101,6 +101,14 @@ export class GetDelayedTransactionsQueryDto {
   @IsOptional()
   @ToNumber()
   @IsInt()
+  @ApiPropertyOptional({
+    description: 'Only the delayed charges/credits added to this invoice',
+  })
+  invoiceId?: number;
+
+  @IsOptional()
+  @ToNumber()
+  @IsInt()
   @Min(1)
   @ApiPropertyOptional()
   page?: number;

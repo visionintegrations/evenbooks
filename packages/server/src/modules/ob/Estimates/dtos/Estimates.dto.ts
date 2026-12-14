@@ -63,6 +63,17 @@ export class PublicAcceptEstimateDto {
   name: string;
 }
 
+export class UpdateEstimateMemoDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(4000)
+  @ApiPropertyOptional({
+    description:
+      'Internal memo (never shown to the customer). Empty clears it.',
+  })
+  memo?: string;
+}
+
 export class PublicDeclineEstimateDto {
   @IsString()
   @IsNotEmpty()

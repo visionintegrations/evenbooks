@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { sq } from '@/data/sales-docs-queries';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import type { ColumnDef, RowSelectionState, VisibilityState } from '@tanstack/react-table';
@@ -391,6 +392,7 @@ export function CustomersPage() {
 
 function RowAction({ customer, onActive }: { customer: Customer; onActive: (active: boolean) => void }) {
   const navigate = useNavigate();
+  const modules = useQuery(sq.modules()).data;
   return (
     <div className="inline-flex items-center justify-end" onClick={(e) => e.stopPropagation()}>
       {customer.openBalance > 0 ? (
@@ -426,10 +428,27 @@ function RowAction({ customer, onActive }: { customer: Customer; onActive: (acti
             </DropdownMenuItem>
           ) : null}
           <DropdownMenuItem disabled>Create sales receipt</DropdownMenuItem>
-          <DropdownMenuItem disabled>Create estimate</DropdownMenuItem>
-          <DropdownMenuItem disabled>Create charge</DropdownMenuItem>
+          <DropdownMenuItem
+            disabled={!modules?.estimates}
+            onSelect={() => void navigate({ to: '/estimates/new', search: { customerId: customer.id } })}
+          >
+            Create estimate
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            disabled={!modules?.delayed}
+            onSelect={() =>
+              void navigate({ to: '/delayed-charges/new', search: { customerId: customer.id } })
+            }
+          >
+            Create charge
+          </DropdownMenuItem>
           <DropdownMenuItem disabled>Create time activity</DropdownMenuItem>
-          <DropdownMenuItem disabled>Create statement</DropdownMenuItem>
+          <DropdownMenuItem
+            disabled={!modules?.statements}
+            onSelect={() => void navigate({ to: '/statements/new', search: { customerId: customer.id } })}
+          >
+            Create statement
+          </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem onSelect={() => onActive(!customer.active)}>
             {customer.active ? 'Make inactive' : 'Make active'}

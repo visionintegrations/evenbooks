@@ -1,3 +1,5 @@
+import type { SalesDocModules } from '@/data/sales-docs';
+
 /**
  * "+ New" menu (spec section 2.1 / 2.3): classic four-column layout and order.
  * `compact` = shown in the "Show less" view. `available: false` = the engine does not support it yet; such
@@ -9,6 +11,8 @@ export interface NewMenuItem {
   compact?: boolean;
   available: boolean;
   shortcut?: string; // registry id
+  /** Needs this optional engine module (B2/B3); hidden when the engine answers 404 for it. */
+  requires?: keyof SalesDocModules;
 }
 
 export interface NewMenuColumn {
@@ -38,13 +42,18 @@ export const NEW_MENU: NewMenuColumn[] = [
         compact: true,
         shortcut: 'receive-payment',
       }),
-      n('Statement', 'statement', false),
-      n('Estimate', 'estimate', true, { compact: true, shortcut: 'new-estimate' }),
+      n('Statement', 'statement', true, { to: '/statements/new', requires: 'statements' }),
+      n('Estimate', 'estimate', true, {
+        to: '/estimates/new',
+        compact: true,
+        shortcut: 'new-estimate',
+        requires: 'estimates',
+      }),
       n('Credit memo', 'credit-memo', true),
       n('Sales receipt', 'sales-receipt', true, { compact: true }),
       n('Refund receipt', 'refund-receipt', true),
-      n('Delayed credit', 'delayed-credit', false),
-      n('Delayed charge', 'delayed-charge', false),
+      n('Delayed credit', 'delayed-credit', true, { to: '/delayed-credits/new', requires: 'delayed' }),
+      n('Delayed charge', 'delayed-charge', true, { to: '/delayed-charges/new', requires: 'delayed' }),
       n('Add customer', 'customer', true),
     ],
   },
@@ -93,13 +102,15 @@ export const SHOW_PLANNED: boolean = showPlannedFrom(import.meta.env.VITE_SHOW_P
 /** Items visible for a given view: compact/full × planned on/off × search text. Pure, for tests. */
 export function visibleNewMenu(
   columns: NewMenuColumn[],
-  opts: { full: boolean; showPlanned: boolean; search: string },
+  opts: { full: boolean; showPlanned: boolean; search: string; modules?: SalesDocModules },
 ): NewMenuColumn[] {
   const s = opts.search.trim().toLowerCase();
   return columns.map((col) => ({
     heading: col.heading,
     items: col.items.filter((i) => {
       if (!i.available && !opts.showPlanned) return false;
+      // Module-backed items need the module (unknown yet = hidden, unless planned items are shown).
+      if (i.requires && !opts.modules?.[i.requires] && !opts.showPlanned) return false;
       if (s) return i.label.toLowerCase().includes(s);
       return opts.full || i.compact;
     }),

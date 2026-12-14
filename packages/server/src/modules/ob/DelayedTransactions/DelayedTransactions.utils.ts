@@ -275,3 +275,22 @@ export function unmatchedDelayedDocs(
   }
   return unmatched;
 }
+
+export interface DelayedListFilter {
+  customerId?: number;
+  type?: DelayedType;
+  status?: DelayedStatus | 'all';
+  invoiceId?: number;
+}
+
+/** Column filters for the delayed charges/credits list (`status=all` or no status means any status). */
+export function delayedListWhere(
+  query: DelayedListFilter,
+): Record<string, unknown> {
+  const where: Record<string, unknown> = {};
+  if (query.customerId) where.customer_id = query.customerId;
+  if (query.type) where.type = query.type;
+  if (query.status && query.status !== 'all') where.status = query.status;
+  if (query.invoiceId) where.invoice_id = query.invoiceId;
+  return where;
+}

@@ -208,12 +208,19 @@ const splatRoute = createRoute({
 
 const idSearch = (v: unknown) => (typeof v === 'string' || typeof v === 'number' ? String(v) : undefined);
 
+/** `?customerId=` preselects the customer on a new transaction form. */
+const customerSearch = (s: Record<string, unknown>): { customerId?: string } => {
+  const customerId = idSearch(s.customerId);
+  return customerId ? { customerId } : {};
+};
+
 const invoiceNewRoute = createRoute({
   getParentRoute: () => formLayout,
   path: '/invoices/new',
-  validateSearch: (s: Record<string, unknown>): { customerId?: string } => {
-    const customerId = idSearch(s.customerId);
-    return customerId ? { customerId } : {};
+  // ?fromEstimate= converts a whole estimate (B2): the form is prefilled and saved with from_estimate_id.
+  validateSearch: (s: Record<string, unknown>): { customerId?: string; fromEstimate?: string } => {
+    const fromEstimate = idSearch(s.fromEstimate);
+    return { ...customerSearch(s), ...(fromEstimate ? { fromEstimate } : {}) };
   },
   component: lazyRouteComponent(() => import('@/features/invoices/InvoiceFormPage'), 'InvoiceFormPage'),
 });
@@ -281,8 +288,59 @@ const payBillsRoute = createRoute({
   component: lazyRouteComponent(() => import('@/features/bills/PayBillsPage'), 'PayBillsPage'),
 });
 
+// Estimates, delayed charges/credits and statements (design/m3-estimates-delayed-statements.md).
+const estimatesRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/estimates',
+  component: lazyRouteComponent(() => import('@/features/estimates/EstimatesPage'), 'EstimatesPage'),
+});
+const estimateNewRoute = createRoute({
+  getParentRoute: () => formLayout,
+  path: '/estimates/new',
+  validateSearch: customerSearch,
+  component: lazyRouteComponent(() => import('@/features/estimates/EstimateFormPage'), 'EstimateFormPage'),
+});
+const estimateEditRoute = createRoute({
+  getParentRoute: () => formLayout,
+  path: '/estimates/$id',
+  component: lazyRouteComponent(() => import('@/features/estimates/EstimateFormPage'), 'EstimateEditPage'),
+});
+const delayedChargeNewRoute = createRoute({
+  getParentRoute: () => formLayout,
+  path: '/delayed-charges/new',
+  validateSearch: customerSearch,
+  component: lazyRouteComponent(() => import('@/features/delayed/DelayedFormPage'), 'DelayedChargePage'),
+});
+const delayedCreditNewRoute = createRoute({
+  getParentRoute: () => formLayout,
+  path: '/delayed-credits/new',
+  validateSearch: customerSearch,
+  component: lazyRouteComponent(() => import('@/features/delayed/DelayedFormPage'), 'DelayedCreditPage'),
+});
+const delayedEditRoute = createRoute({
+  getParentRoute: () => formLayout,
+  path: '/delayed/$id',
+  component: lazyRouteComponent(() => import('@/features/delayed/DelayedFormPage'), 'DelayedEditPage'),
+});
+const statementNewRoute = createRoute({
+  getParentRoute: () => formLayout,
+  path: '/statements/new',
+  validateSearch: customerSearch,
+  component: lazyRouteComponent(() => import('@/features/statements/StatementFormPage'), 'StatementFormPage'),
+});
+/** The customer's acceptance page: public, no session and no shell. */
+const publicEstimateRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/estimate/$token',
+  component: lazyRouteComponent(
+    () => import('@/features/public-estimate/PublicEstimatePage'),
+    'PublicEstimatePage',
+  ),
+});
+
 const routeTree = rootRoute.addChildren([
   loginRoute,
+  publicEstimateRoute,
   appLayout.addChildren([
     indexRoute,
     dashboardRoute,
@@ -301,6 +359,7 @@ const routeTree = rootRoute.addChildren([
     reportsRoute,
     pnlRoute,
     accountingSettingsRoute,
+    estimatesRoute,
     newTypeRoute,
     splatRoute,
   ]),
@@ -316,6 +375,12 @@ const routeTree = rootRoute.addChildren([
     billEditRoute,
     payBillsRoute,
     reconcileScreenRoute,
+    estimateNewRoute,
+    estimateEditRoute,
+    delayedChargeNewRoute,
+    delayedCreditNewRoute,
+    delayedEditRoute,
+    statementNewRoute,
   ]),
 ]);
 

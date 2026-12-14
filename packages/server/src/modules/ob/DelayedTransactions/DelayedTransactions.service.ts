@@ -10,6 +10,7 @@ import { ObDelayedTransactionLine } from './models/ObDelayedTransactionLine.mode
 import {
   DelayedError,
   delayedError,
+  delayedListWhere,
   ItemInfo,
   linesTotal,
   normaliseDelayedLines,
@@ -72,13 +73,11 @@ export class DelayedTransactionsService {
   public async getList(query: GetDelayedTransactionsQueryDto) {
     const page = query.page || 1;
     const pageSize = query.pageSize || 50;
-    const status = query.status || 'all';
+    const where = delayedListWhere(query);
     const result = await this.docModel()
       .query()
       .onBuild((q) => {
-        if (query.customerId) q.where('customer_id', query.customerId);
-        if (query.type) q.where('type', query.type);
-        if (status !== 'all') q.where('status', status);
+        if (Object.keys(where).length) q.where(where);
       })
       .withGraphFetched('lines')
       .orderBy([

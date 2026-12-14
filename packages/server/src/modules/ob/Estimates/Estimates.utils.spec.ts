@@ -1,5 +1,9 @@
 import {
+  acceptanceLinkView,
   buildLineProgress,
+  buildStatusRows,
+  MAX_STATUS_IDS,
+  parseIdList,
   computeProgressAmounts,
   convertedEstimateChange,
   deriveEstimateStatus,
@@ -9,6 +13,7 @@ import {
   lineBase,
   prorateDocumentAmount,
   ProgressRuleError,
+  publicEstimateView,
 } from './Estimates.utils';
 
 const lines = [
@@ -290,5 +295,189 @@ describe('convertedEstimateChange', () => {
       entries: doc.entries.map(({ index: _index, ...rest }) => rest),
     };
     expect(convertedEstimateChange(doc, next)).toBeNull();
+  });
+});
+
+const svcErrorOf = (fn: () => unknown): string | undefined => {
+  try {
+    fn();
+  } catch (e) {
+    return (e as { errorType?: string }).errorType ?? String(e);
+  }
+  return undefined;
+};
+
+describe('parseIdList', () => {
+  it('parses comma-separated and repeated ids, dropping duplicates', () => {
+    expect(parseIdList('3,1, 3')).toEqual([3, 1]);
+    expect(parseIdList(['2', '5,2'])).toEqual([2, 5]);
+    expect(parseIdList(undefined)).toEqual([]);
+    expect(parseIdList('')).toEqual([]);
+  });
+
+  it('rejects ids that are not positive integers', () => {
+    expect(svcErrorOf(() => parseIdList('1,abc'))).toBe(
+      ERRORS.ESTIMATE_INVALID_IDS,
+    );
+    expect(svcErrorOf(() => parseIdList('0'))).toBe(
+      ERRORS.ESTIMATE_INVALID_IDS,
+    );
+    expect(svcErrorOf(() => parseIdList('1.5'))).toBe(
+      ERRORS.ESTIMATE_INVALID_IDS,
+    );
+  });
+
+  it('caps the number of ids', () => {
+    const many = Array.from(
+      { length: MAX_STATUS_IDS + 1 },
+      (_, i) => i + 1,
+    ).join(',');
+    expect(svcErrorOf(() => parseIdList(many))).toBe(
+      ERRORS.ESTIMATE_INVALID_IDS,
+    );
+  });
+});
+
+describe('buildStatusRows', () => {
+  const at = '2026-12-01T00:00:00Z';
+  it('derives each status and flags open estimates with invoices as partially invoiced', () => {
+    const rows = buildStatusRows(
+      [
+        { id: 1 },
+        { id: 2, approvedAt: at },
+        { id: 3, convertedToInvoiceAt: at },
+        { id: 4, rejectedAt: at },
+        { id: 5 },
+      ],
+      [{ estimateId: 5, closedAt: at }],
+      [2, 3, 3],
+    );
+    expect(rows).toEqual([
+      { estimateId: 1, status: 'pending', isPartiallyInvoiced: false },
+      { estimateId: 2, status: 'accepted', isPartiallyInvoiced: true },
+      { estimateId: 3, status: 'converted', isPartiallyInvoiced: false },
+      { estimateId: 4, status: 'rejected', isPartiallyInvoiced: false },
+      { estimateId: 5, status: 'closed', isPartiallyInvoiced: false },
+    ]);
+  });
+});
+
+describe('acceptanceLinkView', () => {
+  const now = new Date('2026-12-13T12:00:00Z');
+  it('returns the url and expiry of a live link', () => {
+    expect(
+      acceptanceLinkView(
+        { linkId: 'tok', expiryAt: '2026-12-20T23:59:59.000Z' },
+        'https://app.example',
+        now,
+      ),
+    ).toEqual({
+      token: 'tok',
+      url: 'https://app.example/estimate/tok',
+      expiresAt: '2026-12-20T23:59:59.000Z',
+    });
+  });
+
+  it('is null when there is no link or it has expired', () => {
+    expect(acceptanceLinkView(null, 'x', now)).toBeNull();
+    expect(
+      acceptanceLinkView(
+        { linkId: 't', expiryAt: '2026-12-01T00:00:00Z' },
+        'x',
+        now,
+      ),
+    ).toBeNull();
+  });
+
+  it('keeps a link with no expiry', () => {
+    expect(
+      acceptanceLinkView({ linkId: 't', expiryAt: null }, '', now),
+    ).toEqual({
+      token: 't',
+      url: '/estimate/t',
+      expiresAt: null,
+    });
+  });
+});
+
+describe('publicEstimateView', () => {
+  const estimate = {
+    id: 5,
+    customerId: 3,
+    userId: 9,
+    estimateNumber: 'EST-5',
+    estimateDate: '2026-12-01',
+    expirationDate: '2026-12-31',
+    reference: 'PO-1',
+    note: 'Thanks for asking us',
+    termsConditions: 'INTERNAL: margin is thin, call first',
+    memo: 'INTERNAL memo',
+    sendToEmail: 'boss@example.com',
+    currencyCode: 'USD',
+    subtotal: 100,
+    discountAmount: 0,
+    adjustment: 0,
+    total: 100,
+    entries: [
+      {
+        index: 1,
+        itemId: 7,
+        costPrice: 40,
+        item: { name: 'Work', costPrice: 40 },
+        description: 'Labor',
+        quantity: 1,
+        rate: 100,
+      },
+    ],
+  };
+  const summary = {
+    status: 'pending',
+    acceptedBy: null,
+    acceptedAt: null,
+    declinedAt: null,
+    lines: [{ index: 1, amount: 100 }],
+  };
+  const view = publicEstimateView({
+    companyName: 'Acme',
+    customerName: 'Pine Shop',
+    estimate,
+    summary,
+  });
+
+  it('returns only the allowlisted customer-facing fields', () => {
+    expect(Object.keys(view).sort()).toEqual(
+      [
+        'acceptedAt',
+        'acceptedBy',
+        'adjustment',
+        'canRespond',
+        'companyName',
+        'currencyCode',
+        'customerName',
+        'declinedAt',
+        'discountAmount',
+        'estimateDate',
+        'estimateNumber',
+        'expirationDate',
+        'lines',
+        'message',
+        'reference',
+        'status',
+        'subtotal',
+        'total',
+      ].sort(),
+    );
+    expect(Object.keys(view.lines[0]).sort()).toEqual(
+      ['amount', 'description', 'index', 'itemName', 'quantity', 'rate'].sort(),
+    );
+  });
+
+  it('shows the message to the customer but never the internal memo or terms', () => {
+    expect(view.message).toBe('Thanks for asking us');
+    const json = JSON.stringify(view);
+    expect(json).not.toContain('INTERNAL');
+    expect(json).not.toContain('boss@example.com');
+    expect(view).not.toHaveProperty('termsConditions');
+    expect(view).not.toHaveProperty('memo');
   });
 });

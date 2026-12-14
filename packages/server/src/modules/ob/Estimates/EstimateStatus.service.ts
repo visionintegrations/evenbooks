@@ -19,11 +19,13 @@ import {
   UpdateEstimateStatusDto,
 } from './dtos/Estimates.dto';
 import {
+  acceptanceLinkView,
   deriveEstimateStatus,
   ERRORS,
   fromMilli,
   generateAcceptanceToken,
   isFullyInvoiced,
+  publicEstimateView,
   toMilli,
 } from './Estimates.utils';
 
@@ -246,6 +248,31 @@ export class EstimateStatusService {
     };
   }
 
+  /** Status of each estimate in `ids` (the web estimates list). Unknown ids are left out. */
+  async getStatuses(ids: number[]) {
+    return { data: await this.links.statusRows(ids) };
+  }
+
+  /** The current, unexpired acceptance link, so the web can show or copy it without rotating it. */
+  async getAcceptanceLink(estimateId: number) {
+    const estimate = await this.saleEstimateModel()
+      .query()
+      .findById(estimateId);
+    if (!estimate) throw this.links.notFound();
+    const tenant = await this.tenancyContext.getTenant();
+    const link = await this.paymentLinkModel
+      .query()
+      .where({
+        resourceType: RESOURCE_TYPE,
+        resourceId: estimateId,
+        tenantId: tenant.id,
+      })
+      .orderBy('id', 'desc')
+      .first();
+    const baseUrl = this.configService.get('app.baseUrl') || '';
+    return { data: acceptanceLinkView(link, baseUrl) };
+  }
+
   async revokeAcceptanceLink(estimateId: number) {
     const tenant = await this.tenancyContext.getTenant();
     await this.paymentLinkModel
@@ -321,34 +348,12 @@ export class EstimateStatusService {
       .findById(estimate.customerId);
     const metadata = await this.tenancyContext.getTenantMetadata();
 
-    return {
+    return publicEstimateView({
       companyName: metadata?.name ?? null,
       customerName: customer?.displayName ?? null,
-      estimateNumber: estimate.estimateNumber,
-      estimateDate: estimate.estimateDate,
-      expirationDate: estimate.expirationDate,
-      reference: estimate.reference,
-      message: estimate.note,
-      termsConditions: estimate.termsConditions,
-      currencyCode: estimate.currencyCode,
-      subtotal: estimate.subtotal,
-      discountAmount: estimate.discountAmount,
-      adjustment: estimate.adjustment,
-      total: estimate.total,
-      status: summary.status,
-      acceptedBy: summary.acceptedBy,
-      acceptedAt: summary.status === 'accepted' ? summary.acceptedAt : null,
-      declinedAt: summary.status === 'rejected' ? summary.declinedAt : null,
-      canRespond: summary.status === 'pending',
-      lines: estimate.entries.map((e) => ({
-        index: e.index,
-        itemName: e.item?.name ?? null,
-        description: e.description,
-        quantity: e.quantity,
-        rate: e.rate,
-        amount: summary.lines.find((l) => l.index === e.index)?.amount,
-      })),
-    };
+      estimate,
+      summary,
+    });
   }
 
   /** Customer accepts (`accept`) or declines through the public link: one response only. */

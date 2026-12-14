@@ -19,6 +19,7 @@ import {
 import { EstimateLinksService } from './EstimateLinks.service';
 import { ProgressInvoicingService } from './ProgressInvoicing.service';
 import { EstimateStatusService } from './EstimateStatus.service';
+import { EstimateMemoService } from './EstimateMemo.service';
 import { convertedEstimateChange, ERRORS, toMilli } from './Estimates.utils';
 
 /**
@@ -31,6 +32,7 @@ export class EstimateLinksSubscriber {
     private readonly links: EstimateLinksService,
     private readonly progress: ProgressInvoicingService,
     private readonly status: EstimateStatusService,
+    private readonly memos: EstimateMemoService,
   ) {}
 
   /**
@@ -214,6 +216,7 @@ export class EstimateLinksSubscriber {
     const links = await this.links.getLinks(oldSaleEstimate.id, trx, true);
     if (links.length > 0) throw new ServiceError(ERRORS.ESTIMATE_HAS_INVOICES);
     await this.links.deleteResponse(oldSaleEstimate.id, trx);
+    await this.memos.deleteMemo(oldSaleEstimate.id, trx);
     // The token lives in the system DB (outside this transaction); a deleted estimate's link
     // must not stay live.
     await this.status.revokeAcceptanceLink(oldSaleEstimate.id);

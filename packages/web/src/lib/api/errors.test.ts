@@ -34,4 +34,20 @@ describe('engine error parsing', () => {
     expect(parseApiError(500, null).message).toMatch(/HTTP 500/);
     expect(parseApiError(403, {}).message).toMatch(/permission/);
   });
+
+  it('maps estimate, progress invoice and delayed charge codes to our own messages and fields', () => {
+    const over = parseApiError(400, {
+      errors: [{ type: 'PROGRESS_INVOICE_EXCEEDS_REMAINING', message: 'x' }],
+    });
+    expect(over.codes).toEqual(['PROGRESS_INVOICE_EXCEEDS_REMAINING']);
+    expect(over.message).toMatch(/left to invoice/);
+    expect(parseApiError(400, { errors: [{ type: 'SALE_ESTIMATE_NUMBER_EXISTANCE' }] }).fieldErrors).toEqual({
+      invoiceNo: 'This estimate number is already used.',
+    });
+    expect(parseApiError(410, { errors: [{ type: 'ESTIMATE_LINK_EXPIRED' }] }).message).toMatch(/expired/);
+    expect(parseApiError(400, { errors: [{ type: 'DELAYED_LINE_INVALID' }] }).fieldErrors.lines).toMatch(
+      /quantity/,
+    );
+    expect(parseApiError(503, { errors: [{ type: 'PDF_RENDER_FAILED' }] }).message).toMatch(/PDF service/);
+  });
 });
