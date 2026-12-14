@@ -93,11 +93,14 @@ describe('slice 3 engine mappers', () => {
       sku: '',
       active: false,
       salesPrice: 1013,
+      // Full precision for time rates: the engine keeps 3 decimals.
+      salesPriceMills: 10_125,
       salesTaxRateId: '2',
       cost: null,
       inventoryAccountId: null,
       qtyOnHand: null,
     });
+    expect(mapItemRow({ id: 8, name: 'No price', sellPrice: null }).salesPriceMills).toBeNull();
   });
 
   it('lists active and inactive items from two calls', async () => {

@@ -606,6 +606,11 @@ export interface Item {
   salesDescription: string;
   /** Sales price/rate in cents; null when not set. */
   salesPrice: Cents | null;
+  /**
+   * The engine's sell price at full precision (thousandths; the engine keeps 3 decimals), for prefilling hourly
+   * time rates without the cents rounding of `salesPrice`. Only engine data carries it; null when not set.
+   */
+  salesPriceMills?: Mills | null;
   incomeAccountId: string | null;
   /** Engine tax rate id; null = not taxable. */
   salesTaxRateId: string | null;

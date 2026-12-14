@@ -47,6 +47,16 @@ export function buildCostRates(rows: RateRow[]): { rates: CostRate[] } | { error
   return { rates: rates.sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom)) };
 }
 
+/** Same rates regardless of order (the engine's list and the built list are both by start date, but don't rely on it). */
+function sameRates(a: CostRate[], b: CostRate[]): boolean {
+  const key = (rs: CostRate[]) =>
+    rs
+      .map((r) => `${r.effectiveFrom}:${r.costRate}`)
+      .sort()
+      .join('|');
+  return key(a) === key(b);
+}
+
 export function EmployeesPage() {
   const can = projectAbilities(useCan());
   const sample = useIsSampleData();
@@ -230,6 +240,9 @@ function EmployeeFormSheet({
     notes: '',
   });
   const [rateRows, setRateRows] = useState<RateRow[]>([]);
+  // The employee whose loaded cost rates fill `rateRows`. Saving replaces every rate (PUT), so rows that never
+  // loaded for this employee must never be sent.
+  const [rowsFor, setRowsFor] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -245,21 +258,24 @@ function EmployeeFormSheet({
       notes: employee?.notes ?? '',
     });
     setError(null);
-    if (!employee) setRateRows([{ key: ++seq, rate: '', from: todayIso() }]);
+    // Never carry rows over from the previous employee: start empty until this one's rates load.
+    setRateRows(employee ? [] : [{ key: ++seq, rate: '', from: todayIso() }]);
+    setRowsFor(null);
   }, [open, employee]);
 
   useEffect(() => {
-    if (open && rates.data)
-      setRateRows(
-        rates.data.length
-          ? rates.data.map((r) => ({
-              key: ++seq,
-              rate: rateInputText(r.costRate),
-              from: r.effectiveFrom,
-            }))
-          : [{ key: ++seq, rate: '', from: todayIso() }],
-      );
-  }, [open, rates.data]);
+    if (!open || !employee || !rates.isSuccess) return;
+    setRowsFor(employee.id);
+    setRateRows(
+      rates.data.length
+        ? rates.data.map((r) => ({
+            key: ++seq,
+            rate: rateInputText(r.costRate),
+            from: r.effectiveFrom,
+          }))
+        : [{ key: ++seq, rate: '', from: todayIso() }],
+    );
+  }, [open, employee, rates.isSuccess, rates.data]);
 
   const set = (patch: Partial<typeof v>) =>
     setV((x) => {
@@ -278,8 +294,17 @@ function EmployeeFormSheet({
     const bill = v.billRate.trim() ? parseRate(v.billRate) : null;
     if (v.billRate.trim() && bill === null)
       return setError('Enter the bill rate as an amount per hour (up to 3 decimals).');
-    const built = canViewCosts ? buildCostRates(rateRows) : null;
+    // Cost rates go only with rows that are this employee's loaded rates (or a new employee's), and only when
+    // they changed: a failed or pending load must never wipe the saved rates.
+    const rowsReady = !employee || (rates.isSuccess && rowsFor === employee.id);
+    const built = canViewCosts && rowsReady ? buildCostRates(rateRows) : null;
     if (built && 'error' in built) return setError(built.error);
+    const sendRates =
+      built && 'rates' in built
+        ? employee
+          ? !sameRates(built.rates, rates.data ?? [])
+          : built.rates.length > 0
+        : false;
     setBusy(true);
     setError(null);
     try {
@@ -292,7 +317,7 @@ function EmployeeFormSheet({
         defaultBillRate: bill,
         notes: v.notes,
       });
-      if (built && 'rates' in built) await ds().saveCostRates('employee', id, built.rates);
+      if (sendRates && built && 'rates' in built) await ds().saveCostRates('employee', id, built.rates);
       onSaved();
       toast(`Employee “${v.displayName.trim()}” saved.`);
       onOpenChange(false);

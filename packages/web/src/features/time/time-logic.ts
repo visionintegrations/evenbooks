@@ -6,7 +6,7 @@
 import type { ComboOption } from '@/components/ui/combobox';
 import type { Can } from '@/lib/permissions';
 import type { Customer, Employee, Item, Project, ProjectStatus, TimeStatus, WorkerType } from '@/data/types';
-import { centsToMills, type Mills } from '@/lib/rate';
+import type { Mills } from '@/lib/rate';
 
 export const MAX_MINUTES = 1440;
 
@@ -78,14 +78,15 @@ export const laborCostCents = (minutes: number, costRateMills: number): number =
  * The rate to prefill on billable time, in thousandths, following the engine's precedence (employee default bill
  * rate, then the service's sell price). null means leave the field blank: either nothing applies, or the employee's
  * rate is hidden from this role (`defaultBillRate` undefined). A blank rate is sent as null and the engine fills it.
+ * The service price is used only at full precision (`salesPriceMills`): the cents `salesPrice` may be a rounded
+ * 3-decimal price (12.345 → 12.35), so without it the field stays blank and the engine applies its own sell price.
  */
 export function defaultBillRate(
   workerType: WorkerType | undefined,
   employee: Pick<Employee, 'defaultBillRate'> | undefined,
-  item: Pick<Item, 'salesPrice'> | undefined,
+  item: Partial<Pick<Item, 'salesPrice' | 'salesPriceMills'>> | undefined,
 ): Mills | null {
-  const itemRate =
-    item && item.salesPrice !== null && item.salesPrice !== undefined ? centsToMills(item.salesPrice) : null;
+  const itemRate = item?.salesPriceMills ?? null;
   if (workerType !== 'employee') return itemRate;
   if (!employee || employee.defaultBillRate === undefined) return null;
   return employee.defaultBillRate ?? itemRate;

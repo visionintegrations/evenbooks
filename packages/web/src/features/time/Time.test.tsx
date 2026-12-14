@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { mockSource, resetMockState } from '@/mocks/api';
@@ -145,6 +145,50 @@ describe('single time activity form', () => {
     } finally {
       mockSource.employees = original;
     }
+  });
+
+  describe('service price prefill (employee without a default bill rate)', () => {
+    afterEach(() => vi.restoreAllMocks());
+    const setup = async (salesPriceMills: number | undefined) => {
+      const employees = mockSource.employees.bind(mockSource);
+      const items = mockSource.items.bind(mockSource);
+      vi.spyOn(mockSource, 'employees').mockImplementation(async () =>
+        (await employees()).map((e) => ({ ...e, defaultBillRate: null })),
+      );
+      // The cents price is what a 12.345 engine price rounds to; only salesPriceMills is full precision.
+      vi.spyOn(mockSource, 'items').mockImplementation(async (...a: Parameters<typeof items>) =>
+        (await items(...a)).map((i) => ({ ...i, salesPrice: 1_235, salesPriceMills })),
+      );
+      const save = vi.spyOn(mockSource, 'saveTimeActivity');
+      renderRoute(TimeActivityNewPage, { routePath: '/time/new', url: '/time/new?projectId=pr1' });
+      await userEvent.click(await screen.findByRole('combobox', { name: 'Name' }));
+      await userEvent.click(await screen.findByRole('option', { name: /^Sam Ortiz/ }));
+      await userEvent.click(screen.getByRole('combobox', { name: 'Service' }));
+      await userEvent.click((await screen.findAllByRole('option'))[0]!);
+      await userEvent.click(screen.getByRole('checkbox', { name: 'Billable' }));
+      await userEvent.type(screen.getByLabelText('Time *'), '1:00');
+      return save;
+    };
+
+    it('prefills a 3-decimal service price exactly', async () => {
+      const save = await setup(12_345);
+      expect(screen.getByLabelText('Rate per hour')).toHaveValue('12.345');
+      expect(screen.getByTestId('time-amount')).toHaveTextContent('$12.35');
+      await userEvent.click(screen.getByRole('button', { name: 'Save and new' }));
+      await waitFor(() =>
+        expect(save).toHaveBeenCalledWith(null, expect.objectContaining({ billRate: 12_345 })),
+      );
+    });
+
+    it('leaves the rate blank (sent as null) and shows – without a full-precision price', async () => {
+      const save = await setup(undefined);
+      expect(screen.getByLabelText('Rate per hour')).toHaveValue('');
+      expect(screen.getByTestId('time-amount')).toHaveTextContent('–');
+      await userEvent.click(screen.getByRole('button', { name: 'Save and new' }));
+      await waitFor(() =>
+        expect(save).toHaveBeenCalledWith(null, expect.objectContaining({ billRate: null })),
+      );
+    });
   });
 
   it('shows the start/end fields and the engine message on a bad range', async () => {

@@ -143,7 +143,7 @@ describe('projectAbilities', () => {
 });
 
 describe('defaultBillRate (prefill for the rate field)', () => {
-  const item = { salesPrice: 9_000 };
+  const item = { salesPriceMills: 90_000 };
   it('uses the employee default, then the service price', () => {
     expect(defaultBillRate('employee', { defaultBillRate: 27_385 }, item)).toBe(27_385);
     expect(defaultBillRate('employee', { defaultBillRate: null }, item)).toBe(90_000);
@@ -153,5 +153,15 @@ describe('defaultBillRate (prefill for the rate field)', () => {
   it('prefills nothing when the employee rate is hidden, so the engine applies its own default', () => {
     expect(defaultBillRate('employee', {}, item)).toBeNull();
     expect(defaultBillRate('employee', undefined, item)).toBeNull();
+  });
+  it('keeps a 3-decimal service price exact (12.345 stays 12.345)', () => {
+    expect(defaultBillRate('vendor', undefined, { salesPriceMills: 12_345 })).toBe(12_345);
+    expect(defaultBillRate('employee', { defaultBillRate: null }, { salesPriceMills: 12_345 })).toBe(12_345);
+  });
+  it('never prefills from a cents-rounded price: without the full-precision price the engine applies it', () => {
+    // salesPrice (cents) alone could be 12.345 rounded to 12.35; leave the rate blank (sent as null).
+    expect(defaultBillRate('vendor', undefined, { salesPrice: 1_235 })).toBeNull();
+    expect(defaultBillRate('employee', { defaultBillRate: null }, { salesPrice: 1_235 })).toBeNull();
+    expect(defaultBillRate('vendor', undefined, { salesPrice: 1_235, salesPriceMills: null })).toBeNull();
   });
 });
