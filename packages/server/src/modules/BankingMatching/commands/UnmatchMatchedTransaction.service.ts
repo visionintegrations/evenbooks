@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { Knex } from 'knex';
 import { IBankTransactionUnmatchingEventPayload } from '../types';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { UnitOfWork } from '../../Tenancy/TenancyDB/UnitOfWork.service';
@@ -25,6 +26,7 @@ export class UnmatchMatchedBankTransaction {
    */
   public unmatchMatchedTransaction(
     uncategorizedTransactionId: number,
+    trx?: Knex.Transaction,
   ): Promise<void> {
     return this.uow.withTransaction(async (trx) => {
       await this.eventPublisher.emitAsync(events.bankMatch.onUnmatching, {
@@ -41,6 +43,6 @@ export class UnmatchMatchedBankTransaction {
         uncategorizedTransactionId,
         trx,
       } as IBankTransactionUnmatchingEventPayload);
-    });
+    }, trx);
   }
 }

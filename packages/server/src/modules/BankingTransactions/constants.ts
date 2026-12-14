@@ -145,5 +145,6 @@ export const TransactionTypes = {
   LandedCost: 'transaction_type.landed_cost',
   WarehouseTransfer: 'transaction_type.warehouse_transfer',
   BankDeposit: 'transaction_type.bank_deposit',
+  BankFeedPosting: 'transaction_type.bank_feed_posting',
   CashflowTransaction: CashflowTransactionTypes,
 };

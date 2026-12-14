@@ -52,6 +52,12 @@ const models = [RegisterTenancyModel(MatchedBankTransaction)];
     ValidateMatchingOnManualJournalDeleteSubscriber,
     ValidateMatchingOnCashflowDeleteSubscriber,
   ],
-  exports: [...models],
+  exports: [
+    ...models,
+    // Evenbooks C1: used by modules/ob/BankFeed.
+    GetMatchedTransactions,
+    MatchBankTransactions,
+    UnmatchMatchedBankTransaction,
+  ],
 })
 export class BankingMatchingModule {}

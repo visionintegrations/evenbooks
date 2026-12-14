@@ -1270,6 +1270,331 @@ def b3_checks():
 b3_checks()
 # --- end B3 ---
 
+
+# ---- C1 bank feed & reconcile (Team Banking) ----
+# docs/evenbooks/design/c1-bank-feed.md. Self-contained: c1_* helpers only; reads the shared seed (auth, d, q,
+# accounts, acct) and the a4_get / a5_balance helpers. Keep edits inside this section.
+def c1_tb():
+    t = call("GET", "/reports/trial-balance-sheet" + q, auth=auth)["data"]["total"]
+    return t["debit"], t["credit"]
+
+
+def c1_err(method, path, body=None):
+    """Returns the error type of a failing call, or None when it succeeds."""
+    try:
+        call(method, path, body, auth)
+        return None
+    except RuntimeError as e:
+        msg = str(e)
+        for code in ("BANK_FEED_POSTING_RECONCILED", "BANK_FEED_SPLIT_TOTAL_MISMATCH", "BANK_FEED_LINE_NOT_IN_REVIEW",
+                     "BANK_RECONCILIATION_DIFFERENCE_NOT_ZERO"):
+            if code in msg:
+                return code
+        return msg[:200]
+
+
+def c1_lines(account_id, status):
+    res = call("GET", f"/ob/bank-feed/transactions?account_id={account_id}&status={status}", auth=auth)
+    return a4_get(res, "transactions") or []
+
+
+def c1_line(account_id, status, desc):
+    return next((ln for ln in c1_lines(account_id, status) if desc in (ln.get("description") or "")), None)
+
+
+def c1_ofx(rows, bal=None):
+    trn = "".join(f"<STMTTRN><TRNTYPE>OTHER<DTPOSTED>{dt.replace('-', '')}<TRNAMT>{amt}<FITID>{fid}<NAME>{name}"
+                  f"</STMTTRN>\n" for dt, amt, fid, name in rows)
+    ledger = f"<LEDGERBAL><BALAMT>{bal}<DTASOF>{d.replace('-', '')}</LEDGERBAL>" if bal is not None else ""
+    return ("OFXHEADER:100\nDATA:OFXSGML\nVERSION:102\n\n<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><CURDEF>USD\n"
+            f"<BANKTRANLIST>\n{trn}</BANKTRANLIST>{ledger}</STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>")
+
+
+def c1_posting_ok(posting_id, want_total):
+    p = call("GET", f"/ob/bank-feed/postings/{posting_id}", auth=auth)
+    lines = a4_get(p, "lines") or []
+    total = round(sum(float(ln["amount"]) for ln in lines), 3)
+    return near(total, want_total) and near(float(a4_get(p, "amount")), want_total), p
+
+
+def c1_checks():
+    tag = secrets.token_hex(3)
+    accts = call("GET", "/accounts?structure=flat", auth=auth)
+    accts = accts.get("accounts", accts.get("data", accts))
+    exp_ids = [a["id"] for a in accts if (a.get("account_type") or a.get("accountType")) == "expense"]
+    inc_id = acct("Sales of Product Income")
+    other_inc = next((a["id"] for a in accts if (a.get("account_type") or a.get("accountType")) == "other-income"),
+                     inc_id)
+    chk = call("POST", "/accounts", {"name": f"C1 Checking {tag}", "accountType": "bank", "currencyCode": "USD"}, auth)
+    chk_id = a4_get(chk, "id")
+    sav = call("POST", "/accounts", {"name": f"C1 Savings {tag}", "accountType": "bank", "currencyCode": "USD"}, auth)
+    sav_id = a4_get(sav, "id")
+    tb0 = c1_tb()
+
+    # 1. OFX import: lines land in For review, the ledger does not move.
+    ofx = c1_ofx([(d, "-120.00", f"C1A-{tag}", "OFFICE SUPPLY"), (d, "500.00", f"C1B-{tag}", "CLIENT DEPOSIT"),
+                  (d, "-1000.00", f"C1C-{tag}", "TRANSFER TO SAVINGS"), (d, "-15.00", f"C1D-{tag}", "DUPLICATE FEE")],
+                 bal="-635.00")
+    body = {"accountId": chk_id, "content": ofx, "fileName": "statement.qfx"}
+    pv = call("POST", "/ob/bank-feed/imports/preview", body, auth)
+    check("C1 preview parses the OFX and writes nothing",
+          a4_get(pv, "total") == 4 and a4_get(pv, "duplicates") == 0 and len(c1_lines(chk_id, "review")) == 0,
+          str(pv)[:160])
+    imp = call("POST", "/ob/bank-feed/imports", body, auth)
+    check("C1 OFX import adds 4 lines to For review", a4_get(imp, "imported") == 4
+          and len(c1_lines(chk_id, "review")) == 4, str(imp)[:160])
+    check("C1 imported lines do not touch the ledger",
+          near(a5_balance(chk_id), 0) and c1_tb() == tb0, f"bank={a5_balance(chk_id)} tb={c1_tb()} tb0={tb0}")
+    again = call("POST", "/ob/bank-feed/imports", body, auth)
+    check("C1 re-import of the same OFX is idempotent (0 new, 4 duplicates)",
+          a4_get(again, "imported") == 0 and a4_get(again, "duplicates") == 4
+          and len(c1_lines(chk_id, "review")) == 4, str(again)[:160])
+
+    # 2. CSV with debit/credit columns; two identical lines in one file both import; re-import adds nothing.
+    csv = ("Posted,Details,Debit,Credit\n"
+           f"{d[5:7]}/{d[8:10]}/{d[:4]},COFFEE {tag},4.50,\n{d[5:7]}/{d[8:10]}/{d[:4]},COFFEE {tag},4.50,\n")
+    cbody = {"accountId": chk_id, "content": csv, "fileName": "bank.csv",
+             "csv": {"dateColumn": "Posted", "descriptionColumn": "Details", "amountMode": "debit_credit",
+                     "debitColumn": "Debit", "creditColumn": "Credit", "dateFormat": "MM/DD/YYYY"}}
+    c1 = call("POST", "/ob/bank-feed/imports", cbody, auth)
+    c2 = call("POST", "/ob/bank-feed/imports", cbody, auth)
+    check("C1 CSV debit/credit import (2 identical rows) then re-import is idempotent",
+          a4_get(c1, "imported") == 2 and a4_get(c2, "imported") == 0 and a4_get(c2, "duplicates") == 2,
+          f"{c1} {c2}"[:200])
+
+    # 3. Add as a split expense: Dr two expense accounts / Cr bank, balanced, bank moves by the amount.
+    office = c1_line(chk_id, "review", "OFFICE SUPPLY")
+    bad = c1_err("POST", f"/ob/bank-feed/transactions/{office['id']}/add",
+                 {"lines": [{"accountId": exp_ids[0], "amount": 80}, {"accountId": exp_ids[1], "amount": 40.01}]})
+    check("C1 split lines must add up to the bank amount", bad == "BANK_FEED_SPLIT_TOTAL_MISMATCH", str(bad))
+    p1 = call("POST", f"/ob/bank-feed/transactions/{office['id']}/add",
+              {"payeeId": vend_id, "memo": "Supplies",
+               "lines": [{"accountId": exp_ids[0], "amount": 80}, {"accountId": exp_ids[1], "amount": 40}]}, auth)
+    ok, _ = c1_posting_ok(a4_get(p1, "id"), 120)
+    check("C1 split add posts balanced lines (80 + 40 = 120) and credits the bank",
+          ok and near(a5_balance(chk_id), -120), f"bank={a5_balance(chk_id)}")
+    again_add = c1_err("POST", f"/ob/bank-feed/transactions/{office['id']}/add", {"accountId": exp_ids[0]})
+    check("C1 an accepted line cannot be added twice", again_add == "BANK_FEED_LINE_NOT_IN_REVIEW", str(again_add))
+
+    # 4. Add a deposit; 5. record a transfer; 6. exclude posts nothing.
+    dep = c1_line(chk_id, "review", "CLIENT DEPOSIT")
+    p2 = call("POST", f"/ob/bank-feed/transactions/{dep['id']}/add", {"accountId": inc_id}, auth)
+    check("C1 deposit add: Dr bank / Cr income", near(a5_balance(chk_id), 380), f"bank={a5_balance(chk_id)}")
+    tr = c1_line(chk_id, "review", "TRANSFER TO SAVINGS")
+    call("POST", f"/ob/bank-feed/transactions/{tr['id']}/transfer", {"accountId": sav_id, "memo": "to savings"}, auth)
+    check("C1 transfer moves 1,000 from checking to savings",
+          near(a5_balance(chk_id), -620) and near(a5_balance(sav_id), 1000),
+          f"chk={a5_balance(chk_id)} sav={a5_balance(sav_id)}")
+    fee = c1_line(chk_id, "review", "DUPLICATE FEE")
+    call("PUT", f"/banking/exclude/{fee['id']}", None, auth)
+    check("C1 excluded line posts nothing and shows in Excluded",
+          near(a5_balance(chk_id), -620) and c1_line(chk_id, "excluded", "DUPLICATE FEE") is not None,
+          f"bank={a5_balance(chk_id)}")
+    tb1 = c1_tb()
+    check("C1 trial balance balances after add / split / transfer", near(tb1[0], tb1[1]), str(tb1))
+
+    # 7. Undo of the deposit voids it (reversal kept), the line is back in For review.
+    call("POST", f"/ob/bank-feed/transactions/{dep['id']}/undo", {}, auth)
+    voided = call("GET", f"/ob/bank-feed/postings/{a4_get(p2, 'id')}", auth=auth)
+    check("C1 undo voids the posting (kept, status voided) and restores the bank",
+          a4_get(voided, "status") == "voided" and near(a5_balance(chk_id), -1120)
+          and c1_line(chk_id, "review", "CLIENT DEPOSIT") is not None, f"bank={a5_balance(chk_id)}")
+    call("POST", f"/ob/bank-feed/transactions/{fee['id']}/undo", {}, auth)
+    check("C1 undo of an excluded line returns it to For review",
+          c1_line(chk_id, "review", "DUPLICATE FEE") is not None)
+
+    # 8. Rule with auto-add and a 60/40 split posts on import.
+    rule = call("POST", "/banking/rules", {
+        "name": f"Fuel {tag}", "applyIfAccountId": chk_id, "applyIfTransactionType": "withdrawal",
+        "conditionsType": "and", "conditions": [{"field": "description", "comparator": "contains",
+                                                 "value": f"FUEL{tag}"}],
+        "assignCategory": "Expense", "assignAccountId": exp_ids[0]}, auth)
+    rule_id = a4_get(rule, "id")
+    call("PUT", f"/ob/bank-rules/{rule_id}/settings", {
+        "action": "assign", "autoAdd": True, "splitMode": "percent",
+        "splits": [{"accountId": exp_ids[0], "percent": 60}, {"accountId": exp_ids[1], "percent": 40}]}, auth)
+    before = a5_balance(chk_id)
+    ri = call("POST", "/ob/bank-feed/imports",
+              {"accountId": chk_id, "content": c1_ofx([(d, "-45.10", f"C1E-{tag}", f"FUEL{tag} STOP")])}, auth)
+    fuel = c1_line(chk_id, "categorized", f"FUEL{tag}")
+    lines = ((fuel or {}).get("result") or {}).get("lines") or []
+    check("C1 auto-add rule posts the split on import (27.06 + 18.04)",
+          a4_get(ri, "auto_added") == 1 and near(a5_balance(chk_id), before - 45.10)
+          and sorted(round(float(x["amount"]), 2) for x in lines) == [18.04, 27.06], f"{ri} {lines}"[:200])
+
+    # 9. Reconcile savings: service charge + interest post balanced entries; difference 0 to finish.
+    rec = call("POST", "/banking/reconciliations",
+               {"accountId": sav_id, "startDate": d, "endDate": d, "endingBalance": 987.50}, auth)
+    rec_id = a4_get(rec, "id")
+    adj = call("POST", f"/ob/reconciliations/{rec_id}/adjustments",
+               {"date": d, "serviceCharge": 15, "serviceChargeAccountId": exp_ids[0],
+                "interestEarned": 2.5, "interestAccountId": other_inc}, auth)
+    check("C1 service charge and interest post (savings 1,000 - 15 + 2.50)",
+          len(a4_get(adj, "postings") or []) == 2 and near(a5_balance(sav_id), 987.5), f"sav={a5_balance(sav_id)}")
+    detail = call("GET", f"/banking/reconciliations/{rec_id}", auth=auth)
+    # The stored draft totals (list endpoint) must follow the auto-ticked adjustments.
+    live_cleared = float(a4_get(a4_get(detail, "reconciliation"), "cleared_balance"))
+    lst = call("GET", f"/banking/reconciliations?account_id={sav_id}", auth=auth).get("data") or []
+    stored = next((x for x in lst if a4_get(x, "id") == rec_id), {})
+    check("C1 adjustments update the stored cleared balance and difference of the draft",
+          near(float(a4_get(stored, "cleared_balance") or 0), live_cleared)
+          and near(float(a4_get(stored, "difference") or 0), 987.5 - live_cleared),
+          f"stored={str(stored)[:160]} live={live_cleared}")
+    rows = a4_get(detail, "transactions") or []
+    keys = [{"referenceType": a4_get(r, "reference_type"), "referenceId": a4_get(r, "reference_id"),
+             "index": a4_get(r, "index") or 0} for r in rows]
+    partial = [k for k in keys if k["referenceType"] == "BankFeedPosting"][:1]
+    err = c1_err("POST", f"/banking/reconciliations/{rec_id}/finish", {"transactions": partial, "endingBalance": 987.5})
+    check("C1 reconcile cannot finish while the difference is not 0.00",
+          err == "BANK_RECONCILIATION_DIFFERENCE_NOT_ZERO", str(err))
+    call("POST", f"/banking/reconciliations/{rec_id}/finish", {"transactions": keys, "endingBalance": 987.5}, auth)
+    rpt = a4_get(call("GET", f"/ob/reconciliations/{rec_id}/report", auth=auth), "summary")
+    check("C1 reconciled balance == statement ending balance (difference 0)",
+          near(float(a4_get(rpt, "cleared_balance")), 987.5) and near(float(a4_get(rpt, "difference")), 0)
+          and near(float(a4_get(rpt, "register_balance_as_of_statement_date")), 987.5), str(rpt)[:200])
+    tr_line = c1_line(chk_id, "categorized", "TRANSFER TO SAVINGS")
+    err = c1_err("POST", f"/ob/bank-feed/transactions/{tr_line['id']}/undo", {})
+    check("C1 undo of a reconciled posting is refused (warns)", err == "BANK_FEED_POSTING_RECONCILED", str(err))
+    call("POST", f"/banking/reconciliations/{rec_id}/undo", {}, auth)
+    call("POST", f"/ob/bank-feed/transactions/{tr_line['id']}/undo", {}, auth)
+    check("C1 after undoing the reconciliation the transfer can be undone",
+          near(a5_balance(sav_id), -12.5) and c1_line(chk_id, "review", "TRANSFER TO SAVINGS") is not None,
+          f"sav={a5_balance(sav_id)}")
+
+    tb2 = c1_tb()
+    check("C1 trial balance still balances", near(tb2[0], tb2[1]), str(tb2))
+
+
+c1_checks()
+
+
+def c1_review_checks():
+    """PR #19 review fixes: match guard, 1 MB upload, voided items in the report, undo in a reconcile draft."""
+    tag = secrets.token_hex(3)
+    chk = call("POST", "/accounts", {"name": f"C1R Checking {tag}", "accountType": "bank", "currencyCode": "USD"},
+               auth)
+    chk_id = a4_get(chk, "id")
+    exp = call("POST", "/expenses", {"referenceNo": f"C1R-{tag}", "paymentDate": d, "paymentAccountId": chk_id,
+                                     "publish": True,
+                                     "categories": [{"index": 1, "expenseAccountId": acct("Rent"), "amount": 33.33}]},
+               auth)
+    exp_id = a4_get(exp, "id")
+    call("POST", "/ob/bank-feed/imports", {"accountId": chk_id, "content": c1_ofx([
+        (d, "-33.33", f"C1R-A-{tag}", f"RENT {tag}"), (d, "-7.00", f"C1R-B-{tag}", f"BANK FEE {tag}")])}, auth)
+
+    # 1. A categorized (Added) line cannot be matched as well: that would count the bank money twice.
+    rent = c1_line(chk_id, "review", f"RENT {tag}")
+    added = call("POST", f"/ob/bank-feed/transactions/{rent['id']}/add", {"accountId": acct("Rent")}, auth)
+    match = {"matches": [{"referenceType": "Expense", "referenceId": exp_id}]}
+    err = c1_err("POST", f"/ob/bank-feed/transactions/{rent['id']}/match", match)
+    check("C1 matching a categorized line is refused (no double count)",
+          err == "BANK_FEED_LINE_NOT_IN_REVIEW" and near(a5_balance(chk_id), -66.66),
+          f"{err} bank={a5_balance(chk_id)}")
+    call("POST", f"/ob/bank-feed/transactions/{rent['id']}/undo", {}, auth)
+    call("POST", f"/ob/bank-feed/transactions/{rent['id']}/match", match, auth)
+    err = c1_err("POST", f"/ob/bank-feed/transactions/{rent['id']}/match", match)
+    check("C1 a For review line matches once (bank counts the expense only); a second match is refused",
+          err == "BANK_FEED_LINE_NOT_IN_REVIEW" and near(a5_balance(chk_id), -33.33)
+          and c1_line(chk_id, "categorized", f"RENT {tag}") is not None, f"{err} bank={a5_balance(chk_id)}")
+
+    # 2. A statement file of about 1 MB uploads (the JSON body limit is raised for the import routes only).
+    n = 6500
+    big = c1_ofx([(d, "-1.00", f"C1R-BIG-{tag}-{i:05d}", f"BIG ROW {i:05d} {'X' * 40}") for i in range(n)])
+    pv = call("POST", "/ob/bank-feed/imports/preview", {"accountId": chk_id, "content": big}, auth)
+    check(f"C1 a {len(big) // 1024} KB statement file previews (no 413)", a4_get(pv, "total") == n,
+          str(a4_get(pv, "total")))
+
+    # 3. Undo of a posting ticked in an in-progress reconcile draft removes the tick (cleared balance follows).
+    fee = c1_line(chk_id, "review", f"BANK FEE {tag}")
+    fee_post = call("POST", f"/ob/bank-feed/transactions/{fee['id']}/add", {"accountId": acct("Rent")}, auth)
+    fee_id = a4_get(fee_post, "id")
+    rec = call("POST", "/banking/reconciliations",
+               {"accountId": chk_id, "startDate": d, "endDate": d, "endingBalance": -33.33}, auth)
+    rec_id = a4_get(rec, "id")
+    rows = a4_get(call("GET", f"/banking/reconciliations/{rec_id}", auth=auth), "transactions") or []
+    keys = [{"referenceType": a4_get(r, "reference_type"), "referenceId": a4_get(r, "reference_id"),
+             "index": a4_get(r, "index") or 0} for r in rows]
+    call("PUT", f"/banking/reconciliations/{rec_id}", {"transactions": keys}, auth)
+    ticked = [k for k in keys if k["referenceType"] == "BankFeedPosting" and k["referenceId"] == fee_id]
+    call("POST", f"/ob/bank-feed/transactions/{fee['id']}/undo", {}, auth)
+    det = call("GET", f"/banking/reconciliations/{rec_id}", auth=auth)
+    rows = a4_get(det, "transactions") or []
+    still = [r for r in rows if a4_get(r, "reference_type") == "BankFeedPosting"
+             and a4_get(r, "reference_id") == fee_id and a4_get(r, "is_checked")]
+    live_cleared = float(a4_get(a4_get(det, "reconciliation"), "cleared_balance"))
+    # The stored draft (list endpoint) must agree with the rows: tick count and cleared balance.
+    lst = call("GET", f"/banking/reconciliations?account_id={chk_id}", auth=auth).get("data") or []
+    stored = next((x for x in lst if a4_get(x, "id") == rec_id), {})
+    n_checked = len([r for r in rows if a4_get(r, "is_checked")])
+    check("C1 undo removes the posting's ticks from the in-progress reconcile draft",
+          len(ticked) > 0 and not still and a4_get(stored, "transactions_count") == n_checked
+          and near(float(a4_get(stored, "cleared_balance")), live_cleared),
+          f"ticked={len(ticked)} still={len(still)} stored={str(stored)[:160]} live={live_cleared} n={n_checked}")
+
+    # 4. The report leaves voided postings (original + reversal) out of the uncleared items and still ties out.
+    rpt = call("GET", f"/ob/reconciliations/{rec_id}/report", auth=auth)
+    summ, det2 = a4_get(rpt, "summary"), a4_get(rpt, "details")
+    unc = (a4_get(det2, "uncleared_as_of_statement_date") or []) + (a4_get(det2, "uncleared_after_statement_date") or [])
+    voided_ids = {a4_get(added, "id"), fee_id}
+    shown = [u for u in unc if a4_get(u, "reference_type") == "BankFeedPosting"
+             and a4_get(u, "reference_id") in voided_ids]
+    tie = (float(a4_get(summ, "cleared_balance"))
+           + float(a4_get(a4_get(summ, "uncleared_as_of_statement_date"), "total")))
+    check("C1 reconciliation report hides voided postings and still ties out",
+          not shown and near(tie, float(a4_get(summ, "register_balance_as_of_statement_date"))),
+          f"shown={len(shown)} tie={tie} summary={str(summ)[:160]}")
+    call("DELETE", f"/banking/reconciliations/{rec_id}", None, auth)
+
+
+try:
+    c1_review_checks()
+except RuntimeError as e:
+    check("C1 review-fix checks ran without an API error", False, str(e)[:300])
+
+
+def c1_closing_checks():
+    """A1 closing date: a bank-feed add and its undo in a closed period need the override password."""
+    tag = secrets.token_hex(3)
+    acc = call("POST", "/accounts", {"name": f"C1 Closed {tag}", "accountType": "bank", "currencyCode": "USD"}, auth)
+    acc_id = a4_get(acc, "id")
+    call("POST", "/ob/bank-feed/imports",
+         {"accountId": acc_id, "content": c1_ofx([(d, "-33.00", f"C1L-{tag}", f"LOCKED {tag}")])}, auth)
+    line = c1_line(acc_id, "review", f"LOCKED {tag}")
+    pw = "Close-" + secrets.token_urlsafe(8)
+    hdr = {"x-closing-date-password": pw}
+    st, _ = a1_call("PUT", "/closing-date", {"closing_date": d, "mode": "password", "password": pw})
+    try:
+        add = f"/ob/bank-feed/transactions/{line['id']}/add"
+        body = {"accountId": acct("Rent")}
+        st1, r1 = a1_call("POST", add, body)
+        check("C1 add in a closed period needs the closing-date password",
+              st == 200 and st1 == 400 and a1_error_type(r1) == "CLOSING_DATE_PASSWORD_REQUIRED"
+              and near(a5_balance(acc_id), 0) and c1_line(acc_id, "review", f"LOCKED {tag}") is not None,
+              f"set={st} add={st1} {a1_error_type(r1)} bank={a5_balance(acc_id)}")
+        st2, _ = a1_call("POST", add, body, hdr)
+        check("C1 add in a closed period posts with the password", st2 in (200, 201)
+              and near(a5_balance(acc_id), -33), f"status={st2} bank={a5_balance(acc_id)}")
+        undo = f"/ob/bank-feed/transactions/{line['id']}/undo"
+        st3, r3 = a1_call("POST", undo, {})
+        check("C1 undo in a closed period needs the closing-date password",
+              st3 == 400 and a1_error_type(r3) == "CLOSING_DATE_PASSWORD_REQUIRED" and near(a5_balance(acc_id), -33),
+              f"status={st3} {a1_error_type(r3)} bank={a5_balance(acc_id)}")
+        st4, _ = a1_call("POST", undo, {}, hdr)
+        check("C1 undo in a closed period voids with the password", st4 in (200, 201)
+              and near(a5_balance(acc_id), 0) and c1_line(acc_id, "review", f"LOCKED {tag}") is not None,
+              f"status={st4} bank={a5_balance(acc_id)}")
+    finally:
+        a1_call("DELETE", "/closing-date")
+    tb = c1_tb()
+    check("C1 trial balance balances after the closed-period add and undo", near(tb[0], tb[1]), str(tb))
+
+
+try:
+    c1_closing_checks()
+except RuntimeError as e:
+    check("C1 closing-date checks ran without an API error", False, str(e)[:300])
+# ---- end C1 bank feed & reconcile (Team Banking) ----
+
 if os.environ.get("EVENBOOKS_SHOW_CREDENTIALS"):
     print("\ncredentials for UI login:", email, pw)
 passed = sum(ok for _, ok, _ in results)

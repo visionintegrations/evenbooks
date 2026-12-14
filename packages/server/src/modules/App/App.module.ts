@@ -130,6 +130,7 @@ import { ObSearchModule } from '../ob/Search/ObSearch.module';
 import { ObIntegrationsModule } from '../ob/Integrations/Integrations.module';
 import { ObDelayedTransactionsModule } from '../ob/DelayedTransactions/DelayedTransactions.module';
 import { ObStatementsModule } from '../ob/Statements/Statements.module';
+import { ObBankFeedModule } from '../ob/BankFeed/BankFeed.module';
 
 @Module({
   imports: [
@@ -305,6 +306,7 @@ import { ObStatementsModule } from '../ob/Statements/Statements.module';
     ObVoidModule,
     ObDelayedTransactionsModule,
     ObStatementsModule,
+    ObBankFeedModule,
   ],
   controllers: [AppController],
   providers: [

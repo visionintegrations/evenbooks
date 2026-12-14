@@ -26,14 +26,16 @@ export class UncategorizeBankTransactionService {
   /**
    * Uncategorizes the given cashflow transaction.
    * @param {number} cashflowTransactionId - The id of the cashflow transaction to be uncategorized.
+   * @param {Knex.Transaction} trx - Runs inside the caller's transaction when given.
    * @returns {Promise<Array<number>>}
    */
   public async uncategorize(
     uncategorizedTransactionId: number,
+    trx?: Knex.Transaction,
   ): Promise<Array<number>> {
     const oldMainUncategorizedTransaction =
       await this.uncategorizedBankTransactionModel()
-        .query()
+        .query(trx)
         .findById(uncategorizedTransactionId)
         .throwIfNotFound();
 
@@ -41,7 +43,7 @@ export class UncategorizeBankTransactionService {
 
     const associatedUncategorizedTransactions =
       await this.uncategorizedBankTransactionModel()
-        .query()
+        .query(trx)
         .where(
           'categorizeRefId',
           oldMainUncategorizedTransaction.categorizeRefId,
@@ -96,6 +98,6 @@ export class UncategorizeBankTransactionService {
         } as ICashflowTransactionUncategorizedPayload,
       );
       return oldUncategoirzedTransactionsIds;
-    });
+    }, trx);
   }
 }
