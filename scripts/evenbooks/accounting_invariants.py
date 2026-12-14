@@ -13,6 +13,7 @@ import secrets
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import datetime
 import zoneinfo
@@ -6437,6 +6438,134 @@ def p2_checks():
 
 p2_checks()
 # --- end M8 P2 ---
+
+
+# ---- Ops M8 P6 find and fix transactions (design/m8-p6-find-fix.md) ----
+# Editing a received payment (amount, invoices applied) and a bill payment re-states the open balances and the
+# ledger; voiding puts every applied amount back and reverses the ledger; posted payments are never hard-deleted.
+
+
+def p6_due(path, doc_id):
+    return float(a4_get(call("GET", f"{path}/{doc_id}", auth=auth), "due_amount") or 0)
+
+
+def p6_err(res):
+    errs = (res or {}).get("errors") or [{}]
+    return errs[0].get("type") or str(res)[:160]
+
+
+def p6_balanced(label):
+    dr, cr = m73b_tb()
+    check(f"P6 trial balance balances ({label})", near(dr, cr), f"debit={dr} credit={cr}")
+
+
+def p6_checks():
+    accts = call("GET", "/accounts?structure=flat", auth=auth)
+    accts = accts.get("accounts", accts.get("data", accts))
+    ar_acct = next(a["id"] for a in accts if a.get("account_type") == "accounts-receivable")
+    ap_acct = next(a["id"] for a in accts if a.get("account_type") == "accounts-payable")
+    bank_id = bank["id"]
+
+    # Received payment: 100.00 paying INV-A 60.00 and INV-B 40.00, then edited, then voided.
+    c = call("POST", "/customers", {"customerType": "business", "displayName": "Fern Hollow Florist",
+                                    "currencyCode": "USD"}, auth)
+    c = c.get("id") or c.get("data", {}).get("id")
+    ar0, bank0 = a5_balance(ar_acct), a5_balance(bank_id)
+    inv_a = a4_get(a4_invoice(c, 150), "id")
+    inv_b = a4_get(a4_invoice(c, 40), "id")
+    st, pay = a6_call("POST", "/payments-received", {
+        "customerId": c, "paymentDate": d, "depositAccountId": bank_id, "amount": 100,
+        "entries": [{"invoiceId": inv_a, "paymentAmount": 60}, {"invoiceId": inv_b, "paymentAmount": 40}]})
+    pay_id = a4_get(pay, "id") or a4_get(a4_get(pay, "data") or {}, "id")
+    check("P6 payment applied: invoice dues 90.00 / 0.00, A/R +90.00, bank +100.00",
+          st in (200, 201) and near(p6_due("/sale-invoices", inv_a), 90) and near(p6_due("/sale-invoices", inv_b), 0)
+          and near(a5_balance(ar_acct) - ar0, 90) and near(a5_balance(bank_id) - bank0, 100),
+          f"st={st} due={p6_due('/sale-invoices', inv_a)}/{p6_due('/sale-invoices', inv_b)} "
+          f"ar={a5_balance(ar_acct) - ar0} bank={a5_balance(bank_id) - bank0}")
+    p6_balanced("payment created")
+
+    # Edit: amount 70.00, all on INV-A (INV-B un-ticked).
+    st, res = a6_call("PUT", f"/payments-received/{pay_id}", {
+        "customerId": c, "paymentDate": d, "depositAccountId": bank_id, "amount": 70,
+        "entries": [{"invoiceId": inv_a, "paymentAmount": 70}]})
+    check("P6 payment edit re-applies: invoice dues 80.00 / 40.00, A/R +120.00, bank +70.00",
+          st == 200 and near(p6_due("/sale-invoices", inv_a), 80) and near(p6_due("/sale-invoices", inv_b), 40)
+          and near(a5_balance(ar_acct) - ar0, 120) and near(a5_balance(bank_id) - bank0, 70),
+          f"st={st} {p6_err(res) if st != 200 else ''} due={p6_due('/sale-invoices', inv_a)}/"
+          f"{p6_due('/sale-invoices', inv_b)} ar={a5_balance(ar_acct) - ar0} bank={a5_balance(bank_id) - bank0}")
+    p6_balanced("payment edited")
+
+    # Overpaying an invoice on edit is refused (open balance includes this payment's 70.00 -> 150.00 max).
+    st, res = a6_call("PUT", f"/payments-received/{pay_id}", {
+        "customerId": c, "paymentDate": d, "depositAccountId": bank_id, "amount": 151,
+        "entries": [{"invoiceId": inv_a, "paymentAmount": 151}]})
+    check("P6 payment edit above the invoice's open balance is refused and changes nothing",
+          st >= 400 and near(p6_due("/sale-invoices", inv_a), 80), f"st={st} {p6_err(res)}")
+
+    # Hard delete of the posted payment is refused; void reverses it.
+    st, res = a6_call("DELETE", f"/payments-received/{pay_id}")
+    check("P6 posted payment can't be hard-deleted", st >= 400 and p6_err(res) == "POSTED_DOCUMENT_CANNOT_BE_DELETED",
+          f"st={st} {p6_err(res)}")
+    st, res = a6_call("POST", f"/payments-received/{pay_id}/void", {"reason": "P6 invariants"})
+    check("P6 payment void: invoices back to 150.00 / 40.00, A/R +190.00, bank +0.00",
+          st == 200 and near(p6_due("/sale-invoices", inv_a), 150) and near(p6_due("/sale-invoices", inv_b), 40)
+          and near(a5_balance(ar_acct) - ar0, 190) and near(a5_balance(bank_id) - bank0, 0),
+          f"st={st} {p6_err(res) if st != 200 else ''} ar={a5_balance(ar_acct) - ar0} "
+          f"bank={a5_balance(bank_id) - bank0}")
+    p6_balanced("payment voided")
+    st, res = a6_call("PUT", f"/payments-received/{pay_id}", {
+        "customerId": c, "paymentDate": d, "depositAccountId": bank_id, "amount": 10,
+        "entries": [{"invoiceId": inv_a, "paymentAmount": 10}]})
+    check("P6 a voided payment can't be edited", st >= 400 and near(p6_due("/sale-invoices", inv_a), 150),
+          f"st={st} {p6_err(res)}")
+
+    # Bill payment: 120.00 on a 200.00 bill, edited to 75.50, then voided.
+    v = call("POST", "/vendors", {"displayName": "Quarry Road Paper", "currencyCode": "USD"}, auth)
+    v = v.get("id") or v.get("data", {}).get("id")
+    ap0, bank1 = a5_balance(ap_acct), a5_balance(bank_id)
+    bill = call("POST", "/bills", {"vendorId": v, "billDate": d, "dueDate": d, "billNumber": "P6-B-1", "open": True,
+                                   "entries": [{"index": 1, "itemId": item_id, "rate": 200, "quantity": 1}]}, auth)
+    bill_id = bill.get("id") or bill.get("data", {}).get("id")
+    st, bp = a6_call("POST", "/bill-payments", {
+        "vendorId": v, "paymentAccountId": bank_id, "paymentDate": d, "amount": 120,
+        "entries": [{"billId": bill_id, "paymentAmount": 120}]})
+    bp_id = a4_get(bp, "id") or a4_get(a4_get(bp, "data") or {}, "id")
+    check("P6 bill payment: bill due 80.00, A/P +80.00, bank -120.00",
+          st in (200, 201) and near(p6_due("/bills", bill_id), 80) and near(a5_balance(ap_acct) - ap0, 80)
+          and near(a5_balance(bank_id) - bank1, -120),
+          f"st={st} due={p6_due('/bills', bill_id)} ap={a5_balance(ap_acct) - ap0} bank={a5_balance(bank_id) - bank1}")
+    st, res = a6_call("PUT", f"/bill-payments/{bp_id}", {
+        "vendorId": v, "paymentAccountId": bank_id, "paymentDate": d, "amount": 75.5,
+        "entries": [{"billId": bill_id, "paymentAmount": 75.5}]})
+    check("P6 bill payment edit: bill due 124.50, A/P +124.50, bank -75.50",
+          st == 200 and near(p6_due("/bills", bill_id), 124.5) and near(a5_balance(ap_acct) - ap0, 124.5)
+          and near(a5_balance(bank_id) - bank1, -75.5),
+          f"st={st} {p6_err(res) if st != 200 else ''} due={p6_due('/bills', bill_id)} "
+          f"ap={a5_balance(ap_acct) - ap0} bank={a5_balance(bank_id) - bank1}")
+    p6_balanced("bill payment edited")
+    st, res = a6_call("DELETE", f"/bill-payments/{bp_id}")
+    check("P6 posted bill payment can't be hard-deleted",
+          st >= 400 and p6_err(res) == "POSTED_DOCUMENT_CANNOT_BE_DELETED", f"st={st} {p6_err(res)}")
+    st, res = a6_call("POST", f"/bill-payments/{bp_id}/void", {"reason": "P6 invariants"})
+    check("P6 bill payment void: bill due 200.00, A/P +200.00, bank +0.00",
+          st == 200 and near(p6_due("/bills", bill_id), 200) and near(a5_balance(ap_acct) - ap0, 200)
+          and near(a5_balance(bank_id) - bank1, 0),
+          f"st={st} {p6_err(res) if st != 200 else ''} due={p6_due('/bills', bill_id)} "
+          f"ap={a5_balance(ap_acct) - ap0} bank={a5_balance(bank_id) - bank1}")
+    p6_balanced("bill payment voided")
+
+    # Global search finds the voided payment's invoice by number and the bill by amount.
+    inv_no = a4_get(call("GET", f"/sale-invoices/{inv_a}", auth=auth), "invoice_no")
+    st, res = a6_call("GET", f"/search?q={urllib.parse.quote(str(inv_no))}&types=invoice")
+    ids = [r.get("id") for r in (res.get("results") or [])]
+    check("P6 search finds an invoice by number", st == 200 and inv_a in ids, f"st={st} q={inv_no} ids={ids}")
+    st, res = a6_call("GET", "/search?q=200.00&types=bill&limit=50")
+    ids = [r.get("id") for r in (res.get("results") or [])]
+    check("P6 search finds a bill by amount", st == 200 and bill_id in ids, f"st={st} ids={ids[:10]}")
+
+
+p6_checks()
+# ---- end Ops M8 P6 ----
 
 if os.environ.get("EVENBOOKS_SHOW_CREDENTIALS"):
     print("\ncredentials for UI login:", email, pw)

@@ -149,6 +149,7 @@ import {
 } from './sales-tax';
 
 import { vendor1099Engine } from './vendor1099';
+import { findFixEngine } from './find-fix';
 import {
   listInvoiceViews,
   listOnlineFeePayments,
@@ -316,4 +317,6 @@ export const engineSource: DataSource = {
   onlineFeePayments: listOnlineFeePayments,
   voidOnlineFee,
   invoiceViews: listInvoiceViews,
+  // M8 P6 find and fix transactions.
+  ...findFixEngine,
 };

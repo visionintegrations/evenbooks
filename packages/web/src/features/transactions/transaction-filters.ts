@@ -24,7 +24,9 @@ export type TxnLink =
   | { to: '/bills/$id'; id: string }
   | { to: '/purchase-orders/$id'; id: string }
   | { to: '/customers/$id'; id: string }
-  | { to: '/vendors/$id'; id: string };
+  | { to: '/vendors/$id'; id: string }
+  | { to: '/payments/$id'; id: string }
+  | { to: '/bill-payments/$id'; id: string };
 
 export interface TxnRow {
   /** Unique across kinds (`kind:id`). */
@@ -95,7 +97,7 @@ export function paymentRow(p: PaymentSummary, customerNames: Map<string, string>
     amount: p.amount,
     balance: 0,
     status: CLOSED,
-    link: { to: '/customers/$id', id: p.customerId },
+    link: { to: '/payments/$id', id: p.id },
   };
 }
 
@@ -161,7 +163,7 @@ export function billPaymentRow(p: BillPaymentSummary): TxnRow {
     amount: p.amount,
     balance: 0,
     status: CLOSED,
-    link: { to: '/vendors/$id', id: p.vendorId },
+    link: { to: '/bill-payments/$id', id: p.id },
   };
 }
 

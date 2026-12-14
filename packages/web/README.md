@@ -37,6 +37,11 @@ Money movement (M8 P2: "+ New" Bank deposit, Transfer, Pay down credit card and 
 `/bank-deposits`, `/transfers`, `/pay-down-credit-card`, `/credit-card-credits` with `/new` and a read-only `/$id`
 view with Void) reads and writes the engine through `moneyDs()` (`src/data/money/`)
 ([design note](../../docs/evenbooks/design/m8-p2-money-movement.md)). There is no edit in P2: void and enter again.
+
+Find and fix (M8 P6): the top-bar search asks the engine (`GET /api/search`) for transactions, contacts, items and
+accounts and opens each result in its form; a received payment opens at `/payments/$id` (from All sales, the
+customer page or search) to change its amount and invoices applied or void it; Expenses & Bills → Bill payments
+(`/bill-payments`) opens, edits and voids bill payments ([design note](../../docs/evenbooks/design/m8-p6-find-fix.md)).
 The dashboard, bank transactions and reports still show **sample data**. "Explore with sample data" runs every
 screen on the in-repo fixtures.
 
@@ -92,7 +97,7 @@ src/
   pinned hubs (Accounting, Sales & Get Paid, Customer Hub, Expenses & Bills) **expanded** with sub-pages visible,
   then the other hubs under "More apps". Hubs collapse individually; the whole rail collapses to icons. Both are
   remembered per browser.
-- **Top bar**: company switcher, global search (contacts, pages, reports; `Ctrl+Alt+F`), "Sample data" badge, gear
+- **Top bar**: company switcher, global search (engine transactions, contacts, items and accounts, plus pages and reports; `Ctrl+Alt+F`), "Sample data" badge, gear
   mega-menu (four columns, spec 1.2), help panel, notifications, user menu (profile, MFA, theme, shortcuts, sign out).
 - **"+ New"**: the classic four columns (Customers / Vendors / Employees / Other) in spec order, a search box, Show
   more / Show less (remembered), shortcut hints on hover. Opens with `Ctrl+Alt+N`.

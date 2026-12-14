@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { REPORTS, searchReports } from '@/features/reports/catalog';
@@ -27,10 +27,12 @@ import {
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover';
 import { Badge, Kbd } from '@/components/ui/misc';
 import { q } from '@/data/queries';
+import { ds } from '@/data/source';
 import { signOut, useSession } from '@/lib/auth/session';
 import { useTheme } from '@/lib/theme';
 import { useShortcutHandler } from '@/lib/shortcuts/provider';
 import { CURRENT_USER } from '@/mocks/fixtures/company';
+import { ENGINE_GROUPS, engineSearchRow, type EngineGroup } from './global-search';
 import { HUBS } from './nav';
 import { useShell } from './shell-state';
 import { GearMenu } from './GearMenu';
@@ -91,7 +93,7 @@ function CompanySwitcher() {
 }
 
 interface SearchResult {
-  group: 'Contacts' | 'Pages' | 'Reports';
+  group: EngineGroup | 'Pages' | 'Reports';
   label: string;
   sub?: string;
   to: string;
@@ -102,22 +104,25 @@ function GlobalSearch() {
   const [open, setOpen] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const navigate = useNavigate();
-  const { data: customers = [] } = useQuery(q.customers());
+  // M8 P6 (G16): transactions, contacts, items and accounts come from the engine search (debounced).
+  const [query, setQuery] = useState('');
+  useEffect(() => {
+    const t = setTimeout(() => setQuery(text.trim()), 250);
+    return () => clearTimeout(t);
+  }, [text]);
+  const engine = useQuery({
+    queryKey: ['search', query],
+    queryFn: () => ds().search(query, 10),
+    enabled: query.length > 0,
+    staleTime: 15_000,
+  });
 
   useShortcutHandler('search', () => inputRef.current?.focus());
 
   const results = useMemo<SearchResult[]>(() => {
     const s = text.trim().toLowerCase();
     if (!s) return [];
-    const contacts = customers
-      .filter((c) => c.displayName.toLowerCase().includes(s) || c.company?.toLowerCase().includes(s))
-      .slice(0, 5)
-      .map<SearchResult>((c) => ({
-        group: 'Contacts',
-        label: c.displayName,
-        sub: 'Customer',
-        to: `/customers/${c.id}`,
-      }));
+    const found = (engine.data ?? []).map<SearchResult>(engineSearchRow);
     const pages = HUBS.flatMap((h) => h.links.map((l) => ({ ...l, hub: h.label })))
       .filter((l) => l.label.toLowerCase().includes(s))
       .slice(0, 5)
@@ -133,10 +138,11 @@ function GlobalSearch() {
         sub: r.category,
         to: `/reports/${r.key}`,
       }));
-    return [...contacts, ...pages, ...reports];
-  }, [text, customers]);
+    return [...found, ...pages, ...reports];
+  }, [text, engine.data]);
 
-  const groups = ['Contacts', 'Pages', 'Reports'] as const;
+  const groups = [...ENGINE_GROUPS, 'Pages', 'Reports'] as const;
+  const searching = engine.isFetching && !engine.data;
 
   return (
     <Popover open={open && text.trim().length > 0} onOpenChange={setOpen}>
@@ -177,8 +183,13 @@ function GlobalSearch() {
         className="w-[var(--radix-popover-trigger-width)] min-w-[28rem] p-1"
         onOpenAutoFocus={(e) => e.preventDefault()}
       >
+        {engine.isError ? (
+          <p className="px-3 py-2 text-sm text-danger">Search isn’t available right now.</p>
+        ) : null}
         {results.length === 0 ? (
-          <p className="px-3 py-2 text-sm text-muted">No matches. Try a name, number or report.</p>
+          <p className="px-3 py-2 text-sm text-muted">
+            {searching ? 'Searching…' : 'No matches. Try a name, number, amount or report.'}
+          </p>
         ) : (
           groups.map((g) => {
             const items = results.filter((r) => r.group === g);
@@ -188,13 +199,13 @@ function GlobalSearch() {
                 <p className="px-3 py-1 text-xs font-semibold uppercase tracking-wide text-subtle">{g}</p>
                 {items.map((r) => (
                   <Link
-                    key={`${g}-${r.label}`}
+                    key={`${g}-${r.to}-${r.label}`}
                     to={r.to}
                     onClick={() => setOpen(false)}
                     className="flex items-center justify-between rounded-sm px-3 py-1.5 text-sm hover:bg-primary-soft"
                   >
-                    <span>{r.label}</span>
-                    {r.sub ? <span className="text-xs text-subtle">{r.sub}</span> : null}
+                    <span className="truncate">{r.label}</span>
+                    {r.sub ? <span className="ml-3 shrink-0 text-xs text-subtle">{r.sub}</span> : null}
                   </Link>
                 ))}
               </div>

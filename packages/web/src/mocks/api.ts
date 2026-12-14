@@ -5,6 +5,7 @@
  * a server. State lives in memory and resets on reload. Fixture names are invented; amounts are integer cents.
  */
 import type { DataSource } from '@/data/source';
+import { makeFindFixMock } from './find-fix';
 import type {
   CustomerDeposit,
   CustomerDetail,
@@ -454,6 +455,8 @@ export const mockSource: DataSource = {
   onlineFeePayments: () => latency([]),
   voidOnlineFee: () => Promise.reject(new Error('Sample data has no processing fees to void.')),
   invoiceViews: () => latency([]),
+  // M8 P6 find and fix transactions.
+  ...makeFindFixMock(() => mockSource),
 };
 
 function summarizeMockDeposit(d: CustomerDeposit): CustomerDeposit {
