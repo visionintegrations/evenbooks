@@ -20,6 +20,7 @@ import {
   billRow,
   expenseRow,
   filterTransactions,
+  purchaseOrderRow,
   NO_FILTER,
   type TxnFilter,
   type TxnKind,
@@ -33,6 +34,7 @@ import { formatMoney } from '@/lib/money';
 /** "New transaction ▾" (spec 4.6): the purchase forms that are built. */
 export function NewPurchaseMenu() {
   const navigate = useNavigate();
+  const poEnabled = useQuery(q.purchaseOrdersEnabled()).data === true;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -45,6 +47,11 @@ export function NewPurchaseMenu() {
         <DropdownMenuItem onSelect={() => void navigate({ to: '/expenses/new' })}>Expense</DropdownMenuItem>
         <DropdownMenuItem onSelect={() => void navigate({ to: '/checks/new' })}>Check</DropdownMenuItem>
         <DropdownMenuItem onSelect={() => void navigate({ to: '/pay-bills' })}>Pay bills</DropdownMenuItem>
+        {poEnabled ? (
+          <DropdownMenuItem onSelect={() => void navigate({ to: '/purchase-orders/new' })}>
+            Purchase order
+          </DropdownMenuItem>
+        ) : null}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -55,6 +62,7 @@ const TYPES: { value: string; label: string; kinds: TxnKind[] }[] = [
   { value: 'expense', label: 'Expenses', kinds: ['expense'] },
   { value: 'bill', label: 'Bills', kinds: ['bill'] },
   { value: 'bill-payment', label: 'Bill payments', kinds: ['bill-payment'] },
+  { value: 'purchase-order', label: 'Purchase orders', kinds: ['purchase-order'] },
 ];
 
 const linkClass = 'text-sm font-medium text-primary hover:underline';
@@ -67,6 +75,9 @@ export function ExpensesPage() {
   const expenses = useQuery(q.expenses());
   const bills = useQuery(q.bills());
   const billPayments = useQuery(q.billPayments());
+  // M7-3c: purchase orders show as their own type (only when the engine has them).
+  const poEnabled = useQuery(q.purchaseOrdersEnabled()).data === true;
+  const purchaseOrders = useQuery({ ...q.purchaseOrders(), enabled: poEnabled });
   const navigate = useNavigate();
   const open = useOpenTxn();
   const sample = useIsSampleData();
@@ -79,8 +90,9 @@ export function ExpensesPage() {
       ...(expenses.data ?? []).map(expenseRow),
       ...(bills.data ?? []).map((b) => billRow(b, today)),
       ...(billPayments.data ?? []).map(billPaymentRow),
+      ...(poEnabled ? (purchaseOrders.data ?? []).map(purchaseOrderRow) : []),
     ],
-    [expenses.data, bills.data, billPayments.data, today],
+    [expenses.data, bills.data, billPayments.data, purchaseOrders.data, poEnabled, today],
   );
   const rows = useMemo(() => filterTransactions(all, filter, today), [all, filter, today]);
 
@@ -125,6 +137,12 @@ export function ExpensesPage() {
         meta: { align: 'right', width: '140px' },
         cell: ({ row: { original: r } }) => {
           const stop = (e: React.MouseEvent) => e.stopPropagation();
+          if (r.kind === 'purchase-order')
+            return (
+              <Link to="/purchase-orders/$id" params={{ id: r.id }} className={linkClass} onClick={stop}>
+                View/Edit
+              </Link>
+            );
           if (r.kind === 'expense')
             return (
               <Link to="/expenses/$id" params={{ id: r.id }} className={linkClass} onClick={stop}>
@@ -186,7 +204,7 @@ export function ExpensesPage() {
           <TxnToolbar
             filter={filter}
             onChange={(patch) => setFilter((f) => ({ ...f, ...patch }))}
-            typeOptions={TYPES}
+            typeOptions={poEnabled ? TYPES : TYPES.filter((t) => t.value !== 'purchase-order')}
             typeValue={type}
             onType={(value) => {
               setType(value);

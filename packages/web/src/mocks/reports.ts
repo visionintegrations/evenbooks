@@ -6,6 +6,7 @@ import type { DataSource } from '@/data/source';
 import type { SavedReport } from '@/data/types';
 import type { ReportRow, ReportTable } from '@/features/reports/report-model';
 import { mapSalesTaxLiability } from '@/data/engine/reports';
+import { mockOpenPurchaseOrders } from './purchase-orders';
 import { PNL_SECTIONS, type PnlAccountRow } from './fixtures/profit-and-loss';
 
 const latency = <T>(value: T, ms = 80): Promise<T> =>
@@ -114,22 +115,24 @@ export function resetReportsMock(): void {
 }
 
 export const reportsMock: Pick<DataSource, 'report' | 'savedReports' | 'saveReport' | 'deleteReport'> = {
-  report: (key, title) =>
+  report: (key, title, params) =>
     latency(
       key === 'profit-and-loss'
         ? samplePnl(title)
-        : key === 'sales-tax-liability'
-          ? { ...mapSalesTaxLiability(SAMPLE_SALES_TAX, title), sample: true }
-          : {
-              title,
-              sample: true,
-              notice: 'Sample data has no figures for this report. Sign in to a company to run it.',
-              columns: [
-                { key: 'name', label: '', type: 'text' },
-                { key: 'total', label: 'Total', type: 'money' },
-              ],
-              rows: [],
-            },
+        : key === 'open-purchase-orders'
+          ? mockOpenPurchaseOrders(title, params)
+          : key === 'sales-tax-liability'
+            ? { ...mapSalesTaxLiability(SAMPLE_SALES_TAX, title), sample: true }
+            : {
+                title,
+                sample: true,
+                notice: 'Sample data has no figures for this report. Sign in to a company to run it.',
+                columns: [
+                  { key: 'name', label: '', type: 'text' },
+                  { key: 'total', label: 'Total', type: 'money' },
+                ],
+                rows: [],
+              },
     ),
   savedReports: () => latency([...saved].sort((a, b) => a.name.localeCompare(b.name))),
   saveReport: (id, input) => {

@@ -8,12 +8,13 @@ import type {
   ExpenseSummary,
   InvoiceSummary,
   PaymentSummary,
+  PurchaseOrderSummary,
 } from '@/data/types';
 import { invoiceStatus, type StatusTone } from '@/features/invoices/invoice-schema';
 import { addDays, todayIso } from '@/lib/dates';
 import type { Cents } from '@/lib/money';
 
-export type TxnKind = 'invoice' | 'payment' | 'expense' | 'bill' | 'bill-payment';
+export type TxnKind = 'invoice' | 'payment' | 'expense' | 'bill' | 'bill-payment' | 'purchase-order';
 export type TxnStatusKey = 'open' | 'overdue' | 'paid';
 
 /** Where a row opens: an existing form, or the contact page when the type has no edit form yet. */
@@ -21,6 +22,7 @@ export type TxnLink =
   | { to: '/invoices/$id'; id: string }
   | { to: '/expenses/$id'; id: string }
   | { to: '/bills/$id'; id: string }
+  | { to: '/purchase-orders/$id'; id: string }
   | { to: '/customers/$id'; id: string }
   | { to: '/vendors/$id'; id: string };
 
@@ -52,6 +54,7 @@ export const TYPE_LABEL: Record<TxnKind, string> = {
   expense: 'Expense',
   bill: 'Bill',
   'bill-payment': 'Bill Payment',
+  'purchase-order': 'Purchase Order',
 };
 
 const CLOSED = { key: 'paid' as const, label: 'Closed', tone: 'neutral' as const };
@@ -159,6 +162,26 @@ export function billPaymentRow(p: BillPaymentSummary): TxnRow {
     balance: 0,
     status: CLOSED,
     link: { to: '/vendors/$id', id: p.vendorId },
+  };
+}
+
+/** M7-3c: a purchase order (non-posting); Open while anything remains to receive, else Closed. */
+export function purchaseOrderRow(po: PurchaseOrderSummary): TxnRow {
+  return {
+    key: `purchase-order:${po.id}`,
+    id: po.id,
+    kind: 'purchase-order',
+    type: TYPE_LABEL['purchase-order'],
+    date: po.poDate,
+    dueDate: null,
+    no: po.poNumber,
+    contactId: po.vendorId,
+    contactName: po.vendorName,
+    category: '',
+    amount: po.total,
+    balance: 0,
+    status: po.status === 'open' ? { key: 'open', label: 'Open', tone: 'info' } : CLOSED,
+    link: { to: '/purchase-orders/$id', id: po.id },
   };
 }
 

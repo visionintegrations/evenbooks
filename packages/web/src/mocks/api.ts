@@ -34,6 +34,7 @@ import { projectsMock, resetProjectsMock } from './projects';
 import { billableMock, billMockCharges, resetBillableMock } from './billable';
 import { budgetReport, budgetsMock, resetBudgetsMock } from './budgets';
 import { mileageMock, resetMileageMock } from './mileage';
+import { purchaseOrdersMock, resetPurchaseOrdersMock } from './purchase-orders';
 
 const latency = <T>(value: T, ms = 120): Promise<T> =>
   new Promise((resolve) =>
@@ -449,6 +450,7 @@ export const mockSource: DataSource = {
   refundOnlinePayment: () => Promise.reject(new Error('Sample data has no online payments to refund.')),
   onlineRefunds: () => latency([]),
   onlineFees: () => latency([]),
+  ...purchaseOrdersMock,
 };
 
 function summarizeMockDeposit(d: CustomerDeposit): CustomerDeposit {
@@ -534,4 +536,5 @@ export function resetMockState(): void {
   resetBillableMock();
   resetBudgetsMock();
   resetMileageMock();
+  resetPurchaseOrdersMock();
 }

@@ -354,6 +354,8 @@ export interface ExpenseInput {
   memo: string;
   locationId: string | null;
   lines: CategoryLineInput[];
+  /** M7-3c: purchase order lines to receive; the engine appends them after `lines`. */
+  purchaseOrderLines?: PurchaseOrderReceipt[];
 }
 
 export interface ExpenseSummary {
@@ -384,6 +386,8 @@ export interface BillInput {
   locationId: string | null;
   categoryLines: CategoryLineInput[];
   itemLines: ItemLineInput[];
+  /** M7-3c: purchase order lines to receive; the engine appends them after the other lines. */
+  purchaseOrderLines?: PurchaseOrderReceipt[];
 }
 
 export interface BillSummary {
@@ -1497,4 +1501,108 @@ export interface OnlineFee {
 export interface OnlineRefundResult {
   payment: OnlinePayment;
   refund: OnlineRefund;
+}
+
+// --- M7-3c purchase orders (modules/ob/PurchaseOrders) ---------------------------------------------------------
+
+export type PurchaseOrderStatus = 'open' | 'closed';
+
+/** A saved purchase order line with what has been received against it so far. */
+export interface PurchaseOrderLine extends LineTags, BillableTags {
+  id: string;
+  index: number;
+  lineType: 'category' | 'item';
+  accountId: string | null;
+  itemId: string | null;
+  description: string;
+  /** Item lines; 1 on category lines. */
+  quantity: number;
+  /** Decimal rate in currency units (item lines). */
+  rate: number;
+  amount: Cents;
+  receivedQuantity: number;
+  receivedAmount: Cents;
+  /** Closed by hand (or by the order closing). */
+  closed: boolean;
+  /** Fully received. */
+  received: boolean;
+  /** Item lines: quantity still to receive (0 on category lines). */
+  remainingQty: number;
+  /** Category lines: amount still to receive; item lines: remaining quantity × rate. */
+  remainingAmount: Cents;
+}
+
+export interface PurchaseOrderSummary {
+  id: string;
+  poNumber: string;
+  vendorId: string;
+  vendorName: string;
+  poDate: string;
+  total: Cents;
+  status: PurchaseOrderStatus;
+  currencyCode: string;
+}
+
+/** A bill or expense that received part of the order. */
+export interface PurchaseOrderLinkedDocument {
+  documentType: 'bill' | 'expense';
+  documentId: string;
+  documentNumber: string;
+  date: string;
+  receivedAmount: Cents;
+}
+
+export interface PurchaseOrderDetail extends PurchaseOrderSummary {
+  shipToCustomerId: string | null;
+  shippingAddress: string;
+  shipVia: string;
+  vendorMessage: string;
+  memo: string;
+  closedManually: boolean;
+  /** A2 Location (per transaction), read from the lines' tags. */
+  locationId: string | null;
+  lines: PurchaseOrderLine[];
+  linkedDocuments: PurchaseOrderLinkedDocument[];
+}
+
+export interface PurchaseOrderLineInput extends LineTags, BillableTags {
+  /** Saved line id (edits keep it so receipts stay attached). */
+  id?: string;
+  lineType: 'category' | 'item';
+  accountId?: string;
+  amount?: Cents;
+  itemId?: string;
+  quantity?: number;
+  rate?: number;
+  description: string;
+}
+
+export interface PurchaseOrderInput {
+  vendorId: string;
+  poDate: string;
+  /** Blank lets the engine number it. */
+  poNumber: string;
+  shipToCustomerId: string | null;
+  shippingAddress: string;
+  shipVia: string;
+  vendorMessage: string;
+  memo: string;
+  locationId: string | null;
+  lines: PurchaseOrderLineInput[];
+}
+
+/** One purchase order line received on a bill or expense. Omitted quantity/amount = whatever remains. */
+export interface PurchaseOrderReceipt {
+  purchaseOrderLineId: string;
+  /** Item lines. */
+  quantity?: number;
+  /** Category lines. */
+  amount?: Cents;
+}
+
+/** A purchase order a saved bill or expense received ("Linked: PO 1004"). */
+export interface LinkedPurchaseOrder {
+  id: string;
+  poNumber: string;
+  status: PurchaseOrderStatus;
 }

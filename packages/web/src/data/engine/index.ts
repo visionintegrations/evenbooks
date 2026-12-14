@@ -15,6 +15,16 @@ import {
 import { listAccounts, listAccountTypes, listDetailTypes, saveAccount, setAccountActive } from './accounts';
 import { dimensions } from './dimensions';
 import {
+  closePurchaseOrder,
+  deletePurchaseOrder,
+  getPurchaseOrder,
+  linkedPurchaseOrders,
+  listPurchaseOrders,
+  purchaseOrdersEnabled,
+  reopenPurchaseOrder,
+  savePurchaseOrder,
+} from './purchase-orders';
+import {
   getBillableCharge,
   getBillableSettings,
   listBillableCharges,
@@ -287,4 +297,12 @@ export const engineSource: DataSource = {
   refundOnlinePayment,
   onlineRefunds: listOnlineRefunds,
   onlineFees: listOnlineFees,
+  purchaseOrdersEnabled,
+  purchaseOrders: listPurchaseOrders,
+  purchaseOrder: getPurchaseOrder,
+  savePurchaseOrder,
+  closePurchaseOrder,
+  reopenPurchaseOrder,
+  deletePurchaseOrder,
+  linkedPurchaseOrders,
 };

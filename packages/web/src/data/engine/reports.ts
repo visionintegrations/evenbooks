@@ -55,7 +55,8 @@ export type ReportPlan =
   | { kind: 'dimension'; query: Query }
   | { kind: 'accounts' }
   | { kind: 'salesTax'; query: Query }
-  | { kind: 'empty'; notice: string };
+  | { kind: 'empty'; notice: string }
+  | { kind: 'openPurchaseOrders'; query: Query; vendorIds: string[] };
 
 const list = (ids?: string[]) => (ids?.length ? ids.join(',') : undefined);
 const date = (d?: string) => (d ? d : undefined);
@@ -277,6 +278,17 @@ export function reportPlan(key: string, p: ReportParams): ReportPlan | null {
         ...(key === 'budget-vs-actuals' ? { basis: base.basis } : {}),
       });
     }
+    case 'open-purchase-orders':
+      // M7-3c contract: snake_case query keys, one vendor at a time (several are filtered here).
+      return {
+        kind: 'openPurchaseOrders',
+        query: {
+          vendor_id: p.contactIds?.length === 1 ? p.contactIds[0] : undefined,
+          from_date: base.fromDate,
+          to_date: base.toDate,
+        },
+        vendorIds: p.contactIds ?? [],
+      };
     default:
       return null;
   }
@@ -510,6 +522,85 @@ export function salesTaxUnavailable(title: string): ReportTable {
   };
 }
 
+/** M7-3c `GET /api/ob/reports/open-purchase-orders`, camelised. Amounts are decimals. */
+export interface OpenPurchaseOrdersRaw {
+  rows: {
+    purchaseOrderId: number | string;
+    poNumber: string;
+    poDate: string;
+    vendorId: number | string;
+    vendorName: string;
+    lineId: number | string;
+    lineType: string;
+    description?: string | null;
+    orderedQuantity?: number | string | null;
+    receivedQuantity?: number | string | null;
+    remainingQuantity?: number | string | null;
+    orderedAmount?: number | string | null;
+    receivedAmount?: number | string | null;
+    openAmount: number | string;
+    currencyCode?: string | null;
+  }[];
+  total?: { openAmount: number | string } | null;
+}
+
+const OPEN_PO_COLUMNS: ReportTable['columns'] = [
+  { key: 'poDate', label: 'Date', type: 'date' },
+  { key: 'poNumber', label: 'No.', type: 'text' },
+  { key: 'vendor', label: 'Vendor', type: 'text' },
+  { key: 'description', label: 'Description', type: 'text' },
+  { key: 'ordered', label: 'Ordered', type: 'number' },
+  { key: 'received', label: 'Received', type: 'number' },
+  { key: 'remaining', label: 'Remaining', type: 'number' },
+  { key: 'orderedAmount', label: 'Amount', type: 'money' },
+  { key: 'openAmount', label: 'Open amount', type: 'money' },
+];
+
+/**
+ * Open Purchase Order List: one row per open line (quantities on item lines only), linked to its order, and a
+ * total of the open amount. `vendorIds` (several picked) filters the rows here.
+ */
+export function mapOpenPurchaseOrders(
+  raw: OpenPurchaseOrdersRaw,
+  title: string,
+  vendorIds: string[] = [],
+): ReportTable {
+  const rows = raw.rows.filter((r) => vendorIds.length < 2 || vendorIds.includes(String(r.vendorId)));
+  const n = (v: number | string | null | undefined) => (v === null || v === undefined ? null : Number(v));
+  const total =
+    vendorIds.length < 2 && raw.total
+      ? Number(raw.total.openAmount)
+      : Number(rows.reduce((s, r) => s + Number(r.openAmount), 0).toFixed(2));
+  return {
+    title,
+    columns: OPEN_PO_COLUMNS,
+    rows: [
+      ...rows.map((r): ReportRow => ({
+        id: `po-line:${r.lineId}`,
+        kind: 'data',
+        cells: {
+          poDate: String(r.poDate).slice(0, 10),
+          poNumber: r.poNumber,
+          vendor: r.vendorName,
+          description: r.description ?? '',
+          ordered: r.lineType === 'item' ? n(r.orderedQuantity) : null,
+          received: r.lineType === 'item' ? n(r.receivedQuantity) : null,
+          remaining: r.lineType === 'item' ? n(r.remainingQuantity) : null,
+          orderedAmount: n(r.orderedAmount),
+          openAmount: Number(r.openAmount),
+        },
+        link: { referenceType: 'PurchaseOrder', referenceId: String(r.purchaseOrderId) },
+      })),
+      {
+        id: 'grand_total',
+        kind: 'grand_total',
+        cells: { poDate: 'TOTAL', openAmount: total },
+      },
+    ],
+    ...(rows.length ? {} : { notice: 'No open purchase orders match these options.' }),
+  };
+}
+
 const ACCEPT_TABLE = { accept: 'application/json+table' };
 
 /** Runs a report for an API session. */
@@ -554,6 +645,23 @@ export async function runReport(key: string, title: string, p: ReportParams): Pr
     }
     case 'empty':
       return { title, columns: [{ key: 'name', label: '', type: 'text' }], rows: [], notice: plan.notice };
+    case 'openPurchaseOrders': {
+      try {
+        const raw = await request<OpenPurchaseOrdersRaw>('GET', '/api/ob/reports/open-purchase-orders', {
+          query: plan.query,
+        });
+        return mapOpenPurchaseOrders(raw, title, plan.vendorIds);
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 404)
+          return {
+            title,
+            columns: OPEN_PO_COLUMNS,
+            rows: [],
+            notice: 'Purchase orders are not available on this server yet.',
+          };
+        throw e;
+      }
+    }
     case 'accounts': {
       const accounts = await listAccounts();
       return {

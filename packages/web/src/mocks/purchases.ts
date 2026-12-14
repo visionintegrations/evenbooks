@@ -17,6 +17,7 @@ import type {
 import { groupByVendor } from '@/features/bills/pay-bills';
 import { lineAmount } from '@/lib/money';
 import { syncMockCharges } from './billable';
+import { receiveMockPoLines } from './purchase-orders';
 import { CUSTOMERS } from './fixtures/customers';
 import { ACCOUNTS, PURCHASE_PRODUCTS, VENDORS } from './fixtures/purchases';
 
@@ -274,8 +275,20 @@ export const purchasesMock: PurchasesMock = {
     const e = expenses.find((x) => x.id === id);
     return e ? latency(e) : Promise.reject(new Error('Expense not found'));
   },
-  saveExpense: (id, input) => {
+  saveExpense: async (id, input) => {
     const eid = id ?? `exp${++seq}`;
+    // M7-3c: received purchase order lines are appended, as the engine does.
+    if (input.purchaseOrderLines?.length) {
+      const added = receiveMockPoLines(
+        'expense',
+        eid,
+        input.refNo,
+        input.paymentDate,
+        input.payeeId,
+        input.purchaseOrderLines,
+      );
+      input = { ...input, lines: [...input.lines, ...added.categoryLines], purchaseOrderLines: undefined };
+    }
     const old = expenses.find((e) => e.id === eid);
     if (old) adjustBalance(old.paymentAccountId, -spendEffect(old.paymentAccountId, old.total));
     const total = input.lines.reduce((s, l) => s + l.amount, 0);
@@ -303,13 +316,28 @@ export const purchasesMock: PurchasesMock = {
     const b = bills.find((x) => x.id === id);
     return b ? latency(b) : Promise.reject(new Error('Bill not found'));
   },
-  saveBill: (id, input) => {
+  saveBill: async (id, input) => {
     const bid = id ?? `bill${++seq}`;
     const old = bills.find((b) => b.id === bid);
-    const itemLines = input.itemLines.map((l) => ({
-      ...l,
-      amount: lineAmount(l.qty, Number((l.rate * 100).toFixed(6))),
-    }));
+    // M7-3c: received purchase order lines are appended, as the engine does.
+    const received = input.purchaseOrderLines?.length
+      ? receiveMockPoLines(
+          'bill',
+          bid,
+          input.billNo,
+          input.billDate,
+          input.vendorId,
+          input.purchaseOrderLines,
+        )
+      : { categoryLines: [], itemLines: [] };
+    input = { ...input, categoryLines: [...input.categoryLines, ...received.categoryLines] };
+    const itemLines = [
+      ...input.itemLines.map((l) => ({
+        ...l,
+        amount: lineAmount(l.qty, Number((l.rate * 100).toFixed(6))),
+      })),
+      ...received.itemLines,
+    ];
     const total =
       input.categoryLines.reduce((s, l) => s + l.amount, 0) + itemLines.reduce((s, l) => s + l.amount, 0);
     const paid = old?.paid ?? 0;

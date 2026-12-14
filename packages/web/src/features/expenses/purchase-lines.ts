@@ -106,12 +106,19 @@ export interface LineProblem {
   message: string;
 }
 
-/** Problems that block saving the grids; empty when valid. */
-export function lineProblems(categories: CategoryRow[], items: ItemRow[] = []): LineProblem[] {
+/**
+ * Problems that block saving the grids; empty when valid. `extra`: lines added outside the grids (M7-3c purchase
+ * order lines being received), which count towards "at least one line" and the total.
+ */
+export function lineProblems(
+  categories: CategoryRow[],
+  items: ItemRow[] = [],
+  extra: { lines: number; cents: number } = { lines: 0, cents: 0 },
+): LineProblem[] {
   const out: LineProblem[] = [];
   const usedCats = categories.filter(categoryUsed);
   const usedItems = items.filter(itemUsed);
-  if (usedCats.length + usedItems.length === 0) {
+  if (usedCats.length + usedItems.length + extra.lines === 0) {
     return [{ field: 'lines', message: 'Add at least one category or item line' }];
   }
   categories.forEach((r, i) => {
@@ -135,7 +142,7 @@ export function lineProblems(categories: CategoryRow[], items: ItemRow[] = []): 
     if (r.billable && !r.customerId)
       out.push({ field: 'lines', message: `Choose a customer for billable item line ${i + 1}` });
   });
-  if (!out.length && purchaseTotals(categories, items).total <= 0)
+  if (!out.length && purchaseTotals(categories, items).total + extra.cents <= 0)
     out.push({ field: 'lines', message: 'The total must be more than zero' });
   return out;
 }

@@ -23,6 +23,7 @@ import type {
 import { LIST_LIMIT } from '../types';
 import { dimensions, tagsFrom, trackingFor, type RawTag } from './dimensions';
 import { request } from './http';
+import { receiptBody } from './purchase-orders';
 
 // --- Vendors -----------------------------------------------------------------------------------------------------
 
@@ -247,6 +248,14 @@ export async function getExpense(id: string): Promise<ExpenseDetail> {
 
 export async function saveExpense(id: string | null, input: ExpenseInput): Promise<{ id: string }> {
   const body = expenseBody(input, await dimensions());
+  // M7-3c: receiving purchase order lines goes through the Evenbooks wrapper, which appends them.
+  if (input.purchaseOrderLines?.length) {
+    const poBody = { ...body, purchaseOrderLines: receiptBody(input.purchaseOrderLines) };
+    const r = id
+      ? await request<{ id: number }>('PUT', '/api/ob/expenses/{id}', { path: { id }, body: poBody })
+      : await request<{ id: number }>('POST', '/api/ob/expenses', { body: poBody });
+    return { id: String(r.id ?? id) };
+  }
   const saved = id
     ? await request<RawExpense>('PUT', '/api/expenses/{id}', { path: { id }, body })
     : await request<RawExpense>('POST', '/api/expenses', { body });
@@ -392,6 +401,14 @@ export async function getBill(id: string): Promise<BillDetail> {
 
 export async function saveBill(id: string | null, input: BillInput): Promise<{ id: string; billNo: string }> {
   const body = billBody(input, await dimensions());
+  // M7-3c: receiving purchase order lines goes through the Evenbooks wrapper, which appends them.
+  if (input.purchaseOrderLines?.length) {
+    const poBody = { ...body, purchaseOrderLines: receiptBody(input.purchaseOrderLines) };
+    const r = id
+      ? await request<{ id: number }>('PUT', '/api/ob/bills/{id}', { path: { id }, body: poBody })
+      : await request<{ id: number }>('POST', '/api/ob/bills', { body: poBody });
+    return { id: String(r.id ?? id), billNo: input.billNo };
+  }
   const saved = id
     ? await request<RawBill>('PUT', '/api/bills/{id}', { path: { id }, body })
     : await request<RawBill>('POST', '/api/bills', { body });

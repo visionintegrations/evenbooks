@@ -101,6 +101,14 @@ const billsRoute = createRoute({
   path: '/bills',
   component: lazyRouteComponent(() => import('@/features/bills/BillsPage'), 'BillsPage'),
 });
+const purchaseOrdersRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/purchase-orders',
+  component: lazyRouteComponent(
+    () => import('@/features/purchase-orders/PurchaseOrdersPage'),
+    'PurchaseOrdersPage',
+  ),
+});
 const chartOfAccountsRoute = createRoute({
   getParentRoute: () => appLayout,
   path: '/chart-of-accounts',
@@ -479,6 +487,23 @@ const billEditRoute = createRoute({
   path: '/bills/$id',
   component: lazyRouteComponent(() => import('@/features/bills/BillFormPage'), 'BillEditPage'),
 });
+const purchaseOrderNewRoute = createRoute({
+  getParentRoute: () => formLayout,
+  path: '/purchase-orders/new',
+  validateSearch: vendorSearch,
+  component: lazyRouteComponent(
+    () => import('@/features/purchase-orders/PurchaseOrderFormPage'),
+    'PurchaseOrderFormPage',
+  ),
+});
+const purchaseOrderEditRoute = createRoute({
+  getParentRoute: () => formLayout,
+  path: '/purchase-orders/$id',
+  component: lazyRouteComponent(
+    () => import('@/features/purchase-orders/PurchaseOrderFormPage'),
+    'PurchaseOrderEditPage',
+  ),
+});
 const payBillsRoute = createRoute({
   getParentRoute: () => formLayout,
   path: '/pay-bills',
@@ -668,6 +693,7 @@ const routeTree = rootRoute.addChildren([
     invoicesRoute,
     expensesRoute,
     billsRoute,
+    purchaseOrdersRoute,
     chartOfAccountsRoute,
     depositsRoute,
     recurringRoute,
@@ -718,6 +744,8 @@ const routeTree = rootRoute.addChildren([
     expenseEditRoute,
     billNewRoute,
     billEditRoute,
+    purchaseOrderNewRoute,
+    purchaseOrderEditRoute,
     payBillsRoute,
     reconcileScreenRoute,
     estimateNewRoute,

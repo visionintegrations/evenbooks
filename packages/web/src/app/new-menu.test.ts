@@ -41,6 +41,19 @@ describe('+ New menu', () => {
     expect(v[2]).toEqual(['Single time activity', 'Weekly timesheet']);
   });
 
+  it('shows Purchase order once the engine has purchase orders (M7-3c)', () => {
+    const v = labels(
+      visibleNewMenu(NEW_MENU, {
+        full: true,
+        showPlanned: false,
+        search: '',
+        modules: { purchaseOrders: true },
+      }),
+    );
+    expect(v[1]).toContain('Purchase order');
+    expect(NEW_MENU[1]!.items.find((i) => i.label === 'Purchase order')!.to).toBe('/purchase-orders/new');
+  });
+
   it('search filters across all columns, ignoring compact mode', () => {
     const v = labels(visibleNewMenu(NEW_MENU, { full: false, showPlanned: true, search: 'credit' }));
     expect(v[0]).toEqual(['Credit memo', 'Delayed credit']);

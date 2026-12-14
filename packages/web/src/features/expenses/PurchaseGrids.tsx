@@ -24,6 +24,12 @@ export type ClassColumn = DimensionOption[] | null;
 /** Customer picker options for the M7-3b Billable / Customer columns, or null when billable is off. */
 export type BillableColumn = ComboOption[] | null;
 
+/** An extra read-only column (M7-3c purchase orders: Received / Closed per saved line), keyed by row key. */
+export interface StatusColumn {
+  header: string;
+  cell: (rowKey: string) => React.ReactNode;
+}
+
 const th = 'h-9 px-2 text-left text-xs font-semibold uppercase tracking-wide text-muted';
 
 /** Collapsible grid section with QBO's "Category details" / "Item details" heading. */
@@ -129,12 +135,14 @@ export function CategoryGrid({
   accounts,
   classes,
   customers = null,
+  status,
 }: {
   rows: CategoryRow[];
   onChange: (rows: CategoryRow[]) => void;
   accounts: ComboOption[];
   classes: ClassColumn;
   customers?: BillableColumn;
+  status?: StatusColumn;
 }) {
   const set = (i: number, patch: Partial<CategoryRow>) =>
     onChange(
@@ -157,6 +165,7 @@ export function CategoryGrid({
               <th className={`${th} w-36 text-right`}>Amount</th>
               {customers ? billableHeaders : null}
               {classes ? <th className={`${th} w-40`}>Class</th> : null}
+              {status ? <th className={`${th} w-36`}>{status.header}</th> : null}
               <th className="w-10">
                 <span className="sr-only">Delete</span>
               </th>
@@ -210,6 +219,7 @@ export function CategoryGrid({
                     />
                   </td>
                 ) : null}
+                {status ? <td className="px-2 py-1 text-xs">{status.cell(r.key)}</td> : null}
                 <td className="text-center">
                   <button
                     type="button"
@@ -255,12 +265,14 @@ export function ItemGrid({
   products,
   classes,
   customers = null,
+  status,
 }: {
   rows: ItemRow[];
   onChange: (rows: ItemRow[]) => void;
   products: PurchaseProduct[];
   classes: ClassColumn;
   customers?: BillableColumn;
+  status?: StatusColumn;
 }) {
   const set = (i: number, patch: Partial<ItemRow>) =>
     onChange(
@@ -286,6 +298,7 @@ export function ItemGrid({
               <th className={`${th} w-32 text-right`}>Amount</th>
               {customers ? billableHeaders : null}
               {classes ? <th className={`${th} w-40`}>Class</th> : null}
+              {status ? <th className={`${th} w-36`}>{status.header}</th> : null}
               <th className="w-10">
                 <span className="sr-only">Delete</span>
               </th>
@@ -372,6 +385,7 @@ export function ItemGrid({
                     />
                   </td>
                 ) : null}
+                {status ? <td className="px-2 py-1 text-xs">{status.cell(r.key)}</td> : null}
                 <td className="text-center">
                   <button
                     type="button"

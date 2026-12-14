@@ -125,6 +125,24 @@ export const q = {
       queryKey: ['billable-charges', 'unbilled', customerId],
       queryFn: () => ds().billableCharges({ customerId, status: 'unbilled' }),
     }),
+  purchaseOrdersEnabled: () =>
+    queryOptions({
+      queryKey: ['purchase-orders', 'enabled'],
+      queryFn: () => ds().purchaseOrdersEnabled(),
+      staleTime: 60_000,
+    }),
+  purchaseOrders: (opts: { vendorId?: string; status?: 'open' | 'closed' } = {}) =>
+    queryOptions({
+      queryKey: ['purchase-orders', 'list', opts.vendorId ?? 'all', opts.status ?? 'all'],
+      queryFn: () => ds().purchaseOrders(opts),
+    }),
+  purchaseOrder: (id: string) =>
+    queryOptions({ queryKey: ['purchase-orders', 'one', id], queryFn: () => ds().purchaseOrder(id) }),
+  linkedPurchaseOrders: (documentType: 'bill' | 'expense', id: string) =>
+    queryOptions({
+      queryKey: ['purchase-orders', 'linked', documentType, id],
+      queryFn: () => ds().linkedPurchaseOrders(documentType, id),
+    }),
   fiscalYear: () => queryOptions({ queryKey: ['settings', 'fiscal-year'], queryFn: () => ds().fiscalYear() }),
   closingDate: () =>
     queryOptions({ queryKey: ['settings', 'closing-date'], queryFn: () => ds().closingDate() }),
@@ -235,6 +253,7 @@ export const PURCHASE_KEYS = [
   ['deposit-accounts'],
   ['bill-payments'],
   ['billable-charges'],
+  ['purchase-orders'],
 ] as const;
 
 /** Keys a product/service save invalidates (the pickers on every form read them). */

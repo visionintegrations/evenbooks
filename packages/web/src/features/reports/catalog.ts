@@ -399,6 +399,16 @@ export const REPORTS: ReportDef[] = [
     available: true,
   },
 
+  {
+    key: 'open-purchase-orders',
+    name: 'Open Purchase Order List',
+    category: 'Expenses and purchases',
+    aliases: ['purchase orders', 'po'],
+    options: ['period', 'vendor'],
+    available: true,
+    saveable: false,
+  },
+
   // Listed so users see they are coming (QBO has them; Evenbooks does not yet).
   {
     key: 'audit-log',
@@ -418,13 +428,6 @@ export const REPORTS: ReportDef[] = [
     key: 'estimates-by-customer',
     name: 'Estimates by Customer',
     category: 'Sales',
-    options: [],
-    available: false,
-  },
-  {
-    key: 'open-purchase-orders',
-    name: 'Open Purchase Order List',
-    category: 'Expenses and purchases',
     options: [],
     available: false,
   },
