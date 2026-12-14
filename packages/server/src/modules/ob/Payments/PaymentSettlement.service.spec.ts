@@ -383,16 +383,26 @@ describe('PaymentSettlementService M7c refunds', () => {
         'another refund attempt',
         { ...pendingRefund, providerRefundId: 're_2' },
       ],
-      [
-        'an attempt still waiting for its refund id',
-        { ...pendingRefund, providerRefundId: null },
-      ],
     ])('is ignored on %s', async (_label, theIntent) => {
       const { s, intentCalls } = build({
         event: failedEvent,
         intent: theIntent,
       });
       expect((await webhook(s)).result).toBe('ignored');
+      expect(intentCalls.filter((c) => c.m === 'patch')).toHaveLength(0);
+    });
+
+    it('an attempt still waiting for its refund id is not claimed: 409 so the provider retries', async () => {
+      const { s, intentCalls } = build({
+        event: failedEvent,
+        intent: { ...pendingRefund, providerRefundId: null },
+      });
+      const err = await webhook(s).catch((e) => e);
+      expect(err).toBeInstanceOf(ServiceError);
+      expect(err.errorType).toBe('WEBHOOK_REFUND_NOT_READY');
+      expect(err.getStatus()).toBe(HttpStatus.CONFLICT);
+      // Thrown inside the claim transaction, so the claim row rolls back and a redelivery is
+      // processed instead of being answered as a duplicate.
       expect(intentCalls.filter((c) => c.m === 'patch')).toHaveLength(0);
     });
 

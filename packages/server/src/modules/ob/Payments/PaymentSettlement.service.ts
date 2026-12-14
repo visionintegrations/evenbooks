@@ -485,7 +485,9 @@ export class PaymentSettlementService {
    * were not touched (they change only on `refund.succeeded`): put the intent back to `succeeded`,
    * so it can be refunded again, and flag it for review. Only the refund attempt in flight is
    * released: a late failure of an earlier attempt, or one for an intent that is not `refunding`,
-   * changes nothing. Runs under the intent lock and the event claim (duplicates are no-ops).
+   * changes nothing. Runs under the intent lock and the event claim (duplicates are no-ops). An
+   * event that arrives before the refund id is saved is answered 409 with the claim rolled back,
+   * so the provider retries it.
    */
   private async releaseFailedRefund(
     trx: Knex.Transaction,
@@ -496,6 +498,20 @@ export class PaymentSettlementService {
     if (intent.status !== 'refunding') {
       await markEvent('ignored', 'no refund in progress');
       return { received: true, result: 'ignored' };
+    }
+    if (event.refundId && !intent.providerRefundId) {
+      // The refund request has not saved the provider's refund id yet (or failed to). Throwing
+      // here rolls back the claim row, so the provider's redelivery is processed, not answered
+      // as a duplicate; acknowledging it would leave the intent `refunding` for good.
+      this.logger.warn(
+        `${intent.provider} refund ${event.refundId} of intent ${intent.id} failed before its id was saved; asking the provider to retry`,
+      );
+      throw new ServiceError(
+        'WEBHOOK_REFUND_NOT_READY',
+        'The refund is not recorded yet; retry later.',
+        null,
+        HttpStatus.CONFLICT,
+      );
     }
     if (!event.refundId || event.refundId !== intent.providerRefundId) {
       await markEvent('ignored', 'not the refund in progress');

@@ -236,6 +236,19 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
   `canceled`) puts the intent back to `succeeded`, flagged `refund_failed`; the books were never touched and the user
   can ask for the refund again. Each refund request uses its own Stripe idempotency key, so a new request after a
   refusal is not answered with the stored refusal.
+- A refund Stripe refuses at once (create-refund returns `failed` or `canceled`, or errors) also puts the intent back
+  to `succeeded`, flagged `refund_failed`.
+- A `refund.failed` webhook that arrives while the intent is `refunding` but its Stripe refund id is not saved yet is
+  answered 409 and its claim rolls back, so Stripe redelivers it once the id is saved. If saving the id fails after
+  Stripe accepted the refund, the error is logged (`Could not save stripe refund id ...`) and the intent stays
+  `refunding`: a later `refund.succeeded` still voids the payment, but a `refund.failed` keeps getting 409 until an
+  operator sets `provider_refund_id` on the intent from the log line (Stripe retries for about three days). Full fix:
+  store the refund attempt id on the intent and send it as refund metadata, so the webhook can match the refund
+  without the saved id.
+- An ambiguous network error on create-refund (a timeout after Stripe may have accepted it) releases the intent as if
+  refused. A late `refund.succeeded` still voids the payment correctly, but if the user asks for the refund again in
+  between, the new request uses a new idempotency key and could refund the customer twice at Stripe. Follow-up:
+  look the refund up at Stripe (by the attempt's idempotency key or metadata) before releasing on a non-refusal error.
 - Stripe webhooks: point one Stripe endpoint at `/api/ob/payments/webhooks/stripe` with the events
   `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`,
   `checkout.session.expired`, `refund.created`, `refund.updated`, `refund.failed` and `charge.refund.updated`. Its signing secret is

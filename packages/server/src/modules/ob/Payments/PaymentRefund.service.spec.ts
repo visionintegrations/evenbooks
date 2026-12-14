@@ -143,7 +143,7 @@ describe('PaymentRefundService (M7c)', () => {
     expect(settlement.settleEvent).not.toHaveBeenCalled();
   });
 
-  it('a provider refusal puts the intent back to succeeded and answers 502', async () => {
+  it('a provider refusal puts the intent back to succeeded, flags it refund_failed and answers 502', async () => {
     const { s, calls } = build({
       refund: () => Promise.reject(new ProviderRefundError('declined')),
     });
@@ -151,17 +151,50 @@ describe('PaymentRefundService (M7c)', () => {
     expect(err).toBeInstanceOf(ServiceError);
     expect(err.errorType).toBe('PAYMENT_REFUND_FAILED');
     expect(err.getStatus()).toBe(HttpStatus.BAD_GATEWAY);
+    // Same outcome as a refund.failed webhook: the payment stands and is in the review queue.
+    expect(patches(calls).pop()).toEqual({
+      status: 'succeeded',
+      refundRequestedAt: null,
+      needsReview: true,
+      reviewReason: 'refund_failed',
+    });
+    expect(calls).toContainEqual({ m: 'where', args: ['status', 'refunding'] });
+  });
+
+  it('an unconfigured provider is refused and releases the claim without flagging it', async () => {
+    const { s, calls } = build({ enabled: false });
+    const err = await s.refund(7).catch((e) => e);
+    expect(err.errorType).toBe('PAYMENT_PROVIDER_UNAVAILABLE');
     expect(patches(calls).pop()).toEqual({
       status: 'succeeded',
       refundRequestedAt: null,
     });
   });
 
-  it('an unconfigured provider is refused and releases the claim', async () => {
-    const { s, calls } = build({ enabled: false });
-    const err = await s.refund(7).catch((e) => e);
-    expect(err.errorType).toBe('PAYMENT_PROVIDER_UNAVAILABLE');
-    expect(patches(calls).pop()).toMatchObject({ status: 'succeeded' });
+  it('a failed save of the refund id is logged, not thrown: the refund still completes', async () => {
+    const error = jest
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => undefined);
+    const { s, settlement } = build({});
+    const calls: Call[] = [];
+    const intent = { ...settled };
+    (s as any).intentModel = () => ({
+      query: () => {
+        const b = chain(intent, calls);
+        b.whereNull = jest.fn(() => {
+          calls.push({ m: 'whereNull', args: [] });
+          return { patch: () => Promise.reject(new Error('db gone')) };
+        });
+        return b;
+      },
+    });
+    const out = await s.refund(7);
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('re_1'));
+    expect(settlement.settleEvent).toHaveBeenCalled();
+    expect(out.refund).toEqual({
+      providerRefundId: 're_1',
+      status: 'succeeded',
+    });
   });
 
   it.each([

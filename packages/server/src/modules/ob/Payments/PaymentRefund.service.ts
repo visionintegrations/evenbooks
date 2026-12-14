@@ -20,9 +20,12 @@ import { PAYMENT_ERRORS } from './Payments.rules';
 import {
   REFUND_ERRORS,
   refundAmountMilli,
+  RefundReviewReason,
   RefundRuleError,
   validateRefundRequest,
 } from './Payments.refund';
+
+const REFUND_FAILED_REASON: RefundReviewReason = 'refund_failed';
 
 const nowSql = () => moment().format('YYYY-MM-DD HH:mm:ss');
 
@@ -37,7 +40,8 @@ export type TestRefundOutcome = 'succeed' | 'fail' | 'hold';
  * Evenbooks M7c: full refunds of online payments.
  *
  * 1. Claim: lock the intent, check it is a settled payment, mark it `refunding` (one refund only).
- * 2. Ask the provider, outside any DB transaction. A refusal puts the intent back to `succeeded`.
+ * 2. Ask the provider, outside any DB transaction. A refusal puts the intent back to `succeeded`,
+ *    flagged `refund_failed`.
  *    Each request is a new provider attempt (its own idempotency key), so a refused attempt is
  *    never replayed to a later request.
  * 3. The books change only when the provider confirms (`refund.succeeded`): the settlement service
@@ -90,7 +94,9 @@ export class PaymentRefundService {
         attemptId,
       });
     } catch (e) {
-      await this.release(intent.id);
+      // The provider was asked and failed: flag it like a refund.failed webhook. Not configured:
+      // nothing was attempted, so only release the claim.
+      await this.release(intent.id, !(e instanceof ServiceError));
       if (e instanceof ServiceError) throw e;
       this.logger.warn(
         `Refund of intent ${intent.id} refused by ${intent.provider}: ${
@@ -104,11 +110,21 @@ export class PaymentRefundService {
         HttpStatus.BAD_GATEWAY,
       );
     }
-    await this.intentModel()
-      .query()
-      .findById(intent.id)
-      .whereNull('providerRefundId')
-      .patch({ providerRefundId: result.providerRefundId });
+    // The provider has accepted the refund, so never fail the request here. If the id is not
+    // saved, a refund.succeeded webhook still voids the payment; a refund.failed webhook is
+    // answered 409 (retried by the provider) until an operator records the id (KNOWN_ISSUES M7c).
+    try {
+      await this.intentModel()
+        .query()
+        .findById(intent.id)
+        .whereNull('providerRefundId')
+        .patch({ providerRefundId: result.providerRefundId });
+    } catch (e) {
+      this.logger.error(
+        `Could not save ${intent.provider} refund id ${result.providerRefundId} on intent ${intent.id} ` +
+          `(left refunding): ${e instanceof Error ? e.message : 'error'}`,
+      );
+    }
 
     let delivery: unknown = undefined;
     if (result.status === 'succeeded') {
@@ -188,13 +204,22 @@ export class PaymentRefundService {
     });
   }
 
-  /** The provider refused: the payment stands, so the intent goes back to `succeeded`. */
-  private async release(intentId: number) {
+  /**
+   * The refund did not happen: the payment stands, so the intent goes back to `succeeded`. When the
+   * provider was asked and failed (`flag`), it is flagged `refund_failed`, as the webhook does.
+   */
+  private async release(intentId: number, flag: boolean) {
     await this.intentModel()
       .query()
       .findById(intentId)
       .where('status', 'refunding')
-      .patch({ status: 'succeeded', refundRequestedAt: null });
+      .patch({
+        status: 'succeeded',
+        refundRequestedAt: null,
+        ...(flag
+          ? { needsReview: true, reviewReason: REFUND_FAILED_REASON }
+          : {}),
+      });
   }
 }
 
