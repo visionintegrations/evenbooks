@@ -2477,8 +2477,12 @@ def c2_checks():
                     "/sale-invoices", c2_invoice(f"C2-L-{tag}"))
     a4_expect_error("C2 lock: editing an invoice in a filed period rejected", "SALES_TAX_PERIOD_FILED", "PUT",
                     f"/sale-invoices/{inv_id}", c2_invoice(f"C2-{tag}", reference_no="edited"))
-    a4_expect_error("C2 lock: deleting an invoice in a filed period rejected", "SALES_TAX_PERIOD_FILED", "DELETE",
-                    f"/sale-invoices/{inv_id}")
+    # A1 forbids deleting posted documents, so either guard may answer first; the lock itself is proven by void below.
+    st_del, r_del = a1_call("DELETE", f"/sale-invoices/{inv_id}")
+    check("C2 lock: deleting an invoice in a filed period rejected",
+          st_del >= 400 and any(c in json.dumps(r_del)
+                                for c in ("SALES_TAX_PERIOD_FILED", "POSTED_DOCUMENT_CANNOT_BE_DELETED")),
+          f"{st_del} {str(r_del)[:160]}")
     # The A1 void flow must not bypass the lock: the error rolls the whole void back.
     tb_v0 = call("GET", "/reports/trial-balance-sheet" + q, auth=auth)["data"]["total"]
     st_v, r_v = a1_call("POST", f"/sale-invoices/{inv_id}/void", {"reason": "C2 lock"})
@@ -2503,7 +2507,13 @@ def c2_checks():
     if coded_id:
         a4_expect_error("C2 lock: editing a tax_code invoice into a filed period rejected", "SALES_TAX_PERIOD_FILED",
                         "PUT", f"/sale-invoices/{coded_id}", c2_coded(f"C2-LN-{tag}", d))
-        call("DELETE", f"/sale-invoices/{coded_id}", auth=auth)
+        # Cleanup: posted documents are voided, never deleted (A1). Never let cleanup crash the run.
+        try:
+            st_c, r_c = a1_call("POST", f"/sale-invoices/{coded_id}/void", {"reason": "C2 cleanup"})
+            if st_c >= 400:
+                print(f"  note: C2 cleanup void of invoice {coded_id} returned {st_c} {str(r_c)[:120]}")
+        except Exception as e:  # noqa: BLE001 - cleanup is best-effort
+            print(f"  note: C2 cleanup of invoice {coded_id} failed: {e}")
     draft = call("POST", "/sale-invoices", c2_invoice(f"C2-D-{tag}", delivered=False), auth)
     check("C2 lock: a draft invoice (no tax posted) is still allowed", bool(c2_id(draft)), str(draft)[:160])
     per_l = a5_unwrap(call("GET", f"/ob/sales-tax/agencies/{county_a}/periods", auth=auth))
