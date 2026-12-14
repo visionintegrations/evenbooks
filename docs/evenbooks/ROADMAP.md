@@ -88,9 +88,9 @@ Each screen ships with Playwright e2e tests.
 - ◐ Purchase orders, 1099s, mileage, billable expenses with markup. Merged: 1099s (PR #44), billable expenses with
   markup (PR #48), purchase orders (PR #51), mileage engine (PR #53), mileage screens (PR #56). In progress: billable
   mileage trips.
-- ◐ Custom fields, bill approvals, budgets UI, custom report builder and scheduled reports. Merged: custom fields
-  (PR #40), budgets UI (PR #52), custom report builder (PR #55), scheduled reports (PR #57, `design/m7-scheduled-reports.md`). In
-  progress: bill approvals.
+- ☑ Custom fields, bill approvals, budgets UI, custom report builder and scheduled reports. Merged: custom fields
+  (PR #40), budgets UI (PR #52), custom report builder (PR #55), scheduled reports (PR #57,
+  `design/m7-scheduled-reports.md`), bill approvals (PR #54).
 
 ## Milestone 8: production readiness and v1.0 (Phases 7–8)
 

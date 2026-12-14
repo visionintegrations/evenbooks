@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import type { ColumnDef } from '@tanstack/react-table';
@@ -15,6 +15,8 @@ import { formatMoney } from '@/lib/money';
 import { MoneyBar, type MoneyBarSegment } from '@/features/customers/MoneyBar';
 import { NewPurchaseMenu } from '@/features/expenses/ExpensesPage';
 import { billStatus } from './pay-bills';
+import { ApprovalChip } from '@/features/bill-approvals/ApprovalChip';
+import { useApprovalStatuses } from '@/features/bill-approvals/hooks';
 
 type Segment = 'overdue' | 'open' | 'paid';
 
@@ -25,8 +27,16 @@ export function BillsPage() {
   const sample = useIsSampleData();
   const [segment, setSegment] = useState<Segment | null>(null);
   const [search, setSearch] = useState('');
+  const approvals = useApprovalStatuses();
+  const [toApprove, setToApprove] = useState(false);
+  /** Unposted bills waiting for approval (the "Pending approval" filter). */
+  const isPendingApproval = useCallback(
+    (b: BillSummary) => !b.open && approvals.get(b.id) === 'pending',
+    [approvals],
+  );
   const today = todayIso();
   const all = useMemo(() => bills.data ?? [], [bills.data]);
+  const pendingCount = all.filter(isPendingApproval).length;
 
   const is = useMemo<Record<Segment, (b: BillSummary) => boolean>>(
     () => ({
@@ -57,9 +67,10 @@ export function BillsPage() {
     return all.filter(
       (b) =>
         (!segment || is[segment](b)) &&
+        (!toApprove || isPendingApproval(b)) &&
         (!s || b.vendorName.toLowerCase().includes(s) || b.billNo.toLowerCase().includes(s)),
     );
-  }, [all, search, segment, is]);
+  }, [all, search, segment, is, toApprove, isPendingApproval]);
 
   const columns = useMemo<ColumnDef<BillSummary, unknown>[]>(
     () => [
@@ -90,6 +101,8 @@ export function BillsPage() {
         header: 'Status',
         accessorFn: (b) => billStatus(b, today).label,
         cell: ({ row: { original: b } }) => {
+          const approval = b.open ? null : approvals.get(b.id);
+          if (approval === 'pending' || approval === 'rejected') return <ApprovalChip status={approval} />;
           const st = billStatus(b, today);
           return <Badge tone={st.tone}>{st.label}</Badge>;
         },
@@ -121,7 +134,7 @@ export function BillsPage() {
           ),
       },
     ],
-    [today],
+    [today, approvals],
   );
 
   return (
@@ -154,6 +167,11 @@ export function BillsPage() {
                 className="h-8 w-72 rounded-sm border border-border-strong bg-surface pl-8 pr-2 text-sm outline-none focus:border-primary"
               />
             </label>
+            {pendingCount || toApprove ? (
+              <Button size="sm" aria-pressed={toApprove} onClick={() => setToApprove((x) => !x)}>
+                {toApprove ? 'Show all bills' : `Bills to approve (${pendingCount})`}
+              </Button>
+            ) : null}
             {segment ? (
               <button
                 type="button"

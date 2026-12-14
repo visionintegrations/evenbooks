@@ -8,6 +8,19 @@ export const OB_RECURRING_SCAN_JOB = 'scan-ob-recurring-transactions';
 export const OB_RECURRING_TENANT_JOB =
   'process-tenant-ob-recurring-transactions';
 
+/**
+ * Emitted (awaited) with the validated create DTO just before a template's transaction is created.
+ * Listeners may adjust the DTO; the M7.4b bill approval gate uses it to save a bill over the approval
+ * threshold as a draft and submit it for approval instead of failing the run.
+ */
+export const OB_RECURRING_PREPARING = 'ob.recurring.preparing';
+
+export interface ObRecurringPreparingPayload {
+  txnType: string;
+  template: { id: number; createdBy?: number | null };
+  dto: Record<string, any>;
+}
+
 /** Only the tenant: the processor resolves the acting user itself and never trusts one from the job. */
 export interface ObRecurringTenantJobPayload {
   organizationId: string;

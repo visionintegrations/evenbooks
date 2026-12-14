@@ -4803,6 +4803,203 @@ def m73b_time_checks():
 
 m73b_checks()
 # --- end M7-3b ---
+# ==== Ops M7.4b bill approvals ====
+# One threshold, one approval step (docs/evenbooks/design/m7-bill-approvals.md). A bill awaiting approval is a
+# draft: it posts nothing and is absent from A/P, Unpaid Bills and A/P aging until it is approved.
+
+
+def m74b_err(resp):
+    return m1_err_code(resp) if isinstance(resp, dict) else None
+
+
+def m74b_legs(bill_id):
+    """[(account_id, debit, credit)] posted for one bill."""
+    rows = call("GET", f"/reports/transactions-by-reference?referenceType=Bill&referenceId={bill_id}",
+                auth=auth).get("transactions", [])
+    return [(r.get("account_id"), m7_amt(r.get("debit")), m7_amt(r.get("credit"))) for r in rows]
+
+
+def m74b_bill(amount, open_=False, tag=None, rate=1):
+    no = f"M74B-{tag or secrets.token_hex(4)}"
+    st, res = a6_call("POST", "/bills", {"vendorId": vend_id, "billDate": d, "dueDate": d, "billNumber": no,
+                                      "referenceNo": no, "exchangeRate": rate, "open": open_,
+                                      "entries": [{"index": 1, "itemId": item_id, "rate": amount, "quantity": 1}]})
+    if isinstance(res, dict):
+        res["bill_number"] = no
+    return st, res
+
+
+def m74b_ap_snapshot(ap_id):
+    aging = call("GET", f"/reports/payable-aging-summary?asDate={d}", auth=auth)["data"]["total"]["total"]["amount"]
+    unpaid = c3_g(c3_ob("open-documents", f"type=bill&asDate={d}").get("totals"), "open_balance")
+    return round(a5_balance(ap_id), 2), round(float(aging or 0), 2), round(float(unpaid or 0), 2)
+
+
+def m74b_state(bill_id):
+    return a6_call("GET", f"/ob/bills/{bill_id}/approvals")[1]
+
+
+def m74b_checks():
+    from concurrent.futures import ThreadPoolExecutor
+    st, _ = a6_call("PUT", "/ob/bill-approvals/settings",
+                    {"enabled": True, "threshold": "1000.00", "allow_self_approval": False})
+    if st != 200:
+        print(f"[SKIP] m74b_* (bill approvals not available on this server: {st})")
+        return
+    accts = call("GET", "/accounts?structure=flat", auth=auth)
+    accts = accts.get("accounts", accts.get("data", accts))
+    ap_id = next(a["id"] for a in accts if a.get("account_type") == "accounts-payable")
+    try:
+        # Creating a posted bill over the threshold is refused; one under it posts as before.
+        st_big, r_big = m74b_bill(2500, open_=True)
+        st_small, r_small = m74b_bill(400, open_=True)
+        small_legs = m74b_legs(r_small.get("id")) if st_small in (200, 201) else []
+        check("m74b_threshold_gate: open bill of 2,500 refused (BILL_APPROVAL_REQUIRED), 400 posts balanced",
+              st_big == 400 and m74b_err(r_big) == "BILL_APPROVAL_REQUIRED" and st_small in (200, 201)
+              and small_legs and near(sum(l[1] for l in small_legs), sum(l[2] for l in small_legs)),
+              f"{st_big} {m74b_err(r_big)} {st_small} legs={len(small_legs)}")
+
+        # m74b_tiny_rate_still_needs_approval: the exchange rate comes from the request, so a rate of
+        # 0.0001 on a base-currency bill must not take 2,500 under the threshold.
+        st_fx, r_fx = m74b_bill(2500, open_=True, rate=0.0001)
+        check("m74b_tiny_rate_still_needs_approval: open 2,500 bill at exchange rate 0.0001 refused",
+              st_fx == 400 and m74b_err(r_fx) == "BILL_APPROVAL_REQUIRED",
+              f"{st_fx} {m74b_err(r_fx)}")
+
+        # m74b_pending_bill_posts_nothing
+        before = m74b_ap_snapshot(ap_id)
+        st_c, bill = m74b_bill(2500)
+        bill_id = bill.get("id")
+        st_s, sub = a6_call("POST", f"/ob/bills/{bill_id}/submit-for-approval", {})
+        after = m74b_ap_snapshot(ap_id)
+        check("m74b_pending_bill_posts_nothing: pending bill has no GL rows; A/P, A/P aging, Unpaid Bills unchanged",
+              st_c in (200, 201) and st_s == 200 and sub.get("status") == "pending" and not m74b_legs(bill_id)
+              and before == after, f"{st_c} {st_s} {sub.get('status')} before={before} after={after}")
+
+        # Payments can't be applied to an unapproved bill.
+        st_p, r_p = a6_call("POST", "/bill-payments", {
+            "vendorId": vend_id, "paymentAccountId": bank["id"], "paymentDate": d, "amount": 2500,
+            "paymentNumber": f"M74B-P-{secrets.token_hex(3)}",
+            "entries": [{"billId": bill_id, "paymentAmount": 2500}]})
+        check("m74b_payment_on_pending_refused: bill payment against a pending bill is refused",
+              st_p == 400 and m74b_err(r_p) == "BILLS_NOT_OPENED_YET" and m74b_ap_snapshot(ap_id) == before,
+              f"{st_p} {m74b_err(r_p)}")
+
+        # Self-approval is off by default.
+        st_self, r_self = a6_call("POST", f"/ob/bills/{bill_id}/approve", {})
+        check("m74b_self_approval_off_by_default: the person who entered the bill can't approve it",
+              st_self == 403 and m74b_err(r_self) == "BILL_APPROVAL_SELF_FORBIDDEN" and not m74b_legs(bill_id),
+              f"{st_self} {m74b_err(r_self)}")
+
+        # m74b_concurrent_approve_single_post (org allows self-approval so this one user can approve).
+        a6_call("PUT", "/ob/bill-approvals/settings", {"allow_self_approval": True})
+        with ThreadPoolExecutor(max_workers=5) as pool:
+            res = list(pool.map(lambda _: a6_call("POST", f"/ob/bills/{bill_id}/approve", {}), range(5)))
+        legs = m74b_legs(bill_id)
+        dr, cr = sum(l[1] for l in legs), sum(l[2] for l in legs)
+        hist = m74b_state(bill_id).get("history", [])
+        check("m74b_concurrent_approve_single_post: 5 parallel approves -> one approved row, posted once",
+              all(s_ == 200 for s_, _ in res) and sum(1 for _, r in res if r.get("already_approved") is False) == 1
+              and sum(1 for h in hist if h.get("status") == "approved") == 1 and near(dr, 2500) and near(cr, 2500),
+              f"{[s_ for s_, _ in res]} approved_rows={sum(1 for h in hist if h.get('status') == 'approved')} "
+              f"dr={dr} cr={cr}")
+        ap_after = m74b_ap_snapshot(ap_id)
+
+        # m74b_approve_posts_once_balanced
+        st_again, again = a6_call("POST", f"/ob/bills/{bill_id}/approve", {})
+        legs2 = m74b_legs(bill_id)
+        check("m74b_approve_posts_once_balanced: approved bill balanced, A/P +2,500 once; repeat approve is a no-op",
+              near(ap_after[0] - before[0], 2500) and near(ap_after[1] - before[1], 2500)
+              and near(ap_after[2] - before[2], 2500) and st_again == 200 and again.get("already_approved") is True
+              and sorted(legs2) == sorted(legs), f"before={before} after={ap_after} again={st_again}")
+
+        # Editing the approved bill above its approved amount: an approver's edit is re-approved in the same
+        # transaction; with self-approval off it is refused.
+        edit = {"vendorId": vend_id, "billDate": d, "dueDate": d, "billNumber": bill.get("bill_number"),
+                "exchangeRate": 1, "open": True,
+                "entries": [{"index": 1, "itemId": item_id, "rate": 3000, "quantity": 1}]}
+        st_e1, _ = a6_call("PUT", f"/bills/{bill_id}", edit)
+        hist = m74b_state(bill_id).get("history", [])
+        a6_call("PUT", "/ob/bill-approvals/settings", {"allow_self_approval": False})
+        edit["entries"][0]["rate"] = 3500
+        st_e2, r_e2 = a6_call("PUT", f"/bills/{bill_id}", edit)
+        legs3 = m74b_legs(bill_id)
+        check("m74b_edit_over_approved_amount: approver edit re-approved (3,000); non-approvable edit refused",
+              st_e1 == 200 and hist and hist[-1].get("status") == "approved"
+              and near(float(hist[-1].get("amount") or 0), 3000) and st_e2 == 400
+              and m74b_err(r_e2) == "BILL_APPROVAL_REQUIRED" and near(sum(l[1] for l in legs3), 3000)
+              and near(sum(l[1] for l in legs3), sum(l[2] for l in legs3)),
+              f"{st_e1} {hist[-1].get('status') if hist else None} {st_e2} {m74b_err(r_e2)}")
+
+        # m74b_reject_posts_nothing: rejected bill stays an editable draft.
+        a6_call("PUT", "/ob/bill-approvals/settings", {"allow_self_approval": True})
+        snap = m74b_ap_snapshot(ap_id)
+        _, rb = m74b_bill(1800)
+        rb_id = rb.get("id")
+        a6_call("POST", f"/ob/bills/{rb_id}/submit-for-approval", {})
+        st_nr, _ = a6_call("POST", f"/ob/bills/{rb_id}/reject", {})
+        st_r, rej = a6_call("POST", f"/ob/bills/{rb_id}/reject", {"note": "Wrong vendor"})
+        st_ed, _ = a6_call("PUT", f"/bills/{rb_id}", {
+            "vendorId": vend_id, "billDate": d, "dueDate": d, "billNumber": rb.get("bill_number"), "exchangeRate": 1,
+            "open": False, "entries": [{"index": 1, "itemId": item_id, "rate": 1700, "quantity": 1}]})
+        st_open, r_open = a6_call("PATCH", f"/bills/{rb_id}/open", {})
+        check("m74b_reject_posts_nothing: reject needs a reason, posts nothing, bill stays an editable draft",
+              st_nr == 400 and st_r == 200 and rej.get("status") == "rejected" and rej.get("opened") is False
+              and st_ed == 200 and st_open == 400 and m74b_err(r_open) == "BILL_APPROVAL_REQUIRED"
+              and not m74b_legs(rb_id) and m74b_ap_snapshot(ap_id) == snap,
+              f"{st_nr} {st_r} {rej.get('status')} edit={st_ed} open={st_open} {m74b_err(r_open)}")
+
+        # m74b_edit_withdraws_pending + m74b_tampered_approve_refused: an approval is bound to what was submitted.
+        snap = m74b_ap_snapshot(ap_id)
+        _, tb = m74b_bill(2000)
+        tb_id = tb.get("id")
+        a6_call("POST", f"/ob/bills/{tb_id}/submit-for-approval", {})
+        st_te, _ = a6_call("PUT", f"/bills/{tb_id}", {
+            "vendorId": vend_id, "billDate": d, "dueDate": d, "billNumber": tb.get("bill_number"), "exchangeRate": 1,
+            "open": False, "entries": [{"index": 1, "itemId": item_id, "rate": 9000, "quantity": 1}]})
+        hist = m74b_state(tb_id).get("history", [])
+        check("m74b_edit_withdraws_pending: editing a pending bill withdraws the request",
+              st_te == 200 and [h.get("status") for h in hist] == ["pending", "withdrawn"],
+              f"edit={st_te} history={[h.get('status') for h in hist]}")
+        st_ta, r_ta = a6_call("POST", f"/ob/bills/{tb_id}/approve", {})
+        check("m74b_tampered_approve_refused: approving after the amount changed is refused and posts nothing",
+              st_ta == 409 and m74b_err(r_ta) == "BILL_APPROVAL_NOT_PENDING" and not m74b_legs(tb_id)
+              and m74b_state(tb_id).get("opened") is False and m74b_ap_snapshot(ap_id) == snap,
+              f"{st_ta} {m74b_err(r_ta)}")
+
+        # m74b_recurring_use_held: a recurring "Use" (generate) above the threshold creates the bill as a draft
+        # pending approval: no error, opened=false, no GL rows, A/P unchanged.
+        snap = m74b_ap_snapshot(ap_id)
+        rt = b4_create("M74B recurring bill", "bill", {
+            "vendorId": vend_id, "billDate": d, "dueDate": d, "exchangeRate": 1,
+            "entries": [{"index": 1, "itemId": item_id, "rate": 2500, "quantity": 1}]}, scheduleType="unscheduled")
+        st_u, used = a6_call("POST", f"{B4}/{rt.get('id')}/use", {"date": d})
+        rb_bill = used.get("txn_id") if isinstance(used, dict) else None
+        rstate = m74b_state(rb_bill) if rb_bill else {}
+        check("m74b_recurring_use_held: recurring Use of a 2,500 bill -> pending, opened=false, no GL rows, A/P unchanged",
+              st_u in (200, 201) and bool(rb_bill) and rstate.get("status") == "pending"
+              and rstate.get("opened") is False and not m74b_legs(rb_bill) and m74b_ap_snapshot(ap_id) == snap,
+              f"{st_u} bill={rb_bill} status={rstate.get('status')} opened={rstate.get('opened')}")
+
+        # m74b_closing_date_guard: approving a bill dated in a closed period is refused and posts nothing.
+        a6_call("POST", f"/ob/bills/{rb_id}/submit-for-approval", {})
+        cpw = "Close-" + secrets.token_urlsafe(8)
+        st_cd, _ = a1_call("PUT", "/closing-date", {"closing_date": d, "mode": "password", "password": cpw})
+        st_ap, r_ap = a6_call("POST", f"/ob/bills/{rb_id}/approve", {})
+        a1_call("DELETE", "/closing-date")
+        state = m74b_state(rb_id)
+        check("m74b_closing_date_guard: approving a bill dated on/before the closing date is refused, nothing posts",
+              st_cd == 200 and st_ap == 400
+              # A password-mode closing date answers CLOSING_DATE_PASSWORD_REQUIRED; a plain lock, TRANSACTIONS_DATE_LOCKED.
+              and m74b_err(r_ap) in ("TRANSACTIONS_DATE_LOCKED", "CLOSING_DATE_PASSWORD_REQUIRED")
+              and state.get("status") == "pending" and state.get("opened") is False and not m74b_legs(rb_id),
+              f"{st_cd} {st_ap} {m74b_err(r_ap)} {state.get('status')}")
+    finally:
+        a6_call("PUT", "/ob/bill-approvals/settings", {"enabled": False, "allow_self_approval": False})
+
+
+m74b_checks()
+# --- end Ops M7.4b ---
 
 # ---- M7-3d mileage (design/m7-po-1099-mileage.md, section "M7-3d Mileage") ----
 # Own fresh company and fixed 2025 dates. Rounding rule: each business trip's deduction is

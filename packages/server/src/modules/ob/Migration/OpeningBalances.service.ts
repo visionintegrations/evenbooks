@@ -23,8 +23,12 @@ import {
 import { OpeningBalancesDto } from './dtos/Migration.dto';
 import { parseConversionDate, parseMoneyToCents } from './qbo/QboValues';
 
-export const OPENING_JOURNAL_EXTERNAL_ID = 'opening-balance';
-export const OPENING_JOURNAL_NUMBER = 'OPENING-BALANCE';
+import {
+  OPENING_JOURNAL_EXTERNAL_ID,
+  OPENING_JOURNAL_NUMBER,
+} from './Migration.constants';
+
+export { OPENING_JOURNAL_EXTERNAL_ID, OPENING_JOURNAL_NUMBER };
 
 const toCents = (value: unknown) => {
   if (value === undefined || value === null || value === '') return 0;
