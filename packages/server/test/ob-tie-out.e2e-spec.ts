@@ -17,6 +17,17 @@ const money = (n: number) => {
   return (Math.round(cents) / 100).toFixed(2);
 };
 
+/** Engine amount -> exact thousandths (the column is decimal(13,3)). */
+const toMilli = (v: unknown) => Math.round(Number(v ?? 0) * 1000);
+/** Thousandths -> cents, half to even, as the tie-out compares them (a half-cent balance is possible). */
+const milliToCents = (milli: number) => {
+  const abs = Math.abs(milli);
+  let cents = Math.floor(abs / 10);
+  const rest = abs % 10;
+  if (rest > 5 || (rest === 5 && cents % 2 === 1)) cents += 1;
+  return milli < 0 ? -cents : cents;
+};
+
 /** "Trial Balance" CSV with each account's own net balance, as the export lays it out. */
 const trialBalanceCsv = async (tweak?: (rows: string[][]) => void) => {
   const res = await authed(
@@ -31,11 +42,11 @@ const trialBalanceCsv = async (tweak?: (rows: string[][]) => void) => {
   const walk = (nodes: any[], path: string[]) => {
     for (const n of nodes ?? []) {
       const children = n.children ?? [];
-      const own =
-        Number(n.balance) -
-        children.reduce((s: number, c: any) => s + Number(c.balance), 0);
+      const ownMilli =
+        toMilli(n.balance) -
+        children.reduce((s: number, c: any) => s + toMilli(c.balance), 0);
       const name = [...path, n.name].join(':');
-      const amount = Math.round(own * 100) / 100;
+      const amount = milliToCents(ownMilli) / 100;
       if (amount > 0) debit += amount;
       if (amount < 0) credit -= amount;
       rows.push([
