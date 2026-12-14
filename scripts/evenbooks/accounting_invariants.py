@@ -5638,7 +5638,7 @@ def m73c_duplicate_id_checks(freight):
     gl_after = m73c_gl("Bill", bill["id"])
     check("M7-3c a bill edit naming one entry id twice is refused (ENTRIES_IDS_DUPLICATE); bill + ledger unchanged",
           all(st == 400 and "ENTRIES_IDS_DUPLICATE" in json.dumps(r) for st, r in res)
-          and near(m7_amt(b_after["amount"]), m7_amt(b_before["amount"])) and gl_after == gl_before
+          and near(m7_amt(b_after["total"]), m7_amt(b_before["total"])) and gl_after == gl_before
           and m73c_balanced(gl_after), f"{[st for st, _ in res]} {gl_after}")
 
     e_before = a5_unwrap(call("GET", f"/expenses/{exp['id']}", auth=auth))
