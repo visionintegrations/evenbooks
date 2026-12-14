@@ -78,16 +78,20 @@ Each screen ships with Playwright e2e tests.
 
 ## Milestone 7: customer portal (P0) and P1 features (Phase 6)
 
-- ☐ Customer portal and online payments [S11, P0: required before cut-over even though it is scheduled late]
-- ☐ Projects, time tracking, labor cost
-- ☐ Purchase orders, 1099s, mileage, billable expenses with markup
-- ☐ Custom fields, bill approvals, budgets UI, custom report builder and scheduled reports
+- ◐ Customer portal and online payments [S11, P0: required before cut-over even though it is scheduled late]. Merged:
+  online payments engine (PR #37), Stripe adapter and full refunds (PR #47). In progress: customer portal, processing
+  fees, partial refunds and a web Refund button.
+- ☑ Projects, time tracking, labor cost (engine PR #45, web PR #49)
+- ◐ Purchase orders, 1099s, mileage, billable expenses with markup. Merged: 1099s (PR #44), billable expenses with
+  markup (PR #48). In progress: purchase orders, mileage.
+- ◐ Custom fields, bill approvals, budgets UI, custom report builder and scheduled reports. Merged: custom fields
+  (PR #40), budgets UI (PR #52), custom report builder (PR #55). In progress: bill approvals, scheduled reports.
 
 ## Milestone 8: production readiness and v1.0 (Phases 7–8)
 
 - ☑ **M8-ops** backup/restore scripts (`scripts/evenbooks/backup.py`, `restore.py`), upgrade path and install docs
   (`docs/evenbooks/UPGRADE.md`, `INSTALL.md`), GHCR images (`.github/workflows/release-images.yml`). Design: `design/m8-ops.md`
-- ☐ Security review, MFA
+- ◐ Security review, MFA
 - ☐ Remove `packages/webapp` (classic) once `packages/web` covers everything
 - ☐ Design-partner parallel run, then make the repo public
 
