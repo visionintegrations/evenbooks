@@ -1,13 +1,16 @@
 import {
   Body,
   Controller,
+  ForbiddenException,
   Get,
   Param,
   ParseIntPipe,
   Put,
   Query,
+  Req,
   UseGuards,
 } from '@nestjs/common';
+import type { Ability } from '@casl/ability';
 import { ApiOperation, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import {
@@ -29,6 +32,29 @@ import { AbilitySubject } from '@/modules/Roles/Roles.types';
 import { PreferencesAction } from '@/modules/Settings/Settings.types';
 import { SaleInvoiceAction } from '@/modules/SaleInvoices/SaleInvoice.types';
 import { BillableChargesService } from './BillableCharges.service';
+
+type AbilityReq = { ability?: Ability };
+
+/** Source documents behind a charge: cost and source details need View on them. */
+export const sourceViewer =
+  (req: AbilityReq) =>
+  (sourceType: string): boolean => {
+    const subject =
+      sourceType === 'expense'
+        ? AbilitySubject.Expense
+        : sourceType === 'bill'
+          ? AbilitySubject.Bill
+          : null;
+    return subject ? Boolean(req?.ability?.can('View', subject)) : true;
+  };
+
+/** Billable settings are read by invoice, expense and bill forms: any of those View abilities. */
+export const canReadBillableSettings = (req: AbilityReq) =>
+  [
+    AbilitySubject.SaleInvoice,
+    AbilitySubject.Expense,
+    AbilitySubject.Bill,
+  ].some((s) => Boolean(req?.ability?.can('View', s)));
 import { BillableSettingsService } from './BillableSettings.service';
 
 export class GetBillableChargesQueryDto {
@@ -94,8 +120,8 @@ export class ObBillableChargesController {
     operationId: 'listObBillableCharges',
     summary: 'List billable charges (filter by customer and status).',
   })
-  getList(@Query() query: GetBillableChargesQueryDto) {
-    return this.charges.getList(query);
+  getList(@Query() query: GetBillableChargesQueryDto, @Req() req: AbilityReq) {
+    return this.charges.getList(query, sourceViewer(req));
   }
 
   @Get(':id')
@@ -104,8 +130,8 @@ export class ObBillableChargesController {
     operationId: 'getObBillableCharge',
     summary: 'One billable charge.',
   })
-  getOne(@Param('id', ParseIntPipe) id: number) {
-    return this.charges.getOne(id);
+  getOne(@Param('id', ParseIntPipe) id: number, @Req() req: AbilityReq) {
+    return this.charges.getOne(id, sourceViewer(req));
   }
 }
 
@@ -122,7 +148,9 @@ export class ObBillableSettingsController {
     operationId: 'getObBillableSettings',
     summary: 'Billable expense settings.',
   })
-  get() {
+  get(@Req() req: AbilityReq) {
+    // RequirePermission is all-of; this route needs any one of the three View abilities.
+    if (!canReadBillableSettings(req)) throw new ForbiddenException();
     return this.settings.getSettings();
   }
 

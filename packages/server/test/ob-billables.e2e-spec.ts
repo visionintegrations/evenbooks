@@ -199,7 +199,9 @@ describe('Evenbooks M7-3b billable expenses (e2e)', () => {
         (c) => c.source_type === 'bill' && c.source_id === bill.body.id,
       );
     expect(await of()).toHaveLength(0);
-    const opened = await api.post(`/bills/${bill.body.id}/open`, {});
+    const opened = await auth(
+      request(app.getHttpServer()).patch(`/bills/${bill.body.id}/open`),
+    );
     expect(opened.status).toBe(200);
     const list = await of();
     expect(list).toHaveLength(1);

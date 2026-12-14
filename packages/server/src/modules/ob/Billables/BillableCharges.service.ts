@@ -54,6 +54,21 @@ export const billLineFromRow = (e: any, i = 0): SourceLineFull => ({
   accountKey: `i:${Number(e.itemId) || 0}|a:${Number(e.costAccountId) || 0}`,
 });
 
+/**
+ * Hides what only the source document's viewers may see (its number, date and cost).
+ * The description and the billable amount stay, so invoice users can still bill it.
+ */
+export const redactSource = <T extends Record<string, any>>(c: T): T => ({
+  ...c,
+  sourceId: null,
+  sourceLineIndex: null,
+  sourceDate: null,
+  sourceNumber: null,
+  costAmount: null,
+  markupAmount: null,
+  markupPercent: null,
+});
+
 /** Evenbooks M7-3b: charge rows for expense/bill sources, and the drawer queries. */
 @Injectable()
 export class BillableChargesService {
@@ -240,7 +255,10 @@ export class BillableChargesService {
     }
   }
 
-  private async withSourceInfo(rows: ObBillableCharge[]) {
+  private async withSourceInfo(
+    rows: ObBillableCharge[],
+    canViewSource: (sourceType: string) => boolean = () => true,
+  ) {
     const ids = (t: string) => [
       ...new Set(rows.filter((r) => r.sourceType === t).map((r) => r.sourceId)),
     ];
@@ -263,9 +281,10 @@ export class BillableChargesService {
         number: b.billNumber ?? null,
       }),
     );
-    return rows.map((r) =>
-      this.serialize(r, info.get(`${r.sourceType}:${r.sourceId}`)),
-    );
+    return rows.map((r) => {
+      const out = this.serialize(r, info.get(`${r.sourceType}:${r.sourceId}`));
+      return canViewSource(r.sourceType) ? out : redactSource(out);
+    });
   }
 
   public serialize(
@@ -297,22 +316,24 @@ export class BillableChargesService {
     };
   }
 
-  public async getList(query: {
-    customerId?: number;
-    status?: string;
-    invoiceId?: number;
-  }) {
+  public async getList(
+    query: { customerId?: number; status?: string; invoiceId?: number },
+    canViewSource?: (sourceType: string) => boolean,
+  ) {
     const q = this.chargeModel().query().orderBy('id');
     if (query.customerId) q.where('customer_id', query.customerId);
     if (query.status) q.where('status', query.status);
     if (query.invoiceId) q.where('invoice_id', query.invoiceId);
     const rows = await q.limit(1000);
-    return { data: await this.withSourceInfo(rows) };
+    return { data: await this.withSourceInfo(rows, canViewSource) };
   }
 
-  public async getOne(id: number) {
+  public async getOne(
+    id: number,
+    canViewSource?: (sourceType: string) => boolean,
+  ) {
     const row = await this.chargeModel().query().findById(id);
     if (!row) throw billableError(BillableError.BILLABLE_CHARGE_NOT_FOUND);
-    return (await this.withSourceInfo([row]))[0];
+    return (await this.withSourceInfo([row], canViewSource))[0];
   }
 }

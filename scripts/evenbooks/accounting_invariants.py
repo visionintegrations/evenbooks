@@ -4348,6 +4348,18 @@ def m73b_checks():
           and "BILLABLE_CHARGE_NOT_OPEN" in json.dumps(loser), f"{codes} {json.dumps(loser)[:120]}")
     m73b_link_checks("after parallel")
 
+    # A draft bill creates no charge; opening it does. Inventory lines can't be billable.
+    bill = call("POST", "/bills", {"vendorId": vend_id, "billDate": d, "dueDate": d, "open": False,
+                                   "billNumber": f"M73B-{secrets.token_hex(3)}",
+                                   "entries": [{"index": 1, "itemId": item_id, "quantity": 2, "rate": 25,
+                                                "billable": True, "billableCustomerId": cust_id}]}, auth)
+    bill_id = bill.get("id") or bill.get("data", {}).get("id")
+    before_open = m73b_charge_for(bill_id, "bill")
+    call("PATCH", f"/bills/{bill_id}/open", None, auth)
+    after_open = m73b_charge_for(bill_id, "bill")
+    check("M7-3b draft bill has no charge; opening it creates one", before_open is None and after_open
+          and near(float(after_open["cost_amount"]), 50), f"before={before_open} after={after_open}")
+
     # Unbilled source void deletes its charge.
     call("POST", f"/expenses/{exp_id}/void", {"reason": "M7-3b"}, auth)
     st, _ = a6_call("GET", f"/ob/billable-charges/{charge['id']}")
