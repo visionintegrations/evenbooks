@@ -115,6 +115,11 @@ New companies are migrated when they are created.
 
 6. **Check:** `$DC ps` shows the server `(healthy)`; sign in and open a few reports.
 
+**New secrets by release.** Compare `.env.example` with your `.env` at every upgrade. The 1099 tracking release adds
+`TAX_ID_ENCRYPTION_KEY` (`openssl rand -base64 32`). Set it before anyone enters vendor tax IDs: without it the server
+refuses to store them. Never rotate it once IDs are stored, and keep a copy with your backups (the backup archive
+does not contain `.env`, and encrypted IDs cannot be read without the key).
+
 Do not recreate `mysql` or `redis` during an upgrade, and never start the `auto-update` service.
 
 ## Rolling back

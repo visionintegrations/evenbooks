@@ -3627,6 +3627,185 @@ def m7_checks():
 m7_checks()
 # --- end M7a ---
 
+
+# ---- M7-3a 1099 tracking (own company; read-only report, nothing posts) ----
+# Worked example from docs/evenbooks/design/m7-po-1099-mileage.md, tax year 2026, plus an equal-thirds bill payment,
+# a voided bill payment, a credit-card expense, an untracked vendor and a below-threshold vendor.
+
+
+def m7a_id(resp):
+    return resp.get("id") or (resp.get("data") or {}).get("id") or (resp.get("bill_payment") or {}).get("id")
+
+
+def m7a_cents(x):
+    return int(round(float(x) * 100))
+
+
+def m7a_checks():
+    a = m1_new_company()
+    req = lambda m, path, body=None: m1_req(m, path, body, auth_=a)
+    accts = m1_list(a, "/accounts?structure=flat", "accounts")
+    bank_ = next(x for x in accts if x.get("account_type") == "bank")
+
+    def account(name, acc_type, code):
+        st, r = req("POST", "/accounts", {"name": name, "accountType": acc_type, "code": code})
+        if st not in (200, 201):
+            raise RuntimeError(f"M7-3a account {name}: {st} {str(r)[:200]}")
+        return m7a_id(r) or r.get("account", {}).get("id")
+
+    labor = account("Contract labor 1099", "expense", "61099")
+    rent = account("Office rent 1099", "expense", "61100")
+    card = account("Company card 1099", "credit-card", "21099")
+
+    def vendor(name):
+        st, r = req("POST", "/vendors", {"displayName": name, "currencyCode": "USD"})
+        return m7a_id(r)
+
+    v, v2, u = vendor("Fieldwork Contracting"), vendor("Small Jobs Helper"), vendor("Untracked Supplies")
+
+    # Account-to-box map: validation then the real map.
+    st, r = req("PUT", "/ob/1099/account-boxes", {"mappings": [{"account_id": bank_["id"], "box": "NEC-1"}]})
+    check("M7-3a mapping a bank account is refused", st == 400 and m1_err_code(r) == "ACCOUNT_NOT_EXPENSE_TYPE",
+          f"status={st} {str(r)[:160]}")
+    st, r = req("PUT", "/ob/1099/account-boxes", {"mappings": [{"account_id": labor, "box": "MISC-99"}]})
+    check("M7-3a unknown box is refused", st == 400 and m1_err_code(r) == "BOX_UNKNOWN", f"status={st}")
+    st, r = req("PUT", "/ob/1099/account-boxes", {"mappings": [{"account_id": labor, "box": "NEC-1"},
+                                                              {"account_id": rent, "box": "MISC-1"}]})
+    check("M7-3a account-to-box map saved", st == 200 and len(r.get("mappings", [])) == 2, f"status={st}")
+
+    # Thresholds are data per payment year.
+    for year, want in ((2025, 600), (2026, 2000), (2027, 2100)):
+        st, r = req("GET", f"/ob/1099/boxes?year={year}")
+        nec = next((b["threshold"] for b in r.get("boxes", []) if b["code"] == "NEC-1"), None)
+        roy = next((b["threshold"] for b in r.get("boxes", []) if b["code"] == "MISC-2"), None)
+        check(f"M7-3a {year} NEC threshold {want}, royalties 10", st == 200 and nec == want and roy == 10,
+              f"nec={nec} royalties={roy}")
+
+    # Tax ID: stored encrypted when the server has a key; refused (never stored in plain text) when it has none.
+    st, prof = req("GET", f"/ob/vendors/{v}/tax-profile")
+    has_key = bool(prof.get("encryption_available"))
+    st, r = req("PUT", f"/ob/vendors/{v}/tax-profile", {"track_1099": True, "tax_id_type": "ein", "tax_id": "12-3456789"})
+    if has_key:
+        check("M7-3a tax ID saved masked", st == 200 and r.get("tax_id_masked") == "**-***6789"
+              and "3456789" not in json.dumps(r), f"status={st} {r}")
+    else:
+        check("M7-3a tax ID refused without TAX_ID_ENCRYPTION_KEY",
+              st == 422 and m1_err_code(r) == "TAX_ID_ENCRYPTION_UNAVAILABLE", f"status={st} {str(r)[:160]}")
+        st, r = req("GET", f"/ob/vendors/{v}/tax-profile")
+        check("M7-3a refused tax ID left nothing stored", st == 200 and not r.get("has_tax_id"), f"{r}")
+        st, r = req("PUT", f"/ob/vendors/{v}/tax-profile", {"track_1099": True})
+        check("M7-3a 1099 flag saves without a tax ID", st == 200 and r.get("track_1099") is True, f"status={st} {r}")
+    st, r = req("PUT", f"/ob/vendors/{v}/tax-profile", {"track_1099": True, "tax_id": "12345"})
+    check("M7-3a short tax ID refused", st == 400 and m1_err_code(r) == "TAX_ID_INVALID", f"status={st}")
+    req("PUT", f"/ob/vendors/{v2}/tax-profile", {"track_1099": True})
+
+    tb_before = call("GET", "/reports/trial-balance-sheet?fromDate=2025-01-01&toDate=2026-12-31", auth=a)["data"]["total"]
+
+    def bill(no, day, lines):
+        st, r = req("POST", "/bills", {"vendorId": v, "billNumber": no, "referenceNo": no, "billDate": day,
+                                       "dueDate": day, "exchangeRate": 1, "open": True,
+                                       "entries": [{"index": i + 1, "costAccountId": acc, "description": f"{no} line {i + 1}",
+                                                    "quantity": 1, "rate": amt} for i, (acc, amt) in enumerate(lines)]})
+        if st not in (200, 201):
+            raise RuntimeError(f"M7-3a bill {no}: {st} {str(r)[:200]}")
+        return m7a_id(r)
+
+    def pay(no, day, bill_id, amount):
+        st, r = req("POST", "/bill-payments", {"vendorId": v, "paymentAccountId": bank_["id"], "paymentDate": day,
+                                               "paymentNumber": no, "exchangeRate": 1,
+                                               "entries": [{"billId": bill_id, "paymentAmount": amount}]})
+        if st not in (200, 201):
+            raise RuntimeError(f"M7-3a payment {no}: {st} {str(r)[:200]}")
+        return m7a_id(r)
+
+    def expense(no, day, payee, account_id, pay_acc, amount):
+        st, r = req("POST", "/expenses", {"referenceNo": no, "paymentDate": day, "paymentAccountId": pay_acc,
+                                          "payeeId": payee, "publish": True,
+                                          "categories": [{"index": 1, "expenseAccountId": account_id, "amount": amount}]})
+        if st not in (200, 201):
+            raise RuntimeError(f"M7-3a expense {no}: {st} {str(r)[:200]}")
+        return m7a_id(r)
+
+    b1 = bill("M7A-B1", "2025-11-15", [(labor, 600), (rent, 400)])
+    pay("M7A-P1", "2026-01-10", b1, 500)
+    b2 = bill("M7A-B2", "2026-02-01", [(labor, 50), (labor, 50), (rent, 50)])
+    bp2 = pay("M7A-P2", "2026-02-05", b2, 100)
+    expense("M7A-CHK1", "2026-03-01", v, labor, bank_["id"], 2000)
+    card_exp = expense("M7A-CARD1", "2026-04-01", v, labor, card, 900)
+    bp3 = pay("M7A-P3", "2026-05-01", b1, 250)
+    st, r = req("POST", f"/bill-payments/{bp3}/void", {"reason": "M7-3a voided payment"})
+    check("M7-3a bill payment voided", st == 200, f"status={st} {str(r)[:160]}")
+    expense("M7A-U1", "2026-06-01", u, labor, bank_["id"], 700)
+    expense("M7A-S1", "2026-06-02", v2, labor, bank_["id"], 1500)
+    expense("M7A-OLD", "2025-12-31", v, labor, bank_["id"], 111)
+
+    # Independent expectation (cents), worked out from the seed: bill payments spread by line amount / bill total.
+    want = {"NEC-1": 30000 + 3334 + 3333 + 200000, "MISC-1": 20000 + 3333}
+    st, summ = req("GET", "/ob/reports/1099-summary?year=2026&include=all")
+    st2, det = req("GET", "/ob/reports/1099-detail?year=2026")
+    check("M7-3a summary and detail answer", st == 200 and st2 == 200, f"{st} {st2}")
+    vrow = next((x for x in summ.get("vendors", []) if x["vendor_id"] == v), None)
+    got = {b: m7a_cents(vrow["boxes"][b]) for b in want} if vrow else None
+    check("M7-3a summary equals the seeded cash paid over mapped accounts", got == want, f"got {got} want {want}")
+
+    ok = True
+    for x in summ.get("vendors", []):
+        rows = [r_ for r_ in det.get("rows", []) if r_["vendor_id"] == x["vendor_id"]]
+        for b in x["boxes"]:
+            if m7a_cents(x["boxes"][b]) != sum(m7a_cents(r_["amount"]) for r_ in rows if r_["box"] == b):
+                ok = False
+    check("M7-3a summary per vendor and box equals the sum of its detail rows", ok)
+
+    checks_ = det.get("allocation_checks", [])
+    check("M7-3a every bill payment allocation sums exactly to the payment",
+          bool(checks_) and all(m7a_cents(c["payment_amount"]) == m7a_cents(c["allocated_total"]) for c in checks_),
+          f"{checks_}")
+    thirds = sorted(m7a_cents(r_["amount"]) for r_ in det.get("rows", []) if r_["document_id"] == bp2
+                    and r_["document_type"] == "bill_payment")
+    check("M7-3a 100.00 over three equal lines -> 33.33/33.33/33.34", thirds == [3333, 3333, 3334], f"{thirds}")
+
+    excl = det.get("excluded", [])
+    check("M7-3a credit-card expense excluded", any(e["document_type"] == "expense" and e["document_id"] == card_exp
+                                                    and e["reason"] == "credit_card" for e in excl))
+    check("M7-3a voided bill payment excluded", any(e["document_type"] == "bill_payment" and e["document_id"] == bp3
+                                                    and e["reason"] == "voided" for e in excl)
+          and not any(r_["document_id"] == bp3 and r_["document_type"] == "bill_payment" for r_ in det.get("rows", [])))
+    seen_vendors = {r_["vendor_id"] for r_ in det.get("rows", []) + excl} | {x["vendor_id"] for x in summ.get("vendors", [])}
+    check("M7-3a untracked vendor never appears", u not in seen_vendors, f"{seen_vendors}")
+    check("M7-3a 2025 payment left out of 2026", not any(r_.get("document_number") == "M7A-OLD"
+                                                         for r_ in det.get("rows", []) + excl))
+    check("M7-3a only mapped accounts appear", all(r_["account_id"] in (labor, rent) for r_ in det.get("rows", []) + excl))
+
+    st, above = req("GET", "/ob/reports/1099-summary?year=2026&include=above_threshold")
+    ids = [x["vendor_id"] for x in above.get("vendors", [])]
+    check("M7-3a above_threshold keeps 2,366.67 and hides 1,500.00", v in ids and v2 not in ids, f"{ids}")
+    st, s25 = req("GET", "/ob/reports/1099-summary?year=2025&include=all")
+    v25 = next((x for x in s25.get("vendors", []) if x["vendor_id"] == v), None)
+    check("M7-3a 2025 year counts only 2025 payment dates (111.00)", v25 and m7a_cents(v25["boxes"]["NEC-1"]) == 11100,
+          f"{v25}")
+
+    st, r = req("GET", "/ob/reports/1099-summary?year=1899")
+    check("M7-3a invalid year refused", st == 400 and m1_err_code(r) == "YEAR_INVALID", f"status={st}")
+
+    st, csv_ = req("GET", "/ob/reports/1099-summary/export?year=2026&include=all")
+    raw_csv = csv_.get("raw", "") if isinstance(csv_, dict) else ""
+    check("M7-3a CSV export answers with masked IDs only", st == 200 and "3456789" not in raw_csv, f"status={st}")
+    st, csv_ = req("GET", "/ob/reports/1099-summary/export?year=2026&include=all&full_tax_ids=true")
+    check("M7-3a admin may export full tax IDs", st == 200, f"status={st}")
+    st, logs = m1_req("GET", "/audit-logs?subject=Vendor&page=1&page_size=100", auth_=a)
+    rows = logs.get("data") or []
+    acts = [str(x.get("action", "")).lower() for x in rows]
+    check("M7-3a exports written to the audit log",
+          sum(1 for x in acts if "1099" in x and "export" in x) >= 2, f"{acts[:6]}")
+
+    tb_after = call("GET", "/reports/trial-balance-sheet?fromDate=2025-01-01&toDate=2026-12-31", auth=a)["data"]["total"]
+    check("M7-3a trial balance balanced after the seed", near(tb_after["debit"], tb_after["credit"]),
+          f"before={tb_before} after={tb_after}")
+
+
+m7a_checks()
+# ---- end M7-3a 1099 tracking ----
+
 if os.environ.get("EVENBOOKS_SHOW_CREDENTIALS"):
     print("\ncredentials for UI login:", email, pw)
 passed = sum(ok for _, ok, _ in results)

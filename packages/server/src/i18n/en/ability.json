@@ -40,6 +40,7 @@
   "purchases_by_items": "Purchases by items",
   "sales_by_items_report": "Sales by items",
   "manage_saved_reports": "Save custom reports",
+  "export_1099_tax_ids": "Export full 1099 tax IDs",
   "customers_transactions_report": "Customers transactions",
   "vendors_transactions_report": "Vendors transactions",
   "customers_summary_balance_report": "Customers summary balance",

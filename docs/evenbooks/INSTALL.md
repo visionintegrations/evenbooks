@@ -94,6 +94,10 @@ Set after first run or when you need them:
 - `TWO_FACTOR_ENCRYPTION_KEY` (`openssl rand -base64 32`): encrypts users' TOTP secrets. Without it a key derived
   from `APP_JWT_SECRET` is used, so rotating the JWT secret would lock out users with 2FA. Set it before users
   enable two-factor sign-in.
+- `TAX_ID_ENCRYPTION_KEY` (`openssl rand -base64 32`): encrypts vendor tax IDs (EIN/SSN) for 1099 tracking. There
+  is no fallback key: while it is empty the server refuses to store tax IDs (it never stores them in plain text), and
+  the 1099 flag and reports still work with masked or missing IDs. Keep it out of git and back it up with your other
+  secrets. Changing it later makes the stored IDs unreadable, and they have to be entered again.
 - `PUBLIC_PROXY_PORT`: the host port the proxy publishes (default 80). See TLS below.
 - Telemetry stays off unless you set it: leave `POSTHOG_API_KEY` and `NEW_RELIC_LICENSE_KEY` empty.
 

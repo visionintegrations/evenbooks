@@ -77,6 +77,9 @@
   "action.transactions_locking_denied": "Transactions locking change denied",
   "action.reconciled": "Reconciled",
   "action.reconciliation_undone": "Reconciliation undone",
+  "action.vendor_1099_exported": "1099 summary exported",
+  "action.vendor_1099_exported_full_tax_ids": "1099 summary exported with full tax IDs",
+  "action.vendor_tax_id_changed": "Vendor tax ID changed",
 
   "metadata.bill_with_amount": "Bill {billNumber} - {amount} {currencyCode}",
   "metadata.bill": "Bill {billNumber}",
