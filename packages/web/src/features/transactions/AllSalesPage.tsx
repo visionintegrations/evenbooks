@@ -56,7 +56,8 @@ export function AllSalesPage() {
   const invoices = useQuery(q.invoices());
   const payments = useQuery(q.payments());
   const customers = useQuery(q.customers());
-  // P4c: sales receipts, refund receipts (one row each, D2) and credit memos. A failure only leaves them out.
+  // P4c: sales receipts, refund receipts (one row each, D2) and credit memos. A failure shows a notice above the
+  // list (the other rows still show).
   const receipts = useQuery({ ...sfq.salesReceipts(), retry: false });
   const refunds = useQuery({ ...sfq.refundReceipts(), retry: false });
   const memos = useQuery({ ...sfq.creditMemos(), retry: false });
@@ -185,6 +186,7 @@ export function AllSalesPage() {
   );
 
   const error = invoices.error ?? payments.error ?? customers.error;
+  const p4cError = receipts.error ?? refunds.error ?? memos.error;
   return (
     <div className="mx-auto max-w-[1280px] px-6 py-5">
       <div className="flex items-center justify-between">
@@ -221,7 +223,19 @@ export function AllSalesPage() {
         <Loading label="Loading sales transactions…" />
       ) : (
         <>
-          <ListLimitNotice lists={['invoices', 'payments']} />
+          <ListLimitNotice lists={['invoices', 'payments', 'salesReceipts', 'creditMemos']} />
+          {p4cError ? (
+            <LoadError
+              className="mt-3 max-w-none"
+              title="Sales receipts, refund receipts or credit memos couldn’t load, so they’re missing below."
+              error={p4cError}
+              onRetry={() => {
+                void receipts.refetch();
+                void refunds.refetch();
+                void memos.refetch();
+              }}
+            />
+          ) : null}
           <MoneyBar className="mt-4" segments={segments} active={segment} onSelect={setSegment} />
           <TxnToolbar
             filter={filter}

@@ -117,7 +117,10 @@ test('sales receipt: taxed with a Class to Undeposited Funds, listed, waiting to
   await page.getByRole('menuitem', { name: 'Void' }).click();
   await page.getByLabel('Reason (optional)').fill('Rang up twice');
   await page.getByRole('button', { name: 'Void sales receipt' }).click();
-  await expect(page.getByText('Voided', { exact: true })).toBeVisible();
+  // The header's Voided badge (scoped: a toast or list text can't make a second match).
+  await expect(
+    page.getByRole('heading', { level: 1 }).locator('..').getByText('Voided', { exact: true }),
+  ).toBeVisible();
 
   await page.goto('/bank-deposits/new');
   await expect(page.getByText('Nothing is waiting to be deposited.')).toBeVisible();

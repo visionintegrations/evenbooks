@@ -5,6 +5,7 @@
  * click's `Idempotency-Key`.
  */
 import { str, toCents } from '@/lib/api/normalize';
+import { lineAmount } from '@/lib/money';
 import type {
   CreditMemoSummary,
   PaymentMethod,
@@ -99,6 +100,12 @@ const discountOf = (r: RawDiscount): SalesDocInput['discount'] =>
     ? { kind: r.discountType === 'amount' ? 'value' : 'percent', value: Number(r.discount) }
     : null;
 
+/** The engine's line amount, else qty × rate in cents (no float dollar product). */
+export function entryAmount(e: Pick<RawEntry, 'amount' | 'quantity' | 'rate'>) {
+  if (e.amount !== null && e.amount !== undefined && e.amount !== '') return toCents(e.amount);
+  return lineAmount(Number(e.quantity), Number((Number(e.rate) * 100).toFixed(6)));
+}
+
 function linesOf(dims: Dimensions, entries: RawEntry[] = []) {
   const tags = entries.map((e) => tagsFrom(dims, e.trackingCategories));
   const lines: SalesFormLine[] = entries.map((e) => ({
@@ -107,7 +114,7 @@ function linesOf(dims: Dimensions, entries: RawEntry[] = []) {
     qty: Number(e.quantity),
     rate: Number(e.rate),
     taxRateId: idOrNull(e.taxRateId),
-    amount: toCents(e.amount ?? Number(e.quantity) * Number(e.rate)),
+    amount: entryAmount(e),
   }));
   return {
     lines,
@@ -262,16 +269,15 @@ export function refundReceiptEditBody(edit: RefundReceiptTextEdit): Record<strin
 
 // --- Calls -------------------------------------------------------------------------------------------------------
 
-/** Ids of voided documents of one A1 type (all of them when `ids` is left out). */
+/**
+ * Ids of voided documents of one A1 type (all of them when `ids` is left out). A failure is thrown, not read as
+ * "none voided": the caller's query fails, so a voided document never shows as live (or offers Void).
+ */
 async function voidedIds(documentType: string, ids?: string[]): Promise<Set<string>> {
-  try {
-    const res = await request<{ data?: { documentId: Id }[] }>('GET', '/api/voids', {
-      query: { document_type: documentType, ids: ids?.join(',') },
-    });
-    return new Set((res.data ?? []).map((v) => String(v.documentId)));
-  } catch {
-    return new Set();
-  }
+  const res = await request<{ data?: { documentId: Id }[] }>('GET', '/api/voids', {
+    query: { document_type: documentType, ids: ids?.join(',') },
+  });
+  return new Set((res.data ?? []).map((v) => String(v.documentId)));
 }
 
 async function paymentDetails(type: 'sale_receipt', id: string) {
@@ -313,6 +319,8 @@ async function listRefundReceipts(customerId?: string, includeVoided = true) {
 }
 
 export const engineSalesForms: SalesFormsSource = {
+  // The engine list filters by customer only through dynamic filter roles (a join on contacts), so the first
+  // LIST_LIMIT rows are filtered here; ListLimitNotice ('salesReceipts', 'creditMemos') says when more exist.
   async salesReceipts(opts = {}) {
     const [res, voided] = await Promise.all([
       request<{ data?: RawSaleReceipt[] }>('GET', '/api/sale-receipts', {
@@ -385,7 +393,8 @@ export const engineSalesForms: SalesFormsSource = {
         query: { page: 1, page_size: LIST_LIMIT },
       }),
       // Every refund receipt, voided too: its credit memo is shown as the refund receipt (D2).
-      listRefundReceipts(opts.customerId).catch(() => [] as RawRefundReceipt[]),
+      // A failure fails the list: otherwise each refund receipt's credit memo would show as a second row.
+      listRefundReceipts(opts.customerId),
       voidedIds('CreditNote'),
     ]);
     const ownedIds = new Set(owned.map((r) => String(r.creditNoteId ?? '')));

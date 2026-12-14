@@ -104,12 +104,24 @@ test('refund receipt from checking: one row, balance unchanged, payment details,
   // The customer's balance is unchanged (A/R nets to zero).
   expect(await balance()).toBe(before);
 
-  // One row in All sales, none for its credit memo.
+  // One row in All sales, none for its credit memo. The "none" checks wait for the credit memo rows to load
+  // (credit notes and their voids), so they can't pass on a list that hasn't loaded them yet.
+  const memosLoaded = () =>
+    Promise.all([
+      page.waitForResponse((r) => new URL(r.url()).pathname.endsWith('/api/credit-notes') && r.ok()),
+      page.waitForResponse(
+        (r) => r.url().includes('/api/voids') && r.url().includes('document_type=CreditNote') && r.ok(),
+      ),
+    ]);
+  let loaded = memosLoaded();
   await page.goto('/sales/all');
+  await loaded;
   await expect(page.getByRole('row', { name: /Refund Receipt.*Quayside Rowing/ })).toHaveCount(1);
   await expect(page.getByRole('row', { name: /Credit Memo.*Quayside Rowing/ })).toHaveCount(0);
   // The same on the customer's transaction list.
+  loaded = memosLoaded();
   await page.goto(`/customers/${customer.id}`);
+  await loaded;
   const txns = page.getByRole('table', { name: 'Transactions' });
   await expect(txns.getByRole('row', { name: /Refund Receipt/ })).toHaveCount(1);
   await expect(txns.getByRole('row', { name: /Credit Memo/ })).toHaveCount(0);
@@ -129,7 +141,10 @@ test('refund receipt from checking: one row, balance unchanged, payment details,
   await page.getByRole('button', { name: /More/ }).click();
   await page.getByRole('menuitem', { name: 'Void' }).click();
   await page.getByRole('button', { name: 'Void refund receipt' }).click();
-  await expect(page.getByText('Voided', { exact: true })).toBeVisible();
+  // The header's Voided badge (scoped: a toast or list text can't make a second match).
+  await expect(
+    page.getByRole('heading', { level: 1 }).locator('..').getByText('Voided', { exact: true }),
+  ).toBeVisible();
   const after = await ok(await request.get(`/api/ob/refund-receipts/${rr.id}`, { headers }), 'after void');
   expect(after.voided).toBe(true);
   for (const [type, id] of [

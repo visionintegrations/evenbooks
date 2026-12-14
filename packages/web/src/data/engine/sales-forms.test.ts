@@ -4,7 +4,14 @@ import { ApiError } from '@/lib/api/errors';
 import { stubEngine } from '@/test/stub-engine';
 import type { RefundReceiptInput, SalesReceiptInput } from '../sales-forms';
 import { resetDimensions } from './dimensions';
-import { engineSalesForms, refundReceiptBody, refundReceiptEditBody, salesReceiptBody } from './sales-forms';
+import {
+  engineSalesForms,
+  entryAmount,
+  refundReceiptBody,
+  refundReceiptEditBody,
+  salesReceiptBody,
+} from './sales-forms';
+import { listTotals } from './customers';
 import { NO_DIMENSIONS } from './dimensions';
 
 const path = (req: Request) => new URL(req.url).pathname;
@@ -317,5 +324,66 @@ describe('P4c sales forms wire shape', () => {
         voided: true,
       },
     ]);
+  });
+
+  it('fails the receipt list and the receipt when the void lookup fails (never shows a voided one as live)', async () => {
+    stubEngine((req) => {
+      const p = path(req);
+      if (p === '/api/sale-receipts')
+        return { body: { data: [{ id: 1, receipt_date: '2026-12-01', customer_id: 9, total: 50 }] } };
+      if (p === '/api/sale-receipts/1')
+        return {
+          body: { id: 1, receipt_date: '2026-12-01', customer_id: 9, deposit_account_id: 7, total: 50 },
+        };
+      if (p === '/api/credit-notes') return { body: { credit_notes: [] } };
+      if (p === '/api/ob/refund-receipts') return { body: { data: [] } };
+      if (p === '/api/voids') return { status: 500, body: { message: 'Voids are unavailable.' } };
+      return undefined;
+    });
+    await expect(engineSalesForms.salesReceipts()).rejects.toBeInstanceOf(ApiError);
+    await expect(engineSalesForms.salesReceipt('1')).rejects.toBeInstanceOf(ApiError);
+    await expect(engineSalesForms.creditMemos()).rejects.toBeInstanceOf(ApiError);
+  });
+
+  it('fails the credit memo rows when the refund receipt lookup fails (no duplicate memo rows)', async () => {
+    stubEngine((req) => {
+      const p = path(req);
+      if (p === '/api/credit-notes')
+        return {
+          body: { credit_notes: [{ id: 30, credit_note_date: '2026-12-14', customer_id: 9, total: 108 }] },
+        };
+      if (p === '/api/ob/refund-receipts') return { status: 500, body: { message: 'down' } };
+      if (p === '/api/voids') return { body: { data: [] } };
+      return undefined;
+    });
+    await expect(engineSalesForms.creditMemos()).rejects.toBeInstanceOf(ApiError);
+  });
+
+  it('reads line amounts in cents without a float dollar product', () => {
+    expect(entryAmount({ amount: '12.345', quantity: 1, rate: 1 })).toBe(1235);
+    // 3 × 0.1 is 0.30000000000000004 in floats; in cents it is exactly 30.
+    expect(entryAmount({ amount: null, quantity: 3, rate: 0.1 })).toBe(30);
+    expect(entryAmount({ quantity: '3', rate: '333.333' })).toBe(100_000);
+    expect(entryAmount({ amount: '', quantity: 1.5, rate: 0.35 })).toBe(53);
+  });
+
+  it('reports sales receipt and credit memo totals for the list limit notice', async () => {
+    stubEngine((req) => {
+      const p = path(req);
+      const total = (n: number) => ({ body: { data: [], pagination: { total: n } } });
+      if (p === '/api/customers') return total(3);
+      if (p === '/api/sale-invoices') return total(4);
+      if (p === '/api/payments-received') return total(5);
+      if (p === '/api/sale-receipts') return total(1200);
+      if (p === '/api/credit-notes') return { status: 500, body: { message: 'down' } };
+      return undefined;
+    });
+    expect(await listTotals()).toEqual({
+      customers: 6,
+      invoices: 4,
+      payments: 5,
+      salesReceipts: 1200,
+      creditMemos: 0,
+    });
   });
 });

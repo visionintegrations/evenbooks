@@ -24,9 +24,10 @@ export const sfq = {
     }),
 };
 
-/** Keys a receipt save or void invalidates: these lists, balances, the deposit list and customer totals. */
+/** Keys a receipt save or void invalidates: these lists, balances, the deposit list, customer and list totals. */
 export const SALES_FORM_KEYS = [
   ['sales-forms'],
+  ['list-totals'],
   ['accounts'],
   ['customers'],
   ['money'],

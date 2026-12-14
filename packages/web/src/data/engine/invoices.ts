@@ -126,7 +126,9 @@ export function invoiceBody(input: InvoiceInput): Record<string, unknown> {
 }
 
 /** `pagination.total` of a list endpoint (one-row request). */
-export async function pageTotal(url: '/api/sale-invoices' | '/api/payments-received'): Promise<number> {
+export async function pageTotal(
+  url: '/api/sale-invoices' | '/api/payments-received' | '/api/sale-receipts' | '/api/credit-notes',
+): Promise<number> {
   const res = await request<{ pagination?: { total?: number } }>('GET', url, {
     query: { page: 1, page_size: 1 },
   });

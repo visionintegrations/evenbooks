@@ -146,7 +146,14 @@ export const mockSource: DataSource = {
   // Sample data: the demo user can do everything.
   abilities: () => latency([{ subject: 'all', action: 'manage' }]),
   listTotals: () =>
-    latency({ customers: customers.length, invoices: invoices.length, payments: payments.length }),
+    // Sample receipts and credit memos never reach LIST_LIMIT.
+    latency({
+      customers: customers.length,
+      invoices: invoices.length,
+      payments: payments.length,
+      salesReceipts: 0,
+      creditMemos: 0,
+    }),
   baseCurrency: () => latency('USD'),
   customers: () => latency(customers),
   customer: (id) => {

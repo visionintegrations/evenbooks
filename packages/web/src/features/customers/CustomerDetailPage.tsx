@@ -28,13 +28,19 @@ import { OnlineRefundAction } from '@/features/payments/RefundOnlinePaymentDialo
 import { PaymentFeeAction } from '@/features/payments/PaymentFeeDialog';
 import { sq } from '@/data/sales-docs-queries';
 import { sfq } from '@/data/sales-forms-queries';
+import {
+  creditMemoRow,
+  refundReceiptRow,
+  salesReceiptRow,
+  type TxnRow as SalesTxnRow,
+} from '@/features/transactions/transaction-filters';
 import { CustomerDelayedTab, CustomerStatementsTab } from './CustomerSalesDocs';
 import { ShareLinkDialog } from '@/features/portal/ShareLinkDialog';
 
 interface TxnRow {
   key: string;
   date: string;
-  type: 'Invoice' | 'Payment' | 'Sales Receipt' | 'Refund Receipt' | 'Credit Memo';
+  type: string;
   no: string;
   amount: number;
   balance: number;
@@ -42,6 +48,21 @@ interface TxnRow {
   to: { kind: 'invoice' | 'payment' | 'sales-receipt' | 'refund-receipt'; id: string } | null;
   /** The received payment's id (payments only), for the M7d Refund action. */
   paymentId: string | null;
+}
+
+/** A P4c row from the shared Sales list mappers; a credit memo has no form yet (it links to this page). */
+function fromTxn(r: SalesTxnRow): TxnRow {
+  return {
+    key: r.key,
+    date: r.date,
+    type: r.type,
+    no: r.no,
+    amount: r.amount,
+    balance: r.balance,
+    status: { label: r.status.label, tone: r.status.tone },
+    to: r.kind === 'sales-receipt' || r.kind === 'refund-receipt' ? { kind: r.kind, id: r.id } : null,
+    paymentId: null,
+  };
 }
 
 /** Customer detail page (spec 4.1): header with balances, Edit, New transaction; Transaction list and details. */
@@ -209,7 +230,7 @@ export function CustomerDetailPage() {
 function TransactionList({ customerId }: { customerId: string }) {
   const invoices = useQuery(q.invoices(customerId));
   const payments = useQuery(q.payments(customerId));
-  // P4c: receipts, refund receipts (one row each, D2) and credit memos; a failure only leaves them out.
+  // P4c: receipts, refund receipts (one row each, D2) and credit memos; a failure shows a notice above the list.
   const receipts = useQuery({ ...sfq.salesReceipts(customerId), retry: false });
   const refunds = useQuery({ ...sfq.refundReceipts(customerId), retry: false });
   const memos = useQuery({ ...sfq.creditMemos(customerId), retry: false });
@@ -245,45 +266,9 @@ function TransactionList({ customerId }: { customerId: string }) {
           to: { kind: 'payment' as const, id: p.id },
           paymentId: p.id,
         })),
-        ...(receipts.data ?? []).map((r) => ({
-          key: `sr-${r.id}`,
-          date: r.date,
-          type: 'Sales Receipt' as const,
-          no: r.number,
-          amount: r.voided ? 0 : r.total,
-          balance: 0,
-          status: r.voided
-            ? { label: 'Voided', tone: 'neutral' as const }
-            : { label: 'Paid', tone: 'positive' as const },
-          to: { kind: 'sales-receipt' as const, id: r.id },
-          paymentId: null,
-        })),
-        ...(refunds.data ?? []).map((r) => ({
-          key: `rr-${r.id}`,
-          date: r.date,
-          type: 'Refund Receipt' as const,
-          no: r.number,
-          amount: r.voided ? 0 : -r.total,
-          balance: 0,
-          status: { label: r.voided ? 'Voided' : 'Closed', tone: 'neutral' as const },
-          to: { kind: 'refund-receipt' as const, id: r.id },
-          paymentId: null,
-        })),
-        ...(memos.data ?? []).map((m) => ({
-          key: `cm-${m.id}`,
-          date: m.date,
-          type: 'Credit Memo' as const,
-          no: m.number,
-          amount: m.voided ? 0 : -m.total,
-          balance: m.voided ? 0 : -m.remaining,
-          status: m.voided
-            ? { label: 'Voided', tone: 'neutral' as const }
-            : m.remaining > 0
-              ? { label: 'Unapplied', tone: 'info' as const }
-              : { label: 'Closed', tone: 'neutral' as const },
-          to: null,
-          paymentId: null,
-        })),
+        ...(receipts.data ?? []).map((r) => fromTxn(salesReceiptRow(r))),
+        ...(refunds.data ?? []).map((r) => fromTxn(refundReceiptRow(r))),
+        ...(memos.data ?? []).map((m) => fromTxn(creditMemoRow(m))),
       ].sort((a, b) => b.date.localeCompare(a.date)),
     [invoices.data, payments.data, receipts.data, refunds.data, memos.data, today],
   );
@@ -344,9 +329,22 @@ function TransactionList({ customerId }: { customerId: string }) {
       />
     );
   if (invoices.isPending || payments.isPending) return <Loading label="Loading transactions…" />;
+  const p4cError = receipts.error ?? refunds.error ?? memos.error;
   return (
     <>
-      <ListLimitNotice lists={['invoices', 'payments']} />
+      <ListLimitNotice lists={['invoices', 'payments', 'salesReceipts', 'creditMemos']} />
+      {p4cError ? (
+        <LoadError
+          className="mb-3 max-w-none"
+          title="Sales receipts, refund receipts or credit memos couldn’t load, so they’re missing below."
+          error={p4cError}
+          onRetry={() => {
+            void receipts.refetch();
+            void refunds.refetch();
+            void memos.refetch();
+          }}
+        />
+      ) : null}
       <DataTable
         ariaLabel="Transactions"
         data={rows}

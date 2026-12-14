@@ -233,6 +233,9 @@ export interface ListTotals {
   customers: number;
   invoices: number;
   payments: number;
+  /** P4c: the engine filters these lists by customer only in the browser, so the limit applies there too. */
+  salesReceipts: number;
+  creditMemos: number;
 }
 
 /** Rows a list screen loads (no server paging yet). */
