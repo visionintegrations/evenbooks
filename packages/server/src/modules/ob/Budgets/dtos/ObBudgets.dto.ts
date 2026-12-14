@@ -12,6 +12,7 @@ import {
   Max,
   MaxLength,
   Min,
+  ValidateBy,
   ValidateNested,
 } from 'class-validator';
 import {
@@ -116,6 +117,17 @@ export class BudgetGridCellDto {
   @ApiProperty({ description: 'First month of the period (YYYY-MM-01)' })
   period!: string;
 
+  // Needs a validator: the global pipe (whitelist: true) strips undecorated
+  // properties, which silently dropped every amount. The service parses it.
+  @ValidateBy({
+    name: 'isBudgetAmount',
+    validator: {
+      validate: (value: unknown) =>
+        (typeof value === 'number' && Number.isFinite(value)) ||
+        (typeof value === 'string' && value.length <= 32),
+      defaultMessage: () => 'amount must be a number or a decimal string',
+    },
+  })
   @ApiProperty({ oneOf: [{ type: 'number' }, { type: 'string' }] })
   amount!: number | string;
 }
