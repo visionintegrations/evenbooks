@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/misc';
 import { FormAlert, LoadError, Loading } from '@/components/ui/query-state';
 import { useToast } from '@/components/ui/toast';
 import { errorMessage } from '@/lib/api/errors';
+import { useCan } from '@/lib/permissions';
 import {
   DATA_TYPE_LABELS,
   MAX_ACTIVE_FIELDS,
@@ -23,6 +24,9 @@ import {
 import { CF_KEY, cfq, cfs } from './queries';
 import type { CustomField, CustomFieldDataType } from './types';
 
+/** The role ability (under Preferences) that lets a user add, edit and deactivate custom fields. */
+const MANAGE_CUSTOM_FIELDS = 'manage-custom-fields';
+
 /** Gear → Custom fields: the list and the Add/Edit field drawer (M7.4a). */
 export function CustomFieldsPage() {
   const list = useQuery(cfq.list());
@@ -30,6 +34,8 @@ export function CustomFieldsPage() {
   const toast = useToast();
   const [editing, setEditing] = useState<CustomField | 'new' | null>(null);
   const [showInactive, setShowInactive] = useState(false);
+  // Hidden, not just disabled, for roles that can't manage fields; the engine still checks every request.
+  const canManage = useCan()('Preferences', MANAGE_CUSTOM_FIELDS);
 
   const toggle = useMutation({
     mutationFn: (f: CustomField) => cfs().setActive(f.id, !f.active),
@@ -37,7 +43,7 @@ export function CustomFieldsPage() {
       toast(f.active ? `${f.name} is active again.` : `${f.name} is now inactive.`);
       return queryClient.invalidateQueries({ queryKey: CF_KEY });
     },
-    onError: (err) => toast(errorMessage(err), 'info'),
+    onError: (err) => toast(errorMessage(err), 'error'),
   });
 
   const fields = list.data ?? [];
@@ -48,13 +54,15 @@ export function CustomFieldsPage() {
     <div className="mx-auto max-w-[1280px] px-6 py-5">
       <div className="flex items-center gap-3">
         <h1 className="flex-1 text-2xl font-semibold tracking-tight">Custom fields</h1>
-        <Button
-          variant="primary"
-          onClick={() => setEditing('new')}
-          disabled={activeCount >= MAX_ACTIVE_FIELDS}
-        >
-          Add field
-        </Button>
+        {canManage ? (
+          <Button
+            variant="primary"
+            onClick={() => setEditing('new')}
+            disabled={activeCount >= MAX_ACTIVE_FIELDS}
+          >
+            Add field
+          </Button>
+        ) : null}
       </div>
       <p className="mt-1 text-sm text-muted">
         Track extra details on customers, vendors, products and forms. You can have up to {MAX_ACTIVE_FIELDS}{' '}
@@ -101,17 +109,21 @@ export function CustomFieldsPage() {
                       {f.active ? <Badge tone="positive">Active</Badge> : <Badge>Inactive</Badge>}
                     </td>
                     <td className="py-2 text-right whitespace-nowrap">
-                      <Button size="sm" variant="ghost" onClick={() => setEditing(f)}>
-                        Edit
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        disabled={toggle.isPending || (!f.active && activeCount >= MAX_ACTIVE_FIELDS)}
-                        onClick={() => toggle.mutate(f)}
-                      >
-                        {f.active ? 'Make inactive' : 'Make active'}
-                      </Button>
+                      {canManage ? (
+                        <>
+                          <Button size="sm" variant="ghost" onClick={() => setEditing(f)}>
+                            Edit
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            disabled={toggle.isPending || (!f.active && activeCount >= MAX_ACTIVE_FIELDS)}
+                            onClick={() => toggle.mutate(f)}
+                          >
+                            {f.active ? 'Make inactive' : 'Make active'}
+                          </Button>
+                        </>
+                      ) : null}
                     </td>
                   </tr>
                 ))
