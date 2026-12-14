@@ -55,11 +55,9 @@ export const EVENT_LABELS: Record<string, string> = {
   mfa_disabled: 'Turned off two-step',
   mfa_reset_by_admin: 'Two-step reset by an administrator',
   recovery_code_used: 'Used a recovery code',
-  recovery_codes_regenerated: 'Made new recovery codes',
   password_reset_requested: 'Asked for a password reset',
   password_reset_completed: 'Reset their password',
   sessions_revoked: 'Signed out everywhere',
-  org_mfa_required_changed: 'Changed the two-step rule',
 };
 
 /** Members still without two-step: the people a "required" switch will send to setup. */

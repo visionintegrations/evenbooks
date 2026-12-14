@@ -122,7 +122,6 @@ export function AuthenticatorSetup({
           <p
             className="mt-1 select-all break-all rounded-sm bg-surface-2 px-2 py-1.5 font-mono text-sm"
             data-testid="two-step-secret"
-            data-secret={secret}
           >
             {formatSecret(secret)}
           </p>

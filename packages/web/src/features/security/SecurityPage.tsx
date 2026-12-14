@@ -23,6 +23,7 @@ import {
   regenerateRecoveryCodes,
   signOutEverywhere,
   startTwoStepSetup,
+  type SecondFactor,
 } from '@/lib/auth/two-step-api';
 import { ReauthDialog } from './ReauthDialog';
 import { AuthenticatorSetup, RecoveryCodesPanel } from './two-step-parts';
@@ -141,8 +142,9 @@ function TwoStepSection() {
         description="Signing in will need only your password. Your other signed-in devices will be signed out."
         confirmLabel="Turn off"
         danger
+        needsFactor
         onSubmit={async (password, factor) => {
-          await disableTwoStep(password, factor!);
+          await disableTwoStep(password, requireFactor(factor));
           toast('Two-step verification is off.');
           void refresh();
         }}
@@ -211,6 +213,12 @@ function EnrolFlow({ onClose }: { onClose: () => void }) {
   );
 }
 
+/** The dialogs above always ask for a second factor (`needsFactor`), so one is always passed. */
+function requireFactor(factor: SecondFactor | null): SecondFactor {
+  if (!factor) throw new Error('Enter a code from your authenticator app or a recovery code.');
+  return factor;
+}
+
 function NewCodesDialog({
   open,
   onOpenChange,
@@ -230,8 +238,10 @@ function NewCodesDialog({
     onDone();
   };
   if (codes) {
+    // Open for as long as there are codes to show: the re-auth dialog closes itself (and `open` with it) as soon
+    // as the codes arrive, and the codes must stay on screen until the person says they saved them.
     return (
-      <Dialog open={open} onOpenChange={(next) => (next ? onOpenChange(true) : saved ? close() : undefined)}>
+      <Dialog open onOpenChange={(next) => (next || !saved ? undefined : close())}>
         <DialogContent title="Your new recovery codes" className="w-[min(520px,92vw)]">
           <p className="mb-3 text-sm text-muted">Your old recovery codes no longer work.</p>
           <RecoveryCodesPanel
@@ -252,8 +262,10 @@ function NewCodesDialog({
       title="Make new recovery codes?"
       description="You get 10 new codes and every old code stops working."
       confirmLabel="Make new codes"
+      needsFactor
       onSubmit={async (password, factor) => {
-        setCodes(await regenerateRecoveryCodes(password, factor!));
+        setSaved(false);
+        setCodes(await regenerateRecoveryCodes(password, requireFactor(factor)));
       }}
     />
   );

@@ -57,7 +57,7 @@ test('two-step: set up, sign in with a code and a recovery code, company rule, a
   await expect(page.getByTestId('two-step-status')).toContainText('Off');
   await page.getByRole('button', { name: 'Set up two-step verification' }).click();
   await expect(page.getByTestId('two-step-qr').locator('svg')).toBeVisible();
-  const secret = (await page.getByTestId('two-step-secret').getAttribute('data-secret'))!;
+  const secret = (await page.getByTestId('two-step-secret').textContent())!.replace(/\s+/g, '');
   expect(secret).toMatch(/^[A-Z2-7]{16,}$/);
   // The code field submits itself at the sixth digit.
   await page.getByLabel('Code from your app').fill(await freshTotp(secret, used));
@@ -89,6 +89,24 @@ test('two-step: set up, sign in with a code and a recovery code, company rule, a
   await openSecurity(page);
   await expect(page.getByTestId('two-step-status')).toContainText('9 recovery codes left');
 
+  // --- New recovery codes: shown straight after confirming, closed only once saved ------------------------------
+  const dialog = page.getByRole('dialog');
+  await page.getByRole('button', { name: 'Make new recovery codes' }).click();
+  await dialog.getByLabel('Your password').fill(password);
+  await dialog.getByRole('button', { name: 'Use a recovery code instead' }).click();
+  await dialog.getByLabel('Recovery code').fill(codes[1]!);
+  await dialog.getByRole('button', { name: 'Make new codes' }).click();
+  const newList = page.getByRole('dialog', { name: 'Your new recovery codes' }).getByRole('list', {
+    name: 'Recovery codes',
+  });
+  await expect(newList.locator('li')).toHaveCount(10);
+  const newCodes = await newList.locator('li').allTextContents();
+  expect(newCodes).not.toContain(codes[2]);
+  await page.getByRole('checkbox', { name: /I saved my recovery codes/ }).click();
+  await page.getByRole('button', { name: 'Done' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByTestId('two-step-status')).toContainText('10 recovery codes left');
+
   // --- Admin: require two-step for everyone ---------------------------------------------------------------------
   await openAdvancedSettings(page);
   await setRequired(page, true);
@@ -104,7 +122,6 @@ test('two-step: set up, sign in with a code and a recovery code, company rule, a
   // --- Turning it off is refused while the company requires it -----------------------------------------------
   await openSecurity(page);
   await page.getByRole('button', { name: 'Turn off' }).click();
-  const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Your password').fill(password);
   await dialog.getByLabel('Code from your authenticator app').fill(await freshTotp(secret, used));
   await dialog.getByRole('button', { name: 'Turn off' }).click();
@@ -119,7 +136,7 @@ test('two-step: set up, sign in with a code and a recovery code, company rule, a
   await page.getByRole('button', { name: 'Turn off' }).click();
   await dialog.getByLabel('Your password').fill(password);
   await dialog.getByRole('button', { name: 'Use a recovery code instead' }).click();
-  await dialog.getByLabel('Recovery code').fill(codes[1]!);
+  await dialog.getByLabel('Recovery code').fill(newCodes[0]!);
   await dialog.getByRole('button', { name: 'Turn off' }).click();
   await expect(page.getByTestId('two-step-status')).toContainText('Off');
   const old = await request.get('/api/auth/two-factor', { headers });

@@ -133,6 +133,21 @@ describe('sign-in second step (M8b)', () => {
     expect(takeSigninNotice()).toBe(NOTICES.expired);
   });
 
+  it('opens on the recovery code when the authenticator app is not offered (passkey-only)', async () => {
+    saveChallenge({
+      purpose: 'verify',
+      token: 'ch-1',
+      expiresAt: Date.now() + 60_000,
+      methods: ['webauthn', 'recovery_code'],
+      email: 'a@example.com',
+    });
+    renderAt('/login/verify');
+    expect(await screen.findByLabelText('Recovery code')).toBeInTheDocument();
+    expect(screen.queryByLabelText('6-digit code')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /code from my app/ })).not.toBeInTheDocument();
+    expect(screen.getByTestId('passkey-hint')).toHaveTextContent('classic app');
+  });
+
   it('goes back to sign in when there is no pending sign-in', async () => {
     renderAt('/login/verify');
     expect(await screen.findByText('Sign-in page')).toBeInTheDocument();
@@ -163,9 +178,17 @@ describe('sign-in second step (M8b)', () => {
       'aaaa-bbbb-cccc-dddd',
     );
     expect(getSession()).toBeNull();
+    // The challenge is spent: gone from sessionStorage while the codes are on screen, and leaving warns.
+    expect(loadChallenge()).toBeNull();
+    const leave = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(leave);
+    expect(leave.defaultPrevented).toBe(true);
     await user.click(screen.getByRole('checkbox', { name: /I saved my recovery codes/ }));
     await user.click(screen.getByRole('button', { name: 'Continue to Evenbooks' }));
     await waitFor(() => expect(getSession()?.token).toBe('tok'));
     expect(await screen.findByText('Dashboard page')).toBeInTheDocument();
+    const after = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(after);
+    expect(after.defaultPrevented).toBe(false);
   });
 });

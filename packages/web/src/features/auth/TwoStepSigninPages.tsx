@@ -81,14 +81,19 @@ export function VerifyPage() {
   const search = useSearch({ strict: false }) as { redirect?: string };
   const toast = useToast();
   const challenge = usePendingChallenge('verify');
-  const [mode, setMode] = useState<'code' | 'recovery'>('code');
+  // An empty list means the engine did not say; assume the usual app code + recovery code.
+  const offers = (method: string) =>
+    !challenge || challenge.methods.length === 0 || challenge.methods.includes(method);
+  const canUseApp = offers('totp');
+  const [mode, setMode] = useState<'code' | 'recovery'>(() => (canUseApp ? 'code' : 'recovery'));
   const [code, setCode] = useState('');
   const [recovery, setRecovery] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   if (!challenge) return <Loading label="Returning to sign in…" />;
-  const canRecover = challenge.methods.length === 0 || challenge.methods.includes('recovery_code');
+  const canRecover = offers('recovery_code');
+  const passkeyOnly = !canUseApp && challenge.methods.includes('webauthn');
 
   const finish = async (factor: SecondFactor) => {
     setBusy(true);
@@ -170,8 +175,14 @@ export function VerifyPage() {
           {busy ? 'Checking…' : 'Continue'}
         </Button>
       </form>
+      {passkeyOnly ? (
+        <p className="mt-4 text-sm text-muted" data-testid="passkey-hint">
+          Signing in with a passkey works in the classic app for now. Here you can use one of your recovery
+          codes.
+        </p>
+      ) : null}
       <div className="mt-4 flex flex-col items-start gap-2 text-sm">
-        {canRecover ? (
+        {canRecover && canUseApp ? (
           <Button
             variant="link"
             onClick={() => {
@@ -241,11 +252,24 @@ export function SetupPage() {
     void navigate({ to: safeRedirect(search.redirect) });
   }, [state.step, session, navigate, search.redirect]);
 
+  useEffect(() => {
+    if (state.step !== 'codes') return;
+    // Leaving now would lose the codes (they are shown once) and the held-back session.
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [state.step]);
+
   if (!challenge) return <Loading label="Returning to sign in…" />;
 
   const confirm = async (code: string) => {
     try {
       const result = await confirmSigninSetup(challenge, code);
+      // The challenge is spent once setup is confirmed; don't leave it in sessionStorage while codes are shown.
+      clearChallenge();
       setPendingSession(result.session);
       dispatch({ type: 'confirmed', codes: result.recoveryCodes });
     } catch (e) {
