@@ -17,6 +17,9 @@ The tie-out report (M3: Gear → Tools or Reports → "Tie out to QuickBooks rep
 uploaded QuickBooks Online report exports with the engine's reports ([design note](../../docs/evenbooks/design/m3-tie-out.md)).
 Sales tax (C2: Taxes → Sales tax: agencies, returns and filing, tax payments, adjustments, rates and the
 liability report) reads and writes the engine ([design note](../../docs/evenbooks/design/c2-sales-tax-web.md)).
+Projects, time tracking and labor cost (M7.2: Projects, Time and Team hubs, Single time activity and Weekly timesheet
+in "+ New") read and write the engine ([design note](../../docs/evenbooks/design/m7-projects-time-web.md)); adding
+billable time to an invoice comes with the shared billable drawer.
 The dashboard, bank transactions and reports still show **sample data**. "Explore with sample data" runs every
 screen on the in-repo fixtures.
 

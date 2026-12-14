@@ -3,6 +3,7 @@
  * screen never sees the wire format. Money is integer cents; dates are `YYYY-MM-DD`.
  */
 import type { Cents } from '@/lib/money';
+import type { Mills } from '@/lib/rate';
 import type { PaymentTerm } from '@/lib/terms';
 
 export type { PaymentTerm };
@@ -605,6 +606,11 @@ export interface Item {
   salesDescription: string;
   /** Sales price/rate in cents; null when not set. */
   salesPrice: Cents | null;
+  /**
+   * The engine's sell price at full precision (thousandths; the engine keeps 3 decimals), for prefilling hourly
+   * time rates without the cents rounding of `salesPrice`. Only engine data carries it; null when not set.
+   */
+  salesPriceMills?: Mills | null;
   incomeAccountId: string | null;
   /** Engine tax rate id; null = not taxable. */
   salesTaxRateId: string | null;
@@ -1004,4 +1010,209 @@ export interface Vendor1099Detail {
   year: number;
   rows: Vendor1099DetailRow[];
   excluded: Vendor1099DetailRow[];
+}
+
+// M7.2 projects, time tracking and labor cost (design/m7-projects-time-web.md).
+export type ProjectStatus = 'in_progress' | 'completed' | 'canceled';
+
+export interface Project {
+  id: string;
+  name: string;
+  customerId: string;
+  customerName: string;
+  status: ProjectStatus;
+  startDate: string | null;
+  endDate: string | null;
+  description: string;
+  costEstimate: Cents | null;
+}
+
+export interface ProjectInput {
+  name: string;
+  customerId: string;
+  startDate: string | null;
+  endDate: string | null;
+  description: string;
+  costEstimate: Cents | null;
+}
+
+/** Profit figures of a project. The cost fields are undefined when the role can't view costs. */
+export interface ProjectFigures {
+  income: Cents;
+  costsInBooks?: Cents;
+  /** Time × cost rate; not in the books. */
+  laborCost?: Cents;
+  totalCosts?: Cents;
+  profit?: Cents;
+  /** Percent with up to 2 decimals; null when income is zero. */
+  marginPercent?: number | null;
+}
+
+export interface ProjectSummary extends ProjectFigures {
+  unbilledTimeAmount: Cents;
+  /** Billable hours (2 decimals). */
+  hours: number;
+}
+
+export interface ProjectProfitRow extends Required<Omit<ProjectFigures, 'marginPercent'>> {
+  projectId: string;
+  name: string;
+  customerName: string;
+  status: ProjectStatus;
+  marginPercent: number | null;
+}
+
+export interface ProjectProfitability {
+  rows: ProjectProfitRow[];
+  totals: Required<Omit<ProjectFigures, 'marginPercent'>> & { marginPercent: number | null };
+}
+
+export interface ProjectSettings {
+  projectsEnabled: boolean;
+  timeBillableByDefault: boolean;
+  /** First day of the week, 0 = Sunday. */
+  weekStart: number;
+}
+
+export type WorkerType = 'employee' | 'vendor';
+
+export interface Employee {
+  id: string;
+  displayName: string;
+  firstName: string;
+  lastName: string;
+  email: string;
+  phone: string;
+  active: boolean;
+  /**
+   * Per hour, in thousandths (`lib/rate.ts`); null when not set; undefined when the engine leaves it out (a role
+   * that can view time but not manage employees gets only id, name and status).
+   */
+  defaultBillRate?: Mills | null;
+  notes: string;
+}
+
+export type EmployeeInput = Omit<Employee, 'id' | 'active' | 'defaultBillRate'> & {
+  defaultBillRate: Mills | null;
+};
+
+export interface CostRate {
+  /** Per hour, in thousandths (DECIMAL(13,3) in the engine). */
+  costRate: Mills;
+  effectiveFrom: string;
+}
+
+/** Billing state of a time entry. */
+export type TimeStatus = 'not_billable' | 'unbilled' | 'billed';
+
+export interface TimeActivity {
+  id: string;
+  workerType: WorkerType;
+  workerId: string;
+  date: string;
+  customerId: string | null;
+  projectId: string | null;
+  itemId: string | null;
+  description: string;
+  minutes: number;
+  startTime: string | null;
+  endTime: string | null;
+  breakMinutes: number | null;
+  billable: boolean;
+  /** Per hour, in thousandths. */
+  billRate: Mills | null;
+  billableAmount: Cents;
+  /** Only when the role can view costs. */
+  laborCost?: Cents;
+  status: TimeStatus;
+  invoiceId: string | null;
+}
+
+export interface TimeActivityInput {
+  workerType: WorkerType;
+  workerId: string;
+  date: string;
+  customerId: string | null;
+  projectId: string | null;
+  itemId: string | null;
+  billable: boolean;
+  /** Per hour, in thousandths. null on billable time lets the engine pick the default (employee, then item). */
+  billRate: Mills | null;
+  description: string;
+  /** Duration when no start/end time is given. */
+  minutes?: number;
+  startTime?: string | null;
+  endTime?: string | null;
+  breakMinutes?: number | null;
+}
+
+/** A time list as read: `rows` can be partial when the engine has more than the web reads (`total`). */
+export interface TimeActivityList {
+  rows: TimeActivity[];
+  total: number;
+}
+
+export interface TimeActivityQuery {
+  from?: string;
+  to?: string;
+  workerType?: WorkerType;
+  workerId?: string;
+  customerId?: string;
+  projectId?: string;
+  billable?: boolean;
+  status?: 'unbilled' | 'billed';
+}
+
+export interface TimesheetCell {
+  id: string | null;
+  date: string;
+  minutes: number;
+  status?: TimeStatus;
+}
+
+export interface TimesheetRow {
+  customerId: string | null;
+  projectId: string | null;
+  itemId: string | null;
+  billable: boolean;
+  /** Per hour, in thousandths; null on billable time lets the engine pick the default. */
+  billRate: Mills | null;
+  description: string;
+  cells: TimesheetCell[];
+}
+
+export interface Timesheet {
+  workerType: WorkerType;
+  workerId: string;
+  weekDates: string[];
+  rows: TimesheetRow[];
+}
+
+export interface TimesheetInput {
+  workerType: WorkerType;
+  workerId: string;
+  weekOf: string;
+  rows: TimesheetRow[];
+}
+
+export interface TimeReportRow {
+  id: string;
+  date: string;
+  workerName: string;
+  customerName: string;
+  projectName: string;
+  itemName: string;
+  description: string;
+  minutes: number;
+  billable: boolean;
+  amount: Cents;
+  status: TimeStatus;
+}
+
+export interface TimeReportGroup {
+  key: string;
+  name: string;
+  rows: TimeReportRow[];
+  minutes: number;
+  amount: Cents;
 }

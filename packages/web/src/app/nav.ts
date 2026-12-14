@@ -96,21 +96,24 @@ export const HUBS: NavHub[] = [
     label: 'Projects',
     icon: FolderKanban,
     pinned: false,
-    links: [{ label: 'Projects', to: '/projects', planned: true }],
+    links: [{ label: 'Projects', to: '/projects' }],
   },
   {
     id: 'time',
     label: 'Time',
     icon: Clock,
     pinned: false,
-    links: [{ label: 'Time entries', to: '/time', planned: true }],
+    links: [
+      { label: 'Time entries', to: '/time' },
+      { label: 'Weekly timesheet', to: '/time/timesheet' },
+    ],
   },
   {
     id: 'team',
     label: 'Team',
     icon: UsersRound,
     pinned: false,
-    links: [{ label: 'Employees', to: '/team', planned: true }],
+    links: [{ label: 'Employees', to: '/team' }],
   },
   {
     id: 'taxes',

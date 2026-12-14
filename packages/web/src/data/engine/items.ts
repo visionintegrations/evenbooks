@@ -5,6 +5,7 @@
 import { bool, centsToNumber, str, toCents } from '@/lib/api/normalize';
 import type { Item, ItemInput, ItemType } from '../types';
 import { LIST_LIMIT } from '../types';
+import { toMills } from '@/lib/rate';
 import { request } from './http';
 
 export interface RawItemRow {
@@ -42,6 +43,7 @@ export function mapItemRow(r: RawItemRow): Item {
     sellable: bool(r.sellable),
     salesDescription: str(r.sellDescription) ?? '',
     salesPrice: money(r.sellPrice),
+    salesPriceMills: toMills(r.sellPrice),
     incomeAccountId: id(r.sellAccountId),
     salesTaxRateId: id(r.sellTaxRateId),
     purchasable: bool(r.purchasable),

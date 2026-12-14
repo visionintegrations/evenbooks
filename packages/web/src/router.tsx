@@ -13,6 +13,7 @@ import { AppShell, FormLayout } from '@/app/AppShell';
 import { LoginPage } from '@/features/auth/LoginPage';
 import { PlaceholderPage } from '@/features/placeholder/PlaceholderPage';
 import { parseReportSearch, type ReportSearch } from '@/features/reports/viewer-search';
+import { timesheetSearch } from '@/features/time/timesheet-grid';
 
 // Screens are code-split per route; the shell, login and placeholder load eagerly.
 const rootRoute = createRootRoute({
@@ -140,6 +141,52 @@ const vendorDetailRoute = createRoute({
   getParentRoute: () => appLayout,
   path: '/vendors/$id',
   component: lazyRouteComponent(() => import('@/features/vendors/VendorDetailPage'), 'VendorDetailPage'),
+});
+// M7.2 projects, time and labor cost (design/m7-projects-time-web.md).
+const projectsRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/projects',
+  // ?new=1 opens the New project drawer.
+  validateSearch: (s: Record<string, unknown>): { new?: '1' } =>
+    s.new === '1' || s.new === 1 ? { new: '1' } : {},
+  component: lazyRouteComponent(() => import('@/features/projects/ProjectsPage'), 'ProjectsPage'),
+});
+const projectDetailRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/projects/$id',
+  component: lazyRouteComponent(() => import('@/features/projects/ProjectDetailPage'), 'ProjectDetailPage'),
+});
+const timeRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/time',
+  component: lazyRouteComponent(() => import('@/features/time/TimeEntriesPage'), 'TimeEntriesPage'),
+});
+const teamRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/team',
+  component: lazyRouteComponent(() => import('@/features/team/EmployeesPage'), 'EmployeesPage'),
+});
+const timeNewRoute = createRoute({
+  getParentRoute: () => formLayout,
+  path: '/time/new',
+  // ?projectId= preselects the project (project page → Add time).
+  validateSearch: (s: Record<string, unknown>): { projectId?: string } => {
+    const projectId = idSearch(s.projectId);
+    return projectId ? { projectId } : {};
+  },
+  component: lazyRouteComponent(() => import('@/features/time/TimeActivityPage'), 'TimeActivityNewPage'),
+});
+const timesheetRoute = createRoute({
+  getParentRoute: () => formLayout,
+  path: '/time/timesheet',
+  // ?worker=employee:<id>&week=<ISO date>; anything else is dropped (?worker=123 used to crash the page).
+  validateSearch: timesheetSearch,
+  component: lazyRouteComponent(() => import('@/features/time/TimesheetPage'), 'TimesheetPage'),
+});
+const timeEditRoute = createRoute({
+  getParentRoute: () => formLayout,
+  path: '/time/$id',
+  component: lazyRouteComponent(() => import('@/features/time/TimeActivityPage'), 'TimeActivityEditPage'),
 });
 const allSalesRoute = createRoute({
   getParentRoute: () => appLayout,
@@ -512,6 +559,10 @@ const routeTree = rootRoute.addChildren([
     productsRoute,
     vendorsRoute,
     vendorDetailRoute,
+    projectsRoute,
+    projectDetailRoute,
+    timeRoute,
+    teamRoute,
     allSalesRoute,
     settingsRoute,
     salesTaxRoute,
@@ -556,6 +607,9 @@ const routeTree = rootRoute.addChildren([
     statementNewRoute,
     journalNewRoute,
     journalEditRoute,
+    timeNewRoute,
+    timesheetRoute,
+    timeEditRoute,
   ]),
 ]);
 
