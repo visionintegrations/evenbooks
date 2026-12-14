@@ -10,6 +10,8 @@ import {
   UseInterceptors,
   UploadedFile,
   HttpCode,
+  Req,
+  UseGuards,
 } from '@nestjs/common';
 import {
   ApiTags,
@@ -23,12 +25,33 @@ import { uploadImportFileMulterOptions } from './ImportMulter.utils';
 import { parseJsonSafe } from '@/utils/parse-json';
 import { ApiCommonHeaders } from '@/common/decorators/ApiCommonHeaders';
 import { ImportFileUploadResponseDto } from './ImportFileUploadResponse.dto';
+import type { Ability } from '@casl/ability';
+import { AuthorizationGuard } from '@/modules/Roles/Authorization.guard';
+import { PermissionCheckedInHandler } from '@/modules/ob/Permissions/PermissionCheckedInHandler.decorator';
+import {
+  assertResourceAbility,
+  canManageAll,
+} from '@/modules/ob/Permissions/ResourcePermissions';
+
+type AbilityRequest = { ability?: Ability };
 
 @Controller('import')
 @ApiTags('Import')
 @ApiCommonHeaders()
+@UseGuards(AuthorizationGuard)
+@PermissionCheckedInHandler()
 export class ImportController {
   constructor(private readonly importResourceApp: ImportResourceApplication) {}
+
+  /**
+   * Evenbooks: importing creates records, so the member needs the create
+   * permission of the import's resource (administrators skip the lookup).
+   */
+  private async assertCanImport(req: AbilityRequest, importId: string) {
+    if (canManageAll(req.ability)) return;
+    const meta = await this.importResourceApp.importMeta(importId);
+    assertResourceAbility(req.ability, 'Create', meta?.resource);
+  }
 
   /**
    * Imports xlsx/csv to the given resource type.
@@ -55,10 +78,12 @@ export class ImportController {
   })
   @UseInterceptors(FileInterceptor('file', uploadImportFileMulterOptions))
   async fileUpload(
+    @Req() req: AbilityRequest,
     @UploadedFile() file: Express.Multer.File,
     @Body('resource') resource: string,
     @Body('params') rawParams?: string,
   ) {
+    assertResourceAbility(req.ability, 'Create', resource);
     const params = defaultTo(parseJsonSafe(rawParams), {});
 
     return this.importResourceApp.import(resource, file.filename, params);
@@ -72,10 +97,12 @@ export class ImportController {
   @ApiOperation({ summary: 'Map import columns' })
   @ApiResponse({ status: 200, description: 'Mapping successful' })
   async mapping(
+    @Req() req: AbilityRequest,
     @Param('import_id') importId: string,
     @Body('mapping')
     mapping: Array<{ group?: string; from: string; to: string }>,
   ) {
+    await this.assertCanImport(req, importId);
     return this.importResourceApp.mapping(importId, mapping);
   }
 
@@ -86,7 +113,11 @@ export class ImportController {
   @HttpCode(200)
   @ApiOperation({ summary: 'Preview import data' })
   @ApiResponse({ status: 200, description: 'Preview data' })
-  async preview(@Param('import_id') importId: string) {
+  async preview(
+    @Req() req: AbilityRequest,
+    @Param('import_id') importId: string,
+  ) {
+    await this.assertCanImport(req, importId);
     return this.importResourceApp.preview(importId);
   }
 
@@ -96,7 +127,11 @@ export class ImportController {
   @Post('/:import_id/import')
   @ApiOperation({ summary: 'Process import' })
   @ApiResponse({ status: 200, description: 'Import processed successfully' })
-  async import(@Param('import_id') importId: string) {
+  async import(
+    @Req() req: AbilityRequest,
+    @Param('import_id') importId: string,
+  ) {
+    await this.assertCanImport(req, importId);
     return this.importResourceApp.process(importId);
   }
 
@@ -115,9 +150,11 @@ export class ImportController {
     },
   })
   async downloadImportSample(
+    @Req() req: AbilityRequest,
     @Query('resource') resource: string,
     @Query('format') format?: 'csv' | 'xlsx',
   ) {
+    assertResourceAbility(req.ability, 'Create', resource);
     return this.importResourceApp.sample(resource, format);
   }
 
@@ -127,7 +164,11 @@ export class ImportController {
   @Get('/:import_id')
   @ApiOperation({ summary: 'Get import metadata' })
   @ApiResponse({ status: 200, description: 'Import metadata' })
-  async getImportFileMeta(@Param('import_id') importId: string) {
+  async getImportFileMeta(
+    @Req() req: AbilityRequest,
+    @Param('import_id') importId: string,
+  ) {
+    await this.assertCanImport(req, importId);
     return this.importResourceApp.importMeta(importId);
   }
 }

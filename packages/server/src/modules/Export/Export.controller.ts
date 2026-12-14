@@ -1,6 +1,18 @@
 import { Response } from 'express';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import { Controller, Get, Headers, Query, Res } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Headers,
+  Query,
+  Req,
+  Res,
+  UseGuards,
+} from '@nestjs/common';
+import type { Ability } from '@casl/ability';
+import { AuthorizationGuard } from '@/modules/Roles/Authorization.guard';
+import { PermissionCheckedInHandler } from '@/modules/ob/Permissions/PermissionCheckedInHandler.decorator';
+import { assertResourceAbility } from '@/modules/ob/Permissions/ResourcePermissions';
 import { AcceptType } from '@/constants/accept-type';
 import { ExportQuery } from './dtos/ExportQuery.dto';
 import { ExportResourceService } from './ExportService';
@@ -8,16 +20,21 @@ import { convertAcceptFormatToFormat } from './Export.utils';
 
 @Controller('/export')
 @ApiTags('Export')
+@UseGuards(AuthorizationGuard)
+@PermissionCheckedInHandler()
 export class ExportController {
   constructor(private readonly exportResourceApp: ExportResourceService) {}
 
   @Get()
   @ApiOperation({ summary: 'Retrieves exported the given resource.' })
   async export(
+    @Req() req: { ability?: Ability },
     @Query() query: ExportQuery,
     @Res({ passthrough: true }) res: Response,
     @Headers('accept') acceptHeader: string,
   ) {
+    // Evenbooks: exporting needs the view permission of the resource.
+    assertResourceAbility(req.ability, 'View', query.resource);
     const applicationFormat = convertAcceptFormatToFormat(acceptHeader);
 
     const data = await this.exportResourceApp.export(

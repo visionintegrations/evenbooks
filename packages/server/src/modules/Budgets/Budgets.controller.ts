@@ -149,6 +149,7 @@ export class BudgetsController {
   }
 
   @Get('accounts')
+  @RequirePermission('View', AbilitySubject.Budget)
   @ApiOperation({ summary: 'Retrieves accounts grouped for the budget form.' })
   @ApiResponse({ status: 200, type: BudgetAccountsResponseDto })
   @ApiResponse({ status: 404, description: 'The budget was not found.' })

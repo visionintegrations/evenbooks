@@ -1,4 +1,4 @@
-import { Controller, Get, Query } from '@nestjs/common';
+import { Controller, Get, Query, UseGuards } from '@nestjs/common';
 import {
   ApiExtraModels,
   ApiOperation,
@@ -12,15 +12,21 @@ import { TransactionsByReferenceQueryDto } from './TransactionsByReferenceQuery.
 import { TransactionsByReferenceResponseDto } from './TransactionsByReferenceResponse.dto';
 import { NumberFormatQueryDto } from '@/modules/BankingTransactions/dtos/NumberFormatQuery.dto';
 
+import { AbilitySubject } from '@/modules/Roles/Roles.types';
+import { AuthorizationGuard } from '@/modules/Roles/Authorization.guard';
+import { PermissionGuard } from '@/modules/Roles/Permission.guard';
+import { RequirePermission } from '@/modules/Roles/RequirePermission.decorator';
 @Controller('reports/transactions-by-reference')
 @ApiTags('Reports')
 @ApiExtraModels(NumberFormatQueryDto, TransactionsByReferenceResponseDto)
+@UseGuards(AuthorizationGuard, PermissionGuard)
 export class TransactionsByReferenceController {
   constructor(
     private readonly transactionsByReferenceApp: TransactionsByReferenceApplication,
   ) {}
 
   @Get()
+  @RequirePermission('read-general-ledger', AbilitySubject.Report)
   @ApiResponse({
     status: 200,
     description: 'Transactions by reference',

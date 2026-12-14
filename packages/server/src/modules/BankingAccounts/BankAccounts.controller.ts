@@ -19,10 +19,12 @@ import { AbilitySubject } from '@/modules/Roles/Roles.types';
 
 @Controller('banking/accounts')
 @ApiTags('Bank Accounts')
+@UseGuards(AuthorizationGuard, PermissionGuard)
 export class BankAccountsController {
   constructor(private bankAccountsApplication: BankAccountsApplication) {}
 
   @Get()
+  @RequirePermission(CashflowAction.View, AbilitySubject.Cashflow)
   @ApiOperation({ summary: 'Retrieve the bank accounts.' })
   @ApiResponse({
     status: 200,
@@ -44,12 +46,14 @@ export class BankAccountsController {
   }
 
   @Get(':bankAccountId/summary')
+  @RequirePermission(CashflowAction.View, AbilitySubject.Cashflow)
   @ApiOperation({ summary: 'Retrieve the bank account summary.' })
   getBankAccountSummary(@Param('bankAccountId') bankAccountId: number) {
     return this.bankAccountsApplication.getBankAccountSumnmary(bankAccountId);
   }
 
   @Post(':id/disconnect')
+  @RequirePermission(CashflowAction.Create, AbilitySubject.Cashflow)
   @ApiOperation({
     summary: 'Disconnect the bank connection of the given bank account.',
   })
@@ -66,6 +70,7 @@ export class BankAccountsController {
   }
 
   @Post(':id/refresh')
+  @RequirePermission(CashflowAction.Create, AbilitySubject.Cashflow)
   @ApiOperation({
     summary: 'Refresh the bank account transactions.',
   })
@@ -82,6 +87,7 @@ export class BankAccountsController {
   }
 
   @Post(':id/pause')
+  @RequirePermission(CashflowAction.Create, AbilitySubject.Cashflow)
   @ApiOperation({
     summary: 'Pause transactions syncing of the given bank account.',
   })
@@ -98,6 +104,7 @@ export class BankAccountsController {
   }
 
   @Post(':id/resume')
+  @RequirePermission(CashflowAction.Create, AbilitySubject.Cashflow)
   @ApiOperation({
     summary: 'Resume transactions syncing of the given bank account.',
   })

@@ -30,14 +30,17 @@ import { PermissionGuard } from '@/modules/Roles/Permission.guard';
 import { RequirePermission } from '@/modules/Roles/RequirePermission.decorator';
 import { AbilitySubject } from '@/modules/Roles/Roles.types';
 
+import { CashflowAction } from '@/modules/BankingTransactions/types/BankingTransactions.types';
 @Controller('banking/rules')
 @ApiTags('Bank Rules')
 @ApiExtraModels(BankRuleResponseDto)
 @ApiCommonHeaders()
+@UseGuards(AuthorizationGuard, PermissionGuard)
 export class BankRulesController {
   constructor(private readonly bankRulesApplication: BankRulesApplication) {}
 
   @Post()
+  @RequirePermission(CashflowAction.Create, AbilitySubject.Cashflow)
   @ApiOperation({ summary: 'Create a new bank rule.' })
   @ApiResponse({
     status: 201,
@@ -64,6 +67,7 @@ export class BankRulesController {
   }
 
   @Put(':id')
+  @RequirePermission(CashflowAction.Create, AbilitySubject.Cashflow)
   @ApiOperation({ summary: 'Edit the given bank rule.' })
   async editBankRule(
     @Param('id') ruleId: number,
@@ -73,6 +77,7 @@ export class BankRulesController {
   }
 
   @Delete(':id')
+  @RequirePermission(CashflowAction.Create, AbilitySubject.Cashflow)
   @ApiOperation({ summary: 'Delete the given bank rule.' })
   @ApiResponse({
     status: 200,
@@ -83,6 +88,7 @@ export class BankRulesController {
   }
 
   @Get(':id')
+  @RequirePermission(CashflowAction.View, AbilitySubject.Cashflow)
   @ApiOperation({ summary: 'Retrieves the bank rule details.' })
   @ApiResponse({
     status: 200,
@@ -94,6 +100,7 @@ export class BankRulesController {
   }
 
   @Get()
+  @RequirePermission(CashflowAction.View, AbilitySubject.Cashflow)
   @ApiOperation({ summary: 'Retrieves the bank rules.' })
   @ApiResponse({
     status: 200,
