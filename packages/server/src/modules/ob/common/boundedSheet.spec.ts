@@ -1,0 +1,241 @@
+import * as XLSX from 'xlsx';
+import {
+  BoundedSheetError,
+  type BoundedCsvOptions,
+  MAX_CSV_COLUMNS,
+  MAX_CSV_HEADER_BYTES,
+  assertSheetBounds,
+  detectCsvSeparator,
+  readBoundedCsvSheet,
+} from './boundedSheet';
+
+const MAX_ROWS = 100;
+const opts: BoundedCsvOptions = { maxRows: MAX_ROWS };
+
+const errorOf = (fn: () => unknown) => {
+  try {
+    fn();
+  } catch (e) {
+    if (e instanceof BoundedSheetError) return { reason: e.reason, max: e.max };
+    throw e;
+  }
+  return null;
+};
+
+describe('readBoundedCsvSheet', () => {
+  let readSpy: jest.SpyInstance;
+  beforeEach(() => {
+    readSpy = jest.spyOn(XLSX, 'read');
+  });
+  afterEach(() => readSpy.mockRestore());
+
+  const refusedEarly = (content: string, o = opts) => {
+    const err = errorOf(() => readBoundedCsvSheet(content, o));
+    expect(readSpy).not.toHaveBeenCalled();
+    return err;
+  };
+  const fields = (n: number, sep = ',') =>
+    Array.from({ length: n }, (_, i) => `C${i}`).join(sep);
+
+  it('exports the limits', () => {
+    expect(MAX_CSV_COLUMNS).toBe(50);
+    expect(MAX_CSV_HEADER_BYTES).toBe(8 * 1024);
+  });
+
+  it('returns rows and columns, from a string or a Buffer', () => {
+    const csv = 'Date,Amount\n2026-12-01,1\n2026-12-02,2\n';
+    for (const input of [csv, Buffer.from(csv, 'utf8')]) {
+      const sheet = readBoundedCsvSheet(input, opts);
+      expect(sheet.columns).toEqual(['Date', 'Amount']);
+      expect(sheet.rows.map((r) => r.Amount)).toEqual(['1', '2']);
+    }
+  });
+
+  it('passes the separator and the row limit to xlsx', () => {
+    readBoundedCsvSheet('a;b\n1;2\n', opts);
+    expect(readSpy.mock.calls[0][1]).toMatchObject({
+      FS: ';',
+      sheetRows: MAX_ROWS + 2,
+    });
+  });
+
+  it('caps rows (a lone CR is a row break) with max = maxRows', () => {
+    expect(refusedEarly('a\r'.repeat(MAX_ROWS + 2))).toEqual({
+      reason: 'TOO_MANY_ROWS',
+      max: MAX_ROWS,
+    });
+    expect(
+      readBoundedCsvSheet('a\n' + '1\n'.repeat(MAX_ROWS), opts).rows,
+    ).toHaveLength(MAX_ROWS);
+  });
+
+  it('caps columns on every record, for each separator', () => {
+    for (const sep of [',', ';', '\t', '|']) {
+      expect(refusedEarly(fields(MAX_CSV_COLUMNS + 1, sep) + '\n1\n')).toEqual({
+        reason: 'TOO_MANY_COLUMNS',
+        max: MAX_CSV_COLUMNS,
+      });
+      expect(
+        refusedEarly(`h1${sep}h2\n` + `a${sep}`.repeat(MAX_CSV_COLUMNS + 1)),
+      ).toMatchObject({ reason: 'TOO_MANY_COLUMNS' });
+    }
+    expect(
+      refusedEarly(fields(6) + '\n', { maxRows: MAX_ROWS, maxColumns: 5 }),
+    ).toEqual({ reason: 'TOO_MANY_COLUMNS', max: 5 });
+  });
+
+  it('caps total cells (reported as TOO_MANY_ROWS)', () => {
+    const csv = fields(10) + '\n' + (fields(10) + '\n').repeat(5);
+    expect(refusedEarly(csv, { maxRows: MAX_ROWS, maxCells: 50 })).toEqual({
+      reason: 'TOO_MANY_ROWS',
+      max: MAX_ROWS,
+    });
+  });
+
+  it('refuses a long header line', () => {
+    expect(
+      refusedEarly('a,' + 'x'.repeat(MAX_CSV_HEADER_BYTES) + '\n1\n'),
+    ).toMatchObject({ reason: 'FORMAT_UNKNOWN' });
+  });
+
+  it('keeps quoted newlines and separators inside one cell', () => {
+    const sheet = readBoundedCsvSheet(
+      'Desc,Amount\n"one\ntwo\r\nthree, ; |",1\n' +
+        `"${','.repeat(MAX_CSV_COLUMNS * 2)}",2\n`,
+      opts,
+    );
+    expect(sheet.rows).toHaveLength(2);
+    expect(sheet.rows[0].Desc).toBe('one\ntwo\nthree, ; |');
+  });
+
+  it('counts the cells xlsx builds when a quote re-opens mid-record', () => {
+    const csv = 'h\n"' + ('\n",' + ','.repeat(398) + ',"').repeat(200);
+    expect(refusedEarly(csv)).toMatchObject({ reason: 'TOO_MANY_COLUMNS' });
+  });
+
+  it('honours one sep= hint for the four separators and strips it', () => {
+    const sheet = readBoundedCsvSheet('sep=|\r\na|b\r\n1|2\r\n', opts);
+    expect(sheet.columns).toEqual(['a', 'b']);
+    expect(readSpy.mock.calls[0][0].toString('utf8').startsWith('a|b')).toBe(
+      true,
+    );
+  });
+
+  it('refuses stacked, malformed or unknown sep= lines', () => {
+    for (const csv of [
+      'sep=,\nsep=;\nh\n',
+      'sep=ab\nh\n',
+      'sep=a\nhab\n',
+      '\uFEFFsep=;\n\uFEFFsep=|\nh\n',
+    ]) {
+      expect(refusedEarly(csv)).toMatchObject({ reason: 'FORMAT_UNKNOWN' });
+    }
+  });
+
+  it('refuses first bytes that route to another xlsx reader', () => {
+    for (const csv of [
+      'ID;PWXL;N;E\nC;Y1;X1;K"D"\nE\n', // SYLK
+      'ID\nC;Y1;X1;K"D"\nE\n', // bare SYLK ID
+      '\n  <table><tr><td>x</td></tr></table>', // HTML
+      'TABLE\n0,1\n"EXCEL"\n', // DIF
+      '{\\rtf1 x}', // RTF
+      'PK\u0003\u0004rest', // zip
+      '\u00d0\u00cf\u0011\u00e0\u00a1\u00b1', // OLE
+      '1,\n\n2026-12-01,X,1\n', // DBF
+      'socialcalc:version:1.5\n', // SocialCalc
+      '\t\u0001Date\n', // BIFF
+      '\uFF0C<x/>\n', // XML
+      'sep=,\n<table><tr><td>x', // sniff after the hint is removed
+    ]) {
+      expect(refusedEarly(csv)).toMatchObject({ reason: 'FORMAT_UNKNOWN' });
+    }
+  });
+
+  it('still reads headers starting with ID or a digit', () => {
+    expect(readBoundedCsvSheet('ID,Date\n7,x\n', opts).columns).toEqual([
+      'ID',
+      'Date',
+    ]);
+    expect(readBoundedCsvSheet('1099 Box,Date\n7,x\n', opts).columns).toEqual([
+      '1099 Box',
+      'Date',
+    ]);
+  });
+
+  it('reads empty, blank and BOM-only input as an empty sheet (as before)', () => {
+    for (const csv of ['', '   ', '\n\n\r\n', '\uFEFF']) {
+      const sheet = readBoundedCsvSheet(csv, opts);
+      // A blank line is a header of blank cells; the caller trims them away.
+      expect(sheet.columns.every((c) => String(c).trim() === '')).toBe(true);
+      expect(sheet.rows).toEqual([]);
+    }
+  });
+
+  it('refuses a workbook with no sheet as FORMAT_UNKNOWN', () => {
+    readSpy.mockReturnValue({ SheetNames: [], Sheets: {} });
+    expect(errorOf(() => readBoundedCsvSheet('a,b\n1,2\n', opts))).toEqual({
+      reason: 'FORMAT_UNKNOWN',
+      max: undefined,
+    });
+  });
+
+  it.each([
+    ['maxRows', NaN],
+    ['maxRows', Infinity],
+    ['maxRows', 0],
+    ['maxRows', -1],
+    ['maxRows', 1.5],
+    ['maxColumns', NaN],
+    ['maxColumns', Infinity],
+    ['maxCells', Number.MAX_SAFE_INTEGER + 2],
+    ['maxCells', 0],
+    ['maxHeaderBytes', NaN],
+  ])('rejects %s = %p before reading', (name, value) => {
+    const o = { maxRows: MAX_ROWS, [name]: value } as BoundedCsvOptions;
+    expect(() => readBoundedCsvSheet('a\n1\n', o)).toThrow(RangeError);
+    expect(readSpy).not.toHaveBeenCalled();
+  });
+
+  it('requires maxRows', () => {
+    expect(() => readBoundedCsvSheet('a\n', {} as BoundedCsvOptions)).toThrow(
+      RangeError,
+    );
+  });
+
+  it('maps an xlsx crash to FORMAT_UNKNOWN', () => {
+    readSpy.mockImplementation(() => {
+      throw new TypeError('boom');
+    });
+    expect(errorOf(() => readBoundedCsvSheet('a,b\n1,2\n', opts))).toEqual({
+      reason: 'FORMAT_UNKNOWN',
+      max: undefined,
+    });
+  });
+});
+
+describe('boundedSheet helpers', () => {
+  it('detects the separator outside quoted fields, comma on a tie', () => {
+    expect(detectCsvSeparator('"a; b";"c, d|e";f')).toBe(';');
+    expect(detectCsvSeparator('a\tb\tc')).toBe('\t');
+    expect(detectCsvSeparator('a,b;c')).toBe(',');
+    expect(detectCsvSeparator('h')).toBe(',');
+  });
+
+  it('assertSheetBounds validates its limits', () => {
+    expect(() =>
+      assertSheetBounds({ '!ref': 'A1:B2' } as any, { maxRows: NaN }),
+    ).toThrow(RangeError);
+  });
+
+  it('assertSheetBounds checks the declared range', () => {
+    expect(
+      errorOf(() => assertSheetBounds({ '!ref': 'A1:B200' } as any, opts)),
+    ).toEqual({ reason: 'TOO_MANY_ROWS', max: MAX_ROWS });
+    expect(
+      errorOf(() => assertSheetBounds({ '!ref': 'A1:XFD2' } as any, opts)),
+    ).toEqual({ reason: 'TOO_MANY_COLUMNS', max: MAX_CSV_COLUMNS });
+    expect(
+      errorOf(() => assertSheetBounds({ '!ref': 'A1:C101' } as any, opts)),
+    ).toBeNull();
+  });
+});
