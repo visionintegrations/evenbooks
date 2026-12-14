@@ -1,5 +1,9 @@
 import {
+  acceptanceLinkView,
   buildLineProgress,
+  buildStatusRows,
+  MAX_STATUS_IDS,
+  parseIdList,
   computeProgressAmounts,
   convertedEstimateChange,
   deriveEstimateStatus,
@@ -290,5 +294,107 @@ describe('convertedEstimateChange', () => {
       entries: doc.entries.map(({ index: _index, ...rest }) => rest),
     };
     expect(convertedEstimateChange(doc, next)).toBeNull();
+  });
+});
+
+const svcErrorOf = (fn: () => unknown): string | undefined => {
+  try {
+    fn();
+  } catch (e) {
+    return (e as { errorType?: string }).errorType ?? String(e);
+  }
+  return undefined;
+};
+
+describe('parseIdList', () => {
+  it('parses comma-separated and repeated ids, dropping duplicates', () => {
+    expect(parseIdList('3,1, 3')).toEqual([3, 1]);
+    expect(parseIdList(['2', '5,2'])).toEqual([2, 5]);
+    expect(parseIdList(undefined)).toEqual([]);
+    expect(parseIdList('')).toEqual([]);
+  });
+
+  it('rejects ids that are not positive integers', () => {
+    expect(svcErrorOf(() => parseIdList('1,abc'))).toBe(
+      ERRORS.ESTIMATE_INVALID_IDS,
+    );
+    expect(svcErrorOf(() => parseIdList('0'))).toBe(
+      ERRORS.ESTIMATE_INVALID_IDS,
+    );
+    expect(svcErrorOf(() => parseIdList('1.5'))).toBe(
+      ERRORS.ESTIMATE_INVALID_IDS,
+    );
+  });
+
+  it('caps the number of ids', () => {
+    const many = Array.from(
+      { length: MAX_STATUS_IDS + 1 },
+      (_, i) => i + 1,
+    ).join(',');
+    expect(svcErrorOf(() => parseIdList(many))).toBe(
+      ERRORS.ESTIMATE_INVALID_IDS,
+    );
+  });
+});
+
+describe('buildStatusRows', () => {
+  const at = '2026-12-01T00:00:00Z';
+  it('derives each status and flags open estimates with invoices as partially invoiced', () => {
+    const rows = buildStatusRows(
+      [
+        { id: 1 },
+        { id: 2, approvedAt: at },
+        { id: 3, convertedToInvoiceAt: at },
+        { id: 4, rejectedAt: at },
+        { id: 5 },
+      ],
+      [{ estimateId: 5, closedAt: at }],
+      [2, 3, 3],
+    );
+    expect(rows).toEqual([
+      { estimateId: 1, status: 'pending', isPartiallyInvoiced: false },
+      { estimateId: 2, status: 'accepted', isPartiallyInvoiced: true },
+      { estimateId: 3, status: 'converted', isPartiallyInvoiced: false },
+      { estimateId: 4, status: 'rejected', isPartiallyInvoiced: false },
+      { estimateId: 5, status: 'closed', isPartiallyInvoiced: false },
+    ]);
+  });
+});
+
+describe('acceptanceLinkView', () => {
+  const now = new Date('2026-12-13T12:00:00Z');
+  it('returns the url and expiry of a live link', () => {
+    expect(
+      acceptanceLinkView(
+        { linkId: 'tok', expiryAt: '2026-12-20T23:59:59.000Z' },
+        'https://app.example',
+        now,
+      ),
+    ).toEqual({
+      token: 'tok',
+      url: 'https://app.example/estimate/tok',
+      expiresAt: '2026-12-20T23:59:59.000Z',
+    });
+  });
+
+  it('is null when there is no link or it has expired', () => {
+    expect(acceptanceLinkView(null, 'x', now)).toBeNull();
+    expect(
+      acceptanceLinkView(
+        { linkId: 't', expiryAt: '2026-12-01T00:00:00Z' },
+        'x',
+        now,
+      ),
+    ).toBeNull();
+  });
+
+  it('keeps a link with no expiry', () => {
+    expect(
+      acceptanceLinkView({ linkId: 't', expiryAt: null }, '', now),
+    ).toEqual({
+      token: 't',
+      url: '/estimate/t',
+      expiresAt: null,
+    });
   });
 });

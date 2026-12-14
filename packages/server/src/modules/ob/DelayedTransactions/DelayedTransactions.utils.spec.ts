@@ -1,5 +1,6 @@
 import {
   delayedInvoiceEntries,
+  delayedListWhere,
   entriesTotalMilli,
   ItemInfo,
   linesTotal,
@@ -226,5 +227,32 @@ describe('unmatchedDelayedDocs', () => {
         [{ itemId: 1, quantity: 2, rate: 50 }],
       ),
     ).toEqual([4]);
+  });
+});
+
+describe('delayedListWhere', () => {
+  it('filters by customer, type, status and invoice', () => {
+    expect(
+      delayedListWhere({
+        customerId: 4,
+        type: 'charge',
+        status: 'closed',
+        invoiceId: 9,
+      }),
+    ).toEqual({
+      customer_id: 4,
+      type: 'charge',
+      status: 'closed',
+      invoice_id: 9,
+    });
+  });
+
+  it('treats status=all and missing filters as no filter', () => {
+    expect(delayedListWhere({ status: 'all' })).toEqual({});
+    expect(delayedListWhere({})).toEqual({});
+  });
+
+  it('lists only the documents on one invoice', () => {
+    expect(delayedListWhere({ invoiceId: 12 })).toEqual({ invoice_id: 12 });
   });
 });

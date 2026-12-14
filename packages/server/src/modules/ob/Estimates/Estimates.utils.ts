@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { ServiceError } from '@/modules/Items/ServiceError';
 
 /** Evenbooks B2: pure estimate rules (status, progress-invoicing amounts). */
 
@@ -39,6 +40,7 @@ export const ERRORS = {
   PROGRESS_INVOICE_LINE_NOT_FOUND: 'PROGRESS_INVOICE_LINE_NOT_FOUND',
   PROGRESS_INVOICE_INVENTORY_PARTIAL: 'PROGRESS_INVOICE_INVENTORY_PARTIAL',
   PROGRESS_INVOICE_INVALID_PERCENTAGE: 'PROGRESS_INVOICE_INVALID_PERCENTAGE',
+  ESTIMATE_INVALID_IDS: 'ESTIMATE_INVALID_IDS',
 };
 
 /** Money in thousandths (the engine stores decimal(13,3)). */
@@ -290,4 +292,96 @@ export function convertedEstimateChange(
 /** 256-bit url-safe token for public acceptance links. */
 export function generateAcceptanceToken(): string {
   return randomBytes(32).toString('base64url');
+}
+
+/** Most estimate ids one statuses request may ask for (the web list loads up to 1,000 rows). */
+export const MAX_STATUS_IDS = 1000;
+
+/**
+ * Parses `ids=1,2,3` (or a repeated `ids` query param) into unique positive integers. Anything that is not a
+ * positive integer, or more than `MAX_STATUS_IDS` ids, is a 400.
+ */
+export function parseIdList(raw: unknown): number[] {
+  const parts = (Array.isArray(raw) ? raw : [raw])
+    .flatMap((v) => (v === undefined || v === null ? [] : String(v).split(',')))
+    .map((s) => s.trim())
+    .filter((s) => s !== '');
+  const ids = parts.map(Number);
+  if (ids.some((n) => !Number.isSafeInteger(n) || n < 1)) {
+    throw new ServiceError(
+      ERRORS.ESTIMATE_INVALID_IDS,
+      'ids must be positive integers.',
+    );
+  }
+  const unique = [...new Set(ids)];
+  if (unique.length > MAX_STATUS_IDS) {
+    throw new ServiceError(
+      ERRORS.ESTIMATE_INVALID_IDS,
+      `At most ${MAX_STATUS_IDS} ids per request.`,
+    );
+  }
+  return unique;
+}
+
+export interface EstimateStatusRowEstimate {
+  id: number;
+  approvedAt?: Date | string | null;
+  rejectedAt?: Date | string | null;
+  convertedToInvoiceAt?: Date | string | null;
+}
+
+export interface EstimateStatusRow {
+  estimateId: number;
+  status: EstimateStatus;
+  /** Some lines are invoiced but the estimate is still open (QuickBooks shows "Partially invoiced"). */
+  isPartiallyInvoiced: boolean;
+}
+
+/**
+ * List statuses for many estimates at once. Full invoicing always converts the estimate, so an open
+ * (pending or accepted) estimate with any linked invoice is partially invoiced.
+ */
+export function buildStatusRows(
+  estimates: EstimateStatusRowEstimate[],
+  responses: Array<{ estimateId: number; closedAt?: Date | string | null }>,
+  linkedEstimateIds: number[],
+): EstimateStatusRow[] {
+  const closedAt = new Map(responses.map((r) => [r.estimateId, r.closedAt]));
+  const linked = new Set(linkedEstimateIds);
+  return estimates.map((e) => {
+    const status = deriveEstimateStatus({
+      approvedAt: e.approvedAt,
+      rejectedAt: e.rejectedAt,
+      convertedToInvoiceAt: e.convertedToInvoiceAt,
+      closedAt: closedAt.get(e.id),
+    });
+    return {
+      estimateId: e.id,
+      status,
+      isPartiallyInvoiced:
+        linked.has(e.id) && (status === 'pending' || status === 'accepted'),
+    };
+  });
+}
+
+export interface AcceptanceLinkView {
+  token: string;
+  url: string;
+  expiresAt: string | null;
+}
+
+/** The current acceptance link as the web shows it, or null when there is none or it has expired. */
+export function acceptanceLinkView(
+  link: { linkId: string; expiryAt?: Date | string | null } | null | undefined,
+  baseUrl: string,
+  now: Date = new Date(),
+): AcceptanceLinkView | null {
+  if (!link) return null;
+  const expiry = link.expiryAt ? new Date(link.expiryAt) : null;
+  if (expiry && expiry.getTime() < now.getTime()) return null;
+  return {
+    token: link.linkId,
+    url: `${baseUrl || ''}/estimate/${link.linkId}`,
+    expiresAt: expiry ? expiry.toISOString() : null,
+  };
 }

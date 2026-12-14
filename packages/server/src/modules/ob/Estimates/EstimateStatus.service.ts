@@ -19,6 +19,7 @@ import {
   UpdateEstimateStatusDto,
 } from './dtos/Estimates.dto';
 import {
+  acceptanceLinkView,
   deriveEstimateStatus,
   ERRORS,
   fromMilli,
@@ -244,6 +245,31 @@ export class EstimateStatusService {
       url: `${baseUrl}/estimate/${token}`,
       expiresAt: moment(expiryAt).toISOString(),
     };
+  }
+
+  /** Status of each estimate in `ids` (the web estimates list). Unknown ids are left out. */
+  async getStatuses(ids: number[]) {
+    return { data: await this.links.statusRows(ids) };
+  }
+
+  /** The current, unexpired acceptance link, so the web can show or copy it without rotating it. */
+  async getAcceptanceLink(estimateId: number) {
+    const estimate = await this.saleEstimateModel()
+      .query()
+      .findById(estimateId);
+    if (!estimate) throw this.links.notFound();
+    const tenant = await this.tenancyContext.getTenant();
+    const link = await this.paymentLinkModel
+      .query()
+      .where({
+        resourceType: RESOURCE_TYPE,
+        resourceId: estimateId,
+        tenantId: tenant.id,
+      })
+      .orderBy('id', 'desc')
+      .first();
+    const baseUrl = this.configService.get('app.baseUrl') || '';
+    return { data: acceptanceLinkView(link, baseUrl) };
   }
 
   async revokeAcceptanceLink(estimateId: number) {

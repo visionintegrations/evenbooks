@@ -12,7 +12,9 @@ import { ObEstimateInvoiceLine } from './models/ObEstimateInvoiceLine.model';
 import { ObEstimateResponse } from './models/ObEstimateResponse.model';
 import {
   buildLineProgress,
+  buildStatusRows,
   ERRORS,
+  EstimateStatusRow,
   isFullyInvoiced,
   LineProgress,
   toMilli,
@@ -89,6 +91,28 @@ export class EstimateLinksService {
       .withGraphFetched('item');
     estimate.entries = sortBy(entries, 'index');
     return estimate;
+  }
+
+  /** List statuses for many estimates: three queries, not one summary per estimate. */
+  async statusRows(ids: number[]): Promise<EstimateStatusRow[]> {
+    if (!ids.length) return [];
+    const estimates = await this.saleEstimateModel()
+      .query()
+      .whereIn('id', ids)
+      .orderBy('id');
+    if (!(await this.tablesReady())) return buildStatusRows(estimates, [], []);
+    const responses = await this.responseModel()
+      .query()
+      .whereIn('estimateId', ids);
+    const links = await this.linkModel()
+      .query()
+      .whereIn('estimateId', ids)
+      .select('estimateId');
+    return buildStatusRows(
+      estimates,
+      responses,
+      links.map((l) => l.estimateId),
+    );
   }
 
   getResponse(estimateId: number, trx?: Knex.Transaction) {

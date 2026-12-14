@@ -9,10 +9,11 @@ import {
   ParseIntPipe,
   Post,
   Put,
+  Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { ApiOperation, ApiParam, ApiTags } from '@nestjs/swagger';
+import { ApiOperation, ApiParam, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { ApiCommonHeaders } from '@/common/decorators/ApiCommonHeaders';
 import {
   RequirePermission,
@@ -34,6 +35,7 @@ import {
   PublicDeclineEstimateDto,
   UpdateEstimateStatusDto,
 } from './dtos/Estimates.dto';
+import { parseIdList } from './Estimates.utils';
 
 /** Evenbooks B2: estimate status, acceptance links and progress invoicing. */
 @Controller('ob/estimates')
@@ -45,6 +47,22 @@ export class ObEstimatesController {
     private readonly status: EstimateStatusService,
     private readonly progress: ProgressInvoicingService,
   ) {}
+
+  @Get('statuses')
+  @RequirePermission(SaleEstimateAction.View, AbilitySubject.SaleEstimate)
+  @ApiQuery({
+    name: 'ids',
+    type: 'string',
+    description: 'Comma-separated estimate ids (at most 1000)',
+  })
+  @ApiOperation({
+    summary:
+      'Status (and partially invoiced flag) of many estimates, for lists.',
+    operationId: 'obEstimateStatuses',
+  })
+  getStatuses(@Query('ids') ids: unknown) {
+    return this.status.getStatuses(parseIdList(ids));
+  }
 
   @Get(':id/summary')
   @RequirePermission(SaleEstimateAction.View, AbilitySubject.SaleEstimate)
@@ -82,6 +100,17 @@ export class ObEstimatesController {
     @Body() dto: CreateAcceptanceLinkDto,
   ) {
     return this.status.createAcceptanceLink(id, dto);
+  }
+
+  @Get(':id/acceptance-link')
+  @RequirePermission(SaleEstimateAction.View, AbilitySubject.SaleEstimate)
+  @ApiOperation({
+    summary:
+      'The current unexpired acceptance link of an estimate, or null (does not rotate it).',
+    operationId: 'obEstimateGetAcceptanceLink',
+  })
+  getAcceptanceLink(@Param('id', ParseIntPipe) id: number) {
+    return this.status.getAcceptanceLink(id);
   }
 
   @Delete(':id/acceptance-link')
