@@ -484,7 +484,10 @@ regenerated per slice. Use factory controllers with explicit `operationId`s wher
 11. **Kilometres.** _Default:_ miles only for v1 (the deduction rules are US-specific). The unit can be added later as a company setting.
 12. **Mileage rate values.** _Default:_ no rates are seeded (to avoid stale tax data). The user enters them, and the report refuses to compute without one.
 13. **PO email and PDF.** _Default:_ deferred to a follow-up that reuses the invoice PDF and mail pipeline. Print preview comes first.
-14. **M7-3c receipts released by delete/void (accepted).** Deleting or voiding a bill or expense, including through the
-    plain upstream `/bills` and `/expenses` endpoints, removes its PO receipts and re-opens the PO without the PO permission.
-    That is the natural reversal of a document the user may already delete or void. Edits through `/ob/bills` and
-    `/ob/expenses` that change or remove receipts do need the PO permission.
+14. **M7-3c receipts changed outside the `/ob` wrappers (accepted).** Deleting, voiding or editing a bill or expense
+    through the plain upstream `/bills` and `/expenses` routes can release its PO receipts and re-open the PO without the
+    PO permission. That is the natural reversal of a document the user may already change, delete or void. Adding a
+    receipt is always gated: it needs `purchase_order_lines`, which only the `/ob` wrappers accept, with the PO
+    permission. One edge remains: a plain edit that keeps a received line but raises its quantity or amount raises the
+    receipt with it (receipts follow their line), which can close the PO. `/ob` edits that change or remove receipts need
+    the PO permission.
