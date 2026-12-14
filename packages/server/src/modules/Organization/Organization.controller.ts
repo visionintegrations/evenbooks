@@ -41,8 +41,7 @@ import { OrganizationBuildJobResponseDto } from './dtos/OrganizationBuildJobResp
 import { ApiCommonHeaders } from '@/common/decorators/ApiCommonHeaders';
 import { SkipSubscriptionCheck } from '@/modules/Subscription/decorators/SkipSubscriptionCheck.decorator';
 import { OrgBaseCurrencyMutateAbilitiesResponseDto } from './dtos/OrgBaseCurrencyMutateAbilitiesResponse.dto';
-import { AuthorizationGuard } from '@/modules/Roles/Authorization.guard';
-import { PermissionGuard } from '@/modules/Roles/Permission.guard';
+import { CompanySettingsEditGuard } from '@/modules/ob/Permissions/CompanySettingsEdit.guard';
 import { RequirePermission } from '@/modules/Roles/RequirePermission.decorator';
 import { AbilitySubject } from '@/modules/Roles/Roles.types';
 import { PreferencesAction } from '@/modules/Settings/Settings.types';
@@ -152,7 +151,7 @@ export class OrganizationController {
 
   @Put()
   @HttpCode(200)
-  @UseGuards(AuthorizationGuard, PermissionGuard)
+  @UseGuards(CompanySettingsEditGuard)
   @RequirePermission(PreferencesAction.Mutate, AbilitySubject.Preferences)
   @ApiOperation({ summary: 'Update organization information' })
   @ApiBody({ type: UpdateOrganizationDto })
