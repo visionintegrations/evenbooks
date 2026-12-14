@@ -13,6 +13,7 @@ import { AppShell, FormLayout } from '@/app/AppShell';
 import { LoginPage } from '@/features/auth/LoginPage';
 import { PlaceholderPage } from '@/features/placeholder/PlaceholderPage';
 import { parseReportSearch, type ReportSearch } from '@/features/reports/viewer-search';
+import { parseScheduleSearch, type ScheduleSearch } from '@/features/report-schedules/logic';
 import { timesheetSearch } from '@/features/time/timesheet-grid';
 
 // Screens are code-split per route; the shell, login and placeholder load eagerly.
@@ -608,6 +609,46 @@ const reportBuilderRoute = createRoute({
     'ReportBuilderRoute',
   ),
 });
+// M7.4e report email schedules (features/report-schedules).
+const reportSchedulesRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/reports/schedules',
+  component: lazyRouteComponent(
+    () => import('@/features/report-schedules/ReportSchedulesPage'),
+    'ReportSchedulesPage',
+  ),
+});
+const reportScheduleNewRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/reports/schedules/new',
+  validateSearch: (s: Record<string, unknown>): ScheduleSearch => parseScheduleSearch(s),
+  component: lazyRouteComponent(
+    () => import('@/features/report-schedules/ScheduleFormPage'),
+    'NewSchedulePage',
+  ),
+});
+const reportScheduleEditRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/reports/schedules/$id',
+  component: lazyRouteComponent(
+    () => import('@/features/report-schedules/ScheduleFormPage'),
+    'EditSchedulePage',
+  ),
+});
+const recipientDomainsRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/settings/report-email',
+  component: lazyRouteComponent(
+    () => import('@/features/report-schedules/RecipientDomainsPage'),
+    'RecipientDomainsPage',
+  ),
+});
+const reportScheduleRoutes = [
+  reportSchedulesRoute,
+  reportScheduleNewRoute,
+  reportScheduleEditRoute,
+  recipientDomainsRoute,
+];
 
 const routeTree = rootRoute.addChildren([
   loginRoute,
@@ -664,6 +705,7 @@ const routeTree = rootRoute.addChildren([
     reportViewerRoute,
     reportBuilderRoute,
     newTypeRoute,
+    ...reportScheduleRoutes,
     splatRoute,
   ]),
   formLayout.addChildren([

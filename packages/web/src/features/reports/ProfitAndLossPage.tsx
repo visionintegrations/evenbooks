@@ -13,6 +13,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { ScheduleEmailButton } from '@/features/report-schedules';
 import { Dialog, DialogTrigger, SheetContent } from '@/components/ui/dialog';
 import {
   DropdownMenu,
@@ -352,6 +353,10 @@ export function ProfitAndLossPage() {
                 />
               </SheetContent>
             </Dialog>
+            <ScheduleEmailButton
+              reportKey="profit-and-loss"
+              options={{ period: opts.period, basis: opts.method }}
+            />
             <Button variant="primary" onClick={() => setOpts(draft)}>
               Run report
             </Button>

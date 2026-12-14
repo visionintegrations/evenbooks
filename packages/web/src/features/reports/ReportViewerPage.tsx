@@ -10,6 +10,7 @@ import {
   SlidersHorizontal,
   Upload,
 } from 'lucide-react';
+import { ScheduleEmailButton } from '@/features/report-schedules';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, SheetContent } from '@/components/ui/dialog';
 import { Input, Label, Select } from '@/components/ui/input';
@@ -309,6 +310,13 @@ function Viewer({ def, search }: { def: ReportDef; search: ReportSearch }) {
             >
               <Save className="size-4" /> Save as custom report
             </Button>
+            {search.drill ? null : (
+              <ScheduleEmailButton
+                reportKey={def.key}
+                savedId={search.saved}
+                options={search as Record<string, unknown>}
+              />
+            )}
           </div>
         </div>
         <div className="mt-3 flex items-center justify-between text-sm">

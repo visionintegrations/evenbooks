@@ -152,7 +152,16 @@ export type ObPath =
   | '/api/ob/payments/intents'
   | '/api/ob/invoices/{id}/payment-options'
   | '/api/ob/invoices/{id}/share-link'
-  | '/api/ob/customers/{id}/portal-link';
+  | '/api/ob/customers/{id}/portal-link'
+  // M7.4e report email schedules (design/m7-scheduled-reports.md).
+  | '/api/ob/report-schedules'
+  | '/api/ob/report-schedules/settings'
+  | '/api/ob/report-schedules/{id}'
+  | '/api/ob/report-schedules/{id}/pause'
+  | '/api/ob/report-schedules/{id}/resume'
+  | '/api/ob/report-schedules/{id}/send-now'
+  | '/api/ob/report-schedules/{id}/runs'
+  | '/api/ob/report-schedules/{id}/preview';
 
 export type EnginePath = keyof paths | ObPath;
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
