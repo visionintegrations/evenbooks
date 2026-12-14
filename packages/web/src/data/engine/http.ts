@@ -48,7 +48,8 @@ export type ObPath =
   | '/api/ob/customer-deposit-allocations/{id}/void'
   | '/api/ob/fiscal-year'
   // Added after the last SDK regeneration.
-  | '/api/ob/estimates/statuses';
+  | '/api/ob/estimates/statuses'
+  | '/api/ob/estimates/{id}/memo';
 
 export type EnginePath = keyof paths | ObPath;
 type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';

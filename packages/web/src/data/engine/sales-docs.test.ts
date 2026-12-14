@@ -68,29 +68,80 @@ describe('sales docs engine source', () => {
     expect(calls[1]!.search).toBe('?ids=7');
   });
 
-  it('builds the estimate body: message is note, memo is terms, delivered', () => {
-    expect(
-      estimateBody({
-        customerId: '3',
-        estimateDate: '2026-12-01',
-        expirationDate: '2026-12-31',
-        estimateNo: '',
-        message: 'Thanks',
-        memo: 'internal',
-        discount: { kind: 'percent', value: 10 },
-        lines: [{ productId: '9', description: 'Work', qty: 2, rate: 50, taxRateId: null }],
-      }),
-    ).toEqual({
+  it('builds the estimate body: message is note, the internal memo is never sent with it, delivered', () => {
+    const body = estimateBody({
+      customerId: '3',
+      estimateDate: '2026-12-01',
+      expirationDate: '2026-12-31',
+      estimateNo: '',
+      message: 'Thanks',
+      memo: 'internal',
+      discount: { kind: 'percent', value: 10 },
+      lines: [{ productId: '9', description: 'Work', qty: 2, rate: 50, taxRateId: null }],
+    });
+    expect(body).toEqual({
       customerId: 3,
       estimateDate: '2026-12-01',
       expirationDate: '2026-12-31',
       note: 'Thanks',
-      termsConditions: 'internal',
       delivered: true,
       discount: 10,
       discountType: 'percentage',
       entries: [{ index: 1, itemId: 9, description: 'Work', quantity: 2, rate: 50 }],
     });
+    // Engine text fields (note, terms) reach the PDF and the public page.
+    expect(JSON.stringify(body)).not.toContain('internal');
+  });
+
+  it('stores the internal memo through the Evenbooks memo endpoint, not on the estimate', async () => {
+    const calls = stubEngine((req) => {
+      if (path(req) === 'POST /api/sale-estimates')
+        return { status: 201, body: { id: 12, estimate_number: 'E-12' } };
+      if (path(req) === 'PUT /api/ob/estimates/12/memo')
+        return { body: { estimate_id: 12, memo: 'call first' } };
+      return undefined;
+    });
+    const res = await sds().saveEstimate(null, {
+      customerId: '3',
+      estimateDate: '2026-12-01',
+      expirationDate: '2026-12-31',
+      estimateNo: '',
+      message: 'Thanks',
+      memo: 'call first',
+      discount: null,
+      lines: [{ productId: '9', description: 'Work', qty: 1, rate: 50, taxRateId: null }],
+    });
+    expect(res).toEqual({ id: '12', estimateNo: 'E-12' });
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
+      'POST /api/sale-estimates',
+      'PUT /api/ob/estimates/12/memo',
+    ]);
+    expect(JSON.stringify(calls[0]!.body)).not.toContain('call first');
+    expect(calls[1]!.body).toEqual({ memo: 'call first' });
+  });
+
+  it('reads the memo from the memo endpoint, ignoring engine terms and conditions', async () => {
+    stubEngine((req) => {
+      if (path(req) === 'GET /api/sale-estimates/12')
+        return {
+          body: {
+            id: 12,
+            estimate_number: 'E-12',
+            customer_id: 3,
+            estimate_date: '2026-12-01',
+            expiration_date: '2026-12-31',
+            note: 'Thanks',
+            terms_conditions: 'legacy terms',
+            entries: [],
+          },
+        };
+      if (path(req) === 'GET /api/ob/estimates/12/memo')
+        return { body: { estimate_id: 12, memo: 'call first' } };
+      return undefined;
+    });
+    const detail = await sds().estimate('12');
+    expect(detail.message).toBe('Thanks');
+    expect(detail.memo).toBe('call first');
   });
 
   it('sends progress invoice amounts in currency units and returns the invoice id', async () => {

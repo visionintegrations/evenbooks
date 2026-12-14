@@ -25,6 +25,7 @@ import {
   fromMilli,
   generateAcceptanceToken,
   isFullyInvoiced,
+  publicEstimateView,
   toMilli,
 } from './Estimates.utils';
 
@@ -347,34 +348,12 @@ export class EstimateStatusService {
       .findById(estimate.customerId);
     const metadata = await this.tenancyContext.getTenantMetadata();
 
-    return {
+    return publicEstimateView({
       companyName: metadata?.name ?? null,
       customerName: customer?.displayName ?? null,
-      estimateNumber: estimate.estimateNumber,
-      estimateDate: estimate.estimateDate,
-      expirationDate: estimate.expirationDate,
-      reference: estimate.reference,
-      message: estimate.note,
-      termsConditions: estimate.termsConditions,
-      currencyCode: estimate.currencyCode,
-      subtotal: estimate.subtotal,
-      discountAmount: estimate.discountAmount,
-      adjustment: estimate.adjustment,
-      total: estimate.total,
-      status: summary.status,
-      acceptedBy: summary.acceptedBy,
-      acceptedAt: summary.status === 'accepted' ? summary.acceptedAt : null,
-      declinedAt: summary.status === 'rejected' ? summary.declinedAt : null,
-      canRespond: summary.status === 'pending',
-      lines: estimate.entries.map((e) => ({
-        index: e.index,
-        itemName: e.item?.name ?? null,
-        description: e.description,
-        quantity: e.quantity,
-        rate: e.rate,
-        amount: summary.lines.find((l) => l.index === e.index)?.amount,
-      })),
-    };
+      estimate,
+      summary,
+    });
   }
 
   /** Customer accepts (`accept`) or declines through the public link: one response only. */

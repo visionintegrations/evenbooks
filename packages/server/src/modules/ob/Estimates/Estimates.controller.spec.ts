@@ -30,4 +30,19 @@ describe('ObEstimatesController permissions', () => {
       },
     ]);
   });
+
+  it('the internal memo: View to read, Edit to change', () => {
+    expect(permissionsOf('getMemo')).toEqual([
+      {
+        ability: SaleEstimateAction.View,
+        subject: AbilitySubject.SaleEstimate,
+      },
+    ]);
+    expect(permissionsOf('updateMemo')).toEqual([
+      {
+        ability: SaleEstimateAction.Edit,
+        subject: AbilitySubject.SaleEstimate,
+      },
+    ]);
+  });
 });

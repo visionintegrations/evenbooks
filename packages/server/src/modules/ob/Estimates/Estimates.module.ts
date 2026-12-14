@@ -6,9 +6,11 @@ import { PaymentLink } from '@/modules/PaymentLinks/models/PaymentLink';
 import { SaleInvoicesModule } from '@/modules/SaleInvoices/SaleInvoices.module';
 import { ConvertSaleEstimate } from '@/modules/SaleEstimates/commands/ConvetSaleEstimate.service';
 import { ObEstimateResponse } from './models/ObEstimateResponse.model';
+import { ObEstimateMemo } from './models/ObEstimateMemo.model';
 import { ObEstimateInvoice } from './models/ObEstimateInvoice.model';
 import { ObEstimateInvoiceLine } from './models/ObEstimateInvoiceLine.model';
 import { EstimateLinksService } from './EstimateLinks.service';
+import { EstimateMemoService } from './EstimateMemo.service';
 import { EstimateLinksSubscriber } from './EstimateLinks.subscriber';
 import { EstimateStatusService } from './EstimateStatus.service';
 import { ProgressInvoicingService } from './ProgressInvoicing.service';
@@ -22,6 +24,7 @@ const models = [
   RegisterTenancyModel(ObEstimateResponse),
   RegisterTenancyModel(ObEstimateInvoice),
   RegisterTenancyModel(ObEstimateInvoiceLine),
+  RegisterTenancyModel(ObEstimateMemo),
 ];
 
 /**
@@ -40,6 +43,7 @@ const models = [
     ConvertSaleEstimate,
     EstimateLinksService,
     EstimateLinksSubscriber,
+    EstimateMemoService,
     EstimateStatusService,
     ProgressInvoicingService,
   ],

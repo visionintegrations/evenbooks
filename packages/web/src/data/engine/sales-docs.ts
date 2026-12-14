@@ -73,7 +73,6 @@ export interface RawEstimate {
   expirationDate: string;
   reference?: string | null;
   note?: string | null;
-  termsConditions?: string | null;
   total?: number | null;
   amount?: number | null;
   subtotal?: number | null;
@@ -88,7 +87,8 @@ const asStatus = (s: unknown): EstimateStatus =>
 
 const day = (v: unknown): string => (typeof v === 'string' ? v.slice(0, 10) : '');
 
-export function mapEstimateDetail(r: RawEstimate): EstimateDetail {
+/** `memo` comes from `/api/ob/estimates/{id}/memo`: the engine's own text fields are customer-facing. */
+export function mapEstimateDetail(r: RawEstimate, memo = ''): EstimateDetail {
   const entries = [...(r.entries ?? [])].sort((a, b) => (a.index ?? 0) - (b.index ?? 0));
   return {
     id: String(r.id),
@@ -98,7 +98,7 @@ export function mapEstimateDetail(r: RawEstimate): EstimateDetail {
     expirationDate: day(r.expirationDate),
     reference: str(r.reference) ?? '',
     message: str(r.note) ?? '',
-    memo: str(r.termsConditions) ?? '',
+    memo,
     discount:
       r.discount && Number(r.discount) > 0
         ? { kind: r.discountType === 'percentage' ? 'percent' : 'value', value: Number(r.discount) }
@@ -123,7 +123,6 @@ export function estimateBody(input: EstimateInput): Record<string, unknown> {
     estimateDate: input.estimateDate,
     expirationDate: input.expirationDate,
     note: input.message || undefined,
-    termsConditions: input.memo || undefined,
     delivered: true,
     entries: input.lines.map((l, i) => ({
       index: i + 1,
@@ -370,14 +369,27 @@ interface RawPreview {
 export const engineSalesDocs: SalesDocsSource = {
   modules: salesDocModules,
   estimates: listEstimates,
-  estimate: async (id) =>
-    mapEstimateDetail(await request<RawEstimate>('GET', '/api/sale-estimates/{id}', { path: { id } })),
+  estimate: async (id) => {
+    const [raw, memo] = await Promise.all([
+      request<RawEstimate>('GET', '/api/sale-estimates/{id}', { path: { id } }),
+      request<{ memo?: string | null }>('GET', '/api/ob/estimates/{id}/memo', { path: { id } }),
+    ]);
+    return mapEstimateDetail(raw, str(memo.memo) ?? '');
+  },
   saveEstimate: async (id, input) => {
     const body = estimateBody(input);
     const saved = id
       ? await request<RawEstimate>('PUT', '/api/sale-estimates/{id}', { path: { id }, body })
       : await request<RawEstimate>('POST', '/api/sale-estimates', { body });
-    return { id: String(saved.id ?? id), estimateNo: saved.estimateNumber ?? input.estimateNo };
+    const savedId = String(saved.id ?? id);
+    // The internal memo is stored apart from the estimate so it never reaches the customer.
+    if (id || input.memo) {
+      await request('PUT', '/api/ob/estimates/{id}/memo', {
+        path: { id: savedId },
+        body: { memo: input.memo },
+      });
+    }
+    return { id: savedId, estimateNo: saved.estimateNumber ?? input.estimateNo };
   },
   deleteEstimate: async (id) => {
     await request('DELETE', '/api/sale-estimates/{id}', { path: { id } });

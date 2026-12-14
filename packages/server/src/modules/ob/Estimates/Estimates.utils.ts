@@ -385,3 +385,72 @@ export function acceptanceLinkView(
     expiresAt: expiry ? expiry.toISOString() : null,
   };
 }
+
+/** Customer-facing fields of an estimate line on the public page. */
+interface PublicEstimateLineSource {
+  index: number;
+  item?: { name?: string | null } | null;
+  description?: string | null;
+  quantity: number;
+  rate: number;
+}
+
+/**
+ * The public (unauthenticated) estimate view: an explicit allowlist of customer-facing fields.
+ * The message to the customer is the engine `note`; internal fields (the memo, which lives in
+ * `ob_estimate_memos`) and engine fields our app does not show (terms and conditions, ids) are
+ * never copied here.
+ */
+export function publicEstimateView(input: {
+  companyName: string | null;
+  customerName: string | null;
+  estimate: {
+    estimateNumber: string;
+    estimateDate: Date | string;
+    expirationDate: Date | string;
+    reference?: string | null;
+    note?: string | null;
+    currencyCode: string;
+    subtotal: number;
+    discountAmount: number;
+    adjustment: number;
+    total: number;
+    entries: PublicEstimateLineSource[];
+  };
+  summary: {
+    status: string;
+    acceptedBy: string | null;
+    acceptedAt: Date | string | null;
+    declinedAt: Date | string | null;
+    lines: { index: number; amount: number }[];
+  };
+}) {
+  const { estimate, summary } = input;
+  return {
+    companyName: input.companyName,
+    customerName: input.customerName,
+    estimateNumber: estimate.estimateNumber,
+    estimateDate: estimate.estimateDate,
+    expirationDate: estimate.expirationDate,
+    reference: estimate.reference ?? null,
+    message: estimate.note ?? null,
+    currencyCode: estimate.currencyCode,
+    subtotal: estimate.subtotal,
+    discountAmount: estimate.discountAmount,
+    adjustment: estimate.adjustment,
+    total: estimate.total,
+    status: summary.status,
+    acceptedBy: summary.acceptedBy,
+    acceptedAt: summary.status === 'accepted' ? summary.acceptedAt : null,
+    declinedAt: summary.status === 'rejected' ? summary.declinedAt : null,
+    canRespond: summary.status === 'pending',
+    lines: estimate.entries.map((e) => ({
+      index: e.index,
+      itemName: e.item?.name ?? null,
+      description: e.description ?? null,
+      quantity: e.quantity,
+      rate: e.rate,
+      amount: summary.lines.find((l) => l.index === e.index)?.amount,
+    })),
+  };
+}

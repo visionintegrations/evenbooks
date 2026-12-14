@@ -27,12 +27,14 @@ import { SaleInvoiceAction } from '@/modules/SaleInvoices/SaleInvoice.types';
 import { PublicRoute } from '@/modules/Auth/guards/jwt.guard';
 import { AuthThrottle } from '@/modules/App/AppThrottle.throttlers';
 import { EstimateStatusService } from './EstimateStatus.service';
+import { EstimateMemoService } from './EstimateMemo.service';
 import { ProgressInvoicingService } from './ProgressInvoicing.service';
 import {
   CreateAcceptanceLinkDto,
   CreateProgressInvoiceDto,
   PublicAcceptEstimateDto,
   PublicDeclineEstimateDto,
+  UpdateEstimateMemoDto,
   UpdateEstimateStatusDto,
 } from './dtos/Estimates.dto';
 import { parseIdList } from './Estimates.utils';
@@ -46,6 +48,7 @@ export class ObEstimatesController {
   constructor(
     private readonly status: EstimateStatusService,
     private readonly progress: ProgressInvoicingService,
+    private readonly memos: EstimateMemoService,
   ) {}
 
   @Get('statuses')
@@ -87,6 +90,29 @@ export class ObEstimatesController {
     @Body() dto: UpdateEstimateStatusDto,
   ) {
     return this.status.updateStatus(id, dto);
+  }
+
+  @Get(':id/memo')
+  @RequirePermission(SaleEstimateAction.View, AbilitySubject.SaleEstimate)
+  @ApiOperation({
+    summary: 'Internal memo of an estimate (not shown to the customer).',
+    operationId: 'obEstimateGetMemo',
+  })
+  getMemo(@Param('id', ParseIntPipe) id: number) {
+    return this.memos.getMemo(id);
+  }
+
+  @Put(':id/memo')
+  @RequirePermission(SaleEstimateAction.Edit, AbilitySubject.SaleEstimate)
+  @ApiOperation({
+    summary: 'Set or clear the internal memo of an estimate.',
+    operationId: 'obEstimateUpdateMemo',
+  })
+  updateMemo(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: UpdateEstimateMemoDto,
+  ) {
+    return this.memos.setMemo(id, dto.memo);
   }
 
   @Post(':id/acceptance-link')

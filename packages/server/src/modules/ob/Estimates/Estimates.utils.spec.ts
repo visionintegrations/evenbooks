@@ -13,6 +13,7 @@ import {
   lineBase,
   prorateDocumentAmount,
   ProgressRuleError,
+  publicEstimateView,
 } from './Estimates.utils';
 
 const lines = [
@@ -396,5 +397,87 @@ describe('acceptanceLinkView', () => {
       url: '/estimate/t',
       expiresAt: null,
     });
+  });
+});
+
+describe('publicEstimateView', () => {
+  const estimate = {
+    id: 5,
+    customerId: 3,
+    userId: 9,
+    estimateNumber: 'EST-5',
+    estimateDate: '2026-12-01',
+    expirationDate: '2026-12-31',
+    reference: 'PO-1',
+    note: 'Thanks for asking us',
+    termsConditions: 'INTERNAL: margin is thin, call first',
+    memo: 'INTERNAL memo',
+    sendToEmail: 'boss@example.com',
+    currencyCode: 'USD',
+    subtotal: 100,
+    discountAmount: 0,
+    adjustment: 0,
+    total: 100,
+    entries: [
+      {
+        index: 1,
+        itemId: 7,
+        costPrice: 40,
+        item: { name: 'Work', costPrice: 40 },
+        description: 'Labor',
+        quantity: 1,
+        rate: 100,
+      },
+    ],
+  };
+  const summary = {
+    status: 'pending',
+    acceptedBy: null,
+    acceptedAt: null,
+    declinedAt: null,
+    lines: [{ index: 1, amount: 100 }],
+  };
+  const view = publicEstimateView({
+    companyName: 'Acme',
+    customerName: 'Pine Shop',
+    estimate,
+    summary,
+  });
+
+  it('returns only the allowlisted customer-facing fields', () => {
+    expect(Object.keys(view).sort()).toEqual(
+      [
+        'acceptedAt',
+        'acceptedBy',
+        'adjustment',
+        'canRespond',
+        'companyName',
+        'currencyCode',
+        'customerName',
+        'declinedAt',
+        'discountAmount',
+        'estimateDate',
+        'estimateNumber',
+        'expirationDate',
+        'lines',
+        'message',
+        'reference',
+        'status',
+        'subtotal',
+        'total',
+      ].sort(),
+    );
+    expect(Object.keys(view.lines[0]).sort()).toEqual(
+      ['amount', 'description', 'index', 'itemName', 'quantity', 'rate'].sort(),
+    );
+  });
+
+  it('shows the message to the customer but never the internal memo or terms', () => {
+    expect(view.message).toBe('Thanks for asking us');
+    const json = JSON.stringify(view);
+    expect(json).not.toContain('INTERNAL');
+    expect(json).not.toContain('boss@example.com');
+    expect(view).not.toHaveProperty('termsConditions');
+    expect(view).not.toHaveProperty('memo');
   });
 });

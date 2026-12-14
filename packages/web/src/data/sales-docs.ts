@@ -41,7 +41,7 @@ export interface EstimateDetail {
   reference: string;
   /** Message displayed on estimate (engine `note`). */
   message: string;
-  /** Memo (engine `terms_conditions`, internal). */
+  /** Internal memo (Evenbooks `ob_estimate_memos`; never on the PDF or the public page). */
   memo: string;
   discount: { kind: 'percent' | 'value'; value: number } | null;
   lines: (InvoiceLineInput & { amount: Cents })[];

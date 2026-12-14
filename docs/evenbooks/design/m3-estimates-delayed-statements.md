@@ -37,8 +37,9 @@ Vitest pure modules: estimate-status, progress-invoice rounding/caps/body, delay
   any direct call fails with a clear message. Signed-in sessions use `data/engine/sales-docs.ts`.
 - **Feature detection**: one probe per module; a 404 means the module is absent. Probes reset with the other
   capabilities when the session changes. +New items and customer row actions carry a `requires` flag.
-- **Estimate Memo** maps to the engine's `terms_conditions` (the upstream estimate has no separate memo field);
-  "Message displayed on estimate" maps to `note`.
+- **Estimate Memo** is internal: it is stored in `ob_estimate_memos` through `GET|PUT ob/estimates/:id/memo`, never
+  in the engine's `note` or `terms_conditions` (both print on the PDF). "Message displayed on estimate" maps to
+  `note`. The public acceptance view returns an explicit allowlist of customer-facing fields (`publicEstimateView`).
 - **Email is hidden** on the estimate form: sending estimates by email is out of scope, and the acceptance link is
   shared from the list instead.
 - **Copy never rotates the link**: the dialog reads the current link (engine gap 2) and only "Create a new link"
