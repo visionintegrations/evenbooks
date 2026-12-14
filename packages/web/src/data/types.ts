@@ -1692,3 +1692,86 @@ export interface BuildJobStatus {
   state: BuildJobState;
   progress: number;
 }
+
+// M8 P6 find and fix transactions (design/m8-p6-find-fix.md): engine search, open/edit/void received and bill
+// payments.
+export type EngineSearchType =
+  | 'customer'
+  | 'vendor'
+  | 'item'
+  | 'account'
+  | 'invoice'
+  | 'bill'
+  | 'estimate'
+  | 'receipt'
+  | 'payment_received'
+  | 'bill_payment'
+  | 'expense'
+  | 'credit_note'
+  | 'manual_journal'
+  | 'bank_deposit';
+
+/** One hit from `GET /api/search`, best match first. */
+export interface EngineSearchResult {
+  type: EngineSearchType;
+  id: string;
+  title: string;
+  subtitle: string;
+  amount: Cents | null;
+  date: string | null;
+  /** Which field matched: name, number, reference, amount, ... */
+  matchedOn: string;
+}
+
+/**
+ * A saved received payment opened for editing. `invoices` is the whole Outstanding transactions grid: the invoices
+ * this payment pays (their `balance` includes this payment's part, so it can be re-applied) and the customer's other
+ * open invoices.
+ */
+export interface PaymentDetail {
+  id: string;
+  paymentNo: string;
+  customerId: string;
+  customerName: string;
+  paymentDate: string;
+  amount: Cents;
+  referenceNo: string;
+  depositAccountId: string;
+  memo: string;
+  entries: { invoiceId: string; amount: Cents }[];
+  invoices: OpenInvoice[];
+  voided: boolean;
+}
+
+/** One bill row on a bill payment: `balance` includes what this payment pays on it. */
+export interface BillPaymentBillLine {
+  id: string;
+  billNo: string;
+  billDate: string;
+  dueDate: string;
+  total: Cents;
+  balance: Cents;
+}
+
+export interface BillPaymentDetail {
+  id: string;
+  paymentNo: string;
+  vendorId: string;
+  vendorName: string;
+  paymentDate: string;
+  paymentAccountId: string;
+  memo: string;
+  amount: Cents;
+  entries: { billId: string; amount: Cents }[];
+  bills: BillPaymentBillLine[];
+  voided: boolean;
+}
+
+export interface BillPaymentInput {
+  vendorId: string;
+  paymentAccountId: string;
+  paymentDate: string;
+  paymentNo: string;
+  memo: string;
+  entries: { billId: string; amount: Cents }[];
+}

@@ -123,6 +123,10 @@ import type {
   PurchaseOrderDetail,
   PurchaseOrderInput,
   PurchaseOrderStatus,
+  BillPaymentDetail,
+  BillPaymentInput,
+  EngineSearchResult,
+  PaymentDetail,
 } from './types';
 
 export interface DataSource {
@@ -367,6 +371,16 @@ export interface DataSource {
   voidOnlineFee(id: string, reason?: string): Promise<OnlineFee>;
   /** Views of these invoices (at most 200 ids per call); invoices never viewed are left out. */
   invoiceViews(ids: string[]): Promise<InvoiceView[]>;
+  // M8 P6 find and fix transactions (design/m8-p6-find-fix.md).
+  /** Engine global search (contacts, items, accounts, transactions by name, number, reference or amount). */
+  search(q: string, limit?: number): Promise<EngineSearchResult[]>;
+  payment(id: string): Promise<PaymentDetail>;
+  updatePayment(id: string, input: PaymentInput): Promise<{ id: string; paymentNo: string }>;
+  /** Voids (never deletes) a received payment: zero amounts, invoices reopen, ledger reversed on its date. */
+  voidPayment(id: string, reason?: string): Promise<void>;
+  billPayment(id: string): Promise<BillPaymentDetail>;
+  updateBillPayment(id: string, input: BillPaymentInput): Promise<{ id: string }>;
+  voidBillPayment(id: string, reason?: string): Promise<void>;
 }
 
 /** True when the screens read sample data (demo session or signed out). */
