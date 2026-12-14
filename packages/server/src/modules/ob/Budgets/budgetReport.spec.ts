@@ -168,6 +168,26 @@ describe('budgetReportRange', () => {
     ).toEqual(fy);
   });
 
+  it('rejects a range that falls outside the fiscal year or runs backwards', () => {
+    const errorOf = (from?: string, to?: string) => {
+      try {
+        budgetReportRange(fy.from, fy.to, from, to);
+      } catch (e) {
+        return (e as { errorType?: string }).errorType;
+      }
+      return undefined;
+    };
+    expect(errorOf('2027-02-01', '2027-03-31')).toBe(
+      'BUDGET_REPORT_RANGE_INVALID',
+    );
+    expect(errorOf(undefined, '2025-11-30')).toBe(
+      'BUDGET_REPORT_RANGE_INVALID',
+    );
+    expect(errorOf('2026-06-01', '2026-03-31')).toBe(
+      'BUDGET_REPORT_RANGE_INVALID',
+    );
+  });
+
   it('handles a fiscal year that starts mid-calendar and leap years', () => {
     expect(
       budgetReportRange('2027-07-01', '2028-06-30', '2028-02-10T00:00:00Z'),

@@ -1,3 +1,5 @@
+import { ServiceError } from '@/modules/Items/ServiceError';
+import { BUDGET_ERRORS } from './budgetMath';
 import {
   AccountColumnSums,
   ColumnDef,
@@ -178,7 +180,8 @@ const monthEnd = (iso: string): string => {
  * The period a budget report covers. Budget amounts are monthly, so a range
  * that starts or ends mid-month is widened to whole months (the Actual column
  * then covers the same months as the Budget column), then clamped to the
- * budget's fiscal year. The report echoes the range it used.
+ * budget's fiscal year. The report echoes the range it used. A range with no
+ * month inside the fiscal year (or one that runs backwards) is rejected.
  */
 export const budgetReportRange = (
   budgetFrom: string,
@@ -188,8 +191,15 @@ export const budgetReportRange = (
 ): { from: string; to: string } => {
   const from = fromDate ? `${fromDate.slice(0, 7)}-01` : budgetFrom;
   const to = toDate ? monthEnd(toDate.slice(0, 10)) : budgetTo;
-  return {
+  const range = {
     from: from > budgetFrom ? from : budgetFrom,
     to: to < budgetTo ? to : budgetTo,
   };
+  if (range.from > range.to) {
+    throw new ServiceError(
+      BUDGET_ERRORS.BUDGET_REPORT_RANGE_INVALID,
+      `The report range must overlap the budget's fiscal year (${budgetFrom} to ${budgetTo}) and end after it starts.`,
+    );
+  }
+  return range;
 };
