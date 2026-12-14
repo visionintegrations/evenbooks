@@ -47,22 +47,22 @@ export function OnlineRefundAction({ payment }: { payment: OnlinePayment | undef
         </button>
       </span>
     );
+  // The dialog is portaled, but React events still bubble through the component tree: stop them here so a click
+  // or key press inside the dialog never reaches the table row's open-on-click handler.
+  const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
   return (
-    <>
+    <span onClick={stop} onKeyDown={stop}>
       <button
         type="button"
         className="text-sm font-medium text-primary hover:underline"
-        onClick={(e) => {
-          e.stopPropagation();
-          setOpen(true);
-        }}
+        onClick={() => setOpen(true)}
       >
         Refund
       </button>
       <Dialog open={open} onOpenChange={setOpen}>
         {open ? <RefundOnlinePaymentDialog payment={payment} onDone={() => setOpen(false)} /> : null}
       </Dialog>
-    </>
+    </span>
   );
 }
 

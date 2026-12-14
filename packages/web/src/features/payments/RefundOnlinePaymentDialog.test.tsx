@@ -132,6 +132,24 @@ describe('Refund action and dialog (M7d)', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
+  it('keeps clicks inside the dialog from reaching the table row', async () => {
+    const rowClick = vi.fn();
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <ToastProvider>
+          <div onClick={rowClick}>
+            <OnlineRefundAction payment={pay()} />
+          </div>
+        </ToastProvider>
+      </QueryClientProvider>,
+    );
+    await openDialog();
+    fireEvent.change(screen.getByLabelText('Amount'), { target: { value: '10' } });
+    fireEvent.click(screen.getByLabelText('Amount'));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(rowClick).not.toHaveBeenCalled();
+  });
+
   it('shows the provider refusal and keeps the dialog open', async () => {
     source.refundOnlinePayment.mockRejectedValue(
       new ApiError(
