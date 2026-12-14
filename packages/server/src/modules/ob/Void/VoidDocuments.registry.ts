@@ -42,6 +42,8 @@ export interface VoidDocumentDescriptor {
   postedColumn: string | null;
   lockGroup: TransactionsLockingGroup;
   abilitySubject: string;
+  /** Actions on `abilitySubject` the void route requires, all of them (default: Delete). */
+  voidAbilities?: string[];
   numberColumn?: string;
   amountColumn?: string;
   /** Engine inventory `transaction_type`, when the document moves stock. */
@@ -204,6 +206,8 @@ export const VOID_DOCUMENTS: VoidDocumentDescriptor[] = [
     postedColumn: null,
     lockGroup: TransactionsLockingGroup.Sales,
     abilitySubject: 'CreditNote',
+    // Same as creating or deleting a refund (Refund), plus the void's Delete.
+    voidAbilities: ['Delete', 'Refund'],
     numberColumn: 'referenceNo',
     amountColumn: 'amount',
     zeroColumns: ['amount'],

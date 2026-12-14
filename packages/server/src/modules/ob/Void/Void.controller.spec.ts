@@ -1,4 +1,7 @@
 import { ForbiddenException } from '@nestjs/common';
+import { REQUIRED_PERMISSION_KEY } from '@/modules/Roles/RequirePermission.decorator';
+import { AbilitySubject } from '@/modules/Roles/Roles.types';
+import { CreditNoteAction } from '@/modules/CreditNotes/types/CreditNotes.types';
 import {
   assertAbility,
   DOCUMENT_VOID_CONTROLLERS,
@@ -34,6 +37,49 @@ describe('VoidController permissions (A1)', () => {
       invoices.voidDocument(reqWith([['View', 'SaleInvoice']]), 1, {}),
     ).rejects.toBeInstanceOf(ForbiddenException);
     await invoices.voidDocument(reqWith([['Delete', 'SaleInvoice']]), 1, {});
+    expect(voids.voidDocument).toHaveBeenCalled();
+  });
+
+  it('pins the void route permission metadata', () => {
+    const required = (type: string) =>
+      Reflect.getMetadata(
+        REQUIRED_PERMISSION_KEY,
+        documentVoidController(VOID_DOCUMENTS_BY_TYPE.get(type)).prototype
+          .voidDocument,
+      );
+    expect(required('RefundCreditNote')).toEqual([
+      { ability: CreditNoteAction.Delete, subject: AbilitySubject.CreditNote },
+      { ability: CreditNoteAction.Refund, subject: AbilitySubject.CreditNote },
+    ]);
+    expect(required('CreditNote')).toEqual([
+      { ability: CreditNoteAction.Delete, subject: AbilitySubject.CreditNote },
+    ]);
+    expect(required('SaleInvoice')).toEqual([
+      { ability: 'Delete', subject: 'SaleInvoice' },
+    ]);
+  });
+
+  it('credit note refund void needs CreditNote Delete AND Refund', async () => {
+    const refunds = controllerFor('RefundCreditNote');
+    await expect(
+      refunds.voidDocument(
+        reqWith([
+          ['View', 'CreditNote'],
+          ['Delete', 'CreditNote'],
+        ]),
+        1,
+        {},
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(voids.voidDocument).not.toHaveBeenCalled();
+    await refunds.voidDocument(
+      reqWith([
+        ['Delete', 'CreditNote'],
+        ['Refund', 'CreditNote'],
+      ]),
+      1,
+      {},
+    );
     expect(voids.voidDocument).toHaveBeenCalled();
   });
 
