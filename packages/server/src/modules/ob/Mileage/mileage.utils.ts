@@ -29,6 +29,7 @@ export enum MileageError {
   VEHICLE_NAME_REQUIRED = 'VEHICLE_NAME_REQUIRED',
   VEHICLE_INACTIVE = 'VEHICLE_INACTIVE',
   VEHICLE_IN_USE = 'VEHICLE_IN_USE',
+  CUSTOMER_HAS_TRIPS = 'CUSTOMER_HAS_TRIPS',
 }
 
 const MESSAGES: Record<MileageError, string> = {
@@ -55,6 +56,8 @@ const MESSAGES: Record<MileageError, string> = {
     'The vehicle is inactive. Make it active again to log trips with it.',
   VEHICLE_IN_USE:
     'The vehicle has trips, so it cannot be deleted. Make it inactive instead.',
+  CUSTOMER_HAS_TRIPS:
+    'Trips are linked to this customer. Remove the customer from those trips, or make the customer inactive.',
 };
 
 const NOT_FOUND = [

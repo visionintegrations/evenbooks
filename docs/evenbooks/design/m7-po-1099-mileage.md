@@ -349,7 +349,7 @@ _Expenses and purchases_. The invoice drawer's billable section shows trips.
 
 **M7-3d slicing** (decided 2026-12-14)
 
-- **3d-a engine** (this PR): `modules/ob/Mileage`, tenant migration `20261223120000_ob_mileage.ts`, CRUD for
+- **3d-a engine** (this PR): `modules/ob/Mileage`, tenant migration `20261224120000_ob_mileage.ts`, CRUD for
   `/ob/vehicles`, `/ob/trips` and `/ob/mileage-rates`, `GET/PUT /ob/mileage-settings` (group `ob_mileage`, stored
   only: nothing reads it until 3d-c), and `GET /ob/reports/mileage-deduction`. Role subject `Mileage` with `View`
   (lists, settings, report) and `Manage` (add, edit, delete); settings edits need Preferences `Mutate`. Billable trips

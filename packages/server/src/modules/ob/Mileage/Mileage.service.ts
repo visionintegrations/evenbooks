@@ -293,7 +293,9 @@ export class MileageService {
   }
 
   public async listTrips(q: TripsQueryDto) {
-    const rows = await this.tripModel()
+    const page = q.page || 1;
+    const pageSize = q.pageSize || 100;
+    const result = await this.tripModel()
       .query()
       .onBuild((b) => {
         if (q.fromDate) b.where('trip_date', '>=', day(q.fromDate));
@@ -303,8 +305,12 @@ export class MileageService {
         if (q.customerId) b.where('customer_id', q.customerId);
       })
       .orderBy('trip_date', 'desc')
-      .orderBy('id', 'desc');
-    return { data: await this.serializeTrips(rows) };
+      .orderBy('id', 'desc')
+      .page(page - 1, pageSize);
+    return {
+      data: await this.serializeTrips(result.results),
+      pagination: { page, pageSize, total: result.total },
+    };
   }
 
   public async findTripOrFail(id: number) {
@@ -501,10 +507,8 @@ export class MileageService {
       if (dto.billableRatePerMile === null || dto.billableRatePerMile === '') {
         set('billable_rate_per_mile', '');
       } else {
-        const rate = parseScaled(dto.billableRatePerMile, 4);
-        if (rate === null) {
-          throw mileageError(MileageError.MILEAGE_RATE_INVALID);
-        }
+        // Same rule as a standard rate: more than 0, at most 4 dp, fits DECIMAL(13,4).
+        const rate = parseRate(dto.billableRatePerMile);
         set('billable_rate_per_mile', formatScaled(rate, 4));
       }
     }

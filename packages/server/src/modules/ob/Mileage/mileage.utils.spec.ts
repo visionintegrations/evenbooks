@@ -48,6 +48,11 @@ describe('mileage decimals', () => {
     );
     expect(parseRate('0.655')).toBe(6550n);
     expect(errType(() => parseRate(0))).toBe(MileageError.MILEAGE_RATE_INVALID);
+    // DECIMAL(13,4): 9 whole digits at most.
+    expect(parseRate('999999999.9999')).toBe(9_999_999_999_999n);
+    expect(errType(() => parseRate('1000000000'))).toBe(
+      MileageError.MILEAGE_RATE_INVALID,
+    );
   });
 
   it('rounds each trip half up to cents (worked example 120 × 0.700 = 84.00)', () => {

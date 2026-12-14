@@ -332,6 +332,43 @@ describe('Evenbooks M7-3d mileage (e2e)', () => {
     expect(byCustomer).not.toContain(t3.id);
   });
 
+  it('pages the trips list (default 100, page_size at most 500)', async () => {
+    const vehicleId = await createVehicle('M7 Paging');
+    const made: number[] = [];
+    for (const d of ['1989-01-01', '1989-01-02', '1989-01-03']) {
+      made.push((await createTrip({ tripDate: d, vehicleId, miles: 1 })).id);
+    }
+    const page = (n: number) =>
+      api().get(`/ob/trips?vehicle_id=${vehicleId}&page=${n}&page_size=2`);
+    const first = await page(1);
+    expect(first.status).toBe(200);
+    expect(first.body.data.map((t: any) => t.id)).toEqual([made[2], made[1]]);
+    expect(first.body.pagination).toEqual({ page: 1, page_size: 2, total: 3 });
+    const second = await page(2);
+    expect(second.body.data.map((t: any) => t.id)).toEqual([made[0]]);
+    const all = await api().get(`/ob/trips?vehicle_id=${vehicleId}`);
+    expect(all.body.pagination).toEqual({ page: 1, page_size: 100, total: 3 });
+    const tooBig = await api().get(`/ob/trips?page_size=501`);
+    expect(tooBig.status).toBe(400);
+  });
+
+  it('refuses deleting a customer that trips use (400 CUSTOMER_HAS_TRIPS) until the trips are gone', async () => {
+    const owner = await createCustomer('M7 Mileage Delete');
+    const vehicleId = await createVehicle('M7 Customer Guard');
+    const trip = await createTrip({
+      tripDate: '1990-05-05',
+      vehicleId,
+      miles: 4,
+      customerId: owner,
+      billable: true,
+    });
+    const refused = await api().delete(`/customers/${owner}`);
+    expect(refused.status).toBe(400);
+    expect(errorType(refused)).toBe('CUSTOMER_HAS_TRIPS');
+    expect((await api().delete(`/ob/trips/${trip.id}`)).status).toBe(200);
+    expect((await api().delete(`/customers/${owner}`)).status).toBe(200);
+  });
+
   it('stores the ob_mileage settings', async () => {
     const put = await api().put('/ob/mileage-settings', {
       billableRatePerMile: 0.8,
@@ -344,6 +381,18 @@ describe('Evenbooks M7-3d mileage (e2e)', () => {
       billableIncomeAccountId: 99999999,
     });
     expect(errorType(bad)).toBe('MILEAGE_ACCOUNT_INVALID');
+    for (const billableRatePerMile of [0, -1, 1.23456, 1000000000]) {
+      const badRate = await api().put('/ob/mileage-settings', {
+        billableRatePerMile,
+      });
+      expect(badRate.status).toBe(400);
+      expect(errorType(badRate)).toBe('MILEAGE_RATE_INVALID');
+    }
+    const cleared = await api().put('/ob/mileage-settings', {
+      billableRatePerMile: null,
+    });
+    expect(cleared.status).toBe(200);
+    expect(cleared.body.billable_rate_per_mile).toBeNull();
   });
 
   it('lets a Mileage View role read trips and the report but not change them (403)', async () => {

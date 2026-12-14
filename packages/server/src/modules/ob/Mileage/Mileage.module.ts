@@ -5,6 +5,7 @@ import { ObVehicle } from './models/ObVehicle.model';
 import { ObTrip } from './models/ObTrip.model';
 import { ObMileageRate } from './models/ObMileageRate.model';
 import { MileageService } from './Mileage.service';
+import { MileageUsageSubscriber } from './MileageUsage.subscriber';
 import {
   ObMileageRatesController,
   ObMileageReportsController,
@@ -32,7 +33,7 @@ const models = [
     ObMileageSettingsController,
     ObMileageReportsController,
   ],
-  providers: [MileageService],
+  providers: [MileageService, MileageUsageSubscriber],
   exports: [...models, MileageService],
 })
 export class ObMileageModule {}

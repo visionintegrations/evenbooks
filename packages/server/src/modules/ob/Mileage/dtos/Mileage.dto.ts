@@ -6,7 +6,9 @@ import {
   IsIn,
   IsInt,
   IsString,
+  Max,
   MaxLength,
+  Min,
 } from 'class-validator';
 import { IsOptional, ToNumber } from '@/common/decorators/Validators';
 import { PURPOSE_TYPES, PurposeType } from '../mileage.utils';
@@ -116,6 +118,21 @@ export class TripsQueryDto {
   @IsInt()
   @ApiPropertyOptional()
   customerId?: number;
+
+  @IsOptional()
+  @ToNumber()
+  @IsInt()
+  @Min(1)
+  @ApiPropertyOptional()
+  page?: number;
+
+  @IsOptional()
+  @ToNumber()
+  @IsInt()
+  @Min(1)
+  @Max(500)
+  @ApiPropertyOptional()
+  pageSize?: number;
 }
 
 export class MileageRateDto {
@@ -146,7 +163,7 @@ export class MileageDeductionQueryDto {
 }
 
 export class MileageSettingsDto {
-  /** Checked by the service: at least 0, at most 4 decimals; null clears it. */
+  /** Checked by the service (MILEAGE_RATE_INVALID): more than 0, at most 4 decimals; null clears it. */
   @Allow()
   @ApiPropertyOptional({ example: 0.8, nullable: true })
   billableRatePerMile?: number | string | null;
