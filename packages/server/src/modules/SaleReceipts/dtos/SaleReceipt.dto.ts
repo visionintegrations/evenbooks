@@ -174,6 +174,16 @@ export class CommandSaleReceiptDto {
     example: 1,
   })
   adjustment?: number;
+
+  // Evenbooks P4a (D1): sales tax, as on invoices.
+  @IsOptional()
+  @IsBoolean()
+  @ApiProperty({
+    description: 'Whether the line rates include tax',
+    required: false,
+    example: false,
+  })
+  isInclusiveTax?: boolean;
 }
 
 export class CreateSaleReceiptDto extends CommandSaleReceiptDto {}

@@ -51,6 +51,7 @@ import { SaleReceiptCostGLEntriesSubscriber } from './subscribers/SaleReceiptCos
 import { SaleReceiptCostGLEntries } from './SaleReceiptCostGLEntries';
 import { BulkDeleteSaleReceiptsService } from './BulkDeleteSaleReceipts.service';
 import { ValidateBulkDeleteSaleReceiptsService } from './ValidateBulkDeleteSaleReceipts.service';
+import { TaxRatesModule } from '../TaxRates/TaxRate.module';
 
 @Module({
   controllers: [SaleReceiptsController],
@@ -70,6 +71,8 @@ import { ValidateBulkDeleteSaleReceiptsService } from './ValidateBulkDeleteSaleR
     MailModule,
     SMSModule,
     FeaturesModule,
+    // Evenbooks P4a (D1): sales tax rates on receipt lines.
+    TaxRatesModule,
     MailNotificationModule,
     BullModule.registerQueue({ name: SMS_QUEUE }),
     BullModule.registerQueue({ name: SendSaleReceiptMailQueue }),

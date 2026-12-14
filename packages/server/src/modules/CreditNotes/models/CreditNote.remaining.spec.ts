@@ -49,7 +49,7 @@ const postedAR = (creditNote: CreditNote): number => {
 };
 
 const validator = () =>
-  new CommandCreditNoteDTOTransform(null, null, null, null, null);
+  new CommandCreditNoteDTOTransform(null, null, null, null, null, null);
 
 describe('CreditNote remaining credit (P4a D9)', () => {
   it.each([

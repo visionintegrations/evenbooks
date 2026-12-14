@@ -53,10 +53,15 @@ export class CreditNoteGLEntries {
     const adjustmentAccount =
       await this.accountRepository.findOrCreateOtherChargesAccount({});
 
+    // Evenbooks P4a (D1): find or create the tax payable account, as invoices do.
+    const taxPayableAccount =
+      await this.accountRepository.findOrCreateTaxPayable({}, trx);
+
     const creditNoteLedger = new CreditNoteAccrualGL(creditNoteWithItems)
       .setARAccountId(ARAccount.id)
       .setDiscountAccountId(discountAccount.id)
       .setAdjustmentAccountId(adjustmentAccount.id)
+      .setTaxPayableAccountId(taxPayableAccount.id)
       .getCreditNoteLedger();
 
     // Saves the credit note GL entries.

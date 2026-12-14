@@ -28,6 +28,7 @@ export class CreditNoteTransformer extends Transformer {
 
       'totalFormatted',
       'totalLocalFormatted',
+      'taxAmountWithheldFormatted',
 
       'entries',
       'attachments',
@@ -135,6 +136,16 @@ export class CreditNoteTransformer extends Transformer {
    */
   protected discountPercentageFormatted = (credit): string => {
     return credit.discountPercentage ? `${credit.discountPercentage}%` : '';
+  };
+
+  /**
+   * Evenbooks P4a (D1): formatted sales tax.
+   * @returns {string}
+   */
+  protected taxAmountWithheldFormatted = (doc: any): string => {
+    return this.formatNumber(doc.taxAmountWithheld || 0, {
+      currencyCode: doc.currencyCode,
+    });
   };
 
   /**

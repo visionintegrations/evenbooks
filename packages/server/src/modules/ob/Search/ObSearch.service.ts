@@ -126,7 +126,10 @@ export class ObSearchService {
 
     const textMatch = (b: Knex.QueryBuilder, cols: string[]) => {
       cols.forEach((col) => b.orWhere(col, 'like', like));
-      if (amountQuery !== null && def.amountCol) {
+      if (amountQuery !== null && def.amountSql) {
+        // Evenbooks P4a: a computed total (receipts, credit memos).
+        b.orWhereRaw(`${def.amountSql} = ?`, [amountQuery]);
+      } else if (amountQuery !== null && def.amountCol) {
         b.orWhere(`t.${def.amountCol}`, amountQuery);
       }
     };
@@ -184,7 +187,9 @@ export class ObSearchService {
           def.referenceCol
             ? `t.${def.referenceCol} as reference`
             : knex.raw('NULL as reference'),
-          `t.${def.amountCol} as amount`,
+          def.amountSql
+            ? knex.raw(`${def.amountSql} as amount`)
+            : `t.${def.amountCol} as amount`,
           `t.${def.dateCol} as date`,
         );
         if (def.contactCol) {

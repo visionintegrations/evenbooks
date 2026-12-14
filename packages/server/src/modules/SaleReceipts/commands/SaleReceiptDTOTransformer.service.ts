@@ -15,6 +15,8 @@ import { assocItemEntriesDefaultIndex } from '@/utils/associate-item-entries-ind
 import { SaleReceipt } from '../models/SaleReceipt';
 import { Customer } from '@/modules/Customers/models/Customer';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
+import { ItemEntriesTaxTransactions } from '@/modules/TaxRates/ItemEntriesTaxTransactions.service';
+import { documentTaxWithheld } from '@/modules/ob/SalesTax/documentTax.utils';
 import {
   CreateSaleReceiptDto,
   EditSaleReceiptDto,
@@ -41,6 +43,9 @@ export class SaleReceiptDTOTransformer {
 
     @Inject(ItemEntry.name)
     private readonly itemEntryModel: TenantModelProxy<typeof ItemEntry>,
+
+    // Evenbooks P4a (D1): sales tax, as `CommandSaleInvoiceDTOTransformer` does.
+    private readonly taxDTOTransformer: ItemEntriesTaxTransactions,
   ) {}
 
   /**
@@ -69,21 +74,42 @@ export class SaleReceiptDTOTransformer {
     // Validate receipt number require.
     this.validators.validateReceiptNoRequire(receiptNumber);
 
+    const isInclusiveTax = !!saleReceiptDTO.isInclusiveTax;
     const initialEntries = saleReceiptDTO.entries.map((entry) => ({
       reference_type: 'SaleReceipt',
       ...entry,
+      isInclusiveTax,
       batches: entry.batches ?? [],
       batchId: entry.batchId ?? null,
     }));
     const asyncEntries = await composeAsync(
+      // Evenbooks P4a (D1): associate the tax rate from the tax id, then from the tax code.
+      this.taxDTOTransformer.assocTaxRateFromTaxIdToEntries,
+      this.taxDTOTransformer.assocTaxRateIdFromCodeToEntries,
       // Sets default cost and sell account to receipt items entries.
       this.itemsEntriesService.setItemsEntriesDefaultAccounts,
     )(initialEntries);
 
     const entries = R.compose(
+      // Remove the tax code from entries (Evenbooks P4a).
+      R.map(R.omit(['taxCode'])),
       // Associate the default index for each item entry.
       assocItemEntriesDefaultIndex,
     )(asyncEntries);
+
+    // Evenbooks P4a (D1): the receipt's tax is the sum of the line taxes rounded to cents.
+    const taxAmountWithheld = documentTaxWithheld(
+      (entries as any[]).map((e) =>
+        this.itemEntryModel().fromJson({
+          quantity: e.quantity,
+          rate: e.rate,
+          discount: e.discount,
+          discountType: e.discountType,
+          taxRate: e.taxRate,
+          isInclusiveTax,
+        }),
+      ),
+    );
 
     const initialDTO = {
       amount,
@@ -94,6 +120,8 @@ export class SaleReceiptDTOTransformer {
       currencyCode: paymentCustomer.currencyCode,
       exchangeRate: saleReceiptDTO.exchangeRate || 1,
       receiptNumber,
+      isInclusiveTax,
+      taxAmountWithheld,
       // Avoid rewrite the deliver date in edit mode when already published.
       ...(saleReceiptDTO.closed &&
         !oldSaleReceipt?.closedAt && {

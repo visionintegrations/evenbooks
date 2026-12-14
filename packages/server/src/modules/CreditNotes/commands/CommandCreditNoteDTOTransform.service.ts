@@ -13,6 +13,9 @@ import { assocItemEntriesDefaultIndex } from '@/utils/associate-item-entries-ind
 import { formatDateFields } from '@/utils/format-date-fields';
 import { CreditNoteAutoIncrementService } from './CreditNoteAutoIncrement.service';
 import { CreditNote } from '../models/CreditNote';
+import { ItemEntry } from '@/modules/TransactionItemEntry/models/ItemEntry';
+import { ItemEntriesTaxTransactions } from '@/modules/TaxRates/ItemEntriesTaxTransactions.service';
+import { documentTaxWithheld } from '@/modules/ob/SalesTax/documentTax.utils';
 import {
   CreateCreditNoteDto,
   CreditNoteEntryDto,
@@ -34,6 +37,8 @@ export class CommandCreditNoteDTOTransform {
     private readonly warehouseDTOTransform: WarehouseTransactionDTOTransform,
     private readonly brandingTemplatesTransformer: BrandingTemplateDTOTransformer,
     private readonly creditNoteAutoIncrement: CreditNoteAutoIncrementService,
+    // Evenbooks P4a (D1): sales tax, as `CommandSaleInvoiceDTOTransformer` does.
+    private readonly taxDTOTransformer: ItemEntriesTaxTransactions,
   ) {}
 
   /**
@@ -50,19 +55,41 @@ export class CommandCreditNoteDTOTransform {
     const amount = this.itemsEntriesService.getTotalItemsEntries(
       creditNoteDTO.entries,
     );
-    const entriesWithDefaults =
-      await this.itemsEntriesService.setItemsEntriesDefaultAccounts(
-        creditNoteDTO.entries.map((entry: CreditNoteEntryDto) => ({
-          ...entry,
-          referenceType: 'CreditNote',
-          batches: entry.batches ?? [],
-          batchId: entry.batchId ?? null,
-        })),
-      );
+    const isInclusiveTax = !!creditNoteDTO.isInclusiveTax;
+    const entriesWithDefaults = await composeAsync(
+      // Evenbooks P4a (D1): associate the tax rate from the tax id, then from the tax code.
+      this.taxDTOTransformer.assocTaxRateFromTaxIdToEntries,
+      this.taxDTOTransformer.assocTaxRateIdFromCodeToEntries,
+      this.itemsEntriesService.setItemsEntriesDefaultAccounts,
+    )(
+      creditNoteDTO.entries.map((entry: CreditNoteEntryDto) => ({
+        ...entry,
+        referenceType: 'CreditNote',
+        isInclusiveTax,
+        batches: entry.batches ?? [],
+        batchId: entry.batchId ?? null,
+      })),
+    );
     const entries = R.compose(
+      // Remove the tax code from entries (Evenbooks P4a).
+      R.map(R.omit(['taxCode'])),
       // Associate the default index to each item entry.
       assocItemEntriesDefaultIndex,
     )(entriesWithDefaults);
+
+    // Evenbooks P4a (D1): the credit's tax is the sum of the line taxes rounded to cents.
+    const taxAmountWithheld = documentTaxWithheld(
+      (entries as any[]).map((e) =>
+        ItemEntry.fromJson({
+          quantity: e.quantity,
+          rate: e.rate,
+          discount: e.discount,
+          discountType: e.discountType,
+          taxRate: e.taxRate,
+          isInclusiveTax,
+        } as any),
+      ),
+    );
 
     // Retrieves the next credit note number.
     const autoNextNumber = this.creditNoteAutoIncrement.getNextCreditNumber();
@@ -79,6 +106,8 @@ export class CommandCreditNoteDTOTransform {
       ]),
       creditNoteNumber,
       amount,
+      isInclusiveTax,
+      taxAmountWithheld,
       currencyCode: customerCurrencyCode,
       exchangeRate: creditNoteDTO.exchangeRate || 1,
       entries,

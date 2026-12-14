@@ -13,18 +13,10 @@ import { sanitizeSortDirection } from '@/modules/DynamicListing/DynamicFilter/sa
 import { InjectModelDefaultViews } from '@/modules/Views/decorators/InjectModelDefaultViews.decorator';
 import { CreditNoteDefaultViews } from '../constants';
 import { InjectAttachable } from '@/modules/Attachments/decorators/InjectAttachable.decorator';
+import { creditNoteTotalSql } from '@/modules/ob/SalesTax/documentTax.utils';
 
-/**
- * Evenbooks P4a (D9): the credit note's posted total in SQL, mirroring the `total` getter
- * (subtotal - header discount + adjustment + exclusive tax), rounded to cents. Remaining
- * credit, the open/closed filters and the status sort compare against this, never `AMOUNT`.
- * @param {string} prefix - Table alias with its dot (e.g. `t.`), or empty.
- */
-export const creditNoteTotalSql = (prefix = ''): string =>
-  `ROUND(COALESCE(${prefix}AMOUNT, 0) - (CASE WHEN ${prefix}DISCOUNT_TYPE = 'amount' ` +
-  `THEN COALESCE(${prefix}DISCOUNT, 0) ELSE COALESCE(${prefix}AMOUNT, 0) * COALESCE(${prefix}DISCOUNT, 0) / 100 END) ` +
-  `+ COALESCE(${prefix}ADJUSTMENT, 0) + (CASE WHEN COALESCE(${prefix}IS_INCLUSIVE_TAX, 0) = 0 ` +
-  `THEN COALESCE(${prefix}TAX_AMOUNT_WITHHELD, 0) ELSE 0 END), 2)`;
+// Evenbooks P4a (D9): remaining credit, the open/closed filters and the status sort compare
+// the used amount against the posted total (`creditNoteTotalSql`), never `AMOUNT`.
 
 const CREDIT_NOTE_USED_SQL =
   'COALESCE(REFUNDED_AMOUNT, 0) + COALESCE(INVOICES_AMOUNT, 0)';

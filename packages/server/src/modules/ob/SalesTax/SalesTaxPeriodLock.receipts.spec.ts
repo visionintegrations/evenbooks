@@ -185,7 +185,7 @@ describe('C2 tax return lock: sales receipts and credit memos (P4a)', () => {
       );
     });
 
-    it('untaxed credit memos never reach the lock', async () => {
+    it('untaxed credit memos give the lock nothing to check', async () => {
       const { sub, lock } = setup([]);
       await sub.onCreditNoteCreated({
         creditNote: { id: 4, creditNoteDate: '2026-02-15', openedAt: 'x' },

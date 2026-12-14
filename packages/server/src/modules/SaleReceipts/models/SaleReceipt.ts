@@ -50,6 +50,9 @@ export class SaleReceipt extends ExtendedModel {
   public discountType!: DiscountType;
   public discount!: number;
   public adjustment!: number;
+  // Evenbooks P4a (D1): sales tax, as on invoices.
+  public taxAmountWithheld!: number;
+  public isInclusiveTax!: boolean;
 
   public branchId!: number;
   public warehouseId!: number;
@@ -105,6 +108,9 @@ export class SaleReceipt extends ExtendedModel {
 
       'isClosed',
       'isDraft',
+
+      'taxAmountWithheldLocal',
+      'subtotalExcludingTax',
     ];
   }
 
@@ -164,8 +170,30 @@ export class SaleReceipt extends ExtendedModel {
    */
   get total(): number {
     const adjustmentAmount = defaultTo(this.adjustment, 0);
+    // Evenbooks P4a (D1): exclusive tax is added on top, as on `SaleInvoice.total`.
+    const totalTax = this.isInclusiveTax
+      ? 0
+      : Number(defaultTo(this.taxAmountWithheld, 0)) || 0;
 
-    return this.subtotal - this.discountAmount + adjustmentAmount;
+    return this.subtotal - this.discountAmount + adjustmentAmount + totalTax;
+  }
+
+  /**
+   * Tax amount withheld in local currency (Evenbooks P4a).
+   * @returns {number}
+   */
+  get taxAmountWithheldLocal() {
+    return (Number(this.taxAmountWithheld) || 0) * this.exchangeRate;
+  }
+
+  /**
+   * Subtotal excluding tax (Evenbooks P4a).
+   * @returns {number}
+   */
+  get subtotalExcludingTax() {
+    return this.isInclusiveTax
+      ? this.subtotal - (Number(this.taxAmountWithheld) || 0)
+      : this.subtotal;
   }
 
   /**
