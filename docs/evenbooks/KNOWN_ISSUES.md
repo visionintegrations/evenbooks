@@ -225,15 +225,9 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
 
 ## M7c Stripe adapter and refunds
 
-- Processing fees are not posted. The design posts an `ObPaymentFee` document (Dr fee expense / Cr clearing) only
-  when the deposit account is a clearing account, which needs a new document type, its GL reference type, a void
-  descriptor and the `m7_fee_posting` invariant. With the default (Undeposited Funds) fees go on the A5 bank deposit
-  as a negative line, as today. Stripe events also carry no fee: it needs a balance-transaction lookup. M7c follow-up.
-- Full refunds only. A partial refund (for example from the Stripe dashboard with Evenbooks metadata) is flagged
-  `refund_amount_mismatch` and the payment is left standing; the intent stays `refunding`. Partial refunds need a
-  refund document (Dr A/R / Cr deposit account) instead of a void.
-- Refunds made in the Stripe dashboard carry no `ob_provider_ref` metadata, so their webhooks are ignored; the user
-  records them by hand. Charge disputes (`charge.dispute.*`) are not handled.
+- Processing fees and partial refunds: closed by M7d (see the M7d section below).
+- Refunds made in the Stripe dashboard: M7d settles them through the payment intent route, but only for payments
+  settled after M7d (see below). Charge disputes (`charge.dispute.*`) are not handled.
 - A deposited payment's refund (Q3) is flagged, never voided. The user decides what to post (a refund receipt or a
   journal entry). Revisit with an accounting rule once Q3 is decided.
 - A refund whose A1 void is refused (closed period, reconciled payment) is flagged `refund_void_failed`; the money
@@ -244,13 +238,9 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
   refusal is not answered with the stored refusal.
 - A refund Stripe refuses at once (create-refund returns `failed` or `canceled`, or errors) also puts the intent back
   to `succeeded`, flagged `refund_failed`.
-- A `refund.failed` webhook that arrives while the intent is `refunding` but its Stripe refund id is not saved yet is
-  answered 409 and its claim rolls back, so Stripe redelivers it once the id is saved. If saving the id fails after
-  Stripe accepted the refund, the error is logged (`Could not save stripe refund id ...`) and the intent stays
-  `refunding`: a later `refund.succeeded` still voids the payment, but a `refund.failed` keeps getting 409 until an
-  operator sets `provider_refund_id` on the intent from the log line (Stripe retries for about three days). Full fix:
-  store the refund attempt id on the intent and send it as refund metadata, so the webhook can match the refund
-  without the saved id.
+- A `refund.failed` webhook for a refund requested **before M7d** (no `ob_payment_refunds` row) that arrives while
+  its Stripe refund id is not saved yet is still answered 409 until the id is saved. Refunds requested since M7d carry
+  `ob_refund_attempt` metadata and are matched by it, so this no longer applies to them.
 - An ambiguous network error on create-refund (a timeout after Stripe may have accepted it) releases the intent as if
   refused. A late `refund.succeeded` still voids the payment correctly, but if the user asks for the refund again in
   between, the new request uses a new idempotency key and could refund the customer twice at Stripe. Follow-up:
@@ -261,9 +251,8 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
   `STRIPE_PAYMENT_WEBHOOKS_SECRET`, shared with the upstream `/api/webhooks/stripe` endpoint (one secret per install).
 - No live Stripe test yet: the adapter is unit-tested against signed fixture events and mocked API calls only.
   Running it against a Stripe sandbox needs keys from a human.
-- No web "Refund" action yet; the API is `POST /api/ob/payments/intents/:id/refund`. The Settings -> Payments page
-  should show Stripe as "not configured" when its keys are missing (the settings API already lists it with
-  `enabled: false`).
+- The Settings -> Payments page should show Stripe as "not configured" when its keys are missing (the settings API
+  already lists it with `enabled: false`).
 
 ## M7b customer portal
 
@@ -305,3 +294,29 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
 - **Schedule settings stay visible to every schedule manager**: each schedule's recipients, cadence and status stay
   visible to every user with schedule permission. Only report-derived fields are hidden. This is an accepted design
   trade-off.
+
+## M7d processing fees and partial refunds (engine)
+
+- **Refund documents cannot be voided.** The money has left the provider; a mistake is corrected with a journal
+  entry. A Payment Received with a refund document cannot be voided, edited or deleted ("This payment has refunds
+  recorded against it."), so A5 "apply customer credit" on such a payment is refused too.
+- **Refunds of deposited payments (Q3)** post nothing (full or partial): the refund row is `kind = 'none'`, the
+  intent is flagged `refund_deposited`, `refunded_amount` still counts it. The user records it by hand.
+- **Closed period on a full refund:** a first full refund whose A1 void is refused (closed period, reconciled) keeps
+  the M7c `refund_void_failed` flag; no refund document is posted instead.
+- **Invoice vs payment lines:** a partial refund lowers the invoice's `payment_amount` by the refund's applied part but
+  leaves the Payment Received line as it was (the payment is never edited). The engine's invoice "payments" list
+  still shows the full line; the refund document and `GET /ob/payments/intents/:id/refunds` show what went back.
+- **Customer credit applied elsewhere:** refunds take the payment's unapplied credit first. If A5 already applied that
+  credit to another invoice and the rest exceeds this invoice's line, the refund posts nothing and is flagged
+  `refund_credit_used`.
+- **Dashboard refunds of payments settled before M7d** are still ignored: those payments have no Stripe
+  `payment_intent` route row. Payments settled since M7d get it from `checkout.session.*` events.
+- **Fee account:** fees post only when the deposit account is not Undeposited Funds (there they stay the user's
+  negative line on the A5 bank deposit; a pre-filled fee line is a follow-up). Unset `fee_account_id` creates an
+  expense account "Payment processing fees" on first use. A fee the engine refuses leaves `fee_status = 'failed'` and
+  is retried by the next delivery of the payment webhook.
+- **Stripe `lookupFee`** (balance transaction via the Checkout Session) is unit-tested against fixtures only; it has
+  not run against a Stripe sandbox. If Stripe has not created the balance transaction yet when the payment webhook
+  arrives, the fee is `unknown` until a redelivery.
+- **No web Refund action yet** (engine only in this branch; the web half follows on the same branch).

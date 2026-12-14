@@ -1,6 +1,6 @@
 # M7d: Stripe follow-ups (processing fees, partial refunds, web Refund action)
 
-Status: design, 2026-12-14. One PR, after M7c (#47). Builds on `m7-portal-payments.md` (M7a-c), A1 void, A5 deposits.
+Status: engine built 2026-12-14 (branch `ws/m7d-refunds-fees`); web Refund action pending. One PR, after M7c (#47). Builds on `m7-portal-payments.md` (M7a-c), A1 void, A5 deposits.
 Read with `KNOWN_ISSUES.md` § "M7c Stripe adapter and refunds"; the items this slice closes are listed at the end.
 
 Constraint: no Stripe sandbox keys. Everything is exercised through the test provider (`testOutcome`, a new `fee`
@@ -17,6 +17,14 @@ and a new simulated provider refund) and Stripe fixture events signed with `gene
 - Intent `status` is `varchar(12)`: `succeeded | refunding | refunded | ...`.
 - A5 already owns a document with its own GL reference type (`BankDeposit`): rows committed through
   `LedgerStorageService`, voided with `reverseStoredRows`. M7d copies that pattern for its two new documents.
+
+## Orchestrator decisions (2026-12-14)
+
+- No "closed period -> post a refund document" fallback: a refused A1 void keeps `refund_void_failed`.
+- Credit first for partial refunds (D6) stands.
+- Refund documents are not voidable in this slice; corrections go through a journal entry (KNOWN_ISSUES M7d).
+- Refunds of deposited payments stay flagged (Q3 undecided, D8).
+- Stripe `lookupFee` is unit-tested against fixtures only (no sandbox).
 
 ## Decisions
 
@@ -92,8 +100,11 @@ parts)`; `applied_part = amount - credit_part`. The invoice's `payment_amount` d
   `intent.applied_amount`, because A5 may have applied that credit elsewhere since.
 - `ob_payment_refunds` stores `credit_part` and `applied_part`; A5 `CustomerCredits` subtracts live `credit_part`s
   from a PR's unapplied credit.
-- When a closed period or reconciliation refuses a full refund's A1 void (today `refund_void_failed`), post a
-  `document` refund instead (it is dated in the open period). `DOCUMENT_HAS_DEPENDANTS` stays `refund_deposited`.
+- When a closed period or reconciliation refuses a full refund's A1 void, the M7c behaviour stays: the intent is
+  flagged `refund_void_failed` (no fallback document; orchestrator decision). `DOCUMENT_HAS_DEPENDANTS` stays
+  `refund_deposited`.
+- If the credit was applied elsewhere by A5 and the rest exceeds this invoice's payment line, the refund posts
+  nothing (`kind = 'none'`), flagged `refund_credit_used`.
   _Why:_ the M7c void path stays for the common full refund (its invariant stays green). A void cannot express a part,
   and editing a posted PR would rewrite history; a separate document reverses only what left. Credit-first refunds what
   the customer overpaid before reopening their invoice, which is what a bookkeeper expects.
@@ -147,16 +158,73 @@ deposit is the open Q3 accounting decision; no obviously better rule than "the u
   `amount` defaults to the refundable balance. Rules: `0 < amount <= refundable` and exact in the currency's minor
   units. Errors: `PAYMENT_REFUND_AMOUNT_INVALID` (400), `PAYMENT_REFUND_EXCEEDS_BALANCE` (409), plus M7c's
   `PAYMENT_REFUND_IN_PROGRESS`, `PAYMENT_ALREADY_REFUNDED`, `PAYMENT_NOT_REFUNDABLE` (409),
-  `PAYMENT_PROVIDER_UNAVAILABLE` (409), `PAYMENT_REFUND_FAILED` (502). Response adds `refund: { id, amount, kind,
-status, providerRefundId }`.
+  `PAYMENT_PROVIDER_UNAVAILABLE` (409), `PAYMENT_REFUND_FAILED` (502).
 - `GET /api/ob/payments/intents` gains `payment_received_id` and `refundable=true` filters; the view adds the D9
   fields, `feeAmount`, `feeStatus`, and `providerEnabled` (the intent's provider is configured now).
-- `GET /api/ob/payments/intents/:id/refunds` (history), `POST /api/ob/payments/fees/:id/void`.
-- `PUT /api/ob/payments/settings` accepts `feeAccountId`; `GET` returns `feeAccountId`, `feeAccountName`.
+- `GET /api/ob/payments/intents/:id/refunds` (history), `GET /api/ob/payments/intents/:id/fees`,
+  `POST /api/ob/payments/fees/:id/void` `{ reason? }` (`PAYMENT_FEE_NOT_FOUND` 404, `PAYMENT_FEE_ALREADY_VOIDED` 409,
+  `PAYMENT_FEE_PERIOD_CLOSED` 409).
+- `PUT /api/ob/payments/settings` accepts `feeAccountId` (`PAYMENT_FEE_ACCOUNT_INVALID` 400 unless an expense or
+  other expense account in the base currency); `GET` returns `feeAccountId`, `feeAccountName`.
 - Test provider only: `approve` takes `fee`; new `POST /ob/payments/test-checkout/:ref/provider-refund
-{ amount, outcome }` delivers a signed refund event with no attempt id (simulates a dashboard refund).
+{ amount, outcome? }` delivers a signed refund event with no attempt id (simulates a dashboard refund) and returns
+  `{ refundId, status, result, delivery }`.
 - **Permissions:** refund, fee void: `PaymentReceive` Delete (as A1 void and M7c refund; one rule for "undo money
-  received"). Intents/refunds reads: `PaymentReceive` View. Fee account setting: `Preferences` Mutate.
+  received"). Intents/refunds/fees reads: `PaymentReceive` View. Fee account setting: `Preferences` Mutate.
+- `fee_status` values: `posted | on_deposit | unknown | zero | failed | voided` (null before the payment settles).
+
+### API for the web (snake_case on the wire)
+
+Refund request: `POST /api/ob/payments/intents/:id/refund` with `{ "amount": "50.00", "reason": "..." }` (both
+optional). 200 response:
+
+```json
+{
+  "data": {
+    "id": 12,
+    "status": "succeeded",
+    "payment_received_id": 40,
+    "received_amount": 200,
+    "refunded_amount": 50,
+    "refundable_amount": 150,
+    "refund_state": "partial",
+    "fee_amount": null,
+    "fee_status": "on_deposit",
+    "provider_enabled": true,
+    "needs_review": false,
+    "review_reason": null,
+    "...": "other M7a-c intent fields"
+  },
+  "refund": {
+    "id": 31,
+    "amount": 50,
+    "credit_part": 0,
+    "applied_part": 50,
+    "kind": "document",
+    "status": "succeeded",
+    "provider_status": "pending",
+    "provider_refund_id": "tr_...",
+    "review_reason": null,
+    "reason": "...",
+    "source": "app",
+    "refund_date": null
+  },
+  "delivery": { "result": "posted", "...": "test provider only" }
+}
+```
+
+- `refund.status`: `requested | pending | succeeded | failed` (the row). With Stripe a refund is usually `pending`
+  in this response and settles by webhook; refetch the intent. `refund.kind` once settled: `void` (first full
+  refund, payment voided), `document` (refund document posted), `none` (nothing posted; see `review_reason`).
+- Toast "record it yourself" when `data.review_reason === 'refund_deposited'` (or `refund.kind === 'none'`).
+- `data.status === 'refunding'` = a refund in flight (show "Refund in progress", disabled). `refundable_amount` is
+  the dialog default and maximum. `provider_enabled === false` = disabled with the hint.
+- Errors are `{ errors: [{ type, message }] }`: `PAYMENT_REFUND_AMOUNT_INVALID` (400), `PAYMENT_REFUND_EXCEEDS_BALANCE`,
+  `PAYMENT_REFUND_IN_PROGRESS`, `PAYMENT_ALREADY_REFUNDED`, `PAYMENT_NOT_REFUNDABLE`, `PAYMENT_PROVIDER_UNAVAILABLE`
+  (409), `PAYMENT_REFUND_FAILED` (502, nothing changed), `PAYMENT_INTENT_NOT_FOUND` (404).
+- Rows for the Refund action: `GET /api/ob/payments/intents?refundable=true` (status `succeeded` or `refunding`,
+  `received_amount > refunded_amount`), keyed by `payment_received_id`.
+- History: `GET /api/ob/payments/intents/:id/refunds` -> `{ data: [refund, ...] }` newest first.
 
 ## Migration
 
