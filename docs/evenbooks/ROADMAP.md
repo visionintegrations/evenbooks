@@ -83,7 +83,7 @@ Each screen ships with Playwright e2e tests.
   fees, partial refunds and a web Refund button.
 - ☑ Projects, time tracking, labor cost (engine PR #45, web PR #49)
 - ◐ Purchase orders, 1099s, mileage, billable expenses with markup. Merged: 1099s (PR #44), billable expenses with
-  markup (PR #48), mileage engine (PR #53). In progress: purchase orders, mileage screens.
+  markup (PR #48), mileage engine (PR #53), mileage screens (PR #56). In progress: purchase orders, billable mileage trips.
 - ◐ Custom fields, bill approvals, budgets UI, custom report builder and scheduled reports. Merged: custom fields
   (PR #40), budgets UI (PR #52), custom report builder (PR #55). In progress: bill approvals, scheduled reports.
 
