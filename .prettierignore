@@ -8,3 +8,6 @@ shared/sdk-ts/src/schema.ts
 
 # Evenbooks: upstream e2e specs mix quote styles; keep them byte-identical apart from intended edits.
 e2e/
+
+# Evenbooks: upstream compose file uses single quotes; keep it byte-identical apart from intended edits.
+docker-compose.prod.yml
