@@ -11,6 +11,17 @@ import type { ILedgerEntry } from '@/modules/Ledger/types/Ledger.types';
 export const TAX_PAYMENT_REFERENCE = 'ObTaxPayment';
 export const TAX_ADJUSTMENT_REFERENCE = 'ObTaxAdjustment';
 export const VOID_NOTE = 'Voided';
+/**
+ * Purchase-side documents that can post tax to Sales Tax Payable. US sales tax gives no
+ * input credit, so their tax does not reduce what an agency is owed; the liability report
+ * shows it separately as `purchase_tax`.
+ */
+export const PURCHASE_TAX_REFERENCES = [
+  'Bill',
+  'BillPayment',
+  'VendorCredit',
+  'RefundVendorCredit',
+];
 
 export type FilingFrequency = 'monthly' | 'quarterly' | 'annual';
 export const FILING_FREQUENCIES: FilingFrequency[] = [

@@ -28,6 +28,8 @@ const fakeModel = (resolve: (calls: Call[]) => any) => {
             }
             return (...args: any[]) => {
               calls.push([prop, args]);
+              // Run nested builder callbacks (where(fn), onBuild(fn)) on this builder.
+              if (typeof args[0] === 'function') args[0](builder);
               return builder;
             };
           },
@@ -87,6 +89,9 @@ const setup = (opts: { filed?: boolean; doc?: any } = {}) => {
     has(calls, 'findById') ? opts.doc : has(calls, 'first') ? undefined : [],
   );
   const empty = () => fakeModel(() => []);
+  const transactionModel = fakeModel((calls) =>
+    has(calls, 'first') ? { credit: 0, debit: 0 } : [],
+  );
   const service = new SalesTaxService(
     uow,
     { get: () => 5 } as any,
@@ -100,9 +105,16 @@ const setup = (opts: { filed?: boolean; doc?: any } = {}) => {
     paymentModel,
     empty(),
     empty(),
-    empty(),
+    transactionModel,
   );
-  return { service, agencyModel, filingModel, paymentModel, outerTrxSeen };
+  return {
+    service,
+    agencyModel,
+    filingModel,
+    paymentModel,
+    transactionModel,
+    outerTrxSeen,
+  };
 };
 
 describe('C2 SalesTaxService: filing integrity', () => {
@@ -214,6 +226,27 @@ describe('C2 SalesTaxService: filing integrity', () => {
     const code = await codeOf(service.voidPayment(3));
     expect(code).toBe(SalesTaxError.TAX_PERIOD_FILED);
     expect(has(agencyModel.queries[0], 'forUpdate')).toBe(true);
+  });
+});
+
+describe('C2 SalesTaxService: purchase tax (US sales tax, no input credit)', () => {
+  it('excludes bill and vendor-credit tax from collected and reports it as purchase_tax', async () => {
+    const { service, transactionModel } = setup();
+    const res: any = await service.getLiability({});
+    const grouped = transactionModel.queries.find((c) => has(c, 'groupBy'))!;
+    const excluded = grouped.find(([m]) => m === 'whereNotIn')![1][1];
+    expect(excluded).toEqual(
+      expect.arrayContaining(['Bill', 'BillPayment', 'VendorCredit']),
+    );
+    const purchaseOnly = transactionModel.queries.filter((c) =>
+      c.some(
+        ([m, a]) =>
+          m === 'whereIn' && a[0] === 'reference_type' && a[1].includes('Bill'),
+      ),
+    );
+    expect(purchaseOnly).toHaveLength(1);
+    expect(res.purchaseTax).toBe(0);
+    expect(res.ledgerBalance).toBe(0);
   });
 });
 

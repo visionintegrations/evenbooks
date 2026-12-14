@@ -28,6 +28,7 @@ import {
   SalesTaxError,
   TAX_ADJUSTMENT_REFERENCE,
   TAX_PAYMENT_REFERENCE,
+  PURCHASE_TAX_REFERENCES,
   aggregateLiability,
   buildTaxPaymentEntries,
   combinedRateValue,
@@ -566,7 +567,10 @@ export class SalesTaxService {
       .whereIn('account_id', ids)
       .where((b) =>
         b
-          .whereNotIn('reference_type', TAX_DOC_REFERENCES)
+          .whereNotIn('reference_type', [
+            ...TAX_DOC_REFERENCES,
+            ...PURCHASE_TAX_REFERENCES,
+          ])
           .orWhereNull('reference_type'),
       )
       .modify('filterDateRange', q.fromDate || null, q.toDate || null)
@@ -605,16 +609,23 @@ export class SalesTaxService {
     return aggregateLiability(input);
   }
 
-  /** The Sales Tax Payable ledger balance (credit - debit) over the date range. */
+  /**
+   * The Sales Tax Payable ledger balance (credit - debit) over the date range; with
+   * `purchaseOnly`, just the rows posted by purchase documents.
+   */
   private async ledgerBalance(
     ctx: TaxContext,
     q: { fromDate?: string | null; toDate?: string | null; basis: Basis },
     trx?: Knex.Transaction,
+    purchaseOnly = false,
   ) {
     const ids = ctx.taxPayableIds.length ? ctx.taxPayableIds : [0];
     const row: any = await this.transactionModel()
       .query(trx)
       .whereIn('account_id', ids)
+      .onBuild((b) => {
+        if (purchaseOnly) b.whereIn('reference_type', PURCHASE_TAX_REFERENCES);
+      })
       .modify('filterDateRange', q.fromDate || null, q.toDate || null)
       .modify('filterByBasis', q.basis)
       .sum('credit as credit')
@@ -644,6 +655,11 @@ export class SalesTaxService {
       basis,
       agencyId: q.agencyId,
       ...result,
+      // Tax on bills and vendor credits (debits to Sales Tax Payable): not netted
+      // against what agencies are owed. totals.owed + purchase_tax == ledger_balance.
+      purchaseTax: q.agencyId
+        ? null
+        : await this.ledgerBalance(ctx, q, undefined, true),
       ledgerBalance: q.agencyId ? null : await this.ledgerBalance(ctx, q),
     };
   }

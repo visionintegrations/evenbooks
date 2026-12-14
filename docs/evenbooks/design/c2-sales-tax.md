@@ -103,20 +103,26 @@ Response (snake_case, numbers are decimals in base currency):
   ],
   "unassigned": { "collected": 0, "other": 0, "owed": 0, "rates": [] },
   "totals": { "collected": 77.5, "adjusted": 4, "paid": 62.5, "owed": 19 },
+  "purchase_tax": 0,
   "ledger_balance": 19
 }
 ```
 
-- `collected`: net tax (credits - debits) on the agency's rates in the date range: sales minus credit notes and
-  purchase tax. A combined rate's tax is split among its components (largest-remainder to the cent, on the range
+- `collected`: net tax (credits - debits) on the agency's rates in the date range from sales documents. **Purchase
+  tax is excluded**: tax on bills, bill payments (cash basis), vendor credits and their refunds does not reduce what an
+  agency is owed, because US sales tax (the QBO-parity case) gives no input credit. Netting it would be VAT behaviour;
+  a VAT/GST setting is a later decision. A combined rate's tax is split among its components (largest-remainder to the cent, on the range
   total). `rates` lists every simple/component rate assigned to the agency.
 - `adjusted` / `paid`: live (not voided) adjustments / payments whose **filing period starts** within the range.
 - `owed = collected + adjusted - paid` per agency. `unassigned`: rates with no agency, plus `other` = tax-payable rows
   with no rate (manual journals); `unassigned.owed = collected + other`.
 - `totals.owed = totals.collected + totals.adjusted - totals.paid + unassigned.other`.
+- `purchase_tax`: the Sales Tax Payable movement (credit - debit, usually negative) posted by those purchase documents
+  over the range; the reconciling item between the agencies and the ledger. Null when `agency_id` is given.
 - `ledger_balance`: Sales Tax Payable balance (credit - debit, all tax-payable accounts) over the same range; null when
   `agency_id` is given (then `unassigned` is empty and totals cover that agency). Over all time
-  `totals.owed == ledger_balance` (checked by the invariant script).
+  `totals.owed + purchase_tax == ledger_balance` (checked by the invariant script). Over a partial range
+  `ledger_balance` is the **change** in the account over the range, not the amount owed (see Gaps).
 
 **Periods** `GET /agencies/:id/periods` returns `{agency_id, agency_name, filing_frequency, basis, periods:
 [{period_start, period_end, status: open|filed, filed_at, collected, adjusted, paid, owed, filed_amounts}]}`; amounts

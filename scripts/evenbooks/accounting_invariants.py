@@ -2367,6 +2367,11 @@ def c2_agency(rep, agency_id):
     return next((a for a in rep["agencies"] if a["agency_id"] == agency_id), None)
 
 
+def c2_reconciles(rep):
+    # Purchase tax is not netted against agencies (US sales tax), so it is the reconciling item.
+    return near(float(rep["totals"]["owed"]) + float(rep["purchase_tax"]), float(rep["ledger_balance"]))
+
+
 def c2_account_of_type(*types):
     return next(a["id"] for a in accounts
                 if (a.get("account_type") or a.get("accountType")) in types and a.get("active", True))
@@ -2405,9 +2410,9 @@ def c2_checks():
 
     rep0 = c2_liability()
     s0, c0 = c2_agency(rep0, state_a), c2_agency(rep0, county_a)
-    check("C2 liability totals owed == Sales Tax Payable balance (before)",
-          near(float(rep0["totals"]["owed"]), float(rep0["ledger_balance"])),
-          f"owed={rep0['totals']['owed']} ledger={rep0['ledger_balance']}")
+    check("C2 liability totals owed == purchase tax == Sales Tax Payable balance (before)",
+          c2_reconciles(rep0),
+          f"owed={rep0['totals']['owed']} purchase_tax={rep0['purchase_tax']} ledger={rep0['ledger_balance']}")
 
     # Invoice 1,000.00 at Springfield 7.75%: tax 77.50 split State 62.50 / County 15.00.
     c2_invoice = lambda no, **extra: {"customer_id": cust_id, "invoice_date": d, "due_date": d, "delivered": True,
@@ -2419,9 +2424,9 @@ def c2_checks():
     s1, c1 = c2_agency(rep1, state_a), c2_agency(rep1, county_a)
     check("C2 combined tax split to State 62.50", near(s1["collected"] - s0["collected"], 62.5), str(s1))
     check("C2 combined tax split to County 15.00", near(c1["collected"] - c0["collected"], 15.0), str(c1))
-    check("C2 liability totals owed == Sales Tax Payable balance (after invoice)",
-          near(float(rep1["totals"]["owed"]), float(rep1["ledger_balance"])),
-          f"owed={rep1['totals']['owed']} ledger={rep1['ledger_balance']}")
+    check("C2 liability totals owed == purchase tax == Sales Tax Payable balance (after invoice)",
+          c2_reconciles(rep1),
+          f"owed={rep1['totals']['owed']} purchase_tax={rep1['purchase_tax']} ledger={rep1['ledger_balance']}")
 
     bank_before = a5_balance(bank["id"])
     pay = a5_unwrap(call("POST", "/ob/sales-tax/payments", {
@@ -2441,9 +2446,9 @@ def c2_checks():
     check("C2 State owed back to before after paying 62.50", near(s2["owed"], s0["owed"]), str(s2))
     check("C2 County owed = 15.00 - 1.00 + 5.00", near(c2["owed"] - c0["owed"], 19.0) and
           near(c2["adjusted"] - c0["adjusted"], 4.0), str(c2))
-    check("C2 liability totals owed == Sales Tax Payable balance (after payment and adjustments)",
-          near(float(rep2["totals"]["owed"]), float(rep2["ledger_balance"])),
-          f"owed={rep2['totals']['owed']} ledger={rep2['ledger_balance']}")
+    check("C2 liability totals owed == purchase tax == Sales Tax Payable balance (after payment and adjustments)",
+          c2_reconciles(rep2),
+          f"owed={rep2['totals']['owed']} purchase_tax={rep2['purchase_tax']} ledger={rep2['ledger_balance']}")
     check("C2 owed = collected + adjusted - paid for every agency",
           all(near(a["owed"], a["collected"] + a["adjusted"] - a["paid"]) for a in rep2["agencies"]))
     tb = call("GET", "/reports/trial-balance-sheet" + q, auth=auth)["data"]["total"]
@@ -2497,9 +2502,9 @@ def c2_checks():
     rep3 = c2_liability()
     s3 = c2_agency(rep3, state_a)
     check("C2 void puts the 62.50 back on State owed", near(s3["owed"] - s0["owed"], 62.5), str(s3))
-    check("C2 liability totals owed == Sales Tax Payable balance (after void)",
-          near(float(rep3["totals"]["owed"]), float(rep3["ledger_balance"])),
-          f"owed={rep3['totals']['owed']} ledger={rep3['ledger_balance']}")
+    check("C2 liability totals owed == purchase tax == Sales Tax Payable balance (after void)",
+          c2_reconciles(rep3),
+          f"owed={rep3['totals']['owed']} purchase_tax={rep3['purchase_tax']} ledger={rep3['ledger_balance']}")
     a4_expect_error("C2 void twice rejected", "TAX_PAYMENT_ALREADY_VOIDED", "POST",
                     f"/ob/sales-tax/payments/{pay['id']}/void", {})
     listed = a5_unwrap(call("GET", f"/ob/sales-tax/payments?agencyId={state_a}", auth=auth))["payments"]
@@ -2507,6 +2512,21 @@ def c2_checks():
     tb = call("GET", "/reports/trial-balance-sheet" + q, auth=auth)["data"]["total"]
     check("C2 trial balance balances after void", near(tb["debit"], tb["credit"]),
           f"debit={tb['debit']} credit={tb['credit']}")
+
+    # Purchase tax (US sales tax: no input credit) does not reduce what an agency is owed.
+    call("POST", "/bills", {"vendor_id": vend_id, "bill_date": d, "due_date": d, "bill_number": f"C2-B-{tag}",
+                            "open": True, "entries": [{"index": 1, "item_id": item_id, "rate": 200, "quantity": 1,
+                                                       "tax_rate_id": state_r}]}, auth)
+    rep4 = c2_liability()
+    s4 = c2_agency(rep4, state_a)
+    check("C2 bill tax leaves State collected and owed unchanged",
+          near(s4["collected"], s3["collected"]) and near(s4["owed"], s3["owed"]), str(s4))
+    check("C2 bill tax 12.50 shows as purchase_tax",
+          near(float(rep3["purchase_tax"]) - float(rep4["purchase_tax"]), 12.5),
+          f"before={rep3['purchase_tax']} after={rep4['purchase_tax']}")
+    check("C2 liability totals owed + purchase tax == Sales Tax Payable balance (after bill)",
+          c2_reconciles(rep4),
+          f"owed={rep4['totals']['owed']} purchase_tax={rep4['purchase_tax']} ledger={rep4['ledger_balance']}")
 
 
 c2_checks()
