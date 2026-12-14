@@ -49,6 +49,9 @@ export class SendInviteUsersMailMessage {
         email: fromUser.email,
         organizationName: tenant.metadata.name,
       });
-    this.mailTransporter.send(mail);
+    // Evenbooks: await the send so an SMTP failure (e.g. ECONNREFUSED) rejects
+    // into the BullMQ job (which logs and fails it) instead of becoming an
+    // unhandled promise rejection that crashes the API process.
+    await this.mailTransporter.send(mail);
   }
 }

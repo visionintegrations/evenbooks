@@ -214,6 +214,9 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
 
 ## Ops
 
+- **Mail server down crashed the API** (fixed 2026-12-14): the user-invite mail was sent without `await`, so an SMTP
+  error (`ECONNREFUSED 127.0.0.1:587`) was an unhandled rejection that restarted the server. It now fails the
+  `SendInviteUserMail` job and is logged. A failed invite mail is not retried or shown in the UI: resend the invite.
 - **Web Playwright tests (`.github/workflows/web-e2e.yml`) quarantined or watched specs** (2026-12-14):
   - `packages/web/e2e/reports.spec.ts` › "report viewer: drill-downs, class filter and saved customization"
     (`test.fixme`): the report page throws `Cannot read properties of undefined (reading 'report_type')`.
