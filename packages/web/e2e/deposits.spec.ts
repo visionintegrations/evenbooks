@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { todayIso } from '../src/lib/dates';
 import { newCompany } from './session';
 
 /** B1 customer deposits / retainers against the engine. Invented names only. */
@@ -36,7 +37,8 @@ test('retainer → apply to invoice → refund the rest; invoice Deposit field',
     })
   ).json();
   const customerId = customer.id ?? customer.data?.id;
-  const today = new Date().toISOString().slice(0, 10);
+  // Local date, the same helper the Apply dialog defaults to (a UTC date can be a day off).
+  const today = todayIso();
   const invoice = await (
     await request.post('/api/sale-invoices', {
       headers,
