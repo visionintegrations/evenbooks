@@ -7,6 +7,8 @@ import {
   PaymentProvider,
   PROVIDER_EVENT_TYPES,
   ProviderEvent,
+  RefundInput,
+  RefundResult,
   WebhookSignatureError,
 } from './PaymentProvider';
 
@@ -52,6 +54,7 @@ export interface TestEventBody {
   paidAt: string;
   method?: string | null;
   feeMinor?: number | null;
+  refundId?: string | null;
 }
 
 /**
@@ -94,6 +97,21 @@ export class TestPaymentProvider implements PaymentProvider {
 
   async cancelCheckout(): Promise<void> {
     // Nothing to cancel on the provider side; the intent status carries it.
+  }
+
+  /**
+   * M7c: the simulated refund is always accepted and completes asynchronously: the caller delivers
+   * a signed `refund.succeeded` (or `refund.failed`) event through the webhook route, exactly as a
+   * real provider would.
+   */
+  async refund(input: RefundInput): Promise<RefundResult> {
+    if (!input.providerRef || !Number.isSafeInteger(input.amountMinor)) {
+      throw new Error('Invalid refund request');
+    }
+    return {
+      providerRefundId: `tr_${randomBytes(12).toString('base64url')}`,
+      status: 'pending',
+    };
   }
 
   /** Signs an event body; returns the exact bytes and the signature header value. */
@@ -167,6 +185,9 @@ export class TestPaymentProvider implements PaymentProvider {
       paidAt: e.paidAt,
       method,
       feeMinor: Number.isSafeInteger(e.feeMinor) ? e.feeMinor : null,
+      ...(typeof e.refundId === 'string' && e.refundId.length <= 100
+        ? { refundId: e.refundId }
+        : {}),
     };
   }
 

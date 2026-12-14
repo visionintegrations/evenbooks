@@ -65,6 +65,8 @@ export class VoidDocumentService {
     descriptor: VoidDocumentDescriptor,
     documentId: number,
     reason?: string | null,
+    /** Run inside the caller's transaction (M7c refunds); a new one otherwise. */
+    outerTrx?: Knex.Transaction,
   ): Promise<DocumentVoid> {
     return this.uow.withTransaction(async (trx) => {
       const id = Number(documentId);
@@ -222,7 +224,7 @@ export class VoidDocumentService {
       };
       await this.eventEmitter.emitAsync(OB_DOCUMENT_VOIDED_EVENT, payload);
       return result;
-    });
+    }, outerTrx as any);
   }
 
   private async validateBankLinks(

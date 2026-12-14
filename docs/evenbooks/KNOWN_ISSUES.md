@@ -183,8 +183,8 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
   rest (SHA-256) in the M8 security review; "copy link again" would then have to rotate the token.
 - Online pay is base-currency only (`PORTAL_CURRENCY_UNSUPPORTED`); foreign-currency invoices need an exchange-rate
   and FX gain/loss rule first (design Q2).
-- Refund events (`refund.succeeded`) are recorded and ignored until M7c; a deposited payment's refund needs the Q3
-  accounting decision.
+- Refunds (M7c): a deposited payment's refund is flagged `refund_deposited` and left for the user (Q3 default);
+  see the M7c section below.
 - Share links are not yet revoked automatically when an invoice is voided (the pay endpoint refuses voided
   invoices, and a payment that still arrives becomes flagged customer credit). Add the subscriber with M7b.
 - M7a review follow-ups:
@@ -217,3 +217,45 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
     (`test.fixme`): the report page throws `Cannot read properties of undefined (reading 'report_type')`.
   - `packages/web/e2e/sales.spec.ts` › "customer → invoice → receive payment against the engine" hit the 5-minute
     test timeout on the busy shared dev stack (slot 1). It is not quarantined: check its first CI run on a fresh engine.
+
+## M7c Stripe adapter and refunds
+
+- Processing fees are not posted. The design posts an `ObPaymentFee` document (Dr fee expense / Cr clearing) only
+  when the deposit account is a clearing account, which needs a new document type, its GL reference type, a void
+  descriptor and the `m7_fee_posting` invariant. With the default (Undeposited Funds) fees go on the A5 bank deposit
+  as a negative line, as today. Stripe events also carry no fee: it needs a balance-transaction lookup. M7c follow-up.
+- Full refunds only. A partial refund (for example from the Stripe dashboard with Evenbooks metadata) is flagged
+  `refund_amount_mismatch` and the payment is left standing; the intent stays `refunding`. Partial refunds need a
+  refund document (Dr A/R / Cr deposit account) instead of a void.
+- Refunds made in the Stripe dashboard carry no `ob_provider_ref` metadata, so their webhooks are ignored; the user
+  records them by hand. Charge disputes (`charge.dispute.*`) are not handled.
+- A deposited payment's refund (Q3) is flagged, never voided. The user decides what to post (a refund receipt or a
+  journal entry). Revisit with an accounting rule once Q3 is decided.
+- A refund whose A1 void is refused (closed period, reconciled payment) is flagged `refund_void_failed`; the money
+  has gone back, so the user must post the reversal in an open period.
+- A pending refund that Stripe later fails or cancels (`refund.failed`, or a refund update with status `failed` or
+  `canceled`) puts the intent back to `succeeded`, flagged `refund_failed`; the books were never touched and the user
+  can ask for the refund again. Each refund request uses its own Stripe idempotency key, so a new request after a
+  refusal is not answered with the stored refusal.
+- A refund Stripe refuses at once (create-refund returns `failed` or `canceled`, or errors) also puts the intent back
+  to `succeeded`, flagged `refund_failed`.
+- A `refund.failed` webhook that arrives while the intent is `refunding` but its Stripe refund id is not saved yet is
+  answered 409 and its claim rolls back, so Stripe redelivers it once the id is saved. If saving the id fails after
+  Stripe accepted the refund, the error is logged (`Could not save stripe refund id ...`) and the intent stays
+  `refunding`: a later `refund.succeeded` still voids the payment, but a `refund.failed` keeps getting 409 until an
+  operator sets `provider_refund_id` on the intent from the log line (Stripe retries for about three days). Full fix:
+  store the refund attempt id on the intent and send it as refund metadata, so the webhook can match the refund
+  without the saved id.
+- An ambiguous network error on create-refund (a timeout after Stripe may have accepted it) releases the intent as if
+  refused. A late `refund.succeeded` still voids the payment correctly, but if the user asks for the refund again in
+  between, the new request uses a new idempotency key and could refund the customer twice at Stripe. Follow-up:
+  look the refund up at Stripe (by the attempt's idempotency key or metadata) before releasing on a non-refusal error.
+- Stripe webhooks: point one Stripe endpoint at `/api/ob/payments/webhooks/stripe` with the events
+  `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`,
+  `checkout.session.expired`, `refund.created`, `refund.updated`, `refund.failed` and `charge.refund.updated`. Its signing secret is
+  `STRIPE_PAYMENT_WEBHOOKS_SECRET`, shared with the upstream `/api/webhooks/stripe` endpoint (one secret per install).
+- No live Stripe test yet: the adapter is unit-tested against signed fixture events and mocked API calls only.
+  Running it against a Stripe sandbox needs keys from a human.
+- No web "Refund" action yet; the API is `POST /api/ob/payments/intents/:id/refund`. The Settings -> Payments page
+  should show Stripe as "not configured" when its keys are missing (the settings API already lists it with
+  `enabled: false`).

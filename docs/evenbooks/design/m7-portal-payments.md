@@ -319,6 +319,26 @@ read customer Y invoice).
   account fees are never auto-posted (A5 rule). Invariant `m7_fee_posting` (clearing = gross − fees − payouts).
 - **Upstream files**: none expected (the adapter imports `StripePaymentService`).
 
+M7c as built (2026-12-14):
+
+- `providers/stripe.provider.ts` wraps the upstream client (`StripePaymentService.stripe`, read lazily) and is enabled
+  only when `STRIPE_PAYMENT_SECRET_KEY` and `STRIPE_PAYMENT_WEBHOOKS_SECRET` are both set. Webhook route
+  `/api/ob/payments/webhooks/stripe`, header `stripe-signature`, verified with `constructEvent` (300 s tolerance).
+  Checkout sessions without `ob_intent_ref` (upstream invoice checkouts) are ignored, never retried.
+- The port's `verifyWebhook` may return `null` for a verified event Evenbooks does not act on (ACH completed but
+  unpaid, pending refunds, other types); the webhook answers 200 `ignored`.
+- Refunds: `POST /api/ob/payments/intents/:id/refund` (Payment Received Delete permission, as A1 void) claims the
+  intent (`refunding`), calls `provider.refund` outside any transaction (a refusal puts it back to `succeeded`, 502),
+  and the books change on `refund.succeeded`: the A1 void runs inside the settlement transaction
+  (`VoidDocumentService.voidDocument` takes an optional outer transaction). A refund the provider confirms at once
+  (Stripe card refunds) is settled immediately under the event id `refund:<refund id>`; the later webhook is ignored
+  because the intent is already `refunded`. The test provider confirms through a signed webhook delivery that the
+  response returns for replay.
+- Refund metadata carries `ob_provider_ref` (the Checkout Session id), which is how a Stripe refund event finds the
+  intent. Tenant migration `20261221130000_ob_payment_refunds` adds `provider_refund_id`, `refund_requested_at`,
+  `refunded_at`.
+- Processing fees were not built (see `KNOWN_ISSUES.md`, M7c).
+
 ## Security checklist (all slices)
 
 - 256-bit tokens, default expiry (invoice 180 days, portal 30 days, configurable), rotation on re-share, revoke;

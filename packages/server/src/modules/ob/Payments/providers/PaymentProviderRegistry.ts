@@ -1,23 +1,31 @@
-import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit, Optional } from '@nestjs/common';
+import { StripePaymentService } from '@/modules/StripePayment/StripePaymentService';
 import { PaymentProvider } from './PaymentProvider';
+import { StripePaymentProvider } from './stripe.provider';
 import {
   assertTestProviderAllowed,
   TestPaymentProvider,
 } from './TestPaymentProvider';
 
 /**
- * Evenbooks M7a: the payment providers of this install. Only the test provider exists in M7a; the
- * Stripe adapter (M7c) registers here and is enabled only when its env keys are set.
+ * Evenbooks M7a/M7c: the payment providers of this install: the test provider, and the Stripe
+ * adapter (M7c), which is enabled only when both upstream Stripe env keys are set.
  */
 @Injectable()
 export class PaymentProviderRegistry implements OnModuleInit {
   private readonly logger = new Logger('ObPayments');
   private readonly providers: PaymentProvider[];
   readonly test: TestPaymentProvider;
+  readonly stripe: StripePaymentProvider;
 
-  constructor() {
+  constructor(@Optional() stripeService?: StripePaymentService) {
     this.test = new TestPaymentProvider(process.env);
-    this.providers = [this.test];
+    // The upstream client is built from the same env key; read lazily so a disabled adapter never uses it.
+    this.stripe = new StripePaymentProvider(() => {
+      if (!stripeService) throw new Error('Stripe client unavailable');
+      return stripeService.stripe;
+    }, process.env);
+    this.providers = [this.test, this.stripe];
   }
 
   /** Refuses to boot when the test provider is switched on in production (no demo flag). */
@@ -26,6 +34,11 @@ export class PaymentProviderRegistry implements OnModuleInit {
     if (this.test.isEnabled()) {
       this.logger.warn(
         'Test payment provider is enabled: online payments are simulated, no money moves.',
+      );
+    }
+    if (this.stripe.isEnabled()) {
+      this.logger.log(
+        'Stripe payments are configured: webhook endpoint /api/ob/payments/webhooks/stripe.',
       );
     }
   }

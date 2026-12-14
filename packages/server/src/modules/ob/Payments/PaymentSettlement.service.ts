@@ -14,6 +14,7 @@ import { CreatePaymentReceivedService } from '@/modules/PaymentReceived/commands
 import { AuditLogService } from '@/modules/EE/AuditLogs/AuditLog.service';
 import { ClosingDateService } from '../BooksClosing/ClosingDate.service';
 import { VoidDocumentService } from '../Void/VoidDocument.service';
+import { VOID_DOCUMENTS_BY_TYPE } from '../Void/VoidDocuments.registry';
 import { ObPaymentIntent } from './models/ObPaymentIntent.model';
 import {
   ObPaymentEvent,
@@ -42,6 +43,7 @@ import {
   PAYMENT_ERRORS,
   postingDate,
 } from './Payments.rules';
+import { decideRefundEvent, RefundReviewReason } from './Payments.refund';
 
 export const WEBHOOK_BODY_LIMIT = 256 * 1024;
 export const ONLINE_PAYMENT_AUDIT_SUBJECT = 'PaymentReceive';
@@ -62,6 +64,21 @@ class EnginePostingError extends Error {
     super('engine refused the payment');
   }
 }
+
+/** M7c: the A1 void of a refunded payment was refused (closed period, reconciled, ...). */
+class RefundVoidError extends Error {
+  constructor(
+    readonly original: unknown,
+    readonly reason: RefundReviewReason,
+  ) {
+    super('engine refused to void the refunded payment');
+  }
+}
+
+const REFUND_FAILED_REASON: RefundReviewReason = 'refund_failed';
+
+export const ONLINE_PAYMENT_REFUND_AUDIT_ACTION = 'online_payment_refunded';
+const PAYMENT_VOID = VOID_DOCUMENTS_BY_TYPE.get('PaymentReceive')!;
 
 const engineErrorText = (e: unknown): string => {
   const err = e as { errorType?: string; message?: string } | null;
@@ -139,7 +156,7 @@ export class PaymentSettlementService {
         HttpStatus.PAYLOAD_TOO_LARGE,
       );
     }
-    let event: ProviderEvent;
+    let event: ProviderEvent | null;
     try {
       event = provider.verifyWebhook(rawBody, headers);
     } catch (e) {
@@ -154,6 +171,8 @@ export class PaymentSettlementService {
         HttpStatus.BAD_REQUEST,
       );
     }
+    // Verified, but not an event Evenbooks acts on (another type, or a checkout it did not create).
+    if (!event) return { received: true, result: 'ignored' };
     const route = await this.routeModel
       .query()
       .findOne({ provider: provider.id, providerRef: event.providerRef });
@@ -175,8 +194,21 @@ export class PaymentSettlementService {
     }
     await this.actAsOrganizationOwner(tenant);
     const sha = createHash('sha256').update(rawBody).digest('hex');
-    return this.lock.run(`${provider.id}:${event.providerRef}`, () =>
-      this.settle(provider.id, route.intentId, event, sha),
+    return this.settleEvent(provider.id, route.intentId, event, sha);
+  }
+
+  /**
+   * Settles an already verified event in the current tenant (M7c: a refund the provider confirmed
+   * synchronously is settled this way, under a synthetic event id). Same lock and claim as a webhook.
+   */
+  settleEvent(
+    providerId: string,
+    intentId: number,
+    event: ProviderEvent,
+    payloadSha256: string,
+  ): Promise<WebhookOutcome> {
+    return this.lock.run(`${providerId}:${event.providerRef}`, () =>
+      this.settle(providerId, intentId, event, payloadSha256),
     );
   }
 
@@ -211,6 +243,15 @@ export class PaymentSettlementService {
         payloadSha256,
       );
     } catch (e) {
+      if (e instanceof RefundVoidError) {
+        return this.flagRefundFailure(
+          provider,
+          intentId,
+          event,
+          payloadSha256,
+          e,
+        );
+      }
       if (!(e instanceof EnginePostingError)) throw e;
       return this.flagPostingFailure(
         provider,
@@ -331,8 +372,14 @@ export class PaymentSettlementService {
         await markEvent('ignored');
         return { received: true as const, result: 'ignored' as const };
       }
+      if (event.type === 'refund.succeeded') {
+        return this.applyRefund(trx, intent, event, markEvent);
+      }
+      if (event.type === 'refund.failed') {
+        return this.releaseFailedRefund(trx, intent, event, markEvent);
+      }
       if (event.type !== 'payment.succeeded') {
-        await markEvent('ignored', 'refund events are handled in M7c');
+        await markEvent('ignored', 'unknown event type');
         return { received: true as const, result: 'ignored' as const };
       }
       // (3) A settled intent is never posted twice.
@@ -341,6 +388,257 @@ export class PaymentSettlementService {
         return { received: true as const, result: 'ignored' as const };
       }
       return this.postPayment(trx, intent, event, markEvent);
+    });
+  }
+
+  /**
+   * M7c (R6): a refund confirmed by the provider voids the Payment Received through A1 (reversing
+   * rows, invoice reopens), in this transaction. A deposited payment is never voided: the intent is
+   * marked refunded and flagged for review (Q3). Runs under the intent lock and the event claim.
+   */
+  private async applyRefund(
+    trx: Knex.Transaction,
+    intent: ObPaymentIntent,
+    event: ProviderEvent,
+    markEvent: (r: PaymentEventResult, error?: string) => Promise<unknown>,
+  ): Promise<WebhookOutcome> {
+    const paymentId = intent.paymentReceivedId ?? null;
+    const currencyMatches =
+      event.currency.toUpperCase() === intent.currencyCode.toUpperCase();
+    const decision = decideRefundEvent({
+      status: intent.status,
+      paymentReceivedId: paymentId,
+      expectedMilli:
+        intent.receivedAmount === null || intent.receivedAmount === undefined
+          ? 0
+          : toMilli(intent.receivedAmount),
+      eventMilli: currencyMatches
+        ? minorToMilli(event.amountMinor, event.currency)
+        : -1,
+      currencyMatches,
+      deposited: paymentId ? await this.isDeposited(trx, paymentId) : false,
+      paymentVoided: paymentId
+        ? await this.voids.isVoided(PAYMENT_VOID, paymentId)
+        : false,
+    });
+    if (decision.action === 'ignore') {
+      await markEvent('ignored', decision.reason);
+      return { received: true, result: 'ignored' };
+    }
+    const refundFields = {
+      providerRefundId: event.refundId ?? intent.providerRefundId ?? null,
+      refundedAt: nowSql(),
+    };
+    if (decision.action === 'flag') {
+      // A partial refund leaves the payment standing: keep the status, only flag it.
+      const status =
+        decision.reason === 'refund_amount_mismatch'
+          ? intent.status
+          : 'refunded';
+      await this.intentModel()
+        .query(trx)
+        .findById(intent.id)
+        .patch({
+          ...(status === 'refunded' ? refundFields : {}),
+          status,
+          needsReview: true,
+          reviewReason: decision.reason,
+        });
+      await markEvent('flagged', decision.reason);
+      await this.recordRefundAudit(trx, intent, event, decision.reason);
+      return {
+        received: true,
+        result: 'flagged',
+        paymentReceivedId: paymentId,
+      };
+    }
+    try {
+      await this.voids.voidDocument(
+        PAYMENT_VOID,
+        paymentId!,
+        `Online payment refunded (${intent.provider}${event.refundId ? ` ${event.refundId}` : ''}).`,
+        trx,
+      );
+    } catch (e) {
+      if (isEngineRefusal(e)) {
+        const type = (e as { errorType?: string }).errorType;
+        throw new RefundVoidError(
+          e,
+          type === 'DOCUMENT_HAS_DEPENDANTS'
+            ? 'refund_deposited'
+            : 'refund_void_failed',
+        );
+      }
+      throw e;
+    }
+    await this.intentModel()
+      .query(trx)
+      .findById(intent.id)
+      .patch({ ...refundFields, status: 'refunded' });
+    await markEvent('posted');
+    await this.recordRefundAudit(trx, intent, event, null);
+    return { received: true, result: 'posted', paymentReceivedId: paymentId };
+  }
+
+  /**
+   * M7c: a pending refund failed or was canceled at the provider, so the money never left. The books
+   * were not touched (they change only on `refund.succeeded`): put the intent back to `succeeded`,
+   * so it can be refunded again, and flag it for review. Only the refund attempt in flight is
+   * released: a late failure of an earlier attempt, or one for an intent that is not `refunding`,
+   * changes nothing. Runs under the intent lock and the event claim (duplicates are no-ops). An
+   * event that arrives before the refund id is saved is answered 409 with the claim rolled back,
+   * so the provider retries it.
+   */
+  private async releaseFailedRefund(
+    trx: Knex.Transaction,
+    intent: ObPaymentIntent,
+    event: ProviderEvent,
+    markEvent: (r: PaymentEventResult, error?: string) => Promise<unknown>,
+  ): Promise<WebhookOutcome> {
+    if (intent.status !== 'refunding') {
+      await markEvent('ignored', 'no refund in progress');
+      return { received: true, result: 'ignored' };
+    }
+    if (event.refundId && !intent.providerRefundId) {
+      // The refund request has not saved the provider's refund id yet (or failed to). Throwing
+      // here rolls back the claim row, so the provider's redelivery is processed, not answered
+      // as a duplicate; acknowledging it would leave the intent `refunding` for good.
+      this.logger.warn(
+        `${intent.provider} refund ${event.refundId} of intent ${intent.id} failed before its id was saved; asking the provider to retry`,
+      );
+      throw new ServiceError(
+        'WEBHOOK_REFUND_NOT_READY',
+        'The refund is not recorded yet; retry later.',
+        null,
+        HttpStatus.CONFLICT,
+      );
+    }
+    if (!event.refundId || event.refundId !== intent.providerRefundId) {
+      await markEvent('ignored', 'not the refund in progress');
+      return { received: true, result: 'ignored' };
+    }
+    await this.intentModel()
+      .query(trx)
+      .findById(intent.id)
+      .whereIn('status', ['refunding'])
+      .patch({
+        status: 'succeeded',
+        providerRefundId: null,
+        refundRequestedAt: null,
+        needsReview: true,
+        reviewReason: REFUND_FAILED_REASON,
+      });
+    await markEvent('flagged', REFUND_FAILED_REASON);
+    this.logger.warn(
+      `${intent.provider} refund ${event.refundId} of intent ${intent.id} failed; payment stands, flagged for review`,
+    );
+    return {
+      received: true,
+      result: 'flagged',
+      paymentReceivedId: intent.paymentReceivedId ?? null,
+    };
+  }
+
+  /** A5: the payment is held by a live bank deposit line. */
+  private async isDeposited(
+    trx: Knex.Transaction,
+    paymentId: number,
+  ): Promise<boolean> {
+    try {
+      const row = await trx('obBankDepositLines')
+        .where('activeSourceKey', `payment_received:${paymentId}`)
+        .first('id');
+      return !!row;
+    } catch (e) {
+      const code =
+        (e as { code?: string })?.code ??
+        (e as { nativeError?: { code?: string } })?.nativeError?.code;
+      if (code === 'ER_NO_SUCH_TABLE') return false;
+      throw e;
+    }
+  }
+
+  private recordRefundAudit(
+    trx: Knex.Transaction,
+    intent: ObPaymentIntent,
+    event: ProviderEvent,
+    reviewReason: string | null,
+  ) {
+    return this.auditLog.record({
+      action: ONLINE_PAYMENT_REFUND_AUDIT_ACTION,
+      subject: ONLINE_PAYMENT_AUDIT_SUBJECT,
+      subjectId: intent.paymentReceivedId ?? null,
+      metadata: {
+        source: 'online_payment',
+        provider: intent.provider,
+        intentId: intent.id,
+        invoiceId: intent.invoiceId,
+        refundId: event.refundId ?? null,
+        amount: milliToDecimal(minorToMilli(event.amountMinor, event.currency)),
+        voided: reviewReason === null,
+        reviewReason,
+      },
+      trx,
+    });
+  }
+
+  /**
+   * The A1 void was refused, so everything rolled back. Record the event as flagged and mark the
+   * intent refunded and in the review queue (the money has gone back), then answer 2xx.
+   */
+  private async flagRefundFailure(
+    provider: string,
+    intentId: number,
+    event: ProviderEvent,
+    payloadSha256: string,
+    failure: RefundVoidError,
+  ): Promise<WebhookOutcome> {
+    const text = engineErrorText(failure.original);
+    this.logger.error(
+      `Could not void the refunded payment of intent ${intentId} (${provider} event ${event.eventId}): ${text}; flagged for review`,
+    );
+    return this.uow.withTransaction(async (trx) => {
+      try {
+        await this.eventModel()
+          .query(trx)
+          .insert({
+            provider,
+            providerEventId: event.eventId,
+            intentId,
+            type: event.type,
+            payloadSha256,
+            result: 'flagged',
+            error: `${failure.reason}: ${text}`.slice(0, 500),
+            receivedAt: nowSql(),
+          });
+      } catch (e) {
+        if (isDuplicateKeyError(e)) {
+          return { received: true as const, result: 'duplicate' as const };
+        }
+        throw e;
+      }
+      const current = (await this.intentModel()
+        .query(trx)
+        .findById(intentId)
+        .forUpdate()) as ObPaymentIntent | undefined;
+      if (current && current.status !== 'refunded') {
+        await this.intentModel()
+          .query(trx)
+          .findById(intentId)
+          .patch({
+            status: 'refunded',
+            providerRefundId:
+              event.refundId ?? current.providerRefundId ?? null,
+            refundedAt: nowSql(),
+            needsReview: true,
+            reviewReason: failure.reason,
+          });
+      }
+      return {
+        received: true as const,
+        result: 'flagged' as const,
+        paymentReceivedId: current?.paymentReceivedId ?? null,
+      };
     });
   }
 

@@ -4134,6 +4134,87 @@ def m72_checks():
 m72_checks()
 # ---- end M7.2 ----
 
+
+# ==== M7c refunds (Team Sales) ====
+# A full refund confirmed by the provider voids the Payment Received through A1 (reversing rows,
+# invoice reopens); a payment already in a bank deposit is flagged, never voided (design R6/Q3).
+
+
+def m7c_net_by_account(legs):
+    net = {}
+    for acct_id, dr, cr in legs:
+        net[acct_id] = round(net.get(acct_id, 0) + dr - cr, 3)
+    return net
+
+
+def m7c_paid_online(amount):
+    inv = m7_invoice(amount)
+    ref = m7_pay(m7_link(inv), str(amount))
+    st, ok = m7_checkout(ref, "approve")
+    intent = next((i for i in m7_intents(inv) if i.get("provider_ref") == ref), {})
+    return inv, intent, ok.get("payment_received_id"), st == 200 and ok.get("result") == "posted"
+
+
+def m7c_checks():
+    st, settings = a6_call("GET", "/ob/payments/settings")
+    if st != 200 or not settings.get("enabled") or settings.get("provider") != "test":
+        print(f"[SKIP] m7_refund_voids_payment (test payment provider not enabled on this stack: {st})")
+        return
+    dep_id = settings["deposit_account_id"]
+    accts = call("GET", "/accounts?structure=flat", auth=auth)
+    accts = accts.get("accounts", accts.get("data", accts))
+    ar_acct = next(a["id"] for a in accts if a.get("account_type") == "accounts-receivable")
+    bank = next(a for a in accts if a.get("account_type") == "bank")
+
+    # m7_refund_voids_payment: pay 150 online, refund it in full.
+    dep0, ar0 = a5_balance(dep_id), a5_balance(ar_acct)
+    inv, intent, pay_id, posted = m7c_paid_online(150)
+    legs_before = m7_legs(pay_id) if pay_id else []
+    due_paid = m7_due(inv)
+    rst, res = a6_call("POST", f"/ob/payments/intents/{intent.get('id')}/refund", {})
+    data = res.get("data") or {}
+    delivery = res.get("delivery") or {}
+    legs_after = m7_legs(pay_id) if pay_id else []
+    net = m7c_net_by_account(legs_after)
+    vst, _ = a6_call("GET", f"/payments-received/{pay_id}/void")
+    check("m7_refund_voids_payment: refund confirmed, intent refunded, payment voided (A1)",
+          posted and rst == 200 and data.get("status") == "refunded" and delivery.get("result") == "posted"
+          and data.get("needs_review") is False and vst == 200,
+          f"posted={posted} {rst} {data.get('status')} {delivery.get('result')} void={vst}")
+    check("m7_refund_voids_payment: reversal rows mirror the payment, every account nets to zero, GL balanced",
+          bool(legs_before) and len(legs_after) == 2 * len(legs_before)
+          and all(v == 0 for v in net.values()) and m7_gl_balanced(pay_id)[0],
+          f"before={len(legs_before)} after={len(legs_after)} net={net}")
+    check("m7_refund_voids_payment: invoice balance restored, deposit account and A/R back to start",
+          near(due_paid, 0) and near(m7_due(inv), 150) and near(a5_balance(dep_id), dep0)
+          and near(a5_balance(ar_acct) - ar0, 150),
+          f"due={due_paid}->{m7_due(inv)} dep={a5_balance(dep_id) - dep0} ar+={a5_balance(ar_acct) - ar0}")
+    replay = [m7_deliver(delivery) for _ in range(3)] if delivery.get("body") else []
+    again_st, again = a6_call("POST", f"/ob/payments/intents/{intent.get('id')}/refund", {})
+    check("m7_refund_voids_payment: replayed refund webhooks and a second refund change nothing",
+          replay and all(s_ == 200 and r.get("result") == "duplicate" for s_, r in replay)
+          and again_st == 409 and len(m7_legs(pay_id)) == len(legs_after) and near(m7_due(inv), 150),
+          f"{[r.get('result') for _, r in replay]} again={again_st}")
+
+    # Deposited payment: flagged for review, not voided (Q3 default).
+    inv, intent, pay_id, posted = m7c_paid_online(70)
+    dst, _ = a6_call("POST", "/ob/bank-deposits", {
+        "depositAccountId": bank["id"], "depositDate": d, "referenceNo": f"DEP-M7C-{secrets.token_hex(3)}",
+        "items": [{"type": "payment_received", "id": pay_id}]})
+    legs_before = m7_legs(pay_id) if pay_id else []
+    rst, res = a6_call("POST", f"/ob/payments/intents/{intent.get('id')}/refund", {})
+    data = res.get("data") or {}
+    vst, _ = a6_call("GET", f"/payments-received/{pay_id}/void")
+    check("m7_refund_voids_payment: a deposited payment is flagged refund_deposited and not voided",
+          posted and dst in (200, 201) and rst == 200 and data.get("status") == "refunded"
+          and data.get("needs_review") is True and data.get("review_reason") == "refund_deposited"
+          and vst == 404 and len(m7_legs(pay_id)) == len(legs_before) and near(m7_due(inv), 0),
+          f"dep={dst} {rst} {data.get('status')} {data.get('review_reason')} void={vst}")
+
+
+m7c_checks()
+# --- end M7c ---
+
 if os.environ.get("EVENBOOKS_SHOW_CREDENTIALS"):
     print("\ncredentials for UI login:", email, pw)
 passed = sum(ok for _, ok, _ in results)
