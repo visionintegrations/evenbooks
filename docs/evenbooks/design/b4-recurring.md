@@ -59,7 +59,9 @@ posting, numbering, events, locking/closing-date checks and audit log as a hand-
   `getFirstOccurrenceOnOrAfter`), the same helpers the recurring invoices module uses. `next_date` is the next
   transaction date. `trigger_date` is when to act: `next_date - days_in_advance` for Scheduled,
   `next_date - remind_days_before` for Reminder, and null for Unscheduled. A new template starts at the first
-  occurrence on or after max(start date, today), so missed past periods are not back-filled. The end condition is
+  occurrence on or after max(start date, today), so missed past periods are not back-filled. An existing template
+  whose `next_date` has already passed (for example after the server was down) does catch up: each scheduler pass
+  generates its past-due occurrences in order, up to `MAX_OCCURRENCES_PER_PASS` (100). The end condition is
   `end_date` or `max_occurrences`. When it is reached, the status becomes `completed` and `next_date` is null.
 - **Idempotent generation.** `ob_recurring_runs` has a unique key on (`template_id`, `occurrence_key`). The key is
   the occurrence date for a scheduled run and `use:<uuid>` for a manual Use. The run row is inserted **inside the

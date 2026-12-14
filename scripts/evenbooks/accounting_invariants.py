@@ -1455,7 +1455,7 @@ def b1_parallel_first_deposit(n=4):
     si = call("POST", "/auth/signin", {"email": em, "password": pwd})
     au = {"token": si["access_token"], "org": si["organization_id"]}
     bj = call("POST", "/organization/build", {"name": "Parallel Deposits Co", "location": "US", "base_currency": "USD",
-                                              "timezone": "America/New_York", "fiscal_year": "january",
+                                              "timezone": ORG_TZ, "fiscal_year": "january",
                                               "language": "en"}, au)["data"]
     bj_id = bj.get("job_id") or bj.get("jobId")
     for _ in range(90):
@@ -1958,7 +1958,7 @@ def m1_new_company():
     si = call("POST", "/auth/signin", {"email": em, "password": pw_})
     a = {"token": si["access_token"], "org": si["organization_id"]}
     jb = call("POST", "/organization/build", {"name": "Demo Migration Co", "location": "US", "base_currency": "USD",
-                                              "timezone": "America/New_York", "fiscal_year": "january",
+                                              "timezone": ORG_TZ, "fiscal_year": "january",
                                               "language": "en"}, a)["data"]
     jid = jb.get("job_id") or jb.get("jobId")
     for _ in range(90):
@@ -2175,6 +2175,8 @@ def b4_runs(tid):
 
 def b4r_checks():
     from concurrent.futures import ThreadPoolExecutor
+    # Re-read the company's "today": the run may have crossed New York midnight since d was set at start-up.
+    d = datetime.datetime.now(zoneinfo.ZoneInfo(ORG_TZ)).date().isoformat()
     monthly = {"scheduleType": "scheduled", "frequency": "month", "repeatInterval": 1}
     ap0 = float(call("GET", f"/reports/payable-aging-summary?asDate={a4_add_days(d, 400)}",
                      auth=auth)["data"]["total"]["total"]["amount"])
@@ -2387,7 +2389,7 @@ def b4r_checks():
     s2 = call("POST", "/auth/signin", {"email": email2, "password": pw})
     auth2 = {"token": s2["access_token"], "org": s2["organization_id"]}
     job2 = call("POST", "/organization/build", {"name": "Demo Other Company", "location": "US",
-                                                "base_currency": "USD", "timezone": "America/New_York",
+                                                "base_currency": "USD", "timezone": ORG_TZ,
                                                 "fiscal_year": "january", "language": "en"}, auth2)["data"]
     job2_id = job2.get("job_id") or job2.get("jobId")
     for _ in range(90):
@@ -3307,7 +3309,7 @@ def c3_checks():
     # Beginning balance with a vendor filter: opening + period == that vendor's all-history A/P balance.
     ap_ids = [a["id"] for a in call("GET", "/accounts?structure=flat", auth=auth).get("accounts", [])
               if c3_g(a, "account_type") == "accounts-payable"]
-    nxt = time.strftime("%Y-%m-%d", time.localtime(time.mktime(time.strptime(d, "%Y-%m-%d")) + 86400 + 3600))
+    nxt = a4_add_days(d, 1)
     for ap in ap_ids[:1]:
         # From tomorrow: all of today's activity becomes the beginning balance.
         base = f"accountIds={ap}&contactIds={vend_id}&contactKind=vendor&groupBy=account&toDate={nxt}"
