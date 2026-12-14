@@ -16,6 +16,5 @@ docker-compose.prod.yml
 # byte-identical apart from intended edits (the root Prettier would requote every line).
 shared/email-components/src/lib/InvoicePaymentEmail.tsx
 
-# Evenbooks: upstream compose files mix quote styles; keep them byte-identical apart from intended edits.
+# Evenbooks: upstream compose file mixes quote styles; keep it byte-identical apart from intended edits.
 docker-compose.yml
-docker-compose.prod.yml

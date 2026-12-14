@@ -278,7 +278,13 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
 
 ## M7b customer portal
 
-- Portal view tracking (`ob_portal_views`, the invoice "Viewed" status and the activity panel) is not built.
+- Portal view tracking is built (M7e): `ob_portal_views` and the invoice "Viewed" line. It is best effort: a beacon
+  after the page rendered, scanners skipped by user agent, the company's own signed-in users not counted, but a
+  scanner that runs scripts in a normal-looking browser, or a signed-out staff member, still counts. No activity panel.
+- **`payment_links` unique-index pre-check (M7e review, deferred):** tokens are UUIDv4 or 256-bit random values and the
+  migration is guarded, so a duplicate is not realistic. Revisit with the M8 hash-at-rest work.
+- **Web "Viewed" line and voids (M7e):** the web list has no voided flag per invoice, so it hides the line for an
+  invoice with a zero total (a void zeroes the amounts); a genuine zero-total sent invoice also shows no line.
 - Link revocation runs in the system database, outside the tenant transaction: if a void rolls back after the
   subscriber ran, the share link stays revoked (the safe side; share again).
 - The portal shows at most 500 sent invoices and 100 sent estimates per customer.
@@ -342,8 +348,16 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
   not run against a Stripe sandbox. If Stripe has not created the balance transaction yet when the payment webhook
   arrives, the fee is `unknown` until a redelivery.
 - **Web Refund action** (Sales transactions and the customer's transaction list): there is no Payment Received detail
-  screen, so the action sits on the payment row. Voiding a processing fee (`POST /ob/payments/fees/:id/void`) has no
-  web control; it is an API-only correction for now. The dialog shows the fee and its status, read-only.
+  screen, so the action sits on the payment row. Since M7e a processing fee is voided from the Refund dialog or the
+  payment row's "Processing fee" action (`PaymentFeeDialog`); the fee void now refuses a reconciled or bank-matched fee
+  and honours the closing date / transactions lock like an A1 void. The row action lists fees of the newest 200
+  online payments only.
+- **M7e review, deferred (test debt or minor):** M7c 409-then-success redelivery has no e2e (unit specs cover it); no
+  refund concurrency test (`claim()` locks the intent); the test-provider fail plus id-save failure 409 needs a DB
+  write failure and only the test provider; `?refundable=true` is capped at 200 (older rows lose the Refund button);
+  `centsToDecimal` assumes 2 decimals (online pay is base-currency only; fix with multi-currency pay). D6: no refund
+  document is posted when the A1 void of a full refund is refused; it stays flagged `refund_void_failed` (orchestrator
+  decision pending).
 - **Test checkout `/:ref/provider-refund` needs no login:** the public test-checkout endpoint
   `POST /api/ob/payments/test-checkout/:ref/provider-refund` simulates a refund made at the provider and posts it with
   no sign-in. It exists only while the test payment provider is on; with `OB_PAYMENTS_TEST_PROVIDER_ALLOW_PROD=true`
