@@ -125,3 +125,15 @@ stays behind the stack proxy on 127.0.0.1:8088; nothing binds to 0.0.0.0.
 1. Bill approvals v1: one threshold, one approval step. Self-approval is off by default and an org setting can allow it. Imported historical bills (M1 importer, `source` qbo\*) bypass approval: they were already approved in the source system. Record the bypass reason on the bill.
 2. Scheduled reports: recipients are limited to org users plus an admin-managed domain allow-list (empty by default). Any other external address is rejected at save and at send time. Every send goes to an audit log.
 3. Printing custom fields on invoice and bill PDFs: deferred to a follow-up. 4a does NOT touch the upstream PDF templates.
+
+## Follow-ups (from the PR #40 review)
+
+- Definitions are readable by every user in the organization: `GET /ob/custom-fields` and `GET /:id` need no
+  ability (only names, types and choices). Decide whether to require View on Preferences.
+- Type-lock race: `edit` checks the value count and `putValues` reads the field without locking the field row, so a
+  concurrent type change and first value write can leave a number field holding text. Fix with `forUpdate()` on the
+  field row in both transactions.
+- For customers, vendors and products the record existence check runs outside the write transaction, so a
+  concurrent delete can leave orphan values. Move the check into the transaction with `forUpdate()`.
+- Removing a dropdown choice that existing values use keeps those values (the web shows them as an extra option).
+  Refuse the removal or report how many records use the choice.
