@@ -5598,7 +5598,62 @@ def m73c_reorder_checks(lines, freight):
     check("M7-3c an entry id from another bill is refused (ENTRIES_IDS_NOT_FOUND) and changes nothing",
           st_x == 400 and "ENTRIES_IDS_NOT_FOUND" in json.dumps(err)
           and stored_entries(victim["id"]) == victim_before, f"{st_x} {json.dumps(err)[:120]}")
+    m73c_duplicate_id_checks(freight)
     m73c_consistency("after reorder", po_ids)
+
+
+def m73c_gl(ref_type, ref_id):
+    rows = call("GET", f"/reports/transactions-by-reference?referenceType={ref_type}&referenceId={ref_id}",
+                auth=auth).get("transactions", [])
+    return sorted((r.get("account_id"), m7_amt(r.get("debit")), m7_amt(r.get("credit"))) for r in rows)
+
+
+def m73c_balanced(gl):
+    return bool(gl) and near(sum(r[1] for r in gl), sum(r[2] for r in gl))
+
+
+def m73c_duplicate_id_checks(freight):
+    """The same entry id twice in one edit: the upsert would write one line while the total sums both,
+    posting an unbalanced journal. It is refused (ENTRIES_IDS_DUPLICATE) on every path; nothing changes."""
+    st_b, bill = a6_call("POST", "/bills", {"vendorId": vend_id, "billDate": d, "dueDate": d, "open": True,
+                                            "billNumber": f"M73C-D-{secrets.token_hex(4)}",
+                                            "entries": [{"index": 1, "costAccountId": freight, "quantity": 2,
+                                                         "rate": 5}]})
+    st_e, exp = a6_call("POST", "/expenses", {"paymentDate": d, "paymentAccountId": bank["id"], "publish": True,
+                                              "payeeId": vend_id,
+                                              "categories": [{"index": 1, "expenseAccountId": freight,
+                                                              "amount": 10}]})
+    if st_b not in (200, 201) or st_e not in (200, 201):
+        check("M7-3c duplicate-id setup", False, f"{st_b} {st_e} {str(bill)[:80]} {str(exp)[:80]}")
+        return
+    b_before = a5_unwrap(call("GET", f"/bills/{bill['id']}", auth=auth))
+    gl_before = m73c_gl("Bill", bill["id"])
+    eid = b_before["entries"][0]["id"]
+    dup = [{"id": eid, "index": 1, "costAccountId": freight, "quantity": 2, "rate": 5},
+           {"id": eid, "index": 2, "costAccountId": freight, "quantity": 3, "rate": 5}]
+    body = {"vendorId": vend_id, "billDate": d, "dueDate": d, "billNumber": b_before["bill_number"], "entries": dup}
+    res = [a6_call("PUT", f"/bills/{bill['id']}", body), a6_call("PUT", f"/ob/bills/{bill['id']}", body)]
+    b_after = a5_unwrap(call("GET", f"/bills/{bill['id']}", auth=auth))
+    gl_after = m73c_gl("Bill", bill["id"])
+    check("M7-3c a bill edit naming one entry id twice is refused (ENTRIES_IDS_DUPLICATE); bill + ledger unchanged",
+          all(st == 400 and "ENTRIES_IDS_DUPLICATE" in json.dumps(r) for st, r in res)
+          and near(m7_amt(b_after["amount"]), m7_amt(b_before["amount"])) and gl_after == gl_before
+          and m73c_balanced(gl_after), f"{[st for st, _ in res]} {gl_after}")
+
+    e_before = a5_unwrap(call("GET", f"/expenses/{exp['id']}", auth=auth))
+    egl_before = m73c_gl("Expense", exp["id"])
+    cid = e_before["categories"][0]["id"]
+    ebody = {"paymentDate": d, "paymentAccountId": bank["id"], "publish": True, "payeeId": vend_id,
+             "categories": [{"id": cid, "index": 1, "expenseAccountId": freight, "amount": 10},
+                            {"id": cid, "index": 2, "expenseAccountId": freight, "amount": 15}]}
+    res = [a6_call("PUT", f"/expenses/{exp['id']}", ebody), a6_call("PUT", f"/ob/expenses/{exp['id']}", ebody)]
+    e_after = a5_unwrap(call("GET", f"/expenses/{exp['id']}", auth=auth))
+    egl_after = m73c_gl("Expense", exp["id"])
+    cats = lambda e: [(c["id"], m7_amt(c["amount"])) for c in e["categories"]]  # noqa: E731
+    check("M7-3c an expense edit naming one line id twice is refused (ENTRIES_IDS_DUPLICATE); expense + ledger "
+          "unchanged", all(st == 400 and "ENTRIES_IDS_DUPLICATE" in json.dumps(r) for st, r in res)
+          and cats(e_after) == cats(e_before) and egl_after == egl_before and m73c_balanced(egl_after),
+          f"{[st for st, _ in res]} {egl_after}")
 
 
 m73c_checks()

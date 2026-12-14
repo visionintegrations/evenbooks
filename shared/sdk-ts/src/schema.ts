@@ -14559,6 +14559,49 @@ export interface components {
              */
             attachments: string[];
         };
+        EditExpenseCategoryDto: {
+            /** @description Tracking category options (Class, Location) of the line */
+            trackingCategories?: components["schemas"]["TrackingCategoryAssignmentDto"][];
+            /** @description Billable to a customer */
+            billable?: boolean;
+            /** @description Customer the line is billable to */
+            billableCustomerId?: number;
+            /**
+             * @description The index of the expense category
+             * @example 1
+             */
+            index: number;
+            /**
+             * @description The expense account id of the expense category
+             * @example 1
+             */
+            expenseAccountId: number;
+            /**
+             * @description The amount of the expense category
+             * @example 100
+             */
+            amount: number;
+            /**
+             * @description The description of the expense category
+             * @example This is a description
+             */
+            description: string;
+            /**
+             * @description The landed cost of the expense category
+             * @example true
+             */
+            landedCost: boolean;
+            /**
+             * @description The project id of the expense category
+             * @example 1
+             */
+            projectId: number;
+            /**
+             * @description The id of an existing category line of this expense (edit only)
+             * @example 1
+             */
+            id?: number;
+        };
         EditExpenseDto: {
             /**
              * @description The reference number of the expense
@@ -14619,7 +14662,7 @@ export interface components {
              *       }
              *     ]
              */
-            categories: string[];
+            categories: components["schemas"]["EditExpenseCategoryDto"][];
             /**
              * @description The attachments of the expense
              * @example [
@@ -17342,6 +17385,138 @@ export interface components {
              */
             adjustment?: number;
         };
+        EditBillEntryDto: {
+            /** @description Tracking category options (Class, Location) of the line */
+            trackingCategories?: components["schemas"]["TrackingCategoryAssignmentDto"][];
+            /** @description Billable to a customer */
+            billable?: boolean;
+            /** @description Customer the line is billable to */
+            billableCustomerId?: number;
+            /**
+             * @description The index of the item entry
+             * @example 1
+             */
+            index: number;
+            /**
+             * @description The id of the item
+             * @example 1
+             */
+            itemId?: number;
+            /** @description The nested item summary */
+            item?: components["schemas"]["ItemLinkDto"];
+            /**
+             * @description The rate of the item entry
+             * @example 1
+             */
+            rate: number;
+            /**
+             * @description The quantity of the item entry
+             * @example 1
+             */
+            quantity: number;
+            /**
+             * @description The discount of the item entry
+             * @example 1
+             */
+            discount: number;
+            /**
+             * @description The type of the discount
+             * @example percentage
+             */
+            discountType: string;
+            /**
+             * @description The description of the item entry
+             * @example This is a description
+             */
+            description?: string;
+            /**
+             * @description The tax code of the item entry
+             * @example 123456
+             */
+            taxCode: string;
+            /**
+             * @description The tax rate id of the item entry
+             * @example 1
+             */
+            taxRateId: number;
+            /**
+             * @description The warehouse id of the item entry
+             * @example 1
+             */
+            warehouseId: number;
+            /**
+             * @description The batch id of the item entry
+             * @example 1
+             */
+            batchId?: number;
+            /** @description The batch allocations of the item entry */
+            batches?: components["schemas"]["ItemEntryBatchDto"][];
+            /**
+             * @description The project id of the item entry
+             * @example 1
+             */
+            projectId: number;
+            /**
+             * @description The project ref id of the item entry
+             * @example 1
+             */
+            projectRefId: number;
+            /**
+             * @description The project ref type of the item entry
+             * @example TASK
+             */
+            projectRefType: string;
+            /**
+             * @description The project ref invoiced amount of the item entry
+             * @example 100
+             */
+            projectRefInvoicedAmount: number;
+            /**
+             * @description The sell account id of the item entry
+             * @example 1020
+             */
+            sellAccountId?: number;
+            /**
+             * @description The cost account id of the item entry
+             * @example 1021
+             */
+            costAccountId?: number;
+            /**
+             * @description The computed amount of the item entry (quantity * rate)
+             * @example 100
+             */
+            amount?: number;
+            /**
+             * @description Formatted quantity of the item entry
+             * @example 12
+             */
+            quantityFormatted?: string;
+            /**
+             * @description Formatted rate of the item entry
+             * @example $10.00
+             */
+            rateFormatted?: string;
+            /**
+             * @description Formatted discount amount of the item entry
+             * @example $2.00
+             */
+            discountFormatted?: string;
+            /**
+             * @description Formatted total of the item entry
+             * @example $118.00
+             */
+            totalFormatted?: string;
+            /**
+             * @description Flag indicating whether the entry contributes to landed cost
+             * @example true
+             */
+            landedCost?: boolean;
+            /**
+             * @description The id of an existing entry of this bill (edit only)
+             * @example 1
+             */
+            id?: number;
+        };
         EditBillDto: {
             /**
              * @description Unique bill number
@@ -17406,7 +17581,7 @@ export interface components {
              */
             isInclusiveTax?: boolean;
             /** @description Bill line items */
-            entries: components["schemas"]["BillEntryDto"][];
+            entries: components["schemas"]["EditBillEntryDto"][];
             /** @description File attachments associated with the bill */
             attachments?: components["schemas"]["AttachmentDto"][];
             /**
@@ -26399,7 +26574,7 @@ export interface components {
              */
             isInclusiveTax?: boolean;
             /** @description Bill line items */
-            entries: components["schemas"]["BillEntryDto"][];
+            entries: components["schemas"]["EditBillEntryDto"][];
             /** @description File attachments associated with the bill */
             attachments?: components["schemas"]["AttachmentDto"][];
             /**
@@ -26552,7 +26727,7 @@ export interface components {
              *       }
              *     ]
              */
-            categories: string[];
+            categories: components["schemas"]["EditExpenseCategoryDto"][];
             /**
              * @description The attachments of the expense
              * @example [

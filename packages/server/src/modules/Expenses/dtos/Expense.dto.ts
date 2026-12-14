@@ -11,6 +11,7 @@ import {
   IsNotEmpty,
   IsNumber,
   IsOptional,
+  IsPositive,
   IsString,
   MaxLength,
   ValidateNested,
@@ -222,6 +223,7 @@ export class EditExpenseCategoryDto extends ExpenseCategoryDto {
   @IsOptional()
   @ToNumber()
   @IsInt()
+  @IsPositive()
   @ApiProperty({
     description:
       'The id of an existing category line of this expense (edit only)',

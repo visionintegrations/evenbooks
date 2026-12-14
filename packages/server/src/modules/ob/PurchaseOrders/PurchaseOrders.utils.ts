@@ -28,6 +28,7 @@ export enum PoError {
   PO_CHANGED = 'PO_CHANGED',
   PO_VENDOR_NOT_FOUND = 'PO_VENDOR_NOT_FOUND',
   ENTRIES_IDS_NOT_FOUND = 'ENTRIES_IDS_NOT_FOUND',
+  ENTRIES_IDS_DUPLICATE = 'ENTRIES_IDS_DUPLICATE',
 }
 
 const MESSAGES: Record<PoError, string> = {
@@ -55,6 +56,8 @@ const MESSAGES: Record<PoError, string> = {
   PO_VENDOR_NOT_FOUND: 'Choose a vendor.',
   ENTRIES_IDS_NOT_FOUND:
     'A line on this transaction no longer exists. Reload the transaction and try again.',
+  ENTRIES_IDS_DUPLICATE:
+    'The same line appears more than once on this transaction. Reload the transaction and try again.',
 };
 
 export function poError(type: PoError, payload?: unknown) {
@@ -647,6 +650,23 @@ export function foreignEntryIds(
   return (rows || [])
     .map((r) => positiveId(r?.id))
     .filter((id): id is number => id !== null && !own.has(id));
+}
+
+/**
+ * The ids named by more than one row of an edit body. The engine's upsert writes one line per id
+ * while the document total sums every row, which would post an unbalanced journal, so the save is
+ * refused.
+ */
+export function duplicateEntryIds(rows: any[] | undefined): number[] {
+  const seen = new Set<number>();
+  const dup = new Set<number>();
+  for (const r of rows || []) {
+    const id = positiveId(r?.id);
+    if (id === null) continue;
+    if (seen.has(id)) dup.add(id);
+    seen.add(id);
+  }
+  return [...dup];
 }
 
 export interface RematchResult {

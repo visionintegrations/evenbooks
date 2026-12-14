@@ -52061,6 +52061,69 @@
           "attachments"
         ]
       },
+      "EditExpenseCategoryDto": {
+        "type": "object",
+        "properties": {
+          "trackingCategories": {
+            "description": "Tracking category options (Class, Location) of the line",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TrackingCategoryAssignmentDto"
+            }
+          },
+          "billable": {
+            "type": "boolean",
+            "description": "Billable to a customer"
+          },
+          "billableCustomerId": {
+            "type": "number",
+            "description": "Customer the line is billable to"
+          },
+          "index": {
+            "type": "number",
+            "example": 1,
+            "description": "The index of the expense category"
+          },
+          "expenseAccountId": {
+            "type": "number",
+            "example": 1,
+            "description": "The expense account id of the expense category"
+          },
+          "amount": {
+            "type": "number",
+            "example": 100,
+            "description": "The amount of the expense category"
+          },
+          "description": {
+            "type": "string",
+            "example": "This is a description",
+            "description": "The description of the expense category"
+          },
+          "landedCost": {
+            "type": "boolean",
+            "example": true,
+            "description": "The landed cost of the expense category"
+          },
+          "projectId": {
+            "type": "number",
+            "example": 1,
+            "description": "The project id of the expense category"
+          },
+          "id": {
+            "type": "number",
+            "description": "The id of an existing category line of this expense (edit only)",
+            "example": 1
+          }
+        },
+        "required": [
+          "index",
+          "expenseAccountId",
+          "amount",
+          "description",
+          "landedCost",
+          "projectId"
+        ]
+      },
       "EditExpenseDto": {
         "type": "object",
         "properties": {
@@ -52124,7 +52187,7 @@
             ],
             "type": "array",
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/EditExpenseCategoryDto"
             }
           },
           "attachments": {
@@ -56281,6 +56344,175 @@
           "entries"
         ]
       },
+      "EditBillEntryDto": {
+        "type": "object",
+        "properties": {
+          "trackingCategories": {
+            "description": "Tracking category options (Class, Location) of the line",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TrackingCategoryAssignmentDto"
+            }
+          },
+          "billable": {
+            "type": "boolean",
+            "description": "Billable to a customer"
+          },
+          "billableCustomerId": {
+            "type": "number",
+            "description": "Customer the line is billable to"
+          },
+          "index": {
+            "type": "number",
+            "description": "The index of the item entry",
+            "example": 1
+          },
+          "itemId": {
+            "type": "number",
+            "description": "The id of the item",
+            "example": 1
+          },
+          "item": {
+            "description": "The nested item summary",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ItemLinkDto"
+              }
+            ]
+          },
+          "rate": {
+            "type": "number",
+            "description": "The rate of the item entry",
+            "example": 1
+          },
+          "quantity": {
+            "type": "number",
+            "description": "The quantity of the item entry",
+            "example": 1
+          },
+          "discount": {
+            "type": "number",
+            "description": "The discount of the item entry",
+            "example": 1
+          },
+          "discountType": {
+            "type": "string",
+            "description": "The type of the discount",
+            "example": "percentage"
+          },
+          "description": {
+            "type": "string",
+            "description": "The description of the item entry",
+            "example": "This is a description"
+          },
+          "taxCode": {
+            "type": "string",
+            "description": "The tax code of the item entry",
+            "example": "123456"
+          },
+          "taxRateId": {
+            "type": "number",
+            "description": "The tax rate id of the item entry",
+            "example": 1
+          },
+          "warehouseId": {
+            "type": "number",
+            "description": "The warehouse id of the item entry",
+            "example": 1
+          },
+          "batchId": {
+            "type": "number",
+            "description": "The batch id of the item entry",
+            "example": 1
+          },
+          "batches": {
+            "description": "The batch allocations of the item entry",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ItemEntryBatchDto"
+            }
+          },
+          "projectId": {
+            "type": "number",
+            "description": "The project id of the item entry",
+            "example": 1
+          },
+          "projectRefId": {
+            "type": "number",
+            "description": "The project ref id of the item entry",
+            "example": 1
+          },
+          "projectRefType": {
+            "type": "string",
+            "description": "The project ref type of the item entry",
+            "example": "TASK"
+          },
+          "projectRefInvoicedAmount": {
+            "type": "number",
+            "description": "The project ref invoiced amount of the item entry",
+            "example": 100
+          },
+          "sellAccountId": {
+            "type": "number",
+            "description": "The sell account id of the item entry",
+            "example": 1020
+          },
+          "costAccountId": {
+            "type": "number",
+            "description": "The cost account id of the item entry",
+            "example": 1021
+          },
+          "amount": {
+            "type": "number",
+            "description": "The computed amount of the item entry (quantity * rate)",
+            "example": 100
+          },
+          "quantityFormatted": {
+            "type": "string",
+            "description": "Formatted quantity of the item entry",
+            "example": "12"
+          },
+          "rateFormatted": {
+            "type": "string",
+            "description": "Formatted rate of the item entry",
+            "example": "$10.00"
+          },
+          "discountFormatted": {
+            "type": "string",
+            "description": "Formatted discount amount of the item entry",
+            "example": "$2.00"
+          },
+          "totalFormatted": {
+            "type": "string",
+            "description": "Formatted total of the item entry",
+            "example": "$118.00"
+          },
+          "landedCost": {
+            "type": "boolean",
+            "description": "Flag indicating whether the entry contributes to landed cost",
+            "example": true
+          },
+          "id": {
+            "type": "number",
+            "description": "The id of an existing entry of this bill (edit only)",
+            "example": 1
+          }
+        },
+        "required": [
+          "index",
+          "rate",
+          "quantity",
+          "discount",
+          "discountType",
+          "taxCode",
+          "taxRateId",
+          "warehouseId",
+          "projectId",
+          "projectRefId",
+          "projectRefType",
+          "projectRefInvoicedAmount"
+        ]
+      },
       "EditBillDto": {
         "type": "object",
         "properties": {
@@ -56350,7 +56582,7 @@
             "description": "Bill line items",
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/BillEntryDto"
+              "$ref": "#/components/schemas/EditBillEntryDto"
             }
           },
           "attachments": {
@@ -74884,7 +75116,7 @@
             "description": "Bill line items",
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/BillEntryDto"
+              "$ref": "#/components/schemas/EditBillEntryDto"
             }
           },
           "attachments": {
@@ -75088,7 +75320,7 @@
             ],
             "type": "array",
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/EditExpenseCategoryDto"
             }
           },
           "attachments": {

@@ -20,6 +20,7 @@ import {
   PoError,
   billDocumentLine,
   expenseDocumentLine,
+  duplicateEntryIds,
   foreignEntryIds,
   fromMilli,
   linesCarryIds,
@@ -59,16 +60,18 @@ export class PurchaseOrderReceiptsSubscriber {
     type: PoDocumentType,
     documentId: number,
     trx: Knex.Transaction,
+    forUpdate = false,
   ): Promise<DocumentLine[]> {
-    const rows: any[] =
+    const query =
       type === 'bill'
-        ? await this.itemEntryModel()
+        ? this.itemEntryModel()
             .query(trx)
             .where('reference_type', 'Bill')
             .where('reference_id', documentId)
-        : await this.expenseCategoryModel()
+        : this.expenseCategoryModel()
             .query(trx)
             .where('expense_id', documentId);
+    const rows: any[] = await (forUpdate ? query.forUpdate() : query);
     return rows
       .map((r, i) =>
         type === 'bill' ? billDocumentLine(r, i) : expenseDocumentLine(r, i),
@@ -80,6 +83,10 @@ export class PurchaseOrderReceiptsSubscriber {
    * SECURITY: an edit may name its lines by id (so receipts follow them), but only lines of the
    * document being edited. Ids of another bill/expense (or a deleted line) are refused before the
    * engine's upsert runs. Tenants have separate databases, so ids can't reach another tenant.
+   * The same id twice is refused too: the upsert would write one line while the document total
+   * sums both rows, posting an unbalanced journal.
+   * `stored` is the document's lines as read inside this transaction; when absent they are re-read
+   * here (locked), so a line deleted concurrently gives a clean 400.
    */
   private async assertOwnEntryIds(
     type: PoDocumentType,
@@ -89,9 +96,15 @@ export class PurchaseOrderReceiptsSubscriber {
     trx: Knex.Transaction,
   ) {
     if (!linesCarryIds(rows)) return;
+    const duplicates = duplicateEntryIds(rows);
+    if (duplicates.length) {
+      throw poError(PoError.ENTRIES_IDS_DUPLICATE, { ids: duplicates });
+    }
     const ids = Array.isArray(stored)
       ? stored.map((e) => e.id)
-      : (await this.storedLines(type, documentId, trx)).map((l) => l.entryId!);
+      : (await this.storedLines(type, documentId, trx, true)).map(
+          (l) => l.entryId!,
+        );
     const foreign = foreignEntryIds(rows, ids);
     if (foreign.length) {
       throw poError(PoError.ENTRIES_IDS_NOT_FOUND, { ids: foreign });
@@ -357,7 +370,8 @@ export class PurchaseOrderReceiptsSubscriber {
       'expense',
       oldExpense.id,
       expenseDTO?.categories,
-      oldExpense?.categories,
+      // The engine reads oldExpense before its transaction: re-read the lines inside it.
+      undefined,
       trx,
     );
     await this.lockAndValidate(

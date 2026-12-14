@@ -12,6 +12,7 @@ import {
   rematchReceipts,
   linesCarryIds,
   foreignEntryIds,
+  duplicateEntryIds,
   sumReceipts,
   validateLockedReceipts,
   validatePoEdit,
@@ -666,6 +667,21 @@ describe('M7-3c purchase order utils', () => {
       foreignEntryIds([{ id: 5 }, { id: 9 }, { itemId: 1 }], [5, 6]),
     ).toEqual([9]);
     expect(foreignEntryIds([{ id: '6' }], ['6'])).toEqual([]);
+  });
+
+  it('flags an entry id named twice in one edit (would post an unbalanced journal)', () => {
+    expect(
+      duplicateEntryIds([
+        { id: 101, quantity: 2 },
+        { id: '101', quantity: 3 },
+        { id: 7 },
+      ]),
+    ).toEqual([101]);
+    // Rows without an id (new lines) are never duplicates.
+    expect(
+      duplicateEntryIds([{ itemId: 1 }, { itemId: 1 }, { id: 0 }, { id: 0 }]),
+    ).toEqual([]);
+    expect(duplicateEntryIds(undefined)).toEqual([]);
   });
 
   it('sums receipts per line', () => {

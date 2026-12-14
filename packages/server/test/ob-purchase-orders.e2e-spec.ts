@@ -571,11 +571,125 @@ describe('Evenbooks M7-3c purchase orders (e2e)', () => {
     );
     expect(hijack.status).toBe(400);
     expect(JSON.stringify(hijack.body)).toContain('ENTRIES_IDS_NOT_FOUND');
+    const hijackOb = await api.put(
+      `/ob/expenses/${attackerExp.body.id}`,
+      expenseBody([
+        {
+          id: victimCats[0].id,
+          index: 1,
+          expenseAccountId: FREIGHT_ACCOUNT,
+          amount: 99,
+        },
+      ]),
+    );
+    expect(hijackOb.status).toBe(400);
+    expect(JSON.stringify(hijackOb.body)).toContain('ENTRIES_IDS_NOT_FOUND');
     const after = (await api.get(`/expenses/${victimExp.body.id}`)).body
       .categories;
     expect(after.map((c: any) => [c.id, Number(c.amount)])).toEqual(
       victimCats.map((c: any) => [c.id, Number(c.amount)]),
     );
+  });
+
+  it('the same entry id twice in one edit is refused (bills and expenses) and changes nothing', async () => {
+    const number = billNo();
+    const bill = await api.post('/bills', {
+      vendorId,
+      billNumber: number,
+      billDate: today,
+      dueDate: today,
+      open: true,
+      entries: [
+        {
+          index: 1,
+          costAccountId: FREIGHT_ACCOUNT,
+          quantity: 2,
+          rate: 5,
+          description: 'Dup',
+        },
+      ],
+    });
+    expect(bill.status).toBe(201);
+    const billBefore = (await api.get(`/bills/${bill.body.id}`)).body;
+    const entryId = billBefore.entries[0].id;
+    const dupEntries = [
+      {
+        id: entryId,
+        index: 1,
+        costAccountId: FREIGHT_ACCOUNT,
+        quantity: 2,
+        rate: 5,
+      },
+      {
+        id: entryId,
+        index: 2,
+        costAccountId: FREIGHT_ACCOUNT,
+        quantity: 3,
+        rate: 5,
+      },
+    ];
+    const viaEngine = await editBill(bill.body.id, number, dupEntries);
+    expect(viaEngine.status).toBe(400);
+    expect(JSON.stringify(viaEngine.body)).toContain('ENTRIES_IDS_DUPLICATE');
+    const viaOb = await api.put(`/ob/bills/${bill.body.id}`, {
+      vendorId,
+      billNumber: number,
+      billDate: today,
+      dueDate: today,
+      entries: dupEntries,
+    });
+    expect(viaOb.status).toBe(400);
+    expect(JSON.stringify(viaOb.body)).toContain('ENTRIES_IDS_DUPLICATE');
+    const billAfter = (await api.get(`/bills/${bill.body.id}`)).body;
+    expect(Number(billAfter.amount)).toBe(Number(billBefore.amount));
+    expect(
+      billAfter.entries.map((e: any) => [e.id, Number(e.quantity)]),
+    ).toEqual(billBefore.entries.map((e: any) => [e.id, Number(e.quantity)]));
+
+    const expenseBody = (categories: object[]) => ({
+      paymentAccountId: 1000,
+      paymentDate: today,
+      payeeId: vendorId,
+      publish: true,
+      categories,
+    });
+    const exp = await api.post(
+      '/expenses',
+      expenseBody([
+        { index: 1, expenseAccountId: FREIGHT_ACCOUNT, amount: 10 },
+      ]),
+    );
+    expect(exp.status).toBe(201);
+    const expBefore = (await api.get(`/expenses/${exp.body.id}`)).body;
+    const catId = expBefore.categories[0].id;
+    const dupCats = expenseBody([
+      { id: catId, index: 1, expenseAccountId: FREIGHT_ACCOUNT, amount: 10 },
+      { id: catId, index: 2, expenseAccountId: FREIGHT_ACCOUNT, amount: 15 },
+    ]);
+    for (const url of [
+      `/expenses/${exp.body.id}`,
+      `/ob/expenses/${exp.body.id}`,
+    ]) {
+      const res = await api.put(url, dupCats);
+      expect(res.status).toBe(400);
+      expect(JSON.stringify(res.body)).toContain('ENTRIES_IDS_DUPLICATE');
+    }
+    const expAfter = (await api.get(`/expenses/${exp.body.id}`)).body;
+    expect(Number(expAfter.total_amount ?? expAfter.amount)).toBe(
+      Number(expBefore.total_amount ?? expBefore.amount),
+    );
+    expect(
+      expAfter.categories.map((c: any) => [c.id, Number(c.amount)]),
+    ).toEqual(expBefore.categories.map((c: any) => [c.id, Number(c.amount)]));
+
+    // An id of 0 or below is a 400 (validation), not a 500.
+    const badId = await api.put(
+      `/expenses/${exp.body.id}`,
+      expenseBody([
+        { id: 0, index: 1, expenseAccountId: FREIGHT_ACCOUNT, amount: 10 },
+      ]),
+    );
+    expect(badId.status).toBe(400);
   });
 
   it('simultaneous auto-numbered creates both succeed with distinct numbers', async () => {
