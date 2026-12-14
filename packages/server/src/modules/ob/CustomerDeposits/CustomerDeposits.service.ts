@@ -41,6 +41,7 @@ import {
   isUsableLiabilityAccount,
   pickInvoiceArAccounts,
   withNamedLock,
+  withLockConflictRetry,
   validateRefund,
 } from './CustomerDeposits.utils';
 import {
@@ -99,7 +100,7 @@ export class CustomerDepositsService {
   }
 
   /** The default account: an active Other Current Liability by slug, else by name. */
-  private findLiabilityAccount(trx?: Knex.Transaction, lock = false) {
+  private findLiabilityAccount(trx?: Knex.Transaction) {
     return this.accountModel()
       .query(trx)
       .where('active', true)
@@ -113,9 +114,6 @@ export class CustomerDepositsService {
         CUSTOMER_DEPOSITS_SLUG,
       ])
       .orderBy('id')
-      .onBuild((q) => {
-        if (lock) q.forUpdate();
-      })
       .first()
       .then((a) => (isUsableLiabilityAccount(a) ? a : null));
   }
@@ -201,16 +199,57 @@ export class CustomerDepositsService {
 
   // ---------------------------------------------------------------- create
 
-  public createDeposit(dto: CreateCustomerDepositDto) {
-    return this.uow.withTransaction(async (trx) => {
-      const depositDate = moment(dto.depositDate).format('YYYY-MM-DD');
-      await this.lockingGuard.transactionsLockingGuard(
+  public async createDeposit(dto: CreateCustomerDepositDto) {
+    const depositDate = moment(dto.depositDate).format('YYYY-MM-DD');
+    await this.lockingGuard.transactionsLockingGuard(
+      depositDate,
+      TransactionsLockingGroup.Financial,
+    );
+    const amount = validateDepositAmount(dto.amount);
+    const baseCurrency = await this.baseCurrency();
+    // The default account is found or created, and committed, BEFORE the deposit transaction
+    // opens. Creating it inside that transaction deadlocked concurrent first deposits.
+    const liabilityAccountId =
+      dto.liabilityAccountId ??
+      (await this.ensureLiabilityAccount(baseCurrency)).id;
+    // Concurrent deposits on the same accounts can still deadlock in InnoDB (FK share locks,
+    // then the GL's account writes). MySQL rolls the loser back, so the whole unit is re-run.
+    return withLockConflictRetry(() =>
+      this.createDepositInTransaction(
+        dto,
         depositDate,
-        TransactionsLockingGroup.Financial,
-      );
-      const amount = validateDepositAmount(dto.amount);
-      const baseCurrency = await this.baseCurrency();
+        amount,
+        baseCurrency,
+        liabilityAccountId,
+      ),
+    );
+  }
 
+  private createDepositInTransaction(
+    dto: CreateCustomerDepositDto,
+    depositDate: string,
+    amount: number,
+    baseCurrency: string | null,
+    liabilityAccountId: number,
+  ) {
+    return this.uow.withTransaction(async (trx) => {
+      // Lock the rows the GL balance update writes, accounts by id then the customer, before
+      // anything else. Without this, concurrent deposits took FK share locks and then
+      // deadlocked on the account and contact balance updates.
+      await this.accountModel()
+        .query(trx)
+        .whereIn(
+          'id',
+          [...new Set([dto.depositAccountId, liabilityAccountId])].sort(
+            (a, b) => a - b,
+          ),
+        )
+        .orderBy('id')
+        .forUpdate();
+      await this.customerModel()
+        .query(trx)
+        .where('id', dto.customerId)
+        .forUpdate();
       const customer = await this.customerModel()
         .query(trx)
         .findById(dto.customerId)
@@ -247,9 +286,9 @@ export class CustomerDepositsService {
       }
       this.assertBaseCurrency(depositAccount, baseCurrency);
 
-      const liability = dto.liabilityAccountId
-        ? await this.accountModel().query(trx).findById(dto.liabilityAccountId)
-        : await this.ensureLiabilityAccount(baseCurrency, trx);
+      const liability = await this.accountModel()
+        .query(trx)
+        .findById(liabilityAccountId);
       if (
         !liability ||
         !liability.active ||
@@ -286,42 +325,47 @@ export class CustomerDepositsService {
   }
 
   /**
-   * Finds the default liability account, creating it on first use (write paths only).
-   * Creation runs under a per-tenant named lock with a locking re-read, so two concurrent
-   * first deposits can't create two accounts.
+   * Finds the default liability account, creating it on first use (write paths only). Runs
+   * outside any deposit transaction. Creation runs under a per-tenant MySQL named lock held on
+   * its own pinned connection; the work inside uses plain autocommit statements, so the new
+   * account is committed BEFORE the lock is released. The next holder's re-read therefore sees
+   * it, and two concurrent first deposits can't create two accounts.
    */
-  private async ensureLiabilityAccount(
-    baseCurrency: string | null,
-    trx: Knex.Transaction,
-  ) {
-    const found = await this.findLiabilityAccount(trx);
+  private async ensureLiabilityAccount(baseCurrency: string | null) {
+    const found = await this.findLiabilityAccount();
     if (found) return found;
-    return withNamedLock(trx, 'ob_customer_deposits_account', async () => {
-      // Locking read: sees rows committed (or waits on rows inserted) by a concurrent creator.
-      const again = await this.findLiabilityAccount(trx, true);
-      if (again) return again;
-      const codeTaken = await this.accountModel()
-        .query(trx)
-        .findOne('code', '20007');
-      // An inactive or other-type account may hold the slug: then the new one goes without it.
-      const slugTaken = await this.accountModel()
-        .query(trx)
-        .findOne('slug', CUSTOMER_DEPOSITS_SLUG);
-      return this.accountModel()
-        .query(trx)
-        .insertAndFetch({
-          name: CUSTOMER_DEPOSITS_NAME,
-          slug: slugTaken ? null : CUSTOMER_DEPOSITS_SLUG,
-          accountType: ACCOUNT_TYPE.OTHER_CURRENT_LIABILITY,
-          code: codeTaken ? null : '20007',
-          description:
-            'Retainers and deposits received before work is invoiced.',
-          active: true,
-          index: 1,
-          predefined: false,
-          currencyCode: baseCurrency,
-        } as any);
-    });
+    // The transaction only pins one connection for GET_LOCK/RELEASE_LOCK (session-scoped).
+    return this.uow.withTransaction((lockConnection) =>
+      withNamedLock(
+        lockConnection,
+        'ob_customer_deposits_account',
+        async () => {
+          const again = await this.findLiabilityAccount();
+          if (again) return again;
+          const codeTaken = await this.accountModel()
+            .query()
+            .findOne('code', '20007');
+          // An inactive or other-type account may hold the slug: then the new one goes without it.
+          const slugTaken = await this.accountModel()
+            .query()
+            .findOne('slug', CUSTOMER_DEPOSITS_SLUG);
+          return this.accountModel()
+            .query()
+            .insertAndFetch({
+              name: CUSTOMER_DEPOSITS_NAME,
+              slug: slugTaken ? null : CUSTOMER_DEPOSITS_SLUG,
+              accountType: ACCOUNT_TYPE.OTHER_CURRENT_LIABILITY,
+              code: codeTaken ? null : '20007',
+              description:
+                'Retainers and deposits received before work is invoiced.',
+              active: true,
+              index: 1,
+              predefined: false,
+              currencyCode: baseCurrency,
+            } as any);
+        },
+      ),
+    );
   }
 
   // ---------------------------------------------------------------- allocations

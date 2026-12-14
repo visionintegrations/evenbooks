@@ -416,7 +416,9 @@ export function pickInvoiceArAccounts(
 
 /**
  * Runs `fn` while holding a MySQL named lock on the transaction's connection, so concurrent
- * callers run one after another. The lock is always released. If the lock can't be taken in
+ * callers run one after another. The lock is always released, as soon as `fn` settles: work
+ * that must be visible to the next holder has to be committed by then (so don't write through
+ * the lock's own transaction, which commits only after the release). If the lock can't be taken in
  * time, throws the retryable CUSTOMER_DEPOSIT_BUSY ServiceError (HTTP 409).
  */
 export async function withNamedLock<T>(
@@ -444,5 +446,49 @@ export async function withNamedLock<T>(
       "SELECT RELEASE_LOCK(CONCAT(DATABASE(), ':', ?)) AS released",
       [name],
     );
+  }
+}
+
+const LOCK_CONFLICT_CODES = new Set([
+  'ER_LOCK_DEADLOCK',
+  'ER_LOCK_WAIT_TIMEOUT',
+]);
+const LOCK_CONFLICT_ERRNOS = new Set([1213, 1205]);
+
+/** True for a MySQL deadlock or lock wait timeout, raw (knex) or wrapped by Objection. */
+export function isLockConflictError(e: any): boolean {
+  return [e, e?.nativeError].some(
+    (x) =>
+      !!x &&
+      (LOCK_CONFLICT_CODES.has(x.code) || LOCK_CONFLICT_ERRNOS.has(x.errno)),
+  );
+}
+
+const sleepMs = (ms: number) =>
+  new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Runs a whole transactional unit of work, re-running it (up to `attempts` times in all, with a
+ * small jittered back-off) when MySQL rolls it back as a deadlock or lock wait timeout. A conflict
+ * that remains after the last attempt becomes the retryable CUSTOMER_DEPOSIT_BUSY (HTTP 409).
+ * `work` must open its own transaction, so each attempt starts clean.
+ */
+export async function withLockConflictRetry<T>(
+  work: () => Promise<T>,
+  attempts = 3,
+  sleep: (ms: number) => Promise<void> = sleepMs,
+): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await work();
+    } catch (e) {
+      if (!isLockConflictError(e)) throw e;
+      if (attempt >= attempts) {
+        throw customerDepositError(CustomerDepositError.CUSTOMER_DEPOSIT_BUSY, {
+          retryable: true,
+        });
+      }
+      await sleep(25 * attempt + Math.floor(Math.random() * 50));
+    }
   }
 }

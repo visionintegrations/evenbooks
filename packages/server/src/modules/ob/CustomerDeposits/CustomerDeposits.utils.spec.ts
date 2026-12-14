@@ -15,6 +15,8 @@ import {
   isUsableLiabilityAccount,
   pickInvoiceArAccounts,
   withNamedLock,
+  isLockConflictError,
+  withLockConflictRetry,
 } from './CustomerDeposits.utils';
 import { isBalanced, reverseEntries } from '../BankDeposits/BankDeposits.utils';
 
@@ -380,4 +382,48 @@ describe('review follow-ups', () => {
       expect(busy.raw).toHaveBeenCalledTimes(1);
     },
   );
+});
+
+describe('B1 lock-conflict retry', () => {
+  const deadlock = () =>
+    Object.assign(new Error('Deadlock found'), { code: 'ER_LOCK_DEADLOCK' });
+  const noSleep = async () => undefined;
+
+  it('recognises MySQL deadlocks and lock wait timeouts, raw or wrapped by Objection', () => {
+    expect(isLockConflictError(deadlock())).toBe(true);
+    expect(isLockConflictError({ errno: 1205 })).toBe(true);
+    expect(
+      isLockConflictError({ nativeError: { code: 'ER_LOCK_WAIT_TIMEOUT' } }),
+    ).toBe(true);
+    expect(isLockConflictError({ code: 'ER_DUP_ENTRY' })).toBe(false);
+    expect(isLockConflictError(undefined)).toBe(false);
+  });
+
+  it('retries a deadlocked unit of work and returns its result', async () => {
+    const work = jest
+      .fn()
+      .mockRejectedValueOnce(deadlock())
+      .mockResolvedValueOnce('ok');
+    await expect(withLockConflictRetry(work, 3, noSleep)).resolves.toBe('ok');
+    expect(work).toHaveBeenCalledTimes(2);
+  });
+
+  it('gives up after 3 attempts with the retryable CUSTOMER_DEPOSIT_BUSY (409), never the raw error', async () => {
+    const work = jest.fn().mockRejectedValue(deadlock());
+    const err: any = await withLockConflictRetry(work, 3, noSleep).catch(
+      (e) => e,
+    );
+    expect(work).toHaveBeenCalledTimes(3);
+    expect(err).toBeInstanceOf(ServiceError);
+    expect(err.errorType).toBe(CustomerDepositError.CUSTOMER_DEPOSIT_BUSY);
+    expect(err.httpStatus).toBe(HttpStatus.CONFLICT);
+    expect(err.payload).toEqual({ retryable: true });
+  });
+
+  it('does not retry other errors', async () => {
+    const boom = new Error('boom');
+    const work = jest.fn().mockRejectedValue(boom);
+    await expect(withLockConflictRetry(work, 3, noSleep)).rejects.toBe(boom);
+    expect(work).toHaveBeenCalledTimes(1);
+  });
 });

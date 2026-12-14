@@ -45,21 +45,21 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
     row, but the engine's payment path doesn't, so both can pass their due-amount checks.
   - Applying a deposit is checked against customer-deposit permissions only. It may also need the SaleInvoice edit
     permission, because it changes the invoice's paid amount.
+  - A1 invoice void: an invoice with a live deposit application can't be voided, because B1 raises its paid amount.
+    The message says "Void the payments first", not "void the deposit application first". There is no live test.
   - Concurrency coverage is partial. The live invariants fire 4 parallel first deposits in a fresh org and check
-    that all succeed and exactly one Customer Deposits account exists (the named lock). A unit test checks that a
-    failed or timed-out lock returns the retryable `CUSTOMER_DEPOSIT_BUSY` (409). Still untested: an engine payment
-    racing a deposit application on the same invoice (see above), and the locking InnoDB re-read inside the named
-    lock (`findLiabilityAccount(trx, true)`). The row locks on deposits and invoices only run serially in the
-    invariants and have no parallel test.
-  - OPEN (found by that parallel check, 2026-12-13): concurrent first deposits on the default account can fail
-    with HTTP 500 `ER_LOCK_DEADLOCK` on the deposit insert (1-2 of 4 in live runs). No bad data is written:
-    the failed request rolls back, and only one Customer Deposits account is created. Cause: `withNamedLock`
-    releases the lock inside the deposit transaction, before commit, so the next creator's `FOR UPDATE` re-read
-    waits on the uncommitted account while the first transaction's FK check and ledger writes need the same rows.
-    A tried fix (create the account in its own transaction before the deposit transaction) removed the deadlock,
-    but then 3 of 4 parallel requests returned 404 `CUSTOMER_DEPOSIT_NOT_FOUND`: the insert ran, and the
-    in-transaction `getDeposit` re-read did not find the row. It was reverted. The check
-    "B1 4 parallel first deposits all succeed" fails until this is fixed.
+    that all succeed and exactly one Customer Deposits account exists. Unit tests cover the named lock's retryable
+    `CUSTOMER_DEPOSIT_BUSY` (409) and the deadlock retry. Still untested: an engine payment racing a deposit
+    application on the same invoice (see above). The row locks on deposits and invoices for apply, refund and void
+    only run serially in the invariants and have no parallel test.
+  - Fixed 2026-12-13: concurrent first deposits returned 500 `ER_LOCK_DEADLOCK` or 404 `CUSTOMER_DEPOSIT_NOT_FOUND`.
+    Concurrent deposit transactions deadlocked in the engine's GL balance updates (`ACCOUNTS` vs `CONTACTS` rows).
+    The engine's `async.queue` in `LedgetAccountStorage`/`LedgerContactStorage` swallowed the deadlock, so the
+    request carried on in a transaction InnoDB had already rolled back, and the re-read found no deposit (404). Both
+    queues are now sequential loops that reject (UPSTREAM_DIFF). B1 now creates and commits the default account
+    before the deposit transaction opens, under the named lock. Each deposit transaction locks its account and customer
+    rows first, in id order. A remaining deadlock or lock wait timeout re-runs the transaction (3 attempts in all),
+    then becomes 409 `CUSTOMER_DEPOSIT_BUSY`.
 - The engine should round line amounts to cents (QuickBooks does). It stores qty × rate unrounded
   (`DECIMAL(13,3)`), so 3 × 0.125 leaves 0.375 due. The web app shows 0.38, and a payment of 0.38 is rejected as
   more than the balance. For now the invoice and bill item grids warn ("Fraction of a cent") on such lines.

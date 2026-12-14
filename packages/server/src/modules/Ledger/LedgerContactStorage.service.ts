@@ -1,4 +1,3 @@
-import * as async from 'async';
 import { Knex } from 'knex';
 import {
   ILedger,
@@ -39,17 +38,13 @@ export class LedgerContactsBalanceStorage {
     // the stored balances mutation since the balances are accrual based.
     const balanceLedger = ledger.filter(isEntryAffectingBalance);
 
-    // Save contact balance queue.
-    const saveContactsBalanceQueue = async.queue(
-      this.saveContactBalanceTask,
-      10,
-    );
     const effectedContactsIds = balanceLedger.getContactsIds();
 
-    effectedContactsIds.forEach((contactId: number) => {
-      saveContactsBalanceQueue.push({ contactId, ledger: balanceLedger, trx });
-    });
-    if (effectedContactsIds.length > 0) await saveContactsBalanceQueue.drain();
+    // Evenbooks: sequential, so a failed update (e.g. an InnoDB deadlock) rejects the
+    // commit. The upstream async.queue swallowed task errors.
+    for (const contactId of effectedContactsIds) {
+      await this.saveContactBalance(balanceLedger, contactId, trx);
+    }
   };
 
   /**
