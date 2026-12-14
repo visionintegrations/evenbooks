@@ -4382,6 +4382,67 @@ def m73b_checks():
     call("POST", f"/expenses/{exp_id}/void", {"reason": "M7-3b"}, auth)
     st, _ = a6_call("GET", f"/ob/billable-charges/{charge['id']}")
     check("M7-3b voiding an unbilled source deletes its charge", st == 404, f"status={st}")
+    m73b_time_checks()
+
+
+def m73b_time_checks():
+    """Time (M7.2) and billable charges on one invoice share one project (AR3a), lines in order."""
+    def ok(method, path, body=None):
+        st, r = a6_call(method, path, body)
+        if st >= 300:
+            raise RuntimeError(f"M7-3b {method} {path} -> {st}: {str(r)[:300]}")
+        return r
+
+    def err(r):
+        errs = (r or {}).get("errors") or []
+        return errs[0].get("type") if errs else None
+
+    projs = [ok("POST", "/ob/projects", {"name": f"M73B project {k} {secrets.token_hex(2)}", "customerId": cust_id,
+                                         "startDate": d})["id"] for k in "AB"]
+    emp = ok("POST", "/ob/employees", {"displayName": f"M73B worker {secrets.token_hex(2)}"})["id"]
+    svc = int(ok("POST", "/items", {"name": f"M73B labor {secrets.token_hex(3)}", "type": "service", "sellable": True,
+                                    "purchasable": True, "sellPrice": 80, "costPrice": 30,
+                                    "sellAccountId": acct("Sales of Product Income"),
+                                    "costAccountId": acct("Cost of Goods Sold")})["id"])
+    t_a = ok("POST", "/ob/time-activities", {"workerType": "employee", "workerId": emp, "date": d, "projectId": projs[0],
+                                             "itemId": svc, "billable": True, "billRate": 80, "minutes": 60})["id"]
+    charge_ids = []
+    for proj in projs:
+        body = {"exchangeRate": 1, "paymentAccountId": bank["id"], "referenceNo": f"M73B-{secrets.token_hex(3)}",
+                "publish": True, "paymentDate": d,
+                "categories": [{"index": 1, "expenseAccountId": acct("Rent"), "amount": 30, "description": "Lumber",
+                                "billable": True, "billableCustomerId": cust_id, "projectId": proj}]}
+        exp = call("POST", "/expenses", body, auth)
+        charge_ids.append(m73b_charge_for(exp.get("id") or exp.get("data", {}).get("id"))["id"])
+    inv_body = {"customerId": cust_id, "invoiceDate": d, "dueDate": d, "delivered": True,
+                "entries": [{"index": 1, "itemId": svc, "quantity": 1, "rate": 5}]}
+    tb0 = m73b_tb()
+    st, r = a6_call("POST", "/ob/sale-invoices", {**inv_body, "timeActivityIds": [t_a],
+                                                  "billableCharges": [{"id": charge_ids[1], "markupPercent": 0}]})
+    _, t_now = a6_call("GET", f"/ob/time-activities/{t_a}")
+    _, c_now = a6_call("GET", f"/ob/billable-charges/{charge_ids[1]}")
+    check("M7-3b time and charges from different projects are refused and nothing is linked",
+          st == 400 and err(r) == "TIME_PROJECTS_MIXED" and t_now.get("status") == "unbilled"
+          and c_now.get("status") == "unbilled" and m73b_tb() == tb0, f"{st} {err(r)} {t_now.get('status')}")
+    st, r = a6_call("POST", "/ob/sale-invoices", {**inv_body, "timeActivityIds": [t_a],
+                                                  "billableCharges": [{"id": charge_ids[0], "markupPercent": 0}]})
+    inv_id = r.get("id")
+    inv = ok("GET", f"/sale-invoices/{inv_id}") if st == 201 else {}
+    inv = inv.get("data", inv)
+    lines = sorted(inv.get("entries") or [], key=lambda e: e["index"])
+    tb1 = m73b_tb()
+    check("M7-3b one project: invoice takes it, lines are user/time/charge, total 5 + 80 + 30, books balance",
+          st == 201 and int(inv.get("project_id") or 0) == int(projs[0]) and len(lines) == 3
+          and near(float(lines[1]["rate"]), 80) and near(m73b_line_amount(lines[2]), 30)
+          and near(float(inv.get("total") or 0), 115) and near(tb1[0], tb1[1]),
+          f"{st} project={inv.get('project_id')} lines={len(lines)} total={inv.get('total')} tb={tb1}")
+    if st == 201:
+        a6_call("POST", f"/sale-invoices/{inv_id}/void", {"reason": "M7-3b time"})
+        _, t_now = a6_call("GET", f"/ob/time-activities/{t_a}")
+        _, c_now = a6_call("GET", f"/ob/billable-charges/{charge_ids[0]}")
+        check("M7-3b voiding the invoice returns its time and charge to unbilled",
+              t_now.get("status") == "unbilled" and c_now.get("status") == "unbilled",
+              f"{t_now.get('status')} {c_now.get('status')}")
 
 
 m73b_checks()
