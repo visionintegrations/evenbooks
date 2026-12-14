@@ -83,7 +83,10 @@ export type ObPath =
   | '/api/ob/reports/profit-loss-by-dimension'
   | '/api/ob/saved-reports'
   | '/api/ob/sales-tax/liability'
-  | '/api/ob/saved-reports/{id}';
+  | '/api/ob/saved-reports/{id}'
+  // M2 opening balances.
+  | '/api/ob/migration/opening-balances'
+  | '/api/ob/migration/opening-balances/dry-run';
 
 export type EnginePath = keyof paths | ObPath;
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
