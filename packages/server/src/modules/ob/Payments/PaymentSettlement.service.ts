@@ -26,7 +26,11 @@ import {
   WebhookSignatureError,
 } from './providers/PaymentProvider';
 import { PaymentsSettingsService } from './PaymentsSettings.service';
-import { isDuplicateKeyError, KeyedLock } from './Payments.claim';
+import {
+  isDuplicateKeyError,
+  isEngineRefusal,
+  KeyedLock,
+} from './Payments.claim';
 import {
   milliToDecimal,
   milliToNumber,
@@ -254,10 +258,17 @@ export class PaymentSettlementService {
         }
         throw e;
       }
-      await this.intentModel().query(trx).findById(intentId).patch({
-        needsReview: true,
-        reviewReason: POSTING_FAILED_REASON,
-      });
+      const current = await this.intentModel()
+        .query(trx)
+        .findById(intentId)
+        .forUpdate();
+      // A concurrent delivery may have posted it meanwhile; never flag a settled intent.
+      if (current && (current as ObPaymentIntent).status !== 'succeeded') {
+        await this.intentModel().query(trx).findById(intentId).patch({
+          needsReview: true,
+          reviewReason: POSTING_FAILED_REASON,
+        });
+      }
       return { received: true as const, result: 'flagged' as const };
     });
   }
@@ -418,7 +429,10 @@ export class PaymentSettlementService {
         trx,
       );
     } catch (e) {
-      throw new EnginePostingError(e);
+      // Only a business-rule refusal is flagged; deadlocks, timeouts and lost connections go out
+      // raw so the webhook answers 5xx and the provider retries.
+      if (isEngineRefusal(e)) throw new EnginePostingError(e);
+      throw e;
     }
     await this.intentModel()
       .query(trx)

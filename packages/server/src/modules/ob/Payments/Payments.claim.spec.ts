@@ -1,4 +1,14 @@
-import { isDuplicateKeyError, KeyedLock } from './Payments.claim';
+import {
+  BadRequestException,
+  InternalServerErrorException,
+} from '@nestjs/common';
+import { KnexTimeoutError } from 'knex';
+import { ServiceError } from '@/modules/Items/ServiceError';
+import {
+  isDuplicateKeyError,
+  isEngineRefusal,
+  KeyedLock,
+} from './Payments.claim';
 
 describe('Evenbooks M7a event claim: duplicate-key detection', () => {
   it('recognises raw knex and Objection-wrapped MySQL duplicate errors', () => {
@@ -45,5 +55,39 @@ describe('Evenbooks M7a keyed lock (one delivery per checkout at a time)', () =>
     ).rejects.toThrow('x');
     await expect(lock.run('a', async () => 'ok')).resolves.toBe('ok');
     expect(lock.size).toBe(0);
+  });
+});
+
+describe('Evenbooks M7a engine refusal vs transient failure', () => {
+  it('treats engine business-rule errors as refusals', () => {
+    expect(
+      isEngineRefusal(new ServiceError('TRANSACTIONS_DATE_LOCKED', 'locked')),
+    ).toBe(true);
+    expect(isEngineRefusal(new BadRequestException('bad'))).toBe(true);
+  });
+
+  it('treats database, connection and timeout errors as transient', () => {
+    for (const code of [
+      'ER_LOCK_DEADLOCK',
+      'ER_LOCK_WAIT_TIMEOUT',
+      'ECONNRESET',
+      'PROTOCOL_CONNECTION_LOST',
+      '40001',
+      '40P01',
+    ]) {
+      expect(isEngineRefusal({ code })).toBe(false);
+      expect(
+        isEngineRefusal(Object.assign(new ServiceError('X'), { code })),
+      ).toBe(false);
+    }
+    expect(
+      isEngineRefusal(Object.assign(new ServiceError('X'), { errno: 1213 })),
+    ).toBe(false);
+    expect(isEngineRefusal(new KnexTimeoutError('operation timed out'))).toBe(
+      false,
+    );
+    expect(isEngineRefusal(new Error('connection lost'))).toBe(false);
+    expect(isEngineRefusal(new InternalServerErrorException())).toBe(false);
+    expect(isEngineRefusal(null)).toBe(false);
   });
 });

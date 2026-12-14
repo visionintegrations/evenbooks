@@ -1,4 +1,4 @@
-import { HttpStatus } from '@nestjs/common';
+import { HttpStatus, Logger } from '@nestjs/common';
 import { ServiceError } from '@/modules/Items/ServiceError';
 import { PAYMENT_ERRORS } from '../Payments/Payments.rules';
 import { PublicInvoicesService } from './PublicInvoices.service';
@@ -122,6 +122,33 @@ describe('PublicInvoicesService review fixes', () => {
     expect(err.getStatus()).toBe(HttpStatus.SERVICE_UNAVAILABLE);
     expect(order).toContain('intent.patch:failed');
     expect(order).not.toContain('intent.patch:pending');
+  });
+
+  it('logs the swallowed route-insert error', async () => {
+    const logged = jest
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => undefined);
+    const { s } = build({
+      routeInsert: () => Promise.reject(new Error('system db down')),
+    });
+    await s
+      .pay('tok', { amount: '100', method: 'card' } as any, null)
+      .catch(() => undefined);
+    expect(logged).toHaveBeenCalledWith(
+      expect.stringContaining('system db down'),
+    );
+    logged.mockRestore();
+  });
+
+  it('a provider checkout failure marks the intent failed and rethrows', async () => {
+    const { s, order, provider } = build({});
+    const boom = new Error('provider down');
+    provider.createCheckout.mockImplementationOnce(() => Promise.reject(boom));
+    await expect(
+      s.pay('tok', { amount: '100', method: 'card' } as any, null),
+    ).rejects.toBe(boom);
+    expect(order).toContain('intent.patch:failed');
+    expect(order).not.toContain('route.insert');
   });
 
   it('refuses online pay when the organization base currency is empty', async () => {

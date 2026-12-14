@@ -1,4 +1,5 @@
 import { HttpStatus, Logger } from '@nestjs/common';
+import { KnexTimeoutError } from 'knex';
 import { ServiceError } from '@/modules/Items/ServiceError';
 import { PaymentSettlementService } from './PaymentSettlement.service';
 
@@ -184,6 +185,35 @@ describe('PaymentSettlementService review fixes', () => {
     });
     expect(Logger.prototype.error).toHaveBeenCalled();
   });
+
+  it.each([
+    [
+      'a deadlock',
+      () => Object.assign(new Error('Deadlock'), { code: 'ER_LOCK_DEADLOCK' }),
+    ],
+    ['a lost connection', () => new Error('connection lost')],
+    ['a Knex timeout', () => new KnexTimeoutError('operation timed out')],
+  ])(
+    '%s while posting rethrows (5xx, provider retries) without flagging',
+    async (_label, makeError) => {
+      const failure = makeError();
+      const { s, uow, eventCalls, intentCalls } = build({
+        createPayment: () => Promise.reject(failure),
+      });
+      await expect(webhook(s)).rejects.toBe(failure);
+      expect(uow.withTransaction).toHaveBeenCalledTimes(1);
+      expect(
+        eventCalls.filter(
+          (c) => c.m === 'insert' && (c.args[0] as any)?.result === 'flagged',
+        ),
+      ).toHaveLength(0);
+      expect(
+        intentCalls.filter(
+          (c) => c.m === 'patch' && (c.args[0] as any)?.needsReview,
+        ),
+      ).toHaveLength(0);
+    },
+  );
 
   it('a non-engine failure (database down) still answers 500 so the provider retries', async () => {
     const { s } = build({});

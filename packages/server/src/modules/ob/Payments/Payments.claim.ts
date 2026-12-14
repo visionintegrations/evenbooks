@@ -1,4 +1,6 @@
 /** Evenbooks M7a: helpers for the webhook idempotency claim. */
+import { HttpException } from '@nestjs/common';
+import { ServiceError } from '@/modules/Items/ServiceError';
 
 /** MySQL duplicate key, raw (knex) or wrapped by Objection (UniqueViolationError / nativeError). */
 export function isDuplicateKeyError(error: unknown): boolean {
@@ -13,6 +15,40 @@ export function isDuplicateKeyError(error: unknown): boolean {
     e.nativeError?.code === 'ER_DUP_ENTRY' ||
     e.name === 'UniqueViolationError'
   );
+}
+
+/** A DB driver / socket error (deadlock, lock wait, lost connection) or a Knex pool timeout. */
+function isTransientInfraError(error: object): boolean {
+  const e = error as {
+    code?: unknown;
+    errno?: unknown;
+    name?: string;
+    nativeError?: { code?: unknown; errno?: unknown };
+  };
+  return (
+    e.code !== undefined ||
+    e.errno !== undefined ||
+    e.nativeError?.code !== undefined ||
+    e.nativeError?.errno !== undefined ||
+    e.name === 'KnexTimeoutError'
+  );
+}
+
+/**
+ * True only for the engine's business-rule refusals (ServiceError such as TRANSACTIONS_DATE_LOCKED,
+ * or a NestJS 4xx HttpException). Anything else, and any error carrying a DB driver code/errno
+ * (ER_LOCK_DEADLOCK, ECONNRESET, PROTOCOL_*, 40001, ...) or a Knex timeout, is transient: the
+ * webhook must answer 5xx so the provider retries.
+ */
+export function isEngineRefusal(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  if (isTransientInfraError(error)) return false;
+  if (error instanceof ServiceError) return true;
+  if (error instanceof HttpException) {
+    const status = error.getStatus();
+    return status >= 400 && status < 500;
+  }
+  return false;
 }
 
 /**

@@ -1,5 +1,5 @@
 import { randomBytes } from 'crypto';
-import { HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ClsService } from 'nestjs-cls';
 import * as moment from 'moment';
@@ -48,6 +48,8 @@ const ruleError = (code: string, message: string) =>
  */
 @Injectable()
 export class PublicInvoicesService {
+  private readonly logger = new Logger(PublicInvoicesService.name);
+
   constructor(
     private readonly cls: ClsService,
     private readonly tenancyContext: TenancyContext,
@@ -281,17 +283,27 @@ export class PublicInvoicesService {
         createdAt: nowSql(),
       } as any);
     const base = portalBaseUrl(this.configService);
-    const checkout = await provider.createCheckout({
-      intentRef: publicRef,
-      amountMinor,
-      currency: invoice.currencyCode,
-      methods: [dto.method],
-      description: `Invoice ${invoice.invoiceNo}`,
-      returnUrl: `${base}/invoice/${token}?payment=${publicRef}`,
-      cancelUrl: `${base}/invoice/${token}`,
-      metadata: { ob_intent_ref: publicRef },
-      checkoutBaseUrl: base,
-    });
+    let checkout: Awaited<ReturnType<typeof provider.createCheckout>>;
+    try {
+      checkout = await provider.createCheckout({
+        intentRef: publicRef,
+        amountMinor,
+        currency: invoice.currencyCode,
+        methods: [dto.method],
+        description: `Invoice ${invoice.invoiceNo}`,
+        returnUrl: `${base}/invoice/${token}?payment=${publicRef}`,
+        cancelUrl: `${base}/invoice/${token}`,
+        metadata: { ob_intent_ref: publicRef },
+        checkoutBaseUrl: base,
+      });
+    } catch (e) {
+      // The provider never opened a checkout: close the intent so it is not left open.
+      await this.intentModel()
+        .query()
+        .findById(intent.id)
+        .patch({ status: 'failed', completedAt: nowSql() });
+      throw e;
+    }
     // The route is how the webhook finds this tenant: write it before the customer can pay. If it
     // cannot be written, the checkout must not be used.
     try {
@@ -303,7 +315,12 @@ export class PublicInvoicesService {
         publicRef,
         createdAt: new Date(),
       } as any);
-    } catch {
+    } catch (e) {
+      this.logger.error(
+        `Could not write the ${provider.id} payment route for intent ${intent.id}: ${
+          (e as Error)?.message ?? e
+        }`,
+      );
       await this.intentModel().query().findById(intent.id).patch({
         providerRef: checkout.providerRef,
         status: 'failed',
