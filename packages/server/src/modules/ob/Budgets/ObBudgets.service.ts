@@ -160,9 +160,12 @@ export class ObBudgetsService {
     return { budgets: views };
   }
 
-  public async get(id: number): Promise<{ budget: ObBudgetView }> {
-    const loaded = await this.load(id);
-    return { budget: await this.viewOf(loaded) };
+  public async get(
+    id: number,
+    trx?: Knex.Transaction,
+  ): Promise<{ budget: ObBudgetView }> {
+    const loaded = await this.load(id, trx);
+    return { budget: await this.viewOf(loaded, trx) };
   }
 
   public async load(id: number, trx?: Knex.Transaction): Promise<LoadedBudget> {
@@ -200,8 +203,11 @@ export class ObBudgetsService {
     };
   }
 
-  private async viewOf({ budget, settings }: LoadedBudget) {
-    return this.view(budget, settings, await this.hasLines(budget.id));
+  private async viewOf(
+    { budget, settings }: LoadedBudget,
+    trx?: Knex.Transaction,
+  ) {
+    return this.view(budget, settings, await this.hasLines(budget.id, trx));
   }
 
   private async hasLines(budgetId: number, trx?: Knex.Transaction) {
@@ -339,10 +345,17 @@ export class ObBudgetsService {
 
   // --------------------------------------------------------------- writes
 
+  /**
+   * Creates the header and settings (and pre-filled lines). With `trx` the
+   * work joins the caller's transaction and nothing is committed here.
+   * `unassignedTotal` is the pre-filled actuals left out because they had no
+   * class, location or customer (always 0 without a subdivided pre-fill).
+   */
   public async create(
     dto: CreateObBudgetDto,
     ability: AbilityLike | undefined,
-  ): Promise<{ budget: ObBudgetView }> {
+    trx?: Knex.Transaction,
+  ): Promise<{ budget: ObBudgetView; unassignedTotal: number }> {
     assertPrefillAllowed(ability, dto.prefillYear);
     assertSubdivisionAllowed(ability, dto.subdivideBy);
     const name = (dto.name ?? '').trim();
@@ -359,14 +372,14 @@ export class ObBudgetsService {
     }
     const startMonth = await this.reader.fiscalStartMonth();
     const range = fiscalYearRange(dto.fiscalYear, startMonth);
-    const prefill = dto.prefillYear
+    const { lines: prefill, unassignedTotal } = dto.prefillYear
       ? await this.prefillLines({
           fiscalYear: dto.fiscalYear,
           sourceYear: dto.prefillYear,
           subdivideBy,
           basis: dto.basis,
         })
-      : [];
+      : { lines: [], unassignedTotal: ZERO };
 
     const id = await this.uow.withTransaction(async (trx: Knex.Transaction) => {
       const inserted = await this.budgetModel()
@@ -391,8 +404,11 @@ export class ObBudgetsService {
         await this.syncEntries(trx, inserted.id);
       }
       return inserted.id;
-    });
-    return this.get(id);
+    }, trx as any);
+    return {
+      ...(await this.get(id, trx)),
+      unassignedTotal: milliToNumber(unassignedTotal),
+    };
   }
 
   public async update(
@@ -447,41 +463,50 @@ export class ObBudgetsService {
     return { id };
   }
 
+  /** Header, settings and lines in one transaction, so a failure leaves no half copy. */
   public async copy(
     id: number,
     dto: CopyObBudgetDto,
     ability: AbilityLike | undefined,
   ) {
-    const { budget, settings } = await this.load(id);
-    assertSubdivisionAllowed(ability, settings.subdivideBy);
-    const fiscalYear = dto.fiscalYear ?? settings.fiscalYear;
-    const shift = (fiscalYear - settings.fiscalYear) * 12;
-    const created = await this.create(
-      {
-        name: dto.name,
-        fiscalYear,
-        interval: settings.interval,
-        subdivideBy: settings.subdivideBy,
-      },
-      ability,
-    );
-    const lines = await this.lineModel().query().where({ budgetId: budget.id });
-    if (lines.length) {
-      await this.uow.withTransaction(async (trx: Knex.Transaction) => {
-        await this.insertLines(
+    const newId = await this.uow.withTransaction(
+      async (trx: Knex.Transaction) => {
+        // Lock the source so a concurrent grid save cannot change it mid-copy.
+        await this.lock(trx, id);
+        const { budget, settings } = await this.load(id, trx);
+        assertSubdivisionAllowed(ability, settings.subdivideBy);
+        const fiscalYear = dto.fiscalYear ?? settings.fiscalYear;
+        const shift = (fiscalYear - settings.fiscalYear) * 12;
+        const created = await this.create(
+          {
+            name: dto.name,
+            fiscalYear,
+            interval: settings.interval,
+            subdivideBy: settings.subdivideBy,
+          },
+          ability,
           trx,
-          created.budget.id,
-          lines.map((l) => ({
-            accountId: l.accountId,
-            month: shiftMonth(monthOf(isoDay(l.month)), shift),
-            subdivisionId: l.subdivisionId,
-            amount: toMilli(l.amount),
-          })),
         );
-        await this.syncEntries(trx, created.budget.id);
-      });
-    }
-    return this.get(created.budget.id);
+        const lines = await this.lineModel()
+          .query(trx)
+          .where({ budgetId: budget.id });
+        if (lines.length) {
+          await this.insertLines(
+            trx,
+            created.budget.id,
+            lines.map((l) => ({
+              accountId: l.accountId,
+              month: shiftMonth(monthOf(isoDay(l.month)), shift),
+              subdivisionId: l.subdivisionId,
+              amount: toMilli(l.amount),
+            })),
+          );
+          await this.syncEntries(trx, created.budget.id);
+        }
+        return created.budget.id;
+      },
+    );
+    return this.get(newId);
   }
 
   public async saveGrid(
@@ -489,52 +514,59 @@ export class ObBudgetsService {
     dto: SaveBudgetGridDto,
     ability: AbilityLike | undefined,
   ) {
-    const { budget, settings } = await this.load(id);
-    assertSubdivisionAllowed(ability, settings.subdivideBy);
-    const subdivisions = await this.subdivisions(settings.subdivideBy);
-    const key = this.resolveSubdivision(
-      settings.subdivideBy,
-      subdivisions,
-      dto.subdivisionId,
-      false,
-    );
-    const accounts = await this.pnlAccounts();
-    dto.cells.forEach((cell) => {
-      if (!accounts.has(cell.accountId)) {
-        throw new ServiceError(
-          BUDGET_ERRORS.BUDGET_ACCOUNT_NOT_PNL,
-          `Account ${cell.accountId} is not an income or expense account.`,
+    const key = await this.uow.withTransaction(
+      async (trx: Knex.Transaction) => {
+        await this.lock(trx, id);
+        // Read settings under the lock: a concurrent edit may have changed
+        // the subdivision or interval since the request arrived.
+        const { budget, settings } = await this.load(id, trx);
+        assertSubdivisionAllowed(ability, settings.subdivideBy);
+        const subdivisions = await this.subdivisions(settings.subdivideBy);
+        const key = this.resolveSubdivision(
+          settings.subdivideBy,
+          subdivisions,
+          dto.subdivisionId,
+          false,
         );
-      }
-    });
-    const periods = budgetPeriods(isoDay(budget.fromDate), settings.interval);
-    const lines = cellsToMonthlyLines(dto.cells, periods);
-
-    await this.uow.withTransaction(async (trx: Knex.Transaction) => {
-      await this.lock(trx, id);
-      const byAccount = new Map<number, string[]>();
-      lines.forEach((l) => {
-        byAccount.set(l.accountId, [
-          ...(byAccount.get(l.accountId) ?? []),
-          l.month,
-        ]);
-      });
-      for (const [accountId, months] of byAccount) {
-        await this.lineModel()
-          .query(trx)
-          .where({ budgetId: id, subdivisionId: key, accountId })
-          .whereIn('month', months)
-          .delete();
-      }
-      await this.insertLines(
-        trx,
-        id,
-        lines
-          .filter((l) => l.amount !== ZERO)
-          .map((l) => ({ ...l, subdivisionId: key })),
-      );
-      await this.syncEntries(trx, id);
-    });
+        const accounts = await this.pnlAccounts();
+        dto.cells.forEach((cell) => {
+          if (!accounts.has(cell.accountId)) {
+            throw new ServiceError(
+              BUDGET_ERRORS.BUDGET_ACCOUNT_NOT_PNL,
+              `Account ${cell.accountId} is not an income or expense account.`,
+            );
+          }
+        });
+        const periods = budgetPeriods(
+          isoDay(budget.fromDate),
+          settings.interval,
+        );
+        const lines = cellsToMonthlyLines(dto.cells, periods);
+        const byAccount = new Map<number, string[]>();
+        lines.forEach((l) => {
+          byAccount.set(l.accountId, [
+            ...(byAccount.get(l.accountId) ?? []),
+            l.month,
+          ]);
+        });
+        for (const [accountId, months] of byAccount) {
+          await this.lineModel()
+            .query(trx)
+            .where({ budgetId: id, subdivisionId: key, accountId })
+            .whereIn('month', months)
+            .delete();
+        }
+        await this.insertLines(
+          trx,
+          id,
+          lines
+            .filter((l) => l.amount !== ZERO)
+            .map((l) => ({ ...l, subdivisionId: key })),
+        );
+        await this.syncEntries(trx, id);
+        return key;
+      },
+    );
     return this.grid(id, key || null, ability);
   }
 
@@ -643,8 +675,16 @@ export class ObBudgetsService {
     return out;
   }
 
-  /** Monthly lines from a past fiscal year's actuals, moved to the budget's year. */
-  public async prefillLines(dto: BudgetPrefillDto) {
+  /**
+   * Monthly lines from a past fiscal year's actuals, moved to the budget's
+   * year. A subdivided budget has no "Not specified" row, so actuals without a
+   * class/location/customer are left out; `unassignedTotal` sums them (per
+   * account, as a positive amount) so the caller can say so.
+   */
+  public async prefillLines(dto: BudgetPrefillDto): Promise<{
+    lines: Array<MonthlyLine & { subdivisionId: number }>;
+    unassignedTotal: Milli;
+  }> {
     const startMonth = await this.reader.fiscalStartMonth();
     const source = fiscalYearRange(dto.sourceYear, startMonth);
     const shift = (dto.fiscalYear - dto.sourceYear) * 12;
@@ -657,8 +697,21 @@ export class ObBudgetsService {
       [...accounts.keys()],
     );
     const sums = new Map<string, MonthlyLine & { subdivisionId: number }>();
+    const unassigned = new Map<number, Milli>();
+    const subdivided = Boolean(dto.subdivideBy && dto.subdivideBy !== 'none');
     parts.forEach(({ key, rows }) => {
-      if (dto.subdivideBy && dto.subdivideBy !== 'none' && key === 0) return;
+      if (subdivided && key === 0) {
+        rows.forEach((r) => {
+          const account = accounts.get(r.accountId);
+          if (!account) return;
+          unassigned.set(
+            r.accountId,
+            (unassigned.get(r.accountId) ?? ZERO) +
+              normalAmount(r.debit, r.credit, account.normal),
+          );
+        });
+        return;
+      }
       rows.forEach((r) => {
         const account = accounts.get(r.accountId);
         if (!account) return;
@@ -675,9 +728,15 @@ export class ObBudgetsService {
         });
       });
     });
-    return [...sums.values()]
+    const lines = [...sums.values()]
       .map((l) => ({ ...l, amount: milliToCents(l.amount) * 10n }))
       .filter((l) => l.amount !== ZERO);
+    let unassignedTotal = ZERO;
+    unassigned.forEach((v) => {
+      const cents = milliToCents(v) * 10n;
+      unassignedTotal += cents < ZERO ? -cents : cents;
+    });
+    return { lines, unassignedTotal };
   }
 
   /** Preview of a pre-fill (no write). */
@@ -686,8 +745,9 @@ export class ObBudgetsService {
     ability: AbilityLike | undefined,
   ) {
     assertSubdivisionAllowed(ability, dto.subdivideBy);
-    const lines = await this.prefillLines(dto);
+    const { lines, unassignedTotal } = await this.prefillLines(dto);
     return {
+      unassignedTotal: milliToNumber(unassignedTotal),
       cells: lines.map((l) => ({
         accountId: l.accountId,
         subdivisionId: l.subdivisionId || null,
