@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useParams } from '@tanstack/react-router';
+import { Link, useParams } from '@tanstack/react-router';
 import { ChevronDown, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -22,6 +22,7 @@ import { accountTree, accountTypeLabel, filterAccounts, type AccountStatusFilter
 import { cn } from '@/lib/cn';
 import { formatMoney } from '@/lib/money';
 import { AccountFormDialog } from './AccountFormDialog';
+import { hasRegister } from '@/features/register/register-logic';
 
 /** Chart of accounts (spec 4.4): Number, Name (sub-accounts indented), Account type, Detail type, Balance, Action. */
 export function ChartOfAccountsPage() {
@@ -166,6 +167,17 @@ export function ChartOfAccountsPage() {
                       </td>
                       <td className="px-3 text-right">
                         <div className="inline-flex items-center">
+                          {hasRegister(a) ? (
+                            // M8 P7: QBO's primary action for balance-sheet accounts.
+                            <Link
+                              to="/register/$accountId"
+                              params={{ accountId: a.id }}
+                              className="mr-3 text-sm font-medium text-primary hover:underline"
+                              aria-label={`View register for ${a.name}`}
+                            >
+                              View register
+                            </Link>
+                          ) : null}
                           <button
                             type="button"
                             className="text-sm font-medium text-primary hover:underline"
