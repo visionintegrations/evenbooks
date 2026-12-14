@@ -4,19 +4,11 @@ import { Link, useNavigate, useParams, useRouter, useSearch } from '@tanstack/re
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useFieldArray, useForm, useWatch, type UseFormReturn } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import {
-  ChevronDown,
-  CircleHelp,
-  FileText,
-  GripVertical,
-  History,
-  Paperclip,
-  Settings,
-  Trash2,
-  X,
-} from 'lucide-react';
+import { ChevronDown, CircleHelp, FileText, GripVertical, History, Settings, Trash2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { AttachmentsBox } from '@/features/attachments/AttachmentsBox';
+import { useFormAttachments } from '@/features/attachments/use-form-attachments';
 import { Combobox } from '@/components/ui/combobox';
 import {
   DropdownMenu,
@@ -202,7 +194,7 @@ function InvoiceForm({
   const [lastAction, setLastAction] = useLocalStorage<SaveAction>('evenbooks.invoice.saveAction', 'send');
   const [showCc, setShowCc] = useState(false);
   const [cols, setCols] = useLocalStorage('evenbooks.invoice.columns', { serviceDate: false, sku: false });
-  const [attachments, setAttachments] = useState<string[]>([]);
+  const files = useFormAttachments('SaleInvoice', invoiceId, saved?.attachments);
   const [serverError, setServerError] = useState<string | null>(null);
   const [customerDetail, setCustomerDetail] = useState<CustomerDetail | null>(null);
   // Deposit field (QBO "Deposit": money received with a new invoice), saved as a payment applied to it.
@@ -346,6 +338,7 @@ function InvoiceForm({
           ...(fromEstimate && !invoiceId ? { fromEstimateId: fromEstimate.estimateId } : {}),
           ...(picked.length ? { delayedTransactionIds: picked.map((t) => t.id) } : {}),
           ...(pickedCharges.length ? { billableCharges: toBillableChargeInputs(pickedCharges) } : {}),
+          attachments: files.keys(),
         });
       } catch (err) {
         if (err instanceof ApiError) {
@@ -357,6 +350,7 @@ function InvoiceForm({
         setServerError(errorMessage(err));
         return;
       }
+      await files.afterSave(result.id);
       const cfError = await cf.save(result.id);
       let depositFailed: string | null = null;
       if (depositCents > 0) {
@@ -420,7 +414,10 @@ function InvoiceForm({
       if (action === 'new') {
         const next = await queryClient.fetchQuery(q.nextInvoiceNumber());
         if (invoiceId) void navigate({ to: '/invoices/new' });
-        else reset(defaultInvoice(next, new Date(), defaultTermFor(terms) ?? null));
+        else {
+          reset(defaultInvoice(next, new Date(), defaultTermFor(terms) ?? null));
+          files.reset([]);
+        }
       } else if (action === 'close') {
         void navigate({ to: '/invoices' });
       } else if (action === 'share' && !sample) {
@@ -826,61 +823,17 @@ function InvoiceForm({
                 />
               </div>
               {sample ? (
-                <>
-                  <div>
-                    <Label htmlFor="msgStatement">Message on statement</Label>
-                    <Textarea
-                      id="msgStatement"
-                      rows={3}
-                      placeholder="Shown as this invoice's description on customer statements"
-                      {...register('messageOnStatement')}
-                    />
-                  </div>
-                  <div>
-                    <p className="mb-1 text-[13px] font-medium text-muted">Attachments</p>
-                    <label
-                      className="flex cursor-pointer flex-col items-center gap-1 rounded-md border-2 border-dashed border-border-strong bg-surface px-4 py-5 text-sm text-muted hover:border-primary"
-                      onDragOver={(e) => e.preventDefault()}
-                      onDrop={(e) => {
-                        e.preventDefault();
-                        setAttachments([
-                          ...attachments,
-                          ...Array.from(e.dataTransfer.files).map((f) => f.name),
-                        ]);
-                      }}
-                    >
-                      <Paperclip className="size-4" />
-                      <span>
-                        <span className="font-medium text-primary">Add attachment</span> or drag and drop. Max
-                        file size: 20 MB
-                      </span>
-                      <input
-                        type="file"
-                        multiple
-                        className="sr-only"
-                        onChange={(e) =>
-                          setAttachments([
-                            ...attachments,
-                            ...Array.from(e.target.files ?? []).map((f) => f.name),
-                          ])
-                        }
-                      />
-                    </label>
-                    {attachments.length ? (
-                      <ul className="mt-2 space-y-1 text-sm">
-                        {attachments.map((a) => (
-                          <li key={a} className="flex items-center gap-2">
-                            <Paperclip className="size-3.5 text-muted" /> {a}
-                            <label className="ml-auto flex items-center gap-1.5 text-xs text-muted">
-                              <Checkbox defaultChecked /> Attach to email
-                            </label>
-                          </li>
-                        ))}
-                      </ul>
-                    ) : null}
-                  </div>
-                </>
+                <div>
+                  <Label htmlFor="msgStatement">Message on statement</Label>
+                  <Textarea
+                    id="msgStatement"
+                    rows={3}
+                    placeholder="Shown as this invoice's description on customer statements"
+                    {...register('messageOnStatement')}
+                  />
+                </div>
               ) : null}
+              <AttachmentsBox files={files.files} onChange={files.setFiles} />
             </div>
             <div className="space-y-2">
               <FormAlert>{serverError}</FormAlert>
@@ -946,7 +899,10 @@ function InvoiceForm({
         <Button
           variant="footer"
           onClick={() => {
-            if (!formState.isDirty || window.confirm('Clear this invoice?')) reset(initial);
+            if (!formState.isDirty || window.confirm('Clear this invoice?')) {
+              reset(initial);
+              files.reset(invoiceId ? undefined : []);
+            }
           }}
         >
           Clear

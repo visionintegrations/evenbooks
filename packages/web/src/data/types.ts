@@ -5,6 +5,7 @@
 import type { Cents } from '@/lib/money';
 import type { Mills } from '@/lib/rate';
 import type { PaymentTerm } from '@/lib/terms';
+import type { AttachmentFile } from './attachment-wire';
 
 export type { PaymentTerm };
 
@@ -177,6 +178,8 @@ export interface InvoiceInput {
   delayedTransactionIds?: string[];
   /** M7-3b: unbilled billable charges to add as lines (the engine writes the lines; never sent as entries). */
   billableCharges?: { id: string; markupPercent?: number }[];
+  /** M8 P7: attachment keys; always sent by the form (on edit the engine unlinks files left out). */
+  attachments?: string[];
 }
 
 export interface InvoiceDetail extends InvoiceSummary {
@@ -186,6 +189,8 @@ export interface InvoiceDetail extends InvoiceSummary {
   discount: { kind: 'percent' | 'value'; value: number } | null;
   lines: (InvoiceLineInput & { amount: Cents })[];
   subtotal: Cents;
+  /** M8 P7: files attached to the invoice. */
+  attachments?: AttachmentFile[];
 }
 
 export interface OpenInvoice {
@@ -367,6 +372,8 @@ export interface ExpenseInput {
   lines: CategoryLineInput[];
   /** M7-3c: purchase order lines to receive; the engine appends them after `lines`. */
   purchaseOrderLines?: PurchaseOrderReceipt[];
+  /** M8 P7: attachment keys; always sent by the form (on edit the engine unlinks files left out). */
+  attachments?: string[];
 }
 
 export interface ExpenseSummary {
@@ -386,6 +393,8 @@ export interface ExpenseDetail extends ExpenseSummary {
   memo: string;
   locationId: string | null;
   lines: CategoryLineInput[];
+  /** M8 P7: files attached to the expense. */
+  attachments?: AttachmentFile[];
 }
 
 export interface BillInput {
@@ -399,6 +408,8 @@ export interface BillInput {
   itemLines: ItemLineInput[];
   /** M7-3c: purchase order lines to receive; the engine appends them after the other lines. */
   purchaseOrderLines?: PurchaseOrderReceipt[];
+  /** M8 P7: attachment keys; always sent by the form (on edit the engine unlinks files left out). */
+  attachments?: string[];
 }
 
 export interface BillSummary {
@@ -419,6 +430,8 @@ export interface BillDetail extends BillSummary {
   locationId: string | null;
   categoryLines: CategoryLineInput[];
   itemLines: (ItemLineInput & { amount: Cents })[];
+  /** M8 P7: files attached to the bill. */
+  attachments?: AttachmentFile[];
 }
 
 export interface BillPaymentLine {

@@ -14,6 +14,7 @@ import {
 import { Badge, Money } from '@/components/ui/misc';
 import { Loading, LoadError } from '@/components/ui/query-state';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { ContactAttachments } from '@/features/attachments/ContactAttachments';
 import { q } from '@/data/queries';
 import { ds } from '@/data/source';
 import type { BillPaymentSummary, BillSummary, ExpenseSummary, VendorDetail } from '@/data/types';
@@ -175,12 +176,16 @@ export function VendorDetailPage() {
         <TabsList>
           <TabsTrigger value="transactions">Transaction list</TabsTrigger>
           <TabsTrigger value="details">Vendor details</TabsTrigger>
+          <TabsTrigger value="attachments">Attachments</TabsTrigger>
         </TabsList>
         <TabsContent value="transactions" className="mt-3">
           <TransactionList vendorId={v.id} />
         </TabsContent>
         <TabsContent value="details" className="mt-3">
           <Details v={v} />
+        </TabsContent>
+        <TabsContent value="attachments" className="mt-3">
+          <ContactAttachments kind="Vendor" contactId={v.id} />
         </TabsContent>
       </Tabs>
     </div>

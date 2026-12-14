@@ -4,6 +4,7 @@
  * `CommandExpenseDto`, `CommandBillDto` + `BillEntryDto`, `CommandBillPaymentDTO`.
  */
 import { groupByVendor } from '@/features/bills/pay-bills';
+import { attachmentsBody, mapAttachments, type RawAttachment } from '../attachment-wire';
 import { errorMessage } from '@/lib/api/errors';
 import { bool, centsToNumber, str, toCents } from '@/lib/api/normalize';
 import type {
@@ -156,6 +157,7 @@ function entryIds(editing: boolean) {
 
 export interface RawExpense {
   id: number;
+  attachments?: RawAttachment[] | null;
   paymentDate: string;
   referenceNo?: string | null;
   payeeId?: number | null;
@@ -204,6 +206,7 @@ export function mapExpenseDetail(
       classId: tags[i]!.classId,
       ...billableFrom(c),
     })),
+    attachments: mapAttachments(r.attachments),
   };
 }
 
@@ -233,6 +236,7 @@ export function expenseBody(input: ExpenseInput, dims: Dimensions, editing = fal
         ...billableBody(l),
       };
     }),
+    ...attachmentsBody(input.attachments),
   };
 }
 
@@ -303,6 +307,7 @@ interface RawBillEntry {
 
 export interface RawBill {
   id: number;
+  attachments?: RawAttachment[] | null;
   billNumber?: string | null;
   vendorId: number;
   vendor?: { displayName?: string } | null;
@@ -364,6 +369,7 @@ export function mapBillDetail(r: RawBill, dims: Dimensions): BillDetail {
         classId: t.classId,
         ...billableFrom(e),
       })),
+    attachments: mapAttachments(r.attachments),
   };
 }
 
@@ -407,6 +413,7 @@ export function billBody(input: BillInput, dims: Dimensions, editing = false): R
     note: input.memo.trim(),
     open: true,
     entries,
+    ...attachmentsBody(input.attachments),
   };
 }
 
