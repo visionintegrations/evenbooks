@@ -73,7 +73,8 @@ describe('Attachments upload and download rules (e2e)', () => {
       .set('organization-id', orgainzationId)
       .set('Authorization', AuthorizationHeader)
       .expect(200);
-    const url = new URL(presigned.body.presignedUrl);
+    // The engine's JSON is snake_case on the wire.
+    const url = new URL(presigned.body.presigned_url);
     expect(url.searchParams.get('response-content-disposition')).toBe(
       `attachment; filename="R_sum_ final (1).txt"; filename*=UTF-8''R%C3%A9sum%C3%A9%20final%20%281%29.txt`,
     );
