@@ -1,4 +1,4 @@
-import * as migration from '@/database/tenant/migrations/20261228120000_ob_credits_paid_at_sale';
+import * as migration from '@/database/tenant/migrations/20261228130000_ob_credits_paid_at_sale';
 
 const fakeKnex = (tables: string[]) => {
   const created: Record<string, string[]> = {};
@@ -33,7 +33,7 @@ const fakeKnex = (tables: string[]) => {
   return { knex: { schema } as any, schema, created };
 };
 
-describe('P4b migration 20261228120000_ob_credits_paid_at_sale', () => {
+describe('P4b migration 20261228130000_ob_credits_paid_at_sale', () => {
   it('creates both tables on a fresh tenant', async () => {
     const { knex, created } = fakeKnex([]);
     await migration.up(knex);

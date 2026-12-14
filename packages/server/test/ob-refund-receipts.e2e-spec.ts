@@ -236,6 +236,27 @@ describe('Refund receipts (e2e)', () => {
       expect(await creditNoteCount()).toBe(before);
     });
 
+    it('a role with credit memo Create and Refund gets 201 (positive control)', async () => {
+      const clerk = await signInRestrictedUser(
+        allow('CreditNote', ['View', 'Create', 'Refund']),
+      );
+      const before = await creditNoteCount();
+      const res = await clerk(
+        request(app.getHttpServer()).post('/ob/refund-receipts'),
+      ).send({
+        customerId,
+        creditNoteDate: '2022-05-01',
+        creditNoteNumber: faker.string.uuid(),
+        refundAccountId: bankAccountId,
+        branchId: 1,
+        warehouseId: 1,
+        entries: [{ index: 1, itemId, quantity: 1, rate: 100, taxRateId }],
+      });
+      expect(res.status).toBe(201);
+      expect(body(res).id).toBeDefined();
+      expect(await creditNoteCount()).toBe(before + 1);
+    });
+
     it('a role with credit memo Delete but not Refund cannot void a refund receipt', async () => {
       const receipt = body(await create().expect(201));
       const clerk = await signInRestrictedUser(

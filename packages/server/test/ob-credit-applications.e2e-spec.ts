@@ -186,6 +186,25 @@ describe('Credits applied with payments (e2e)', () => {
     expect(await remaining(creditNoteId)).toBeCloseTo(30, 2);
   });
 
+  it('a role with payment Create and credit memo Edit applies credits (positive control)', async () => {
+    const invoiceId = await invoice(108);
+    const creditNoteId = await creditMemo(30);
+    const clerk = await signInRestrictedUser([
+      ...allow('PaymentReceive', ['View', 'Create']),
+      ...allow('CreditNote', ['View', 'Edit']),
+    ]);
+    const res = await clerk(request(server()).post('/ob/receive-payment')).send(
+      {
+        customerId,
+        payment: paymentFor(invoiceId, 78),
+        creditMemos: [{ creditNoteId, entries: [{ invoiceId, amount: 30 }] }],
+      },
+    );
+    expect(res.status).toBe(201);
+    expect(await due(invoiceId)).toBeCloseTo(0, 2);
+    expect(await remaining(creditNoteId)).toBeCloseTo(0, 2);
+  });
+
   it('parallel double submit with different keys: one wins, the other is refused, no deadlock', async () => {
     const inv1 = await invoice(50);
     const inv2 = await invoice(50);
