@@ -1550,6 +1550,49 @@ try:
     c1_review_checks()
 except RuntimeError as e:
     check("C1 review-fix checks ran without an API error", False, str(e)[:300])
+
+
+def c1_closing_checks():
+    """A1 closing date: a bank-feed add and its undo in a closed period need the override password."""
+    tag = secrets.token_hex(3)
+    acc = call("POST", "/accounts", {"name": f"C1 Closed {tag}", "accountType": "bank", "currencyCode": "USD"}, auth)
+    acc_id = a4_get(acc, "id")
+    call("POST", "/ob/bank-feed/imports",
+         {"accountId": acc_id, "content": c1_ofx([(d, "-33.00", f"C1L-{tag}", f"LOCKED {tag}")])}, auth)
+    line = c1_line(acc_id, "review", f"LOCKED {tag}")
+    pw = "Close-" + secrets.token_urlsafe(8)
+    hdr = {"x-closing-date-password": pw}
+    st, _ = a1_call("PUT", "/closing-date", {"closing_date": d, "mode": "password", "password": pw})
+    try:
+        add = f"/ob/bank-feed/transactions/{line['id']}/add"
+        body = {"accountId": acct("Rent")}
+        st1, r1 = a1_call("POST", add, body)
+        check("C1 add in a closed period needs the closing-date password",
+              st == 200 and st1 == 400 and a1_error_type(r1) == "CLOSING_DATE_PASSWORD_REQUIRED"
+              and near(a5_balance(acc_id), 0) and c1_line(acc_id, "review", f"LOCKED {tag}") is not None,
+              f"set={st} add={st1} {a1_error_type(r1)} bank={a5_balance(acc_id)}")
+        st2, _ = a1_call("POST", add, body, hdr)
+        check("C1 add in a closed period posts with the password", st2 in (200, 201)
+              and near(a5_balance(acc_id), -33), f"status={st2} bank={a5_balance(acc_id)}")
+        undo = f"/ob/bank-feed/transactions/{line['id']}/undo"
+        st3, r3 = a1_call("POST", undo, {})
+        check("C1 undo in a closed period needs the closing-date password",
+              st3 == 400 and a1_error_type(r3) == "CLOSING_DATE_PASSWORD_REQUIRED" and near(a5_balance(acc_id), -33),
+              f"status={st3} {a1_error_type(r3)} bank={a5_balance(acc_id)}")
+        st4, _ = a1_call("POST", undo, {}, hdr)
+        check("C1 undo in a closed period voids with the password", st4 in (200, 201)
+              and near(a5_balance(acc_id), 0) and c1_line(acc_id, "review", f"LOCKED {tag}") is not None,
+              f"status={st4} bank={a5_balance(acc_id)}")
+    finally:
+        a1_call("DELETE", "/closing-date")
+    tb = c1_tb()
+    check("C1 trial balance balances after the closed-period add and undo", near(tb[0], tb[1]), str(tb))
+
+
+try:
+    c1_closing_checks()
+except RuntimeError as e:
+    check("C1 closing-date checks ran without an API error", False, str(e)[:300])
 # ---- end C1 bank feed & reconcile (Team Banking) ----
 
 if os.environ.get("EVENBOOKS_SHOW_CREDENTIALS"):

@@ -101,6 +101,13 @@ Items 1-4 of the previous list are done (see "Done since the crash" below). What
   connection errors are harmless), then `pnpm run generate && pnpm run build` in `shared/sdk-ts`. Gotcha: with
   no S3_BUCKET the export exits 1 silently.
 
+## Rebase onto A1 and B3 (2026-12-13)
+
+- Rebased on main after A1 (void, closing date) and B3. C1 postings (`post()`: add, split, transfer, reconcile
+  adjustments, rule auto-add) and undo (`voidInTransaction`) already call the engine `TransactionsLockingGuard`,
+  and A1's `ObBooksClosingModule` is global, so the closing date and its password override apply to them with no
+  code change. Proven by `BankFeedPosting.closing.spec.ts` and the invariant block `c1_closing_checks()`.
+
 ## Follow-ups (from the browser check, not fixed)
 
 - The first live rule gets priority 0.
