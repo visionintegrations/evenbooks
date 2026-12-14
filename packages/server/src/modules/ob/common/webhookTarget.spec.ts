@@ -30,19 +30,35 @@ describe('webhookTarget', () => {
       'fe80::1',
       '::ffff:10.0.0.1',
       '::ffff:7f00:1',
-      '64:ff9b::a00:1',
       'ff02::1',
+      '64:ff9b::a00:1',
+      '64:ff9b::808:808',
+      '64:ff9b:1::1',
+      '2002:808:808::1',
+      '2001:0:1234::1',
+      '2001:2::1',
+      '2001:db8::1',
+      '3fff::1',
+      '::ffff:808:808',
+      '::ffff:0:808:808',
+      '::808:808',
+      'fec0::1',
+      '100::1',
       'not-an-ip',
     ])('refuses non-public address %s', (ip) => {
       expect(isBlockedAddress(ip)).toBe(true);
     });
 
-    it.each(['93.184.215.14', '8.8.8.8', '172.32.0.1', '2606:4700::1111'])(
-      'allows public address %s',
-      (ip) => {
-        expect(isBlockedAddress(ip)).toBe(false);
-      },
-    );
+    it.each([
+      '93.184.215.14',
+      '8.8.8.8',
+      '172.32.0.1',
+      '2606:4700::1111',
+      '2a00:1450::1',
+      '2001:4860::8888',
+    ])('allows public address %s', (ip) => {
+      expect(isBlockedAddress(ip)).toBe(false);
+    });
   });
 
   describe('parseWebhookUrl', () => {

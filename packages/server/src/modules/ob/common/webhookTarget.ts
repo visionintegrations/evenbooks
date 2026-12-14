@@ -95,29 +95,21 @@ function ipv6Groups(ip: string): number[] | null {
   return groups;
 }
 
+/**
+ * Allowlist: only global unicast (2000::/3), minus the ranges that embed or translate an IPv4
+ * address (6to4 2002::/16, the 2001::/23 protocol block that holds Teredo) and the documentation
+ * ranges (2001:db8::/32, 3fff::/20). Everything else is refused, including loopback, unique-local,
+ * link-local, multicast, NAT64 (64:ff9b::/96, 64:ff9b:1::/48) and IPv4-mapped or -compatible forms,
+ * all of which lie outside 2000::/3.
+ */
 function isBlockedIPv6(ip: string): boolean {
   const g = ipv6Groups(ip);
   if (!g) return true;
-  const allZeroPrefix = (n: number) => g.slice(0, n).every((x) => x === 0);
-  // :: and ::1
-  if (allZeroPrefix(7) && (g[7] === 0 || g[7] === 1)) return true;
-  // IPv4-mapped ::ffff:a.b.c.d and IPv4-compatible ::a.b.c.d
-  if (allZeroPrefix(5) && (g[5] === 0xffff || g[5] === 0)) {
-    const v4 = `${g[6] >> 8}.${g[6] & 0xff}.${g[7] >> 8}.${g[7] & 0xff}`;
-    return isBlockedIPv4(v4);
-  }
-  // NAT64 64:ff9b::/96 embeds an IPv4 address
-  if (g[0] === 0x64 && g[1] === 0xff9b && g.slice(2, 6).every((x) => !x)) {
-    const v4 = `${g[6] >> 8}.${g[6] & 0xff}.${g[7] >> 8}.${g[7] & 0xff}`;
-    return isBlockedIPv4(v4);
-  }
-  if ((g[0] & 0xfe00) === 0xfc00) return true; // unique local fc00::/7
-  if ((g[0] & 0xffc0) === 0xfe80) return true; // link-local fe80::/10
-  if ((g[0] & 0xffc0) === 0xfec0) return true; // site-local (deprecated)
-  if ((g[0] & 0xff00) === 0xff00) return true; // multicast
+  if ((g[0] & 0xe000) !== 0x2000) return true; // not global unicast 2000::/3
+  if (g[0] === 0x2002) return true; // 6to4
+  if (g[0] === 0x2001 && g[1] < 0x0200) return true; // 2001::/23 (Teredo and other protocol use)
   if (g[0] === 0x2001 && g[1] === 0x0db8) return true; // documentation
-  if (g[0] === 0x2002) return true; // 6to4 (embeds arbitrary IPv4)
-  if (g[0] === 0x2001 && g[1] === 0) return true; // Teredo
+  if ((g[0] & 0xfff0) === 0x3ff0) return true; // documentation 3fff::/20
   return false;
 }
 
