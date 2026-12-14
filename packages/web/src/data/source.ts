@@ -80,6 +80,22 @@ import type {
   Vendor1099Summary,
   VendorTaxProfile,
   VendorTaxProfileInput,
+  CostRate,
+  Employee,
+  EmployeeInput,
+  Project,
+  ProjectInput,
+  ProjectProfitability,
+  ProjectSettings,
+  ProjectStatus,
+  ProjectSummary,
+  TimeActivity,
+  TimeActivityInput,
+  TimeActivityQuery,
+  TimeReportGroup,
+  Timesheet,
+  TimesheetInput,
+  WorkerType,
 } from './types';
 
 export interface DataSource {
@@ -228,6 +244,37 @@ export interface DataSource {
     include: 'above_threshold' | 'all',
     fullTaxIds: boolean,
   ): Promise<{ blob: Blob; fileName: string }>;
+
+  // M7.2 projects, time and labor cost (design/m7-projects-time-web.md).
+  /** Every project, all statuses. */
+  projects(opts?: { customerId?: string }): Promise<Project[]>;
+  project(id: string): Promise<Project>;
+  saveProject(id: string | null, input: ProjectInput): Promise<{ id: string }>;
+  setProjectStatus(id: string, status: ProjectStatus): Promise<void>;
+  /** Refused by the engine when the project has transactions or time. */
+  deleteProject(id: string): Promise<void>;
+  /** Accrual basis; cost fields are undefined when the role can't view costs. */
+  projectSummary(id: string): Promise<ProjectSummary>;
+  /** Ledger lines tagged with the project (transaction list report). */
+  projectTransactions(id: string): Promise<ReportTable>;
+  /** Every project's income, costs and profit (needs Project view-costs). */
+  projectProfitability(): Promise<ProjectProfitability>;
+  projectSettings(): Promise<ProjectSettings>;
+  /** Every employee, active and inactive. */
+  employees(): Promise<Employee[]>;
+  saveEmployee(id: string | null, input: EmployeeInput): Promise<{ id: string }>;
+  setEmployeeActive(id: string, active: boolean): Promise<void>;
+  costRates(workerType: WorkerType, workerId: string): Promise<CostRate[]>;
+  /** Replaces the worker's effective-dated cost rates (employees only). */
+  saveCostRates(workerType: WorkerType, workerId: string, rates: CostRate[]): Promise<void>;
+  timeActivities(query?: TimeActivityQuery): Promise<TimeActivity[]>;
+  timeActivity(id: string): Promise<TimeActivity>;
+  saveTimeActivity(id: string | null, input: TimeActivityInput): Promise<{ id: string }>;
+  deleteTimeActivity(id: string): Promise<void>;
+  timesheet(workerType: WorkerType, workerId: string, weekOf: string): Promise<Timesheet>;
+  saveTimesheet(input: TimesheetInput): Promise<void>;
+  /** Time by employee for one project. */
+  projectTimeReport(projectId: string): Promise<TimeReportGroup[]>;
 }
 
 /** True when the screens read sample data (demo session or signed out). */

@@ -38,7 +38,7 @@ describe('+ New menu', () => {
     const v = labels(visibleNewMenu(NEW_MENU, { full: true, showPlanned: false, search: '' }));
     expect(v[0]).not.toContain('Statement');
     expect(v[1]).not.toContain('Purchase order');
-    expect(v[2]).toEqual([]);
+    expect(v[2]).toEqual(['Single time activity', 'Weekly timesheet']);
   });
 
   it('search filters across all columns, ignoring compact mode', () => {

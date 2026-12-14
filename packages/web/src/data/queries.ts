@@ -2,7 +2,7 @@ import { queryOptions } from '@tanstack/react-query';
 import { mockApi } from '@/mocks/api';
 import { ds } from './source';
 import { tieOutApi } from './engine/tieOut';
-import type { LiabilityQuery } from './types';
+import type { LiabilityQuery, TimeActivityQuery, WorkerType } from './types';
 import type { ReportParams } from './engine/reports';
 
 /**
@@ -151,6 +151,40 @@ export const q = {
     queryOptions({ queryKey: ['tie-out', 'runs', page], queryFn: () => tieOutApi.runs({ page }) }),
   tieOutRun: (id: string) =>
     queryOptions({ queryKey: ['tie-out', 'run', id], queryFn: () => tieOutApi.run(id) }),
+  // M7.2 projects, time and labor cost (design/m7-projects-time-web.md).
+  projects: () => queryOptions({ queryKey: ['projects', 'list'], queryFn: () => ds().projects() }),
+  project: (id: string) =>
+    queryOptions({ queryKey: ['projects', 'one', id], queryFn: () => ds().project(id) }),
+  projectSummary: (id: string) =>
+    queryOptions({ queryKey: ['projects', 'summary', id], queryFn: () => ds().projectSummary(id) }),
+  projectTransactions: (id: string) =>
+    queryOptions({ queryKey: ['projects', 'transactions', id], queryFn: () => ds().projectTransactions(id) }),
+  projectProfitability: () =>
+    queryOptions({ queryKey: ['projects', 'profitability'], queryFn: () => ds().projectProfitability() }),
+  projectTimeReport: (id: string) =>
+    queryOptions({ queryKey: ['projects', 'time-report', id], queryFn: () => ds().projectTimeReport(id) }),
+  projectSettings: () =>
+    queryOptions({
+      queryKey: ['projects', 'settings'],
+      queryFn: () => ds().projectSettings(),
+      staleTime: 5 * 60_000,
+    }),
+  employees: () => queryOptions({ queryKey: ['employees'], queryFn: () => ds().employees() }),
+  costRates: (workerType: WorkerType, workerId: string) =>
+    queryOptions({
+      queryKey: ['employees', 'cost-rates', workerType, workerId],
+      queryFn: () => ds().costRates(workerType, workerId),
+    }),
+  timeActivities: (query: TimeActivityQuery = {}) =>
+    queryOptions({ queryKey: ['time', 'list', query], queryFn: () => ds().timeActivities(query) }),
+  timeActivity: (id: string) =>
+    queryOptions({ queryKey: ['time', 'one', id], queryFn: () => ds().timeActivity(id) }),
+  timesheet: (workerType: WorkerType, workerId: string, weekOf: string) =>
+    queryOptions({
+      queryKey: ['time', 'timesheet', workerType, workerId, weekOf],
+      queryFn: () => ds().timesheet(workerType, workerId, weekOf),
+      enabled: Boolean(workerId),
+    }),
 };
 
 /** Keys every money-moving save invalidates (balances, open invoices, lists). */
@@ -185,3 +219,6 @@ export const JOURNAL_KEYS = [
 
 /** Keys every sales tax save invalidates (periods, liability, payments; payments also move bank balances). */
 export const SALES_TAX_KEYS = [['sales-tax'], ['accounts']] as const;
+
+/** Keys a project or time save invalidates (lists, summaries, profitability, timesheets). */
+export const PROJECT_KEYS = [['projects'], ['time'], ['employees']] as const;

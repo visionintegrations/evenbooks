@@ -74,8 +74,8 @@ export const NEW_MENU: NewMenuColumn[] = [
   {
     heading: 'Employees',
     items: [
-      n('Single time activity', 'time-activity', false, { compact: true }),
-      n('Weekly timesheet', 'weekly-timesheet', false),
+      n('Single time activity', 'time-activity', true, { to: '/time/new', compact: true }),
+      n('Weekly timesheet', 'weekly-timesheet', true, { to: '/time/timesheet' }),
       n('Add contractor', 'contractor', false),
     ],
   },

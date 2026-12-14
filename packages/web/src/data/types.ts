@@ -1005,3 +1005,195 @@ export interface Vendor1099Detail {
   rows: Vendor1099DetailRow[];
   excluded: Vendor1099DetailRow[];
 }
+
+// M7.2 projects, time tracking and labor cost (design/m7-projects-time-web.md).
+export type ProjectStatus = 'in_progress' | 'completed' | 'canceled';
+
+export interface Project {
+  id: string;
+  name: string;
+  customerId: string;
+  customerName: string;
+  status: ProjectStatus;
+  startDate: string | null;
+  endDate: string | null;
+  description: string;
+  costEstimate: Cents | null;
+}
+
+export interface ProjectInput {
+  name: string;
+  customerId: string;
+  startDate: string | null;
+  endDate: string | null;
+  description: string;
+  costEstimate: Cents | null;
+}
+
+/** Profit figures of a project. The cost fields are undefined when the role can't view costs. */
+export interface ProjectFigures {
+  income: Cents;
+  costsInBooks?: Cents;
+  /** Time × cost rate; not in the books. */
+  laborCost?: Cents;
+  totalCosts?: Cents;
+  profit?: Cents;
+  /** Percent with up to 2 decimals; null when income is zero. */
+  marginPercent?: number | null;
+}
+
+export interface ProjectSummary extends ProjectFigures {
+  unbilledTimeAmount: Cents;
+  /** Billable hours (2 decimals). */
+  hours: number;
+}
+
+export interface ProjectProfitRow extends Required<Omit<ProjectFigures, 'marginPercent'>> {
+  projectId: string;
+  name: string;
+  customerName: string;
+  status: ProjectStatus;
+  marginPercent: number | null;
+}
+
+export interface ProjectProfitability {
+  rows: ProjectProfitRow[];
+  totals: Required<Omit<ProjectFigures, 'marginPercent'>> & { marginPercent: number | null };
+}
+
+export interface ProjectSettings {
+  projectsEnabled: boolean;
+  timeBillableByDefault: boolean;
+  /** First day of the week, 0 = Sunday. */
+  weekStart: number;
+}
+
+export type WorkerType = 'employee' | 'vendor';
+
+export interface Employee {
+  id: string;
+  displayName: string;
+  firstName: string;
+  lastName: string;
+  email: string;
+  phone: string;
+  active: boolean;
+  /** Per hour, in cents; null when not set. */
+  defaultBillRate: Cents | null;
+  notes: string;
+}
+
+export type EmployeeInput = Omit<Employee, 'id' | 'active'>;
+
+export interface CostRate {
+  /** Per hour, in cents. */
+  costRate: Cents;
+  effectiveFrom: string;
+}
+
+/** Billing state of a time entry. */
+export type TimeStatus = 'not_billable' | 'unbilled' | 'billed';
+
+export interface TimeActivity {
+  id: string;
+  workerType: WorkerType;
+  workerId: string;
+  date: string;
+  customerId: string | null;
+  projectId: string | null;
+  itemId: string | null;
+  description: string;
+  minutes: number;
+  startTime: string | null;
+  endTime: string | null;
+  breakMinutes: number | null;
+  billable: boolean;
+  /** Per hour, in cents. */
+  billRate: Cents | null;
+  billableAmount: Cents;
+  /** Only when the role can view costs. */
+  laborCost?: Cents;
+  status: TimeStatus;
+  invoiceId: string | null;
+}
+
+export interface TimeActivityInput {
+  workerType: WorkerType;
+  workerId: string;
+  date: string;
+  customerId: string | null;
+  projectId: string | null;
+  itemId: string | null;
+  billable: boolean;
+  billRate: Cents | null;
+  description: string;
+  /** Duration when no start/end time is given. */
+  minutes?: number;
+  startTime?: string | null;
+  endTime?: string | null;
+  breakMinutes?: number | null;
+}
+
+export interface TimeActivityQuery {
+  from?: string;
+  to?: string;
+  workerType?: WorkerType;
+  workerId?: string;
+  customerId?: string;
+  projectId?: string;
+  billable?: boolean;
+  status?: 'unbilled' | 'billed';
+}
+
+export interface TimesheetCell {
+  id: string | null;
+  date: string;
+  minutes: number;
+  status?: TimeStatus;
+}
+
+export interface TimesheetRow {
+  customerId: string | null;
+  projectId: string | null;
+  itemId: string | null;
+  billable: boolean;
+  billRate: Cents | null;
+  description: string;
+  cells: TimesheetCell[];
+}
+
+export interface Timesheet {
+  workerType: WorkerType;
+  workerId: string;
+  weekDates: string[];
+  rows: TimesheetRow[];
+}
+
+export interface TimesheetInput {
+  workerType: WorkerType;
+  workerId: string;
+  weekOf: string;
+  rows: TimesheetRow[];
+}
+
+export interface TimeReportRow {
+  id: string;
+  date: string;
+  workerName: string;
+  customerName: string;
+  projectName: string;
+  itemName: string;
+  description: string;
+  minutes: number;
+  billable: boolean;
+  amount: Cents;
+  status: TimeStatus;
+}
+
+export interface TimeReportGroup {
+  key: string;
+  name: string;
+  rows: TimeReportRow[];
+  minutes: number;
+  amount: Cents;
+}

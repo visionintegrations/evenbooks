@@ -103,7 +103,24 @@ export type ObPath =
   | '/api/ob/custom-fields/{id}/deactivate'
   | '/api/ob/custom-fields/{id}/reactivate'
   | '/api/ob/custom-field-values'
-  | '/api/ob/custom-field-values/{entityType}/{entityId}';
+  | '/api/ob/custom-field-values/{entityType}/{entityId}'
+  // M7.2 projects, time and labor cost (design/m7-projects-time-web.md).
+  | '/api/ob/projects'
+  | '/api/ob/projects/settings'
+  | '/api/ob/projects/{id}'
+  | '/api/ob/projects/{id}/status'
+  | '/api/ob/projects/{id}/summary'
+  | '/api/ob/projects/{id}/transactions'
+  | '/api/ob/employees'
+  | '/api/ob/employees/{id}'
+  | '/api/ob/employees/{id}/deactivate'
+  | '/api/ob/employees/{id}/reactivate'
+  | '/api/ob/cost-rates/{workerType}/{workerId}'
+  | '/api/ob/time-activities'
+  | '/api/ob/time-activities/{id}'
+  | '/api/ob/timesheets'
+  | '/api/ob/project-reports/project-profitability'
+  | '/api/ob/project-reports/time-activities';
 
 export type EnginePath = keyof paths | ObPath;
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
