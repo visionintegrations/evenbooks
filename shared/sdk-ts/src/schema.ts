@@ -9331,8 +9331,59 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Refund an online payment in full; the payment is voided once the provider confirms. */
+        /** Refund an online payment in full or in part; the books change once the provider confirms. */
         post: operations["obPaymentsRefundIntent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/payments/intents/{id}/refunds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Refunds of one online payment, newest first. */
+        get: operations["obPaymentsListRefunds"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/payments/intents/{id}/fees": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Processing fee documents of one online payment. */
+        get: operations["obPaymentsListFees"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/payments/fees/{id}/void": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Void a processing fee document (corrections only). */
+        post: operations["obPaymentsVoidFee"];
         delete?: never;
         options?: never;
         head?: never;
@@ -9420,6 +9471,23 @@ export interface paths {
         put?: never;
         /** Approve a test checkout (optionally for a different amount). */
         post: operations["obTestCheckoutApprove"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ob/payments/test-checkout/{providerRef}/provider-refund": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Simulate a refund made in the provider dashboard (no Evenbooks attempt id). */
+        post: operations["obTestCheckoutProviderRefund"];
         delete?: never;
         options?: never;
         head?: never;
@@ -27034,6 +27102,8 @@ export interface components {
             provider?: string;
             /** @description Deposit account (default Undeposited Funds); null resets to the default. */
             depositAccountId?: number;
+            /** @description M7d: expense account for processing fees; null resets to "Payment processing fees". */
+            feeAccountId?: number;
             defaultCard?: boolean;
             defaultBank?: boolean;
             allowPartial?: boolean;
@@ -27046,10 +27116,20 @@ export interface components {
         };
         RefundIntentDto: {
             /**
+             * @description M7d: amount to refund as a decimal string, e.g. "50.00". Defaults to the refundable balance.
+             * @example 50.00
+             */
+            amount?: string;
+            /** @description M7d: why the money goes back (kept on the refund). */
+            reason?: string;
+            /**
              * @description Test provider only (ignored otherwise): finish the simulated refund now (succeed, default), fail it, or hold it pending.
              * @enum {string}
              */
             testOutcome?: "succeed" | "fail" | "hold";
+        };
+        VoidPaymentFeeDto: {
+            reason?: string;
         };
         InvoicePaymentOptionsDto: {
             card?: boolean;
@@ -27065,6 +27145,14 @@ export interface components {
             amount?: string;
             /** @description Settle in a different currency than the checkout (simulates a currency mismatch). */
             currency?: string;
+            /** @description M7d: processing fee the simulated provider charges, e.g. "3.20". */
+            fee?: string;
+        };
+        TestProviderRefundDto: {
+            /** @description Amount the simulated provider refunds, e.g. "30.00". */
+            amount: string;
+            /** @enum {string} */
+            outcome?: "succeed" | "fail";
         };
         AdminTwoFactorResetDto: {
             /** @description The password of the signed-in administrator. */
@@ -52534,6 +52622,7 @@ export interface operations {
     obPaymentsListIntents: {
         parameters: {
             query?: {
+                refundable?: boolean;
                 payment_received_id?: number;
                 needs_review?: boolean;
                 invoice_id?: number;
@@ -52602,6 +52691,82 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RefundIntentDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    obPaymentsListRefunds: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    obPaymentsListFees: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    obPaymentsVoidFee: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token. */
+                Authorization: string;
+                /** @description Required if Authorization is a JWT token. The organization ID to operate within. */
+                "organization-id": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VoidPaymentFeeDto"];
             };
         };
         responses: {
@@ -52767,6 +52932,29 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["TestCheckoutApproveDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    obTestCheckoutProviderRefund: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                providerRef: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TestProviderRefundDto"];
             };
         };
         responses: {

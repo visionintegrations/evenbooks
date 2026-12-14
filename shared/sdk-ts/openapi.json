@@ -42931,6 +42931,14 @@
             }
           },
           {
+            "name": "refundable",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "payment_received_id",
             "required": false,
             "in": "query",
@@ -43021,7 +43029,7 @@
     "/api/ob/payments/intents/{id}/refund": {
       "post": {
         "operationId": "obPaymentsRefundIntent",
-        "summary": "Refund an online payment in full; the payment is voided once the provider confirms.",
+        "summary": "Refund an online payment in full or in part; the books change once the provider confirms.",
         "parameters": [
           {
             "name": "Authorization",
@@ -43057,6 +43065,145 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/RefundIntentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Payments"
+        ]
+      }
+    },
+    "/api/ob/payments/intents/{id}/refunds": {
+      "get": {
+        "operationId": "obPaymentsListRefunds",
+        "summary": "Refunds of one online payment, newest first.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Payments"
+        ]
+      }
+    },
+    "/api/ob/payments/intents/{id}/fees": {
+      "get": {
+        "operationId": "obPaymentsListFees",
+        "summary": "Processing fee documents of one online payment.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Payments"
+        ]
+      }
+    },
+    "/api/ob/payments/fees/{id}/void": {
+      "post": {
+        "operationId": "obPaymentsVoidFee",
+        "summary": "Void a processing fee document (corrections only).",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoidPaymentFeeDto"
               }
             }
           }
@@ -43327,6 +43474,40 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/TestCheckoutApproveDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Payments"
+        ]
+      }
+    },
+    "/api/ob/payments/test-checkout/{providerRef}/provider-refund": {
+      "post": {
+        "operationId": "obTestCheckoutProviderRefund",
+        "summary": "Simulate a refund made in the provider dashboard (no Evenbooks attempt id).",
+        "parameters": [
+          {
+            "name": "providerRef",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TestProviderRefundDto"
               }
             }
           }
@@ -77488,6 +77669,10 @@
             "type": "number",
             "description": "Deposit account (default Undeposited Funds); null resets to the default."
           },
+          "feeAccountId": {
+            "type": "number",
+            "description": "M7d: expense account for processing fees; null resets to \"Payment processing fees\"."
+          },
           "defaultCard": {
             "type": "boolean"
           },
@@ -77518,6 +77703,15 @@
       "RefundIntentDto": {
         "type": "object",
         "properties": {
+          "amount": {
+            "type": "string",
+            "description": "M7d: amount to refund as a decimal string, e.g. \"50.00\". Defaults to the refundable balance.",
+            "example": "50.00"
+          },
+          "reason": {
+            "type": "string",
+            "description": "M7d: why the money goes back (kept on the refund)."
+          },
           "testOutcome": {
             "type": "string",
             "description": "Test provider only (ignored otherwise): finish the simulated refund now (succeed, default), fail it, or hold it pending.",
@@ -77526,6 +77720,14 @@
               "fail",
               "hold"
             ]
+          }
+        }
+      },
+      "VoidPaymentFeeDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string"
           }
         }
       },
@@ -77562,8 +77764,31 @@
           "currency": {
             "type": "string",
             "description": "Settle in a different currency than the checkout (simulates a currency mismatch)."
+          },
+          "fee": {
+            "type": "string",
+            "description": "M7d: processing fee the simulated provider charges, e.g. \"3.20\"."
           }
         }
+      },
+      "TestProviderRefundDto": {
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "string",
+            "description": "Amount the simulated provider refunds, e.g. \"30.00\"."
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "succeed",
+              "fail"
+            ]
+          }
+        },
+        "required": [
+          "amount"
+        ]
       },
       "AdminTwoFactorResetDto": {
         "type": "object",
