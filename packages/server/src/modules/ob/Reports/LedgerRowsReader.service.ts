@@ -8,6 +8,7 @@ import { Expense } from '@/modules/Expenses/models/Expense.model';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
 import { ReportDimensionFilter } from '../Dimensions/dimensions.utils';
 import { withReportDimensionFilter } from '../Dimensions/reportDimensionScope';
+import { assignRowContacts } from './lineContacts';
 import { Milli, ZERO, normalAmount, toMilli } from './money';
 import { AccountInfo, Basis, ContactKind, LedgerRow } from './report.types';
 import { TransactionLine, txnKey } from './transactionReport';
@@ -218,9 +219,10 @@ export class LedgerRowsReader {
   }
 
   /**
-   * Sets each row's contact to its transaction's contact: the first contact on
-   * any line of the transaction, else the expense payee. Ignores the dimension
-   * filter (the A/R line need not carry a line's class).
+   * Sets each row's contact: the line's own contact, else its transaction's
+   * contact (the first contact on any line of the transaction, else the expense
+   * payee). Ignores the dimension filter (the A/R line need not carry a line's
+   * class).
    */
   private async attachTransactionContacts(rows: LedgerRow[]) {
     if (!rows.length) return;
@@ -265,7 +267,12 @@ export class LedgerRowsReader {
         if (e.payeeId) contactByTxn.set(txnKey('Expense', e.id), e.payeeId);
       });
     }
-    const contactIds = [...new Set(contactByTxn.values())];
+    const contactIds = [
+      ...new Set([
+        ...contactByTxn.values(),
+        ...rows.map((r) => r.contactId).filter((id): id is number => !!id),
+      ]),
+    ];
     const contacts = new Map<
       number,
       { name: string; kind: ContactKind | null }
@@ -285,16 +292,7 @@ export class LedgerRowsReader {
         }),
       );
     }
-    rows.forEach((r) => {
-      const id =
-        contactByTxn.get(txnKey(r.referenceType, r.referenceId)) ??
-        r.contactId ??
-        null;
-      const c = id ? contacts.get(id) : undefined;
-      r.contactId = c ? id : null;
-      r.contactName = c?.name ?? null;
-      r.contactKind = c?.kind ?? null;
-    });
+    assignRowContacts(rows, contactByTxn, contacts, txnKey);
   }
 
   /** Contact names and phones (Collections report). */

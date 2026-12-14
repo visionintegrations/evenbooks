@@ -28,6 +28,41 @@ export const toMilli = (value: unknown): Milli => {
   return negative ? -milli : milli;
 };
 
+/** Parses a decimal into a BigInt scaled by 10^scale (extra digits truncated). */
+const toScaled = (value: unknown, scale: number): bigint => {
+  let text =
+    typeof value === 'number' ? value.toFixed(scale) : String(value).trim();
+  if (!/^[-+]?\d*(\.\d*)?$/.test(text) || text === '' || text === '.') {
+    throw new Error(`Not a decimal: ${String(value)}`);
+  }
+  const negative = text.startsWith('-');
+  if (/^[-+]/.test(text)) text = text.slice(1);
+  const [whole = '0', fraction = ''] = text.split('.');
+  const scaled =
+    BigInt(whole || '0') * 10n ** BigInt(scale) +
+    BigInt((fraction + '0'.repeat(scale)).slice(0, scale) || '0');
+  return negative ? -scaled : scaled;
+};
+
+const RATE_SCALE = 10;
+
+/**
+ * amount x exchange rate in exact decimal, rounded half away from zero to
+ * thousandths. A missing or zero rate counts as 1 (base currency).
+ */
+export const milliTimesRate = (amount: unknown, rate: unknown): Milli => {
+  const milli = toMilli(amount);
+  if (rate === null || rate === undefined || rate === '' || Number(rate) === 0)
+    return milli;
+  const r = toScaled(rate, RATE_SCALE);
+  const product = milli * r;
+  const unit = 10n ** BigInt(RATE_SCALE);
+  const negative = product < 0n;
+  const abs = negative ? -product : product;
+  const rounded = (abs + unit / 2n) / unit;
+  return negative ? -rounded : rounded;
+};
+
 const numberToPlain = (value: number): string => {
   if (!Number.isFinite(value)) throw new Error(`Not a finite amount: ${value}`);
   // toFixed(4) avoids exponent notation and float noise beyond the 4th decimal.

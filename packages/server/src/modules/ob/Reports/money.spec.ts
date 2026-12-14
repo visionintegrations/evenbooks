@@ -1,4 +1,5 @@
 import {
+  milliTimesRate,
   milliToCents,
   milliToNumber,
   normalAmount,
@@ -39,5 +40,16 @@ describe('C3 report money (BigInt thousandths)', () => {
   it('signs amounts by the normal balance', () => {
     expect(normalAmount(100n, 30n, 'debit')).toBe(70n);
     expect(normalAmount(100n, 30n, 'credit')).toBe(-70n);
+  });
+
+  it('multiplies an amount by an exchange rate without floats', () => {
+    // 0.1 * 3 in floats is 0.30000000000000004; 1234.565 * 1.1 = 1358.0215.
+    expect(milliTimesRate('0.100', '3')).toBe(300n);
+    expect(milliTimesRate('1234.565', '1.1')).toBe(1358022n);
+    expect(milliTimesRate('100.000', '0.123456789')).toBe(12346n);
+    expect(milliTimesRate('-10.005', '1.5')).toBe(-15008n);
+    expect(milliTimesRate('50', null)).toBe(50000n);
+    expect(milliTimesRate('50', 0)).toBe(50000n);
+    expect(milliTimesRate(19.99, 1)).toBe(19990n);
   });
 });

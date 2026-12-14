@@ -25,7 +25,13 @@ import {
   TransactionReportQueryDto,
 } from './dtos/ObReports.dto';
 import { LedgerRowsReader } from './LedgerRowsReader.service';
-import { ZERO, milliToNumber, sumMilli, toMilli } from './money';
+import {
+  ZERO,
+  milliTimesRate,
+  milliToNumber,
+  sumMilli,
+  toMilli,
+} from './money';
 import { OpenDocument, buildOpenDocuments } from './openDocuments';
 import {
   ColumnDef,
@@ -492,7 +498,7 @@ export class ObReportsService {
       payments.map((p) => p.vendorId),
     );
     payments.forEach((p) => {
-      const amount = toMilli(Number(p.amount) * Number(p.exchangeRate || 1));
+      const amount = milliTimesRate(p.amount, p.exchangeRate);
       total += amount;
       rows.push({
         id: `BillPayment_${p.id}`,
