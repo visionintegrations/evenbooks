@@ -8,6 +8,7 @@ import {
   Put,
   Query,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
 import {
   ApiExtraModels,
@@ -23,12 +24,15 @@ import { UserDto } from './dtos/UserResponse.dto';
 import { RequireSubscriptionFeature } from '@/modules/Subscription/decorators/RequireSubscriptionFeature.decorator';
 import { SubscriptionFeature } from '@/modules/Subscription/SubscriptionFeatures';
 import { UserActivationGuard } from './guards/UserActivation.guard';
+import { MemberManagementGuard } from '@/modules/ob/Members/MemberManagement.guard';
+import { OwnerFlagInterceptor } from '@/modules/ob/Members/OwnerFlag.interceptor';
 
 @Controller('users')
 @ApiTags('Users')
 @RequireSubscriptionFeature(SubscriptionFeature.UserSeats)
 @ApiExtraModels(UserDto)
 @ApiCommonHeaders()
+@UseGuards(MemberManagementGuard)
 export class UsersController {
   constructor(private readonly usersApplication: UsersApplication) {}
 
@@ -95,6 +99,7 @@ export class UsersController {
    * Retrieve the list of users.
    */
   @Get()
+  @UseInterceptors(OwnerFlagInterceptor)
   @ApiOperation({ summary: 'Retrieve the list of users.' })
   @ApiResponse({
     status: 200,

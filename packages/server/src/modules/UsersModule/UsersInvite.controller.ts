@@ -1,4 +1,11 @@
-import { Body, Controller, Param, Patch, Post } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Param,
+  Patch,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
 import { ApiCreatedResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { UsersApplication } from './Users.application';
 import {
@@ -7,10 +14,12 @@ import {
   SendInviteUserDto,
 } from './dtos/InviteUser.dto';
 import { SkipSubscriptionCheck } from '@/modules/Subscription/decorators/SkipSubscriptionCheck.decorator';
+import { MemberManagementGuard } from '@/modules/ob/Members/MemberManagement.guard';
 
 @Controller('invite')
 @ApiTags('Users')
 @SkipSubscriptionCheck()
+@UseGuards(MemberManagementGuard)
 export class UsersInviteController {
   constructor(private readonly usersApplication: UsersApplication) {}
 

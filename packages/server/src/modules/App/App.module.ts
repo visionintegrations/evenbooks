@@ -153,6 +153,7 @@ import { ObBudgetsModule } from '../ob/Budgets/ObBudgets.module';
 import { ObMileageModule } from '../ob/Mileage/Mileage.module';
 import { ObReportSchedulesModule } from '../ob/ReportSchedules/ReportSchedules.module';
 import { ObSecurityModule } from '../ob/Security/Security.module';
+import { ObMembersModule } from '../ob/Members/Members.module';
 import { ObPurchaseOrdersModule } from '../ob/PurchaseOrders/PurchaseOrders.module';
 import { ObBillApprovalsModule } from '../ob/BillApprovals/BillApprovals.module';
 import { ObSalesMailModule } from '../ob/SalesMail/SalesMail.module';
@@ -345,6 +346,7 @@ import { ObTransfersModule } from '../ob/Transfers/Transfers.module';
     ObPaymentsModule,
     ObWorkerShutdownModule,
     ObSecurityModule,
+    ObMembersModule,
     ObPortalModule,
     ObVendor1099Module,
     ObProjectsModule,

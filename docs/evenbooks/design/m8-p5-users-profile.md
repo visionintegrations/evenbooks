@@ -1,7 +1,7 @@
 # M8 P5 "Users and roles, My profile" (G9, G23)
 
 Owner: Core. Parent: [m8-web-parity.md](m8-web-parity.md) (G9, G23, slice P5). Coordinates with Team Banking's M8b
-([m8-security-mfa.md](m8-security-mfa.md) §2.8). Status: design agreed, not built.
+([m8-security-mfa.md](m8-security-mfa.md) §2.8). Status: P5a (engine) built; P5b (web) not built.
 
 Today the Gear's **Manage users** opens a placeholder, **Your account** opens a placeholder, and the profile menu's
 **Profile** item opens the catch-all page. An owner cannot invite a bookkeeper or accountant from the new app, and
@@ -26,11 +26,13 @@ company owner or stops a user deleting themselves.
    endpoints). No new `User` ability subject for now.
 3. **Creating, editing and deleting roles is Admin-only** too, whatever `Role:*` abilities a custom role holds.
    Viewing roles keeps the upstream `Role:view` check.
-4. **A password change revokes every session and token of that user, and the current tab keeps working.** The
+4. **A password change ends every session of that user, and the current tab keeps working.** The
    engine can revoke JWTs: since M8a every token carries an issue time in milliseconds and the auth guard refuses
    tokens issued before `users.tokens_valid_after`. P5a reuses PR #67's `revokeUserTokens` (sets
-   `tokens_valid_after`, ends pending two-step challenges), deletes the user's open password-reset tokens and
-   revokes the user's API keys (`api_keys.revoked_at`) in the same transaction. The endpoint then returns a **new
+   `tokens_valid_after`, ends pending two-step challenges) and deletes the user's open password-reset tokens in
+   the same transaction. **API keys are not revoked:** they are separate credentials for integrations, and
+   revoking them on a password change would break those integrations silently; the user revokes a key on its own
+   when it leaks. The endpoint then returns a **new
    token issued after the revocation** (`AuthSigninService.signToken`, same lifetime class as the token that made
    the call: 1 day or 30 days), and the web app swaps it into the session. This is the "silent sign-in again",
    done by the engine rather than by calling `signin()` from the browser: it needs no second password send, cannot
@@ -131,8 +133,8 @@ Title **My profile**. Sections, each with its own Edit/Save like Account and set
    allowed for every role by the P5a guard). Updates the menu header immediately.
 2. **Email**: read-only, "This is the email you sign in with." (Decision 5.)
 3. **Password**: **Change password** opens Current password, New password ("at least 10 characters", show/hide),
-   Confirm new password, **Save password**, and the warning "You'll be signed out on your other devices, and API
-   keys you created will stop working." On success the page stays open with "Password changed" (Decision 4).
+   Confirm new password, **Save password**, and the note "You'll be signed out on your other devices. Your API
+   keys keep working." On success the page stays open with "Password changed" (Decision 4).
 4. A link card **Sign-in & security**: "Two-step verification, passkeys and signing out of other devices" to
    `/account/security`.
 
@@ -173,10 +175,10 @@ Errors: service errors `{ errors: [{ type, message }] }` via `parseApiError` →
 
 ### New in P5a
 
-| Call                                                                     | Request                                                             | Success                                                                                                                                                                                                                                           | Errors                                                                                 |
-| ------------------------------------------------------------------------ | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `POST /api/ob/auth/password` (tenant-agnostic, throttled like `/auth/*`) | `{ currentPassword, newPassword }` (new: 10-128, `IsValidPassword`) | `{ changed: true, token }`; in one transaction: new hash, `revokeUserTokens` (PR #67), open reset tokens deleted, API keys revoked; then a new token issued after the revocation, same lifetime class as the caller's; records `password_changed` | `CURRENT_PASSWORD_INVALID`, `PASSWORD_UNCHANGED` (new equals current), 400 length, 429 |
-| `is_owner` on `GET /api/users` rows                                      |                                                                     | added by an `ob/Members` interceptor (`OwnerFlagInterceptor`) from `user_tenants.role = 'owner'` for this company                                                                                                                                 |                                                                                        |
+| Call                                                                     | Request                                                             | Success                                                                                                                                                                                                                                              | Errors                                                                                 |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `POST /api/ob/auth/password` (tenant-agnostic, throttled like `/auth/*`) | `{ currentPassword, newPassword }` (new: 10-128, `IsValidPassword`) | `{ changed: true, token }`; in one transaction: new hash, `revokeUserTokens` (PR #67), open reset tokens deleted (API keys untouched); then a new token issued after the revocation, same lifetime class as the caller's; records `password_changed` | `CURRENT_PASSWORD_INVALID`, `PASSWORD_UNCHANGED` (new equals current), 400 length, 429 |
+| `is_owner` on `GET /api/users` rows                                      |                                                                     | added by an `ob/Members` interceptor (`OwnerFlagInterceptor`) from `user_tenants.role = 'owner'` for this company                                                                                                                                    |                                                                                        |
 
 Guarded upstream routes get these new refusals (`ServiceError`, 400 unless noted): `MEMBERS_ADMIN_REQUIRED` (403),
 `CANNOT_DELETE_SELF`, `MEMBER_OUTRANKS_YOU` (403: a non-owner admin acting on the owner), `OWNER_CANNOT_BE_REMOVED`,
@@ -219,22 +221,25 @@ Written with `AuthEventsService` into `ob_auth_events`, in the style of `mfa_res
 affected system user (null for role events), `actorUserId` = the signed-in user, `tenantId` = this company,
 `detail` small and secret-free. Recorded by an `ob/Members` subscriber on the upstream events that already fire
 (`inviteUser.sendInvite`/`resendInvite`, `tenantUser.onEdited`/`onDeleted`/`onActivated`/`onInactivated`,
-role created/edited/deleted), so no upstream service changes. Cost: no migration (`event` is `string(40)`); the
+role created/edited/deleted), so no upstream service changes. Agreed with Banking (approved 2026-12-14): every
+event carries the **acting admin's company** `tenant_id` (m8-security-mfa.md §2.4), so it shows only in that
+company's events list, and `detail` holds **only ids and role names**: no emails, names of people, passwords,
+tokens or other secrets. Cost: no migration (`event` is `string(40)`); the
 `ObAuthEventType` union in Banking's `Security.constants.ts` needs the new names added (a purely additive edit,
 Banking approves in review), and Banking's "recent events" labels in `SecuritySettingsSection` need entries
 (Banking's change; until then those rows show the raw event name).
 
-| Event                                           | When                            | `detail`                   |
-| ----------------------------------------------- | ------------------------------- | -------------------------- |
-| `user_invited`                                  | invite sent                     | `{ email, role: slug }`    |
-| `user_invite_resent`                            | invite resent                   | `{ email }`                |
-| `user_invite_cancelled`                         | pending user deleted            | `{ email }`                |
-| `user_role_changed`                             | edit with a different `role_id` | `{ from: slug, to: slug }` |
-| `user_deleted`                                  | accepted user deleted           | `{ email, role: slug }`    |
-| `user_deactivated`                              | inactivate                      | none                       |
-| `user_activated`                                | activate                        | none                       |
-| `role_created` / `role_edited` / `role_deleted` | role mutations                  | `{ role_id, name }`        |
-| `password_changed`                              | E2 success                      | `{ api_keys_revoked: n }`  |
+| Event                                           | When                            | `detail`                                   |
+| ----------------------------------------------- | ------------------------------- | ------------------------------------------ |
+| `user_invited`                                  | invite sent                     | `{ tenant_user_id, role: slug }`           |
+| `user_invite_resent`                            | invite resent                   | `{ tenant_user_id }`                       |
+| `user_invite_cancelled`                         | pending user deleted            | `{ tenant_user_id }`                       |
+| `user_role_changed`                             | edit with a different `role_id` | `{ tenant_user_id, from: slug, to: slug }` |
+| `user_deleted`                                  | accepted user deleted           | `{ tenant_user_id, role: slug }`           |
+| `user_deactivated`                              | inactivate                      | `{ tenant_user_id }`                       |
+| `user_activated`                                | activate                        | `{ tenant_user_id }`                       |
+| `role_created` / `role_edited` / `role_deleted` | role mutations                  | `{ role_id, name }` (the role's name)      |
+| `password_changed`                              | E2 success                      | none                                       |
 
 ### P5a tests (written first)
 
@@ -244,7 +249,8 @@ own name, not own email or role; admin can't delete self; a non-owner admin can'
 owner-only activation unchanged; accepted user's email can't change; built-in role edit refused; `is_owner` is true
 on exactly one row; audit events written for each action with actor and target. Password change: wrong current
 password, too short, same as current; success makes the old token fail with 401, ends a pending two-step challenge,
-revokes the user's API key, and the returned token works. Unit specs for `MemberManagementGuard` rules and
+leaves the user's API keys working, and the returned token works. Audit events carry the acting admin's company
+and no secrets. Unit specs for `MemberManagementGuard` rules and
 `member-rank.ts`. Not accounting rules, so no new invariant check; the invariant script must still pass.
 
 ## P5b: permissions and guarding in the web app
@@ -294,7 +300,7 @@ revokes the user's API key, and the returned token works. Unit specs for `Member
 9. Your own role changed by an admin while you are signed in: the engine purges its ability cache
    (`PurgeUserAbilityCache`); the web drops its cache on the next 403 and on sign-in.
 10. Password change: wrong current password shows on that field. Success keeps this tab signed in with the new
-    token; other tabs and devices hit 401 and sign out; API keys stop working; two-step users are not asked for a
+    token; other tabs and devices hit 401 and sign out; API keys keep working; two-step users are not asked for a
     code in this tab, but are on their next sign-in elsewhere.
 11. Accounts created through Google sign-in may have no usable password. Build step for P5a: check what the
     engine stores for them; if there is none, `CURRENT_PASSWORD_INVALID` comes back and the form points to
@@ -350,10 +356,11 @@ Playwright (live engine, CI web e2e job with Mailpit):
 6. Built-in roles can't be edited or deleted (server e2e).
 7. `POST /api/ob/auth/password` checks the current password and length; on success it sets
    `users.tokens_valid_after` and ends pending two-step challenges through PR #67's `revokeUserTokens` (not a
-   copy), deletes open reset tokens, revokes the user's API keys, and returns a working token issued after the
+   copy) and deletes open reset tokens, leaves the user's API keys working, and returns a working token issued after the
    revocation; the old token gets 401 and the old password fails (server e2e).
 8. Invites, resends, cancellations, role changes, deletes, deactivations, activations, role mutations and password
-   changes each write one `ob_auth_events` row with actor, target, company and a secret-free detail (server e2e).
+   changes each write one `ob_auth_events` row with actor, target, the acting admin's company and a detail of
+   ids and role names only (server e2e).
 9. Upstream edits are limited to decorator lines on `UsersController`, `UsersInviteController` and
    `RolesController`, each listed in `UPSTREAM_DIFF.md`, plus the additive event names in Banking's
    `Security.constants.ts` (approved by Banking); everything else is under `modules/ob/`.
