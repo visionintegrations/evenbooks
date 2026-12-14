@@ -132,6 +132,16 @@ export class TransactionReportQueryDto extends ObReportBaseQueryDto {
   transactionTypes?: string[];
 
   @IsOptional()
+  @Transform(toIdArray)
+  @IsArray()
+  @IsInt({ each: true })
+  @ApiPropertyOptional({
+    type: [Number],
+    description: 'Only lines tagged with these projects (0 = no project)',
+  })
+  projectIds?: number[];
+
+  @IsOptional()
   @IsIn(['account', 'contact', 'none'])
   @ApiPropertyOptional({ enum: ['account', 'contact', 'none'] })
   groupBy?: 'account' | 'contact' | 'none';

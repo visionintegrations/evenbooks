@@ -13,6 +13,8 @@ export class ItemEntry extends BaseModel {
 
   public index: number;
   public itemId: number | null;
+  /** Evenbooks M7.2: line-level project tag (upstream column). */
+  public projectId?: number | null;
   public description: string;
   public trackingCategories?: Array<{
     categoryId: number;

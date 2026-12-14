@@ -25,5 +25,6 @@ import {
   ],
   controllers: [ObReportsController, SavedReportsController],
   providers: [LedgerRowsReader, ObReportsService, SavedReportsService],
+  exports: [LedgerRowsReader, ObReportsService],
 })
 export class ObReportsModule {}

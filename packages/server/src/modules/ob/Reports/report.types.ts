@@ -21,6 +21,8 @@ export interface LedgerRow {
   contactName: string | null;
   contactKind: ContactKind | null;
   index?: number | null;
+  /** Evenbooks M7.2: the line's project tag. */
+  projectId?: number | null;
 }
 
 export interface AccountInfo {

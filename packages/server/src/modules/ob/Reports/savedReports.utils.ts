@@ -45,6 +45,10 @@ export const REPORT_TYPES = [
   'trial-balance',
   'transaction-detail-by-account',
   'transaction-list-by-date',
+  // Evenbooks M7.2
+  'project-profitability',
+  'time-activities',
+  'unbilled-time',
 ] as const;
 
 export type ReportType = (typeof REPORT_TYPES)[number];

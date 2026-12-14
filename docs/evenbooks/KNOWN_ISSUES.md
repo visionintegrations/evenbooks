@@ -200,3 +200,12 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
     checkout-failure paths.
   - Before the unique index on `payment_links.link_id` reaches production, check existing data for duplicate
     `link_id` values so the migration does not fail.
+
+## M7.2 projects and time (engine)
+
+- **Projects from a QuickBooks import:** QuickBooks projects arrive as sub-customers. Mapping them to `projects` rows
+  under the parent customer is a follow-up for the M1 importer (design note decision 5).
+- **Cash-basis project profitability:** payment GL rows carry no project, so project income is exact on the accrual
+  basis only.
+- **Shared billable drawer:** time is billed through `time_activity_ids` on the B3 invoice wrapper until Core's
+  `ob_billable_charges` table and drawer land; then time adds `source_type = 'time'`.

@@ -143,6 +143,8 @@ import { ObReportsModule } from '../ob/Reports/ObReports.module';
 import { ObPaymentsModule } from '../ob/Payments/Payments.module';
 import { ObPortalModule } from '../ob/Portal/Portal.module';
 import { ObVendor1099Module } from '../ob/Vendor1099/Vendor1099.module';
+import { ObProjectsModule } from '../ob/Projects/Projects.module';
+import { ObTimeModule } from '../ob/Time/Time.module';
 
 @Module({
   imports: [
@@ -330,6 +332,8 @@ import { ObVendor1099Module } from '../ob/Vendor1099/Vendor1099.module';
     ObPaymentsModule,
     ObPortalModule,
     ObVendor1099Module,
+    ObProjectsModule,
+    ObTimeModule,
   ],
   controllers: [AppController],
   providers: [

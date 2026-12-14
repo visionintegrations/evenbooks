@@ -419,6 +419,37 @@ export const AbilitySchema: ISubjectAbilitiesSchema[] = [
       { key: 'manage-saved-reports', label: 'ability.manage_saved_reports' },
     ],
   },
+  // Evenbooks M7.2: projects, time activities and employees.
+  {
+    subject: AbilitySubject.Project,
+    subjectLabel: 'ability.projects',
+    abilities: [
+      { key: 'View', label: 'ability.view', default: true },
+      { key: 'Create', label: 'ability.create', default: true },
+      { key: 'Edit', label: 'ability.edit', default: true },
+      { key: 'Delete', label: 'ability.delete', default: true },
+    ],
+    extraAbilities: [
+      { key: 'view-costs', label: 'ability.view_project_costs' },
+    ],
+  },
+  {
+    subject: 'TimeActivity',
+    subjectLabel: 'ability.time_activities',
+    abilities: [
+      { key: 'View', label: 'ability.view', default: true },
+      { key: 'Create', label: 'ability.create', default: true },
+      { key: 'Edit', label: 'ability.edit', default: true },
+      { key: 'Delete', label: 'ability.delete', default: true },
+    ],
+  },
+  {
+    subject: 'Employee',
+    subjectLabel: 'ability.employees',
+    extraAbilities: [
+      { key: 'manage-employees', label: 'ability.manage_employees' },
+    ],
+  },
   {
     subject: AbilitySubject.Preferences,
     subjectLabel: 'ability.preferences',

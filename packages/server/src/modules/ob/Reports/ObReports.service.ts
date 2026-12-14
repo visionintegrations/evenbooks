@@ -147,6 +147,7 @@ export class ObReportsService {
       basis: c.basis,
       accountIds,
       transactionTypes: q.transactionTypes,
+      projectIds: q.projectIds,
       dimension: c.dimension,
     };
     let rows: LedgerRow[];
@@ -180,6 +181,7 @@ export class ObReportsService {
       !q.contactIds?.length &&
       !q.contactKind &&
       !q.transactionTypes?.length &&
+      !q.projectIds?.length &&
       !!accountIds?.includes(retainedEarnings.id)
     ) {
       const startMonth = await this.reader.fiscalStartMonth();
@@ -209,7 +211,7 @@ export class ObReportsService {
       groupBy === 'account'
     ) {
       const ids = accountIds ?? [...accounts.keys()];
-      if (q.contactIds?.length || q.contactKind) {
+      if (q.contactIds?.length || q.contactKind || q.projectIds?.length) {
         // The contact is attributed per transaction (not stored on every
         // line), so sum that contact's earlier lines the same way.
         const before = moment(fromDate).subtract(1, 'day').format('YYYY-MM-DD');
@@ -218,6 +220,7 @@ export class ObReportsService {
           basis: c.basis,
           accountIds: ids,
           transactionTypes: q.transactionTypes,
+          projectIds: q.projectIds,
           dimension: c.dimension,
         });
         openings = openingsFromRows(

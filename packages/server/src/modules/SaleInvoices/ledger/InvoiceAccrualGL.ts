@@ -84,6 +84,8 @@ export class InvoiceAccrualGL {
       branchId: this.saleInvoice.branchId,
       // Evenbooks A2: header entries carry the tags every line shares.
       trackingCategories: commonTrackingCategories(this.saleInvoice.entries),
+      // Evenbooks M7.2: every invoice GL row carries the invoice's project.
+      projectId: this.saleInvoice.projectId ?? undefined,
 
       basis: AccountingBasis.Accrual,
     };
