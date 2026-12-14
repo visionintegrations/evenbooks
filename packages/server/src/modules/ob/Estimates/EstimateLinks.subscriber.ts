@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
+import { Knex } from 'knex';
 import { events } from '@/common/events/events';
+import { OB_DOCUMENT_VOIDED_EVENT } from '@/modules/ob/Void/VoidDocument.service';
 import { ServiceError } from '@/modules/Items/ServiceError';
 import {
   ISaleInvoiceCreatedPayload,
@@ -124,6 +126,21 @@ export class EstimateLinksSubscriber {
   @OnEvent(events.saleInvoice.onDeleting, { suppressErrors: false })
   async onInvoiceDeleting({ saleInvoiceId, trx }: ISaleInvoiceDeletingPayload) {
     await this.links.removeInvoiceLinks(saleInvoiceId, trx);
+  }
+
+  /** A1: a voided invoice releases its estimate like a deleted one. */
+  @OnEvent(OB_DOCUMENT_VOIDED_EVENT, { suppressErrors: false })
+  async onInvoiceVoided({
+    descriptor,
+    documentId,
+    trx,
+  }: {
+    descriptor: { type: string };
+    documentId: number;
+    trx: Knex.Transaction;
+  }) {
+    if (descriptor?.type !== 'SaleInvoice') return;
+    await this.links.releaseVoidedInvoice(documentId, trx);
   }
 
   /**

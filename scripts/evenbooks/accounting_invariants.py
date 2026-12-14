@@ -1269,6 +1269,7 @@ def b3_checks():
 
 b3_checks()
 # --- end B3 ---
+
 # --- B2 --- Estimates: conversion fix, e-acceptance, progress invoicing --------------------------------------
 def b2_estimate(no, discount=None):
     body = {"customerId": cust_id, "estimateDate": d, "expirationDate": d, "estimateNumber": no, "delivered": True,
@@ -1325,10 +1326,10 @@ def b2_checks():
           summ.get("status") == "converted" and near(summ.get("remaining_amount", -1), 0), str(summ.get("status")))
     check("B2 A/R moved by exactly the estimate total", near(a6_ar() - ar0, total), f"delta={a6_ar() - ar0}")
     if ok:
-        a6_call("DELETE", f"/sale-invoices/{r2['invoice_id']}")
+        a6_call("POST", f"/sale-invoices/{r2['invoice_id']}/void", {"reason": "B2 reopen"})
         summ = call("GET", f"/ob/estimates/{est}/summary", auth=auth)
         line1 = next((x for x in summ.get("lines", []) if x["index"] == 1), {})
-        check("B2 deleting a progress invoice reopens the estimate line", summ.get("status") != "converted"
+        check("B2 voiding a progress invoice reopens the estimate line", summ.get("status") != "converted"
               and near(line1.get("remaining", -1), 600), f"{summ.get('status')} {line1}")
 
     # Concurrency: parallel 'remaining' requests for the same balance create exactly one invoice.

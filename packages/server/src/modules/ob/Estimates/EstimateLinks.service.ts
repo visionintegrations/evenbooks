@@ -311,4 +311,17 @@ export class EstimateLinksService {
       }
     }
   }
+
+  /**
+   * A1: posted invoices are voided, not deleted. A voided invoice bills nothing, so it releases
+   * its estimate exactly as a delete does (the engine's delete also unlinks `convertedToInvoiceId`).
+   */
+  async releaseVoidedInvoice(invoiceId: number, trx: Knex.Transaction) {
+    if (!(await this.tablesReady())) return;
+    await this.removeInvoiceLinks(invoiceId, trx);
+    await this.saleEstimateModel()
+      .query(trx)
+      .where({ convertedToInvoiceId: invoiceId })
+      .patch({ convertedToInvoiceId: null, convertedToInvoiceAt: null });
+  }
 }

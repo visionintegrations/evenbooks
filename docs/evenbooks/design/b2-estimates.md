@@ -117,11 +117,14 @@ Rules:
   invoice re-reads its linked line amounts from the edited entries (by index), re-checks over-invoicing and keeps
   the customer. Editing an estimate with invoices keeps the customer and each invoiced line ≥ invoiced-to-date;
   deleting it is blocked (`ESTIMATE_HAS_INVOICES`). Deleting an estimate also revokes its acceptance token.
+- **Voiding** (A1): posted invoices cannot be deleted, only voided (`POST /sale-invoices/:id/void`). A voided invoice
+  bills nothing, so the void releases its estimate exactly as a delete does: link rows removed, `converted_to_invoice_id`
+  cleared, progress status re-synced. Only drafts are still deleted.
 - **Editing a fully converted estimate** (`full` link): QuickBooks Online lets you edit a converted estimate's memo,
   but its lines stay tied to the invoice. Evenbooks matches that: free text (memo, terms, descriptions, dates) can
   change, while the line set, each line's item, tax rate and amount, the document discount and the adjustment cannot
   (`ESTIMATE_CONVERTED_LINES_LOCKED`). The alternative, treating every line as invoiced at its base, would still
-  allow raising a line above what the invoice billed. Delete the invoice to reopen the estimate for line changes.
+  allow raising a line above what the invoice billed. Void (or, for a draft, delete) the invoice to reopen the estimate for line changes.
 - Accepting (link or manual) sets `approved_at` (and `delivered_at` if missing) and clears `rejected_at`; declining
   sets `rejected_at`. A link response is one-shot (`ESTIMATE_ALREADY_RESPONDED`); closed/converted estimates
   cannot be accepted. Tenants built before this migration skip the link writes (table check) instead of failing.

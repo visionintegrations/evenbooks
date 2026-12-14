@@ -122,8 +122,11 @@ describe('Evenbooks estimates (e2e)', () => {
     });
     expect(again.status).toBe(400);
 
-    // Deleting the invoice reopens the estimate.
-    await authed(api().delete(`/sale-invoices/${invoiceId}`)).expect(200);
+    // A1: a posted invoice is voided, not deleted; voiding it reopens the estimate.
+    await authed(api().delete(`/sale-invoices/${invoiceId}`)).expect(400);
+    await authed(api().post(`/sale-invoices/${invoiceId}/void`))
+      .send({ reason: 'B2 reopen' })
+      .expect(200);
     expect((await summary(estimateId)).status).toBe('pending');
   });
 
@@ -238,10 +241,10 @@ describe('Evenbooks estimates (e2e)', () => {
     // Nothing left to invoice.
     expect((await progressInvoice(id, { mode: 'remaining' })).status).toBe(400);
 
-    // Deleting a progress invoice reopens the estimate with the amount back.
-    await authed(
-      api().delete(`/sale-invoices/${first.body.invoice_id}`),
-    ).expect(200);
+    // Voiding a progress invoice (A1: posted invoices are voided) reopens the estimate.
+    await authed(api().post(`/sale-invoices/${first.body.invoice_id}/void`))
+      .send({ reason: 'B2 reopen' })
+      .expect(200);
     const reopened = await summary(id);
     expect(reopened.status).toBe('pending');
     expect(reopened.remaining_amount).toBe(600);
