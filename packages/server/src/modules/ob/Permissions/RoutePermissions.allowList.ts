@@ -36,6 +36,7 @@ export const ROUTE_PERMISSION_ALLOW_LIST: RoutePermissionAllowListEntry[] = [
     'POST /auth/two-factor/webauthn/recovery-codes/start',
     'POST /auth/two-factor/webauthn/recovery-codes/confirm',
     'POST /ob/auth/sessions/revoke',
+    'POST /ob/auth/password',
     'GET /notifications',
     'GET /notifications/unread-count',
     'POST /notifications/:id/read',
@@ -192,25 +193,11 @@ export const ROUTE_PERMISSION_ALLOW_LIST: RoutePermissionAllowListEntry[] = [
 export const RECOGNISED_ADMIN_GUARDS = ['MemberManagementGuard'];
 
 /**
- * Temporary: routes whose admin-only guard is added by the member-management
- * and API key changes. The inventory test reports an entry here as stale once
+ * Temporary: routes whose admin-only guard is added by the API key change. The inventory test reports an entry here as stale once
  * the route carries permission metadata or a recognised admin guard, so this
  * list empties itself as those changes land.
  */
 export const PENDING_GUARD_ROUTES: RoutePermissionAllowListEntry[] = entries(
-  'Guard added by the member-management and API key changes',
-  [
-    'PUT /users/:id',
-    'DELETE /users/:id',
-    'GET /users/:id',
-    'GET /users',
-    'PUT /users/:id/activate',
-    'PUT /users/:id/inactivate',
-    'PATCH /invite',
-    'POST /invite/users/:id/resend',
-    'POST /invite/bulk',
-    'POST /api-keys/generate',
-    'PUT /api-keys/:id/revoke',
-    'GET /api-keys',
-  ],
+  'Guard added by the API key change',
+  ['POST /api-keys/generate', 'PUT /api-keys/:id/revoke', 'GET /api-keys'],
 );
