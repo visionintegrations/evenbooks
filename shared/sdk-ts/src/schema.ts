@@ -9796,7 +9796,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Purchase orders this expense or check received. */
+        /** Purchase orders this expense or check received (empty without purchase order view rights). */
         get: operations["getObExpensePurchaseOrders"];
         put?: never;
         post?: never;
