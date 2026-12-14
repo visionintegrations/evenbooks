@@ -10,7 +10,7 @@
 # - Infra-only values (DB_ROOT_PASSWORD, PUBLIC_PROXY_*, GARAGE_*, etc.) are
 #   read by their own services through `${...}` interpolation.
 
-version: '3.3'
+version: "3.3"
 
 services:
   proxy:
@@ -19,8 +19,8 @@ services:
       - server
       - webapp
     ports:
-      - '${PUBLIC_PROXY_PORT:-80}:80'
-      - '${PUBLIC_PROXY_SSL_PORT:-443}:443'
+      - "${PUBLIC_PROXY_PORT:-80}:80"
+      - "${PUBLIC_PROXY_SSL_PORT:-443}:443"
     tty: true
     volumes:
       - ./docker/envoy/envoy.yaml:/etc/envoy/envoy.yaml
@@ -41,7 +41,7 @@ services:
     container_name: bigcapital-server
     image: bigcapitalhq/server:latest
     expose:
-      - '3000'
+      - "3000"
     links:
       - mysql
       - redis
@@ -66,9 +66,13 @@ services:
       - QUEUE_PORT=6379
       - CLICKHOUSE_HOST=clickhouse
       - CLICKHOUSE_PORT=8123
+      # PDF printing: the server calls Gotenberg, and Gotenberg loads the page's
+      # assets back from the server, both over the compose network.
+      - GOTENBERG_URL=http://gotenberg:3000
+      - GOTENBERG_DOCS_URL=http://server:3000/public/
 
       # Required secrets: fail fast instead of booting with a broken config.
-      - 'APP_JWT_SECRET=${APP_JWT_SECRET:?APP_JWT_SECRET is required in .env - generate one with openssl rand -base64 48}'
+      - "APP_JWT_SECRET=${APP_JWT_SECRET:?APP_JWT_SECRET is required in .env - generate one with openssl rand -base64 48}"
       - CLICKHOUSE_PASSWORD=${CLICKHOUSE_PASSWORD:?CLICKHOUSE_PASSWORD is required in .env - generate one with openssl rand -base64 32}
 
       # Defaults for vars parsed with `??` in the server config, where an empty
@@ -106,7 +110,7 @@ services:
     volumes:
       - mysql:/var/lib/mysql
     expose:
-      - '3306'
+      - "3306"
     networks:
       - bigcapital_network
 
@@ -116,7 +120,7 @@ services:
     build:
       context: ./docker/redis
     expose:
-      - '6379'
+      - "6379"
     volumes:
       - redis:/data
     networks:
@@ -124,8 +128,9 @@ services:
 
   gotenberg:
     image: gotenberg/gotenberg:7
+    # Gotenberg 7 listens on port 3000 inside the container.
     expose:
-      - '9000'
+      - "3000"
     networks:
       - bigcapital_network
 
@@ -142,8 +147,8 @@ services:
       - ./docker/garage/setup.sh:/garage-setup/setup.sh
       - garage:/var/lib/garage
     expose:
-      - '3900'
-      - '3903'
+      - "3900"
+      - "3903"
     networks:
       - bigcapital_network
 
@@ -156,7 +161,7 @@ services:
       - CLICKHOUSE_PASSWORD=${CLICKHOUSE_PASSWORD:?CLICKHOUSE_PASSWORD is required in .env - generate one with openssl rand -base64 32}
       - CLICKHOUSE_DB=${CLICKHOUSE_DATABASE:-bigcapital_analytics}
     expose:
-      - '8123'
+      - "8123"
     volumes:
       - clickhouse:/var/lib/clickhouse
     networks:
