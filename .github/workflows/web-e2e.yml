@@ -104,6 +104,13 @@ jobs:
           --health-cmd="curl -fsS http://localhost:3000/health"
           --health-interval=5s --health-timeout=5s --health-retries=24
 
+      # M8 P3: test mailbox for send-print.spec.ts. SMTP on 1025 matches MAIL_HOST/MAIL_PORT below; API on 8025.
+      mailpit:
+        image: axllent/mailpit:v1.21
+        ports:
+          - 1025:1025
+          - 8025:8025
+
     steps:
       - uses: actions/checkout@v4
 
@@ -228,6 +235,8 @@ jobs:
           # is missing, so a skip cannot hide again.
           E2E_REQUIRE_TEST_PROVIDER: '1'
           E2E_REQUIRE_PDF: '1'
+          # M8 P3: send-print.spec.ts reads the Mailpit API to check sent invoices and statements.
+          E2E_MAILPIT_URL: http://127.0.0.1:8025
 
       - name: Server log on failure
         if: failure()

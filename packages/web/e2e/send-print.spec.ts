@@ -67,6 +67,12 @@ const pdfAvailable = async (request: APIRequestContext, headers: Headers, path: 
   return res.ok() && (res.headers()['content-type'] ?? '').includes('application/pdf');
 };
 
+/** Without the PDF service the print step is skipped, except in CI strict mode (`E2E_REQUIRE_PDF=1`). */
+const pdfMissing = () => {
+  if (process.env.E2E_REQUIRE_PDF === '1') throw new Error('PDF service unavailable (E2E_REQUIRE_PDF=1)');
+  test.info().annotations.push({ type: 'skip', description: 'PDF service unavailable: print not checked' });
+};
+
 const mailConfigured = async (request: APIRequestContext, headers: Headers) =>
   (await json(await request.get('/api/ob/mail/status', { headers }), 'mail status')).configured as boolean;
 
@@ -134,8 +140,7 @@ test('invoice: print or preview, save and send, shows as sent', async ({ page, r
 
   // Print or Preview opens the engine PDF (needs Gotenberg).
   if (await pdfAvailable(request, headers, `/api/sale-invoices/${invoiceId}`)) await checkPrint(page);
-  else
-    test.info().annotations.push({ type: 'skip', description: 'PDF service unavailable: print not checked' });
+  else pdfMissing();
 });
 
 test('estimate: print or preview and save and send', async ({ page, request }) => {
@@ -153,8 +158,7 @@ test('estimate: print or preview and save and send', async ({ page, request }) =
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(dialog).toBeHidden();
   if (await pdfAvailable(request, headers, `/api/sale-estimates/${estimateId}`)) await checkPrint(page);
-  else
-    test.info().annotations.push({ type: 'skip', description: 'PDF service unavailable: print not checked' });
+  else pdfMissing();
 });
 
 test('statement: save and send emails the customer', async ({ page, request }) => {
