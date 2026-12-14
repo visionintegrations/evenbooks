@@ -11,6 +11,7 @@ import type {
 import { LIST_LIMIT } from '../types';
 import { request } from './http';
 import { centsToNumber } from '@/lib/api/normalize';
+import { attachmentsBody, mapAttachments, type RawAttachment } from '../attachment-wire';
 
 export interface RawInvoice {
   id: number;
@@ -32,6 +33,7 @@ export interface RawInvoice {
   discountType?: 'percentage' | 'amount' | null;
   paymentTermId?: number | null;
   entries?: RawEntry[];
+  attachments?: RawAttachment[] | null;
 }
 
 interface RawEntry {
@@ -82,6 +84,7 @@ export function mapInvoiceDetail(r: RawInvoice): InvoiceDetail {
       taxRateId: e.taxRateId ? String(e.taxRateId) : null,
     })),
     subtotal,
+    attachments: mapAttachments(r.attachments),
   };
 }
 
@@ -122,6 +125,7 @@ export function invoiceBody(input: InvoiceInput): Record<string, unknown> {
   } else {
     body.discount = 0;
   }
+  Object.assign(body, attachmentsBody(input.attachments));
   return body;
 }
 

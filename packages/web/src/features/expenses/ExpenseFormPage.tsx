@@ -36,6 +36,9 @@ import {
 } from './purchase-lines';
 import { useInFlight } from '@/lib/use-in-flight';
 import { MakeRecurringButton } from '@/features/recurring/MakeRecurring';
+import { AttachmentsBox } from '@/features/attachments/AttachmentsBox';
+import { useFormAttachments } from '@/features/attachments/use-form-attachments';
+import type { AttachmentFile } from '@/data/attachments';
 import {
   LinkedPurchaseOrdersNote,
   PickedPoRows,
@@ -116,17 +119,28 @@ export function ExpenseEditPage() {
   if (expense.isError)
     return <LoadError className="mt-10" error={expense.error} onRetry={() => void expense.refetch()} />;
   if (!expense.data) return <Loading label="Loading expense…" />;
-  return <ExpenseForm key={id} kind="expense" expenseId={id} initial={fromDetail(expense.data)} />;
+  return (
+    <ExpenseForm
+      key={id}
+      kind="expense"
+      expenseId={id}
+      initial={fromDetail(expense.data)}
+      initialFiles={expense.data.attachments}
+    />
+  );
 }
 
 function ExpenseForm({
   kind,
   expenseId,
   initial,
+  initialFiles,
 }: {
   kind: Kind;
   expenseId: string | null;
   initial: Values;
+  /** M8 P7: files already attached (edit). */
+  initialFiles?: AttachmentFile[];
 }) {
   const navigate = useNavigate();
   const router = useRouter();
@@ -138,6 +152,7 @@ function ExpenseForm({
   const vendors = useQuery(q.vendors());
   const customers = useQuery(q.customers());
   const [v, setV] = useState<Values>(initial);
+  const files = useFormAttachments('Expense', expenseId, initialFiles);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [serverError, setServerError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -251,7 +266,8 @@ function ExpenseForm({
     setServerError(null);
     setSaving(true);
     try {
-      const saved = await ds().saveExpense(expenseId, input);
+      const saved = await ds().saveExpense(expenseId, { ...input, attachments: files.keys() });
+      await files.afterSave(saved.id);
       const cfError = await cf.save(saved.id);
       await Promise.all(PURCHASE_KEYS.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
       const what = isCheck ? `Check${v.refNo.trim() ? ` ${v.refNo.trim()}` : ''}` : 'Expense';
@@ -268,6 +284,7 @@ function ExpenseForm({
       if (action === 'close') close();
       else {
         setV({ ...blank(), paymentAccountId: v.paymentAccountId });
+        files.reset([]);
         if (expenseId) void navigate({ to: isCheck ? '/checks/new' : '/expenses/new' });
       }
     } catch (err) {
@@ -433,6 +450,7 @@ function ExpenseForm({
                 value={v.memo}
                 onChange={(e) => set({ memo: e.target.value })}
               />
+              <AttachmentsBox className="mt-4" files={files.files} onChange={files.setFiles} />
             </div>
             <div className="space-y-2">
               <FormAlert>{serverError}</FormAlert>
@@ -452,6 +470,7 @@ function ExpenseForm({
         onCancel={close}
         onClear={() => {
           setV(expenseId ? initial : blank());
+          files.reset(expenseId ? undefined : []);
           setPoLines([]);
           setErrors({});
           setServerError(null);

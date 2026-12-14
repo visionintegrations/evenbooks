@@ -215,6 +215,17 @@ const chartOfAccountsRoute = createRoute({
     'ChartOfAccountsPage',
   ),
 });
+// M8 P7: account register (account history) and Gear > Attachments.
+const registerRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/register/$accountId',
+  component: lazyRouteComponent(() => import('@/features/register/RegisterPage'), 'RegisterPage'),
+});
+const attachmentsRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/attachments',
+  component: lazyRouteComponent(() => import('@/features/attachments/AttachmentsPage'), 'AttachmentsPage'),
+});
 const depositsRoute = createRoute({
   getParentRoute: () => appLayout,
   path: '/deposits',
@@ -935,6 +946,8 @@ const routeTree = rootRoute.addChildren([
     billsRoute,
     purchaseOrdersRoute,
     chartOfAccountsRoute,
+    registerRoute,
+    attachmentsRoute,
     depositsRoute,
     recurringRoute,
     budgetsRoute,

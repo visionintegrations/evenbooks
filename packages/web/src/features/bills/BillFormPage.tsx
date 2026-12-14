@@ -21,6 +21,8 @@ import { BillApprovalPanel } from '@/features/bill-approvals/BillApprovalPanel';
 import { useApprovalSettings } from '@/features/bill-approvals/hooks';
 import { needsApproval, primaryLabel } from '@/features/bill-approvals/model';
 import { saveBillWithApproval } from '@/features/bill-approvals/save';
+import { AttachmentsBox } from '@/features/attachments/AttachmentsBox';
+import { useFormAttachments } from '@/features/attachments/use-form-attachments';
 import {
   DateField,
   DimensionSelect,
@@ -130,6 +132,7 @@ function BillForm({
   const router = useRouter();
   const toast = useToast();
   const cf = useCustomFieldValues('Bill', billId ?? undefined);
+  const files = useFormAttachments('Bill', billId, saved?.attachments);
   const queryClient = useQueryClient();
   const sample = useIsSampleData();
   const { accounts, dims, categoryOptions, classColumn, billableColumn } = usePurchaseRefs();
@@ -241,7 +244,8 @@ function BillForm({
     try {
       // Bill approvals: a bill that needs approval is saved as a draft (posts nothing) and submitted. The engine
       // has the last word (base-currency total): BILL_APPROVAL_REQUIRED falls back to save-and-submit.
-      const r = await saveBillWithApproval(billId, input, approval);
+      const r = await saveBillWithApproval(billId, { ...input, attachments: files.keys() }, approval);
+      await files.afterSave(r.id);
       const cfError = await cf.save(r.id);
       await Promise.all(PURCHASE_KEYS.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
       // The picked PO lines are on the saved document now.
@@ -263,7 +267,10 @@ function BillForm({
       toast(`${savedText}${!r.submitted && sample ? ' Sample data: nothing was sent to the server.' : ''}`);
       if (action === 'close') close();
       else if (billId) void navigate({ to: '/bills/new' });
-      else setV(blankBill());
+      else {
+        setV(blankBill());
+        files.reset([]);
+      }
     } catch (err) {
       if (err instanceof ApiError) setErrors(err.fieldErrors);
       setServerError(errorMessage(err));
@@ -443,6 +450,7 @@ function BillForm({
                 value={v.memo}
                 onChange={(e) => set({ memo: e.target.value })}
               />
+              <AttachmentsBox className="mt-4" files={files.files} onChange={files.setFiles} />
             </div>
             <div className="space-y-2">
               <FormAlert>{serverError}</FormAlert>
@@ -468,6 +476,7 @@ function BillForm({
         onCancel={close}
         onClear={() => {
           setV(billId ? initial : blankBill());
+          files.reset(billId ? undefined : []);
           setPoLines([]);
           setErrors({});
           setServerError(null);

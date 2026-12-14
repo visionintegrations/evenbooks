@@ -6784,6 +6784,238 @@ def p6_checks():
 p6_checks()
 # ---- end Ops M8 P6 ----
 
+# ==== Ops M8 P7 register and attachments (design/m8-p7-register-attachments.md) ====
+# The register is the ob transaction report for one account: its ending balance must equal the account balance and the
+# trial balance, and beginning balance + lines must equal the ending balance for a dated range. Attachments upload to
+# the engine, link through a transaction's DTO or `ob/attachments/link` (contacts), list, download, unlink and delete,
+# and never touch the ledger. Upload checks are skipped when the stack has no file storage (status configured=false).
+
+P7_OPEN_END = "2099-12-31"
+
+
+def p7_register(account_id, from_date=None, to_date=P7_OPEN_END):
+    path = (f"/ob/reports/transactions?accountIds={account_id}&includeSubaccounts=false&openingBalance=true"
+            f"&groupBy=account&layout=lines&basis=accrual&toDate={to_date}")
+    if from_date:
+        path += f"&fromDate={from_date}"
+    res = call("GET", path, auth=auth)
+    lines, beginning, ending = [], 0.0, None
+    for sec in res.get("rows", []):
+        for r in sec.get("children") or []:
+            cells = r.get("cells", {})
+            if str(r.get("id", "")).endswith("_opening"):
+                beginning = float(cells.get("balance") or 0)
+            elif r.get("row_type", r.get("rowType")) == "data":
+                lines.append((float(cells.get("amount") or 0), float(cells.get("balance") or 0), r.get("link")))
+            elif r.get("row_type", r.get("rowType")) == "total":
+                ending = float(cells.get("amount") or 0)
+    return {"beginning": beginning, "ending": beginning if ending is None else ending, "lines": lines}
+
+
+def p7_tb_net(account_id):
+    """Debit minus credit of the account in an all-dates trial balance."""
+    tb = call("GET", f"/reports/trial-balance-sheet?fromDate=1900-01-01&toDate={P7_OPEN_END}", auth=auth)["data"]
+
+    def find(nodes):
+        for n in nodes or []:
+            if n.get("id") == account_id:
+                return n
+            hit = find(n.get("children"))
+            if hit:
+                return hit
+        return None
+    node = find(tb.get("accounts") or tb.get("data") or [])
+    if not node:
+        return 0.0
+    return float(a4_get(node, "debit") or 0) - float(a4_get(node, "credit") or 0)
+
+
+def p7_running_ok(reg):
+    bal = reg["beginning"]
+    for amount, balance, _ in reg["lines"]:
+        bal += amount
+        if not near(bal, balance):
+            return False
+    return near(bal, reg["ending"])
+
+
+def p7_register_checks(label, account_id, credit_normal):
+    reg = p7_register(account_id)
+    bal = a5_balance(account_id)
+    tb = p7_tb_net(account_id) * (-1 if credit_normal else 1)
+    check(f"P7 register {label}: ending balance == account balance == trial balance",
+          near(reg["ending"], bal) and near(reg["ending"], tb),
+          f"register={reg['ending']} account={bal} tb={tb} lines={len(reg['lines'])}")
+    check(f"P7 register {label}: running balance adds up line by line", p7_running_ok(reg) and len(reg["lines"]) > 0,
+          f"lines={len(reg['lines'])}")
+    dated = p7_register(account_id, from_date=d)
+    before = p7_register(account_id, to_date=a4_add_days(d, -1))
+    check(f"P7 register {label}: dated range beginning == ending before it, beginning + lines == ending",
+          near(dated["beginning"], before["ending"]) and p7_running_ok(dated) and near(dated["ending"], reg["ending"]),
+          f"beginning={dated['beginning']} before={before['ending']} ending={dated['ending']}")
+
+
+def p7_multipart(path, name, content, ctype="text/plain"):
+    boundary = "----p7" + secrets.token_hex(8)
+    body = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\n"
+            f"Content-Type: {ctype}\r\n\r\n").encode() + content + f"\r\n--{boundary}--\r\n".encode()
+    req = urllib.request.Request(API + path, method="POST", data=body, headers={
+        "content-type": f"multipart/form-data; boundary={boundary}", "accept": "application/json",
+        "authorization": f"Bearer {auth['token']}", "organization-id": str(auth["org"])})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return r.status, json.loads(r.read().decode() or "{}")
+    except urllib.error.HTTPError as e:
+        return e.code, {"raw": e.read().decode()[:300]}
+
+
+def p7_download(key):
+    req = urllib.request.Request(API + "/ob/attachments/file?" + urllib.parse.urlencode({"key": key}), headers={
+        "authorization": f"Bearer {auth['token']}", "organization-id": str(auth["org"])})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return r.status, r.read(), r.headers.get("Content-Disposition", "")
+    except urllib.error.HTTPError as e:
+        return e.code, b"", ""
+
+
+def p7_detail(path):
+    obj = call("GET", path, auth=auth)
+    return obj.get("data", obj) if isinstance(obj, dict) and isinstance(obj.get("data"), dict) else obj
+
+
+def p7_keys(path):
+    obj = p7_detail(path)
+    return sorted(a["key"] for a in (obj.get("attachments") or []))
+
+
+def p7_edit_keeps_links(tag, exp_id, k1, k2):
+    """An unrelated edit (memo/note) sent the way the web forms send it, `attachments` included, keeps the file."""
+    def f(row, camel, snake):  # detail GETs answer snake_case on the wire
+        return row.get(camel, row.get(snake))
+
+    exp = p7_detail(f"/expenses/{exp_id}")
+    cats = [{"id": c.get("id"), "index": c.get("index") or i + 1,
+             "expenseAccountId": f(c, "expenseAccountId", "expense_account_id"), "amount": c.get("amount")}
+            for i, c in enumerate(exp.get("categories") or [])]
+    st, res = a6_call("PUT", f"/expenses/{exp_id}", {
+        "referenceNo": f"P7-EXP-{tag}", "paymentDate": d, "paymentAccountId": bank["id"],
+        "description": f"P7 memo edit {tag}", "publish": True, "categories": cats, "attachments": [{"key": k1}]})
+    check("P7 memo-only edit of an attached expense (web body, attachments sent) keeps the file linked",
+          st == 200 and p7_keys(f"/expenses/{exp_id}") == [k1] and k1 in p7_listed("Expense", exp_id),
+          f"{st} {str(res)[:120]} keys={p7_keys(f'/expenses/{exp_id}')}")
+    st, bill = a6_call("POST", "/bills", {"vendorId": vend_id, "billDate": d, "dueDate": d, "billNumber": f"P7-B-{tag}",
+                                          "open": True, "attachments": [{"key": k2}],
+                                          "entries": [{"index": 1, "costAccountId": acct("Rent"), "quantity": 1,
+                                                       "rate": 15, "description": f"P7 rent {tag}"}]})
+    bill_id = (bill.get("id") or (bill.get("data") or {}).get("id")) if isinstance(bill, dict) else None
+    if st not in (200, 201) or not bill_id:
+        check("P7 note-only edit of an attached bill (web body, attachments sent) keeps the file linked", False,
+              f"POST /bills -> {st} {str(bill)[:160]}")
+        return
+    entries = []
+    for i, e in enumerate(p7_detail(f"/bills/{bill_id}").get("entries") or []):
+        row = {"id": e.get("id"), "index": e.get("index") or i + 1, "quantity": e.get("quantity") or 1,
+               "rate": e.get("rate"), "description": e.get("description") or f"P7 rent {tag}"}
+        item_id = f(e, "itemId", "item_id")
+        if item_id:
+            row["itemId"] = item_id
+        else:
+            row["costAccountId"] = f(e, "costAccountId", "cost_account_id")
+        entries.append(row)
+    st, res = a6_call("PUT", f"/bills/{bill_id}", {
+        "vendorId": vend_id, "billDate": d, "dueDate": d, "billNumber": f"P7-B-{tag}", "note": f"P7 note edit {tag}",
+        "open": True, "entries": entries, "attachments": [{"key": k2}]})
+    check("P7 note-only edit of an attached bill (web body, attachments sent) keeps the file linked",
+          st == 200 and p7_keys(f"/bills/{bill_id}") == [k2] and k2 in p7_listed("Bill", bill_id),
+          f"{st} {str(res)[:120]} keys={p7_keys(f'/bills/{bill_id}')}")
+
+
+def p7_listed(model_ref=None, model_id=None):
+    path = "/ob/attachments" + (f"?modelRef={model_ref}&modelId={model_id}" if model_ref else "")
+    return {a["key"]: a for a in call("GET", path, auth=auth).get("data", [])}
+
+
+def p7_attachment_checks():
+    st, status = a6_call("GET", "/ob/attachments/status")
+    check("P7 attachments status endpoint answers", st == 200 and isinstance(status.get("configured"), bool), str(status))
+    if not status.get("configured"):
+        print("[SKIP] P7 attachment upload checks: file storage (S3/Garage) is not configured on this stack")
+        return
+    tag = secrets.token_hex(3)
+    st1, up1 = p7_multipart("/attachments", f"p7 receipt {tag}.txt", b"P7 receipt bytes " + tag.encode())
+    st2, up2 = p7_multipart("/attachments", f"p7 contract {tag}.txt", b"P7 contract " + tag.encode())
+    k1, k2 = (up1.get("data") or {}).get("key"), (up2.get("data") or {}).get("key")
+    check("P7 upload: two files stored, keys returned", st1 == 200 and st2 == 200 and bool(k1) and bool(k2),
+          f"{st1} {st2} {str(up1)[:120]}")
+    if not (k1 and k2):
+        return
+    bank0, tb0 = a5_balance(bank["id"]), m73b_tb()
+    exp = call("POST", "/expenses", {"referenceNo": f"P7-EXP-{tag}", "paymentDate": d, "paymentAccountId": bank["id"],
+                                     "publish": True, "attachments": [{"key": k1}],
+                                     "categories": [{"index": 1, "expenseAccountId": acct("Rent"), "amount": 12.34}]},
+               auth)
+    exp_id = exp.get("id") or exp.get("data", {}).get("id")
+    check("P7 expense created with an attachment lists it", p7_keys(f"/expenses/{exp_id}") == [k1],
+          str(p7_keys(f"/expenses/{exp_id}")))
+    st, _ = a6_call("POST", "/ob/attachments/link", {"key": k2, "modelRef": "Customer", "modelId": cust_id})
+    on_customer = p7_listed("Customer", cust_id)
+    check("P7 file linked to a customer lists under the customer", st == 200 and list(on_customer) == [k2],
+          f"{st} {list(on_customer)}")
+    st, res = a6_call("POST", "/ob/attachments/link", {"key": k2, "modelRef": "Customer", "modelId": vend_id})
+    check("P7 a vendor id under Customer is refused", st == 404 and "ATTACHMENT_RECORD_NOT_FOUND" in json.dumps(res),
+          f"{st} {str(res)[:120]}")
+    st, res = a6_call("POST", "/ob/attachments/link", {"key": k2, "modelRef": "Customer", "modelId": cust_id})
+    check("P7 linking twice is refused", st == 409, f"{st}")
+    listed = p7_listed()
+    links = {(l["model_ref"], l["model_id"]) for l in listed.get(k1, {}).get("links", [])}
+    check("P7 attachments list shows each file with its record",
+          ("Expense", exp_id) in links and listed.get(k1, {}).get("origin_name") == f"p7 receipt {tag}.txt",
+          str(listed.get(k1))[:200])
+    st, body, disp = p7_download(k1)
+    check("P7 download returns the stored bytes under the original name",
+          st == 200 and body == b"P7 receipt bytes " + tag.encode() and f"p7 receipt {tag}.txt" in disp, f"{st} {disp}")
+    p7_edit_keeps_links(tag, exp_id, k1, k2)
+    # Edit without the file (as the web does: the full list, then an awaited ob unlink of the removed keys).
+    call("PUT", f"/expenses/{exp_id}", {"referenceNo": f"P7-EXP-{tag}", "paymentDate": d,
+                                        "paymentAccountId": bank["id"], "attachments": [],
+                                        "categories": [{"index": 1, "expenseAccountId": acct("Rent"),
+                                                        "amount": 12.34}]}, auth)
+    engine_alone = p7_keys(f"/expenses/{exp_id}")
+    a6_call("POST", "/ob/attachments/unlink", {"key": k1, "modelRef": "Expense", "modelId": exp_id})
+    check("P7 edit + unlink removes the file from the expense, the file stays listed",
+          p7_keys(f"/expenses/{exp_id}") == [] and k1 in p7_listed(), f"engine edit alone left {engine_alone}")
+    check("P7 attachments never touch the ledger: bank moved by the expense only, trial balance balances",
+          near(a5_balance(bank["id"]), bank0 - 12.34) and near(*m73b_tb()),
+          f"bank {bank0} -> {a5_balance(bank['id'])} tb={m73b_tb()} before={tb0}")
+    st, _ = a6_call("DELETE", "/ob/attachments?" + urllib.parse.urlencode({"key": k2}))
+    gone = p7_listed()
+    st_dl, _, _ = p7_download(k2)
+    check("P7 delete removes the file and its links", st == 200 and k2 not in gone and p7_listed("Customer", cust_id) == {}
+          and st_dl == 404, f"{st} dl={st_dl}")
+    a6_call("DELETE", "/ob/attachments?" + urllib.parse.urlencode({"key": k1}))
+
+
+def p7_checks():
+    p7_register_checks("bank", bank["id"], credit_normal=False)
+    st, card = a6_call("POST", "/accounts", {"name": f"P7 Company card {secrets.token_hex(2)}",
+                                             "accountType": "credit-card", "code": f"2{secrets.randbelow(9000) + 1000}7"})
+    card_id = a4_get(card, "id") or (card.get("account") or {}).get("id")
+    for amount in (40.10, 19.90):
+        call("POST", "/expenses", {"referenceNo": "P7-CARD", "paymentDate": d, "paymentAccountId": card_id,
+                                   "publish": True,
+                                   "categories": [{"index": 1, "expenseAccountId": acct("Rent"), "amount": amount}]},
+             auth)
+    reg = p7_register(card_id)
+    check("P7 register credit card: charges raise the balance (60.00)", near(reg["ending"], 60.0),
+          f"ending={reg['ending']}")
+    p7_register_checks("credit card", card_id, credit_normal=True)
+    p7_attachment_checks()
+
+
+p7_checks()
+# ==== end P7 ====
+
 if os.environ.get("EVENBOOKS_SHOW_CREDENTIALS"):
     print("\ncredentials for UI login:", email, pw)
 passed = sum(ok for _, ok, _ in results)

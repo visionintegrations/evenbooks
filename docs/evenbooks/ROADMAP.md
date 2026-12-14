@@ -105,7 +105,10 @@ Each screen ships with Playwright e2e tests.
   receipts): `design/m8-web-parity.md`. Merged: P3 send and print (PDF preview and email for invoices,
   estimates and statements, PR #76), P2 money movement (bank deposit, transfer, pay down credit card, credit card
   credit; PR #77, `design/m8-p2-money-movement.md`). P6 find and fix (top-bar search, edit and void
-  received payments, Bill payments list with edit and void; PR #81, `design/m8-p6-find-fix.md`). Core: P1b sign-in links (forgot password, create account).
+  received payments, Bill payments list with edit and void; PR #81, `design/m8-p6-find-fix.md`).
+  P7 register and attachments (G12/G17: account register with running balance from the chart of accounts and
+  Banking; attachments on expenses, bills, invoices, customers and vendors, Gear → Attachments;
+  `design/m8-p7-register-attachments.md`). Core: P1b sign-in links (forgot password, create account).
 - ◐ **P4 Credits and paid-at-sale forms** (credit memo, sales receipt, refund receipt, vendor credit):
   `design/p4-credits-paid-at-sale.md`. P4a engine fixes: sales tax on sales receipts and credit memos, remaining credit
   on the posted total, tax return lock for both (PR #75). P4b: refund receipts + credits applied with payments

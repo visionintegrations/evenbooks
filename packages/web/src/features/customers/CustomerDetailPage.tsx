@@ -35,6 +35,7 @@ import {
   type TxnRow as SalesTxnRow,
 } from '@/features/transactions/transaction-filters';
 import { CustomerDelayedTab, CustomerStatementsTab } from './CustomerSalesDocs';
+import { ContactAttachments } from '@/features/attachments/ContactAttachments';
 import { ShareLinkDialog } from '@/features/portal/ShareLinkDialog';
 
 interface TxnRow {
@@ -199,6 +200,7 @@ export function CustomerDetailPage() {
           {modules?.statements ? <TabsTrigger value="statements">Statements</TabsTrigger> : null}
           {modules?.delayed ? <TabsTrigger value="delayed">Delayed charges and credits</TabsTrigger> : null}
           <TabsTrigger value="details">Customer details</TabsTrigger>
+          <TabsTrigger value="attachments">Attachments</TabsTrigger>
         </TabsList>
         {modules?.statements ? (
           <TabsContent value="statements" className="mt-3">
@@ -221,6 +223,9 @@ export function CustomerDetailPage() {
               void customer.refetch();
             }}
           />
+        </TabsContent>
+        <TabsContent value="attachments" className="mt-3">
+          <ContactAttachments kind="Customer" contactId={c.id} />
         </TabsContent>
       </Tabs>
     </div>

@@ -202,7 +202,13 @@ export type ObPath =
   | '/api/ob/refund-receipts'
   | '/api/ob/refund-receipts/{id}'
   | '/api/ob/refund-receipts/{id}/void'
-  | '/api/ob/payment-details/{type}/{id}';
+  | '/api/ob/payment-details/{type}/{id}'
+  // M8 P7 attachments (Team Ops, features/attachments).
+  | '/api/ob/attachments'
+  | '/api/ob/attachments/status'
+  | '/api/ob/attachments/file'
+  | '/api/ob/attachments/link'
+  | '/api/ob/attachments/unlink';
 
 export type EnginePath = keyof paths | ObPath;
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';

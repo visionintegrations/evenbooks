@@ -222,6 +222,14 @@ export function BankTransactionsPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold tracking-tight">Bank transactions</h1>
         <div className="flex items-center gap-2">
+          {accountId ? (
+            // M8 P7: the selected account's register.
+            <Button variant="link" asChild>
+              <Link to="/register/$accountId" params={{ accountId }}>
+                Go to register
+              </Link>
+            </Button>
+          ) : null}
           <Button variant="link" asChild className="mr-2">
             <Link to="/reconcile" search={accountId ? { accountId } : {}}>
               Reconcile
