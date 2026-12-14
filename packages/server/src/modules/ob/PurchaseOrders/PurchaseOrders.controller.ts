@@ -258,9 +258,14 @@ export class ObPurchaseOrderExpensesController {
   @RequirePermission(ExpenseAction.View, AbilitySubject.Expense)
   @ApiOperation({
     operationId: 'getObExpensePurchaseOrders',
-    summary: 'Purchase orders this expense or check received.',
+    summary:
+      'Purchase orders this expense or check received (empty without purchase order view rights).',
   })
-  linked(@Param('id', ParseIntPipe) id: number) {
+  linked(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
+    // PO endpoints use the Bill rights: an expense-only role sees no PO data.
+    if (!req?.ability?.can(BillAction.View, AbilitySubject.Bill)) {
+      return { data: [] };
+    }
     return this.purchaseOrders.linkedPurchaseOrders('expense', id);
   }
 }

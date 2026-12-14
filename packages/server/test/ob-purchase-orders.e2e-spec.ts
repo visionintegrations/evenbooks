@@ -493,5 +493,19 @@ describe('Evenbooks M7-3c purchase orders (e2e)', () => {
     });
     expect(dropped.status).toBe(403);
     expect((await getPo(po.body.id)).lines[0].received).toBe(true);
+
+    // Linked PO data is hidden from a role without purchase order (Bill) view rights.
+    const adminLinks = await api.get(
+      `/ob/expenses/${received.body.id}/purchase-orders`,
+    );
+    expect(adminLinks.status).toBe(200);
+    expect(adminLinks.body.data.length).toBeGreaterThan(0);
+    const clerkLinks = await clerk(
+      request(app.getHttpServer()).get(
+        `/ob/expenses/${received.body.id}/purchase-orders`,
+      ),
+    );
+    expect(clerkLinks.status).toBe(200);
+    expect(clerkLinks.body.data).toEqual([]);
   });
 });
