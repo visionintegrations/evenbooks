@@ -233,6 +233,64 @@ describe('Route permissions for a least-privilege role (e2e)', () => {
     });
   });
 
+  describe('contact auto-complete', () => {
+    const tag = `AutoPick${faker.string.alphanumeric(8)}`;
+    const listOf = (body: any): any[] =>
+      Array.isArray(body) ? body : (body?.data ?? []);
+
+    beforeAll(async () => {
+      await authed(api().post('/customers'))
+        .send({ displayName: `${tag} customer`, customerType: 'business' })
+        .expect(201);
+      await authed(api().post('/vendors'))
+        .send({ displayName: `${tag} vendor` })
+        .expect(201);
+    });
+
+    it('a role without customer or vendor view is refused', async () => {
+      await invoicesOnly(api().get('/contacts/auto-complete')).expect(403);
+    });
+
+    it('a customers-only role sees customers and no vendors', async () => {
+      const customersOnly = await signInRestrictedUser([
+        { subject: 'Customer', ability: 'View', value: true },
+      ]);
+      const res = await customersOnly(api().get('/contacts/auto-complete'))
+        .query({ keyword: tag })
+        .expect(200);
+      const rows = listOf(res.body);
+      expect(rows.length).toBe(1);
+      const service = rows[0].contact_service ?? rows[0].contactService;
+      expect(service).toBe('customer');
+    });
+
+    it('returns only the picker fields and caps the limit', async () => {
+      const res = await authed(api().get('/contacts/auto-complete'))
+        .query({ keyword: tag, limit: 5 })
+        .expect(200);
+      const rows = listOf(res.body);
+      expect(rows.length).toBe(2);
+      for (const row of rows) {
+        for (const key of [
+          'balance',
+          'opening_balance',
+          'openingBalance',
+          'email',
+          'billing_address_1',
+          'billingAddress1',
+          'tax_number',
+          'taxNumber',
+        ]) {
+          expect(row).not.toHaveProperty(key);
+        }
+        expect(row.id).toBeDefined();
+      }
+      await authed(api().get('/contacts/auto-complete'))
+        .query({ limit: 51 })
+        .expect(400);
+    });
+  });
+
   describe('Stripe Connect', () => {
     it('an invoices-only role cannot open a Stripe onboarding link', async () => {
       await invoicesOnly(api().post('/stripe/account_link'))
