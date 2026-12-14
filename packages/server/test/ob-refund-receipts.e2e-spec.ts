@@ -24,13 +24,17 @@ describe('Refund receipts (e2e)', () => {
 
   const body = (res: request.Response) => res.body.data ?? res.body;
   const errorType = (res: request.Response) => res.body.errors?.[0]?.type;
+  // The list endpoint returns { data, pagination }; count via pagination.total
+  // so the result does not depend on the page size.
   const creditNoteCount = async () =>
-    (
-      await request(app.getHttpServer())
-        .get('/credit-notes?page_size=1000')
-        .set(authHeaders())
-        .expect(200)
-    ).body.credit_notes.length;
+    Number(
+      (
+        await request(app.getHttpServer())
+          .get('/credit-notes')
+          .set(authHeaders())
+          .expect(200)
+      ).body.pagination.total,
+    );
 
   beforeAll(async () => {
     await cancelTransactionsLock();
