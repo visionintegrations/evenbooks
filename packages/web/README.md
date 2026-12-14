@@ -48,6 +48,14 @@ and payment method on new receipts, Void under More (`components/VoidTxnDialog.t
 row in All sales and the customer's list ([design note](../../docs/evenbooks/design/p4-credits-paid-at-sale.md)).
 A saved receipt's amounts are read-only (void and enter again); a refund receipt can still change its text.
 
+Register and attachments (M8 P7): **View register** on a balance-sheet account in the chart of accounts (and **Go to
+register** on Banking) opens `/register/$accountId`, the account's lines with a running balance from the engine's
+transaction report, filtered by dates, type and text; each line opens its form. Expense, bill and invoice forms and the
+customer and vendor pages have an Attachments box, and Gear → Attachments (`/attachments`) lists every file with
+what it is attached to, download and delete, through `/api/ob/attachments` (`src/data/attachments.ts`). Without file
+storage on the server the boxes say so and upload is off
+([design note](../../docs/evenbooks/design/m8-p7-register-attachments.md)).
+
 The dashboard, bank transactions and reports still show **sample data**. "Explore with sample data" runs every
 screen on the in-repo fixtures.
 
