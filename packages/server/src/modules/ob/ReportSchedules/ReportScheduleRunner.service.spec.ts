@@ -1,3 +1,4 @@
+import * as moment from 'moment';
 import { ReportScheduleRunner } from './ReportScheduleRunner.service';
 import { RUN_ERRORS } from './ReportSchedules.types';
 
@@ -26,6 +27,26 @@ function table(rows: any[] = [], unique?: (a: any, b: any) => boolean) {
         const row = { id: nextId++, ...data };
         rows.push(row);
         return row;
+      },
+      /** patch(data).where(field, [op,] value)...: a conditional update; resolves the number of rows changed. */
+      patch: (data: any) => {
+        const conds: ((r: any) => boolean)[] = [];
+        const b: any = {
+          where: (f: string, opOrValue: unknown, value?: unknown) => {
+            const op = value === undefined ? '=' : opOrValue;
+            const v = value === undefined ? opOrValue : value;
+            conds.push((r) =>
+              op === '<' ? String(r[f]) < String(v) : r[f] === v,
+            );
+            return b;
+          },
+          then: (res: any, rej: any) => {
+            const hit = rows.filter((r) => conds.every((c) => c(r)));
+            hit.forEach((r) => Object.assign(r, data));
+            return Promise.resolve(hit.length).then(res, rej);
+          },
+        };
+        return b;
       },
       patchAndFetchById: async (id: number, patch: any) => {
         const row = rows.find((r) => r.id === id);
@@ -59,6 +80,7 @@ function setup(
     schedule?: any;
     runs?: any[];
     policyThrows?: boolean;
+    auditThrows?: (action: string) => boolean;
   } = {},
 ) {
   const schedule = {
@@ -123,7 +145,11 @@ function setup(
     today: async () => '2027-01-01',
     fiscalStartMonth: async () => 1,
   };
-  const audit = { record: jest.fn(async () => undefined) };
+  const audit = {
+    record: jest.fn(async (entry: any) => {
+      if (over.auditThrows?.(entry.action)) throw new Error('audit db down');
+    }),
+  };
   const store = new Map<string, unknown>();
   const cls = {
     get: (k: string) => store.get(k),
@@ -342,7 +368,7 @@ describe('M7.4e ReportScheduleRunner', () => {
           scheduleId: 1,
           runKey: '2027-01-01',
           status: 'sending',
-          createdAt: new Date(),
+          createdAt: moment().format('YYYY-MM-DD HH:mm:ss'),
         },
       ],
     });
@@ -386,5 +412,110 @@ describe('M7.4e ReportScheduleRunner', () => {
       toCallerOnly: false,
     });
     expect(cls.get('userId')).toBe(9);
+  });
+  it('item 1: an audit failure after the email went out keeps the run sent with its recipients', async () => {
+    const { runner, schedule, runs, mailer } = setup({
+      auditThrows: (a) => a === 'report_schedule_sent',
+    });
+    const out = await runner.runScheduled(schedule as any, '2027-01-01');
+    expect(mailer.send).toHaveBeenCalledTimes(1);
+    expect(out).toMatchObject({ status: 'sent', error: null });
+    expect(runs.rows[0]).toMatchObject({
+      status: 'sent',
+      error: null,
+      recipients: ['owner@books.test'],
+    });
+    expect(runs.rows[0].sentAt).toBeTruthy();
+    expect(schedule).toMatchObject({ lastStatus: 'sent' });
+  });
+
+  it('item 1: an interrupted run still writes a send_failed audit row with kind, trigger and send date', async () => {
+    const { runner, schedule, audit } = setup({ policyThrows: true });
+    await runner.runScheduled(schedule as any, '2027-01-01');
+    const failed = audit.record.mock.calls.find(
+      (c: any) => c[0].action === 'report_schedule_send_failed',
+    ) as any;
+    expect(failed[0].metadata).toMatchObject({
+      kind: 'scheduled',
+      triggeredBy: 'scheduler',
+      sendDate: '2027-01-01',
+      error: RUN_ERRORS.RUN_INTERRUPTED,
+    });
+  });
+
+  it('item 2: end after 3 with one interrupted-but-sent run sends exactly 3 emails', async () => {
+    let first = true;
+    const { runner, schedule, mailer } = setup({
+      schedule: { endType: 'after_n', endAfter: 3, remainingRuns: 3 },
+      auditThrows: (a) => {
+        if (a !== 'report_schedule_sent' || !first) return false;
+        first = false;
+        return true;
+      },
+    });
+    for (const day of ['2027-01-01', '2027-02-01', '2027-03-01']) {
+      expect(schedule.status).toBe('active');
+      await runner.runScheduled({ ...schedule } as any, day);
+    }
+    expect(mailer.send).toHaveBeenCalledTimes(3);
+    expect(schedule).toMatchObject({
+      remainingRuns: 0,
+      status: 'ended',
+      nextRunDate: null,
+    });
+  });
+
+  it('item 3: send now that is interrupted marks its row failed, audits it and throws a clean error', async () => {
+    const { runner, runs, audit, cls } = setup({ policyThrows: true });
+    cls.set('userId', 7);
+    await expect(
+      runner.sendNow(1, true, { can: () => true }),
+    ).rejects.toMatchObject({ errorType: 'SEND_INTERRUPTED' });
+    expect(runs.rows[0]).toMatchObject({
+      kind: 'manual',
+      status: 'failed',
+      error: RUN_ERRORS.RUN_INTERRUPTED,
+    });
+    const failed = audit.record.mock.calls.find(
+      (c: any) => c[0].action === 'report_schedule_send_failed',
+    ) as any;
+    expect(failed[0].metadata).toMatchObject({
+      kind: 'manual',
+      triggeredBy: 7,
+    });
+  });
+
+  it('item 4: a worker that loses the claim does not revive a schedule ended or paused meanwhile', async () => {
+    const claimed = {
+      id: 1,
+      scheduleId: 1,
+      runKey: '2027-01-01',
+      status: 'sent',
+      createdAt: '2027-01-01 06:00:00',
+    };
+    const ended = setup({ runs: [{ ...claimed }] });
+    const staleEnded = { ...ended.schedule };
+    Object.assign(ended.schedule, { status: 'ended', nextRunDate: null });
+    await ended.runner.runScheduled(staleEnded as any, '2027-01-01');
+    expect(ended.schedule).toMatchObject({
+      status: 'ended',
+      nextRunDate: null,
+    });
+
+    const paused = setup({ runs: [{ ...claimed }] });
+    const stalePaused = { ...paused.schedule };
+    paused.schedule.status = 'paused';
+    await paused.runner.runScheduled(stalePaused as any, '2027-01-01');
+    expect(paused.schedule).toMatchObject({
+      status: 'paused',
+      nextRunDate: '2027-01-01',
+    });
+
+    // Another worker already moved it on: leave its date alone.
+    const moved = setup({ runs: [{ ...claimed }] });
+    const staleMoved = { ...moved.schedule };
+    moved.schedule.nextRunDate = '2027-03-01';
+    await moved.runner.runScheduled(staleMoved as any, '2027-01-01');
+    expect(moved.schedule.nextRunDate).toBe('2027-03-01');
   });
 });

@@ -43,7 +43,24 @@ import {
   recurrenceOf,
 } from './ReportSchedules.service';
 
-const mysqlNow = () => moment().format('YYYY-MM-DD HH:mm:ss');
+const MYSQL_FORMAT = 'YYYY-MM-DD HH:mm:ss';
+const mysqlNow = () => moment().format(MYSQL_FORMAT);
+
+const emptyResult = (): DeliveryResult => ({
+  status: 'failed',
+  error: null,
+  recipients: [],
+  rejected: [],
+  period: null,
+  bytes: null,
+  attachmentNames: [],
+});
+
+/** What a delivery has done so far, so an exception part-way still reports the truth (was the mail sent?). */
+interface DeliveryProgress {
+  result: DeliveryResult;
+  sent: boolean;
+}
 
 export interface DeliveryResult {
   status: Exclude<RunStatus, 'sending'>;
@@ -156,6 +173,7 @@ export class ReportScheduleRunner {
         error: null,
       };
     }
+    // deliver() catches its own failures and reports whether the mail went out; this guard is a backstop.
     let result: DeliveryResult;
     try {
       result = await this.deliver({
@@ -171,17 +189,17 @@ export class ReportScheduleRunner {
         `Report schedule ${schedule.id}: run for ${runDate} was interrupted`,
         error instanceof Error ? error.stack : String(error),
       );
-      result = {
-        status: 'failed',
-        error: RUN_ERRORS.RUN_INTERRUPTED,
-        recipients: [],
-        rejected: [],
-        period: null,
-        bytes: null,
-        attachmentNames: [],
-      };
+      result = { ...emptyResult(), error: RUN_ERRORS.RUN_INTERRUPTED };
     }
-    await this.finish(run, result);
+    try {
+      await this.finish(run, result);
+    } catch (error) {
+      // Still advance: a sent email must count towards "end after n" even if its run row could not be saved.
+      this.logger.error(
+        `Report schedule ${schedule.id}: could not save run ${run.id} (${result.status})`,
+        error instanceof Error ? error.stack : String(error),
+      );
+    }
     await this.advance(schedule, runDate, today, result);
     return {
       scheduleId: schedule.id,
@@ -227,16 +245,46 @@ export class ReportScheduleRunner {
       'manual',
       callerId || null,
     );
-    const result = await this.deliver({
-      schedule,
-      runDate: today,
-      sendDate: today,
-      runAsUserId: toRecipients ? schedule.runAsUserId : callerId,
-      kind: 'manual',
-      triggeredBy: callerId,
-      overrideTo,
-    });
-    const saved = await this.finish(run!, result);
+    let result: DeliveryResult;
+    try {
+      result = await this.deliver({
+        schedule,
+        runDate: today,
+        sendDate: today,
+        runAsUserId: toRecipients ? schedule.runAsUserId : callerId,
+        kind: 'manual',
+        triggeredBy: callerId,
+        overrideTo,
+      });
+    } catch (error) {
+      this.logger.error(
+        `Report schedule ${schedule.id}: send now was interrupted`,
+        error instanceof Error ? error.stack : String(error),
+      );
+      result = { ...emptyResult(), error: RUN_ERRORS.RUN_INTERRUPTED };
+    }
+    let saved: ObReportScheduleRun;
+    try {
+      saved = await this.finish(run!, result);
+    } catch (error) {
+      this.logger.error(
+        `Report schedule ${schedule.id}: could not save send-now run ${run!.id}`,
+        error instanceof Error ? error.stack : String(error),
+      );
+      if (result.status !== 'sent') {
+        await this.runModel()
+          .query()
+          .patch({ status: 'failed', error: RUN_ERRORS.RUN_INTERRUPTED } as any)
+          .where('id', run!.id)
+          .where('status', 'sending')
+          .catch(() => undefined);
+      }
+      throw scheduleError('SEND_INTERRUPTED', { runId: run!.id }, 500);
+    }
+    // The row is marked failed/RUN_INTERRUPTED and audited by deliver(); give the caller a clean error.
+    if (result.error === RUN_ERRORS.RUN_INTERRUPTED) {
+      throw scheduleError('SEND_INTERRUPTED', { runId: run!.id }, 500);
+    }
     return saved;
   }
 
@@ -308,20 +356,22 @@ export class ReportScheduleRunner {
     }
   }
 
-  /** A claim row left `sending` by a worker that stopped is marked failed; its date stays claimed. */
+  /**
+   * A claim row left `sending` by a worker that stopped is marked failed; its date stays claimed. The age
+   * check runs in the database against a cutoff built exactly as created_at was written (mysqlNow, process
+   * local time, no driver Date round-trip), so the driver's or DB session's timezone cannot skew it.
+   */
   private async releaseStale(scheduleId: number, runKey: string) {
-    const existing = await this.runModel()
-      .query()
-      .findOne({ scheduleId, runKey });
-    if (!existing || existing.status !== 'sending') return;
-    const age = Date.now() - moment(existing.createdAt).valueOf();
-    if (!(age > STALE_SENDING_MS)) return;
+    const cutoff = moment()
+      .subtract(STALE_SENDING_MS, 'milliseconds')
+      .format(MYSQL_FORMAT);
     await this.runModel()
       .query()
-      .patchAndFetchById(existing.id, {
-        status: 'failed',
-        error: RUN_ERRORS.RUN_INTERRUPTED,
-      } as any);
+      .patch({ status: 'failed', error: RUN_ERRORS.RUN_INTERRUPTED } as any)
+      .where('scheduleId', scheduleId)
+      .where('runKey', runKey)
+      .where('status', 'sending')
+      .where('createdAt', '<', cutoff);
   }
 
   /** Moves the schedule to its first unclaimed date after `runDate` (and not before today). */
@@ -337,12 +387,17 @@ export class ReportScheduleRunner {
       recurrenceOf(schedule),
       after > today ? after : today,
     );
+    // Conditional: `schedule` may be a stale snapshot. Only move it if it is still active on the date we saw,
+    // so a schedule ended, paused or already moved on by someone else is left as it is.
     await this.model()
       .query()
-      .patchAndFetchById(schedule.id, {
+      .patch({
         nextRunDate: next,
         ...(next === null ? { status: 'ended' } : {}),
-      } as any);
+      } as any)
+      .where('id', schedule.id)
+      .where('status', 'active')
+      .where('nextRunDate', runDate);
   }
 
   private finish(run: ObReportScheduleRun, r: DeliveryResult) {
@@ -401,12 +456,44 @@ export class ReportScheduleRunner {
       } as any);
   }
 
-  /** Runs the whole delivery with `userId` set to the user the report runs as (audit rows name them). */
+  /**
+   * Runs the whole delivery with `userId` set to the user the report runs as (audit rows name them). Never
+   * throws: an exception before the mail went out is a failed RUN_INTERRUPTED run; one after it is still a
+   * sent run with its recipients. Either way exactly one SENT / SKIPPED / SEND_FAILED audit row is written,
+   * and a failing audit write is logged without changing the result.
+   */
   private async deliver(opts: DeliverOptions): Promise<DeliveryResult> {
     const previous = this.cls.get<number>('userId');
     this.cls.set('userId', opts.runAsUserId);
+    const progress: DeliveryProgress = { result: emptyResult(), sent: false };
     try {
-      const result = await this.deliverAs(opts);
+      let result: DeliveryResult;
+      try {
+        result = await this.deliverAs(opts, progress);
+      } catch (error) {
+        this.logger.error(
+          `Report schedule ${opts.schedule.id}: delivery for ${opts.runDate} was interrupted ${
+            progress.sent ? 'after' : 'before'
+          } the email was sent`,
+          error instanceof Error ? error.stack : String(error),
+        );
+        result = progress.sent
+          ? { ...progress.result, status: 'sent', error: null }
+          : {
+              ...progress.result,
+              status: 'failed',
+              error: RUN_ERRORS.RUN_INTERRUPTED,
+            };
+      }
+      await this.recordOutcome(opts, result);
+      return result;
+    } finally {
+      this.cls.set('userId', previous);
+    }
+  }
+
+  private async recordOutcome(opts: DeliverOptions, result: DeliveryResult) {
+    try {
       await this.auditLog.record({
         action:
           result.status === 'sent'
@@ -430,23 +517,21 @@ export class ReportScheduleRunner {
           bytes: result.bytes,
         },
       });
-      return result;
-    } finally {
-      this.cls.set('userId', previous);
+    } catch (error) {
+      this.logger.error(
+        `Report schedule ${opts.schedule.id}: audit row for ${opts.runDate} (${result.status}) could not be written`,
+        error instanceof Error ? error.stack : String(error),
+      );
     }
   }
 
-  private async deliverAs(opts: DeliverOptions): Promise<DeliveryResult> {
+  private async deliverAs(
+    opts: DeliverOptions,
+    progress: DeliveryProgress,
+  ): Promise<DeliveryResult> {
     const { schedule, runDate } = opts;
-    const result: DeliveryResult = {
-      status: 'failed',
-      error: null,
-      recipients: [],
-      rejected: [],
-      period: null,
-      bytes: null,
-      attachmentNames: [],
-    };
+    // Filled in as the delivery goes, so deliver() can report what happened if something throws.
+    const result = progress.result;
     const skip = (error: string) => ({
       ...result,
       status: 'skipped' as const,
@@ -551,6 +636,7 @@ export class ReportScheduleRunner {
         }),
         attachments: rendered.attachments,
       });
+      progress.sent = true;
     } catch (error) {
       this.logger.error(
         `Report schedule ${schedule.id}: mail send failed`,
