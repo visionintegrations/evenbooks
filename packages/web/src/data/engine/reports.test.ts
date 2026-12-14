@@ -320,6 +320,15 @@ describe('engine report calls', () => {
               options: '{"period":"last_quarter"}',
               created_at: '2026-04-01 10:00:00',
             },
+            {
+              id: 5,
+              name: 'Private AR',
+              report_type: 'ar-aging-summary',
+              options: null,
+              created_at: null,
+              group_id: 7,
+              shared: 0,
+            },
           ],
         };
       if (key === 'POST /api/ob/saved-reports')
@@ -334,6 +343,17 @@ describe('engine report calls', () => {
         reportType: 'profit-and-loss',
         options: { period: 'last_quarter' },
         createdAt: '2026-04-01 10:00:00',
+        groupId: null,
+        shared: true,
+      },
+      {
+        id: '5',
+        name: 'Private AR',
+        reportType: 'ar-aging-summary',
+        options: {},
+        createdAt: null,
+        groupId: 7,
+        shared: false,
       },
     ]);
     expect(
