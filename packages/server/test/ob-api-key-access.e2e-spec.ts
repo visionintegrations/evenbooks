@@ -263,7 +263,7 @@ describe('An API key acts only on its own company (e2e)', () => {
       .post('/accounts')
       .set('Authorization', `Bearer ${key}`)
       .set('organization-id', otherTenant.organizationId)
-      .send({ name, accountType: 'cash', code: `K${Date.now() % 1e6}` })
+      .send({ name, accountType: 'cash' })
       .expect(201);
 
     // The account landed in the key's own company.
