@@ -453,8 +453,10 @@ export class ObBudgetsService {
 
   /** Budgets do not post, so deleting is a real delete (lines and entries cascade). */
   public async delete(id: number): Promise<{ id: number }> {
-    await this.load(id);
     await this.uow.withTransaction(async (trx: Knex.Transaction) => {
+      // Lock first so a concurrent grid save or copy cannot interleave.
+      await this.lock(trx, id);
+      await this.load(id, trx);
       await this.lineModel().query(trx).where({ budgetId: id }).delete();
       await this.entryModel().query(trx).where({ budgetId: id }).delete();
       await this.settingModel().query(trx).where({ budgetId: id }).delete();
