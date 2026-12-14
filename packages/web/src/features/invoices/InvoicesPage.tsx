@@ -21,6 +21,7 @@ import { formatDate, todayIso } from '@/lib/dates';
 import { formatMoney } from '@/lib/money';
 import { MoneyBar, type MoneyBarSegment } from '@/features/customers/MoneyBar';
 import { invoiceStatus } from './invoice-schema';
+import { ShareLinkDialog, type ShareTarget } from '@/features/portal/ShareLinkDialog';
 
 type Segment = 'overdue' | 'notDue' | 'paid';
 
@@ -31,6 +32,7 @@ export function InvoicesPage() {
   const sample = useIsSampleData();
   const [segment, setSegment] = useState<Segment | null>(null);
   const [search, setSearch] = useState('');
+  const [sharing, setSharing] = useState<ShareTarget | null>(null);
   const today = todayIso();
 
   const all = useMemo(() => invoices.data ?? [], [invoices.data]);
@@ -132,6 +134,13 @@ export function InvoicesPage() {
                 >
                   View/Edit
                 </DropdownMenuItem>
+                {sample ? null : (
+                  <DropdownMenuItem
+                    onSelect={() => setSharing({ kind: 'invoice', id: i.id, label: i.invoiceNo })}
+                  >
+                    Share link
+                  </DropdownMenuItem>
+                )}
                 {/* Extension point: Void arrives with A1; Print/Send with invoice email. */}
                 <DropdownMenuItem disabled>Void</DropdownMenuItem>
               </DropdownMenuContent>
@@ -140,7 +149,7 @@ export function InvoicesPage() {
         ),
       },
     ],
-    [navigate, today],
+    [navigate, today, sample],
   );
 
   return (
@@ -154,6 +163,7 @@ export function InvoicesPage() {
         </Button>
       </div>
 
+      {sharing ? <ShareLinkDialog target={sharing} onClose={() => setSharing(null)} /> : null}
       {invoices.isError ? (
         <LoadError className="mt-6" error={invoices.error} onRetry={() => void invoices.refetch()} />
       ) : invoices.isPending ? (

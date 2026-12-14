@@ -15,6 +15,7 @@ import { ListLimitNotice } from '@/components/ui/list-limit-notice';
 import { Badge, Money } from '@/components/ui/misc';
 import { Loading, LoadError } from '@/components/ui/query-state';
 import { q } from '@/data/queries';
+import { opq } from '@/data/online-payments';
 import { useIsSampleData } from '@/data/use-sample-data';
 import { MoneyBar, type MoneyBarSegment } from '@/features/customers/MoneyBar';
 import { formatDate, todayIso } from '@/lib/dates';
@@ -48,6 +49,17 @@ export function AllSalesPage() {
   const navigate = useNavigate();
   const open = useOpenTxn();
   const sample = useIsSampleData();
+  // M7: payments recorded from an online payment get an "Online payment" tag.
+  const intents = useQuery({ ...opq.intents(), enabled: !sample, retry: false });
+  const onlineRefs = useMemo(
+    () =>
+      new Map(
+        (intents.data ?? [])
+          .filter((i) => i.paymentReceivedId)
+          .map((i) => [i.paymentReceivedId!, i.providerRef ?? i.publicRef]),
+      ),
+    [intents.data],
+  );
   const [type, setType] = useState('all');
   const [filter, setFilter] = useState<TxnFilter>(NO_FILTER);
   const [segment, setSegment] = useState<SalesSegment | null>(null);
@@ -80,7 +92,22 @@ export function AllSalesPage() {
         accessorFn: (r) => r.date,
         cell: ({ row: { original: r } }) => <span className="num">{formatDate(r.date)}</span>,
       },
-      { id: 'type', header: 'Type', accessorFn: (r) => r.type },
+      {
+        id: 'type',
+        header: 'Type',
+        accessorFn: (r) => r.type,
+        cell: ({ row: { original: r } }) =>
+          r.kind === 'payment' && onlineRefs.has(r.id) ? (
+            <span>
+              {r.type}{' '}
+              <Badge tone="info" title={`Provider reference ${onlineRefs.get(r.id)}`}>
+                Online payment
+              </Badge>
+            </span>
+          ) : (
+            r.type
+          ),
+      },
       { id: 'no', header: 'No.', accessorFn: (r) => r.no },
       { id: 'customer', header: 'Customer', accessorFn: (r) => r.contactName },
       {
@@ -125,7 +152,7 @@ export function AllSalesPage() {
           ),
       },
     ],
-    [open],
+    [open, onlineRefs],
   );
 
   const error = invoices.error ?? payments.error ?? customers.error;

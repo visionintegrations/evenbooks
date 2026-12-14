@@ -1,6 +1,7 @@
 /**
  * The customer's view of an estimate shared by link (`/estimate/$token`). No sign-in: it calls the public engine
- * endpoints with `publicRequest()` (no auth header, a 401 never signs anyone out).
+ * endpoints with `publicRequest()` (no auth header, a 401 never signs anyone out). The body is
+ * `PublicEstimateView`, which the customer portal reuses with its own endpoints (`/portal/$token/estimates/$id`).
  */
 import { useState } from 'react';
 import { useParams } from '@tanstack/react-router';
@@ -10,10 +11,14 @@ import { Input, Label, Textarea } from '@/components/ui/input';
 import { Badge } from '@/components/ui/misc';
 import { FormAlert, Loading } from '@/components/ui/query-state';
 import { publicRequest } from '@/data/engine/http';
-import { ApiError, errorMessage } from '@/lib/api/errors';
+import { ApiError } from '@/lib/api/errors';
 import { toCents } from '@/lib/api/normalize';
 import { formatDate } from '@/lib/dates';
 import { formatMoney } from '@/lib/money';
+import { publicErrorText } from '@/features/portal/public-errors';
+import { PublicFrame } from '@/features/portal/public-layout';
+
+export { publicErrorText };
 
 interface PublicEstimate {
   companyName: string | null;
@@ -40,24 +45,23 @@ interface PublicEstimate {
   }[];
 }
 
-const base = (token: string) => `/api/ob/public/estimates/${encodeURIComponent(token)}`;
-
-/** What to tell the customer for a failed load or response. */
-export function publicErrorText(err: unknown): string {
-  if (err instanceof ApiError) {
-    if (err.status === 404) return 'This link is not valid. It may have been replaced or turned off.';
-    if (err.status === 410) return 'This link has expired. Ask the sender for a new one.';
-    if (err.status === 429) return 'Too many attempts. Wait a minute and try again.';
-  }
-  return errorMessage(err);
-}
+const estimateBase = (token: string) => `/api/ob/public/estimates/${encodeURIComponent(token)}`;
 
 export function PublicEstimatePage() {
   const { token } = useParams({ strict: false }) as { token: string };
+  return (
+    <PublicFrame>
+      <PublicEstimateView baseUrl={estimateBase(token)} queryKey={['public-estimate', token]} />
+    </PublicFrame>
+  );
+}
+
+/** The estimate with Accept / Decline. `baseUrl` is the public GET endpoint; accept and decline hang off it. */
+export function PublicEstimateView({ baseUrl, queryKey }: { baseUrl: string; queryKey: readonly unknown[] }) {
   const queryClient = useQueryClient();
   const estimate = useQuery({
-    queryKey: ['public-estimate', token],
-    queryFn: () => publicRequest<PublicEstimate>('GET', base(token)),
+    queryKey,
+    queryFn: () => publicRequest<PublicEstimate>('GET', baseUrl),
     retry: false,
   });
   const [name, setName] = useState('');
@@ -74,11 +78,11 @@ export function PublicEstimatePage() {
     setBusy(true);
     setError(null);
     try {
-      await publicRequest('POST', `${base(token)}/${action}`, {
+      await publicRequest('POST', `${baseUrl}/${action}`, {
         name: name.trim(),
         ...(action === 'decline' && reason.trim() ? { reason: reason.trim() } : {}),
       });
-      await queryClient.invalidateQueries({ queryKey: ['public-estimate', token] });
+      await queryClient.invalidateQueries({ queryKey });
     } catch (err) {
       setError(
         err instanceof ApiError && err.codes.includes('ESTIMATE_ALREADY_RESPONDED')
@@ -93,116 +97,113 @@ export function PublicEstimatePage() {
   const money = (v: number | null | undefined) => formatMoney(toCents(v ?? 0), { symbol: true });
 
   return (
-    <main className="min-h-screen bg-bg px-4 py-10 text-fg">
-      <div className="mx-auto max-w-3xl rounded-lg border border-border bg-surface p-6 shadow-sm">
-        {estimate.isPending ? (
-          <Loading label="Loading estimate…" />
-        ) : estimate.isError ? (
-          <div role="alert">
-            <h1 className="text-xl font-semibold">Estimate unavailable</h1>
-            <p className="mt-2 text-sm text-muted">{publicErrorText(estimate.error)}</p>
-          </div>
-        ) : (
-          <>
-            <div className="flex flex-wrap items-start justify-between gap-4">
-              <div>
-                <p className="text-sm text-muted">{estimate.data.companyName}</p>
-                <h1 className="text-2xl font-semibold">Estimate {estimate.data.estimateNumber}</h1>
-                <p className="mt-1 text-sm text-muted">
-                  For {estimate.data.customerName} · Dated{' '}
-                  {formatDate(estimate.data.estimateDate.slice(0, 10))} · Valid until{' '}
-                  {formatDate(estimate.data.expirationDate.slice(0, 10))}
-                </p>
-              </div>
-              <div className="text-right">
-                <p className="text-xs font-semibold uppercase tracking-wide text-muted">Total</p>
-                <p className="num text-3xl font-semibold">{money(estimate.data.total)}</p>
-              </div>
+    <>
+      {estimate.isPending ? (
+        <Loading label="Loading estimate…" />
+      ) : estimate.isError ? (
+        <div role="alert">
+          <h1 className="text-xl font-semibold">Estimate unavailable</h1>
+          <p className="mt-2 text-sm text-muted">{publicErrorText(estimate.error)}</p>
+        </div>
+      ) : (
+        <>
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div>
+              <p className="text-sm text-muted">{estimate.data.companyName}</p>
+              <h1 className="text-2xl font-semibold">Estimate {estimate.data.estimateNumber}</h1>
+              <p className="mt-1 text-sm text-muted">
+                For {estimate.data.customerName} · Dated {formatDate(estimate.data.estimateDate.slice(0, 10))}{' '}
+                · Valid until {formatDate(estimate.data.expirationDate.slice(0, 10))}
+              </p>
             </div>
-            <table className="mt-6 w-full text-sm" aria-label="Estimate lines">
-              <thead>
-                <tr className="border-b border-border text-left text-xs uppercase tracking-wide text-subtle">
-                  <th className="py-1.5">Product or service</th>
-                  <th className="py-1.5 text-right">Qty</th>
-                  <th className="py-1.5 text-right">Rate</th>
-                  <th className="py-1.5 text-right">Amount</th>
+            <div className="text-right">
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted">Total</p>
+              <p className="num text-3xl font-semibold">{money(estimate.data.total)}</p>
+            </div>
+          </div>
+          <table className="mt-6 w-full text-sm" aria-label="Estimate lines">
+            <thead>
+              <tr className="border-b border-border text-left text-xs uppercase tracking-wide text-subtle">
+                <th className="py-1.5">Product or service</th>
+                <th className="py-1.5 text-right">Qty</th>
+                <th className="py-1.5 text-right">Rate</th>
+                <th className="py-1.5 text-right">Amount</th>
+              </tr>
+            </thead>
+            <tbody>
+              {estimate.data.lines.map((l) => (
+                <tr key={l.index} className="border-b border-border">
+                  <td className="py-1.5">
+                    <div className="font-medium">{l.itemName}</div>
+                    {l.description ? <div className="text-muted">{l.description}</div> : null}
+                  </td>
+                  <td className="num py-1.5 text-right">{l.quantity}</td>
+                  <td className="num py-1.5 text-right">{money(l.rate)}</td>
+                  <td className="num py-1.5 text-right">{money(l.amount)}</td>
                 </tr>
-              </thead>
-              <tbody>
-                {estimate.data.lines.map((l) => (
-                  <tr key={l.index} className="border-b border-border">
-                    <td className="py-1.5">
-                      <div className="font-medium">{l.itemName}</div>
-                      {l.description ? <div className="text-muted">{l.description}</div> : null}
-                    </td>
-                    <td className="num py-1.5 text-right">{l.quantity}</td>
-                    <td className="num py-1.5 text-right">{money(l.rate)}</td>
-                    <td className="num py-1.5 text-right">{money(l.amount)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {estimate.data.message ? (
-              <p className="mt-4 whitespace-pre-line text-sm">{estimate.data.message}</p>
-            ) : null}
+              ))}
+            </tbody>
+          </table>
+          {estimate.data.message ? (
+            <p className="mt-4 whitespace-pre-line text-sm">{estimate.data.message}</p>
+          ) : null}
 
-            <div className="mt-8 border-t border-border pt-5">
-              {estimate.data.canRespond ? (
-                <div className="space-y-3">
-                  <div className="max-w-sm">
-                    <Label htmlFor="respond-name">Your name</Label>
-                    <Input id="respond-name" value={name} onChange={(e) => setName(e.target.value)} />
-                  </div>
-                  {declining ? (
-                    <div className="max-w-lg">
-                      <Label htmlFor="respond-reason">Reason (optional)</Label>
-                      <Textarea
-                        id="respond-reason"
-                        rows={2}
-                        value={reason}
-                        onChange={(e) => setReason(e.target.value)}
-                      />
-                    </div>
-                  ) : null}
-                  <FormAlert>{error}</FormAlert>
-                  <div className="flex gap-2">
-                    {declining ? (
-                      <>
-                        <Button variant="danger" disabled={busy} onClick={() => void respond('decline')}>
-                          Decline estimate
-                        </Button>
-                        <Button onClick={() => setDeclining(false)}>Back</Button>
-                      </>
-                    ) : (
-                      <>
-                        <Button variant="primary" disabled={busy} onClick={() => void respond('accept')}>
-                          Accept estimate
-                        </Button>
-                        <Button onClick={() => setDeclining(true)}>Decline</Button>
-                      </>
-                    )}
-                  </div>
+          <div className="mt-8 border-t border-border pt-5">
+            {estimate.data.canRespond ? (
+              <div className="space-y-3">
+                <div className="max-w-sm">
+                  <Label htmlFor="respond-name">Your name</Label>
+                  <Input id="respond-name" value={name} onChange={(e) => setName(e.target.value)} />
                 </div>
-              ) : (
-                <p className="text-sm" role="status">
-                  {estimate.data.status === 'accepted' ? (
+                {declining ? (
+                  <div className="max-w-lg">
+                    <Label htmlFor="respond-reason">Reason (optional)</Label>
+                    <Textarea
+                      id="respond-reason"
+                      rows={2}
+                      value={reason}
+                      onChange={(e) => setReason(e.target.value)}
+                    />
+                  </div>
+                ) : null}
+                <FormAlert>{error}</FormAlert>
+                <div className="flex gap-2">
+                  {declining ? (
                     <>
-                      <Badge tone="positive">Accepted</Badge> Accepted
-                      {estimate.data.acceptedBy ? ` by ${estimate.data.acceptedBy}` : ''}. Thank you.
-                    </>
-                  ) : estimate.data.status === 'rejected' ? (
-                    <>
-                      <Badge tone="danger">Declined</Badge> This estimate was declined.
+                      <Button variant="danger" disabled={busy} onClick={() => void respond('decline')}>
+                        Decline estimate
+                      </Button>
+                      <Button onClick={() => setDeclining(false)}>Back</Button>
                     </>
                   ) : (
-                    'This estimate can no longer be answered online.'
+                    <>
+                      <Button variant="primary" disabled={busy} onClick={() => void respond('accept')}>
+                        Accept estimate
+                      </Button>
+                      <Button onClick={() => setDeclining(true)}>Decline</Button>
+                    </>
                   )}
-                </p>
-              )}
-            </div>
-          </>
-        )}
-      </div>
-    </main>
+                </div>
+              </div>
+            ) : (
+              <p className="text-sm" role="status">
+                {estimate.data.status === 'accepted' ? (
+                  <>
+                    <Badge tone="positive">Accepted</Badge> Accepted
+                    {estimate.data.acceptedBy ? ` by ${estimate.data.acceptedBy}` : ''}. Thank you.
+                  </>
+                ) : estimate.data.status === 'rejected' ? (
+                  <>
+                    <Badge tone="danger">Declined</Badge> This estimate was declined.
+                  </>
+                ) : (
+                  'This estimate can no longer be answered online.'
+                )}
+              </p>
+            )}
+          </div>
+        </>
+      )}
+    </>
   );
 }

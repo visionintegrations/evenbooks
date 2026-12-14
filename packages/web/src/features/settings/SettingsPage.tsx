@@ -15,6 +15,7 @@ import { cn } from '@/lib/cn';
 import { MileageSettingsSections } from '@/features/mileage/MileageSettingsSections';
 import { FiscalYearAndCloseRows } from './AccountingSettingsSection';
 import { BillableSettingsSection } from './BillableSettingsSection';
+import { PaymentsSettingsPanel } from './PaymentsSettingsSection';
 import {
   accountingMethodLabel,
   addressPatch,
@@ -121,6 +122,12 @@ function TabBody({ tab }: { tab: SettingsTab }) {
       return <ExpensesTab />;
     case 'advanced':
       return <AdvancedTab />;
+    case 'payments':
+      return (
+        <Panel title="Payments">
+          <PaymentsSettingsPanel />
+        </Panel>
+      );
     default:
       return (
         <Panel title={SETTINGS_TABS.find((t) => t.id === tab)!.label}>

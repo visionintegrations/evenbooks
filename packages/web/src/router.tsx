@@ -356,6 +356,14 @@ const customFieldsRoute = createRoute({
     'CustomFieldsPage',
   ),
 });
+/** Gear: Payments settings live on the Payments tab of Account and settings. */
+const paymentsSettingsRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/settings/payments',
+  beforeLoad: () => {
+    throw redirect({ to: '/settings', search: { tab: 'payments' } });
+  },
+});
 const accountingSettingsRoute = createRoute({
   getParentRoute: () => appLayout,
   path: '/settings/accounting',
@@ -408,6 +416,9 @@ const invoiceNewRoute = createRoute({
 const invoiceEditRoute = createRoute({
   getParentRoute: () => formLayout,
   path: '/invoices/$id',
+  // ?share=1 opens the Share link dialog (Save and share link on a new invoice).
+  validateSearch: (s: Record<string, unknown>): { share?: '1' } =>
+    s.share === '1' || s.share === 1 ? { share: '1' } : {},
   component: lazyRouteComponent(() => import('@/features/invoices/InvoiceFormPage'), 'InvoiceEditPage'),
 });
 const receivePaymentRoute = createRoute({
@@ -535,6 +546,27 @@ const testCheckoutRoute = createRoute({
     'TestCheckoutPage',
   ),
 });
+/** M7b public pages: the shared invoice link and the customer portal (no session, no shell). */
+const publicInvoiceRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/invoice/$token',
+  component: lazyRouteComponent(() => import('@/features/portal/PublicInvoicePage'), 'PublicInvoicePage'),
+});
+const portalRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/portal/$token',
+  component: lazyRouteComponent(() => import('@/features/portal/PortalPage'), 'PortalPage'),
+});
+const portalInvoiceRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/portal/$token/invoices/$invoiceId',
+  component: lazyRouteComponent(() => import('@/features/portal/PortalPage'), 'PortalInvoicePage'),
+});
+const portalEstimateRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/portal/$token/estimates/$estimateId',
+  component: lazyRouteComponent(() => import('@/features/portal/PortalPage'), 'PortalEstimatePage'),
+});
 const journalNewRoute = createRoute({
   getParentRoute: () => formLayout,
   path: '/journal-entries/new',
@@ -581,6 +613,10 @@ const routeTree = rootRoute.addChildren([
   loginRoute,
   publicEstimateRoute,
   testCheckoutRoute,
+  publicInvoiceRoute,
+  portalRoute,
+  portalInvoiceRoute,
+  portalEstimateRoute,
   appLayout.addChildren([
     migrationRoute,
     migrationResourceRoute,
@@ -623,6 +659,7 @@ const routeTree = rootRoute.addChildren([
     openingBalancesRoute,
     customFieldsRoute,
     accountingSettingsRoute,
+    paymentsSettingsRoute,
     estimatesRoute,
     reportViewerRoute,
     reportBuilderRoute,

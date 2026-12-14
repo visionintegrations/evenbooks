@@ -9,6 +9,7 @@ const COLUMNS: { heading: string; items: { label: string; to: string }[] }[] = [
     heading: 'Your company',
     items: [
       { label: 'Account and settings', to: '/settings' },
+      { label: 'Payments', to: '/settings/payments' },
       { label: 'Manage users', to: '/settings/users' },
       { label: 'Custom form styles', to: '/settings/forms' },
       { label: 'Chart of accounts', to: '/chart-of-accounts' },
