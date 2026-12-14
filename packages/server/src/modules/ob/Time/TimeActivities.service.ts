@@ -13,6 +13,11 @@ import { ObEmployee } from '../Projects/models/ObEmployee.model';
 import { ObCostRate } from '../Projects/models/ObCostRate.model';
 import { ProjectsService } from '../Projects/Projects.service';
 import { ProjectError, projectError } from '../Projects/projects.utils';
+import { assertTimesheetAbilities } from '../Projects/projects.abilities';
+
+interface AbilityLike {
+  can: (action: string, subject: string) => boolean;
+}
 import { ObTimeActivity } from './models/ObTimeActivity.model';
 import {
   TimeError,
@@ -428,7 +433,11 @@ export class TimeActivitiesService {
    * Saves a whole week in one transaction: upserts cells, deletes removed unbilled
    * cells. Billed cells may only keep their minutes and row fields (AR6).
    */
-  public async putTimesheet(dto: TimesheetDto, canViewCosts: boolean) {
+  public async putTimesheet(
+    dto: TimesheetDto,
+    canViewCosts: boolean,
+    ability?: AbilityLike,
+  ) {
     const employee = (await this.assertWorker(
       dto.workerType,
       dto.workerId,
@@ -499,6 +508,8 @@ export class TimeActivitiesService {
         cells,
         dates,
       );
+      // Inserts and deletes need Create / Delete, not only Edit.
+      assertTimesheetAbilities(plan, ability);
       const byId = new Map(existing.map((e) => [e.id, e]));
       for (const id of plan.deletes) {
         await this.timeModel().query(trx).deleteById(id);

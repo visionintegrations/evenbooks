@@ -5,7 +5,11 @@ import { events } from '@/common/events/events';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
 import { isMissingTableError } from '@/modules/ob/Customers/ObCustomers.subscriber';
 import { ObProject } from './models/ObProject.model';
-import { projectIdsOf, validateDocumentProjects } from './projects.utils';
+import {
+  documentProjectIds,
+  projectIdsOf,
+  validateDocumentProjects,
+} from './projects.utils';
 
 /**
  * Evenbooks M7.2 (AR2): every project a document is tagged with exists, is not
@@ -32,8 +36,9 @@ export class ProjectTagsSubscriber {
 
   @OnEvent(events.saleInvoice.onCreating, { suppressErrors: false })
   async onInvoiceCreating({ saleInvoiceDTO, trx }: any) {
+    // Header and every line: each project must belong to the invoice's customer.
     await this.validate(
-      projectIdsOf([saleInvoiceDTO?.projectId]),
+      documentProjectIds(saleInvoiceDTO),
       Number(saleInvoiceDTO?.customerId),
       trx,
     );
@@ -42,26 +47,43 @@ export class ProjectTagsSubscriber {
   @OnEvent(events.saleInvoice.onEditing, { suppressErrors: false })
   async onInvoiceEditing({ saleInvoiceDTO, oldSaleInvoice, trx }: any) {
     await this.validate(
-      projectIdsOf([saleInvoiceDTO?.projectId]),
+      documentProjectIds(saleInvoiceDTO),
       Number(saleInvoiceDTO?.customerId),
       trx,
-      projectIdsOf([oldSaleInvoice?.projectId]),
+      await this.oldDocumentProjects(trx, 'SaleInvoice', oldSaleInvoice),
     );
   }
 
   @OnEvent(events.bill.onCreating, { suppressErrors: false })
   async onBillCreating({ billDTO, trx }: any) {
-    await this.validate(projectIdsOf([billDTO?.projectId]), null, trx);
+    await this.validate(documentProjectIds(billDTO), null, trx);
   }
 
   @OnEvent(events.bill.onEditing, { suppressErrors: false })
   async onBillEditing({ billDTO, oldBill, trx }: any) {
     await this.validate(
-      projectIdsOf([billDTO?.projectId]),
+      documentProjectIds(billDTO),
       null,
       trx,
-      projectIdsOf([oldBill?.projectId]),
+      await this.oldDocumentProjects(trx, 'Bill', oldBill),
     );
+  }
+
+  /** Header project plus the line projects the document carried before this edit. */
+  private async oldDocumentProjects(
+    trx: Knex.Transaction,
+    referenceType: string,
+    oldDoc: any,
+  ): Promise<number[]> {
+    if (!oldDoc?.id) return projectIdsOf([oldDoc?.projectId]);
+    const rows = await trx('itemsEntries')
+      .where('referenceType', referenceType)
+      .where('referenceId', oldDoc.id)
+      .select('projectId');
+    return projectIdsOf([
+      oldDoc.projectId,
+      ...rows.map((r: any) => r.projectId),
+    ]);
   }
 
   @OnEvent(events.expenses.onCreating, { suppressErrors: false })

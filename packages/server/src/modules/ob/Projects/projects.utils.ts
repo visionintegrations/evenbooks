@@ -127,3 +127,11 @@ export const projectIdsOf = (
     values.filter((v) => v !== null && v !== undefined && v !== '').map(Number),
   ),
 ];
+
+/** Header `projectId` plus every line's `projectId` (entries or categories) of a document DTO. */
+export const documentProjectIds = (dto: any): number[] =>
+  projectIdsOf([
+    dto?.projectId,
+    ...((dto?.entries || []) as any[]).map((e) => e?.projectId),
+    ...((dto?.categories || []) as any[]).map((e) => e?.projectId),
+  ]);

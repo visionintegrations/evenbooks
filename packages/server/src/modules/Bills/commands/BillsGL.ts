@@ -110,7 +110,7 @@ export class BillGL {
       itemId: entry.itemId,
       trackingCategories: lineTrackingCategories(entry),
       // Evenbooks M7.2: a line-level project wins over the bill header's.
-      projectId: (entry as any).projectId ?? this.bill.projectId,
+      projectId: entry.projectId ?? this.bill.projectId,
       accountNormal: AccountNormal.DEBIT,
     };
   }

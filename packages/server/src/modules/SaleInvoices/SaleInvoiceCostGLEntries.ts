@@ -98,7 +98,7 @@ export class SaleInvoiceCostGLEntries {
 
       branchId: inventoryCostLot.invoice.branchId,
       // Evenbooks M7.2: COGS rows carry the invoice's project.
-      projectId: (inventoryCostLot.invoice as any).projectId ?? undefined,
+      projectId: inventoryCostLot.invoice.projectId ?? undefined,
     };
   };
 

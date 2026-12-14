@@ -89,6 +89,8 @@ export class SaleInvoice extends TenantBaseModel {
   public userId: number;
 
   public branchId: number;
+  /** Evenbooks M7.2: project tag (upstream column). */
+  public projectId?: number | null;
   public warehouseId: number;
 
   public recurringInvoiceId: number | null;

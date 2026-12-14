@@ -121,6 +121,6 @@ export class ObTimesheetsController {
     summary: 'Save a whole week of time in one transaction.',
   })
   put(@Body() dto: TimesheetDto, @Req() req: AbilityRequest) {
-    return this.time.putTimesheet(dto, canViewCosts(req.ability));
+    return this.time.putTimesheet(dto, canViewCosts(req.ability), req.ability);
   }
 }
