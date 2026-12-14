@@ -180,3 +180,19 @@ accept, routing a two-step challenge from `signin()` into M8b's code step instea
   come from the browser (`Intl.supportedValuesOf`), falling back to the Settings list.
 - The CI web e2e job runs Mailpit (`axllent/mailpit`, SMTP 1025, API 8025) and sets `MAILPIT_URL`. Locally the
   mail specs skip when `MAILPIT_URL` is unset.
+
+## P1b: sign-in page links
+
+- **Sign-in page links.** `LoginPage` now has a "Forgot password?" link beside the Password label (to
+  `/forgot-password`) and a "New here? Create an account" line under the form (to `/signup`). The sign-up line uses
+  the same `auth/meta` query and cache key as `/signup` (`['auth-meta']`), so it shows only when the engine has
+  sign-up on. While loading or if `auth/meta` fails it stays hidden. P1 deferred these links to keep `LoginPage`
+  untouched.
+- **Stale challenge on invite accept.** If someone who is already signed in accepts an invitation, the page clears
+  any pending two-step challenge saved in this tab (`clearChallenge()` from `lib/auth/two-step.ts`, the same
+  helper and storage key the sign-in flow uses) before it signs in as the new member. Otherwise an old challenge
+  could linger and later send the code page the wrong token. The challenge format and the `/login/verify` and
+  `/login/setup` routing are unchanged.
+- Tests: `LoginPage.links.test.tsx` (links render; sign-up link hidden when sign-up is off or meta fails) and a new
+  `AcceptInvitePage.test.tsx` case (old challenge cleared when signed in). No new Playwright spec: the P1 e2e specs
+  need a live engine and Mailpit, and the unit tests cover these links.

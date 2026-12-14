@@ -1,11 +1,13 @@
 import { useState } from 'react';
-import { useNavigate, useSearch } from '@tanstack/react-router';
+import { Link, useNavigate, useSearch } from '@tanstack/react-router';
+import { useQuery } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { Logo } from '@/components/brand/Logo';
 import { Button } from '@/components/ui/button';
 import { Input, Label } from '@/components/ui/input';
+import { authMeta } from '@/data/engine/onboarding';
 import { DEMO_SESSION, setSession } from '@/lib/auth/session';
 import { signin, SigninError } from '@/lib/auth/signin';
 import { saveChallenge, takeSigninNotice } from '@/lib/auth/two-step';
@@ -23,6 +25,9 @@ export function LoginPage() {
   const [serverError, setServerError] = useState<string | null>(null);
   // Why the user landed here (signed out elsewhere, sign-in timed out, company now requires two-step); shown once.
   const [notice] = useState(() => takeSigninNotice());
+  // Same query (and cache key) as the sign-up page: offer "Create an account" only when the engine allows sign-up.
+  const meta = useQuery({ queryKey: ['auth-meta'], queryFn: authMeta, staleTime: 60_000 });
+  const signupOpen = meta.data ? !meta.data.signupDisabled : false;
   const {
     register,
     handleSubmit,
@@ -87,7 +92,12 @@ export function LoginPage() {
               ) : null}
             </div>
             <div>
-              <Label htmlFor="password">Password</Label>
+              <div className="flex items-baseline justify-between">
+                <Label htmlFor="password">Password</Label>
+                <Link to="/forgot-password" className="text-xs font-medium text-primary hover:underline">
+                  Forgot password?
+                </Link>
+              </div>
               <Input
                 id="password"
                 type="password"
@@ -111,6 +121,14 @@ export function LoginPage() {
               {isSubmitting ? 'Signing in…' : 'Sign in'}
             </Button>
           </form>
+          {signupOpen ? (
+            <p className="mt-4 text-center text-sm text-muted">
+              New here?{' '}
+              <Link to="/signup" className="font-medium text-primary hover:underline">
+                Create an account
+              </Link>
+            </p>
+          ) : null}
           <div className="my-5 flex items-center gap-3 text-xs text-subtle">
             <span className="h-px flex-1 bg-border" /> or <span className="h-px flex-1 bg-border" />
           </div>
