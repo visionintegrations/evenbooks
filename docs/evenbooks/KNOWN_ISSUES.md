@@ -367,3 +367,15 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
   payment in part, then the rest" skips in the Web Playwright tests job, because `.github/workflows/web-e2e.yml` sets
   no test payment provider (`OB_PAYMENTS_TEST_PROVIDER`). It passed locally on a slot with the test provider on.
   Follow-up: un-skip it in CI once web-e2e.yml has the test provider env.
+
+## M3 tie-out: cent rounding
+
+- The engine keeps balances to a tenth of a cent (`decimal(13,3)`), but a QuickBooks export shows whole cents. An
+  inventory or currency balance can therefore carry a fraction of a cent that QuickBooks never shows.
+- Before comparing, the tie-out rounds each engine amount to the cent, half to even (`TieOut/money.ts`). Nobody has
+  checked that this matches how QuickBooks rounds, so a half-cent balance may show a one-cent difference against
+  a real export.
+- Follow-up: tie out a real QuickBooks export that has half-cent balances and confirm (or change) the rounding rule.
+- The `ob-tie-out` e2e spec runs in its own fresh company (2026-12-14). In the shared e2e company, a delayed
+  inventory cost job queued by an earlier spec moved the Inventory Asset balance by a fraction of a cent between
+  the spec reading the trial balance and running the tie-out, which failed main once (run 49310906222).

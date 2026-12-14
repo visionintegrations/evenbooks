@@ -1,21 +1,22 @@
 import request = require('supertest');
-import { app, AuthorizationHeader, orgainzationId } from './init-app-test';
+import { app } from './init-app-test';
+import { asTenant, signUpFreshTenant, TenantAuth } from './_utils/tenant';
 
 // Evenbooks M3: tie-out report against QuickBooks Online report exports.
 // The test builds a trial-balance export from the engine's own report, so it ties on any company.
+// It runs in its own fresh company: the shared e2e company receives delayed background work queued by
+// earlier specs (inventory cost jobs run 10 s after an inventory change), which can move a balance
+// between reading the report and running the tie-out.
 
 const api = () => request(app.getHttpServer());
-const authed = (r: request.Test) =>
-  r
-    .set('Authorization', AuthorizationHeader)
-    .set('organization-id', orgainzationId);
+let tenant: TenantAuth;
+const authed = (r: request.Test) => asTenant(tenant, r);
 
 const AS_OF = '2030-12-31';
 
-const money = (n: number) => {
-  const cents = Math.round(n * 1000) / 10; // thousandths -> cents, test-side only
-  return (Math.round(cents) / 100).toFixed(2);
-};
+/** Non-negative integer cents -> "1234.56" (no float arithmetic). */
+const centsText = (cents: number) =>
+  `${Math.floor(cents / 100)}.${String(cents % 100).padStart(2, '0')}`;
 
 /** Engine amount -> exact thousandths (the column is decimal(13,3)). */
 const toMilli = (v: unknown) => Math.round(Number(v ?? 0) * 1000);
@@ -37,8 +38,8 @@ const trialBalanceCsv = async (tweak?: (rows: string[][]) => void) => {
   );
   expect(res.status).toBe(200);
   const rows: string[][] = [];
-  let debit = 0;
-  let credit = 0;
+  let debitCents = 0;
+  let creditCents = 0;
   const walk = (nodes: any[], path: string[]) => {
     for (const n of nodes ?? []) {
       const children = n.children ?? [];
@@ -46,13 +47,13 @@ const trialBalanceCsv = async (tweak?: (rows: string[][]) => void) => {
         toMilli(n.balance) -
         children.reduce((s: number, c: any) => s + toMilli(c.balance), 0);
       const name = [...path, n.name].join(':');
-      const amount = milliToCents(ownMilli) / 100;
-      if (amount > 0) debit += amount;
-      if (amount < 0) credit -= amount;
+      const cents = milliToCents(ownMilli);
+      if (cents > 0) debitCents += cents;
+      if (cents < 0) creditCents -= cents;
       rows.push([
         name,
-        amount >= 0 ? money(amount) : '',
-        amount < 0 ? money(-amount) : '',
+        cents >= 0 ? centsText(cents) : '',
+        cents < 0 ? centsText(-cents) : '',
       ]);
       walk(children, [...path, n.name]);
     }
@@ -67,15 +68,49 @@ const trialBalanceCsv = async (tweak?: (rows: string[][]) => void) => {
     '',
     ',Debit,Credit',
     ...rows.map((r) => r.map(quote).join(',')),
-    `TOTAL,${money(debit)},${money(credit)}`,
+    `TOTAL,${centsText(debitCents)},${centsText(creditCents)}`,
   ].join('\n');
 };
 
 const postRun = (body: Record<string, unknown>) =>
   authed(api().post('/ob/tie-out/runs')).send(body);
 
+/** Accounts of the fresh company, flattened, picked by type (seeded ids are not assumed). */
+const accountIdOfType = async (type: string): Promise<number> => {
+  const res = await authed(api().get('/accounts'));
+  expect(res.status).toBe(200);
+  const flat = (list: any[]): any[] =>
+    list.flatMap((a) => [a, ...flat(a.children ?? [])]);
+  const list = flat(res.body.accounts ?? res.body.data ?? res.body);
+  const id = list.find((a) => a.account_type === type)?.id;
+  if (!id) throw new Error(`no ${type} account in the fresh company`);
+  return id;
+};
+
 describe('Evenbooks M3 tie-out (e2e)', () => {
   let runId: number;
+
+  beforeAll(async () => {
+    tenant = await signUpFreshTenant('M3 Tie-out Co');
+    // Give the fresh books non-zero balances so the tie-out compares real amounts, not only zeros.
+    const [expense, bank, equity] = await Promise.all([
+      accountIdOfType('expense'),
+      accountIdOfType('bank'),
+      accountIdOfType('equity'),
+    ]);
+    const journal = await authed(api().post('/manual-journals')).send({
+      date: '2030-06-15',
+      reference: 'M3-TIE-OUT',
+      journalNumber: `M3-TIE-OUT-${Date.now()}`,
+      publish: true,
+      entries: [
+        { index: 1, debit: 1234.56, credit: 0, accountId: expense },
+        { index: 2, debit: 0, credit: 1000, accountId: bank },
+        { index: 3, debit: 0, credit: 234.56, accountId: equity },
+      ],
+    });
+    expect(journal.status).toBe(201);
+  });
 
   it('ties a trial balance export built from the same books', async () => {
     const content = await trialBalanceCsv();
