@@ -5,7 +5,11 @@ import {
 } from '../constants';
 import { GetInvoicePaymentMail } from '../queries/GetInvoicePaymentMail.service';
 import { GenerateShareLink } from './GenerateInvoicePaymentLink.service';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
+import {
+  OB_INVOICE_LINK_PROVIDER,
+  ObInvoiceLinkProvider,
+} from '@/modules/ob/Portal/InvoiceLinkProvider';
 import { SaleInvoice } from '../models/SaleInvoice';
 import { ContactMailNotification } from '@/modules/MailNotification/ContactMailNotification';
 import { SaleInvoiceMailOptions } from '../SaleInvoice.types';
@@ -20,6 +24,11 @@ export class SendSaleInvoiceMailCommon {
 
     @Inject(SaleInvoice.name)
     private readonly saleInvoiceModel: () => typeof SaleInvoice,
+
+    // Evenbooks M7b: public invoice page link (reused across sends), when the Evenbooks module is loaded.
+    @Optional()
+    @Inject(OB_INVOICE_LINK_PROVIDER)
+    private readonly obInvoiceLink?: ObInvoiceLinkProvider,
   ) {}
 
   /**
@@ -70,12 +79,17 @@ export class SendSaleInvoiceMailCommon {
         mailOptions,
         formatterArgs,
       );
+    // Evenbooks M7b: prefer the Evenbooks public invoice link; fall back to upstream's.
+    const obLink = this.obInvoiceLink
+      ? await this.obInvoiceLink.invoiceMailLink(invoiceId)
+      : null;
     // Generates the a new payment link for the given invoice.
-    const paymentLink =
-      await this.generatePaymentLinkService.generatePaymentLink(
-        invoiceId,
-        'public',
-      );
+    const paymentLink = obLink
+      ? { link: obLink.url }
+      : await this.generatePaymentLinkService.generatePaymentLink(
+          invoiceId,
+          'public',
+        );
     const message = await this.getInvoicePaymentMail.getMailTemplate(
       invoiceId,
       {
@@ -85,6 +99,7 @@ export class SendSaleInvoiceMailCommon {
 
         // # Payment link
         viewInvoiceButtonUrl: paymentLink.link,
+        ...(obLink ? { viewInvoiceButtonLabel: obLink.label } : {}),
       },
     );
     return { ...formattedOptions, message };

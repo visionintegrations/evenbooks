@@ -303,13 +303,24 @@ export class PaymentSettlementService {
         .query(trx)
         .findById(intentId)
         .forUpdate();
-      // A concurrent delivery may have posted it meanwhile; never flag a settled intent.
-      if (current && (current as ObPaymentIntent).status !== 'succeeded') {
-        await this.intentModel().query(trx).findById(intentId).patch({
-          needsReview: true,
-          reviewReason: POSTING_FAILED_REASON,
-        });
+      // A concurrent delivery may have posted it meanwhile; never flag a settled intent, and
+      // report (and record) what really happened.
+      const settled = current as ObPaymentIntent | undefined;
+      if (settled && settled.status === 'succeeded') {
+        await this.eventModel()
+          .query(trx)
+          .where({ provider, providerEventId: event.eventId })
+          .patch({ result: 'ignored' });
+        return {
+          received: true as const,
+          result: 'ignored' as const,
+          paymentReceivedId: settled.paymentReceivedId ?? null,
+        };
       }
+      await this.intentModel().query(trx).findById(intentId).patch({
+        needsReview: true,
+        reviewReason: POSTING_FAILED_REASON,
+      });
       return { received: true as const, result: 'flagged' as const };
     });
   }

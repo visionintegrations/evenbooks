@@ -17,6 +17,6 @@ const models = [RegisterTenancyModel(ObStatement)];
   imports: [TenancyModule, ChromiumlyTenancyModule, ...models],
   controllers: [ObStatementsController],
   providers: [StatementsService, StatementsPdfService],
-  exports: [StatementsService],
+  exports: [StatementsService, StatementsPdfService],
 })
 export class ObStatementsModule {}

@@ -148,6 +148,11 @@ export class PublicInvoicesService {
 
   async view(token: string) {
     const { invoice } = await this.linkedInvoice(token);
+    return this.invoiceView(invoice);
+  }
+
+  /** Whitelisted customer view of an invoice (also used by the customer portal). */
+  async invoiceView(invoice: SaleInvoice) {
     const meta = await this.tenancyContext.getTenantMetadata();
     const pay = await this.payability(invoice);
     const n = (v: unknown) => milliToNumber(toMilli((v as any) ?? 0));
@@ -206,6 +211,24 @@ export class PublicInvoicesService {
 
   async pay(token: string, dto: PublicPayInvoiceDto, clientIp: string | null) {
     const { link, invoice } = await this.linkedInvoice(token);
+    const base = portalBaseUrl(this.configService);
+    return this.startPayment(link, invoice, dto, clientIp, {
+      returnUrl: (ref) => `${base}/invoice/${token}?payment=${ref}`,
+      cancelUrl: `${base}/invoice/${token}`,
+    });
+  }
+
+  /**
+   * Opens a provider checkout for `invoice` under `link` (an invoice share link or a customer portal
+   * link; the per-link rate limit and "new checkout cancels the old one" apply per link).
+   */
+  async startPayment(
+    link: PublicLink,
+    invoice: SaleInvoice,
+    dto: PublicPayInvoiceDto,
+    clientIp: string | null,
+    urls: { returnUrl: (publicRef: string) => string; cancelUrl: string },
+  ) {
     const pay = await this.payability(invoice);
     if (pay.reason) {
       throw ruleError(pay.reason, 'This invoice cannot be paid online.');
@@ -291,17 +314,26 @@ export class PublicInvoicesService {
         currency: invoice.currencyCode,
         methods: [dto.method],
         description: `Invoice ${invoice.invoiceNo}`,
-        returnUrl: `${base}/invoice/${token}?payment=${publicRef}`,
-        cancelUrl: `${base}/invoice/${token}`,
+        returnUrl: urls.returnUrl(publicRef),
+        cancelUrl: urls.cancelUrl,
         metadata: { ob_intent_ref: publicRef },
         checkoutBaseUrl: base,
       });
     } catch (e) {
-      // The provider never opened a checkout: close the intent so it is not left open.
-      await this.intentModel()
-        .query()
-        .findById(intent.id)
-        .patch({ status: 'failed', completedAt: nowSql() });
+      // The provider never opened a checkout: close the intent so it is not left open. If that
+      // also fails, log it and still surface the original checkout error.
+      try {
+        await this.intentModel()
+          .query()
+          .findById(intent.id)
+          .patch({ status: 'failed', completedAt: nowSql() });
+      } catch (patchError) {
+        this.logger.error(
+          `Could not mark intent ${intent.id} failed after a checkout error: ${
+            (patchError as Error)?.message ?? patchError
+          }`,
+        );
+      }
       throw e;
     }
     // The route is how the webhook finds this tenant: write it before the customer can pay. If it
@@ -333,14 +365,20 @@ export class PublicInvoicesService {
         HttpStatus.SERVICE_UNAVAILABLE,
       );
     }
+    // Only a still-`created` intent goes pending: a concurrent checkout of the same link may have
+    // canceled it, or a fast webhook may already have settled it, meanwhile.
     await this.intentModel()
       .query()
       .findById(intent.id)
       .patch({
         providerRef: checkout.providerRef,
-        status: 'pending',
         expiresAt: moment(checkout.expiresAt).format('YYYY-MM-DD HH:mm:ss'),
       });
+    await this.intentModel()
+      .query()
+      .findById(intent.id)
+      .whereIn('status', ['created'])
+      .patch({ status: 'pending' });
     return { redirectUrl: checkout.redirectUrl, publicRef };
   }
 

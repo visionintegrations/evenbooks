@@ -340,7 +340,14 @@ export class EstimateStatusService {
 
   /** Read-only customer view of the estimate behind a public token. */
   async getPublicEstimate(token: string) {
-    const estimateId = await this.publicEstimateId(token);
+    return this.getPublicEstimateById(await this.publicEstimateId(token));
+  }
+
+  /**
+   * Customer view of an estimate the caller has already authorized (a B2 link, or an M7b customer
+   * portal link whose customer owns the estimate).
+   */
+  async getPublicEstimateById(estimateId: number) {
     const summary = await this.getSummary(estimateId);
     const estimate = await this.links.getEstimate(estimateId);
     const customer = await this.customerModel()
@@ -365,6 +372,17 @@ export class EstimateStatusService {
     reason?: string,
   ) {
     const estimateId = await this.publicEstimateId(token);
+    return this.respondPublicById(estimateId, action, name, ip, reason);
+  }
+
+  /** B2 one-shot accept/decline for an estimate the caller has already authorized. */
+  async respondPublicById(
+    estimateId: number,
+    action: 'accept' | 'decline',
+    name: string,
+    ip: string | null,
+    reason?: string,
+  ) {
     await this.uow.withTransaction(async (trx) => {
       const estimate = await this.links.getEstimate(estimateId, trx, true);
       const response = await this.links.getResponse(estimateId, trx);
@@ -424,7 +442,7 @@ export class EstimateStatusService {
         );
       }
     });
-    return this.getPublicEstimate(token);
+    return this.getPublicEstimateById(estimateId);
   }
 
   /** The estimate an invoice was created from (null if none). */
