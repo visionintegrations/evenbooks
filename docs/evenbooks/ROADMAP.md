@@ -83,7 +83,9 @@ Each screen ships with Playwright e2e tests.
 
 ## Milestone 8: production readiness and v1.0 (Phases 7–8)
 
-- ☐ Security review, MFA, backup/restore scripts, upgrade path, GHCR images, install docs
+- ☑ **M8-ops** backup/restore scripts (`scripts/evenbooks/backup.py`, `restore.py`), upgrade path and install docs
+  (`docs/evenbooks/UPGRADE.md`, `INSTALL.md`), GHCR images (`.github/workflows/release-images.yml`). Design: `design/m8-ops.md`
+- ☐ Security review, MFA
 - ☐ Remove `packages/webapp` (classic) once `packages/web` covers everything
 - ☐ Design-partner parallel run, then make the repo public
 
