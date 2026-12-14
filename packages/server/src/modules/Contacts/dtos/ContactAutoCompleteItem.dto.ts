@@ -19,4 +19,22 @@ export class ContactAutoCompleteItemDto {
     example: 'vendor',
   })
   contactService: 'customer' | 'vendor';
+
+  @ApiProperty({
+    description: 'Contact type (individual or business).',
+    example: 'business',
+  })
+  contactType: string;
+
+  @ApiProperty({
+    description: 'Formatted contact service.',
+    example: 'Vendor',
+  })
+  formattedContactService: string;
+
+  @ApiProperty({
+    description: 'Currency code of the contact.',
+    example: 'USD',
+  })
+  currencyCode: string;
 }

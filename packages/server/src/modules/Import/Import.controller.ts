@@ -39,7 +39,6 @@ type AbilityRequest = { ability?: Ability };
 @ApiTags('Import')
 @ApiCommonHeaders()
 @UseGuards(AuthorizationGuard)
-@PermissionCheckedInHandler()
 export class ImportController {
   constructor(private readonly importResourceApp: ImportResourceApplication) {}
 
@@ -59,6 +58,7 @@ export class ImportController {
    * Imports xlsx/csv to the given resource type.
    */
   @Post('/file')
+  @PermissionCheckedInHandler()
   @HttpCode(200)
   @ApiOperation({ summary: 'Upload import file' })
   @ApiConsumes('multipart/form-data')
@@ -95,6 +95,7 @@ export class ImportController {
    * Maps the columns of the imported file.
    */
   @Post('/:import_id/mapping')
+  @PermissionCheckedInHandler()
   @HttpCode(200)
   @ApiOperation({ summary: 'Map import columns' })
   @ApiResponse({ status: 200, description: 'Mapping successful' })
@@ -112,6 +113,7 @@ export class ImportController {
    * Preview the imported file before actual importing.
    */
   @Get('/:import_id/preview')
+  @PermissionCheckedInHandler()
   @HttpCode(200)
   @ApiOperation({ summary: 'Preview import data' })
   @ApiResponse({ status: 200, description: 'Preview data' })
@@ -127,6 +129,7 @@ export class ImportController {
    * Importing the imported file to the application storage.
    */
   @Post('/:import_id/import')
+  @PermissionCheckedInHandler()
   @ApiOperation({ summary: 'Process import' })
   @ApiResponse({ status: 200, description: 'Import processed successfully' })
   async import(
@@ -141,6 +144,7 @@ export class ImportController {
    * Retrieves the csv/xlsx sample sheet of the given resource name.
    */
   @Get('/sample')
+  @PermissionCheckedInHandler()
   @ApiOperation({ summary: 'Get import sample' })
   @ApiResponse({
     status: 200,
@@ -164,6 +168,7 @@ export class ImportController {
    * Retrieves the import file meta.
    */
   @Get('/:import_id')
+  @PermissionCheckedInHandler()
   @ApiOperation({ summary: 'Get import metadata' })
   @ApiResponse({ status: 200, description: 'Import metadata' })
   async getImportFileMeta(

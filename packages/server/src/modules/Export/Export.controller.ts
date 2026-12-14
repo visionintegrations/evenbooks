@@ -21,11 +21,11 @@ import { convertAcceptFormatToFormat } from './Export.utils';
 @Controller('/export')
 @ApiTags('Export')
 @UseGuards(AuthorizationGuard)
-@PermissionCheckedInHandler()
 export class ExportController {
   constructor(private readonly exportResourceApp: ExportResourceService) {}
 
   @Get()
+  @PermissionCheckedInHandler()
   @ApiOperation({ summary: 'Retrieves exported the given resource.' })
   async export(
     @Req() req: { ability?: Ability },

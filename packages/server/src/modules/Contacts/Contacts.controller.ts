@@ -84,8 +84,35 @@ export class ContactsController {
       items: { $ref: getSchemaPath(ContactAutoCompleteItemDto) },
     },
   })
-  getAutoComplete(@Query() query: GetContactsAutoCompleteQuery) {
-    return this.getAutoCompleteService.autocompleteContacts(query);
+  @PermissionCheckedInHandler()
+  getAutoComplete(
+    @Req() req: AbilityRequest,
+    @Query() query: GetContactsAutoCompleteQuery,
+  ) {
+    // Evenbooks: list only the kinds of contact the member may view.
+    const { ability } = req;
+    const contactServices: string[] = [];
+    if (
+      ability?.can('manage', 'all') ||
+      ability?.can('View', AbilitySubject.Customer)
+    ) {
+      contactServices.push('customer');
+    }
+    if (
+      ability?.can('manage', 'all') ||
+      ability?.can('View', AbilitySubject.Vendor)
+    ) {
+      contactServices.push('vendor');
+    }
+    if (contactServices.length === 0) {
+      throw new ForbiddenException(
+        `You do not have permission to View ${AbilitySubject.Customer} or ${AbilitySubject.Vendor}`,
+      );
+    }
+    return this.getAutoCompleteService.autocompleteContacts(
+      query,
+      contactServices,
+    );
   }
 
   @Get(':id')

@@ -5,11 +5,13 @@
  * (`Preferences` Mutate), checked by the usual AuthorizationGuard and
  * PermissionGuard. While the company is still being set up the tenant
  * database has no users yet; its only member is the user who created it, so
- * the request goes through as before.
+ * the request goes through as before. The company row is created at sign-up,
+ * so a request for a company that does not exist is refused.
  */
 import {
   CanActivate,
   ExecutionContext,
+  ForbiddenException,
   Inject,
   Injectable,
 } from '@nestjs/common';
@@ -34,7 +36,10 @@ export class CompanySettingsEditGuard implements CanActivate {
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const tenant = await this.tenancyContext.getTenant();
-    if (!tenant?.seededAt) return true;
+    if (!tenant) {
+      throw new ForbiddenException('The company was not found.');
+    }
+    if (!tenant.seededAt) return true;
 
     await new AuthorizationGuard(
       this.clsService,

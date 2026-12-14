@@ -99,10 +99,6 @@ export const ROUTE_PERMISSION_ALLOW_LIST: RoutePermissionAllowListEntry[] = [
     'GET /ob/tie-out/context',
     'GET /ob/mail/status',
   ]),
-  ...entries(
-    'Contact names for the customer/vendor pickers on every document form',
-    ['GET /contacts/auto-complete'],
-  ),
   // Handlers that check the member's abilities themselves (subject depends on the request).
   ...entries(
     'AI assistant: the service checks the report abilities of the member',

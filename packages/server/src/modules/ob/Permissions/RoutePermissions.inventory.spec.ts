@@ -2,7 +2,8 @@
  * Evenbooks route permission inventory.
  *
  * Every controller route must say who may call it: `@RequirePermission(s)` on
- * the handler or controller, `@PublicRoute()`, `@PermissionCheckedInHandler()`,
+ * the handler or controller, `@PublicRoute()`, `@PermissionCheckedInHandler()`
+ * (on the handler only, so a new route never inherits it),
  * a recognised admin guard, or an entry in ROUTE_PERMISSION_ALLOW_LIST (or the
  * temporary PENDING_GUARD_ROUTES) with a reason. A new route that
  * has none of these fails this test.
@@ -81,7 +82,6 @@ const collectRoutes = (): RouteInfo[] => {
       const classCovered =
         hasPermissionMetadata(ctrl) ||
         Reflect.getMetadata(IS_PUBLIC_ROUTE, ctrl) === true ||
-        Reflect.getMetadata(PERMISSION_CHECKED_IN_HANDLER, ctrl) === true ||
         hasRecognisedAdminGuard(ctrl);
 
       for (const name of Object.getOwnPropertyNames(ctrl.prototype)) {
