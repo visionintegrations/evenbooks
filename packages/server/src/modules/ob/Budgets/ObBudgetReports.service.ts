@@ -21,6 +21,7 @@ import {
 } from './dtos/ObBudgets.dto';
 import { ObBudgetLine } from './models/ObBudgetLine.model';
 import { LoadedBudget, ObBudgetsService } from './ObBudgets.service';
+import { AbilityLike, assertSubdivisionAllowed } from './budgetAccess';
 
 const HIDDEN = '__all';
 const NOT_SPECIFIED = 's_0';
@@ -61,9 +62,14 @@ export class ObBudgetReportsService {
     private readonly lineModel: TenantModelProxy<typeof ObBudgetLine>,
   ) {}
 
-  private async context(q: BudgetReportQueryDto): Promise<ReportContext> {
+  private async context(
+    q: BudgetReportQueryDto,
+    ability: AbilityLike | undefined,
+  ): Promise<ReportContext> {
     const loaded = await this.budgets.load(q.budgetId);
     const { budget, settings } = loaded;
+    // A customer-subdivided budget holds per-customer amounts and names.
+    assertSubdivisionAllowed(ability, settings.subdivideBy);
     const budgetFrom = isoDay(budget.fromDate);
     const budgetTo = isoDay(budget.toDate);
     // The report never runs outside the budget's fiscal year.
@@ -169,8 +175,11 @@ export class ObBudgetReportsService {
     return into;
   }
 
-  public async overview(q: BudgetReportQueryDto) {
-    const ctx = await this.context(q);
+  public async overview(
+    q: BudgetReportQueryDto,
+    ability: AbilityLike | undefined,
+  ) {
+    const ctx = await this.context(q, ability);
     const sums = await this.budgetSums(ctx);
     const groups =
       ctx.columns === 'subdivision'
@@ -186,8 +195,11 @@ export class ObBudgetReportsService {
     };
   }
 
-  public async budgetVsActuals(q: BudgetReportQueryDto) {
-    const ctx = await this.context(q);
+  public async budgetVsActuals(
+    q: BudgetReportQueryDto,
+    ability: AbilityLike | undefined,
+  ) {
+    const ctx = await this.context(q, ability);
     const basis = (await this.basisService.resolve(q.basis as any)) as Basis;
     const budgetSums = await this.budgetSums(ctx);
     const subdivideBy =

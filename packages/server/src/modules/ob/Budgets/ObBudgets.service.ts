@@ -42,6 +42,11 @@ import {
 } from './dtos/ObBudgets.dto';
 import { ObBudgetLine } from './models/ObBudgetLine.model';
 import { ObBudgetSetting } from './models/ObBudgetSetting.model';
+import {
+  AbilityLike,
+  assertPrefillAllowed,
+  assertSubdivisionAllowed,
+} from './budgetAccess';
 
 export interface ObBudgetView {
   id: number;
@@ -230,9 +235,14 @@ export class ObBudgetsService {
     return options.map((o: any) => ({ id: o.id, name: o.name }));
   }
 
-  public async grid(id: number, subdivisionId?: number | null) {
+  public async grid(
+    id: number,
+    subdivisionId: number | null | undefined,
+    ability: AbilityLike | undefined,
+  ) {
     const loaded = await this.load(id);
     const { budget, settings } = loaded;
+    assertSubdivisionAllowed(ability, settings.subdivideBy);
     const subdivisions = await this.subdivisions(settings.subdivideBy);
     const key = this.resolveSubdivision(
       settings.subdivideBy,
@@ -331,7 +341,10 @@ export class ObBudgetsService {
 
   public async create(
     dto: CreateObBudgetDto,
+    ability: AbilityLike | undefined,
   ): Promise<{ budget: ObBudgetView }> {
+    assertPrefillAllowed(ability, dto.prefillYear);
+    assertSubdivisionAllowed(ability, dto.subdivideBy);
     const name = (dto.name ?? '').trim();
     if (!name) {
       throw new ServiceError(
@@ -382,7 +395,12 @@ export class ObBudgetsService {
     return this.get(id);
   }
 
-  public async update(id: number, dto: EditObBudgetDto) {
+  public async update(
+    id: number,
+    dto: EditObBudgetDto,
+    ability: AbilityLike | undefined,
+  ) {
+    assertSubdivisionAllowed(ability, dto.subdivideBy);
     await this.uow.withTransaction(async (trx: Knex.Transaction) => {
       await this.lock(trx, id);
       const { settings } = await this.load(id, trx);
@@ -429,16 +447,24 @@ export class ObBudgetsService {
     return { id };
   }
 
-  public async copy(id: number, dto: CopyObBudgetDto) {
+  public async copy(
+    id: number,
+    dto: CopyObBudgetDto,
+    ability: AbilityLike | undefined,
+  ) {
     const { budget, settings } = await this.load(id);
+    assertSubdivisionAllowed(ability, settings.subdivideBy);
     const fiscalYear = dto.fiscalYear ?? settings.fiscalYear;
     const shift = (fiscalYear - settings.fiscalYear) * 12;
-    const created = await this.create({
-      name: dto.name,
-      fiscalYear,
-      interval: settings.interval,
-      subdivideBy: settings.subdivideBy,
-    });
+    const created = await this.create(
+      {
+        name: dto.name,
+        fiscalYear,
+        interval: settings.interval,
+        subdivideBy: settings.subdivideBy,
+      },
+      ability,
+    );
     const lines = await this.lineModel().query().where({ budgetId: budget.id });
     if (lines.length) {
       await this.uow.withTransaction(async (trx: Knex.Transaction) => {
@@ -458,8 +484,13 @@ export class ObBudgetsService {
     return this.get(created.budget.id);
   }
 
-  public async saveGrid(id: number, dto: SaveBudgetGridDto) {
+  public async saveGrid(
+    id: number,
+    dto: SaveBudgetGridDto,
+    ability: AbilityLike | undefined,
+  ) {
     const { budget, settings } = await this.load(id);
+    assertSubdivisionAllowed(ability, settings.subdivideBy);
     const subdivisions = await this.subdivisions(settings.subdivideBy);
     const key = this.resolveSubdivision(
       settings.subdivideBy,
@@ -504,7 +535,7 @@ export class ObBudgetsService {
       );
       await this.syncEntries(trx, id);
     });
-    return this.grid(id, key || null);
+    return this.grid(id, key || null, ability);
   }
 
   /** Locks the budget row so concurrent grid saves serialise. */
@@ -650,7 +681,11 @@ export class ObBudgetsService {
   }
 
   /** Preview of a pre-fill (no write). */
-  public async prefill(dto: BudgetPrefillDto) {
+  public async prefill(
+    dto: BudgetPrefillDto,
+    ability: AbilityLike | undefined,
+  ) {
+    assertSubdivisionAllowed(ability, dto.subdivideBy);
     const lines = await this.prefillLines(dto);
     return {
       cells: lines.map((l) => ({

@@ -8,8 +8,11 @@ import {
   Post,
   Put,
   Query,
+  Req,
   UseGuards,
 } from '@nestjs/common';
+import type { Ability } from '@casl/ability';
+import type { Request } from 'express';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ApiCommonHeaders } from '@/common/decorators/ApiCommonHeaders';
 import {
@@ -34,6 +37,8 @@ import {
 import { ObBudgetsService } from './ObBudgets.service';
 import { ObBudgetReportsService } from './ObBudgetReports.service';
 
+type AbilityRequest = Request & { ability?: Ability };
+
 /** Evenbooks M7.4c: budgets with intervals, subdivisions and a grid. */
 @Controller('ob/budgets')
 @ApiTags('Evenbooks - Budgets')
@@ -55,8 +60,8 @@ export class ObBudgetsController {
     summary: 'Create a budget (optionally pre-filled from a past year).',
     operationId: 'ObBudgets_create',
   })
-  create(@Body() dto: CreateObBudgetDto) {
-    return this.budgets.create(dto);
+  create(@Body() dto: CreateObBudgetDto, @Req() req: AbilityRequest) {
+    return this.budgets.create(dto, req.ability);
   }
 
   @Post('prefill')
@@ -68,8 +73,8 @@ export class ObBudgetsController {
     summary: 'Preview budget amounts from a past fiscal year’s actuals.',
     operationId: 'ObBudgets_prefill',
   })
-  prefill(@Body() dto: BudgetPrefillDto) {
-    return this.budgets.prefill(dto);
+  prefill(@Body() dto: BudgetPrefillDto, @Req() req: AbilityRequest) {
+    return this.budgets.prefill(dto, req.ability);
   }
 
   @Get(':id')
@@ -85,8 +90,12 @@ export class ObBudgetsController {
     summary: 'Rename a budget or change its interval or subdivision.',
     operationId: 'ObBudgets_edit',
   })
-  edit(@Param('id', ParseIntPipe) id: number, @Body() dto: EditObBudgetDto) {
-    return this.budgets.update(id, dto);
+  edit(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: EditObBudgetDto,
+    @Req() req: AbilityRequest,
+  ) {
+    return this.budgets.update(id, dto, req.ability);
   }
 
   @Delete(':id')
@@ -100,10 +109,17 @@ export class ObBudgetsController {
   }
 
   @Post(':id/copy')
-  @RequirePermission(BudgetAction.Create, AbilitySubject.Budget)
+  @RequirePermissions(
+    { ability: BudgetAction.View, subject: AbilitySubject.Budget },
+    { ability: BudgetAction.Create, subject: AbilitySubject.Budget },
+  )
   @ApiOperation({ summary: 'Copy a budget.', operationId: 'ObBudgets_copy' })
-  copy(@Param('id', ParseIntPipe) id: number, @Body() dto: CopyObBudgetDto) {
-    return this.budgets.copy(id, dto);
+  copy(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: CopyObBudgetDto,
+    @Req() req: AbilityRequest,
+  ) {
+    return this.budgets.copy(id, dto, req.ability);
   }
 
   @Get(':id/grid')
@@ -115,8 +131,9 @@ export class ObBudgetsController {
   grid(
     @Param('id', ParseIntPipe) id: number,
     @Query() query: BudgetGridQueryDto,
+    @Req() req: AbilityRequest,
   ) {
-    return this.budgets.grid(id, query.subdivisionId ?? null);
+    return this.budgets.grid(id, query.subdivisionId ?? null, req.ability);
   }
 
   @Put(':id/grid')
@@ -129,8 +146,9 @@ export class ObBudgetsController {
   saveGrid(
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: SaveBudgetGridDto,
+    @Req() req: AbilityRequest,
   ) {
-    return this.budgets.saveGrid(id, dto);
+    return this.budgets.saveGrid(id, dto, req.ability);
   }
 }
 
@@ -154,8 +172,8 @@ export class ObBudgetReportsController {
     summary: 'Budget overview (budget amounts in the P&L layout).',
     operationId: 'ObBudgetReports_overview',
   })
-  overview(@Query() query: BudgetReportQueryDto) {
-    return this.reports.overview(query);
+  overview(@Query() query: BudgetReportQueryDto, @Req() req: AbilityRequest) {
+    return this.reports.overview(query, req.ability);
   }
 
   @Get('budget-vs-actuals')
@@ -170,7 +188,10 @@ export class ObBudgetReportsController {
     summary: 'Budget vs. actuals by period or subdivision.',
     operationId: 'ObBudgetReports_budgetVsActuals',
   })
-  budgetVsActuals(@Query() query: BudgetReportQueryDto) {
-    return this.reports.budgetVsActuals(query);
+  budgetVsActuals(
+    @Query() query: BudgetReportQueryDto,
+    @Req() req: AbilityRequest,
+  ) {
+    return this.reports.budgetVsActuals(query, req.ability);
   }
 }

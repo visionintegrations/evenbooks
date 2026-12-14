@@ -37,6 +37,20 @@ The header is written directly (the upstream `BudgetsApplication` is not exporte
 would split the header and the lines across two transactions). Delete removes lines, entries, settings and the
 budget in one transaction; budgets never post, so this is a real delete.
 
+## Permissions and accepted risks (security review, 2026-12-14)
+
+- Pre-fill reads P&L actuals: `POST /ob/budgets` with `prefill_year` needs the `read-profit-loss` report ability as
+  well as Budget Create (403 otherwise); `POST /ob/budgets/prefill` needs both on the route.
+- Copy needs Budget View and Create.
+- A budget subdivided by customer (create, edit to customer, copy, grid read/save, pre-fill by customer, both
+  reports) needs Customer View, because the grid lists customer names and per-customer amounts. Gates are in
+  `budgetAccess.ts` (unit-tested). The web hides the choices the role lacks.
+- **Accepted risk:** class and location subdivisions are not gated beyond Budget View. Their names are company
+  setup data that any user who can enter a transaction already sees in the line pickers, and there are no vendor
+  subdivisions.
+- **Accepted risk:** the budget reports show actuals to anyone with Budget View and the `budget-vs-actual` report
+  ability, without the P&L ability, as the upstream Budget vs Actual report already does.
+
 ## Accounting
 
 Budgets never write `accounts_transactions` (AR1). Actuals come from the C3 `LedgerRowsReader` with the P&L's
