@@ -157,6 +157,16 @@ describe('plan summary and import gate', () => {
     expect(canCommit(p, true)).toBe(false);
   });
 
+  it('accepts a grouped open-items report with no customer column (it comes from group rows)', () => {
+    const p = plan({
+      resource: 'invoices',
+      errorRows: 0,
+      columns: { date: 'Date', openBalance: 'Open balance' },
+    });
+    expect(missingColumns(p)).toEqual([]);
+    expect(canCommit(p, false)).toBe(true);
+  });
+
   it('words row issues with our column labels', () => {
     expect(rowIssues(plan().rows[3]!, stepFor('customers'))).toEqual([
       { kind: 'error', text: "Email: Email isn't valid" },

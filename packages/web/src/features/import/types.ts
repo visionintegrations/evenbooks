@@ -41,6 +41,8 @@ export interface FieldSpec {
   field: string;
   label: string;
   required?: boolean;
+  /** Grouped reports name it in a heading row above each block instead of a column (engine `groupField`). */
+  fromGroupRows?: boolean;
 }
 
 export interface ImportStep {

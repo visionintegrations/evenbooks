@@ -45,7 +45,7 @@ const openItemFields = (contactField: 'customer' | 'vendor', contactLabel: strin
   { field: 'date', label: 'Date', required: true },
   { field: 'txnType', label: 'Transaction type' },
   { field: 'num', label: 'No.' },
-  { field: contactField, label: contactLabel, required: true },
+  { field: contactField, label: contactLabel, required: true, fromGroupRows: true },
   { field: 'dueDate', label: 'Due date' },
   ...(contactField === 'customer' ? [{ field: 'terms', label: 'Terms' }] : []),
   { field: 'memo', label: 'Memo' },
@@ -225,7 +225,9 @@ export function summarise(plan: QboPlan): PlanSummary {
 
 /** Required fields the file has no column for (the engine refuses those files; this guards the UI too). */
 export function missingColumns(plan: QboPlan): FieldSpec[] {
-  return stepFor(plan.resource).fields.filter((f) => f.required && !plan.columns[f.field]);
+  return stepFor(plan.resource).fields.filter(
+    (f) => f.required && !f.fromGroupRows && !plan.columns[f.field],
+  );
 }
 
 /** Import is allowed when some row is ready, no required column is missing, and errors are absent or skipped. */

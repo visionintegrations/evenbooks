@@ -30,6 +30,8 @@ export function ColumnMapTable({ step, columns }: { step: ImportStep; columns: R
                     <Check className="size-3.5 text-positive" aria-hidden />
                     {header}
                   </span>
+                ) : f.fromGroupRows ? (
+                  <span className="text-muted">Taken from the heading row above each group</span>
                 ) : (
                   <span className="inline-flex items-center gap-1 font-medium text-danger">
                     <AlertCircle className="size-3.5" aria-hidden />
