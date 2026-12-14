@@ -282,8 +282,8 @@ function UserMenu() {
         <DropdownMenuItem onSelect={() => void navigate({ to: '/$', params: { _splat: 'profile' } })}>
           <UserRound /> Profile
         </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => void navigate({ to: '/$', params: { _splat: 'profile' } })}>
-          <ShieldCheck /> Sign-in and security (MFA)
+        <DropdownMenuItem onSelect={() => void navigate({ to: '/account/security' })}>
+          <ShieldCheck /> Sign-in &amp; security
         </DropdownMenuItem>
         <DropdownMenuItem
           onSelect={(e) => {

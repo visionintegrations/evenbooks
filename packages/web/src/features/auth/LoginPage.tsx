@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Input, Label } from '@/components/ui/input';
 import { DEMO_SESSION, setSession } from '@/lib/auth/session';
 import { signin, SigninError } from '@/lib/auth/signin';
+import { saveChallenge, takeSigninNotice } from '@/lib/auth/two-step';
 import { safeRedirect } from '@/lib/safe-redirect';
 
 export const loginSchema = z.object({
@@ -20,6 +21,8 @@ export function LoginPage() {
   const navigate = useNavigate();
   const search = useSearch({ from: '/login' });
   const [serverError, setServerError] = useState<string | null>(null);
+  // Why the user landed here (signed out elsewhere, sign-in timed out, company now requires two-step); shown once.
+  const [notice] = useState(() => takeSigninNotice());
   const {
     register,
     handleSubmit,
@@ -35,8 +38,17 @@ export function LoginPage() {
   const onSubmit = handleSubmit(async (values) => {
     setServerError(null);
     try {
-      const session = await signin(values.email, values.password);
-      setSession(session);
+      const outcome = await signin(values.email, values.password);
+      if (outcome.kind === 'challenge') {
+        // Second step (M8b): no session yet, only the short-lived challenge for the code or setup page.
+        saveChallenge(outcome.challenge);
+        void navigate({
+          to: outcome.challenge.purpose === 'setup' ? '/login/setup' : '/login/verify',
+          search: search.redirect ? { redirect: search.redirect } : {},
+        });
+        return;
+      }
+      setSession(outcome.session);
       goNext();
     } catch (e) {
       setServerError(e instanceof SigninError ? e.message : 'Could not reach the server.');
@@ -52,6 +64,11 @@ export function LoginPage() {
         <div className="rounded-lg border border-border bg-surface p-7 shadow-md">
           <h1 className="text-xl font-semibold">Sign in</h1>
           <p className="mt-1 text-sm text-muted">One account for all your companies.</p>
+          {notice ? (
+            <p role="status" className="mt-4 rounded-sm bg-info-soft px-3 py-2 text-sm">
+              {notice}
+            </p>
+          ) : null}
           <form className="mt-5 space-y-4" onSubmit={onSubmit} noValidate>
             <div>
               <Label htmlFor="email">Email</Label>

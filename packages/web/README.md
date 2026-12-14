@@ -24,6 +24,10 @@ Mileage (M7-3d: Expenses & Bills → Mileage, Settings → Expenses → Mileage 
 Mileage Deduction report) reads and writes the engine ([design note](../../docs/evenbooks/design/m7-po-1099-mileage.md), "3d-b web").
 Online payments can be refunded in full or in part (M7d: **Refund** on a payment row in Sales transactions or the
 customer's transaction list; [design note](../../docs/evenbooks/design/m7d-refunds-fees.md)).
+Two-step sign-in (M8b): accounts with two-step verification get a code page after the password (`/login/verify`,
+or `/login/setup` when the company requires it), the account menu has **Sign-in & security** (`/account/security`)
+and administrators get a Security section in Settings → Advanced
+([design note](../../docs/evenbooks/design/m8-security-mfa.md)).
 The dashboard, bank transactions and reports still show **sample data**. "Explore with sample data" runs every
 screen on the in-repo fixtures.
 

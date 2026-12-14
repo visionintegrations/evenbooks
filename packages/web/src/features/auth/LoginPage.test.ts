@@ -28,7 +28,9 @@ describe('login', () => {
       );
     });
     vi.stubGlobal('fetch', fetchMock);
-    const s = await signin('a@example.com', 'pw');
+    const outcome = await signin('a@example.com', 'pw');
+    if (outcome.kind !== 'session') throw new Error('expected a session');
+    const s = outcome.session;
     expect(s).toMatchObject({ mode: 'api', token: 'tok', organizationId: 'org1', tenantId: 7, userId: 3 });
     setSession(s);
     expect(getSession()?.token).toBe('tok');
@@ -43,5 +45,49 @@ describe('login', () => {
       ),
     );
     await expect(signin('a@example.com', 'bad')).rejects.toBeInstanceOf(SigninError);
+  });
+
+  it('returns the second step instead of a session for a two-step account (M8b)', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              two_factor_required: true,
+              challenge_token: 'ch1',
+              challenge_expires_in: 300,
+              purpose: 'verify',
+              available_methods: [{ id: 'totp', kind: 'otp' }],
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          ),
+      ),
+    );
+    const outcome = await signin('a@example.com', 'pw');
+    expect(outcome.kind).toBe('challenge');
+    if (outcome.kind === 'challenge') {
+      expect(outcome.challenge).toMatchObject({ purpose: 'verify', token: 'ch1', methods: ['totp'] });
+    }
+    // No token is stored for a half-finished sign-in.
+    expect(getSession()).toBeNull();
+  });
+
+  it('returns a setup step when the company requires two-step and the person has none', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({ two_factor_setup_required: true, challenge_token: 'ch2', purpose: 'setup' }),
+            {
+              status: 200,
+              headers: { 'content-type': 'application/json' },
+            },
+          ),
+      ),
+    );
+    const outcome = await signin('a@example.com', 'pw');
+    expect(outcome.kind === 'challenge' && outcome.challenge.purpose).toBe('setup');
   });
 });
