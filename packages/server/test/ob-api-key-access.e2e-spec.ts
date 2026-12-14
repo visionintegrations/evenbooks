@@ -5,6 +5,7 @@ import { Knex } from 'knex';
 import { AppModule } from '../src/modules/App/App.module';
 import { SystemUser } from '../src/modules/System/models/SystemUser';
 import { TenantModel } from '../src/modules/System/models/TenantModel';
+import { UserTenant } from '../src/modules/System/models/UserTenant.model';
 import { SystemKnexConnection } from '../src/modules/System/SystemDB/SystemDB.constants';
 
 /**
@@ -135,7 +136,8 @@ describe('API keys follow the user who created them (e2e)', () => {
       organizationId: admin.organizationId,
     });
     await app
-      .get<Knex>(SystemKnexConnection)('users_tenants')
+      .get<typeof UserTenant>(UserTenant.name)
+      .query()
       .where({ userId: member.userId, tenantId: tenant.id })
       .delete();
 
