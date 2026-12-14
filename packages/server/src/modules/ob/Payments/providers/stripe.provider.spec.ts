@@ -117,6 +117,7 @@ describe('Evenbooks M7c Stripe adapter: enablement', () => {
         amountMinor: 1,
         currency: 'USD',
         metadata: {},
+        attemptId: 'a1',
       }),
     ).rejects.toThrow(ProviderRefundError);
     expect(factory).not.toHaveBeenCalled();
@@ -303,9 +304,31 @@ describe('Evenbooks M7c Stripe adapter: event mapping', () => {
     }
   });
 
+  it('failed and canceled refunds -> refund.failed keyed by the checkout session', () => {
+    for (const e of [
+      fx.refundFailed,
+      fx.refundUpdatedFailed,
+      fx.chargeRefundUpdatedCanceled,
+    ]) {
+      expect(verify(provider, e)).toEqual({
+        eventId: e.id,
+        type: 'refund.failed',
+        providerRef: 'cs_test_fixture_1',
+        amountMinor: 20000,
+        currency: 'USD',
+        paidAt: '2026-01-01T10:00:00.000Z',
+        method: null,
+        feeMinor: null,
+        refundId: 're_test_fixture_1',
+      });
+    }
+  });
+
   it('ignores pending refunds, dashboard refunds, upstream checkouts and other event types', () => {
     expect(verify(provider, fx.refundCreatedPending)).toBeNull();
+    expect(verify(provider, fx.refundUpdatedRequiresAction)).toBeNull();
     expect(verify(provider, fx.dashboardRefund)).toBeNull();
+    expect(verify(provider, fx.dashboardRefundFailed)).toBeNull();
     expect(verify(provider, fx.upstreamCheckoutCompleted)).toBeNull();
     expect(verify(provider, fx.unrelatedEvent)).toBeNull();
   });
@@ -326,6 +349,7 @@ describe('Evenbooks M7c Stripe adapter: refunds', () => {
     amountMinor: 20000,
     currency: 'USD',
     metadata: { ob_intent_ref: 'pubref_fixture_1' },
+    attemptId: 'a1',
   };
 
   it('refunds the session payment intent in full, idempotently, with the session in the metadata', async () => {
@@ -347,8 +371,24 @@ describe('Evenbooks M7c Stripe adapter: refunds', () => {
           ob_provider_ref: 'cs_test_fixture_1',
         },
       },
-      { idempotencyKey: 'ob_refund_cs_test_fixture_1' },
+      { idempotencyKey: 'ob_refund_cs_test_fixture_1_a1' },
     );
+  });
+
+  it('keys idempotency by attempt: one attempt retries with the same key, a new attempt gets a new key', async () => {
+    const { client, provider } = make();
+    await provider.refund(input);
+    await provider.refund(input); // the same attempt retried
+    // A refused attempt, then the user asks again: Stripe must not replay the stored error.
+    await provider.refund({ ...input, attemptId: 'a2' });
+    const keys = client.refunds.create.mock.calls.map(
+      (c) =>
+        (c as unknown as [unknown, { idempotencyKey: string }])[1]
+          .idempotencyKey,
+    );
+    expect(keys[0]).toBe(keys[1]);
+    expect(keys[2]).not.toBe(keys[0]);
+    expect(keys[2]).toBe('ob_refund_cs_test_fixture_1_a2');
   });
 
   it('maps pending and requires_action to pending', async () => {

@@ -117,6 +117,38 @@ export const refundCreatedPending = event(
   refund({ status: 'pending' }),
 );
 
+/** A pending refund that later fails (e.g. the card was closed) or is canceled. */
+export const refundFailed = event(
+  'evt_test_refund_failed',
+  'refund.failed',
+  refund({ status: 'failed', failure_reason: 'expired_or_canceled_card' }),
+);
+
+export const refundUpdatedFailed = event(
+  'evt_test_refund_updated_failed',
+  'refund.updated',
+  refund({ status: 'failed', failure_reason: 'lost_or_stolen_card' }),
+);
+
+export const chargeRefundUpdatedCanceled = event(
+  'evt_test_charge_refund_canceled',
+  'charge.refund.updated',
+  refund({ status: 'canceled' }),
+);
+
+export const refundUpdatedRequiresAction = event(
+  'evt_test_refund_requires_action',
+  'refund.updated',
+  refund({ status: 'requires_action' }),
+);
+
+/** A dashboard refund that fails: no Evenbooks metadata, so it is ignored too. */
+export const dashboardRefundFailed = event(
+  'evt_test_refund_dashboard_failed',
+  'refund.failed',
+  refund({ id: 're_test_dashboard', status: 'failed', metadata: {} }),
+);
+
 /** A refund made in the Stripe dashboard: no Evenbooks metadata, so it is ignored. */
 export const dashboardRefund = event(
   'evt_test_refund_dashboard',

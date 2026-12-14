@@ -98,6 +98,17 @@ export class ResolveIntentDto {
   note: string;
 }
 
+export class RefundIntentDto {
+  @IsOptional()
+  @IsIn(['succeed', 'fail', 'hold'])
+  @ApiPropertyOptional({
+    description:
+      'Test provider only (ignored otherwise): finish the simulated refund now (succeed, default), fail it, or hold it pending.',
+    enum: ['succeed', 'fail', 'hold'],
+  })
+  testOutcome?: 'succeed' | 'fail' | 'hold';
+}
+
 export class PublicPayInvoiceDto {
   @Transform(numberToString)
   @IsString()

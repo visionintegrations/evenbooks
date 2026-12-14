@@ -23,6 +23,7 @@ const chain = (
     'findById',
     'forUpdate',
     'where',
+    'whereIn',
     'modify',
     'orderBy',
     'insert',
@@ -340,6 +341,76 @@ describe('PaymentSettlementService M7c refunds', () => {
     expect((await webhook(s)).result).toBe('ignored');
     expect(voids.voidDocument).not.toHaveBeenCalled();
     expect(intentCalls.filter((c) => c.m === 'patch')).toHaveLength(0);
+  });
+
+  describe('a refund that fails after it was pending (refund.failed)', () => {
+    const failedEvent = {
+      ...refundEvent,
+      eventId: 'evt_rf1',
+      type: 'refund.failed',
+    };
+    const pendingRefund = { ...refunding, providerRefundId: 're_1' };
+
+    it('puts the refunding intent back to succeeded, clears the refund and flags it refund_failed', async () => {
+      const { s, voids, intentCalls, eventCalls } = build({
+        event: failedEvent,
+        intent: pendingRefund,
+      });
+      expect((await webhook(s)).result).toBe('flagged');
+      expect(voids.voidDocument).not.toHaveBeenCalled();
+      expect(lastPatch(intentCalls)).toEqual({
+        status: 'succeeded',
+        providerRefundId: null,
+        refundRequestedAt: null,
+        needsReview: true,
+        reviewReason: 'refund_failed',
+      });
+      // Guarded: only a refunding intent is released.
+      expect(intentCalls).toContainEqual({
+        m: 'whereIn',
+        args: ['status', ['refunding']],
+      });
+      expect(
+        eventCalls.filter((c) => c.m === 'insert')[0].args[0],
+      ).toMatchObject({ providerEventId: 'evt_rf1', type: 'refund.failed' });
+      expect(lastPatch(eventCalls)).toMatchObject({ result: 'flagged' });
+    });
+
+    it.each([
+      ['succeeded', { ...pendingRefund, status: 'succeeded' }],
+      ['refunded', { ...pendingRefund, status: 'refunded' }],
+      [
+        'another refund attempt',
+        { ...pendingRefund, providerRefundId: 're_2' },
+      ],
+      [
+        'an attempt still waiting for its refund id',
+        { ...pendingRefund, providerRefundId: null },
+      ],
+    ])('is ignored on %s', async (_label, theIntent) => {
+      const { s, intentCalls } = build({
+        event: failedEvent,
+        intent: theIntent,
+      });
+      expect((await webhook(s)).result).toBe('ignored');
+      expect(intentCalls.filter((c) => c.m === 'patch')).toHaveLength(0);
+    });
+
+    it('a duplicate delivery changes nothing', async () => {
+      const { s, intentCalls } = build({
+        event: failedEvent,
+        intent: pendingRefund,
+      });
+      const dup = Object.assign(new Error('Duplicate entry'), {
+        code: 'ER_DUP_ENTRY',
+        errno: 1062,
+      });
+      (s as any).eventModel = () => ({
+        query: () => chain(1, [], { insert: dup }),
+      });
+      expect((await webhook(s)).result).toBe('duplicate');
+      expect(intentCalls.filter((c) => c.m === 'patch')).toHaveLength(0);
+    });
   });
 
   it('a refused void (closed period) rolls back, then flags the refunded intent in a second transaction', async () => {

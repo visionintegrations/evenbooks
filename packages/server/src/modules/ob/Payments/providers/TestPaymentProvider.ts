@@ -101,7 +101,8 @@ export class TestPaymentProvider implements PaymentProvider {
 
   /**
    * M7c: the simulated refund is always accepted and completes asynchronously: the caller delivers
-   * a signed `refund.succeeded` event through the webhook route, exactly as a real provider would.
+   * a signed `refund.succeeded` (or `refund.failed`) event through the webhook route, exactly as a
+   * real provider would.
    */
   async refund(input: RefundInput): Promise<RefundResult> {
     if (!input.providerRef || !Number.isSafeInteger(input.amountMinor)) {

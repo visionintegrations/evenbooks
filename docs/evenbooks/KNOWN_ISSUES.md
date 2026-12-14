@@ -232,9 +232,13 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
   journal entry). Revisit with an accounting rule once Q3 is decided.
 - A refund whose A1 void is refused (closed period, reconciled payment) is flagged `refund_void_failed`; the money
   has gone back, so the user must post the reversal in an open period.
+- A pending refund that Stripe later fails or cancels (`refund.failed`, or a refund update with status `failed` or
+  `canceled`) puts the intent back to `succeeded`, flagged `refund_failed`; the books were never touched and the user
+  can ask for the refund again. Each refund request uses its own Stripe idempotency key, so a new request after a
+  refusal is not answered with the stored refusal.
 - Stripe webhooks: point one Stripe endpoint at `/api/ob/payments/webhooks/stripe` with the events
   `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`,
-  `checkout.session.expired`, `refund.created`, `refund.updated` and `charge.refund.updated`. Its signing secret is
+  `checkout.session.expired`, `refund.created`, `refund.updated`, `refund.failed` and `charge.refund.updated`. Its signing secret is
   `STRIPE_PAYMENT_WEBHOOKS_SECRET`, shared with the upstream `/api/webhooks/stripe` endpoint (one secret per install).
 - No live Stripe test yet: the adapter is unit-tested against signed fixture events and mocked API calls only.
   Running it against a Stripe sandbox needs keys from a human.

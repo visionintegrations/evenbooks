@@ -18,7 +18,9 @@ export type RefundReviewReason =
   | 'refund_deposited'
   | 'refund_amount_mismatch'
   | 'refund_payment_voided'
-  | 'refund_void_failed';
+  | 'refund_void_failed'
+  /** The provider failed or canceled a pending refund: the payment stands and can be refunded again. */
+  | 'refund_failed';
 
 export class RefundRuleError extends Error {
   constructor(public readonly code: string) {

@@ -141,17 +141,18 @@ export class TestCheckoutService {
 
   /**
    * M7c: completes a test-provider refund the way a real provider does, with a signed
-   * `refund.succeeded` event through the normal webhook path. Returns the signed delivery so tests
+   * `refund.succeeded` (or `refund.failed`) event through the normal webhook path. Returns the signed delivery so tests
    * can replay it (a duplicate refund webhook must change nothing).
    */
   async deliverRefund(
     intent: ObPaymentIntent,
     refundId: string,
     amountMinor: number,
+    type: 'refund.succeeded' | 'refund.failed' = 'refund.succeeded',
   ) {
     const { body, signature } = this.registry.test.signEvent({
       id: `evt_${randomBytes(12).toString('base64url')}`,
-      type: 'refund.succeeded',
+      type,
       providerRef: intent.providerRef!,
       amountMinor,
       currency: intent.currencyCode,

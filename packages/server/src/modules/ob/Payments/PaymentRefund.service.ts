@@ -1,4 +1,4 @@
-import { createHash } from 'crypto';
+import { createHash, randomBytes } from 'crypto';
 import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import * as moment from 'moment';
 import { ServiceError } from '@/modules/Items/ServiceError';
@@ -27,14 +27,25 @@ import {
 const nowSql = () => moment().format('YYYY-MM-DD HH:mm:ss');
 
 /**
+ * Test provider only: how the simulated provider finishes a refund. `succeed` (default) delivers
+ * `refund.succeeded` now; `fail` delivers `refund.failed`; `hold` leaves the refund pending so a
+ * test can deliver the outcome later. Ignored for real providers.
+ */
+export type TestRefundOutcome = 'succeed' | 'fail' | 'hold';
+
+/**
  * Evenbooks M7c: full refunds of online payments.
  *
  * 1. Claim: lock the intent, check it is a settled payment, mark it `refunding` (one refund only).
  * 2. Ask the provider, outside any DB transaction. A refusal puts the intent back to `succeeded`.
+ *    Each request is a new provider attempt (its own idempotency key), so a refused attempt is
+ *    never replayed to a later request.
  * 3. The books change only when the provider confirms (`refund.succeeded`): the settlement service
  *    voids the Payment Received (A1) or, for a deposited payment, flags the intent (Q3).
  *    A refund the provider confirms at once is settled now; the test provider confirms through a
  *    signed webhook delivery, which is returned so tests can replay it.
+ * 4. A pending refund the provider later fails (`refund.failed`) puts the intent back to `succeeded`
+ *    and flags it (`refund_failed`); the user can ask again.
  */
 @Injectable()
 export class PaymentRefundService {
@@ -50,8 +61,12 @@ export class PaymentRefundService {
     private readonly intentModel: TenantModelProxy<typeof ObPaymentIntent>,
   ) {}
 
-  async refund(intentId: number) {
+  async refund(
+    intentId: number,
+    opts: { testOutcome?: TestRefundOutcome } = {},
+  ) {
     const intent = await this.claim(intentId);
+    const attemptId = randomBytes(8).toString('hex');
     const provider = this.registry.enabled(intent.provider);
     const amountMinor = milliToMinor(
       refundAmountMilli(intent),
@@ -72,6 +87,7 @@ export class PaymentRefundService {
         amountMinor,
         currency: intent.currencyCode,
         metadata: { ob_intent_ref: intent.publicRef },
+        attemptId,
       });
     } catch (e) {
       await this.release(intent.id);
@@ -113,11 +129,15 @@ export class PaymentRefundService {
         event,
         createHash('sha256').update(JSON.stringify(event)).digest('hex'),
       );
-    } else if (intent.provider === TEST_PROVIDER_ID) {
+    } else if (
+      intent.provider === TEST_PROVIDER_ID &&
+      opts.testOutcome !== 'hold'
+    ) {
       delivery = await this.testCheckout.deliverRefund(
         intent,
         result.providerRefundId,
         amountMinor,
+        opts.testOutcome === 'fail' ? 'refund.failed' : 'refund.succeeded',
       );
     }
     const after = await this.intentModel().query().findById(intent.id);

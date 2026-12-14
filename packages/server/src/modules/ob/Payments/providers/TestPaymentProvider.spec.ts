@@ -166,6 +166,7 @@ describe('Evenbooks M7a test provider: HMAC-SHA256 signatures', () => {
       amountMinor: 20000,
       currency: 'USD',
       metadata: { ob_intent_ref: 'pub_1' },
+      attemptId: 'a1',
     });
     expect(r.status).toBe('pending');
     expect(r.providerRefundId).toMatch(/^tr_[A-Za-z0-9_-]{10,}$/);
@@ -186,6 +187,24 @@ describe('Evenbooks M7a test provider: HMAC-SHA256 signatures', () => {
     });
   });
 
+  it('M7c: can fail a refund through a signed refund.failed event', () => {
+    const { body, signature } = provider.signEvent({
+      ...event,
+      id: 'evt_rf1',
+      type: 'refund.failed',
+      refundId: 'tr_abc',
+    });
+    expect(
+      provider.verifyWebhook(Buffer.from(body), {
+        [TEST_SIGNATURE_HEADER]: signature,
+      }),
+    ).toMatchObject({
+      eventId: 'evt_rf1',
+      type: 'refund.failed',
+      refundId: 'tr_abc',
+    });
+  });
+
   it('M7c: refuses a refund without a checkout reference or with a non-integer amount', async () => {
     await expect(
       provider.refund({
@@ -193,6 +212,7 @@ describe('Evenbooks M7a test provider: HMAC-SHA256 signatures', () => {
         amountMinor: 100,
         currency: 'USD',
         metadata: {},
+        attemptId: 'a1',
       }),
     ).rejects.toThrow();
     await expect(
@@ -201,6 +221,7 @@ describe('Evenbooks M7a test provider: HMAC-SHA256 signatures', () => {
         amountMinor: 1.5,
         currency: 'USD',
         metadata: {},
+        attemptId: 'a1',
       }),
     ).rejects.toThrow();
   });

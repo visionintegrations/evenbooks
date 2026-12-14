@@ -33,6 +33,7 @@ import { PaymentRefundService } from './PaymentRefund.service';
 import {
   CreateInvoiceShareLinkDto,
   InvoicePaymentOptionsDto,
+  RefundIntentDto,
   ResolveIntentDto,
   TestCheckoutApproveDto,
   UpdatePaymentsSettingsDto,
@@ -113,8 +114,11 @@ export class ObPaymentsController {
       'Refund an online payment in full; the payment is voided once the provider confirms.',
     operationId: 'obPaymentsRefundIntent',
   })
-  refundIntent(@Param('id', ParseIntPipe) id: number) {
-    return this.refunds.refund(id);
+  refundIntent(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: RefundIntentDto,
+  ) {
+    return this.refunds.refund(id, { testOutcome: dto?.testOutcome });
   }
 }
 

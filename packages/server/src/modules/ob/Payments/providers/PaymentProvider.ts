@@ -10,13 +10,16 @@ export type ProviderEventType =
   | 'payment.succeeded'
   | 'payment.failed'
   | 'checkout.expired'
-  | 'refund.succeeded';
+  | 'refund.succeeded'
+  /** M7c: a refund that was pending failed or was canceled at the provider; the payment stands. */
+  | 'refund.failed';
 
 export const PROVIDER_EVENT_TYPES: ProviderEventType[] = [
   'payment.succeeded',
   'payment.failed',
   'checkout.expired',
   'refund.succeeded',
+  'refund.failed',
 ];
 
 export interface ProviderEvent {
@@ -28,7 +31,7 @@ export interface ProviderEvent {
   paidAt: string;
   feeMinor: number | null;
   method: PaymentMethod | null;
-  /** M7c: the provider's refund id on `refund.succeeded` events. */
+  /** M7c: the provider's refund id on `refund.succeeded` and `refund.failed` events. */
   refundId?: string | null;
 }
 
@@ -58,13 +61,22 @@ export interface RefundInput {
   currency: string;
   /** Carried on the provider refund so its webhook finds the intent (M7c). */
   metadata: Record<string, string>;
+  /**
+   * One id per refund request (set when the request starts). The provider's idempotency key
+   * includes it: retries of one attempt return the same refund, while a new request after a
+   * refused attempt is not answered with the stored refusal.
+   */
+  attemptId: string;
 }
 
 export type RefundStatus = 'pending' | 'succeeded';
 
 export interface RefundResult {
   providerRefundId: string;
-  /** `succeeded` = the money is on its way back now; `pending` = a `refund.succeeded` event follows. */
+  /**
+   * `succeeded` = the money is on its way back now; `pending` = a `refund.succeeded` event follows,
+   * or a `refund.failed` event that puts the payment back.
+   */
   status: RefundStatus;
 }
 

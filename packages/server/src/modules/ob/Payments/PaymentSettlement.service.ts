@@ -75,6 +75,8 @@ class RefundVoidError extends Error {
   }
 }
 
+const REFUND_FAILED_REASON: RefundReviewReason = 'refund_failed';
+
 export const ONLINE_PAYMENT_REFUND_AUDIT_ACTION = 'online_payment_refunded';
 const PAYMENT_VOID = VOID_DOCUMENTS_BY_TYPE.get('PaymentReceive')!;
 
@@ -373,6 +375,9 @@ export class PaymentSettlementService {
       if (event.type === 'refund.succeeded') {
         return this.applyRefund(trx, intent, event, markEvent);
       }
+      if (event.type === 'refund.failed') {
+        return this.releaseFailedRefund(trx, intent, event, markEvent);
+      }
       if (event.type !== 'payment.succeeded') {
         await markEvent('ignored', 'unknown event type');
         return { received: true as const, result: 'ignored' as const };
@@ -473,6 +478,49 @@ export class PaymentSettlementService {
     await markEvent('posted');
     await this.recordRefundAudit(trx, intent, event, null);
     return { received: true, result: 'posted', paymentReceivedId: paymentId };
+  }
+
+  /**
+   * M7c: a pending refund failed or was canceled at the provider, so the money never left. The books
+   * were not touched (they change only on `refund.succeeded`): put the intent back to `succeeded`,
+   * so it can be refunded again, and flag it for review. Only the refund attempt in flight is
+   * released: a late failure of an earlier attempt, or one for an intent that is not `refunding`,
+   * changes nothing. Runs under the intent lock and the event claim (duplicates are no-ops).
+   */
+  private async releaseFailedRefund(
+    trx: Knex.Transaction,
+    intent: ObPaymentIntent,
+    event: ProviderEvent,
+    markEvent: (r: PaymentEventResult, error?: string) => Promise<unknown>,
+  ): Promise<WebhookOutcome> {
+    if (intent.status !== 'refunding') {
+      await markEvent('ignored', 'no refund in progress');
+      return { received: true, result: 'ignored' };
+    }
+    if (!event.refundId || event.refundId !== intent.providerRefundId) {
+      await markEvent('ignored', 'not the refund in progress');
+      return { received: true, result: 'ignored' };
+    }
+    await this.intentModel()
+      .query(trx)
+      .findById(intent.id)
+      .whereIn('status', ['refunding'])
+      .patch({
+        status: 'succeeded',
+        providerRefundId: null,
+        refundRequestedAt: null,
+        needsReview: true,
+        reviewReason: REFUND_FAILED_REASON,
+      });
+    await markEvent('flagged', REFUND_FAILED_REASON);
+    this.logger.warn(
+      `${intent.provider} refund ${event.refundId} of intent ${intent.id} failed; payment stands, flagged for review`,
+    );
+    return {
+      received: true,
+      result: 'flagged',
+      paymentReceivedId: intent.paymentReceivedId ?? null,
+    };
   }
 
   /** A5: the payment is held by a live bank deposit line. */

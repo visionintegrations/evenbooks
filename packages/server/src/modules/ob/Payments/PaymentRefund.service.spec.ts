@@ -76,6 +76,7 @@ describe('PaymentRefundService (M7c)', () => {
       amountMinor: 12345,
       currency: 'USD',
       metadata: { ob_intent_ref: 'pub_1' },
+      attemptId: expect.stringMatching(/^[0-9a-f]{16}$/),
     });
     expect(patches(calls)[1]).toEqual({ providerRefundId: 're_1' });
     const [providerId, intentId, event] = settlement.settleEvent.mock
@@ -92,6 +93,45 @@ describe('PaymentRefundService (M7c)', () => {
       providerRefundId: 're_1',
       status: 'succeeded',
     });
+  });
+
+  it('each refund request is a new provider attempt (a refused attempt is not replayed)', async () => {
+    const { s, provider } = build({
+      refund: () => Promise.reject(new ProviderRefundError('declined')),
+    });
+    await s.refund(7).catch(() => undefined);
+    await s.refund(7).catch(() => undefined);
+    const [a, b] = provider.refund.mock.calls.map(
+      (c) => (c as unknown as [{ attemptId: string }])[0].attemptId,
+    );
+    expect(a).toBeTruthy();
+    expect(b).toBeTruthy();
+    expect(a).not.toBe(b);
+  });
+
+  it('a test-provider refund held pending is not completed now', async () => {
+    const { s, testCheckout } = build({
+      refund: () =>
+        Promise.resolve({ providerRefundId: 'tr_1', status: 'pending' }),
+    });
+    (s as any).registry = {
+      enabled: () => ({
+        id: 'test',
+        refund: () =>
+          Promise.resolve({ providerRefundId: 'tr_1', status: 'pending' }),
+      }),
+    };
+    const held = { ...settled, provider: 'test' };
+    (s as any).intentModel = () => ({ query: () => chain(held, []) });
+    await s.refund(7, { testOutcome: 'hold' });
+    expect(testCheckout.deliverRefund).not.toHaveBeenCalled();
+    await s.refund(7, { testOutcome: 'fail' });
+    expect(testCheckout.deliverRefund).toHaveBeenCalledWith(
+      held,
+      'tr_1',
+      12345,
+      'refund.failed',
+    );
   });
 
   it('a pending refund waits for the webhook (no settlement now)', async () => {

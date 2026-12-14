@@ -65,8 +65,8 @@ const payOnline = async (invoiceId: number, amount: string) => {
   };
 };
 
-const refund = (intentId: number) =>
-  authed(api().post(`/ob/payments/intents/${intentId}/refund`)).send({});
+const refund = (intentId: number, body: Record<string, unknown> = {}) =>
+  authed(api().post(`/ob/payments/intents/${intentId}/refund`)).send(body);
 
 const intentOf = async (invoiceId: number, intentId: number) => {
   const res = await authed(
@@ -237,6 +237,83 @@ describe('Evenbooks online payment refunds (e2e)', () => {
       api().get('/ob/payments/intents?needs_review=true'),
     );
     expect(queue.body.data.map((i: any) => i.id)).toContain(intentId);
+  });
+
+  it('a pending refund that the provider fails puts the payment back, flagged, and can be asked again', async () => {
+    const invoiceId = await createInvoice(60);
+    const { intentId, paymentId, ref } = await payOnline(invoiceId, '60');
+    const legs = (await fetchLegs('PaymentReceive', paymentId)).length;
+
+    // The provider accepts the refund as pending; the outcome comes later.
+    const held = await refund(intentId, { testOutcome: 'hold' });
+    expect(held.status).toBe(200);
+    expect(held.body.refund.status).toBe('pending');
+    expect(held.body.delivery).toBeUndefined();
+    expect(held.body.data.status).toBe('refunding');
+    const refundId = held.body.refund.provider_refund_id;
+    const busy = await refund(intentId);
+    expect(busy.status).toBe(409);
+    expect(busy.body.errors?.[0]?.type).toBe('PAYMENT_REFUND_IN_PROGRESS');
+
+    const currency = (await intentOf(invoiceId, intentId)).currency_code;
+    const failure = (id: string, rid: string) =>
+      sign({
+        id,
+        type: 'refund.failed',
+        providerRef: ref,
+        amountMinor: 6000,
+        currency,
+        paidAt: new Date().toISOString(),
+        refundId: rid,
+      });
+    // A failure of some other refund does not release this one.
+    const stale = await deliver(
+      failure(`evt_${faker.string.alphanumeric(16)}`, 'tr_not_this_one'),
+    );
+    expect(stale.body.result).toBe('ignored');
+    expect((await intentOf(invoiceId, intentId)).status).toBe('refunding');
+
+    const failed = failure(`evt_${faker.string.alphanumeric(16)}`, refundId);
+    const res = await deliver(failed);
+    expect(res.status).toBe(200);
+    expect(res.body.result).toBe('flagged');
+    expect(await intentOf(invoiceId, intentId)).toMatchObject({
+      status: 'succeeded',
+      needs_review: true,
+      review_reason: 'refund_failed',
+      provider_refund_id: null,
+    });
+    expect((await deliver(failed)).body.result).toBe('duplicate');
+    // The books were never touched: the payment stands and the invoice stays paid.
+    expect((await fetchLegs('PaymentReceive', paymentId)).length).toBe(legs);
+    expect(await dueOf(invoiceId)).toBe(0);
+    const queue = await authed(
+      api().get('/ob/payments/intents?needs_review=true'),
+    );
+    expect(queue.body.data.map((i: any) => i.id)).toContain(intentId);
+
+    // The user asks again; this time the refund succeeds and the payment is voided.
+    const again = await refund(intentId);
+    expect(again.status).toBe(200);
+    expect(again.body.refund.provider_refund_id).not.toBe(refundId);
+    expect(again.body.delivery.result).toBe('posted');
+    expect(again.body.data.status).toBe('refunded');
+    expect(await dueOf(invoiceId)).toBe(60);
+  });
+
+  it('the test provider can fail a refund itself (refund.failed through the webhook path)', async () => {
+    const invoiceId = await createInvoice(30);
+    const { intentId } = await payOnline(invoiceId, '30');
+    const res = await refund(intentId, { testOutcome: 'fail' });
+    expect(res.status).toBe(200);
+    expect(res.body.delivery.result).toBe('flagged');
+    expect(res.body.data).toMatchObject({
+      status: 'succeeded',
+      needs_review: true,
+      review_reason: 'refund_failed',
+    });
+    expect((await deliver(res.body.delivery)).body.result).toBe('duplicate');
+    expect(await dueOf(invoiceId)).toBe(0);
   });
 
   it('only a settled online payment can be refunded', async () => {

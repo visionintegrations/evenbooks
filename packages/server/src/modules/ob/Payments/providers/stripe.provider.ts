@@ -39,11 +39,15 @@ const STRIPE_METHOD: Record<PaymentMethod, string> = {
   bank: 'us_bank_account',
 };
 
-const REFUND_EVENT_TYPES = [
+// `refund.failed` is newer than the installed SDK's event type list, so it is matched as a string.
+const REFUND_EVENT_TYPES: string[] = [
   'refund.created',
   'refund.updated',
+  'refund.failed',
   'charge.refund.updated',
 ];
+/** Refund statuses after which the money stays with the merchant. */
+const REFUND_FAILED_STATUSES = ['failed', 'canceled'];
 
 /**
  * Evenbooks M7c: Stripe Checkout on the upstream Stripe client (`StripePaymentService.stripe`).
@@ -53,7 +57,8 @@ const REFUND_EVENT_TYPES = [
  * - Card payments settle on `checkout.session.completed` (paid); ACH settles only on
  *   `checkout.session.async_payment_succeeded` and is pending until then.
  * - Refunds carry `ob_provider_ref` (the session id) in their metadata, which is how the refund
- *   webhook finds the intent. Refunds made in the Stripe dashboard have no such metadata and are
+ *   webhook finds the intent. A pending refund that later fails or is canceled maps to
+ *   `refund.failed`, which puts the payment back. Refunds made in the Stripe dashboard have no such metadata and are
  *   ignored (the user records them by hand).
  */
 export class StripePaymentProvider implements PaymentProvider {
@@ -164,8 +169,9 @@ export class StripePaymentProvider implements PaymentProvider {
             ob_provider_ref: input.providerRef,
           },
         },
-        // One refund per checkout: a retried request returns the same refund.
-        { idempotencyKey: `ob_refund_${input.providerRef}` },
+        // Keyed per attempt: retries of one attempt return the same refund, while a new attempt
+        // after a refusal is not answered with Stripe's stored error.
+        { idempotencyKey: `ob_refund_${input.providerRef}_${input.attemptId}` },
       );
     } catch (e) {
       if (e instanceof ProviderRefundError) throw e;
@@ -225,12 +231,17 @@ export class StripePaymentProvider implements PaymentProvider {
     }
 
     if (REFUND_EVENT_TYPES.includes(event.type)) {
-      if (obj.object !== 'refund' || obj.status !== 'succeeded') return null;
+      if (obj.object !== 'refund') return null;
+      let type: ProviderEvent['type'];
+      if (obj.status === 'succeeded') type = 'refund.succeeded';
+      else if (REFUND_FAILED_STATUSES.includes(obj.status))
+        type = 'refund.failed';
+      else return null; // pending or requires_action: an outcome event follows
       const providerRef = obj.metadata?.ob_provider_ref;
       if (!providerRef) return null;
       return this.checked({
         eventId: event.id,
-        type: 'refund.succeeded',
+        type,
         providerRef,
         amountMinor: obj.amount,
         currency: obj.currency,
