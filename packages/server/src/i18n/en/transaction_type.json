@@ -29,5 +29,6 @@
   "customer_deposit_application": "Deposit applied",
   "customer_deposit_refund": "Deposit refund",
   "ob_payment_fee": "Payment processing fee",
-  "ob_payment_refund": "Payment refund"
+  "ob_payment_refund": "Payment refund",
+  "credit_card_credit": "Credit card credit"
 }

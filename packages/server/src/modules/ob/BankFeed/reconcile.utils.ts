@@ -88,6 +88,7 @@ export const REFERENCE_TYPE_LABELS: Record<string, string> = {
   ManualJournal: 'Journal entry',
   CashflowTransaction: 'Bank transaction',
   BankDeposit: 'Deposit',
+  CreditCardCredit: 'Credit card credit',
   BankFeedPosting: 'Bank feed',
   CreditNote: 'Credit memo',
   VendorCredit: 'Vendor credit',
