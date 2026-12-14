@@ -6,7 +6,9 @@ import {
   dayTotals,
   fromTimesheet,
   gridError,
+  rowLocked,
   rowMinutes,
+  timesheetSearch,
   toTimesheetInput,
   weekTotal,
   type GridRow,
@@ -51,10 +53,12 @@ describe('timesheet grid totals', () => {
       'A day can’t have more than 24 hours.',
     );
   });
-  it('needs a rate on billable rows and some time', () => {
-    expect(gridError([row(['1', '', '', '', '', '', ''], { billable: true })])).toBe(
-      'Row 1: enter a rate for billable time.',
+  it('lets a billable row leave the rate blank (the engine picks the default) but not unreadable', () => {
+    expect(gridError([row(['1', '', '', '', '', '', ''], { billable: true })])).toBeNull();
+    expect(gridError([row(['1', '', '', '', '', '', ''], { billable: true, rate: 'abc' })])).toBe(
+      'Row 1: enter the rate as a number with up to 3 decimals.',
     );
+    expect(gridError([row(['1', '', '', '', '', '', ''], { billable: true, rate: '12.345' })])).toBeNull();
     expect(gridError([blankRow()])).toBe('Enter time in at least one day.');
     expect(gridError([row(['1', '', '', '', '', '', ''], { billable: true, rate: '80' })])).toBeNull();
   });
@@ -71,7 +75,7 @@ describe('timesheet load and save', () => {
         projectId: '10',
         itemId: '3',
         billable: true,
-        billRate: 8000,
+        billRate: 27_385,
         description: 'Cabinets',
         cells: [
           { id: '100', date: '2026-12-14', minutes: 450, status: 'unbilled' },
@@ -84,7 +88,9 @@ describe('timesheet load and save', () => {
   it('loads rows with cell ids, h:mm text and billed cells locked, plus a blank row', () => {
     const rows = fromTimesheet(ts);
     expect(rows).toHaveLength(2);
-    expect(rows[0]).toMatchObject({ customerProject: 'p:10', itemId: '3', rate: '80.00', billable: true });
+    expect(rows[0]).toMatchObject({ customerProject: 'p:10', itemId: '3', rate: '27.385', billable: true });
+    expect(rowLocked(rows[0]!)).toBe(true);
+    expect(rowLocked(rows[1]!)).toBe(false);
     expect(rows[0]!.cells[1]).toEqual({ id: '100', text: '7:30', locked: false });
     expect(rows[0]!.cells[2]).toEqual({ id: '101', text: '1:00', locked: true });
     expect(rows[1]!.cells.every((c) => c.id === null && c.text === '')).toBe(true);
@@ -104,7 +110,7 @@ describe('timesheet load and save', () => {
         projectId: '10',
         itemId: '3',
         billable: true,
-        billRate: 8000,
+        billRate: 27_385,
         description: 'Cabinets',
         cells: [
           { id: '100', date: '2026-12-14', minutes: 0 },
@@ -127,5 +133,29 @@ describe('timesheet load and save', () => {
   it('leaves out rows with no time and no saved cells', () => {
     const input = toTimesheetInput([blankRow()], WEEK, { workerType: 'vendor', workerId: '9' }, projects);
     expect(input.rows).toEqual([]);
+  });
+});
+
+describe('timesheet rates', () => {
+  it('sends a blank billable rate as null', () => {
+    const input = toTimesheetInput(
+      [row(['1', '', '', '', '', '', ''], { billable: true, customerProject: 'c:1' })],
+      WEEK,
+      { workerType: 'employee', workerId: '5' },
+      projects,
+    );
+    expect(input.rows[0]!.billRate).toBeNull();
+  });
+});
+
+describe('timesheet search params', () => {
+  it('keeps a worker value and an ISO week, drops anything else', () => {
+    expect(timesheetSearch({ worker: 'employee:e1', week: '2026-12-14' })).toEqual({
+      worker: 'employee:e1',
+      week: '2026-12-14',
+    });
+    expect(timesheetSearch({ worker: 123, week: 20261214 })).toEqual({});
+    expect(timesheetSearch({ worker: 'boss:1', week: '2026-13-45' })).toEqual({});
+    expect(timesheetSearch({ worker: 'vendor:', week: 'next' })).toEqual({});
   });
 });

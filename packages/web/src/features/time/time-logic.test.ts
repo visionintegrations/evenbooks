@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   billableAmountCents,
+  defaultBillRate,
   billableHoursCenti,
   customerProjectOptions,
   decodeCustomerProject,
@@ -60,20 +61,29 @@ describe('start and end times', () => {
 describe('money rules (engine parity)', () => {
   it('20 minutes at 100.00 is 0.33 h and 33.00', () => {
     expect(billableHoursCenti(20)).toBe(33);
-    expect(billableAmountCents(20, 10000)).toBe(3300);
+    expect(billableAmountCents(20, 100_000)).toBe(3300);
   });
   it('7:30 at 80.00 is 600.00; labor at 30.00 is 225.00 (worked example)', () => {
-    expect(billableAmountCents(450, 8000)).toBe(60000);
-    expect(laborCostCents(450, 3000)).toBe(22500);
+    expect(billableAmountCents(450, 80_000)).toBe(60000);
+    expect(laborCostCents(450, 30_000)).toBe(22500);
   });
   it('rounds half up on integers', () => {
     // 10 min = 0.1666… h → 0.17 h; × 33.33 = 5.6661 → 5.67
     expect(billableHoursCenti(10)).toBe(17);
-    expect(billableAmountCents(10, 3333)).toBe(567);
+    expect(billableAmountCents(10, 33_330)).toBe(567);
     // 1 min × 0.30 / 60 = 0.005 → 0.01
-    expect(laborCostCents(1, 30)).toBe(1);
+    expect(laborCostCents(1, 300)).toBe(1);
     expect(formatHoursCenti(750)).toBe('7.50');
     expect(formatHoursCenti(33)).toBe('0.33');
+  });
+  it('uses three-decimal rates exactly (engine DECIMAL(13,3))', () => {
+    // 1.00 h × 12.345 = 12.345 → 12.35; 0.33 h × 27.385 = 9.03705 → 9.04
+    expect(billableAmountCents(60, 12_345)).toBe(1235);
+    expect(billableAmountCents(20, 27_385)).toBe(904);
+    // 7:30 × 27.385 / 60 = 205.3875 → 205.39
+    expect(laborCostCents(450, 27_385)).toBe(20539);
+    // Largest engine rate times 24 hours stays exact.
+    expect(billableAmountCents(1440, 9_999_999_999_999)).toBe(23_999_999_999_998);
   });
 });
 
@@ -129,5 +139,19 @@ describe('projectAbilities', () => {
     const a = projectAbilities((s, x) => role.has(`${s}:${x}`));
     expect(a.viewTransactions).toBe(true);
     expect(a.viewCosts).toBe(true);
+  });
+});
+
+describe('defaultBillRate (prefill for the rate field)', () => {
+  const item = { salesPrice: 9_000 };
+  it('uses the employee default, then the service price', () => {
+    expect(defaultBillRate('employee', { defaultBillRate: 27_385 }, item)).toBe(27_385);
+    expect(defaultBillRate('employee', { defaultBillRate: null }, item)).toBe(90_000);
+    expect(defaultBillRate('employee', { defaultBillRate: null }, undefined)).toBeNull();
+    expect(defaultBillRate('vendor', undefined, item)).toBe(90_000);
+  });
+  it('prefills nothing when the employee rate is hidden, so the engine applies its own default', () => {
+    expect(defaultBillRate('employee', {}, item)).toBeNull();
+    expect(defaultBillRate('employee', undefined, item)).toBeNull();
   });
 });

@@ -10,6 +10,24 @@ import { formatMoney } from '@/lib/money';
 import { formatDuration, TIME_STATUS_LABEL } from './time-logic';
 import type { TimeLookups } from './use-time-lookups';
 
+/**
+ * Shown when a time list is partial (the engine has more entries than the web reads): sums over the rows on
+ * screen would understate, so the screen says so instead of presenting them as complete.
+ */
+export function PartialListNotice({ shown, total }: { shown: number; total: number }) {
+  if (shown >= total) return null;
+  return (
+    <p
+      role="status"
+      aria-label="Partial list"
+      className="mb-3 rounded-md border border-border bg-surface px-4 py-2 text-sm"
+    >
+      Showing {shown.toLocaleString('en-US')} of {total.toLocaleString('en-US')} entries. Narrow the dates to
+      see every entry and complete totals.
+    </p>
+  );
+}
+
 export function TimeEntriesTable({
   entries,
   lookups,

@@ -19,7 +19,7 @@ import type { CostRate, Employee } from '@/data/types';
 import { useIsSampleData } from '@/data/use-sample-data';
 import { errorMessage } from '@/lib/api/errors';
 import { todayIso } from '@/lib/dates';
-import { formatMoney, parseMoney } from '@/lib/money';
+import { formatRate, parseRate, rateInputText } from '@/lib/rate';
 import { useCan } from '@/lib/permissions';
 import { projectAbilities } from '@/features/time/time-logic';
 
@@ -36,10 +36,11 @@ export function buildCostRates(rows: RateRow[]): { rates: CostRate[] } | { error
   const filled = rows.filter((r) => r.rate.trim() || r.from);
   const rates: CostRate[] = [];
   for (const r of filled) {
-    const cents = parseMoney(r.rate);
-    if (cents === null || cents < 0) return { error: 'Enter each cost rate as an amount per hour.' };
+    // Exact thousandths: a row loaded as 27.385 goes back as 27.385, never rounded to cents.
+    const mills = parseRate(r.rate);
+    if (mills === null) return { error: 'Enter each cost rate as an amount per hour (up to 3 decimals).' };
     if (!r.from) return { error: 'Enter the date each cost rate starts.' };
-    rates.push({ costRate: cents, effectiveFrom: r.from });
+    rates.push({ costRate: mills, effectiveFrom: r.from });
   }
   if (new Set(rates.map((r) => r.effectiveFrom)).size !== rates.length)
     return { error: 'Two cost rates start on the same date.' };
@@ -73,6 +74,10 @@ export function EmployeesPage() {
     }
   };
 
+  // A role that can view time but not manage employees gets only id, name and status from the engine: drop the
+  // columns it has no data for rather than show blanks.
+  const showDetails = (employees.data ?? []).some((e) => e.defaultBillRate !== undefined);
+
   const columns = useMemo<ColumnDef<Employee, unknown>[]>(
     () => [
       {
@@ -85,25 +90,29 @@ export function EmployeesPage() {
           </span>
         ),
       },
-      { id: 'email', header: 'Email', accessorFn: (e) => e.email },
-      {
-        id: 'phone',
-        header: 'Phone',
-        accessorFn: (e) => e.phone,
-        cell: (i) => <span className="num">{String(i.getValue())}</span>,
-      },
-      {
-        id: 'billRate',
-        header: 'Bill rate (/hr)',
-        accessorFn: (e) => e.defaultBillRate ?? 0,
-        meta: { align: 'right', width: '140px' },
-        cell: ({ row: { original: e } }) =>
-          e.defaultBillRate === null ? (
-            <span className="text-subtle">–</span>
-          ) : (
-            <Money>{formatMoney(e.defaultBillRate)}</Money>
-          ),
-      },
+      ...(showDetails
+        ? ([
+            { id: 'email', header: 'Email', accessorFn: (e) => e.email },
+            {
+              id: 'phone',
+              header: 'Phone',
+              accessorFn: (e) => e.phone,
+              cell: (i) => <span className="num">{String(i.getValue())}</span>,
+            },
+            {
+              id: 'billRate',
+              header: 'Bill rate (/hr)',
+              accessorFn: (e) => e.defaultBillRate ?? 0,
+              meta: { align: 'right', width: '140px' },
+              cell: ({ row: { original: e } }) =>
+                e.defaultBillRate === null || e.defaultBillRate === undefined ? (
+                  <span className="text-subtle">–</span>
+                ) : (
+                  <Money>{formatRate(e.defaultBillRate)}</Money>
+                ),
+            },
+          ] satisfies ColumnDef<Employee, unknown>[])
+        : []),
       {
         id: 'action',
         header: 'Action',
@@ -125,7 +134,7 @@ export function EmployeesPage() {
       },
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [can.manageEmployees],
+    [can.manageEmployees, showDetails],
   );
 
   return (
@@ -205,6 +214,8 @@ function EmployeeFormSheet({
   onSaved: () => void;
 }) {
   const toast = useToast();
+  // The engine left the details out (time-view-only role): show what there is, not empty fields.
+  const detailsHidden = Boolean(employee) && employee?.defaultBillRate === undefined;
   const rates = useQuery({
     ...q.costRates('employee', employee?.id ?? ''),
     enabled: open && Boolean(employee) && canViewCosts,
@@ -230,8 +241,7 @@ function EmployeeFormSheet({
       lastName: employee?.lastName ?? '',
       email: employee?.email ?? '',
       phone: employee?.phone ?? '',
-      billRate:
-        employee?.defaultBillRate === null || !employee ? '' : (employee.defaultBillRate / 100).toFixed(2),
+      billRate: rateInputText(employee?.defaultBillRate),
       notes: employee?.notes ?? '',
     });
     setError(null);
@@ -244,7 +254,7 @@ function EmployeeFormSheet({
         rates.data.length
           ? rates.data.map((r) => ({
               key: ++seq,
-              rate: (r.costRate / 100).toFixed(2),
+              rate: rateInputText(r.costRate),
               from: r.effectiveFrom,
             }))
           : [{ key: ++seq, rate: '', from: todayIso() }],
@@ -265,9 +275,9 @@ function EmployeeFormSheet({
 
   const submit = async () => {
     if (!v.displayName.trim()) return setError('Enter a display name.');
-    const bill = v.billRate.trim() ? parseMoney(v.billRate) : null;
-    if (v.billRate.trim() && (bill === null || bill < 0))
-      return setError('Enter the bill rate as an amount per hour.');
+    const bill = v.billRate.trim() ? parseRate(v.billRate) : null;
+    if (v.billRate.trim() && bill === null)
+      return setError('Enter the bill rate as an amount per hour (up to 3 decimals).');
     const built = canViewCosts ? buildCostRates(rateRows) : null;
     if (built && 'error' in built) return setError(built.error);
     setBusy(true);
@@ -324,9 +334,13 @@ function EmployeeFormSheet({
               {field('firstName', 'First name')}
               {field('lastName', 'Last name')}
               {field('displayName', 'Display name *', { className: 'col-span-2' })}
-              {field('email', 'Email', { type: 'email' })}
-              {field('phone', 'Phone')}
-              {field('billRate', 'Bill rate (/hr)')}
+              {detailsHidden ? null : (
+                <>
+                  {field('email', 'Email', { type: 'email' })}
+                  {field('phone', 'Phone')}
+                  {field('billRate', 'Bill rate (/hr)')}
+                </>
+              )}
             </div>
             <div>
               <Label htmlFor="emp-notes">Notes</Label>

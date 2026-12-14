@@ -14,7 +14,7 @@ import { addDays, todayIso } from '@/lib/dates';
 import { formatMoney } from '@/lib/money';
 import { useCan } from '@/lib/permissions';
 import { formatDuration, projectAbilities } from './time-logic';
-import { TimeEntriesTable } from './TimeEntriesTable';
+import { PartialListNotice, TimeEntriesTable } from './TimeEntriesTable';
 import { parseWorker, useTimeLookups, workerOptions } from './use-time-lookups';
 
 /** Entries for the name and status filters, with their totals. */
@@ -41,7 +41,12 @@ export function TimeEntriesPage() {
   const [worker, setWorker] = useState('');
   const [status, setStatus] = useState<TimeStatus | 'all'>('all');
   const entries = useQuery(q.timeActivities({ from: from || undefined, to: to || undefined }));
-  const view = useMemo(() => filterTime(entries.data ?? [], worker, status), [entries.data, worker, status]);
+  const view = useMemo(
+    () => filterTime(entries.data?.rows ?? [], worker, status),
+    [entries.data, worker, status],
+  );
+  const shown = entries.data?.rows.length ?? 0;
+  const partial = entries.data ? shown < entries.data.total : false;
 
   return (
     <div className="mx-auto max-w-[1280px] px-6 py-5">
@@ -97,13 +102,16 @@ export function TimeEntriesPage() {
             <option value="not_billable">Not billable</option>
           </Select>
         </div>
-        <p className="ml-auto text-sm text-muted" aria-live="polite">
-          <span className="num font-medium text-fg">{formatDuration(view.minutes)}</span> hours ·{' '}
-          <span className="num font-medium text-fg">{formatMoney(view.unbilled, { symbol: true })}</span>{' '}
-          unbilled
-        </p>
+        {partial ? null : (
+          <p className="ml-auto text-sm text-muted" aria-live="polite">
+            <span className="num font-medium text-fg">{formatDuration(view.minutes)}</span> hours ·{' '}
+            <span className="num font-medium text-fg">{formatMoney(view.unbilled, { symbol: true })}</span>{' '}
+            unbilled
+          </p>
+        )}
       </div>
       <div className="mt-3">
+        {entries.data ? <PartialListNotice shown={shown} total={entries.data.total} /> : null}
         {entries.isError ? (
           <LoadError error={entries.error} onRetry={() => void entries.refetch()} />
         ) : entries.isPending ? (
@@ -114,7 +122,7 @@ export function TimeEntriesPage() {
             lookups={lookups}
             showLaborCost={can.viewCosts}
             emptyMessage={
-              (entries.data ?? []).length === 0
+              shown === 0
                 ? 'No time in these dates. Choose Add time or Weekly timesheet to record hours.'
                 : 'No time matches these filters.'
             }

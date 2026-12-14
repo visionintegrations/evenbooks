@@ -6,7 +6,7 @@
  * 0 minutes, which deletes it), new cells with time are inserted. Entries the payload leaves out are deleted by the
  * engine, so every row loaded from the week, single entries included, is sent back.
  */
-import { parseMoney, type Cents } from '@/lib/money';
+import { parseRate, rateInputText } from '@/lib/rate';
 import type {
   Project,
   Timesheet,
@@ -56,8 +56,6 @@ export function blankRow(days = 7, billable = false): GridRow {
   };
 }
 
-const rateText = (cents: Cents | null) => (cents === null ? '' : (cents / 100).toFixed(2));
-
 /** Grid rows for a loaded week, plus one blank row to type into. */
 export function fromTimesheet(ts: Timesheet, billableByDefault = false): GridRow[] {
   const rows = ts.rows.map((r) => ({
@@ -65,7 +63,7 @@ export function fromTimesheet(ts: Timesheet, billableByDefault = false): GridRow
     customerProject: encodeCustomerProject(r.customerId, r.projectId),
     itemId: r.itemId ?? '',
     billable: r.billable,
-    rate: rateText(r.billRate),
+    rate: rateInputText(r.billRate),
     description: r.description,
     cells: ts.weekDates.map((date) => {
       const c = r.cells.find((x) => x.date === date);
@@ -93,6 +91,9 @@ export function dayTotals(rows: GridRow[], days = 7): number[] {
 
 export const weekTotal = (rows: GridRow[]): number => rows.reduce((s, r) => s + rowMinutes(r), 0);
 
+/** A row with billed time: the engine locks its customer, service, billable flag and rate. */
+export const rowLocked = (r: GridRow): boolean => r.cells.some((c) => c.locked);
+
 const hasTime = (r: GridRow) => r.cells.some((c) => c.id !== null || valid(c.text) > 0);
 
 /** First problem that blocks a save, or null. */
@@ -100,10 +101,9 @@ export function gridError(rows: GridRow[], days: number[] = dayTotals(rows)): st
   for (const [i, r] of rows.entries()) {
     const bad = r.cells.findIndex((c) => cellMinutes(c.text) === null);
     if (bad >= 0) return `Row ${i + 1}: enter time as 7:30 or 7.5 (at most 24 hours a day).`;
-    if (r.billable && hasTime(r) && parseMoney(r.rate) === null)
-      return `Row ${i + 1}: enter a rate for billable time.`;
-    if (parseMoney(r.rate) !== null && (parseMoney(r.rate) ?? 0) < 0)
-      return `Row ${i + 1}: the rate can’t be negative.`;
+    // A blank rate is fine: the engine uses the employee's default bill rate, then the service's price.
+    if (r.billable && r.rate.trim() && parseRate(r.rate) === null)
+      return `Row ${i + 1}: enter the rate as a number with up to 3 decimals.`;
   }
   if (days.some((m) => m > MAX_MINUTES)) return 'A day can’t have more than 24 hours.';
   if (!rows.some(hasTime)) return 'Enter time in at least one day.';
@@ -133,10 +133,22 @@ export function toTimesheetInput(
       projectId,
       itemId: r.itemId || null,
       billable: r.billable,
-      billRate: r.billable ? parseMoney(r.rate) : null,
+      billRate: r.billable ? parseRate(r.rate) : null,
       description: r.description.trim(),
       cells,
     });
   }
   return { ...worker, weekOf: weekDates[0] ?? '', rows: out };
+}
+
+/**
+ * `/time/timesheet` search params: `worker` as `employee:<id>` or `vendor:<id>`, `week` as an ISO date. Anything
+ * else is dropped (the router parses `?worker=123` as a number, which the page can't use).
+ */
+export function timesheetSearch(s: Record<string, unknown>): { worker?: string; week?: string } {
+  const out: { worker?: string; week?: string } = {};
+  if (typeof s.worker === 'string' && /^(employee|vendor):[^:]+$/.test(s.worker)) out.worker = s.worker;
+  if (typeof s.week === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s.week) && !Number.isNaN(Date.parse(s.week)))
+    out.week = s.week;
+  return out;
 }

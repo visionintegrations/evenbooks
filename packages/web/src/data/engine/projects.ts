@@ -1,10 +1,13 @@
 /**
  * M7.2 projects, time and labor cost on the engine (`/api/ob/projects`, `/api/ob/employees`, `/api/ob/cost-rates`,
  * `/api/ob/time-activities`, `/api/ob/timesheets`, `/api/ob/project-reports/*`; design/m7-projects-time-web.md).
- * The wire is snake_case; `request` camelises responses and the engine accepts camelCase bodies. Money arrives as
- * decimal numbers and goes through `toCents` / `centsToNumber`.
+ * The wire is snake_case; `request` camelises responses and the engine accepts camelCase bodies. Amounts arrive as
+ * decimal numbers and go through `toCents` / `centsToNumber`. Hourly rates are DECIMAL(13,3) and go through
+ * `toMills` / `millsToNumber`, so a rate is never rounded to cents on the way back.
+ * Report endpoints get no `basis`: the engine then uses the company's accounting basis.
  */
 import { centsToNumber, toCents } from '@/lib/api/normalize';
+import { millsToNumber, toMills, type Mills } from '@/lib/rate';
 import { mapObReport, type ObRawReport, type ReportTable } from '@/features/reports/report-model';
 import type {
   CostRate,
@@ -19,6 +22,7 @@ import type {
   ProjectSummary,
   TimeActivity,
   TimeActivityInput,
+  TimeActivityList,
   TimeActivityQuery,
   TimeReportGroup,
   Timesheet,
@@ -33,7 +37,8 @@ type Id = number | string | null | undefined;
 const sid = (v: Id) => (v === null || v === undefined ? null : String(v));
 const money = (v: Num) => (v === null || v === undefined ? null : toCents(v));
 const optMoney = (v: Num) => (v === undefined ? undefined : toCents(v ?? 0));
-const rate = (c: number | null) => (c === null ? null : centsToNumber(c));
+const amount = (c: number | null) => (c === null ? null : centsToNumber(c));
+const rate = (m: Mills | null | undefined) => (m === null || m === undefined ? null : millsToNumber(m));
 
 interface RawProject {
   id: number;
@@ -67,7 +72,7 @@ const projectBody = (i: ProjectInput) => ({
   startDate: i.startDate || null,
   endDate: i.endDate || null,
   description: i.description.trim() || null,
-  costEstimate: rate(i.costEstimate),
+  costEstimate: amount(i.costEstimate),
 });
 
 export async function listProjects(opts: { customerId?: string } = {}): Promise<Project[]> {
@@ -126,7 +131,7 @@ export async function getProjectSummary(id: string): Promise<ProjectSummary> {
   const r = await request<RawFigures & { unbilledTimeAmount: Num; hours: Num }>(
     'GET',
     '/api/ob/projects/{id}/summary',
-    { path: { id }, query: { basis: 'accrual' } },
+    { path: { id } },
   );
   return {
     ...figures(r),
@@ -138,7 +143,6 @@ export async function getProjectSummary(id: string): Promise<ProjectSummary> {
 export async function getProjectTransactions(id: string): Promise<ReportTable> {
   const raw = await request<ObRawReport>('GET', '/api/ob/projects/{id}/transactions', {
     path: { id },
-    query: { basis: 'accrual' },
   });
   return mapObReport(raw);
 }
@@ -163,7 +167,7 @@ export async function getProjectProfitability(): Promise<ProjectProfitability> {
   const r = await request<{ rows: RawProfitRow[]; totals: RawFigures }>(
     'GET',
     '/api/ob/project-reports/project-profitability',
-    { query: { status: 'all', basis: 'accrual' } },
+    { query: { status: 'all' } },
   );
   return {
     rows: r.rows.map((x): ProjectProfitRow => ({
@@ -208,7 +212,9 @@ export const mapEmployee = (e: RawEmployee): Employee => ({
   email: e.email ?? '',
   phone: e.phone ?? '',
   active: Boolean(e.active),
-  defaultBillRate: money(e.defaultBillRate),
+  // Absent (not null) when the role may view time but not manage employees: keep it undefined so the time
+  // forms leave the rate blank and the engine applies its own default.
+  ...(e.defaultBillRate !== undefined ? { defaultBillRate: toMills(e.defaultBillRate) } : {}),
   notes: e.notes ?? '',
 });
 
@@ -248,7 +254,7 @@ export async function getCostRates(workerType: WorkerType, workerId: string): Pr
     '/api/ob/cost-rates/{workerType}/{workerId}',
     { path: { workerType, workerId } },
   );
-  return r.rates.map((x) => ({ costRate: toCents(x.costRate ?? 0), effectiveFrom: x.effectiveFrom }));
+  return r.rates.map((x) => ({ costRate: toMills(x.costRate) ?? 0, effectiveFrom: x.effectiveFrom }));
 }
 
 export async function saveCostRates(
@@ -259,7 +265,7 @@ export async function saveCostRates(
   await request('PUT', '/api/ob/cost-rates/{workerType}/{workerId}', {
     path: { workerType, workerId },
     body: {
-      rates: rates.map((r) => ({ costRate: centsToNumber(r.costRate), effectiveFrom: r.effectiveFrom })),
+      rates: rates.map((r) => ({ costRate: millsToNumber(r.costRate), effectiveFrom: r.effectiveFrom })),
     },
   });
 }
@@ -302,7 +308,7 @@ export function mapTime(t: RawTime): TimeActivity {
     endTime: t.endTime ?? null,
     breakMinutes: t.breakMinutes ?? null,
     billable: Boolean(t.billable),
-    billRate: money(t.billRate),
+    billRate: toMills(t.billRate),
     billableAmount: toCents(t.billableAmount ?? 0),
     ...(t.laborCost !== undefined ? { laborCost: toCents(t.laborCost ?? 0) } : {}),
     status: t.billable ? t.status : 'not_billable',
@@ -310,21 +316,41 @@ export function mapTime(t: RawTime): TimeActivity {
   };
 }
 
-export async function listTimeActivities(query: TimeActivityQuery = {}): Promise<TimeActivity[]> {
-  const res = await request<{ data: RawTime[] }>('GET', '/api/ob/time-activities', {
-    query: {
-      from: query.from,
-      to: query.to,
-      worker_type: query.workerType,
-      worker_id: query.workerId,
-      customer_id: query.customerId,
-      project_id: query.projectId,
-      billable: query.billable,
-      status: query.status,
-      page_size: 500,
-    },
-  });
-  return res.data.map(mapTime);
+/** The engine's largest page, and how many pages one list reads before it stops (5,000 entries). */
+export const TIME_PAGE_SIZE = 500;
+export const TIME_MAX_PAGES = 10;
+
+/**
+ * Every time entry matching the filters, page by page up to `TIME_MAX_PAGES`. `total` is the engine's count, so a
+ * screen can tell when `rows` is partial (`rows.length < total`) and not present its sums as complete.
+ */
+export async function listTimeActivities(query: TimeActivityQuery = {}): Promise<TimeActivityList> {
+  const rows: TimeActivity[] = [];
+  let total = 0;
+  for (let page = 1; page <= TIME_MAX_PAGES; page++) {
+    const res = await request<{ data: RawTime[]; pagination?: { total?: number | string } }>(
+      'GET',
+      '/api/ob/time-activities',
+      {
+        query: {
+          from: query.from,
+          to: query.to,
+          worker_type: query.workerType,
+          worker_id: query.workerId,
+          customer_id: query.customerId,
+          project_id: query.projectId,
+          billable: query.billable,
+          status: query.status,
+          page,
+          page_size: TIME_PAGE_SIZE,
+        },
+      },
+    );
+    rows.push(...res.data.map(mapTime));
+    total = Number(res.pagination?.total ?? rows.length);
+    if (res.data.length < TIME_PAGE_SIZE || rows.length >= total) break;
+  }
+  return { rows, total: Math.max(total, rows.length) };
 }
 
 export async function getTimeActivity(id: string): Promise<TimeActivity> {
@@ -393,7 +419,7 @@ export async function getTimesheet(
       projectId: sid(row.projectId),
       itemId: sid(row.itemId),
       billable: Boolean(row.billable),
-      billRate: money(row.billRate),
+      billRate: toMills(row.billRate),
       description: row.description ?? '',
       cells: row.cells.map((c) => ({
         id: String(c.id),

@@ -26,7 +26,7 @@ import { formatDate } from '@/lib/dates';
 import { formatMoney } from '@/lib/money';
 import { useCan } from '@/lib/permissions';
 import { flattenRows, type ReportTable } from '@/features/reports/report-model';
-import { TimeEntriesTable } from '@/features/time/TimeEntriesTable';
+import { PartialListNotice, TimeEntriesTable } from '@/features/time/TimeEntriesTable';
 import {
   formatDuration,
   formatMargin,
@@ -164,8 +164,9 @@ function ProjectView({ project }: { project: Project }) {
         <TabsList aria-label="Project">
           <TabsTrigger value="overview">Overview</TabsTrigger>
           {can.viewTransactions ? <TabsTrigger value="transactions">Transactions</TabsTrigger> : null}
-          <TabsTrigger value="time">Time activity</TabsTrigger>
-          <TabsTrigger value="reports">Project reports</TabsTrigger>
+          {/* Both read time entries (the engine checks TimeActivity:View). */}
+          {can.timeView ? <TabsTrigger value="time">Time activity</TabsTrigger> : null}
+          {can.timeView ? <TabsTrigger value="reports">Project reports</TabsTrigger> : null}
         </TabsList>
         <TabsContent value="overview" className="pt-4">
           <Overview projectId={project.id} can={can} />
@@ -175,12 +176,16 @@ function ProjectView({ project }: { project: Project }) {
             <Transactions projectId={project.id} />
           </TabsContent>
         ) : null}
-        <TabsContent value="time" className="pt-4">
-          <ProjectTime projectId={project.id} can={can} />
-        </TabsContent>
-        <TabsContent value="reports" className="pt-4">
-          <Reports projectId={project.id} can={can} />
-        </TabsContent>
+        {can.timeView ? (
+          <>
+            <TabsContent value="time" className="pt-4">
+              <ProjectTime projectId={project.id} can={can} />
+            </TabsContent>
+            <TabsContent value="reports" className="pt-4">
+              <Reports projectId={project.id} can={can} />
+            </TabsContent>
+          </>
+        ) : null}
       </Tabs>
     </div>
   );
@@ -295,12 +300,15 @@ function ProjectTime({ projectId, can }: { projectId: string; can: ProjectAbilit
   if (entries.isError) return <LoadError error={entries.error} onRetry={() => void entries.refetch()} />;
   if (!entries.data) return <Loading label="Loading time…" />;
   return (
-    <TimeEntriesTable
-      entries={entries.data}
-      lookups={lookups}
-      showLaborCost={can.viewCosts}
-      emptyMessage="No time logged on this project yet. Choose Add time to record hours."
-    />
+    <>
+      <PartialListNotice shown={entries.data.rows.length} total={entries.data.total} />
+      <TimeEntriesTable
+        entries={entries.data.rows}
+        lookups={lookups}
+        showLaborCost={can.viewCosts}
+        emptyMessage="No time logged on this project yet. Choose Add time to record hours."
+      />
+    </>
   );
 }
 

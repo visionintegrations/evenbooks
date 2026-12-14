@@ -1,11 +1,12 @@
 /**
- * Pure rules for time entries (design/m7-projects-time-web.md). Money is integer cents and every rounding is
- * half up on integers, the same rules the engine uses (`modules/ob/Time/time.utils.ts`):
+ * Pure rules for time entries (design/m7-projects-time-web.md). Amounts are integer cents, rates integer thousandths
+ * (`lib/rate.ts`, DECIMAL(13,3) in the engine), and every rounding is half up on integers, the same rules the engine uses (`modules/ob/Time/time.utils.ts`):
  * hours = round(minutes / 60, 2), billable amount = round(hours × rate, 2), labor cost = round(minutes × cost / 60, 2).
  */
 import type { ComboOption } from '@/components/ui/combobox';
 import type { Can } from '@/lib/permissions';
-import type { Customer, Project, ProjectStatus, TimeStatus } from '@/data/types';
+import type { Customer, Employee, Item, Project, ProjectStatus, TimeStatus, WorkerType } from '@/data/types';
+import { centsToMills, type Mills } from '@/lib/rate';
 
 export const MAX_MINUTES = 1440;
 
@@ -63,13 +64,32 @@ export function minutesFromClock(start: string, end: string, breakText: string):
 /** Billable hours in hundredths, e.g. 20 min → 33 (0.33 h). */
 export const billableHoursCenti = (minutes: number): number => divHalfUp(minutes * 100, 60);
 
-/** Billable amount in cents for a rate per hour in cents. */
-export const billableAmountCents = (minutes: number, rateCents: number): number =>
-  divHalfUp(billableHoursCenti(minutes) * rateCents, 100);
+const divHalfUpBig = (n: bigint, d: bigint): number => Number((n * 2n + d) / (2n * d));
 
-/** Labor cost in cents for a cost rate per hour in cents. */
-export const laborCostCents = (minutes: number, costRateCents: number): number =>
-  divHalfUp(minutes * costRateCents, 60);
+/** Billable amount in cents for a rate per hour in thousandths (BigInt: rate × hours can pass 2^53). */
+export const billableAmountCents = (minutes: number, rateMills: number): number =>
+  divHalfUpBig(BigInt(billableHoursCenti(minutes)) * BigInt(rateMills), 1000n);
+
+/** Labor cost in cents for a cost rate per hour in thousandths. */
+export const laborCostCents = (minutes: number, costRateMills: number): number =>
+  divHalfUpBig(BigInt(minutes) * BigInt(costRateMills), 600n);
+
+/**
+ * The rate to prefill on billable time, in thousandths, following the engine's precedence (employee default bill
+ * rate, then the service's sell price). null means leave the field blank: either nothing applies, or the employee's
+ * rate is hidden from this role (`defaultBillRate` undefined). A blank rate is sent as null and the engine fills it.
+ */
+export function defaultBillRate(
+  workerType: WorkerType | undefined,
+  employee: Pick<Employee, 'defaultBillRate'> | undefined,
+  item: Pick<Item, 'salesPrice'> | undefined,
+): Mills | null {
+  const itemRate =
+    item && item.salesPrice !== null && item.salesPrice !== undefined ? centsToMills(item.salesPrice) : null;
+  if (workerType !== 'employee') return itemRate;
+  if (!employee || employee.defaultBillRate === undefined) return null;
+  return employee.defaultBillRate ?? itemRate;
+}
 
 /** Hundredths of an hour as text, e.g. 750 → "7.50". */
 export const formatHoursCenti = (centi: number): string =>

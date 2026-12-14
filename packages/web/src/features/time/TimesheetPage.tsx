@@ -19,13 +19,15 @@ import { useIsSampleData } from '@/data/use-sample-data';
 import { errorMessage } from '@/lib/api/errors';
 import { addDays, formatDate, fromIso, todayIso } from '@/lib/dates';
 import { useCan } from '@/lib/permissions';
-import { formatDuration, projectAbilities } from './time-logic';
+import { defaultBillRate, formatDuration, projectAbilities } from './time-logic';
+import { rateInputText } from '@/lib/rate';
 import {
   blankRow,
   cellMinutes,
   dayTotals,
   fromTimesheet,
   gridError,
+  rowLocked,
   rowMinutes,
   toTimesheetInput,
   weekTotal,
@@ -174,8 +176,8 @@ function TimesheetGrid({
             ? lookups.employees.find((e) => e.id === worker.workerId)
             : undefined;
         const item = lookups.items.find((x) => x.id === next[i]!.itemId);
-        const dflt = emp?.defaultBillRate ?? item?.salesPrice ?? null;
-        if (dflt !== null) next[i] = { ...next[i]!, rate: (dflt / 100).toFixed(2) };
+        const dflt = defaultBillRate(worker.workerType, emp, item);
+        if (dflt !== null) next[i] = { ...next[i]!, rate: rateInputText(dflt) };
       }
       return next;
     });
@@ -235,85 +237,96 @@ function TimesheetGrid({
             </tr>
           </thead>
           <tbody>
-            {rows.map((r, i) => (
-              <tr key={r.key} className="border-b border-border align-top">
-                <td className="num py-1 text-muted">{i + 1}</td>
-                <td className="py-1 pr-2">
-                  <Combobox
-                    ariaLabel={`Customer/Project, row ${i + 1}`}
-                    options={cpOptions}
-                    value={r.customerProject}
-                    onChange={(v) => setRow(i, { customerProject: v })}
-                  />
-                </td>
-                <td className="py-1 pr-2">
-                  <Combobox
-                    ariaLabel={`Service, row ${i + 1}`}
-                    options={services}
-                    value={r.itemId}
-                    onChange={(v) => setRow(i, { itemId: v })}
-                  />
-                </td>
-                <td className="py-1 pr-2">
-                  <div className="flex items-center gap-1.5">
-                    <Checkbox
-                      aria-label={`Billable, row ${i + 1}`}
-                      checked={r.billable}
-                      onCheckedChange={(c) => setRow(i, { billable: c === true })}
-                    />
-                    {r.billable ? (
-                      <Input
-                        aria-label={`Rate, row ${i + 1}`}
-                        className="num h-8 text-right"
-                        inputMode="decimal"
-                        value={r.rate}
-                        onChange={(e) => setRow(i, { rate: e.target.value })}
+            {rows.map((r, i) => {
+              // Billed time locks the row's customer, service, billable flag and rate (engine rule).
+              const locked = rowLocked(r);
+              return (
+                <tr key={r.key} className="border-b border-border align-top">
+                  <td className="num py-1 text-muted">{i + 1}</td>
+                  <td className="py-1 pr-2">
+                    <fieldset disabled={locked} className="contents">
+                      <Combobox
+                        ariaLabel={`Customer/Project, row ${i + 1}`}
+                        options={cpOptions}
+                        value={r.customerProject}
+                        onChange={(v) => setRow(i, { customerProject: v })}
                       />
-                    ) : null}
-                  </div>
-                </td>
-                <td className="py-1 pr-2">
-                  <Input
-                    aria-label={`Description, row ${i + 1}`}
-                    value={r.description}
-                    maxLength={1000}
-                    onChange={(e) => setRow(i, { description: e.target.value })}
-                  />
-                </td>
-                {r.cells.map((c, d) => (
-                  <td key={d} className="py-1 pl-1">
+                    </fieldset>
+                  </td>
+                  <td className="py-1 pr-2">
+                    <fieldset disabled={locked} className="contents">
+                      <Combobox
+                        ariaLabel={`Service, row ${i + 1}`}
+                        options={services}
+                        value={r.itemId}
+                        onChange={(v) => setRow(i, { itemId: v })}
+                      />
+                    </fieldset>
+                  </td>
+                  <td className="py-1 pr-2">
+                    <div className="flex items-center gap-1.5">
+                      <Checkbox
+                        aria-label={`Billable, row ${i + 1}`}
+                        checked={r.billable}
+                        disabled={locked}
+                        onCheckedChange={(c) => setRow(i, { billable: c === true })}
+                      />
+                      {r.billable ? (
+                        <Input
+                          aria-label={`Rate, row ${i + 1}`}
+                          className="num h-8 text-right"
+                          inputMode="decimal"
+                          placeholder="Default"
+                          disabled={locked}
+                          value={r.rate}
+                          onChange={(e) => setRow(i, { rate: e.target.value })}
+                        />
+                      ) : null}
+                    </div>
+                  </td>
+                  <td className="py-1 pr-2">
                     <Input
-                      aria-label={`${DAY[fromIso(weekDates[d]!).getDay()]} ${weekDates[d]}, row ${i + 1}`}
-                      className="num h-8 px-1.5 text-right"
-                      aria-invalid={cellMinutes(c.text) === null || undefined}
-                      title={c.locked ? 'Billed: this time is on an invoice' : undefined}
-                      disabled={c.locked}
-                      value={c.text}
-                      onChange={(e) => setCell(i, d, e.target.value)}
-                      onBlur={() => {
-                        const m = cellMinutes(c.text);
-                        if (m) setCell(i, d, formatDuration(m));
-                      }}
+                      aria-label={`Description, row ${i + 1}`}
+                      value={r.description}
+                      maxLength={1000}
+                      onChange={(e) => setRow(i, { description: e.target.value })}
                     />
                   </td>
-                ))}
-                <td className="num py-2 text-right font-medium" data-testid={`ts-row-total-${i}`}>
-                  {formatDuration(rowMinutes(r))}
-                </td>
-                <td className="py-1 text-right">
-                  {i < rows.length - 1 ? (
-                    <button
-                      type="button"
-                      aria-label={`Delete row ${i + 1}`}
-                      className="rounded-sm p-1 text-muted hover:bg-surface-hover"
-                      onClick={() => removeRow(i)}
-                    >
-                      <Trash2 className="size-4" />
-                    </button>
-                  ) : null}
-                </td>
-              </tr>
-            ))}
+                  {r.cells.map((c, d) => (
+                    <td key={d} className="py-1 pl-1">
+                      <Input
+                        aria-label={`${DAY[fromIso(weekDates[d]!).getDay()]} ${weekDates[d]}, row ${i + 1}`}
+                        className="num h-8 px-1.5 text-right"
+                        aria-invalid={cellMinutes(c.text) === null || undefined}
+                        title={c.locked ? 'Billed: this time is on an invoice' : undefined}
+                        disabled={c.locked}
+                        value={c.text}
+                        onChange={(e) => setCell(i, d, e.target.value)}
+                        onBlur={() => {
+                          const m = cellMinutes(c.text);
+                          if (m) setCell(i, d, formatDuration(m));
+                        }}
+                      />
+                    </td>
+                  ))}
+                  <td className="num py-2 text-right font-medium" data-testid={`ts-row-total-${i}`}>
+                    {formatDuration(rowMinutes(r))}
+                  </td>
+                  <td className="py-1 text-right">
+                    {i < rows.length - 1 ? (
+                      <button
+                        type="button"
+                        aria-label={`Delete row ${i + 1}`}
+                        className="rounded-sm p-1 text-muted hover:bg-surface-hover"
+                        onClick={() => removeRow(i)}
+                      >
+                        <Trash2 className="size-4" />
+                      </button>
+                    ) : null}
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
           <tfoot>
             <tr className="font-semibold">

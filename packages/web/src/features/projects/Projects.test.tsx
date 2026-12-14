@@ -74,6 +74,14 @@ describe('projects screens (sample data)', () => {
     expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
   });
 
+  it('hides the time and report tabs without the time view ability', async () => {
+    vi.spyOn(mockSource, 'abilities').mockResolvedValue(role(['Project', 'View']));
+    renderRoute(ProjectDetailPage, { routePath: '/projects/$id', url: '/projects/pr1' });
+    expect(await screen.findByRole('tab', { name: 'Overview' })).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Time activity' })).toBeNull();
+    expect(screen.queryByRole('tab', { name: 'Project reports' })).toBeNull();
+  });
+
   it('lists the project time and transactions in their tabs', async () => {
     renderRoute(ProjectDetailPage, { routePath: '/projects/$id', url: '/projects/pr1' });
     await userEvent.click(await screen.findByRole('tab', { name: 'Time activity' }));

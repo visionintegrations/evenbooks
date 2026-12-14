@@ -88,7 +88,7 @@ const seedEmployees = (): Employee[] => [
     email: 'sam.ortiz@example.com',
     phone: '(555) 410-2231',
     active: true,
-    defaultBillRate: 6_500,
+    defaultBillRate: 65_000,
     notes: '',
   },
   {
@@ -99,15 +99,15 @@ const seedEmployees = (): Employee[] => [
     email: '',
     phone: '',
     active: true,
-    defaultBillRate: 5_500,
+    defaultBillRate: 55_000,
     notes: '',
   },
 ];
 
 const seedRates = (): Map<string, CostRate[]> =>
   new Map([
-    ['employee:e1', [{ costRate: 2_800, effectiveFrom: '2026-01-01' }]],
-    ['employee:e2', [{ costRate: 2_400, effectiveFrom: '2026-01-01' }]],
+    ['employee:e1', [{ costRate: 28_000, effectiveFrom: '2026-01-01' }]],
+    ['employee:e2', [{ costRate: 24_000, effectiveFrom: '2026-01-01' }]],
   ]);
 
 interface MockTime extends TimeActivity {
@@ -136,7 +136,15 @@ function build(id: string, input: TimeActivityInput, prev?: MockTime): MockTime 
     : (input.minutes ?? 0);
   if (!minutes || minutes < 1 || minutes > 1440)
     throw new ApiError('Enter a time between 1 minute and 24 hours.', 400);
-  if (input.billable && input.billRate === null) throw new ApiError('Enter a rate for billable time.', 400);
+  // Engine precedence for a blank rate: the saved rate on edit, else the employee's default bill rate.
+  const billRate = input.billable
+    ? (input.billRate ??
+      prev?.billRate ??
+      (input.workerType === 'employee'
+        ? (employees.find((e) => e.id === input.workerId)?.defaultBillRate ?? null)
+        : null))
+    : null;
+  if (input.billable && billRate === null) throw new ApiError('Enter a rate for billable time.', 400);
   const project = input.projectId ? projects.find((p) => p.id === input.projectId) : undefined;
   const costRate = costRateOn(input.workerType, input.workerId, input.date);
   return {
@@ -153,8 +161,8 @@ function build(id: string, input: TimeActivityInput, prev?: MockTime): MockTime 
     endTime: clock ? (input.endTime ?? null) : null,
     breakMinutes: clock ? (input.breakMinutes ?? null) : null,
     billable: input.billable,
-    billRate: input.billable ? input.billRate : null,
-    billableAmount: input.billable ? billableAmountCents(minutes, input.billRate ?? 0) : 0,
+    billRate,
+    billableAmount: billRate === null ? 0 : billableAmountCents(minutes, billRate),
     laborCost: costRate === null ? 0 : laborCostCents(minutes, costRate),
     costRate,
     status: input.billable ? (prev?.status === 'billed' ? 'billed' : 'unbilled') : 'not_billable',
@@ -175,7 +183,7 @@ const seedTimes = (): MockTime[] => {
       projectId: 'pr1',
       itemId: 'i2',
       billable: true,
-      billRate: 6_500,
+      billRate: 65_000,
       description: 'Tent setup',
       ...input,
     }),
@@ -186,7 +194,7 @@ const seedTimes = (): MockTime[] => {
     t('t2', { workerId: 'e1', date: weekDay(2), minutes: 480 }, { groupId: 'g1' }),
     t(
       't3',
-      { workerId: 'e2', date: weekDay(-6), minutes: 240, billRate: 5_500 },
+      { workerId: 'e2', date: weekDay(-6), minutes: 240, billRate: 55_000 },
       {
         status: 'billed',
         invoiceId: '1041',
@@ -433,23 +441,23 @@ export const projectsMock: Pick<
     return latency(undefined);
   },
 
-  timeActivities: async (query = {}) =>
-    latency(
-      times
-        .filter(
-          (t) =>
-            (!query.from || t.date >= query.from) &&
-            (!query.to || t.date <= query.to) &&
-            (!query.workerType || t.workerType === query.workerType) &&
-            (!query.workerId || t.workerId === query.workerId) &&
-            (!query.customerId || t.customerId === query.customerId) &&
-            (!query.projectId || t.projectId === query.projectId) &&
-            (query.billable === undefined || t.billable === query.billable) &&
-            (!query.status || t.status === query.status),
-        )
-        .sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id))
-        .map(strip),
-    ),
+  timeActivities: async (query = {}) => {
+    const rows = times
+      .filter(
+        (t) =>
+          (!query.from || t.date >= query.from) &&
+          (!query.to || t.date <= query.to) &&
+          (!query.workerType || t.workerType === query.workerType) &&
+          (!query.workerId || t.workerId === query.workerId) &&
+          (!query.customerId || t.customerId === query.customerId) &&
+          (!query.projectId || t.projectId === query.projectId) &&
+          (query.billable === undefined || t.billable === query.billable) &&
+          (!query.status || t.status === query.status),
+      )
+      .sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id))
+      .map(strip);
+    return latency({ rows, total: rows.length });
+  },
   timeActivity: async (id) => {
     const t = times.find((x) => x.id === id);
     if (!t) throw new ApiError('The time activity was not found.', 404);

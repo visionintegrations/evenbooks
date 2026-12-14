@@ -3,6 +3,7 @@
  * screen never sees the wire format. Money is integer cents; dates are `YYYY-MM-DD`.
  */
 import type { Cents } from '@/lib/money';
+import type { Mills } from '@/lib/rate';
 import type { PaymentTerm } from '@/lib/terms';
 
 export type { PaymentTerm };
@@ -1078,16 +1079,21 @@ export interface Employee {
   email: string;
   phone: string;
   active: boolean;
-  /** Per hour, in cents; null when not set. */
-  defaultBillRate: Cents | null;
+  /**
+   * Per hour, in thousandths (`lib/rate.ts`); null when not set; undefined when the engine leaves it out (a role
+   * that can view time but not manage employees gets only id, name and status).
+   */
+  defaultBillRate?: Mills | null;
   notes: string;
 }
 
-export type EmployeeInput = Omit<Employee, 'id' | 'active'>;
+export type EmployeeInput = Omit<Employee, 'id' | 'active' | 'defaultBillRate'> & {
+  defaultBillRate: Mills | null;
+};
 
 export interface CostRate {
-  /** Per hour, in cents. */
-  costRate: Cents;
+  /** Per hour, in thousandths (DECIMAL(13,3) in the engine). */
+  costRate: Mills;
   effectiveFrom: string;
 }
 
@@ -1108,8 +1114,8 @@ export interface TimeActivity {
   endTime: string | null;
   breakMinutes: number | null;
   billable: boolean;
-  /** Per hour, in cents. */
-  billRate: Cents | null;
+  /** Per hour, in thousandths. */
+  billRate: Mills | null;
   billableAmount: Cents;
   /** Only when the role can view costs. */
   laborCost?: Cents;
@@ -1125,13 +1131,20 @@ export interface TimeActivityInput {
   projectId: string | null;
   itemId: string | null;
   billable: boolean;
-  billRate: Cents | null;
+  /** Per hour, in thousandths. null on billable time lets the engine pick the default (employee, then item). */
+  billRate: Mills | null;
   description: string;
   /** Duration when no start/end time is given. */
   minutes?: number;
   startTime?: string | null;
   endTime?: string | null;
   breakMinutes?: number | null;
+}
+
+/** A time list as read: `rows` can be partial when the engine has more than the web reads (`total`). */
+export interface TimeActivityList {
+  rows: TimeActivity[];
+  total: number;
 }
 
 export interface TimeActivityQuery {
@@ -1157,7 +1170,8 @@ export interface TimesheetRow {
   projectId: string | null;
   itemId: string | null;
   billable: boolean;
-  billRate: Cents | null;
+  /** Per hour, in thousandths; null on billable time lets the engine pick the default. */
+  billRate: Mills | null;
   description: string;
   cells: TimesheetCell[];
 }

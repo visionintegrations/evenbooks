@@ -13,6 +13,7 @@ import { AppShell, FormLayout } from '@/app/AppShell';
 import { LoginPage } from '@/features/auth/LoginPage';
 import { PlaceholderPage } from '@/features/placeholder/PlaceholderPage';
 import { parseReportSearch, type ReportSearch } from '@/features/reports/viewer-search';
+import { timesheetSearch } from '@/features/time/timesheet-grid';
 
 // Screens are code-split per route; the shell, login and placeholder load eagerly.
 const rootRoute = createRootRoute({
@@ -178,6 +179,8 @@ const timeNewRoute = createRoute({
 const timesheetRoute = createRoute({
   getParentRoute: () => formLayout,
   path: '/time/timesheet',
+  // ?worker=employee:<id>&week=<ISO date>; anything else is dropped (?worker=123 used to crash the page).
+  validateSearch: timesheetSearch,
   component: lazyRouteComponent(() => import('@/features/time/TimesheetPage'), 'TimesheetPage'),
 });
 const timeEditRoute = createRoute({

@@ -26,12 +26,14 @@ import type { TimeActivity, TimeActivityInput } from '@/data/types';
 import { useIsSampleData } from '@/data/use-sample-data';
 import { errorMessage } from '@/lib/api/errors';
 import { todayIso } from '@/lib/dates';
-import { formatMoney, parseMoney, type Cents } from '@/lib/money';
+import { formatMoney } from '@/lib/money';
+import { parseRate, rateInputText } from '@/lib/rate';
 import { useCan } from '@/lib/permissions';
 import { DateField } from '@/features/invoices/InvoiceFormPage';
 import {
   billableAmountCents,
   decodeCustomerProject,
+  defaultBillRate,
   encodeCustomerProject,
   formatDuration,
   formatHoursCenti,
@@ -57,8 +59,6 @@ export interface TimeFormValues {
   time: string;
   description: string;
 }
-
-const rateText = (c: Cents | null | undefined) => (c === null || c === undefined ? '' : (c / 100).toFixed(2));
 
 export function blankTimeValues(patch: Partial<TimeFormValues> = {}): TimeFormValues {
   return {
@@ -86,7 +86,7 @@ export function valuesFromTime(t: TimeActivity): TimeFormValues {
     customerProject: encodeCustomerProject(t.customerId, t.projectId),
     itemId: t.itemId ?? '',
     billable: t.billable,
-    rate: rateText(t.billRate),
+    rate: rateInputText(t.billRate),
     useClock: clock,
     startTime: t.startTime ?? '',
     endTime: t.endTime ?? '',
@@ -118,8 +118,10 @@ export function buildTimeInput(
         ? 'Enter a start and end time on the same day, with the end after the start and the break.'
         : 'Enter the time as 7:30 or 7.5 (up to 24 hours).',
     };
-  const rate = v.rate.trim() ? parseMoney(v.rate) : null;
-  if (v.billable && (rate === null || rate < 0)) return { error: 'Enter a rate per hour for billable time.' };
+  // A blank rate is sent as null: the engine then uses the employee's default bill rate, then the service's price.
+  const rate = v.rate.trim() ? parseRate(v.rate) : null;
+  if (v.billable && v.rate.trim() && rate === null)
+    return { error: 'Enter the rate per hour as a number with up to 3 decimals.' };
   if (v.billable && !v.customerProject) return { error: 'Choose a customer or project for billable time.' };
   const { customerId, projectId } = decodeCustomerProject(v.customerProject, projects);
   return {
@@ -179,8 +181,9 @@ function TimeActivityForm({ saved, initialProjectId }: { saved?: TimeActivity; i
   const [busy, setBusy] = useState(false);
 
   const minutes = formMinutes(v) ?? 0;
-  const rate = parseMoney(v.rate) ?? 0;
-  const amount = v.billable ? billableAmountCents(minutes, rate) : 0;
+  const rate = parseRate(v.rate);
+  // No amount preview for a blank rate: the engine fills the rate in on save.
+  const amount = v.billable && rate !== null ? billableAmountCents(minutes, rate) : null;
   const workers = useMemo(
     () => workerOptions(lookups.employees, lookups.vendors, v.worker),
     [lookups.employees, lookups.vendors, v.worker],
@@ -199,8 +202,8 @@ function TimeActivityForm({ saved, initialProjectId }: { saved?: TimeActivity; i
         const emp =
           w?.workerType === 'employee' ? lookups.employees.find((e) => e.id === w.workerId) : undefined;
         const item = lookups.items.find((i) => i.id === next.itemId);
-        const dflt = emp?.defaultBillRate ?? item?.salesPrice ?? null;
-        if (dflt !== null) next.rate = rateText(dflt);
+        const dflt = defaultBillRate(w?.workerType, emp, item);
+        if (dflt !== null) next.rate = rateInputText(dflt);
       }
       return next;
     });
@@ -337,7 +340,7 @@ function TimeActivityForm({ saved, initialProjectId }: { saved?: TimeActivity; i
                       id="time-rate"
                       className="num text-right"
                       inputMode="decimal"
-                      placeholder="0.00"
+                      placeholder="Default"
                       value={v.rate}
                       onChange={(e) => set({ rate: e.target.value })}
                     />
@@ -425,7 +428,7 @@ function TimeActivityForm({ saved, initialProjectId }: { saved?: TimeActivity; i
               <div>
                 <dt className="text-xs font-semibold uppercase tracking-wide text-muted">Billable amount</dt>
                 <dd className="num text-2xl font-semibold" data-testid="time-amount">
-                  {formatMoney(amount, { symbol: true })}
+                  {amount === null ? '–' : formatMoney(amount, { symbol: true })}
                 </dd>
               </div>
             ) : null}

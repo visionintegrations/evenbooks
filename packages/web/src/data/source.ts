@@ -91,6 +91,7 @@ import type {
   ProjectSummary,
   TimeActivity,
   TimeActivityInput,
+  TimeActivityList,
   TimeActivityQuery,
   TimeReportGroup,
   Timesheet,
@@ -267,7 +268,7 @@ export interface DataSource {
   costRates(workerType: WorkerType, workerId: string): Promise<CostRate[]>;
   /** Replaces the worker's effective-dated cost rates (employees only). */
   saveCostRates(workerType: WorkerType, workerId: string, rates: CostRate[]): Promise<void>;
-  timeActivities(query?: TimeActivityQuery): Promise<TimeActivity[]>;
+  timeActivities(query?: TimeActivityQuery): Promise<TimeActivityList>;
   timeActivity(id: string): Promise<TimeActivity>;
   saveTimeActivity(id: string | null, input: TimeActivityInput): Promise<{ id: string }>;
   deleteTimeActivity(id: string): Promise<void>;
