@@ -8,7 +8,9 @@ import {
   Post,
   Put,
   Query,
+  Req,
   UseGuards,
+  ForbiddenException,
 } from '@nestjs/common';
 import { ApiBody, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ApiCommonHeaders } from '@/common/decorators/ApiCommonHeaders';
@@ -30,6 +32,23 @@ import {
   OpenPurchaseOrdersQueryDto,
   PurchaseOrderDto,
 } from './dtos/PurchaseOrder.dto';
+
+/**
+ * Receiving PO lines changes the purchase orders, so a bill/expense body that carries
+ * `purchaseOrderLines` also needs the PO edit permission (PO endpoints use Bill rights).
+ */
+export function assertCanReceivePurchaseOrders(
+  req: { ability?: { can: (a: string, s: string) => boolean } },
+  body: Record<string, any>,
+) {
+  const lines = body?.purchaseOrderLines;
+  if (!Array.isArray(lines) || lines.length === 0) return;
+  if (!req?.ability?.can(BillAction.Edit, AbilitySubject.Bill)) {
+    throw new ForbiddenException(
+      'You do not have permission to receive purchase orders.',
+    );
+  }
+}
 
 /** Evenbooks M7-3c: purchase orders (non-posting). Uses the Bill permissions. */
 @Controller('ob/purchase-orders')
@@ -135,7 +154,8 @@ export class ObPurchaseOrderBillsController {
     summary:
       'Create a bill; purchase_order_lines adds those purchase order lines to it.',
   })
-  create(@Body() body: Record<string, any>) {
+  create(@Body() body: Record<string, any>, @Req() req: any) {
+    assertCanReceivePurchaseOrders(req, body);
     return this.receipts.createBill(body);
   }
 
@@ -150,7 +170,9 @@ export class ObPurchaseOrderBillsController {
   edit(
     @Param('id', ParseIntPipe) id: number,
     @Body() body: Record<string, any>,
+    @Req() req: any,
   ) {
+    assertCanReceivePurchaseOrders(req, body);
     return this.receipts.editBill(id, body);
   }
 
@@ -184,7 +206,8 @@ export class ObPurchaseOrderExpensesController {
     summary:
       'Create an expense or check; purchase_order_lines adds those purchase order lines to it.',
   })
-  create(@Body() body: Record<string, any>) {
+  create(@Body() body: Record<string, any>, @Req() req: any) {
+    assertCanReceivePurchaseOrders(req, body);
     return this.receipts.createExpense(body);
   }
 
@@ -199,7 +222,9 @@ export class ObPurchaseOrderExpensesController {
   edit(
     @Param('id', ParseIntPipe) id: number,
     @Body() body: Record<string, any>,
+    @Req() req: any,
   ) {
+    assertCanReceivePurchaseOrders(req, body);
     return this.receipts.editExpense(id, body);
   }
 

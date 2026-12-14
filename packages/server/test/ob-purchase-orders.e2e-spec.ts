@@ -1,6 +1,8 @@
 import request = require('supertest');
 import { faker } from '@faker-js/faker';
+import { Knex } from 'knex';
 import { app, AuthorizationHeader, orgainzationId } from './init-app-test';
+import { SystemKnexConnection } from '../src/modules/System/SystemDB/SystemDB.constants';
 
 /**
  * Evenbooks M7-3c: purchase orders (non-posting), received onto bills and expenses
@@ -372,5 +374,71 @@ describe('Evenbooks M7-3c purchase orders (e2e)', () => {
       remaining_quantity: 10,
       open_amount: 50,
     });
+  });
+
+  it('a role with expense rights but no purchase order rights gets 403 when linking a PO', async () => {
+    const role = await api.post('/roles', {
+      roleName: `Expenses only ${faker.string.alphanumeric(6)}`,
+      roleDescription: 'Expense entry without purchase orders',
+      permissions: [
+        { subject: 'Expense', ability: 'View', value: true },
+        { subject: 'Expense', ability: 'Create', value: true },
+        { subject: 'Expense', ability: 'Edit', value: true },
+      ],
+    });
+    expect(role.status).toBe(201);
+    const roleId = role.body.data?.id ?? role.body.id;
+    const email = faker.internet.email().toLowerCase();
+    const invited = await auth(
+      request(app.getHttpServer()).patch('/invite'),
+    ).send({ email, roleId });
+    expect(invited.status).toBe(200);
+    const systemKnex = app.get<Knex>(SystemKnexConnection);
+    const invite = await systemKnex('user_invites').where({ email }).first();
+    const password = 'StrongPassword123!';
+    const accepted = await request(app.getHttpServer())
+      .post(`/invite/accept/${invite.token}`)
+      .send({ firstName: 'Limited', lastName: 'Clerk', password });
+    expect(accepted.status).toBeLessThan(300);
+    const signin = await request(app.getHttpServer())
+      .post('/auth/signin')
+      .send({ email, password });
+    const clerk = (r: request.Test) =>
+      r
+        .set('organization-id', orgainzationId)
+        .set('Authorization', `Bearer ${signin.body.access_token}`);
+
+    const po = await newPo({
+      lines: [{ lineType: 'category', accountId: FREIGHT_ACCOUNT, amount: 15 }],
+    });
+    const body = {
+      paymentAccountId: 1000,
+      paymentDate: today,
+      payeeId: vendorId,
+      publish: true,
+      categories: [],
+      purchaseOrderLines: [{ purchaseOrderLineId: po.body.lines[0].id }],
+    };
+    const linked = await clerk(
+      request(app.getHttpServer()).post('/ob/expenses'),
+    ).send(body);
+    expect(linked.status).toBe(403);
+    expect((await getPo(po.body.id)).lines[0].received_amount).toBe(0);
+    // The same clerk can still save a plain expense through the wrapper.
+    const plain = await clerk(
+      request(app.getHttpServer()).post('/ob/expenses'),
+    ).send({
+      ...body,
+      purchaseOrderLines: [],
+      categories: [
+        {
+          index: 1,
+          expenseAccountId: FREIGHT_ACCOUNT,
+          amount: 5,
+          description: 'x',
+        },
+      ],
+    });
+    expect(plain.status).toBe(201);
   });
 });
