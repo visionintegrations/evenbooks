@@ -6909,7 +6909,7 @@ def p7_edit_keeps_links(tag, exp_id, k1, k2):
                                           "entries": [{"index": 1, "costAccountId": acct("Rent"), "quantity": 1,
                                                        "rate": 15, "description": f"P7 rent {tag}"}]})
     bill_id = (bill.get("id") or (bill.get("data") or {}).get("id")) if isinstance(bill, dict) else None
-    if st != 200 or not bill_id:
+    if st not in (200, 201) or not bill_id:
         check("P7 note-only edit of an attached bill (web body, attachments sent) keeps the file linked", False,
               f"POST /bills -> {st} {str(bill)[:160]}")
         return
