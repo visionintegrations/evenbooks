@@ -66,6 +66,8 @@
   "action.closing_date_override_failed": "Closing date override failed",
   "action.closing_date_override_denied": "Closing date override denied",
   "action.closing_date_override_locked": "Closing date password locked out",
+  "subject.FiscalYear": "Fiscal year",
+  "action.fiscal_year_changed": "Fiscal year start month changed",
   "action.transactions_locking_lock": "Transactions locked",
   "action.transactions_locking_cancel_lock": "Transactions lock canceled",
   "action.transactions_locking_unlock_partial": "Transactions partially unlocked",
