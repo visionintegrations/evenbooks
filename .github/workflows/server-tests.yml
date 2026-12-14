@@ -139,13 +139,14 @@ jobs:
           docker run -d --name minio -p 9000:9000 \
             -e MINIO_ROOT_USER=test-access-key \
             -e MINIO_ROOT_PASSWORD=test-secret-key \
-            minio/minio:RELEASE.2025-04-22T22-12-26Z server /data
-          for i in $(seq 1 30); do
+            -e MINIO_DEFAULT_BUCKETS=test-bucket \
+            bitnamilegacy/minio:2025.7.23
+          for i in $(seq 1 60); do
             curl -sf http://localhost:9000/minio/health/live > /dev/null && break
-            sleep 1
+            sleep 2
           done
           AWS_ACCESS_KEY_ID=test-access-key AWS_SECRET_ACCESS_KEY=test-secret-key \
-            aws --endpoint-url http://localhost:9000 --region us-east-1 s3 mb s3://test-bucket
+            aws --endpoint-url http://localhost:9000 --region us-east-1 s3 ls s3://test-bucket
 
       - name: Grant tenant database privileges
         run: |
