@@ -60,7 +60,26 @@ interface Limits {
   maxHeaderBytes: number;
 }
 
+/**
+ * Each limit that is passed must be a positive safe integer: NaN, Infinity, 0 or a fraction would disable or
+ * break the bounds, so they are a programming error (RangeError), not a bad file.
+ */
+function assertLimits(opts: Partial<Record<keyof BoundedCsvOptions, unknown>>) {
+  for (const [name, value] of Object.entries(opts ?? {})) {
+    if (value === undefined) continue;
+    if (!Number.isSafeInteger(value) || (value as number) <= 0) {
+      throw new RangeError(
+        `Bounded sheet: ${name} must be a positive safe integer`,
+      );
+    }
+  }
+  if (opts?.maxRows === undefined) {
+    throw new RangeError('Bounded sheet: maxRows is required');
+  }
+}
+
 function limitsOf(opts: BoundedCsvOptions): Limits {
+  assertLimits(opts);
   const maxColumns = opts.maxColumns ?? MAX_CSV_COLUMNS;
   return {
     maxRows: opts.maxRows,
@@ -113,11 +132,15 @@ function assertPlainTextRoute(text: string, bytes: Buffer) {
   }
 }
 
-/** Checks the worksheet's declared range before anything expands it (header + maxRows rows). */
+/**
+ * Checks a worksheet's declared range before anything expands it (header + maxRows rows). This does not
+ * sniff or pre-scan anything: use readBoundedCsvSheet for untrusted input.
+ */
 export function assertSheetBounds(
   worksheet: XLSX.WorkSheet,
   opts: Pick<BoundedCsvOptions, 'maxRows' | 'maxColumns'>,
 ) {
+  assertLimits(opts);
   const maxColumns = opts.maxColumns ?? MAX_CSV_COLUMNS;
   const ref = worksheet?.['!ref'];
   if (!ref) return;
@@ -213,11 +236,10 @@ function assertCsvShape(text: string, separator: CsvSeparator, limits: Limits) {
  * - The header line may be at most maxHeaderBytes long.
  * - Records and cells are capped by assertCsvShape.
  */
-export function assertCsvBounds(
+function assertCsvBounds(
   content: string,
-  opts: BoundedCsvOptions,
+  limits: Limits,
 ): { text: string; separator: CsvSeparator } {
-  const limits = limitsOf(opts);
   let text = content.replace(/^\uFEFF+/, '');
   let hinted: CsvSeparator | null = null;
   const hint = /^sep=(.?)(\r\n|\r|\n|$)/i.exec(text);
@@ -277,7 +299,10 @@ export function readBoundedCsvSheet(
     // A reader crash (e.g. a TypeError deep in xlsx) is a bad file, not a server error.
     throw new BoundedSheetError('FORMAT_UNKNOWN');
   }
-  const worksheet = workbook.Sheets[workbook.SheetNames[0]];
+  const worksheet = workbook?.Sheets?.[workbook.SheetNames?.[0]];
+  // Defensive: xlsx 0.18.5 builds an empty sheet for empty or blank text (rows and columns come back
+  // empty, as before), but a missing sheet must be a bad file, not a TypeError.
+  if (!worksheet) throw new BoundedSheetError('FORMAT_UNKNOWN');
   assertSheetBounds(worksheet, limits);
   return {
     rows: parseSheetToJson(worksheet),

@@ -4,7 +4,6 @@ import {
   type BoundedCsvOptions,
   MAX_CSV_COLUMNS,
   MAX_CSV_HEADER_BYTES,
-  assertCsvBounds,
   assertSheetBounds,
   detectCsvSeparator,
   readBoundedCsvSheet,
@@ -106,7 +105,7 @@ describe('readBoundedCsvSheet', () => {
       opts,
     );
     expect(sheet.rows).toHaveLength(2);
-    expect(sheet.rows[0].Desc).toMatch(/^one\ntwo\r?\nthree, ; \|$/);
+    expect(sheet.rows[0].Desc).toBe('one\ntwo\nthree, ; |');
   });
 
   it('counts the cells xlsx builds when a quote re-opens mid-record', () => {
@@ -163,6 +162,46 @@ describe('readBoundedCsvSheet', () => {
     ]);
   });
 
+  it('reads empty, blank and BOM-only input as an empty sheet (as before)', () => {
+    for (const csv of ['', '   ', '\n\n\r\n', '\uFEFF']) {
+      const sheet = readBoundedCsvSheet(csv, opts);
+      // A blank line is a header of blank cells; the caller trims them away.
+      expect(sheet.columns.every((c) => String(c).trim() === '')).toBe(true);
+      expect(sheet.rows).toEqual([]);
+    }
+  });
+
+  it('refuses a workbook with no sheet as FORMAT_UNKNOWN', () => {
+    readSpy.mockReturnValue({ SheetNames: [], Sheets: {} });
+    expect(errorOf(() => readBoundedCsvSheet('a,b\n1,2\n', opts))).toEqual({
+      reason: 'FORMAT_UNKNOWN',
+      max: undefined,
+    });
+  });
+
+  it.each([
+    ['maxRows', NaN],
+    ['maxRows', Infinity],
+    ['maxRows', 0],
+    ['maxRows', -1],
+    ['maxRows', 1.5],
+    ['maxColumns', NaN],
+    ['maxColumns', Infinity],
+    ['maxCells', Number.MAX_SAFE_INTEGER + 2],
+    ['maxCells', 0],
+    ['maxHeaderBytes', NaN],
+  ])('rejects %s = %p before reading', (name, value) => {
+    const o = { maxRows: MAX_ROWS, [name]: value } as BoundedCsvOptions;
+    expect(() => readBoundedCsvSheet('a\n1\n', o)).toThrow(RangeError);
+    expect(readSpy).not.toHaveBeenCalled();
+  });
+
+  it('requires maxRows', () => {
+    expect(() => readBoundedCsvSheet('a\n', {} as BoundedCsvOptions)).toThrow(
+      RangeError,
+    );
+  });
+
   it('maps an xlsx crash to FORMAT_UNKNOWN', () => {
     readSpy.mockImplementation(() => {
       throw new TypeError('boom');
@@ -182,11 +221,10 @@ describe('boundedSheet helpers', () => {
     expect(detectCsvSeparator('h')).toBe(',');
   });
 
-  it('assertCsvBounds returns the text without a sep= hint', () => {
-    expect(assertCsvBounds('\uFEFFsep=;\nx;y\n', opts)).toEqual({
-      text: 'x;y\n',
-      separator: ';',
-    });
+  it('assertSheetBounds validates its limits', () => {
+    expect(() =>
+      assertSheetBounds({ '!ref': 'A1:B2' } as any, { maxRows: NaN }),
+    ).toThrow(RangeError);
   });
 
   it('assertSheetBounds checks the declared range', () => {
