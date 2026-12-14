@@ -173,7 +173,10 @@ State 6.25% -> State, County 1.50% -> County, combined **Springfield 7.75%** = S
   `tax_rate_id`) until the period is unfiled. Guarded (`SalesTaxPeriodLock.subscriber.ts`, engine `*ing` events
   inside the engine transaction): invoice create (delivered only), edit, deliver and delete; payment received create,
   edit and delete. Where the tax was comes from the posted Sales Tax Payable rows (an invoice's accrual rows plus the
-  cash rows of payments against it); where it will be comes from the DTO's line rates and date. A hit counts for an
+  cash rows of payments against it); where it will be comes from the DTO's line rates (a line's `tax_code` is
+  resolved to its rate id first, as the engine does) and date. Invoices are checked again after the write
+  (`onCreated`/`onEdited`, same transaction) from the saved lines, the stored date and the applied payments' dates,
+  so no DTO shape can bypass the lock. A hit counts for an
   agency only in its reporting basis (accrual invoice rows lock accrual agencies, payment cash rows lock cash
   agencies); a combined rate locks its components' agencies. Drafts post nothing and are allowed. Credit notes and
   sales receipts post no rate-tagged tax in the engine, and purchase tax is not in the liability (below), so they are
@@ -223,6 +226,13 @@ State 6.25% -> State, County 1.50% -> County, combined **Springfield 7.75%** = S
 - **Known limitation (review minor 8):** engine soft delete of tax rates is off, so editing a rate's name/code/rate
   hard-deletes the old row; history rows on the old id then show `#<id>` with rate 0 in the report. Mappings are
   copied, so amounts stay correct.
-- Tax return lock: concurrent invoice creation and filing are not serialized against each other (the invoice
-  transaction does not lock the agency row), so an invoice committed during the filing transaction could miss the
-  snapshot. Unfiled filing history is kept but not yet exposed by an endpoint.
+- Tax return lock concurrency: the lock check takes `FOR SHARE` on the affected agency rows (filing holds
+  `FOR UPDATE` on its agency row) and reads filings with a locking read, so an invoice or payment save waits for a
+  filing in progress and then sees it. Unfiled filing history is kept but not yet exposed by an endpoint.
+- **Engine gap (follow-up):** credit notes and sales receipts post no sales tax at all, so a refund or credit never
+  reduces tax owed (wrong for US sales tax). When the engine starts posting their tax, the tax return lock must cover
+  them too (create, edit, delete, and refunds of credit notes).
+- **Migration rename (dev only):** the tenant migration was renamed from `20261215120000_ob_sales_tax.ts` to
+  `20261216090000_ob_sales_tax.ts`. A dev tenant DB that already ran the old name fails with knex's "corrupt migration
+  directory" error: reset that dev DB (or delete the old row from the tenant's migrations table and drop the `ob_tax_*`
+  tables, then migrate). Production never ran the old name.
