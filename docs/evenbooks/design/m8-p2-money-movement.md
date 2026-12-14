@@ -6,12 +6,12 @@ Status: design, 2026-12-14. Owner: Banking. Gaps G1, G11, G20 in `m8-web-parity.
 
 Four "+ New" forms in `packages/web` that move money between balance-sheet accounts without the classic UI:
 
-| Form                 | Gap | Engine path                                         |
-| -------------------- | --- | --------------------------------------------------- |
-| Bank deposit         | G1  | existing `ob/bank-deposits` (A5)                    |
-| Transfer             | G11 | existing upstream `banking/transactions` (cashflow) |
-| Pay down credit card | G20 | existing upstream `banking/transactions` (cashflow) |
-| Credit card credit   | G20 | **new** `ob/credit-card-credits` (see 2.4)          |
+| Form                 | Gap | Engine path                                |
+| -------------------- | --- | ------------------------------------------ |
+| Bank deposit         | G1  | existing `ob/bank-deposits` (A5)           |
+| Transfer             | G11 | **new** guarded `ob/transfers` (2.2)       |
+| Pay down credit card | G20 | **new** guarded `ob/transfers` (2.3)       |
+| Credit card credit   | G20 | **new** `ob/credit-card-credits` (see 2.4) |
 
 Acceptance:
 
@@ -82,9 +82,15 @@ service `commands/CreateBankTransaction.service.ts`). Body for a transfer:
 `CashflowTransaction`. The to-account must be cash, bank or credit card (`CASHFLOW_TRANSACTION_TYPE_META`).
 Read back with `GET banking/transactions/:id`.
 
-Engine holes the web must cover (no engine change): the engine does not check the from-account type and does not
-reject from = to. The web limits both pickers to bank, cash and credit-card accounts and blocks the same account.
-Always send `publish: true` (a draft posts nothing and would confuse the register). Base currency only in P2.
+**The web posts through `POST ob/transfers` instead** (`modules/ob/Transfers`, decided 2026-12-14, see 7.5). Body:
+`{ date, fromAccountId, toAccountId, amount, memo?, referenceNo?, transactionNumber?, branchId?, kind? }` with
+`kind` = `transfer` (default) or `pay_down_credit_card`. It refuses, with a 400 and these codes:
+`TRANSFER_SAME_ACCOUNT` (from = to), `TRANSFER_AMOUNT_INVALID` (≤ 0, more than two decimals, not a number),
+`TRANSFER_FROM_ACCOUNT_INVALID` / `TRANSFER_TO_ACCOUNT_INVALID` (missing, inactive, or not bank/cash/credit card;
+pay-down: from bank or cash, to credit card), `TRANSFER_CURRENCY_UNSUPPORTED` (an account not in the home
+currency). Then it calls the engine `CreateBankTransactionService` with `transaction_type: transfer_to_account`,
+`publish: true`, so the result is the same published cashflow transaction as above (response = the engine record;
+read back, void and match on the engine paths). The upstream `banking/transactions` route itself stays unguarded.
 
 Void and delete: upstream `DELETE banking/transactions/:id` hard-deletes the row, its lines and GL rows
 (`DeleteCashflowTransaction.service.ts`). A1 already stops that: `ob/Void/PostedDocumentGuard.interceptor.ts` refuses
@@ -100,7 +106,8 @@ transactions as candidates, so a manual transfer matches the feed line on either
 Same as 2.2 with `cashflowAccountId` = bank or cash account (paid from) and `creditAccountId` = the credit-card
 account. GL: Cr bank, Dr credit card (liability falls). The form is a narrower Transfer: the "to" picker only lists
 credit-card accounts, the "from" picker only bank and cash. Optional payee (the card issuer) is **not storable**:
-cashflow transactions have no contact column. P2 drops the payee field (see 7).
+cashflow transactions have no contact column. P2 drops the payee field (see 7). Web call:
+`POST ob/transfers` with `kind: "pay_down_credit_card"`, `fromAccountId` = bank/cash, `toAccountId` = card.
 
 ### 2.4 Credit card credit: new `ob/credit-card-credits`
 
@@ -115,8 +122,14 @@ New module `packages/server/src/modules/ob/CreditCardCredits/`, built like `ob/B
 - Tables (migration under the ob migrations folder): `ob_credit_card_credits` (id, card_account_id, payee_id,
   credit_date, reference_no, memo, total, currency_code, branch_id, user_id, voided_at, voided_by, void_reason,
   deleted_at, timestamps); `ob_credit_card_credit_lines` (id, credit_id, index, account_id, description, amount).
-- Routes (permission subject Cashflow, like deposits): `GET ob/credit-card-credits`, `GET :id`, `POST`,
-  `POST :id/void {reason?}`, `DELETE :id` (void + hide).
+- Routes (permission subject Cashflow, like deposits): `GET ob/credit-card-credits`
+  (`?includeVoided&cardAccountId&page&pageSize` → `{credits, pagination}`), `GET :id` (with ordered `lines` and
+  virtual `status`), `POST`, `POST :id/void {reason?}`, `DELETE :id` (void + hide). Migration
+  `20261228120000_ob_credit_card_credits`.
+- Error codes: `CARD_CREDIT_NOT_FOUND` (404), `CARD_CREDIT_ALREADY_VOIDED`, `CARD_CREDIT_EMPTY`,
+  `CARD_CREDIT_TOTAL_NOT_POSITIVE`, `CARD_CREDIT_ACCOUNT_INVALID`, `CARD_CREDIT_CURRENCY_UNSUPPORTED`,
+  `CARD_CREDIT_LINE_ACCOUNT_INVALID`, `CARD_CREDIT_LINE_AMOUNT_INVALID`, `CARD_CREDIT_PAYEE_INVALID`. Amounts are
+  whole cents (two decimals); a sub-cent amount fails DTO validation (400).
 - Body: `cardAccountId` (active, type credit card, base currency), `payeeId?` (vendor), `creditDate`, `referenceNo?`,
   `memo?`, `branchId?`, `lines[{accountId, amount, description?}]` (≥ 1 line; line account not the card, A/R or A/P).
 - Posting: Dr card (total), Cr each line (negative line debits it); reference type `CreditCardCredit`; contact on the
@@ -217,6 +230,28 @@ upstream file is touched (none expected; module registration is in the ob module
 high, split engine (1-2) from web (3-8); the deposit and transfer forms do not depend on step 1.
 
 ## 7. Open questions and risks
+
+Decided 2026-12-14 (Ryan, before engine step 1):
+
+1. **Card credit: new `ob/` document.** `ob/CreditCardCredits` as proposed in 2.4 (Dr card, Cr category lines, vendor
+   payee on every GL row, list/get/create/void/delete-as-void-then-hide, bank-feed match type). The cashflow and
+   journal-entry options were rejected: wrong account class or no payee, or no form to reopen.
+2. **No edit in P2.** All three paths are view + Void; the user voids and re-enters. Follow-up (not P2): a `PUT` that
+   voids and replaces inside one DB transaction, for card credits, deposits and transfers.
+3. **Pay down credit card has no payee field.** Cashflow transactions cannot store one; the web drops the field.
+4. **Engine guard: yes.** A thin `POST ob/transfers` validates and then delegates to the engine cashflow create
+   service (no upstream file edited; an `onTransactionCreating` subscriber was rejected because the bank-feed
+   transfer flow also creates cashflow transfers and would be caught by rules meant for the form). It rejects
+   from = to, non-positive or sub-cent amounts, and accounts outside bank/cash/credit card on either side.
+   Pay-down uses the same endpoint with `kind: "pay_down_credit_card"` (to = credit card, from = bank/cash).
+5. **Home currency only.** Transfers, pay-downs and card credits refuse a foreign-currency account with a clear
+   error (`TRANSFER_CURRENCY_UNSUPPORTED`, `CARD_CREDIT_CURRENCY_UNSUPPORTED`).
+6. (Checked) `ob/Vendor1099` reads only expense and bill-payment documents, so card credits never reach 1099 totals.
+
+Follow-ups after P2: edit (`PUT`, void-and-replace) for the three documents; guard the raw upstream
+`banking/transactions` route too if other clients post transfers there; foreign-currency transfers.
+
+Original questions:
 
 1. Card credit as a new `ob/` document (recommended) vs. a narrower option: post it as a cashflow `OtherIncome`
    (no payee, wrong account class) or as a journal entry (no form to reopen). Needs a decision before step 1.
