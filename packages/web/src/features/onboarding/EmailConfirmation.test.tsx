@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { configure, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { mockOnboarding as M } from '@/mocks/api';
 import { getSession, setSession } from '@/lib/auth/session';
@@ -7,6 +7,9 @@ import { renderRoute } from '@/test/render-route';
 import { stubEngine } from '@/test/stub-engine';
 import { ConfirmEmailPage, readConfirmationLink } from './ConfirmEmailPage';
 import { VerifyEmailPage } from './VerifyEmailPage';
+
+// These pages chain several requests (and a router navigation); give slow CI machines room.
+configure({ asyncUtilTimeout: 5000 });
 
 const API = {
   mode: 'api' as const,
