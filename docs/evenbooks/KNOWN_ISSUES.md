@@ -51,6 +51,15 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
     racing a deposit application on the same invoice (see above), and the locking InnoDB re-read inside the named
     lock (`findLiabilityAccount(trx, true)`). The row locks on deposits and invoices only run serially in the
     invariants and have no parallel test.
+  - OPEN (found by that parallel check, 2026-12-13): concurrent first deposits on the default account can fail
+    with HTTP 500 `ER_LOCK_DEADLOCK` on the deposit insert (1-2 of 4 in live runs). No bad data is written:
+    the failed request rolls back, and only one Customer Deposits account is created. Cause: `withNamedLock`
+    releases the lock inside the deposit transaction, before commit, so the next creator's `FOR UPDATE` re-read
+    waits on the uncommitted account while the first transaction's FK check and ledger writes need the same rows.
+    A tried fix (create the account in its own transaction before the deposit transaction) removed the deadlock,
+    but then 3 of 4 parallel requests returned 404 `CUSTOMER_DEPOSIT_NOT_FOUND`: the insert ran, and the
+    in-transaction `getDeposit` re-read did not find the row. It was reverted. The check
+    "B1 4 parallel first deposits all succeed" fails until this is fixed.
 - The engine should round line amounts to cents (QuickBooks does). It stores qty × rate unrounded
   (`DECIMAL(13,3)`), so 3 × 0.125 leaves 0.375 due. The web app shows 0.38, and a payment of 0.38 is rejected as
   more than the balance. For now the invoice and bill item grids warn ("Fraction of a cent") on such lines.
