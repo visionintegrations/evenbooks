@@ -29,6 +29,7 @@ import { AuthThrottle } from '@/modules/App/AppThrottle.throttlers';
 import { EstimateStatusService } from './EstimateStatus.service';
 import { EstimateMemoService } from './EstimateMemo.service';
 import { ProgressInvoicingService } from './ProgressInvoicing.service';
+import { clientIp } from './Estimates.utils';
 import {
   CreateAcceptanceLinkDto,
   CreateProgressInvoiceDto,
@@ -222,7 +223,7 @@ export class ObPublicEstimatesController {
     @Body() dto: PublicAcceptEstimateDto,
     @Req() req: Request,
   ) {
-    return this.status.respondPublic(token, 'accept', dto.name, req.ip ?? null);
+    return this.status.respondPublic(token, 'accept', dto.name, clientIp(req));
   }
 
   @Post(':token/decline')
@@ -241,7 +242,7 @@ export class ObPublicEstimatesController {
       token,
       'decline',
       dto.name,
-      req.ip ?? null,
+      clientIp(req),
       dto.reason,
     );
   }

@@ -50,7 +50,8 @@ export class CreateAcceptanceLinkDto {
   @IsOptional()
   @IsDateString()
   @ApiPropertyOptional({
-    description: 'Link expiry date (end of day). Default: 30 days from today.',
+    description:
+      'Link expiry date (end of day), 1 to 365 days from today. Default: 30 days from today.',
   })
   expiryDate?: string;
 }

@@ -80,6 +80,7 @@ Errors (400 unless noted): `ESTIMATE_NOT_FOUND` (404), `ESTIMATE_LINK_NOT_FOUND`
 `PROGRESS_INVOICE_NOTHING_TO_INVOICE`, `PROGRESS_INVOICE_LINE_NOT_FOUND`, `PROGRESS_INVOICE_INVENTORY_PARTIAL`,
 `ESTIMATE_HAS_PROGRESS_INVOICES` (full conversion after progress), `ESTIMATE_LINE_BELOW_INVOICED`,
 `ESTIMATE_CONVERTED_LINES_LOCKED`, `ESTIMATE_INVALID_ACCEPTED_DATE`, `ESTIMATE_CUSTOMER_LOCKED`,
+`ESTIMATE_LINK_INVALID_EXPIRY`, `PROGRESS_INVOICE_STALE` (409),
 `INVOICE_CUSTOMER_LOCKED`. Creating an acceptance link for a converted or closed estimate answers `ESTIMATE_CLOSED`.
 
 ## Behaviour and accounting
@@ -99,9 +100,12 @@ Rules:
 - **Line base** = quantity × rate − line discount (pre-tax). Over-invoicing check per line: invoiced-to-date + new
   ≤ base, compared in thousandths. Checked before the create and again inside the invoice transaction with the
   estimate row locked (`FOR UPDATE`), so concurrent progress invoices cannot both pass. The recheck reads the links
-  and their lines with `FOR UPDATE` too (a current read): under MySQL REPEATABLE READ a plain read after the lock
-  can return a snapshot taken before a concurrent invoice committed. Every path that locks the estimate and then
-  reads its links (full conversion, sync, invoice edit, estimate edit/delete) does the same.
+  and their lines with `FOR UPDATE` too (a current read of the latest committed rows): the engine's transactions
+  run at READ UNCOMMITTED (`UnitOfWork`), where a plain read can see another transaction's uncommitted links, and
+  at MySQL's default REPEATABLE READ a plain read can return a snapshot taken before a concurrent invoice
+  committed. Every path that locks the estimate and then reads its links (full conversion, sync, invoice edit,
+  estimate edit/delete) does the same. Deleting or voiding an invoice locks its estimates (in id order) before it
+  deletes the link rows, so every path takes the estimate lock before touching links.
 - Percentage mode: each line amount = round(base × p, 2); a line whose rounded amount reaches its remaining
   balance within 0.01 takes the exact remainder.
 - A line invoiced whole in one go copies quantity, rate and discount; a partial line becomes quantity 1 at the
@@ -109,7 +113,10 @@ Rules:
   (quantities would be wrong); invoicing an inventory line whole is allowed.
 - Document discount: a percentage discount is copied; an amount discount and the adjustment are prorated by the
   invoiced share of the estimate's line bases, and the invoice that completes the estimate takes the remainder,
-  so the invoices sum exactly to the estimate total.
+  so the invoices sum exactly to the estimate total. The share is computed before the create (for the invoice
+  DTO) and recomputed after the estimate lock; the engine builds the invoice before its transaction, so a
+  mismatch (another invoice of the estimate committed or was edited meanwhile) fails the create with
+  `PROGRESS_INVOICE_STALE` (409) and the caller retries.
 - Full conversion (`from_estimate_id` on `POST /sale-invoices`): an `onCreated` subscriber locks the estimate,
   re-checks it is not converted and has no progress invoices, calls the (fixed) `ConvertSaleEstimate`, and writes a
   `full` link. Deleting the invoice unlinks it (upstream) and removes the link row.
@@ -124,10 +131,16 @@ Rules:
   but its lines stay tied to the invoice. Evenbooks matches that: free text (memo, terms, descriptions, dates) can
   change, while the line set, each line's item, tax rate and amount, the document discount and the adjustment cannot
   (`ESTIMATE_CONVERTED_LINES_LOCKED`). The alternative, treating every line as invoiced at its base, would still
-  allow raising a line above what the invoice billed. Void (or, for a draft, delete) the invoice to reopen the estimate for line changes.
+  allow raising a line above what the invoice billed. Void (or, for a draft, delete) the invoice to reopen the
+  estimate for line changes.
 - Accepting (link or manual) sets `approved_at` (and `delivered_at` if missing) and clears `rejected_at`; declining
   sets `rejected_at`. A link response is one-shot (`ESTIMATE_ALREADY_RESPONDED`); closed/converted estimates
   cannot be accepted. Tenants built before this migration skip the link writes (table check) instead of failing.
+- Acceptance-link expiry: `expiry_date` must be 1 to 365 days from today (`ESTIMATE_LINK_INVALID_EXPIRY`); the
+  default is 30 days. The link expires at the end of that day.
+- `responded_ip` is Express's `req.ip`: the socket address unless the operator sets Express `trust proxy`, in
+  which case it is taken from `X-Forwarded-For`. Without `trust proxy` the header is ignored, so a client cannot
+  spoof it; behind a reverse proxy the recorded address is the proxy's until `trust proxy` is configured.
 
 ## Edge cases
 
