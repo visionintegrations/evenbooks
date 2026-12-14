@@ -58,11 +58,11 @@ export function ReconcileReportPage() {
             <dl className="divide-y divide-border text-sm">
               <Line label="Statement beginning balance" value={money(r.beginningBalance)} />
               <Line
-                label={`Checks and payments cleared (${r.paymentsCleared.count})`}
+                label={`Withdrawals cleared (${r.paymentsCleared.count})`}
                 value={money(r.paymentsCleared.total)}
               />
               <Line
-                label={`Deposits and other credits cleared (${r.depositsCleared.count})`}
+                label={`Deposits cleared (${r.depositsCleared.count})`}
                 value={money(r.depositsCleared.total)}
               />
               <Line label="Statement ending balance" value={money(r.statementEndingBalance)} strong />
@@ -86,8 +86,8 @@ export function ReconcileReportPage() {
 
           <section aria-label="Details" className="mt-8 space-y-6">
             <h2 className="text-sm font-semibold uppercase tracking-wide text-muted">Details</h2>
-            <DetailList title="Checks and payments cleared" k="paymentsCleared" r={r} />
-            <DetailList title="Deposits and other credits cleared" k="depositsCleared" r={r} />
+            <DetailList title="Withdrawals cleared" k="paymentsCleared" r={r} />
+            <DetailList title="Deposits cleared" k="depositsCleared" r={r} />
             <DetailList
               title={`Uncleared transactions as of ${formatDate(r.endDate)}`}
               k="unclearedAsOf"

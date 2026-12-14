@@ -74,7 +74,7 @@ export function ReconcileHistoryPage() {
           search={accountId ? { accountId } : {}}
           className="text-sm font-medium text-primary hover:underline"
         >
-          Reconcile an account
+          New reconciliation
         </Link>
       </div>
 

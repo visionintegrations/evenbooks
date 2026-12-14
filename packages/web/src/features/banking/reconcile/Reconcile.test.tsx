@@ -32,12 +32,12 @@ describe('Reconcile', () => {
     expect(screen.getByText('$39,500.00')).toBeInTheDocument();
     expect(screen.getByLabelText('Statement start date')).toHaveValue('2026-11-01');
 
-    await user.click(screen.getByRole('button', { name: 'Start reconciling' }));
+    await user.click(screen.getByRole('button', { name: 'Begin reconciliation' }));
     expect(await screen.findByText('Enter the ending balance from your statement.')).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('Ending date'), { target: { value: '2026-12-31' } });
     await user.type(screen.getByLabelText('Ending balance'), '39,761.00');
-    await user.click(screen.getByRole('button', { name: 'Start reconciling' }));
+    await user.click(screen.getByRole('button', { name: 'Begin reconciliation' }));
 
     const table = await screen.findByRole('table', { name: 'Transactions to reconcile' });
     expect(screen.getByTestId('cleared-balance')).toHaveTextContent('$39,500.00');
@@ -57,8 +57,8 @@ describe('Reconcile', () => {
     await user.click(finish);
     expect(await screen.findByText('Business Checking, Period Ending 12/31/2026')).toBeInTheDocument();
     const summary = screen.getByRole('region', { name: 'Summary' });
-    expect(summary).toHaveTextContent('Checks and payments cleared (1)');
-    expect(summary).toHaveTextContent('Deposits and other credits cleared (1)');
+    expect(summary).toHaveTextContent('Withdrawals cleared (1)');
+    expect(summary).toHaveTextContent('Deposits cleared (1)');
     expect(summary).toHaveTextContent('$39,761.00');
   });
 
@@ -68,7 +68,7 @@ describe('Reconcile', () => {
     await screen.findByText('10/31/2026');
     fireEvent.change(screen.getByLabelText('Ending date'), { target: { value: '2026-12-31' } });
     await user.type(screen.getByLabelText('Ending balance'), '39761');
-    await user.click(screen.getByRole('button', { name: 'Start reconciling' }));
+    await user.click(screen.getByRole('button', { name: 'Begin reconciliation' }));
     await screen.findByRole('table', { name: 'Transactions to reconcile' });
     await user.click(screen.getByRole('checkbox', { name: 'Select all' }));
     expect(screen.getByTestId('difference')).toHaveTextContent('$0.00');

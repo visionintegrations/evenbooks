@@ -27,7 +27,7 @@ export function ReconcileStartPage() {
     <div className="mx-auto max-w-[960px] px-6 py-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <h1 className="text-2xl font-semibold tracking-tight">Reconcile an account</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Bank reconciliation</h1>
           {sample ? <Badge tone="warning">Sample data</Badge> : null}
         </div>
         <Link
@@ -39,8 +39,8 @@ export function ReconcileStartPage() {
         </Link>
       </div>
       <p className="mt-1 text-sm text-muted">
-        Open your statement and let’s get started. Pick the account, then enter the dates and ending balance
-        from the statement.
+        Have your bank statement in front of you. Choose the account, then copy the statement dates and ending
+        balance below.
       </p>
 
       {accounts.isError ? (

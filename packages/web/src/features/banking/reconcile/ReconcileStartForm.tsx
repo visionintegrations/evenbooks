@@ -134,7 +134,7 @@ export function StartForm({
 
       <fieldset>
         <legend className="mb-2 text-sm font-semibold">
-          Enter the service charge or interest earned, if necessary
+          Bank fees or interest on this statement (optional)
         </legend>
         <AdjRow
           id="rec-charge"
@@ -157,7 +157,7 @@ export function StartForm({
       <FormAlert>{serverError}</FormAlert>
       <div className="flex justify-end">
         <Button variant="primary" type="submit" disabled={busy || Boolean(meta.inProgressId)}>
-          {busy ? 'Starting…' : 'Start reconciling'}
+          {busy ? 'Starting…' : 'Begin reconciliation'}
         </Button>
       </div>
     </form>
