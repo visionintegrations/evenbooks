@@ -293,12 +293,16 @@ async function paymentDetails(type: 'sale_receipt', id: string) {
   }
 }
 
-async function getSalesReceipt(id: string): Promise<SalesReceipt> {
+/**
+ * `justCreated` skips the void lookup: a receipt read back right after its POST cannot be voided yet, and a failed
+ * lookup must not fail a save that already posted (a retry would post a duplicate under a new idempotency key).
+ */
+async function getSalesReceipt(id: string, justCreated = false): Promise<SalesReceipt> {
   const [raw, dims, details, voided] = await Promise.all([
     request<RawSaleReceipt & { data?: RawSaleReceipt }>('GET', '/api/sale-receipts/{id}', { path: { id } }),
     dimensions(),
     paymentDetails('sale_receipt', id),
-    voidedIds('SaleReceipt', [id]),
+    justCreated ? Promise.resolve(new Set<string>()) : voidedIds('SaleReceipt', [id]),
   ]);
   return mapSalesReceipt(raw.data ?? raw, dims, details, voided.has(id));
 }
@@ -332,7 +336,7 @@ export const engineSalesForms: SalesFormsSource = {
       .filter((r) => !opts.customerId || String(r.customerId) === opts.customerId)
       .map((r) => mapSalesReceiptSummary(r, voided.has(String(r.id))));
   },
-  salesReceipt: getSalesReceipt,
+  salesReceipt: (id) => getSalesReceipt(id),
   async createSalesReceipt(input, idempotencyKey) {
     const dims = await dimensions();
     const saved = await request<{ id?: Id; data?: { id?: Id } }>('POST', '/api/sale-receipts', {
@@ -351,7 +355,7 @@ export const engineSalesForms: SalesFormsSource = {
         paymentDetailsSaved = false;
       }
     }
-    return { receipt: await getSalesReceipt(id), paymentDetailsSaved };
+    return { receipt: await getSalesReceipt(id, true), paymentDetailsSaved };
   },
   async voidSalesReceipt(id, reason) {
     await request('POST', '/api/sale-receipts/{id}/void', {
@@ -390,7 +394,7 @@ export const engineSalesForms: SalesFormsSource = {
   async creditMemos(opts = {}) {
     const [res, owned, voided] = await Promise.all([
       request<{ creditNotes?: RawCreditNote[]; data?: RawCreditNote[] }>('GET', '/api/credit-notes', {
-        query: { page: 1, page_size: LIST_LIMIT },
+        query: { page: 1, page_size: LIST_LIMIT, column_sort_by: 'credit_note_date', sort_order: 'desc' },
       }),
       // Every refund receipt, voided too: its credit memo is shown as the refund receipt (D2).
       // A failure fails the list: otherwise each refund receipt's credit memo would show as a second row.

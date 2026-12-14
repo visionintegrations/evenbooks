@@ -77,6 +77,8 @@ test('refund receipt from checking: one row, balance unchanged, payment details,
 
   // Enter the refund receipt.
   await page.goto('/refund-receipts/new');
+  // Wait for the account options to load (the checking account is listed) before asserting an absence.
+  await expect(page.getByLabel('Refund from').locator(`option[value="${checking.id}"]`)).toHaveCount(1);
   await expect(
     page.getByLabel('Refund from').locator('option', { hasText: 'Undeposited Funds' }),
   ).toHaveCount(0);

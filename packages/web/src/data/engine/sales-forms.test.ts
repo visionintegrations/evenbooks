@@ -158,12 +158,28 @@ describe('P4c sales forms wire shape', () => {
         return {
           body: { id: 16, receipt_date: '2026-12-14', customer_id: 9, deposit_account_id: 7, total: 5 },
         };
-      if (p === '/api/voids') return { body: { data: [{ document_id: 16 }] } };
       return undefined;
     });
     const res = await engineSalesForms.createSalesReceipt(receiptIn, 'key-2');
     expect(res.paymentDetailsSaved).toBe(false);
-    expect(res.receipt.voided).toBe(true);
+    expect(res.receipt.voided).toBe(false);
+  });
+
+  it('resolves the save when the void lookup fails after the receipt posted (no duplicate on retry)', async () => {
+    const calls = stubEngine((req) => {
+      const p = path(req);
+      if (req.method === 'POST' && p === '/api/sale-receipts') return { body: { id: 17 } };
+      if (req.method === 'PUT') return { body: {} };
+      if (p === '/api/sale-receipts/17')
+        return {
+          body: { id: 17, receipt_date: '2026-12-14', customer_id: 9, deposit_account_id: 7, total: 5 },
+        };
+      if (p === '/api/voids') return { status: 500, body: { message: 'Voids are unavailable.' } };
+      return undefined;
+    });
+    const res = await engineSalesForms.createSalesReceipt(receiptIn, 'key-3');
+    expect(res.receipt).toMatchObject({ id: '17', voided: false });
+    expect(calls.filter((c) => c.method === 'POST')).toHaveLength(1);
   });
 
   it('voids a sales receipt through A1 and a refund receipt through ob, with the reason', async () => {
