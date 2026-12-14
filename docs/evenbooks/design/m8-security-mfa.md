@@ -339,3 +339,7 @@ The orchestrator took the default for each question.
   invited member routed to setup is covered by the vitest page tests and the engine e2e, not the web e2e.
 - Security events list: page through newest first only; filters by member and date (`user_id`, `from`, `to`) are in the
   API but not in the web screen yet.
+- New recovery codes dialog: before the "saved" box is ticked, Escape and the close button do nothing and say nothing;
+  disable the close button or show a short hint. Also assert that the dialog does close once the box is ticked.
+- A challenge that offers only passkeys (`['webauthn']`) still shows the recovery-code field; show the passkey note
+  whenever the app code is not offered and the field only when recovery codes are.

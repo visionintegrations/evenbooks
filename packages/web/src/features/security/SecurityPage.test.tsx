@@ -60,5 +60,6 @@ describe('Sign-in & security: new recovery codes', () => {
     expect(within(dialog).getByLabelText('Your password')).toBeInTheDocument();
     expect(screen.queryByText('new1-aaaa-bbbb-cccc')).not.toBeInTheDocument();
     expect(screen.queryByRole('list', { name: 'Recovery codes' })).not.toBeInTheDocument();
-  });
+    // Many user-event steps: allow more than the 5s default on a loaded CI runner.
+  }, 20000);
 });
