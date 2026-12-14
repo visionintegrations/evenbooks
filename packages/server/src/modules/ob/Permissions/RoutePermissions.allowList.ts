@@ -171,6 +171,10 @@ export const ROUTE_PERMISSION_ALLOW_LIST: RoutePermissionAllowListEntry[] = [
     'GET /search',
     'GET /voids',
   ]),
+  ...entries(
+    'Payment details: the handler checks the permission of the document type',
+    ['GET /ob/payment-details/:type/:id', 'PUT /ob/payment-details/:type/:id'],
+  ),
   ...entries('Tie-out runs: the handler checks the report permission', [
     'POST /ob/tie-out/runs',
     'GET /ob/tie-out/runs',
