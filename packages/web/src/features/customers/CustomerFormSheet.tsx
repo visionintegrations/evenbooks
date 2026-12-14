@@ -374,7 +374,7 @@ function CustomerForm({
                   checked={Boolean(v.taxExempt)}
                   onCheckedChange={(c) => setValue('taxExempt', c === true, { shouldDirty: true })}
                 />
-                This customer is tax exempt
+                Exempt from sales tax
               </label>
               {v.taxExempt ? (
                 <div className="grid grid-cols-2 gap-3 pl-6">

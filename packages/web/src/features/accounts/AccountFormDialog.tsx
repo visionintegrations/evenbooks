@@ -179,9 +179,9 @@ function AccountForm({ account, onDone }: { account: Account | null; onDone: () 
               <Checkbox
                 checked={v.isSub}
                 onCheckedChange={(c) => set({ isSub: c === true, parentId: c === true ? v.parentId : '' })}
-                aria-label="Make this a subaccount"
+                aria-label="Nest under a parent account"
               />
-              Make this a subaccount
+              Nest under a parent account
             </label>
             {v.isSub ? (
               <div className="mt-2">

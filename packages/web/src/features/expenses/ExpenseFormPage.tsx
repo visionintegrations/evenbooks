@@ -278,7 +278,7 @@ function ExpenseForm({
                 <Combobox
                   id="exp-payee"
                   ariaLabel="Payee"
-                  placeholder="Who did you pay?"
+                  placeholder="Choose a payee"
                   options={payeeOptions}
                   value={v.payeeId}
                   onChange={(payeeId) => set({ payeeId })}

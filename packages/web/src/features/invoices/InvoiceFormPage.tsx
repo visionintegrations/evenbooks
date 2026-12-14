@@ -552,7 +552,7 @@ function InvoiceForm({
                 <Input
                   id="email"
                   type="email"
-                  placeholder="Separate emails with a comma"
+                  placeholder="Use commas between addresses"
                   aria-invalid={Boolean(formState.errors.email)}
                   {...register('email')}
                 />
@@ -681,7 +681,7 @@ function InvoiceForm({
                   </div>
                   <div className="col-span-2 sm:col-span-4 lg:col-span-6">
                     <Label htmlFor="tags">Tags</Label>
-                    <Input id="tags" placeholder="Start typing to add a tag" {...register('tags')} />
+                    <Input id="tags" placeholder="Type a tag name" {...register('tags')} />
                   </div>
                 </>
               ) : null}
@@ -722,7 +722,7 @@ function InvoiceForm({
                 <Textarea
                   id="msgInvoice"
                   rows={3}
-                  placeholder="This will show up on the invoice."
+                  placeholder="Printed on the invoice the customer sees."
                   {...register('messageOnInvoice')}
                 />
               </div>
