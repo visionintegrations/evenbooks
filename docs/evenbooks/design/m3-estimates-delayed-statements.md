@@ -30,6 +30,27 @@ returns 404, the module is absent, so hide the menu items.
 
 Vitest pure modules: estimate-status, progress-invoice rounding/caps/body, delayed-lines signs/totals, statement-form, error-code map. engine.test.ts wire shapes, including that public calls send no auth header. Component tests: progress dialog, public page states, drawer, statement form. Live Playwright: accept a link signed out; progress 40% → lines → remaining → Converted, plus an over-invoice rejected; revoke/expired; delayed charge + credit on an invoice close and then reopen when the invoice is deleted; a statement ties to Customer Balance Summary; invariants.
 
+## Implementation decisions
+
+- **Own seam, `sds()`** (`src/data/sales-docs.ts`) beside `ds()`. The sample data does not model estimates, delayed
+  transactions or statements, so sample sessions report the three modules as not installed (menus and tabs hide) and
+  any direct call fails with a clear message. Signed-in sessions use `data/engine/sales-docs.ts`.
+- **Feature detection**: one probe per module; a 404 means the module is absent. Probes reset with the other
+  capabilities when the session changes. +New items and customer row actions carry a `requires` flag.
+- **Estimate Memo** maps to the engine's `terms_conditions` (the upstream estimate has no separate memo field);
+  "Message displayed on estimate" maps to `note`.
+- **Email is hidden** on the estimate form: sending estimates by email is out of scope, and the acceptance link is
+  shared from the list instead.
+- **Copy never rotates the link**: the dialog reads the current link (engine gap 2) and only "Create a new link"
+  rotates it, after a confirm. Reading the live link needs estimate **Edit**, because the token is a credential.
+- **Progress dialog** mirrors the engine's rounding and caps on the client so the preview total matches; the engine
+  stays the authority (an over-invoice is rejected server-side, which the e2e checks through the API).
+- **Delayed lines on an invoice** are shown read-only (credits negative) and sent only as `delayedTransactionIds`
+  through `/api/ob/sale-invoices`; that route is used only when something is picked, so plain invoices keep the
+  upstream route.
+- **Known gap**: the `/api/ob/sale-invoices` response has no invoice number, so the save toast after adding delayed
+  lines can show a blank number. Follow-up: return `invoice_no` from that endpoint.
+
 ## Out of scope
 
 Estimate email, copy to PO, request deposit, billable time, batch statements, templates, void UI.

@@ -134,7 +134,7 @@ function DelayedForm({
 
   const close = () => {
     if (dirty && !window.confirm('You have unsaved changes. Leave without saving?')) return;
-    if (window.history.length > 1) router.history.back();
+    if (router.history.canGoBack()) router.history.back();
     else void navigate({ to: '/customers' });
   };
 

@@ -99,7 +99,7 @@ export function StatementFormPage() {
       const saved = await sds().saveStatements(applied.params, selectedIds);
       await queryClient.invalidateQueries({ queryKey: ['statements'] });
       toast(`${saved.length} ${saved.length === 1 ? 'statement' : 'statements'} saved.`);
-      if (window.history.length > 1) router.history.back();
+      if (router.history.canGoBack()) router.history.back();
       else void navigate({ to: '/customers' });
     } catch (e) {
       setError(errorMessage(e));
@@ -109,7 +109,7 @@ export function StatementFormPage() {
   };
 
   const close = () => {
-    if (window.history.length > 1) router.history.back();
+    if (router.history.canGoBack()) router.history.back();
     else void navigate({ to: '/customers' });
   };
 

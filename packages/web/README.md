@@ -89,6 +89,9 @@ To wire another screen:
 2. Implement it in `mockSource` too, then add the query in `data/queries.ts`.
 3. Feature-detect engine modules that may not be deployed (`engine/capabilities.ts`, e.g. A4 terms) and hide
    their fields instead of failing.
+4. Estimates, delayed charges/credits and statements use their own seam, **`sds()`** (`src/data/sales-docs.ts`,
+   engine impl `data/engine/sales-docs.ts`, queries `data/sales-docs-queries.ts`). They need the B2/B3 engine
+   modules; sample sessions hide them. See `docs/evenbooks/design/m3-estimates-delayed-statements.md`.
 
 The **API client** (`src/lib/api/client.ts`) is `openapi-fetch` typed with the SDK's `paths`. A middleware adds
 `authorization: Bearer <token>` and `organization-id` for API sessions, and signs the user out on a 401.
@@ -136,8 +139,8 @@ Sign-in with two-step verification is not supported yet (the user gets a clear m
   from the form preview (the form warns; see `lib/money.ts`).
 - Receive payment: Find by invoice no., payment method, credits grid and editing a saved payment are not built;
   Bank deposit (A5) comes later. Lists load up to 1,000 rows (no server paging yet).
-- Invoice grid: drag-to-reorder rows, Class/Location columns, the "Add to invoice" drawer, shipping/deposit lines,
-  "Make recurring", "Customize" and print/preview are visual only.
+- Invoice grid: drag-to-reorder rows, Class/Location columns, shipping/deposit lines, "Make recurring",
+  "Customize" and print/preview are visual only.
 - P&L: "Display columns by" months/quarters, filters and drill-down are visual only; Total and the compare
   columns work.
 - Bank transactions: Split, rules, "Find other records" and file upload are visual only.
@@ -150,4 +153,9 @@ Sign-in with two-step verification is not supported yet (the user gets a clear m
   posted per vendor; if one fails, the earlier ones stay saved and the screen says which.
 - Chart of accounts: opening balance, account history (register) and Run report are not built. A Class/Location tag
   for a dimension that has since been turned off is dropped when the line is re-saved.
+- Estimates (`/estimates`, `/estimates/new|$id`, public `/estimate/$token`): no email, copy to PO, deposits or
+  templates; the acceptance link is shared from the list's row menu. Delayed charges/credits (`/delayed-charges/new`,
+  `/delayed-credits/new`, `/delayed/$id`) have no tax, class or location on lines. Statements (`/statements/new`)
+  print one PDF per customer (at most 20 at a time) and are not emailed. The invoice save toast can show a blank
+  number when delayed lines were added (the engine's `/api/ob/sale-invoices` response has no number).
 - Bookmarks, pinning/customising hubs, the classic-menu layout preference and Advanced search are not built.
