@@ -25,6 +25,14 @@ function cellValue(data: QboPlanRow['data'], col: PreviewColumn) {
   return String(raw);
 }
 
+const dataColumn = (col: PreviewColumn): ColumnDef<QboPlanRow, unknown> => ({
+  id: `data-${col.label}`,
+  header: col.label,
+  enableSorting: false,
+  meta: col.money ? { align: 'right' } : undefined,
+  cell: ({ row }) => cellValue(row.original.data, col),
+});
+
 export function filterRows(rows: QboPlanRow[], filter: PreviewFilter): QboPlanRow[] {
   if (filter === 'errors') return rows.filter((r) => r.errors.length);
   if (filter === 'warnings') return rows.filter((r) => r.warnings.length);
@@ -65,15 +73,7 @@ export function PreviewTable({
           return <Badge tone={ACTION[a].tone}>{ACTION[a].label}</Badge>;
         },
       },
-      ...step.preview.map(
-        (col): ColumnDef<QboPlanRow, unknown> => ({
-          id: `data-${col.label}`,
-          header: col.label,
-          enableSorting: false,
-          meta: col.money ? { align: 'right' } : undefined,
-          cell: ({ row }) => cellValue(row.original.data, col),
-        }),
-      ),
+      ...step.preview.map(dataColumn),
       {
         id: 'issues',
         header: 'Issues',
