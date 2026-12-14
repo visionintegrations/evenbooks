@@ -83,6 +83,24 @@ Items 1-4 of the previous list are done (see "Done since the crash" below). What
 - **Verified**: server jest `src/modules/ob/BankFeed` (77 tests), web vitest, lint, typecheck; live invariants on a
   slot 3: 180/180 (C1 26/26, including the 5 new review checks).
 
+## Final PR #19 fixes (2026-12-13)
+
+- **Wording (rule 4/12)**: reconcile start page, start form, history link and report labels reworded in our
+  own words ("Bank reconciliation", "Begin reconciliation", "Withdrawals cleared", "Deposits cleared", "Bank fees
+  or interest on this statement (optional)"); the reconcile vitest follows.
+- **Adjustments update the draft totals**: `addAdjustments` now moves the stored `clearedBalance`/`difference`
+  by the bank rows (index 1) of the new postings. Shared pure helper `draftTotalsAfter` in `reconcile.utils.ts`,
+  also used by undo's `untickFromDrafts`. Unit tests + invariant "C1 adjustments update the stored cleared
+  balance and difference of the draft".
+- **DTO**: `MatchBankLineDto.matches` capped with `@ArrayMaxSize(50)`.
+- **Upload limit**: import routes' JSON limit 7 MB -> 12 MB (2x the 5 MB file cap + 2 MB), so a fully quoted CSV
+  doesn't 413 after JSON escaping. `bodyLimit.spec.ts` posts a 5 MB all-quotes body and checks 413 above 12 MB.
+- **OpenAPI**: `shared/sdk-ts/openapi.json` + `src/schema.ts` regenerated (17 C1 paths, 552 unique operation ids).
+  Method: from `packages/server`, `pnpm run openapi:export` with the env of `.github/workflows/generate-openapi.yml`
+  plus a dummy `S3_BUCKET` (the S3 module throws "bucket is required" otherwise; no DB/Redis needed, the
+  connection errors are harmless), then `pnpm run generate && pnpm run build` in `shared/sdk-ts`. Gotcha: with
+  no S3_BUCKET the export exits 1 silently.
+
 ## Follow-ups (from the browser check, not fixed)
 
 - The first live rule gets priority 0.
@@ -92,7 +110,6 @@ Items 1-4 of the previous list are done (see "Done since the crash" below). What
 - An undone posting and its void both show (unticked) on the engine reconcile screen; the report hides them.
 - Sample reconciliation `rec1` has inconsistent counts.
 - The Split Add button stays enabled while the split is unbalanced.
-- `shared/sdk-ts/openapi.json` has no C1 endpoints yet; regenerate it before merge.
 
 ## Gotchas
 
