@@ -4,6 +4,7 @@ import {
   parseCsvStatement,
   readCsvColumns,
   parseStatementDate,
+  assertSheetBounds,
   MAX_CSV_COLUMNS,
 } from './csv';
 import { assignDedupeKeys } from './dedupe';
@@ -367,6 +368,62 @@ describe('C1 CSV caps', () => {
     expect(codeOf(() => readCsvColumns(header + '\n2026-12-01,X,1\n'))).toBe(
       'BANK_FEED_TOO_MANY_COLUMNS',
     );
+  });
+});
+
+describe('C1 CSV: other spreadsheet formats are refused', () => {
+  const mapping = {
+    dateColumn: 'Date',
+    descriptionColumn: 'Description',
+    amountMode: 'single' as const,
+    amountColumn: 'Amount',
+    dateFormat: 'YYYY-MM-DD' as const,
+  };
+  const refused = (content: string) =>
+    codeOf(() => parseCsvStatement(content, mapping));
+
+  it('refuses a SYLK file', () => {
+    const sylk =
+      'ID;PWXL;N;E\nB;Y1048576;X16384\nC;Y1;X1;K"Date"\nC;Y1;X2;K"Description"\nE\n';
+    expect(refused(sylk)).toBe('BANK_FEED_FORMAT_UNKNOWN');
+    expect(codeOf(() => readCsvColumns('\uFEFF  id;P\n'))).toBe(
+      'BANK_FEED_FORMAT_UNKNOWN',
+    );
+  });
+
+  it('refuses an HTML table', () => {
+    const html =
+      '\n  <table><tr><td>Date</td><td>Description</td><td>Amount</td></tr></table>';
+    expect(refused(html)).toBe('BANK_FEED_FORMAT_UNKNOWN');
+  });
+
+  it('refuses DIF, RTF, zip (xlsx) and OLE (xls) content', () => {
+    expect(refused('{\\rtf1\\ansi Date,Amount}')).toBe(
+      'BANK_FEED_FORMAT_UNKNOWN',
+    );
+    expect(refused('TABLE\n0,1\n"EXCEL"\n')).toBe('BANK_FEED_FORMAT_UNKNOWN');
+    expect(refused('PK\u0003\u0004rest')).toBe('BANK_FEED_FORMAT_UNKNOWN');
+    expect(refused('\u00d0\u00cf\u0011\u00e0\u00a1\u00b1\u001a\u00e1')).toBe(
+      'BANK_FEED_FORMAT_UNKNOWN',
+    );
+  });
+
+  it('still reads a normal CSV that starts with a quoted header', () => {
+    expect(
+      readCsvColumns('"Date","Description","Amount"\n2026-12-01,X,1\n'),
+    ).toEqual(['Date', 'Description', 'Amount']);
+  });
+
+  it('refuses a sheet whose declared range is huge before it is expanded', () => {
+    expect(
+      codeOf(() => assertSheetBounds({ '!ref': 'A1:B2000000' } as any)),
+    ).toBe('BANK_FEED_TOO_MANY_ROWS');
+    expect(codeOf(() => assertSheetBounds({ '!ref': 'A1:XFD2' } as any))).toBe(
+      'BANK_FEED_TOO_MANY_COLUMNS',
+    );
+    expect(
+      codeOf(() => assertSheetBounds({ '!ref': 'A1:C10' } as any)),
+    ).toBeNull();
   });
 });
 

@@ -108,6 +108,11 @@ Items 1-4 of the previous list are done (see "Done since the crash" below). What
   and A1's `ObBooksClosingModule` is global, so the closing date and its password override apply to them with no
   code change. Proven by `BankFeedPosting.closing.spec.ts` and the invariant block `c1_closing_checks()`.
 
+- Security review (MEDIUM, `parsers/csv.ts`): the sheet reader sniffs the format, so CSV content that starts like
+  SYLK, HTML, DIF, RTF, zip or OLE is now refused (`BANK_FEED_FORMAT_UNKNOWN`), and the worksheet's declared
+  `!ref` range is checked against the row/column caps before `sheet_to_json` expands it. One-shot fix: later
+  findings that are only variants of this are accepted risk, not reworked.
+
 ## Follow-ups (from the browser check, not fixed)
 
 - The first live rule gets priority 0.

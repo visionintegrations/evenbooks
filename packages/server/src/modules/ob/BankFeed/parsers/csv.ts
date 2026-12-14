@@ -3,7 +3,12 @@
  * (`Import/sheet_utils`, used read-only), then the bank mapping is applied: date format, single signed
  * amount or debit/credit columns.
  */
-import { parseSheetData } from '@/modules/Import/sheet_utils';
+import * as XLSX from 'xlsx';
+import {
+  extractSheetColumns,
+  parseFirstSheet,
+  parseSheetToJson,
+} from '@/modules/Import/sheet_utils';
 import { BankFeedError, bankFeedError } from '../BankFeed.errors';
 import { parseAmountToMilli } from '../money';
 import type { CsvDateFormat, CsvMapping, StatementRow } from './types';
@@ -14,10 +19,48 @@ import { MAX_STATEMENT_ROWS } from './ofx';
 export const MAX_CSV_COLUMNS = 200;
 
 /**
+ * The sheet reader sniffs the format from the first bytes, so a ".csv" that is really SYLK (`ID;`), HTML
+ * (`<table`), DIF (`TABLE`), RTF (`{\rt`), a zip/xlsx (`PK`) or an OLE/xls file would be parsed as that
+ * format. Refuse those.
+ */
+const OTHER_FORMAT = /^(id;|<|table|pk|\{\\rt)/i;
+const OLE_SIGNATURE = '\u00d0\u00cf\u0011\u00e0';
+
+function assertPlainCsv(content: string) {
+  const head = content.replace(/^\uFEFF/, '').trimStart();
+  if (
+    OTHER_FORMAT.test(head) ||
+    head.startsWith(OLE_SIGNATURE) ||
+    // A text CSV never has control characters (other than tab/CR/LF) in its first bytes.
+    /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(head.slice(0, 16))
+  ) {
+    throw bankFeedError(BankFeedError.BANK_FEED_FORMAT_UNKNOWN);
+  }
+}
+
+/** Checks the worksheet's declared range before anything expands it (header + MAX_STATEMENT_ROWS rows). */
+export function assertSheetBounds(worksheet: XLSX.WorkSheet) {
+  const ref = worksheet?.['!ref'];
+  if (!ref) return;
+  const range = XLSX.utils.decode_range(ref);
+  if (range.e.r - range.s.r + 1 > MAX_STATEMENT_ROWS + 1) {
+    throw bankFeedError(BankFeedError.BANK_FEED_TOO_MANY_ROWS, {
+      max: MAX_STATEMENT_ROWS,
+    });
+  }
+  if (range.e.c - range.s.c + 1 > MAX_CSV_COLUMNS) {
+    throw bankFeedError(BankFeedError.BANK_FEED_TOO_MANY_COLUMNS, {
+      max: MAX_CSV_COLUMNS,
+    });
+  }
+}
+
+/**
  * Reads the CSV with the Import sheet reader, bounded: non-blank lines are counted before parsing (header +
  * MAX_STATEMENT_ROWS) and the header may have at most MAX_CSV_COLUMNS columns.
  */
-function readSheet(content: string) {
+function readSheet(content: string): [Array<Record<string, any>>, string[]] {
+  assertPlainCsv(content);
   let lines = 0;
   let pos = 0;
   while (pos < content.length) {
@@ -37,13 +80,11 @@ function readSheet(content: string) {
       max: MAX_CSV_COLUMNS,
     });
   }
-  const result = parseSheetData(Buffer.from(content.replace(/^﻿/, ''), 'utf8'));
-  if (result[1].length > MAX_CSV_COLUMNS) {
-    throw bankFeedError(BankFeedError.BANK_FEED_TOO_MANY_COLUMNS, {
-      max: MAX_CSV_COLUMNS,
-    });
-  }
-  return result;
+  const worksheet = parseFirstSheet(
+    Buffer.from(content.replace(/^\uFEFF/, ''), 'utf8'),
+  );
+  assertSheetBounds(worksheet);
+  return [parseSheetToJson(worksheet), extractSheetColumns(worksheet)];
 }
 
 /** Header columns of the CSV file (first row). */
