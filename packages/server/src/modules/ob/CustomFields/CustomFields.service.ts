@@ -240,7 +240,7 @@ export class CustomFieldsService {
             name: f.name,
             data_type: f.dataType,
             options: f.options ?? [],
-            print_on_form: targetByField.get(f.id)?.printOnForm === true,
+            print_on_form: !!targetByField.get(f.id)?.printOnForm,
             read_only: !(f.active && targetByField.has(f.id)),
             value: row ? presentValue(f.dataType, row) : null,
           };
