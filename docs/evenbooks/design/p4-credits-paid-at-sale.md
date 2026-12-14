@@ -183,7 +183,7 @@ invoices`, `refunds`), `/vendor-credits` (+ `bills-to-apply`, `apply-to-bills`, 
 ## Migration
 
 One tenant migration in `packages/server/src/database/tenant/migrations/`, named after the newest existing one
-(`20261225120000_ob_report_schedules.ts`): **`20261226120000_ob_credits_paid_at_sale.ts`**. If another branch lands a
+(`20261225120000_ob_report_schedules.ts`): **`20261227120000_ob_credits_paid_at_sale.ts`**. If another branch lands a
 `20261226*` migration first, rename to the next free timestamp at rebase (the C2 rename note explains why a dev DB then
 needs a reset).
 
