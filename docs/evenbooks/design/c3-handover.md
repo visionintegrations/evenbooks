@@ -1,5 +1,8 @@
 # C3 reports: handover (work in progress)
 
+E2E: `WEB_BASE_URL=http://127.0.0.1:<vite port> pnpm --filter @evenbooks/web e2e e2e/reports.spec.ts` with the engine
+behind the vite proxy (`EVENBOOKS_API_URL`). Set `PW_CHROMIUM_PATH` if the bundled Chromium is not installed.
+
 Branch `ws/c3-reports`. Design note: `docs/evenbooks/design/c3-reports.md`. ROADMAP C3 row is **not** ticked.
 
 ## Done
@@ -36,17 +39,36 @@ Branch `ws/c3-reports`. Design note: `docs/evenbooks/design/c3-reports.md`. ROAD
     merges: check the live shape, and consider adding the key to server REPORT_TYPES so it can be saved (the server
     spec asserts no 'tax' type today).
 
+## Done in session 2 (2026-12-13)
+
+- Live check on a stack (engine `c3`, web dev server): Playwright spec `packages/web/e2e/reports.spec.ts` passes.
+  P&L, Balance Sheet and Trial Balance account rows drill to the transaction report (row ids are numeric
+  account ids); the Class filter changes the totals; a saved report keeps period, dates and class filter and reopens
+  from Custom reports. The saved-report wire shape is snake_case **including nested option keys**
+  (`options.class_ids`, `created_at` ISO); the web camelises it back, so the UI round-trips.
+- Engine gaps fixed (tests in `ob/Reports/ObReports.service.spec.ts`): Invoice List and Bill Payment List honour
+  Class/Location (a document matches when any of its ledger lines does); transaction detail with a customer/vendor
+  filter now shows beginning balances, summed from that contact's earlier lines; a report cut at 10,000 lines
+  returns `truncated: {shown, total}` and the viewer shows a warning above the table (pagination not built).
+- Invariants added to the C3 section: Invoice List by class, Bill Payment List by location, vendor-filtered A/P
+  beginning balance + period == all-history balance. The section now pays 1.00 of an open bill (the books had no bill
+  payment). **Run live 2026-12-13 on engine `c3b`: 192/192 pass.** An earlier run had one A6 failure (one 503 in a
+  burst of 20 parallel upserts while the stack was busy), which is load, not C3.
+- Rule 12 sweep: category headings, rows option, comparison and number-format labels, the save button
+  ("Save as custom report") and the search placeholder are reworded; report and field names unchanged.
+- Display columns by: viewer select on Profit and Loss (total, months, quarters, years, customers, classes,
+  locations) and Balance Sheet (total, months, quarters, years). Date columns use the engine's `date_periods`;
+  customers/classes/locations reuse the P&L by Customer / by Class / by Location plans. Saved in the URL/options as
+  `columns`.
+
 ## Left
 
-1. Live check of the web viewer against a stack (Playwright or by hand): confirm the json+table row ids are numeric
-   account ids, so drills appear on the P&L, BS and TB. Also confirm the shapes of the saved-report `options` and
-   `created_at`. Re-run the invariants with `slot.py invariants N --worktree <this worktree>`. Slots 1 and 3 carry
-   other branches' migrations, so deploy without `--migrate` and use a fresh org.
-2. Viewer extras not built yet: Display columns by (customers/vendors/classes as columns from the P&L viewer),
-   compare-period toggles inside the viewer (the comparison reports cover it), number format, header/footer
-   options, Edit (rename) on Custom reports, and a web Playwright spec for reports.
-3. Gaps listed in the design note "Out of scope" plus: document-list ignores Class/Location; transactions report
-   caps at 10,000 lines; opening balances are skipped when a contact filter is set.
+1. Viewer extras not built: compare-to previous period/year toggles inside the viewer (the comparison reports
+   cover it), number format and header/footer options in the generic viewer, Edit (rename) on Custom reports
+   (the server PUT exists; only the UI is missing).
+2. Date-column drills link only the total column (per-period drill dates not built).
+3. Transaction report pagination (today: flagged truncation at 10,000 lines).
+4. Out of scope items in the design note.
 
 ## Gotchas
 

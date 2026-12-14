@@ -3227,22 +3227,32 @@ def c3_checks():
         check("C3 Invoice List by class: only (and some) invoices with a line in that class",
               got and set(got) <= nums and len(got) < len(nums), f"filtered={got} all={len(nums)}")
     if south:
+        # The books have no bill payment yet: pay 1.00 of an open bill (untagged), after the A/P tie-outs above.
+        open_bill = next((x for x in a6_list(call("GET", "/bills?page_size=200", auth=auth), "bills", "data")
+                          if float(c3_g(x, "due_amount") or 0) >= 1), None)
+        if open_bill:
+            call("POST", "/bill-payments", {"vendorId": c3_g(open_bill, "vendor_id"), "paymentAccountId": bank["id"],
+                                            "paymentDate": d, "paymentNumber": f"C3-BP-{secrets.token_hex(2)}",
+                                            "entries": [{"billId": open_bill["id"], "paymentAmount": 1}]}, auth)
         bpl = data_rows(c3_ob("document-list", f"{yq}&type=bill_payment"))
         bpl_s = data_rows(c3_ob("document-list", f"{yq}&type=bill_payment&locationIds={south['id']}"))
         check("C3 Bill Payment List by location drops payments with no line in that location",
-              not bpl or len(bpl_s) < len(bpl), f"filtered={len(bpl_s)} all={len(bpl)}")
+              bpl and len(bpl_s) < len(bpl), f"filtered={len(bpl_s)} all={len(bpl)}")
 
     # Beginning balance with a vendor filter: opening + period == that vendor's all-history A/P balance.
     ap_ids = [a["id"] for a in call("GET", "/accounts?structure=flat", auth=auth).get("accounts", [])
               if c3_g(a, "account_type") == "accounts-payable"]
+    nxt = time.strftime("%Y-%m-%d", time.localtime(time.mktime(time.strptime(d, "%Y-%m-%d")) + 86400 + 3600))
     for ap in ap_ids[:1]:
-        base = f"accountIds={ap}&contactIds={vend_id}&contactKind=vendor&groupBy=account&toDate={d}"
-        withopen = c3_ob("transactions", f"{base}&fromDate={d}&openingBalance=true")
+        # From tomorrow: all of today's activity becomes the beginning balance.
+        base = f"accountIds={ap}&contactIds={vend_id}&contactKind=vendor&groupBy=account&toDate={nxt}"
+        withopen = c3_ob("transactions", f"{base}&fromDate={nxt}&openingBalance=true")
         opening = c3_find(withopen["rows"], f"account_{ap}_opening")
         sect = c3_find(withopen["rows"], f"account_{ap}_total")
         alltime = c3_cell(c3_find(c3_ob("transactions", base)["rows"], "grand_total"), "amount")
         check("C3 vendor-filtered A/P detail: beginning balance + period == vendor's all-history balance",
-              opening is not None and near(c3_cell(sect, "amount") if sect else 0, alltime),
+              opening is not None and float(c3_cell(opening, "balance") or 0) != 0
+              and near(c3_cell(sect, "amount") if sect else 0, alltime),
               f"opening={c3_cell(opening, 'balance') if opening else None} "
               f"section={c3_cell(sect, 'amount') if sect else None} all={alltime}")
 
