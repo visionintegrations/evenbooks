@@ -40,6 +40,29 @@ function assertPlainCsv(content: string) {
   }
 }
 
+/** First bytes xlsx 0.18.5 `readSync` takes as a dBASE (DBF) version byte. */
+const DBF_VERSION_BYTES = [0x02, 0x03, 0x30, 0x31, 0x83, 0x8b, 0x8c, 0xf5];
+
+/**
+ * xlsx 0.18.5 picks a reader from the first bytes even when FS is given (`readSync`, then
+ * `PRN.to_workbook`). assertPlainCsv covers most of that switch; this refuses the remaining starts that would
+ * not reach the delimited-text reader: DBF (`0`/`1` followed by small bytes), SocialCalc, a bare SYLK `ID`
+ * record, tab + control byte (BIFF) and a 3-byte character followed by `<` (XML).
+ */
+function assertPlainTextRoute(text: string, bytes: Buffer) {
+  const [b0, b1, b2, b3] = [bytes[0], bytes[1], bytes[2], bytes[3]];
+  if (
+    (DBF_VERSION_BYTES.includes(b0) && b2 <= 0x0c && b3 <= 0x1f) ||
+    /^\s*socialcalc:/i.test(text) ||
+    /^id([;\r\n]|$)/i.test(text) ||
+    (b0 === 0x09 && b1 <= 0x08) ||
+    (b0 === 0xef && b3 === 0x3c) ||
+    /^[\n\r ]*</.test(text)
+  ) {
+    throw bankFeedError(BankFeedError.BANK_FEED_FORMAT_UNKNOWN);
+  }
+}
+
 /** Checks the worksheet's declared range before anything expands it (header + MAX_STATEMENT_ROWS rows). */
 export function assertSheetBounds(worksheet: XLSX.WorkSheet) {
   const ref = worksheet?.['!ref'];
@@ -186,12 +209,20 @@ function readSheet(content: string): [Array<Record<string, any>>, string[]] {
   const { text, separator } = assertCsvBounds(content);
   // Check again after a `sep=` line is removed: xlsx sniffs the format from the first bytes it gets.
   assertPlainCsv(text);
-  const workbook = XLSX.read(Buffer.from(text, 'utf8'), {
-    type: 'buffer',
-    raw: true,
-    FS: separator,
-    sheetRows: MAX_STATEMENT_ROWS + 2,
-  });
+  const bytes = Buffer.from(text, 'utf8');
+  assertPlainTextRoute(text, bytes);
+  let workbook: XLSX.WorkBook;
+  try {
+    workbook = XLSX.read(bytes, {
+      type: 'buffer',
+      raw: true,
+      FS: separator,
+      sheetRows: MAX_STATEMENT_ROWS + 2,
+    });
+  } catch {
+    // A reader crash (e.g. a TypeError deep in xlsx) is a bad file, not a server error.
+    throw bankFeedError(BankFeedError.BANK_FEED_FORMAT_UNKNOWN);
+  }
   const worksheet = workbook.Sheets[workbook.SheetNames[0]];
   assertSheetBounds(worksheet);
   return [parseSheetToJson(worksheet), extractSheetColumns(worksheet)];

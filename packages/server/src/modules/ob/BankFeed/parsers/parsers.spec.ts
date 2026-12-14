@@ -448,6 +448,49 @@ describe('C1 CSV caps are checked before the sheet is built', () => {
     );
   });
 
+  it('refuses text xlsx would route to another reader despite FS (DBF, SocialCalc, SYLK, XML)', () => {
+    // DBF: first byte 0x30/0x31 with bytes 2 and 3 <= 0x0C / 0x1F.
+    expect(refusedEarly('1,\n\n2026-12-01,X,1\n')).toBe(
+      'BANK_FEED_FORMAT_UNKNOWN',
+    );
+    expect(refusedEarly('0;\n\n2026-12-01;X;1\n')).toBe(
+      'BANK_FEED_FORMAT_UNKNOWN',
+    );
+    // SocialCalc ignores FS.
+    expect(refusedEarly('socialcalc:version:1.5\ncell:A1:t:x\n')).toBe(
+      'BANK_FEED_FORMAT_UNKNOWN',
+    );
+    // A bare `ID` first record is SYLK.
+    expect(refusedEarly('ID\nC;Y1;X1;K"Date"\nE\n')).toBe(
+      'BANK_FEED_FORMAT_UNKNOWN',
+    );
+    // Tab + control byte (BIFF) and a 3-byte character followed by `<` (XML).
+    expect(refusedEarly('\t\u0001Date\n')).toBe('BANK_FEED_FORMAT_UNKNOWN');
+    expect(refusedEarly('\uFF0C<x/>\n')).toBe('BANK_FEED_FORMAT_UNKNOWN');
+  });
+
+  it('still reads CSVs whose header starts with ID or a digit', () => {
+    expect(readCsvColumns('ID,Date,Amount\n7,2026-12-01,1\n')).toEqual([
+      'ID',
+      'Date',
+      'Amount',
+    ]);
+    expect(readCsvColumns('1099 Box,Date,Amount\n7,2026-12-01,1\n')).toEqual([
+      '1099 Box',
+      'Date',
+      'Amount',
+    ]);
+  });
+
+  it('maps any error thrown by xlsx to the format error', () => {
+    readSpy.mockImplementation(() => {
+      throw new TypeError("Cannot read properties of undefined (reading 'l')");
+    });
+    expect(codeOf(() => readCsvColumns('Date,Amount\n2026-12-01,1\n'))).toBe(
+      'BANK_FEED_FORMAT_UNKNOWN',
+    );
+  });
+
   it('refuses a header line over 8 KB before parsing', () => {
     expect(
       refusedEarly('Date,Description,' + 'x'.repeat(9 * 1024) + '\n1,2,3\n'),
