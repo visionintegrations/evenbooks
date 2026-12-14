@@ -240,7 +240,11 @@ describe('Route permissions for a least-privilege role (e2e)', () => {
 
     beforeAll(async () => {
       await authed(api().post('/customers'))
-        .send({ displayName: `${tag} customer`, customerType: 'business' })
+        .send({
+          displayName: `${tag} customer`,
+          customerType: 'business',
+          currencyCode: 'USD',
+        })
         .expect(201);
       await authed(api().post('/vendors'))
         .send({ displayName: `${tag} vendor` })
