@@ -1,0 +1,143 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { mockOnboarding as M } from '@/mocks/api';
+import { getSession, setSession } from '@/lib/auth/session';
+import { renderRoute } from '@/test/render-route';
+import { stubEngine, type Route } from '@/test/stub-engine';
+import { SignupPage } from './SignupPage';
+
+const path = (req: Request) => new URL(req.url).pathname;
+const renderPage = () => renderRoute(() => <SignupPage />, { routePath: '/signup' });
+
+async function fill(user: ReturnType<typeof userEvent.setup>, password = 'long-enough-pw') {
+  await user.type(await screen.findByLabelText('First name'), 'Robin');
+  await user.type(screen.getByLabelText('Last name'), 'Ash');
+  await user.type(screen.getByLabelText('Email'), 'robin.ash@example.test');
+  await user.type(screen.getByLabelText('Password'), password);
+}
+
+describe('<SignupPage />', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    setSession(null);
+  });
+
+  it('creates the account, signs in and goes on to the app', async () => {
+    const user = userEvent.setup();
+    const calls = stubEngine(((req) => {
+      if (path(req) === '/api/auth/meta') return { body: M.meta };
+      if (path(req) === '/api/auth/signup') return { status: 201, body: M.signupCreated };
+      if (path(req) === '/api/auth/signin') return { body: M.signin };
+      return undefined;
+    }) as Route);
+    const { router } = renderPage();
+    await fill(user);
+    await user.click(screen.getByRole('button', { name: 'Create account' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/dashboard'));
+    expect(getSession()).toMatchObject({ mode: 'api', token: 'tok-new', organizationId: 'org-new' });
+    expect(calls.find((c) => c.path === '/api/auth/signup')?.body).toEqual({
+      firstName: 'Robin',
+      lastName: 'Ash',
+      email: 'robin.ash@example.test',
+      password: 'long-enough-pw',
+    });
+  });
+
+  it('checks the fields before sending', async () => {
+    const user = userEvent.setup();
+    const calls = stubEngine((req) => (path(req) === '/api/auth/meta' ? { body: M.meta } : undefined));
+    renderPage();
+    await fill(user, 'short');
+    await user.click(screen.getByRole('button', { name: 'Create account' }));
+    expect(await screen.findByText('Use at least 10 characters')).toBeInTheDocument();
+    expect(calls.map((c) => c.path)).toEqual(['/api/auth/meta']);
+  });
+
+  it('shows the password on request', async () => {
+    const user = userEvent.setup();
+    stubEngine(() => ({ body: M.meta }));
+    renderPage();
+    const input = await screen.findByLabelText('Password');
+    expect(input).toHaveAttribute('type', 'password');
+    await user.click(screen.getByRole('button', { name: 'Show password' }));
+    expect(input).toHaveAttribute('type', 'text');
+  });
+
+  it('hides the form when sign-up is turned off', async () => {
+    stubEngine(() => ({ body: M.metaSignupDisabled }));
+    renderPage();
+    expect(
+      await screen.findByText(
+        'New accounts are turned off on this server. Ask your administrator for an invitation.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Create account' })).not.toBeInTheDocument();
+  });
+
+  it('EMAIL_EXISTS lands on the email field with sign-in and reset links', async () => {
+    const user = userEvent.setup();
+    stubEngine((req) =>
+      path(req) === '/api/auth/meta' ? { body: M.meta } : { status: 400, body: M.error('EMAIL_EXISTS') },
+    );
+    renderPage();
+    await fill(user);
+    await user.click(screen.getByRole('button', { name: 'Create account' }));
+    expect(
+      await screen.findByText('An account already uses this email. Sign in or reset your password.'),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Email')).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByRole('link', { name: 'reset your password' })).toHaveAttribute(
+      'href',
+      '/forgot-password',
+    );
+  });
+
+  it('SIGNUP_RESTRICTED_NOT_ALLOWED shows our wording', async () => {
+    const user = userEvent.setup();
+    stubEngine((req) =>
+      path(req) === '/api/auth/meta'
+        ? { body: M.meta }
+        : { status: 400, body: M.error('SIGNUP_RESTRICTED_NOT_ALLOWED') },
+    );
+    renderPage();
+    await fill(user);
+    await user.click(screen.getByRole('button', { name: 'Create account' }));
+    expect(
+      await screen.findByText('This server doesn’t accept sign-ups from that email.'),
+    ).toBeInTheDocument();
+  });
+
+  it('shows the 429 text and an unknown code humanised', async () => {
+    const user = userEvent.setup();
+    let status = 429;
+    stubEngine((req) =>
+      path(req) === '/api/auth/meta'
+        ? { body: M.meta }
+        : { status, body: status === 429 ? { message: 'ThrottlerException' } : M.error('SOMETHING_NEW') },
+    );
+    renderPage();
+    await fill(user);
+    await user.click(screen.getByRole('button', { name: 'Create account' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Too many attempts. Wait a minute and try again.',
+    );
+    status = 400;
+    await user.click(screen.getByRole('button', { name: 'Create account' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Something new.');
+  });
+
+  it('goes to the sign-in page when sign-in after sign-up fails (two-step until M8b)', async () => {
+    const user = userEvent.setup();
+    stubEngine((req) => {
+      if (path(req) === '/api/auth/meta') return { body: M.meta };
+      if (path(req) === '/api/auth/signup') return { status: 201, body: M.signupCreated };
+      return { body: { two_factor_required: true } };
+    });
+    const { router } = renderPage();
+    await fill(user);
+    await user.click(screen.getByRole('button', { name: 'Create account' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/login'));
+    expect(getSession()).toBeNull();
+  });
+});

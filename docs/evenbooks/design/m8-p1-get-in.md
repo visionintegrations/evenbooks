@@ -1,6 +1,6 @@
 # M8 P1 "Get in": sign-up, password reset, invitations, company setup (G2, G3)
 
-Owner: Core. Parent: [m8-web-parity.md](m8-web-parity.md) (G2, G3, slice P1). Status: design, not built.
+Owner: Core. Parent: [m8-web-parity.md](m8-web-parity.md) (G2, G3, slice P1). Status: built (web app + e2e spec), pending review.
 
 Today `packages/web` has only `/login`. A new person cannot create an account, a user who forgot a password
 cannot recover it, an invited user cannot join, and a fresh account cannot get past sign-in, because the engine
@@ -156,11 +156,27 @@ accept, routing a two-step challenge from `signin()` into M8b's code step instea
   steps" checklist on Home; date format and language pickers (Settings already has them).
 - Moving the token to an httpOnly cookie.
 
-## Open questions
+## Decisions (were open questions)
 
-1. Serving: the engine mails `${BASE_URL}/auth/...`. Until the new web app is served at `BASE_URL`, mailed links
-   open classic (which still works). Does P1 need a cutover step, or does it wait for the `/classic` move?
-2. Should `/signup` exist at all when a self-hosted operator leaves sign-up on by default (`SIGNUP_DISABLED=false`)?
-   Current answer: yes, gated only by `auth/meta`.
-3. M8b may change `signin()`'s return type (challenge vs session). P1 rebases on it; until then a challenge
-   from `signin()` after sign-up or invite accept sends the user to `/login`.
+1. **No cutover in P1.** The engine keeps mailing `${BASE_URL}/auth/...`, so mailed links still open classic until
+   the new app is served at `BASE_URL`. The web app answers the same `/auth/...` paths, so a later cutover needs no
+   change here. The e2e specs read each link from Mailpit and open the same path on the web app's origin.
+2. **`/signup` shows unless `GET /api/auth/meta` says `signup_disabled`.** If the meta call fails, the form shows
+   (the engine still refuses a disabled sign-up).
+3. **Two-step sign-in waits for M8b.** Until P1 is rebased on M8b, any `SigninError` from `signin()` after sign-up
+   or invitation accept (including a two-step challenge) sends the user to `/login` (without the email: the
+   sign-in page takes no email parameter, and P1 does not touch it). Follow-up: P1b routes the challenge into
+   M8b's code step.
+4. **Hard constraint:** `features/auth/LoginPage.tsx` and `lib/auth/signin.ts` are not changed. The sign-in page
+   links ship in P1b.
+
+## Build notes
+
+- `/verify-email` and `/setup` check the gate in `beforeLoad` and move on to the other step or `/dashboard`.
+- The gate caches only a pass. A not-ready result is checked again on each navigation (only during onboarding).
+  If the engine can't be reached, the route loads anyway and the gate checks again next time. A 401 on
+  `GET /api/auth/account` signs out (that path is excluded from the client's automatic 401 sign-out).
+- The country list on `/setup` is a short built-in list (34 countries) with a default currency each; time zones
+  come from the browser (`Intl.supportedValuesOf`), falling back to the Settings list.
+- The CI web e2e job runs Mailpit (`axllent/mailpit`, SMTP 1025, API 8025) and sets `MAILPIT_URL`. Locally the
+  mail specs skip when `MAILPIT_URL` is unset.

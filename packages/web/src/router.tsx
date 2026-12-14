@@ -7,6 +7,7 @@ import {
   redirect,
 } from '@tanstack/react-router';
 import { getSession } from '@/lib/auth/session';
+import { accountStatus, requireReadyAccount } from '@/lib/auth/account-gate';
 import { safeRedirect } from '@/lib/safe-redirect';
 import { ShellStateProvider } from '@/app/shell-state';
 import { AppShell, FormLayout } from '@/app/AppShell';
@@ -65,18 +66,93 @@ const requireSession = ({ location }: { location: { href: string } }) => {
   }
 };
 
+/**
+ * App and form routes also need a ready account (M8 P1): email confirmed and company built. Otherwise the gate
+ * sends the user to /verify-email or /setup before any tenant call can answer 401.
+ */
+const requireReadySession = async (ctx: { location: { href: string } }) => {
+  requireSession(ctx);
+  await requireReadyAccount();
+};
+
 const appLayout = createRoute({
   getParentRoute: () => rootRoute,
   id: 'app',
-  beforeLoad: requireSession,
+  beforeLoad: requireReadySession,
   component: AppShell,
 });
 
 const formLayout = createRoute({
   getParentRoute: () => rootRoute,
   id: 'form',
-  beforeLoad: requireSession,
+  beforeLoad: requireReadySession,
   component: FormLayout,
+});
+
+// M8 P1 "Get in" (design/m8-p1-get-in.md): public pages under the paths the engine already mails.
+const signupRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/signup',
+  beforeLoad: () => {
+    if (getSession()) throw redirect({ to: '/dashboard' });
+  },
+  component: lazyRouteComponent(() => import('@/features/onboarding/SignupPage'), 'SignupPage'),
+});
+const forgotPasswordComponent = lazyRouteComponent(
+  () => import('@/features/onboarding/ForgotPasswordPage'),
+  'ForgotPasswordPage',
+);
+const forgotPasswordRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/forgot-password',
+  component: forgotPasswordComponent,
+});
+const sendResetPasswordRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/auth/send_reset_password',
+  component: forgotPasswordComponent,
+});
+const resetPasswordRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/auth/reset_password/$token',
+  component: lazyRouteComponent(() => import('@/features/onboarding/ResetPasswordPage'), 'ResetPasswordPage'),
+});
+const acceptInviteRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/auth/invite/$token/accept',
+  component: lazyRouteComponent(() => import('@/features/onboarding/AcceptInvitePage'), 'AcceptInvitePage'),
+});
+const confirmEmailRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/auth/email_confirmation',
+  component: lazyRouteComponent(() => import('@/features/onboarding/ConfirmEmailPage'), 'ConfirmEmailPage'),
+});
+
+/** Signed-in onboarding pages: send the user on when the gate already passes (or to the other step). */
+const onboardingStep = (here: 'verify-email' | 'setup') => async (ctx: { location: { href: string } }) => {
+  requireSession(ctx);
+  let status: Awaited<ReturnType<typeof accountStatus>>;
+  try {
+    status = await accountStatus();
+  } catch {
+    if (!getSession()) throw redirect({ to: '/login' });
+    return;
+  }
+  if (status === here) return;
+  throw redirect({ to: status === 'ready' ? '/dashboard' : `/${status}` });
+};
+
+const verifyEmailRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/verify-email',
+  beforeLoad: onboardingStep('verify-email'),
+  component: lazyRouteComponent(() => import('@/features/onboarding/VerifyEmailPage'), 'VerifyEmailPage'),
+});
+const setupRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/setup',
+  beforeLoad: onboardingStep('setup'),
+  component: lazyRouteComponent(() => import('@/features/onboarding/SetupCompanyPage'), 'SetupCompanyPage'),
 });
 
 const indexRoute = createRoute({
@@ -707,6 +783,14 @@ const routeTree = rootRoute.addChildren([
   loginRoute,
   loginVerifyRoute,
   loginSetupRoute,
+  signupRoute,
+  forgotPasswordRoute,
+  sendResetPasswordRoute,
+  resetPasswordRoute,
+  acceptInviteRoute,
+  confirmEmailRoute,
+  verifyEmailRoute,
+  setupRoute,
   publicEstimateRoute,
   testCheckoutRoute,
   publicInvoiceRoute,
