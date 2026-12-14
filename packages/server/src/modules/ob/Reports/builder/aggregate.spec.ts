@@ -175,10 +175,7 @@ describe('M7.4d builder aggregation', () => {
     const r = run({ columns: ['account', 'amount'], groupBy: ['account'] });
     const t = toTableData(r);
     expect(t.columns.map((c) => c.label)).toEqual(['Account', 'Amount']);
-    expect(t.rows.at(-1)!.cells.map((c) => c.value)).toEqual([
-      'TOTAL',
-      '121.5',
-    ]);
+    expect(t.rows.at(-1)!.cells.map((c) => c.value)).toEqual(['TOTAL', 121.5]);
     expect(t.rows[1].cells[0].value).toBe('  Rent');
   });
 });

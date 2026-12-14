@@ -24,7 +24,7 @@ import { BuilderRow, ReportTooLargeError, buildReport } from './aggregate';
 import {
   CatalogueCustomField,
   LIST_COLUMNS,
-  SOURCE_ENTITY_TYPES,
+  readableEntityTypes,
   accountTypeLabel,
   buildCatalogue,
   customFieldKey,
@@ -44,6 +44,8 @@ import {
   Source,
   validateSpec,
 } from './spec';
+
+type AbilityLike = { can: (action: string, subject: string) => boolean };
 
 const ID_CHUNK = 1000;
 const SOURCE_TITLES: Record<Source, string> = {
@@ -108,18 +110,24 @@ export class ReportBuilderService {
   }
 
   /** A catalogue lookup for every source (custom fields read once). */
-  public async catalogues(): Promise<(source: Source) => Catalogue> {
+  public async catalogues(
+    ability: AbilityLike | undefined,
+  ): Promise<(source: Source) => Catalogue> {
     const custom = await this.customFields();
     const cache = new Map<Source, Catalogue>();
     return (source: Source) => {
-      if (!cache.has(source)) cache.set(source, buildCatalogue(source, custom));
+      if (!cache.has(source))
+        cache.set(
+          source,
+          buildCatalogue(source, custom, readableEntityTypes(source, ability)),
+        );
       return cache.get(source)!;
     };
   }
 
   /** The field catalogue of a source (GET /ob/reports/custom/fields). */
-  public async fields(source: Source) {
-    const catalogue = (await this.catalogues())(source);
+  public async fields(source: Source, ability: AbilityLike | undefined) {
+    const catalogue = (await this.catalogues(ability))(source);
     return {
       source,
       specVersion: 1,
@@ -139,8 +147,11 @@ export class ReportBuilderService {
   }
 
   /** Validates a spec; throws REPORT_SPEC_INVALID / REPORT_FIELD_UNKNOWN as a 400. */
-  public async validate(raw: unknown): Promise<ReportSpec> {
-    const res = validateSpec(raw, await this.catalogues());
+  public async validate(
+    raw: unknown,
+    ability: AbilityLike | undefined,
+  ): Promise<ReportSpec> {
+    const res = validateSpec(raw, await this.catalogues(ability));
     if ('error' in res) {
       throw new ServiceError(
         REPORT_BUILDER_ERRORS[res.error],
@@ -153,12 +164,17 @@ export class ReportBuilderService {
   }
 
   /** Runs a validated spec. */
-  public async run(spec: ReportSpec): Promise<ReportResult> {
-    const catalogue = (await this.catalogues())(spec.source);
+  public async run(
+    spec: ReportSpec,
+    ability: AbilityLike | undefined,
+  ): Promise<ReportResult> {
+    const catalogue = (await this.catalogues(ability))(spec.source);
+    // Custom field values only of the record types the caller may view.
+    const readable = readableEntityTypes(spec.source, ability);
     const rows =
       spec.source === 'transactions'
-        ? await this.transactionRows(spec, catalogue)
-        : await this.listRows(spec, catalogue);
+        ? await this.transactionRows(spec, catalogue, readable)
+        : await this.listRows(spec, catalogue, readable);
     try {
       return buildReport(rows.rows, {
         title: spec.title || SOURCE_TITLES[spec.source],
@@ -208,7 +224,11 @@ export class ReportBuilderService {
   // Transactions (ledger lines)
   // -------------------------------------------------------------------------
 
-  private async transactionRows(spec: ReportSpec, catalogue: Catalogue) {
+  private async transactionRows(
+    spec: ReportSpec,
+    catalogue: Catalogue,
+    readable: string[],
+  ) {
     const [accounts, settings] = await Promise.all([
       this.reader.accounts(),
       this.dimensions.getSettings(),
@@ -218,6 +238,7 @@ export class ReportBuilderService {
       accounts,
       classCategoryId: settings.classCategoryId,
       locationCategoryId: settings.locationCategoryId,
+      customEntityTypes: readable,
     });
     // Computed-field filters run after the read, so read a wider window then cap.
     const limit = compiled.code.length
@@ -248,7 +269,7 @@ export class ReportBuilderService {
     const custom = await this.customValues(
       catalogue,
       used,
-      SOURCE_ENTITY_TYPES.transactions,
+      readable,
       lines.map((l) => ({ type: l.referenceType, id: l.referenceId })),
     );
     let rows = lines.map((l) =>
@@ -438,7 +459,11 @@ export class ReportBuilderService {
   // Customers, vendors, items
   // -------------------------------------------------------------------------
 
-  private async listRows(spec: ReportSpec, catalogue: Catalogue) {
+  private async listRows(
+    spec: ReportSpec,
+    catalogue: Catalogue,
+    readable: string[],
+  ) {
     const source = spec.source as Exclude<Source, 'transactions'>;
     const compiled = compileListFilters(source, spec.filters, catalogue);
     const columns = LIST_COLUMNS[source];
@@ -474,7 +499,7 @@ export class ReportBuilderService {
     const custom = await this.customValues(
       catalogue,
       used,
-      [entity],
+      readable.includes(entity) ? [entity] : [],
       raw.map((r) => ({ type: entity, id: r.id })),
     );
     const rows: BuilderRow[] = raw.map((r) => {

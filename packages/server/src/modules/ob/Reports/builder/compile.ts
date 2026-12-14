@@ -69,7 +69,13 @@ const customFieldCondition = (
   qb: QB,
   def: FieldDef,
   filter: SpecFilter,
-  entity: { typeColumn?: string; typeValue?: string; idColumn: string },
+  entity: {
+    typeColumn?: string;
+    typeValue?: string;
+    idColumn: string;
+    /** Readable entity types: values on other record types never match. */
+    allowedTypes?: string[];
+  },
 ) => {
   const column = valueColumn(def);
   const negate = filter.op === 'neq' || filter.op === 'is_empty';
@@ -81,6 +87,7 @@ const customFieldCondition = (
     if (entity.typeColumn)
       s.whereRaw('?? = ??', ['cfv.entity_type', entity.typeColumn]);
     else s.where('cfv.entity_type', entity.typeValue!);
+    if (entity.allowedTypes) s.whereIn('cfv.entity_type', entity.allowedTypes);
     if (filter.op === 'is_empty' || filter.op === 'not_empty') {
       s.whereNotNull(column);
       if (column === 'cfv.value_text') s.whereNot(column, '');
@@ -122,6 +129,8 @@ export interface TransactionCompileContext {
   accounts: Map<number, AccountInfo>;
   classCategoryId: number | null;
   locationCategoryId: number | null;
+  /** Document types whose custom field values the caller may read. */
+  customEntityTypes?: string[];
 }
 
 export interface CompiledFilters {
@@ -225,6 +234,7 @@ export const compileTransactionFilters = (
           customFieldCondition(qb, def, filter, {
             typeColumn: `${LEDGER_TABLE}.reference_type`,
             idColumn: `${LEDGER_TABLE}.reference_id`,
+            allowedTypes: ctx.customEntityTypes ?? [],
           });
       }
     });

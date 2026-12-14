@@ -81,11 +81,15 @@ export class SavedReportsService {
     return row;
   }
 
-  public async create(input: SavedReportInput) {
+  public async create(input: SavedReportInput, ability?: AbilityLike) {
     const res = validateSavedReport(input);
     if ('error' in res) throw new ServiceError(SAVED_REPORT_ERRORS[res.error]);
     await this.assertNameFree(res.value.name!);
-    const extra = await this.builderFields(res.value.reportType!, res.value);
+    const extra = await this.builderFields(
+      res.value.reportType!,
+      res.value,
+      ability,
+    );
     try {
       const row = await this.model()
         .query()
@@ -126,7 +130,7 @@ export class SavedReportsService {
     const type = res.value.reportType ?? current.reportType;
     const extra =
       res.value.options || res.value.reportType || res.value.groupId
-        ? await this.builderFields(type, res.value)
+        ? await this.builderFields(type, res.value, ability)
         : { options: undefined, specVersion: undefined };
     const patch: Record<string, unknown> = { ...res.value };
     if (extra.options) patch.options = extra.options;
@@ -156,6 +160,7 @@ export class SavedReportsService {
   private async builderFields(
     reportType: string,
     value: { options?: Record<string, unknown>; groupId?: number | null },
+    ability?: AbilityLike,
   ): Promise<{
     options?: Record<string, unknown>;
     specVersion?: number | null;
@@ -167,7 +172,7 @@ export class SavedReportsService {
     }
     if (reportType !== 'custom') return { specVersion: null };
     if (!value.options) return {};
-    const spec = await this.builder.validate(value.options.spec);
+    const spec = await this.builder.validate(value.options.spec, ability);
     return { options: { ...value.options, spec }, specVersion: SPEC_VERSION };
   }
 

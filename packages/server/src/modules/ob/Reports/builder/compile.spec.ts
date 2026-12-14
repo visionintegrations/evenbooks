@@ -1,6 +1,6 @@
 import knex from 'knex';
 import { knexSnakeCaseMappers } from 'objection';
-import { buildCatalogue } from './catalogue';
+import { SOURCE_ENTITY_TYPES, buildCatalogue } from './catalogue';
 import {
   compileListFilters,
   compileTransactionFilters,
@@ -105,6 +105,7 @@ describe('M7.4d builder compiler', () => {
         accounts: accounts as any,
         classCategoryId: 1,
         locationCategoryId: 2,
+        customEntityTypes: SOURCE_ENTITY_TYPES.transactions,
       },
     );
     const qb = db('accounts_transactions').select('id');

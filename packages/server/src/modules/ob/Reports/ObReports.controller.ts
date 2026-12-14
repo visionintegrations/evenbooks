@@ -151,8 +151,8 @@ export class SavedReportsController {
     summary: 'Save a report customisation.',
     operationId: 'SavedReports_create',
   })
-  create(@Body() dto: SavedReportDto) {
-    return this.saved.create(dto);
+  create(@Body() dto: SavedReportDto, @Req() req: AbilityRequest) {
+    return this.saved.create(dto, req.ability);
   }
 
   @Put(':id')

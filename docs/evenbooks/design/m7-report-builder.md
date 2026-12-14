@@ -69,7 +69,10 @@ bigint milli amounts, rounded once per cell (`aggregate.ts`).
 | …          | `/api/ob/saved-reports`                 | now accepts `group_id`, `shared`; `custom` specs are validated and stored with `spec_version`     |
 
 Permissions: run and fields need the source's ability (transactions = `read-general-ledger` like Transaction Detail;
-customers/vendors/items = their `View`). Saving = `manage-saved-reports`. A private report (`shared = false`) is listed
+customers/vendors/items = their `View`). Saving = `manage-saved-reports`. Custom field values follow M7.4a: a `cf_*` field is offered, accepted and
+filled only for record types the caller may View (`canAccessValues`); otherwise it is `REPORT_FIELD_UNKNOWN`, and
+custom-field filters never match values on unreadable record types. Spreadsheet/CSV exports prefix text cells that
+start with `= + - @`, tab or CR with a quote (formula injection) and keep numbers numeric. A private report (`shared = false`) is listed
 and readable only by its creator and admins; others get 404.
 
 ## Accounting

@@ -1,5 +1,9 @@
 import { ACCOUNT_TYPE } from '@/constants/accounts';
 import { TRANSACTION_TYPE_LABELS } from '../report.types';
+import {
+  CustomFieldEntityType,
+  canAccessValues,
+} from '../../CustomFields/customFields.utils';
 import type { Catalogue, FieldDef, FilterKind, Source } from './spec';
 
 /**
@@ -205,13 +209,26 @@ export interface CatalogueCustomField {
 
 export const customFieldKey = (id: number) => `cf_${id}`;
 
+/** The source's custom field entity types whose values the caller may read (the record's View ability). */
+export const readableEntityTypes = (
+  source: Source,
+  ability: { can: (action: string, subject: string) => boolean } | undefined,
+): string[] =>
+  SOURCE_ENTITY_TYPES[source].filter((t) =>
+    canAccessValues(ability, t as CustomFieldEntityType, 'read'),
+  );
+
 /** The source's fields plus every active custom field used on one of its entity types. */
 export const buildCatalogue = (
   source: Source,
   customFields: CatalogueCustomField[],
+  /** Entity types the caller may read values of (default: all of the source's). */
+  readable: string[] = SOURCE_ENTITY_TYPES[source],
 ): Catalogue => {
   const out: Catalogue = new Map(BASE_FIELDS[source].map((d) => [d.key, d]));
-  const wanted = SOURCE_ENTITY_TYPES[source];
+  const wanted = SOURCE_ENTITY_TYPES[source].filter((t) =>
+    readable.includes(t),
+  );
   customFields
     .filter((c) => c.active && c.entityTypes.some((t) => wanted.includes(t)))
     .forEach((c) => {

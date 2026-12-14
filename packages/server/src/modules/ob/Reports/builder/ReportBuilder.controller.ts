@@ -69,7 +69,7 @@ export class ReportBuilderController {
   ) {
     const source = query.source ?? 'transactions';
     assertSourceAbility(req.ability, source);
-    return this.builder.fields(source);
+    return this.builder.fields(source, req.ability);
   }
 
   @Post('validate')
@@ -78,8 +78,11 @@ export class ReportBuilderController {
     summary: 'Validate a builder spec without running it.',
     operationId: 'ReportBuilder_validate',
   })
-  async validate(@Body() dto: ReportBuilderSpecDto) {
-    const spec = await this.builder.validate(dto.spec);
+  async validate(
+    @Body() dto: ReportBuilderSpecDto,
+    @Req() req: AbilityRequest,
+  ) {
+    const spec = await this.builder.validate(dto.spec, req.ability);
     return { valid: true, spec };
   }
 
@@ -103,9 +106,9 @@ export class ReportBuilderController {
     @Res({ passthrough: true }) res: Response,
     @Headers('accept') acceptHeader?: string,
   ) {
-    const spec = await this.builder.validate(dto.spec);
+    const spec = await this.builder.validate(dto.spec, req.ability);
     assertSourceAbility(req.ability, spec.source);
-    const report = await this.builder.run(spec);
+    const report = await this.builder.run(spec, req.ability);
     const accept = acceptHeader || '';
     const wantsXlsx =
       accept.includes(AcceptType.ApplicationXlsx) ||

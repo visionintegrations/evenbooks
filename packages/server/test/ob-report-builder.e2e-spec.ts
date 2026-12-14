@@ -356,6 +356,20 @@ describe('Evenbooks report builder (e2e)', () => {
         .status,
     ).toBe(403);
 
+    // Without invoice View, the invoice custom field is not offered and cannot be used.
+    const cfDenied = await run(
+      { source: 'transactions', columns: ['date', `cf_${fieldId}`] },
+      other,
+    );
+    expect(cfDenied.status).toBe(400);
+    expect(JSON.stringify(cfDenied.body)).toContain('REPORT_FIELD_UNKNOWN');
+    const otherFields = await other(
+      api().get('/ob/reports/custom/fields?source=transactions'),
+    );
+    expect(otherFields.body.fields.map((f: any) => f.key)).not.toContain(
+      `cf_${fieldId}`,
+    );
+
     // Deleting the group keeps the report, ungrouped.
     await authed(api().delete(`/ob/report-groups/${group.body.id}`)).expect(
       200,

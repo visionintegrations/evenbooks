@@ -268,16 +268,35 @@ export const buildReport = (
 ): ReportResult =>
   opts.spec.pivot ? pivotTable(rows, opts) : tabular(rows, opts);
 
-/** The report as a flat TableSheet table (export): one row per output row, indented labels. */
+/**
+ * Spreadsheet-safe text: a cell starting with = + - @ tab or CR gets a leading
+ * quote so spreadsheet apps show it as text instead of running it as a formula
+ * (same rule as the tie-out CSV, TieOut/csv.ts).
+ */
+export const sheetText = (text: string): string =>
+  /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
+
+/**
+ * The report as a flat TableSheet table (export): one row per output row,
+ * indented labels. Numbers stay numbers; text is formula-escaped.
+ */
 export const toTableData = (report: ReportResult) => {
-  const columns = report.columns.map((c) => ({ key: c.key, label: c.label }));
-  const flat: Array<{ cells: Array<{ key: string; value: string }> }> = [];
+  const columns = report.columns.map((c) => ({
+    key: c.key,
+    label: sheetText(c.label),
+  }));
+  const flat: Array<{
+    cells: Array<{ key: string; value: string | number }>;
+  }> = [];
   const walk = (rows: ReportRow[], depth: number) => {
     rows.forEach((r) => {
       flat.push({
         cells: report.columns.map((c, i) => {
           const v = r.cells[c.key];
-          const text = v === null || v === undefined ? '' : String(v);
+          if (typeof v === 'number') return { key: c.key, value: v };
+          const text = sheetText(
+            v === null || v === undefined ? '' : String(v),
+          );
           return {
             key: c.key,
             value: i === 0 && depth ? `${'  '.repeat(depth)}${text}` : text,
