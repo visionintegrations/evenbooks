@@ -3042,6 +3042,19 @@ def c3_ar_ap_ledger(acc_type, as_date):
     return total
 
 
+def c3_balance_detail_vs_summary(label):
+    """Customer / Vendor Balance Detail (A/R, A/P ledger lines per contact) total == Balance Summary total."""
+    for kind, acc_type, summary in (("customer", "accounts-receivable", "customer-balance-summary"),
+                                    ("vendor", "accounts-payable", "vendor-balance-summary")):
+        det = c3_ob("transactions", f"toDate={d}&basis=accrual&accountTypes={acc_type}&contactKind={kind}"
+                                    f"&groupBy=contact")
+        det_total = float(c3_cell(c3_find(det["rows"], "grand_total"), "amount") or 0)
+        sm = call("GET", f"/reports/{summary}?asDate={d}", auth=auth)["data"]["total"]
+        sm_total = sm.get("total", sm).get("amount") if isinstance(sm.get("total", sm), dict) else None
+        check(f"C3 {kind.title()} Balance Detail total == {kind.title()} Balance Summary total ({label})",
+              near(det_total, sm_total), f"detail={det_total} summary={sm_total}")
+
+
 def c3_checks():
     yq = f"fromDate={C3_Y0}&toDate={d}"
     for basis in ("accrual", "cash"):
@@ -3159,7 +3172,12 @@ def c3_checks():
           near(c3_cell(c3_find(res["rows"], "grand_total"), "amount"), float(c3_cell(smith, "total"))),
           f"row={smith and c3_cell(smith, 'total')}")
 
-    # A/R: open invoices == aging summary; customer balance summary == A/R ledger; the gap is open credits.
+    data_rows = lambda rep: [r for r in rep["rows"] if c3_g(r, "row_type") == "data"]
+    opts = lambda path: a6_list(call("GET", path, auth=auth), "data", "options", "classes", "locations")
+    events = next((o for o in opts("/ob/classes") if o.get("name") == "Events"), None)
+    south = next((o for o in opts("/ob/locations") if o.get("name") == "South"), None)
+
+    # A/R: open invoices == aging summary; customer balance summary == A/R ledger == Balance Detail.
     aging_ar = call("GET", f"/reports/receivable-aging-summary?asDate={d}", auth=auth)["data"]["total"]["total"]["amount"]
     oi = c3_ob("open-documents", f"type=invoice&asDate={d}")
     oi_total = c3_g(oi.get("totals"), "open_balance")
@@ -3185,13 +3203,21 @@ def c3_checks():
     check("C3 A/R account balance == open invoices - open credit memos - unapplied payments",
           near(ar_ledger, aging_ar - cn_open - unapplied),
           f"ledger={ar_ledger} open={aging_ar} credit memos={cn_open} unapplied={unapplied}")
+    if events:
+        ag_ev = call("GET", f"/reports/receivable-aging-summary?asDate={d}&classIds={events['id']}",
+                     auth=auth)["data"]["total"]["total"]["amount"]
+        oi_ev = c3_g(c3_ob("open-documents", f"type=invoice&asDate={d}&classIds={events['id']}").get("totals"),
+                     "open_balance")
+        check("C3 A/R aging summary by class == Open Invoices by class (and below the unfiltered total)",
+              near(ag_ev, oi_ev) and float(ag_ev or 0) <= float(aging_ar or 0) + 0.005,
+              f"aging={ag_ev} open={oi_ev} all={aging_ar}")
     coll = c3_ob("open-documents", f"type=invoice&asDate={d}&overdueOnly=true")
     overdue = sum(float(c3_cell(r, "open_balance") or 0) for r in c3_walk(coll["rows"])
                   if c3_g(r, "row_type") == "data")
     check("C3 Collections report total == sum of overdue open invoices",
           near(c3_g(coll.get("totals"), "open_balance"), overdue))
 
-    # A/P: unpaid bills == aging; vendor balance summary == A/P ledger; the gap is open vendor credits.
+    # A/P: unpaid bills == aging; vendor balance summary == A/P ledger == Balance Detail.
     aging_ap = call("GET", f"/reports/payable-aging-summary?asDate={d}", auth=auth)["data"]["total"]["total"]["amount"]
     ub = c3_ob("open-documents", f"type=bill&asDate={d}")
     check("C3 Unpaid Bills total == A/P aging summary total", near(c3_g(ub.get("totals"), "open_balance"), aging_ap),
@@ -3205,6 +3231,8 @@ def c3_checks():
                   for x in a6_list(call("GET", "/vendor-credits?page_size=1000", auth=auth), "data", "vendor_credits"))
     check("C3 A/P account balance == unpaid bills - open vendor credits", near(ap_ledger, aging_ap - vc_open),
           f"ledger={ap_ledger} unpaid={aging_ap} vendor credits={vc_open}")
+    # Customer / Vendor Balance Detail reconcile to the Summary (as in QBO), not just to the open documents.
+    c3_balance_detail_vs_summary("books as built")
 
     # Lists render and total.
     tl = c3_ob("transactions", f"{yq}&layout=transactions&groupBy=none")
@@ -3216,10 +3244,6 @@ def c3_checks():
     check("C3 Invoice List includes INV-1001", any(c3_cell(r, "num") == "INV-1001" for r in il["rows"]))
 
     # Class/Location filters reach the document lists (A2 tagged one invoice line "Events"; payments carry none).
-    data_rows = lambda rep: [r for r in rep["rows"] if c3_g(r, "row_type") == "data"]
-    opts = lambda path: a6_list(call("GET", path, auth=auth), "data", "options", "classes", "locations")
-    events = next((o for o in opts("/ob/classes") if o.get("name") == "Events"), None)
-    south = next((o for o in opts("/ob/locations") if o.get("name") == "South"), None)
     if events:
         il_ev = c3_ob("document-list", f"{yq}&type=invoice&classIds={events['id']}")
         nums = {c3_cell(r, "num") for r in data_rows(il)}
@@ -3255,6 +3279,42 @@ def c3_checks():
               and near(c3_cell(sect, "amount") if sect else 0, alltime),
               f"opening={c3_cell(opening, 'balance') if opening else None} "
               f"section={c3_cell(sect, 'amount') if sect else None} all={alltime}")
+
+    # Each line keeps its own contact: a journal entry with customer A's A/R line and vendor B's A/P line puts B's
+    # A/P on B (the transaction's lowest contact id is A).
+    jv = call("POST", "/vendors", {"displayName": f"C3 Vendor B {secrets.token_hex(2)}", "currencyCode": "USD"}, auth)
+    vb = jv.get("id") or jv.get("data", {}).get("id")
+    accts_c3 = call("GET", "/accounts?structure=flat", auth=auth).get("accounts", [])
+    ar_id = next(a["id"] for a in accts_c3 if c3_g(a, "account_type") == "accounts-receivable")
+    ap_id = next(a["id"] for a in accts_c3 if c3_g(a, "account_type") == "accounts-payable")
+    call("POST", "/manual-journals", {"date": d, "journalNumber": f"C3-JE-{secrets.token_hex(2)}", "publish": True,
+                                      "entries": [{"index": 1, "debit": 12.34, "accountId": ar_id, "contactId": cust_id},
+                                                  {"index": 2, "credit": 12.34, "accountId": ap_id, "contactId": vb}]},
+         auth)
+    vb_ap = c3_ob("transactions", f"toDate={d}&basis=accrual&accountIds={ap_id}&contactIds={vb}&contactKind=vendor")
+    got = c3_cell(c3_find(vb_ap["rows"], "grand_total"), "amount")
+    check("C3 journal entry: vendor B's A/P line is on vendor B (not the customer on the other line)",
+          near(got, 12.34), f"vendor B A/P={got}")
+
+    # A deposit covering several customers splits per customer: each customer's Undeposited Funds nets to zero.
+    uf_id = a4_get(a5_unwrap(call("GET", "/ob/undeposited-funds", auth=auth)), "id")
+    dep_custs = []
+    for nm, amt in (("C3 Deposit X", 11), ("C3 Deposit Y", 22)):
+        cx = call("POST", "/customers", {"customerType": "business", "displayName": f"{nm} {secrets.token_hex(2)}",
+                                         "currencyCode": "USD"}, auth)
+        cid = cx.get("id") or cx.get("data", {}).get("id")
+        pid = a5_payment(cid, amt, [], uf_id, f"C3-P-{secrets.token_hex(3)}")
+        dep_custs.append((cid, pid, amt))
+    call("POST", "/ob/bank-deposits", {"depositAccountId": bank["id"], "depositDate": d,
+                                       "items": [{"type": "payment_received", "id": pid} for _, pid, _ in dep_custs]},
+         auth)
+    nets = []
+    for cid, _, amt in dep_custs:
+        r = c3_ob("transactions", f"toDate={d}&basis=accrual&accountIds={uf_id}&contactIds={cid}&contactKind=customer")
+        nets.append(float(c3_cell(c3_find(r["rows"], "grand_total"), "amount") or 0))
+    check("C3 multi-customer deposit: each customer's Undeposited Funds nets to 0 (deposit split per customer)",
+          all(near(n, 0) for n in nets), f"nets={nets}")
+    c3_balance_detail_vs_summary("after journal entry and prepayments")
 
     # Saved reports round trip.
     name = f"C3 Monthly P&L {secrets.token_hex(3)}"
