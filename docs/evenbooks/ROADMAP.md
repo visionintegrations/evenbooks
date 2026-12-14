@@ -65,14 +65,14 @@ Each screen ships with Playwright e2e tests.
 
 - ◐ **C1 Bank feed**: For review / Categorized / Excluded with match, add, transfer and split [B2]; reconcile screen.
   Built on `ws/c1-bank-feed` (engine, invariants live 21/21, web screens); PR waits on CI.
-- ☐ **C2 Sales tax**: agencies, combined rates, liability report, filing periods, tax payments [T1, T2]
+- ☑ **C2 Sales tax**: agencies, combined rates, liability report, filing periods, tax payments [T1, T2]. Engine merged; web UI is a follow-up.
 - ☐ **C3 Reports**: the QuickBooks standard report set and report centre [R1]; drill-down everywhere [R3];
   customise panel; saved reports.
 
 ## Milestone 6: QuickBooks migration (Phase 5)
 
-- ☐ **M1 Importer**: QuickBooks Online API (OAuth, needs an Intuit developer app) plus CSV fallback [M1]
-- ☐ **M2 Opening-balance wizard** [M2]
+- ☐ **M1 Importer**: QuickBooks Online API (OAuth, needs an Intuit developer app) plus CSV fallback [M1]. CSV fallback merged; QuickBooks Online API importer pending (needs Intuit app).
+- ☐ **M2 Opening-balance wizard** [M2]. Engine merged; web wizard pending.
 - ☐ **M3 Tie-out report** comparing TB, P&L, BS, A/R and A/P against QuickBooks [M3]
 
 ## Milestone 7: customer portal (P0) and P1 features (Phase 6)
