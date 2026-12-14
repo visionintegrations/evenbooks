@@ -364,7 +364,7 @@ describe('Inventory negative stock (e2e)', () => {
     expect(Number(item.quantity_on_hand)).toBe(5);
   });
 
-  it('blocks deleting an open bill when its stock was consumed', async () => {
+  it('blocks voiding an open bill when its stock was consumed', async () => {
     const itemId = await createInventoryItem();
     const vendorId = await createVendor();
     const customerId = await createCustomer();
@@ -381,8 +381,9 @@ describe('Inventory negative stock (e2e)', () => {
       quantity: 5,
     }).expect(201);
 
+    // Evenbooks (A1): posted documents are voided, not deleted.
     const response = await request(app.getHttpServer())
-      .delete(`/bills/${bill.body.id}`)
+      .post(`/bills/${bill.body.id}/void`)
       .set('organization-id', orgainzationId)
       .set('Authorization', AuthorizationHeader)
       .expect(400);

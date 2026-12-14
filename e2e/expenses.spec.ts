@@ -194,7 +194,13 @@ test.describe('expenses', () => {
     const ref = referenceNo();
     const amount = expenseAmount();
 
-    await createExpense(page, { referenceNo: ref, amount });
+    // Evenbooks (A1): posted expenses are voided, not deleted, so delete a draft.
+    await fillNewExpenseForm(page, { referenceNo: ref, amount });
+    await page.getByRole('button', { name: 'Save as Draft' }).click();
+    await expect(
+      page.getByText(/The expense #\d+ has been created successfully\./),
+    ).toBeVisible({ timeout: 15_000 });
+    await waitForExpensesPage(page);
 
     const row = await filterExpensesByRef(page, ref);
     await deleteExpenseViaRow(page, row);

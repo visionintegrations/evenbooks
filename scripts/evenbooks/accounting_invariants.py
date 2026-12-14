@@ -36,6 +36,7 @@ def call(method, path, body=None, auth=None):
 
 
 def check(name, ok, detail=""):
+    ok = bool(ok)
     results.append((name, ok, detail))
     print(f"[{'PASS' if ok else 'FAIL'}] {name} {detail}")
 
@@ -318,7 +319,8 @@ def a4_checks():
     inv = call("GET", f"/sale-invoices/{inv_id}", auth=auth)
     check("A4 edit with null clears the term", a4_get(inv, "payment_term_id") is None and
           a4_due(inv) == a4_add_days(d, 31), f"due={a4_due(inv)} term={a4_get(inv, 'payment_term_id')}")
-    call("DELETE", f"/sale-invoices/{inv_id}", auth=auth)
+    # A1: posted invoices are voided, not deleted.
+    call("POST", f"/sale-invoices/{inv_id}/void", {"reason": "A4 cleanup"}, auth)
     inactive = call("POST", "/ob/payment-terms", {"name": "Net 90 (old)", "dueDays": 90, "active": False}, auth)
     a4_expect_error("A4 inactive term rejected on new invoice", "PAYMENT_TERM_INACTIVE", "POST", "/sale-invoices",
                     {"customerId": parent, "invoiceDate": d, "paymentTermId": a4_get(inactive, "id"),
@@ -459,13 +461,18 @@ def a5_checks():
                                           "items": [{"type": "payment_received", "id": p150}]})
     a4_expect_error("A5 cannot deposit into Undeposited Funds", "DEPOSIT_ACCOUNT_INVALID", "POST", "/ob/bank-deposits",
                     {"depositAccountId": uf_id, "depositDate": d, "items": [{"type": "payment_received", "id": p150}]})
-    a4_expect_error("A5 deposited payment cannot be deleted", "TRANSACTION_DEPOSITED", "DELETE",
+    # A1 refuses every hard delete of a posted payment/receipt before A5's deposit guard runs.
+    a4_expect_error("A5 deposited payment cannot be deleted", "POSTED_DOCUMENT_CANNOT_BE_DELETED", "DELETE",
                     f"/payments-received/{p300}")
+    a4_expect_error("A5/A1 deposited payment cannot be voided", "DOCUMENT_HAS_DEPENDANTS", "POST",
+                    f"/payments-received/{p300}/void", {"reason": "invariants"})
+    a4_expect_error("A5/A1 deposited receipt cannot be voided", "DOCUMENT_HAS_DEPENDANTS", "POST",
+                    f"/sale-receipts/{r120}/void", {"reason": "invariants"})
     a4_expect_error("A5 deposited payment amount cannot change", "TRANSACTION_DEPOSITED", "PUT",
                     f"/payments-received/{p300}",
                     {"customerId": c5, "paymentDate": d, "depositAccountId": uf_id, "paymentReceiveNo": "A5-P1",
                      "amount": 350, "entries": [{"invoiceId": a4_get(inv_a, "id"), "paymentAmount": 300}]})
-    a4_expect_error("A5 deposited receipt cannot be deleted", "TRANSACTION_DEPOSITED", "DELETE",
+    a4_expect_error("A5 deposited receipt cannot be deleted", "POSTED_DOCUMENT_CANNOT_BE_DELETED", "DELETE",
                     f"/sale-receipts/{r120}")
 
     v = a5_unwrap(call("POST", f"/ob/bank-deposits/{dep_id}/void", {"reason": "invariants"}, auth))
@@ -891,6 +898,203 @@ def a6_checks():
 
 a6_checks()
 # --- end A6 ---
+
+
+# --- A1 --- Void and reversal, closing date with password override (docs/evenbooks/design/a1-void-and-closing-date.md)
+def a1_call(method, path, body=None, headers=None):
+    """Like call(), with extra headers, returning (status, json) instead of raising on 4xx."""
+    h = {"content-type": "application/json", "accept": "application/json",
+         "authorization": f"Bearer {auth['token']}", "organization-id": str(auth["org"])}
+    h.update(headers or {})
+    req = urllib.request.Request(API + path, method=method, headers=h,
+                                 data=json.dumps(body).encode() if body is not None else None)
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            txt = r.read().decode()
+            return r.status, (json.loads(txt) if txt else {})
+    except urllib.error.HTTPError as e:
+        txt = e.read().decode()
+        try:
+            return e.code, json.loads(txt)
+        except ValueError:
+            return e.code, {"raw": txt[:600]}
+
+
+def a1_error_type(resp):
+    errs = resp.get("errors") or []
+    return errs[0].get("type") if errs else None
+
+
+def a1_books(tag):
+    """Re-reads the core tie-out figures after an A1 action."""
+    tb = save(f"a1_{tag}_trial_balance", call("GET", "/reports/trial-balance-sheet" + q, auth=auth))["data"]["total"]
+    ar = call("GET", f"/reports/receivable-aging-summary?asDate={d}", auth=auth)["data"]["total"]["total"]["amount"]
+    pl = call("GET", "/reports/profit-loss-sheet" + q, auth=auth)["data"]
+    bs = call("GET", "/reports/balance-sheet" + q, auth=auth)["data"]
+    return {"tb_ok": near(tb["debit"], tb["credit"]), "ar": ar, "income": row_total(pl, "INCOME"),
+            "net_income": row_total(pl, "NET_INCOME"), "assets": row_total(bs, "ASSETS"),
+            "le": row_total(bs, "LIABILITY_EQUITY")}
+
+
+def a1_check_void_invoice():
+    inv2_id = inv2.get("id") or inv2.get("data", {}).get("id")
+    st, r = a1_call("DELETE", f"/sale-invoices/{inv2_id}")
+    check("A1: deleting a posted invoice is refused", st == 400 and a1_error_type(r) == "POSTED_DOCUMENT_CANNOT_BE_DELETED",
+          f"status={st} type={a1_error_type(r)}")
+    st, r = a1_call("POST", f"/sale-invoices/{inv2_id}/void", {"reason": "Entered twice"})
+    check("A1: void posted invoice", st == 200 and r.get("data", {}).get("reversed_entries", 0) >= 2,
+          f"status={st} body={str(r)[:200]}")
+    b = a1_books("void_invoice")
+    # INV-1002 = 3 x 45.10 = 135.30 leaves income, A/R and assets; equity drops by the same amount.
+    check("A1: after invoice void, trial balance balances", b["tb_ok"])
+    check("A1: after invoice void, income drops by 135.30", near(b["income"], a1_base["income"] - 135.30), f"got {b['income']}")
+    check("A1: after invoice void, A/R drops by 135.30", near(b["ar"], a1_base["ar"] - 135.30), f"got {b['ar']}")
+    check("A1: after invoice void, assets == L+E", near(b["assets"], b["le"]) and near(b["assets"], a1_base["assets"] - 135.30),
+          f"assets={b['assets']} L+E={b['le']}")
+    inv = call("GET", f"/sale-invoices/{inv2_id}", auth=auth)
+    inv = inv.get("data", inv)
+    total = inv.get("total") if inv.get("total") is not None else inv.get("balance")
+    check("A1: voided invoice is kept with zero amount", inv.get("id") == inv2_id and near(float(total or 0), 0),
+          f"total={total}")
+    st, r = a1_call("GET", f"/sale-invoices/{inv2_id}/void")
+    check("A1: void record readable", st == 200 and r.get("data", {}).get("document_type") == "SaleInvoice", f"status={st}")
+    st, r = a1_call("POST", f"/sale-invoices/{inv2_id}/void", {})
+    check("A1: voiding twice is refused", st == 400 and a1_error_type(r) == "DOCUMENT_ALREADY_VOIDED", f"type={a1_error_type(r)}")
+    st, r = a1_call("PUT", f"/sale-invoices/{inv2_id}", {"customerId": cust_id})
+    check("A1: editing a voided invoice is refused", st == 400 and a1_error_type(r) == "DOCUMENT_VOIDED",
+          f"status={st} type={a1_error_type(r)}")
+    return inv2_id
+
+
+def a1_check_void_payment():
+    payments = call("GET", "/payments-received", auth=auth)
+    rows = payments.get("payment_receives") or payments.get("data") or []
+    pr = next(p for p in rows if p.get("payment_receive_no") == "PR-1")
+    st, r = a1_call("POST", f"/payments-received/{pr['id']}/void", {"reason": "Bounced"})
+    check("A1: void payment received", st == 200, f"status={st} body={str(r)[:200]}")
+    b = a1_books("void_payment")
+    # The payment unapplies: INV-1001 (1,800) is fully open again (A/R +1,000); the bank loses the 1,000.
+    check("A1: after payment void, A/R reopens to 1,800", near(b["ar"], a1_base["ar"] - 135.30 + 1000.00), f"got {b['ar']}")
+    check("A1: after payment void, income unchanged", near(b["income"], a1_base["income"] - 135.30), f"got {b['income']}")
+    check("A1: after payment void, assets == L+E", b["tb_ok"] and near(b["assets"], b["le"]),
+          f"assets={b['assets']} L+E={b['le']}")
+    inv = call("GET", f"/sale-invoices/{inv1_id}", auth=auth)
+    inv = inv.get("data", inv)
+    check("A1: invoice payment amount back to 0", near(float(inv.get("payment_amount") or 0), 0),
+          f"payment_amount={inv.get('payment_amount')}")
+
+
+def a1_check_closing_date():
+    pw = "Close-" + secrets.token_urlsafe(8)
+    st, r = a1_call("PUT", "/closing-date", {"closing_date": d, "mode": "password", "password": pw})
+    check("A1: set closing date (password mode)", st == 200 and r.get("data", {}).get("closing_date") == d,
+          f"status={st} body={str(r)[:200]}")
+    exp = {"referenceNo": "EXP-LOCK", "paymentDate": d, "paymentAccountId": bank["id"], "publish": True,
+           "categories": [{"index": 1, "expenseAccountId": acct("Rent"), "amount": 10}]}
+    st, r = a1_call("POST", "/expenses", exp)
+    check("A1: write in closed period needs the password", st == 400 and a1_error_type(r) == "CLOSING_DATE_PASSWORD_REQUIRED",
+          f"status={st} type={a1_error_type(r)}")
+    st, r = a1_call("POST", "/expenses", exp, {"x-closing-date-password": "wrong-password"})
+    check("A1: wrong closing date password is refused", st == 403 and a1_error_type(r) == "CLOSING_DATE_PASSWORD_INVALID",
+          f"status={st} type={a1_error_type(r)}")
+    st, r = a1_call("POST", "/expenses", exp, {"x-closing-date-password": pw})
+    exp_id = r.get("id") or r.get("data", {}).get("id")
+    check("A1: write in closed period succeeds with the password", st in (200, 201) and exp_id, f"status={st}")
+    st, r = a1_call("POST", f"/expenses/{exp_id}/void", {})
+    check("A1: void in closed period needs the password", st == 400 and a1_error_type(r) == "CLOSING_DATE_PASSWORD_REQUIRED",
+          f"status={st} type={a1_error_type(r)}")
+    st, r = a1_call("POST", f"/expenses/{exp_id}/void", {}, {"x-closing-date-password": pw})
+    check("A1: void in closed period succeeds with the password", st == 200, f"status={st} body={str(r)[:200]}")
+    st, r = a1_call("DELETE", "/closing-date")
+    check("A1: clear closing date", st == 200 and r.get("data", {}).get("closing_date") is None, f"status={st}")
+    b = a1_books("closing")
+    check("A1: voided backdated expense leaves the books unchanged", b["tb_ok"] and near(b["net_income"], a1_base["net_income"] - 135.30),
+          f"net_income={b['net_income']}")
+
+
+def a1_audit_rows(subject):
+    st, r = a1_call("GET", f"/audit-logs?subject={subject}&page=1&page_size=100")
+    rows = r.get("data") or r.get("audit_logs") or r.get("logs") or []
+    if isinstance(rows, dict):
+        rows = rows.get("data") or []
+    return st, rows
+
+
+def a1_action(row):
+    """The API returns the translated label (e.g. "Closing date set"); map it back to the key."""
+    a = (row.get("action") or "").replace("audit_log.action.", "")
+    return a.strip().lower().replace(" ", "_")
+
+
+def a1_check_audit_log(inv2_id):
+    st, rows = a1_audit_rows("SaleInvoice")
+    actions = {(a1_action(x), x.get("subject_id")) for x in rows}
+    check("A1: invoice void is in the audit log", ("voided", inv2_id) in actions, f"status={st}")
+    st, rows = a1_audit_rows("ClosingDate")
+    names = {a1_action(x) for x in rows}
+    check("A1: closing-date override is in the audit log", "closing_date_override" in names,
+          f"status={st} actions={sorted(n for n in names if n)}")
+    check("A1: failed override attempt is in the audit log", "closing_date_override_failed" in names)
+    check("A1: closing date set/cleared are in the audit log", {"closing_date_set", "closing_date_cleared"} <= names)
+
+
+def a1_cogs(basis):
+    pl = call("GET", f"/reports/profit-loss-sheet{q}&basis={basis}", auth=auth)["data"]
+    return row_total(pl, "COST_OF_SALES") or 0
+
+
+def a1_wait(fn, want, tries=30):
+    got = None
+    for _ in range(tries):
+        got = fn()
+        if near(got, want):
+            break
+        time.sleep(2)
+    return got
+
+
+def a1_check_cash_basis_payment_void():
+    """Voiding a payment removes its cash-basis COGS (costable rows written with the payment)."""
+    item = call("POST", "/items", {"name": "Folding table", "type": "inventory", "sellable": True, "purchasable": True,
+                                   "sellPrice": 30, "costPrice": 10, "sellAccountId": acct("Sales of Product Income"),
+                                   "costAccountId": acct("Cost of Goods Sold"),
+                                   "inventoryAccountId": acct("Inventory Asset")}, auth)
+    inv_item = item.get("id") or item.get("data", {}).get("id")
+    accrual0 = a1_cogs("accrual")
+    call("POST", "/bills", {"vendorId": vend_id, "billDate": d, "dueDate": d, "billNumber": "B-INV", "exchangeRate": 1,
+                            "open": True, "entries": [{"index": 1, "itemId": inv_item, "rate": 10, "quantity": 10}]}, auth)
+    inv = call("POST", "/sale-invoices", {"customerId": cust_id, "invoiceDate": d, "dueDate": d, "delivered": True,
+                                          "invoiceNo": "INV-CASH",
+                                          "entries": [{"index": 1, "itemId": inv_item, "rate": 30, "quantity": 4}]}, auth)
+    inv_id = inv.get("id") or inv.get("data", {}).get("id")
+    # 4 x 10 = 40 COGS once the cost job has run.
+    got = a1_wait(lambda: a1_cogs("accrual"), accrual0 + 40)
+    check("A1: inventory sale COGS computed (accrual +40)", near(got, accrual0 + 40), f"got {got} want {accrual0 + 40}")
+    cash_before = a1_cogs("cash")
+    pay = call("POST", "/payments-received", {"customerId": cust_id, "paymentDate": d, "depositAccountId": bank["id"],
+                                              "paymentReceiveNo": "PR-CASH",
+                                              "entries": [{"invoiceId": inv_id, "paymentAmount": 120}]}, auth)
+    pay_id = pay.get("id") or pay.get("data", {}).get("id")
+    cash_paid = a1_wait(lambda: a1_cogs("cash"), cash_before + 40)
+    check("A1: cash-basis COGS recognised on payment (+40)", near(cash_paid, cash_before + 40),
+          f"before={cash_before} after={cash_paid}")
+    st, r = a1_call("POST", f"/payments-received/{pay_id}/void", {"reason": "Bounced"})
+    check("A1: void inventory invoice payment", st == 200, f"status={st} body={str(r)[:200]}")
+    cash_after = a1_cogs("cash")
+    check("A1: cash-basis COGS back to its pre-payment value after the void", near(cash_after, cash_before),
+          f"before={cash_before} after_void={cash_after}")
+    tbv = call("GET", "/reports/trial-balance-sheet" + q, auth=auth)["data"]["total"]
+    check("A1: trial balance balances after the payment void", near(tbv["debit"], tbv["credit"]))
+
+
+# Baseline after earlier sections (e.g. A3) so A1 checks are relative to it.
+a1_base = a1_books("a1_start")
+a1_inv2_id = a1_check_void_invoice()
+a1_check_void_payment()
+a1_check_closing_date()
+a1_check_audit_log(a1_inv2_id)
+a1_check_cash_basis_payment_void()
+# --- end A1 ---
 
 if os.environ.get("EVENBOOKS_SHOW_CREDENTIALS"):
     print("\ncredentials for UI login:", email, pw)

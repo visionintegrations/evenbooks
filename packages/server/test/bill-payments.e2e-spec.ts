@@ -229,8 +229,9 @@ describe('Bill Payments (e2e)', () => {
       .send(createBillPaymentRequest(billId));
     const billPaymentId = response.body.id;
 
+    // Evenbooks (A1): posted documents are voided, not deleted.
     return request(app.getHttpServer())
-      .delete(`/bill-payments/${billPaymentId}`)
+      .post(`/bill-payments/${billPaymentId}/void`)
       .set('organization-id', orgainzationId)
       .set('Authorization', AuthorizationHeader)
       .expect(200);

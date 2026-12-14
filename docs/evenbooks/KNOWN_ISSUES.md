@@ -14,7 +14,7 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
 
 ## Engine behaviours to replace (from `GAP_ANALYSIS.md`)
 
-- Posted documents are hard-deleted, along with their ledger entries. There is no void yet (roadmap A1).
+- Voided documents are not flagged in the engine list/detail responses yet; read `GET /api/voids` (A1 follow-up for the web app).
 - Converting an estimate to an invoice never marks the estimate as converted (roadmap B2).
 - Unknown request fields are dropped silently. Class/location (tracking categories) on document lines are now
   declared and kept (A2); other unknown fields are still dropped.

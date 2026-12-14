@@ -5,3 +5,6 @@
 # "Generate OpenAPI SDK Types" workflow sees no diff.
 shared/sdk-ts/openapi.json
 shared/sdk-ts/src/schema.ts
+
+# Evenbooks: upstream e2e specs mix quote styles; keep them byte-identical apart from intended edits.
+e2e/

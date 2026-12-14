@@ -23,13 +23,13 @@ Status: ☐ todo · ◐ in progress · ☑ done
 
 ## Milestone 2: engine foundations (parallel workstreams)
 
-- ☐ **A1 Void and reversal** [X3, C6]: void for every posted document type, reversing entries, a closing date with
+- ☑ **A1 Void and reversal** [X3, C6]: void for every posted document type, reversing entries, a closing date with
   password override, and every override logged in the audit log. Replace hard delete of posted documents.
 - ☑ **A2 Class and Location dimensions** [C5]: extend tracking categories to every transaction line and every
   report filter and grouping. Per-company setting to enable Classes, Locations or both, with QuickBooks naming.
   Stop silently dropping unknown line fields.
-- ☐ **A3 Account detail types and sub-accounts** [C2]: QuickBooks-style detail types mapped onto engine account types.
-- ☐ **A4 Customers** [S1]: payment terms (net 15/30/60, due on receipt, custom) that drive due dates;
+- ☑ **A3 Account detail types and sub-accounts** [C2]: QuickBooks-style detail types mapped onto engine account types.
+- ☑ **A4 Customers** [S1]: payment terms (net 15/30/60, due on receipt, custom) that drive due dates;
   sub-customers/jobs; tax exemption; credit limit.
 - ☑ **A5 Undeposited funds and bank deposits** [B5]: receive payment into Undeposited Funds, a bank-deposit
   document grouping payments, transfers, and unapplied payments (customer credit).
