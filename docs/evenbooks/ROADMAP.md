@@ -19,7 +19,8 @@ Status: ☐ todo · ◐ in progress · ☑ done
 
 - ☑ QuickBooks Online UX parity spec (`UX_PARITY_SPEC.md`)
 - ☑ Engine API inventory and gap analysis
-- ◐ `packages/web`: stack, design system, app shell, "+ New", auth, 5 mockup screens (ADR-0002)
+- ☑ `packages/web`: stack, design system, app shell, "+ New", sign-in, 5 mockup screens (ADR-0002). Done: shell, navigation,
+  sign-in and the Milestone 3 screens are live on the engine; remaining gaps are tracked in `design/m8-web-parity.md`
 
 ## Milestone 2: engine foundations (parallel workstreams)
 
@@ -87,9 +88,9 @@ Each screen ships with Playwright e2e tests.
 - ◐ Purchase orders, 1099s, mileage, billable expenses with markup. Merged: 1099s (PR #44), billable expenses with
   markup (PR #48), purchase orders (PR #51), mileage engine (PR #53), mileage screens (PR #56). In progress: billable
   mileage trips.
-- ◐ Custom fields, bill approvals, budgets UI, custom report builder and scheduled reports. Merged: custom fields
-  (PR #40), budgets UI (PR #52), custom report builder (PR #55), scheduled reports (PR #57, `design/m7-scheduled-reports.md`). In
-  progress: bill approvals.
+- ☑ Custom fields, bill approvals, budgets UI, custom report builder and scheduled reports. Merged: custom fields
+  (PR #40), budgets UI (PR #52), custom report builder (PR #55), scheduled reports (PR #57,
+  `design/m7-scheduled-reports.md`), bill approvals (PR #54).
 
 ## Milestone 8: production readiness and v1.0 (Phases 7–8)
 
@@ -98,7 +99,9 @@ Each screen ships with Playwright e2e tests.
 - ◐ Security review, MFA (`design/m8-security-mfa.md`). Merged: M8a MFA engine gaps (PR #62). In progress: M8b web
   screens (sign-in code and required setup pages, Sign-in & security, admin Security section in Settings → Advanced),
   then M8c security review.
-- ☐ Remove `packages/webapp` (classic) once `packages/web` covers everything
+- ◐ Remove `packages/webapp` (classic) once `packages/web` covers everything (web parity). Parity audit and
+  slice owners (Core: sign-in flows, users; Ops: send and print; Banking: money movement; Sales: credits and
+  receipts): `design/m8-web-parity.md`
 - ☐ Design-partner parallel run, then make the repo public
 
 ## Needs a human (tracked, not blocking other work)

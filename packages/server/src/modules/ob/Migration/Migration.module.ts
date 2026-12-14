@@ -1,3 +1,4 @@
+import { ObBillApprovalsModule } from '../BillApprovals/BillApprovals.module';
 import { Module } from '@nestjs/common';
 import { TenancyModule } from '@/modules/Tenancy/Tenancy.module';
 import { AccountsModule } from '@/modules/Accounts/Accounts.module';
@@ -29,6 +30,8 @@ import { ObMigrationController } from './Migration.controller';
     ManualJournalsModule,
     ObIntegrationsModule,
     ObCustomersModule,
+    // Evenbooks M7.4b: imported bills go through bill approval (or its narrow import bypass).
+    ObBillApprovalsModule,
   ],
   controllers: [ObMigrationController],
   providers: [QboImportService, OpeningBalancesService],

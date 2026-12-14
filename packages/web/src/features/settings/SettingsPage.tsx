@@ -17,6 +17,7 @@ import { FiscalYearAndCloseRows } from './AccountingSettingsSection';
 import { BillableSettingsSection } from './BillableSettingsSection';
 import { PaymentsSettingsPanel } from './PaymentsSettingsSection';
 import { SecuritySettingsSections } from './SecuritySettingsSection';
+import { BillApprovalSettingsSection } from '@/features/bill-approvals/BillApprovalSettingsSection';
 import {
   accountingMethodLabel,
   addressPatch,
@@ -655,6 +656,7 @@ function ExpensesSections({ p }: { p: Preferences }) {
         }
       />
       <BillableSettingsSection />
+      <BillApprovalSettingsSection />
       <SettingsSection
         id="expenses-po"
         title="Purchase orders"

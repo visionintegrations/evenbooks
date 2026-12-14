@@ -177,7 +177,15 @@ export type ObPath =
   | '/api/ob/expenses'
   | '/api/ob/expenses/{id}'
   | '/api/ob/expenses/{id}/purchase-orders'
-  | '/api/ob/reports/open-purchase-orders';
+  | '/api/ob/reports/open-purchase-orders'
+  // M7.4b bill approvals (Team Ops, features/bill-approvals).
+  | '/api/ob/bill-approvals'
+  | '/api/ob/bill-approvals/settings'
+  | '/api/ob/bills/{id}/approvals'
+  | '/api/ob/bills/{id}/submit-for-approval'
+  | '/api/ob/bills/{id}/approve'
+  | '/api/ob/bills/{id}/reject'
+  | '/api/ob/bills/{id}/withdraw';
 
 export type EnginePath = keyof paths | ObPath;
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';

@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ContextIdFactory, ModuleRef } from '@nestjs/core';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { ClassConstructor, plainToInstance } from 'class-transformer';
 import { validate, ValidationError } from 'class-validator';
 import { ClsService } from 'nestjs-cls';
@@ -9,6 +10,8 @@ import { TxnCreator } from './RecurringGenerator.service';
 import { RecurringRunsSubscriber } from './RecurringRuns.subscriber';
 import {
   isDuplicateKey,
+  OB_RECURRING_PREPARING,
+  ObRecurringPreparingPayload,
   RecurringError,
   recurringError,
 } from './RecurringTransactions.types';
@@ -45,6 +48,7 @@ export class EngineTxnCreator implements TxnCreator {
     private readonly moduleRef: ModuleRef,
     private readonly cls: ClsService,
     private readonly runs: RecurringRunsSubscriber,
+    private readonly events: EventEmitter2,
   ) {}
 
   async create(
@@ -54,6 +58,11 @@ export class EngineTxnCreator implements TxnCreator {
   ): Promise<number> {
     const binding = TXN_ENGINE[template.txnType];
     const dto = await validatePayload(binding.dto, payload);
+    await this.events.emitAsync(OB_RECURRING_PREPARING, {
+      txnType: template.txnType,
+      template,
+      dto,
+    } as ObRecurringPreparingPayload);
     const service = await this.moduleRef.resolve(
       binding.service,
       ContextIdFactory.create(),

@@ -92,6 +92,8 @@ export enum BillAction {
   Delete = 'Delete',
   View = 'View',
   NotifyBySms = 'NotifyBySms',
+  // Evenbooks M7.4b: approve or reject bills held for approval.
+  Approve = 'Approve',
 }
 
 export interface IBillOpeningPayload {

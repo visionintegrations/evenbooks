@@ -75,6 +75,13 @@ import { BatchAllocationsIntegrationModule } from '../TransactionItemEntry/integ
     ValidateBulkDeleteBillsService,
   ],
   controllers: [BillsController],
-  exports: [BillsExportable, BillsImportable, BillsApplication],
+  // Evenbooks M7.4b: OpenBillService and BillDTOTransformer are used by the bill approval gate.
+  exports: [
+    BillsExportable,
+    BillsImportable,
+    BillsApplication,
+    OpenBillService,
+    BillDTOTransformer,
+  ],
 })
 export class BillsModule {}

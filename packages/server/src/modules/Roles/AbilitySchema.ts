@@ -275,6 +275,8 @@ export const AbilitySchema: ISubjectAbilitiesSchema[] = [
       { key: BillAction.Create, label: 'ability.create', default: true },
       { key: BillAction.Edit, label: 'ability.edit', default: true },
       { key: BillAction.Delete, label: 'ability.delete', default: true },
+      // Evenbooks M7.4b: approve or reject bills held for approval.
+      { key: BillAction.Approve, label: 'ability.approve_bills' },
     ],
   },
   {

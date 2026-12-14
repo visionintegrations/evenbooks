@@ -1,5 +1,6 @@
 import * as moment from 'moment';
 import { Inject, Injectable } from '@nestjs/common';
+import { Knex } from 'knex';
 import { ERRORS } from '../Bills.constants';
 import { BillsValidators } from './BillsValidators.service';
 import { IBillOpenedPayload, IBillOpeningPayload } from '../Bills.types';
@@ -24,12 +25,13 @@ export class OpenBillService {
   /**
    * Mark the bill as open.
    * @param {number} billId - Bill id.
+   * @param {Knex.Transaction} trx - Evenbooks M7.4b: joins the caller's transaction (bill approval).
    * @return {Promise<void>}
    */
-  public async openBill(billId: number): Promise<void> {
+  public async openBill(billId: number, trx?: Knex.Transaction): Promise<void> {
     // Retrieve the given bill or throw not found error.
     const oldBill = await this.billModel()
-      .query()
+      .query(trx)
       .findById(billId)
       .withGraphFetched('entries.batches');
 
@@ -61,6 +63,6 @@ export class OpenBillService {
         oldBill,
         trx,
       } as IBillOpenedPayload);
-    });
+    }, trx);
   }
 }
