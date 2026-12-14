@@ -126,6 +126,23 @@ per-row issues), then import (commit) and see the summary. The engine client is 
 (`/api/ob/migration/qbo/{resource}/dry-run|commit`); rules live in `import-logic.ts`; sample sessions use
 `features/import/mocks.ts`. Design: `docs/evenbooks/design/m1-import-web.md`.
 
+### Budgets (M7.4c)
+
+**Gear > Budgeting** or **Budgets** in the left nav opens `/budgets` (`features/budgets/`): the list (Name, Fiscal
+year, Interval, Subdivided by, Created; Edit, Copy, Run budget overview, Run budget vs. actuals, Delete, each hidden
+by the role's `Budget` abilities) and the **Add budget** drawer (Name, Fiscal year, Interval, Pre-fill, Subdivide
+by). The grid at `/budgets/$id` lists P&L accounts by section with one column per period plus Total, a "Show budget
+for" picker for subdivided budgets, keyboard entry (arrows, Enter, Tab), paste of a spreadsheet block, copy across /
+clear row, live section and net income totals, and saves only changed cells. Rules live in `budget-grid.ts`
+(paste parsing, totals, dirty cells, the even split with the remainder in the last month) and `budget-logic.ts`
+(abilities, row actions, form). The engine client is `data/engine/budgets.ts` (`/api/ob/budgets*`); sample
+sessions use `mocks/budgets.ts`. **Budget Overview** and **Budget vs. Actuals** sit in the reports list under
+Business overview and run in the shared viewer (budget picker; Budget vs. Actuals has a two-level header from the
+column `group`). Status: built against the M7.4c contract; the e2e spec (`e2e/budgets.spec.ts`) has not yet run
+against a live stack. Gaps: leaving the grid inside the app with unsaved amounts does not warn (closing the tab
+does); prefill has no basis choice (the engine default applies); the budget reports can't be saved as custom
+reports; there is no Interval / Subdivide by change after creation in the UI.
+
 ## Conventions
 
 - **Vocabulary is QBO's** (spec section 10): "Customers", "Products & services", "Receive payment", "Bank

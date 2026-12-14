@@ -1266,3 +1266,78 @@ export interface PickedCharge {
   charge: BillableCharge;
   markupMilli: number;
 }
+
+// M7.4c budgets (design-drafts/m7-item4.md "M7.4c Budgets UI").
+export type BudgetInterval = 'month' | 'quarter' | 'year';
+export type BudgetSubdivideBy = 'none' | 'class' | 'location' | 'customer';
+export type BudgetSection = 'income' | 'cost_of_goods_sold' | 'expenses' | 'other_income' | 'other_expenses';
+
+export interface Budget {
+  id: string;
+  name: string;
+  /** Calendar year in which the fiscal year starts. */
+  fiscalYear: number;
+  interval: BudgetInterval;
+  subdivideBy: BudgetSubdivideBy;
+  fromDate: string;
+  toDate: string;
+  /** True once any amount is saved (Subdivide by is then locked). */
+  hasLines: boolean;
+  createdAt: string | null;
+  /**
+   * Set by Add budget only: cents of pre-filled actuals left out because they had no class, location or
+   * customer (a subdivided budget has no "Not specified" row).
+   */
+  prefillUnassigned?: number;
+}
+
+export interface BudgetInput {
+  name: string;
+  fiscalYear: number;
+  interval: BudgetInterval;
+  subdivideBy: BudgetSubdivideBy;
+  /** Pre-fill from the actuals of this fiscal year; null = no pre-fill. */
+  prefillYear: number | null;
+  basis?: 'accrual' | 'cash';
+}
+
+export interface BudgetUpdate {
+  name?: string;
+  interval?: BudgetInterval;
+  subdivideBy?: BudgetSubdivideBy;
+}
+
+/** One grid column: `key` is the first month of the period (YYYY-MM-DD). */
+export interface BudgetPeriod {
+  key: string;
+  label: string;
+  months: string[];
+}
+
+export interface BudgetGridAccount {
+  id: string;
+  name: string;
+  code: string | null;
+  accountType: string;
+  section: BudgetSection;
+  parentAccountId: string | null;
+  /** Amount per period key, integer cents. */
+  cells: Record<string, Cents>;
+  total: Cents;
+}
+
+export interface BudgetGrid {
+  budget: Budget;
+  /** The subdivision shown (null for budgets not subdivided). */
+  subdivisionId: string | null;
+  subdivisions: { id: string; name: string }[];
+  periods: BudgetPeriod[];
+  accounts: BudgetGridAccount[];
+}
+
+/** One changed grid cell: the server splits a quarter/year amount across its months; 0 clears. */
+export interface BudgetCellChange {
+  accountId: string;
+  period: string;
+  amount: Cents;
+}

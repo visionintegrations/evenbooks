@@ -121,6 +121,22 @@ const recurringRoute = createRoute({
   path: '/recurring',
   component: lazyRouteComponent(() => import('@/features/recurring/RecurringListPage'), 'RecurringListPage'),
 });
+// M7.4c budgets: the list and the grid (`?subdivision=` picks the "Show budget for" entry).
+const budgetsRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/budgets',
+  component: lazyRouteComponent(() => import('@/features/budgets/BudgetsListPage'), 'BudgetsListPage'),
+});
+const budgetGridRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/budgets/$id',
+  validateSearch: (s: Record<string, unknown>): { subdivision?: string } =>
+    (typeof s.subdivision === 'string' || typeof s.subdivision === 'number') &&
+    /^[a-z0-9-]{1,24}$/i.test(String(s.subdivision))
+      ? { subdivision: String(s.subdivision) }
+      : {},
+  component: lazyRouteComponent(() => import('@/features/budgets/BudgetGridPage'), 'BudgetGridPage'),
+});
 const productsRoute = createRoute({
   getParentRoute: () => appLayout,
   path: '/products',
@@ -570,6 +586,8 @@ const routeTree = rootRoute.addChildren([
     chartOfAccountsRoute,
     depositsRoute,
     recurringRoute,
+    budgetsRoute,
+    budgetGridRoute,
     productsRoute,
     vendorsRoute,
     vendorDetailRoute,

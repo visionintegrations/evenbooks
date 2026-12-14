@@ -10,6 +10,8 @@ export interface ReportColumn {
   label: string;
   /** `money` values are numbers in currency units (2 decimals) or engine-formatted strings. */
   type: 'text' | 'date' | 'money' | 'number';
+  /** Column group (two-level header), e.g. a period of Budget vs. Actuals. */
+  group?: string;
 }
 
 /** Query of the transaction detail report that lists the lines behind a cell. */
@@ -56,7 +58,7 @@ interface ObRawRow {
 
 export interface ObRawReport {
   title: string;
-  columns: { key: string; label: string; type: ReportColumn['type'] }[];
+  columns: { key: string; label: string; type: ReportColumn['type']; group?: string | null }[];
   rows: ObRawRow[];
   notice?: string;
   truncated?: { shown: number; total: number };
@@ -67,7 +69,11 @@ export interface ObRawReport {
  * camelCase, so column keys are camelised the same way. Drill keys come back camelCase too.
  */
 export function mapObReport(raw: ObRawReport): ReportTable {
-  const columns = raw.columns.map((c) => ({ ...c, key: camelKey(c.key) }));
+  const columns: ReportColumn[] = raw.columns.map(({ group, ...c }) => ({
+    ...c,
+    key: camelKey(c.key),
+    ...(group ? { group } : {}),
+  }));
   const mapRow = (r: ObRawRow): ReportRow => {
     const drill = r.drill
       ? Object.fromEntries(Object.entries(r.drill).map(([k, v]) => [camelKey(k), v]))
@@ -190,6 +196,25 @@ export function mapEngineTable(raw: EngineTableRaw, title: string, ctx: EngineRo
   return { title, columns, rows: raw.table.rows.map(mapRow) };
 }
 
+/**
+ * The upper header row when columns carry groups: consecutive columns with the same group share one cell
+ * (`label` '' for ungrouped columns). Null when no column has a group (one header row).
+ */
+export function headerGroups(columns: ReportColumn[]): { label: string; span: number }[] | null {
+  if (!columns.some((c) => c.group)) return null;
+  const out: { label: string; span: number }[] = [];
+  for (const c of columns) {
+    const label = c.group ?? '';
+    const last = out[out.length - 1];
+    if (last && label && last.label === label) last.span += 1;
+    else out.push({ label, span: 1 });
+  }
+  return out;
+}
+
+/** A column's one-line label: "<group> <label>" for grouped columns (CSV export). */
+export const columnLabel = (c: ReportColumn): string => (c.group ? `${c.group} ${c.label}` : c.label);
+
 /** Depth-first rows, with their depth (for CSV and printing). */
 export function flattenRows(rows: ReportRow[], depth = 0): { row: ReportRow; depth: number }[] {
   return rows.flatMap((row) => [{ row, depth }, ...flattenRows(row.children ?? [], depth + 1)]);
@@ -220,7 +245,7 @@ export function toCsv(
 ): string {
   const lines: string[] = header.map((h) => csvField(h));
   if (header.length) lines.push('');
-  lines.push(table.columns.map((c) => csvField(c.label)).join(','));
+  lines.push(table.columns.map((c) => csvField(columnLabel(c))).join(','));
   flattenRows(table.rows).forEach(({ row, depth }) => {
     lines.push(
       table.columns

@@ -3,6 +3,7 @@ import {
   csvField,
   filterRows,
   flattenRows,
+  headerGroups,
   mapEngineTable,
   mapObReport,
   toCsv,
@@ -202,5 +203,40 @@ describe('mapObReport truncation', () => {
     });
     expect(t.truncated).toEqual({ shown: 10000, total: 12500 });
     expect(t.notice).toBe('Too long');
+  });
+});
+
+describe('grouped columns (Budget vs. Actuals)', () => {
+  const cols: ReportTable['columns'] = [
+    { key: 'name', label: '', type: 'text' },
+    { key: 'janBudget', label: 'Budget', type: 'money', group: 'Jan 2026' },
+    { key: 'janActual', label: 'Actual', type: 'money', group: 'Jan 2026' },
+    { key: 'totalBudget', label: 'Budget', type: 'money', group: 'Total' },
+    { key: 'totalPct', label: '% of budget', type: 'number', group: 'Total' },
+  ];
+
+  it('builds the upper header row from consecutive groups', () => {
+    expect(headerGroups(cols)).toEqual([
+      { label: '', span: 1 },
+      { label: 'Jan 2026', span: 2 },
+      { label: 'Total', span: 2 },
+    ]);
+    expect(headerGroups(cols.map(({ group: _g, ...c }) => c))).toBeNull();
+  });
+
+  it('keeps groups from the engine and labels CSV columns "<group> <label>"', () => {
+    const t = mapObReport({
+      title: 'Budget vs. Actuals',
+      columns: [
+        { key: 'name', label: '', type: 'text', group: null },
+        { key: 'total__budget', label: 'Budget', type: 'money', group: 'Total' },
+      ],
+      rows: [{ id: 'a', rowType: 'data', cells: { name: 'Rent', total_Budget: 5 } }],
+    });
+    expect(t.columns).toEqual([
+      { key: 'name', label: '', type: 'text' },
+      { key: 'total_Budget', label: 'Budget', type: 'money', group: 'Total' },
+    ]);
+    expect(toCsv(t, [], (v) => String(v)).split('\r\n')[0]).toBe(',Total Budget');
   });
 });

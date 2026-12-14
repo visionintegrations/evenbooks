@@ -32,6 +32,7 @@ import { reportsMock, resetReportsMock } from './reports';
 import { resetVendor1099Mock, vendor1099Mock } from './vendor1099';
 import { projectsMock, resetProjectsMock } from './projects';
 import { billableMock, billMockCharges, resetBillableMock } from './billable';
+import { budgetReport, budgetsMock, resetBudgetsMock } from './budgets';
 
 const latency = <T>(value: T, ms = 120): Promise<T> =>
   new Promise((resolve) =>
@@ -435,6 +436,12 @@ export const mockSource: DataSource = {
   ...vendor1099Mock,
   ...projectsMock,
   ...billableMock,
+  // Budget reports come from the in-memory budgets (M7.4c).
+  report: (key, title, params) =>
+    key === 'budget-overview' || key === 'budget-vs-actuals'
+      ? latency(budgetReport(key, title, params), 80)
+      : reportsMock.report(key, title, params),
+  ...budgetsMock,
 };
 
 function summarizeMockDeposit(d: CustomerDeposit): CustomerDeposit {
@@ -518,4 +525,5 @@ export function resetMockState(): void {
   resetVendor1099Mock();
   resetProjectsMock();
   resetBillableMock();
+  resetBudgetsMock();
 }

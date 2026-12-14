@@ -24,7 +24,12 @@ export interface ReportSearch {
   drill?: DrillQuery;
   /** The saved report being viewed (for "Save as custom report" to update it). */
   saved?: string;
+  /** Budget reports: the budget to run (the viewer picks the first budget when missing). */
+  budgetId?: string;
 }
+
+/** Period preset of budget reports: the budget's own fiscal year (no dates sent; the engine uses the budget's). */
+export const BUDGET_PERIOD = 'budget_year';
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 const ID = /^\d{1,12}$/;
@@ -73,6 +78,8 @@ export function parseReportSearch(s: Record<string, unknown>): ReportSearch {
   if (classIds) out.classIds = classIds;
   if (locationIds) out.locationIds = locationIds;
   if (contactIds) out.contactIds = contactIds;
+  const budgetId = ids(s.budgetId)?.[0];
+  if (budgetId) out.budgetId = budgetId;
   const drill = drillOf(s.drill);
   if (drill) out.drill = drill;
   if (
@@ -86,6 +93,7 @@ export function parseReportSearch(s: Record<string, unknown>): ReportSearch {
 
 /** QBO defaults: period reports open on "This year-to-date", as-of reports on today. */
 export function defaultPeriod(def: ReportDef): string {
+  if (def.options.includes('budget')) return BUDGET_PERIOD;
   return def.options.includes('asOf') ? 'today' : 'this_year_td';
 }
 
@@ -97,6 +105,7 @@ export function resolveDates(
   fiscalStartMonth: number,
 ): { from: string; to: string } {
   const preset = search.period ?? (search.from || search.to ? 'custom' : defaultPeriod(def));
+  if (preset === BUDGET_PERIOD) return { from: '', to: '' };
   const range = preset === 'custom' ? null : periodRange(preset, today, fiscalStartMonth);
   const r = range ?? { from: search.from ?? '', to: search.to ?? '' };
   // As-of reports only use the end date ("All dates" means as of today).
@@ -123,6 +132,7 @@ export function toReportParams(
     ...(has('location') && search.locationIds ? { locationIds: search.locationIds } : {}),
     ...((has('customer') || has('vendor')) && search.contactIds ? { contactIds: search.contactIds } : {}),
     ...(search.drill ? { drill: search.drill } : {}),
+    ...(has('budget') && search.budgetId ? { budgetId: search.budgetId } : {}),
   };
 }
 

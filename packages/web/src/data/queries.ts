@@ -148,6 +148,16 @@ export const q = {
       queryFn: () => ds().report(key, title, params),
     }),
   savedReports: () => queryOptions({ queryKey: ['reports', 'saved'], queryFn: () => ds().savedReports() }),
+  // M7.4c budgets. Saving a grid invalidates ['budgets'] and ['reports'].
+  budgets: () => queryOptions({ queryKey: ['budgets', 'list'], queryFn: () => ds().budgets() }),
+  budgetGrid: (id: string, subdivisionId: string | null) =>
+    queryOptions({
+      queryKey: ['budgets', 'grid', id, subdivisionId ?? 'default'],
+      queryFn: () => ds().budgetGrid(id, subdivisionId),
+      // The grid holds unsaved edits locally: never refetch underneath them.
+      staleTime: Infinity,
+      refetchOnWindowFocus: false,
+    }),
   profitAndLoss: () =>
     queryOptions({ queryKey: ['reports', 'profit-and-loss'], queryFn: mockApi.profitAndLoss }),
   // M3 tie-out: engine-only (no sample data), so these call the engine client directly. Screens enable them

@@ -87,6 +87,13 @@ export type ObPath =
   // M2 opening balances.
   | '/api/ob/migration/opening-balances'
   | '/api/ob/migration/opening-balances/dry-run'
+  // M7.4c budgets.
+  | '/api/ob/budgets'
+  | '/api/ob/budgets/{id}'
+  | '/api/ob/budgets/{id}/copy'
+  | '/api/ob/budgets/{id}/grid'
+  | '/api/ob/reports/budget-overview'
+  | '/api/ob/reports/budget-vs-actuals'
   // M1 QuickBooks Online CSV import (Team Ops, features/import).
   | '/api/ob/migration/qbo/{resource}/dry-run'
   | '/api/ob/migration/qbo/{resource}/commit'
