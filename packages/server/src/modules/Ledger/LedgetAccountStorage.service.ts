@@ -1,4 +1,3 @@
-import * as async from 'async';
 import { Knex } from 'knex';
 import { uniq } from 'lodash';
 import {
@@ -76,21 +75,16 @@ export class LedegrAccountsStorage {
     // the stored balances mutation since the balances are accrual based.
     const balanceLedger = ledger.filter(isEntryAffectingBalance);
 
-    // Initiate a new queue for accounts balance mutation.
-    const saveAccountsBalanceQueue = async.queue(
-      this.saveAccountBalanceTask,
-      10,
-    );
     const effectedAccountsIds = balanceLedger.getAccountsIds();
     const dependAccountsIds = await this.findDependantsAccountsIds(
       effectedAccountsIds,
       trx,
     );
-    dependAccountsIds.forEach((accountId: number) => {
-      saveAccountsBalanceQueue.push({ ledger: balanceLedger, accountId, trx });
-    });
-    if (dependAccountsIds.length > 0) {
-      await saveAccountsBalanceQueue.drain();
+    // Evenbooks: sequential, so a failed update (e.g. an InnoDB deadlock, which rolls the
+    // whole transaction back) rejects the commit. The upstream async.queue swallowed task
+    // errors, and the caller carried on in a rolled-back transaction.
+    for (const accountId of dependAccountsIds) {
+      await this.saveAccountBalanceFromLedger(balanceLedger, accountId, trx);
     }
   };
 

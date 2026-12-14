@@ -106,6 +106,14 @@ const chartOfAccountsRoute = createRoute({
     'ChartOfAccountsPage',
   ),
 });
+const depositsRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/deposits',
+  component: lazyRouteComponent(
+    () => import('@/features/deposits/CustomerDepositsPage'),
+    'CustomerDepositsPage',
+  ),
+});
 const bankingRoute = createRoute({
   getParentRoute: () => appLayout,
   path: '/banking',
@@ -217,6 +225,19 @@ const receivePaymentRoute = createRoute({
   component: lazyRouteComponent(() => import('@/features/payments/ReceivePaymentPage'), 'ReceivePaymentPage'),
 });
 
+const depositNewRoute = createRoute({
+  getParentRoute: () => formLayout,
+  path: '/deposits/new',
+  validateSearch: (s: Record<string, unknown>): { customerId?: string } => {
+    const customerId = idSearch(s.customerId);
+    return customerId ? { customerId } : {};
+  },
+  component: lazyRouteComponent(
+    () => import('@/features/deposits/CustomerDepositFormPage'),
+    'CustomerDepositFormPage',
+  ),
+});
+
 const expenseNewRoute = createRoute({
   getParentRoute: () => formLayout,
   path: '/expenses/new',
@@ -263,6 +284,7 @@ const routeTree = rootRoute.addChildren([
     expensesRoute,
     billsRoute,
     chartOfAccountsRoute,
+    depositsRoute,
     bankingRoute,
     rulesRoute,
     reconcileRoute,
@@ -277,6 +299,7 @@ const routeTree = rootRoute.addChildren([
     invoiceNewRoute,
     invoiceEditRoute,
     receivePaymentRoute,
+    depositNewRoute,
     expenseNewRoute,
     checkNewRoute,
     expenseEditRoute,

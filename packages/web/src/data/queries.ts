@@ -71,6 +71,17 @@ export const q = {
   bills: () => queryOptions({ queryKey: ['bills', 'list'], queryFn: () => ds().bills() }),
   bill: (id: string) => queryOptions({ queryKey: ['bills', 'one', id], queryFn: () => ds().bill(id) }),
   openBills: () => queryOptions({ queryKey: ['bills', 'open'], queryFn: () => ds().openBills() }),
+  customerDepositSettings: () =>
+    queryOptions({
+      queryKey: ['customer-deposits', 'settings'],
+      queryFn: () => ds().customerDepositSettings(),
+      staleTime: 60_000,
+    }),
+  customerDeposits: (opts: { customerId?: string; onlyOpen?: boolean } = {}) =>
+    queryOptions({
+      queryKey: ['customer-deposits', 'list', opts.customerId ?? 'all', Boolean(opts.onlyOpen)],
+      queryFn: () => ds().customerDeposits(opts),
+    }),
   dashboard: () => queryOptions({ queryKey: ['dashboard'], queryFn: mockApi.dashboard }),
   bankAccounts: () => queryOptions({ queryKey: ['bank-accounts'], queryFn: mockApi.bankAccounts }),
   feed: (accountId: string) =>
@@ -81,6 +92,9 @@ export const q = {
 
 /** Keys every money-moving save invalidates (balances, open invoices, lists). */
 export const SALES_KEYS = [['customers'], ['invoices'], ['payments'], ['list-totals']] as const;
+
+/** Keys every customer deposit save invalidates (deposits, invoice balances, account balances). */
+export const DEPOSIT_KEYS = [...SALES_KEYS, ['customer-deposits'], ['accounts']] as const;
 
 /** Keys every purchase-side save invalidates (account balances, vendor balances, lists). */
 export const PURCHASE_KEYS = [

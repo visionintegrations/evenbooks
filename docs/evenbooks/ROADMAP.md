@@ -55,7 +55,7 @@ Each screen ships with Playwright e2e tests.
 
 ## Milestone 4: sales completeness
 
-- ☐ **B1 Deposits and retainers** [S4], using A5
+- ☑ **B1 Deposits and retainers** [S4], using A5 (design note `design/b1-deposits-retainers.md`)
 - ☑ **B2 Estimates**: e-acceptance and correct conversion [S2]; progress invoicing [S3]
 - ☑ **B3 Delayed charges and credits** [S7]; statements [S10] (design note `design/b3-delayed-charges-statements.md`;
   email/batch send of statements deferred)

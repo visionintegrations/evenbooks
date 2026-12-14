@@ -53,7 +53,7 @@ export class DepositedTransactionGuardSubscriber {
 
   /** The live deposit line holding the given payment/receipt, if any. */
   public async findLiveLine(
-    type: 'payment_received' | 'sale_receipt',
+    type: 'payment_received' | 'sale_receipt' | 'customer_deposit',
     id: number,
     trx?: Knex.Transaction,
   ) {

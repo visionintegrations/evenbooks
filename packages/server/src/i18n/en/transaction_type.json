@@ -24,5 +24,8 @@
   "warehouse_transfer": "Warehouse transfer",
   "payment_made": "Payment made",
   "bank_deposit": "Bank deposit",
-  "bank_feed_posting": "Bank feed"
+  "bank_feed_posting": "Bank feed",
+  "customer_deposit": "Customer deposit",
+  "customer_deposit_application": "Deposit applied",
+  "customer_deposit_refund": "Deposit refund"
 }

@@ -1,6 +1,8 @@
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Ledger } from './Ledger';
 import { LedgerStorageService } from './LedgerStorage.service';
+import { LedegrAccountsStorage } from './LedgetAccountStorage.service';
+import { LedgerContactsBalanceStorage } from './LedgerContactStorage.service';
 
 describe('LedgerStorageService', () => {
   it('rejects deleting a journal entry that is part of a reconciliation', async () => {
@@ -100,5 +102,79 @@ describe('LedgerStorageService', () => {
     const ledger = ledgerAccountsBalance.saveAccountsBalance.mock.calls[0][0];
     expect(ledger.getEntries()).toEqual([]);
     expect(ledgerClickHouseSink.onLedgerDeleted).toHaveBeenCalledWith([]);
+  });
+  describe('commit propagates balance-update failures', () => {
+    // Evenbooks made the account/contact balance updates sequential (the upstream
+    // async.queue swallowed task errors). A failed update, e.g. an InnoDB deadlock that
+    // rolled the transaction back, must reject the commit.
+    const deadlock = Object.assign(new Error('Deadlock found'), {
+      code: 'ER_LOCK_DEADLOCK',
+    });
+    const entry = {
+      accountId: 10,
+      contactId: 20,
+      debit: 100,
+      credit: 0,
+      currencyCode: 'USD',
+      accountNormal: 'debit',
+      basis: 'accrual',
+    } as any;
+    const modelProxy = () => ({
+      query: () => ({
+        findById: async () => ({ id: 10, currencyCode: 'USD' }),
+        whereIn: async () => [],
+      }),
+    });
+    const tenancyContext = {
+      getTenant: async () => ({ metadata: { baseCurrency: 'USD' } }),
+    };
+
+    const build = () => {
+      const accounts = new LedegrAccountsStorage(
+        tenancyContext as any,
+        { getDependencyGraph: async () => ({ dependantsOf: () => [] }) } as any,
+        modelProxy as any,
+      );
+      const contacts = new LedgerContactsBalanceStorage(
+        tenancyContext as any,
+        modelProxy as any,
+        modelProxy as any,
+      );
+      const accountSpy = jest.fn().mockResolvedValue(undefined);
+      const contactSpy = jest.fn().mockResolvedValue(undefined);
+      (accounts as any).saveAccountBalance = accountSpy;
+      (contacts as any).saveContactBalance = contactSpy;
+      const service = new LedgerStorageService(
+        contacts,
+        accounts,
+        { saveEntries: jest.fn().mockResolvedValue(undefined) } as any,
+        jest.fn() as any,
+        jest.fn() as any,
+        { onLedgerCommitted: jest.fn() } as any,
+        new EventEmitter2(),
+      );
+      return { service, accountSpy, contactSpy };
+    };
+
+    it('resolves when every balance update succeeds', async () => {
+      const { service, accountSpy, contactSpy } = build();
+      await expect(
+        service.commit(new Ledger([entry])),
+      ).resolves.toBeUndefined();
+      expect(accountSpy).toHaveBeenCalledWith(10, 100, undefined);
+      expect(contactSpy).toHaveBeenCalled();
+    });
+
+    it('rejects when saveAccountBalance rejects', async () => {
+      const { service, accountSpy } = build();
+      accountSpy.mockRejectedValue(deadlock);
+      await expect(service.commit(new Ledger([entry]))).rejects.toBe(deadlock);
+    });
+
+    it('rejects when saveContactBalance rejects', async () => {
+      const { service, contactSpy } = build();
+      contactSpy.mockRejectedValue(deadlock);
+      await expect(service.commit(new Ledger([entry]))).rejects.toBe(deadlock);
+    });
   });
 });

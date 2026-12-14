@@ -6,6 +6,7 @@
  */
 import type { DataSource } from '@/data/source';
 import type {
+  CustomerDeposit,
   CustomerDetail,
   CustomerInput,
   DepositAccount,
@@ -35,6 +36,7 @@ let customers: Customer[] = structuredClone(CUSTOMERS);
 let details = new Map<string, CustomerDetail>();
 let invoices: InvoiceDetail[] = seedInvoices();
 let payments: PaymentSummary[] = [];
+let deposits: CustomerDeposit[] = [];
 let seq = 100;
 
 /** One open invoice per customer with a balance, so balances, overdue amounts and Receive payment agree. */
@@ -283,7 +285,150 @@ export const mockSource: DataSource = {
     return latency({ id: p.id, paymentNo: p.paymentNo });
   },
   ...purchasesMock,
+
+  // B1 customer deposits: the same rules as the engine, in memory.
+  customerDepositSettings: () => latency({ liabilityAccountId: 'custdep' }),
+  customerDeposits: (opts = {}) =>
+    latency(
+      deposits
+        .filter((d) => !opts.customerId || d.customerId === opts.customerId)
+        .filter((d) => !opts.onlyOpen || (d.status !== 'voided' && d.remaining > 0))
+        .sort((a, b) => b.depositDate.localeCompare(a.depositDate) || b.id.localeCompare(a.id)),
+    ),
+  customerDeposit: (id) => {
+    const d = deposits.find((x) => x.id === id);
+    return d ? latency(d) : Promise.reject(new Error('The customer deposit was not found.'));
+  },
+  saveCustomerDeposit: (input) => {
+    if (input.amount <= 0) return Promise.reject(new Error('The amount must be more than zero.'));
+    const d: CustomerDeposit = {
+      id: `dep${++seq}`,
+      customerId: input.customerId,
+      customerName: customers.find((c) => c.id === input.customerId)?.displayName ?? '',
+      depositDate: input.depositDate,
+      referenceNo: input.referenceNo,
+      paymentMethod: input.paymentMethod,
+      memo: input.memo,
+      depositAccountId: input.depositAccountId,
+      liabilityAccountId: input.liabilityAccountId ?? 'custdep',
+      amount: input.amount,
+      applied: 0,
+      refunded: 0,
+      remaining: input.amount,
+      status: 'open',
+      allocations: [],
+    };
+    deposits = [...deposits, d];
+    return latency(d);
+  },
+  applyCustomerDeposit: (id, input) => {
+    const d = deposits.find((x) => x.id === id);
+    if (!d || d.status === 'voided') return Promise.reject(new Error('The customer deposit was not found.'));
+    const entries = input.entries.filter((e) => e.amount > 0);
+    const total = entries.reduce((s, e) => s + e.amount, 0);
+    if (!entries.length || total > d.remaining)
+      return Promise.reject(new Error('The amount is more than the unused part of the deposit.'));
+    for (const e of entries) {
+      const inv = invoices.find((i) => i.id === e.invoiceId);
+      if (!inv || inv.customerId !== d.customerId || e.amount > inv.balance)
+        return Promise.reject(new Error('The amount is more than the invoice balance due.'));
+    }
+    invoices = invoices.map((i) => {
+      const e = entries.find((x) => x.invoiceId === i.id);
+      return e ? { ...i, balance: i.balance - e.amount, paid: i.paid + e.amount } : i;
+    });
+    recomputeBalances();
+    return latency(
+      updateDeposit(
+        id,
+        entries.map((e) => ({
+          id: `alloc${++seq}`,
+          type: 'invoice' as const,
+          invoiceId: e.invoiceId,
+          accountId: null,
+          date: input.date,
+          amount: e.amount,
+          referenceNo: '',
+          voided: false,
+        })),
+      ),
+    );
+  },
+  refundCustomerDeposit: (id, input) => {
+    const d = deposits.find((x) => x.id === id);
+    if (!d || d.status === 'voided') return Promise.reject(new Error('The customer deposit was not found.'));
+    if (input.amount <= 0 || input.amount > d.remaining)
+      return Promise.reject(new Error('The amount is more than the unused part of the deposit.'));
+    return latency(
+      updateDeposit(id, [
+        {
+          id: `alloc${++seq}`,
+          type: 'refund',
+          invoiceId: null,
+          accountId: input.accountId,
+          date: input.date,
+          amount: input.amount,
+          referenceNo: input.referenceNo,
+          voided: false,
+        },
+      ]),
+    );
+  },
+  voidCustomerDeposit: (id) => {
+    const d = deposits.find((x) => x.id === id);
+    if (!d) return Promise.reject(new Error('The customer deposit was not found.'));
+    if (d.allocations.some((a) => !a.voided))
+      return Promise.reject(new Error('Void the applications and refunds of this deposit first.'));
+    deposits = deposits.map((x) => (x.id === id ? { ...x, status: 'voided' } : x));
+    return latency(deposits.find((x) => x.id === id)!);
+  },
+  voidDepositAllocation: (allocationId) => {
+    const d = deposits.find((x) => x.allocations.some((a) => a.id === allocationId));
+    const alloc = d?.allocations.find((a) => a.id === allocationId);
+    if (!d || !alloc || alloc.voided)
+      return Promise.reject(new Error('The deposit application or refund was not found.'));
+    if (alloc.type === 'invoice') {
+      invoices = invoices.map((i) =>
+        i.id === alloc.invoiceId
+          ? { ...i, balance: i.balance + alloc.amount, paid: i.paid - alloc.amount }
+          : i,
+      );
+      recomputeBalances();
+    }
+    deposits = deposits.map((x) =>
+      x.id === d.id
+        ? summarizeMockDeposit({
+            ...x,
+            allocations: x.allocations.map((a) => (a.id === allocationId ? { ...a, voided: true } : a)),
+          })
+        : x,
+    );
+    return latency(deposits.find((x) => x.id === d.id)!);
+  },
 };
+
+function summarizeMockDeposit(d: CustomerDeposit): CustomerDeposit {
+  const live = d.allocations.filter((a) => !a.voided);
+  const applied = live.filter((a) => a.type === 'invoice').reduce((s, a) => s + a.amount, 0);
+  const refunded = live.filter((a) => a.type === 'refund').reduce((s, a) => s + a.amount, 0);
+  const remaining = d.amount - applied - refunded;
+  const status =
+    d.status === 'voided'
+      ? 'voided'
+      : remaining <= 0
+        ? 'closed'
+        : applied + refunded > 0
+          ? 'partially_applied'
+          : 'open';
+  return { ...d, applied, refunded, remaining, status };
+}
+
+function updateDeposit(id: string, added: CustomerDeposit['allocations']): CustomerDeposit {
+  deposits = deposits.map((x) =>
+    x.id === id ? summarizeMockDeposit({ ...x, allocations: [...x.allocations, ...added] }) : x,
+  );
+  return deposits.find((x) => x.id === id)!;
+}
 
 /** Phase 1 sample-only calls (dashboard, banking, reports) that have no engine wiring yet. */
 export const mockApi = {
@@ -334,5 +479,6 @@ export function resetMockState(): void {
   details = new Map();
   invoices = seedInvoices();
   payments = [];
+  deposits = [];
   seq = 100;
 }

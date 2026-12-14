@@ -32,6 +32,43 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
   A5) is not in the deposit account or Undeposited Funds on cash-basis reports until it is applied. A bank deposit's
   rows are general (both bases), so on the cash basis Undeposited Funds can read negative by the unapplied amount.
   Accrual-basis reports and the A5 invariants are correct.
+- Cash basis ignores customer deposit applications (B1). Applying a retainer to an invoice posts general-basis rows
+  (Dr Customer Deposits / Cr A/R) and marks the invoice paid, but the engine recognises cash-basis revenue only
+  from payment received rows. On cash-basis reports an invoice settled by a retainer shows no revenue, and the
+  retainer stays a liability. Accrual-basis reports and the B1 invariants are correct.
+- Customer deposits (B1) are base currency only, can't be edited (void and re-enter), and applications don't show
+  in the engine's invoice "payments" tab (they are listed by `GET /api/ob/customer-deposit-allocations?invoice_id=`).
+- B1 review follow-ups (not yet fixed):
+  - `GET /ob/customer-deposits?only_open=true` filters open deposits in memory after the query. The web Deposits
+    list loads only page 1 (up to 200 deposits).
+  - An engine payment received that races a deposit application can over-pay the invoice. B1 locks the invoice
+    row, but the engine's payment path doesn't, so both can pass their due-amount checks.
+  - Applying a deposit is checked against customer-deposit permissions only. It may also need the SaleInvoice edit
+    permission, because it changes the invoice's paid amount.
+  - A1 invoice void: an invoice with a live deposit application can't be voided, because B1 raises its paid amount.
+    The message says "Void the payments first", not "void the deposit application first". There is no live test.
+  - Concurrency coverage is partial. The live invariants fire 4 parallel first deposits in a fresh org and check
+    that all succeed and exactly one Customer Deposits account exists. Unit tests cover the named lock's retryable
+    `CUSTOMER_DEPOSIT_BUSY` (409) and the deadlock retry. Still untested: an engine payment racing a deposit
+    application on the same invoice (see above). The row locks on deposits and invoices for apply, refund and void
+    only run serially in the invariants and have no parallel test.
+  - Fixed 2026-12-13: concurrent first deposits returned 500 `ER_LOCK_DEADLOCK` or 404 `CUSTOMER_DEPOSIT_NOT_FOUND`.
+    Concurrent deposit transactions deadlocked in the engine's GL balance updates (`ACCOUNTS` vs `CONTACTS` rows).
+    The engine's `async.queue` in `LedgetAccountStorage`/`LedgerContactStorage` swallowed the deadlock, so the
+    request carried on in a transaction InnoDB had already rolled back, and the re-read found no deposit (404). Both
+    queues are now sequential loops that reject (UPSTREAM_DIFF). B1 now creates and commits the default account
+    before the deposit transaction opens, under the named lock. Each deposit transaction locks its account and customer
+    rows first, in id order. A remaining deadlock or lock wait timeout re-runs the transaction (3 attempts in all),
+    then becomes 409 `CUSTOMER_DEPOSIT_BUSY`.
+  - Lock order differs from the engine's Payment Received. A deposit locks its account rows, then the customer row.
+    The engine's payment takes a foreign-key share lock on the contact first, then updates the bank account balance.
+    The two can deadlock against each other. If the deposit loses, it retries (above). If the engine request loses,
+    it now gets a clean error (the sequential balance updates reject instead of carrying on in a rolled-back
+    transaction), and the user has to resubmit. Later fix: align the engine's lock order (lock the contact and
+    account rows up front, in the same order as B1).
+  - Fixed 2026-12-13: seven or more simultaneous first deposits could starve the tenant pool (max 7). Waiters on
+    the named lock each pinned a connection while the lock holder's account queries needed another. The holder now
+    runs the re-read and insert on the same pinned connection that holds the lock, commits, then releases the lock.
 - The engine should round line amounts to cents (QuickBooks does). It stores qty × rate unrounded
   (`DECIMAL(13,3)`), so 3 × 0.125 leaves 0.375 due. The web app shows 0.38, and a payment of 0.38 is rejected as
   more than the balance. For now the invoice and bill item grids warn ("Fraction of a cent") on such lines.

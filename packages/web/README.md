@@ -9,6 +9,8 @@ read and write the engine for signed-in users ([design note](../../docs/evenbook
 Expense / Check, Bill / Pay bills and the Chart of accounts
 ([design note](../../docs/evenbooks/design/m3-expenses-bills-coa.md)). Class / Location (A2) and account detail
 types (A3) appear when the engine has them.
+Customer deposits / retainers (B1: Sales & Get Paid → Deposits, and the invoice Deposit field) read and write
+the engine ([design note](../../docs/evenbooks/design/b1-deposits-retainers.md)).
 The dashboard, bank transactions and reports still show **sample data**. "Explore with sample data" runs every
 screen on the in-repo fixtures.
 

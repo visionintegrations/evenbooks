@@ -1269,6 +1269,232 @@ def b3_checks():
 
 b3_checks()
 # --- end B3 ---
+# ==== B1 deposits/retainers (Team Sales) ====================================================================
+# Customer deposits (retainers) held as a liability, applied to invoices, refunded. Runs after the other sections and
+# measures its own before/after deltas. Worked examples: docs/evenbooks/design/b1-deposits-retainers.md.
+def b1_post(path, body):
+    return a5_unwrap(call("POST", path, body, auth))
+
+
+def b1_income():
+    pl_now = call("GET", "/reports/profit-loss-sheet" + q, auth=auth)["data"]
+    return row_total(pl_now, "INCOME")
+
+
+def b1_checks():
+    uf_id = a4_get(a5_unwrap(call("GET", "/ob/undeposited-funds", auth=auth)), "id")
+    accts = call("GET", "/accounts", auth=auth)
+    accts = accts.get("accounts", accts.get("data", accts))
+    ar_acct = next(a["id"] for a in accts if a.get("account_type") == "accounts-receivable")
+    settings = a5_unwrap(call("GET", "/ob/customer-deposits/settings", auth=auth))
+    check("B1 no Customer Deposits account before first use (reads never create)",
+          a4_get(settings, "liability_account") is None, str(settings)[:120])
+
+    cres = call("POST", "/customers", {"customerType": "business", "displayName": "Lakeside Studio",
+                                       "currencyCode": "USD"}, auth)
+    cb = cres.get("id") or cres.get("data", {}).get("id")
+    income0 = b1_income()
+
+    # 1. Retainer 1,000.00 into Undeposited Funds: Dr UF / Cr Customer Deposits
+    dep = b1_post("/ob/customer-deposits", {"customerId": cb, "depositDate": d, "amount": 1000,
+                                            "depositAccountId": uf_id, "referenceNo": "RET-B1",
+                                            "paymentMethod": "check"})
+    dep_id = a4_get(dep, "id")
+    cd_id = a4_get(dep, "liability_account_id")
+    accts = call("GET", "/accounts", auth=auth)
+    accts = accts.get("accounts", accts.get("data", accts))
+    cd_rows = [a for a in accts if a.get("slug") == "customer-deposits"]
+    check("B1 Customer Deposits liability account created once on first write",
+          len(cd_rows) == 1 and cd_rows[0]["id"] == cd_id and cd_rows[0].get("account_type") == "other-current-liability",
+          str([(a["id"], a.get("account_type")) for a in cd_rows]))
+    check("B1 retainer held as liability 1,000.00", near(a5_balance(cd_id), 1000.0), str(a5_balance(cd_id)))
+    check("B1 retainer status open, remaining 1,000.00",
+          a4_get(dep, "status") == "open" and near(float(a4_get(dep, "remaining")), 1000.0), str(dep)[:160])
+    check("B1 retainer does not touch P&L income", near(b1_income(), income0))
+    items = a5_unwrap(call("GET", "/ob/undeposited-funds/items", auth=auth))
+    check("B1 retainer listed in undeposited funds",
+          any(i["type"] == "customer_deposit" and i["id"] == dep_id and near(float(i["amount"]), 1000.0)
+              for i in items), str([(i["type"], i["id"]) for i in items])[:160])
+    a5_recon("B1 retainer in")
+
+    # 2. Bank deposit of the retainer (A5): Dr Checking / Cr UF
+    bank_before = a5_balance(bank["id"])
+    bdep = b1_post("/ob/bank-deposits", {"depositAccountId": bank["id"], "depositDate": d, "referenceNo": "DEP-B1",
+                                         "items": [{"type": "customer_deposit", "id": dep_id}]})
+    check("B1 retainer deposited to the bank", near(a5_balance(bank["id"]) - bank_before, 1000.0) and
+          near(float(a4_get(bdep, "total")), 1000.0))
+    a5_recon("B1 retainer deposited")
+    a4_expect_error("B1 deposited retainer cannot be voided", "TRANSACTION_DEPOSITED", "POST",
+                    f"/ob/customer-deposits/{dep_id}/void", {})
+
+    # 3./4. Final invoice 1,500.00, apply the whole retainer: Dr Customer Deposits / Cr A/R
+    inv = a4_invoice(cb, 1500)
+    inv_id = a4_get(inv, "id")
+    a4_expect_error("B1 apply more than the retainer rejected", "CUSTOMER_DEPOSIT_EXCEEDS_REMAINING", "POST",
+                    f"/ob/customer-deposits/{dep_id}/apply",
+                    {"date": d, "entries": [{"invoiceId": inv_id, "amount": 1000.01}]})
+    small = a4_invoice(cb, 100)
+    a4_expect_error("B1 apply more than the invoice due rejected", "CUSTOMER_DEPOSIT_EXCEEDS_INVOICE_DUE", "POST",
+                    f"/ob/customer-deposits/{dep_id}/apply",
+                    {"date": d, "entries": [{"invoiceId": a4_get(small, "id"), "amount": 100.01}]})
+    other = a4_invoice(cust_id, 50)
+    a4_expect_error("B1 apply to another customer's invoice rejected", "CUSTOMER_DEPOSIT_INVOICE_INVALID", "POST",
+                    f"/ob/customer-deposits/{dep_id}/apply",
+                    {"date": d, "entries": [{"invoiceId": a4_get(other, "id"), "amount": 10}]})
+    # Snapshot after the extra invoices above, so only the application moves A/R and income.
+    ar_before, income1 = a5_balance(ar_acct), b1_income()
+    applied = b1_post(f"/ob/customer-deposits/{dep_id}/apply",
+                      {"date": d, "entries": [{"invoiceId": inv_id, "amount": 1000}]})
+    inv2 = call("GET", f"/sale-invoices/{inv_id}", auth=auth)
+    check("B1 applied retainer cuts invoice due to 500.00", near(float(a4_get(inv2, "due_amount") or 0), 500.0),
+          str(a4_get(inv2, "due_amount")))
+    check("B1 apply: A/R ledger down 1,000.00", near(ar_before - a5_balance(ar_acct), 1000.0))
+    check("B1 apply: Customer Deposits back to 0.00", near(a5_balance(cd_id), 0.0), str(a5_balance(cd_id)))
+    check("B1 apply: P&L income unchanged (revenue recognised once by the invoice)", near(b1_income(), income1))
+    check("B1 retainer closed after full apply",
+          a4_get(applied, "status") == "closed" and near(float(a4_get(applied, "remaining")), 0.0))
+    alloc = a5_unwrap(call("GET", f"/ob/customer-deposit-allocations?invoice_id={inv_id}", auth=auth))
+    check("B1 invoice lists the deposit applied", near(float(a4_get(alloc, "total")), 1000.0), str(alloc)[:160])
+    # With A1, the posted-delete guard refuses first; B1's own guard covers a delete that gets past it.
+    try:
+        call("DELETE", f"/sale-invoices/{inv_id}", auth=auth)
+        check("B1 invoice with a live application cannot be deleted", False, "request succeeded")
+    except RuntimeError as e:
+        check("B1 invoice with a live application cannot be deleted",
+              "INVOICE_HAS_CUSTOMER_DEPOSITS" in str(e) or "POSTED_DOCUMENT_CANNOT_BE_DELETED" in str(e), str(e)[:160])
+    a4_expect_error("B1/A1 invoice with a live application cannot be voided", "DOCUMENT_HAS_DEPENDANTS",
+                    "POST", f"/sale-invoices/{inv_id}/void", {"reason": "invariants"})
+    a4_expect_error("B1 deposit with live applications cannot be voided", "CUSTOMER_DEPOSIT_HAS_ALLOCATIONS",
+                    "POST", f"/ob/customer-deposits/{dep_id}/void", {})
+
+    # 6. Void the application: invoice due and the liability come back
+    app_id = a4_get(a4_get(applied, "allocations")[0], "id")
+    voided = b1_post(f"/ob/customer-deposit-allocations/{app_id}/void", {"reason": "test"})
+    inv3 = call("GET", f"/sale-invoices/{inv_id}", auth=auth)
+    check("B1 void application restores invoice due 1,500.00", near(float(a4_get(inv3, "due_amount") or 0), 1500.0))
+    check("B1 void application restores Customer Deposits 1,000.00", near(a5_balance(cd_id), 1000.0) and
+          near(float(a4_get(voided, "remaining")), 1000.0))
+    check("B1 void application restores A/R", near(a5_balance(ar_acct), ar_before))
+    a4_expect_error("B1 application void twice rejected", "CUSTOMER_DEPOSIT_ALLOCATION_ALREADY_VOIDED", "POST",
+                    f"/ob/customer-deposit-allocations/{app_id}/void", {})
+
+    # 5. Partial use + refund: apply 600.00, refund the unused 400.00 from Checking
+    part = b1_post(f"/ob/customer-deposits/{dep_id}/apply",
+                   {"date": d, "entries": [{"invoiceId": inv_id, "amount": 600}]})
+    check("B1 partial apply leaves 400.00", a4_get(part, "status") == "partially_applied" and
+          near(float(a4_get(part, "remaining")), 400.0))
+    a4_expect_error("B1 refund more than unused rejected", "CUSTOMER_DEPOSIT_EXCEEDS_REMAINING", "POST",
+                    f"/ob/customer-deposits/{dep_id}/refund", {"date": d, "accountId": bank["id"], "amount": 400.01})
+    a4_expect_error("B1 refund from Undeposited Funds rejected", "CUSTOMER_DEPOSIT_REFUND_ACCOUNT_INVALID", "POST",
+                    f"/ob/customer-deposits/{dep_id}/refund", {"date": d, "accountId": uf_id, "amount": 10})
+    bank2 = a5_balance(bank["id"])
+    refunded = b1_post(f"/ob/customer-deposits/{dep_id}/refund",
+                       {"date": d, "accountId": bank["id"], "amount": 400, "referenceNo": "CHK-B1"})
+    check("B1 refund: bank down 400.00", near(bank2 - a5_balance(bank["id"]), 400.0))
+    check("B1 refund: Customer Deposits 0.00 and retainer closed", near(a5_balance(cd_id), 0.0) and
+          a4_get(refunded, "status") == "closed" and near(float(a4_get(refunded, "refunded")), 400.0))
+    inv4 = call("GET", f"/sale-invoices/{inv_id}", auth=auth)
+    check("B1 invoice due after partial apply 900.00", near(float(a4_get(inv4, "due_amount") or 0), 900.0))
+
+    # 7. Retainer straight to the bank, voided with no allocations: everything back to zero
+    bank3 = a5_balance(bank["id"])
+    dep2 = b1_post("/ob/customer-deposits", {"customerId": cb, "depositDate": d, "amount": 250.5,
+                                             "depositAccountId": bank["id"]})
+    check("B1 retainer to bank: bank and liability up 250.50", near(a5_balance(bank["id"]) - bank3, 250.5) and
+          near(a5_balance(cd_id), 250.5))
+    v2 = b1_post(f"/ob/customer-deposits/{a4_get(dep2, 'id')}/void", {})
+    check("B1 void retainer reverses bank and liability", a4_get(v2, "status") == "voided" and
+          near(a5_balance(bank["id"]), bank3) and near(a5_balance(cd_id), 0.0))
+    a4_expect_error("B1 apply on a voided retainer rejected", "CUSTOMER_DEPOSIT_ALREADY_VOIDED", "POST",
+                    f"/ob/customer-deposits/{a4_get(dep2, 'id')}/apply",
+                    {"date": d, "entries": [{"invoiceId": inv_id, "amount": 1}]})
+    a4_expect_error("B1 liability account must be Other Current Liability",
+                    "CUSTOMER_DEPOSIT_LIABILITY_ACCOUNT_INVALID", "POST", "/ob/customer-deposits",
+                    {"customerId": cb, "depositDate": d, "amount": 5, "depositAccountId": bank["id"],
+                     "liabilityAccountId": acct("Sales of Product Income")})
+    a4_expect_error("B1 zero amount rejected", "CUSTOMER_DEPOSIT_AMOUNT_INVALID", "POST", "/ob/customer-deposits",
+                    {"customerId": cb, "depositDate": d, "amount": 0, "depositAccountId": bank["id"]})
+    a4_expect_error("B1 amount past DECIMAL(13,3) rejected (no 500)", "CUSTOMER_DEPOSIT_AMOUNT_INVALID", "POST",
+                    "/ob/customer-deposits",
+                    {"customerId": cb, "depositDate": d, "amount": 10000000000, "depositAccountId": bank["id"]})
+
+    # 8. Invoice Deposit field = engine payment applied to the new invoice
+    inv5 = a4_invoice(cb, 900)
+    call("POST", "/payments-received", {"customerId": cb, "paymentDate": d, "depositAccountId": uf_id,
+                                        "amount": 250, "paymentReceiveNo": "B1-DEP",
+                                        "entries": [{"invoiceId": a4_get(inv5, "id"), "paymentAmount": 250}]}, auth)
+    inv6 = call("GET", f"/sale-invoices/{a4_get(inv5, 'id')}", auth=auth)
+    check("B1 invoice deposit leaves balance due 650.00", near(float(a4_get(inv6, "due_amount") or 0), 650.0))
+    a5_recon("B1 end")
+
+    lst = a5_unwrap(call("GET", f"/ob/customer-deposits?customer_id={cb}&only_open=true", auth=auth))
+    check("B1 open retainers list is empty once used", lst.get("deposits") == [], str(lst)[:160])
+    tb5 = call("GET", "/reports/trial-balance-sheet" + q, auth=auth)["data"]["total"]
+    check("B1 trial balance balances at end", near(tb5["debit"], tb5["credit"]),
+          f"debit={tb5['debit']} credit={tb5['credit']}")
+    bs5 = call("GET", "/reports/balance-sheet" + q, auth=auth)["data"]
+    check("B1 balance sheet balances at end", near(row_total(bs5, "ASSETS"), row_total(bs5, "LIABILITY_EQUITY")))
+
+
+b1_checks()
+
+
+def b1_parallel_first_deposit(n=4):
+    """In a fresh org, n concurrent first deposits on the default account make one Customer Deposits account."""
+    import threading
+
+    em = f"eval-{secrets.token_hex(4)}@example.com"
+    pwd = "Eval-" + secrets.token_urlsafe(12)
+    call("POST", "/auth/signup", {"first_name": "Eval", "last_name": "User", "email": em, "password": pwd})
+    si = call("POST", "/auth/signin", {"email": em, "password": pwd})
+    au = {"token": si["access_token"], "org": si["organization_id"]}
+    bj = call("POST", "/organization/build", {"name": "Parallel Deposits Co", "location": "US", "base_currency": "USD",
+                                              "timezone": "America/New_York", "fiscal_year": "january",
+                                              "language": "en"}, au)["data"]
+    bj_id = bj.get("job_id") or bj.get("jobId")
+    for _ in range(90):
+        bst = call("GET", f"/organization/build/{bj_id}", auth=au)
+        if bst.get("is_completed"):
+            break
+        if bst.get("is_failed"):
+            raise SystemExit("B1 parallel org build failed")
+        time.sleep(2)
+    accs = call("GET", "/accounts", auth=au)
+    accs = accs.get("accounts", accs.get("data", accs))
+    bank_p = next(a for a in accs if a.get("account_type") in ("bank", "cash"))
+    cr = call("POST", "/customers", {"customerType": "business", "displayName": "Parallel Retainers",
+                                     "currencyCode": "USD"}, au)
+    cid = cr.get("id") or cr.get("data", {}).get("id")
+
+    out = []
+    start = threading.Barrier(n)
+
+    def one(i):
+        start.wait()
+        try:
+            r = a5_unwrap(call("POST", "/ob/customer-deposits",
+                               {"customerId": cid, "depositDate": d, "amount": 100 + i,
+                                "depositAccountId": bank_p["id"], "referenceNo": f"PAR-{i}",
+                                "paymentMethod": "check"}, au))
+            out.append((True, a4_get(r, "liability_account_id")))
+        except Exception as e:  # noqa: BLE001 - every failure is a check failure
+            out.append((False, str(e)[:160]))
+
+    threads = [threading.Thread(target=one, args=(i,)) for i in range(n)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    accs = call("GET", "/accounts", auth=au)
+    accs = accs.get("accounts", accs.get("data", accs))
+    cd = [a for a in accs if a.get("slug") == "customer-deposits"]
+    check(f"B1 {n} parallel first deposits all succeed", len(out) == n and all(ok for ok, _ in out),
+          str([v for ok, v in out if not ok])[:200])
+    check(f"B1 {n} parallel first deposits create exactly one Customer Deposits account",
+          len(cd) == 1 and all(v == cd[0]["id"] for ok, v in out if ok),
+          str([(a["id"], a.get("name")) for a in cd]) + " used=" + str({v for ok, v in out if ok}))
+
+
+b1_parallel_first_deposit()
+# ==== end B1 ====
 
 # --- B2 --- Estimates: conversion fix, e-acceptance, progress invoicing --------------------------------------
 def b2_estimate(no, discount=None):
