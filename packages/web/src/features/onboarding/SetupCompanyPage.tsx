@@ -9,6 +9,7 @@ import { buildJobStatus, buildOrganization, currentOrganization } from '@/data/e
 import { monthLabel, MONTHS } from '@/features/settings/settings-model';
 import { ApiError, errorMessage } from '@/lib/api/errors';
 import { resetAccountGate } from '@/lib/auth/account-gate';
+import { getSession } from '@/lib/auth/session';
 import { cn } from '@/lib/cn';
 import { AuthCard, describedBy, ErrorBanner, FormField, Spinner } from './auth-layout';
 import {
@@ -18,13 +19,15 @@ import {
   defaultCurrency,
   INDUSTRIES,
   pollBuild,
-  SETUP_JOB_KEY,
+  readSetupJob,
   SETUP_TIMING,
+  setupJobOwner,
   setupDefaults,
   setupSchema,
   timezoneOptions,
   type BuildStep,
   type SetupValues,
+  writeSetupJob,
 } from './setup-logic';
 
 type Phase =
@@ -34,21 +37,9 @@ type Phase =
   | { kind: 'ready' }
   | { kind: 'failed'; message: string };
 
-const storedJob = () => {
-  try {
-    return sessionStorage.getItem(SETUP_JOB_KEY);
-  } catch {
-    return null;
-  }
-};
-const storeJob = (id: string | null) => {
-  try {
-    if (id) sessionStorage.setItem(SETUP_JOB_KEY, id);
-    else sessionStorage.removeItem(SETUP_JOB_KEY);
-  } catch {
-    /* ignore */
-  }
-};
+// The stored job id belongs to the signed-in user and company; another user's id is never resumed.
+const storedJob = () => readSetupJob(setupJobOwner(getSession()));
+const storeJob = (id: string | null) => writeSetupJob(setupJobOwner(getSession()), id);
 
 const FIELDS = ['name', 'industry', 'country', 'baseCurrency', 'fiscalYearStart', 'timezone'] as const;
 

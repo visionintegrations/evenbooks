@@ -103,7 +103,7 @@ Vitest (`src/features/onboarding/*.test.ts(x)`, `src/data/engine/onboarding.test
 5. Setup polling: waiting -> running -> completed lands on `/dashboard`; failed shows retry with values kept;
    5xx tolerated; 404 job falls back to `organization/current`; `TENANT_IS_BUILDING` resumes polling.
 6. Sign-up with signup disabled hides the form; `EMAIL_EXISTS` shows the sign-in/reset hints.
-7. Confirm-email page decodes `a+b@example.com` from a raw link; invalid token message; resend.
+7. Confirm-email page decodes `a+b@example.test` from a raw link; invalid token message; resend.
 
 Playwright (`packages/web/e2e/get-in.spec.ts`, live engine):
 

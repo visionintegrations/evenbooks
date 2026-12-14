@@ -20,6 +20,12 @@ export interface Session {
 }
 
 const KEY = 'evenbooks.session';
+
+/**
+ * The company-setup build job id (sessionStorage), kept across a reload of `/setup`. It belongs to one
+ * user and company, so it is stored with their ids and cleared on sign-out.
+ */
+export const SETUP_JOB_KEY = 'evenbooks.setup-job';
 const listeners = new Set<() => void>();
 let cached: Session | null | undefined;
 
@@ -46,6 +52,13 @@ export function setSession(session: Session | null): void {
     else localStorage.removeItem(KEY);
   } catch {
     /* ignore */
+  }
+  if (!session) {
+    try {
+      sessionStorage.removeItem(SETUP_JOB_KEY);
+    } catch {
+      /* ignore */
+    }
   }
   listeners.forEach((l) => l());
 }

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useLocation } from '@tanstack/react-router';
+import { Link, useLocation, useRouter } from '@tanstack/react-router';
 import { Button } from '@/components/ui/button';
 import { confirmEmail } from '@/data/engine/onboarding';
 import { useNoIndex } from '@/features/portal/public-layout';
@@ -36,14 +36,16 @@ const initialSearch = typeof window === 'undefined' ? '' : window.location.searc
 export function ConfirmEmailPage() {
   useNoIndex();
   const location = useLocation();
+  const router = useRouter();
   const session = useSession();
   const started = useRef(false);
   const [state, setState] = useState<'working' | 'done' | 'error'>('working');
   const [error, setError] = useState<string | null>(null);
 
   // The router keeps the query text it was given; fall back to the page's own URL when it has re-encoded it.
-  const raw = location.searchStr || initialSearch;
-  const { token, email } = readConfirmationLink(raw);
+  // Read once: the token and email are taken out of the address bar after the request (below).
+  const [{ token, email }] = useState(() => readConfirmationLink(location.searchStr || initialSearch));
+  const pathname = location.pathname;
 
   useEffect(() => {
     if (started.current) return;
@@ -53,16 +55,20 @@ export function ConfirmEmailPage() {
       setState('error');
       return;
     }
+    // Once the link has been used, drop the token and email from the URL (history, bookmarks, Referer).
+    const clearLink = () => router.history.replace(pathname);
     confirmEmail(email, token)
       .then(() => {
+        clearLink();
         resetAccountGate();
         setState('done');
       })
       .catch((e: unknown) => {
+        clearLink();
         setError(errorMessage(e));
         setState('error');
       });
-  }, [token, email]);
+  }, [token, email, router, pathname]);
 
   if (state === 'working') {
     return (

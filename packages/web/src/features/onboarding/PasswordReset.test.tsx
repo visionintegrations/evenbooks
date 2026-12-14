@@ -88,18 +88,40 @@ describe('<ResetPasswordPage />', () => {
     expect(calls).toHaveLength(0);
   });
 
-  it.each(['TOKEN_EXPIRED', 'TOKEN_INVALID', 'USER_NOT_FOUND'])(
-    '%s shows the request-again page',
-    async (code) => {
-      const user = userEvent.setup();
-      stubEngine(() => ({ status: 400, body: M.error(code) }));
-      renderPage();
-      await submit(user, 'brand-new-password');
-      expect(await screen.findByRole('heading', { name: 'This link no longer works' })).toBeInTheDocument();
-      expect(screen.getByRole('link', { name: 'Send a new link' })).toHaveAttribute(
-        'href',
-        '/forgot-password',
-      );
-    },
-  );
+  async function expectDeadLink() {
+    expect(await screen.findByRole('heading', { name: 'This link no longer works' })).toBeInTheDocument();
+    expect(
+      screen.getByText('Reset links work once and for 1 hour. This one has expired or was already used.'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Send a new link' })).toHaveAttribute('href', '/forgot-password');
+    // The form is gone, so the dead token can't be submitted again.
+    expect(screen.queryByRole('button', { name: 'Save password' })).not.toBeInTheDocument();
+  }
+
+  it('an expired link (TOKEN_EXPIRED) shows that the link no longer works', async () => {
+    const user = userEvent.setup();
+    const calls = stubEngine(() => ({ status: 400, body: M.error('TOKEN_EXPIRED') }));
+    renderPage();
+    await submit(user, 'brand-new-password');
+    await expectDeadLink();
+    expect(calls).toHaveLength(1);
+  });
+
+  it('an already used link (TOKEN_INVALID) shows that the link no longer works', async () => {
+    const user = userEvent.setup();
+    const calls = stubEngine(() => ({ status: 400, body: M.error('TOKEN_INVALID') }));
+    renderPage();
+    await submit(user, 'brand-new-password');
+    await expectDeadLink();
+    expect(calls).toHaveLength(1);
+  });
+
+  it.each(['USER_NOT_FOUND'])('%s shows the request-again page', async (code) => {
+    const user = userEvent.setup();
+    stubEngine(() => ({ status: 400, body: M.error(code) }));
+    renderPage();
+    await submit(user, 'brand-new-password');
+    expect(await screen.findByRole('heading', { name: 'This link no longer works' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Send a new link' })).toHaveAttribute('href', '/forgot-password');
+  });
 });

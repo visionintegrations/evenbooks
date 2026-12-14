@@ -5,6 +5,7 @@
 import { z } from 'zod';
 import type { BuildJobStatus, OrganizationStatus } from '@/data/types';
 import { ApiError } from '@/lib/api/errors';
+import { SETUP_JOB_KEY, type Session } from '@/lib/auth/session';
 import { COMMON_TIMEZONES, MONTHS } from '@/features/settings/settings-model';
 
 // --- Schemas ---------------------------------------------------------------------------------------------
@@ -161,8 +162,49 @@ export function setupDefaults(): SetupValues {
 
 // --- Build polling ---------------------------------------------------------------------------------------
 
-/** The job id is only on the organization once the worker starts, so the page keeps it across reloads. */
-export const SETUP_JOB_KEY = 'evenbooks.setup-job';
+/**
+ * The job id is only on the organization once the worker starts, so the page keeps it across reloads,
+ * tied to the signed-in user and company (see `readSetupJob`). Sign-out clears it.
+ */
+export { SETUP_JOB_KEY };
+
+/** Who a stored setup job belongs to: the user (id, or email when the session has no id) and the company. */
+export function setupJobOwner(
+  session: Pick<Session, 'userId' | 'email' | 'organizationId'> | null,
+): string | null {
+  if (!session) return null;
+  return `${session.userId ?? session.email}|${session.organizationId}`;
+}
+
+/** The stored build job id, only when it was stored for `owner`. Anything else is dropped. */
+export function readSetupJob(owner: string | null): string | null {
+  try {
+    const raw = sessionStorage.getItem(SETUP_JOB_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { owner?: unknown; jobId?: unknown };
+    if (owner && parsed.owner === owner && typeof parsed.jobId === 'string' && parsed.jobId)
+      return parsed.jobId;
+    sessionStorage.removeItem(SETUP_JOB_KEY);
+    return null;
+  } catch {
+    try {
+      sessionStorage.removeItem(SETUP_JOB_KEY);
+    } catch {
+      /* ignore */
+    }
+    return null;
+  }
+}
+
+/** Stores (or, with `null`, clears) the build job id for `owner`. */
+export function writeSetupJob(owner: string | null, jobId: string | null): void {
+  try {
+    if (owner && jobId) sessionStorage.setItem(SETUP_JOB_KEY, JSON.stringify({ owner, jobId }));
+    else sessionStorage.removeItem(SETUP_JOB_KEY);
+  } catch {
+    /* ignore */
+  }
+}
 
 export const POLL_INTERVAL_MS = 1500;
 export const POLL_TIMEOUT_MS = 5 * 60_000;

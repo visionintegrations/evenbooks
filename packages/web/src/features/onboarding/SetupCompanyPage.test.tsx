@@ -2,11 +2,11 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { configure, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { mockOnboarding as M } from '@/mocks/api';
-import { setSession } from '@/lib/auth/session';
+import { setSession, signOut } from '@/lib/auth/session';
 import { renderRoute } from '@/test/render-route';
 import { stubEngine } from '@/test/stub-engine';
 import { SetupCompanyPage } from './SetupCompanyPage';
-import { SETUP_JOB_KEY, SETUP_TIMING } from './setup-logic';
+import { readSetupJob, SETUP_JOB_KEY, SETUP_TIMING, setupJobOwner, writeSetupJob } from './setup-logic';
 
 // These pages chain several requests (and a router navigation); give slow CI machines room.
 configure({ asyncUtilTimeout: 5000 });
@@ -158,7 +158,7 @@ describe('<SetupCompanyPage />', () => {
   });
 
   it('a reload during the build resumes the building state from the stored job', async () => {
-    sessionStorage.setItem(SETUP_JOB_KEY, '41');
+    writeSetupJob(setupJobOwner(API), '41');
     SETUP_TIMING.readyMs = 60_000;
     try {
       const calls = engine({
@@ -173,6 +173,30 @@ describe('<SetupCompanyPage />', () => {
     } finally {
       SETUP_TIMING.readyMs = 0;
     }
+  });
+
+  it('does not resume a job stored for another user or company', async () => {
+    writeSetupJob(setupJobOwner({ ...API, email: 'someone.else@example.test' }), '41');
+    const calls = engine({ orgs: [M.organizationNotReady] });
+    renderPage();
+    expect(await screen.findByLabelText('Business name')).toBeInTheDocument();
+    expect(calls.some((c) => c.path === '/api/organization/build/41')).toBe(false);
+    expect(sessionStorage.getItem(SETUP_JOB_KEY)).toBeNull();
+  });
+
+  it('ignores a job id stored in the old plain format', async () => {
+    sessionStorage.setItem(SETUP_JOB_KEY, '41');
+    const calls = engine({ orgs: [M.organizationNotReady] });
+    renderPage();
+    expect(await screen.findByLabelText('Business name')).toBeInTheDocument();
+    expect(calls.some((c) => c.path === '/api/organization/build/41')).toBe(false);
+  });
+
+  it('sign-out clears the stored job', () => {
+    writeSetupJob(setupJobOwner(API), '41');
+    expect(readSetupJob(setupJobOwner(API))).toBe('41');
+    signOut();
+    expect(sessionStorage.getItem(SETUP_JOB_KEY)).toBeNull();
   });
 
   it('a reload with a build running but no stored id shows the building state', async () => {

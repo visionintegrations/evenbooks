@@ -44,8 +44,13 @@ describe('<ConfirmEmailPage />', () => {
 
   it('posts on load with the raw email and offers Continue', async () => {
     const calls = stubEngine(() => ({ body: M.accountVerified }));
-    renderPage('/auth/email_confirmation?token=t1&email=a+b@example.test');
+    const { router } = renderPage('/auth/email_confirmation?token=t1&email=a+b@example.test');
     expect(await screen.findByRole('heading', { name: 'Email confirmed' })).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('a+b@example.test is confirmed.');
+    // The used token and the email are taken out of the address bar.
+    await waitFor(() => expect(router.state.location.searchStr).toBe(''));
+    expect(router.state.location.pathname).toBe('/auth/email_confirmation');
+    expect(router.history.location.search).toBe('');
     expect(calls).toHaveLength(1);
     expect(calls[0]).toMatchObject({
       method: 'POST',
@@ -57,10 +62,11 @@ describe('<ConfirmEmailPage />', () => {
 
   it('shows our message for an invalid token', async () => {
     stubEngine(() => ({ status: 400, body: M.error('SIGNUP_CONFIRM_TOKEN_INVALID') }));
-    renderPage('/auth/email_confirmation?token=bad&email=a@example.test');
+    const { router } = renderPage('/auth/email_confirmation?token=bad&email=a@example.test');
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'This confirmation link isn’t valid or was already used.',
     );
+    await waitFor(() => expect(router.state.location.searchStr).toBe(''));
     expect(screen.getByRole('link', { name: 'Sign in to send a new link' })).toBeInTheDocument();
   });
 
