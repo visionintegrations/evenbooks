@@ -66,6 +66,8 @@ export interface ReportResult {
   rows: ReportRow[];
   totals?: Record<string, number>;
   notice?: string;
+  /** Set when a line limit cut the report: lines shown and lines found. */
+  truncated?: { shown: number; total: number };
 }
 
 /** Common period/basis/dimension part of a drill query. */

@@ -269,9 +269,23 @@ function Viewer({ def, search }: { def: ReportDef; search: ReportSearch }) {
         ) : report.isError ? (
           <LoadError error={report.error} onRetry={() => void report.refetch()} className="mt-6" />
         ) : table ? (
-          <ReportGrid table={{ ...table, rows }} collapsed={collapsed} onToggle={toggle} />
+          <>
+            {table.truncated ? (
+              <p
+                role="alert"
+                className="mt-4 rounded-md border border-warning/40 bg-warning-soft px-3 py-2 text-center text-sm"
+              >
+                Partial report: {table.truncated.shown.toLocaleString('en-US')} of{' '}
+                {table.truncated.total.toLocaleString('en-US')} lines shown, and the totals cover only those
+                lines. Narrow the dates or filters to see everything.
+              </p>
+            ) : null}
+            <ReportGrid table={{ ...table, rows }} collapsed={collapsed} onToggle={toggle} />
+          </>
         ) : null}
-        {table?.notice ? <p className="mt-4 text-center text-sm text-muted">{table.notice}</p> : null}
+        {table?.notice && !table.truncated ? (
+          <p className="mt-4 text-center text-sm text-muted">{table.notice}</p>
+        ) : null}
         {basisLabel ? (
           <p className="mt-6 text-center text-xs text-muted">
             {basisLabel} {new Date().toLocaleString('en-US')}

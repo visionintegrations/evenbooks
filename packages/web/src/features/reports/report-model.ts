@@ -29,6 +29,8 @@ export interface ReportTable {
   columns: ReportColumn[];
   rows: ReportRow[];
   notice?: string;
+  /** Set when the engine cut a long report: lines shown and lines found. */
+  truncated?: { shown: number; total: number };
   /** Sample data (demo sessions) or not backed by the engine. */
   sample?: boolean;
 }
@@ -57,6 +59,7 @@ export interface ObRawReport {
   columns: { key: string; label: string; type: ReportColumn['type'] }[];
   rows: ObRawRow[];
   notice?: string;
+  truncated?: { shown: number; total: number };
 }
 
 /**
@@ -85,6 +88,7 @@ export function mapObReport(raw: ObRawReport): ReportTable {
     columns,
     rows: raw.rows.map(mapRow),
     ...(raw.notice ? { notice: raw.notice } : {}),
+    ...(raw.truncated ? { truncated: raw.truncated } : {}),
   };
 }
 

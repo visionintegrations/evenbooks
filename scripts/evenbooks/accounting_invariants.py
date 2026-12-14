@@ -3215,6 +3215,37 @@ def c3_checks():
     il = c3_ob("document-list", f"{yq}&type=invoice")
     check("C3 Invoice List includes INV-1001", any(c3_cell(r, "num") == "INV-1001" for r in il["rows"]))
 
+    # Class/Location filters reach the document lists (A2 tagged one invoice line "Events"; payments carry none).
+    data_rows = lambda rep: [r for r in rep["rows"] if c3_g(r, "row_type") == "data"]
+    opts = lambda path: a6_list(call("GET", path, auth=auth), "data", "options", "classes", "locations")
+    events = next((o for o in opts("/ob/classes") if o.get("name") == "Events"), None)
+    south = next((o for o in opts("/ob/locations") if o.get("name") == "South"), None)
+    if events:
+        il_ev = c3_ob("document-list", f"{yq}&type=invoice&classIds={events['id']}")
+        nums = {c3_cell(r, "num") for r in data_rows(il)}
+        got = [c3_cell(r, "num") for r in data_rows(il_ev)]
+        check("C3 Invoice List by class: only (and some) invoices with a line in that class",
+              got and set(got) <= nums and len(got) < len(nums), f"filtered={got} all={len(nums)}")
+    if south:
+        bpl = data_rows(c3_ob("document-list", f"{yq}&type=bill_payment"))
+        bpl_s = data_rows(c3_ob("document-list", f"{yq}&type=bill_payment&locationIds={south['id']}"))
+        check("C3 Bill Payment List by location drops payments with no line in that location",
+              not bpl or len(bpl_s) < len(bpl), f"filtered={len(bpl_s)} all={len(bpl)}")
+
+    # Beginning balance with a vendor filter: opening + period == that vendor's all-history A/P balance.
+    ap_ids = [a["id"] for a in call("GET", "/accounts?structure=flat", auth=auth).get("accounts", [])
+              if c3_g(a, "account_type") == "accounts-payable"]
+    for ap in ap_ids[:1]:
+        base = f"accountIds={ap}&contactIds={vend_id}&contactKind=vendor&groupBy=account&toDate={d}"
+        withopen = c3_ob("transactions", f"{base}&fromDate={d}&openingBalance=true")
+        opening = c3_find(withopen["rows"], f"account_{ap}_opening")
+        sect = c3_find(withopen["rows"], f"account_{ap}_total")
+        alltime = c3_cell(c3_find(c3_ob("transactions", base)["rows"], "grand_total"), "amount")
+        check("C3 vendor-filtered A/P detail: beginning balance + period == vendor's all-history balance",
+              opening is not None and near(c3_cell(sect, "amount") if sect else 0, alltime),
+              f"opening={c3_cell(opening, 'balance') if opening else None} "
+              f"section={c3_cell(sect, 'amount') if sect else None} all={alltime}")
+
     # Saved reports round trip.
     name = f"C3 Monthly P&L {secrets.token_hex(3)}"
     sv = call("POST", "/ob/saved-reports", {"name": name, "reportType": "profit-and-loss-by-month",

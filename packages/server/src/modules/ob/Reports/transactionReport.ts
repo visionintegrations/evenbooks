@@ -20,6 +20,27 @@ export const txnKey = (referenceType: string, referenceId: number) =>
 
 export const SPLIT_LABEL = '-Split-';
 
+/** The most lines one transaction report returns (the response says when it cut). */
+export const MAX_TRANSACTION_LINES = 10000;
+
+/** Normal-signed balances of `ids` from already-filtered earlier ledger rows. */
+export const openingsFromRows = (
+  rows: LedgerRow[],
+  accounts: Map<number, AccountInfo>,
+  ids: number[],
+): Map<number, Milli> => {
+  const out = new Map<number, Milli>(ids.map((id) => [id, ZERO]));
+  rows.forEach((r) => {
+    const account = accounts.get(r.accountId);
+    if (!account || !out.has(r.accountId)) return;
+    out.set(
+      r.accountId,
+      out.get(r.accountId)! + normalAmount(r.debit, r.credit, account.normal),
+    );
+  });
+  return out;
+};
+
 export interface TransactionReportInput {
   rows: LedgerRow[];
   accounts: Map<number, AccountInfo>;
@@ -116,15 +137,22 @@ export const buildTransactionReport = (
   rows: ReportRow[];
   total: Milli;
   truncated: boolean;
+  totalLines: number;
+  shownLines: number;
 } => {
   const { accounts, transactionLines } = input;
-  const maxRows = input.maxRows ?? 10000;
+  const maxRows = input.maxRows ?? MAX_TRANSACTION_LINES;
   const sorted = [...input.rows].sort(byDate);
   const truncated = sorted.length > maxRows;
   const rows = truncated ? sorted.slice(0, maxRows) : sorted;
 
   if (input.layout === 'transactions') {
-    return { ...transactionsLayout(rows, input), truncated };
+    return {
+      ...transactionsLayout(rows, input),
+      truncated,
+      totalLines: sorted.length,
+      shownLines: rows.length,
+    };
   }
 
   const lineCells = (row: LedgerRow, amount: Milli, balance: Milli) => ({
@@ -265,7 +293,14 @@ export const buildTransactionReport = (
     rowType: 'grand_total',
     cells: { date: 'TOTAL', amount: milliToNumber(grand), balance: null },
   });
-  return { columns: LINE_COLUMNS, rows: out, total: grand, truncated };
+  return {
+    columns: LINE_COLUMNS,
+    rows: out,
+    total: grand,
+    truncated,
+    totalLines: sorted.length,
+    shownLines: rows.length,
+  };
 };
 
 const TXN_COLUMNS: ReportColumn[] = LINE_COLUMNS.filter(

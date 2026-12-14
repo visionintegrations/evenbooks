@@ -5,7 +5,10 @@ import { BillPayment } from '@/modules/BillPayments/models/BillPayment';
 import { SaleInvoice } from '@/modules/SaleInvoices/models/SaleInvoice';
 import { AccountingBasisService } from '@/modules/FinancialStatements/common/AccountingBasisService';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
-import { parseReportDimensionFilter } from '../Dimensions/dimensions.utils';
+import {
+  documentDimensionCondition,
+  parseReportDimensionFilter,
+} from '../Dimensions/dimensions.utils';
 import { withReportDimensionFilter } from '../Dimensions/reportDimensionScope';
 import {
   NOT_SPECIFIED_CONTACT,
@@ -31,7 +34,7 @@ import {
   sumByAccountAndColumn,
 } from './pnlColumns';
 import { AccountInfo, Basis, ReportResult, ReportRow } from './report.types';
-import { buildTransactionReport } from './transactionReport';
+import { buildTransactionReport, openingsFromRows } from './transactionReport';
 
 const DIMENSION_KEYS = [
   'classIds',
@@ -86,6 +89,7 @@ export class ObReportsService {
   /** Transaction Detail by Account, P&L Detail, Transaction List…, and every drill-down. */
   public async transactions(
     q: TransactionReportQueryDto,
+    opts: { maxRows?: number } = {},
   ): Promise<ReportResult> {
     const c = await this.common(q);
     const accounts = await this.reader.accounts();
@@ -135,17 +139,36 @@ export class ObReportsService {
       q.openingBalance &&
       fromDate &&
       layout === 'lines' &&
-      groupBy === 'account' &&
-      !q.contactIds?.length
+      groupBy === 'account'
     ) {
       const ids = accountIds ?? [...accounts.keys()];
-      openings = await this.reader.openingBalances(
-        accounts,
-        ids,
-        fromDate,
-        c.basis,
-        c.dimension,
-      );
+      if (q.contactIds?.length || q.contactKind) {
+        // The contact is attributed per transaction (not stored on every
+        // line), so sum that contact's earlier lines the same way.
+        const before = moment(fromDate).subtract(1, 'day').format('YYYY-MM-DD');
+        const earlier = await this.reader.read({
+          toDate: before,
+          basis: c.basis,
+          accountIds: ids,
+          transactionTypes: q.transactionTypes,
+          dimension: c.dimension,
+        });
+        openings = openingsFromRows(
+          earlier.filter((r) =>
+            matchesContactFilter(r, q.contactIds, q.contactKind),
+          ),
+          accounts,
+          ids,
+        );
+      } else {
+        openings = await this.reader.openingBalances(
+          accounts,
+          ids,
+          fromDate,
+          c.basis,
+          c.dimension,
+        );
+      }
       // Keep accounts with a beginning balance or activity only.
       const active = new Set(rows.map((r) => r.accountId));
       [...openings.entries()].forEach(([id, v]) => {
@@ -160,6 +183,7 @@ export class ObReportsService {
       groupBy,
       layout,
       openings,
+      maxRows: opts.maxRows,
     });
     return {
       title:
@@ -178,8 +202,8 @@ export class ObReportsService {
       totals: { amount: milliToNumber(res.total) },
       ...(res.truncated
         ? {
-            notice:
-              'Showing the first 10,000 lines. Narrow the period or filters to see the rest.',
+            truncated: { shown: res.shownLines, total: res.totalLines },
+            notice: `This report is too long to show in full: showing the first ${res.shownLines.toLocaleString('en-US')} of ${res.totalLines.toLocaleString('en-US')} lines, so the totals cover those lines only. Narrow the dates or filters to see everything.`,
           }
         : {}),
     };
@@ -382,15 +406,20 @@ export class ObReportsService {
     let totalOpen = ZERO;
 
     if (invoice) {
-      const docs = await this.saleInvoiceModel()
-        .query()
-        .modify('delivered')
-        .whereBetween('invoiceDate', [c.fromDate, c.toDate])
-        .onBuild((b) => {
-          if (q.contactIds?.length) b.whereIn('customerId', q.contactIds);
-        })
-        .orderBy('invoiceDate')
-        .orderBy('id');
+      // Class/Location: invoices with at least one matching ledger line.
+      const docs = await withReportDimensionFilter(
+        c.dimension,
+        async () =>
+          await this.saleInvoiceModel()
+            .query()
+            .modify('delivered')
+            .whereBetween('invoiceDate', [c.fromDate, c.toDate])
+            .onBuild((b) => {
+              if (q.contactIds?.length) b.whereIn('customerId', q.contactIds);
+            })
+            .orderBy('invoiceDate')
+            .orderBy('id'),
+      );
       const contacts = await this.reader.contacts(
         docs.map((d) => d.customerId),
       );
@@ -446,6 +475,16 @@ export class ObReportsService {
       .whereBetween('paymentDate', [c.fromDate, c.toDate])
       .onBuild((b) => {
         if (q.contactIds?.length) b.whereIn('vendorId', q.contactIds);
+        if (c.dimension) {
+          // Bill payments have no dimension query builder: same condition as
+          // documents (any ledger line of the payment matches).
+          const cond = documentDimensionCondition(
+            c.dimension,
+            'BillPayment',
+            'bills_payments.id',
+          );
+          b.whereRaw(cond.sql, cond.bindings);
+        }
       })
       .orderBy('paymentDate')
       .orderBy('id');

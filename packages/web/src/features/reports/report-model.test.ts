@@ -190,3 +190,17 @@ describe('filterRows', () => {
     expect(flattenRows(out).map((r) => r.row.id)).toEqual(['s', 'b', 'c', 't']);
   });
 });
+
+describe('mapObReport truncation', () => {
+  it('keeps the line counts when the engine cut the report', () => {
+    const t = mapObReport({
+      title: 'Transaction Detail by Account',
+      columns: [{ key: 'amount', label: 'Amount', type: 'money' }],
+      rows: [],
+      notice: 'Too long',
+      truncated: { shown: 10000, total: 12500 },
+    });
+    expect(t.truncated).toEqual({ shown: 10000, total: 12500 });
+    expect(t.notice).toBe('Too long');
+  });
+});
