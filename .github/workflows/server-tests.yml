@@ -125,6 +125,7 @@ jobs:
           S3_SECRET_ACCESS_KEY=test-secret-key
           S3_ENDPOINT=http://localhost:9000
           S3_BUCKET=test-bucket
+          S3_FORCE_PATH_STYLE=true
 
           # Mail (placeholder values for testing)
           MAIL_HOST=localhost
@@ -132,6 +133,19 @@ jobs:
           MAIL_FROM_NAME=Bigcapital
           MAIL_FROM_ADDRESS=test@bigcapital.app
           EOF
+
+      - name: Start S3-compatible storage (MinIO)
+        run: |
+          docker run -d --name minio -p 9000:9000 \
+            -e MINIO_ROOT_USER=test-access-key \
+            -e MINIO_ROOT_PASSWORD=test-secret-key \
+            minio/minio:RELEASE.2025-04-22T22-12-26Z server /data
+          for i in $(seq 1 30); do
+            curl -sf http://localhost:9000/minio/health/live > /dev/null && break
+            sleep 1
+          done
+          AWS_ACCESS_KEY_ID=test-access-key AWS_SECRET_ACCESS_KEY=test-secret-key \
+            aws --endpoint-url http://localhost:9000 --region us-east-1 s3 mb s3://test-bucket
 
       - name: Grant tenant database privileges
         run: |

@@ -22,7 +22,7 @@ export class GetAttachment {
    * @param {string} filekey
    */
   async getAttachment(filekey: string) {
-    await this.documentModel()
+    const document = await this.documentModel()
       .query()
       .findOne('key', filekey)
       .throwIfNotFound();
@@ -33,6 +33,7 @@ export class GetAttachment {
     };
     const data = await this.s3.send(new GetObjectCommand(params));
 
-    return data;
+    // Evenbooks: the original file name, for the download disposition.
+    return Object.assign(data, { originName: document.originName as string });
   }
 }
