@@ -5702,11 +5702,14 @@ def m73c_draft_checks(lines):
     st, draft = a6_call("POST", "/ob/bills", {"vendorId": vend_id, "billDate": d, "dueDate": d, "open": False,
                                               "billNumber": f"M73C-{secrets.token_hex(4)}", "entries": [],
                                               "purchaseOrderLines": pulls})
+    if st != 201:
+        check("M7-3c draft bill with PO lines saved", False, f"{st} {str(draft)[:160]}")
+        return
     state = m73c_get(po["id"])
     rec = {ln["id"]: (float(ln["received_quantity"]), float(ln["received_amount"])) for ln in state["lines"]}
-    linked = a5_unwrap(call("GET", f"/ob/bills/{draft.get('id')}/purchase-orders", auth=auth)) if st == 201 else []
+    linked = a5_unwrap(call("GET", f"/ob/bills/{draft['id']}/purchase-orders", auth=auth))
     check("M7-3c no PO line received/closed by a draft-only bill (links kept, received 0, PO open)",
-          st == 201 and state["status"] == "open" and all(v == (0.0, 0.0) for v in rec.values())
+          state["status"] == "open" and all(v == (0.0, 0.0) for v in rec.values())
           and [p["id"] for p in linked] == [po["id"]], f"{st} {state['status']} {rec} {str(linked)[:120]}")
     m73c_consistency("draft bill", [po["id"]])
     call("PATCH", f"/bills/{draft['id']}/open", None, auth)
