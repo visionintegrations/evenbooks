@@ -4,6 +4,7 @@ import {
   billedLineViolation,
   chargeInvoiceEntries,
   desiredCharges,
+  keepItemlessLineAccounts,
   markupMilli,
   parseMarkupPercent,
   planRebuild,
@@ -552,5 +553,75 @@ describe('Evenbooks M7-3b billable utils', () => {
       );
       expect(costGone.release).toEqual([5]);
     });
+  });
+});
+
+describe('keepItemlessLineAccounts (client omits the line account on edit)', () => {
+  const saved = [
+    { id: 1, index: 1, itemId: 9, description: 'Labor', sellAccountId: 400 },
+    {
+      id: 2,
+      index: 2,
+      itemId: null,
+      description: 'Materials',
+      sellAccountId: 500,
+    },
+    {
+      id: 3,
+      index: 3,
+      itemId: null,
+      description: 'Markup',
+      sellAccountId: 600,
+    },
+  ];
+
+  it('fills item-less lines from the saved line with the same description', () => {
+    const out = keepItemlessLineAccounts(
+      [
+        { index: 1, itemId: 9, description: 'Labor' },
+        { index: 2, itemId: null, description: 'Materials' },
+        { index: 3, itemId: null, description: 'Markup' },
+      ],
+      saved,
+    );
+    expect(out.map((e: any) => e.sellAccountId)).toEqual([undefined, 500, 600]);
+  });
+
+  it('follows the line when the web renumbers it, and by entry id when given', () => {
+    const out = keepItemlessLineAccounts(
+      [
+        { index: 1, description: 'Markup' },
+        { id: 2, index: 2, description: 'Materials (site 2)' },
+      ],
+      saved,
+    );
+    expect(out.map((e: any) => e.sellAccountId)).toEqual([600, 500]);
+  });
+
+  it('keeps an account the client sent, and leaves unknown or product lines alone', () => {
+    const out = keepItemlessLineAccounts(
+      [
+        { index: 1, description: 'Materials', sellAccountId: 700 },
+        { index: 2, description: 'Something new' },
+        { index: 3, itemId: 9, description: 'Markup' },
+      ],
+      saved,
+    );
+    expect(out.map((e: any) => e.sellAccountId)).toEqual([
+      700,
+      undefined,
+      undefined,
+    ]);
+  });
+
+  it('uses each saved line once', () => {
+    const out = keepItemlessLineAccounts(
+      [
+        { index: 1, description: 'Materials' },
+        { index: 2, description: 'Materials' },
+      ],
+      saved,
+    );
+    expect(out.map((e: any) => e.sellAccountId)).toEqual([500, undefined]);
   });
 });

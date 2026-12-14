@@ -118,6 +118,44 @@ const editInvoice = (id: number, entries: object[], customer = customerId) =>
     entries,
   });
 
+/**
+ * The PUT body packages/web sends when an invoice is edited: it loads the invoice
+ * (mapInvoiceDetail) and rebuilds the entries (invoiceBody) with index, itemId,
+ * description, quantity and rate only. No sellAccountId, no entry id; an item-less
+ * line's itemId is Number(String(null)), which JSON-encodes as null.
+ */
+const webEdit = async (
+  id: number,
+  over: object = {},
+  mapEntry: (e: any) => any = (e) => e,
+) => {
+  const got = (await api.get(`/sale-invoices/${id}`)).body;
+  const inv = got.data ?? got;
+  const entries = [...inv.entries]
+    .sort((a: any, b: any) => (a.index ?? 0) - (b.index ?? 0))
+    .map((e: any, i: number) =>
+      mapEntry({
+        index: i + 1,
+        itemId: Number(String(e.item_id)),
+        description: e.description ?? '',
+        quantity: Number(e.quantity),
+        rate: Number(e.rate),
+      }),
+    );
+  return api.put(`/sale-invoices/${id}`, {
+    customerId: inv.customer_id,
+    invoiceDate: String(inv.invoice_date).slice(0, 10),
+    dueDate: String(inv.due_date).slice(0, 10),
+    invoiceNo: inv.invoice_no,
+    referenceNo: inv.reference_no || undefined,
+    invoiceMessage: inv.invoice_message || undefined,
+    delivered: true,
+    entries,
+    discount: 0,
+    ...over,
+  });
+};
+
 describe('Evenbooks M7-3b billable expenses (e2e)', () => {
   beforeAll(async () => {
     await api.put('/transactions-locking/cancel-lock', {
@@ -461,6 +499,71 @@ describe('Evenbooks M7-3b billable expenses (e2e)', () => {
     expect(edit.status).toBe(200);
     const after = (await api.get(`/ob/billable-charges/${charge.id}`)).body;
     expect(after.status).toBe('unbilled');
+  });
+
+  it('a web-shaped edit (memo, markup amount) keeps the charges billed and linked', async () => {
+    const accounts = (await api.get('/accounts')).body;
+    const list = (accounts.accounts ?? accounts.data ?? accounts) as any[];
+    const markupAcc = list.find(
+      (a) => a.account_type === 'income' && a.id !== incomeAccountId,
+    );
+    await api.put('/ob/billable/settings', { markupAccountId: markupAcc.id });
+    try {
+      const exp = await postExpense(100);
+      const charge = (await charges()).find((c) => c.source_id === exp.body.id);
+      const inv = await invoiceWith([{ id: charge.id }]);
+      expect(inv.status).toBe(201);
+      const arBefore = await arBalance();
+      const glBefore = await reports();
+      const linkBefore = await getCharge(charge.id);
+      expect(linkBefore).toMatchObject({
+        status: 'billed',
+        invoice_line_index: 1,
+        invoice_markup_line_index: 2,
+        markup_amount: 10,
+      });
+
+      // Edit only the memo: the body the web builds (invoiceBody) from the loaded invoice
+      // (mapInvoiceDetail): no sellAccountId, and itemId Number(String(null)) -> NaN -> null.
+      const memo = await webEdit(inv.body.id, { invoiceMessage: 'Thanks' });
+      expect({ status: memo.status, body: memo.body }).toMatchObject({
+        status: 200,
+      });
+      expect(await getCharge(charge.id)).toMatchObject({
+        status: 'billed',
+        invoice_id: inv.body.id,
+        invoice_line_index: 1,
+        invoice_markup_line_index: 2,
+        markup_amount: 10,
+      });
+      expect(await arBalance()).toBe(arBefore);
+      expect(await reports()).toBe(glBefore);
+      const invoice = (await api.get(`/sale-invoices/${inv.body.id}`)).body;
+      const data = invoice.data ?? invoice;
+      expect(data.entries.map((e: any) => e.sell_account_id)).toEqual([
+        incomeAccountId,
+        markupAcc.id,
+      ]);
+
+      // Change the markup line's amount the same way: the charge follows the line.
+      const markup = await webEdit(inv.body.id, {}, (e) =>
+        e.index === 2 ? { ...e, rate: 15 } : e,
+      );
+      expect({ status: markup.status, body: markup.body }).toMatchObject({
+        status: 200,
+      });
+      expect(await getCharge(charge.id)).toMatchObject({
+        status: 'billed',
+        invoice_id: inv.body.id,
+        markup_amount: 15,
+        invoice_markup_line_index: 2,
+      });
+      expect(await arBalance()).toBe(arBefore + 5);
+    } finally {
+      await api.put('/ob/billable/settings', {
+        markupAccountId: incomeAccountId,
+      });
+    }
   });
 
   it('separate markup account: two lines that tie out', async () => {

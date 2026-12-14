@@ -69,7 +69,6 @@ export class DelayedInvoicesService {
       Number(rest.customerId),
       entries,
       invoiceId,
-      rest.projectId ?? null,
     );
     entries = [...entries, ...time.appended];
     const billable = await this.billables.prepare(

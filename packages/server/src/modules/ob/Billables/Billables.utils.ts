@@ -439,3 +439,43 @@ export function rematchCharges(
   }
   return { keep, release };
 }
+
+export interface AccountedEntry {
+  id?: number | null;
+  index?: number | null;
+  itemId?: number | string | null;
+  description?: string | null;
+  sellAccountId?: number | string | null;
+}
+
+/**
+ * An invoice line without a product (a billable charge or markup line) that a client sends
+ * back without its sell account keeps the account of the saved line it came from: the line
+ * with the same entry id, else the unused saved item-less line with the same description
+ * (preferring the same index). The packages/web invoice form, for example, sends only
+ * index, product, description, quantity and rate. Lines with a product, or that carry their
+ * own account, are left as they are. Returns new entry objects; the input is not changed.
+ */
+export function keepItemlessLineAccounts<T extends AccountedEntry>(
+  entries: T[] | null | undefined,
+  saved: AccountedEntry[] | null | undefined,
+): T[] {
+  const list = Array.isArray(entries) ? entries : [];
+  const pool = (saved || []).filter((s) => !s.itemId && s.sellAccountId);
+  const used = new Set<AccountedEntry>();
+  const text = (e: AccountedEntry) => (e.description || '').trim();
+  return list.map((e, k) => {
+    if (e.itemId || e.sellAccountId || !text(e)) return e;
+    const index = Number(e.index ?? k + 1);
+    const free = pool.filter((s) => !used.has(s));
+    const match =
+      (e.id != null
+        ? free.find((s) => Number(s.id) === Number(e.id))
+        : undefined) ??
+      free.find((s) => Number(s.index) === index && text(s) === text(e)) ??
+      free.find((s) => text(s) === text(e));
+    if (!match) return e;
+    used.add(match);
+    return { ...e, sellAccountId: Number(match.sellAccountId) };
+  });
+}

@@ -4261,8 +4261,10 @@ def m73b_line_amount(e):
     return round(gross - disc, 2)
 
 
-def m73b_link_checks(label):
-    """Every billed charge links to exactly one non-void invoice; unbilled to none; lines and sources tie out."""
+def m73b_link_checks(label, invoices=()):
+    """Every billed charge links to exactly one non-void invoice; unbilled to none; lines and sources tie out.
+    `invoices`: invoices to check even when no charge links to them any more, so a charge released while its
+    line stays on the invoice (billable twice) shows up as income lines with no linked charge."""
     rows = m73b_charges()
     bad_links, bad_lines, bad_src = [], [], []
     by_invoice, by_source = {}, {}
@@ -4277,6 +4279,9 @@ def m73b_link_checks(label):
     st, settings = a6_call("GET", "/ob/billable/settings")
     billable_accts = {settings.get("income_account_id"), settings.get("markup_account_id")} - {None}
     bad_accts = []
+    for inv_id in invoices:
+        if inv_id and not m73b_is_voided(inv_id):
+            by_invoice.setdefault(inv_id, [])
     for inv_id, cs in by_invoice.items():
         inv = call("GET", f"/sale-invoices/{inv_id}", auth=auth)
         entries = a4_get(inv, "entries") or []
@@ -4330,6 +4335,22 @@ def m73b_checks():
     check("M7-3b invoice at 10 % posts Dr A/R 220 / Cr income 220", st == 201 and near(ar1 - ar0, 220)
           and near(inc1 - inc0, 220), f"{st} ar={ar1 - ar0} income={inc1 - inc0}")
     m73b_link_checks("after invoice")
+
+    # The edit the web form sends (packages/web invoiceBody): lines with index, itemId (null for a
+    # product-less line), description, quantity and rate, but no sellAccountId. Changing only the memo keeps
+    # the charge billed on its line.
+    cur = a4_get(call("GET", f"/sale-invoices/{inv_id}", auth=auth), "entries") or []
+    web_entries = [{"index": k + 1, "itemId": e.get("item_id"), "description": e.get("description") or "",
+                    "quantity": float(e["quantity"]), "rate": float(e["rate"])}
+                   for k, e in enumerate(sorted(cur, key=lambda e: e["index"]))]
+    st, r = a6_call("PUT", f"/sale-invoices/{inv_id}", {"customerId": cust_id, "invoiceDate": d, "dueDate": d,
+                                                         "delivered": True, "invoiceMessage": "M7-3b memo edit",
+                                                         "entries": web_entries, "discount": 0})
+    c_web = a5_unwrap(call("GET", f"/ob/billable-charges/{charge['id']}", auth=auth))
+    check("M7-3b web-shaped memo edit (no line accounts) keeps the charge billed on its line",
+          st == 200 and c_web["status"] == "billed" and c_web.get("invoice_id") == inv_id
+          and near(a5_balance(ar_acct) - ar0, 220), f"{st} {str(r)[:160]} status={c_web['status']}")
+    m73b_link_checks("after web edit", [inv_id])
 
     a4_expect_error("M7-3b voiding a billed expense is refused", "DOCUMENT_HAS_DEPENDANTS", "POST",
                     f"/expenses/{exp_id}/void", {"reason": "invariants"})

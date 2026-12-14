@@ -50,25 +50,32 @@ export class BillableInvoiceLinkSubscriber {
   ) {}
 
   /**
-   * One invoice project for the pulled time and charges together, re-checked under the
-   * row locks (same rule and errors as TimeInvoiceLinkSubscriber, AR3a).
+   * Locks the time entries this invoice pulls in (sorted by id). Time rows are locked BEFORE
+   * charge rows, the same order as TimeInvoiceLinkSubscriber, so two invoices pulling the
+   * same time and charges can't deadlock.
    */
-  private async checkProject(
-    dto: any,
-    charges: { id: number; projectId?: number | null }[],
-    trx: Knex.Transaction,
-  ) {
+  private async lockPendingTime(dto: any, trx: Knex.Transaction) {
     const timePending = pendingTimeLinks.get(dto);
-    const time = timePending?.ids.length
-      ? await this.timeModel()
-          .query(trx)
-          .whereIn('id', timePending.ids)
-          .orderBy('id')
-          .forUpdate()
-      : [];
+    if (!timePending?.ids.length) return [];
+    return this.timeModel()
+      .query(trx)
+      .whereIn('id', timePending.ids)
+      .orderBy('id')
+      .forUpdate();
+  }
+
+  /**
+   * One invoice project for the pulled time and charges together, re-checked on the locked
+   * rows (same rule and errors as TimeInvoiceLinkSubscriber, AR3a).
+   */
+  private checkProject(
+    dto: any,
+    time: { id: number; projectId?: number | null }[],
+    charges: { id: number; projectId?: number | null }[],
+  ) {
     const project = resolveTimeInvoiceProject(
       [
-        ...time.map((t) => ({ id: t.id, projectId: t.projectId })),
+        ...time.map((t) => ({ id: t.id, projectId: t.projectId ?? null })),
         ...charges.map((c) => ({ id: c.id, projectId: c.projectId ?? null })),
       ],
       dto.projectId,
@@ -78,10 +85,11 @@ export class BillableInvoiceLinkSubscriber {
     }
   }
 
-  /** Locks the pulled charges (sorted by id) and re-checks them. */
+  /** Locks the pulled time, then the pulled charges (each sorted by id), and re-checks them. */
   private async validatePending(dto: any, trx: Knex.Transaction) {
     const pending = pendingBillableLinks.get(dto);
     if (!pending) return;
+    const time = await this.lockPendingTime(dto, trx);
     const ids = pending.charges.map((c) => c.id).sort((a, b) => a - b);
     const rows = await this.charges
       .charges()
@@ -125,7 +133,7 @@ export class BillableInvoiceLinkSubscriber {
         });
       }
     }
-    await this.checkProject(dto, rows, trx);
+    this.checkProject(dto, time, rows);
   }
 
   private async linkPending(
@@ -222,6 +230,7 @@ export class BillableInvoiceLinkSubscriber {
   async onEdited({
     saleInvoiceDTO,
     oldSaleInvoice,
+    saleInvoice,
     saleInvoiceId,
     trx,
   }: ISaleInvoiceEditedPayload) {
@@ -239,8 +248,17 @@ export class BillableInvoiceLinkSubscriber {
       const pulled = new Set(
         pendingBillableLinks.get(saleInvoiceDTO)?.lineIndexes ?? [],
       );
+      // A line sent without its account is matched on the account it was saved with
+      // (e.g. a product line's default sell account), not on a missing value.
+      const savedEntries = ((saleInvoice as any)?.entries || []) as any[];
+      const savedAccount = (index: number) =>
+        savedEntries.find((x) => Number(x.index) === index)?.sellAccountId ??
+        null;
       const entries = ((saleInvoiceDTO.entries || []) as any[])
         .map((e, k) => ({ ...e, index: Number(e.index ?? k + 1) }))
+        .map((e) =>
+          e.sellAccountId ? e : { ...e, sellAccountId: savedAccount(e.index) },
+        )
         .filter((e) => !pulled.has(e.index));
       const { keep, release } = rematchCharges(linked, entries, (c) => ({
         costAccountId: accountAt(c.invoiceLineIndex),
