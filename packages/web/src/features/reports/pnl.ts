@@ -158,3 +158,24 @@ export const PERIODS: { value: string; label: string; from: string; to: string }
   { value: 'last_year', label: 'Last year', from: '2025-01-01', to: '2025-12-31' },
   { value: 'last_30', label: 'Last 30 days', from: '2026-11-12', to: '2026-12-12' },
 ];
+
+/** The period list with the fiscal-year presets (B4) after their calendar counterparts. */
+export function withFiscalPresets(
+  periods: typeof PERIODS,
+  fiscal: { value: string; label: string; from: string; to: string }[],
+): typeof PERIODS {
+  const out = [...periods];
+  const insertAfter = (anchor: string, items: typeof PERIODS) => {
+    const i = out.findIndex((p) => p.value === anchor);
+    out.splice(i < 0 ? out.length : i + 1, 0, ...items);
+  };
+  insertAfter(
+    'this_year_td',
+    fiscal.filter((p) => p.value.startsWith('this_')),
+  );
+  insertAfter(
+    'last_year',
+    fiscal.filter((p) => p.value.startsWith('last_')),
+  );
+  return out;
+}

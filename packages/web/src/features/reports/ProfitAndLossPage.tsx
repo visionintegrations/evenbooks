@@ -28,13 +28,13 @@ import { formatDate } from '@/lib/dates';
 import { ORGANIZATIONS } from '@/mocks/fixtures/company';
 import type { PnlAccountRow, PnlSection } from '@/mocks/fixtures/profit-and-loss';
 import { CustomizePanel } from './CustomizePanel';
+import { useReportPeriods } from './use-report-periods';
 import {
   computePnl,
   DEFAULT_OPTIONS,
   formatReportAmount,
   percentChange,
   percentOf,
-  PERIODS,
   rowTotal,
   sectionTotal,
   type Amounts,
@@ -44,6 +44,7 @@ import {
 /** Profit and Loss report viewer (spec 6.3) with the header bar, toolbar and Customize drawer. */
 export function ProfitAndLossPage() {
   const { data: sections = [] } = useQuery(q.profitAndLoss());
+  const periods = useReportPeriods();
   const toast = useToast();
   const [draft, setDraft] = useState<ReportOptions>(DEFAULT_OPTIONS);
   const [opts, setOpts] = useState<ReportOptions>(DEFAULT_OPTIONS);
@@ -118,7 +119,7 @@ export function ProfitAndLossPage() {
     return cells;
   };
 
-  const period = PERIODS.find((p) => p.value === opts.period);
+  const period = periods.find((p) => p.value === opts.period);
   const periodText =
     opts.from && opts.to ? `${formatDate(opts.from)} – ${formatDate(opts.to)}` : (period?.label ?? '');
   const headerCols: string[] = ['Total'];
@@ -241,7 +242,7 @@ export function ProfitAndLossPage() {
               className="w-44"
               value={draft.period}
               onChange={(e) => {
-                const p = PERIODS.find((x) => x.value === e.target.value);
+                const p = periods.find((x) => x.value === e.target.value);
                 setDraft({
                   ...draft,
                   period: e.target.value,
@@ -250,7 +251,7 @@ export function ProfitAndLossPage() {
                 });
               }}
             >
-              {PERIODS.map((p) => (
+              {periods.map((p) => (
                 <option key={p.value} value={p.value}>
                   {p.label}
                 </option>

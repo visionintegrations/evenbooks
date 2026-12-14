@@ -479,3 +479,29 @@ export interface RefundDepositInput {
   referenceNo: string;
   memo: string;
 }
+
+/** Company fiscal year (B4). Dates are ISO `YYYY-MM-DD`. */
+export interface FiscalYearSettings {
+  /** First month of the fiscal year, 1 (January) to 12 (December). */
+  startMonth: number;
+  thisFiscalYear: { from: string; to: string };
+  lastFiscalYear: { from: string; to: string };
+  /** False when the engine has no fiscal-year endpoint (start month shown read-only as January). */
+  editable: boolean;
+}
+
+export type ClosingDateMode = 'warn' | 'password';
+
+/** Close the books (A1 closing date). */
+export interface ClosingDateSettings {
+  closingDate: string | null;
+  mode: ClosingDateMode;
+  hasPassword: boolean;
+}
+
+export interface ClosingDateInput {
+  closingDate: string;
+  mode: ClosingDateMode;
+  /** New password; omitted keeps the stored one. */
+  password?: string;
+}

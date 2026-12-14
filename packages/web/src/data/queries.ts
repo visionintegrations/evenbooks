@@ -86,6 +86,9 @@ export const q = {
   bankAccounts: () => queryOptions({ queryKey: ['bank-accounts'], queryFn: mockApi.bankAccounts }),
   feed: (accountId: string) =>
     queryOptions({ queryKey: ['bank-feed', accountId], queryFn: () => mockApi.feed(accountId) }),
+  fiscalYear: () => queryOptions({ queryKey: ['settings', 'fiscal-year'], queryFn: () => ds().fiscalYear() }),
+  closingDate: () =>
+    queryOptions({ queryKey: ['settings', 'closing-date'], queryFn: () => ds().closingDate() }),
   profitAndLoss: () =>
     queryOptions({ queryKey: ['reports', 'profit-and-loss'], queryFn: mockApi.profitAndLoss }),
 };

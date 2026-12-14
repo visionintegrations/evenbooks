@@ -36,6 +36,13 @@ import {
   saveBill,
   saveExpense,
 } from './purchases';
+import {
+  clearClosingDate,
+  getClosingDate,
+  getFiscalYear,
+  saveClosingDate,
+  saveFiscalYearStartMonth,
+} from './year-end';
 
 export const engineSource: DataSource = {
   capabilities,
@@ -82,4 +89,9 @@ export const engineSource: DataSource = {
   refundCustomerDeposit,
   voidCustomerDeposit,
   voidDepositAllocation,
+  fiscalYear: getFiscalYear,
+  saveFiscalYearStartMonth,
+  closingDate: getClosingDate,
+  saveClosingDate,
+  clearClosingDate,
 };
