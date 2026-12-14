@@ -1,18 +1,46 @@
 # M8 P5 "Users and roles, My profile" (G9, G23)
 
 Owner: Core. Parent: [m8-web-parity.md](m8-web-parity.md) (G9, G23, slice P5). Coordinates with Team Banking's M8b
-([m8-security-mfa.md](m8-security-mfa.md) §2.8). Status: design, not built.
+([m8-security-mfa.md](m8-security-mfa.md) §2.8). Status: design agreed, not built.
 
 Today the Gear's **Manage users** opens a placeholder, **Your account** opens a placeholder, and the profile menu's
 **Profile** item opens the catch-all page. An owner cannot invite a bookkeeper or accountant from the new app, and
 nobody can change their own name or password. P5 adds a Manage users page (Users and Roles tabs), a role editor
 and a My profile page.
 
-**P5 is not web-only.** Reading the engine turned up three gaps that the web app cannot cover (§Engine gaps): the
-user and invite routes have **no permission check** (any signed-in member, Staff included, can invite, change roles
-and delete users), there is **no change-password endpoint**, and nothing protects the company owner or stops a
-user deleting themselves. P5 adds one small `ob/` module (`ob/Members`) and decorator lines on two upstream
-controllers. Everything else is web.
+**P5 is not web-only, so it ships in two PRs.** Reading the engine turned up gaps the web app cannot cover
+(§Engine gaps): the user and invite routes have **no permission check** (any signed-in member, Staff included,
+can invite, change roles and delete users), there is **no change-password endpoint**, and nothing protects the
+company owner or stops a user deleting themselves.
+
+- **P5a, engine (first, its own PR):** E1 admin guard, E2 change password, E3 self/owner/last-admin protections
+  plus an owner flag in the users list, E4 built-in roles read-only, and security audit events. New code in
+  `packages/server/src/modules/ob/Members`; upstream edits limited to guard/interceptor decorator lines.
+- **P5b, web (after P5a merges):** the screens below, in `packages/web`.
+
+## Decisions
+
+1. **Split.** P5a (engine) ships first as its own PR; P5b (web) starts after P5a merges. Acceptance criteria are
+   split per slice.
+2. **Managing users is Admin-only** (`manage all`, the predefined Admin role, same rule as Banking's security
+   endpoints). No new `User` ability subject for now.
+3. **Creating, editing and deleting roles is Admin-only** too, whatever `Role:*` abilities a custom role holds.
+   Viewing roles keeps the upstream `Role:view` check.
+4. **A password change revokes every session and token of that user, and the current tab keeps working.** The
+   engine can revoke JWTs: since M8a every token carries an issue time in milliseconds and the auth guard refuses
+   tokens issued before `users.tokens_valid_after`. P5a reuses PR #67's `revokeUserTokens` (sets
+   `tokens_valid_after`, ends pending two-step challenges), deletes the user's open password-reset tokens and
+   revokes the user's API keys (`api_keys.revoked_at`) in the same transaction. The endpoint then returns a **new
+   token issued after the revocation** (`AuthSigninService.signToken`, same lifetime class as the token that made
+   the call: 1 day or 30 days), and the web app swaps it into the session. This is the "silent sign-in again",
+   done by the engine rather than by calling `signin()` from the browser: it needs no second password send, cannot
+   be interrupted by a two-step challenge mid-page (the caller already holds a session that passed two-step and
+   has just re-proved the password), and leaves Banking's `signin.ts` untouched. If the swap fails the web app
+   falls back to `/login` with the notice "Password changed. Sign in with your new password."
+5. **A user's email is read-only once their invitation is accepted**, for the user and for admins. (A pending
+   invite's email can't be edited either: cancel and invite again.)
+6. **Make owner (ownership transfer) is out of scope;** recorded as a follow-up.
+7. E5 and E6 stay as recorded notes with no change.
 
 ## Agreed with Team Banking (owners of the security screens)
 
@@ -21,15 +49,27 @@ controllers. Everything else is web.
 2. The users list may show each member's two-step status (from `listMemberSecurity`, joined on the system user id),
    with a link to the security section. **"Reset two-step" stays in `SecuritySettingsSection`**; P5 does not build
    a second reset action or a second members list for security.
-3. P5 does not change `SecurityPage.tsx`, `SecuritySettingsSection.tsx`, `ReauthDialog.tsx`, `two-step-api.ts`,
+3. P5b does not change `SecurityPage.tsx`, `SecuritySettingsSection.tsx`, `ReauthDialog.tsx`, `two-step-api.ts`,
    `LoginPage.tsx` or `signin.ts`. It only links to them. In TopBar it changes only the **Profile** item's target
-   and the name shown in the menu header (see Screens). Banking reviews the PR.
+   and the name shown in the menu header. Banking reviews both PRs.
+4. Banking's requirements for P5a:
+   1. A password change sets `users.tokens_valid_after` (M8a §2.3) so existing JWTs die, and ends pending
+      two-step challenges, by **reusing** the revocation service from PR #67 (`ob/Security/tokenRevocation.ts`
+      `revokeUserTokens`), not a copy.
+   2. A **shared "outranks" helper** for the owner/admin rules. Banking's `POST ob/users/:id/two-factor/reset`
+      already blocks a non-owner admin from resetting the owner (`TWO_FACTOR_RESET_NOT_ALLOWED`, its own
+      `outranks` in `AdminTwoFactorReset.service.ts`). P5a adds `ob/common/member-rank.ts` with the same semantics
+      (`owner` 2 > `member` 1, from `user_tenants.role`) plus `companyRole(userId, tenantId)`, uses it in the
+      `ob/Members` rules, and does not change Banking's code. Banking may switch to it later.
+   3. **Security audit events** for user and role changes, written in the style of `mfa_reset_by_admin`: same
+      `ob_auth_events` table and `AuthEventsService` (§Audit events).
 
-## Screens, routes and placement
+## Screens, routes and placement (P5b)
 
-QuickBooks-familiar placement (rule 4: workflow, layout and vocabulary only; our own wording, no copied text or
-artwork): user management is under the Gear's **Your company** column as **Manage users**, with **Users** and
-**Roles** tabs. Your own profile is under the profile (avatar) menu and the Gear's **Profile** column.
+QuickBooks-familiar placement (rule 4: workflow, layout and vocabulary only, never trade dress; and the team rule
+"no copied QuickBooks text": all wording here is our own): user management is under the Gear's **Your company**
+column as **Manage users**, with **Users** and **Roles** tabs. Your own profile is under the profile (avatar) menu
+and the Gear's **Profile** column.
 
 | Route                                   | Reached from                                                                       | Screen                                                                     |
 | --------------------------------------- | ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
@@ -42,27 +82,27 @@ artwork): user management is under the Gear's **Your company** column as **Manag
 
 Table columns, in order: **Name** (full name; pending invites show the email in grey and "Invitation sent"),
 **Email**, **Role** (`role_name`), **Status** (Active / Invited / Inactive badge), **Two-step** (On / Off,
-admins only, from `listMemberSecurity`; a row header link **Manage two-step** goes to `/settings?tab=advanced`,
+admins only, from `listMemberSecurity`; a header link **Manage two-step** goes to `/settings?tab=advanced`,
 where Banking's section lives), **Actions**.
 
 Actions column: a primary **Edit** link and a ⋯ menu, items depend on the row:
 
-| Row state         | Edit opens                                                                             | ⋯ menu                                          |
-| ----------------- | -------------------------------------------------------------------------------------- | ----------------------------------------------- |
-| Active, accepted  | **Edit user** dialog: First name, Last name, Email (read-only), Role. Button **Save**. | **Make inactive** (owner only), **Delete user** |
-| Inactive          | same                                                                                   | **Make active** (owner only), **Delete user**   |
-| Pending invite    | no Edit (the engine requires first/last name on edit; an invite has none)              | **Resend invitation**, **Cancel invitation**    |
-| You               | **Edit** goes to `/account/profile` (role not editable for yourself)                   | none                                            |
-| The company owner | dialog as above, Role read-only ("The company owner is always an Admin")               | **Delete user** hidden                          |
+| Row state         | Edit opens                                                                      | ⋯ menu                                          |
+| ----------------- | ------------------------------------------------------------------------------- | ----------------------------------------------- |
+| Active, accepted  | **Edit user** dialog: First name, Last name, Email (read-only), Role. **Save**. | **Make inactive** (owner only), **Delete user** |
+| Inactive          | same                                                                            | **Make active** (owner only), **Delete user**   |
+| Pending invite    | no Edit (the engine requires first/last name on edit; an invite has none)       | **Resend invitation**, **Cancel invitation**    |
+| You               | **Edit** goes to `/account/profile` (role not editable for yourself)            | none                                            |
+| The company owner | dialog as above, Role read-only ("The company owner is always an Admin")        | none                                            |
 
-The owner row carries an **Owner** badge beside the name. Delete, Make inactive and Cancel invitation confirm
-first ("Delete {name}? They lose access to this company. Their past transactions keep their name."; "Cancel the
-invitation to {email}? The link in their email stops working.").
+The owner row (`is_owner`, P5a) carries an **Owner** badge beside the name. Delete, Make inactive and Cancel
+invitation confirm first ("Delete {name}? They lose access to this company. Their past transactions keep their
+name."; "Cancel the invitation to {email}? The link in their email stops working.").
 
 **Add user** opens the **Invite a user** dialog: Email, Role (select; default **Staff**, each option shows the
 role description underneath), button **Send invitation**. Success toast "Invitation sent to {email}"; the row
 appears as Invited. The engine takes only email and role (`PATCH /api/invite`); the person types their own name
-when they accept (P1's `AcceptInvitePage`). Bulk invite (`POST /api/invite/bulk`) is not used in P5.
+when they accept (P1's `AcceptInvitePage`). Bulk invite (`POST /api/invite/bulk`) is not used in P5b.
 
 ### Roles tab
 
@@ -76,7 +116,7 @@ of a permission grid: the engine grants Admin `manage all` by its slug and ignor
 Fields: **Role name**, **Description**, then **Permissions**: one row per subject from
 `GET /api/roles/permissions/schema`, in schema order, label `subject_label`. Each row has a **Full access**
 checkbox that ticks every ability in that row, then one checkbox per entry in `abilities` and `extra_abilities`
-(label `label`, default `default` on a new role). Search box above the grid filters rows by label. Buttons
+(label `label`, default `default` on a new role). A search box above the grid filters rows by label. Buttons
 **Cancel**, **Save role**. Built-in roles open read-only with a note "Built-in roles can't be changed. Create a
 custom role to choose permissions."
 
@@ -87,21 +127,21 @@ the stored `permissionId` when one exists, so the engine's `upsertGraph` updates
 
 Title **My profile**. Sections, each with its own Edit/Save like Account and settings:
 
-1. **Name**: First name, Last name, **Save**. Updates the menu header immediately.
-2. **Email**: shown read-only with "This is the email you sign in with." Changing the sign-in email is out of
-   scope (it needs a confirmation mail to the new address; see Out of scope).
-3. **Password**: **Change password** opens fields Current password, New password ("at least 10 characters",
-   show/hide), Confirm new password, **Save password**. On success: signed out with a notice on `/login`
-   "Password changed. Sign in with your new password." (the engine ends every session, as a reset does).
+1. **Name**: First name, Last name, **Save** (`PUT /api/users/:id` on your own row, role and email unchanged,
+   allowed for every role by the P5a guard). Updates the menu header immediately.
+2. **Email**: read-only, "This is the email you sign in with." (Decision 5.)
+3. **Password**: **Change password** opens Current password, New password ("at least 10 characters", show/hide),
+   Confirm new password, **Save password**, and the warning "You'll be signed out on your other devices, and API
+   keys you created will stop working." On success the page stays open with "Password changed" (Decision 4).
 4. A link card **Sign-in & security**: "Two-step verification, passkeys and signing out of other devices" to
    `/account/security`.
 
-Language is a company setting in the engine (`tenant metadata.language`), not per user, so it stays in Account
+Language is a company setting in the engine (tenant `metadata.language`), not per user, so it stays in Account
 and settings; the profile has no language field.
 
-The TopBar menu header today shows a fixture name (`CURRENT_USER` from `mocks/fixtures/company`). In API mode P5
-shows the signed-in user's name from `GET /api/auth/account` (already in `onboarding.ts` as `getAccount`); demo
-mode keeps the fixture.
+The TopBar menu header today shows a fixture name (`CURRENT_USER` from `mocks/fixtures/company`). In API mode
+P5b shows the signed-in user's name from `GET /api/auth/account` (already in `onboarding.ts` as `getAccount`);
+demo mode keeps the fixture.
 
 ## Engine endpoints (wire is snake_case; requests are sent camelCase, as elsewhere in packages/web)
 
@@ -109,143 +149,170 @@ Errors: service errors `{ errors: [{ type, message }] }` via `parseApiError` →
 `{ message: [...] }`. `/api/users` needs the `user_seats` feature and `/api/roles` the `user_roles` feature
 (`RequireSubscriptionFeature`); both are open on self-hosted stacks without a subscription, which is what CI runs.
 
-### Existing (upstream)
+### Existing (upstream), with the P5a guard noted
 
-| Call                                   | Request                                                                             | Success                                                                                                                                                                                 | Errors to map                                                                                                                              |
-| -------------------------------------- | ----------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `GET /api/users`                       | none (`page`, `page_size` ignored)                                                  | array of `{ id, first_name, last_name, email, active, system_user_id, role_id, invited_at, invite_accepted_at, is_invite_accepted, full_name, role_name, role_slug, role_description }` | none                                                                                                                                       |
-| `GET /api/users/:id`                   | none                                                                                | one user, same shape                                                                                                                                                                    | `USER_NOT_FOUND`                                                                                                                           |
-| `PUT /api/users/:id`                   | `{ firstName, lastName, email, roleId }` (all required)                             | `{ id, message }`                                                                                                                                                                       | `EMAIL_ALREADY_EXISTS`, `CANNOT_AUTHORIZED_USER_MUTATE_ROLE` (own role), 400 empty name                                                    |
-| `DELETE /api/users/:id`                | none                                                                                | `{ id, message }` (also used to **cancel a pending invitation**: the invited row is deleted, the token dies with it)                                                                    | `CANNOT_DELETE_LAST_USER` (last accepted user)                                                                                             |
-| `PUT /api/users/:id/inactivate`        | none                                                                                | `{ id, message }`                                                                                                                                                                       | 403 owner-only (`UserActivationGuard`), `USER_SAME_THE_AUTHORIZED_USER`, `USER_ALREADY_INACTIVE`                                           |
-| `PUT /api/users/:id/activate`          | none                                                                                | `{ id, message }`                                                                                                                                                                       | 403 owner-only, `USER_ALREADY_ACTIVE`                                                                                                      |
-| `PATCH /api/invite`                    | `{ email, roleId }`                                                                 | `{ invited_user, message }`                                                                                                                                                             | `EMAIL_EXISTS` ("Someone with this email is already a user or invited."), 400 email                                                        |
-| `POST /api/invite/users/:id/resend`    | none                                                                                | `{ user, message }`                                                                                                                                                                     | `USER_RECENTLY_INVITED` (sent in the last 5 minutes, or already accepted: "Wait a few minutes before sending it again."), `USER_NOT_FOUND` |
-| `GET /api/roles`                       | none                                                                                | array of `{ id, slug, name, description, predefined, permissions: [{ id, subject, ability, value }] }`                                                                                  | 403 without `Role:view`                                                                                                                    |
-| `GET /api/roles/:id`                   | none                                                                                | one role, same shape                                                                                                                                                                    | `ROLE_NOT_FOUND`                                                                                                                           |
-| `GET /api/roles/permissions/schema`    | none                                                                                | array of `{ subject, subject_label, description?, abilities: [{ key, label, default }], extra_abilities? }` (features the plan lacks are filtered out)                                  | 403                                                                                                                                        |
-| `POST /api/roles`                      | `{ roleName, roleDescription, permissions: [{ subject, ability, value }] }` (min 1) | `{ data: { id }, message }`                                                                                                                                                             | `INVALIDATE_PERMISSIONS`, 400 empty name                                                                                                   |
-| `PUT /api/roles/:id`                   | same plus `permissions[].permissionId?`                                             | `{ data: { id }, message }`                                                                                                                                                             | `INVALIDATE_PERMISSIONS`, `ROLE_NOT_FOUND`, `ROLE_PREFINED` (after E4)                                                                     |
-| `DELETE /api/roles/:id`                | none                                                                                | `{ data: { id }, message }`                                                                                                                                                             | `ROLE_PREFINED`, `CANNT_DELETE_ROLE_ASSOCIATED_TO_USERS`                                                                                   |
-| `GET /api/auth/account`                | none                                                                                | `{ id, first_name, last_name, email, ... }` (system user)                                                                                                                               | 401                                                                                                                                        |
-| `GET /api/workspaces`                  | none                                                                                | per company `role: 'owner' \| 'member'` for the signed-in user (not used if E3 lands; fallback only)                                                                                    |                                                                                                                                            |
-| `GET /api/ob/users/security` (Banking) | none                                                                                | `{ users: [{ user_id, email, first_name, last_name, two_factor_enabled, methods, recovery_codes_remaining, last_sign_in_at }] }`, `user_id` = system user id                            | 403 non-admin: the column is simply hidden                                                                                                 |
+| Call                                        | Request                                                                             | Success                                                                                                                                                                                                 | Errors to map                                                                                                                              |
+| ------------------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /api/users` (open)                     | none (`page`, `page_size` ignored)                                                  | array of `{ id, first_name, last_name, email, active, system_user_id, role_id, invited_at, invite_accepted_at, is_invite_accepted, full_name, role_name, role_slug, role_description, is_owner (P5a) }` | none                                                                                                                                       |
+| `GET /api/users/:id` (open)                 | none                                                                                | one user, same shape                                                                                                                                                                                    | `USER_NOT_FOUND`                                                                                                                           |
+| `PUT /api/users/:id` (admin, or self)       | `{ firstName, lastName, email, roleId }` (all required)                             | `{ id, message }`                                                                                                                                                                                       | `EMAIL_ALREADY_EXISTS`, `CANNOT_AUTHORIZED_USER_MUTATE_ROLE` (own role), 400 empty name, P5a codes                                         |
+| `DELETE /api/users/:id` (admin)             | none                                                                                | `{ id, message }` (also **cancels a pending invitation**: the invited row is deleted, the token dies with it)                                                                                           | `CANNOT_DELETE_LAST_USER` (last accepted user), P5a codes                                                                                  |
+| `PUT /api/users/:id/inactivate`             | none                                                                                | `{ id, message }`                                                                                                                                                                                       | 403 owner-only (`UserActivationGuard`, unchanged), `USER_SAME_THE_AUTHORIZED_USER`, `USER_ALREADY_INACTIVE`                                |
+| `PUT /api/users/:id/activate`               | none                                                                                | `{ id, message }`                                                                                                                                                                                       | 403 owner-only, `USER_ALREADY_ACTIVE`                                                                                                      |
+| `PATCH /api/invite` (admin)                 | `{ email, roleId }`                                                                 | `{ invited_user, message }`                                                                                                                                                                             | `EMAIL_EXISTS` ("Someone with this email is already a user or invited."), 400 email                                                        |
+| `POST /api/invite/users/:id/resend` (admin) | none                                                                                | `{ user, message }`                                                                                                                                                                                     | `USER_RECENTLY_INVITED` (sent in the last 5 minutes, or already accepted: "Wait a few minutes before sending it again."), `USER_NOT_FOUND` |
+| `POST /api/invite/bulk` (admin)             | `{ invites: [{ email, roleId }] }`                                                  | `{ invited_users, failed_invites, message }` (not used by P5b; guarded so it is not a way around E1)                                                                                                    |                                                                                                                                            |
+| `GET /api/roles` (`Role:view`)              | none                                                                                | array of `{ id, slug, name, description, predefined, permissions: [{ id, subject, ability, value }] }`                                                                                                  | 403                                                                                                                                        |
+| `GET /api/roles/:id` (`Role:view`)          | none                                                                                | one role, same shape                                                                                                                                                                                    | `ROLE_NOT_FOUND`                                                                                                                           |
+| `GET /api/roles/permissions/schema`         | none                                                                                | array of `{ subject, subject_label, description?, abilities: [{ key, label, default }], extra_abilities? }` (features the plan lacks are filtered out)                                                  | 403                                                                                                                                        |
+| `POST /api/roles` (admin)                   | `{ roleName, roleDescription, permissions: [{ subject, ability, value }] }` (min 1) | `{ data: { id }, message }`                                                                                                                                                                             | `INVALIDATE_PERMISSIONS`, 400 empty name                                                                                                   |
+| `PUT /api/roles/:id` (admin)                | same plus `permissions[].permissionId?`                                             | `{ data: { id }, message }`                                                                                                                                                                             | `INVALIDATE_PERMISSIONS`, `ROLE_NOT_FOUND`, `ROLE_PREFINED` (P5a)                                                                          |
+| `DELETE /api/roles/:id` (admin)             | none                                                                                | `{ data: { id }, message }`                                                                                                                                                                             | `ROLE_PREFINED`, `CANNT_DELETE_ROLE_ASSOCIATED_TO_USERS`                                                                                   |
+| `GET /api/auth/account`                     | none                                                                                | `{ id, first_name, last_name, email, ... }` (system user)                                                                                                                                               | 401                                                                                                                                        |
+| `GET /api/ob/users/security` (Banking)      | none                                                                                | `{ users: [{ user_id, email, first_name, last_name, two_factor_enabled, methods, recovery_codes_remaining, last_sign_in_at }] }`, `user_id` = system user id                                            | 403 non-admin: the column is simply hidden                                                                                                 |
 
-### New in `ob/Members` (P5)
+### New in P5a
 
-| Call                                                                     | Request                                                             | Success                                                                                                                                    | Errors                                                                                 |
-| ------------------------------------------------------------------------ | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
-| `GET /api/ob/members/meta`                                               | none                                                                | `{ owner_user_id, current_user_id, is_owner, can_manage_users }` (tenant user ids)                                                         | none                                                                                   |
-| `POST /api/ob/auth/password` (tenant-agnostic, throttled like `/auth/*`) | `{ currentPassword, newPassword }` (new: 10-128, `IsValidPassword`) | `{ changed: true }`; ends every session of the user (`revokeUserTokens`), records `password_changed` through Banking's `AuthEventsService` | `CURRENT_PASSWORD_INVALID`, `PASSWORD_UNCHANGED` (new equals current), 400 length, 429 |
+| Call                                                                     | Request                                                             | Success                                                                                                                                                                                                                                           | Errors                                                                                 |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `POST /api/ob/auth/password` (tenant-agnostic, throttled like `/auth/*`) | `{ currentPassword, newPassword }` (new: 10-128, `IsValidPassword`) | `{ changed: true, token }`; in one transaction: new hash, `revokeUserTokens` (PR #67), open reset tokens deleted, API keys revoked; then a new token issued after the revocation, same lifetime class as the caller's; records `password_changed` | `CURRENT_PASSWORD_INVALID`, `PASSWORD_UNCHANGED` (new equals current), 400 length, 429 |
+| `is_owner` on `GET /api/users` rows                                      |                                                                     | added by an `ob/Members` interceptor (`OwnerFlagInterceptor`) from `user_tenants.role = 'owner'` for this company                                                                                                                                 |                                                                                        |
 
-Guarded upstream routes get these new refusals (all `ServiceError`, 400 unless noted):
-`MEMBERS_ADMIN_REQUIRED` (403), `CANNOT_DELETE_SELF`, `OWNER_CANNOT_BE_REMOVED`, `OWNER_MUST_STAY_ADMIN`,
-`EMAIL_CHANGE_NOT_SUPPORTED` (email edits on accepted users), `ROLE_PREFINED` on `PUT /api/roles/:id`.
+Guarded upstream routes get these new refusals (`ServiceError`, 400 unless noted): `MEMBERS_ADMIN_REQUIRED` (403),
+`CANNOT_DELETE_SELF`, `MEMBER_OUTRANKS_YOU` (403: a non-owner admin acting on the owner), `OWNER_CANNOT_BE_REMOVED`,
+`OWNER_MUST_STAY_ADMIN`, `EMAIL_READ_ONLY` (email change on an accepted user), `ROLE_PREFINED` on
+`PUT /api/roles/:id`.
 
-## Engine gaps (why P5 touches the engine)
+## Engine gaps and the P5a design
 
-- **E1 (security, unavoidable). Users and invite routes have no permission check.** `UsersController` and
+- **E1 (security). Users, invite and role-mutation routes lack an admin check.** `UsersController` and
   `UsersInviteController` carry no `AuthorizationGuard`/`PermissionGuard`, and there is no `User` ability subject.
   Today a Staff member can `PATCH /api/invite` an outsider as Admin, change other members' roles, or delete them;
-  only activate/inactivate is limited (owner-only). Hiding buttons would be cosmetic. Fix: `ob/Members`
-  `UserManagementGuard`, added with one `@UseGuards(...)` line per mutating route of the two upstream controllers
-  (two upstream files, one `UPSTREAM_DIFF.md` line each). Rule: `manage all` (the Admin role, same rule as Banking's
-  security endpoints) for invite, resend, bulk, delete and edit; **exception**: `PUT /users/:id` on your own row
-  with role and email unchanged (so a Staff member can save their own name). `GET /api/users` and
-  `GET /api/users/:id` stay open: report schedules (`features/report-schedules/engine.ts`) list users for
-  recipients.
-- **E2 (unavoidable). No change-password endpoint.** Only forgot/reset by mail exists. G23 needs
-  `POST /api/ob/auth/password` above; it checks the current password with bcrypt like
-  `AdminTwoFactorReset.service.ts`, hashes with `Auth.utils` and revokes tokens like `AuthResetPassword.service.ts`.
-- **E3 (safety, unavoidable for the "can't remove the last admin" rule).** The engine lets an admin delete
-  themselves, delete or demote the company owner (`user_tenants.role = 'owner'`), and so leave a company with no
-  admin. `CANNOT_DELETE_LAST_USER` only counts accepted users of any role. `UserManagementGuard` adds:
-  you can't delete yourself; the owner can't be deleted and keeps the Admin role; the owner can't be made inactive
-  (already true: the owner is the only one allowed to and can't target themselves). Since the owner is always an
-  active Admin, a company always has an admin. The users list does not say who the owner is, so
-  `GET /api/ob/members/meta` returns it.
-- **E4 (small, recommended). Built-in roles are editable.** `EditRoleService` never calls the predefined check
-  (`DeleteRole` does), so `PUT /api/roles/:id` can rename Admin or rewrite Staff. Fix in the same guard on the
-  upstream `RolesController` `PUT` (third upstream file). The web app opens built-in roles read-only either way.
+  only activate/inactivate is limited (owner-only). Role mutations accept any role holding `Role:create|edit|delete`.
+  Fix: `ob/Members` `MemberManagementGuard`, added with one `@UseGuards(...)` line per mutating route of
+  `UsersController`, `UsersInviteController` and `RolesController` (three upstream files, one `UPSTREAM_DIFF.md`
+  line each). Rule: `manage all` (Decisions 2 and 3); **one exception**: `PUT /api/users/:id` on your own row with
+  role and email unchanged (so any user can save their own name). `GET /api/users` and `GET /api/users/:id` stay
+  open: report schedules (`features/report-schedules/engine.ts`) list users for recipients.
+- **E2. No change-password endpoint.** Only forgot/reset by mail exists. `POST /api/ob/auth/password` (Decision 4)
+  checks the current password with bcrypt like `AdminTwoFactorReset.service.ts`, hashes with `Auth.utils`, and
+  revokes through PR #67's `revokeUserTokens`, as `AuthResetPassword.service.ts` does.
+- **E3 (safety).** The engine lets an admin delete themselves, delete or demote the company owner
+  (`user_tenants.role = 'owner'`), and so leave a company with no admin. `CANNOT_DELETE_LAST_USER` only counts
+  accepted users of any role. The guard adds, using the shared `outranks` helper: you can't delete yourself; a
+  member can't edit, delete or demote someone who outranks them (the owner); the owner can't be deleted and keeps
+  the Admin role; the owner can't be made inactive (already true: only the owner may, and not themselves). Since
+  the owner is always an active Admin, a company always has an admin, which covers "can't remove the last admin".
+  The users list gains `is_owner` so the web app can show it.
+- **E4. Built-in roles are editable.** `EditRoleService` never calls the predefined check (`DeleteRole` does), so
+  `PUT /api/roles/:id` can rename Admin or rewrite Staff. The guard refuses it with `ROLE_PREFINED`.
 - **E5 (noted, no change).** `PUT /users/:id` writes the email to the system user (`SyncTenantUserMutateSubscriber`)
   without checking other companies' accounts, and a name change updates only this company's user row plus the
-  system user, not the same person's rows in other companies. P5 avoids the first by not editing emails; the
-  second is listed in `KNOWN_ISSUES.md`.
-- **E6 (noted).** `USER_RECENTLY_INVITED` means both "sent less than 5 minutes ago" and "already accepted". The web
-  app only offers Resend on pending rows, so it maps the code to the wait message.
+  system user, not the same person's rows in other companies. Decision 5 removes the first path; the second goes
+  in `KNOWN_ISSUES.md`.
+- **E6 (noted, no change).** `USER_RECENTLY_INVITED` means both "sent less than 5 minutes ago" and "already
+  accepted". The web app offers Resend only on pending rows, so it maps the code to the wait message.
 
-Server tests come first (rule 1): `packages/server/test/ob-members.e2e-spec.ts` covering every rule above, plus
-unit specs for the guard. None of this is an accounting rule, so there is no new invariant check; the invariant
-script must still pass.
+### Audit events
 
-## Permissions and guarding in the web app
+Written with `AuthEventsService` into `ob_auth_events`, in the style of `mfa_reset_by_admin`: `userId` = the
+affected system user (null for role events), `actorUserId` = the signed-in user, `tenantId` = this company,
+`detail` small and secret-free. Recorded by an `ob/Members` subscriber on the upstream events that already fire
+(`inviteUser.sendInvite`/`resendInvite`, `tenantUser.onEdited`/`onDeleted`/`onActivated`/`onInactivated`,
+role created/edited/deleted), so no upstream service changes. Cost: no migration (`event` is `string(40)`); the
+`ObAuthEventType` union in Banking's `Security.constants.ts` needs the new names added (a purely additive edit,
+Banking approves in review), and Banking's "recent events" labels in `SecuritySettingsSection` need entries
+(Banking's change; until then those rows show the raw event name).
 
-- `GET /api/ob/members/meta` drives the page (cached per session with the abilities, dropped on sign-out).
-  **Manage users** is visible to everyone in the Gear (as in QuickBooks); for a non-admin the page shows the users
-  list read-only with a banner "Only an admin can add or change users." and every action disabled with that
-  tooltip (acceptance: "a user without a permission sees the action disabled").
-- Add user, Edit, Delete, Resend, Cancel: `can('all', 'manage')`. Make active/inactive: `is_owner` as well.
-- Roles tab: shown when `can('Role', 'View')`; New/Edit/Delete per `can('Role', 'Create'|'Edit'|'Delete')`.
+| Event                                           | When                            | `detail`                   |
+| ----------------------------------------------- | ------------------------------- | -------------------------- |
+| `user_invited`                                  | invite sent                     | `{ email, role: slug }`    |
+| `user_invite_resent`                            | invite resent                   | `{ email }`                |
+| `user_invite_cancelled`                         | pending user deleted            | `{ email }`                |
+| `user_role_changed`                             | edit with a different `role_id` | `{ from: slug, to: slug }` |
+| `user_deleted`                                  | accepted user deleted           | `{ email, role: slug }`    |
+| `user_deactivated`                              | inactivate                      | none                       |
+| `user_activated`                                | activate                        | none                       |
+| `role_created` / `role_edited` / `role_deleted` | role mutations                  | `{ role_id, name }`        |
+| `password_changed`                              | E2 success                      | `{ api_keys_revoked: n }`  |
+
+### P5a tests (written first)
+
+`packages/server/test/ob-members.e2e-spec.ts`: Staff gets 403 on invite, bulk invite, resend, edit of another
+user, delete, role create/edit/delete; a custom role with `Role:edit` still gets 403 on role edit; Staff can save
+own name, not own email or role; admin can't delete self; a non-owner admin can't edit, demote or delete the owner;
+owner-only activation unchanged; accepted user's email can't change; built-in role edit refused; `is_owner` is true
+on exactly one row; audit events written for each action with actor and target. Password change: wrong current
+password, too short, same as current; success makes the old token fail with 401, ends a pending two-step challenge,
+revokes the user's API key, and the returned token works. Unit specs for `MemberManagementGuard` rules and
+`member-rank.ts`. Not accounting rules, so no new invariant check; the invariant script must still pass.
+
+## P5b: permissions and guarding in the web app
+
+- **Manage users** is visible to everyone in the Gear; for a non-admin the page shows the users list read-only with
+  a banner "Only an admin can add or change users." and every action disabled with that tooltip.
+- Add user, Edit, Delete, Resend, Cancel, New/Edit/Delete role: `can('all', 'manage')`. Make active/inactive: the
+  signed-in user is the owner (the row with `is_owner` whose `system_user_id` equals `GET /api/auth/account`'s
+  `id`). Row rules mirror the engine (self, owner).
+- Roles tab: shown when `can('Role', 'View')`, mutations admin-only.
 - Two-step column: shown only when `listMemberSecurity` succeeds (admins).
-- `useCan` loading state shows actions disabled (never flash then vanish), unreadable role allows and lets the
+- While `useCan` loads, actions show disabled (never flash then vanish); an unreadable role allows and lets the
   engine refuse, as `lib/permissions.ts` already does.
 - Demo mode: Manage users and My profile show fixture users and roles; actions update the in-memory sample data.
 
-## Data / http layer additions
+## P5b: data / http layer additions
 
 - `src/data/engine/members.ts`: `listUsers`, `getUser`, `editUser`, `deleteUser`, `activateUser`,
-  `inactivateUser`, `inviteUser`, `resendInvite`, `membersMeta`, `listRoles`, `getRole`, `permissionsSchema`,
-  `createRole`, `editRole`, `deleteRole`, `changePassword`; normalised into types in `data/types.ts`
-  (`TeamUser` with `status: 'active' | 'invited' | 'inactive'`, `TeamRole`, `PermissionSubject`).
+  `inactivateUser`, `inviteUser`, `resendInvite`, `listRoles`, `getRole`, `permissionsSchema`, `createRole`,
+  `editRole`, `deleteRole`, `changePassword`; normalised into types in `data/types.ts` (`TeamUser` with
+  `status: 'active' | 'invited' | 'inactive'` and `isOwner`, `TeamRole`, `PermissionSubject`).
 - `src/features/users/`: `ManageUsersPage`, `UsersTab`, `RolesTab`, `InviteUserDialog`, `EditUserDialog`,
   `RoleEditorPage`, `role-grid.ts` (schema + stored permissions → grid state → request payload; pure, tested),
   `user-rules.ts` (which actions each row offers; pure, tested).
-- `src/features/profile/ProfilePage.tsx` (+ `ChangePasswordForm`). Route lazy, under `appLayout`.
+- `src/features/profile/ProfilePage.tsx` (+ `ChangePasswordForm`): on success stores the returned token through
+  the session module's existing setter, keeps the remember-me choice, drops the abilities cache; falls back to
+  `/login` with the notice if anything fails. Route lazy, under `appLayout`.
 - `src/lib/api/errors.ts` `KNOWN`: every code in the tables above with our wording.
 - `router.tsx`: `/settings/users`, `/settings/users/roles/new`, `/settings/users/roles/$roleId`,
   `/account/profile`. `GearMenu.tsx`: **Your account** → `/account/profile`. `TopBar.tsx`: **Profile** →
   `/account/profile`, header name from the account.
-- Report schedules keep their own `GET /api/users` mapper; P5 does not refactor it.
+- Report schedules keep their own `GET /api/users` mapper; P5b does not refactor it.
 
 ## Edge cases
 
-1. Yourself: no delete, no make inactive, no role change; Edit goes to My profile.
-2. Owner: no delete, role fixed to Admin, can't be made inactive; only the owner can activate/inactivate others.
+1. Yourself: no delete, no make inactive, no role change, no email change; Edit goes to My profile.
+2. Owner: no delete, role fixed to Admin, can't be made inactive; only the owner activates/inactivates others; a
+   non-owner admin can't edit the owner at all.
 3. Last admin: guaranteed by rule 2; the engine also refuses deleting the last accepted user.
 4. Pending invite: Resend (refused within 5 minutes, message), Cancel (delete). Can't be edited; to change the
-   role, cancel and invite again (the dialog says so). Invitation links expire after 24 h; Resend issues a new one.
+   role or email, cancel and invite again (the dialog says so). Links expire after 24 h; Resend issues a new one.
 5. Inviting an email that is already a user or a pending invite: `EMAIL_EXISTS` on the Email field.
 6. Inactive users can't sign in (`1f36aedf6`); they stay in lists and on past transactions.
 7. Deleting a role that has users: Delete disabled, and the engine refuses with
    `CANNT_DELETE_ROLE_ASSOCIATED_TO_USERS`.
-8. A role saved with no ticks: allowed (min 1 item in the payload is satisfied by sending unticked items).
-9. Your own role edited by another admin while you are signed in: abilities are cached; the engine purges its
-   ability cache on change (`PurgeUserAbilityCache`); the web drops its cache on the next 403 and on sign-in.
-10. Password change: wrong current password shows on that field; success ends all sessions including this one and
-    lands on `/login` with the notice. Two-step users then sign in with the new password and their code.
-11. Accounts created through Google sign-in may have no usable password. Build step: check what the engine stores
-    for them; if `GET /api/auth/account` can't tell, the password endpoint returns `CURRENT_PASSWORD_INVALID` and
-    the form points to "Forgot password?" to set one.
+8. A role saved with no ticks: allowed (the payload's min-1 rule is met by sending unticked items).
+9. Your own role changed by an admin while you are signed in: the engine purges its ability cache
+   (`PurgeUserAbilityCache`); the web drops its cache on the next 403 and on sign-in.
+10. Password change: wrong current password shows on that field. Success keeps this tab signed in with the new
+    token; other tabs and devices hit 401 and sign out; API keys stop working; two-step users are not asked for a
+    code in this tab, but are on their next sign-in elsewhere.
+11. Accounts created through Google sign-in may have no usable password. Build step for P5a: check what the
+    engine stores for them; if there is none, `CURRENT_PASSWORD_INVALID` comes back and the form points to
+    "Forgot password?" to set one.
 
-## Tests
-
-Server (`packages/server`, written first): `test/ob-members.e2e-spec.ts`: Staff gets 403 on invite, edit of
-another user, delete, resend; Staff can save own name, not own email or role; admin can't delete self; nobody can
-delete or demote the owner; owner-only activation unchanged; built-in role edit refused; password change: wrong
-current password, too short, same as current, success revokes the old token and the new password signs in.
-Unit spec for `UserManagementGuard` rules.
+## P5b tests
 
 Vitest (`src/features/users/*.test.ts(x)`, `src/features/profile/*.test.tsx`, `src/data/engine/members.test.ts`):
 
 1. Each engine call: method, path, camelCase body, snake_case response normalised (`stubEngine`).
-2. `user-rules`: actions offered per row state (active, inactive, pending, self, owner) and per viewer (admin,
-   owner, staff, loading, unreadable).
+2. `user-rules`: actions per row state (active, inactive, pending, self, owner) and per viewer (owner, admin,
+   staff, loading, unreadable).
 3. `role-grid`: schema + stored permissions → grid; Full access toggles a row; payload includes unticked items and
    `permissionId` for stored ones; built-in roles read-only.
-4. Error mapping for every code in the tables, including the new `ob/Members` ones.
+4. Error mapping for every code in the tables, including the P5a codes.
 5. Non-admin view: banner and disabled actions; two-step column hidden when `listMemberSecurity` 403s.
-6. Profile: name save updates the header; password schema (10-128, confirm matches); success path signs out to
-   `/login` with the notice.
+6. Profile: name save updates the header; password schema (10-128, confirm matches); success swaps the token and
+   stays on the page; a failed swap lands on `/login` with the notice.
 
 Playwright (live engine, CI web e2e job with Mailpit):
 
@@ -259,14 +326,41 @@ Playwright (live engine, CI web e2e job with Mailpit):
     token) and see Create invoice allowed and Bills hidden; built-in Admin opens read-only; deleting a role in use
     is disabled.
   - **Staff sees actions disabled**: a Staff user opens Manage users, sees the banner and disabled Add user/Edit.
-  - **Two-step column**: present for the owner, links to `/settings?tab=advanced`.
+  - **Owner badge and two-step column**: present for the owner; the column links to `/settings?tab=advanced`.
 - `e2e/profile.spec.ts`
   - **Change name**: profile menu → Profile → save a new name; the menu header shows it.
-  - **Change password**: change it, land on `/login` with the notice, sign in through the API with the new
-    password; the old one fails. Wrong current password shows the field error.
+  - **Change password**: change it; the page stays signed in and a later navigation works; a token taken before
+    the change now gets 401; the new password signs in through the API and the old one fails. Wrong current
+    password shows the field error.
   - **Sign-in & security link** opens `/account/security`.
 
 ## Acceptance criteria
+
+### P5a (engine PR, first)
+
+1. Staff, and a custom role holding `Role:*` abilities, get 403 on every user, invite (single, resend, bulk) and
+   role mutation; admins succeed. `GET /api/users` stays readable by every member (server e2e).
+2. Any user can change their own first and last name through `PUT /api/users/:id`, but not their own role or
+   email (server e2e).
+3. Nobody can delete themselves; a non-owner admin can't edit, demote or delete the owner; the owner can't be
+   deleted, demoted or made inactive; so every company keeps an active Admin. Rules use the shared `outranks`
+   helper in `ob/common/member-rank.ts`; Banking's code is unchanged (server e2e + unit).
+4. `GET /api/users` rows carry `is_owner`, true on exactly one row (server e2e).
+5. An accepted user's email is refused on edit with `EMAIL_READ_ONLY` (server e2e).
+6. Built-in roles can't be edited or deleted (server e2e).
+7. `POST /api/ob/auth/password` checks the current password and length; on success it sets
+   `users.tokens_valid_after` and ends pending two-step challenges through PR #67's `revokeUserTokens` (not a
+   copy), deletes open reset tokens, revokes the user's API keys, and returns a working token issued after the
+   revocation; the old token gets 401 and the old password fails (server e2e).
+8. Invites, resends, cancellations, role changes, deletes, deactivations, activations, role mutations and password
+   changes each write one `ob_auth_events` row with actor, target, company and a secret-free detail (server e2e).
+9. Upstream edits are limited to decorator lines on `UsersController`, `UsersInviteController` and
+   `RolesController`, each listed in `UPSTREAM_DIFF.md`, plus the additive event names in Banking's
+   `Security.constants.ts` (approved by Banking); everything else is under `modules/ob/`.
+10. Server unit and e2e suites pass, the web e2e suite still passes (P1's invite spec included), and the invariant
+    script passes against a live stack.
+
+### P5b (web PR, after P5a merges)
 
 1. Gear → Manage users opens `/settings/users` with Users and Roles tabs; Gear → Your account and the profile
    menu's Profile open `/account/profile`, which links to Sign-in & security.
@@ -275,46 +369,36 @@ Playwright (live engine, CI web e2e job with Mailpit):
 3. An admin resends or cancels a pending invitation; a cancelled link no longer works (e2e).
 4. An admin changes another user's role; the owner makes a user inactive and active again; an admin deletes a
    user (e2e).
-5. Nobody can delete themselves, change their own role, or delete, demote or deactivate the owner, in the web app
-   and in the engine (server e2e + vitest).
-6. A non-admin (Staff) sees Manage users read-only with actions disabled, and the engine refuses their user and
-   invite changes with 403 (e2e + server e2e).
-7. Custom roles can be created, edited and deleted with a permission grid built from the engine schema; built-in
-   roles are read-only in the web app and refused by the engine; the role's permissions take effect for its users
-   (e2e).
+5. The web app never offers deleting yourself, changing your own role, changing an accepted user's email, or
+   deleting, demoting or deactivating the owner; the owner row shows an Owner badge (vitest + e2e).
+6. A non-admin sees Manage users read-only with actions disabled (e2e).
+7. Admins create, edit and delete custom roles with a permission grid built from the engine schema; built-in
+   roles open read-only; a role's permissions take effect for its users (e2e).
 8. A user changes their own first and last name and sees it in the profile menu (e2e).
-9. A user changes their password with the current one; every session ends, the new password signs in and the old
-   one doesn't (e2e + server e2e).
-10. The users list shows each member's two-step status to admins and links to Banking's security section; Reset
-    two-step exists only in `SecuritySettingsSection`; Banking's files listed above are unchanged (diff check).
-11. Upstream edits are limited to guard decorators on `UsersController`, `UsersInviteController` and
-    `RolesController`, each listed in `UPSTREAM_DIFF.md`; new engine code is under `modules/ob/Members`.
-12. `pnpm --filter @evenbooks/web test`, `typecheck`, `lint`, the server unit and e2e specs, the new web e2e specs
-    and the full web e2e suite pass against a live stack; the invariant script passes. Our own wording throughout;
-    no QuickBooks text or branding.
+9. A user changes their password and the current tab keeps working; a token from before the change no longer
+   works; the new password signs in and the old one doesn't (e2e).
+10. Admins see each member's two-step status with a link to Banking's security section; Reset two-step exists
+    only in `SecuritySettingsSection`; Banking's files listed above are unchanged (diff check).
+11. `pnpm --filter @evenbooks/web test`, `typecheck`, `lint`, the new e2e specs and the full web e2e suite pass
+    against a live stack; the invariant script passes. Our own wording throughout (rule 4 and the "no copied
+    QuickBooks text" rule); no QuickBooks text or branding.
 
 ## Out of scope
 
-- Changing the sign-in email (self or by an admin): needs a confirmation mail to the new address and a
-  system-wide uniqueness check (E5). Post-1.0, or a follow-up.
+- Changing the sign-in email, by the user or an admin (Decision 5): needs a confirmation mail to the new address
+  and a system-wide uniqueness check (E5).
 - Per-user language or date format (company settings in the engine).
 - QuickBooks-style user types beyond roles (reports-only users, time-tracking-only users, accountant firm
   access): roles cover them. "Invite your accountant" as its own flow is post-1.0 (parity doc: My accountant).
-- Bulk invite UI, user seat limits and billing, transferring company ownership (needs an engine flow).
-- Two-step settings and reset (Banking's M8b), sign-in page changes, the audit log (G28).
+- A `User` ability subject so custom roles can manage users (Decision 2).
+- Bulk invite UI, user seat limits and billing.
+- Two-step settings and reset (Banking's M8b), sign-in page changes, the audit log page (G28).
 - Profile photo, phone number, notification preferences.
 
-## Open questions
+## Follow-ups
 
-1. **Engine work in P5.** E1-E3 are proposed as unavoidable (a Staff member can currently invite an outsider as
-   Admin). Is a small `ob/Members` module plus three decorator edits acceptable inside P5, or should E1 ship first
-   as its own security fix PR?
-2. **Who manages users.** Proposed: the Admin role (`manage all`), matching Banking's security endpoints. Should
-   a custom role be able to manage users (would need a new `User` ability subject in the permission schema)?
-3. **Role permissions on roles.** Upstream lets any role with `Role:edit` edit roles, including the one they hold,
-   so a custom role can grant itself every non-admin permission. Restrict role editing to admins too?
-4. **After a password change**, sign everyone out (proposed, same as reset) or keep this session by signing in
-   again silently with the new password (two-step users would get a challenge mid-page)?
-5. **Admin email edits.** Proposed read-only for accepted users until a confirmed email-change flow exists. Fine to
-   take away the upstream ability to retype a member's email?
-6. **Ownership transfer.** Should P5 add "Make owner", or wait (owner is otherwise permanent)?
+- **Make owner (ownership transfer)** (Decision 6): an owner hands ownership to another active Admin, with
+  password re-entry and an audit event. Needs an engine flow (`user_tenants.role` swap in one transaction).
+- Banking may switch `AdminTwoFactorReset.service.ts` to the shared `outranks` helper.
+- Banking adds labels for the new audit event names in the recent-events list.
+- E5: name changes don't reach the same person's user rows in other companies (`KNOWN_ISSUES.md`).
