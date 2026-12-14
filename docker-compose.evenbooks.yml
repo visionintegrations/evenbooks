@@ -26,9 +26,17 @@ services:
       - "com.centurylinklabs.watchtower.enable=false"
   server:
     image: ${EVENBOOKS_SERVER_IMAGE:-evenbooks/server:dev}
+    environment:
+      # One reverse proxy (Envoy) sits in front of the server; see TRUST_PROXY in .env.example.
+      - TRUST_PROXY=${TRUST_PROXY:-1}
     labels:
       - "com.centurylinklabs.watchtower.enable=false"
   webapp:
     image: ${EVENBOOKS_WEBAPP_IMAGE:-evenbooks/webapp:dev}
     labels:
       - "com.centurylinklabs.watchtower.enable=false"
+  # PDFs are rendered from server-generated HTML that needs no JavaScript, so Chromium runs with it off.
+  gotenberg:
+    command:
+      - gotenberg
+      - --chromium-disable-javascript=true

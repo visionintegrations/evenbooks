@@ -9,20 +9,46 @@ static_resources:
         - filters:
             - name: envoy.filters.network.http_connection_manager
               typed_config:
-                '@type': type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+                "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
                 stat_prefix: ingress_http
+                # Envoy is the edge: it sets X-Forwarded-For from the connecting client (the server trusts one hop).
+                use_remote_address: true
+                xff_num_trusted_hops: 0
                 route_config:
                   name: local_route
+                  # Baseline headers for both apps; a value the upstream already set is kept.
+                  # The CSP is report-only for now so it cannot break the web apps.
+                  response_headers_to_add:
+                    - header: { key: X-Content-Type-Options, value: nosniff }
+                      append_action: ADD_IF_ABSENT
+                    - header:
+                        {
+                          key: Referrer-Policy,
+                          value: strict-origin-when-cross-origin,
+                        }
+                      append_action: ADD_IF_ABSENT
+                    - header: { key: X-Frame-Options, value: SAMEORIGIN }
+                      append_action: ADD_IF_ABSENT
+                    - header:
+                        {
+                          key: Permissions-Policy,
+                          value: "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
+                        }
+                      append_action: ADD_IF_ABSENT
+                    - header:
+                        key: Content-Security-Policy-Report-Only
+                        value: "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self'; frame-src 'self' blob:; object-src 'self' blob:; frame-ancestors 'self'; base-uri 'self'; form-action 'self'"
+                      append_action: ADD_IF_ABSENT
                   virtual_hosts:
                     - name: backend
-                      domains: ['*']
+                      domains: ["*"]
                       routes:
                         - match:
-                            prefix: '/api'
+                            prefix: "/api"
                           route:
                             cluster: dynamic_server
                         - match:
-                            prefix: '/'
+                            prefix: "/"
                           route:
                             cluster: webapp
                 http_filters:

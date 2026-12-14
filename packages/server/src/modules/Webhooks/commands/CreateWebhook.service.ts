@@ -1,6 +1,7 @@
 import { Injectable, Inject } from '@nestjs/common';
 import { Webhook } from '../models/Webhook.model';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
+import { assertWebhookTargetForSave } from '@/modules/ob/common/webhookTargetSave';
 import { CreateWebhookDto } from '../dtos/Webhook.dto';
 
 @Injectable()
@@ -11,6 +12,7 @@ export class CreateWebhookService {
   ) {}
 
   public async createWebhook(dto: CreateWebhookDto) {
+    await assertWebhookTargetForSave(dto);
     const webhook = await this.webhookModel()
       .query()
       .insertAndFetch({

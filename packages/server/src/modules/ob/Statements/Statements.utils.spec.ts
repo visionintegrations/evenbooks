@@ -197,3 +197,54 @@ describe('StatementsPdfService.table', () => {
     expect(due.cells[4].value).toBe('180.00');
   });
 });
+
+describe('StatementsPdfService.pdf', () => {
+  it('prints the customer name in the heading with its characters escaped once', async () => {
+    let html = '';
+    const chromiumly = {
+      convertHtmlContent: jest.fn(async (content: string) => {
+        html = content;
+        return Buffer.from('pdf');
+      }),
+    };
+    const tenancyContext = {
+      getTenantMetadata: jest.fn(async () => ({ name: 'Org' })),
+    };
+    const service = new StatementsPdfService(
+      chromiumly as any,
+      tenancyContext as any,
+    );
+    await service.pdf({
+      customer: {
+        id: 1,
+        displayName: 'Smith & Co <West>',
+        email: null,
+        currencyCode: 'USD',
+      },
+      statementType: 'open_item',
+      statementDate: '2026-12-31',
+      startDate: '2026-12-01',
+      endDate: '2026-12-31',
+      currencyCode: 'USD',
+      openingBalance: 0,
+      lines: [],
+      openItems: [],
+      totalCharges: 0,
+      totalCredits: 0,
+      endingBalance: 0,
+      aging: {
+        current: 0,
+        days1To30: 0,
+        days31To60: 0,
+        days61To90: 0,
+        days91Plus: 0,
+        unappliedCredits: 0,
+        total: 0,
+      },
+      reconciliation: { ledgerBalance: 0, openItemTotal: 0, difference: 0 },
+    } as any);
+    expect(html).toContain('Smith &amp; Co &lt;West&gt;');
+    expect(html).not.toContain('&amp;amp;');
+    expect(html).not.toContain('&amp;lt;');
+  });
+});

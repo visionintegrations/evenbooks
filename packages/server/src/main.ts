@@ -7,6 +7,10 @@ import './utils/moment-mysql';
 import { AppModule } from './modules/App/App.module';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { applyBankFeedBodyLimit } from './modules/ob/BankFeed/bodyLimit';
+import {
+  parseTrustProxy,
+  securityHeadersMiddleware,
+} from './modules/ob/common/httpHardening';
 
 global.__public_dirname = path.join(__dirname, '..', 'public');
 global.__static_dirname = path.join(__dirname, '../static');
@@ -19,6 +23,11 @@ async function bootstrap() {
   });
   app.set('query parser', 'extended');
   app.setGlobalPrefix('/api');
+
+  // Evenbooks: trust only the configured proxy hops for the client address (rate limits, audit).
+  app.set('trust proxy', parseTrustProxy(process.env.TRUST_PROXY));
+  app.disable('x-powered-by');
+  app.use(securityHeadersMiddleware);
 
   // create and mount the middleware manually here
   app.use(new ClsMiddleware({}).use);

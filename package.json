@@ -67,7 +67,8 @@
       "@types/react-router-dom>@types/react": "18.3.4",
       "@types/react-table>@types/react": "18.3.4",
       "@types/react-transition-group>@types/react": "18.3.4",
-      "@types/styled-components>@types/react": "18.3.4"
+      "@types/styled-components>@types/react": "18.3.4",
+      "multer": "2.5.0"
     }
   }
 }

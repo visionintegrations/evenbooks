@@ -1,6 +1,7 @@
 import { Injectable, Inject, NotFoundException } from '@nestjs/common';
 import { Webhook } from '../models/Webhook.model';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
+import { assertWebhookTargetForSave } from '@/modules/ob/common/webhookTargetSave';
 import { EditWebhookDto } from '../dtos/Webhook.dto';
 
 @Injectable()
@@ -15,6 +16,7 @@ export class EditWebhookService {
     if (!webhook) {
       throw new NotFoundException('Webhook not found.');
     }
+    await assertWebhookTargetForSave(dto);
     const updated = await this.webhookModel()
       .query()
       .patchAndFetchById(webhookId, { ...dto } as any);
