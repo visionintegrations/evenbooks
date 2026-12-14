@@ -50,7 +50,7 @@ test('chart of accounts: create, sub-account, edit, inactive', async ({ page, re
 
   // Sub-account under Vehicle: indented right after its parent.
   await dialog.getByLabel('Account name').fill('Fuel');
-  await dialog.getByLabel('Make this a subaccount').click();
+  await dialog.getByLabel('Nest under a parent account').click();
   await dialog.getByLabel('Parent account').selectOption({ label: 'Vehicle' });
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByText('Account “Fuel” saved.')).toBeVisible();

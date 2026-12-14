@@ -67,7 +67,7 @@ export function NewMenu({ collapsed }: { collapsed?: boolean }) {
               id="new-menu-search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="What do you want to create?"
+              placeholder="Create new"
               className="h-8 w-full rounded-sm border border-border-strong bg-surface pl-8 pr-2 text-sm outline-none focus:border-primary"
             />
           </label>

@@ -52,7 +52,7 @@ export class CreatePaymentTermDto {
   @Max(31)
   @ApiPropertyOptional({
     description:
-      'Due the next month if issued within this many days of the due date',
+      'If the invoice date is fewer than this many days before the due day, the due date moves to the next month.',
   })
   dueNextMonthWithinDays?: number;
 
