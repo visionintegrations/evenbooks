@@ -154,14 +154,17 @@ export class TwoFactorChallengeService {
   }
 
   /**
-   * Marks the challenge as used, atomically (a token works once).
+   * Marks the challenge as used, atomically (a token works once). Refuses a
+   * challenge that expired meanwhile, e.g. ended by a session revocation
+   * after the code was checked.
    */
   public async consume(challenge: TwoFactorChallenge): Promise<boolean> {
     const updated = await this.challengeModel
       .query()
       .patch({ consumedAt: new Date() })
       .where('id', challenge.id)
-      .whereNull('consumedAt');
+      .whereNull('consumedAt')
+      .where('expiresAt', '>', new Date());
 
     return updated === 1;
   }
