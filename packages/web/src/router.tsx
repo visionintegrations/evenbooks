@@ -557,6 +557,57 @@ const depositNewRoute = createRoute({
     'CustomerDepositFormPage',
   ),
 });
+// M8 P2 money movement (design/m8-p2-money-movement.md): new + read-only view (with Void) per document.
+const bankDepositFormPageRoute = createRoute({
+  getParentRoute: () => formLayout,
+  path: '/bank-deposits/new',
+  component: lazyRouteComponent(() => import('@/features/money/BankDepositFormPage'), 'BankDepositFormPage'),
+});
+const bankDepositViewPageRoute = createRoute({
+  getParentRoute: () => formLayout,
+  path: '/bank-deposits/$id',
+  component: lazyRouteComponent(() => import('@/features/money/BankDepositFormPage'), 'BankDepositViewPage'),
+});
+const transferFormPageRoute = createRoute({
+  getParentRoute: () => formLayout,
+  path: '/transfers/new',
+  component: lazyRouteComponent(() => import('@/features/money/TransferFormPage'), 'TransferFormPage'),
+});
+const transferViewPageRoute = createRoute({
+  getParentRoute: () => formLayout,
+  path: '/transfers/$id',
+  component: lazyRouteComponent(() => import('@/features/money/TransferFormPage'), 'TransferViewPage'),
+});
+const payDownCardFormPageRoute = createRoute({
+  getParentRoute: () => formLayout,
+  path: '/pay-down-credit-card/new',
+  component: lazyRouteComponent(() => import('@/features/money/TransferFormPage'), 'PayDownCardFormPage'),
+});
+const payDownCardViewPageRoute = createRoute({
+  getParentRoute: () => formLayout,
+  path: '/pay-down-credit-card/$id',
+  component: lazyRouteComponent(() => import('@/features/money/TransferFormPage'), 'PayDownCardViewPage'),
+});
+const cardCreditFormPageRoute = createRoute({
+  getParentRoute: () => formLayout,
+  path: '/credit-card-credits/new',
+  component: lazyRouteComponent(() => import('@/features/money/CardCreditFormPage'), 'CardCreditFormPage'),
+});
+const cardCreditViewPageRoute = createRoute({
+  getParentRoute: () => formLayout,
+  path: '/credit-card-credits/$id',
+  component: lazyRouteComponent(() => import('@/features/money/CardCreditFormPage'), 'CardCreditViewPage'),
+});
+const moneyRoutes = [
+  bankDepositFormPageRoute,
+  bankDepositViewPageRoute,
+  transferFormPageRoute,
+  transferViewPageRoute,
+  payDownCardFormPageRoute,
+  payDownCardViewPageRoute,
+  cardCreditFormPageRoute,
+  cardCreditViewPageRoute,
+] as const;
 /** ?vendorId= pre-fills the vendor/payee (actions on the Vendors list and vendor page). */
 const vendorSearch = (s: Record<string, unknown>): { vendorId?: string } => {
   const vendorId = idSearch(s.vendorId);
@@ -874,6 +925,7 @@ const routeTree = rootRoute.addChildren([
     timeNewRoute,
     timesheetRoute,
     timeEditRoute,
+    ...moneyRoutes,
   ]),
 ]);
 
