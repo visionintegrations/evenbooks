@@ -154,6 +154,8 @@ import { ObSecurityModule } from '../ob/Security/Security.module';
 import { ObPurchaseOrdersModule } from '../ob/PurchaseOrders/PurchaseOrders.module';
 import { ObBillApprovalsModule } from '../ob/BillApprovals/BillApprovals.module';
 import { ObSalesMailModule } from '../ob/SalesMail/SalesMail.module';
+import { ObCreditCardCreditsModule } from '../ob/CreditCardCredits/CreditCardCredits.module';
+import { ObTransfersModule } from '../ob/Transfers/Transfers.module';
 
 @Module({
   imports: [
@@ -352,6 +354,8 @@ import { ObSalesMailModule } from '../ob/SalesMail/SalesMail.module';
     ObPurchaseOrdersModule,
     ObBillApprovalsModule,
     ObSalesMailModule,
+    ObCreditCardCreditsModule,
+    ObTransfersModule,
   ],
   controllers: [AppController],
   providers: [
