@@ -414,15 +414,21 @@ describe('Evenbooks custom fields (e2e)', () => {
         'PO-CLOSED',
       );
     } finally {
-      if (prior.closingDate) {
+      // Responses are snake_case on the wire.
+      if (prior.closing_date) {
         await authed(api().put('/closing-date')).send({
-          closingDate: prior.closingDate,
+          closingDate: prior.closing_date,
           mode: prior.mode,
         });
       } else {
         await authed(api().delete('/closing-date'));
       }
     }
+    const after = await authed(api().get('/closing-date'));
+    expect(after.body.data?.closing_date ?? null).toEqual(
+      prior.closing_date ?? null,
+    );
+    expect(after.body.data?.mode ?? null).toEqual(prior.mode ?? null);
   });
 
   // Last: it fills the organization up to the limit, then deactivates what it made.
