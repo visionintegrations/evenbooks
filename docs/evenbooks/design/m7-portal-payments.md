@@ -17,7 +17,18 @@ payments) in `GAP_ANALYSIS.md`. BUILD_PROMPT: "Customer portal: view, pay, downl
   (`ob_payment_intents.payment_received_id`) marks the payment as an online payment, and the payment's reference
   reads `Online payment <ref>`, so the audit trail shows the source.
 
-M7a implements only the M7a section below.
+M7a implements only the M7a section below. Implementation notes (M7a as built):
+
+- `ob_payment_routes` also stores the intent's `public_ref` (unique), so the public return-page status route finds
+  its tenant without a token.
+- The test checkout API is `GET /api/ob/payments/test-checkout/:providerRef` plus `POST .../approve` (optional
+  `amount` for a different amount) and `POST .../decline` (`@PublicRoute() @AuthThrottle()`, 404 unless the test
+  provider is on). The approve/decline response includes the signed delivery (body + `x-ob-test-signature`), so
+  tests and the invariant script can replay it.
+- Concurrent deliveries of one checkout are serialized in-process (per provider reference) before the database
+  claim, so they do not starve the 7-connection tenant pool; the claim row and intent lock remain the guarantee.
+- Web in M7a: only the `/pay/test/:providerRef` page. The Settings -> Payments page, the invoice form toggles and
+  the Payment Received badge moved to M7b (the API for them is in place).
 
 ## Problem
 
