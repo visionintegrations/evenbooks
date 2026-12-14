@@ -152,18 +152,6 @@ function VendorForm({ vendor, onDone }: { vendor: VendorDetail | null; onDone: (
       setTaxError('Choose the tax ID type (EIN or SSN).');
       return;
     }
-    try {
-      const { id } = await ds().saveVendor(vendor?.id ?? null, formToVendorInput(values));
-      const taxInput = taxAvailable ? draftToInput(draft, taxProfile) : null;
-      if (taxInput) {
-        try {
-          await ds().saveVendorTaxProfile(id, taxInput);
-          await queryClient.invalidateQueries({ queryKey: ['vendor-tax-profile'] });
-        } catch (err) {
-          setTaxError(`The vendor was saved, but its 1099 details were not: ${errorMessage(err)}`);
-          return;
-        }
-      }
     const cfProblem = cf.check();
     if (cfProblem) {
       setServerError(cfProblem);
@@ -171,6 +159,18 @@ function VendorForm({ vendor, onDone }: { vendor: VendorDetail | null; onDone: (
     }
     try {
       const { id } = await ds().saveVendor(savedId, formToVendorInput(values));
+      const taxInput = taxAvailable ? draftToInput(draft, taxProfile) : null;
+      if (taxInput) {
+        try {
+          await ds().saveVendorTaxProfile(id, taxInput);
+          await queryClient.invalidateQueries({ queryKey: ['vendor-tax-profile'] });
+        } catch (err) {
+          // The vendor saved; stay open on it so a retry updates it rather than creating another.
+          setSavedId(id);
+          setTaxError(`The vendor was saved, but its 1099 details were not: ${errorMessage(err)}`);
+          return;
+        }
+      }
       await Promise.all(PURCHASE_KEYS.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
       toast(
         `Vendor “${values.displayName.trim()}” saved.${sample ? ' Sample data: nothing was sent to the server.' : ''}`,
