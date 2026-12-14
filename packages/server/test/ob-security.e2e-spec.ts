@@ -609,8 +609,9 @@ describe('Two-step in a company: required setting, admin reset, events (e2e)', (
     await asAdmin(http().post(`/ob/users/${member.userId}/two-factor/reset`))
       .send({ password: ADMIN_PASSWORD })
       .expect(200);
-    // The admin reset removes the member's pending challenges outright.
-    expect(await challengeRow(challengeToken)).toBeUndefined();
+    // The admin reset ends the member's pending challenges; the rows stay so
+    // their failed attempts keep counting toward the lockout.
+    await expectChallengeEnded(challengeToken);
     const { secret } = await enableTotp(member.userId);
 
     await expectChallengeRefused(challengeToken, nextCode(secret));

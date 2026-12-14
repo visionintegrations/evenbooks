@@ -1,7 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
 import { events } from '@/common/events/events';
-import { SystemUser } from '@/modules/System/models/SystemUser';
 import { TWO_FACTOR_FAILED_ATTEMPTS_WINDOW_SECONDS } from '@/modules/Auth/two-factor/TwoFactor.constants';
 import { ObAuthEvent } from './models/ObAuthEvent.model';
 import type {
@@ -15,7 +14,6 @@ import {
   ObMfaEventPayload,
   ObSigninFailedPayload,
 } from './Security.constants';
-import { revokeUserTokens } from './tokenRevocation';
 
 const MFA_SIGNIN_METHODS = new Set([
   'two_factor',
@@ -25,8 +23,9 @@ const MFA_SIGNIN_METHODS = new Set([
 ]);
 
 /**
- * Records sign-in and two-step events (Evenbooks M8a) and ends old sessions
- * after a password reset.
+ * Records sign-in and two-step events (Evenbooks M8a). The password reset
+ * itself ends old sessions (AuthResetPasswordService), in the same
+ * transaction as the new password.
  *
  * Tenant tagging: company admins see only events tagged with their company.
  * A sign-in carries its company. Events about the person (failed codes,
@@ -39,8 +38,6 @@ const MFA_SIGNIN_METHODS = new Set([
 export class ObSecuritySubscriber {
   constructor(
     private readonly authEvents: AuthEventsService,
-    @Inject(SystemUser.name)
-    private readonly systemUserModel: typeof SystemUser,
     @Inject(ObAuthEvent.name)
     private readonly authEventModel: typeof ObAuthEvent,
   ) {}
@@ -135,12 +132,8 @@ export class ObSecuritySubscriber {
     });
   }
 
-  /**
-   * A new password ends every session issued before it.
-   */
-  @OnEvent(events.auth.resetPassword, { suppressErrors: false })
+  @OnEvent(events.auth.resetPassword)
   async onPasswordReset({ user }: IAuthResetedPasswordEventPayload) {
-    await revokeUserTokens(this.systemUserModel, user.id);
     await this.authEvents.record({
       event: 'password_reset_completed',
       userId: user.id,

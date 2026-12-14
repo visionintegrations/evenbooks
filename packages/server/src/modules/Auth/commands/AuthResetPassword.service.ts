@@ -9,6 +9,7 @@ import { hashPassword } from '../Auth.utils';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { events } from '@/common/events/events';
 import { IAuthResetedPasswordEventPayload } from '../Auth.interfaces';
+import { revokeUserTokens } from '@/modules/ob/Security/tokenRevocation';
 
 @Injectable()
 export class AuthResetPasswordService {
@@ -64,10 +65,15 @@ export class AuthResetPasswordService {
     }
     const hashedPassword = await hashPassword(password);
 
-    await this.systemUserModel
-      .query()
-      .findById(user.id)
-      .update({ password: hashedPassword });
+    // Evenbooks M8c: the new password and the end of every older session and
+    // pending sign-in challenge are written together, or not at all.
+    await this.systemUserModel.transaction(async (trx) => {
+      await this.systemUserModel
+        .query(trx)
+        .findById(user.id)
+        .update({ password: hashedPassword });
+      await revokeUserTokens(this.systemUserModel, user.id, trx);
+    });
 
     // Deletes the used token.
     await this.deletePasswordResetToken(tokenModel.email);
