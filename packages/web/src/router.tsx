@@ -172,7 +172,7 @@ const projectDetailRoute = createRoute({
   path: '/projects/$id',
   component: lazyRouteComponent(() => import('@/features/projects/ProjectDetailPage'), 'ProjectDetailPage'),
 });
-// M7-3d mileage (design/m7-mileage-web.md). ?tab=vehicles opens the Vehicles tab.
+// M7-3d mileage (design/m7-po-1099-mileage.md). ?tab=vehicles opens the Vehicles tab.
 const mileageRoute = createRoute({
   getParentRoute: () => appLayout,
   path: '/mileage',
