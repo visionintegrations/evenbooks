@@ -394,7 +394,7 @@ export const engineSalesForms: SalesFormsSource = {
   async creditMemos(opts = {}) {
     const [res, owned, voided] = await Promise.all([
       request<{ creditNotes?: RawCreditNote[]; data?: RawCreditNote[] }>('GET', '/api/credit-notes', {
-        query: { page: 1, page_size: LIST_LIMIT, column_sort_by: 'credit_note_date', sort_order: 'desc' },
+        query: { page: 1, page_size: LIST_LIMIT, column_sort_by: 'credit_date', sort_order: 'desc' },
       }),
       // Every refund receipt, voided too: its credit memo is shown as the refund receipt (D2).
       // A failure fails the list: otherwise each refund receipt's credit memo would show as a second row.
