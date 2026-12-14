@@ -11,6 +11,7 @@ import { AccountInfo, Basis, LedgerRow } from '../Reports/report.types';
 import { budgetPeriods } from './budgetMath';
 import {
   BudgetReportColumn,
+  budgetReportRange,
   buildBudgetOverview,
   buildBudgetVsActuals,
   rowTotal,
@@ -72,13 +73,13 @@ export class ObBudgetReportsService {
     assertSubdivisionAllowed(ability, settings.subdivideBy);
     const budgetFrom = isoDay(budget.fromDate);
     const budgetTo = isoDay(budget.toDate);
-    // The report never runs outside the budget's fiscal year.
-    const from =
-      q.fromDate && q.fromDate > budgetFrom
-        ? q.fromDate.slice(0, 10)
-        : budgetFrom;
-    const to =
-      q.toDate && q.toDate < budgetTo ? q.toDate.slice(0, 10) : budgetTo;
+    // Whole months inside the budget's fiscal year (budgets are monthly).
+    const { from, to } = budgetReportRange(
+      budgetFrom,
+      budgetTo,
+      q.fromDate,
+      q.toDate,
+    );
     let columns: BudgetReportColumns = q.columns ?? 'total';
     if (columns === 'subdivision' && settings.subdivideBy === 'none')
       columns = 'total';

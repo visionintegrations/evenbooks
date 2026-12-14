@@ -165,3 +165,31 @@ export const buildBudgetVsActuals = (
 /** A top-level row's Total cell (e.g. NET_INCOME), 0 when absent. */
 export const rowTotal = (rows: ReportRow[], id: string, key = TOTAL): number =>
   num(rows.find((r) => r.id === id)?.cells[key]);
+
+/** Last day of the month of an ISO date, e.g. 2028-02-10 -> 2028-02-29. */
+const monthEnd = (iso: string): string => {
+  const y = Number(iso.slice(0, 4));
+  const m = Number(iso.slice(5, 7));
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return `${iso.slice(0, 7)}-${String(last).padStart(2, '0')}`;
+};
+
+/**
+ * The period a budget report covers. Budget amounts are monthly, so a range
+ * that starts or ends mid-month is widened to whole months (the Actual column
+ * then covers the same months as the Budget column), then clamped to the
+ * budget's fiscal year. The report echoes the range it used.
+ */
+export const budgetReportRange = (
+  budgetFrom: string,
+  budgetTo: string,
+  fromDate?: string,
+  toDate?: string,
+): { from: string; to: string } => {
+  const from = fromDate ? `${fromDate.slice(0, 7)}-01` : budgetFrom;
+  const to = toDate ? monthEnd(toDate.slice(0, 10)) : budgetTo;
+  return {
+    from: from > budgetFrom ? from : budgetFrom,
+    to: to < budgetTo ? to : budgetTo,
+  };
+};

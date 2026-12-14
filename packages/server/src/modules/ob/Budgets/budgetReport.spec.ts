@@ -2,6 +2,7 @@ import { AccountColumnSums } from '../Reports/pnlColumns';
 import { AccountInfo, ReportRow } from '../Reports/report.types';
 import {
   buildBudgetOverview,
+  budgetReportRange,
   buildBudgetVsActuals,
   percentOfBudget,
   rowTotal,
@@ -138,5 +139,41 @@ describe('budgetReport', () => {
     expect(find(res.rows, 'account_1')!.cells.c_7__budget).toBe(10);
     expect(find(res.rows, 'account_1')!.cells.total__actual).toBe(9);
     expect(res.columns.filter((c) => c.group === 'Retail')).toHaveLength(4);
+  });
+});
+
+describe('budgetReportRange', () => {
+  const fy = { from: '2026-01-01', to: '2026-12-31' };
+
+  it('runs the whole fiscal year without dates', () => {
+    expect(budgetReportRange(fy.from, fy.to)).toEqual(fy);
+  });
+
+  it('widens a mid-month range to whole months, as budgets are monthly', () => {
+    // Budget amounts exist per month, so the actuals cover the same months.
+    expect(
+      budgetReportRange(fy.from, fy.to, '2026-03-15', '2026-05-10'),
+    ).toEqual({ from: '2026-03-01', to: '2026-05-31' });
+    expect(
+      budgetReportRange(fy.from, fy.to, '2026-02-02', '2026-02-02'),
+    ).toEqual({ from: '2026-02-01', to: '2026-02-28' });
+  });
+
+  it('keeps a month-aligned range and clamps it to the fiscal year', () => {
+    expect(
+      budgetReportRange(fy.from, fy.to, '2026-04-01', '2026-06-30'),
+    ).toEqual({ from: '2026-04-01', to: '2026-06-30' });
+    expect(
+      budgetReportRange(fy.from, fy.to, '2025-06-15', '2027-03-10'),
+    ).toEqual(fy);
+  });
+
+  it('handles a fiscal year that starts mid-calendar and leap years', () => {
+    expect(
+      budgetReportRange('2027-07-01', '2028-06-30', '2028-02-10T00:00:00Z'),
+    ).toEqual({ from: '2028-02-01', to: '2028-06-30' });
+    expect(
+      budgetReportRange('2027-07-01', '2028-06-30', undefined, '2028-02-10'),
+    ).toEqual({ from: '2027-07-01', to: '2028-02-29' });
   });
 });
