@@ -170,6 +170,10 @@ export interface InvoiceInput {
   message: string;
   discount: { kind: 'percent' | 'value'; value: number } | null;
   lines: InvoiceLineInput[];
+  /** B2: the estimate this new invoice converts in full (engine `from_estimate_id`). */
+  fromEstimateId?: string;
+  /** B3: open delayed charges/credits to add as lines (saved through `/api/ob/sale-invoices`). */
+  delayedTransactionIds?: string[];
 }
 
 export interface InvoiceDetail extends InvoiceSummary {

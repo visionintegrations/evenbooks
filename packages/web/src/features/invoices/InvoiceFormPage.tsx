@@ -57,6 +57,11 @@ import {
   type InvoiceValues,
 } from './invoice-schema';
 import { useInFlight } from '@/lib/use-in-flight';
+import { sq, SALES_DOC_KEYS } from '@/data/sales-docs-queries';
+import type { DelayedTxn, SourceEstimate } from '@/data/sales-docs';
+import { invoiceFromEstimate } from '@/features/estimates/estimate-schema';
+import { pickedTotal } from '@/features/delayed/delayed-lines';
+import { AddToInvoiceDrawer, PickedDelayedRows } from '@/features/delayed/AddToInvoiceDrawer';
 
 type SaveAction = 'send' | 'new' | 'close' | 'share';
 const SAVE_LABELS: Record<SaveAction, string> = {
@@ -67,7 +72,7 @@ const SAVE_LABELS: Record<SaveAction, string> = {
 };
 
 /** Date input with QBO date keys (+/−, T, M/H, Y/R). */
-function DateField({
+export function DateField({
   id,
   value,
   onChange,
@@ -99,27 +104,39 @@ function DateField({
 
 /** New invoice (spec 3.0 + 3.1). `?customerId=` preselects the customer (Customers row action). */
 export function InvoiceFormPage() {
-  const search = useSearch({ strict: false }) as { customerId?: string };
+  const search = useSearch({ strict: false }) as { customerId?: string; fromEstimate?: string };
   const nextNo = useQuery(q.nextInvoiceNumber());
   const terms = useQuery(q.paymentTerms());
-  if (nextNo.isError || terms.isError)
+  // ?fromEstimate= (B2 full conversion): prefill from the estimate, then save with from_estimate_id.
+  const estimate = useQuery({
+    ...sq.estimate(search.fromEstimate ?? ''),
+    enabled: Boolean(search.fromEstimate),
+  });
+  const error = nextNo.error ?? terms.error ?? estimate.error;
+  if (error)
     return (
       <LoadError
         className="mt-10"
-        error={nextNo.error ?? terms.error}
+        error={error}
         onRetry={() => {
           void nextNo.refetch();
           void terms.refetch();
+          if (search.fromEstimate) void estimate.refetch();
         }}
       />
     );
-  if (nextNo.data === undefined || !terms.data) return <Loading label="Loading invoice…" />;
+  if (nextNo.data === undefined || !terms.data || (search.fromEstimate && !estimate.data))
+    return <Loading label="Loading invoice…" />;
+  const blank = defaultInvoice(nextNo.data, new Date(), defaultTermFor(terms.data) ?? null);
   return (
     <InvoiceForm
-      key="new"
+      key={search.fromEstimate ? `from-${search.fromEstimate}` : 'new'}
       invoiceId={null}
-      initial={defaultInvoice(nextNo.data, new Date(), defaultTermFor(terms.data) ?? null)}
-      initialCustomerId={search.customerId}
+      initial={estimate.data ? invoiceFromEstimate(estimate.data, blank) : blank}
+      initialCustomerId={estimate.data?.customerId ?? search.customerId}
+      fromEstimate={
+        estimate.data ? { estimateId: estimate.data.id, estimateNo: estimate.data.estimateNo } : undefined
+      }
     />
   );
 }
@@ -142,11 +159,13 @@ function InvoiceForm({
   initial,
   saved,
   initialCustomerId,
+  fromEstimate,
 }: {
   invoiceId: string | null;
   initial: InvoiceValues;
   saved?: InvoiceDetail;
   initialCustomerId?: string;
+  fromEstimate?: SourceEstimate;
 }) {
   const navigate = useNavigate();
   const router = useRouter();
@@ -170,6 +189,15 @@ function InvoiceForm({
   const [depositText, setDepositText] = useState('');
   const [depositAccountId, setDepositAccountId] = useState('');
   const depositCents = invoiceId ? 0 : depositText.trim() ? (parseMoney(depositText) ?? -1) : 0;
+  const modules = useQuery(sq.modules()).data;
+  const source = useQuery({
+    ...sq.sourceEstimate(invoiceId ?? ''),
+    enabled: Boolean(invoiceId && modules?.estimates),
+  }).data;
+  const createdFrom = fromEstimate ?? source ?? null;
+  // B3 "Add to invoice": picked delayed charges/credits, added as lines by the engine on save.
+  const [picked, setPicked] = useState<DelayedTxn[]>([]);
+  const [drawerOpen, setDrawerOpen] = useState(false);
 
   const form = useForm<InvoiceValues>({
     resolver: zodResolver(invoiceSchema),
@@ -190,7 +218,16 @@ function InvoiceForm({
   );
   const customer = customers.find((c) => c.id === watched.customerId);
   const paid = saved?.paid ?? 0;
-  const balanceDue = totals.balanceDue - paid - Math.max(depositCents, 0);
+  const delayedTotal = pickedTotal(picked);
+  const balanceDue = totals.balanceDue - paid - Math.max(depositCents, 0) + delayedTotal;
+  const openDelayed = useQuery({
+    ...sq.openDelayed(watched.customerId ?? ''),
+    enabled: Boolean(modules?.delayed && watched.customerId),
+  }).data;
+  // Picks belong to one customer: changing the customer drops them.
+  useEffect(() => {
+    setPicked((p) => (p.length && p[0]!.customerId !== watched.customerId ? [] : p));
+  }, [watched.customerId]);
   const profile = customerDetail && customerDetail.id === watched.customerId ? customerDetail.profile : null;
   const overCredit =
     profile?.availableCredit !== null && profile?.availableCredit !== undefined
@@ -266,7 +303,11 @@ function InvoiceForm({
       }
       let result: { id: string; invoiceNo: string };
       try {
-        result = await ds().saveInvoice(invoiceId, toInvoiceInput(values, { sendTerms }));
+        result = await ds().saveInvoice(invoiceId, {
+          ...toInvoiceInput(values, { sendTerms }),
+          ...(fromEstimate && !invoiceId ? { fromEstimateId: fromEstimate.estimateId } : {}),
+          ...(picked.length ? { delayedTransactionIds: picked.map((t) => t.id) } : {}),
+        });
       } catch (err) {
         if (err instanceof ApiError) {
           for (const [field, message] of Object.entries(err.fieldErrors)) {
@@ -293,7 +334,10 @@ function InvoiceForm({
           depositFailed = errorMessage(err);
         }
       }
-      await Promise.all(SALES_KEYS.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
+      await Promise.all(
+        [...SALES_KEYS, ...SALES_DOC_KEYS].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+      );
+      setPicked([]);
       if (action !== 'save') setLastAction(action);
       const no = result.invoiceNo;
       if (depositFailed) {
@@ -455,6 +499,30 @@ function InvoiceForm({
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto max-w-[1360px] px-6 py-5">
+          {createdFrom ? (
+            <div className="mb-4 rounded-md border border-border bg-surface px-4 py-2 text-sm" role="status">
+              Created from{' '}
+              <Link
+                to="/estimates/$id"
+                params={{ id: createdFrom.estimateId }}
+                className="text-primary hover:underline"
+              >
+                estimate {createdFrom.estimateNo}
+              </Link>
+              .
+            </div>
+          ) : null}
+          {openDelayed && openDelayed.length > 0 ? (
+            <div className="mb-4 flex items-center justify-between rounded-md border border-border bg-surface px-4 py-2 text-sm">
+              <span>
+                This customer has {openDelayed.length} open delayed{' '}
+                {openDelayed.length === 1 ? 'charge or credit' : 'charges or credits'}.
+              </span>
+              <Button size="sm" onClick={() => setDrawerOpen(true)}>
+                Add to invoice
+              </Button>
+            </div>
+          ) : null}
           {/* Header: who top-left, balance due top-right */}
           <div className="flex flex-wrap items-start justify-between gap-6">
             <div className="flex flex-wrap gap-4">
@@ -621,6 +689,17 @@ function InvoiceForm({
 
           <LineGrid form={form} lines={lines} products={products} cols={cols} />
           {linesError ? <p className="mt-1 text-xs text-danger">{linesError}</p> : null}
+          <PickedDelayedRows
+            picked={picked}
+            onRemove={(id) => setPicked(picked.filter((t) => t.id !== id))}
+          />
+          <AddToInvoiceDrawer
+            open={drawerOpen}
+            onOpenChange={setDrawerOpen}
+            available={openDelayed ?? []}
+            picked={picked}
+            onChange={setPicked}
+          />
 
           <div className="mt-2 flex gap-2">
             <Button size="sm" onClick={() => lines.append([newLine(), newLine(), newLine(), newLine()])}>
@@ -723,6 +802,14 @@ function InvoiceForm({
                       }
                 }
               />
+              {picked.length ? (
+                <p className="text-right text-sm" role="status">
+                  Delayed charges and credits{' '}
+                  <span className="num font-medium">{formatMoney(delayedTotal, { symbol: true })}</span> are
+                  added on save (total{' '}
+                  <span className="num">{formatMoney(totals.total + delayedTotal, { symbol: true })}</span>).
+                </p>
+              ) : null}
               {!sample && totals.discount > 0 && totals.tax > 0 ? (
                 <p className="text-xs text-warning" role="status">
                   The engine taxes lines before the discount, so the saved tax and total can be higher than
@@ -811,7 +898,7 @@ function InvoiceForm({
 
 type Form = UseFormReturn<InvoiceValues>;
 
-function LineGrid({
+export function LineGrid({
   form,
   lines,
   products,
@@ -1025,7 +1112,7 @@ function LineGrid({
   );
 }
 
-function TotalsBlock({
+export function TotalsBlock({
   form,
   totals,
   taxRates,

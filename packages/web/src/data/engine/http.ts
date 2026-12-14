@@ -10,7 +10,7 @@
  */
 import type { paths } from '@bigcapital/sdk-ts/schema';
 import { api } from '@/lib/api/client';
-import { parseApiError } from '@/lib/api/errors';
+import { ApiError, parseApiError } from '@/lib/api/errors';
 import { camelize } from '@/lib/api/normalize';
 
 export type ObPath =
@@ -46,7 +46,9 @@ export type ObPath =
   | '/api/ob/customer-deposits/{id}/refund'
   | '/api/ob/customer-deposits/{id}/void'
   | '/api/ob/customer-deposit-allocations/{id}/void'
-  | '/api/ob/fiscal-year';
+  | '/api/ob/fiscal-year'
+  // Added after the last SDK regeneration.
+  | '/api/ob/estimates/statuses';
 
 export type EnginePath = keyof paths | ObPath;
 type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
@@ -59,7 +61,7 @@ interface RequestOpts {
 
 type UntypedCall = (
   url: string,
-  init: { params?: { path?: unknown; query?: unknown }; body?: unknown },
+  init: { params?: { path?: unknown; query?: unknown }; body?: unknown; parseAs?: 'blob' },
 ) => Promise<{ data?: unknown; error?: unknown; response: Response }>;
 
 /** Calls the engine and returns the camelised JSON body; throws `ApiError` on a non-2xx response. */
@@ -74,4 +76,44 @@ export async function request<T>(method: Method, url: EnginePath, opts: RequestO
   });
   if (!response.ok) throw parseApiError(response.status, error);
   return camelize<T>(data);
+}
+
+const cleanQuery = (query?: RequestOpts['query']) =>
+  query ? Object.fromEntries(Object.entries(query).filter(([, v]) => v !== undefined)) : undefined;
+
+/** GET a binary response (statement PDFs). A 503 means the PDF service is down. */
+export async function requestBlob(url: EnginePath, opts: Omit<RequestOpts, 'body'> = {}): Promise<Blob> {
+  const call = (api as unknown as Record<Method, UntypedCall>).GET;
+  const { data, error, response } = await call(url, {
+    params: { path: opts.path, query: cleanQuery(opts.query) },
+    parseAs: 'blob',
+  });
+  if (!response.ok) {
+    if (response.status === 503) throw new ApiError('The PDF service is unavailable. Try again later.', 503);
+    throw parseApiError(response.status, error);
+  }
+  return data as Blob;
+}
+
+/**
+ * Calls a public (no sign-in) engine endpoint: plain fetch, no auth or organization header, and a 401 never
+ * signs anyone out. Used by the customer's estimate acceptance page.
+ */
+export async function publicRequest<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
+  const response = await globalThis.fetch(
+    new Request(new URL(path, globalThis.location?.origin ?? 'http://127.0.0.1').toString(), {
+      method,
+      headers: body === undefined ? {} : { 'content-type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    }),
+  );
+  const text = await response.text();
+  let json: unknown = undefined;
+  try {
+    json = text ? JSON.parse(text) : undefined;
+  } catch {
+    json = undefined;
+  }
+  if (!response.ok) throw parseApiError(response.status, json);
+  return camelize<T>(json);
 }

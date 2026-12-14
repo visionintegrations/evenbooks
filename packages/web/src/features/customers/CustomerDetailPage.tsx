@@ -23,6 +23,8 @@ import { formatDate, todayIso } from '@/lib/dates';
 import { formatMoney } from '@/lib/money';
 import { invoiceStatus, type StatusTone } from '@/features/invoices/invoice-schema';
 import { CustomerFormSheet } from './CustomerFormSheet';
+import { sq } from '@/data/sales-docs-queries';
+import { CustomerDelayedTab, CustomerStatementsTab } from './CustomerSalesDocs';
 
 interface TxnRow {
   key: string;
@@ -42,6 +44,7 @@ export function CustomerDetailPage() {
   const navigate = useNavigate();
   const [editing, setEditing] = useState(false);
   const queryClient = useQueryClient();
+  const modules = useQuery(sq.modules()).data;
 
   if (customer.isError)
     return <LoadError className="mt-10" error={customer.error} onRetry={() => void customer.refetch()} />;
@@ -103,6 +106,38 @@ export function CustomerDetailPage() {
                 >
                   Payment
                 </DropdownMenuItem>
+                {modules?.estimates ? (
+                  <DropdownMenuItem
+                    onSelect={() => void navigate({ to: '/estimates/new', search: { customerId: c.id } })}
+                  >
+                    Estimate
+                  </DropdownMenuItem>
+                ) : null}
+                {modules?.delayed ? (
+                  <>
+                    <DropdownMenuItem
+                      onSelect={() =>
+                        void navigate({ to: '/delayed-charges/new', search: { customerId: c.id } })
+                      }
+                    >
+                      Delayed charge
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      onSelect={() =>
+                        void navigate({ to: '/delayed-credits/new', search: { customerId: c.id } })
+                      }
+                    >
+                      Delayed credit
+                    </DropdownMenuItem>
+                  </>
+                ) : null}
+                {modules?.statements ? (
+                  <DropdownMenuItem
+                    onSelect={() => void navigate({ to: '/statements/new', search: { customerId: c.id } })}
+                  >
+                    Statement
+                  </DropdownMenuItem>
+                ) : null}
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
@@ -114,8 +149,20 @@ export function CustomerDetailPage() {
       <Tabs defaultValue="transactions" className="mt-6">
         <TabsList>
           <TabsTrigger value="transactions">Transaction list</TabsTrigger>
+          {modules?.statements ? <TabsTrigger value="statements">Statements</TabsTrigger> : null}
+          {modules?.delayed ? <TabsTrigger value="delayed">Delayed charges and credits</TabsTrigger> : null}
           <TabsTrigger value="details">Customer details</TabsTrigger>
         </TabsList>
+        {modules?.statements ? (
+          <TabsContent value="statements" className="mt-3">
+            <CustomerStatementsTab customerId={c.id} />
+          </TabsContent>
+        ) : null}
+        {modules?.delayed ? (
+          <TabsContent value="delayed" className="mt-3">
+            <CustomerDelayedTab customerId={c.id} />
+          </TabsContent>
+        ) : null}
         <TabsContent value="transactions" className="mt-3">
           <TransactionList customerId={c.id} />
         </TabsContent>

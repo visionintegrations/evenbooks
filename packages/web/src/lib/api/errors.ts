@@ -114,6 +114,61 @@ const KNOWN: Record<string, { field?: string; message: string }> = {
     field: 'detailType',
     message: 'That detail type doesn’t belong to this account type.',
   },
+  // Estimates (B2)
+  SALE_ESTIMATE_NUMBER_EXISTANCE: { field: 'invoiceNo', message: 'This estimate number is already used.' },
+  SALE_ESTIMATE_NO_IS_REQUIRED: { field: 'invoiceNo', message: 'Enter an estimate number.' },
+  SALE_ESTIMATE_EXPIRATION_DATE_INVALID: {
+    field: 'dueDate',
+    message: 'The expiration date is before the estimate date.',
+  },
+  SALE_ESTIMATE_NOT_FOUND: { message: 'That estimate no longer exists.' },
+  ESTIMATE_NOT_FOUND: { message: 'That estimate no longer exists.' },
+  SALE_ESTIMATE_CONVERTED_TO_INVOICE: { message: 'This estimate is already converted to an invoice.' },
+  ESTIMATE_CLOSED: { message: 'This estimate is closed or converted.' },
+  ESTIMATE_LINK_NOT_FOUND: { message: 'This link is not valid. It may have been replaced or turned off.' },
+  ESTIMATE_LINK_EXPIRED: { message: 'This link has expired. Ask the sender for a new one.' },
+  ESTIMATE_ALREADY_RESPONDED: { message: 'A response to this estimate was already recorded.' },
+  ESTIMATE_STATUS_CONVERTED_IS_AUTOMATIC: {
+    message: 'Converted is set when the estimate is invoiced; choose another status.',
+  },
+  ESTIMATE_HAS_INVOICES: { message: 'This estimate has invoices. Delete them first.' },
+  ESTIMATE_HAS_PROGRESS_INVOICES: { message: 'This estimate has invoices. Delete them first.' },
+  ESTIMATE_LINE_BELOW_INVOICED: {
+    field: 'lines',
+    message: 'A line is now less than what is already invoiced.',
+  },
+  ESTIMATE_CONVERTED_LINES_LOCKED: { field: 'lines', message: 'Lines of a converted estimate can’t change.' },
+  ESTIMATE_CUSTOMER_LOCKED: { field: 'customerId', message: 'The customer can’t change once invoiced.' },
+  INVOICE_CUSTOMER_LOCKED: { field: 'customerId', message: 'The customer must match the estimate’s.' },
+  ESTIMATE_INVALID_ACCEPTED_DATE: { message: 'Enter a valid accepted date.' },
+  PROGRESS_INVOICE_EXCEEDS_REMAINING: {
+    message: 'An amount is more than what is left to invoice on that line.',
+  },
+  PROGRESS_INVOICE_NOTHING_TO_INVOICE: { message: 'There is nothing left to invoice.' },
+  PROGRESS_INVOICE_LINE_NOT_FOUND: { message: 'An estimate line no longer exists. Reload and try again.' },
+  PROGRESS_INVOICE_INVENTORY_PARTIAL: {
+    message: 'Inventory lines can only be invoiced in full, not in part.',
+  },
+  PROGRESS_INVOICE_INVALID_PERCENTAGE: { message: 'Enter a percentage above 0 and up to 100.' },
+  // Delayed charges and credits, statements (B3)
+  DELAYED_TRANSACTION_NOT_FOUND: { message: 'That delayed charge or credit no longer exists.' },
+  DELAYED_TRANSACTION_CLOSED: { message: 'This one is already on an invoice and can’t change.' },
+  DELAYED_TRANSACTION_NOT_OPEN: { message: 'A picked charge or credit is already on another invoice.' },
+  DELAYED_TRANSACTION_CUSTOMER_MISMATCH: {
+    message: 'A picked charge or credit belongs to another customer.',
+  },
+  DELAYED_TRANSACTION_CHANGED: { message: 'A picked charge or credit changed meanwhile. Try again.' },
+  DELAYED_TRANSACTION_NO_EXISTS: { field: 'number', message: 'This number is already used.' },
+  DELAYED_LINES_REQUIRED: { field: 'lines', message: 'Add at least one line.' },
+  DELAYED_LINE_INVALID: {
+    field: 'lines',
+    message: 'Every line needs a product or service for sale and a quantity and rate above zero.',
+  },
+  DELAYED_CREDIT_INVENTORY_ITEM: { field: 'lines', message: 'A delayed credit can’t use an inventory item.' },
+  DELAYED_CREDIT_EXCEEDS_INVOICE: { message: 'The picked credits are more than the invoice total.' },
+  STATEMENT_DATE_RANGE_INVALID: { message: 'The start date is after the end date.' },
+  STATEMENT_NO_CUSTOMERS: { message: 'No customers match these settings.' },
+  PDF_RENDER_FAILED: { message: 'The PDF service is unavailable. Try again later.' },
 };
 
 /** DTO property (engine, camelCase) → form field, where they differ. */
@@ -138,6 +193,11 @@ const PROPERTY_FIELD: Record<string, string> = {
   code: 'code',
   parentAccountId: 'parentId',
   detailType: 'detailType',
+  estimateNumber: 'invoiceNo',
+  estimateDate: 'invoiceDate',
+  expirationDate: 'dueDate',
+  transactionNo: 'number',
+  lines: 'lines',
 };
 
 interface ServiceErrorItem {

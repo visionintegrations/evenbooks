@@ -7,6 +7,7 @@ import { BUILTIN_TERMS, type PaymentTerm } from '@/lib/terms';
 import type { Capabilities } from '../types';
 import { bool } from '@/lib/api/normalize';
 import { request } from './http';
+import { resetSalesDocModules } from './sales-docs';
 
 interface RawTerm {
   id: number;
@@ -81,4 +82,5 @@ export async function paymentTerms(): Promise<PaymentTerm[]> {
 
 export function resetCapabilities(): void {
   termsPromise = null;
+  resetSalesDocModules();
 }

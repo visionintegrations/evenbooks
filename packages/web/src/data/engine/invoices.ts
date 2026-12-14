@@ -107,6 +107,9 @@ export function invoiceBody(input: InvoiceInput): Record<string, unknown> {
     })),
   };
   if (input.invoiceNo.trim()) body.invoiceNo = input.invoiceNo.trim();
+  if (input.fromEstimateId) body.fromEstimateId = Number(input.fromEstimateId);
+  if (input.delayedTransactionIds?.length)
+    body.delayedTransactionIds = input.delayedTransactionIds.map(Number);
   if (input.termId !== undefined) body.paymentTermId = input.termId === null ? null : Number(input.termId);
   if (input.discount && input.discount.value > 0) {
     body.discount = input.discount.value;
@@ -146,9 +149,20 @@ export async function saveInvoice(
   input: InvoiceInput,
 ): Promise<{ id: string; invoiceNo: string }> {
   const body = invoiceBody(input);
+  // Picked delayed charges/credits go through the B3 endpoint, which adds them as lines and closes them.
+  const viaDelayed = Boolean(input.delayedTransactionIds?.length);
   const saved = id
-    ? await request<RawInvoice>('PUT', '/api/sale-invoices/{id}', { path: { id }, body })
-    : await request<RawInvoice>('POST', '/api/sale-invoices', { body });
+    ? await request<RawInvoice>(
+        'PUT',
+        viaDelayed ? '/api/ob/sale-invoices/{id}' : '/api/sale-invoices/{id}',
+        {
+          path: { id },
+          body,
+        },
+      )
+    : await request<RawInvoice>('POST', viaDelayed ? '/api/ob/sale-invoices' : '/api/sale-invoices', {
+        body,
+      });
   return { id: String(saved.id ?? id), invoiceNo: saved.invoiceNo ?? input.invoiceNo };
 }
 
