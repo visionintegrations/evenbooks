@@ -195,7 +195,10 @@ export class RecurringTemplatesService {
     return this.get(id);
   }
 
-  /** Resumes from the first occurrence on or after today (missed periods are not back-filled). */
+  /**
+   * Resumes from the first occurrence on or after today (missed periods are not back-filled). The user
+   * who resumes takes the template over: generation is gated on their permission from now on.
+   */
   async resume(id: number) {
     const t = await this.mustFind(id);
     if (t.status !== 'paused') throw recurringError(RecurringError.NOT_PAUSED);
@@ -214,6 +217,7 @@ export class RecurringTemplatesService {
         triggerDate: state.triggerDate,
         failureCount: 0,
         lastError: null,
+        createdBy: this.cls.get<number>('userId') ?? t.createdBy ?? null,
       } as any);
     await this.triggerIfDue(t.scheduleType, state.triggerDate, today);
     return this.get(id);

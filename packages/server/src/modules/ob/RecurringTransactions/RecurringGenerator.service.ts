@@ -16,6 +16,7 @@ import {
 } from './RecurringTransactions.types';
 import { advance, Schedule, toDateString } from './schedule';
 import { buildOccurrencePayload, generatedNumber, txnSpec } from './txn-types';
+import { CREATOR_GATE, CreatorGate } from './RecurringCreatorGate.service';
 
 /** Creates one engine transaction for a template run; returns its id. */
 export interface TxnCreator {
@@ -109,6 +110,7 @@ export class RecurringGenerator {
     private readonly store: RecurringStore,
     @Inject(TXN_CREATOR) private readonly creator: TxnCreator,
     private readonly clock: RecurringClock,
+    @Inject(CREATOR_GATE) private readonly creatorGate: CreatorGate,
   ) {}
 
   /** Generates every due occurrence of every due Scheduled template of the current tenant. */
@@ -117,6 +119,7 @@ export class RecurringGenerator {
     const ids = await this.store.dueTemplateIds(today);
     let generated = 0;
     for (const id of ids) {
+      if (!(await this.creatorMayGenerate(id))) continue;
       for (let i = 0; i < MAX_OCCURRENCES_PER_PASS; i++) {
         let result: OccurrenceResult;
         try {
@@ -139,6 +142,29 @@ export class RecurringGenerator {
       }
     }
     return generated;
+  }
+
+  /**
+   * The scheduler runs as the owner, so the template creator's own permission gates generation: a
+   * creator who was removed, inactivated or lost Create on the type pauses the template with the reason.
+   * A failing check is transient (counted, retried next scan).
+   */
+  private async creatorMayGenerate(id: number): Promise<boolean> {
+    try {
+      const t = await this.store.findTemplate(id);
+      if (!t) return false;
+      const reason = await this.creatorGate.denyReason(t);
+      if (!reason) return true;
+      this.logger.warn(`Recurring template ${id} paused: ${reason}`);
+      await this.store.pauseWithError(id, reason);
+    } catch (e) {
+      const message = errorMessage(e);
+      this.logger.warn(
+        `Recurring template ${id} creator check failed: ${message}`,
+      );
+      await this.store.recordFailure(id, message);
+    }
+    return false;
   }
 
   /** Generates the next occurrence now, before its date (Scheduled and Reminder templates). */

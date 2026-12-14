@@ -1,6 +1,7 @@
 import { RecurringGenerator, TxnCreator } from './RecurringGenerator.service';
 import { RecurringStore } from './RecurringStore.service';
 import { ObRecurringTemplate } from './models/ObRecurringTemplate.model';
+import { CreatorGate, creatorDenied } from './RecurringCreatorGate.service';
 
 /** An in-memory RecurringStore with the same compare-and-set and unique-key semantics. */
 class FakeStore {
@@ -87,7 +88,10 @@ const template = (over: Partial<ObRecurringTemplate> = {}) =>
     ...over,
   }) as any;
 
-function setup(over: Partial<ObRecurringTemplate> = {}) {
+function setup(
+  over: Partial<ObRecurringTemplate> = {},
+  gate: CreatorGate = { denyReason: jest.fn(async () => null) },
+) {
   const store = new FakeStore();
   store.templates.set(1, template(over));
   let nextTxnId = 100;
@@ -123,8 +127,9 @@ function setup(over: Partial<ObRecurringTemplate> = {}) {
     store as unknown as RecurringStore,
     creator,
     { today: async () => '2026-12-13' } as any,
+    gate,
   );
-  return { store, creator, generator, created };
+  return { store, creator, generator, created, gate };
 }
 
 describe('B4 RecurringGenerator', () => {
@@ -348,6 +353,41 @@ describe('B4 RecurringGenerator', () => {
       expect(creator.create).toHaveBeenCalledTimes(1);
     },
   );
+
+  it('pauses with lastError and posts nothing when the creator lost permission', async () => {
+    const reason = creatorDenied('The creator no longer has permission.');
+    const { generator, store, creator, gate } = setup({ createdBy: 7 } as any, {
+      denyReason: jest.fn(async () => reason),
+    });
+    await expect(generator.generateDue()).resolves.toBe(0);
+    expect(creator.create).not.toHaveBeenCalled();
+    expect(gate.denyReason).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 1, createdBy: 7 }),
+    );
+    expect(store.templates.get(1)).toMatchObject({
+      nextDate: '2026-12-01',
+      status: 'paused',
+      lastError: reason,
+    });
+  });
+
+  it('treats a failing creator check as transient and posts nothing', async () => {
+    const { generator, store, creator } = setup(
+      {},
+      {
+        denyReason: jest.fn(async () => {
+          throw new Error('connection lost');
+        }),
+      },
+    );
+    await generator.generateDue();
+    expect(creator.create).not.toHaveBeenCalled();
+    expect(store.templates.get(1)).toMatchObject({
+      status: 'active',
+      failureCount: 1,
+    });
+    expect(store.templates.get(1).lastError).toContain('connection lost');
+  });
 
   it('pauses at once when a referenced record no longer exists (Objection NotFoundError)', async () => {
     const { generator, store, creator } = setup();

@@ -11,6 +11,10 @@ import { RecurringStore } from './RecurringStore.service';
 import { RecurringClock } from './RecurringClock.service';
 import { RecurringGenerator, TXN_CREATOR } from './RecurringGenerator.service';
 import { EngineTxnCreator } from './EngineTxnCreator.service';
+import {
+  CREATOR_GATE,
+  RecurringCreatorGate,
+} from './RecurringCreatorGate.service';
 import { RecurringTemplatesService } from './RecurringTemplates.service';
 import { RecurringRunsSubscriber } from './RecurringRuns.subscriber';
 import { RecurringQueue } from './RecurringQueue.service';
@@ -36,6 +40,8 @@ import { ObRecurringTransactionsController } from './RecurringTransactions.contr
     RecurringClock,
     EngineTxnCreator,
     { provide: TXN_CREATOR, useExisting: EngineTxnCreator },
+    RecurringCreatorGate,
+    { provide: CREATOR_GATE, useExisting: RecurringCreatorGate },
     RecurringGenerator,
     RecurringTemplatesService,
     RecurringRunsSubscriber,
