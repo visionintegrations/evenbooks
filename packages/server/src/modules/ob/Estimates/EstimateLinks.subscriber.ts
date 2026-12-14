@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
 import { Knex } from 'knex';
 import { events } from '@/common/events/events';
-import { OB_DOCUMENT_VOIDED_EVENT } from '@/modules/ob/Void/VoidDocument.service';
+import { OB_DOCUMENT_VOIDED_EVENT } from '@/modules/ob/Void/Void.events';
 import { ServiceError } from '@/modules/Items/ServiceError';
 import {
   ISaleInvoiceCreatedPayload,
