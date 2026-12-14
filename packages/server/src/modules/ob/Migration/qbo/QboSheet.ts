@@ -3,6 +3,7 @@ import * as XLSX from 'xlsx';
 import { ServiceError } from '@/modules/Items/ServiceError';
 import {
   BoundedSheetError,
+  SEPARATOR_SCAN_LINES,
   readBoundedCsvSheet,
 } from '../../common/boundedSheet';
 import { QBO_COLUMNS, QboResource } from './QboColumns';
@@ -63,7 +64,7 @@ const tooManyColumns = () =>
 
 /**
  * Reads a text upload through the bounded CSV reader: the format is never sniffed (a `.csv` that is really
- * SYLK/HTML/RTF/DIF is refused), the separator comes from a `sep=` hint or the first line, and rows/columns
+ * SYLK/HTML/RTF/DIF is refused), the separator comes from a `sep=` hint or the first lines, and rows/columns
  * are capped before any cells are built. QuickBooks title rows sit above the header, so the row cap counts
  * them; 32 KiB allows a 200-column header line.
  */
@@ -73,6 +74,8 @@ function readCsvWorksheet(buffer: Buffer): XLSX.WorkSheet {
       maxRows: MAX_SHEET_ROWS + HEADER_SCAN_ROWS,
       maxColumns: MAX_SHEET_COLUMNS,
       maxHeaderBytes: 32 * 1024,
+      // QuickBooks reports put a company name, a report title and a blank line above the header.
+      separatorScanLines: SEPARATOR_SCAN_LINES,
     }).worksheet;
   } catch (e) {
     if (!(e instanceof BoundedSheetError)) throw e; // RangeError (bad limits) stays a 500
@@ -82,10 +85,18 @@ function readCsvWorksheet(buffer: Buffer): XLSX.WorkSheet {
   }
 }
 
+/** The full 8-byte OLE compound-file signature of a legacy xls workbook. */
+const OLE_SIGNATURE = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
+
 /** True for xlsx (zip) and legacy xls (OLE) payloads; anything else is read as text. */
 const isZip = (buffer: Buffer) => buffer[0] === 0x50 && buffer[1] === 0x4b;
-const isBinaryWorkbook = (buffer: Buffer) =>
-  isZip(buffer) || (buffer[0] === 0xd0 && buffer[1] === 0xcf);
+const isOle = (buffer: Buffer) =>
+  buffer.length >= OLE_SIGNATURE.length &&
+  OLE_SIGNATURE.every((byte, i) => buffer[i] === byte);
+/** Starts like OLE but is not: neither a workbook nor a plausible CSV. */
+const isBrokenOle = (buffer: Buffer) =>
+  buffer[0] === 0xd0 && buffer[1] === 0xcf && !isOle(buffer);
+const isBinaryWorkbook = (buffer: Buffer) => isZip(buffer) || isOle(buffer);
 
 /**
  * Inflates every entry of a zip (xlsx) with a running output cap and returns the total uncompressed
@@ -175,6 +186,7 @@ export function readSheetMatrix(buffer: Buffer): CellValue[][] {
       );
     }
   }
+  if (isBrokenOle(buffer)) throw unreadable();
   let sheet: XLSX.WorkSheet | undefined;
   if (isBinaryWorkbook(buffer)) {
     // Parse at most one row past the cap, so an oversized sheet is reported rather than loaded.

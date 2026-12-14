@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import * as XLSX from 'xlsx';
 import {
   MAX_FILE_BYTES,
   MAX_SHEET_COLUMNS,
@@ -31,6 +32,7 @@ const FIXTURE_FILES: Array<[string, QboResource]> = [
   ['items.csv', 'items'],
   ['open_invoices.csv', 'invoices'],
   ['unpaid_bills.csv', 'bills'],
+  ['customers_utf8.csv', 'customers'],
 ];
 
 describe('readSheetMatrix: bounded CSV reading', () => {
@@ -137,4 +139,52 @@ describe('readSheetMatrix: bounded CSV reading', () => {
       expect(out).toMatchSnapshot();
     },
   );
+});
+
+describe('readSheetMatrix: OLE signature and text encoding', () => {
+  it('refuses D0 CF without the full OLE signature, without the unbounded reader (B1)', () => {
+    const readSpy = jest.spyOn(XLSX, 'read');
+    try {
+      const body = Buffer.concat([
+        Buffer.from([0xd0, 0xcf]),
+        Buffer.from('Account,Type\nChecking,Bank\n', 'utf8'),
+      ]);
+      expect(failure(() => readSheetMatrix(body))).toMatchObject({
+        errorType: 'IMPORT_FILE_INVALID',
+      });
+      expect(
+        readSpy.mock.calls.filter(([, o]) => (o as any)?.type === 'buffer'),
+      ).toEqual([]);
+    } finally {
+      readSpy.mockRestore();
+    }
+  });
+
+  it('keeps UTF-8 names without a BOM intact (B2)', () => {
+    const name = 'Café Ñoño — O’Brien';
+    const out = readQboSheet(
+      'customers',
+      text([
+        'Acme Ltd',
+        'Customer Contact List',
+        '',
+        'Customer,Email',
+        `${name},a@b.example`,
+      ]),
+    );
+    expect(out.rows[0].cells.name).toBe(name);
+  });
+
+  it('finds a semicolon header below the QuickBooks title rows (B3)', () => {
+    const matrix = readSheetMatrix(
+      text([
+        'Acme Ltd',
+        'Customer Contact List',
+        '',
+        'Customer;Email',
+        'A;a@b.c',
+      ]),
+    );
+    expect(matrix[3]).toEqual(['Customer', 'Email']);
+  });
 });

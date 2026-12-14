@@ -231,6 +231,57 @@ exports[`readSheetMatrix: bounded CSV reading parses fixture customers.csv exact
 }
 `;
 
+exports[`readSheetMatrix: bounded CSV reading parses fixture customers_utf8.csv exactly as before 1`] = `
+{
+  "columns": {
+    "city": "City",
+    "company": "Company name",
+    "email": "Email",
+    "name": "Customer",
+    "openingBalance": "Open balance",
+    "phone": "Phone numbers",
+    "state": "State",
+    "street": "Billing address",
+    "terms": "Terms",
+    "zip": "ZIP",
+  },
+  "headerRow": 4,
+  "missing": [],
+  "rows": [
+    {
+      "cells": {
+        "city": "Málaga",
+        "company": "Ñoño Eventos S.L.",
+        "email": "hola@nono.example",
+        "name": "Café Ñoño — O’Brien",
+        "openingBalance": "1,050.00",
+        "phone": "555-0110",
+        "state": "",
+        "street": "Calle Mayor 1",
+        "terms": "Net 30",
+        "zip": "29001",
+      },
+      "row": 5,
+    },
+    {
+      "cells": {
+        "city": "",
+        "company": "",
+        "email": "",
+        "name": "Zoë’s Bäckerei",
+        "openingBalance": "0.00",
+        "phone": "",
+        "state": "",
+        "street": "",
+        "terms": "Due on receipt",
+        "zip": "",
+      },
+      "row": 6,
+    },
+  ],
+}
+`;
+
 exports[`readSheetMatrix: bounded CSV reading parses fixture items.csv exactly as before 1`] = `
 {
   "columns": {
