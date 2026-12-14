@@ -6,6 +6,7 @@ import {
   PaymentMethod,
   PaymentProvider,
   ProviderEvent,
+  ProviderFee,
   ProviderRefundError,
   RefundInput,
   RefundResult,
@@ -56,10 +57,12 @@ const REFUND_FAILED_STATUSES = ['failed', 'canceled'];
  *   `checkout.session.completed` subscriber returns early and cannot post a second payment.
  * - Card payments settle on `checkout.session.completed` (paid); ACH settles only on
  *   `checkout.session.async_payment_succeeded` and is pending until then.
- * - Refunds carry `ob_provider_ref` (the session id) in their metadata, which is how the refund
- *   webhook finds the intent. A pending refund that later fails or is canceled maps to
- *   `refund.failed`, which puts the payment back. Refunds made in the Stripe dashboard have no such metadata and are
- *   ignored (the user records them by hand).
+ * - Refunds carry `ob_provider_ref` (the session id) and `ob_refund_attempt` (M7d) in their
+ *   metadata, which is how the refund webhook finds the intent and the refund row. A pending
+ *   refund that later fails or is canceled maps to `refund.failed`, which puts the payment back.
+ * - M7d: refunds made in the Stripe dashboard have no such metadata; they map to the payment
+ *   intent id, which settlement records as a second route (`altRefs` on the checkout event).
+ * - M7d: checkout events carry no fee; `lookupFee` reads it from the charge's balance transaction.
  */
 export class StripePaymentProvider implements PaymentProvider {
   readonly id = STRIPE_PROVIDER_ID;
@@ -227,6 +230,11 @@ export class StripePaymentProvider implements PaymentProvider {
         paidAt,
         feeMinor: null,
         method,
+        ...(typeof obj.payment_intent === 'string' &&
+        obj.payment_intent.length > 0 &&
+        obj.payment_intent.length <= 100
+          ? { altRefs: [obj.payment_intent] }
+          : {}),
       });
     }
 
@@ -237,8 +245,12 @@ export class StripePaymentProvider implements PaymentProvider {
       else if (REFUND_FAILED_STATUSES.includes(obj.status))
         type = 'refund.failed';
       else return null; // pending or requires_action: an outcome event follows
-      const providerRef = obj.metadata?.ob_provider_ref;
+      // Evenbooks refunds name the checkout session; dashboard refunds only have the payment intent.
+      const providerRef =
+        obj.metadata?.ob_provider_ref ||
+        (typeof obj.payment_intent === 'string' ? obj.payment_intent : null);
       if (!providerRef) return null;
+      const attempt = obj.metadata?.ob_refund_attempt;
       return this.checked({
         eventId: event.id,
         type,
@@ -249,9 +261,43 @@ export class StripePaymentProvider implements PaymentProvider {
         feeMinor: null,
         method: null,
         refundId: obj.id,
+        ...(typeof attempt === 'string' && /^[0-9a-f]{1,32}$/.test(attempt)
+          ? { refundAttemptId: attempt }
+          : {}),
       });
     }
     return null;
+  }
+
+  /**
+   * M7d: the processing fee from the charge's balance transaction (expanded in one call). Null
+   * when the charge or its balance transaction is not available yet, or Stripe errors: the fee is
+   * then left for the user (`fee_status = 'unknown'`).
+   */
+  async lookupFee(providerRef: string): Promise<ProviderFee | null> {
+    if (!this.isEnabled()) return null;
+    try {
+      const session = (await this.client().checkout.sessions.retrieve(
+        providerRef,
+        { expand: ['payment_intent.latest_charge.balance_transaction'] },
+      )) as any;
+      const txn = session?.payment_intent?.latest_charge?.balance_transaction;
+      if (
+        !txn ||
+        typeof txn !== 'object' ||
+        !Number.isSafeInteger(txn.fee) ||
+        typeof txn.currency !== 'string'
+      ) {
+        return null;
+      }
+      return {
+        feeMinor: txn.fee,
+        currency: txn.currency.toUpperCase(),
+        ref: typeof txn.id === 'string' ? txn.id.slice(0, 100) : null,
+      };
+    } catch {
+      return null;
+    }
   }
 
   private checked(e: ProviderEvent): ProviderEvent {

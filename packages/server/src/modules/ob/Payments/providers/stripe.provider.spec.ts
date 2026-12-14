@@ -260,6 +260,8 @@ describe('Evenbooks M7c Stripe adapter: event mapping', () => {
       paidAt: '2026-01-01T10:00:00.000Z',
       method: 'card',
       feeMinor: null,
+      // M7d: the payment intent id is a second route, for refunds made in the Stripe dashboard.
+      altRefs: ['pi_test_fixture_1'],
     });
   });
 
@@ -324,11 +326,35 @@ describe('Evenbooks M7c Stripe adapter: event mapping', () => {
     }
   });
 
-  it('ignores pending refunds, dashboard refunds, upstream checkouts and other event types', () => {
+  it('M7d: a dashboard refund (no metadata) maps to the payment intent route', () => {
+    expect(verify(provider, fx.dashboardRefund)).toMatchObject({
+      type: 'refund.succeeded',
+      providerRef: 'pi_test_fixture_1',
+      refundId: 're_test_dashboard',
+      amountMinor: 20000,
+    });
+    expect(verify(provider, fx.dashboardRefund)).not.toHaveProperty(
+      'refundAttemptId',
+    );
+    expect(verify(provider, fx.dashboardRefundFailed)).toMatchObject({
+      type: 'refund.failed',
+      providerRef: 'pi_test_fixture_1',
+    });
+  });
+
+  it('M7d: a partial refund carries its amount and the Evenbooks attempt id', () => {
+    expect(verify(provider, fx.partialRefundWithAttempt)).toMatchObject({
+      type: 'refund.succeeded',
+      providerRef: 'cs_test_fixture_1',
+      amountMinor: 5000,
+      refundId: 're_test_partial',
+      refundAttemptId: '0123456789abcdef',
+    });
+  });
+
+  it('ignores pending refunds, upstream checkouts and other event types', () => {
     expect(verify(provider, fx.refundCreatedPending)).toBeNull();
     expect(verify(provider, fx.refundUpdatedRequiresAction)).toBeNull();
-    expect(verify(provider, fx.dashboardRefund)).toBeNull();
-    expect(verify(provider, fx.dashboardRefundFailed)).toBeNull();
     expect(verify(provider, fx.upstreamCheckoutCompleted)).toBeNull();
     expect(verify(provider, fx.unrelatedEvent)).toBeNull();
   });
@@ -421,5 +447,46 @@ describe('Evenbooks M7c Stripe adapter: refunds', () => {
       new Error('charge already refunded'),
     );
     await expect(provider.refund(input)).rejects.toThrow(ProviderRefundError);
+  });
+});
+
+describe('Evenbooks M7d Stripe adapter: processing fee lookup (fixtures only)', () => {
+  it('reads the fee from the expanded balance transaction', async () => {
+    const { client, provider } = make();
+    client.checkout.sessions.retrieve.mockResolvedValueOnce(
+      fx.sessionWithBalanceTransaction as any,
+    );
+    await expect(provider.lookupFee('cs_test_fixture_1')).resolves.toEqual({
+      feeMinor: 610,
+      currency: 'USD',
+      ref: 'txn_test_fixture_1',
+    });
+    expect(client.checkout.sessions.retrieve).toHaveBeenCalledWith(
+      'cs_test_fixture_1',
+      { expand: ['payment_intent.latest_charge.balance_transaction'] },
+    );
+  });
+
+  it('returns null when the charge or balance transaction is not there yet, or Stripe errors', async () => {
+    const { client, provider } = make();
+    client.checkout.sessions.retrieve.mockResolvedValueOnce({
+      id: 'cs_test_fixture_1',
+      payment_intent: 'pi_test_fixture_1',
+    } as any);
+    await expect(provider.lookupFee('cs_test_fixture_1')).resolves.toBeNull();
+    const pending = JSON.parse(
+      JSON.stringify(fx.sessionWithBalanceTransaction),
+    );
+    pending.payment_intent.latest_charge.balance_transaction = 'txn_test_1';
+    client.checkout.sessions.retrieve.mockResolvedValueOnce(pending);
+    await expect(provider.lookupFee('cs_test_fixture_1')).resolves.toBeNull();
+    client.checkout.sessions.retrieve.mockRejectedValueOnce(new Error('down'));
+    await expect(provider.lookupFee('cs_test_fixture_1')).resolves.toBeNull();
+  });
+
+  it('never calls Stripe while disabled', async () => {
+    const { client, provider } = make({});
+    await expect(provider.lookupFee('cs_test_fixture_1')).resolves.toBeNull();
+    expect(client.checkout.sessions.retrieve).not.toHaveBeenCalled();
   });
 });

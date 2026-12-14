@@ -160,3 +160,45 @@ export const unrelatedEvent = event('evt_test_customer', 'customer.created', {
   id: 'cus_test_1',
   object: 'customer',
 });
+
+/** M7d: a partial refund requested in Evenbooks: carries the refund attempt id in its metadata. */
+export const partialRefundWithAttempt = event(
+  'evt_test_refund_partial',
+  'refund.updated',
+  refund({
+    id: 're_test_partial',
+    amount: 5000,
+    metadata: {
+      ob_intent_ref: 'pubref_fixture_1',
+      ob_provider_ref: 'cs_test_fixture_1',
+      ob_refund_attempt: '0123456789abcdef',
+    },
+  }),
+);
+
+/**
+ * M7d: the Checkout Session with its charge's balance transaction expanded, as
+ * `checkout.sessions.retrieve(id, { expand: ['payment_intent.latest_charge.balance_transaction'] })`
+ * returns it. Trimmed; made-up ids.
+ */
+export const sessionWithBalanceTransaction = {
+  id: 'cs_test_fixture_1',
+  object: 'checkout.session',
+  payment_intent: {
+    id: 'pi_test_fixture_1',
+    object: 'payment_intent',
+    latest_charge: {
+      id: 'ch_test_fixture_1',
+      object: 'charge',
+      balance_transaction: {
+        id: 'txn_test_fixture_1',
+        object: 'balance_transaction',
+        amount: 20000,
+        currency: 'usd',
+        fee: 610,
+        net: 19390,
+        type: 'charge',
+      },
+    },
+  },
+};

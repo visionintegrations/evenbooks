@@ -70,6 +70,39 @@ describe('Evenbooks M7a test provider: HMAC-SHA256 signatures', () => {
     });
   });
 
+  it('M7d: carries a processing fee and a refund attempt id through the signature', () => {
+    const paid = provider.signEvent({ ...event, feeMinor: 320 });
+    expect(
+      provider.verifyWebhook(Buffer.from(paid.body), {
+        [TEST_SIGNATURE_HEADER]: paid.signature,
+      }),
+    ).toMatchObject({ feeMinor: 320 });
+    const refund = provider.signEvent({
+      ...event,
+      id: 'evt_r',
+      type: 'refund.succeeded',
+      refundId: 'tr_1',
+      refundAttemptId: 'abcdef0123456789',
+    });
+    expect(
+      provider.verifyWebhook(Buffer.from(refund.body), {
+        [TEST_SIGNATURE_HEADER]: refund.signature,
+      }),
+    ).toMatchObject({ refundId: 'tr_1', refundAttemptId: 'abcdef0123456789' });
+    // A provider-started refund (no attempt id) maps without one.
+    const dashboard = provider.signEvent({
+      ...event,
+      id: 'evt_d',
+      type: 'refund.succeeded',
+      refundId: 'tr_2',
+    });
+    expect(
+      provider.verifyWebhook(Buffer.from(dashboard.body), {
+        [TEST_SIGNATURE_HEADER]: dashboard.signature,
+      }),
+    ).not.toHaveProperty('refundAttemptId');
+  });
+
   it('rejects a tampered body', () => {
     const { body, signature } = provider.signEvent(event);
     const tampered = body.replace('20000', '90000');
