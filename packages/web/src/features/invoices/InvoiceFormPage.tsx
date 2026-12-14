@@ -722,7 +722,7 @@ function InvoiceForm({
                 <Textarea
                   id="msgInvoice"
                   rows={3}
-                  placeholder="Printed on the invoice the customer sees."
+                  placeholder="Shown on the invoice the customer sees."
                   {...register('messageOnInvoice')}
                 />
               </div>
