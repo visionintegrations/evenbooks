@@ -351,6 +351,15 @@ gets the cases; the customer row menu gains "Create sales receipt" (P4c); the ve
   invoice (product, description, qty, rate, amount, tax, Class per line). Bottom-left: "Message on receipt", "Note
   for statements". Totals: Subtotal, Discount, Sales tax, Total, "Amount paid", "Balance due 0.00". Footer: Cancel,
   Clear/Revert, Make recurring, More (Void), Save, Save and new ▾ (Save and close).
+
+  **Deferred from P4c (follow-ups, still P4):** the P4c screens ship without three items above, each tracked here
+  until a later P4 PR lands it:
+
+  1. _Make recurring_ in the sales receipt footer (B4 recurring type `sales_receipt` exists on the engine; the web
+     button is not wired yet). **Deferred.**
+  2. _Class per line_ in the receipt grids: P4c sends one Class for the whole transaction. **Deferred.**
+  3. _Other current asset_ accounts in **Deposit to**: P4c offers Undeposited Funds, bank and cash only. **Deferred.**
+
 - **Refund receipt** (P4c): Customer · Email · Billing address · Refund receipt date · Payment method · **Refund
   from** (bank, cash, credit card; shows the balance) · Check no. (when the account is a bank) · Location / Class /
   No. Grid and totals as the receipt ending in "Total refunded". Editing an existing one: lines, amounts, date and

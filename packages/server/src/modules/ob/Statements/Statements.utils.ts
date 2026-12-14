@@ -101,6 +101,7 @@ const TYPE_LABELS: Record<string, string> = {
   SaleReceipt: 'Sales receipt',
   InvoiceWriteOff: 'Write-off',
   BankDeposit: 'Deposit',
+  RefundReceipt: 'Refund receipt',
 };
 
 export const typeLabel = (referenceType: string) =>
@@ -118,15 +119,60 @@ export interface ActivityLine {
   balance: number;
 }
 
+/** The document a ledger row is shown under, when it is not the row's own reference (P4 D2). */
+export interface ActivityOwner {
+  referenceType: string;
+  referenceId: number;
+  number: string | null;
+}
+
+/**
+ * A live refund receipt's two halves (its credit note and the credit note's refund), keyed
+ * `CreditNote:<id>` / `RefundCreditNote:<id>`, so the statement shows them as one line.
+ */
+export function refundReceiptOwners(
+  receipts: {
+    id: number;
+    creditNoteId: number;
+    refundCreditNoteId: number;
+    number?: string | null;
+  }[],
+): Map<string, ActivityOwner> {
+  const owners = new Map<string, ActivityOwner>();
+  for (const r of receipts) {
+    const owner = {
+      referenceType: 'RefundReceipt',
+      referenceId: r.id,
+      number: r.number ?? null,
+    };
+    owners.set(`CreditNote:${r.creditNoteId}`, owner);
+    owners.set(`RefundCreditNote:${r.refundCreditNoteId}`, owner);
+  }
+  return owners;
+}
+
 /**
  * Groups A/R ledger rows (already limited to `date ≤ end`) into one line per source
  * transaction within [start, end], with a running balance from the opening balance.
+ * `owners` regroups rows under another document (a refund receipt's two halves become one
+ * line that keeps its gross charge and credit even though it nets to zero).
  */
-export function buildActivity(rows: LedgerRowLike[], startDate: string) {
+export function buildActivity(
+  rows: LedgerRowLike[],
+  startDate: string,
+  owners: Map<string, ActivityOwner> = new Map(),
+) {
   let opening = 0;
   const groups = new Map<
     string,
-    { line: Omit<ActivityLine, 'balance'>; firstId: number; milli: number }
+    {
+      line: Omit<ActivityLine, 'balance'>;
+      firstId: number;
+      milli: number;
+      debits: number;
+      credits: number;
+      owned: boolean;
+    }
   >();
   for (const r of rows) {
     const signed = toMilli(r.debit) - toMilli(r.credit);
@@ -135,30 +181,42 @@ export function buildActivity(rows: LedgerRowLike[], startDate: string) {
       opening += signed;
       continue;
     }
-    const key = `${r.referenceType}:${r.referenceId}:${date}`;
+    const owner = owners.get(`${r.referenceType}:${r.referenceId}`);
+    const referenceType = owner?.referenceType ?? r.referenceType;
+    const referenceId = owner?.referenceId ?? r.referenceId;
+    const key = `${referenceType}:${referenceId}:${date}`;
     const g = groups.get(key);
+    const debit = toMilli(r.debit);
+    const credit = toMilli(r.credit);
     if (g) {
       g.milli += signed;
+      g.debits += debit;
+      g.credits += credit;
       g.firstId = Math.min(g.firstId, r.id ?? 0);
     } else {
       groups.set(key, {
         line: {
           date,
-          referenceType: r.referenceType,
-          referenceId: r.referenceId,
-          type: typeLabel(r.referenceType),
-          number: r.transactionNumber || r.referenceNumber || null,
+          referenceType,
+          referenceId,
+          type: typeLabel(referenceType),
+          number: owner
+            ? owner.number
+            : r.transactionNumber || r.referenceNumber || null,
           amount: 0,
           charge: 0,
           credit: 0,
         },
         firstId: r.id ?? 0,
         milli: signed,
+        debits: debit,
+        credits: credit,
+        owned: Boolean(owner),
       });
     }
   }
   const sorted = [...groups.values()]
-    .filter((g) => g.milli !== 0)
+    .filter((g) => g.milli !== 0 || (g.owned && g.debits !== 0))
     .sort((a, b) =>
       a.line.date === b.line.date
         ? a.firstId - b.firstId
@@ -171,13 +229,16 @@ export function buildActivity(rows: LedgerRowLike[], startDate: string) {
   let credits = 0;
   const lines: ActivityLine[] = sorted.map((g) => {
     running += g.milli;
-    if (g.milli > 0) charges += g.milli;
-    else credits -= g.milli;
+    // A regrouped document shows its gross charge and credit (a refund receipt: both its total).
+    const charge = g.owned ? g.debits : Math.max(g.milli, 0);
+    const credit = g.owned ? g.credits : Math.max(-g.milli, 0);
+    charges += charge;
+    credits += credit;
     return {
       ...g.line,
       amount: fromMilli(g.milli),
-      charge: g.milli > 0 ? fromMilli(g.milli) : 0,
-      credit: g.milli < 0 ? fromMilli(-g.milli) : 0,
+      charge: charge ? fromMilli(charge) : 0,
+      credit: credit ? fromMilli(credit) : 0,
       balance: fromMilli(running),
     };
   });

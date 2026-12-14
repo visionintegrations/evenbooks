@@ -15,6 +15,7 @@ import { ListLimitNotice } from '@/components/ui/list-limit-notice';
 import { Badge, Money } from '@/components/ui/misc';
 import { Loading, LoadError } from '@/components/ui/query-state';
 import { q } from '@/data/queries';
+import { sfq } from '@/data/sales-forms-queries';
 import { opq } from '@/data/online-payments';
 import { useIsSampleData } from '@/data/use-sample-data';
 import { MoneyBar, type MoneyBarSegment } from '@/features/customers/MoneyBar';
@@ -26,10 +27,13 @@ import { formatMoney } from '@/lib/money';
 import {
   filterTransactions,
   inSalesSegment,
+  creditMemoRow,
   invoiceRow,
   NO_FILTER,
   paymentRow,
+  refundReceiptRow,
   salesMoneyBar,
+  salesReceiptRow,
   type SalesSegment,
   type TxnFilter,
   type TxnKind,
@@ -42,6 +46,9 @@ const TYPES: { value: string; label: string; kinds: TxnKind[] }[] = [
   { value: 'all', label: 'All transactions', kinds: [] },
   { value: 'invoice', label: 'Invoices', kinds: ['invoice'] },
   { value: 'payment', label: 'Money received', kinds: ['payment'] },
+  { value: 'sales-receipt', label: 'Sales receipts', kinds: ['sales-receipt'] },
+  { value: 'credit-memo', label: 'Credit memos', kinds: ['credit-memo'] },
+  { value: 'refund-receipt', label: 'Refund receipts', kinds: ['refund-receipt'] },
 ];
 
 /** Sales transactions (spec 4.5 "All sales"): money bar, filters, Date · Type · No. · Customer · Amount · Status. */
@@ -49,6 +56,11 @@ export function AllSalesPage() {
   const invoices = useQuery(q.invoices());
   const payments = useQuery(q.payments());
   const customers = useQuery(q.customers());
+  // P4c: sales receipts, refund receipts (one row each, D2) and credit memos. A failure shows a notice above the
+  // list (the other rows still show).
+  const receipts = useQuery({ ...sfq.salesReceipts(), retry: false });
+  const refunds = useQuery({ ...sfq.refundReceipts(), retry: false });
+  const memos = useQuery({ ...sfq.creditMemos(), retry: false });
   // M7d: online payments that can still be refunded (none in sample data); a failure only hides the action.
   const online = useQuery(q.onlinePayments());
   const onlineMap = useMemo(() => onlineByPayment(online.data), [online.data]);
@@ -79,8 +91,13 @@ export function AllSalesPage() {
     return [
       ...(invoices.data ?? []).map((i) => invoiceRow(i, today)),
       ...(payments.data ?? []).map((p) => paymentRow(p, names)),
+      ...(receipts.data ?? []).map(salesReceiptRow),
+      ...(refunds.data ?? []).map((r) =>
+        refundReceiptRow({ ...r, customerName: r.customerName || (names.get(r.customerId) ?? '') }),
+      ),
+      ...(memos.data ?? []).map(creditMemoRow),
     ];
-  }, [invoices.data, payments.data, customers.data, today]);
+  }, [invoices.data, payments.data, customers.data, receipts.data, refunds.data, memos.data, today]);
   const rows = useMemo(() => {
     const filtered = filterTransactions(all, filter, today);
     return segment ? filtered.filter((r) => inSalesSegment(r, segment, today)) : filtered;
@@ -169,6 +186,7 @@ export function AllSalesPage() {
   );
 
   const error = invoices.error ?? payments.error ?? customers.error;
+  const p4cError = receipts.error ?? refunds.error ?? memos.error;
   return (
     <div className="mx-auto max-w-[1280px] px-6 py-5">
       <div className="flex items-center justify-between">
@@ -205,7 +223,19 @@ export function AllSalesPage() {
         <Loading label="Loading sales transactions…" />
       ) : (
         <>
-          <ListLimitNotice lists={['invoices', 'payments']} />
+          <ListLimitNotice lists={['invoices', 'payments', 'salesReceipts', 'creditMemos']} />
+          {p4cError ? (
+            <LoadError
+              className="mt-3 max-w-none"
+              title="Sales receipts, refund receipts or credit memos couldn’t load, so they’re missing below."
+              error={p4cError}
+              onRetry={() => {
+                void receipts.refetch();
+                void refunds.refetch();
+                void memos.refetch();
+              }}
+            />
+          ) : null}
           <MoneyBar className="mt-4" segments={segments} active={segment} onSelect={setSegment} />
           <TxnToolbar
             filter={filter}

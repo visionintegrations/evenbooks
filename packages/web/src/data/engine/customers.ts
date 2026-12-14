@@ -132,13 +132,16 @@ async function customerTotal(inactive: boolean): Promise<number> {
 
 /** Engine totals for the list screens' "showing the first N" notice. */
 export async function listTotals(): Promise<ListTotals> {
-  const [active, inactive, invoices, payments] = await Promise.all([
+  const [active, inactive, invoices, payments, salesReceipts, creditMemos] = await Promise.all([
     customerTotal(false),
     customerTotal(true),
     pageTotal('/api/sale-invoices'),
     pageTotal('/api/payments-received'),
+    // P4c lists: a failure here only hides their notice (the list query reports its own error).
+    pageTotal('/api/sale-receipts').catch(() => 0),
+    pageTotal('/api/credit-notes').catch(() => 0),
   ]);
-  return { customers: active + inactive, invoices, payments };
+  return { customers: active + inactive, invoices, payments, salesReceipts, creditMemos };
 }
 
 export async function listCustomers(): Promise<Customer[]> {

@@ -427,7 +427,11 @@ function RowAction({ customer, onActive }: { customer: Customer; onActive: (acti
               Create invoice
             </DropdownMenuItem>
           ) : null}
-          <DropdownMenuItem disabled>Create sales receipt</DropdownMenuItem>
+          <DropdownMenuItem
+            onSelect={() => void navigate({ to: '/sales-receipts/new', search: { customerId: customer.id } })}
+          >
+            Create sales receipt
+          </DropdownMenuItem>
           <DropdownMenuItem
             disabled={!modules?.estimates}
             onSelect={() => void navigate({ to: '/estimates/new', search: { customerId: customer.id } })}

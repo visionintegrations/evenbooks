@@ -608,6 +608,38 @@ const moneyRoutes = [
   cardCreditFormPageRoute,
   cardCreditViewPageRoute,
 ] as const;
+/** P4c paid-at-sale forms; `?customerId=` preselects the customer (Customers row action). */
+const salesReceiptNewRoute = createRoute({
+  getParentRoute: () => formLayout,
+  path: '/sales-receipts/new',
+  validateSearch: customerSearch,
+  component: lazyRouteComponent(() => import('@/features/sales-forms/SalesFormPage'), 'SalesReceiptNewPage'),
+});
+const salesReceiptViewRoute = createRoute({
+  getParentRoute: () => formLayout,
+  path: '/sales-receipts/$id',
+  component: lazyRouteComponent(() => import('@/features/sales-forms/SalesFormPage'), 'SalesReceiptViewPage'),
+});
+const refundReceiptNewRoute = createRoute({
+  getParentRoute: () => formLayout,
+  path: '/refund-receipts/new',
+  validateSearch: customerSearch,
+  component: lazyRouteComponent(() => import('@/features/sales-forms/SalesFormPage'), 'RefundReceiptNewPage'),
+});
+const refundReceiptViewRoute = createRoute({
+  getParentRoute: () => formLayout,
+  path: '/refund-receipts/$id',
+  component: lazyRouteComponent(
+    () => import('@/features/sales-forms/SalesFormPage'),
+    'RefundReceiptViewPage',
+  ),
+});
+const salesFormRoutes = [
+  salesReceiptNewRoute,
+  salesReceiptViewRoute,
+  refundReceiptNewRoute,
+  refundReceiptViewRoute,
+] as const;
 /** ?vendorId= pre-fills the vendor/payee (actions on the Vendors list and vendor page). */
 const vendorSearch = (s: Record<string, unknown>): { vendorId?: string } => {
   const vendorId = idSearch(s.vendorId);
@@ -969,6 +1001,7 @@ const routeTree = rootRoute.addChildren([
     timesheetRoute,
     timeEditRoute,
     ...moneyRoutes,
+    ...salesFormRoutes,
     ...findFixFormRoutes,
   ]),
 ]);

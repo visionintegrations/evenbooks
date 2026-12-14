@@ -1,0 +1,645 @@
+/**
+ * P4c paid-at-sale forms (design/p4-credits-paid-at-sale.md, "Web"): Sales receipt and Refund receipt, one page
+ * driven by `SalesFormKind`. New documents use the invoice's line grid and post at once (D8, never a draft). A
+ * saved one opens with its amounts read-only and Void under More; a refund receipt can still change its text
+ * (message, memo, payment method, check no.), like the engine allows (D3).
+ */
+import { useMemo, useRef, useState } from 'react';
+import { useParams, useSearch } from '@tanstack/react-router';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useFieldArray, useForm, useWatch, type UseFormReturn } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { ChevronDown, ReceiptText, Undo2 } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Combobox } from '@/components/ui/combobox';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { Input, Label, Select, Textarea } from '@/components/ui/input';
+import { Loading, LoadError } from '@/components/ui/query-state';
+import { useToast } from '@/components/ui/toast';
+import { VoidTxnDialog } from '@/components/VoidTxnDialog';
+import { q } from '@/data/queries';
+import {
+  newIdempotencyKey,
+  PAYMENT_METHODS,
+  sfs,
+  type RefundReceipt,
+  type SalesReceipt,
+} from '@/data/sales-forms';
+import { SALES_FORM_KEYS, sfq } from '@/data/sales-forms-queries';
+import type { Account, DepositAccount, Dimensions, Product, TaxRate } from '@/data/types';
+import { useIsSampleData } from '@/data/use-sample-data';
+import { DateField, LineGrid } from '@/features/invoices/InvoiceFormPage';
+import type { InvoiceValues } from '@/features/invoices/invoice-schema';
+import {
+  BigAmount,
+  FormAlert,
+  MoneyFormShell,
+  NewFooter,
+  ReadField,
+  useClose,
+} from '@/features/money/MoneyFormShell';
+import { DimensionSelect } from '@/features/expenses/purchase-form';
+import { errorMessage } from '@/lib/api/errors';
+import { formatDate } from '@/lib/dates';
+import { cn } from '@/lib/cn';
+import { formatMoney } from '@/lib/money';
+import { useCan } from '@/lib/permissions';
+import { useInFlight } from '@/lib/use-in-flight';
+import {
+  checkNumberAllowed,
+  defaultSalesForm,
+  depositChoices,
+  fromSalesDoc,
+  RECEIPT_LOCKED_HINT,
+  REFUND_LOCKED_HINT,
+  refundChoices,
+  SALES_FORM_CONFIG,
+  salesFormAbilities,
+  salesFormSchema,
+  salesFormTotals,
+  toRefundReceiptEdit,
+  toRefundReceiptInput,
+  toSalesReceiptInput,
+  type SalesFormKind,
+  type SalesFormValues,
+} from './sales-form-logic';
+
+const ICONS: Record<SalesFormKind, React.ReactNode> = {
+  'sales-receipt': <ReceiptText className="size-5 text-primary" />,
+  'refund-receipt': <Undo2 className="size-5 text-primary" />,
+};
+
+const VOID_EFFECT: Record<SalesFormKind, string> = {
+  'sales-receipt':
+    'Its sale, tax and the money it put in the deposit account are reversed on the receipt date.',
+  'refund-receipt':
+    'Both its credit and the refund are reversed on the refund date, so the money goes back into the account.',
+};
+
+export function SalesReceiptNewPage() {
+  return <SalesFormLoader kind="sales-receipt" />;
+}
+export function RefundReceiptNewPage() {
+  return <SalesFormLoader kind="refund-receipt" />;
+}
+export function SalesReceiptViewPage() {
+  const { id } = useParams({ strict: false }) as { id: string };
+  return <SalesFormLoader kind="sales-receipt" id={id} />;
+}
+export function RefundReceiptViewPage() {
+  const { id } = useParams({ strict: false }) as { id: string };
+  return <SalesFormLoader kind="refund-receipt" id={id} />;
+}
+
+interface Refs {
+  customers: { id: string; displayName: string; email?: string; billingAddress: string }[];
+  products: Product[];
+  taxRates: TaxRate[];
+  deposit: DepositAccount[];
+  accounts: Account[];
+  dims: Dimensions;
+}
+
+/** Loads what both forms need (and the saved document when `id` is given), then renders the form. */
+function SalesFormLoader({ kind, id }: { kind: SalesFormKind; id?: string }) {
+  const customers = useQuery(q.customers());
+  const products = useQuery(q.products());
+  const taxRates = useQuery(q.taxRates());
+  const deposit = useQuery(q.depositAccounts());
+  const accounts = useQuery(q.accounts());
+  const dims = useQuery(q.dimensions());
+  const doc = useQuery({
+    ...(kind === 'sales-receipt' ? sfq.salesReceipt(id ?? '') : sfq.refundReceipt(id ?? '')),
+    enabled: Boolean(id),
+  } as ReturnType<typeof sfq.salesReceipt>);
+  const all = [customers, products, taxRates, deposit, accounts, dims, ...(id ? [doc] : [])];
+  const failed = all.find((x) => x.isError);
+  if (failed) return <LoadError error={failed.error} onRetry={() => all.forEach((x) => void x.refetch())} />;
+  if (all.some((x) => !x.data)) return <Loading label="Loading…" />;
+  const refs: Refs = {
+    customers: customers.data!,
+    products: products.data!,
+    taxRates: taxRates.data!,
+    deposit: deposit.data!,
+    accounts: accounts.data!,
+    dims: dims.data!,
+  };
+  return (
+    <SalesForm
+      key={id ?? 'new'}
+      kind={kind}
+      refs={refs}
+      doc={id ? (doc.data as SalesReceipt | RefundReceipt) : undefined}
+    />
+  );
+}
+
+function SalesForm({
+  kind,
+  refs,
+  doc,
+}: {
+  kind: SalesFormKind;
+  refs: Refs;
+  doc?: SalesReceipt | RefundReceipt;
+}) {
+  const cfg = SALES_FORM_CONFIG[kind];
+  const sample = useIsSampleData();
+  const toast = useToast();
+  const queryClient = useQueryClient();
+  const close = useClose(cfg.listPath);
+  const can = useCan();
+  const abilities = salesFormAbilities(can, kind);
+  const search = useSearch({ strict: false }) as { customerId?: string };
+  const saved = Boolean(doc);
+  const voided = Boolean(doc?.voided);
+
+  const undepositedIds = useMemo(
+    () => new Set(refs.deposit.filter((a) => a.isUndepositedFunds).map((a) => a.id)),
+    [refs.deposit],
+  );
+  const depositOpts = useMemo(() => depositChoices(refs.deposit), [refs.deposit]);
+  const refundOpts = useMemo(
+    () => refundChoices(refs.accounts, undepositedIds),
+    [refs.accounts, undepositedIds],
+  );
+  const defaultAccount = kind === 'sales-receipt' ? depositOpts.defaultId : '';
+  const blank = () => ({
+    ...defaultSalesForm(defaultAccount),
+    customerId: search.customerId ?? '',
+  });
+
+  const form = useForm<SalesFormValues>({
+    resolver: zodResolver(salesFormSchema),
+    defaultValues: doc ? fromSalesDoc(doc) : blank(),
+  });
+  const { control, register, setValue, handleSubmit, reset, formState } = form;
+  const lines = useFieldArray({ control, name: 'lines', keyName: 'fieldKey' });
+  const v = useWatch({ control }) as SalesFormValues;
+  const taxRate = refs.taxRates.find((t) => t.id === v.taxRateId)?.rate ?? 0;
+  const totals = salesFormTotals(v, taxRate);
+  const customer = refs.customers.find((c) => c.id === v.customerId);
+  const refundAccount = refs.accounts.find((a) => a.id === v.accountId);
+  const checkAllowed = kind === 'refund-receipt' && checkNumberAllowed(refundAccount);
+  const [serverError, setServerError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [voidOpen, setVoidOpen] = useState(false);
+  const afterSave = useRef<'new' | 'close'>('close');
+  const inFlight = useInFlight();
+
+  const invalidate = () =>
+    Promise.all(SALES_FORM_KEYS.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
+
+  const create = inFlight(async (values: SalesFormValues) => {
+    setServerError(null);
+    setSaving(true);
+    // One key per Save click: a retry of this click cannot post twice.
+    const key = newIdempotencyKey();
+    try {
+      let number = '';
+      if (kind === 'sales-receipt') {
+        const res = await sfs().createSalesReceipt(toSalesReceiptInput(values), key);
+        number = res.receipt.number;
+        if (!res.paymentDetailsSaved)
+          toast(`Sales receipt ${number} saved, but its payment method wasn’t stored. Try again later.`);
+      } else {
+        const res = await sfs().createRefundReceipt(toRefundReceiptInput(values, checkAllowed), key);
+        number = res.number;
+      }
+      await invalidate();
+      toast(`${cfg.title} ${number} saved.`);
+      if (afterSave.current === 'new') reset(blank());
+      else close();
+    } catch (err) {
+      setServerError(errorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  });
+
+  const saveText = inFlight(async (values: SalesFormValues) => {
+    if (!doc) return;
+    setServerError(null);
+    setSaving(true);
+    try {
+      const updated = await sfs().editRefundReceipt(doc.id, toRefundReceiptEdit(values, checkAllowed));
+      await invalidate();
+      reset(fromSalesDoc(updated));
+      toast('Refund receipt updated.');
+    } catch (err) {
+      setServerError(errorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  });
+
+  const submitNew = (mode: 'new' | 'close') => {
+    afterSave.current = mode;
+    void handleSubmit((values) => void create(values))();
+  };
+
+  const readOnly = saved; // amounts, lines, date, customer and account
+  const textLocked = voided || (saved && (kind === 'sales-receipt' || !abilities.edit));
+  const err = formState.errors;
+  const accountOptions =
+    kind === 'sales-receipt'
+      ? depositOpts.options.map((a) => ({ id: a.id, label: a.name }))
+      : refundOpts.map((a) => ({
+          id: a.id,
+          label:
+            a.balance === null ? a.name : `${a.name} (balance ${formatMoney(a.balance, { symbol: true })})`,
+        }));
+  const accountName = (id: string) =>
+    refs.deposit.find((a) => a.id === id)?.name ?? refs.accounts.find((a) => a.id === id)?.name ?? '';
+  const dimName = (opts: { id: string; name: string }[], id: string) =>
+    opts.find((o) => o.id === id)?.name ?? '';
+  const methodLabel = PAYMENT_METHODS.find(([m]) => m === v.paymentMethod)?.[1] ?? '';
+  const total = doc ? doc.total : totals.total;
+
+  const footer = saved ? (
+    <>
+      <Button variant="footer" onClick={close}>
+        Close
+      </Button>
+      <div className="ml-auto flex gap-2">
+        {!voided && abilities.void ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="footer">
+                More <ChevronDown className="size-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onSelect={() => setVoidOpen(true)}>Void</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : null}
+        {!textLocked ? (
+          <Button
+            variant="footer-primary"
+            disabled={saving || !formState.isDirty}
+            onClick={() => void handleSubmit((values) => void saveText(values))()}
+          >
+            {saving ? 'Saving…' : 'Save'}
+          </Button>
+        ) : null}
+      </div>
+    </>
+  ) : (
+    <NewFooter
+      onCancel={close}
+      onClear={() => reset(blank())}
+      onSaveNew={() => submitNew('new')}
+      saving={saving || !abilities.create}
+    />
+  );
+
+  return (
+    <MoneyFormShell
+      title={doc ? `${cfg.title} ${doc.number}` : cfg.title}
+      icon={ICONS[kind]}
+      sample={sample}
+      voided={voided}
+      onClose={close}
+      onSubmit={saved ? undefined : () => submitNew('close')}
+      footer={footer}
+    >
+      <div className="flex items-start justify-between gap-6">
+        <div className="grid flex-1 grid-cols-1 gap-4 sm:grid-cols-3">
+          {readOnly ? (
+            <ReadField label="Customer">{doc?.customerName || customer?.displayName}</ReadField>
+          ) : (
+            <div>
+              <Label htmlFor="sf-customer">Customer</Label>
+              <Combobox
+                id="sf-customer"
+                ariaLabel="Customer"
+                options={refs.customers.map((c) => ({ value: c.id, label: c.displayName }))}
+                value={v.customerId}
+                invalid={Boolean(err.customerId)}
+                onChange={(id) => setValue('customerId', id, { shouldDirty: true, shouldValidate: true })}
+                placeholder="Choose a customer"
+              />
+              {err.customerId ? <p className="mt-1 text-xs text-danger">{err.customerId.message}</p> : null}
+            </div>
+          )}
+          <ReadField label="Email">{customer?.email}</ReadField>
+          <ReadField label="Billing address">
+            <span className="whitespace-pre-line">{customer?.billingAddress}</span>
+          </ReadField>
+          {readOnly ? (
+            <ReadField label={cfg.dateLabel}>{formatDate(v.date)}</ReadField>
+          ) : (
+            <div>
+              <Label htmlFor="sf-date">{cfg.dateLabel}</Label>
+              <DateField
+                id="sf-date"
+                value={v.date}
+                invalid={Boolean(err.date)}
+                onChange={(d) => setValue('date', d, { shouldDirty: true })}
+              />
+            </div>
+          )}
+          {textLocked ? (
+            <ReadField label="Payment method">{methodLabel}</ReadField>
+          ) : (
+            <div>
+              <Label htmlFor="sf-method">Payment method</Label>
+              <Select id="sf-method" {...register('paymentMethod')}>
+                <option value="">—</option>
+                {PAYMENT_METHODS.map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          )}
+          {kind === 'sales-receipt' ? (
+            readOnly ? (
+              <ReadField label="Reference no.">{v.referenceNo}</ReadField>
+            ) : (
+              <div>
+                <Label htmlFor="sf-ref">Reference no.</Label>
+                <Input id="sf-ref" {...register('referenceNo')} />
+              </div>
+            )
+          ) : null}
+          {readOnly ? (
+            <ReadField label={cfg.accountLabel}>{accountName(v.accountId)}</ReadField>
+          ) : (
+            <div>
+              <Label htmlFor="sf-account">{cfg.accountLabel}</Label>
+              <Select
+                id="sf-account"
+                aria-invalid={Boolean(err.accountId) || undefined}
+                {...register('accountId')}
+              >
+                <option value="">Choose an account</option>
+                {accountOptions.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.label}
+                  </option>
+                ))}
+              </Select>
+              {err.accountId ? <p className="mt-1 text-xs text-danger">{err.accountId.message}</p> : null}
+            </div>
+          )}
+          {checkAllowed ? (
+            textLocked ? (
+              <ReadField label="Check no.">{v.checkNumber}</ReadField>
+            ) : (
+              <div>
+                <Label htmlFor="sf-check">Check no.</Label>
+                <Input id="sf-check" maxLength={20} {...register('checkNumber')} />
+              </div>
+            )
+          ) : null}
+          {refs.dims.locations.enabled ? (
+            readOnly ? (
+              <ReadField label={refs.dims.locations.label}>
+                {dimName(refs.dims.locations.options, v.locationId)}
+              </ReadField>
+            ) : (
+              <DimensionSelect
+                id="sf-location"
+                label={refs.dims.locations.label}
+                options={refs.dims.locations.options}
+                value={v.locationId}
+                onChange={(id) => setValue('locationId', id, { shouldDirty: true })}
+              />
+            )
+          ) : null}
+          {refs.dims.classes.enabled ? (
+            readOnly ? (
+              <ReadField label="Class">{dimName(refs.dims.classes.options, v.classId)}</ReadField>
+            ) : (
+              <DimensionSelect
+                id="sf-class"
+                label="Class"
+                options={refs.dims.classes.options}
+                value={v.classId}
+                onChange={(id) => setValue('classId', id, { shouldDirty: true })}
+              />
+            )
+          ) : null}
+          {readOnly ? (
+            <ReadField label={`${cfg.title} no.`}>{v.number}</ReadField>
+          ) : (
+            <div>
+              <Label htmlFor="sf-number">{cfg.title} no.</Label>
+              <Input id="sf-number" placeholder="Next number" {...register('number')} />
+            </div>
+          )}
+        </div>
+        <BigAmount label={cfg.totalLabel}>{formatMoney(total, { symbol: true })}</BigAmount>
+      </div>
+
+      {saved ? (
+        <p className="mt-4 rounded-md border border-border bg-surface px-3 py-2 text-sm text-muted">
+          {voided
+            ? `This ${cfg.noun} is voided.`
+            : kind === 'refund-receipt'
+              ? REFUND_LOCKED_HINT
+              : RECEIPT_LOCKED_HINT}
+        </p>
+      ) : null}
+
+      <div className="mt-5">
+        {readOnly ? (
+          <ReadOnlyLines values={v} products={refs.products} />
+        ) : (
+          <>
+            <LineGrid
+              form={form as unknown as UseFormReturn<InvoiceValues>}
+              lines={lines as unknown as Parameters<typeof LineGrid>[0]['lines']}
+              products={refs.products}
+              cols={{ serviceDate: false, sku: false }}
+            />
+            {err.lines ? (
+              <p className="mt-1 text-xs text-danger">{err.lines.message ?? err.lines.root?.message}</p>
+            ) : null}
+          </>
+        )}
+      </div>
+
+      <div className="mt-5 grid grid-cols-1 gap-6 md:grid-cols-[1fr_360px]">
+        <div className="space-y-4">
+          <div>
+            <Label htmlFor="sf-message">{cfg.messageLabel}</Label>
+            <Textarea id="sf-message" rows={3} readOnly={textLocked} {...register('message')} />
+          </div>
+          <div>
+            <Label htmlFor="sf-memo">Note for statements</Label>
+            <Textarea id="sf-memo" rows={2} readOnly={textLocked} {...register('memo')} />
+          </div>
+          <FormAlert>{serverError}</FormAlert>
+        </div>
+        <ReceiptTotals
+          kind={kind}
+          form={form}
+          totals={totals}
+          total={total}
+          taxRates={refs.taxRates}
+          editable={!readOnly}
+        />
+      </div>
+
+      {doc ? (
+        <VoidTxnDialog
+          open={voidOpen}
+          what={cfg.noun}
+          effect={VOID_EFFECT[kind]}
+          onClose={() => setVoidOpen(false)}
+          onVoid={(reason) =>
+            kind === 'sales-receipt'
+              ? sfs().voidSalesReceipt(doc.id, reason)
+              : sfs().voidRefundReceipt(doc.id, reason)
+          }
+          onVoided={() => {
+            setVoidOpen(false);
+            toast(`The ${cfg.noun} is voided.`);
+            void invalidate();
+          }}
+        />
+      ) : null}
+    </MoneyFormShell>
+  );
+}
+
+function ReadOnlyLines({ values, products }: { values: SalesFormValues; products: Product[] }) {
+  const rows = values.lines.filter((l) => l.kind === 'item' && l.productId);
+  const name = (id: string) => products.find((p) => p.id === id)?.name ?? '';
+  return (
+    <table className="w-full text-sm" aria-label="Lines">
+      <thead>
+        <tr className="border-b border-border text-left text-xs font-semibold uppercase text-muted">
+          <th className="py-2">#</th>
+          <th className="py-2">Product or service</th>
+          <th className="py-2">Description</th>
+          <th className="py-2 text-right">Qty</th>
+          <th className="py-2 text-right">Rate</th>
+          <th className="py-2 text-right">Amount</th>
+          <th className="py-2 text-center">Tax</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((l, i) => (
+          <tr key={l.key} className="border-b border-border">
+            <td className="py-2">{i + 1}</td>
+            <td className="py-2">{name(l.productId)}</td>
+            <td className="py-2">{l.description}</td>
+            <td className="num py-2 text-right">{l.qty}</td>
+            <td className="num py-2 text-right">{l.rate}</td>
+            <td className="num py-2 text-right">{l.amount}</td>
+            <td className="py-2 text-center">{l.taxable ? 'Yes' : ''}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function ReceiptTotals({
+  kind,
+  form,
+  totals,
+  total,
+  taxRates,
+  editable,
+}: {
+  kind: SalesFormKind;
+  form: UseFormReturn<SalesFormValues>;
+  totals: ReturnType<typeof salesFormTotals>;
+  /** The engine's total for a saved document, the form's otherwise. */
+  total: number;
+  taxRates: TaxRate[];
+  editable: boolean;
+}) {
+  const { register, control, setValue } = form;
+  const taxRateId = useWatch({ control, name: 'taxRateId' });
+  const row = 'flex items-center justify-between gap-3 py-1.5';
+  const money = (c: number) => formatMoney(c, { symbol: true });
+  return (
+    <dl
+      className="self-start rounded-md border border-border bg-surface px-4 py-3 text-sm"
+      aria-label="Totals"
+    >
+      <div className={row}>
+        <dt className="font-medium">Subtotal</dt>
+        <dd className="num">{money(totals.subtotal)}</dd>
+      </div>
+      <div className={row}>
+        <dt className="flex items-center gap-2">
+          {editable ? (
+            <>
+              <Select aria-label="Discount type" className="h-7 w-40" {...register('discountKind')}>
+                <option value="percent">Discount percent</option>
+                <option value="value">Discount value</option>
+              </Select>
+              <Input
+                aria-label="Discount"
+                className="num h-7 w-20 text-right"
+                inputMode="decimal"
+                {...register('discountValue')}
+              />
+            </>
+          ) : (
+            'Discount'
+          )}
+        </dt>
+        <dd className="num">{money(-totals.discount)}</dd>
+      </div>
+      <div className={row}>
+        <dt>
+          {editable ? (
+            <Select
+              aria-label="Sales tax rate"
+              className="h-7 w-48"
+              value={taxRateId}
+              onChange={(e) => setValue('taxRateId', e.target.value, { shouldDirty: true })}
+            >
+              <option value="">No sales tax</option>
+              {taxRates
+                .filter((t) => t.id)
+                .map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.label}
+                  </option>
+                ))}
+            </Select>
+          ) : (
+            (taxRates.find((t) => t.id === taxRateId)?.label ?? 'Sales tax')
+          )}
+        </dt>
+        <dd className="num">{money(totals.tax)}</dd>
+      </div>
+      <div className={cn(row, 'mt-1 border-t border-border pt-2.5')}>
+        <dt className="font-semibold">Total</dt>
+        <dd className="num font-semibold">{money(total)}</dd>
+      </div>
+      {kind === 'sales-receipt' ? (
+        <>
+          <div className={row}>
+            <dt className="text-muted">Amount paid</dt>
+            <dd className="num text-muted">{money(total)}</dd>
+          </div>
+          <div className={cn(row, 'border-t border-border pt-2.5 text-base')}>
+            <dt className="font-semibold">Balance due</dt>
+            <dd className="num font-semibold">{money(0)}</dd>
+          </div>
+        </>
+      ) : (
+        <div className={cn(row, 'border-t border-border pt-2.5 text-base')}>
+          <dt className="font-semibold">Total refunded</dt>
+          <dd className="num font-semibold">{money(total)}</dd>
+        </div>
+      )}
+    </dl>
+  );
+}

@@ -1,0 +1,154 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { RefundReceipt } from '@/data/sales-forms';
+import type * as Permissions from '@/lib/permissions';
+import { renderRoute } from '@/test/render-route';
+import { RefundReceiptNewPage, RefundReceiptViewPage, SalesReceiptNewPage } from './SalesFormPage';
+
+const source = {
+  createSalesReceipt: vi.fn(),
+  createRefundReceipt: vi.fn(),
+  refundReceipt: vi.fn(),
+  salesReceipt: vi.fn(),
+  editRefundReceipt: vi.fn(),
+  voidRefundReceipt: vi.fn(),
+  voidSalesReceipt: vi.fn(),
+};
+let keySeq = 0;
+vi.mock('@/data/sales-forms', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  sfs: () => source,
+  newIdempotencyKey: () => `key-${++keySeq}`,
+}));
+
+vi.mock('@/data/queries', () => ({
+  q: {
+    customers: () => ({
+      queryKey: ['customers'],
+      queryFn: async () => [
+        { id: 'c1', displayName: 'Harbor Kayaks', email: 'desk@harbor.example', billingAddress: '1 Dock St' },
+      ],
+    }),
+    products: () => ({
+      queryKey: ['products'],
+      queryFn: async () => [
+        { id: 'p1', name: 'Kayak tour', sku: '', rate: 5000, description: 'Two hours', taxable: true },
+      ],
+    }),
+    taxRates: () => ({
+      queryKey: ['tax'],
+      queryFn: async () => [{ id: 't8', label: 'State (8%)', rate: 8 }],
+    }),
+    depositAccounts: () => ({
+      queryKey: ['dep'],
+      queryFn: async () => [
+        { id: 'uf', name: 'Undeposited Funds', isUndepositedFunds: true },
+        { id: 'chk', name: 'Checking', isUndepositedFunds: false },
+      ],
+    }),
+    accounts: () => ({
+      queryKey: ['acc'],
+      queryFn: async () => [
+        { id: 'chk', name: 'Checking', accountType: 'bank', active: true, balance: 500_000 },
+        { id: 'card', name: 'Visa', accountType: 'credit-card', active: true, balance: 0 },
+        { id: 'uf', name: 'Undeposited Funds', accountType: 'cash', active: true, balance: 0 },
+      ],
+    }),
+    dimensions: () => ({
+      queryKey: ['dims'],
+      queryFn: async () => ({
+        classes: { enabled: false, categoryId: null, perTransaction: false, options: [] },
+        locations: { enabled: false, categoryId: null, label: 'Location', options: [] },
+      }),
+    }),
+  },
+}));
+
+vi.mock('@/lib/permissions', async (importOriginal) => ({
+  ...(await importOriginal<typeof Permissions>()),
+  useCan: () => () => true,
+}));
+
+const saved: RefundReceipt = {
+  id: '4',
+  customerId: 'c1',
+  customerName: 'Harbor Kayaks',
+  date: '2026-12-14',
+  number: 'CN-4',
+  lines: [{ productId: 'p1', description: 'Two hours', qty: 2, rate: 50, taxRateId: 't8', amount: 10_000 }],
+  discount: null,
+  message: '',
+  memo: '',
+  paymentMethod: 'check',
+  classId: null,
+  locationId: null,
+  total: 10_800,
+  voided: false,
+  refundAccountId: 'chk',
+  checkNumber: '1001',
+};
+
+describe('<SalesFormPage />', () => {
+  beforeEach(() => {
+    Object.values(source).forEach((f) => f.mockReset());
+    keySeq = 0;
+  });
+
+  it('shows Check no. only when Refund from is a bank account, and never lists Undeposited Funds', async () => {
+    const user = userEvent.setup();
+    renderRoute(() => <RefundReceiptNewPage />, { routePath: '/refund-receipts/new' });
+    const account = await screen.findByLabelText('Refund from');
+    expect(screen.queryByRole('option', { name: /Undeposited Funds/ })).toBeNull();
+    expect(screen.queryByLabelText('Check no.')).toBeNull();
+    await user.selectOptions(account, 'chk');
+    expect(screen.getByLabelText('Check no.')).toBeInTheDocument();
+    await user.selectOptions(account, 'card');
+    expect(screen.queryByLabelText('Check no.')).toBeNull();
+  });
+
+  it('saves a sales receipt once with one idempotency key and says when the payment method was not stored', async () => {
+    source.createSalesReceipt.mockResolvedValue({
+      receipt: { ...saved, number: 'SR-9' },
+      paymentDetailsSaved: false,
+    });
+    const user = userEvent.setup();
+    renderRoute(() => <SalesReceiptNewPage />, {
+      routePath: '/sales-receipts/new',
+      url: '/sales-receipts/new?customerId=c1',
+    });
+    await screen.findByLabelText('Deposit to');
+    const product = screen.getByRole('combobox', { name: 'Product or service, line 1' });
+    await user.click(product);
+    await user.type(product, 'Kayak');
+    await user.click(await screen.findByRole('option', { name: /Kayak tour/ }));
+    await user.selectOptions(screen.getByLabelText('Payment method'), 'cash');
+    await user.click(screen.getByRole('button', { name: 'Save and close' }));
+    await waitFor(() => expect(source.createSalesReceipt).toHaveBeenCalledTimes(1));
+    const [input, key] = source.createSalesReceipt.mock.calls[0]!;
+    expect(key).toBe('key-1');
+    expect(input).toMatchObject({ customerId: 'c1', depositAccountId: 'uf', paymentMethod: 'cash' });
+    expect(input.lines).toHaveLength(1);
+    expect(await screen.findByText(/payment method wasn’t stored/)).toBeInTheDocument();
+  });
+
+  it('opens a saved refund receipt with amounts read-only and voids it from More', async () => {
+    source.refundReceipt.mockResolvedValue(saved);
+    source.voidRefundReceipt.mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    renderRoute(() => <RefundReceiptViewPage />, {
+      routePath: '/refund-receipts/$id',
+      url: '/refund-receipts/4',
+    });
+    expect(
+      await screen.findByText('To change amounts, void this refund receipt and enter a new one.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Product or service, line 1' })).toBeNull();
+    expect(screen.getByLabelText('Check no.')).toHaveValue('1001');
+    await user.click(screen.getByRole('button', { name: /More/ }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Void' }));
+    await user.type(screen.getByLabelText('Reason (optional)'), 'Entered twice');
+    await user.click(screen.getByRole('button', { name: 'Void refund receipt' }));
+    await waitFor(() => expect(source.voidRefundReceipt).toHaveBeenCalledWith('4', 'Entered twice'));
+  });
+});
