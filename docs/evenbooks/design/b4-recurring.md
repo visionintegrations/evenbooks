@@ -72,16 +72,29 @@ posting, numbering, events, locking/closing-date checks and audit log as a hand-
     `UPDATE … SET next_date = :new … WHERE id = :id AND next_date = :occurrence`.
   - A crash between the engine commit and the schedule update is repaired on the next pass: the run row exists, so
     the pass only advances.
+  - A template's transaction never commits without its run row. If the subscriber gets the created event but cannot
+    record the run (no id or no transaction in the payload), it throws and the engine rolls back. If the event never
+    reaches it (an engine change), the creator records the run right after the commit, before anything can generate
+    the occurrence again, and fails with `RECURRING_RUN_NOT_RECORDED` if even that is refused.
+  - "Run now" calls on one template are chained in memory (`runNowChains`) so a burst of clicks gives consecutive
+    occurrences. That chain serializes **per process only**. The real guard, across processes and instances, is the
+    unique (`template_id`, `occurrence_key`) key plus the compare-and-set advance.
 - **Scheduler.** It has its own BullMQ queue, `ob-recurring-transactions`, following the recurring invoices pattern:
   a repeatable scan every 10 minutes, deduplicated across instances, enqueues one job per active tenant. The job id
   is bucketed per minute, so concurrent scans collapse. Each tenant job generates every due Scheduled template, up
   to 100 occurrences per template per pass. Creating or resuming a template enqueues its tenant at once.
-- **Failures.** An engine rejection (for example, the closing date or a deleted account) does not advance the
-  schedule. It records `last_error`, increments `failure_count`, and pauses the template after 5 consecutive
-  failures, the same rule as recurring invoices. A success resets both.
+- **Failures.** A failure never advances the schedule. Two kinds:
+  - **Terminal**: the engine rejected the transaction with a `ServiceError` (for example a transactions lock or
+    closed period, or a deleted customer, vendor, item or account), the payload no longer validates, or a referenced
+    record is gone. Retrying cannot help until someone changes the data, so the template pauses at once with
+    `last_error` set. The Recurring transactions list shows the reason under the template name; Resume after fixing.
+  - **Transient** (connection, timeout, anything else): it records `last_error`, increments `failure_count`, and
+    pauses after 5 consecutive failures, the same rule as recurring invoices.
+  - A success resets both.
 - **Permissions.** Reading templates needs a signed-in user. Creating, editing, using or running a template needs
   the engine's `Create` ability on that type's subject (SaleInvoice, Bill, ManualJournal, Cashflow, …). The
-  scheduler runs as the organization owner, as recurring invoices does.
+  scheduler runs as the organization owner. A tenant with no active owner is skipped with a warning; it never falls
+  back to another user.
 - **Existing modules stay.** `/recurring-invoices` (it supports auto e-mail delivery) and `/recurring-journals` are
   untouched. The new list covers every type, including invoices and journals. Folding the old profiles into the new
   list is a follow-up.
@@ -137,9 +150,9 @@ payload's decimal strings, never with floats.
 - Month-end anchoring: a monthly template starting on the 31st posts on the 30th/28th/29th and returns to the 31st
   (inherited from `addOccurrence`).
 - With days in advance, the transaction is dated `next_date`. Only the creation moves earlier.
-- A closed period (A1 closing date) or a transactions lock: the engine rejects the occurrence, the failure is
-  recorded, and the template pauses after 5 failures.
-- A deleted customer, vendor, item or account: the same as above, and `last_error` names the engine error.
+- A closed period (A1 closing date) or a transactions lock: the engine rejects the occurrence and the template
+  pauses at once, with `last_error` naming the engine error.
+- A deleted customer, vendor, item or account: the same as above.
 - Two Use clicks create two transactions (different keys). Use never touches the schedule.
 - Run on an Unscheduled template → `RECURRING_TEMPLATE_UNSCHEDULED`. Run on a paused template →
   `RECURRING_TEMPLATE_PAUSED`.
@@ -152,7 +165,9 @@ payload's decimal strings, never with floats.
   pause/resume recompute, month-end); adapters (date and offset shifting, numbering, decimal totals, contact,
   journal balance); payload validation for each type.
 - Jest (service, with fakes): a duplicate `onCreated` insert is treated as already generated and the schedule
-  advances once; a failure increments the count and pauses at 5; Use leaves the schedule alone.
+  advances once; a terminal failure pauses at once, a transient one increments the count and pauses at 5; Use
+  leaves the schedule alone; the run subscriber throws when it cannot record a run, and the creator records a
+  run the subscriber never saw.
 - Invariants (`accounting_invariants.py`, B4 section):
   - create scheduled templates for bill, expense, journal, invoice and transfer;
   - fire 6 parallel `run` calls at one template and expect exactly 6 distinct occurrence dates and 6 transactions,

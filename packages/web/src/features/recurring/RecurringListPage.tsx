@@ -24,7 +24,13 @@ import { errorMessage } from '@/lib/api/errors';
 import { formatDate } from '@/lib/dates';
 import { formatMoney } from '@/lib/money';
 import { RecurringScheduleDialog } from './RecurringScheduleDialog';
-import { blankSchedule, SCHEDULE_TYPES, scheduleFromTemplate, scheduleTypeLabel } from './recurring-schedule';
+import {
+  blankSchedule,
+  lastErrorText,
+  SCHEDULE_TYPES,
+  scheduleFromTemplate,
+  scheduleTypeLabel,
+} from './recurring-schedule';
 
 /** Query keys a generated transaction can change. */
 const TXN_KEYS = [
@@ -122,8 +128,9 @@ export function RecurringListPage() {
               <Badge className="ml-2">Ended</Badge>
             ) : null}
             {t.lastError ? (
-              <span className="block text-xs text-danger" title={t.lastError}>
-                Last run failed
+              <span className="block max-w-md text-xs text-danger" title={t.lastError}>
+                {t.status === 'paused' ? 'Paused: ' : 'Last run failed: '}
+                {lastErrorText(t.lastError)}
               </span>
             ) : null}
           </span>

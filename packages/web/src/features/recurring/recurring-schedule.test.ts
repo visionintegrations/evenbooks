@@ -3,6 +3,7 @@ import {
   blankSchedule,
   firstOccurrence,
   intervalLabel,
+  lastErrorText,
   nextOccurrence,
   toScheduleInput,
   validateSchedule,
@@ -77,5 +78,14 @@ describe('recurring schedule header', () => {
       'Every 2 weeks',
     );
     expect(intervalLabel({ scheduleType: 'unscheduled', frequency: 'week', repeatInterval: 2 })).toBe('');
+  });
+
+  it('shows the reason a template stopped, without the engine error code', () => {
+    expect(lastErrorText('TRANSACTIONS_DATE_LOCKED: Transactions before 12/31/2026 are locked.')).toBe(
+      'Transactions before 12/31/2026 are locked.',
+    );
+    expect(lastErrorText('CONTACT_NOT_FOUND')).toBe('CONTACT_NOT_FOUND');
+    expect(lastErrorText('Connection lost')).toBe('Connection lost');
+    expect(lastErrorText(null)).toBe('');
   });
 });

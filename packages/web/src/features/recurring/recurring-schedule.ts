@@ -150,3 +150,10 @@ export function intervalLabel(
 
 export const scheduleTypeLabel = (t: RecurringScheduleType) =>
   SCHEDULE_TYPES.find((x) => x.value === t)?.label ?? t;
+
+/** A template's last generation error as the list shows it: the engine's message, minus its error code. */
+export function lastErrorText(error: string | null | undefined): string {
+  if (!error) return '';
+  const m = /^[A-Z][A-Z0-9_]+:\s*(.+)$/s.exec(error);
+  return m ? m[1] : error;
+}
