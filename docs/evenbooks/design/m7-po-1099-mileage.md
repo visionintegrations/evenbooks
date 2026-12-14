@@ -347,6 +347,26 @@ _Expenses and purchases_. The invoice drawer's billable section shows trips.
 4. A billable trip appears in the drawer. Invoicing it posts miles × billable rate and locks the trip. Voiding releases it.
 5. A personal trip can't be billable. A billable trip needs a customer.
 
+**M7-3d slicing** (decided 2026-12-14)
+
+- **3d-a engine** (this PR): `modules/ob/Mileage`, tenant migration `20261224120000_ob_mileage.ts`, CRUD for
+  `/ob/vehicles`, `/ob/trips` and `/ob/mileage-rates`, `GET/PUT /ob/mileage-settings` (group `ob_mileage`, stored
+  only: nothing reads it until 3d-c), and `GET /ob/reports/mileage-deduction`. Role subject `Mileage` with `View`
+  (lists, settings, report) and `Manage` (add, edit, delete); settings edits need Preferences `Mutate`. Billable trips
+  are stored and validated (`TRIP_PERSONAL_NOT_BILLABLE`, `TRIP_BILLABLE_NEEDS_CUSTOMER`) but create no charge yet.
+  `TRIP_BILLED` is reserved as a constant only.
+- **3d-b web**: Expenses → Mileage (`/mileage`) trips list and form, Vehicles sub-tab, Settings → Expenses →
+  Mileage (rate table, billable rate), and the "Mileage Deduction" report in the catalog.
+- **3d-c billable trips**: after Team Core's `ob_billable_charges` work (PR #48) merges. Billable trips become
+  M7-3b charges (`source_type = 'trip'`), `TRIP_BILLED` blocks edit/delete while billed, and the invariant "a billed
+  trip links to exactly one non-void invoice" is added then.
+
+**Rounding.** Each business trip's deduction is miles × the rate in force on its date, rounded half up to cents.
+The report's vehicle and grand totals are the sums of those rounded trip amounts, so the trip rows always add up to
+the totals shown. The arithmetic is exact (miles in hundredths, rates in ten-thousandths, integer maths), never JS
+floats. Miles with more than 2 decimals or rates with more than 4 are refused rather than rounded. The invariant
+script works the same rule out independently with Python `Decimal`.
+
 ---
 
 ## New accounting invariants (`scripts/evenbooks/accounting_invariants.py`)

@@ -86,6 +86,10 @@ Each screen ships with Playwright e2e tests.
   markup (PR #48). In progress: purchase orders, mileage.
 - ◐ Custom fields, bill approvals, budgets UI, custom report builder and scheduled reports. Merged: custom fields
   (PR #40), budgets UI (PR #52), custom report builder (PR #55). In progress: bill approvals, scheduled reports.
+- ☐ Customer portal and online payments [S11, P0: required before cut-over even though it is scheduled late]
+- ☐ Projects, time tracking, labor cost
+- ☐ Purchase orders, 1099s, mileage, billable expenses with markup
+- ☐ Custom fields, bill approvals, budgets UI, custom report builder and scheduled reports
 
 ## Milestone 8: production readiness and v1.0 (Phases 7–8)
 

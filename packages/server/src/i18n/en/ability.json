@@ -47,6 +47,8 @@
   "employees": "Employees",
   "manage_employees": "Manage employees and cost rates",
   "manage_custom_fields": "Set up custom fields",
+  "mileage": "Mileage",
+  "manage_mileage": "Add and edit trips, vehicles and mileage rates",
   "customers_transactions_report": "Customers transactions",
   "vendors_transactions_report": "Vendors transactions",
   "customers_summary_balance_report": "Customers summary balance",
