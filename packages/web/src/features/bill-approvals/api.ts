@@ -2,6 +2,7 @@
 import { request } from '@/data/engine/http';
 import { dimensions } from '@/data/engine/dimensions';
 import { billBody } from '@/data/engine/purchases';
+import { receiptBody } from '@/data/engine/purchase-orders';
 import type { BillInput } from '@/data/types';
 import { errorMessage } from '@/lib/api/errors';
 import type { ApprovalSettings, ApprovalStatus } from './model';
@@ -70,10 +71,21 @@ export async function saveBillForApproval(
   id: string | null,
   input: BillInput,
 ): Promise<{ id: string; billNo: string; submitError: string | null }> {
-  const body = { ...billBody(input, await dimensions()), open: false };
-  const saved = id
-    ? await request<{ id?: number; billNumber?: string }>('PUT', '/api/bills/{id}', { path: { id }, body })
-    : await request<{ id?: number; billNumber?: string }>('POST', '/api/bills', { body });
+  const body = { ...billBody(input, await dimensions(), Boolean(id)), open: false };
+  // Received purchase order lines go through the M7-3c wrapper (it appends them and passes `open` through).
+  const poLines = input.purchaseOrderLines?.length ? receiptBody(input.purchaseOrderLines) : null;
+  const saved = poLines
+    ? id
+      ? await request<{ id?: number; billNumber?: string }>('PUT', '/api/ob/bills/{id}', {
+          path: { id },
+          body: { ...body, purchaseOrderLines: poLines },
+        })
+      : await request<{ id?: number; billNumber?: string }>('POST', '/api/ob/bills', {
+          body: { ...body, purchaseOrderLines: poLines },
+        })
+    : id
+      ? await request<{ id?: number; billNumber?: string }>('PUT', '/api/bills/{id}', { path: { id }, body })
+      : await request<{ id?: number; billNumber?: string }>('POST', '/api/bills', { body });
   const billId = String(saved.id ?? id);
   const billNo = saved.billNumber ?? input.billNo;
   try {

@@ -30,6 +30,21 @@ describe('saveBillForApproval', () => {
     expect(r).toEqual({ id: '42', billNo: 'B-8', submitError: 'Network down' });
   });
 
+  it('sends received purchase order lines through the PO wrapper, still as a draft', async () => {
+    request.mockResolvedValueOnce({ id: 43, billNumber: 'B-9' }).mockResolvedValueOnce({ status: 'pending' });
+    const withPo = {
+      billNo: 'B-9',
+      purchaseOrderLines: [{ purchaseOrderLineId: '5', quantity: 2 }],
+    } as unknown as BillInput;
+    await saveBillForApproval('43', withPo);
+    expect(request.mock.calls[0]?.[0]).toBe('PUT');
+    expect(request.mock.calls[0]?.[1]).toBe('/api/ob/bills/{id}');
+    expect(request.mock.calls[0]?.[2]).toMatchObject({
+      path: { id: '43' },
+      body: { open: false, purchaseOrderLines: [{ purchaseOrderLineId: 5, quantity: 2 }] },
+    });
+  });
+
   it('still throws when the draft itself is not saved', async () => {
     request.mockRejectedValueOnce(new ApiError('Bill number already used', 400));
     await expect(saveBillForApproval(null, input)).rejects.toThrow('Bill number already used');
