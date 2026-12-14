@@ -74,7 +74,6 @@ export function normaliseKey(input: {
   return { entityType, source, externalId };
 }
 
-/** Retries after a lost race; the second pass normally finds the winner's link and edits. */
 /**
  * Sources starting with `qbo` belong to the QuickBooks migration import (M1/M2). Case-insensitive on purpose,
  * so `QBO-csv` look-alikes can't be created through the generic integration routes either.
@@ -93,6 +92,7 @@ export function assertSourceNotReserved(source: unknown): void {
   }
 }
 
+/** Retries after a lost race; the second pass normally finds the winner's link and edits. */
 export const UPSERT_MAX_RETRIES = 2;
 
 const isDeadlockError = (error: any) => {
