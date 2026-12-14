@@ -152,6 +152,42 @@ const settingsRoute = createRoute({
     typeof s.tab === 'string' ? { tab: s.tab } : {},
   component: lazyRouteComponent(() => import('@/features/settings/SettingsPage'), 'SettingsPage'),
 });
+const salesTaxRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/sales-tax',
+  component: lazyRouteComponent(
+    () => import('@/features/sales-tax/SalesTaxOverviewPage'),
+    'SalesTaxOverviewPage',
+  ),
+});
+const salesTaxAgencyRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/sales-tax/agencies/$agencyId',
+  validateSearch: (s: Record<string, unknown>): { period?: string } =>
+    typeof s.period === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s.period) ? { period: s.period } : {},
+  component: lazyRouteComponent(() => import('@/features/sales-tax/AgencyReturnsPage'), 'AgencyReturnsPage'),
+});
+const salesTaxPaymentsRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/sales-tax/payments',
+  component: lazyRouteComponent(
+    () => import('@/features/sales-tax/SalesTaxPaymentsPage'),
+    'SalesTaxPaymentsPage',
+  ),
+});
+const salesTaxRatesRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/sales-tax/rates',
+  component: lazyRouteComponent(() => import('@/features/sales-tax/SalesTaxRatesPage'), 'SalesTaxRatesPage'),
+});
+const salesTaxLiabilityRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/sales-tax/liability',
+  component: lazyRouteComponent(
+    () => import('@/features/sales-tax/SalesTaxLiabilityPage'),
+    'SalesTaxLiabilityPage',
+  ),
+});
 const bankingRoute = createRoute({
   getParentRoute: () => appLayout,
   path: '/banking',
@@ -430,6 +466,11 @@ const routeTree = rootRoute.addChildren([
     vendorDetailRoute,
     allSalesRoute,
     settingsRoute,
+    salesTaxRoute,
+    salesTaxAgencyRoute,
+    salesTaxPaymentsRoute,
+    salesTaxRatesRoute,
+    salesTaxLiabilityRoute,
     bankingRoute,
     rulesRoute,
     reconcileRoute,

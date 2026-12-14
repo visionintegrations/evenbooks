@@ -1,5 +1,6 @@
 /** The engine data source: every screen call mapped to `packages/server` endpoints. */
 import type { DataSource } from '../source';
+import { abilities } from './abilities';
 import { capabilities, paymentTerms } from './capabilities';
 import { baseCurrency, listDepositAccounts, listProducts, listTaxRates } from './catalog';
 import { getCustomer, listCustomers, listTotals, saveCustomer, setCustomerActive } from './customers';
@@ -66,6 +67,21 @@ import {
   savePreferences,
   setDefaultTerm,
 } from './settings';
+import {
+  assignRateAgency,
+  fileTaxReturn,
+  getSalesTaxLiability,
+  getTaxPeriods,
+  listSalesTaxRates,
+  listTaxAgencies,
+  listTaxPayments,
+  recordTaxAdjustment,
+  recordTaxPayment,
+  saveCombinedRate,
+  saveTaxAgency,
+  unfileTaxReturn,
+  voidTaxPayment,
+} from './sales-tax';
 
 export const engineSource: DataSource = {
   capabilities,
@@ -144,4 +160,18 @@ export const engineSource: DataSource = {
   setDefaultTerm,
   dimensionSettings: getDimensionSettings,
   saveDimensionSettings,
+  abilities,
+  taxAgencies: listTaxAgencies,
+  saveTaxAgency,
+  taxPeriods: getTaxPeriods,
+  fileTaxReturn,
+  unfileTaxReturn,
+  salesTaxRates: listSalesTaxRates,
+  assignRateAgency,
+  saveCombinedRate,
+  salesTaxLiability: getSalesTaxLiability,
+  taxPayments: listTaxPayments,
+  recordTaxPayment,
+  recordTaxAdjustment,
+  voidTaxPayment,
 };

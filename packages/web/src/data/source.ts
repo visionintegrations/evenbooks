@@ -4,6 +4,7 @@
  */
 import { getSession } from '@/lib/auth/session';
 import { mockSource } from '@/mocks/api';
+import type { Ability } from '@/lib/permissions';
 import { engineSource } from './engine';
 import type {
   Account,
@@ -59,10 +60,22 @@ import type {
   RecurringScheduleInput,
   RecurringSource,
   RecurringTemplate,
+  CombinedRateInput,
+  LiabilityQuery,
+  LiabilityReport,
+  SalesTaxRate,
+  TaxAdjustmentInput,
+  TaxAgency,
+  TaxAgencyInput,
+  TaxPaymentDoc,
+  TaxPaymentInput,
+  TaxPeriods,
 } from './types';
 
 export interface DataSource {
   capabilities(): Promise<Capabilities>;
+  /** The user's role abilities; null when they can't be read (screens then show everything; the engine checks). */
+  abilities(): Promise<Ability[] | null>;
   /** Company base currency (new customers default to it). */
   baseCurrency(): Promise<string>;
   customers(opts?: { includeInactive?: boolean }): Promise<Customer[]>;
@@ -169,6 +182,22 @@ export interface DataSource {
   /** A2 categories settings; null when A2 is not installed. */
   dimensionSettings(): Promise<DimensionSettings | null>;
   saveDimensionSettings(s: DimensionSettings): Promise<void>;
+
+  // C2 sales tax (design/c2-sales-tax-web.md).
+  taxAgencies(): Promise<TaxAgency[]>;
+  saveTaxAgency(id: string | null, input: TaxAgencyInput): Promise<{ id: string }>;
+  taxPeriods(agencyId: string): Promise<TaxPeriods>;
+  fileTaxReturn(agencyId: string, periodStart: string): Promise<void>;
+  unfileTaxReturn(agencyId: string, periodStart: string): Promise<void>;
+  salesTaxRates(): Promise<SalesTaxRate[]>;
+  assignRateAgency(taxRateId: string, agencyId: string | null): Promise<void>;
+  saveCombinedRate(id: string | null, input: CombinedRateInput): Promise<void>;
+  salesTaxLiability(query?: LiabilityQuery): Promise<LiabilityReport>;
+  taxPayments(opts?: { agencyId?: string }): Promise<TaxPaymentDoc[]>;
+  recordTaxPayment(input: TaxPaymentInput): Promise<{ id: string }>;
+  recordTaxAdjustment(input: TaxAdjustmentInput): Promise<{ id: string }>;
+  /** Voids a payment or an adjustment (the engine reverses its entry). */
+  voidTaxPayment(id: string, reason: string): Promise<void>;
 }
 
 /** True when the screens read sample data (demo session or signed out). */

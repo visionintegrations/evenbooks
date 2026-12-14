@@ -739,3 +739,176 @@ export interface DimensionSettings {
   trackLocations: boolean;
   locationLabel: string;
 }
+
+// ---------------------------------------------------------------- C2 sales tax (design/c2-sales-tax-web.md)
+
+export type FilingFrequency = 'monthly' | 'quarterly' | 'annual';
+export type ReportingMethod = 'accrual' | 'cash';
+
+export interface TaxAgency {
+  id: string;
+  name: string;
+  filingFrequency: FilingFrequency;
+  /** First day of the first filing period. */
+  startDate: string;
+  reportingMethod: ReportingMethod;
+  registrationNumber: string;
+  active: boolean;
+  rateIds: string[];
+}
+
+export interface TaxAgencyInput {
+  name: string;
+  filingFrequency: FilingFrequency;
+  startDate: string;
+  reportingMethod: ReportingMethod;
+  registrationNumber: string;
+  /** Edit only. */
+  active?: boolean;
+}
+
+/** Collected + adjusted - paid = owed, all in cents. */
+export interface TaxAmounts {
+  collected: Cents;
+  adjusted: Cents;
+  paid: Cents;
+  owed: Cents;
+}
+
+export interface TaxPeriod extends TaxAmounts {
+  periodStart: string;
+  periodEnd: string;
+  filed: boolean;
+  filedAt: string | null;
+  /** The amounts frozen when the return was filed. */
+  filedAmounts: TaxAmounts | null;
+}
+
+export interface TaxPeriods {
+  agencyId: string;
+  agencyName: string;
+  filingFrequency: FilingFrequency;
+  basis: ReportingMethod;
+  periods: TaxPeriod[];
+  truncated: boolean;
+}
+
+export interface SalesTaxRateComponent {
+  id: string;
+  name: string;
+  rate: number;
+  agencyId: string | null;
+  agencyName: string | null;
+}
+
+export interface SalesTaxRate {
+  id: string;
+  name: string;
+  code: string;
+  /** Percent, e.g. 7.25 (not money). */
+  rate: number;
+  active: boolean;
+  isCombined: boolean;
+  agencyId: string | null;
+  agencyName: string | null;
+  components: SalesTaxRateComponent[];
+  /** null when it couldn't be read (an edit then leaves it unchanged). */
+  description: string | null;
+}
+
+export interface CombinedRateInput {
+  name: string;
+  code: string;
+  /** undefined: leave the saved description as it is. */
+  description?: string;
+  componentIds: string[];
+}
+
+export interface LiabilityRateLine {
+  taxRateId: string;
+  name: string;
+  rate: number;
+  collected: Cents;
+}
+
+export interface AgencyLiability extends TaxAmounts {
+  agencyId: string;
+  agencyName: string;
+  rates: LiabilityRateLine[];
+}
+
+export interface LiabilityReport {
+  fromDate: string | null;
+  toDate: string | null;
+  basis: ReportingMethod;
+  agencies: AgencyLiability[];
+  unassigned: { collected: Cents; other: Cents; owed: Cents; rates: LiabilityRateLine[] };
+  totals: TaxAmounts;
+  /** Tax on bills and vendor credits, company-wide; null when filtered to one agency. */
+  purchaseTax: Cents | null;
+  ledgerBalance: Cents | null;
+}
+
+export interface LiabilityQuery {
+  fromDate?: string;
+  toDate?: string;
+  basis?: ReportingMethod;
+  agencyId?: string;
+}
+
+export type TaxDocType = 'payment' | 'adjustment';
+export type AdjustmentReason = 'prior_period_error' | 'credit' | 'penalty_interest' | 'other';
+
+export interface TaxPaymentDoc {
+  id: string;
+  type: TaxDocType;
+  agencyId: string;
+  periodStart: string;
+  periodEnd: string;
+  date: string;
+  /** Payments are positive; adjustments are + (more owed) or - (less owed). */
+  amount: Cents;
+  bankAccountId: string | null;
+  accountId: string | null;
+  reason: AdjustmentReason | null;
+  referenceNo: string;
+  memo: string;
+  voided: boolean;
+  voidReason: string;
+}
+
+export interface TaxPaymentInput {
+  agencyId: string;
+  periodStart: string;
+  paymentDate: string;
+  amount: Cents;
+  bankAccountId: string;
+  referenceNo: string;
+  memo: string;
+  fileReturn: boolean;
+}
+
+export interface TaxAdjustmentInput {
+  agencyId: string;
+  periodStart: string;
+  adjustmentDate: string;
+  /** Signed cents: + increases what is owed, - decreases it. */
+  amount: Cents;
+  accountId: string;
+  reason: AdjustmentReason;
+  memo: string;
+}
+
+/** What the signed-in user may do in Sales tax (from the engine's role abilities). */
+export interface SalesTaxAbilities {
+  /** Add agencies and combined rates (TaxRate Create). */
+  create: boolean;
+  /** Edit agencies, assign rates, edit combined rates (TaxRate Edit). */
+  edit: boolean;
+  /** File and reopen returns (TaxRate Edit). */
+  file: boolean;
+  pay: boolean;
+  adjust: boolean;
+  voidPayment: boolean;
+  voidAdjustment: boolean;
+}

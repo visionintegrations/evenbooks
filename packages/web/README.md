@@ -15,6 +15,8 @@ Customer deposits / retainers (B1: Sales & Get Paid → Deposits, and the invoic
 the engine ([design note](../../docs/evenbooks/design/b1-deposits-retainers.md)).
 The tie-out report (M3: Gear → Tools or Reports → "Tie out to QuickBooks reports", route `/tie-out`) compares
 uploaded QuickBooks Online report exports with the engine's reports ([design note](../../docs/evenbooks/design/m3-tie-out.md)).
+Sales tax (C2: Taxes → Sales tax: agencies, returns and filing, tax payments, adjustments, rates and the
+liability report) reads and writes the engine ([design note](../../docs/evenbooks/design/c2-sales-tax-web.md)).
 The dashboard, bank transactions and reports still show **sample data**. "Explore with sample data" runs every
 screen on the in-repo fixtures.
 
@@ -97,6 +99,13 @@ To wire another screen:
    engine impl `data/engine/sales-docs.ts`, queries `data/sales-docs-queries.ts`). They need the B2/B3 engine
    modules; sample sessions hide them. See `docs/evenbooks/design/m3-estimates-delayed-statements.md`.
 
+**Permissions**: hide what the user's role can't do with `useCan()` from `src/lib/permissions.ts`, using the
+engine's subject and action names: `const can = useCan(); can('Bill', 'Create') ? <Button>…</Button> : null`.
+Check the same pairs the engine's controller checks (some actions need two). The role comes from
+`/api/dashboard/boot`, cached per session. While it loads every check is false (actions appear once, never
+flash); if it can't be read every check is true, and the engine still refuses with a 403. Map a feature's
+actions in a pure function over `can` (see `salesTaxAbilities` in `features/sales-tax/sales-tax-logic.ts`).
+
 The **API client** (`src/lib/api/client.ts`) is `openapi-fetch` typed with the SDK's `paths`. A middleware adds
 `authorization: Bearer <token>` and `organization-id` for API sessions, and signs the user out on a 401.
 
@@ -162,4 +171,6 @@ Sign-in with two-step verification is not supported yet (the user gets a clear m
   `/delayed-credits/new`, `/delayed/$id`) have no tax, class or location on lines. Statements (`/statements/new`)
   print one PDF per customer (at most 20 at a time) and are not emailed. The invoice save toast can show a blank
   number when delayed lines were added (the engine's `/api/ob/sale-invoices` response has no number).
+- Sales tax: due dates are estimates (the engine has no filing deadline per period); tax on purchases is shown only
+  company-wide on the liability report; new single rates are still added in the tax rate settings of the old app.
 - Bookmarks, pinning/customising hubs, the classic-menu layout preference and Advanced search are not built.

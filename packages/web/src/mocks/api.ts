@@ -27,6 +27,7 @@ import { PNL_SECTIONS } from './fixtures/profit-and-loss';
 import { purchasesMock } from './purchases';
 import { makeRecurringMock, resetRecurringMock } from './recurring';
 import { slice3Mock } from './slice3';
+import { resetSalesTaxMock, salesTaxMock } from './sales-tax';
 
 const latency = <T>(value: T, ms = 120): Promise<T> =>
   new Promise((resolve) =>
@@ -134,6 +135,8 @@ const DEPOSIT_ACCOUNTS: DepositAccount[] = [
 
 export const mockSource: DataSource = {
   capabilities: () => latency({ customerProfiles: true, customerProfilesUnavailable: false }),
+  // Sample data: the demo user can do everything.
+  abilities: () => latency([{ subject: 'all', action: 'manage' }]),
   listTotals: () =>
     latency({ customers: customers.length, invoices: invoices.length, payments: payments.length }),
   baseCurrency: () => latency('USD'),
@@ -417,6 +420,7 @@ export const mockSource: DataSource = {
         : mockSource.saveExpense(null, source.input),
   ),
   ...slice3Mock,
+  ...salesTaxMock,
 };
 
 function summarizeMockDeposit(d: CustomerDeposit): CustomerDeposit {
@@ -486,6 +490,7 @@ export const mockApi = {
 /** Test helper: reset in-memory state. */
 export function resetMockState(): void {
   resetYearEndMock();
+  resetSalesTaxMock();
   feed = structuredClone(FEED);
   nextInvoiceNo = 1043;
   customers = structuredClone(CUSTOMERS);
