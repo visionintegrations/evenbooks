@@ -39,7 +39,7 @@ pay or adjust what an agency is owed.
   stays, `status voided`. There is no hard delete.
 - Money is fixed-point: amounts are DECIMAL(13,3) in the DB and integer milli-units in code.
 
-## Data model (tenant migration `20261215120000_ob_sales_tax.ts`)
+## Data model (tenant migration `20261216090000_ob_sales_tax.ts`)
 
 - `ob_tax_agencies`: `id`, `name` unique, `filing_frequency` (`monthly|quarterly|annual`), `start_date` (first day
   of the first filing period, 1st of a month), `reporting_method` (`accrual|cash`, the default basis for its report),

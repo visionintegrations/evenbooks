@@ -42,7 +42,9 @@ export async function up(knex: Knex): Promise<void> {
     table.integer('component_tax_rate_id').unsigned().notNullable().index();
     table.decimal('rate', 13, 3).notNullable();
     table.integer('index').unsigned().notNullable().defaultTo(1);
-    table.unique(['combined_tax_rate_id', 'component_tax_rate_id']);
+    table.unique(['combined_tax_rate_id', 'component_tax_rate_id'], {
+      indexName: 'ob_tax_rate_components_pair_unique',
+    });
   });
 
   await knex.schema.createTable('ob_tax_filings', (table) => {
