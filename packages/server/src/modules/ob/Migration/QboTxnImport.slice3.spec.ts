@@ -7,6 +7,8 @@ import { AutoIncrementManualJournal } from '@/modules/ManualJournals/commands/Au
 import { ManualJournalsApplication } from '@/modules/ManualJournals/ManualJournalsApplication.service';
 import { CreditNoteApplyToInvoices } from '@/modules/CreditNotesApplyInvoice/commands/CreditNoteApplyToInvoices.service';
 import { ApplyVendorCreditToBillsService } from '@/modules/VendorCreditsApplyBills/command/ApplyVendorCreditToBills.service';
+import { FxRequestCheckService } from '../Fx/FxRequestCheck.service';
+import { ExchangeRateResolver } from '../Fx/ExchangeRateResolver.service';
 import { QboTxnImportService } from './QboTxnImport.service';
 import { TxnIndex, importJournalNumber } from './qbo/QboTxnPlanner';
 
@@ -46,6 +48,25 @@ function make(
   applied = new Map<number, number>(),
 ) {
   const engines = new Map<any, any>([
+    // Slice 4: the FX check / rate lookup the import resolves; home currency here (rate 1).
+    [
+      FxRequestCheckService,
+      {
+        apply: jest.fn(async (_rule, body) => {
+          body.exchangeRate = body.exchangeRate ?? 1;
+        }),
+      },
+    ],
+    [
+      ExchangeRateResolver,
+      {
+        baseCurrency: jest.fn(async () => 'USD'),
+        resolveDetail: jest.fn(async () => ({
+          rate: '1.000000000',
+          rateDate: null,
+        })),
+      },
+    ],
     [
       AutoIncrementManualJournal,
       { getNextJournalNumber: jest.fn(async () => 'J-00007') },
@@ -225,12 +246,15 @@ describe('QboTxnImportService slice 3', () => {
       .get(ApplyVendorCreditToBillsService)
       .applyVendorCreditToBills.mockRejectedValue(new Error('bill is closed'));
     const out = await fresh.svc.commit('vendor-credits', lines, {});
-    expect(out).toMatchObject({ created: 1, failed: 1 });
+    // Slice 4 (a): counted as posted plus applyFailed (not failed), with how far it got.
+    expect(out).toMatchObject({ created: 1, failed: 0, applyFailed: 1 });
     expect(out.rows[0]).toMatchObject({
       id: 18,
       error: {
         code: 'CREDIT_APPLY_FAILED',
-        message: 'The credit was imported but not applied: bill is closed',
+        message:
+          'The credit was imported but applied 0 of 1; row 2: bill is closed',
+        details: { applied: 0, total: 1, failed_row: 2 },
       },
     });
   });

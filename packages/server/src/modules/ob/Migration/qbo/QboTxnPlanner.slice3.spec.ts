@@ -387,7 +387,10 @@ describe('transaction discounts', () => {
     ]);
     expect(codes(rows)).toEqual([[]]);
     expect(rows[0].doc).toMatchObject({ discountCents: 500, totalCents: 5500 });
-    expect(rows[0].warnings).toEqual([]);
+    // Slice 4 (c): a bare number under a plain "Discount" header is an amount, with a warning.
+    expect(rows[0].warnings).toEqual([
+      'Discount 5.00 is read as an amount; write 5.00% or name the column "Discount %" for a percentage.',
+    ]);
   });
 
   it('converts a percentage to cents, exactly or rounded half up with a warning', () => {
@@ -402,7 +405,7 @@ describe('transaction discounts', () => {
     // 10% of 33.35 = 3.335 -> 3.34.
     expect(rows[1].doc).toMatchObject({ discountCents: 334, totalCents: 3001 });
     expect(rows[1].warnings).toEqual([
-      'Discount 10 of 33.35 is imported as 3.34 (rounded to the cent).',
+      'Discount 10 of 33.35 is imported as the amount 3.34 (rounded to the cent; the document shows an amount, not a percentage).',
     ]);
   });
 
@@ -445,14 +448,14 @@ describe('transaction discounts', () => {
     ]);
   });
 
-  it('keeps the not-imported warning for vendor credits', () => {
+  it('imports a vendor credit discount since slice 4', () => {
     const rows = plan('vendor-credits', [
-      'Vendor credit no,Vendor,Date,Product/Service,Amount,Discount',
+      'Vendor credit no,Vendor,Date,Product/Service,Amount,Discount amount',
       'VC-1,Paper Supply Co,2025-06-01,Paper,10.00,1.00',
     ]);
     expect(codes(rows)).toEqual([[]]);
-    expect(rows[0].doc.discountCents).toBeUndefined();
-    expect(rows[0].warnings[0]).toMatch(/discount "1.00" not imported/);
+    expect(rows[0].doc).toMatchObject({ discountCents: 100, totalCents: 900 });
+    expect(rows[0].warnings).toEqual([]);
   });
 });
 
