@@ -53,11 +53,44 @@ export interface LockKnex {
   ): { connection(connection: unknown): PromiseLike<unknown> };
 }
 
+/**
+ * Marks a pinned connection as unusable so the pool drops it instead of
+ * handing it out again: knex's own `__knex__disposed` flag (checked by the
+ * pool's validate on the next acquire), and the mysql2 `destroy()` that closes
+ * the session, which makes the server free any named lock it still holds.
+ */
+const discardConnection = (connection: unknown): void => {
+  if (!connection || typeof connection !== 'object') return;
+  const c = connection as {
+    __knex__disposed?: unknown;
+    destroy?: () => void;
+  };
+  c.__knex__disposed = 'evenbooks: RELEASE_LOCK failed';
+  try {
+    c.destroy?.();
+  } catch {
+    // Already closed: the pool still drops it as disposed.
+  }
+};
+
 /** First value of a `SELECT GET_LOCK(...) AS v` answer from mysql2 (`[rows, fields]`). */
 const lockValue = (result: any): unknown => {
   const rows = Array.isArray(result) ? result[0] : result;
   const row = Array.isArray(rows) ? rows[0] : rows;
   return row?.v;
+};
+
+/**
+ * Owned companies whose build only the queue can show: not built, not being
+ * deleted and no build job recorded on the tenant row yet. When any company
+ * already records a started build the user is refused without the queue.
+ */
+const awaitingBuild = (rows: OwnedCompanyRow[]): string[] => {
+  const kept = rows.filter((row) => !row.isDeleting && !row.builtAt);
+  if (kept.some((row) => !!row.buildJobId)) return [];
+  return kept
+    .filter((row) => !!row.organizationId)
+    .map((row) => row.organizationId as string);
 };
 
 /**
@@ -143,7 +176,10 @@ export class CompanyCreationPolicyInterceptor implements NestInterceptor {
         builtAt: membership.tenant.builtAt,
         buildJobId: membership.tenant.buildJobId,
       }));
-    const queued = await this.queuedOrganizationIds(userId);
+    const queued = await this.queuedOrganizationIds(
+      userId,
+      awaitingBuild(rows),
+    );
     const { ownedCount, buildingCount } = summarizeOwnedCompanies(rows, queued);
 
     this.refuseIf(
@@ -162,7 +198,9 @@ export class CompanyCreationPolicyInterceptor implements NestInterceptor {
    * connection). The lock is not waited for: when another add-a-company
    * request of the user holds it, this one is refused at once (409). The lock
    * and the connection are released in `finally`, also when `work` throws, so
-   * a connection is held only for the length of one create.
+   * a connection is held only for the length of one create. If RELEASE_LOCK
+   * itself fails, the connection is discarded rather than reused, so the lock
+   * cannot outlive the request on a pooled connection.
    */
   private async withUserLock<T>(
     userId: number,
@@ -191,9 +229,14 @@ export class CompanyCreationPolicyInterceptor implements NestInterceptor {
       try {
         return await work();
       } finally {
-        await knex
-          .raw('SELECT RELEASE_LOCK(?) AS v', [name])
-          .connection(connection);
+        try {
+          await knex
+            .raw('SELECT RELEASE_LOCK(?) AS v', [name])
+            .connection(connection);
+        } catch {
+          // Closing the session frees the lock; the work's own outcome stands.
+          discardConnection(connection);
+        }
       }
     } finally {
       await knex.client.releaseConnection(connection);
@@ -201,17 +244,23 @@ export class CompanyCreationPolicyInterceptor implements NestInterceptor {
   }
 
   /**
-   * Companies of this user whose build job is queued or running. A new
-   * company's tenant row only records the build once the worker picks the job
-   * up, so the queue is read too.
+   * Of `candidates` (this user's companies not built yet and with no build
+   * recorded), those whose build job is queued or running. A new company's
+   * tenant row only records the build once the worker picks the job up, so the
+   * queue is read too, but only when there is such a company.
    */
-  private async queuedOrganizationIds(userId: number): Promise<string[]> {
+  private async queuedOrganizationIds(
+    userId: number,
+    candidates: string[],
+  ): Promise<string[]> {
+    if (candidates.length === 0) return [];
+    const wanted = new Set(candidates);
     try {
       const jobs = await this.buildQueue.getJobs(QUEUED_STATES);
       return jobs
         .filter((job) => Number(job?.data?.userId) === userId)
         .map((job) => String(job?.data?.organizationId ?? ''))
-        .filter(Boolean);
+        .filter((organizationId) => wanted.has(organizationId));
     } catch {
       // The tenant rows alone still catch a build that has started.
       return [];

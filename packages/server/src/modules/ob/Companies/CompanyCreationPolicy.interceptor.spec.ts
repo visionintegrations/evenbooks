@@ -35,13 +35,22 @@ interface Setup {
  * A stand-in for MySQL named locks with timeout 0: GET_LOCK answers 0 while
  * the name is held, RELEASE_LOCK frees it. Records every call.
  */
-function fakeLockKnex(options: { refuse?: boolean } = {}) {
+interface LockOptions {
+  refuse?: boolean;
+  releaseFails?: boolean;
+}
+
+function fakeLockKnex(options: LockOptions = {}) {
   const calls: string[] = [];
   const held = new Set<string>();
-  let connections = 0;
+  const connections: Array<{ id: number; destroy: jest.Mock }> = [];
   const knex = {
     client: {
-      acquireConnection: jest.fn(async () => ({ id: ++connections })),
+      acquireConnection: jest.fn(async () => {
+        const connection = { id: connections.length + 1, destroy: jest.fn() };
+        connections.push(connection);
+        return connection;
+      }),
       releaseConnection: jest.fn(async () => undefined),
     },
     raw: (sql: string, bindings: unknown[]) => ({
@@ -54,17 +63,18 @@ function fakeLockKnex(options: { refuse?: boolean } = {}) {
           return [[{ v: 1 }], []];
         }
         calls.push(`RELEASE_LOCK ${name}`);
+        if (options.releaseFails) throw new Error('connection lost');
         held.delete(name);
         return [[{ v: 1 }], []];
       },
     }),
   };
-  return { knex, calls };
+  return { knex, calls, connections };
 }
 
 type OwnedTenant = NonNullable<Setup['owned']>[number];
 
-function build(setup: Setup = {}, lockOptions: { refuse?: boolean } = {}) {
+function build(setup: Setup = {}, lockOptions: LockOptions = {}) {
   const user = setup.user === undefined ? { verified: true } : setup.user;
   // Shared and read at query time, so a create shows up for the next check.
   const owned: OwnedTenant[] = [...(setup.owned ?? [])];
@@ -191,9 +201,71 @@ describe('CompanyCreationPolicyInterceptor', () => {
     ).resolves.toBeTruthy();
   });
 
+  it('reads the queue only when the user has a company not yet built', async () => {
+    const built = build({ owned: builtCompanies(3) });
+    await lastValueFrom(
+      await built.interceptor.intercept(create(), built.handler),
+    );
+    expect(built.buildQueue.getJobs).not.toHaveBeenCalled();
+
+    // A started build already refuses; the queue is not needed either.
+    const started = build({
+      owned: [{ organizationId: 'a', builtAt: null, buildJobId: '12' }],
+    });
+    await expect(
+      started.interceptor.intercept(create(), started.handler),
+    ).rejects.toMatchObject({ errorType: 'COMPANY_BUILD_IN_PROGRESS' });
+    expect(started.buildQueue.getJobs).not.toHaveBeenCalled();
+  });
+
+  it("matches queued jobs only against the user's companies waiting to be built", async () => {
+    const owned = [
+      ...builtCompanies(1),
+      { organizationId: 'gone', builtAt: null, isDeleting: true },
+      { organizationId: 'a', builtAt: null, buildJobId: null },
+    ];
+    // The user's job for a built or deleted company does not count.
+    await expect(
+      run({
+        owned,
+        queued: [
+          { userId: 7, organizationId: 'org-0' },
+          { userId: 7, organizationId: 'gone' },
+        ],
+      }),
+    ).resolves.toBeTruthy();
+    await expect(
+      run({ owned, queued: [{ userId: 7, organizationId: 'a' }] }),
+    ).rejects.toMatchObject({ errorType: 'COMPANY_BUILD_IN_PROGRESS' });
+  });
+
+  it('discards the connection when releasing the lock fails', async () => {
+    const { interceptor, handler, lock } = build({}, { releaseFails: true });
+    const result = await lastValueFrom(
+      await interceptor.intercept(create(), handler),
+    );
+    // The company was created; the lock goes with the closed connection.
+    expect(result).toEqual({ ok: true });
+    const [connection] = lock.connections;
+    expect(connection.destroy).toHaveBeenCalledTimes(1);
+    expect(connection).toHaveProperty('__knex__disposed');
+    // Handed back so the pool frees the slot; the pool drops it as invalid.
+    expect(lock.knex.client.releaseConnection).toHaveBeenCalledWith(connection);
+  });
+
+  it('keeps the connection when the lock is released normally', async () => {
+    const { interceptor, handler, lock } = build();
+    await lastValueFrom(await interceptor.intercept(create(), handler));
+    expect(lock.connections[0].destroy).not.toHaveBeenCalled();
+    expect(lock.connections[0]).not.toHaveProperty('__knex__disposed');
+  });
+
   it('still decides from the tenant rows when the queue cannot be read', async () => {
     await expect(
-      run({ owned: builtCompanies(1), queueFails: true }),
+      run({
+        owned: [{ organizationId: 'a', builtAt: null, buildJobId: null }],
+        queueFails: true,
+      }),
     ).resolves.toBeTruthy();
   });
 
