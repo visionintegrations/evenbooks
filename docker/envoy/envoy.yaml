@@ -78,12 +78,18 @@ static_resources:
                           redirect:
                             path_redirect: "/verify-email"
                             response_code: FOUND
-                        # Google sign-in still finishes in classic (until G37); the #token fragment survives the 302.
+                        # Web pages at classic paths the engine still sends people to (exact paths, no redirect):
+                        # Google sign-in returns to /auth/google/callback (G37, web reads the #token fragment), and
+                        # the Google re-confirmation returns to /preferences/security?webauthn_reauth=... (query kept;
+                        # web forwards it to /account/security). Both must come before the /preferences/ rule below.
                         - match:
                             path: "/auth/google/callback"
-                          redirect:
-                            path_redirect: "/classic/auth/google/callback"
-                            response_code: FOUND
+                          route:
+                            cluster: web
+                        - match:
+                            path: "/preferences/security"
+                          route:
+                            cluster: web
                         - match:
                             prefix: "/payment/"
                           redirect:

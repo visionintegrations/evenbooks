@@ -32,22 +32,22 @@ Status: PR 1 merged; PR 2 and PR 3 built. Input: the "Steps to move classic to `
 
 ### Links the server generates
 
-| Link                                                                   | Source                                                       | Today   | After the switch                             |
-| ---------------------------------------------------------------------- | ------------------------------------------------------------ | ------- | -------------------------------------------- |
-| `/auth/reset_password/:token`                                          | `AuthMailMessages.esrvice.ts`                                | classic | web serves it                                |
-| `/auth/email_confirmation?token&email`                                 | `AuthMailMessages.esrvice.ts`                                | classic | web serves it                                |
-| `/auth/invite/:token/accept`                                           | `SendInviteUsersMailMessage.service.ts`                      | classic | web serves it                                |
-| `/estimate/:token`, `/invoice/:token`, `/portal/...`                   | `ob/Estimates`, `ob/Portal`, `ob/Payments` (`portalBaseUrl`) | broken  | web serves it                                |
-| `/payment/:linkId`                                                     | `SaleInvoices/constants.ts` (`PUBLIC_PAYMENT_LINK`)          | classic | Envoy 302 to `/classic/payment/:linkId`      |
-| `/items/:id/edit`                                                      | `ItemReorderPointNotification.service.ts`                    | classic | Envoy 302 to `/classic/items/:id/edit`       |
-| `/auth/google/callback#token=...`                                      | `GOOGLE_AUTH_SUCCESS_REDIRECT_URL`                           | classic | Envoy 302 to `/classic/auth/google/callback` |
-| `/auth/login?error=...`                                                | `GOOGLE_AUTH_FAILURE_REDIRECT_URL`, classic 401 handler      | classic | Envoy 302 to `/login`                        |
-| `/preferences/security?webauthn_reauth=...`                            | `Auth.controller.ts`, `Google.guard.ts` (Google re-auth)     | classic | Envoy 302 to `/classic/preferences/...`      |
-| `/preferences/billing`, `/preferences/payment-methods/stripe/callback` | Stripe billing (hosted only), `STRIPE_PAYMENT_REDIRECT_URL`  | classic | Envoy 302 to `/classic/preferences/...`      |
+| Link                                                                   | Source                                                       | Today   | After the switch                               |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------ | ------- | ---------------------------------------------- |
+| `/auth/reset_password/:token`                                          | `AuthMailMessages.esrvice.ts`                                | classic | web serves it                                  |
+| `/auth/email_confirmation?token&email`                                 | `AuthMailMessages.esrvice.ts`                                | classic | web serves it                                  |
+| `/auth/invite/:token/accept`                                           | `SendInviteUsersMailMessage.service.ts`                      | classic | web serves it                                  |
+| `/estimate/:token`, `/invoice/:token`, `/portal/...`                   | `ob/Estimates`, `ob/Portal`, `ob/Payments` (`portalBaseUrl`) | broken  | web serves it                                  |
+| `/payment/:linkId`                                                     | `SaleInvoices/constants.ts` (`PUBLIC_PAYMENT_LINK`)          | classic | Envoy 302 to `/classic/payment/:linkId`        |
+| `/items/:id/edit`                                                      | `ItemReorderPointNotification.service.ts`                    | classic | Envoy 302 to `/classic/items/:id/edit`         |
+| `/auth/google/callback#token=...`                                      | `GOOGLE_AUTH_SUCCESS_REDIRECT_URL`                           | web     | web serves it (G37)                            |
+| `/auth/login?error=...`                                                | `GOOGLE_AUTH_FAILURE_REDIRECT_URL`, classic 401 handler      | classic | Envoy 302 to `/login`                          |
+| `/preferences/security?webauthn_reauth=...`                            | `Auth.controller.ts`, `Google.guard.ts` (Google re-auth)     | web     | web serves it, forwards to `/account/security` |
+| `/preferences/billing`, `/preferences/payment-methods/stripe/callback` | Stripe billing (hosted only), `STRIPE_PAYMENT_REDIRECT_URL`  | classic | Envoy 302 to `/classic/preferences/...`        |
 
 PDFs and attachments are not affected. PDFs come from `/api/...`. Attachment downloads use presigned storage URLs
-(classic) or `/api/ob/attachments` (web). Browsers keep the `#fragment` across a redirect that has none, so the
-Google token survives the 302.
+(classic) or `/api/ob/attachments` (web). Since G37 the Google
+return page is a web page, so no redirect sits between the engine and the `#fragment`.
 
 ## Decisions
 
@@ -211,7 +211,7 @@ Port 80 routes, in order:
 | path `/classic`                                               | 302 to `/classic/`                                                     |
 | prefix `/classic/`                                            | `webapp`, `prefix_rewrite: "/"`                                        |
 | path `/auth/login`, `/auth/register`, `/auth/register/verify` | 302 to `/login`, `/signup`, `/verify-email`                            |
-| path `/auth/google/callback`                                  | 302 to `/classic/auth/google/callback` (until G37)                     |
+| path `/auth/google/callback`, `/preferences/security`         | `web` (no redirect; query kept)                                        |
 | prefix `/payment/`, `/preferences/`, `/items/`                | 302 to `/classic/payment/`, `/classic/preferences/`, `/classic/items/` |
 | prefix `/`                                                    | `web`                                                                  |
 
@@ -243,12 +243,11 @@ As built (PR 3):
 - **Share links:** no change needed. `portalBaseUrl()` falls back to `BASE_URL`, which now serves web, so
   `/invoice/...`, `/estimate/...` and `/portal/...` links work with `OB_PORTAL_BASE_URL` unset. INSTALL says to unset
   it if it pointed at the old preview port.
-- **Failed Google sign-in** (owner decision, open question 2): `/auth/login?error=<code>` reaches web `/login`, which
-  shows a plain message per code (`account_inactive`, `access_denied`, anything else); the raw code is never shown.
-- **Classic links in web:** Sign-in & security (passkeys) links to `/classic/preferences/security`; the passkey hint
-  on the two-step page links to `/classic/auth/login`. `lib/api/errors.ts` messages stay text.
+- **Failed Google sign-in:** G37 owns it (`/auth/login?error=<code>` reaches web `/login`, which shows G37's message).
+- **Classic links in web:** none needed for sign-in: passkeys (G36) and Google (G37) are web pages, and G37 owns the
+  failed-Google `?error=` message. `lib/api/errors.ts` messages stay text.
 - **Playwright:** `packages/web/e2e/classic-handoff.spec.ts` signs in through the web form, checks the four cookies,
-  follows the passkeys link and opens `/classic/` signed in, then signs out of web and checks classic asks for
+  opens `/classic/preferences/general` and `/classic/` signed in, then signs out of web and checks classic asks for
   sign-in. It skips unless `/classic/` returns classic's `index.html` (`/classic/assets/`); with
   `E2E_REQUIRE_CLASSIC=1` (live slot runs) it fails instead. CI does not run it for real (no Envoy, no classic).
 - **Not built in PR 3** (follow-ups): the web not-found page with "Open this page in the classic app" (unknown paths
@@ -266,8 +265,8 @@ As built (PR 3):
 - **`EVENBOOKS_WEB_IMAGE` unset.** Before PR 3 the default `evenbooks/web:dev` did not exist on a pulled install,
   so `up` failed loudly. From PR 3 the default is the release image of `EVENBOOKS_VERSION`, so a pulled install
   works; a local build must set the variables, or compose pulls the release images instead.
-- **Google sign-in users** still land in classic until G37. They can reach web only by signing in there with a
-  password or after G37.
+- **Google sign-in users** land in web (G37): Envoy sends `/auth/google/callback` and `/preferences/security` to
+  web, ahead of the `/preferences/` rule to classic.
 - **Old bookmarks** without a web twin show the not-found page with the classic link. No data risk.
 - **Cookie mirror drift:** if classic changes its cookie names upstream, the handoff silently stops. The PR 2 unit
   test pins the names; the PR 3 Playwright spec catches it live.

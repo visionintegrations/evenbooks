@@ -125,8 +125,8 @@ New companies are migrated when they are created.
 **Web app at `/`, classic at `/classic` (the release that switches port 80).** Envoy now serves the web app at
 `BASE_URL` and the classic app at `BASE_URL/classic`, and the classic image is built for `/classic/`. The proxy now
 needs `web`, so `up -d ... proxy` starts it. Old links keep working: password reset, invitation and email
-confirmation links open the web app; `/payment/...`, `/preferences/...`, `/items/...` and the Google sign-in return
-page redirect to `/classic/...`. Bookmarks to other classic pages open the web app at the same path. Unset
+confirmation links open the web app; `/payment/...`, `/preferences/...` and `/items/...` redirect to
+`/classic/...`; the Google sign-in return page and `/preferences/security` open the web app. Bookmarks to other classic pages open the web app at the same path. Unset
 `OB_PORTAL_BASE_URL` if you set it to reach the old preview port 8080, which is gone. To roll back only this switch,
 put the previous release's compose files, `docker/envoy/envoy.yaml` and classic image back and run
 `$DC up -d webapp proxy`; no data changes.

@@ -150,9 +150,10 @@ open the web app at `BASE_URL`, so `OB_PORTAL_BASE_URL` is no longer needed; set
 different host. Never use a loopback address there: customers open these links from their own machines.
 
 Links that only the classic app handles still work: Envoy redirects `/payment/...` (online payment links),
-`/preferences/...`, `/items/...` and the Google sign-in return page to `/classic/...`, and classic's
+`/preferences/...` (except `/preferences/security`) and `/items/...` to `/classic/...`, and classic's
 `/auth/login`, `/auth/register` and `/auth/register/verify` to the web app's `/login`, `/signup` and `/verify-email`.
-Google sign-in still finishes in the classic app; a failed one shows a plain message on the web sign-in page.
+Google sign-in returns to the web app (`/auth/google/callback`), and so does the Google re-confirmation
+(`/preferences/security`).
 
 ## 5. Set up file storage (once)
 
