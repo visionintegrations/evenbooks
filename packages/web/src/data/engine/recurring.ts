@@ -13,6 +13,7 @@ import type {
 import { dimensions } from './dimensions';
 import { request } from './http';
 import { invoiceBody } from './invoices';
+import { journalBody } from './journals';
 import { billBody, expenseBody } from './purchases';
 
 export interface RawRecurringTemplate {
@@ -93,6 +94,11 @@ export async function sourcePayload(source: RecurringSource): Promise<Record<str
       return expenseBody(source.input, await dimensions());
     case 'bill':
       return billBody(source.input, await dimensions());
+    case 'journal_entry': {
+      // Each entry made from the template gets its own number from the engine.
+      const { journalNumber: _number, ...body } = journalBody(source.input, await dimensions());
+      return body;
+    }
   }
 }
 

@@ -34,7 +34,11 @@ export const accountToForm = (a: Account): AccountFormValues => ({
   description: a.description,
 });
 
-export function validateAccount(v: AccountFormValues): Record<string, string> {
+/** `numbersRequired`: the company turned on account numbers (Settings → Advanced, G27). */
+export function validateAccount(
+  v: AccountFormValues,
+  opts: { numbersRequired?: boolean } = {},
+): Record<string, string> {
   const errs: Record<string, string> = {};
   const name = v.name.trim();
   if (!name) errs.name = 'Enter an account name';
@@ -43,6 +47,7 @@ export function validateAccount(v: AccountFormValues): Record<string, string> {
   else if (name.includes(':')) errs.name = 'Account names can’t contain a colon';
   const code = v.code.trim();
   if (code && (code.length < 3 || code.length > 6)) errs.code = 'Account numbers are 3 to 6 characters';
+  else if (!code && opts.numbersRequired) errs.code = 'Enter an account number';
   if (!v.accountType) errs.accountType = 'Choose an account type';
   if (v.isSub && !v.parentId) errs.parentId = 'Choose the parent account';
   return errs;

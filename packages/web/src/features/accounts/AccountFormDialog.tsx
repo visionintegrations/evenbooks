@@ -51,6 +51,8 @@ function AccountForm({ account, onDone }: { account: Account | null; onDone: () 
   const { data: accounts = [] } = useQuery(q.accounts());
   const { data: types = [] } = useQuery(q.accountTypes());
   const detailTypes = useQuery(q.detailTypes());
+  // G27: Settings → Advanced → Enable account numbers makes the number required (the engine checks it too).
+  const numbersRequired = useQuery(q.preferences()).data?.accountNumbersRequired ?? false;
   const catalogue = detailTypes.data ?? null;
   const [v, setV] = useState<AccountFormValues>(() => {
     const base = account ? accountToForm(account) : emptyAccount();
@@ -82,7 +84,7 @@ function AccountForm({ account, onDone }: { account: Account | null; onDone: () 
 
   const save = async () => {
     setServerError(null);
-    const errs = validateAccount(v);
+    const errs = validateAccount(v, { numbersRequired });
     setErrors(errs);
     if (Object.keys(errs).length) return;
     setSaving(true);
@@ -123,7 +125,7 @@ function AccountForm({ account, onDone }: { account: Account | null; onDone: () 
             {errors.name ? <p className="mt-1 text-xs text-danger">{errors.name}</p> : null}
           </div>
           <div className="w-40">
-            <Label htmlFor="acc-code">Account number</Label>
+            <Label htmlFor="acc-code">Account number{numbersRequired ? ' (required)' : ''}</Label>
             <Input
               id="acc-code"
               value={v.code}

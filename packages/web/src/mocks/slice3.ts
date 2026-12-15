@@ -94,6 +94,8 @@ const PREFERENCES: Preferences = {
   invoiceTermsAndConditions: '',
   expensePaymentAccountId: null,
   billPaymentAccountId: null,
+  accountNumbersRequired: false,
+  accountNumbersUnique: true,
 };
 
 let items: Item[] = structuredClone(ITEMS);
