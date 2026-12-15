@@ -1,6 +1,6 @@
 # M8: web production image and the `/classic` move
 
-Status: design. Docs only. Input: the "Steps to move classic to `/classic`" in
+Status: PR 1 merged; PR 2 and PR 3 built. Input: the "Steps to move classic to `/classic`" in
 `m8-classic-readiness.md` (branch `docs/m8-classic-readiness`). This note turns those steps into three PRs.
 
 ## Problem
@@ -229,12 +229,40 @@ Test plan:
   - PDF print from web and from `/classic`.
 - `slot.py invariants N --worktree <worktree>` passes (the API path is unchanged).
 
+As built (PR 3):
+
+- **Envoy:** port 80 has the routes in the table above, in that order; `web_preview` (8080) and the
+  `&baseline_headers` anchor are gone. `envoy --mode validate` (v1.30) passes. Redirects use `path_redirect` or a
+  redirect `prefix_rewrite` with `response_code: FOUND`; Envoy keeps the query string on both.
+- **Compose:** `proxy.depends_on: [web]` in the overlay (merged: `server`, `web`, `webapp`). Owner decision (open
+  question 3): image variables default to the GHCR release images of `${EVENBOOKS_VERSION:-1.0.0}`, not `latest` and
+  not local `:dev` names. The literal is bumped when a release is tagged. Local builds set the three
+  `EVENBOOKS_*_IMAGE` variables (README, INSTALL).
+- **Images:** classic `ARG VITE_BASE_PATH=/classic/`; web `ARG VITE_CLASSIC_HANDOFF=true`.
+- **Share links:** no change needed. `portalBaseUrl()` falls back to `BASE_URL`, which now serves web, so
+  `/invoice/...`, `/estimate/...` and `/portal/...` links work with `OB_PORTAL_BASE_URL` unset. INSTALL says to unset
+  it if it pointed at the old preview port.
+- **Failed Google sign-in** (owner decision, open question 2): `/auth/login?error=<code>` reaches web `/login`, which
+  shows a plain message per code (`account_inactive`, `access_denied`, anything else); the raw code is never shown.
+- **Classic links in web:** Sign-in & security (passkeys) links to `/classic/preferences/security`; the passkey hint
+  on the two-step page links to `/classic/auth/login`. `lib/api/errors.ts` messages stay text.
+- **Playwright:** `packages/web/e2e/classic-handoff.spec.ts` signs in through the web form, checks the four cookies,
+  follows the passkeys link and opens `/classic/` signed in, then signs out of web and checks classic asks for
+  sign-in. It skips unless `/classic/` returns classic's `index.html` (`/classic/assets/`).
+- **Not built in PR 3** (follow-ups): the web not-found page with "Open this page in the classic app" (unknown paths
+  still show the placeholder page), `app/classic-paths.ts`, and `scripts/evenbooks/smoke_routing.py`.
+- **Follow-up (owner decision, open question 1):** `/payment/:linkId` links stay in classic for now (Envoy 302 to
+  `/classic/payment/...`). Moving them to the web `/invoice/...` page is a later server change
+  (`PUBLIC_PAYMENT_LINK`, an upstream file).
+- Open question 4 needs nothing in code.
+
 ## Risks and rollback
 
 - **Image and compose out of step.** A `/classic/` classic image behind an old `envoy.yaml` (or the reverse) breaks
   classic. `UPGRADE.md` says to move compose files and all three images together. The release notes say it too.
-- **`EVENBOOKS_WEB_IMAGE` unset.** The default `evenbooks/web:dev` does not exist on a pulled install, so `up` fails
-  loudly. Same behaviour as the server and classic images today.
+- **`EVENBOOKS_WEB_IMAGE` unset.** Before PR 3 the default `evenbooks/web:dev` did not exist on a pulled install,
+  so `up` failed loudly. From PR 3 the default is the release image of `EVENBOOKS_VERSION`, so a pulled install
+  works; a local build must set the variables, or compose pulls the release images instead.
 - **Google sign-in users** still land in classic until G37. They can reach web only by signing in there with a
   password or after G37.
 - **Old bookmarks** without a web twin show the not-found page with the classic link. No data risk.
@@ -263,8 +291,12 @@ Plus `README.md` (PR 3; already in the log). No server file, no `docker-compose.
 
 ## Open questions
 
+Answered by the owner for PR 3 (see "As built (PR 3)"):
+
 1. Is a 302 to `/classic/payment/...` right for upstream payment links, or should `PUBLIC_PAYMENT_LINK` point at the
-   web `/invoice/...` page (a server change, upstream file)?
-2. Should the web sign-in page show the `?error=` from a failed Google sign-in, or wait for G37?
+   web `/invoice/...` page (a server change, upstream file)? **Keep the 302 for now; moving them is a follow-up.**
+2. Should the web sign-in page show the `?error=` from a failed Google sign-in, or wait for G37? **A plain message.**
 3. Should `EVENBOOKS_WEB_IMAGE` (and the others) default to the GHCR `latest` tag instead of a local `:dev` name?
+   **The release version tag, not `latest`.**
 4. Ship the switch in the next minor release, or wait until G36 and G37 close so no sign-in path ends in classic?
+   **Nothing to do in code.**

@@ -8,18 +8,18 @@ Evenbooks runs as a Docker Compose stack. You need a Linux host (or any machine 
 `docker-compose.prod.yml` defines the services and `docker-compose.evenbooks.yml` is an overlay that swaps in the
 Evenbooks images.
 
-| Service              | What it does                                                                                                        |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `proxy`              | Envoy. Port 80: `/api` to `server`, the rest to `webapp`. Preview port 8080: `/api` to `server`, the rest to `web`. |
-| `server`             | The API (`EVENBOOKS_SERVER_IMAGE`).                                                                                 |
-| `webapp`             | The classic web front end, served on port 80 (`EVENBOOKS_WEBAPP_IMAGE`).                                            |
-| `web`                | The new web app, served on the preview port 8080 for now (`EVENBOOKS_WEB_IMAGE`).                                   |
-| `database_migration` | One-shot job: runs the system and then all tenant migrations from the server image, then exits.                     |
-| `mysql`              | MariaDB 10.2 (built from `docker/mariadb`): the system DB plus one DB per company.                                  |
-| `redis`              | Queues and cache.                                                                                                   |
-| `garage`             | S3-compatible storage for uploaded files (attachments, logos).                                                      |
-| `clickhouse`         | Analytics store (derived from the ledger).                                                                          |
-| `gotenberg`          | PDF rendering.                                                                                                      |
+| Service              | What it does                                                                                    |
+| -------------------- | ----------------------------------------------------------------------------------------------- |
+| `proxy`              | Envoy on port 80: `/api` to `server`, `/classic/` to `webapp`, the rest to `web`.               |
+| `server`             | The API (`EVENBOOKS_SERVER_IMAGE`).                                                             |
+| `web`                | The web app, served at `/` (`EVENBOOKS_WEB_IMAGE`).                                             |
+| `webapp`             | The classic web front end, served at `/classic` until it is removed (`EVENBOOKS_WEBAPP_IMAGE`). |
+| `database_migration` | One-shot job: runs the system and then all tenant migrations from the server image, then exits. |
+| `mysql`              | MariaDB 10.2 (built from `docker/mariadb`): the system DB plus one DB per company.              |
+| `redis`              | Queues and cache.                                                                               |
+| `garage`             | S3-compatible storage for uploaded files (attachments, logos).                                  |
+| `clickhouse`         | Analytics store (derived from the ledger).                                                      |
+| `gotenberg`          | PDF rendering.                                                                                  |
 
 Never start the `auto-update` service in `docker-compose.prod.yml`. It runs Watchtower, which would replace the
 Evenbooks images with upstream Bigcapital ones. Start services by name, as shown below.
@@ -41,11 +41,13 @@ cp .env.example .env
 Release images are published to GHCR by `.github/workflows/release-images.yml`:
 
 - `ghcr.io/visionintegrations/evenbooks-server:<version>`
-- `ghcr.io/visionintegrations/evenbooks-web:<version>` (the new web app)
-- `ghcr.io/visionintegrations/evenbooks-webapp:<version>` (the classic web app)
+- `ghcr.io/visionintegrations/evenbooks-web:<version>` (the web app)
+- `ghcr.io/visionintegrations/evenbooks-webapp:<version>` (the classic web app, served at `/classic`)
 
 Tags: `<version>` (e.g. `1.0.0`), `<major>.<minor>` (e.g. `1.0`), `latest` and `sha-<short>`. Pin an exact version
-so upgrades only happen when you choose. Add these lines to `.env` (Compose reads `.env` for `${...}` interpolation):
+so upgrades only happen when you choose. With nothing set, the overlay runs the three images of the release in
+`EVENBOOKS_VERSION`, whose default is the release your compose files come from. To pin explicitly, add these lines
+to `.env` (Compose reads `.env` for `${...}` interpolation), or set only `EVENBOOKS_VERSION=1.0.0`:
 
 ```bash
 EVENBOOKS_SERVER_IMAGE=ghcr.io/visionintegrations/evenbooks-server:1.0.0
@@ -63,9 +65,11 @@ git archive HEAD | docker build -f packages/web/Dockerfile -t evenbooks/web:dev 
 git archive HEAD | docker build -f packages/webapp/Dockerfile -t evenbooks/webapp:dev -
 ```
 
-Those are the default image names in the overlay, so you can then leave the three variables unset. The web image
-takes optional build arguments: `--build-arg VITE_FEEDBACK_URL=...` and `--build-arg VITE_DOCS_URL=...` point the
-Help menu at your own help desk.
+Then point the three variables at them (`EVENBOOKS_SERVER_IMAGE=evenbooks/server:dev` and so on). Left unset, the
+overlay uses the GHCR images of the release in `EVENBOOKS_VERSION` (an exact version; the overlay's default is the
+release the compose files come from, never `latest`). The web image takes optional build arguments:
+`--build-arg VITE_FEEDBACK_URL=...` and `--build-arg VITE_DOCS_URL=...` point the Help menu at your own help desk.
+The classic image is built for `/classic/`, where Envoy serves it.
 
 ## 3. Fill in `.env`
 
@@ -130,25 +134,20 @@ docker compose -f docker-compose.prod.yml -f docker-compose.evenbooks.yml ps
 
 The server is healthy when `ps` shows `(healthy)` (its health check calls `/api/system_db`).
 
-### Try the new web app (preview)
+### The web app and the classic app
 
-Port 80 serves the classic app. The new web app (`web`) is served by Envoy's preview listener on container port
-8080, which the stack does not publish. To try it, publish it in a `docker-compose.override.yml` of your own (keep
-it on loopback or behind your TLS proxy):
+`BASE_URL` opens the web app. The classic app is at `BASE_URL/classic` until it is removed; both use the same
+server and the same accounts. Signing in on the web app also signs you in to `/classic`, and signing out of the web
+app signs you out of both. Serve both on the same scheme (https in production).
 
-```yaml
-services:
-  proxy:
-    ports:
-      - "127.0.0.1:8080:8080"
-```
+Emailed links to customer pages (`/invoice/...`, `/estimate/...`, `/portal/...`), password resets and invitations
+open the web app at `BASE_URL`, so `OB_PORTAL_BASE_URL` is no longer needed; set it only to send customer links to a
+different host. Never use a loopback address there: customers open these links from their own machines.
 
-Add `-f docker-compose.override.yml` to your compose commands, run `up -d web proxy` (`proxy` does not start `web`
-for you), then open `http://127.0.0.1:8080`.
-Both apps use the same server and the same accounts. Emailed links to customer pages (`/invoice/...`,
-`/estimate/...`, `/portal/...`) only work on a host that serves the new app: until the new app moves to port 80, set
-`OB_PORTAL_BASE_URL` to a public `https://` URL that reaches the preview port 8080 (through your TLS proxy). Never
-use a loopback address such as `http://127.0.0.1:8080`: customers open these links from their own machines.
+Links that only the classic app handles still work: Envoy redirects `/payment/...` (online payment links),
+`/preferences/...`, `/items/...` and the Google sign-in return page to `/classic/...`, and classic's
+`/auth/login`, `/auth/register` and `/auth/register/verify` to the web app's `/login`, `/signup` and `/verify-email`.
+Google sign-in still finishes in the classic app; a failed one shows a plain message on the web sign-in page.
 
 ## 5. Set up file storage (once)
 

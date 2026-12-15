@@ -104,7 +104,8 @@ New companies are migrated when they are created.
    ```
 
    Move the compose files and all three images together. `EVENBOOKS_WEB_IMAGE` is new in the release that adds the
-   new web app: add it to `.env`, or `up` fails because the default `evenbooks/web:dev` does not exist on your host.
+   web app: add it to `.env` (or set `EVENBOOKS_VERSION`, which the three image defaults use). The compose overlay
+   no longer defaults to local `evenbooks/*:dev` images: if you build your own, set all three variables.
 
 5. **Migrate, then restart the app:**
 
@@ -118,6 +119,15 @@ New companies are migrated when they are created.
    company fails, stop here and roll back.
 
 6. **Check:** `$DC ps` shows the server `(healthy)`; sign in and open a few reports.
+
+**Web app at `/`, classic at `/classic` (the release that switches port 80).** Envoy now serves the web app at
+`BASE_URL` and the classic app at `BASE_URL/classic`, and the classic image is built for `/classic/`. The proxy now
+needs `web`, so `up -d ... proxy` starts it. Old links keep working: password reset, invitation and email
+confirmation links open the web app; `/payment/...`, `/preferences/...`, `/items/...` and the Google sign-in return
+page redirect to `/classic/...`. Bookmarks to other classic pages open the web app at the same path. Unset
+`OB_PORTAL_BASE_URL` if you set it to reach the old preview port 8080, which is gone. To roll back only this switch,
+put the previous release's compose files, `docker/envoy/envoy.yaml` and classic image back and run
+`$DC up -d webapp proxy`; no data changes.
 
 **New secrets by release.** Compare `.env.example` with your `.env` at every upgrade. The 1099 tracking release adds
 `TAX_ID_ENCRYPTION_KEY` (`openssl rand -base64 32`). Set it before anyone enters vendor tax IDs: without it the server
