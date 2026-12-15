@@ -7,12 +7,15 @@ import { SystemUser } from '../src/modules/System/models/SystemUser';
 import { TenantModel } from '../src/modules/System/models/TenantModel';
 import { UserTenant } from '../src/modules/System/models/UserTenant.model';
 import { SystemKnexConnection } from '../src/modules/System/SystemDB/SystemDB.constants';
+import { TwoFactorService } from '../src/modules/Auth/two-factor/TwoFactor.service';
+import { generateTotpCode } from '../src/modules/Auth/two-factor/totp';
 
 /**
  * Evenbooks M8c: an API key acts as the user who created it. It stops working
  * when that user is made inactive, leaves the company, or has their sessions
- * ended ("sign out everywhere", password reset). Only administrators manage
- * the company's keys.
+ * ended ("sign out everywhere", password reset, two-step turned off or reset
+ * by an administrator). A password change keeps them (see ob-members). Only
+ * administrators manage the company's keys.
  */
 let app: INestApplication;
 
@@ -196,6 +199,41 @@ describe('API keys follow the user who created them (e2e)', () => {
       .post(`/auth/reset_password/${reset.token}`)
       .send({ password: 'M8c-new-password-2' })
       .expect(201);
+
+    await withKey(key).expect(401);
+  });
+});
+
+describe('Two-step changes and API keys (e2e)', () => {
+  const enableTotp = async (userId: number) => {
+    const twoFactor = app.get(TwoFactorService);
+    const { secret } = await twoFactor.startSetup(userId);
+    await twoFactor.confirmSetup(userId, generateTotpCode(secret));
+    return secret;
+  };
+
+  it('keeps a key when two-step is turned on, and revokes it when two-step is turned off', async () => {
+    const member = await inviteMember('m8c-key-totp-off');
+    const key = await createKey(member.token);
+    const secret = await enableTotp(member.userId);
+    await withKey(key).expect(200);
+
+    await app.get(TwoFactorService).disable(member.userId, PASSWORD, {
+      code: generateTotpCode(secret, Date.now() + 30 * 1000),
+    });
+
+    await withKey(key).expect(401);
+  });
+
+  it('revokes the keys of a member whose two-step an administrator resets', async () => {
+    const member = await inviteMember('m8c-key-admin-reset');
+    const key = await createKey(member.token);
+    await enableTotp(member.userId);
+    await withKey(key).expect(200);
+
+    await asAdmin(http().post(`/ob/users/${member.userId}/two-factor/reset`))
+      .send({ password: ADMIN_PASSWORD })
+      .expect(200);
 
     await withKey(key).expect(401);
   });

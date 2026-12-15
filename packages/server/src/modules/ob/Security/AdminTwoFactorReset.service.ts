@@ -11,6 +11,8 @@ import { UserWebAuthnCredential } from '@/modules/Auth/two-factor/models/UserWeb
 import { AuthEventsService } from './AuthEvents.service';
 import { OB_SECURITY_ERRORS } from './Security.constants';
 import { revokeUserTokens } from './tokenRevocation';
+import { revokeUserApiKeys } from './apiKeyAccess';
+import { ApiKeyModel } from '@/modules/Auth/models/ApiKey.model';
 
 export interface AdminResetInput {
   actorUserId: number;
@@ -74,6 +76,8 @@ export class AdminTwoFactorResetService {
     private readonly webAuthnCredentialModel: typeof UserWebAuthnCredential,
     private readonly twoFactorService: TwoFactorService,
     private readonly authEvents: AuthEventsService,
+    @Inject(ApiKeyModel.name)
+    private readonly apiKeyModel: typeof ApiKeyModel,
   ) {}
 
   public async reset(input: AdminResetInput): Promise<{ reset: true }> {
@@ -137,6 +141,8 @@ export class AdminTwoFactorResetService {
       // Ends the pending sign-in challenges too; the rows expire rather than
       // go away, so their failed attempts keep counting toward the lockout.
       await revokeUserTokens(this.systemUserModel, targetUserId, trx);
+      // Evenbooks M8c: the reset also revokes the user's API keys.
+      await revokeUserApiKeys(this.apiKeyModel, targetUserId, trx);
       await this.authEvents.recordInTransaction(
         {
           event: 'mfa_reset_by_admin',
