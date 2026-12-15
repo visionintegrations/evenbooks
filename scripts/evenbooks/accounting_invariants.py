@@ -8294,6 +8294,112 @@ except RuntimeError as e:
     check("P9b bad-debt write-off checks ran without an API error", False, str(e)[:300])
 # ==== end P9b G22 ====
 
+# ---- Ops M8 G38 transaction import (design/m8-g38-import.md) ----
+# Fresh company: imports journal entries, expenses, estimates, sales receipts and credit memos from CSV through
+# /ob/migration/qbo/:resource, then ties the ledger out to the worked example in the design note.
+G38_FILES = {
+    "journal-entries": "\n".join([
+        "Journal no,Journal date,Account,Debits,Credits,Description",
+        "G38-JE-1,01/15/2025,G38 Supplies,120.50,,Paper",
+        "G38-JE-1,01/15/2025,G38 Checking,,120.50,",
+        "G38-JE-2,01/16/2025,G38 Checking,300.00,,",
+        ",,G38 Sales,,250.00,",
+        ",,G38 Other Income,,50.00,"]),
+    "expenses": "\n".join([
+        "Ref no,Payment date,Payment account,Payee,Expense account,Amount,Description",
+        "G38-EXP-1,01/20/2025,G38 Checking,Ink Depot,G38 Supplies,50.00,Toner",
+        "G38-EXP-1,01/20/2025,G38 Checking,Ink Depot,G38 Meals,25.25,Lunch"]),
+    "estimates": "\n".join([
+        "Estimate no,Customer,Estimate date,Expiration date,Product/Service,Qty,Rate",
+        "G38-EST-1,Harbor Florist,02/01/2025,03/01/2025,G38 Consulting,3,40.00"]),
+    "sales-receipts": "\n".join([
+        "Sales receipt no,Customer,Date,Deposit to,Product/Service,Qty,Rate,Amount",
+        "G38-SR-1,Harbor Florist,02/02/2025,G38 Checking,G38 Consulting,2,40.00,80.00"]),
+    "credit-memos": "\n".join([
+        "Credit memo no,Customer,Date,Product/Service,Amount",
+        "G38-CM-1,Harbor Florist,02/03/2025,G38 Consulting,15.00"]),
+}
+G38_REF_TYPE = {"journal-entries": "Journal", "expenses": "Expense", "sales-receipts": "SaleReceipt",
+                "credit-memos": "CreditNote"}
+
+
+def g38_id(resp):
+    return resp.get("id") or (resp.get("data") or {}).get("id")
+
+
+def g38_tb(a):
+    tbd = call("GET", f"/reports/trial-balance-sheet?fromDate=2025-01-01&toDate={today}", auth=a)["data"]
+    by_name = {r.get("name"): r.get("balance") or 0 for r in tbd.get("accounts", [])}
+    return by_name, tbd["total"]
+
+
+def g38_checks():
+    a = m1_new_company()
+    for name, typ in (("G38 Checking", "bank"), ("G38 Supplies", "expense"), ("G38 Meals", "expense"),
+                      ("G38 Sales", "income"), ("G38 Other Income", "other-income")):
+        call("POST", "/accounts", {"name": name, "accountType": typ}, a)
+    sales_id = (m1_account(a, name="G38 Sales") or {}).get("id")
+    call("POST", "/customers", {"customerType": "business", "displayName": "Harbor Florist", "currencyCode": "USD"}, a)
+    call("POST", "/vendors", {"displayName": "Ink Depot", "currencyCode": "USD"}, a)
+    call("POST", "/items", {"name": "G38 Consulting", "type": "service", "sellable": True, "purchasable": False,
+                            "sellPrice": 40, "sellAccountId": sales_id}, a)
+
+    # An unbalanced journal: the dry run names the row problem and the commit writes nothing.
+    bad = "Journal no,Date,Account,Debit,Credit\nG38-BAD,2025-01-10,G38 Checking,10.00,\nG38-BAD,2025-01-10,G38 Sales,,9.99\n"
+    st, dr = m1_req("POST", "/ob/migration/qbo/journal-entries/dry-run", {"content": bad}, a)
+    codes = [e.get("code") for r in dr.get("rows", []) for e in r.get("errors", [])]
+    check("G38 dry run refuses an unbalanced journal (JOURNAL_UNBALANCED)", st == 200 and codes == ["JOURNAL_UNBALANCED"],
+          f"{st} {codes}")
+    st, r = m1_req("POST", "/ob/migration/qbo/journal-entries/commit", {"content": bad}, a)
+    check("G38 commit of an unbalanced journal writes nothing (IMPORT_VALIDATION_FAILED)",
+          st == 400 and m1_err_code(r) == "IMPORT_VALIDATION_FAILED", f"{st} {m1_err_code(r)}")
+
+    created = {}
+    for resource, content in G38_FILES.items():
+        st, dr = m1_req("POST", f"/ob/migration/qbo/{resource}/dry-run", {"content": content}, a)
+        check(f"G38 {resource} dry run is clean", st == 200 and dr.get("error_rows") == 0 and dr.get("total_rows", 0) >= 1,
+              f"{st} {[r.get('errors') for r in dr.get('rows', []) if r.get('errors')]}"[:300])
+        st, cm = m1_req("POST", f"/ob/migration/qbo/{resource}/commit", {"content": content}, a)
+        created[resource] = [r.get("id") for r in cm.get("rows", [])]
+        check(f"G38 {resource} commit creates every transaction",
+              st == 200 and cm.get("failed") == 0 and cm.get("created") == dr.get("total_rows"),
+              f"{st} created={cm.get('created')} failed={cm.get('failed')} "
+              f"{[r.get('error') for r in cm.get('rows', []) if r.get('error')]}"[:300])
+
+    # Every imported posting balances on its own (Dr = Cr per transaction).
+    for resource, ref_type in G38_REF_TYPE.items():
+        for ref_id in created.get(resource, []):
+            rows = call("GET", f"/reports/transactions-by-reference?referenceType={ref_type}&referenceId={ref_id}",
+                        auth=a).get("transactions", [])
+            dr_, cr_ = sum(float(x.get("debit") or 0) for x in rows), sum(float(x.get("credit") or 0) for x in rows)
+            check(f"G38 imported {resource} #{ref_id} posts balanced entries", bool(rows) and near(dr_, cr_),
+                  f"debit={dr_} credit={cr_} legs={len(rows)}")
+
+    bal, total = g38_tb(a)
+    want = {"G38 Checking": 184.25, "G38 Supplies": 170.50, "G38 Meals": 25.25, "G38 Sales": -315.00,
+            "G38 Other Income": -50.00}
+    got = {k: bal.get(k) for k in want}
+    check("G38 imported ledger matches the worked example (Checking 184.25, Supplies 170.50, Meals 25.25, "
+          "Sales 315.00 Cr, Other Income 50.00 Cr)", all(near(got[k] or 0, v) for k, v in want.items()), f"{got}")
+    check("G38 trial balance balances after the import", near(total["debit"], total["credit"]),
+          f"debit={total['debit']} credit={total['credit']}")
+
+    # Re-committing every file edits the same records: nothing new, ledger unchanged.
+    again = 0
+    for resource, content in G38_FILES.items():
+        st, cm = m1_req("POST", f"/ob/migration/qbo/{resource}/commit", {"content": content}, a)
+        again += cm.get("created", 99) if st == 200 and cm.get("failed") == 0 else 99
+    bal2, total2 = g38_tb(a)
+    check("G38 re-committing every file creates nothing and leaves the ledger unchanged",
+          again == 0 and all(near(bal2.get(k) or 0, bal.get(k) or 0) for k in want)
+          and near(total2["debit"], total["debit"]), f"created={again} {[(k, bal2.get(k)) for k in want]}")
+    est = m1_list(a, "/sale-estimates?page_size=50", "sales_estimates")
+    check("G38 estimate imported once (non-posting)", len(est) == 1, f"estimates={len(est)}")
+
+
+g38_checks()
+# ---- end Ops M8 G38 ----
+
 if os.environ.get("EVENBOOKS_SHOW_CREDENTIALS"):
     print("\ncredentials for UI login:", email, pw)
 passed = sum(ok for _, ok, _ in results)
