@@ -7790,6 +7790,50 @@ def fx_exact(a, b):
     return a is not None and round(a * 1000) == round(b * 1000)
 
 
+def fx_closed_period_check(tag, cust, inv_body, ar_fc, bad_debt):
+    """R17: a write-off in an open period that would re-post (change) a payment dated in a closed period is
+    refused, the payment's journal and A/R stay as they were; once the closing date is lifted it goes through."""
+    old = a4_add_days(d, -10)
+    inv = a3_id(call("POST", "/sale-invoices", {
+        **inv_body, "invoiceNo": f"FX-LOCK-{tag}", "invoiceDate": old, "dueDate": old, "exchangeRate": 1.0051,
+        "entries": [{"index": 1, "itemId": item_id, "rate": 1, "quantity": 1}]}, auth))
+    pay = a3_id(call("POST", "/payments-received", {
+        "customerId": cust, "paymentDate": old, "depositAccountId": bank["id"], "exchangeRate": 1.0051,
+        "paymentReceiveNo": f"FX-PR-LOCK-{tag}", "entries": [{"invoiceId": inv, "paymentAmount": 0.5}]}, auth))
+    legs0, ar0 = sorted(m7d_legs("PaymentReceive", pay)), a5_balance(ar_fc)
+
+    st, prior = a1_call("GET", "/closing-date")
+    prior = prior.get("data", prior) if isinstance(prior, dict) else {}
+    st, r = a1_call("PUT", "/closing-date", {"closing_date": old, "mode": "warn"})
+    check("fx_closed_period: set closing date after the old payment", st == 200, f"{st} {str(r)[:200]}")
+    try:
+        # The write-off is dated today (open), but makes the old payment final: its posting would change.
+        st, res = a6_call("POST", f"/sale-invoices/{inv}/writeoff",
+                          {"expenseAccountId": bad_debt, "date": d, "reason": "FX closed period"})
+        check("fx_closed_period_repost_refused (R17): write-off that changes a closed-period payment -> 4xx",
+              400 <= st < 500, f"{st} {res}")
+        check("fx_closed_period_payment_journal_unchanged (R17)",
+              sorted(m7d_legs("PaymentReceive", pay)) == legs0, f"{m7d_legs('PaymentReceive', pay)} vs {legs0}")
+        check("fx_closed_period_ar_unchanged (R17): A/R(foreign) home exactly as before",
+              fx_exact(a5_balance(ar_fc), ar0), f"ar={a5_balance(ar_fc)} before={ar0}")
+        inv_row = a5_unwrap(call("GET", f"/sale-invoices/{inv}", auth=auth))
+        check("fx_closed_period_writeoff_rolled_back (R17)", not a4_get(inv_row, "writtenoff_amount"),
+              f"writtenoff={a4_get(inv_row, 'writtenoff_amount')}")
+    finally:
+        if prior.get("closing_date"):
+            st, r = a1_call("PUT", "/closing-date", {"closing_date": prior["closing_date"],
+                                                     "mode": prior.get("mode") or "warn"})
+        else:
+            st, r = a1_call("DELETE", "/closing-date")
+        check("fx_closed_period: closing date setting restored", st == 200, f"{st} {str(r)[:200]}")
+
+    # Same write-off once the period is open again: accepted, A/R(foreign) home back to its level before the invoice.
+    st, res = a6_call("POST", f"/sale-invoices/{inv}/writeoff",
+                      {"expenseAccountId": bad_debt, "date": d, "reason": "FX closed period"})
+    check("fx_closed_period_writeoff_after_unlock settles to zero home",
+          st in (200, 201) and fx_exact(a5_balance(ar_fc), ar0 - 0.51), f"{st} {res} ar={a5_balance(ar_fc)}")
+
+
 def fx_checks():
     tag = secrets.token_hex(3)
     st, s0 = a6_call("GET", "/ob/fx/settings")
@@ -7869,6 +7913,8 @@ def fx_checks():
           st in (200, 201) and fx_exact(a5_balance(ar_fc), ar_before),
           f"{st} {res} ar={a5_balance(ar_fc)} before={ar_before}")
     check("fx_writeoff_payment_balanced (R1)", m7d_balanced(m7d_legs("PaymentReceive", wo_pay)))
+
+    fx_closed_period_check(tag, cust, inv_body, ar_fc, bad_debt)
 
     # Same on the purchase side: bill 100 @1.10, paid 40 @1.12 + 60 @1.07 -> A/P home 0.00, gain +1.00.
     ni_acc0, ni_cash0 = fx_ni("accrual"), fx_ni("cash")
