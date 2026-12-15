@@ -13,6 +13,7 @@ import { ApiCommonHeaders } from '@/common/decorators/ApiCommonHeaders';
 import { AuthorizationGuard } from '@/modules/Roles/Authorization.guard';
 import { PermissionGuard } from '@/modules/Roles/Permission.guard';
 import { AbilitySubject } from '@/modules/Roles/Roles.types';
+import { PermissionCheckedInHandler } from '@/modules/ob/Permissions/PermissionCheckedInHandler.decorator';
 import { FormStylePreviewService } from './FormStylePreview.service';
 import { FormStylePreviewDto } from './dtos/FormStylePreview.dto';
 
@@ -45,6 +46,8 @@ export class ObFormStylesController {
   constructor(private readonly previews: FormStylePreviewService) {}
 
   @Post('preview')
+  // View on the form type chosen in the body: assertCanPreview below.
+  @PermissionCheckedInHandler()
   @ApiProduces('text/html')
   @ApiOperation({
     summary:
