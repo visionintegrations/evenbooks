@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useNavigate, useParams, useSearch } from '@tanstack/react-router';
+import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { ChevronDown, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -21,6 +21,7 @@ import { errorMessage } from '@/lib/api/errors';
 import { cn } from '@/lib/cn';
 import { formatMoney } from '@/lib/money';
 import { ExportMenu } from '@/features/export/ExportMenu';
+import { useCan } from '@/lib/permissions';
 import { ProductFormDialog } from './ProductFormDialog';
 import { filterItems, ITEM_TYPE_LABELS, type ItemStatusFilter } from './product-schema';
 
@@ -34,6 +35,7 @@ export function ProductsPage() {
   const toast = useToast();
   const sample = useIsSampleData();
   const navigate = useNavigate();
+  const canAdjust = useCan()('InventoryAdjustment', 'Create');
   const search0 = useSearch({ strict: false }) as { new?: '1' };
   const [status, setStatus] = useState<ItemStatusFilter>('active');
   const [type, setType] = useState<ItemType | 'all'>('all');
@@ -86,12 +88,15 @@ export function ProductsPage() {
         <h1 className="text-2xl font-semibold tracking-tight">
           Products and services {sample ? <Badge tone="warning">Sample data</Badge> : null}
         </h1>
-        <div className="ml-auto mr-2">
+        <div className="ml-auto flex items-center gap-3">
           <ExportMenu resource="items" />
+          <Link to="/inventory-adjustments" className="text-sm font-medium text-primary hover:underline">
+            Qty adjustments
+          </Link>
+          <Button variant="primary" aria-label="New product or service" onClick={() => openForm(null)}>
+            New
+          </Button>
         </div>
-        <Button variant="primary" aria-label="New product or service" onClick={() => openForm(null)}>
-          New
-        </Button>
       </div>
 
       {items.isError ? (
@@ -213,6 +218,18 @@ export function ProductsPage() {
                               <ChevronDown className="size-4" />
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end">
+                              {i.type === 'inventory' && i.active && canAdjust ? (
+                                <DropdownMenuItem
+                                  onSelect={() =>
+                                    void navigate({
+                                      to: '/inventory-adjustments/new',
+                                      search: { itemId: i.id },
+                                    })
+                                  }
+                                >
+                                  Adjust quantity
+                                </DropdownMenuItem>
+                              ) : null}
                               {i.active ? (
                                 <DropdownMenuItem onSelect={() => void setActive(i, false)}>
                                   Make inactive

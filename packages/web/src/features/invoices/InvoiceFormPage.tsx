@@ -940,7 +940,17 @@ function InvoiceForm({
               return { txnType: 'invoice', input: toInvoiceInput(getValues(), { sendTerms }) };
             }}
           />
-          <Button variant="ghost" className="text-footer-bar-fg hover:bg-white/10">
+          <Button
+            variant="ghost"
+            className="text-footer-bar-fg hover:bg-white/10"
+            onClick={() =>
+              void navigate({
+                to: '/settings/forms/$id',
+                params: { id: 'default' },
+                search: { type: 'SaleInvoice' },
+              })
+            }
+          >
             Customize
           </Button>
           <DropdownMenu>

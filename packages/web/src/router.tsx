@@ -1032,6 +1032,62 @@ const billPaymentEditRoute = createRoute({
   ),
 });
 const findFixAppRoutes = [billPaymentsRoute, productEditRoute, accountEditRoute];
+// M8 P8 inventory qty adjustment (G19) and custom form styles (G18), design/m8-p8-inventory-styles.md.
+const adjustmentsListRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/inventory-adjustments',
+  component: lazyRouteComponent(
+    () => import('@/features/inventory/InventoryAdjustmentsPage'),
+    'InventoryAdjustmentsPage',
+  ),
+});
+const adjustmentNewRoute = createRoute({
+  getParentRoute: () => formLayout,
+  path: '/inventory-adjustments/new',
+  // ?itemId= prefills a product (Products row action "Adjust quantity").
+  validateSearch: (s: Record<string, unknown>): { itemId?: string } =>
+    typeof s.itemId === 'string' || typeof s.itemId === 'number' ? { itemId: String(s.itemId) } : {},
+  component: lazyRouteComponent(
+    () => import('@/features/inventory/InventoryAdjustmentFormPage'),
+    'InventoryAdjustmentFormPage',
+  ),
+});
+const adjustmentViewRoute = createRoute({
+  getParentRoute: () => formLayout,
+  path: '/inventory-adjustments/$id',
+  component: lazyRouteComponent(
+    () => import('@/features/inventory/InventoryAdjustmentFormPage'),
+    'InventoryAdjustmentViewPage',
+  ),
+});
+const formStylesRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/settings/forms',
+  component: lazyRouteComponent(() => import('@/features/form-styles/FormStylesPage'), 'FormStylesPage'),
+});
+const formStyleSearch = (s: Record<string, unknown>): { type?: string } =>
+  typeof s.type === 'string' ? { type: s.type } : {};
+const formStyleNewRoute = createRoute({
+  getParentRoute: () => formLayout,
+  path: '/settings/forms/new',
+  validateSearch: formStyleSearch,
+  component: lazyRouteComponent(
+    () => import('@/features/form-styles/FormStyleEditorPage'),
+    'FormStyleEditorPage',
+  ),
+});
+const formStyleEditRoute = createRoute({
+  getParentRoute: () => formLayout,
+  path: '/settings/forms/$id',
+  validateSearch: formStyleSearch,
+  component: lazyRouteComponent(
+    () => import('@/features/form-styles/FormStyleEditorPage'),
+    'FormStyleEditorPage',
+  ),
+});
+const p8AppRoutes = [adjustmentsListRoute, formStylesRoute];
+const p8FormRoutes = [adjustmentNewRoute, adjustmentViewRoute, formStyleNewRoute, formStyleEditRoute];
+
 const findFixFormRoutes = [paymentEditRoute, billPaymentEditRoute];
 
 const routeTree = rootRoute.addChildren([
@@ -1119,6 +1175,7 @@ const routeTree = rootRoute.addChildren([
     newTypeRoute,
     ...reportScheduleRoutes,
     ...findFixAppRoutes,
+    ...p8AppRoutes,
     splatRoute,
   ]),
   formLayout.addChildren([
@@ -1151,6 +1208,7 @@ const routeTree = rootRoute.addChildren([
     ...moneyRoutes,
     ...salesFormRoutes,
     ...findFixFormRoutes,
+    ...p8FormRoutes,
   ]),
 ]);
 
