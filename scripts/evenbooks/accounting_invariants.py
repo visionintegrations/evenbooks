@@ -8328,7 +8328,7 @@ def g38_id(resp):
 
 
 def g38_tb(a):
-    tbd = call("GET", f"/reports/trial-balance-sheet?fromDate=2025-01-01&toDate={today}", auth=a)["data"]
+    tbd = call("GET", f"/reports/trial-balance-sheet?fromDate=2025-01-01&toDate={time.strftime('%Y-%m-%d')}", auth=a)["data"]
     # Report cells may be plain numbers or {amount: ...} objects; m7_amt unwraps both.
     by_name = {r.get("name"): m7_amt(r.get("balance")) for r in tbd.get("accounts", [])}
     tot = tbd.get("total") or {}
