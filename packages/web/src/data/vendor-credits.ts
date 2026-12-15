@@ -78,10 +78,16 @@ export interface VendorCreditsSource {
   ): Promise<{ id: string; number: string }>;
   voidVendorCredit(id: string, reason: string): Promise<void>;
   applications(id: string): Promise<VendorCreditApplication[]>;
-  applyToBills(id: string, entries: { billId: string; amount: Cents }[]): Promise<void>;
+  /** `idempotencyKey`: one per Apply click, so a retried request cannot apply the credit twice. */
+  applyToBills(
+    id: string,
+    entries: { billId: string; amount: Cents }[],
+    idempotencyKey: string,
+  ): Promise<void>;
   removeApplication(applicationId: string): Promise<void>;
   refunds(id: string): Promise<VendorCreditRefund[]>;
-  recordRefund(id: string, input: VendorCreditRefundInput): Promise<void>;
+  /** `idempotencyKey`: one per Save click, so a retried request cannot record the refund twice. */
+  recordRefund(id: string, input: VendorCreditRefundInput, idempotencyKey: string): Promise<void>;
   voidRefund(refundId: string, reason: string): Promise<void>;
 }
 

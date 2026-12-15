@@ -182,6 +182,21 @@ describe('P4c sales forms wire shape', () => {
     expect(calls.filter((c) => c.method === 'POST')).toHaveLength(1);
   });
 
+  it('resolves the save when the read-back fails after the receipt posted (no duplicate on retry)', async () => {
+    const calls = stubEngine((req) => {
+      const p = path(req);
+      if (req.method === 'POST' && p === '/api/sale-receipts')
+        return { body: { id: 18, receipt_number: 'SR-18' } };
+      if (req.method === 'PUT') return { body: {} };
+      if (p === '/api/sale-receipts/18') return { status: 500, body: { message: 'down' } };
+      return undefined;
+    });
+    const res = await engineSalesForms.createSalesReceipt(receiptIn, 'key-4');
+    expect(res.paymentDetailsSaved).toBe(true);
+    expect(res.receipt).toMatchObject({ id: '18', number: 'SR-18', paymentMethod: 'check', voided: false });
+    expect(calls.filter((c) => c.method === 'POST')).toHaveLength(1);
+  });
+
   it('voids a sales receipt through A1 and a refund receipt through ob, with the reason', async () => {
     const calls = stubEngine((req) =>
       req.method === 'POST' && path(req).endsWith('/void') ? { body: {} } : undefined,

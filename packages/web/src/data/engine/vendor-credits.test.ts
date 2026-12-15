@@ -137,7 +137,9 @@ describe('P4d vendor credits wire shape', () => {
   });
 
   it('applies, removes, refunds and voids through the engine routes', async () => {
+    const keys: Record<string, string | null> = {};
     const calls = stubEngine((req) => {
+      keys[path(req)] = req.headers.get('Idempotency-Key');
       if (path(req) === 'GET /api/vendor-credits/5/refund')
         return {
           body: [{ id: 9, date: '2026-12-15', amount: 5, deposit_account_id: 3, reference_no: 'D-1' }],
@@ -147,18 +149,20 @@ describe('P4d vendor credits wire shape', () => {
         return { body: [{ id: 4, bill_id: 11, amount: 7.25, bill_number: 'B-11' }] };
       return { status: 200, body: {} };
     });
-    await engineVendorCredits.applyToBills('5', [
-      { billId: '11', amount: 725 },
-      { billId: '12', amount: 0 },
-    ]);
+    await engineVendorCredits.applyToBills(
+      '5',
+      [
+        { billId: '11', amount: 725 },
+        { billId: '12', amount: 0 },
+      ],
+      'apply-1',
+    );
     await engineVendorCredits.removeApplication('4');
-    await engineVendorCredits.recordRefund('5', {
-      accountId: '3',
-      date: '2026-12-15',
-      amount: 500,
-      referenceNo: 'D-1',
-      description: '',
-    });
+    await engineVendorCredits.recordRefund(
+      '5',
+      { accountId: '3', date: '2026-12-15', amount: 500, referenceNo: 'D-1', description: '' },
+      'refund-1',
+    );
     await engineVendorCredits.voidRefund('9', ' wrong ');
     await engineVendorCredits.voidVendorCredit('5', '');
     expect(await engineVendorCredits.applications('5')).toEqual([
@@ -173,11 +177,15 @@ describe('P4d vendor credits wire shape', () => {
       [
         'POST',
         '/api/vendor-credits/5/refund',
-        { depositAccountId: 3, date: '2026-12-15', amount: 5, referenceNo: 'D-1' },
+        // The vendor-credit refund DTO has no reference no.: it is not sent.
+        { depositAccountId: 3, date: '2026-12-15', amount: 5 },
       ],
       ['POST', '/api/vendor-credits/refunds/9/void', { reason: 'wrong' }],
       ['POST', '/api/vendor-credits/5/void', {}],
     ]);
+    // The engine marks apply and refund @Idempotent(): one key per click, so a retry cannot post twice.
+    expect(keys['POST /api/vendor-credits/5/apply-to-bills']).toBe('apply-1');
+    expect(keys['POST /api/vendor-credits/5/refund']).toBe('refund-1');
   });
 
   it('reads the bill number from the bill when the applied-bills row has none (engine transformer gap)', async () => {

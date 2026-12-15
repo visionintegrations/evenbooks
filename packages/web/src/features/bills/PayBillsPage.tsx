@@ -366,9 +366,12 @@ export function PayBillsPage() {
             </p>
           ) : null}
           {vendorCredits.isError ? (
-            <p className="mt-2 text-sm text-muted">
-              Vendor credits couldn’t be loaded, so bills are paid in full.
-            </p>
+            <LoadError
+              className="mx-0 mt-2"
+              title="Vendor credits couldn’t be loaded, so bills are paid in full."
+              error={vendorCredits.error}
+              onRetry={() => void vendorCredits.refetch()}
+            />
           ) : null}
           <FieldError>{errors.bills}</FieldError>
           <div className="mt-4 max-w-xl">

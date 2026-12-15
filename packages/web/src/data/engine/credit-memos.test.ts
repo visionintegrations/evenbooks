@@ -215,19 +215,31 @@ describe('P4d credit memo wire shape', () => {
   });
 
   it('applies, unapplies, refunds and voids through the engine routes', async () => {
-    const calls = stubEngine(() => ({ body: {} }));
-    await engineSalesForms.applyCreditMemo('30', [
-      { invoiceId: '1', amount: 3_000 },
-      { invoiceId: '2', amount: 0 },
-    ]);
-    await engineSalesForms.removeCreditApplication('7');
-    await engineSalesForms.refundCreditMemo('30', {
-      accountId: '8',
-      date: '2026-12-15',
-      amount: 2_400,
-      referenceNo: '',
-      description: 'Refund',
+    const keys: Record<string, string | null> = {};
+    const calls = stubEngine((req) => {
+      keys[`${req.method} ${path(req)}`] = req.headers.get('idempotency-key');
+      return { body: {} };
     });
+    await engineSalesForms.applyCreditMemo(
+      '30',
+      [
+        { invoiceId: '1', amount: 3_000 },
+        { invoiceId: '2', amount: 0 },
+      ],
+      'apply-1',
+    );
+    await engineSalesForms.removeCreditApplication('7');
+    await engineSalesForms.refundCreditMemo(
+      '30',
+      {
+        accountId: '8',
+        date: '2026-12-15',
+        amount: 2_400,
+        referenceNo: '',
+        description: 'Refund',
+      },
+      'refund-1',
+    );
     await engineSalesForms.voidCreditRefund('3', ' wrong account ');
     await engineSalesForms.voidCreditMemo('30', '');
     expect(calls.map((c) => [c.method, c.path, c.body])).toEqual([
@@ -241,6 +253,22 @@ describe('P4d credit memo wire shape', () => {
       ['POST', '/api/credit-notes/refunds/3/void', { reason: 'wrong account' }],
       ['POST', '/api/credit-notes/30/void', {}],
     ]);
+    // The engine marks apply and refund @Idempotent(): one key per click, so a retry cannot post twice.
+    expect(keys['POST /api/credit-notes/30/apply-invoices']).toBe('apply-1');
+    expect(keys['POST /api/credit-notes/30/refunds']).toBe('refund-1');
+  });
+
+  it('resolves the save when the read-back fails after the credit memo posted (no duplicate on retry)', async () => {
+    const calls = stubEngine((req) => {
+      const p = path(req);
+      if (req.method === 'POST' && p === '/api/credit-notes')
+        return { body: { id: 31, credit_note_number: 'CN-31', message: 'ok' } };
+      if (p === '/api/credit-notes/31') return { status: 500, body: { message: 'down' } };
+      return undefined;
+    });
+    const memo = await engineSalesForms.createCreditMemo(memoIn, 'key-10');
+    expect(memo).toMatchObject({ id: '31', number: 'CN-31', customerId: '9', voided: false });
+    expect(calls.filter((c) => c.method === 'POST')).toHaveLength(1);
   });
 
   it('posts credits with the payment in one call with one idempotency key', async () => {

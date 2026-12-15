@@ -12,7 +12,7 @@ import { FormAlert, Loading, LoadError } from '@/components/ui/query-state';
 import { useToast } from '@/components/ui/toast';
 import { VoidTxnDialog } from '@/components/VoidTxnDialog';
 import { q, SALES_KEYS } from '@/data/queries';
-import { sfs, type CreditMemo, type CreditRefund } from '@/data/sales-forms';
+import { newIdempotencyKey, sfs, type CreditMemo, type CreditRefund } from '@/data/sales-forms';
 import { SALES_FORM_KEYS, sfq } from '@/data/sales-forms-queries';
 import type { Account } from '@/data/types';
 import { DateField } from '@/features/invoices/InvoiceFormPage';
@@ -84,6 +84,7 @@ function ApplyCreditBody({ memo, onClose }: { memo: CreditMemo; onClose: () => v
       await sfs().applyCreditMemo(
         memo.id,
         list.filter((i) => alloc[i.id]! > 0).map((i) => ({ invoiceId: i.id, amount: alloc[i.id]! })),
+        newIdempotencyKey(),
       );
       await invalidate();
       toast(`${money(total)} of credit memo ${memo.number} applied.`);
@@ -204,13 +205,17 @@ function CreditRefundBody({
     if (problems.length) return setError(problems.join(' '));
     setBusy(true);
     try {
-      await sfs().refundCreditMemo(memo.id, {
-        accountId,
-        date,
-        amount: amount!,
-        referenceNo,
-        description: `Refund of credit memo ${memo.number}`.trim(),
-      });
+      await sfs().refundCreditMemo(
+        memo.id,
+        {
+          accountId,
+          date,
+          amount: amount!,
+          referenceNo,
+          description: `Refund of credit memo ${memo.number}`.trim(),
+        },
+        newIdempotencyKey(),
+      );
       await invalidate();
       toast(`Refund of ${money(amount!)} recorded.`);
       onClose();

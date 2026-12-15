@@ -480,11 +480,13 @@ export const engineSalesForms: SalesFormsSource = {
   salesReceipt: (id) => getSalesReceipt(id),
   async createSalesReceipt(input, idempotencyKey) {
     const dims = await dimensions();
-    const saved = await request<{ id?: Id; data?: { id?: Id } }>('POST', '/api/sale-receipts', {
-      body: salesReceiptBody(input, dims),
-      headers: idemHeaders(idempotencyKey),
-    });
-    const id = String(saved.id ?? saved.data?.id ?? '');
+    const saved = await request<Partial<RawSaleReceipt> & { data?: Partial<RawSaleReceipt> }>(
+      'POST',
+      '/api/sale-receipts',
+      { body: salesReceiptBody(input, dims), headers: idemHeaders(idempotencyKey) },
+    );
+    const posted = { ...saved.data, ...saved };
+    const id = String(posted.id ?? '');
     let paymentDetailsSaved = true;
     if (input.paymentMethod) {
       try {
@@ -496,7 +498,27 @@ export const engineSalesForms: SalesFormsSource = {
         paymentDetailsSaved = false;
       }
     }
-    return { receipt: await getSalesReceipt(id, true), paymentDetailsSaved };
+    let receipt: SalesReceipt;
+    try {
+      receipt = await getSalesReceipt(id, true);
+    } catch {
+      // The receipt posted: a failed read-back must not fail the save (a retry would post a duplicate).
+      receipt = mapSalesReceipt(
+        {
+          receiptDate: input.date,
+          customerId: input.customerId,
+          depositAccountId: input.depositAccountId,
+          receiptNumber: input.number.trim() || null,
+          referenceNo: input.referenceNo,
+          ...posted,
+          id,
+        },
+        dims,
+        { paymentMethod: paymentDetailsSaved ? input.paymentMethod : null },
+        false,
+      );
+    }
+    return { receipt, paymentDetailsSaved };
   },
   async voidSalesReceipt(id, reason) {
     await request('POST', '/api/sale-receipts/{id}/void', {
@@ -543,16 +565,33 @@ export const engineSalesForms: SalesFormsSource = {
   },
   async createCreditMemo(input, idempotencyKey) {
     const dims = await dimensions();
-    const saved = await request<{ id?: Id; data?: { id?: Id } }>('POST', '/api/credit-notes', {
-      body: creditMemoBody(input, dims),
-      headers: idemHeaders(idempotencyKey),
-    });
-    const id = String(saved.id ?? saved.data?.id ?? '');
-    // A just-created credit memo cannot be voided: no void lookup, so a failed lookup can't fail a posted save.
-    const raw = await request<RawCreditNote & { data?: RawCreditNote }>('GET', '/api/credit-notes/{id}', {
-      path: { id },
-    });
-    return mapCreditMemo(raw.data ?? raw, dims, false);
+    const saved = await request<Partial<RawCreditNote> & { data?: Partial<RawCreditNote> }>(
+      'POST',
+      '/api/credit-notes',
+      { body: creditMemoBody(input, dims), headers: idemHeaders(idempotencyKey) },
+    );
+    const posted = { ...saved.data, ...saved };
+    const id = String(posted.id ?? '');
+    // A just-created credit memo cannot be voided: no void lookup. The memo posted, so a failed read-back must
+    // not fail the save either (a retry would post a duplicate): fall back to what the POST returned.
+    try {
+      const raw = await request<RawCreditNote & { data?: RawCreditNote }>('GET', '/api/credit-notes/{id}', {
+        path: { id },
+      });
+      return mapCreditMemo(raw.data ?? raw, dims, false);
+    } catch {
+      return mapCreditMemo(
+        {
+          creditNoteDate: input.date,
+          customerId: input.customerId,
+          creditNoteNumber: input.number.trim() || null,
+          ...posted,
+          id,
+        },
+        dims,
+        false,
+      );
+    }
   },
   async voidCreditMemo(id, reason) {
     await request('POST', '/api/credit-notes/{id}/void', {
@@ -588,10 +627,11 @@ export const engineSalesForms: SalesFormsSource = {
       refunds: refundRows.map((r) => mapCreditRefund(r, voided.has(String(r.id)))),
     };
   },
-  async applyCreditMemo(id, entries) {
+  async applyCreditMemo(id, entries, idempotencyKey) {
     await request('POST', '/api/credit-notes/{creditNoteId}/apply-invoices', {
       path: { creditNoteId: id },
       body: { entries: invoiceEntries(entries) },
+      headers: idemHeaders(idempotencyKey),
     });
   },
   async removeCreditApplication(applicationId) {
@@ -599,10 +639,11 @@ export const engineSalesForms: SalesFormsSource = {
       path: { applyCreditToInvoicesId: applicationId },
     });
   },
-  async refundCreditMemo(id, input) {
+  async refundCreditMemo(id, input, idempotencyKey) {
     await request('POST', '/api/credit-notes/{creditNoteId}/refunds', {
       path: { creditNoteId: id },
       body: creditRefundBody(input),
+      headers: idemHeaders(idempotencyKey),
     });
   },
   async voidCreditRefund(refundId, reason) {

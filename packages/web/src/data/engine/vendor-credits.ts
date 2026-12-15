@@ -135,7 +135,6 @@ export function refundBody(input: VendorCreditRefundInput): Record<string, unkno
     depositAccountId: Number(input.accountId),
     date: input.date,
     amount: centsToNumber(input.amount),
-    referenceNo: input.referenceNo.trim() || undefined,
     description: input.description.trim() || undefined,
   };
 }
@@ -216,9 +215,10 @@ export const engineVendorCredits: VendorCreditsSource = {
       mapApplication(str(r.billNumber) ? r : { ...r, billNumber: numbers.get(String(r.billId)) ?? '' }),
     );
   },
-  async applyToBills(id, entries) {
+  async applyToBills(id, entries, idempotencyKey) {
     await request('POST', '/api/vendor-credits/{vendorCreditId}/apply-to-bills', {
       path: { vendorCreditId: id },
+      headers: { 'Idempotency-Key': idempotencyKey },
       body: {
         entries: entries
           .filter((e) => e.amount > 0)
@@ -246,10 +246,11 @@ export const engineVendorCredits: VendorCreditsSource = {
       : new Set<string>();
     return rows.map((r) => mapRefund(r, voided.has(String(r.id))));
   },
-  async recordRefund(id, input) {
+  async recordRefund(id, input, idempotencyKey) {
     await request('POST', '/api/vendor-credits/{vendorCreditId}/refund', {
       path: { vendorCreditId: id },
       body: refundBody(input),
+      headers: { 'Idempotency-Key': idempotencyKey },
     });
   },
   async voidRefund(refundId, reason) {

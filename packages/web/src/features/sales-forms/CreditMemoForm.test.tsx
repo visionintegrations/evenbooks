@@ -156,10 +156,14 @@ describe('<SalesFormPage kind="credit-memo" />', () => {
     expect(screen.getByLabelText('Credit for invoice 1002')).toHaveValue('20.00');
     await user.click(screen.getByRole('button', { name: 'Apply' }));
     await waitFor(() =>
-      expect(source.applyCreditMemo).toHaveBeenCalledWith('30', [
-        { invoiceId: 'i2', amount: 2_000 },
-        { invoiceId: 'i1', amount: 1_000 },
-      ]),
+      expect(source.applyCreditMemo).toHaveBeenCalledWith(
+        '30',
+        [
+          { invoiceId: 'i2', amount: 2_000 },
+          { invoiceId: 'i1', amount: 1_000 },
+        ],
+        expect.any(String),
+      ),
     );
   });
 
@@ -182,6 +186,7 @@ describe('<SalesFormPage kind="credit-memo" />', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Record refund' }));
     await waitFor(() => expect(source.refundCreditMemo).toHaveBeenCalledTimes(1));
     expect(source.refundCreditMemo.mock.calls[0]![1]).toMatchObject({ accountId: 'chk', amount: 2_400 });
+    expect(source.refundCreditMemo.mock.calls[0]![2]).toEqual(expect.any(String));
   });
 
   it('lists where the credit went; a blocked void leads to Remove', async () => {

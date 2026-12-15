@@ -202,10 +202,16 @@ export interface SalesFormsSource {
   voidCreditMemo(id: string, reason: string): Promise<void>;
   /** Where the credit went: invoices it is applied to and refunds paid out of it. */
   creditMemoActivity(id: string): Promise<{ applied: CreditApplication[]; refunds: CreditRefund[] }>;
-  applyCreditMemo(id: string, entries: { invoiceId: string; amount: Cents }[]): Promise<void>;
+  /** `idempotencyKey`: one per Apply click, so a retried request cannot apply the credit twice. */
+  applyCreditMemo(
+    id: string,
+    entries: { invoiceId: string; amount: Cents }[],
+    idempotencyKey: string,
+  ): Promise<void>;
   /** Unapply: deletes the link row, the invoice is open again (no GL). */
   removeCreditApplication(applicationId: string): Promise<void>;
-  refundCreditMemo(id: string, input: CreditRefundInput): Promise<void>;
+  /** `idempotencyKey`: one per Save click, so a retried request cannot pay the refund twice. */
+  refundCreditMemo(id: string, input: CreditRefundInput, idempotencyKey: string): Promise<void>;
   voidCreditRefund(refundId: string, reason: string): Promise<void>;
   /** Open credit memos and unapplied payments of a customer, oldest first. */
   customerCredits(customerId: string): Promise<OpenCredit[]>;

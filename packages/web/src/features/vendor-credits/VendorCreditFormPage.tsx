@@ -606,6 +606,7 @@ function ApplyToBillsDialog({
       await vcs().applyToBills(
         credit.id,
         bills.map((b) => ({ billId: b.id, amount: amounts[b.id] ?? 0 })).filter((e) => e.amount > 0),
+        newIdempotencyKey(),
       );
       await onDone();
     } catch (err) {
@@ -704,7 +705,7 @@ function RecordRefundDialog({
     setError(null);
     setBusy(true);
     try {
-      await vcs().recordRefund(credit.id, input);
+      await vcs().recordRefund(credit.id, input, newIdempotencyKey());
       await onDone();
     } catch (err) {
       setError(errorMessage(err));
