@@ -127,6 +127,9 @@ File import is the supported migration path: the M1 CSV / QuickBooks export impo
   web (+ New and Products "Adjust quantity" form, adjustments list, read-only view with Void; Gear → Custom form
   styles with logo, colours, printed fields and labels, live preview and default; Customize on invoice and estimate). Closing date also guards draft publish and quick create; dates must be real YYYY-MM-DD days.
   Remaining gaps and removal steps: `design/m8-classic-readiness.md`.
+  ◐ Web production image and classic move to `/classic` (`design/m8-web-image.md`): PR 1 merged (nginx image for
+  `packages/web`, compose `web` service, `evenbooks-web` release image, preview listener on proxy port 8080; port 80
+  unchanged). Still to come: PR 2 (classic under `/classic`, sign-in handoff), PR 3 (the switch).
 - ☑ **P4 Credits and paid-at-sale forms** (credit memo, sales receipt, refund receipt, vendor credit):
   `design/p4-credits-paid-at-sale.md`. P4a engine fixes: sales tax on sales receipts and credit memos, remaining credit
   on the posted total, tax return lock for both (PR #75). P4b: refund receipts + credits applied with payments
