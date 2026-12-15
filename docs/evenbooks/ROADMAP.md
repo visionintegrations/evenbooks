@@ -134,6 +134,9 @@ File import is the supported migration path: the M1 CSV / QuickBooks export impo
   ◐ G38 file import for more transaction types (`design/m8-g38-import.md`): journal entries, expenses, estimates,
   sales receipts and credit memos from CSV/Excel (engine `ob/migration/qbo/:resource` + Import data hub
   "Transactions" group). Still to come: payments received, bill payments, vendor credits, item categories, tax rates.
+  ☑ Removal step 5 prep: classic-only e2e coverage ported (`design/m8-classic-e2e-port.md`): web e2e for chart of
+  accounts search and the invite dialog, server e2e for branches, warehouses, item categories, account bulk-inactivate
+  and bulk invites. The root `e2e/` specs can now be deleted with the package.
 - ☑ **P4 Credits and paid-at-sale forms** (credit memo, sales receipt, refund receipt, vendor credit):
   `design/p4-credits-paid-at-sale.md`. P4a engine fixes: sales tax on sales receipts and credit memos, remaining credit
   on the posted total, tax return lock for both (PR #75). P4b: refund receipts + credits applied with payments
