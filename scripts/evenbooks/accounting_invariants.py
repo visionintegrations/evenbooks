@@ -8583,20 +8583,25 @@ def fx3b_checks(ctx):
     # A second foreign currency (no stored rate) for the mismatch checks.
     fc2 = next(c for c in ("CHF", "SEK", "NOK") if c not in (home, fc))
     a6_call("POST", "/currencies", {"currencyName": f"FX3b {fc2}", "currencyCode": fc2, "currencySign": fc2})
-    st, res = a6_call("POST", "/accounts", {"name": f"FX3b {fc2} expense {tag}", "accountType": "expense",
+    # Only cash, bank and credit card accounts can carry a currency (an expense account is always home), so the
+    # foreign line account is a credit card account.
+    st, res = a6_call("POST", "/accounts", {"name": f"FX3b {fc2} card {tag}", "accountType": "credit-card",
                                             "currencyCode": fc2})
-    fc2_exp = a3_id(res) if st in (200, 201) else None
+    fc2_line = a3_id(res) if st in (200, 201) else None
+    check("fx3b_expense_line_account_created: a foreign credit card account for the line-account check",
+          bool(fc2_line), f"{st} {str(res)[:200]}")
     st, res = a6_call("POST", "/accounts", {"name": f"FX3b {fc2} bank {tag}", "accountType": "bank",
                                             "currencyCode": fc2})
     fc2_bank = a3_id(res) if st in (200, 201) else None
-    st, res = a6_call("POST", "/expenses", exp_body(categories=[
-        {"index": 1, "expenseAccountId": acct("Rent"), "amount": 10},
-        {"index": 2, "expenseAccountId": fc2_exp, "amount": 5}]))
-    err = res.get("errors", [{}])[0] if isinstance(res, dict) and res.get("errors") else {}
-    check("fx3b_expense_line_account_currency_mismatch: a line account in another foreign currency -> "
-          "CURRENCY_MISMATCH (field categories)",
-          bool(fc2_exp) and st == 400 and m7e_err(res) == "CURRENCY_MISMATCH"
-          and a4_get(err.get("payload") or {}, "field") == "categories", f"{st} {res}")
+    if fc2_line:
+        st, res = a6_call("POST", "/expenses", exp_body(categories=[
+            {"index": 1, "expenseAccountId": acct("Rent"), "amount": 10},
+            {"index": 2, "expenseAccountId": fc2_line, "amount": 5}]))
+        err = res.get("errors", [{}])[0] if isinstance(res, dict) and res.get("errors") else {}
+        check("fx3b_expense_line_account_currency_mismatch: a line account in another foreign currency -> "
+              "CURRENCY_MISMATCH (field categories)",
+              st == 400 and m7e_err(res) == "CURRENCY_MISMATCH"
+              and a4_get(err.get("payload") or {}, "field") == "categories", f"{st} {res}")
     st, res = a6_call("POST", "/expenses", exp_body(paymentAccountId=fc2_bank))
     check("fx3b_expense_rate_required: a foreign expense with no stored rate -> EXCHANGE_RATE_REQUIRED",
           bool(fc2_bank) and st == 400 and m7e_err(res) == "EXCHANGE_RATE_REQUIRED", f"{st} {res}")
