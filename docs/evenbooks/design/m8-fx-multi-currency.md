@@ -326,6 +326,40 @@ A/R to zero.
   `/api/vendors`: no home balance. `GET /api/sale-invoices`, `/api/bills`: no `due_amount_local`. `GET
 /api/credit-notes`, `/api/vendor-credits`: no home value of `credits_remaining`.
 
+#### fx-3b web: implementation notes (2026-12-15)
+
+- **Rate defaults.** Every form's default rate (the currency box, Pay bills, transfers, bank deposits) comes from
+  `GET /api/ob/fx/rates/resolve?currency_code&date` (query key `['fx', 'resolve', code, date]`), no longer from the
+  client's copy of `/api/ob/fx/rates`. `EXCHANGE_RATE_REQUIRED` = no stored rate: the field stays empty and Save asks
+  for one. A typed rate still wins until the contact changes, Save and new, or Clear.
+- **Gain/loss preview.** Receive payment (new and `/payments/$id`), Pay bills (one call per foreign vendor payment)
+  and the bill payment edit screen post the save body to `POST /api/ob/fx/payments/received/preview` or
+  `/paid/preview` (plus `payment_id` on edit), 400 ms after the last change, only for a foreign payment with a valid
+  rate and at least one amount. The hint ("Exchange gain on this payment: $2.00", home currency, positive = gain) is
+  the engine's number; a failed preview shows nothing and never blocks Save. The engine's `null` = no gain or loss.
+- **Open documents.** With multi-currency on, Receive payment lists `GET /api/ob/fx/payments/received/open-invoices
+?customer_id&currency_code` (the customer's currency) and Pay bills reads `/paid/open-bills` (with `currency_code`
+  when the payment account is foreign) for each bill's currency and home due amount, replacing the vendor-list
+  lookup. Rows show the open balance and its home value (`due_amount_home`). Off: the upstream lists, unchanged.
+- **Saved payments.** `/payments/$id` and `/bill-payments/$id` show the stored rate, currency and the posted
+  `realized_gain_loss`. The bill payment edit screen gains the rate field (review finding 7 of #133) and sends
+  `exchangeRate` on `PUT /api/bill-payments/:id`; an unchanged stored rate is sent back as is.
+- **Transfers and bank deposits.** A transfer with one foreign side (or two in the same foreign currency) shows the
+  rate and the home equivalent; the amount is in the foreign account's currency and `exchangeRate` goes on
+  `POST /api/ob/transfers` (no `homeAmount`: one input, so they can't disagree). Two different foreign currencies are
+  refused on the form. A deposit into a foreign account shows the rate (lines and cash back in its currency) and
+  sends `exchangeRate` on `POST /api/ob/bank-deposits`.
+- **Errors.** `CURRENCY_MISMATCH` names the field (documents vs account) and the allowed currencies from its payload;
+  `AMBIGUOUS_FIELD`, `INVALID_EXCHANGE_RATE`, `EXCHANGE_RATE_REQUIRED` (with the currency and date) and
+  `FOREIGN_CURRENCY_NOT_SUPPORTED` in our words. Request mappers never send `exchangeRate` and `exchange_rate`
+  together (vitest). Expenses/checks and refund receipts stay home-only. Off: every screen as before.
+- **Engine gaps.** Open-documents rows carry no `customer_id`/`vendor_id` or contact name (Pay bills joins them with
+  the upstream bill list by id). Undeposited items (`GET /api/ob/bank-deposits/items`) have no `currency_code` and a
+  foreign payment's `amount` is its home value, so a foreign deposit learns of a wrong-currency payment from
+  `CURRENCY_MISMATCH` at save. The saved bank deposit has `currency_code` but no `exchange_rate`. The saved transfer and
+  deposit views are unchanged (amounts as the engine returns them). The preview has no credits: Receive payment
+  with credits and Pay bills vendors with a credit applied show no hint.
+
 ## 4. Risks and open questions (recommended default; we decide)
 
 | #   | Risk / question                                                                                                                                                             | Default                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
