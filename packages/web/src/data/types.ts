@@ -191,6 +191,21 @@ export interface InvoiceDetail extends InvoiceSummary {
   subtotal: Cents;
   /** M8 P7: files attached to the invoice. */
   attachments?: AttachmentFile[];
+  /** M8 P9b (G22): the bad-debt write-off on this invoice; null or absent when none. */
+  writtenOff?: InvoiceWriteOff | null;
+}
+
+/** M8 P9b (G22): an invoice's open balance written off to an expense account. */
+export interface InvoiceWriteOff {
+  amount: Cents;
+  date: string;
+  expenseAccountId: string | null;
+}
+
+export interface InvoiceWriteOffInput {
+  date: string;
+  expenseAccountId: string;
+  reason: string;
 }
 
 export interface OpenInvoice {

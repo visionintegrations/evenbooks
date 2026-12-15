@@ -65,6 +65,9 @@ import {
 import { pickedChargesTotal, toBillableChargeInputs } from '@/features/delayed/billable-lines';
 import { OnlinePaymentsSection, useOnlinePayments } from '@/features/portal/OnlinePaymentsSection';
 import { ShareLinkDialog } from '@/features/portal/ShareLinkDialog';
+import { Dialog } from '@/components/ui/dialog';
+import { useCan } from '@/lib/permissions';
+import { canWriteOff, useCancelWriteOff, WriteOffDialog } from './WriteOffDialog';
 import { markPendingSend, sentLabel, useSendPrint } from '@/features/send/use-send-print';
 
 type SaveAction = 'send' | 'new' | 'close' | 'share';
@@ -181,6 +184,10 @@ function InvoiceForm({
   const sendPrint = useSendPrint('invoice', invoiceId, saved?.invoiceNo ?? '', !sample);
   const shareSearch = useSearch({ strict: false }) as { share?: string };
   const [sharing, setSharing] = useState(Boolean(invoiceId) && shareSearch.share === '1' && !sample);
+  // M8 P9b (G22) bad-debt write-off from the More menu.
+  const [writingOff, setWritingOff] = useState(false);
+  const mayWriteOff = useCan()('SaleInvoice', 'Writeoff');
+  const cancelWriteOff = useCancelWriteOff(saved);
   const { data: customers = [] } = useQuery(q.customers());
   const { data: products = [] } = useQuery(q.products());
   const { data: taxRates = [] } = useQuery(q.taxRates());
@@ -239,7 +246,8 @@ function InvoiceForm({
     taxRate,
   );
   const customer = customers.find((c) => c.id === watched.customerId);
-  const paid = saved?.paid ?? 0;
+  // M8 P9b: a written-off amount is no longer due, like a payment.
+  const paid = (saved?.paid ?? 0) + (saved?.writtenOff?.amount ?? 0);
   const delayedTotal = pickedTotal(picked);
   const chargesTotal = pickedChargesTotal(pickedCharges);
   const extrasTotal = delayedTotal + chargesTotal;
@@ -681,7 +689,14 @@ function InvoiceForm({
                   Receive payment
                 </Link>
               ) : null}
-              {saved && saved.total > 0 && saved.balance <= 0 ? <Badge tone="positive">Paid</Badge> : null}
+              {saved?.writtenOff ? (
+                <Badge tone="warning" data-testid="invoice-written-off" title={`On ${saved.writtenOff.date}`}>
+                  Written off{' '}
+                  <span className="num">{formatMoney(saved.writtenOff.amount, { symbol: true })}</span>
+                </Badge>
+              ) : saved && saved.total > 0 && saved.balance <= 0 ? (
+                <Badge tone="positive">Paid</Badge>
+              ) : null}
               {overCredit ? (
                 <p className="mt-1 text-xs font-medium text-warning" role="status">
                   This invoice takes the customer over their credit limit.
@@ -884,6 +899,11 @@ function InvoiceForm({
         </div>
       </div>
       {sendPrint.dialog}
+      {saved ? (
+        <Dialog open={writingOff} onOpenChange={setWritingOff}>
+          {writingOff ? <WriteOffDialog invoice={saved} onDone={() => setWritingOff(false)} /> : null}
+        </Dialog>
+      ) : null}
       {sharing && invoiceId ? (
         <ShareLinkDialog
           target={{ kind: 'invoice', id: invoiceId, label: saved?.invoiceNo ?? '' }}
@@ -955,15 +975,29 @@ function InvoiceForm({
           </Button>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" className="text-footer-bar-fg hover:bg-white/10" disabled>
+              <Button
+                variant="ghost"
+                className="text-footer-bar-fg hover:bg-white/10"
+                disabled={!mayWriteOff || !(canWriteOff(saved) || saved?.writtenOff)}
+              >
                 More
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent>
-              <DropdownMenuItem>Copy</DropdownMenuItem>
-              <DropdownMenuItem>Void</DropdownMenuItem>
-              <DropdownMenuItem>Transaction journal</DropdownMenuItem>
-              <DropdownMenuItem>Audit history</DropdownMenuItem>
+              {canWriteOff(saved) ? (
+                <DropdownMenuItem
+                  onSelect={() => {
+                    if (formState.isDirty)
+                      toast('Save your changes first, then write off the invoice.', 'info');
+                    else setWritingOff(true);
+                  }}
+                >
+                  Write off
+                </DropdownMenuItem>
+              ) : null}
+              {saved?.writtenOff ? (
+                <DropdownMenuItem onSelect={() => void cancelWriteOff()}>Cancel write-off</DropdownMenuItem>
+              ) : null}
             </DropdownMenuContent>
           </DropdownMenu>
         </div>

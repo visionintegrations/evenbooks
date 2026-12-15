@@ -67,6 +67,7 @@ export const ACCOUNTS: Account[] = [
   a('exp3', 'Vehicle', 'expense', { code: '6300', detailType: 'auto' }),
   a('exp4', 'Fuel', 'expense', { parentId: 'exp3', detailType: 'auto' }),
   a('exp5', 'Linen rental', 'cost-of-goods-sold', { code: '5100', detailType: 'equipment_rental_cos' }),
+  a('exp6', 'Bad debt', 'expense', { code: '6400', detailType: 'bad_debts' }),
 ];
 
 export const PURCHASE_PRODUCTS: PurchaseProduct[] = [

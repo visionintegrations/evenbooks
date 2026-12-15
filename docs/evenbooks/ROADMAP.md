@@ -116,12 +116,13 @@ File import is the supported migration path: the M1 CSV / QuickBooks export impo
   `design/m8-p7-register-attachments.md`). ☑ P5 users, roles and profile (`design/m8-p5-users-profile.md`): P5a
   engine (admin guard, change password, owner protections; PR #83) and P5b web (Manage users with Users and Roles
   tabs, role editor, My profile with change password; PR #91). Core: P1b sign-in links (forgot password, create account).
-  ◐ P9 small items (`design/m8-p9-small-items.md`): P9a web merged (PR #95: Audit Log report, classes and locations
+  ☑ P9 small items (`design/m8-p9-small-items.md`): P9a web merged (PR #95: Audit Log report, classes and locations
   from the Gear, CSV/Excel export of lists and transactions, Sales Overview, All lists, Feedback, Privacy, real
-  company name in the top bar, out-of-scope menu entries removed). P9b part 1 merged: switch company (top bar
+  company name in the top bar, out-of-scope menu entries removed). P9b part 1 merged (PR #111): switch company (top bar
   and Gear, from `GET /api/workspaces`), Enable account numbers in Settings → Advanced (engine refuses a missing or
   duplicate number), journal templates (Make recurring on the journal entry form, Use from Recurring transactions).
-  Still to come: P9b bad-debt write-off.
+  P9b part 2 (PR #113): bad-debt write-off (Write off / Cancel write-off on the invoice form; engine refuses draft or
+  settled invoices, early dates and non-expense accounts; closing date respected; invariant check).
   ☑ P8 inventory qty adjustment and custom form styles (G19/G18; `design/m8-p8-inventory-styles.md`), merged (#100):
   engine (multi-line `ob/inventory-adjustments` in one transaction, decrease cost entries, form style preview) and
   web (+ New and Products "Adjust quantity" form, adjustments list, read-only view with Void; Gear → Custom form
