@@ -162,7 +162,7 @@ test('P9a: classes and locations, audit log, export, overview and the cleaned-up
     await page.getByRole('link', { name: 'Overview', exact: true }).click();
     await expect(page).toHaveURL(/\/sales$/);
     await expect(page.getByRole('heading', { name: 'Sales overview' })).toBeVisible();
-    await page.getByRole('button', { name: /Not due yet/ }).click();
+    await page.getByRole('button', { name: /not due yet/i }).click();
     await expect(page).toHaveURL(/\/invoices\?segment=notDue$/);
     await expect(page.getByText('Birchwood Dental').first()).toBeVisible();
 
