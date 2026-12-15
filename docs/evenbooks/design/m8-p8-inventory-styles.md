@@ -192,9 +192,32 @@ Item "Shelf bracket", inventory, purchase cost 5.00; adjustment account "Invento
    invoice PDF then uses it. Logo upload works when storage is configured and is clearly disabled when not.
 5. No reachable placeholder remains for G18 and G19.
 
+## Review fixes (PR #100, 2026-12-14)
+
+- **Closing date:** the upstream quick-create closing-date guard is commented out, so
+  `ObInventoryAdjustmentsService.create` calls `TransactionsLockingGuard.transactionsLockingGuard(date, financial)`
+  inside its transaction before any line posts (the same guard and override hook the A1 adjustment void uses). The
+  void of an adjustment dated in a closed period was already refused (A1 void registry, group `financial`).
+- **Publishing a draft:** `InventoryAdjustmentPublishedCostSubscriber` listens to
+  `inventoryAdjustment.onPublished` and, once the publish commits, schedules the item cost job from the adjustment
+  date (`InventoryComputeCostService.scheduleComputeItemCost`, the call upstream makes after a create), so a draft
+  decrease published later gets its cost GL.
+- **Backdated decreases (decision):** a decrease must fit in the stock of its date **and every later day**: the
+  check is `min(quantity on hand, lowest end-of-day balance from the adjustment date on)` computed from the item's
+  `inventory_transactions` (read in the transaction, after the item row lock; moves on the adjustment date count
+  before it). It covers "before the first stock-in" (0 available) and the stricter case of a backdated decrease
+  that would make a later day negative. Chosen over "after the first stock-in" because it is the same few lines and
+  is the rule the average-cost job actually needs. Same 422 code; the payload adds `quantity_available` and `date`.
+- **Description column** on web lines dropped: the engine's adjustment entries have no description column, and
+  lines share one memo (the engine `reason`).
+- **Change in value** on the web form reads "Change in value (estimated)" while a decrease line is present
+  (decreases post at the engine's average cost).
+- A cost lot whose item has no inventory account is skipped with a logged warning.
+
 ## Known gaps left upstream (not fixed in P8)
 
-- Draft adjustments change quantity on hand without posting (the web never creates drafts).
+- Draft adjustments change quantity on hand without posting until published (the web never creates drafts;
+  publishing now posts the decrease cost, see Review fixes).
 - No font choice in form styles.
 - Upstream `PUT /inventory-adjustments/:id` rewrites GL rows instead of reversing them; the web does not call it.
 
@@ -215,14 +238,19 @@ Item "Shelf bracket", inventory, purchase cost 5.00; adjustment account "Invento
 - `POST /api/ob/inventory-adjustments` (`Idempotency-Key` supported; permission InventoryAdjustment create):
   `{ date, reference_no?, adjustment_account_id, memo?, branch_id?, warehouse_id?, lines: [{ item_id,
 quantity_change, unit_cost? }] }` → `{ ids: number[] }` (one engine adjustment per line, in line order).
-  `quantity_change` is a whole number (string or number; the engine quantity columns are integers), not zero.
+  `quantity_change` is a whole number (string or number; the engine quantity columns are integers), not zero,
+  and at most 1,000,000 either way.
   Errors (400 unless noted): `INVENTORY_ADJUSTMENT_LINES_REQUIRED`, `INVENTORY_ADJUSTMENT_TOO_MANY_LINES` (> 100),
   `INVENTORY_ADJUSTMENT_DUPLICATE_ITEM`, `INVENTORY_ADJUSTMENT_QTY_INVALID`, `INVENTORY_ADJUSTMENT_COST_INVALID`,
   `INVENTORY_ADJUSTMENT_COST_REQUIRED`, `ADJUSTMENT_ACCOUNT_NOT_FOUND`, `ITEM_NOT_FOUND`,
-  `ITEM_SHOULD_BE_INVENTORY_TYPE`, 422 `INVENTORY_QTY_BELOW_ZERO`, plus upstream/A1 errors (closing date).
+  `ITEM_SHOULD_BE_INVENTORY_TYPE`, 422 `INVENTORY_QTY_BELOW_ZERO` (payload per line: `item_id`,
+  `quantity_on_hand`, `quantity_change`, `quantity_available`, `date`), plus the A1 closing-date errors
+  (`CLOSING_DATE_WARNING` / `CLOSING_DATE_PASSWORD_REQUIRED` 400, `CLOSING_DATE_PASSWORD_INVALID` 403; the
+  `x-closing-date-acknowledge` / `x-closing-date-password` headers override, as on every other write).
 - `POST /api/ob/form-styles/preview` `{ resource, attributes }` → `text/html` (`Content-Security-Policy:
 script-src 'none'`). `resource` is one of `SaleInvoice`, `SaleEstimate`, `SaleReceipt`, `CreditNote`,
-  `PaymentReceive`, else 400 `FORM_STYLE_RESOURCE_INVALID`. Only style keys are used: `primary_color`,
+  `PaymentReceive`, else 400 `FORM_STYLE_RESOURCE_INVALID`. More than 64 attributes, or a key or string value
+  longer than 500 characters, is 400 `FORM_STYLE_ATTRIBUTES_TOO_LARGE`. Only style keys are used: `primary_color`,
   `secondary_color`, `company_logo_key`, `show_*` (booleans) and `*_label` (strings) that the resource defaults
   know; others are dropped, strings are HTML-sanitized. Permission: view ability of the form type (e.g. SaleInvoice
   View), else 403. `company_logo_key` is used only when it is the organization logo or the logo of a saved style

@@ -7502,8 +7502,102 @@ def p8_inventory_checks():
     st, items, total = p8_valuation()
     check("P8 after the void: Inventory Asset GL == inventory valuation of the item",
           near(items.get(item_id), a5_balance(inv_id)), f"valuation={items.get(item_id)} gl={a5_balance(inv_id)}")
+
+    p8_review_checks(tag, item_id, inv_id, shrink_id)
     tbv = call("GET", "/reports/trial-balance-sheet" + q, auth=auth)["data"]["total"]
     check("P8 trial balance balances", near(tbv["debit"], tbv["credit"]), f"{tbv['debit']} {tbv['credit']}")
+
+
+def p8_gl_matches_valuation(label, item_id, inv_id):
+    st, items, _ = p8_valuation()
+    check(label, st == 200 and near(items.get(item_id), a5_balance(inv_id)),
+          f"valuation={items.get(item_id)} gl={a5_balance(inv_id)}")
+
+
+def p8_review_checks(tag, item_id, inv_id, shrink_id):
+    """PR #100 review: weighted average, void of an increase, draft publish, backdating, qty cap, closing date.
+    Starts at quantity 12, Inventory Asset 60 (average 5.00)."""
+    # Weighted average: +8 at 10.00 -> 20 units worth 140 (average 7.00); -5 then posts 35.00.
+    st, r = p8_adjust([{"item_id": item_id, "quantity_change": 8, "unit_cost": "10.00"}], f"P8-INC3-{tag}", shrink_id)
+    inc3_id = (a4_get(r, "ids") or [0])[0]
+    check("P8 increase +8 at 10.00 posts 80", st in (200, 201) and
+          near(p4_net(p4_gl("InventoryAdjustment", inc3_id), {inv_id}), 80), f"{st} {str(r)[:160]}")
+    st, r = p8_adjust([{"item_id": item_id, "quantity_change": -5}], f"P8-DEC2-{tag}", shrink_id)
+    dec2_id = (a4_get(r, "ids") or [0])[0]
+    got = p8_wait(lambda: a5_balance(inv_id), 105)
+    p8_wait(lambda: p8_valuation()[1].get(item_id), 105, tries=60)
+    gl = p4_gl("InventoryAdjustment", dec2_id)
+    check("P8 weighted average: -5 after 12 @ 5.00 and 8 @ 10.00 posts 35.00 (average 7.00), balanced",
+          st in (200, 201) and p4_balanced(gl) and near(p4_net(gl, {inv_id}), -35)
+          and near(p4_net(gl, {shrink_id}), 35) and near(got, 105) and near(p8_qty(item_id), 15),
+          f"st={st} balance={got} qty={p8_qty(item_id)} gl={gl}")
+    p8_gl_matches_valuation("P8 weighted average: Inventory Asset GL == inventory valuation", item_id, inv_id)
+
+    # Void the +8 increase: quantity 7, its GL nets to zero, and the later decrease is recosted at 5.00 (25).
+    st, r = a1_call("POST", f"/inventory-adjustments/{inc3_id}/void", {"reason": "Wrong cost"})
+    check("P8 void an increase", st == 200, f"{st} {str(r)[:200]}")
+    check("P8 void of the increase: quantity on hand 15 -> 7", near(p8_qty(item_id), 7), str(p8_qty(item_id)))
+    got = p8_wait(lambda: a5_balance(inv_id), 35, tries=60)
+    p8_wait(lambda: p8_valuation()[1].get(item_id), 35, tries=60)
+    gl3, gl2 = p4_gl("InventoryAdjustment", inc3_id), p4_gl("InventoryAdjustment", dec2_id)
+    check("P8 void of the increase: its GL nets to zero, Inventory Asset 35, the decrease recosted to 25",
+          near(p4_net(gl3, {inv_id}), 0) and near(p4_net(gl3, {shrink_id}), 0) and near(got, 35)
+          and near(p4_net(gl2, {inv_id}), -25) and p4_balanced(gl2), f"balance={got} inc={gl3} dec={gl2}")
+    p8_gl_matches_valuation("P8 after voiding the increase: Inventory Asset GL == inventory valuation", item_id, inv_id)
+
+    # A draft decrease published later (upstream endpoints) posts its cost without any other activity.
+    st, r = a6_call("POST", "/inventory-adjustments/quick", {
+        "date": d, "type": "decrement", "adjustment_account_id": shrink_id, "reason": "P8 draft",
+        "reference_no": f"P8-DRAFT-{tag}", "item_id": item_id, "quantity": 1, "publish": False})
+    draft_id = a4_get(r, "id")
+    check("P8 draft decrease -1 created (upstream quick, not published)", st in (200, 201) and draft_id,
+          f"{st} {str(r)[:200]}")
+    # Let the create's own (debounced) cost job finish first: it costs the draft lot (valuation 30) but posts no
+    # GL for a draft, so only the publish can move Inventory Asset from 35 to 30.
+    p8_wait(lambda: p8_valuation()[1].get(item_id), 30, tries=60)
+    before = a5_balance(inv_id)
+    st, r = a1_call("PUT", f"/inventory-adjustments/{draft_id}/publish")
+    got = p8_wait(lambda: a5_balance(inv_id), 30, tries=60)
+    gl = p4_gl("InventoryAdjustment", draft_id)
+    check("P8 publishing the draft decrease posts Dr adjustment 5 / Cr Inventory Asset 5 (cost job rescheduled)",
+          st == 200 and near(before, 35) and near(got, 30) and p4_balanced(gl) and near(p4_net(gl, {inv_id}), -5),
+          f"publish={st} before={before} after={got} gl={gl}")
+    p8_wait(lambda: p8_valuation()[1].get(item_id), 30, tries=60)
+    p8_gl_matches_valuation("P8 after publishing the draft: Inventory Asset GL == inventory valuation", item_id, inv_id)
+
+    # Backdated: a decrease dated before the item's first stock-in is refused, whatever is on hand today.
+    qty, bal = p8_qty(item_id), a5_balance(inv_id)
+    early = (datetime.date.fromisoformat(d) - datetime.timedelta(days=40)).isoformat()
+    st, r = p8_adjust([{"item_id": item_id, "quantity_change": -1}], f"P8-BACK-{tag}", shrink_id, date=early)
+    check("P8 decrease dated before the first stock-in is refused (422, 0 available on that date)",
+          st == 422 and a1_error_type(r) == "INVENTORY_QTY_BELOW_ZERO" and near(p8_qty(item_id), qty)
+          and near(a5_balance(inv_id), bal), f"{st} {str(r)[:240]}")
+
+    # |quantity_change| is capped at 1,000,000.
+    st, r = p8_adjust([{"item_id": item_id, "quantity_change": 1000001}], f"P8-BIG-{tag}", shrink_id)
+    check("P8 a change above 1,000,000 is refused (400 INVENTORY_ADJUSTMENT_QTY_INVALID)",
+          st == 400 and a1_error_type(r) == "INVENTORY_ADJUSTMENT_QTY_INVALID", f"{st} {str(r)[:160]}")
+
+    # Closing date (A1): an adjustment, and a void, dated in a closed period need the override password.
+    pw = "Close-" + secrets.token_urlsafe(8)
+    st, _ = a1_call("PUT", "/closing-date", {"closing_date": d, "mode": "password", "password": pw})
+    try:
+        body = {"date": d, "reference_no": f"P8-LOCK-{tag}", "adjustment_account_id": shrink_id,
+                "lines": [{"item_id": item_id, "quantity_change": 1}]}
+        st1, r1 = a1_call("POST", "/ob/inventory-adjustments", body)
+        check("P8 adjustment dated on the closing date is refused (4xx) and creates nothing",
+              st == 200 and 400 <= st1 < 500 and a1_error_type(r1) == "CLOSING_DATE_PASSWORD_REQUIRED"
+              and near(p8_qty(item_id), qty) and near(a5_balance(inv_id), bal),
+              f"set={st} post={st1} {a1_error_type(r1)} qty={p8_qty(item_id)}")
+        st2, r2 = a1_call("POST", f"/inventory-adjustments/{dec2_id}/void", {"reason": "Closed"})
+        check("P8 void of an adjustment in a closed period is refused without the password",
+              400 <= st2 < 500 and a1_error_type(r2) == "CLOSING_DATE_PASSWORD_REQUIRED"
+              and near(p8_qty(item_id), qty), f"{st2} {a1_error_type(r2)}")
+        st3, r3 = a1_call("POST", "/ob/inventory-adjustments", body, {"x-closing-date-password": pw})
+        check("P8 adjustment in a closed period posts with the closing-date password",
+              st3 in (200, 201) and near(p8_qty(item_id), qty + 1), f"{st3} {str(r3)[:160]}")
+    finally:
+        a1_call("DELETE", "/closing-date")
 
 
 def p8_form_style_checks():
