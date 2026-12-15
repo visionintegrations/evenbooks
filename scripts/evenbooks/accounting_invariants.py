@@ -8354,7 +8354,7 @@ def fx3_checks(ctx):
           and c2_reconciles(rep1), f"before={rep0['totals']} after={rep1['totals']}")
 
     # Receive payment: only the customer's currency documents; account home or customer currency.
-    home_cust = a3_id(call("POST", "/customers", {"customerType": "business", "displayName": f"FX3 Home {tag}"}, auth))
+    home_cust = a3_id(call("POST", "/customers", {"customerType": "business", "displayName": f"FX3 Home {tag}", "currencyCode": home}, auth))
     home_inv = a3_id(call("POST", "/sale-invoices", {
         "customerId": home_cust, "invoiceDate": d, "dueDate": d, "delivered": True, "invoiceNo": f"FX3-H-{tag}",
         "entries": [{"index": 1, "itemId": item_id, "rate": 10, "quantity": 1}]}, auth))
