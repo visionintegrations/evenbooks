@@ -34,13 +34,18 @@ test('import: hub, six data types in order, re-import, row errors and skip, A/R 
 }) => {
   const { headers } = await newCompany(request, page);
 
-  // Gear > Import data opens the hub with seven ordered steps; step 7 links to the opening-balances page.
+  // Gear > Import data opens the hub: the six data steps plus Opening balances, which links to its own page,
+  // then a separate Transactions list. `exact` keeps "Import steps" from also matching "Transaction import steps".
   await page.goto('/dashboard');
   await page.getByRole('button', { name: 'Settings' }).click();
   await page.getByRole('link', { name: 'Import data' }).click();
   await expect(page).toHaveURL(/\/migration$/);
   await expect(page.getByRole('heading', { name: 'Import data' })).toBeVisible();
-  await expect(page.getByRole('list', { name: 'Import steps' }).getByRole('group')).toHaveCount(7);
+  const importSteps = page.getByRole('list', { name: 'Import steps', exact: true });
+  await expect(importSteps.getByRole('group')).toHaveCount(STEPS.length + 1);
+  await expect(
+    page.getByRole('list', { name: 'Transaction import steps', exact: true }).getByRole('group'),
+  ).toHaveCount(5);
   await expect(page.getByRole('link', { name: 'Open Opening balances' })).toHaveAttribute(
     'href',
     '/migration/opening-balances',
@@ -69,7 +74,10 @@ test('import: hub, six data types in order, re-import, row errors and skip, A/R 
 
   // The hub remembers what was imported in this browser session.
   await page.goto('/migration');
-  await expect(page.getByTestId('import-status-2')).toHaveText(/^Imported \d+$/);
+  // Transaction cards restart their numbering at 1, so scope the status badge to the list steps.
+  await expect(
+    page.getByRole('list', { name: 'Import steps', exact: true }).getByTestId('import-status-2'),
+  ).toHaveText(/^Imported \d+$/);
 
   // Re-importing the same customers file adds nothing.
   await page.goto('/migration/customers');
