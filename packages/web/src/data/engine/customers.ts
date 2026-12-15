@@ -5,6 +5,7 @@ import type { Address, Customer, CustomerDetail, CustomerInput, CustomerProfile,
 import { LIST_LIMIT } from '../types';
 import { request } from './http';
 import { capabilities } from './capabilities';
+import { baseCurrency } from './catalog';
 import { fetchInvoiceRows, fetchPaymentRows, pageTotal } from './invoices';
 import { addDays, todayIso } from '@/lib/dates';
 
@@ -76,7 +77,8 @@ export function formatAddress(a: Address): string {
 const contactTypeLabel = (t?: string) =>
   t === 'individual' ? 'Individual' : t === 'business' ? 'Business' : t;
 
-export function mapCustomer(r: RawCustomer): Customer {
+/** `home`: the company's home currency, used when the engine gives the customer no currency code. */
+export function mapCustomer(r: RawCustomer, home = ''): Customer {
   return {
     id: String(r.id),
     displayName: r.displayName,
@@ -91,7 +93,7 @@ export function mapCustomer(r: RawCustomer): Customer {
     unbilled: 0,
     recentlyPaid: 0,
     active: r.active === undefined ? true : bool(r.active),
-    currency: r.currencyCode ?? 'USD',
+    currency: r.currencyCode || home,
   };
 }
 
@@ -146,14 +148,15 @@ export async function listTotals(): Promise<ListTotals> {
 
 export async function listCustomers(): Promise<Customer[]> {
   // The engine lists active and inactive customers separately (inactive_mode).
-  const [active, inactive, invoices, payments] = await Promise.all([
+  const [active, inactive, invoices, payments, home] = await Promise.all([
     fetchCustomerRows(false),
     fetchCustomerRows(true),
     fetchInvoiceRows(),
     fetchPaymentRows(),
+    baseCurrency().catch(() => ''),
   ]);
   const byId = new Map<string, Customer>();
-  for (const r of [...active, ...inactive]) byId.set(String(r.id), mapCustomer(r));
+  for (const r of [...active, ...inactive]) byId.set(String(r.id), mapCustomer(r, home));
   const today = todayIso();
   for (const inv of invoices) {
     const c = byId.get(String(inv.customerId));
@@ -168,11 +171,12 @@ export async function listCustomers(): Promise<Customer[]> {
 }
 
 export async function getCustomer(id: string): Promise<CustomerDetail> {
-  const [raw, caps] = await Promise.all([
+  const [raw, caps, home] = await Promise.all([
     request<RawCustomer>('GET', '/api/customers/{id}', { path: { id } }),
     capabilities(),
+    baseCurrency().catch(() => ''),
   ]);
-  const base = mapCustomer(raw);
+  const base = mapCustomer(raw, home);
   let profile: CustomerProfile | null = null;
   // Only a 404 means "A4 not installed"; a server error means the profile exists but can't be read now.
   let profileStatus: CustomerDetail['profileStatus'] = caps.customerProfilesUnavailable

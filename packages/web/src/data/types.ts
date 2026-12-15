@@ -180,6 +180,8 @@ export interface InvoiceInput {
   billableCharges?: { id: string; markupPercent?: number }[];
   /** M8 P7: attachment keys; always sent by the form (on edit the engine unlinks files left out). */
   attachments?: string[];
+  /** M8-FX slice 3: home units per 1 foreign unit (decimal string); only on a foreign document. */
+  exchangeRate?: string;
 }
 
 export interface InvoiceDetail extends InvoiceSummary {
@@ -193,6 +195,8 @@ export interface InvoiceDetail extends InvoiceSummary {
   attachments?: AttachmentFile[];
   /** M8 P9b (G22): the bad-debt write-off on this invoice; null or absent when none. */
   writtenOff?: InvoiceWriteOff | null;
+  /** M8-FX slice 3: the stored rate as text ('' when none). */
+  exchangeRate?: string;
 }
 
 /** M8 P9b (G22): an invoice's open balance written off to an expense account. */
@@ -233,6 +237,8 @@ export interface PaymentInput {
   depositAccountId: string;
   memo: string;
   entries: { invoiceId: string; amount: Cents }[];
+  /** M8-FX slice 3: home units per 1 foreign unit (decimal string); only on a foreign document. */
+  exchangeRate?: string;
 }
 
 export interface PaymentSummary {
@@ -431,6 +437,8 @@ export interface BillInput {
   purchaseOrderLines?: PurchaseOrderReceipt[];
   /** M8 P7: attachment keys; always sent by the form (on edit the engine unlinks files left out). */
   attachments?: string[];
+  /** M8-FX slice 3: home units per 1 foreign unit (decimal string); only on a foreign document. */
+  exchangeRate?: string;
 }
 
 export interface BillSummary {
@@ -453,12 +461,16 @@ export interface BillDetail extends BillSummary {
   itemLines: (ItemLineInput & { amount: Cents })[];
   /** M8 P7: files attached to the bill. */
   attachments?: AttachmentFile[];
+  /** M8-FX slice 3: the stored rate as text ('' when none). */
+  exchangeRate?: string;
 }
 
 export interface BillPaymentLine {
   billId: string;
   vendorId: string;
   amount: Cents;
+  /** M8-FX slice 3: the rate for a foreign vendor's bill (decimal string); absent at home. */
+  exchangeRate?: string;
 }
 
 /** P4d: one vendor credit used in Pay bills, spread over the bills it settles. */
@@ -1828,6 +1840,8 @@ export interface PaymentDetail {
   voided: boolean;
   /** The void status couldn't be read (403, network): the form opens read-only rather than risk editing a void. */
   voidUnknown?: boolean;
+  /** M8-FX slice 3: the stored rate as text ('' when none). */
+  exchangeRate?: string;
 }
 
 /** One bill row on a bill payment: `balance` includes what this payment pays on it. */
@@ -1873,6 +1887,8 @@ export interface FxSettings {
   baseCurrency: string;
   /** Foreign contacts or accounts exist (the engine then refuses to turn it off). */
   inUse: boolean;
+  /** Slice 3: an exchange-rate feed is configured, so "Get latest rate" is offered. */
+  feedConfigured?: boolean;
 }
 
 /** A currency the company uses (`/api/currencies`). */

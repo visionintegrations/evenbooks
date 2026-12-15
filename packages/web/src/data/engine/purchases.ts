@@ -22,6 +22,8 @@ import type {
 } from '../types';
 import { LIST_LIMIT } from '../types';
 import { dimensions, tagsFrom, trackingFor, type RawTag } from './dimensions';
+import { storedRateText } from '@/features/currencies/doc-fx';
+import { baseCurrency } from './catalog';
 import { request } from './http';
 import { receiptBody } from './purchase-orders';
 
@@ -45,7 +47,8 @@ export interface RawVendor {
   currencyCode?: string | null;
 }
 
-export function mapVendor(v: RawVendor): Vendor {
+/** `home`: the company's home currency, used when the engine gives the vendor no currency code. */
+export function mapVendor(v: RawVendor, home = ''): Vendor {
   const cityLine = [
     str(v.billingAddressCity),
     [str(v.billingAddressState), str(v.billingAddressPostcode)].filter(Boolean).join(' '),
@@ -63,22 +66,25 @@ export function mapVendor(v: RawVendor): Vendor {
       .join('\n'),
     openBalance: toCents(v.balance ?? v.closingBalance),
     active: v.active === undefined || bool(v.active),
-    currency: v.currencyCode ?? 'USD',
+    currency: v.currencyCode || home,
   };
 }
 
 export async function listVendors(): Promise<Vendor[]> {
-  const res = await request<{ data: RawVendor[] }>('GET', '/api/vendors', {
-    query: { page: 1, page_size: LIST_LIMIT },
-  });
-  return (res.data ?? []).map(mapVendor);
+  const [res, home] = await Promise.all([
+    request<{ data: RawVendor[] }>('GET', '/api/vendors', { query: { page: 1, page_size: LIST_LIMIT } }),
+    baseCurrency().catch(() => ''),
+  ]);
+  return (res.data ?? []).map((v) => mapVendor(v, home));
 }
 
 /** "+ Add new" in the vendor/payee picker: a vendor with just a display name. */
 export async function quickAddVendor(displayName: string): Promise<Vendor> {
-  return mapVendor(
-    await request<RawVendor>('POST', '/api/vendors', { body: { displayName: displayName.trim() } }),
-  );
+  const [raw, home] = await Promise.all([
+    request<RawVendor>('POST', '/api/vendors', { body: { displayName: displayName.trim() } }),
+    baseCurrency().catch(() => ''),
+  ]);
+  return mapVendor(raw, home);
 }
 
 interface RawItem {
@@ -319,6 +325,7 @@ export interface RawBill {
   paymentAmount?: number | null;
   isOpen?: boolean | number;
   openedAt?: string | null;
+  exchangeRate?: number | string | null;
   entries?: RawBillEntry[];
 }
 
@@ -369,6 +376,7 @@ export function mapBillDetail(r: RawBill, dims: Dimensions): BillDetail {
         ...billableFrom(e),
       })),
     attachments: mapAttachments(r.attachments),
+    exchangeRate: storedRateText(r.exchangeRate),
   };
 }
 
@@ -413,6 +421,8 @@ export function billBody(input: BillInput, dims: Dimensions, editing = false): R
     open: true,
     entries,
     ...attachmentsBody(input.attachments),
+    // M8-FX slice 3: only a foreign bill carries a rate (decimal string; the FX request check converts it).
+    ...(input.exchangeRate ? { exchangeRate: input.exchangeRate } : {}),
   };
 }
 
@@ -465,14 +475,18 @@ export async function listOpenBills(): Promise<BillSummary[]> {
 export function billPaymentBody(
   input: { paymentAccountId: string; paymentDate: string },
   vendorId: string,
-  lines: { billId: string; amount: number }[],
+  lines: { billId: string; amount: number; exchangeRate?: string }[],
 ): Record<string, unknown> {
+  // M8-FX slice 3: a foreign vendor's payment carries its rate as a JSON number (the bill-payment DTO is
+  // `@IsNumber` and `ob/pay-bills` bypasses the FX request check). Home vendors: no key, as before.
+  const rate = lines.find((l) => l.exchangeRate)?.exchangeRate;
   return {
     vendorId: Number(vendorId),
     paymentAccountId: Number(input.paymentAccountId),
     paymentDate: input.paymentDate,
     amount: centsToNumber(lines.reduce((s, l) => s + l.amount, 0)),
     entries: lines.map((l) => ({ billId: Number(l.billId), paymentAmount: centsToNumber(l.amount) })),
+    ...(rate ? { exchangeRate: Number(rate) } : {}),
   };
 }
 

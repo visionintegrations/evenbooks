@@ -1,3 +1,6 @@
+import { PaymentRatesFields } from '@/components/ForeignCurrencyFields';
+import { billPayableFrom, foreignCurrencies, linesWithRates, rateOnDate } from '@/features/currencies/doc-fx';
+import { parseRate } from '@/features/currencies/fx-model';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useRouter, useSearch } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -7,6 +10,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Input, Label, Select } from '@/components/ui/input';
 import { FormAlert, Loading, LoadError } from '@/components/ui/query-state';
 import { useToast } from '@/components/ui/toast';
+import { fxQ } from '@/data/fx-queries';
 import { PURCHASE_KEYS, q } from '@/data/queries';
 import { newIdempotencyKey } from '@/data/sales-forms';
 import { ds } from '@/data/source';
@@ -60,8 +64,17 @@ export function PayBillsPage() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [serverError, setServerError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  // M8-FX slice 3: foreign vendors' bills need a rate; a foreign payment account pays only its own currency.
+  const fxSettings = useQuery(fxQ.settings());
+  const fx = fxSettings.data;
+  const vendors = useQuery({ ...q.vendors(), enabled: Boolean(fx?.enabled) });
+  const fxRates = useQuery({ ...fxQ.rates(), enabled: Boolean(fx?.enabled) });
+  const [rateTexts, setRateTexts] = useState<Record<string, string>>({});
+  const [rateShown, setRateShown] = useState(false);
+  const home = fx?.baseCurrency ?? '';
+  const vendorCurrency = (vendorId: string) => vendors.data?.find((x) => x.id === vendorId)?.currency ?? home;
 
-  const bills = useMemo(() => [...(open.data ?? [])].sort(openBillsOrder), [open.data]);
+  const payable = useMemo(() => [...(open.data ?? [])].sort(openBillsOrder), [open.data]);
   const payAccounts = useMemo(
     () =>
       accountTree(
@@ -71,6 +84,19 @@ export function PayBillsPage() {
     [accounts.data],
   );
   const payAccount = payAccounts.find((a) => a.id === paymentAccountId);
+  const bills = useMemo(
+    () =>
+      fx?.enabled
+        ? payable.filter((b) =>
+            billPayableFrom(
+              vendors.data?.find((x) => x.id === b.vendorId)?.currency ?? home,
+              payAccount?.currency,
+              home,
+            ),
+          )
+        : payable,
+    [payable, fx?.enabled, vendors.data, payAccount?.currency, home],
+  );
   // Open vendor credits; if they can't be read, bills are simply paid without them.
   const credits: OpenVendorCredit[] = useMemo(
     () =>
@@ -136,6 +162,27 @@ export function PayBillsPage() {
   const selected = (id: string) => (validAlloc[id] ?? 0) > 0 || (validCredit[id] ?? 0) > 0;
   const allSelected = bills.length > 0 && bills.every((b) => selected(b.id));
   const hasCredit = (vendorId: string) => vendorCreditTotal(vendorId, credits) > 0;
+  const pickedLines = paymentLines(validAlloc, bills);
+  const fxCodes = foreignCurrencies(
+    pickedLines.map((l) => vendorCurrency(l.vendorId)),
+    fx,
+  );
+  const fxTotals: Record<string, number> = {};
+  for (const l of pickedLines) {
+    const code = vendorCurrency(l.vendorId).toUpperCase();
+    fxTotals[code] = (fxTotals[code] ?? 0) + l.amount;
+  }
+  const rateText = (code: string) =>
+    rateTexts[code] ?? rateOnDate(fxRates.data ?? [], code, paymentDate) ?? '';
+  const rateProblems: Record<string, string> = {};
+  const checkedRates: Record<string, string> = {};
+  for (const code of fxCodes) {
+    const parsed = rateText(code).trim()
+      ? parseRate(rateText(code))
+      : { error: `Enter the exchange rate for ${code}.` };
+    if ('rate' in parsed) checkedRates[code] = parsed.rate;
+    else rateProblems[code] = parsed.error;
+  }
 
   const close = () => {
     // Back to where the form was opened from; straight to the list when it was opened directly.
@@ -156,12 +203,17 @@ export function PayBillsPage() {
     if (problems.length) errs.bills = problems.join(' ');
     setErrors(errs);
     if (Object.keys(errs).length) return;
+    if (Object.keys(rateProblems).length) {
+      setRateShown(true);
+      setServerError(Object.values(rateProblems).join(' '));
+      return;
+    }
     setSaving(true);
     try {
       const r = await ds().payBills({
         paymentAccountId,
         paymentDate,
-        payments: paymentLines(validAlloc, bills),
+        payments: linesWithRates(pickedLines, vendorCurrency, checkedRates, fx),
         vendorCredits: creditUses(validCredit, bills, credits),
         // One key per Save click: a double click or a retry of this click can't pay or apply twice.
         idempotencyKey: newIdempotencyKey(),
@@ -271,6 +323,15 @@ export function PayBillsPage() {
             </div>
           </div>
 
+          <PaymentRatesFields
+            codes={fxCodes}
+            home={home}
+            rateText={rateText}
+            onChange={(code, text) => setRateTexts((t) => ({ ...t, [code]: text }))}
+            totals={fxTotals}
+            feed={Boolean(fx?.feedConfigured)}
+            problems={rateShown ? rateProblems : {}}
+          />
           <div className="mt-6 overflow-x-auto rounded-md border border-border bg-surface">
             <table className="w-full min-w-[820px] border-collapse text-sm" aria-label="Open bills">
               <thead>

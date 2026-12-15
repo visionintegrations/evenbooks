@@ -2,6 +2,7 @@
  * The data-source seam. Demo sessions ("Explore with sample data") read the in-repo fixtures; signed-in sessions
  * read the engine. Every query and mutation goes through `ds()`, which picks at call time.
  */
+import type { RealizedGainLoss } from '@/lib/fx';
 import { getSession } from '@/lib/auth/session';
 import { mockSource } from '@/mocks/api';
 import type { Ability } from '@/lib/permissions';
@@ -163,7 +164,8 @@ export interface DataSource {
   openInvoices(customerId: string): Promise<OpenInvoice[]>;
   depositAccounts(): Promise<DepositAccount[]>;
   payments(opts?: { customerId?: string }): Promise<PaymentSummary[]>;
-  savePayment(input: PaymentInput): Promise<{ id: string; paymentNo: string }>;
+  /** `gainLoss`: the realized exchange gain/loss, only when the engine reports one (M8-FX slice 3). */
+  savePayment(input: PaymentInput): Promise<{ id: string; paymentNo: string; gainLoss?: RealizedGainLoss }>;
 
   // Expenses, bills and the chart of accounts (design/m3-expenses-bills-coa.md).
   /** A2 Class / Location settings and options; both off when A2 is not installed. */
@@ -401,6 +403,8 @@ export interface DataSource {
   exchangeRates(): Promise<ExchangeRate[]>;
   saveExchangeRate(id: string | null, input: ExchangeRateInput): Promise<ExchangeRate>;
   deleteExchangeRate(id: string): Promise<void>;
+  /** Slice 3: 1 `code` in `home` from the operator's rate feed (only when `feedConfigured`). */
+  latestFeedRate(code: string, home: string): Promise<string>;
 }
 
 /** True when the screens read sample data (demo session or signed out). */

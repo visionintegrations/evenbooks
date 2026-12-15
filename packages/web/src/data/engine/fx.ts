@@ -7,12 +7,14 @@
 import { ApiError } from '@/lib/api/errors';
 import { bool } from '@/lib/api/normalize';
 import type { Currency, CurrencyInput, ExchangeRate, ExchangeRateInput, FxSettings } from '../types';
+import { rateFromNumber } from '@/lib/fx';
 import { request } from './http';
 
 interface RawSettings {
   enabled?: boolean | number | string | null;
   baseCurrency?: string | null;
   inUse?: boolean | number | null;
+  feedConfigured?: boolean | number | null;
 }
 
 /** The switch, or null when the engine has no FX module (404). */
@@ -30,6 +32,7 @@ const mapSettings = (s: RawSettings): FxSettings => ({
   enabled: bool(s.enabled),
   baseCurrency: s.baseCurrency ?? '',
   inUse: bool(s.inUse ?? false),
+  feedConfigured: bool(s.feedConfigured ?? false),
 });
 
 export async function enableMultiCurrency(): Promise<FxSettings> {
@@ -108,4 +111,17 @@ export async function saveExchangeRate(id: string | null, input: ExchangeRateInp
 
 export async function deleteExchangeRate(id: string): Promise<void> {
   await request('DELETE', '/api/ob/fx/rates/{id}', { path: { id } });
+}
+
+/**
+ * Slice 3: the operator's rate feed (only offered when `feedConfigured`). Asks for 1 `code` in `home`; the
+ * engine answers a JSON number, returned here as a decimal string (at most 9 decimals). Nothing is stored.
+ */
+export async function latestFeedRate(code: string, home: string): Promise<string> {
+  const res = await request<{ exchangeRate?: number | string }>('GET', '/api/exchange-rates/latest', {
+    query: { from_currency: code.toUpperCase(), to_currency: home.toUpperCase() },
+  });
+  const rate = rateFromNumber(res.exchangeRate);
+  if (!rate) throw new ApiError('The rate feed gave no usable rate. Enter the rate yourself.', 502);
+  return rate;
 }

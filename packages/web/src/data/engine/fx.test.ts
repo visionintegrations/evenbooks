@@ -23,11 +23,17 @@ describe('multi-currency on the engine (M8-FX slice 2)', () => {
           ? { body: { enabled: true, base_currency: 'USD', in_use: false } }
           : undefined,
     );
-    expect(await engineSource.fxSettings()).toEqual({ enabled: false, baseCurrency: 'USD', inUse: false });
+    expect(await engineSource.fxSettings()).toEqual({
+      enabled: false,
+      baseCurrency: 'USD',
+      inUse: false,
+      feedConfigured: false,
+    });
     expect(await engineSource.enableMultiCurrency()).toEqual({
       enabled: true,
       baseCurrency: 'USD',
       inUse: false,
+      feedConfigured: false,
     });
     expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
       'GET /api/ob/fx/settings',
@@ -136,5 +142,53 @@ describe('multi-currency on the engine (M8-FX slice 2)', () => {
     expect(accountBody({ ...input, currency: null }, { detailTypes: false })).not.toHaveProperty(
       'currencyCode',
     );
+  });
+});
+
+describe('multi-currency on the engine (M8-FX slice 3)', () => {
+  beforeEach(() => {
+    setSession({ mode: 'api', token: 'tok', organizationId: 'org1', email: 'a@example.com' });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('reads feed_configured and asks the feed for 1 EUR in USD as a decimal string', async () => {
+    const calls = stubEngine((req) =>
+      pathOf(req) === 'GET /api/ob/fx/settings'
+        ? { body: { enabled: true, base_currency: 'USD', in_use: true, feed_configured: true } }
+        : pathOf(req) === 'GET /api/exchange-rates/latest'
+          ? { body: { base_currency: 'EUR', to_currency: 'USD', exchange_rate: 1.0825 } }
+          : undefined,
+    );
+    expect((await engineSource.fxSettings())?.feedConfigured).toBe(true);
+    expect(await engineSource.latestFeedRate('eur', 'USD')).toBe('1.0825');
+    expect(calls[1]!.search).toBe('?from_currency=EUR&to_currency=USD');
+  });
+
+  it('refuses a feed answer that is not a usable rate', async () => {
+    stubEngine((req) =>
+      pathOf(req) === 'GET /api/exchange-rates/latest' ? { body: { exchange_rate: 0 } } : undefined,
+    );
+    await expect(engineSource.latestFeedRate('EUR', 'USD')).rejects.toBeInstanceOf(ApiError);
+  });
+
+  it('gives a customer or vendor with no currency the home currency, not USD', async () => {
+    stubEngine((req) => {
+      const p = pathOf(req);
+      if (p === 'GET /api/organization/current') return { body: { metadata: { base_currency: 'GBP' } } };
+      if (p === 'GET /api/customers') {
+        return { body: { data: [{ id: 1, display_name: 'Ada', currency_code: null, active: true }] } };
+      }
+      if (p === 'GET /api/vendors') {
+        return { body: { data: [{ id: 2, display_name: 'Bolt', currency_code: '', active: true }] } };
+      }
+      if (p === 'GET /api/sale-invoices' || p === 'GET /api/payments-received') return { body: { data: [] } };
+      return undefined;
+    });
+    const customers = await engineSource.customers();
+    expect(customers.map((c) => c.currency)).toContain('GBP');
+    expect(customers.map((c) => c.currency)).not.toContain('USD');
+    expect((await engineSource.vendors()).map((v) => v.currency)).toEqual(['GBP']);
   });
 });

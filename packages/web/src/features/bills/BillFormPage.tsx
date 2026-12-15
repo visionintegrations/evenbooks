@@ -1,3 +1,4 @@
+import { ForeignCurrencyFields, useDocumentFx } from '@/components/ForeignCurrencyFields';
 import { useMemo, useState } from 'react';
 import { CustomFieldsBlock, useCustomFieldValues } from '@/features/custom-fields';
 import { Link, useNavigate, useParams, useRouter, useSearch } from '@tanstack/react-router';
@@ -161,6 +162,9 @@ function BillForm({
   const gridTotals = purchaseTotals(v.categories, v.items);
   const poCents = pickedTotal(poLines);
   const totals = { ...gridTotals, total: gridTotals.total + poCents };
+  // M8-FX slice 3: a foreign vendor's bill shows and sends its exchange rate.
+  const fx = useDocumentFx({ currency: vendor?.currency, date: v.billDate, savedRate: saved?.exchangeRate });
+  const [fxShown, setFxShown] = useState(false);
   const paid = saved?.paid ?? 0;
   const approvalSettings = useApprovalSettings();
   const approval = needsApproval(approvalSettings.data, totals.total, Boolean(saved?.open));
@@ -212,6 +216,11 @@ function BillForm({
     if (problems.length) errs.lines = problems.join('. ');
     setErrors(errs);
     if (Object.keys(errs).length) return null;
+    if (fx.problem) {
+      setFxShown(true);
+      setServerError(fx.problem);
+      return null;
+    }
     const perTransaction = Boolean(dims.data?.classes.enabled && dims.data.classes.perTransaction);
     const tags = { headerClassId: v.headerClassId, perTransaction, billable: Boolean(billableColumn) };
     return {
@@ -228,6 +237,7 @@ function BillForm({
       ),
       itemLines: toItemLines(v.items, tags),
       ...(po.length ? { purchaseOrderLines: toReceipts(po) } : {}),
+      ...fx.input,
     };
   };
 
@@ -420,6 +430,7 @@ function BillForm({
             ) : null}
           </div>
           <CustomFieldsBlock state={cf} />
+          <ForeignCurrencyFields fx={fx} total={totals.total} showError={fxShown} className="mb-4" />
 
           <CategoryGrid
             rows={v.categories}

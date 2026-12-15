@@ -19,6 +19,8 @@ export interface VendorCreditInput {
   locationId: string | null;
   categoryLines: CategoryLineInput[];
   itemLines: ItemLineInput[];
+  /** M8-FX slice 3: home units per 1 foreign unit (decimal string); only on a foreign credit. */
+  exchangeRate?: string;
 }
 
 export interface VendorCreditSummary {
@@ -40,6 +42,8 @@ export interface VendorCredit extends VendorCreditSummary {
   locationId: string | null;
   categoryLines: CategoryLineInput[];
   itemLines: ItemLineInput[];
+  /** M8-FX slice 3: the stored rate as text ('' when none). */
+  exchangeRate?: string;
 }
 
 /** One application of the credit to a bill (a link row: removing it posts nothing). */

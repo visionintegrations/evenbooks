@@ -6,6 +6,7 @@
  * against the customer's balance, and once saved More offers Apply to invoices, Give a refund and Void, with the
  * "Applied to" history (Remove, void a refund) under the lines.
  */
+import { ForeignCurrencyFields, useDocumentFx } from '@/components/ForeignCurrencyFields';
 import { useMemo, useRef, useState } from 'react';
 import { useParams, useSearch } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -116,7 +117,7 @@ export function RefundReceiptViewPage() {
 }
 
 interface Refs {
-  customers: { id: string; displayName: string; email?: string; billingAddress: string }[];
+  customers: { id: string; displayName: string; email?: string; billingAddress: string; currency?: string }[];
   products: Product[];
   taxRates: TaxRate[];
   deposit: DepositAccount[];
@@ -216,6 +217,14 @@ function SalesForm({
   const taxRate = refs.taxRates.find((t) => t.id === v.taxRateId)?.rate ?? 0;
   const totals = salesFormTotals(v, taxRate);
   const customer = refs.customers.find((c) => c.id === v.customerId);
+  // M8-FX slice 3: sales receipts and credit memos for a foreign customer show and send the rate. Refund
+  // receipts stay home-only until the engine converts them.
+  const fx = useDocumentFx({
+    currency: kind === 'refund-receipt' ? null : customer?.currency,
+    date: v.date,
+    savedRate: doc && 'exchangeRate' in doc ? doc.exchangeRate : undefined,
+  });
+  const [fxShown, setFxShown] = useState(false);
   const refundAccount = refs.accounts.find((a) => a.id === v.accountId);
   const checkAllowed = kind === 'refund-receipt' && checkNumberAllowed(refundAccount);
   const [serverError, setServerError] = useState<string | null>(null);
@@ -235,18 +244,23 @@ function SalesForm({
 
   const create = inFlight(async (values: SalesFormValues) => {
     setServerError(null);
+    if (fx.problem) {
+      setFxShown(true);
+      setServerError(fx.problem);
+      return;
+    }
     setSaving(true);
     // One key per Save click: a retry of this click cannot post twice.
     const key = newIdempotencyKey();
     try {
       let number = '';
       if (kind === 'sales-receipt') {
-        const res = await sfs().createSalesReceipt(toSalesReceiptInput(values), key);
+        const res = await sfs().createSalesReceipt({ ...toSalesReceiptInput(values), ...fx.input }, key);
         number = res.receipt.number;
         if (!res.paymentDetailsSaved)
           toast(`Sales receipt ${number} saved, but its payment method wasn’t stored. Try again later.`);
       } else if (kind === 'credit-memo') {
-        number = (await sfs().createCreditMemo(toCreditMemoInput(values), key)).number;
+        number = (await sfs().createCreditMemo({ ...toCreditMemoInput(values), ...fx.input }, key)).number;
       } else {
         const res = await sfs().createRefundReceipt(toRefundReceiptInput(values, checkAllowed), key);
         number = res.number;
@@ -509,6 +523,13 @@ function SalesForm({
         </p>
       ) : null}
 
+      <ForeignCurrencyFields
+        fx={fx}
+        total={totals.total}
+        showError={fxShown}
+        readOnly={readOnly}
+        className="mt-4"
+      />
       <div className="mt-5">
         {readOnly ? (
           <ReadOnlyLines values={v} products={refs.products} />

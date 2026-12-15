@@ -1,3 +1,5 @@
+import type { RealizedGainLoss } from '@/lib/fx';
+import { ForeignCurrencyFields, useDocumentFx } from '@/components/ForeignCurrencyFields';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useRouter, useSearch } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -150,6 +152,13 @@ function ReceivePaymentForm({ editing }: { editing?: PaymentDetail }) {
   const creditsUsed = sumUsed(used);
   const totals = paymentTotals(amountReceived, alloc, creditsUsed);
   const customer = customers.data?.find((c) => c.id === customerId);
+  // M8-FX slice 3: a payment is in its customer's currency (so are the invoices listed); a foreign one sends a rate.
+  const fx = useDocumentFx({
+    currency: customer?.currency,
+    date: paymentDate,
+    savedRate: editing?.exchangeRate,
+  });
+  const [fxShown, setFxShown] = useState(false);
 
   const setAlloc = (a: Allocation) =>
     setTexts(Object.fromEntries(Object.entries(a).map(([id, v]) => [id, v ? money(v) : ''])));
@@ -242,6 +251,11 @@ function ReceivePaymentForm({ editing }: { editing?: PaymentDetail }) {
     if (cp.length) errs.credits = cp.join(' ');
     setErrors(errs);
     if (Object.keys(errs).length) return;
+    if (fx.problem) {
+      setFxShown(true);
+      setServerError(fx.problem);
+      return;
+    }
     setSaving(true);
     try {
       if (!editing && creditsUsed > 0) {
@@ -256,6 +270,7 @@ function ReceivePaymentForm({ editing }: { editing?: PaymentDetail }) {
         depositAccountId,
         memo: memo.trim(),
         entries: invoices.map((i) => ({ invoiceId: i.id, amount: alloc[i.id] ?? 0 })),
+        ...fx.input,
       };
       const r = editing ? await ds().updatePayment(editing.id, input) : await ds().savePayment(input);
       await Promise.all(SALES_KEYS.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
@@ -263,8 +278,13 @@ function ReceivePaymentForm({ editing }: { editing?: PaymentDetail }) {
         totals.amountToCredit > 0
           ? ` ${formatMoney(totals.amountToCredit, { symbol: true })} kept as credit.`
           : '';
+      // M8-FX slice 3: only when the engine reports it (never computed here).
+      const gl = (r as { gainLoss?: RealizedGainLoss }).gainLoss;
+      const fxNote = gl?.amount
+        ? ` Exchange ${gl.amount > 0 ? 'gain' : 'loss'}: ${formatMoney(Math.abs(gl.amount), { symbol: true, currency: gl.currency })}.`
+        : '';
       toast(
-        `Payment ${r.paymentNo || editing?.paymentNo || ''} of ${formatMoney(amountReceived, { symbol: true })} saved.${credit}${sample ? ' Sample data: nothing was sent to the server.' : ''}`,
+        `Payment ${r.paymentNo || editing?.paymentNo || ''} of ${formatMoney(amountReceived, { symbol: true })} saved.${credit}${fxNote}${sample ? ' Sample data: nothing was sent to the server.' : ''}`,
       );
       if (action === 'close') close();
       else {
@@ -296,6 +316,7 @@ function ReceivePaymentForm({ editing }: { editing?: PaymentDetail }) {
             depositAccountId,
             memo: memo.trim(),
             entries: invoices.map((i) => ({ invoiceId: i.id, amount: cash[i.id] ?? 0 })),
+            ...fx.input,
           }
         : null;
     await sfs().receivePaymentWithCredits({ customerId, payment, credits: uses }, newIdempotencyKey());
@@ -483,6 +504,13 @@ function ReceivePaymentForm({ editing }: { editing?: PaymentDetail }) {
             </div>
           </div>
 
+          <ForeignCurrencyFields
+            fx={fx}
+            total={amountReceived}
+            showError={fxShown}
+            readOnly={readOnly}
+            className="mb-4"
+          />
           <OutstandingInvoicesGrid
             state={gridState}
             invoices={invoices}

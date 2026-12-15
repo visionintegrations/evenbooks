@@ -91,7 +91,10 @@ estimate footers) sets the logo, two colours and which fields print with their l
 Multi-currency (M8-FX slice 2): Settings → Advanced → Currency turns it on (one way, after a confirmation); Gear →
 Currencies (`/currencies`) lists the company's currencies and keeps dated exchange rates as exact decimals; customer,
 vendor and cash/bank/credit card account forms then offer a currency, fixed once saved
-([design note](../../docs/evenbooks/design/m8-fx-multi-currency.md)). Transaction forms come in slice 3.
+([design note](../../docs/evenbooks/design/m8-fx-multi-currency.md)). Slice 3: invoice, estimate, sales receipt,
+credit memo, bill, vendor credit, Receive payment and Pay bills forms for a foreign customer or vendor show the
+currency, a "1 EUR = x USD" rate (latest stored rate on or before the date, editable) and the total in both
+currencies (`components/ForeignCurrencyFields.tsx`, exact math in `lib/fx.ts`); home documents are unchanged.
 
 The dashboard, bank transactions and reports still show **sample data**. "Explore with sample data" runs every
 screen on the in-repo fixtures.

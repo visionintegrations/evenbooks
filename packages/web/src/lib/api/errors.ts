@@ -513,6 +513,25 @@ const KNOWN: Record<string, { field?: string; message: string }> = {
   EXCHANGE_RATE_HOME_CURRENCY: { message: 'The home currency doesn’t need a rate: it is always 1.' },
   CURRENCY_CODE_EXISTS: { field: 'code', message: 'That currency is already in your list.' },
   CANNOT_DELETE_BASE_CURRENCY: { message: 'The home currency can’t be removed.' },
+  // M8-FX slice 3.
+  CURRENCY_IN_USE: { message: 'This currency is still in use, so it can’t be removed.' },
+  EXCHANGE_RATE_REQUIRED: {
+    field: 'exchangeRate',
+    message: 'There is no stored rate for this currency on this date. Enter the exchange rate.',
+  },
+  FOREIGN_CURRENCY_NOT_SUPPORTED: {
+    message: 'This kind of transaction can only use your home currency for now.',
+  },
+  WITHDRAWAL_ACCOUNT_CURRENCY_INVALID: {
+    message: 'Pay from an account in your home currency or in the vendor’s currency.',
+  },
+  CURRENCY_MISMATCH: {
+    message:
+      'The documents and accounts in one transaction must share its currency (or use your home currency).',
+  },
+  TIME_FOREIGN_CURRENCY_UNSUPPORTED: {
+    message: 'Billable time can’t be added to an invoice in another currency yet.',
+  },
   ACCOUNT_TYPE_NOT_SUPPORTS_MULTI_CURRENCY: {
     field: 'currency',
     message: 'Only cash, bank and credit card accounts can use another currency.',

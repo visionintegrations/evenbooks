@@ -3,6 +3,7 @@
  * strings (home units per one foreign unit): never parsed into floats for arithmetic, only checked and trimmed.
  */
 import type { Account, Currency, CurrencyInput, ExchangeRate, FxSettings } from '@/data/types';
+import { ApiError, errorMessage } from '@/lib/api/errors';
 
 /** Most decimals the engine stores on a rate (DECIMAL(19,9)). */
 export const RATE_MAX_DECIMALS = 9;
@@ -154,3 +155,32 @@ export function accountCurrency(accountType: string, picked: string, home: strin
 
 /** The label for an account's currency in lists: its code, or home when the engine gave none. */
 export const accountCurrencyLabel = (a: Pick<Account, 'currency'>, home: string) => a.currency || home;
+
+// --- Slice 3: removing a currency the engine refuses (#129) ---------------------------------------------------
+
+const USED_BY_TEXT: Record<string, string> = {
+  'customers or vendors': 'customers or vendors',
+  accounts: 'accounts',
+  transactions: 'transactions',
+};
+
+/**
+ * Plain message for a failed `DELETE /api/currencies/{code}`: CURRENCY_IN_USE names what still uses the currency
+ * (payload `usedBy`: customers or vendors, accounts, transactions); the home currency can never go.
+ */
+export function removeCurrencyMessage(err: unknown, code: string): string {
+  if (err instanceof ApiError) {
+    if (err.codes.includes('CANNOT_DELETE_BASE_CURRENCY')) {
+      return `${code} is your home currency, so it stays in the list.`;
+    }
+    if (err.codes.includes('CURRENCY_IN_USE')) {
+      const payload = err.payloads['CURRENCY_IN_USE'] as { usedBy?: unknown } | undefined;
+      const used = (Array.isArray(payload?.usedBy) ? payload.usedBy : [])
+        .map((u) => USED_BY_TEXT[String(u)] ?? String(u))
+        .filter(Boolean);
+      const what = used.length ? used.join(' and ') : 'customers, vendors, accounts or transactions';
+      return `${code} can’t be removed while ${what} use it.`;
+    }
+  }
+  return errorMessage(err);
+}
