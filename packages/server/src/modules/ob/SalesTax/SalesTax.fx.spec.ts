@@ -11,8 +11,17 @@ import { aggregateLiability } from './SalesTax.utils';
 const RATE = '1.234567891';
 const TAX_RATE_ID = 4;
 
-/** Invoice entries as the upstream accrual GL builds them: amount x rate (float). */
-const invoice = (incomeLines: number[], tax: number, rate: string) => {
+/**
+ * Invoice entries as the upstream accrual GL (InvoiceAccrualGL) builds them:
+ * amount x rate (float). Taxed income lines carry taxRateId too; only the tax
+ * payable line has indexGroup 30.
+ */
+const invoice = (
+  incomeLines: number[],
+  tax: number,
+  rate: string,
+  { cashStyle = false } = {},
+) => {
   const r = Number(rate);
   const total = incomeLines.reduce((s, a) => s + a, 0) + tax;
   const common = {
@@ -30,6 +39,7 @@ const invoice = (incomeLines: number[], tax: number, rate: string) => {
       debit: 0,
       credit: a * r,
       index: 2 + i,
+      taxRateId: TAX_RATE_ID,
     })),
     {
       ...common,
@@ -38,6 +48,8 @@ const invoice = (incomeLines: number[], tax: number, rate: string) => {
       debit: 0,
       credit: tax * r,
       index: 9,
+      // The cash-basis payment GL (PaymentReceivedCashGL) sets no indexGroup.
+      ...(cashStyle ? {} : { indexGroup: 30 }),
     },
   ] as any[];
 };
@@ -70,6 +82,36 @@ describe('M8-FX R10 sales tax on a foreign invoice', () => {
       .map((e) => e.credit)
       .sort();
     expect(incomes).toEqual([1, 1.01, 1.01]);
+  });
+
+  it('6 taxed lines of 1.00 EUR + 20% tax @1.005: tax = round(1.20 x 1.005) = 1.21', () => {
+    // Lines round to 1.01 x 6 + 1.21 = 7.27, A/R = round(7.20 x 1.005) = 7.24.
+    // The 0.03 residual goes to an income line, never the tax line, even
+    // though the income lines carry taxRateId too.
+    const entries = invoice([1, 1, 1, 1, 1, 1], 1.2, '1.005');
+    normalizeLedgerEntries(entries, { homeCurrency: 'USD' });
+    expect(taxLine(entries).credit).toBe(1.21);
+    expect(taxLine(entries).credit).toBe(
+      centsToNumber(homeCents(1.2, '1.005')),
+    );
+    expect(entries[0].debit).toBe(7.24);
+    const net = entries.reduce(
+      (s, e) => s + Math.round(e.debit * 100) - Math.round(e.credit * 100),
+      0,
+    );
+    expect(net).toBe(0);
+  });
+
+  it('cash-style tax lines (no indexGroup) are found by the tax payable account', () => {
+    const entries = invoice([1, 1, 1, 1, 1, 1], 1.2, '1.005', {
+      cashStyle: true,
+    });
+    normalizeLedgerEntries(entries, {
+      homeCurrency: 'USD',
+      taxAccountIds: [2],
+    });
+    expect(taxLine(entries).credit).toBe(1.21);
+    expect(entries[0].debit).toBe(7.24);
   });
 
   it('the liability report shows the converted (home) tax', () => {

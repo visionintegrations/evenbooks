@@ -32,6 +32,8 @@ export const LEDGER_HOME_CURRENCY_UNRESOLVED =
 export interface LedgerGuardOptions {
   /** Home (base) currency code; sets the rounding scale of foreign transactions. */
   homeCurrency?: string | null;
+  /** Tax payable account ids: lines on them are tax lines (R10). */
+  taxAccountIds?: number[];
 }
 
 /**
@@ -105,6 +107,7 @@ const roundForeignSubgroup = (
   entries: ILedgerEntry[],
   scale: number,
   transaction: string,
+  taxAccountIds: ReadonlySet<number>,
 ) => {
   const units = (v: unknown) => toUnits(v, scale);
   const live = entries.filter((e) => !isBlank(e));
@@ -124,10 +127,12 @@ const roundForeignSubgroup = (
   });
   // byAmount[0] is the control line. Every line moves by -diff in signed
   // terms; it may grow or shrink, but must stay on its side (never 0 or past it).
-  // R10 (slice 3): tax lines (taxRateId set) keep round(tax x rate), so they
-  // take the residual only when no other line can.
+  // R10 (slice 3): tax lines keep round(tax x rate), so they take the residual
+  // only when no other line can. A tax line is one on a tax payable account
+  // (or, when those ids are not known, the accrual GLs' tax group 30). Not
+  // taxRateId: upstream also sets it on taxed income/expense lines.
   const isTax = (e: ILedgerEntry) =>
-    (e as { taxRateId?: number | null }).taxRateId != null;
+    taxAccountIds.has(Number(e.accountId)) || e.indexGroup === 30;
   const candidates = [
     ...byAmount.slice(1).filter((e) => !isTax(e)),
     ...byAmount.slice(1).filter(isTax),
@@ -163,6 +168,7 @@ export const normalizeLedgerEntries = (
   options: LedgerGuardOptions = {},
 ): void => {
   const scale = homeRoundingScale(options.homeCurrency);
+  const taxAccountIds = new Set((options.taxAccountIds ?? []).map(Number));
   const transactions = groupBy(
     entries,
     (e) => `${e.transactionType ?? ''}:${e.transactionId ?? ''}`,
@@ -173,7 +179,7 @@ export const normalizeLedgerEntries = (
       for (const subgroup of groupBy(group, (e) =>
         String(e.basis ?? ''),
       ).values()) {
-        roundForeignSubgroup(subgroup, scale, key);
+        roundForeignSubgroup(subgroup, scale, key, taxAccountIds);
       }
     }
     for (const basis of [AccountingBasis.Accrual, AccountingBasis.Cash]) {

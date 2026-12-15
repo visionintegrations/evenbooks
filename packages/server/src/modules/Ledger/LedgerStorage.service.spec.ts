@@ -261,5 +261,39 @@ describe('LedgerStorageService', () => {
       const saved = saveEntries.mock.calls[0][0].getEntries();
       expect(saved.map((e: any) => e.debit + e.credit)).toEqual([1.005, 1.005]);
     });
+
+    it('passes the tax payable accounts to the guard (R10: tax keeps round(tax x rate))', async () => {
+      // Cash-basis style: income and tax lines both carry taxRateId, no
+      // indexGroup. 6 x 1.00 EUR + 1.20 EUR tax @1.005, A/R = 7.24.
+      const line = (over: any) =>
+        foreign({ exchangeRate: 1.005, taxRateId: 4, debit: 0, ...over });
+      const taxLedger = new Ledger([
+        foreign({ exchangeRate: 1.005, accountId: 1, debit: 7.236, credit: 0 }),
+        ...[0, 1, 2, 3, 4, 5].map((i) =>
+          line({ accountId: 10 + i, credit: 1.005 }),
+        ),
+        line({ accountId: 2, credit: 1.206 }),
+      ]);
+      const where = jest.fn().mockResolvedValue([{ id: 2 }]);
+      const accountModel = () => ({
+        query: () => ({ where: () => ({ select: where }) }),
+      });
+      const saveEntries = jest.fn().mockResolvedValue(undefined);
+      const service = new LedgerStorageService(
+        { saveContactsBalance: jest.fn() } as any,
+        { saveAccountsBalance: jest.fn() } as any,
+        { saveEntries } as any,
+        jest.fn() as any,
+        jest.fn() as any,
+        { onLedgerCommitted: jest.fn() } as any,
+        new EventEmitter2(),
+        { getTenantMetadata: async () => ({ baseCurrency: 'USD' }) } as any,
+        accountModel as any,
+      );
+      await service.commit(taxLedger);
+      const saved = saveEntries.mock.calls[0][0].getEntries();
+      expect(saved.find((e: any) => e.accountId === 2).credit).toBe(1.21);
+      expect(saved[0].debit).toBe(7.24);
+    });
   });
 });
