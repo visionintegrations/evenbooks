@@ -1,7 +1,8 @@
 # M8 P9 "Small items and placeholder clean-up" (G21, G22, G24, G26 to G29)
 
 Owner: Core. Parent: [m8-web-parity.md](m8-web-parity.md) (rows G21, G22, G24, G26 to G29, the "Remaining
-placeholders" table, slice P9). Status: P9a implemented; P9b design.
+placeholders" table, slice P9). Status: P9a implemented; P9b part 1 (G24 switch company, G27 account numbers,
+G29 journal templates) in progress on `ws/m8-p9b-small-items`; P9b write-off (G22) design.
 
 Today the Gear menu and sidebar still lead to placeholder pages: Tags, Export data, Audit log, All lists, Feedback,
 Privacy, Switch company, Sales Overview, plus four entries the parity audit ruled out of scope for 1.0 (Receipts, My

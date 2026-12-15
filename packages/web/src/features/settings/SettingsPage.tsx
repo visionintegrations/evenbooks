@@ -21,6 +21,8 @@ import { ClassicFeaturesNotice } from './ClassicFeaturesNotice';
 import { BillApprovalSettingsSection } from '@/features/bill-approvals/BillApprovalSettingsSection';
 import {
   accountingMethodLabel,
+  accountNumbersLabel,
+  accountNumbersPatch,
   addressPatch,
   categoriesSummary,
   changedPreferences,
@@ -181,6 +183,8 @@ function useSaveCompany() {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ['settings'] }),
       queryClient.invalidateQueries({ queryKey: ['base-currency'] }),
+      // The top-bar company name and Switch company read the company list.
+      queryClient.invalidateQueries({ queryKey: ['companies'] }),
     ]);
   };
 }
@@ -780,12 +784,10 @@ function AdvancedSections({ c, p }: { c: CompanySettings; p: Preferences }) {
         title="Chart of accounts"
         read={
           <>
-            <UnavailableRow
-              label="Enable account numbers"
-              note="Not available yet (account numbers are always allowed)"
-            />
+            <SettingRow label="Enable account numbers">{accountNumbersLabel(p)}</SettingRow>
           </>
         }
+        editor={(close) => <AccountNumbersEditor p={p} close={close} />}
       />
       <SettingsSection
         id="adv-categories"
@@ -855,6 +857,40 @@ function AccountingEditor({ p, close }: { p: Preferences; close: () => void }) {
           <option value="cash">Cash</option>
         </Select>
       </Field>
+    </SectionEditor>
+  );
+}
+
+/** G27: account numbers on means every account needs its own number (the engine enforces both rules). */
+function AccountNumbersEditor({ p, close }: { p: Preferences; close: () => void }) {
+  const savePrefs = useSavePreferences(p);
+  const queryClient = useQueryClient();
+  const [on, setOn] = useState(p.accountNumbersRequired);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  return (
+    <SectionEditor
+      label="Chart of accounts"
+      close={close}
+      errors={errors}
+      setErrors={setErrors}
+      onSave={async () => {
+        await savePrefs(accountNumbersPatch(on));
+        await queryClient.invalidateQueries({ queryKey: ['accounts'] });
+      }}
+    >
+      <label className="flex items-center gap-2 text-sm">
+        <Checkbox
+          checked={on}
+          onCheckedChange={(v) => setOn(v === true)}
+          aria-label="Enable account numbers"
+        />
+        Enable account numbers
+      </label>
+      <p className="ml-6 text-xs text-muted">
+        When this is on, every new or edited account needs a number, and no two accounts can share one.
+        Accounts you already have keep their numbers; give the ones without a number one the next time you
+        edit them.
+      </p>
     </SectionEditor>
   );
 }

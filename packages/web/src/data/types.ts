@@ -627,7 +627,9 @@ export interface RecurringTemplate extends RecurringScheduleInput {
 export type RecurringSource =
   | { txnType: 'invoice'; input: InvoiceInput }
   | { txnType: 'expense'; input: ExpenseInput }
-  | { txnType: 'bill'; input: BillInput };
+  | { txnType: 'bill'; input: BillInput }
+  // G29: a journal entry template (usually Unscheduled, used from the list like a saved journal).
+  | { txnType: 'journal_entry'; input: JournalInput };
 
 /** A transaction created from a template ("Use" or "Run now"). */
 export interface RecurringResult {
@@ -799,6 +801,10 @@ export interface Preferences {
   expensePaymentAccountId: string | null;
   /** Default payment account for Pay bills; null = first bank account. */
   billPaymentAccountId: string | null;
+  /** G27 "Enable account numbers": every new or edited account needs a number (engine `account_code_required`). */
+  accountNumbersRequired: boolean;
+  /** No two accounts share a number (engine `account_code_unique`, on by default). */
+  accountNumbersUnique: boolean;
 }
 
 /** A2 settings as stored (Settings → Advanced → Categories). */

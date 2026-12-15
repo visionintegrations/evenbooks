@@ -295,6 +295,21 @@ describe('slice 3 engine mappers', () => {
       invoiceTermsAndConditions: '',
       expensePaymentAccountId: '1000',
       billPaymentAccountId: null,
+      // Engine defaults: numbers optional, unique when given.
+      accountNumbersRequired: false,
+      accountNumbersUnique: true,
+    });
+    expect(
+      mapPreferences([
+        { group: 'accounts', key: 'account_code_required', value: '1' },
+        { group: 'accounts', key: 'account_code_unique', value: false },
+      ]),
+    ).toMatchObject({ accountNumbersRequired: true, accountNumbersUnique: false });
+    expect(preferencesBody({ accountNumbersRequired: true, accountNumbersUnique: true })).toEqual({
+      options: [
+        { group: 'accounts', key: 'account_code_required', value: true },
+        { group: 'accounts', key: 'account_code_unique', value: true },
+      ],
     });
     expect(preferencesBody({ billPaymentAccountId: '1001', invoiceMessage: 'Thanks' })).toEqual({
       options: [

@@ -31,11 +31,17 @@ interface MockTemplate extends RecurringTemplate {
   source: RecurringSource;
 }
 
-const LABELS = { invoice: 'Invoice', expense: 'Expense', bill: 'Bill' } as const;
+const LABELS = {
+  invoice: 'Invoice',
+  expense: 'Expense',
+  bill: 'Bill',
+  journal_entry: 'Journal Entry',
+} as const;
 const latency = <T>(v: T): Promise<T> =>
   new Promise((r) => setTimeout(() => r(structuredClone(v)), import.meta.env.MODE === 'test' ? 0 : 100));
 
 function amountOf(s: RecurringSource): number {
+  if (s.txnType === 'journal_entry') return s.input.lines.reduce((t, l) => t + Math.round(l.debit), 0);
   if (s.txnType === 'expense') return s.input.lines.reduce((t, l) => t + l.amount, 0);
   if (s.txnType === 'bill') {
     return (
@@ -49,6 +55,7 @@ function amountOf(s: RecurringSource): number {
 function contactOf(s: RecurringSource): string {
   if (s.txnType === 'invoice') return CUSTOMERS.find((c) => c.id === s.input.customerId)?.displayName ?? '';
   if (s.txnType === 'bill') return VENDORS.find((v) => v.id === s.input.vendorId)?.displayName ?? '';
+  if (s.txnType === 'journal_entry') return '';
   return VENDORS.find((v) => v.id === s.input.payeeId)?.displayName ?? '';
 }
 
@@ -167,6 +174,12 @@ function dated(s: RecurringSource, date: string): RecurringSource {
       },
     };
   }
+  if (s.txnType === 'journal_entry') {
+    return {
+      txnType: 'journal_entry',
+      input: { ...s.input, journalNo: `RT-${date.replace(/-/g, '')}-${++seq}`, date },
+    };
+  }
   return { txnType: 'expense', input: { ...s.input, paymentDate: date } };
 }
 
@@ -190,6 +203,16 @@ export function makeRecurringMock(save: (source: RecurringSource) => Promise<{ i
           .map(strip),
       ),
     createRecurring: (source, schedule) => {
+      if (source.txnType === 'journal_entry') {
+        // Lines carry integer cents; round each one so the sums compare as whole cents, never as floats.
+        const debit = source.input.lines.reduce((t, l) => t + Math.round(l.debit), 0);
+        const credit = source.input.lines.reduce((t, l) => t + Math.round(l.credit), 0);
+        if (debit !== credit || debit === 0) {
+          return Promise.reject(
+            new Error('Debits and credits must be equal before the template can be saved.'),
+          );
+        }
+      }
       if (templates.some((t) => t.name.toLowerCase() === schedule.name.toLowerCase())) {
         return Promise.reject(new Error('A recurring template with this name exists.'));
       }

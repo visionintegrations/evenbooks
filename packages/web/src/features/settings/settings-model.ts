@@ -169,6 +169,15 @@ export function invoiceNumberingPatch(f: InvoiceNumberingForm): Partial<Preferen
     : { invoiceAutoNumber: true, invoicePrefix: f.prefix.trim(), invoiceNextNumber: f.nextNumber.trim() };
 }
 
+/** G27 "Enable account numbers": on requires a number on every account and keeps numbers unique. */
+export function accountNumbersPatch(on: boolean): Partial<Preferences> {
+  return on
+    ? { accountNumbersRequired: true, accountNumbersUnique: true }
+    : { accountNumbersRequired: false };
+}
+
+export const accountNumbersLabel = (p: Preferences) => (p.accountNumbersRequired ? 'On' : 'Off');
+
 /** Only the keys whose value changed (so a save never rewrites untouched preferences). */
 export function changedPreferences(current: Preferences, next: Partial<Preferences>): Partial<Preferences> {
   return Object.fromEntries(

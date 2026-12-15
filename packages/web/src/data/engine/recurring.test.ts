@@ -126,6 +126,54 @@ describe('recurring transactions on the engine', () => {
     });
   });
 
+  it('make recurring from a journal entry (G29) posts the journal body without its number', async () => {
+    const calls = stubEngine((req) => {
+      const p = pathOf(req);
+      if (p === 'GET /api/ob/dimensions/settings') return { status: 404, body: {} };
+      if (p === 'POST /api/ob/recurring-transactions')
+        return { status: 201, body: { ...RAW, txn_type: 'journal_entry', txn_type_label: 'Journal Entry' } };
+      return undefined;
+    });
+    await engineSource.createRecurring(
+      {
+        txnType: 'journal_entry',
+        input: {
+          date: '2026-12-14',
+          journalNo: '17',
+          memo: ' Monthly accrual ',
+          locationId: null,
+          lines: [
+            {
+              accountId: '1020',
+              debit: 25000,
+              credit: 0,
+              description: 'Accrue',
+              contactId: null,
+              classId: null,
+            },
+            { accountId: '1001', debit: 0, credit: 25000, description: '', contactId: '4', classId: null },
+          ],
+        },
+      },
+      { ...SCHEDULE, scheduleType: 'unscheduled' },
+    );
+    const post = calls.find((c) => c.method === 'POST')!;
+    expect(post.body).toEqual({
+      name: 'Monthly rent',
+      scheduleType: 'unscheduled',
+      txnType: 'journal_entry',
+      payload: {
+        date: '2026-12-14',
+        description: 'Monthly accrual',
+        publish: true,
+        entries: [
+          { index: 1, accountId: 1020, debit: 250, note: 'Accrue' },
+          { index: 2, accountId: 1001, credit: 250, contactId: 4 },
+        ],
+      },
+    });
+  });
+
   it('edit schedule sends the stored payload back unchanged', async () => {
     const calls = stubEngine((req) => {
       const p = pathOf(req);

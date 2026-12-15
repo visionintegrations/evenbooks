@@ -37,6 +37,7 @@ const TXN_KEYS = [
   ['recurring'],
   ['bills'],
   ['expenses'],
+  ['journals'],
   ['invoices'],
   ['customers'],
   ['accounts'],

@@ -77,6 +77,8 @@ export const PREFERENCE_KEYS: Record<keyof Preferences, { group: string; key: st
   invoiceTermsAndConditions: { group: 'sales_invoices', key: 'terms_conditions' },
   expensePaymentAccountId: { group: 'expenses', key: 'preferred_payment_account' },
   billPaymentAccountId: { group: 'bill_payments', key: 'withdrawal_account' },
+  accountNumbersRequired: { group: 'accounts', key: 'account_code_required' },
+  accountNumbersUnique: { group: 'accounts', key: 'account_code_unique' },
 };
 
 export function mapPreferences(rows: RawSetting[]): Preferences {
@@ -93,6 +95,9 @@ export function mapPreferences(rows: RawSetting[]): Preferences {
     return v === null || v === undefined || v === '' ? null : String(v);
   };
   const auto = get('invoiceAutoNumber');
+  // Engine defaults (AccountsSettings.service.ts): numbers optional, unique when given.
+  const required = get('accountNumbersRequired');
+  const unique = get('accountNumbersUnique');
   return {
     accountingBasis: get('accountingBasis') === 'cash' ? 'cash' : 'accrual',
     invoiceAutoNumber: auto === undefined ? true : bool(auto),
@@ -102,6 +107,8 @@ export function mapPreferences(rows: RawSetting[]): Preferences {
     invoiceTermsAndConditions: text('invoiceTermsAndConditions'),
     expensePaymentAccountId: idOrNull('expensePaymentAccountId'),
     billPaymentAccountId: idOrNull('billPaymentAccountId'),
+    accountNumbersRequired: required === undefined || required === null ? false : bool(required),
+    accountNumbersUnique: unique === undefined || unique === null ? true : bool(unique),
   };
 }
 

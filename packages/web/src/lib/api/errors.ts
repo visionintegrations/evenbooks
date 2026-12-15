@@ -147,12 +147,19 @@ const KNOWN: Record<string, { field?: string; message: string }> = {
   RECURRING_OCCURRENCE_ALREADY_GENERATED: {
     message: 'That occurrence was just created by someone else. Refresh and try again.',
   },
+  RECURRING_JOURNAL_UNBALANCED: {
+    message: 'Debits and credits must be equal before the template can be saved.',
+  },
   RECURRING_PAYLOAD_INVALID: { message: 'The transaction in this template is not valid.' },
   INVALID_BILL_PAYMENT_AMOUNT: { message: 'A payment is more than the bill’s open balance.' },
   BILLS_NOT_OPENED_YET: { message: 'A selected bill has not been posted yet.' },
   // Chart of accounts.
   account_name_not_unqiue: { field: 'name', message: 'Another account already uses this name.' },
   account_code_not_unique: { field: 'code', message: 'Another account already uses this number.' },
+  account_code_required: {
+    field: 'code',
+    message: 'Enter an account number. This company has account numbers turned on.',
+  },
   parent_has_different_type: {
     field: 'parentId',
     message: 'A sub-account must have the same account type as its parent.',

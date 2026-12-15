@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Preferences } from '@/data/types';
 import {
+  accountNumbersLabel,
+  accountNumbersPatch,
   addressPatch,
   categoriesSummary,
   changedPreferences,
@@ -26,6 +28,8 @@ const PREFS: Preferences = {
   invoiceTermsAndConditions: '',
   expensePaymentAccountId: null,
   billPaymentAccountId: null,
+  accountNumbersRequired: false,
+  accountNumbersUnique: true,
 };
 
 const ADDRESS = {
@@ -109,5 +113,13 @@ describe('settings model', () => {
         locationLabel: 'Store',
       }),
     ).toEqual({ classes: 'On (One to each row in transaction)', locations: 'Off' });
+  });
+
+  it('account numbers (G27): on requires a unique number on every account; off stops requiring one', () => {
+    expect(accountNumbersPatch(true)).toEqual({ accountNumbersRequired: true, accountNumbersUnique: true });
+    expect(accountNumbersPatch(false)).toEqual({ accountNumbersRequired: false });
+    expect(changedPreferences(PREFS, accountNumbersPatch(true))).toEqual({ accountNumbersRequired: true });
+    expect(accountNumbersLabel(PREFS)).toBe('Off');
+    expect(accountNumbersLabel({ ...PREFS, accountNumbersRequired: true })).toBe('On');
   });
 });

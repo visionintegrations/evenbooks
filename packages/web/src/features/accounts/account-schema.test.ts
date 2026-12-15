@@ -28,6 +28,16 @@ describe('account form', () => {
     expect(validateAccount({ ...emptyAccount(), name: 'Fuel', code: '6110' })).toEqual({});
   });
 
+  it('asks for a number when the company requires account numbers (G27)', () => {
+    const v = { ...emptyAccount(), name: 'Fuel' };
+    expect(validateAccount(v)).toEqual({});
+    expect(validateAccount(v, { numbersRequired: true }).code).toBe('Enter an account number');
+    expect(validateAccount({ ...v, code: '  ' }, { numbersRequired: true }).code).toBe(
+      'Enter an account number',
+    );
+    expect(validateAccount({ ...v, code: '6110' }, { numbersRequired: true })).toEqual({});
+  });
+
   it('maps to the data-source input; the parent only when it is a sub-account', () => {
     expect(
       toAccountInput({

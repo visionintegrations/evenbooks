@@ -438,7 +438,9 @@ export const mockSource: DataSource = {
       ? mockSource.saveInvoice(null, source.input)
       : source.txnType === 'bill'
         ? mockSource.saveBill(null, source.input)
-        : mockSource.saveExpense(null, source.input),
+        : source.txnType === 'journal_entry'
+          ? mockSource.saveJournal(null, source.input)
+          : mockSource.saveExpense(null, source.input),
   ),
   ...slice3Mock,
   ...salesTaxMock,

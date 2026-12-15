@@ -17,7 +17,7 @@ import { FormAlert, Loading, LoadError } from '@/components/ui/query-state';
 import { useToast } from '@/components/ui/toast';
 import { JOURNAL_KEYS, q } from '@/data/queries';
 import { ds } from '@/data/source';
-import type { DimensionOption, JournalDetail } from '@/data/types';
+import type { DimensionOption, JournalDetail, JournalInput } from '@/data/types';
 import { useIsSampleData } from '@/data/use-sample-data';
 import { ApiError, errorMessage } from '@/lib/api/errors';
 import { accountTree, accountTypeLabel } from '@/lib/accounts';
@@ -26,6 +26,7 @@ import { formatMoney } from '@/lib/money';
 import { useShortcutHandler } from '@/lib/shortcuts/provider';
 import { useInFlight } from '@/lib/use-in-flight';
 import { DateField, DimensionSelect, FieldError } from '@/features/expenses/purchase-form';
+import { MakeRecurringButton } from '@/features/recurring/MakeRecurring';
 import {
   blankRows,
   deleteRow,
@@ -218,12 +219,15 @@ function JournalForm({ journalId, initial }: { journalId: string | null; initial
     else void navigate({ to: '/dashboard' });
   };
 
-  const inFlight = useInFlight();
-  const save = inFlight(async (action: 'new' | 'close') => {
+  /**
+   * The entry as the engine takes it, or null when the form has errors (shown on the form). A template (Make
+   * recurring) gets its number from the engine, so it doesn't need a journal no.
+   */
+  const checkedInput = (forTemplate = false): JournalInput | null => {
     setServerError(null);
     const errs: Record<string, string> = {};
     if (!v.date) errs.date = 'Enter the journal date';
-    if (!v.journalNo.trim()) errs.journalNo = 'Enter a journal no.';
+    if (!forTemplate && !v.journalNo.trim()) errs.journalNo = 'Enter a journal no.';
     const problems = journalProblems(v.rows, {
       accountType: (id) => typeOf.get(id),
       isCustomer: (id) => customerIds.has(id),
@@ -231,19 +235,26 @@ function JournalForm({ journalId, initial }: { journalId: string | null; initial
     });
     if (problems.length) errs.lines = problems.map((p) => p.message).join('. ');
     setErrors(errs);
-    if (Object.keys(errs).length) return;
+    if (Object.keys(errs).length) return null;
+    const d = dims.data;
+    const classesPerLine = Boolean(d?.classes.enabled && !d.classes.perTransaction);
+    const headerClass = d?.classes.enabled && d.classes.perTransaction ? v.headerClassId || null : null;
+    return {
+      date: v.date,
+      journalNo: v.journalNo,
+      memo: v.memo,
+      locationId: d?.locations.enabled ? v.locationId || null : null,
+      lines: toJournalLines(v.rows, { classesPerLine, headerClassId: headerClass }),
+    };
+  };
+
+  const inFlight = useInFlight();
+  const save = inFlight(async (action: 'new' | 'close') => {
+    const input = checkedInput();
+    if (!input) return;
     setSaving(true);
     try {
-      const d = dims.data;
-      const classesPerLine = Boolean(d?.classes.enabled && !d.classes.perTransaction);
-      const headerClass = d?.classes.enabled && d.classes.perTransaction ? v.headerClassId || null : null;
-      const saved = await ds().saveJournal(journalId, {
-        date: v.date,
-        journalNo: v.journalNo,
-        memo: v.memo,
-        locationId: d?.locations.enabled ? v.locationId || null : null,
-        lines: toJournalLines(v.rows, { classesPerLine, headerClassId: headerClass }),
-      });
+      const saved = await ds().saveJournal(journalId, input);
       await Promise.all(JOURNAL_KEYS.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
       toast(
         `Journal entry #${saved.journalNo} saved.${sample ? ' Sample data: nothing was sent to the server.' : ''}`,
@@ -503,6 +514,16 @@ function JournalForm({ journalId, initial }: { journalId: string | null; initial
             Reverse
           </Button>
         ) : null}
+        {/* G29: save these lines as a template (Unscheduled = a journal template to Use from the list). */}
+        <MakeRecurringButton
+          txnLabel="Journal entry"
+          defaultName={v.memo.trim().slice(0, 100)}
+          className=""
+          buildSource={() => {
+            const input = checkedInput(true);
+            return input ? { txnType: 'journal_entry', input } : null;
+          }}
+        />
         <div className="ml-auto flex gap-2">
           <Button variant="footer" onClick={() => void save('new')} disabled={saving}>
             Save and new
