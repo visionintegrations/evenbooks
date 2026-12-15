@@ -198,12 +198,32 @@ Item "Shelf bracket", inventory, purchase cost 5.00; adjustment account "Invento
 - No font choice in form styles.
 - Upstream `PUT /inventory-adjustments/:id` rewrites GL rows instead of reversing them; the web does not call it.
 
-## Open questions
+## Decisions (orchestrator, 2026-12-14; were the open questions)
 
-1. Unit cost on increases: QBO hides cost and uses the running average. Showing an editable Unit cost (prefilled with
-   purchase cost) is proposed because the engine needs a cost for increases. Accept, or default silently to the
-   current average cost?
-2. Below-zero quantity: block (proposed) or warn and allow, as some QBO setups do?
-3. Fonts: leave out (proposed), or edit `shared/pdf-templates` to accept a small list of safe font stacks?
-4. Logo storage: stacks have no S3 keys (see P7), so the logo path cannot be proven live. Accept an annotated skip, or
-   give one stack slot S3 keys for this test?
+1. **Unit cost on increases:** an editable Unit cost, prefilled with the product's purchase cost. The engine
+   uses `unit_cost` when given (at most two decimals, above zero), else the purchase cost; neither means 400
+   `INVENTORY_ADJUSTMENT_COST_REQUIRED`.
+2. **Below zero:** blocked. 422 `INVENTORY_QTY_BELOW_ZERO`, payload `[{ item_id, quantity_on_hand, quantity_change }]`.
+3. **Fonts:** out of P8 (follow-up). `shared/pdf-templates` is not edited.
+4. **Logo storage:** every docker slot now has S3-compatible storage (`stacks/storage-slotN.yml`). The logo upload
+   (`POST /api/attachments`) and the presigned logo URL (`GetAttachmentPresignedUrl`) use the same S3 client and
+   config as P7 attachments, so the live/e2e logo step runs; it is skipped only when `GET /api/ob/attachments/status`
+   says storage is not configured.
+
+## Engine API as built (snake_case on the wire)
+
+- `POST /api/ob/inventory-adjustments` (`Idempotency-Key` supported; permission InventoryAdjustment create):
+  `{ date, reference_no?, adjustment_account_id, memo?, branch_id?, warehouse_id?, lines: [{ item_id,
+quantity_change, unit_cost? }] }` → `{ ids: number[] }` (one engine adjustment per line, in line order).
+  `quantity_change` is a whole number (string or number; the engine quantity columns are integers), not zero.
+  Errors (400 unless noted): `INVENTORY_ADJUSTMENT_LINES_REQUIRED`, `INVENTORY_ADJUSTMENT_TOO_MANY_LINES` (> 100),
+  `INVENTORY_ADJUSTMENT_DUPLICATE_ITEM`, `INVENTORY_ADJUSTMENT_QTY_INVALID`, `INVENTORY_ADJUSTMENT_COST_INVALID`,
+  `INVENTORY_ADJUSTMENT_COST_REQUIRED`, `ADJUSTMENT_ACCOUNT_NOT_FOUND`, `ITEM_NOT_FOUND`,
+  `ITEM_SHOULD_BE_INVENTORY_TYPE`, 422 `INVENTORY_QTY_BELOW_ZERO`, plus upstream/A1 errors (closing date).
+- `POST /api/ob/form-styles/preview` `{ resource, attributes }` → `text/html` (`Content-Security-Policy:
+script-src 'none'`). `resource` is one of `SaleInvoice`, `SaleEstimate`, `SaleReceipt`, `CreditNote`,
+  `PaymentReceive`, else 400 `FORM_STYLE_RESOURCE_INVALID`. Only style keys are used: `primary_color`,
+  `secondary_color`, `company_logo_key`, `show_*` (booleans) and `*_label` (strings) that the resource defaults
+  know; others are dropped, strings are HTML-sanitized.
+- Read, list and void stay on the upstream/A1 endpoints (`GET /api/inventory-adjustments[/:id]`,
+  `POST /api/inventory-adjustments/:id/void`).

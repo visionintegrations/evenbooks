@@ -7347,6 +7347,194 @@ def ic_backdated_checks():
 ic_checks()
 ic_backdated_checks()
 # ==== end inventory cost job per company ====
+# ==== Ops M8 P8 inventory adjustment and form styles (design/m8-p8-inventory-styles.md) ====
+# Multi-line quantity adjustments post through `ob/inventory-adjustments`: increases Dr Inventory Asset / Cr the
+# adjustment account at the unit cost; decreases Dr the adjustment account / Cr Inventory Asset at average cost once
+# the cost job runs (costable rows, so a rerun never double-posts). The item's Inventory Asset GL balance must equal
+# the inventory valuation report, a void restores quantity and GL, and a posted adjustment cannot be deleted.
+
+
+def p8_wait(fn, want, tries=45):
+    got = None
+    for _ in range(tries):
+        got = fn()
+        if near(got, want):
+            break
+        time.sleep(2)
+    return got
+
+
+def p8_qty(item_id):
+    return float(a4_get(call("GET", f"/items/{item_id}", auth=auth), "quantity_on_hand") or 0)
+
+
+def p8_amount(v):
+    if isinstance(v, dict):
+        v = v.get("amount", v.get("value"))
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def p8_valuation():
+    """(per-item valuation by item id, total valuation) from the inventory valuation report as of d."""
+    st, rep = a6_call("GET", f"/reports/inventory-valuation?asDate={d}")
+    data = (rep or {}).get("data", rep) or {}
+    items = {}
+
+    def walk(nodes):
+        for n in nodes or []:
+            if isinstance(n, dict):
+                if n.get("id") is not None and "valuation" in n:
+                    items[n["id"]] = p8_amount(n.get("valuation"))
+                walk(n.get("children"))
+    walk(data.get("items") if isinstance(data, dict) else data)
+    total = p8_amount((data.get("total") or {}).get("valuation")) if isinstance(data, dict) else None
+    return st, items, total
+
+
+def p8_adjust(lines, ref, account_id, **extra):
+    return a6_call("POST", "/ob/inventory-adjustments", {"date": d, "reference_no": ref, "adjustment_account_id": account_id,
+                                                          "memo": "P8 count", "lines": lines, **extra})
+
+
+def p8_raw(method, path, body=None):
+    """(status, content-type, text) for non-JSON responses."""
+    h = {"content-type": "application/json", "authorization": f"Bearer {auth['token']}",
+         "organization-id": str(auth["org"])}
+    req = urllib.request.Request(API + path, method=method, headers=h,
+                                 data=json.dumps(body).encode() if body is not None else None)
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return r.status, r.headers.get("content-type", ""), r.read().decode()
+    except urllib.error.HTTPError as e:
+        return e.code, e.headers.get("content-type", ""), e.read().decode()
+
+
+def p8_inventory_checks():
+    tag = secrets.token_hex(3)
+    st, inv_acct = a6_call("POST", "/accounts", {"name": f"P8 Inventory Asset {tag}", "accountType": "inventory",
+                                                 "code": f"1{secrets.randbelow(9000) + 1000}8"})
+    st2, shrink = a6_call("POST", "/accounts", {"name": f"P8 Inventory Shrinkage {tag}",
+                                                "accountType": "cost-of-goods-sold",
+                                                "code": f"5{secrets.randbelow(9000) + 1000}8"})
+    inv_id, shrink_id = a4_get(inv_acct, "id"), a4_get(shrink, "id")
+    check("P8 setup: own Inventory Asset and Inventory Shrinkage accounts", st == 200 and st2 == 200 and inv_id and shrink_id,
+          f"{st} {st2}")
+    item = call("POST", "/items", {"name": f"P8 Shelf bracket {tag}", "type": "inventory", "sellable": True,
+                                   "purchasable": True, "sellPrice": 9, "costPrice": 5,
+                                   "sellAccountId": acct("Sales of Product Income"),
+                                   "costAccountId": acct("Cost of Goods Sold"), "inventoryAccountId": inv_id}, auth)
+    item_id = item.get("id") or item.get("data", {}).get("id")
+    svc = call("POST", "/items", {"name": f"P8 Consulting {tag}", "type": "service", "sellable": True,
+                                  "sellPrice": 10, "sellAccountId": acct("Sales of Product Income")}, auth)
+    svc_id = svc.get("id") or svc.get("data", {}).get("id")
+
+    # Increase +10, unit cost defaults to the purchase cost 5.00: Dr Inventory 50 / Cr Shrinkage 50.
+    st, inc = p8_adjust([{"item_id": item_id, "quantity_change": "10"}], f"P8-INC-{tag}", shrink_id)
+    inc_ids = a4_get(inc, "ids") or []
+    check("P8 increase +10 at purchase cost posts", st in (200, 201) and len(inc_ids) == 1, f"{st} {str(inc)[:200]}")
+    gl = p4_gl("InventoryAdjustment", inc_ids[0]) if inc_ids else []
+    check("P8 increase: Dr Inventory Asset 50 / Cr adjustment account 50, balanced",
+          p4_balanced(gl) and near(p4_net(gl, {inv_id}), 50) and near(p4_net(gl, {shrink_id}), -50), str(gl))
+    check("P8 increase: quantity on hand 10", near(p8_qty(item_id), 10), str(p8_qty(item_id)))
+
+    # Decrease -3 at average cost 5.00: Dr Shrinkage 15 / Cr Inventory 15 once the cost job has run.
+    st, dec = p8_adjust([{"item_id": item_id, "quantity_change": "-3"}], f"P8-DEC-{tag}", shrink_id)
+    dec_ids = a4_get(dec, "ids") or []
+    check("P8 decrease -3 posts", st in (200, 201) and len(dec_ids) == 1, f"{st} {str(dec)[:200]}")
+    dec_id = dec_ids[0] if dec_ids else 0
+    got = p8_wait(lambda: a5_balance(inv_id), 35)
+    check("P8 decrease: Inventory Asset 50 -> 35 after the cost job", near(got, 35), f"got {got}")
+    gl = p4_gl("InventoryAdjustment", dec_id)
+    check("P8 decrease: Dr adjustment account 15 / Cr Inventory Asset 15 at average cost, balanced",
+          p4_balanced(gl) and near(p4_net(gl, {inv_id}), -15) and near(p4_net(gl, {shrink_id}), 15), str(gl))
+    check("P8 decrease: quantity on hand 7", near(p8_qty(item_id), 7), str(p8_qty(item_id)))
+
+    # Another increase on the same date reruns the cost job from d: the decrease rows must not double.
+    st, inc2 = p8_adjust([{"item_id": item_id, "quantity_change": 2, "unit_cost": "5.00"}], f"P8-INC2-{tag}", shrink_id)
+    check("P8 second increase +2 (explicit unit cost) posts", st in (200, 201), f"{st} {str(inc2)[:200]}")
+    got = p8_wait(lambda: a5_balance(inv_id), 45)
+    time.sleep(6)  # let any rerun of the cost job finish before re-reading
+    gl = p4_gl("InventoryAdjustment", dec_id)
+    check("P8 cost job rerun does not double-post the decrease (Inventory Asset 45, decrease still 15)",
+          near(a5_balance(inv_id), 45) and near(p4_net(gl, {inv_id}), -15), f"balance={a5_balance(inv_id)} gl={gl}")
+
+    st, items, total = p8_valuation()
+    check("P8 Inventory Asset GL balance == inventory valuation of the item",
+          st == 200 and near(items.get(item_id), a5_balance(inv_id)),
+          f"valuation={items.get(item_id)} gl={a5_balance(inv_id)}")
+    inv_accounts = p4_account_ids("inventory")
+    gl_total = sum(a5_balance(a) for a in inv_accounts)
+    check("P8 all Inventory Asset accounts == inventory valuation report total", near(total, gl_total),
+          f"valuation={total} gl={gl_total} accounts={len(inv_accounts)}")
+
+    # Validation: below zero is blocked (422); a bad second line rolls back the first; non-inventory refused.
+    before_qty, before_bal = p8_qty(item_id), a5_balance(inv_id)
+    st, r = p8_adjust([{"item_id": item_id, "quantity_change": -100}], f"P8-NEG-{tag}", shrink_id)
+    check("P8 quantity below zero is refused (422 INVENTORY_QTY_BELOW_ZERO)",
+          st == 422 and a1_error_type(r) == "INVENTORY_QTY_BELOW_ZERO", f"{st} {str(r)[:200]}")
+    st, r = p8_adjust([{"item_id": item_id, "quantity_change": 1}, {"item_id": svc_id, "quantity_change": 1}],
+                      f"P8-BAD-{tag}", shrink_id)
+    check("P8 two-line adjustment with a non-inventory second line is refused and creates nothing",
+          st == 400 and near(p8_qty(item_id), before_qty) and near(a5_balance(inv_id), before_bal),
+          f"{st} {a1_error_type(r)} qty={p8_qty(item_id)}")
+    st, r = p8_adjust([{"item_id": item_id, "quantity_change": 1}, {"item_id": item_id, "quantity_change": -1}],
+                      f"P8-DUP-{tag}", shrink_id)
+    check("P8 the same product twice is refused", st == 400 and a1_error_type(r) == "INVENTORY_ADJUSTMENT_DUPLICATE_ITEM",
+          f"{st} {str(r)[:160]}")
+
+    # A posted adjustment is voided, never deleted.
+    st, r = a1_call("DELETE", f"/inventory-adjustments/{dec_id}")
+    check("P8 DELETE of a posted adjustment is refused", st >= 400, f"{st} {str(r)[:160]}")
+    st, r = a1_call("POST", f"/inventory-adjustments/{dec_id}/void", {"reason": "Miscounted"})
+    check("P8 void the decrease", st == 200, f"{st} {str(r)[:200]}")
+    check("P8 void: quantity on hand back to 12", near(p8_qty(item_id), 12), str(p8_qty(item_id)))
+    got = p8_wait(lambda: a5_balance(inv_id), 60)
+    time.sleep(6)
+    gl = p4_gl("InventoryAdjustment", dec_id)
+    check("P8 void: Inventory Asset back to 60 and the decrease nets to zero",
+          near(a5_balance(inv_id), 60) and near(p4_net(gl, {inv_id}), 0) and near(p4_net(gl, {shrink_id}), 0),
+          f"balance={got} gl={gl}")
+    st, items, total = p8_valuation()
+    check("P8 after the void: Inventory Asset GL == inventory valuation of the item",
+          near(items.get(item_id), a5_balance(inv_id)), f"valuation={items.get(item_id)} gl={a5_balance(inv_id)}")
+    tbv = call("GET", "/reports/trial-balance-sheet" + q, auth=auth)["data"]["total"]
+    check("P8 trial balance balances", near(tbv["debit"], tbv["credit"]), f"{tbv['debit']} {tbv['credit']}")
+
+
+def p8_form_style_checks():
+    label = f"Pay by P8 {secrets.token_hex(2)}"
+    st, ctype, html = p8_raw("POST", "/ob/form-styles/preview", {
+        "resource": "SaleInvoice",
+        "attributes": {"primary_color": "#2a7a5e", "show_due_date": True, "due_date_label": label,
+                       "show_invoice_number": False}})
+    check("P8 form style preview renders HTML with the submitted label",
+          st == 200 and "text/html" in ctype and label in html, f"{st} {ctype} len={len(html)}")
+    st, _, body = p8_raw("POST", "/ob/form-styles/preview", {"resource": "Bill", "attributes": {}})
+    check("P8 form style preview refuses an unknown form type", st == 400, f"{st} {body[:120]}")
+    st, status = a6_call("GET", "/ob/attachments/status")
+    if not status.get("configured"):
+        print("[SKIP] P8 logo preview: file storage (S3/Garage) is not configured on this stack")
+        return
+    png = bytes.fromhex("89504e470d0a1a0a0000000d4948445200000001000000010806000000"
+                        "1f15c4890000000d49444154789c6300010000050001a5f645400000000049454e44ae426082")
+    st, up = p7_multipart("/attachments", f"p8-logo-{secrets.token_hex(2)}.png", png, "image/png")
+    key = (up.get("data") or {}).get("key")
+    st2, _, html = p8_raw("POST", "/ob/form-styles/preview", {
+        "resource": "SaleInvoice", "attributes": {"show_company_logo": True, "company_logo_key": key}})
+    check("P8 form style preview shows an uploaded logo (presigned URL)",
+          st == 200 and key and st2 == 200 and key in html, f"upload={st} preview={st2}")
+
+
+def p8_checks():
+    p8_inventory_checks()
+    p8_form_style_checks()
+
+
+p8_checks()
+# ==== end P8 ====
 
 if os.environ.get("EVENBOOKS_SHOW_CREDENTIALS"):
     print("\ncredentials for UI login:", email, pw)
