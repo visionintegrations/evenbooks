@@ -6,7 +6,7 @@ import {
   SEPARATOR_SCAN_LINES,
   readBoundedCsvSheet,
 } from '../../common/boundedSheet';
-import { QBO_COLUMNS, QboResource } from './QboColumns';
+import { QBO_COLUMNS, QboColumnSpec, QboResource } from './QboColumns';
 import {
   CellValue,
   cellText,
@@ -229,10 +229,10 @@ export function readSheetMatrix(buffer: Buffer): CellValue[][] {
 
 /** Maps a header row to canonical fields: each field takes its first alias present, each column is used once. */
 export function mapHeader(
-  resource: QboResource,
+  resource: QboResource | QboColumnSpec,
   header: CellValue[],
 ): Record<string, number> {
-  const spec = QBO_COLUMNS[resource];
+  const spec = typeof resource === 'string' ? QBO_COLUMNS[resource] : resource;
   const normalised = header.map((h) => normaliseHeader(h));
   const used = new Set<number>();
   const mapped: Record<string, number> = {};
@@ -257,7 +257,14 @@ export function mapHeader(
  * single filled cell names the customer/vendor of the rows below it.
  */
 export function readQboSheet(resource: QboResource, buffer: Buffer): QboSheet {
-  const spec = QBO_COLUMNS[resource];
+  return readSheetWithSpec(QBO_COLUMNS[resource], buffer);
+}
+
+/** readQboSheet for any column spec (Evenbooks G38 transaction imports use their own specs). */
+export function readSheetWithSpec(
+  spec: QboColumnSpec,
+  buffer: Buffer,
+): QboSheet {
   const matrix = readSheetMatrix(buffer);
   const needed = spec.required.filter((f) => f !== spec.groupField);
 
@@ -265,7 +272,7 @@ export function readQboSheet(resource: QboResource, buffer: Buffer): QboSheet {
   let mapping: Record<string, number> = {};
   let best = { idx: -1, mapping: {} as Record<string, number>, score: 0 };
   for (let i = 0; i < Math.min(matrix.length, HEADER_SCAN_ROWS); i++) {
-    const m = mapHeader(resource, matrix[i]);
+    const m = mapHeader(spec, matrix[i]);
     const score = Object.keys(m).length;
     if (score > best.score) best = { idx: i, mapping: m, score };
     if (score >= Math.min(2, needed.length) && needed.every((f) => f in m)) {

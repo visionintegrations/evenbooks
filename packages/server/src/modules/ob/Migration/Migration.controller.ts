@@ -35,6 +35,8 @@ import {
   RESOURCE_ENTITY,
 } from './QboImport.service';
 import { OpeningBalancesService } from './OpeningBalances.service';
+import { QboTxnImportService, TXN_ENTITY } from './QboTxnImport.service';
+import { TXN_RESOURCES, TxnResource, isTxnResource } from './qbo/QboTxnColumns';
 import { MAX_FILE_BYTES } from './qbo/QboSheet';
 import { OpeningBalancesDto, QboImportBodyDto } from './dtos/Migration.dto';
 
@@ -45,11 +47,13 @@ const uploadOptions = {
   limits: { fileSize: MAX_FILE_BYTES },
 };
 
-function resourceOf(value: string): QboResource {
-  if (!isQboResource(value)) {
+const ALL_RESOURCES = [...QBO_RESOURCES, ...TXN_RESOURCES];
+
+function resourceOf(value: string): QboResource | TxnResource {
+  if (!isQboResource(value) && !isTxnResource(value)) {
     throw new ServiceError(
       'IMPORT_RESOURCE_UNKNOWN',
-      `Unknown resource. Use one of: ${QBO_RESOURCES.join(', ')}.`,
+      `Unknown resource. Use one of: ${ALL_RESOURCES.join(', ')}.`,
     );
   }
   return value;
@@ -58,11 +62,14 @@ function resourceOf(value: string): QboResource {
 function assertCan(
   req: AbilityRequest,
   actions: string[],
-  resource: QboResource | AbilitySubject,
+  resource: QboResource | TxnResource | AbilitySubject,
 ) {
+  // Evenbooks G38: transaction imports check the engine subject of their type.
   const subject = isQboResource(resource)
     ? OB_ENTITY_DEFS[RESOURCE_ENTITY[resource]].subject
-    : resource;
+    : isTxnResource(resource)
+      ? OB_ENTITY_DEFS[TXN_ENTITY[resource]].subject
+      : resource;
   for (const action of actions) {
     if (!req.ability?.can(action, subject)) {
       throw new ForbiddenException(
@@ -129,6 +136,7 @@ export class ObMigrationController {
   constructor(
     private readonly qboImport: QboImportService,
     private readonly openingBalances: OpeningBalancesService,
+    private readonly txnImport: QboTxnImportService,
   ) {}
 
   @Post('qbo/:resource/dry-run')
@@ -138,7 +146,7 @@ export class ObMigrationController {
     summary:
       'Validate a QuickBooks Online CSV/Excel export and show what a commit would do, per row.',
   })
-  @ApiParam({ name: 'resource', enum: QBO_RESOURCES })
+  @ApiParam({ name: 'resource', enum: ALL_RESOURCES })
   @ApiConsumes('multipart/form-data', 'application/json')
   @ApiBody(IMPORT_BODY)
   @UseInterceptors(FileInterceptor('file', uploadOptions))
@@ -151,6 +159,9 @@ export class ObMigrationController {
     const resource = resourceOf(resourceParam);
     assertCan(req, ['View'], resource);
     const { buffer, options } = readInput(file, body, req.body);
+    if (isTxnResource(resource)) {
+      return this.txnImport.dryRun(resource, buffer, options);
+    }
     return this.qboImport.dryRun(resource, buffer, options);
   }
 
@@ -161,7 +172,7 @@ export class ObMigrationController {
     summary:
       'Import a QuickBooks Online CSV/Excel export. Idempotent by external id: committing the same file again updates the same records.',
   })
-  @ApiParam({ name: 'resource', enum: QBO_RESOURCES })
+  @ApiParam({ name: 'resource', enum: ALL_RESOURCES })
   @ApiConsumes('multipart/form-data', 'application/json')
   @ApiBody(IMPORT_BODY)
   @UseInterceptors(FileInterceptor('file', uploadOptions))
@@ -179,6 +190,9 @@ export class ObMigrationController {
       assertCan(req, ['Create', 'Edit'], AbilitySubject.ManualJournal);
     }
     const { buffer, options } = readInput(file, body, req.body);
+    if (isTxnResource(resource)) {
+      return this.txnImport.commit(resource, buffer, options);
+    }
     return this.qboImport.commit(resource, buffer, options);
   }
 
