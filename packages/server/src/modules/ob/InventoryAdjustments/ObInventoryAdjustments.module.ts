@@ -13,6 +13,7 @@ import { ObInventoryAdjustmentsController } from './ObInventoryAdjustments.contr
 import { ObInventoryAdjustmentsService } from './ObInventoryAdjustments.service';
 import { InventoryAdjustmentCostGLEntries } from './InventoryAdjustmentCostGLEntries.service';
 import { InventoryAdjustmentPublishedCostSubscriber } from './InventoryAdjustmentPublishedCost.subscriber';
+import { InventoryAdjustmentClosingDateSubscriber } from './InventoryAdjustmentClosingDate.subscriber';
 
 /**
  * Evenbooks M8 P8: inventory adjustment decreases post to the GL, and a multi-line create endpoint.
@@ -37,6 +38,7 @@ import { InventoryAdjustmentPublishedCostSubscriber } from './InventoryAdjustmen
     ObInventoryAdjustmentsService,
     InventoryAdjustmentCostGLEntries,
     InventoryAdjustmentPublishedCostSubscriber,
+    InventoryAdjustmentClosingDateSubscriber,
     TransactionsLockingGuard,
     TransactionsLockingRepository,
   ],

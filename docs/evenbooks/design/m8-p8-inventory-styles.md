@@ -213,11 +213,20 @@ Item "Shelf bracket", inventory, purchase cost 5.00; adjustment account "Invento
 - **Change in value** on the web form reads "Change in value (estimated)" while a decrease line is present
   (decreases post at the engine's average cost).
 - A cost lot whose item has no inventory account is skipped with a logged warning.
+- **Closing date on upstream writes:** `InventoryAdjustmentClosingDateSubscriber` runs the same guard (financial
+  group, same override-password path) on `inventoryAdjustment.onPublishing` and `onQuickCreating`, inside the
+  transaction and before any row changes. Publishing a draft now posts GL (above), so a draft dated in a closed
+  period cannot be published without the password; the upstream `POST /inventory-adjustments/quick` (draft or
+  published) is refused the same way. Lines of the ob multi-line create are marked as already checked, so the form
+  is checked (and an override audited) once. The guard date is the calendar day sent (`date.slice(0, 10)`), not a
+  local-timezone parse.
 
 ## Known gaps left upstream (not fixed in P8)
 
 - Draft adjustments change quantity on hand without posting until published (the web never creates drafts;
-  publishing now posts the decrease cost, see Review fixes).
+  publishing now posts the decrease cost, see Review fixes). Drafts (upstream quick create and publish) still
+  bypass the below-zero and backdating checks, which only `POST /ob/inventory-adjustments` runs; they do get
+  the closing-date check.
 - No font choice in form styles.
 - Upstream `PUT /inventory-adjustments/:id` rewrites GL rows instead of reversing them; the web does not call it.
 

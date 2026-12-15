@@ -3,6 +3,7 @@ import {
   ObInventoryAdjustmentsService,
   availableFromDate,
 } from './ObInventoryAdjustments.service';
+import { InventoryAdjustmentClosingDateSubscriber } from './InventoryAdjustmentClosingDate.subscriber';
 
 const TRX = { id: 'trx' } as any;
 
@@ -310,6 +311,33 @@ describe('ObInventoryAdjustmentsService closing date (A1)', () => {
     expect(err.errorType).toBe('CLOSING_DATE_WARNING');
     expect(err.getStatus()).toBe(400);
     expect(quick.createQuickAdjustment).not.toHaveBeenCalled();
+  });
+
+  it('checks the calendar day sent, with no local-timezone shift', async () => {
+    const { service, lockingGuard } = setup();
+    await service.create(
+      dto([{ itemId: 7, quantityChange: 1 }], {
+        date: '2026-12-10T00:00:00+14:00',
+      }),
+    );
+    expect(lockingGuard.transactionsLockingGuard).toHaveBeenCalledWith(
+      '2026-12-10',
+      'financial',
+    );
+  });
+
+  it('marks each line so the upstream onQuickCreating guard does not check it again', async () => {
+    const guard2 = { transactionsLockingGuard: jest.fn(async () => undefined) };
+    const subscriber = new InventoryAdjustmentClosingDateSubscriber(
+      guard2 as any,
+    );
+    const { service, quick } = setup();
+    await service.create(dto([{ itemId: 7, quantityChange: 1 }]));
+    await subscriber.onQuickCreating({
+      quickAdjustmentDTO: quick.createQuickAdjustment.mock.calls[0][0],
+      trx: TRX,
+    });
+    expect(guard2.transactionsLockingGuard).not.toHaveBeenCalled();
   });
 
   it('checks the lock once for the whole form (lines share the date)', async () => {

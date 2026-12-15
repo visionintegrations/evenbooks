@@ -12,6 +12,10 @@ import { TransactionsLockingGroup } from '@/modules/TransactionsLocking/types/Tr
 import { CreateQuickInventoryAdjustmentService } from '@/modules/InventoryAdjutments/commands/CreateQuickInventoryAdjustment.service';
 import { CreateQuickInventoryAdjustmentDto } from '@/modules/InventoryAdjutments/dtos/CreateQuickInventoryAdjustment.dto';
 import { ObCreateInventoryAdjustmentDto } from './dtos/ObInventoryAdjustment.dto';
+import {
+  adjustmentDay,
+  markClosingDateChecked,
+} from './InventoryAdjustmentClosingDate.subscriber';
 
 export const MAX_ADJUSTMENT_LINES = 100;
 export const DEFAULT_ADJUSTMENT_REASON = 'Quantity adjustment';
@@ -93,7 +97,8 @@ export class ObInventoryAdjustmentsService {
     outerTrx?: Knex.Transaction,
   ): Promise<{ ids: number[] }> {
     const lines = this.planLines(dto);
-    const date = day(dto.date);
+    // The form's calendar day as sent, not through a local-timezone parse.
+    const date = adjustmentDay(dto.date);
 
     return this.uow.withTransaction(async (trx: Knex.Transaction) => {
       // A1 closing date: same guard (and override headers) as the upstream adjustment void and other ob
@@ -203,8 +208,9 @@ export class ObInventoryAdjustmentsService {
           branchId: dto.branchId ?? undefined,
           warehouseId: dto.warehouseId ?? undefined,
         } as unknown as CreateQuickInventoryAdjustmentDto;
+        // Checked once above for the form; the onQuickCreating guard skips this line.
         const created = await this.quickAdjustment.createQuickAdjustment(
-          quickDto,
+          markClosingDateChecked(quickDto),
           trx,
         );
         ids.push(created.id);

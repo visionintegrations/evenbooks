@@ -7579,6 +7579,15 @@ def p8_review_checks(tag, item_id, inv_id, shrink_id):
           st == 400 and a1_error_type(r) == "INVENTORY_ADJUSTMENT_QTY_INVALID", f"{st} {str(r)[:160]}")
 
     # Closing date (A1): an adjustment, and a void, dated in a closed period need the override password.
+    # A draft created before the books close cannot be published into the closed period without it either
+    # (publishing posts GL), and the upstream quick create is guarded too.
+    st, r = a6_call("POST", "/inventory-adjustments/quick", {
+        "date": d, "type": "increment", "adjustment_account_id": shrink_id, "reason": "P8 closed draft",
+        "reference_no": f"P8-CDRAFT-{tag}", "item_id": item_id, "quantity": 1, "cost": 5, "publish": False})
+    cdraft_id = a4_get(r, "id")
+    check("P8 draft +1 created before the books close (upstream quick, not published)",
+          st in (200, 201) and cdraft_id, f"{st} {str(r)[:200]}")
+    qty, bal = p8_qty(item_id), a5_balance(inv_id)
     pw = "Close-" + secrets.token_urlsafe(8)
     st, _ = a1_call("PUT", "/closing-date", {"closing_date": d, "mode": "password", "password": pw})
     try:
@@ -7593,9 +7602,26 @@ def p8_review_checks(tag, item_id, inv_id, shrink_id):
         check("P8 void of an adjustment in a closed period is refused without the password",
               400 <= st2 < 500 and a1_error_type(r2) == "CLOSING_DATE_PASSWORD_REQUIRED"
               and near(p8_qty(item_id), qty), f"{st2} {a1_error_type(r2)}")
+        st4, r4 = a1_call("PUT", f"/inventory-adjustments/{cdraft_id}/publish")
+        _, r5 = a1_call("GET", f"/inventory-adjustments/{cdraft_id}")
+        check("P8 a draft in a closed period cannot be published without the closing-date password",
+              400 <= st4 < 500 and a1_error_type(r4) == "CLOSING_DATE_PASSWORD_REQUIRED"
+              and not a4_get(r5, "is_published") and not p4_gl("InventoryAdjustment", cdraft_id)
+              and near(a5_balance(inv_id), bal), f"{st4} {a1_error_type(r4)} published={a4_get(r5, 'is_published')}")
+        st6, r6 = a6_call("POST", "/inventory-adjustments/quick", {
+            "date": d, "type": "increment", "adjustment_account_id": shrink_id, "reason": "P8 closed quick",
+            "reference_no": f"P8-CQUICK-{tag}", "item_id": item_id, "quantity": 1, "cost": 5, "publish": False})
+        check("P8 upstream quick create (draft) in a closed period is refused without the password",
+              400 <= st6 < 500 and a1_error_type(r6) == "CLOSING_DATE_PASSWORD_REQUIRED"
+              and near(p8_qty(item_id), qty), f"{st6} {a1_error_type(r6)} qty={p8_qty(item_id)}")
         st3, r3 = a1_call("POST", "/ob/inventory-adjustments", body, {"x-closing-date-password": pw})
         check("P8 adjustment in a closed period posts with the closing-date password",
               st3 in (200, 201) and near(p8_qty(item_id), qty + 1), f"{st3} {str(r3)[:160]}")
+        st7, r7 = a1_call("PUT", f"/inventory-adjustments/{cdraft_id}/publish", None,
+                          {"x-closing-date-password": pw})
+        check("P8 the draft in a closed period publishes with the closing-date password",
+              st7 == 200 and p4_balanced(p4_gl("InventoryAdjustment", cdraft_id))
+              and near(p4_net(p4_gl("InventoryAdjustment", cdraft_id), {inv_id}), 5), f"{st7} {str(r7)[:160]}")
     finally:
         a1_call("DELETE", "/closing-date")
 
