@@ -10,6 +10,11 @@ import type { ReportParams } from './engine/reports';
 import type { ReportTable } from '@/features/reports/report-model';
 import type {
   Account,
+  Currency,
+  CurrencyInput,
+  ExchangeRate,
+  ExchangeRateInput,
+  FxSettings,
   ApplyDepositInput,
   CustomerDeposit,
   CustomerDepositInput,
@@ -387,6 +392,17 @@ export interface DataSource {
   billPayment(id: string): Promise<BillPaymentDetail>;
   updateBillPayment(id: string, input: BillPaymentInput): Promise<{ id: string }>;
   voidBillPayment(id: string, reason?: string): Promise<void>;
+  // M8-FX slice 2 (design/m8-fx-multi-currency.md): switch, currencies, stored rates.
+  /** Null when the engine has no multi-currency module. */
+  fxSettings(): Promise<FxSettings | null>;
+  /** Turns multi-currency on (the web app never turns it off). */
+  enableMultiCurrency(): Promise<FxSettings>;
+  currencies(): Promise<Currency[]>;
+  addCurrency(input: CurrencyInput): Promise<void>;
+  removeCurrency(code: string): Promise<void>;
+  exchangeRates(): Promise<ExchangeRate[]>;
+  saveExchangeRate(id: string | null, input: ExchangeRateInput): Promise<ExchangeRate>;
+  deleteExchangeRate(id: string): Promise<void>;
 }
 
 /** True when the screens read sample data (demo session or signed out). */

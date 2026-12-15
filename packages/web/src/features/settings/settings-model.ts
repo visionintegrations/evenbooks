@@ -274,3 +274,13 @@ export function changedPreferences(current: Preferences, next: Partial<Preferenc
       .map((k) => [k, next[k]]),
   ) as Partial<Preferences>;
 }
+
+/**
+ * M8-FX "Multi-currency" row: On / Off, or null when the engine has no multi-currency module (the row then says
+ * it is not available). `fx` undefined = still loading.
+ */
+export function multiCurrencyLabel(fx: { enabled: boolean } | null | undefined): string | null {
+  if (fx === undefined) return '';
+  if (fx === null) return null;
+  return fx.enabled ? 'On' : 'Off';
+}

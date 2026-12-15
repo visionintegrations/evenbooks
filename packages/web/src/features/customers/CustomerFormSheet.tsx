@@ -16,6 +16,7 @@ import { TAX_EXEMPT_REASONS, type CustomerDetail } from '@/data/types';
 import { ProfileSaveError } from '@/data/engine/customers';
 import { ApiError, errorMessage } from '@/lib/api/errors';
 import { todayIso } from '@/lib/dates';
+import { CurrencyField } from '@/features/currencies/CurrencyField';
 import {
   customerSchema,
   customerToForm,
@@ -379,9 +380,15 @@ function CustomerForm({
                 <option value="individual">Individual</option>
               </Select>
             </Field>
-            <Field id="cust-currency" label="Currency">
-              <Input id="cust-currency" disabled={Boolean(savedId)} maxLength={3} {...register('currency')} />
-            </Field>
+            {/* M8-FX: shown only with multi-currency on; fixed once the customer is saved (engine rule). */}
+            <CurrencyField
+              id="cust-currency"
+              value={v.currency ?? ''}
+              onChange={(code) => setValue('currency', code, { shouldDirty: true })}
+              locked={Boolean(savedId)}
+              lockedNote="A customer’s currency is fixed once the customer is saved."
+              error={errors.currency?.message}
+            />
           </div>
           {profiles ? (
             <div className="mt-4 space-y-3">

@@ -302,3 +302,10 @@ export const mileageQ = {
 
 /** Keys a project or time save invalidates (lists, summaries, profitability, timesheets). */
 export const PROJECT_KEYS = [['projects'], ['time'], ['employees']] as const;
+
+/** M8-FX slice 2 (design/m8-fx-multi-currency.md). Every multi-currency save invalidates `['fx']`. */
+export const fxQ = {
+  settings: () => queryOptions({ queryKey: ['fx', 'settings'], queryFn: () => ds().fxSettings() }),
+  currencies: () => queryOptions({ queryKey: ['fx', 'currencies'], queryFn: () => ds().currencies() }),
+  rates: () => queryOptions({ queryKey: ['fx', 'rates'], queryFn: () => ds().exchangeRates() }),
+};

@@ -15,6 +15,16 @@ import {
 import { listAccounts, listAccountTypes, listDetailTypes, saveAccount, setAccountActive } from './accounts';
 import { dimensions } from './dimensions';
 import {
+  addCurrency,
+  deleteExchangeRate,
+  enableMultiCurrency,
+  getFxSettings,
+  listCurrencies,
+  listExchangeRates,
+  removeCurrency,
+  saveExchangeRate,
+} from './fx';
+import {
   closePurchaseOrder,
   deletePurchaseOrder,
   getPurchaseOrder,
@@ -320,6 +330,15 @@ export const engineSource: DataSource = {
   invoiceViews: listInvoiceViews,
   writeOffInvoice,
   cancelInvoiceWriteOff,
+  // M8-FX slice 2.
+  fxSettings: getFxSettings,
+  enableMultiCurrency,
+  currencies: listCurrencies,
+  addCurrency,
+  removeCurrency,
+  exchangeRates: listExchangeRates,
+  saveExchangeRate,
+  deleteExchangeRate,
   // M8 P6 find and fix transactions.
   ...findFixEngine,
 };

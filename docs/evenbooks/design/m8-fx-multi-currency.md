@@ -187,6 +187,35 @@ A/R to zero.
 - **Acceptance criteria:** toggle hidden state matches engine; turning on asks to confirm and cannot be undone in UI; rates screen validates `> 0`, ≤ 9 dp, sends decimal strings; customer/vendor/account currency appears only when on and is read-only after save; vitest for models; no QBO trade dress.
 - **e2e:** `packages/web/e2e/multi-currency.spec.ts` part 1: enable, add EUR + rate, create EUR customer, EUR vendor, EUR bank account.
 
+#### Slice 2 web: implementation notes (2026-12-14)
+
+- **Screens and routes.** Settings → Advanced → Currency (`/settings?tab=advanced`): home currency read-only,
+  Multi-currency On/Off. Turning it on asks to confirm and is one way in the UI. The engine's
+  `POST /api/ob/fx/settings/disable` (allowed while no foreign contact or account exists) has no button in the web app.
+  New page `/currencies` (Gear → Lists → Currencies, shown only when multi-currency is on, and linked from the
+  settings section): the company's currencies with the latest rate and its date, Add currency, Remove, and per
+  currency the dated rate history (`/currencies?code=EUR`) with Add rate, Edit and Delete.
+- **Endpoints** (adapter `data/engine/fx.ts`, snake_case on the wire): `GET /api/ob/fx/settings`
+  (`enabled`, `base_currency`, `in_use`; a 404 means the engine has no FX module and the section says so),
+  `POST /api/ob/fx/settings/enable`; `GET|POST /api/currencies`, `DELETE /api/currencies/{code}`;
+  `GET|POST /api/ob/fx/rates`, `PUT|DELETE /api/ob/fx/rates/{id}`. Contacts send `currency_code` on create
+  (`/api/customers`, `/api/vendors`); accounts send `currency_code` on create (`/api/accounts`).
+- **Rates** stay decimal strings end to end: the form accepts digits with at most 9 decimals and `> 0`, trims
+  zeros, and sends the string; nothing multiplies money in this slice. Display is "1 EUR = 1.1 USD".
+- **Contact and account currency.** Shown only when multi-currency is on; a picker of the company's currencies
+  (home first). Read-only after save: the engine's edit DTOs have no `currency_code`, so the lock is at save, not
+  at first transaction (R9). Accounts: only cash, bank and credit card types take a currency (engine
+  `multiCurrency` flag); other types always use home. The chart of accounts and vendor list show a Currency
+  column when on (the customer list already has one).
+- **Errors** mapped in our own words: `MULTI_CURRENCY_DISABLED`, `MULTI_CURRENCY_IN_USE`,
+  `INVALID_EXCHANGE_RATE`, `EXCHANGE_RATE_EXISTS`, `EXCHANGE_RATE_IN_USE`, `EXCHANGE_RATE_HOME_CURRENCY`,
+  `CURRENCY_CODE_EXISTS`, `CANNOT_DELETE_BASE_CURRENCY`, `ACCOUNT_TYPE_NOT_SUPPORTS_MULTI_CURRENCY`,
+  `ACCOUNT_CURRENCY_NOT_SAME_PARENT_ACCOUNT`.
+- **Edge cases.** New companies get eight seeded currencies (EUR, GBP, CAD and others), so EUR is usually there
+  already. Remove is hidden for the home currency and for any currency a contact or account uses (the engine's
+  delete does not check use). "Get latest rate" is left out: the engine does not say whether a rate feed is
+  configured. Sample data keeps everything in memory, starting with multi-currency off.
+
 ### Slice 3 (web + small engine): transaction forms and payments
 
 - **Scope:** every sales, purchase, payment, deposit, transfer, expense/check, credit and journal form: when the contact/account is foreign, show the currency, a "1 EUR = [rate] USD" field pre-filled from the resolver (`GET /api/ob/fx/rates/resolve?currency&date`, re-fetched when the date changes unless the user edited it), line amounts in foreign, totals in foreign and home. Receive payment / Pay bills: only that contact's currency docs; deposit/payment account limited to home or contact currency; show realized gain/loss preview. Engine: convert (R9, R10) in `ob/Transfers`, `ob/BankDeposits`, `ob/SalesTax` and the `ob/receive-payment` / `ob/pay-bills` endpoints; leave customer deposits, online payments, bank feed, credit card credits rejected (R7) unless trivial.

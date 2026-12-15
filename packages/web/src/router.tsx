@@ -377,6 +377,14 @@ const manageUsersRoute = createRoute({
     s.tab === 'roles' ? { tab: 'roles' } : {},
   component: lazyRouteComponent(() => import('@/features/users/ManageUsersPage'), 'ManageUsersPage'),
 });
+/** M8-FX slice 2: currencies and exchange rates (design/m8-fx-multi-currency.md). */
+const currenciesRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/currencies',
+  validateSearch: (s: Record<string, unknown>): { code?: string } =>
+    typeof s.code === 'string' && /^[A-Za-z]{3}$/.test(s.code) ? { code: s.code.toUpperCase() } : {},
+  component: lazyRouteComponent(() => import('@/features/currencies/CurrenciesPage'), 'CurrenciesPage'),
+});
 /** P10a: API keys (administrators; ADR-0003 G32). */
 const apiKeysRoute = createRoute({
   getParentRoute: () => appLayout,
@@ -1135,6 +1143,7 @@ const routeTree = rootRoute.addChildren([
     accountProfileRoute,
     manageUsersRoute,
     apiKeysRoute,
+    currenciesRoute,
     newRoleRoute,
     editRoleRoute,
     customersRoute,

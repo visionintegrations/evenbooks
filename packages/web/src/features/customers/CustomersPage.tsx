@@ -21,7 +21,7 @@ import { Badge, Money } from '@/components/ui/misc';
 import { Loading, LoadError } from '@/components/ui/query-state';
 import { ListLimitNotice } from '@/components/ui/list-limit-notice';
 import { useToast } from '@/components/ui/toast';
-import { q } from '@/data/queries';
+import { fxQ, q } from '@/data/queries';
 import { ds } from '@/data/source';
 import type { Customer } from '@/data/types';
 import { useIsSampleData } from '@/data/use-sample-data';
@@ -80,6 +80,13 @@ export function CustomersPage() {
     customerType: false,
     currency: false,
   });
+  // M8-FX: with multi-currency on, the Currency column starts shown (once; the user can still hide it).
+  const fxOn = Boolean(useQuery(fxQ.settings()).data?.enabled);
+  const [currencyDefaulted, setCurrencyDefaulted] = useState(false);
+  if (fxOn && !currencyDefaulted) {
+    setCurrencyDefaulted(true);
+    setVisibility((v) => ({ ...v, currency: true }));
+  }
 
   const rows = useMemo(() => {
     const s = search.trim().toLowerCase();

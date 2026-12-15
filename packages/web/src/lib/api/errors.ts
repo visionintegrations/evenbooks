@@ -485,6 +485,35 @@ const KNOWN: Record<string, { field?: string; message: string }> = {
   PASSWORD_API_KEY_NOT_ALLOWED: {
     message: 'Passwords can only be changed from a signed-in session, not an API key.',
   },
+  // M8-FX slice 2 (design/m8-fx-multi-currency.md). Our own wording.
+  MULTI_CURRENCY_DISABLED: {
+    field: 'currency',
+    message: 'Multi-currency is off. Turn it on in Settings → Advanced to use another currency.',
+  },
+  MULTI_CURRENCY_IN_USE: {
+    message: 'Multi-currency has to stay on: customers, vendors or accounts already use other currencies.',
+  },
+  INVALID_EXCHANGE_RATE: {
+    field: 'rate',
+    message: 'Enter a rate above 0 with no more than 9 decimal places.',
+  },
+  EXCHANGE_RATE_EXISTS: {
+    field: 'date',
+    message: 'This currency already has a rate on that date. Edit that rate instead.',
+  },
+  EXCHANGE_RATE_IN_USE: { message: 'Transactions use this rate, so it can’t be deleted. Edit it instead.' },
+  EXCHANGE_RATE_NOT_FOUND: { message: 'That rate no longer exists.' },
+  EXCHANGE_RATE_HOME_CURRENCY: { message: 'The home currency doesn’t need a rate: it is always 1.' },
+  CURRENCY_CODE_EXISTS: { field: 'code', message: 'That currency is already in your list.' },
+  CANNOT_DELETE_BASE_CURRENCY: { message: 'The home currency can’t be removed.' },
+  ACCOUNT_TYPE_NOT_SUPPORTS_MULTI_CURRENCY: {
+    field: 'currency',
+    message: 'Only cash, bank and credit card accounts can use another currency.',
+  },
+  ACCOUNT_CURRENCY_NOT_SAME_PARENT_ACCOUNT: {
+    field: 'currency',
+    message: 'A sub-account must use the same currency as its parent account.',
+  },
 };
 
 /** DTO property (engine, camelCase) → form field, where they differ. */

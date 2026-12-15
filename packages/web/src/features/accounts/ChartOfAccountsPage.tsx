@@ -13,7 +13,7 @@ import { Select } from '@/components/ui/input';
 import { Badge } from '@/components/ui/misc';
 import { FormAlert, Loading, LoadError } from '@/components/ui/query-state';
 import { useToast } from '@/components/ui/toast';
-import { PURCHASE_KEYS, q } from '@/data/queries';
+import { fxQ, PURCHASE_KEYS, q } from '@/data/queries';
 import { ds } from '@/data/source';
 import type { Account } from '@/data/types';
 import { useIsSampleData } from '@/data/use-sample-data';
@@ -23,6 +23,7 @@ import { cn } from '@/lib/cn';
 import { formatMoney } from '@/lib/money';
 import { AccountFormDialog } from './AccountFormDialog';
 import { hasRegister } from '@/features/register/register-logic';
+import { accountCurrencyLabel, showCurrencyPicker } from '@/features/currencies/fx-model';
 
 /** Chart of accounts (spec 4.4): Number, Name (sub-accounts indented), Account type, Detail type, Balance, Action. */
 export function ChartOfAccountsPage() {
@@ -63,6 +64,10 @@ export function ChartOfAccountsPage() {
   );
   const showDetail = Boolean(detailTypes.data);
   const showNumbers = all.some((a) => a.code);
+  // M8-FX: a Currency column while multi-currency is on (A/R and A/P per currency show here too).
+  const fx = useQuery(fxQ.settings());
+  const showCurrency = showCurrencyPicker(fx.data);
+  const home = fx.data?.baseCurrency ?? '';
 
   const openForm = (a: Account | null) => {
     setEditing(a);
@@ -131,6 +136,7 @@ export function ChartOfAccountsPage() {
                   <th className="h-9 px-3">Name</th>
                   <th className="px-3">Account type</th>
                   {showDetail ? <th className="px-3">Detail type</th> : null}
+                  {showCurrency ? <th className="px-3">Currency</th> : null}
                   <th className="px-3 text-right">Evenbooks balance</th>
                   <th className="w-40 px-3 text-right">Action</th>
                 </tr>
@@ -138,7 +144,7 @@ export function ChartOfAccountsPage() {
               <tbody>
                 {rows.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="px-3 py-8 text-center text-muted">
+                    <td colSpan={7} className="px-3 py-8 text-center text-muted">
                       No accounts match this view.
                     </td>
                   </tr>
@@ -163,6 +169,7 @@ export function ChartOfAccountsPage() {
                           {a.detailType ? (detailLabel.get(a.detailType) ?? a.detailType) : ''}
                         </td>
                       ) : null}
+                      {showCurrency ? <td className="px-3">{accountCurrencyLabel(a, home)}</td> : null}
                       <td className="num px-3 text-right">
                         {a.balanceSheet && a.balance !== null ? formatMoney(a.balance, { symbol: true }) : ''}
                       </td>

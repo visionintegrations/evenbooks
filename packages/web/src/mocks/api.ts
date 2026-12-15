@@ -36,6 +36,7 @@ import { billableMock, billMockCharges, resetBillableMock } from './billable';
 import { budgetReport, budgetsMock, resetBudgetsMock } from './budgets';
 import { mileageMock, resetMileageMock } from './mileage';
 import { purchaseOrdersMock, resetPurchaseOrdersMock } from './purchase-orders';
+import { fxMock, resetFxMock } from './fx';
 
 const latency = <T>(value: T, ms = 120): Promise<T> =>
   new Promise((resolve) =>
@@ -496,6 +497,8 @@ export const mockSource: DataSource = {
     recomputeBalances();
     return latency(undefined);
   },
+  // M8-FX slice 2: multi-currency starts off.
+  ...fxMock,
   // M8 P6 find and fix transactions.
   ...makeFindFixMock(() => mockSource),
 };
@@ -584,6 +587,7 @@ export function resetMockState(): void {
   resetBudgetsMock();
   resetMileageMock();
   resetPurchaseOrdersMock();
+  resetFxMock();
 }
 
 export { mockOnboarding } from './onboarding';

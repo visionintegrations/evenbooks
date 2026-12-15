@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { CustomFieldsBlock, useCustomFieldValues } from '@/features/custom-fields';
-import { useForm } from 'react-hook-form';
+import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
@@ -23,6 +23,7 @@ import {
   vendorToForm,
   type VendorFormValues,
 } from './vendor-schema';
+import { CurrencyField } from '@/features/currencies/CurrencyField';
 import {
   VendorTaxFields,
   draftFromProfile,
@@ -130,6 +131,7 @@ function VendorForm({ vendor, onDone }: { vendor: VendorDetail | null; onDone: (
     defaultValues: vendor ? vendorToForm(vendor) : emptyVendor(currency, todayIso()),
   });
   const { register, setValue, getValues, handleSubmit, formState, setError } = form;
+  const currencyValue = useWatch({ control: form.control, name: 'currency' }) ?? '';
   const errors = formState.errors;
 
   useEffect(() => {
@@ -283,9 +285,15 @@ function VendorForm({ vendor, onDone }: { vendor: VendorDetail | null; onDone: (
             <Field id="vend-account-no" label="Account no." error={errors.accountNo?.message}>
               <Input id="vend-account-no" {...register('accountNo')} />
             </Field>
-            <Field id="vend-currency" label="Currency">
-              <Input id="vend-currency" disabled={Boolean(vendor)} maxLength={3} {...register('currency')} />
-            </Field>
+            {/* M8-FX: shown only with multi-currency on; fixed once the vendor is saved (engine rule). */}
+            <CurrencyField
+              id="vend-currency"
+              value={currencyValue}
+              onChange={(code) => setValue('currency', code, { shouldDirty: true })}
+              locked={Boolean(vendor)}
+              lockedNote="A vendor’s currency is fixed once the vendor is saved."
+              error={errors.currency?.message}
+            />
             {taxAvailable && (taxLoaded || !vendor) ? (
               <VendorTaxFields profile={taxProfile} draft={draft} onChange={setTaxDraft} error={taxError} />
             ) : (
