@@ -120,6 +120,10 @@ File import is the supported migration path: the M1 CSV / QuickBooks export impo
   CSV/Excel export of lists and transactions, Sales Overview, All lists, Feedback, Privacy, real company name in
   the top bar, out-of-scope menu entries removed). Next: P9b (bad-debt write-off, switch company, account
   numbers, journal templates).
+  ◐ P8 inventory qty adjustment and custom form styles (G19/G18; `design/m8-p8-inventory-styles.md`), pending merge:
+  engine (multi-line `ob/inventory-adjustments` in one transaction, decrease cost entries, form style preview) and
+  web (+ New and Products "Adjust quantity" form, adjustments list, read-only view with Void; Gear → Custom form
+  styles with logo, colours, printed fields and labels, live preview and default; Customize on invoice and estimate).
 - ☑ **P4 Credits and paid-at-sale forms** (credit memo, sales receipt, refund receipt, vendor credit):
   `design/p4-credits-paid-at-sale.md`. P4a engine fixes: sales tax on sales receipts and credit memos, remaining credit
   on the posted total, tax return lock for both (PR #75). P4b: refund receipts + credits applied with payments
