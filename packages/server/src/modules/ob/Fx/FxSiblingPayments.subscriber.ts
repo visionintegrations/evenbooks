@@ -1,9 +1,8 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { OnEvent } from '@nestjs/event-emitter';
 import { Knex } from 'knex';
 import { events } from '@/common/events/events';
-import { TENANCY_DB_CONNECTION } from '@/modules/Tenancy/TenancyDB/TenancyDB.constants';
 import { PaymentReceivedGLEntries } from '@/modules/PaymentReceived/commands/PaymentReceivedGLEntries';
 import { BillPaymentGLEntries } from '@/modules/BillPayments/commands/BillPaymentGLEntries';
 import { TransactionsLockingGuard } from '@/modules/TransactionsLocking/guards/TransactionsLockingGuard';
@@ -14,7 +13,7 @@ import {
   siblingPaymentIds,
 } from './fx-other-payments';
 import { toIsoDate } from './fx-dates';
-import { toCents } from './fx-money';
+import { toUnits } from './fx-money';
 
 type Rewriter = {
   rewritePaymentGLEntries: (
@@ -38,6 +37,9 @@ const POSTING = {
 /** Never swallow a failed re-post: it must fail the engine transaction. */
 const RETHROW = { suppressErrors: false } as const;
 
+/** Decimal places a posted amount is compared at (the engine stores fewer). */
+const FULL_SCALE = 6;
+
 const docIdsOf = (key: 'invoiceId' | 'billId', ...payments: any[]) =>
   payments.flatMap((p) => (p?.entries ?? []).map((e: any) => Number(e?.[key])));
 
@@ -59,8 +61,6 @@ const docIdsOf = (key: 'invoiceId' | 'billId', ...payments: any[]) =>
 export class FxSiblingPaymentsSubscriber {
   constructor(
     private readonly moduleRef: ModuleRef,
-    @Inject(TENANCY_DB_CONNECTION)
-    private readonly tenantKnex: () => Knex,
     private readonly lockingGuard: TransactionsLockingGuard,
   ) {}
 
@@ -70,7 +70,11 @@ export class FxSiblingPaymentsSubscriber {
     return this.moduleRef.get<Rewriter>(token as any, { strict: false });
   }
 
-  /** A payment's posted rows, as a comparable signature (cents per account). */
+  /**
+   * A payment's posted rows, as a comparable signature. Amounts are compared
+   * at full stored precision (6 decimals), not rounded to cents, so a change
+   * in a 3-decimal home currency is seen as a change.
+   */
   private async postingSignature(
     knex: Knex | Knex.Transaction,
     kind: FxSettlementKind,
@@ -82,7 +86,10 @@ export class FxSiblingPaymentsSubscriber {
         .where('reference_id', paymentId)
         .select('account_id as accountId', 'debit', 'credit');
     return rows
-      .map((r) => `${r.accountId}:${toCents(r.debit)}:${toCents(r.credit)}`)
+      .map(
+        (r) =>
+          `${r.accountId}:${toUnits(r.debit, FULL_SCALE)}:${toUnits(r.credit, FULL_SCALE)}`,
+      )
       .sort()
       .join('|');
   }
@@ -102,31 +109,34 @@ export class FxSiblingPaymentsSubscriber {
 
   /**
    * Re-posts the GL of the other payments on the given documents
-   * (paymentId 0 = all of them). Throws when a changed posting falls in a
-   * locked period and the lock is not overridden.
+   * (paymentId 0 = all of them), inside the caller's transaction. Throws when
+   * a changed posting falls in a locked period and the lock is not
+   * overridden; the caller's transaction then rolls back the whole
+   * operation. A missing transaction is an internal error: the re-post could
+   * not be rolled back, so it is refused before anything is written.
    */
   async repostSiblings(
     kind: FxSettlementKind,
     paymentId: number,
     docIds: number[],
-    trx?: Knex.Transaction,
+    trx: Knex.Transaction,
   ): Promise<number[]> {
-    const knex = trx ?? this.tenantKnex();
+    if (!trx) {
+      throw new Error(
+        "FX sibling re-post requires the caller's transaction (internal error).",
+      );
+    }
+    const knex = trx;
     const siblings = await siblingPaymentIds(knex, kind, paymentId, docIds);
     if (siblings.length === 0) return siblings;
     const rewriter = this.rewriter(kind);
     const { lockGroup } = POSTING[kind];
     for (const id of siblings) {
       const date = await this.paymentDate(knex, kind, id);
-      // Without a transaction a refused re-post could not be rolled back:
-      // check the lock first.
-      if (!trx && date) {
-        await this.lockingGuard.transactionsLockingGuard(date, lockGroup);
-      }
       const before = await this.postingSignature(knex, kind, id);
       await rewriter.rewritePaymentGLEntries(id, trx);
       const after = await this.postingSignature(knex, kind, id);
-      if (trx && date && before !== after) {
+      if (date && before !== after) {
         await this.lockingGuard.transactionsLockingGuard(date, lockGroup);
       }
     }

@@ -43,3 +43,179 @@ describe('FxSiblingPaymentsSubscriber listeners', () => {
     }
   });
 });
+
+/**
+ * Evenbooks M8-FX R17: a sibling re-post that changes the posting of a
+ * payment dated in a locked period goes through the closing-date guard (and
+ * its refusal fails the caller's transaction); an unchanged posting passes.
+ */
+type Row = Record<string, any>;
+
+const unalias = (col: string) => {
+  const [from, to] = col.split(/\s+as\s+/i);
+  return { from, to: to ?? from };
+};
+
+/** A knex stand-in over in-memory tables: where / whereIn / whereNot / select. */
+const fakeKnex = (tables: Record<string, Row[]>) => {
+  const knex: any = (table: string) => {
+    const filters: Array<(r: Row) => boolean> = [];
+    const b: any = {
+      where: (col: string, val: any) => (
+        filters.push((r) => r[col] === val), b
+      ),
+      whereIn: (col: string, vals: any[]) => (
+        filters.push((r) => vals.includes(r[col])), b
+      ),
+      whereNot: (col: string, val: any) => (
+        filters.push((r) => r[col] !== val), b
+      ),
+      select: async (...cols: string[]) =>
+        (tables[table] ?? [])
+          .filter((r) => filters.every((f) => f(r)))
+          .map((r) =>
+            Object.fromEntries(
+              cols.map(unalias).map(({ from, to }) => [to, r[from]]),
+            ),
+          ),
+    };
+    return b;
+  };
+  return knex;
+};
+
+const LOCKED = Object.assign(new Error('TRANSACTIONS_DATE_LOCKED'), {
+  errorType: 'TRANSACTIONS_DATE_LOCKED',
+});
+
+/**
+ * Invoice 5 (foreign rate) with sibling payment 11 dated 2026-01-15 in a
+ * locked period. The rewriter replaces payment 11's ledger rows with `next`.
+ */
+const setup = (next: Array<{ debit: string; credit: string }>) => {
+  const tables: Record<string, Row[]> = {
+    sales_invoices: [{ id: 5, exchange_rate: '1.100000000' }],
+    payment_receives_entries: [
+      { invoice_id: 5, payment_receive_id: 11 },
+      { invoice_id: 5, payment_receive_id: 12 },
+    ],
+    payment_receives: [{ id: 11, payment_date: '2026-01-15' }],
+    accounts_transactions: [
+      {
+        reference_type: 'PaymentReceive',
+        reference_id: 11,
+        account_id: 1,
+        debit: '110.000',
+        credit: '0.000',
+      },
+      {
+        reference_type: 'PaymentReceive',
+        reference_id: 11,
+        account_id: 2,
+        debit: '0.000',
+        credit: '110.000',
+      },
+    ],
+  };
+  const rewriter = {
+    rewritePaymentGLEntries: jest.fn(async (id: number) => {
+      const keep = tables.accounts_transactions.filter(
+        (r) => r.reference_id !== id,
+      );
+      tables.accounts_transactions = [
+        ...keep,
+        ...next.map((n, i) => ({
+          reference_type: 'PaymentReceive',
+          reference_id: id,
+          account_id: i + 1,
+          ...n,
+        })),
+      ];
+    }),
+  };
+  const guard = {
+    transactionsLockingGuard: jest.fn(async () => {
+      throw LOCKED;
+    }),
+  };
+  const moduleRef = { get: () => rewriter };
+  const knex = fakeKnex(tables);
+  const trx = knex as any;
+  const subscriber = new FxSiblingPaymentsSubscriber(
+    moduleRef as any,
+    guard as any,
+  );
+  return { subscriber, rewriter, guard, trx };
+};
+
+describe('FxSiblingPaymentsSubscriber.repostSiblings closing-date lock (R17)', () => {
+  it('refuses a changed posting in a locked period with the guard error', async () => {
+    const { subscriber, guard, trx } = setup([
+      { debit: '112.500', credit: '0.000' },
+      { debit: '0.000', credit: '112.500' },
+    ]);
+    await expect(
+      subscriber.repostSiblings('receive', 12, [5], trx),
+    ).rejects.toBe(LOCKED);
+    expect(guard.transactionsLockingGuard).toHaveBeenCalledWith(
+      '2026-01-15',
+      'sales',
+    );
+  });
+
+  it('allows an unchanged posting without calling the guard', async () => {
+    const { subscriber, guard, rewriter, trx } = setup([
+      { debit: '110.000', credit: '0.000' },
+      { debit: '0.000', credit: '110.000' },
+    ]);
+    await expect(
+      subscriber.repostSiblings('receive', 12, [5], trx),
+    ).resolves.toEqual([11]);
+    expect(rewriter.rewritePaymentGLEntries).toHaveBeenCalledWith(11, trx);
+    expect(guard.transactionsLockingGuard).not.toHaveBeenCalled();
+  });
+
+  it('treats a 0.001 change (3-decimal home currency) as changed', async () => {
+    const { subscriber, guard, trx } = setup([
+      { debit: '110.001', credit: '0.000' },
+      { debit: '0.000', credit: '110.001' },
+    ]);
+    await expect(
+      subscriber.repostSiblings('receive', 12, [5], trx),
+    ).rejects.toBe(LOCKED);
+    expect(guard.transactionsLockingGuard).toHaveBeenCalledTimes(1);
+  });
+
+  it('propagates the refusal through the event handler so the caller rolls back', async () => {
+    const changed = [
+      { debit: '112.500', credit: '0.000' },
+      { debit: '0.000', credit: '112.500' },
+    ];
+    const payment = setup(changed);
+    await expect(
+      payment.subscriber.onPaymentReceivedCreated({
+        paymentReceive: { id: 12, entries: [{ invoiceId: 5 }] },
+        trx: payment.trx,
+      }),
+    ).rejects.toBe(LOCKED);
+    const writeOff = setup(changed);
+    await expect(
+      writeOff.subscriber.onInvoiceWrittenOff({
+        saleInvoiceId: 5,
+        trx: writeOff.trx,
+      }),
+    ).rejects.toBe(LOCKED);
+  });
+
+  it('refuses to run without the caller transaction', async () => {
+    const { subscriber, rewriter, guard } = setup([
+      { debit: '112.500', credit: '0.000' },
+      { debit: '0.000', credit: '112.500' },
+    ]);
+    await expect(
+      subscriber.repostSiblings('receive', 12, [5], undefined as any),
+    ).rejects.toThrow(/requires the caller's transaction/);
+    expect(rewriter.rewritePaymentGLEntries).not.toHaveBeenCalled();
+    expect(guard.transactionsLockingGuard).not.toHaveBeenCalled();
+  });
+});

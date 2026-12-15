@@ -135,7 +135,6 @@ const setup = (opts: { lockedTo?: string } = {}) => {
         rewritePaymentGLEntries: (id: number) => post(id),
       }),
     } as any,
-    () => knex,
     lockingGuard as any,
   );
 
