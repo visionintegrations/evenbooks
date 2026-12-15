@@ -38,6 +38,8 @@ export interface ReverseOpenRowsOptions {
 export interface ReverseOpenRowsResult {
   reversedEntries: number;
   dates: string[];
+  /** Ledger rows found on the reference (originals plus earlier reversals). */
+  sourceRows: number;
 }
 
 @Injectable()
@@ -73,7 +75,8 @@ export class LedgerReversalService {
       : [];
     const userId = this.cls.get<number>('userId') ?? null;
     const reversal = buildOpenRowsReversal(glRows as any, tracking, userId);
-    if (!reversal.length) return { reversedEntries: 0, dates: [] };
+    if (!reversal.length)
+      return { reversedEntries: 0, dates: [], sourceRows: glRows.length };
 
     const dates = [...new Set(reversal.map((e) => String(e.date)))].sort();
     if (options.lockGroup) {
@@ -97,6 +100,10 @@ export class LedgerReversalService {
       );
     }
     await this.ledgerStorage.commit(new Ledger(reversal), trx);
-    return { reversedEntries: reversal.length, dates };
+    return {
+      reversedEntries: reversal.length,
+      dates,
+      sourceRows: glRows.length,
+    };
   }
 }
