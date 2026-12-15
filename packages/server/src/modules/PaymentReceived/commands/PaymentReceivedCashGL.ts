@@ -7,6 +7,7 @@ import { PaymentReceivedEntry } from '../models/PaymentReceivedEntry';
 import { SaleInvoice } from '@/modules/SaleInvoices/models/SaleInvoice';
 import { AccountingBasis } from '@/common/types/AccountingBasis';
 import {
+  allocateCashBankRows,
   balanceCashSettlementEntries,
   foreignSettlementRatio,
   isForeignCashSettlement,
@@ -313,8 +314,16 @@ export class PaymentReceivedCashGL {
    * @returns {ILedgerEntry[]}
    */
   public GLEntries(): ILedgerEntry[] {
-    return (this.paymentReceived.entries || []).flatMap(
-      this.getPaymentEntryCashEntries,
+    const entries = this.paymentReceived.entries || [];
+    // Evenbooks M8-FX 3: the bank rows add up to the accrual home amount.
+    return allocateCashBankRows(
+      entries.map(this.getPaymentEntryCashEntries),
+      entries.map((e) => e.paymentAmount),
+      {
+        side: 'receive',
+        paymentRate: this.paymentReceived.exchangeRate,
+        gainLossAccountId: this.exchangeGainOrLossAccountId,
+      },
     );
   }
 

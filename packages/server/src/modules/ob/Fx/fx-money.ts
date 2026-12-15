@@ -98,6 +98,41 @@ export const homeCents = (amount: unknown, rate: unknown): Cents => {
   );
 };
 
+/**
+ * Splits round(sum(amounts) x rate) into one part per amount (largest
+ * remainder): each part is its own product rounded down, plus one cent for
+ * the largest remainders (earlier first on ties) until the parts sum to the
+ * rounded total. Parts of one payment then add up to what the whole posted.
+ * Negative amounts are not split: each is rounded on its own.
+ */
+export const homeCentsAllocation = (
+  amounts: unknown[],
+  rate: unknown,
+): Cents[] => {
+  const unit = 10n ** BigInt(AMOUNT_SCALE - 2) * RATE_UNIT;
+  const products = amounts.map(
+    (a) => toScaled(a ?? 0, AMOUNT_SCALE) * rateScaled(rate),
+  );
+  if (products.some((p) => p < 0n)) {
+    return amounts.map((a) => homeCents(a, rate));
+  }
+  const parts = products.map((p) => p / unit);
+  const total = divRound(
+    products.reduce((s, p) => s + p, 0n),
+    unit,
+  );
+  let leftover = total - parts.reduce((s, c) => s + c, 0n);
+  const order = products
+    .map((p, i) => ({ i, rem: p % unit }))
+    .sort((x, y) => (y.rem > x.rem ? 1 : y.rem < x.rem ? -1 : x.i - y.i));
+  for (const { i } of order) {
+    if (leftover <= 0n) break;
+    parts[i] += 1n;
+    leftover -= 1n;
+  }
+  return parts;
+};
+
 /** Cents to a JS number (exact to 2 decimals). */
 export const centsToNumber = (cents: Cents): number => {
   const negative = cents < 0n;
