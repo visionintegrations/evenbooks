@@ -1,6 +1,6 @@
 # M8: create another company in the web app (2026-12-15)
 
-Status: design for branch `ws/m8-create-company` (Team Core). Closes the open gap noted in step 5 of
+Status: implemented on branch `ws/m8-create-company` (Team Core); open questions decided below. Closes the open gap noted in step 5 of
 [m8-classic-readiness.md](m8-classic-readiness.md) and the dropped "invite step after Create workspace" case in
 [m8-classic-e2e-port.md](m8-classic-e2e-port.md).
 
@@ -91,20 +91,34 @@ Wording above is ours; the only fixed terms are field names and standard account
 
 One small Evenbooks module, no upstream edits beyond registering it:
 
-- `packages/server/src/modules/ob/Companies/` with `CompanyCreationPolicy.interceptor.ts` (an `APP_INTERCEPTOR`,
-  the pattern of `ob/Void/Void.module.ts:40`), matching `POST /workspaces` by `req.route.path` and method. It runs
-  after the auth guards, so `userId` is known. It refuses, with a `ServiceError` (400) before the handler runs:
-  - `EMAIL_NOT_CONFIRMED` when the user's `verified` is false (the route itself ignores verification);
-  - `COMPANY_LIMIT_REACHED` when the user already owns `EVENBOOKS_MAX_COMPANIES_PER_USER` companies (count of
-    `user_tenants` rows with `role = 'owner'` whose tenant is not being deleted; default 25, `0` = no limit);
-  - `COMPANY_BUILD_IN_PROGRESS` when a company the user owns is still building (one build at a time per user).
-- The rules live in a pure `companyCreationRefusal(user, ownedCount, buildingCount, limit)` function with a unit spec.
-- Register `ObCompaniesModule` in `App.module.ts` (one line, plus a row in `docs/evenbooks/UPSTREAM_DIFF.md`); add the
-  env var to `.env.example` and `docs/evenbooks/INSTALL.md`.
+- `packages/server/src/modules/ob/Companies/`:
+  - `SignedInSessionOnly.guard.ts` (an `APP_GUARD`): workspace routes require a signed-in session. Every route of the
+    engine's `WorkspacesController` (list, create, build status, default, delete, activate, inactivate) refuses a
+    request authenticated with an API key with `SIGNED_IN_SESSION_REQUIRED` (403). Other routes are not affected.
+  - `CompanyCreationPolicy.interceptor.ts` (an `APP_INTERCEPTOR`, the pattern of `ob/Void/Void.module.ts:40`), matching
+    `POST /workspaces` by controller and handler. It runs after the auth guards, so `userId` is known. In order:
+    1. `EMAIL_NOT_CONFIRMED` (400) when the user's `verified` is false (the route itself ignores verification). This
+       check runs before any lock or pinned connection is taken.
+    2. A per-user MySQL named lock (`GET_LOCK('evenbooks_company_create_<userId>', 0)`) on one pinned system-DB
+       connection, held across the remaining checks **and** the create, so two requests of the same user can't both
+       pass. Timeout 0: when another add-a-company request of the user holds it, the request is refused at once with
+       `COMPANY_CREATE_BUSY` (409, "try again in a moment"); nothing waits while holding a pool connection. The lock and
+       the connection are released in `finally`, also on errors.
+    3. `COMPANY_LIMIT_REACHED` (400) when the user already owns `EVENBOOKS_MAX_COMPANIES_PER_USER` companies (count of
+       `user_tenants` rows with `role = 'owner'` whose tenant is not being deleted; default 25, `0` = no limit).
+    4. `COMPANY_BUILD_IN_PROGRESS` (400) when a company the user owns is still building (one build at a time per
+       user). "Building" = not built and either a started build (`build_job_id`) or a build job of the user still in
+       the BullMQ queue (a new company's tenant row only records the job once the worker picks it up).
+  - The limit only stops new companies: listing, switching, build status, retrying a build and every tenant route keep
+    working for a user at or over the limit.
+- The rules live in pure functions (`Companies.rules.ts`: `companyCreationRefusal`, `summarizeOwnedCompanies`,
+  `maxCompaniesPerUser`, route matching) with unit specs.
+- Register `ObCompaniesModule` in `App.module.ts` (one line, plus a row in `docs/evenbooks/UPSTREAM_DIFF.md`); the env
+  var is documented in `.env.example` and `docs/evenbooks/INSTALL.md`.
 - No migration, no new route, no change to `RoutePermissions.allowList.ts` (the route is already listed there).
-- Web shows the three codes as plain messages on the form ("Confirm your email before adding a company.",
+- Web shows the codes as plain messages on the form ("Confirm your email before adding a company.",
   "You've reached the most companies one sign-in can own here. Ask your administrator.", "Another company is
-  still being set up. Wait for it to finish.").
+  still being set up. Wait for it to finish.", "A company is already being added for you. Try again in a moment.").
 
 Tenant isolation: unchanged. The new company gets its own database; membership is only the creator's owner row;
 the build-status route already hides other users' jobs; switching relies on the existing membership check. No
@@ -114,12 +128,18 @@ company in the e2e run).
 ## Test plan
 
 - **Server Jest unit:** `companyCreationRefusal` (verified, under/at limit, limit 0, building company, deleting
-  companies not counted); interceptor passes through other routes and methods.
-- **Server Jest e2e** (`packages/server/test/companies.e2e-spec.ts`): create a second company, poll the job to
-  completion, list shows it ready with `role: owner`; tenant call with its `organization-id` works and the creator is
-  admin there; another user gets 404 on the job and 401 with its `organization-id`; the limit and one-build-at-a-time
-  refusals (limit set low through env in the test app).
-- **Web vitest:** `createCompany` and `workspaceBuildStatus` mapping (`companies.test.ts`); the workspace-row status
+  companies not counted); interceptor passes through other routes and methods (a user over the limit keeps list,
+  build status and retry); the lock is taken and released (also on refusal and on a failed create), a busy lock is
+  refused at once with 409, the email check takes no lock, two concurrent creates one below the limit give exactly
+  one success; the guard refuses an API key on workspace routes only.
+- **Server Jest e2e** (`packages/server/test/ob-companies.e2e-spec.ts`): an API-key request to each `/workspaces`
+  route is refused (403) and a session request works; create a second company, poll the job to completion, list
+  shows it ready with `role: owner`; tenant calls with its `organization-id` work; another user gets 404 on the job and
+  401/403 with its `organization-id`; unconfirmed email, one-build-at-a-time and over-the-limit refusals, with list,
+  build status and switching still working over the limit; two concurrent creates one below the limit add exactly
+  one company.
+- **Web vitest:** `createCompany` and `workspaceBuildStatus` mapping and same body as setup (`companies.test.ts`); the
+  auth middleware keeps a call's own `organization-id` (`client.test.ts`); the workspace-row status
   reader with `pollBuild` (ready, failed, job 404 then ready); `CreateCompanyPage.test.tsx` (required fields shared
   with setup, the three refusal codes shown, building → switch called with the new id, invite step skip and send);
   `SetupCompanyPage.test.tsx` keeps passing after the form extraction; the switcher item is enabled for API sessions
@@ -150,11 +170,20 @@ Acceptance criteria:
   progress, switch in, optional invite step; per-user limit `EVENBOOKS_MAX_COMPANIES_PER_USER`)".
 - `UPSTREAM_DIFF.md`: the `App.module.ts` registration row.
 
-## Open questions
+## Decisions (were open questions)
 
-- Default limit (25 proposed) and whether operators who closed sign-up (`SIGNUP_DISABLED`) also want company
-  creation limited to existing owners. Proposed: no extra rule now; the env limit covers it (`1` = no second company).
-- Whether to clean up a company whose build failed and the user abandoned (owner can delete it; classic did not).
-  Proposed: out of scope; the failed company is hidden from the switcher.
-- `request()` options take extra headers (`data/engine/http.ts:237`); the implementer must confirm the auth
-  middleware does not overwrite a passed `organization-id` for the retry call, or add an explicit option.
+- **Limit:** `EVENBOOKS_MAX_COMPANIES_PER_USER`, default 25, configurable by env (`0` = no limit, `1` = no second
+  company). Only creation is limited; a user at or over it keeps full access to every existing company.
+- **Closed sign-up:** `SIGNUP_DISABLED` does not restrict existing users from adding companies.
+- **Abandoned failed builds:** out of scope (follow-up below); the failed company is hidden from the switcher.
+- **Retry header:** confirmed that the web auth middleware overwrote a passed `organization-id`. It now keeps an
+  `organization-id` the call sets itself, and `request()` has an explicit `organizationId` option, used only by the
+  retry (`buildOrganization(values, organizationId)`). Every other call still goes to the open company.
+- **Workspace routes require a signed-in session** (all of them), enforced in `ob/Companies` with no upstream route
+  file edits.
+
+## Follow-ups
+
+- Clean up companies whose build failed and that the user abandoned (the owner can delete one; classic did not).
+- The per-user lock uses one pool connection per in-progress create; a dedicated lock connection is a possible later
+  refinement.
