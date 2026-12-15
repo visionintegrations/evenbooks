@@ -66,6 +66,41 @@ describe('<LoginPage /> passkeys (G36)', () => {
     });
   });
 
+  it('a failed account lookup still signs in (the email stays empty, as for Google)', async () => {
+    supportPasskeys();
+    assertPasskey.mockResolvedValue('{"id":"cred"}');
+    stubEngine((req) => {
+      const path = new URL(req.url).pathname;
+      if (path === '/api/auth/meta') return { body: M.meta };
+      if (path === '/api/auth/signin/passkey/options')
+        return { body: { challenge_token: 'c1', options_json: '{}' } };
+      if (path === '/api/auth/signin/passkey/verify')
+        return { body: { access_token: 'tok', organization_id: 'org' } };
+      if (path === '/api/auth/account') return { status: 500, body: { message: 'down' } };
+      return undefined;
+    });
+    const user = userEvent.setup();
+    const { router } = renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Sign in with a passkey' }));
+    await waitFor(() => expect(getSession()?.token).toBe('tok'));
+    expect(getSession()?.email).toBe('');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await waitFor(() => expect(router.state.location.pathname).toBe('/invoices'));
+  });
+
+  it('puts the passkey button below the "or" divider, after the password form', async () => {
+    supportPasskeys();
+    stubEngine(() => ({ body: M.meta }));
+    renderPage();
+    const passkey = await screen.findByRole('button', { name: 'Sign in with a passkey' });
+    const submit = screen.getByRole('button', { name: 'Sign in' });
+    const divider = screen.getByText('or');
+    const follows = (a: Node, b: Node) =>
+      Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(follows(submit, divider)).toBe(true);
+    expect(follows(divider, passkey)).toBe(true);
+  });
+
   it('closing the passkey prompt shows nothing and the button works again', async () => {
     supportPasskeys();
     assertPasskey.mockRejectedValue(new DOMException('closed', 'NotAllowedError'));

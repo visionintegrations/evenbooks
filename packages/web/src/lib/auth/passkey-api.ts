@@ -7,7 +7,7 @@
  * - Management: `/auth/two-factor/webauthn` (`WebAuthn.controller.ts`).
  */
 import { request } from '@/data/engine/http';
-import { camelize } from '@/lib/api/normalize';
+import { withAccountEmail } from '@/lib/auth/google';
 import type { Session } from '@/lib/auth/session';
 import { sessionFrom } from '@/lib/auth/signin';
 import { normalizeRecoveryCode, type SigninChallenge } from '@/lib/auth/two-step';
@@ -21,21 +21,6 @@ interface OptionsAnswer {
 
 // --- Passwordless sign-in --------------------------------------------------------------------------------------
 
-/**
- * Reads the signed-in person's email with a token that is not stored yet: a passkey sign-in has no typed email,
- * and the stored session needs one.
- */
-export async function accountEmail(session: Session): Promise<string> {
-  const response = await globalThis.fetch(
-    new Request(new URL('/api/auth/account', globalThis.location?.origin ?? 'http://127.0.0.1').toString(), {
-      headers: { authorization: `Bearer ${session.token}`, 'organization-id': session.organizationId },
-    }),
-  );
-  if (!response.ok) return '';
-  const raw = camelize<{ email?: string; data?: { email?: string } }>(await response.json());
-  return raw?.email ?? raw?.data?.email ?? '';
-}
-
 /** Options, the browser prompt, verify, then the email: a whole session, never a second step. */
 export async function signInWithPasskey(): Promise<Session> {
   const start = await request<OptionsAnswer>('POST', '/api/auth/signin/passkey/options', {
@@ -45,8 +30,8 @@ export async function signInWithPasskey(): Promise<Session> {
   const raw = await request<Record<string, unknown>>('POST', '/api/auth/signin/passkey/verify', {
     body: { challenge_token: start.challengeToken, credential_json: credentialJson },
   });
-  const session = sessionFrom(raw, '');
-  return { ...session, email: await accountEmail(session) };
+  // No email was typed: read it from the account (a failed lookup keeps the session, as for Google).
+  return withAccountEmail(sessionFrom(raw, ''));
 }
 
 // --- Second step with a passkey --------------------------------------------------------------------------------
@@ -60,8 +45,7 @@ export async function completeSigninWithPasskey(challenge: SigninChallenge): Pro
   const raw = await request<Record<string, unknown>>('POST', '/api/auth/signin/mfa/verify', {
     body: { challenge_token: challenge.token, method: 'webauthn', credential_json: credentialJson },
   });
-  const session = sessionFrom(raw, challenge.email);
-  return session.email ? session : { ...session, email: await accountEmail(session) };
+  return withAccountEmail(sessionFrom(raw, challenge.email));
 }
 
 // --- Management ------------------------------------------------------------------------------------------------

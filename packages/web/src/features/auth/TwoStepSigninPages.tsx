@@ -108,7 +108,9 @@ export function VerifyPage() {
     try {
       // A second step begun by Google has no email yet (G37): read it before storing the session.
       const session = await withAccountEmail(
-        factor === 'passkey' ? await completeSigninWithPasskey(challenge) : await completeSignin(challenge, factor),
+        factor === 'passkey'
+          ? await completeSigninWithPasskey(challenge)
+          : await completeSignin(challenge, factor),
       );
       clearChallenge();
       setSession(session);
@@ -149,7 +151,14 @@ export function VerifyPage() {
       title="Two-step verification"
       intro={
         canUsePasskey ? (
-          <>Use your passkey to finish signing in. No passkey on this device? Use a code instead.</>
+          canUseApp ? (
+            <>Use your passkey to finish signing in. No passkey on this device? Use a code instead.</>
+          ) : (
+            <>
+              Use your passkey to finish signing in. No passkey on this device? Enter one of your recovery
+              codes.
+            </>
+          )
         ) : mode === 'code' ? (
           <>Open your authenticator app and enter the 6-digit code it shows for Evenbooks.</>
         ) : (

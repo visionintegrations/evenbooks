@@ -166,18 +166,6 @@ export function LoginPage() {
               {isSubmitting ? 'Signing in…' : 'Sign in'}
             </Button>
           </form>
-          {passkeys ? (
-            <Button
-              variant="secondary"
-              size="lg"
-              className="mt-3 w-full"
-              disabled={isSubmitting || passkeyBusy}
-              onClick={() => void onPasskey()}
-            >
-              <KeyRound aria-hidden />
-              {passkeyBusy ? 'Waiting for your passkey…' : 'Sign in with a passkey'}
-            </Button>
-          ) : null}
           {signupOpen ? (
             <p className="mt-4 text-center text-sm text-muted">
               New here?{' '}
@@ -189,6 +177,19 @@ export function LoginPage() {
           <div className="my-5 flex items-center gap-3 text-xs text-subtle">
             <span className="h-px flex-1 bg-border" /> or <span className="h-px flex-1 bg-border" />
           </div>
+          {/* Secondary ways in (design §3.1): a passkey, then Google, below the divider. */}
+          {passkeys ? (
+            <Button
+              variant="secondary"
+              size="lg"
+              className="mb-3 w-full"
+              disabled={isSubmitting || passkeyBusy}
+              onClick={() => void onPasskey()}
+            >
+              <KeyRound aria-hidden />
+              {passkeyBusy ? 'Waiting for your passkey…' : 'Sign in with a passkey'}
+            </Button>
+          ) : null}
           <GoogleSigninButton className="mb-3" />
           <Button
             variant="secondary"

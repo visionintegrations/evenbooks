@@ -175,6 +175,21 @@ describe('sign-in second step (M8b)', () => {
       assertPasskey.mockReset();
     });
 
+    it('passkey + recovery codes only: points to the recovery codes, not "a code"', async () => {
+      saveChallenge({
+        purpose: 'verify',
+        token: 'ch-1',
+        expiresAt: Date.now() + 60_000,
+        methods: ['webauthn', 'recovery_code'],
+        email: 'a@example.com',
+      });
+      renderAt('/login/verify');
+      expect(await screen.findByRole('button', { name: 'Use a passkey' })).toBeInTheDocument();
+      expect(screen.getByText(/Enter one of your recovery codes\./)).toBeInTheDocument();
+      expect(screen.queryByText(/Use a code instead/)).not.toBeInTheDocument();
+      expect(screen.getByLabelText('Recovery code')).toBeInTheDocument();
+    });
+
     it('offers the passkey first and signs in with prepare + verify', async () => {
       assertPasskey.mockResolvedValue('{"id":"cred"}');
       const bodies: unknown[] = [];
