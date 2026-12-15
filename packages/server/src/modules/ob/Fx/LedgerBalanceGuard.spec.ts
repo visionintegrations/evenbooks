@@ -1,6 +1,7 @@
 import { ILedgerEntry } from '@/modules/Ledger/types/Ledger.types';
 import { AccountingBasis } from '@/common/types/AccountingBasis';
 import {
+  LEDGER_ROUNDING_UNPLACEABLE,
   LEDGER_UNBALANCED,
   normalizeLedgerEntries,
 } from './LedgerBalanceGuard';
@@ -116,5 +117,96 @@ describe('Fx rounding (R2)', () => {
         .map((e) => toCents(e.credit))
         .sort(),
     ).toEqual([3666n, 3666n, 3667n]);
+  });
+});
+
+describe('Home-currency tolerance (R1)', () => {
+  it('a rate-1 invoice with 4 lines of 25.0005 commits (3-decimal storage drift)', () => {
+    const entries = foreignInvoice([25.0005, 25.0005, 25.0005, 25.0005], 1);
+    expect(() => normalizeLedgerEntries(entries)).not.toThrow();
+    // Home-currency entries are not rounded.
+    expect(entries[1].credit).toBe(25.0005);
+  });
+
+  it('still refuses a home-currency gap larger than one milli per entry', () => {
+    const entries = [
+      entry({ accountId: 10, debit: 100.004 }),
+      entry({ accountId: 20, credit: 100 }),
+    ];
+    expect(() => normalizeLedgerEntries(entries)).toThrow(
+      expect.objectContaining({ errorType: LEDGER_UNBALANCED }),
+    );
+  });
+
+  it('a foreign transaction must balance exactly after rounding', () => {
+    const entries = [
+      entry({ accountId: 10, debit: 110, exchangeRate: 1.1 }),
+      entry({ accountId: 20, credit: 109.99, exchangeRate: 1.1 }),
+    ];
+    expect(() => normalizeLedgerEntries(entries)).toThrow(
+      expect.objectContaining({ errorType: LEDGER_UNBALANCED }),
+    );
+  });
+});
+
+describe('Fx rounding scale and residual placement (R2)', () => {
+  it('a KWD home currency keeps 3 decimals', () => {
+    const entries = foreignInvoice([33.33, 33.33, 33.33], 0.30001);
+    normalizeLedgerEntries(entries, { homeCurrency: 'KWD' });
+    const milli = (v: number) => Math.round(v * 1000);
+    expect(milli(entries[0].debit)).toBe(29998); // round(99.99 x 0.30001, 3)
+    const lines = entries.slice(1).reduce((s, e) => s + milli(e.credit), 0);
+    expect(lines).toBe(29998);
+  });
+
+  it('other home currencies round to cents', () => {
+    const entries = foreignInvoice([33.33, 33.33, 33.33], 0.30001);
+    normalizeLedgerEntries(entries, { homeCurrency: 'USD' });
+    expect(entries[0].debit).toBe(30);
+    expect(net(entries)).toBe(0n);
+  });
+
+  it('puts the residual on the largest line that can take it', () => {
+    const entries = [
+      entry({ accountId: 10, debit: 10, exchangeRate: 2 }),
+      entry({ accountId: 20, credit: 9.985, exchangeRate: 2, index: 2 }),
+      entry({ accountId: 30, credit: 0.005, exchangeRate: 2, index: 3 }),
+      entry({ accountId: 40, credit: 0.005, exchangeRate: 2, index: 4 }),
+      entry({ accountId: 50, credit: 0.005, exchangeRate: 2, index: 5 }),
+    ];
+    // Rounded: 9.99 + 0.01 x 3 = 10.02 credits vs 10.00 debit.
+    normalizeLedgerEntries(entries);
+    expect(net(entries)).toBe(0n);
+    expect(entries[1].credit).toBe(9.97);
+  });
+
+  it('never pushes a line to or past zero: skips lines too small to take the residual', () => {
+    const entries = [
+      entry({ accountId: 10, credit: 0.03, exchangeRate: 2 }),
+      entry({ accountId: 20, debit: 0.015, exchangeRate: 2, index: 2 }),
+      entry({ accountId: 30, debit: 0.015, exchangeRate: 2, index: 3 }),
+      entry({ accountId: 40, debit: 0.015, exchangeRate: 2, index: 4 }),
+      entry({ accountId: 50, credit: 0.005, exchangeRate: 2, index: 5 }),
+    ];
+    // Rounded: debits 0.02 x 3 = 0.06; credits 0.03 + 0.01. A debit line
+    // would have to drop to 0, so the credit line grows to 0.03.
+    normalizeLedgerEntries(entries);
+    expect(net(entries)).toBe(0n);
+    expect(entries.slice(1, 4).map((e) => e.debit)).toEqual([0.02, 0.02, 0.02]);
+    expect(entries[4].credit).toBe(0.03);
+  });
+
+  it('throws a clear error when no line can take the residual', () => {
+    const entries = [
+      entry({ accountId: 10, credit: 0.04, exchangeRate: 2 }),
+      entry({ accountId: 20, debit: 0.015, exchangeRate: 2, index: 2 }),
+      entry({ accountId: 30, debit: 0.015, exchangeRate: 2, index: 3 }),
+      entry({ accountId: 40, debit: 0.015, exchangeRate: 2, index: 4 }),
+    ];
+    // Rounded debits 0.02 x 3 = 0.06 vs 0.04 credit: residual 2 cents, but
+    // each debit line holds only 2 cents and may not reach zero.
+    expect(() => normalizeLedgerEntries(entries)).toThrow(
+      expect.objectContaining({ errorType: LEDGER_ROUNDING_UNPLACEABLE }),
+    );
   });
 });

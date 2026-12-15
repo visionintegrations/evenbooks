@@ -58,6 +58,27 @@ export const toCents = (value: unknown): Cents => {
   );
 };
 
+/** Amount to integer units of 10^-scale (scale 0..6), half away from zero. */
+export const toUnits = (value: unknown, scale: number): bigint => {
+  if (value === null || value === undefined || value === '') return 0n;
+  return divRound(
+    toScaled(value, AMOUNT_SCALE),
+    10n ** BigInt(AMOUNT_SCALE - scale),
+  );
+};
+
+/** Integer units of 10^-scale to a JS number (exact to `scale` decimals). */
+export const unitsToNumber = (units: bigint, scale: number): number => {
+  const negative = units < 0n;
+  const abs = negative ? -units : units;
+  const unit = 10n ** BigInt(scale);
+  const text =
+    scale === 0
+      ? `${abs}`
+      : `${abs / unit}.${String(abs % unit).padStart(scale, '0')}`;
+  return Number(negative ? `-${text}` : text);
+};
+
 /** Rate to a BigInt scaled by 10^9. A missing or zero rate counts as 1. */
 export const rateScaled = (rate: unknown): bigint => {
   if (rate === null || rate === undefined || rate === '') return RATE_UNIT;
