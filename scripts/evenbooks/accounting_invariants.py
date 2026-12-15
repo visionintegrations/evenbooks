@@ -7950,6 +7950,10 @@ def fx_checks():
     st, res = a6_call("POST", "/ob/fx/settings/disable", {})
     check("fx_switch_one_way: off refused once a foreign contact exists",
           st == 400 and m7e_err(res) == "MULTI_CURRENCY_IN_USE", f"{st} {res}")
+    # A currency a customer, vendor or account still uses cannot be deleted.
+    st, res = a6_call("DELETE", f"/currencies/{fc}")
+    check("fx_currency_in_use_delete_refused", st == 400 and m7e_err(res) == "CURRENCY_IN_USE", f"{st} {res}")
+    check("fx_settings_report_feed_status", isinstance(a4_get(s0, "feed_configured"), bool), f"{s0}")
 
     # R5: no stored rate -> EXCHANGE_RATE_REQUIRED (never a silent 1); a stored rate is applied.
     inv_body = {"customerId": cust, "invoiceDate": d, "dueDate": d, "delivered": True,

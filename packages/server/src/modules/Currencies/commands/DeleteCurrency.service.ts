@@ -4,6 +4,9 @@ import { Currency } from '../models/Currency.model';
 import { ServiceError } from '@/modules/Items/ServiceError';
 import { TenancyContext } from '@/modules/Tenancy/TenancyContext.service';
 import { ERRORS } from '../Currencies.constants';
+import { Contact } from '@/modules/Contacts/models/Contact';
+import { Account } from '@/modules/Accounts/models/Account.model';
+import { assertCurrencyNotInUse } from '@/modules/ob/Fx/currency-in-use';
 
 @Injectable()
 export class DeleteCurrencyService {
@@ -11,6 +14,10 @@ export class DeleteCurrencyService {
     @Inject(Currency.name)
     private readonly currencyModel: TenantModelProxy<typeof Currency>,
     private readonly tenancyContext: TenancyContext,
+    @Inject(Contact.name)
+    private readonly contactModel: TenantModelProxy<typeof Contact>,
+    @Inject(Account.name)
+    private readonly accountModel: TenantModelProxy<typeof Account>,
   ) {}
 
   /**
@@ -26,6 +33,13 @@ export class DeleteCurrencyService {
 
     // Validate currency code not equals base currency.
     await this.validateCannotDeleteBaseCurrency(currencyCode);
+
+    // Evenbooks M8-FX: refuse a currency still used by a contact or account.
+    await assertCurrencyNotInUse(
+      this.contactModel,
+      this.accountModel,
+      currencyCode,
+    );
 
     await this.currencyModel()
       .query()

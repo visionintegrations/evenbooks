@@ -44,11 +44,18 @@ const build = (foreignContact: unknown = undefined) => {
 };
 
 describe('Multi-currency switch (R6)', () => {
+  const feedKey = process.env.OPEN_EXCHANGE_RATE_APP_ID;
+  beforeEach(() => delete process.env.OPEN_EXCHANGE_RATE_APP_ID);
+  afterAll(() => {
+    if (feedKey !== undefined) process.env.OPEN_EXCHANGE_RATE_APP_ID = feedKey;
+  });
+
   it('is off for a new company', async () => {
     await expect(build().settings.get()).resolves.toEqual({
       enabled: false,
       baseCurrency: 'USD',
       inUse: false,
+      feedConfigured: false,
     });
   });
 

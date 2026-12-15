@@ -11,11 +11,18 @@ import { CurrenciesController } from './Currencies.controller';
 import { TenancyModule } from '../Tenancy/Tenancy.module';
 import { GetCurrenciesService } from './queries/GetCurrencies.service';
 import { GetCurrencyService } from './queries/GetCurrency.service';
+import { Contact } from '../Contacts/models/Contact';
+import { Account } from '../Accounts/models/Account.model';
 
 const models = [RegisterTenancyModel(Currency)];
+// Evenbooks M8-FX: delete refuses a currency used by a contact or account.
+const usageModels = [
+  RegisterTenancyModel(Contact),
+  RegisterTenancyModel(Account),
+];
 
 @Module({
-  imports: [...models, TenancyModule],
+  imports: [...models, ...usageModels, TenancyModule],
   exports: [...models],
   providers: [
     CreateCurrencyService,
