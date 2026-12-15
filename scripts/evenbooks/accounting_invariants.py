@@ -8247,15 +8247,26 @@ def p9b_checks():
           and near(float(a4_get(after, "due_amount") or 0), 0), f"legs={legs} due={a4_get(after, 'due_amount')}")
 
     # Editing a written-off invoice is refused (its write-off entry would go stale); nothing changes.
-    st, r = a1_call("PUT", f"/sale-invoices/{inv_id}", {
-        "customerId": cust_id, "invoiceDate": d, "dueDate": d, "invoiceNo": f"P9B-WO-{tag}", "delivered": True,
-        "entries": [{"index": 1, "itemId": item_id, "rate": 200, "quantity": 1}]})
+    edit = {"customerId": cust_id, "invoiceDate": d, "dueDate": d, "invoiceNo": f"P9B-WO-{tag}", "delivered": True,
+            "entries": [{"index": 1, "itemId": item_id, "rate": 200, "quantity": 1}]}
+    st, r = a1_call("PUT", f"/sale-invoices/{inv_id}", edit)
     still = call("GET", f"/sale-invoices/{inv_id}", auth=auth)
+    refused = (st == 400 and "WRITEOFF_INVOICE_EDIT_REFUSED" in json.dumps(r)
+               and c1u_legs("InvoiceWriteOff", inv_id) == legs
+               and near(float(a4_get(still, "writtenoff_amount") or 0), 120))
+    refused_msg = f"status={st} body={json.dumps(r)[:160]}"
+    # ... until the write-off is cancelled: then the same edit goes through, and the write-off rows (kept, plus
+    # their reversal) net to zero while the invoice carries its new total as due.
+    cst, cr = a1_call("POST", f"/sale-invoices/{inv_id}/cancel-writeoff", {})
+    est, er = a1_call("PUT", f"/sale-invoices/{inv_id}", edit)
+    edited = call("GET", f"/sale-invoices/{inv_id}", auth=auth)
+    wo_ok, wo_msg = p9b_writeoff_ok(edited)
     check("P9b editing a written-off invoice is refused until the write-off is cancelled; the entry is unchanged",
-          st == 400 and "WRITEOFF_INVOICE_EDIT_REFUSED" in json.dumps(r)
-          and c1u_legs("InvoiceWriteOff", inv_id) == legs
-          and near(float(a4_get(still, "writtenoff_amount") or 0), 120),
-          f"status={st} body={json.dumps(r)[:160]}")
+          refused and 200 <= cst < 300 and 200 <= est < 300 and not a4_get(edited, "is_writtenoff")
+          and near(float(a4_get(edited, "total") or 0), 200) and near(float(a4_get(edited, "due_amount") or 0), 200)
+          and len(c1u_legs("InvoiceWriteOff", inv_id)) > len(legs) and wo_ok,
+          f"refused={refused} ({refused_msg}) cancel={cst} {json.dumps(cr)[:120]} edit={est} {json.dumps(er)[:120]} "
+          f"total={a4_get(edited, 'total')} due={a4_get(edited, 'due_amount')} {wo_msg}")
 
     # A write-off dated on or before the closing date is refused and posts nothing.
     old = a4_invoice(cust_id, 75, invoiceNo=f"P9B-OLD-{tag}", invoiceDate="2001-01-10", dueDate="2001-01-10")
@@ -8281,6 +8292,7 @@ def p9b_checks():
     invoices = res.get("sales_invoices") or res.get("data") or []
     written = [i for i in invoices if a4_get(i, "is_writtenoff") or a4_get(i, "writtenoff_at")]
     written.append(call("GET", f"/sale-invoices/{can_id}", auth=auth))
+    written.append(call("GET", f"/sale-invoices/{inv_id}", auth=auth))
     bad = [msg for ok, msg in (p9b_writeoff_ok(i) for i in written) if not ok]
     tb = c1_tb()
     check("P9b every written-off invoice has a balanced write-off entry equal to its written-off amount; "
