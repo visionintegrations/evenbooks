@@ -14,6 +14,7 @@ import {
   timeProjectConflicts,
   timeInvoiceEntries,
   validateTimeForInvoice,
+  validateTimeInvoiceCurrency,
   weekDatesOf,
 } from './time.utils';
 
@@ -333,5 +334,19 @@ describe('M7.2 timesheet diff', () => {
     expect(errorType(() => diffTimesheet([], many, week))).toBe(
       'TIME_TIMESHEET_TOO_LARGE',
     );
+  });
+});
+
+/** Evenbooks M8-FX R16: time carries home-currency rates, so it is not billed onto a foreign invoice. */
+describe('validateTimeInvoiceCurrency (R16)', () => {
+  it('refuses time on an invoice for a foreign-currency customer', () => {
+    expect(errorType(() => validateTimeInvoiceCurrency('EUR', 'USD'))).toBe(
+      'TIME_FOREIGN_CURRENCY_UNSUPPORTED',
+    );
+  });
+
+  it('allows the home currency (or a customer without a currency)', () => {
+    expect(() => validateTimeInvoiceCurrency('USD', 'USD')).not.toThrow();
+    expect(() => validateTimeInvoiceCurrency(null, 'USD')).not.toThrow();
   });
 });

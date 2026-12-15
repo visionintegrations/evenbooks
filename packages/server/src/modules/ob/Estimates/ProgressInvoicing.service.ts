@@ -10,6 +10,9 @@ import { ItemEntry } from '@/modules/TransactionItemEntry/models/ItemEntry';
 import { ServiceError } from '@/modules/Items/ServiceError';
 import { DiscountType } from '@/common/types/Discount';
 import { EstimateLinksService } from './EstimateLinks.service';
+import { ExchangeRateResolver } from '../Fx/ExchangeRateResolver.service';
+import { isHomeRate, normalizeRateInput } from '../Fx/fx-money';
+import { fxError } from '../Fx/fx.errors';
 import { PrimaryDimensionsService } from '../PrimaryDimensions/PrimaryDimensions.service';
 import { CreateProgressInvoiceDto } from './dtos/Estimates.dto';
 import {
@@ -62,7 +65,52 @@ export class ProgressInvoicingService {
     private readonly saleInvoiceModel: TenantModelProxy<typeof SaleInvoice>,
 
     private readonly primaryDimensions: PrimaryDimensionsService,
+
+    private readonly rates: ExchangeRateResolver,
   ) {}
+
+  /**
+   * Evenbooks M8-FX R15/R13: the invoice rate is resolved at the invoice date
+   * (an entered rate wins), not copied from the estimate.
+   */
+  async invoiceExchangeRate(
+    estimate: { currencyCode?: string; exchangeRate?: number },
+    dto: { invoiceDate: string; exchangeRate?: unknown },
+  ): Promise<number> {
+    const entered =
+      dto.exchangeRate === undefined ||
+      dto.exchangeRate === null ||
+      dto.exchangeRate === ''
+        ? null
+        : normalizeRateInput(dto.exchangeRate);
+    if (
+      entered === null &&
+      dto.exchangeRate != null &&
+      dto.exchangeRate !== ''
+    ) {
+      throw fxError(
+        'INVALID_EXCHANGE_RATE',
+        'Enter an exchange rate greater than 0 with at most 9 decimals.',
+      );
+    }
+    const base = await this.rates.baseCurrency();
+    const home = !estimate.currencyCode || estimate.currencyCode === base;
+    if (home) {
+      // A home-currency invoice is always at 1; another entered rate is refused.
+      if (entered !== null && !isHomeRate(entered)) {
+        throw fxError(
+          'INVALID_EXCHANGE_RATE',
+          'A home-currency invoice is always at exchange rate 1.',
+          { currencyCode: estimate.currencyCode ?? base },
+        );
+      }
+      return 1;
+    }
+    if (entered !== null) return Number(entered);
+    return Number(
+      await this.rates.resolve(estimate.currencyCode, dto.invoiceDate),
+    );
+  }
 
   async createProgressInvoice(
     estimateId: number,
@@ -149,7 +197,7 @@ export class ProgressInvoicingService {
       referenceNo: dto.referenceNo ?? estimate.reference,
       delivered: dto.delivered ?? true,
       invoiceMessage: dto.invoiceMessage,
-      exchangeRate: estimate.exchangeRate,
+      exchangeRate: await this.invoiceExchangeRate(estimate as any, dto),
       branchId: estimate.branchId,
       warehouseId: estimate.warehouseId,
       entries,

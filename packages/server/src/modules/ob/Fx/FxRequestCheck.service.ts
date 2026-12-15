@@ -11,6 +11,7 @@ import { fxError } from './fx.errors';
 import { toIsoDate } from './fx-dates';
 import {
   collectReferencedIds,
+  CREDIT_REFUND_ROUTES,
   DocumentRule,
   FxRouteRule,
   readField,
@@ -51,6 +52,29 @@ export class FxRequestCheckService {
         return this.currencyOwner(body);
       case 'foreign-unsupported':
         return this.foreignUnsupported(body, params);
+      case 'foreign-credit-refund':
+        return this.foreignCreditRefund(rule, params);
+    }
+  }
+
+  /** R7 (1b): a refund of a foreign credit note / vendor credit is refused (it would post unconverted). */
+  private async foreignCreditRefund(rule: FxRouteRule, params?: any) {
+    const match = Object.values(CREDIT_REFUND_ROUTES).find(
+      (r) => params?.[r.param] !== undefined,
+    );
+    if (!match) return;
+    const id = Number(params[match.param]);
+    if (!Number.isInteger(id) || id <= 0) return;
+    const base = await this.resolver.baseCurrency();
+    if (!base) return;
+    const credit = await this.tenantKnex()(match.table).where('id', id).first();
+    const ccy = credit?.currency_code ?? credit?.currencyCode;
+    if (ccy && ccy !== base) {
+      throw fxError(
+        'FOREIGN_CURRENCY_NOT_SUPPORTED',
+        `Refunds of ${ccy} credits are not supported yet. Apply the credit to an invoice or bill instead.`,
+        { currencyCode: ccy, kind: rule.kind },
+      );
     }
   }
 

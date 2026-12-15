@@ -3,6 +3,8 @@ import { EVENT_LISTENER_METADATA } from '@nestjs/event-emitter/dist/constants';
 import { events } from '@/common/events/events';
 import { FxSiblingPaymentsSubscriber } from './FxSiblingPayments.subscriber';
 import { PaymentReceivedGLEntries } from '@/modules/PaymentReceived/commands/PaymentReceivedGLEntries';
+import { attachOtherDocPayments } from './fx-other-payments';
+import { settlementReliefCents } from './fx-settlement';
 
 /**
  * Evenbooks M8-FX R3: a failed sibling re-post must fail the engine
@@ -33,9 +35,20 @@ describe('FxSiblingPaymentsSubscriber listeners', () => {
     );
   });
 
+  it('R14: also listens to credit note and vendor credit apply/unapply', () => {
+    expect(listeners().map((l) => l.event)).toEqual(
+      expect.arrayContaining([
+        events.creditNote.onApplyToInvoicesCreated,
+        events.creditNote.onApplyToInvoicesDeleted,
+        events.vendorCredit.onApplyToInvoicesCreated,
+        events.vendorCredit.onApplyToInvoicesDeleted,
+      ]),
+    );
+  });
+
   it('every handler rethrows (suppressErrors: false)', () => {
     const all = listeners();
-    expect(all.length).toBeGreaterThanOrEqual(8);
+    expect(all.length).toBeGreaterThanOrEqual(12);
     for (const l of all) {
       expect({
         name: l.name,
@@ -238,5 +251,134 @@ describe('FxSiblingPaymentsSubscriber GL writer lookup', () => {
       { strict: false },
     );
     expect(rewriter.rewritePaymentGLEntries).toHaveBeenCalledWith(11, trx);
+  });
+});
+
+/**
+ * Evenbooks M8-FX R14: applying or unapplying a credit note / vendor credit
+ * changes what settles the document, so every payment on it is re-posted
+ * (paymentId 0 = none excluded).
+ */
+describe('FxSiblingPaymentsSubscriber credit apply/unapply (R14)', () => {
+  const make = () => {
+    const subscriber = new FxSiblingPaymentsSubscriber({} as any, {} as any);
+    const repost = jest
+      .spyOn(subscriber, 'repostSiblings')
+      .mockResolvedValue([]);
+    return { subscriber, repost };
+  };
+  const trx = {} as any;
+
+  it('credit note applied to invoices re-posts their payments', async () => {
+    const { subscriber, repost } = make();
+    await subscriber.onCreditNoteApplied({
+      creditNoteAppliedInvoices: [{ invoiceId: 5 }, { invoiceId: 6 }],
+      trx,
+    });
+    expect(repost).toHaveBeenCalledWith('receive', 0, [5, 6], trx);
+  });
+
+  it('credit note unapplied re-posts the invoice payments', async () => {
+    const { subscriber, repost } = make();
+    await subscriber.onCreditNoteUnapplied({
+      creditNoteAppliedToInvoice: { invoiceId: 5 },
+      trx,
+    });
+    expect(repost).toHaveBeenCalledWith('receive', 0, [5], trx);
+  });
+
+  it('vendor credit applied / unapplied re-posts the bill payments', async () => {
+    const { subscriber, repost } = make();
+    await subscriber.onVendorCreditApplied({
+      vendorCreditAppliedBills: [{ billId: 3 }],
+      trx,
+    });
+    await subscriber.onVendorCreditUnapplied({
+      oldCreditAppliedToBill: { billId: 3 },
+      trx,
+    });
+    expect(repost.mock.calls).toEqual([
+      ['pay', 0, [3], trx],
+      ['pay', 0, [3], trx],
+    ]);
+  });
+});
+
+describe('R14 behaviour: applying a credit re-posts the sibling payment', () => {
+  it('the payment that now completes the invoice takes the remaining home balance', async () => {
+    // Invoice 5: EUR 100 @1.10 (home 110.00). Payment 11: EUR 60 @1.10.
+    // Credit note 3 applies EUR 40 @1.05 (home 42.00) after the payment.
+    const tables: Record<string, Row[]> = {
+      sales_invoices: [
+        { id: 5, exchange_rate: '1.100000000', writtenoff_amount: 0 },
+      ],
+      payment_receives_entries: [
+        { invoice_id: 5, payment_receive_id: 11, payment_amount: 60 },
+      ],
+      payment_receives: [{ id: 11, payment_date: '2026-03-01' }],
+      credit_note_applied_invoice: [],
+      credit_notes: [{ id: 3, exchange_rate: '1.050000000' }],
+      accounts_transactions: [],
+    };
+    const knex = fakeKnex(tables);
+    const relief = async () => {
+      const payment = {
+        id: 11,
+        exchangeRate: 1.1,
+        paymentDate: '2026-03-01',
+        entries: [
+          {
+            invoiceId: 5,
+            invoice: { exchangeRate: 1.1 },
+            paymentAmount: 60,
+          } as any,
+        ],
+      };
+      await attachOtherDocPayments(knex, 'receive', payment);
+      const e = payment.entries[0];
+      return settlementReliefCents({
+        paymentAmount: 60,
+        docTotal: 100,
+        docRate: 1.1,
+        otherPaidAmounts: e.obOtherPaidAmounts,
+        otherCredits: e.obOtherCredits,
+      });
+    };
+    const rewriter = {
+      rewritePaymentGLEntries: jest.fn(async (id: number) => {
+        const cents = await relief();
+        const amount = (Number(cents) / 100).toFixed(3);
+        tables.accounts_transactions = [
+          ...tables.accounts_transactions.filter((r) => r.reference_id !== id),
+          {
+            reference_type: 'PaymentReceive',
+            reference_id: id,
+            account_id: 2,
+            debit: '0.000',
+            credit: amount,
+          },
+        ];
+      }),
+    };
+    const subscriber = new FxSiblingPaymentsSubscriber(
+      { resolve: jest.fn(async () => rewriter) } as any,
+      { transactionsLockingGuard: jest.fn(async () => undefined) } as any,
+    );
+    expect(await relief()).toBe(6600n); // before the credit: plain 66.00
+
+    tables.credit_note_applied_invoice.push({
+      invoice_id: 5,
+      credit_note_id: 3,
+      amount: 40,
+    });
+    await subscriber.onCreditNoteApplied({
+      creditNoteAppliedInvoices: [{ invoiceId: 5 }],
+      trx: knex,
+    });
+    expect(rewriter.rewritePaymentGLEntries).toHaveBeenCalledWith(11, knex);
+    // 110.00 - 42.00 = 68.00: A/R(EUR) for invoice 5 ends at exactly 0.00.
+    expect(tables.accounts_transactions).toEqual([
+      expect.objectContaining({ reference_id: 11, credit: '68.000' }),
+    ]);
   });
 });

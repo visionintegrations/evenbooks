@@ -352,6 +352,10 @@ describe('progress invoice with branches on', () => {
       createSaleInvoice as any,
       (() => ({ query: () => q([]) })) as any,
       dims({ branches: true, warehouses: true }).service,
+      {
+        resolve: async () => '1.000000000',
+        baseCurrency: async () => 'USD',
+      } as any,
     );
     await service.createProgressInvoice(7, {
       mode: 'percentage',

@@ -163,4 +163,14 @@ export class CreateProgressInvoiceDto {
   @IsString()
   @ApiPropertyOptional()
   invoiceMessage?: string;
+
+  @IsOptional()
+  @ToNumber()
+  @IsNumber({ maxDecimalPlaces: 9 })
+  @Min(0.000000001)
+  @ApiPropertyOptional({
+    description:
+      'Exchange rate of a foreign-currency invoice (home per foreign). Default: the stored rate on or before the invoice date.',
+  })
+  exchangeRate?: number;
 }

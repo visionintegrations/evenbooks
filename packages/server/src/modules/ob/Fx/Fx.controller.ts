@@ -17,12 +17,19 @@ import { PermissionGuard } from '@/modules/Roles/Permission.guard';
 import { AuthorizationGuard } from '@/modules/Roles/Authorization.guard';
 import { AbilitySubject } from '@/modules/Roles/Roles.types';
 import { PreferencesAction } from '@/modules/Settings/Settings.types';
+import { ReportsAction } from '@/modules/FinancialStatements/types/Report.types';
 import { FxRatesService } from './FxRates.service';
 import { FxSettingsService } from './FxSettings.service';
+import { FxRevaluationService } from './FxRevaluation.service';
 import {
   CreateExchangeRateDto,
+  CreateFxRevaluationDto,
   EditExchangeRateDto,
   ListExchangeRatesQueryDto,
+  ListFxRevaluationsQueryDto,
+  RealizedGainLossQueryDto,
+  UnrealizedGainLossQueryDto,
+  parseRatesInput,
 } from './dtos/Fx.dto';
 
 /** Evenbooks M8-FX: stored exchange rates. */
@@ -95,5 +102,80 @@ export class ObFxSettingsController {
   })
   disable() {
     return this.settings.disable();
+  }
+}
+
+/** Evenbooks M8-FX R8: revaluation of open foreign balances (auto-reversing journal). */
+@Controller('ob/fx/revaluations')
+@ApiTags('Evenbooks - Multi-currency')
+@ApiCommonHeaders()
+@UseGuards(AuthorizationGuard, PermissionGuard)
+export class ObFxRevaluationsController {
+  constructor(private readonly revaluations: FxRevaluationService) {}
+
+  @Get()
+  @RequirePermission(ReportsAction.READ_JOURNAL, AbilitySubject.Report)
+  @ApiOperation({ summary: 'List revaluation runs (newest first).' })
+  list(@Query() query: ListFxRevaluationsQueryDto) {
+    return this.revaluations.list(query);
+  }
+
+  @Get(':id')
+  @RequirePermission(ReportsAction.READ_JOURNAL, AbilitySubject.Report)
+  @ApiOperation({ summary: 'One revaluation run with its lines.' })
+  get(@Param('id', ParseIntPipe) id: number) {
+    return this.revaluations.get(id);
+  }
+
+  @Post()
+  @RequirePermission(PreferencesAction.Mutate, AbilitySubject.Preferences)
+  @ApiOperation({
+    summary:
+      'Revalue open foreign balances at a date; reverses the next day. Re-running a date voids the earlier run.',
+  })
+  create(@Body() dto: CreateFxRevaluationDto) {
+    return this.revaluations.create({
+      date: dto.date,
+      rates: parseRatesInput(dto.rates),
+    });
+  }
+
+  @Post(':id/void')
+  @RequirePermission(PreferencesAction.Mutate, AbilitySubject.Preferences)
+  @ApiOperation({ summary: 'Void a revaluation (reversing entries, kept).' })
+  void(@Param('id', ParseIntPipe) id: number) {
+    return this.revaluations.void(id);
+  }
+}
+
+/** Evenbooks M8-FX: realized and unrealized exchange gain/loss reports (home currency). */
+@Controller('ob/fx/reports')
+@ApiTags('Evenbooks - Multi-currency')
+@ApiCommonHeaders()
+@UseGuards(AuthorizationGuard, PermissionGuard)
+export class ObFxReportsController {
+  constructor(private readonly revaluations: FxRevaluationService) {}
+
+  @Get('realized-gain-loss')
+  @RequirePermission(ReportsAction.READ_PROFIT_LOSS, AbilitySubject.Report)
+  @ApiOperation({
+    summary:
+      'Realized exchange gain/loss in a date range, by transaction type (revaluations excluded).',
+  })
+  realized(@Query() query: RealizedGainLossQueryDto) {
+    return this.revaluations.realized(query);
+  }
+
+  @Get('unrealized-gain-loss')
+  @RequirePermission(ReportsAction.READ_PROFIT_LOSS, AbilitySubject.Report)
+  @ApiOperation({
+    summary:
+      'Unrealized exchange gain/loss of open foreign balances at a date (not posted), with the posted run of that date.',
+  })
+  unrealized(@Query() query: UnrealizedGainLossQueryDto) {
+    return this.revaluations.unrealized({
+      asOfDate: query.asOfDate,
+      rates: parseRatesInput(query.rates),
+    });
   }
 }

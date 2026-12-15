@@ -142,8 +142,11 @@ File import is the supported migration path: the M1 CSV / QuickBooks export impo
 - ◐ **M8-FX multi-currency** (`design/m8-fx-multi-currency.md`). Merged: 1a engine (exchange rates, one-way
   multi-currency switch with a locked home currency, foreign invoices, bills and payments posted in home currency
   with realized gain or loss, sibling payments re-posted on later payments and write-offs, closing-date lock respected;
-  PR #107). Next: 1b revaluation and realized/unrealized reports, 2 web settings, contacts and accounts, 3 forms and
-  payments, 4 lists, aging, reports and e2e.
+  PR #107); 1b engine (revaluation of open foreign invoices, bills, credits and bank/card accounts with an
+  auto-reversing journal, void and re-run; realized and unrealized gain/loss reports; credit apply/unapply re-posts
+  payments; progress invoices re-resolve the rate; time refused on foreign invoices; closed-period re-post policy
+  isolated, default refuse). Next: 2 web settings, contacts and accounts, 3 forms and payments, 4 lists, aging,
+  reports and e2e.
 - ☐ Design-partner parallel run, then make the repo public
 
 ## Needs a human (tracked, not blocking other work)

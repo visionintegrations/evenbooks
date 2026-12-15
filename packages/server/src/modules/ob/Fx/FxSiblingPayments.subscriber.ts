@@ -14,6 +14,7 @@ import {
 } from './fx-other-payments';
 import { toIsoDate } from './fx-dates';
 import { toUnits } from './fx-money';
+import { enforceClosedPeriodRepostPolicy } from './fx-closed-period-policy';
 
 type Rewriter = {
   rewritePaymentGLEntries: (
@@ -52,10 +53,13 @@ const docIdsOf = (key: 'invoiceId' | 'billId', ...payments: any[]) =>
  * write-off (or its cancel) re-posts all the invoice's payments for the same
  * reason.
  *
- * Closing date: a re-post that changes the posting of a payment dated in a
- * locked period goes through the engine's transactions-locking guard (so it
- * is refused unless the closing date is overridden). A re-post that leaves
- * the posting unchanged is allowed.
+ * R14: applying or unapplying a credit note / vendor credit changes what
+ * settles the document, so every payment on it is re-posted too.
+ *
+ * Closing date (R17): what happens when a re-post changes the posting of a
+ * payment dated in a locked period is decided by
+ * enforceClosedPeriodRepostPolicy (default: refused unless the closing date
+ * is overridden). A re-post that leaves the posting unchanged is allowed.
  */
 @Injectable()
 export class FxSiblingPaymentsSubscriber {
@@ -147,9 +151,13 @@ export class FxSiblingPaymentsSubscriber {
       const before = await this.postingSignature(knex, kind, id);
       await rewriter.rewritePaymentGLEntries(id, trx);
       const after = await this.postingSignature(knex, kind, id);
-      if (date && before !== after) {
-        await this.lockingGuard.transactionsLockingGuard(date, lockGroup);
-      }
+      // R17: the closed-period decision lives in fx-closed-period-policy.
+      await enforceClosedPeriodRepostPolicy({
+        date,
+        changed: before !== after,
+        lockGroup,
+        lockingGuard: this.lockingGuard,
+      });
     }
     return siblings;
   }
@@ -239,6 +247,46 @@ export class FxSiblingPaymentsSubscriber {
       'pay',
       billPaymentId,
       docIdsOf('billId', oldBillPayment),
+      trx,
+    );
+  }
+
+  @OnEvent(events.creditNote.onApplyToInvoicesCreated, RETHROW)
+  async onCreditNoteApplied({ creditNoteAppliedInvoices, trx }: any) {
+    await this.repostSiblings(
+      'receive',
+      0,
+      (creditNoteAppliedInvoices ?? []).map((a: any) => Number(a?.invoiceId)),
+      trx,
+    );
+  }
+
+  @OnEvent(events.creditNote.onApplyToInvoicesDeleted, RETHROW)
+  async onCreditNoteUnapplied({ creditNoteAppliedToInvoice, trx }: any) {
+    await this.repostSiblings(
+      'receive',
+      0,
+      [Number(creditNoteAppliedToInvoice?.invoiceId)],
+      trx,
+    );
+  }
+
+  @OnEvent(events.vendorCredit.onApplyToInvoicesCreated, RETHROW)
+  async onVendorCreditApplied({ vendorCreditAppliedBills, trx }: any) {
+    await this.repostSiblings(
+      'pay',
+      0,
+      (vendorCreditAppliedBills ?? []).map((a: any) => Number(a?.billId)),
+      trx,
+    );
+  }
+
+  @OnEvent(events.vendorCredit.onApplyToInvoicesDeleted, RETHROW)
+  async onVendorCreditUnapplied({ oldCreditAppliedToBill, trx }: any) {
+    await this.repostSiblings(
+      'pay',
+      0,
+      [Number(oldCreditAppliedToBill?.billId)],
       trx,
     );
   }

@@ -17,7 +17,9 @@ import {
   timeError,
   timeProjectConflicts,
   validateTimeForInvoice,
+  validateTimeInvoiceCurrency,
 } from './time.utils';
+import { TenancyContext } from '@/modules/Tenancy/TenancyContext.service';
 import { pendingTimeLinks, versionOf } from './Time.context';
 
 /**
@@ -32,6 +34,7 @@ export class TimeInvoiceLinkSubscriber {
     private readonly timeModel: TenantModelProxy<typeof ObTimeActivity>,
     @Inject(ItemEntry.name)
     private readonly entryModel: TenantModelProxy<typeof ItemEntry>,
+    private readonly tenancyContext: TenancyContext,
   ) {}
 
   private async validatePending(
@@ -52,6 +55,12 @@ export class TimeInvoiceLinkSubscriber {
       Number(dto.customerId),
       invoiceId,
     );
+    // M8-FX R16: no home-currency time on a foreign-currency invoice.
+    const customer = await trx('contacts')
+      .where('id', Number(dto.customerId))
+      .first('currency_code as currencyCode');
+    const meta = await this.tenancyContext.getTenantMetadata();
+    validateTimeInvoiceCurrency(customer?.currencyCode, meta?.baseCurrency);
     // AR3a, re-checked under the row locks: time posts under its own project.
     const project = resolveTimeInvoiceProject(rows as any, dto.projectId);
     if (project !== null && Number(dto.projectId) !== project) {
