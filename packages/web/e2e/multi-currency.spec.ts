@@ -53,7 +53,7 @@ test('multi-currency part 1: switch, rates, EUR customer, vendor and bank accoun
     if ((await currencyRow(page, code).count()) > 0) continue;
     await page.getByRole('button', { name: 'Add currency' }).click();
     const add = page.getByRole('dialog', { name: 'Add currency' });
-    await add.getByLabel('Currency').selectOption(code);
+    await add.getByLabel('Currency', { exact: true }).selectOption(code);
     await add.getByRole('button', { name: 'Add', exact: true }).click();
     await expect(page.getByText(`${code} added.`)).toBeVisible();
   }
