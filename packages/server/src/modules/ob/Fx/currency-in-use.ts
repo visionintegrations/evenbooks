@@ -10,14 +10,14 @@ const TRANSACTIONS = 'transactions';
  * Every tenant table that stores a currency_code referencing a currency, with
  * the generic label reported when it blocks a delete. Checked in order; the
  * first hit wins. The currency's own tables (currencies, exchange_rates,
- * ob_exchange_rates) are not usage and are left out.
+ * ob_exchange_rates) are not usage and are left out. `items` is absent on
+ * purpose: tenant migration 20220128121920 drops items.currency_code.
  */
 export const CURRENCY_USAGE_TABLES: ReadonlyArray<
   [table: string, usedBy: string]
 > = [
   ['contacts', 'customers or vendors'],
   ['accounts', 'accounts'],
-  ['items', 'products and services'],
   // Upstream transactions.
   ['accounts_transactions', TRANSACTIONS],
   ['manual_journals', TRANSACTIONS],
@@ -55,8 +55,8 @@ export const CURRENCY_USAGE_TABLES: ReadonlyArray<
 ];
 
 /**
- * Evenbooks M8-FX: a currency carried by any customer, vendor, account, item
- * or transaction cannot be deleted. One indexed-or-small `first()` per table on
+ * Evenbooks M8-FX: a currency carried by any customer, vendor, account or
+ * transaction cannot be deleted. One indexed-or-small `first()` per table on
  * the tenant connection, stopping at the first hit. Throws CURRENCY_IN_USE (400)
  * naming the kind of record that uses it, never the table.
  */

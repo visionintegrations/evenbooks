@@ -29,6 +29,50 @@ const fakeKnex = (used: string[] = []) => {
   return { tenantKnex: () => knex, queried, codes };
 };
 
+const MIGRATIONS_DIR = path.resolve(
+  __dirname,
+  '../../../database/tenant/migrations',
+);
+
+/** The `up` body of a migration: from its `up` export to its `down` export. */
+const upBody = (src: string): string => {
+  const up = src.search(
+    /exports\.up\s*=|export\s+(?:async\s+)?function\s+up\b|export\s+const\s+up\b/,
+  );
+  const down = src.search(
+    /exports\.down\s*=|export\s+(?:async\s+)?function\s+down\b|export\s+const\s+down\b/,
+  );
+  const start = Math.max(up, 0);
+  return down > start ? src.slice(start, down) : src.slice(start);
+};
+
+/**
+ * Tenant tables that end up with a currency_code column: replays every
+ * migration's `up` in filename order, adding on `string('currency_code'` and
+ * removing on `dropColumn('currency_code')` or a dropped table.
+ */
+const tablesWithCurrencyCode = (): Set<string> => {
+  const tables = new Set<string>();
+  const token =
+    /(?:createTable|createTableIfNotExists|alterTable|\.table)\(\s*['"]([a-z_]+)['"]|string\(\s*['"]currency_code['"]|dropColumns?\(([^)]*)\)|dropTable(?:IfExists)?\(\s*['"]([a-z_]+)['"]/g;
+  for (const file of fs.readdirSync(MIGRATIONS_DIR).sort()) {
+    const src = upBody(
+      fs.readFileSync(path.join(MIGRATIONS_DIR, file), 'utf8'),
+    );
+    let current: string | undefined;
+    for (const m of src.matchAll(token)) {
+      if (m[1]) current = m[1];
+      else if (m[3]) tables.delete(m[3]);
+      else if (m[2] !== undefined) {
+        if (current && /['"]currency_code['"]/.test(m[2])) {
+          tables.delete(current);
+        }
+      } else if (current) tables.add(current);
+    }
+  }
+  return tables;
+};
+
 const service = (used: string[], deleted: string[]) => {
   const lookups: string[] = [];
   const currency = () => ({
@@ -125,26 +169,19 @@ describe('Deleting a currency (M8-FX)', () => {
   });
 
   it('covers every tenant table that stores a currency code', () => {
-    const dir = path.resolve(__dirname, '../../../database/tenant/migrations');
-    const withCurrency = new Set<string>();
-    for (const file of fs.readdirSync(dir)) {
-      const src = fs.readFileSync(path.join(dir, file), 'utf8');
-      // Split on each table definition; a block that declares currency_code belongs to it.
-      const parts = src.split(
-        /(?:createTable|alterTable|\.table)\(\s*['"]([a-z_]+)['"]/,
-      );
-      for (let i = 1; i < parts.length; i += 2) {
-        if (/string\(\s*['"]currency_code['"]/.test(parts[i + 1])) {
-          withCurrency.add(parts[i]);
-        }
-      }
-    }
+    const withCurrency = tablesWithCurrencyCode();
+    // The scan honours drops: items.currency_code is removed by 20220128121920.
+    expect(withCurrency.has('items')).toBe(false);
+    expect(withCurrency.has('contacts')).toBe(true);
     const own = ['currencies', 'exchange_rates', 'ob_exchange_rates'];
     const checked = CURRENCY_USAGE_TABLES.map(([t]) => t);
     const missing = [...withCurrency].filter(
       (t) => !own.includes(t) && !checked.includes(t),
     );
     expect(missing).toEqual([]);
+    // Every guarded table really has the column, so no query can 500.
+    const stale = checked.filter((t) => !withCurrency.has(t));
+    expect(stale).toEqual([]);
     expect(withCurrency.size).toBeGreaterThan(30);
   });
 
