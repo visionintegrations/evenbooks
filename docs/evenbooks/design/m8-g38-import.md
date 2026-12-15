@@ -335,17 +335,22 @@ touched: none.
 
 ## Slice 4: foreign-currency payments, vendor credit discounts, slice-3 follow-ups (closes G38)
 
-Same routes, resources and response shapes. No engine or `ob/Fx/` edits: the FX module is used only through what it
-exports (`ExchangeRateResolver`, the service behind `GET ob/fx/rates/resolve`) and the public payment contract
-(`exchange_rate` on the payments-received / bill-payments create and edit bodies). The payment GL writers are not
-touched; they post the home amounts and the realized gain or loss from the rate the import sends.
+Same routes, resources and response shapes. No engine or `ob/Fx/` edits (not even its `exports`): the import reuses
+the FX module's own `FxRequestCheckService` (the check behind the public payment routes) and `ExchangeRateResolver`
+(the service behind `GET ob/fx/rates/resolve`), resolved with `ModuleRef` `strict: false` like the engine services,
+so the rules can't drift from the public routes (decision 2026-12-15: reuse, never copy). The payment GL writers are
+not touched; they post the home amounts and the realized gain or loss from the rate the import sends.
 
 ### Why the import must check currency itself
 
 The import calls the engine's payment commands in-process, so the FX request check that guards the public routes
 (rate default, `CURRENCY_MISMATCH`) does not run, and the engine DTO defaults a missing rate to 1. Today a payment for
-a foreign-currency customer would post its foreign amount as home money. Slice 4 makes the planner apply the same
-rules as the public route and always sends an explicit `exchangeRate`, so the rate-1 default never applies.
+a foreign-currency customer would post its foreign amount as home money. Slice 4 runs every valid payment's engine
+body through `FxRequestCheckService.apply` with the payment route's rule (`DOCUMENT_ROUTES`, `id` on a re-import, so
+an edit keeps its stored rate) during planning, so the dry run and the commit see the same refusals and rate, and the
+commit always sends that explicit `exchangeRate`, so the rate-1 default never applies. The planner adds only what the
+public route has no field for: the `Currency` column check, the home-payment rate warning, and refusing a rate of 0
+(which the FX check would read as "no rate" and default).
 
 ### Foreign-currency payments received and bill payments
 
@@ -359,27 +364,30 @@ rate`). Transaction fields: lines may repeat them; a different value is `HEADER_
   - An invoice/bill not in the contact's currency: `CURRENCY_MISMATCH` `{field: 'entries', currency_code, allowed}`.
   - Deposit/payment account neither home nor the contact's currency: `CURRENCY_MISMATCH` `{field:
 'deposit_account_id' | 'payment_account_id', currency_code, allowed: [home, contact]}`.
-  - `Exchange rate` not > 0, more than 9 decimals or ≥ 10^10 (the FX module's rate rule, `normalizeRateInput`):
-    `INVALID_EXCHANGE_RATE`.
+  - `Exchange rate` not > 0 (planner), more than 9 decimals or ≥ 10^10 (the FX check): `INVALID_EXCHANGE_RATE`.
   - Foreign, no rate in the file, no stored rate on or before the payment date: `EXCHANGE_RATE_REQUIRED` (the
     resolver's own error, reported on the row).
 - Rate used (the public route's order): the file's rate; else, on a re-import whose contact and date are unchanged,
   the linked payment's stored rate (so re-committing is a no-op even if newer rates were stored); else the resolver's
   rate for the payment date. A home-currency payment always gets 1; a rate other than 1 in the file is ignored with a
-  warning. The rate means home units per 1 foreign unit (1 EUR = 1.10 home → `1.10`), as in the app.
+  warning (decision 2026-12-15). The rate means home units per 1 foreign unit (1 EUR = 1.10 home → `1.10`), as in the app.
 - The open-balance, unapplied and applied-since-import rules are unchanged: due amounts and payment amounts are both
   in the document currency, so the comparisons stay in integer cents of one currency.
 - The Exchange Gain or Loss account (upstream slug `exchange-grain-loss`) must exist for any foreign payment (the GL
   writer's rule); otherwise the row is refused in the dry run with the engine's `EXCHANGE_GAIN_LOSS_ACCOUNT_MISSING` instead of failing at
   commit.
-- Index additions: home currency, each contact's, account's and open document's `currencyCode`, and each linked
-  payment's stored `exchangeRate`, date and contact. Rates are resolved once per (currency, date) per request.
-- Other types (journals, expenses, estimates, sales receipts, credit memos, vendor credits) whose contact or account is
-  in a foreign currency, or with a non-home `Currency`, are refused (`CURRENCY_NOT_SUPPORTED`, M1's code): the import
-  would otherwise post them at rate 1. Foreign documents and credits stay a follow-up (KNOWN_ISSUES).
-- Preview data per payment: `currencyCode`, `exchangeRate`, `rateSource` (`file` | `stored` (kept on re-import) |
-  `resolved` with its rate date), and `homeTotalCents` = `homeCents(total, rate)` (indicative; the invoice/bill side
-  is converted by the GL writers, whose rounding can differ by 1 cent at edge rates).
+- Index additions: the home currency and each contact's and account's `currencyCode` (documents' currencies and the
+  stored rates are read by the FX check itself).
+- Other types (journals, estimates, sales receipts, credit memos, vendor credits) whose contact or account is in a
+  foreign currency, or with a non-home `Currency`, are refused (`CURRENCY_NOT_SUPPORTED`, M1's code): the import
+  would otherwise post them at rate 1. Foreign documents and credits stay a follow-up (KNOWN_ISSUES). **Expenses are
+  left out entirely** (decision 2026-12-15): the expense import gets its own foreign-currency guard in #148.
+- Preview data per payment: `currencyCode`, `exchangeRate`, `rateSource` (`file` | `resolved` with its `rateDate` |
+  `kept` (a re-import keeping its stored rate) | `home`), and `homeTotalCents` = `homeCents(total, rate)` (indicative;
+  the invoice/bill side is converted by the GL writers, whose rounding can differ by 1 cent at edge rates).
+- Known limit: the open-balance check runs before the FX check, so a payment refused only by the FX check still
+  counts against the invoice's open balance for later rows of the same file (conservative: it can refuse, never
+  over-apply).
 
 Worked example (invariant fixture): home USD, EUR rates 1.10 on 2030-01-01 and 1.00 on 2030-02-01. EUR invoice
 S4-INV-1 100.00 dated 2030-01-10 (home 110.00); EUR bill S4-BILL-1 50.00 dated 2030-01-10 (home 55.00).
@@ -412,7 +420,8 @@ discount account (discount) / Cr each item's cost or inventory account (lines). 
 - (b) Percentage discounts keep the slice-3 rounding (half up to the cent, integer arithmetic) and its warning. The
   document stores an amount, so the app shows the discount as an amount, not a percentage: the warning says so, and
   the design keeps it deliberate (the engine's percentage path rounds in floating point).
-- (c) A bare number under a plain `Discount` header stays an amount (QuickBooks exports the discount amount there).
+- (c) A bare number under a plain `Discount` header stays an amount (QuickBooks exports the discount amount there;
+  decision 2026-12-15).
   Because the header gives no unit, the transaction gets a warning "read as an amount; write `10%` or name the column `Discount %` for a percentage", once per
   transaction. Headers with `%`, percent or rate are unchanged.
 - (d) The dry run counts refunds on re-imported credits: the index carries each linked credit's `refundedAmount`, and
@@ -458,4 +467,12 @@ for very large files.
 
 ### Upstream files touched
 
-None. `Migration.module.ts` imports `ObFxModule` (Evenbooks) for `ExchangeRateResolver`.
+None, and nothing under `ob/Fx/` (no `exports` change was needed: `ModuleRef` `strict: false` finds the FX services).
+
+### Decisions (2026-12-15)
+
+1. Reuse the FX module's check and rate services; never copy their rules.
+2. Foreign rows on other types are refused (`CURRENCY_NOT_SUPPORTED`), except expenses (guarded by #148).
+3. A rate on a home-currency payment is ignored with a warning.
+4. A bare number under "Discount" is an amount, with a warning.
+5. M1 Importer is ticked; the projects mapping and the tie-out link stay in KNOWN_ISSUES.
