@@ -7953,6 +7953,17 @@ def fx_checks():
     # A currency a customer, vendor or account still uses cannot be deleted.
     st, res = a6_call("DELETE", f"/currencies/{fc}")
     check("fx_currency_in_use_delete_refused", st == 400 and m7e_err(res) == "CURRENCY_IN_USE", f"{st} {res}")
+    # ...while a freshly created, unused currency can be deleted (retry if the random code exists).
+    for _ in range(10):
+        free = "".join(secrets.choice("ABCDEFGHIJKLMNOPQRSTUVWXYZ") for _ in range(3))
+        st, res = a6_call("POST", "/currencies",
+                          {"currencyName": f"Unused {free}", "currencyCode": free, "currencySign": free})
+        if m7e_err(res) != "CURRENCY_CODE_EXISTS":
+            break
+    if st in (200, 201):
+        st, res = a6_call("DELETE", f"/currencies/{free}")
+    check("fx_currency_in_use_delete_refused: an unused currency can be deleted",
+          st == 200, f"{free} {st} {res}")
     check("fx_settings_report_feed_status", isinstance(a4_get(s0, "feed_configured"), bool), f"{s0}")
 
     # R5: no stored rate -> EXCHANGE_RATE_REQUIRED (never a silent 1); a stored rate is applied.

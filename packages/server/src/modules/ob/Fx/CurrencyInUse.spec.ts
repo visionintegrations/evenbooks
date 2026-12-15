@@ -1,23 +1,43 @@
+import * as fs from 'fs';
+import * as path from 'path';
 import { DeleteCurrencyService } from '@/modules/Currencies/commands/DeleteCurrency.service';
-import { assertCurrencyNotInUse, isFxFeedConfigured } from './currency-in-use';
+import {
+  CURRENCY_USAGE_TABLES,
+  assertCurrencyNotInUse,
+  isFxFeedConfigured,
+} from './currency-in-use';
 
-/** A model whose `.first()` answers with the given row. */
-const modelWith = (row: unknown) => () => ({
-  query: () => {
+/**
+ * A fake tenant knex: `knex(table).where(..).select(..).first()` answers with a
+ * row when `table` is in `used`. Records each table and code queried.
+ */
+const fakeKnex = (used: string[] = []) => {
+  const queried: string[] = [];
+  const codes: string[] = [];
+  const knex: any = (table: string) => {
+    queried.push(table);
     const b: any = {
-      where: () => b,
+      where: (_c: string, code: string) => {
+        codes.push(code);
+        return b;
+      },
       select: () => b,
-      first: async () => row,
+      first: async () => (used.includes(table) ? { id: 1 } : undefined),
     };
     return b;
-  },
-});
+  };
+  return { tenantKnex: () => knex, queried, codes };
+};
 
-const service = (contact: unknown, account: unknown, deleted: string[]) => {
+const service = (used: string[], deleted: string[]) => {
+  const lookups: string[] = [];
   const currency = () => ({
     query: () => {
       const b: any = {
-        findOne: () => b,
+        findOne: (_c: string, code: string) => {
+          lookups.push(code);
+          return b;
+        },
         throwIfNotFound: async () => ({ currencyCode: 'EUR' }),
         where: (_c: string, code: string) => {
           b.code = code;
@@ -31,19 +51,20 @@ const service = (contact: unknown, account: unknown, deleted: string[]) => {
       return b;
     },
   });
-  return new DeleteCurrencyService(
+  const knex = fakeKnex(used);
+  const svc = new DeleteCurrencyService(
     currency as any,
     { getTenant: async () => ({ metadata: { baseCurrency: 'USD' } }) } as any,
-    modelWith(contact) as any,
-    modelWith(account) as any,
+    knex.tenantKnex as any,
   );
+  return { svc, knex, lookups };
 };
 
 describe('Deleting a currency (M8-FX)', () => {
   it('refuses a currency used by a customer or vendor', async () => {
     const deleted: string[] = [];
     await expect(
-      service({ id: 3 }, undefined, deleted).deleteCurrency('EUR'),
+      service(['contacts'], deleted).svc.deleteCurrency('EUR'),
     ).rejects.toMatchObject({
       errorType: 'CURRENCY_IN_USE',
       message: expect.stringContaining('customers or vendors'),
@@ -53,11 +74,7 @@ describe('Deleting a currency (M8-FX)', () => {
 
   it('refuses a currency used by an account', async () => {
     await expect(
-      assertCurrencyNotInUse(
-        modelWith(undefined) as any,
-        modelWith({ id: 9 }) as any,
-        'EUR',
-      ),
+      assertCurrencyNotInUse(fakeKnex(['accounts']).tenantKnex, 'EUR'),
     ).rejects.toMatchObject({
       errorType: 'CURRENCY_IN_USE',
       httpStatus: 400,
@@ -65,17 +82,87 @@ describe('Deleting a currency (M8-FX)', () => {
     });
   });
 
-  it('refuses the home currency', async () => {
+  it.each([
+    'manual_journals',
+    'expenses_transactions',
+    'sales_invoices',
+    'bills',
+    'payment_receives',
+    'uncategorized_cashflow_transactions',
+    'ob_bank_deposits',
+    'ob_purchase_orders',
+  ])('refuses a currency used by a transaction (%s)', async (table) => {
+    const deleted: string[] = [];
+    const err = await service([table], deleted)
+      .svc.deleteCurrency('EUR')
+      .catch((e) => e);
+    expect(err).toMatchObject({
+      errorType: 'CURRENCY_IN_USE',
+      payload: { currencyCode: 'EUR', usedBy: ['transactions'] },
+    });
+    // Generic wording: never names the table.
+    expect(err.message).toBe(
+      "EUR can't be deleted: it is used by transactions.",
+    );
+    expect(deleted).toEqual([]);
+  });
+
+  it('stops at the first table that uses the currency', async () => {
+    const knex = fakeKnex(['accounts', 'bills']);
     await expect(
-      service(undefined, undefined, []).deleteCurrency('USD'),
+      assertCurrencyNotInUse(knex.tenantKnex, 'EUR'),
+    ).rejects.toMatchObject({ payload: { usedBy: ['accounts'] } });
+    expect(knex.queried).toEqual(['contacts', 'accounts']);
+  });
+
+  it('checks every table when the currency is unused', async () => {
+    const knex = fakeKnex([]);
+    await expect(
+      assertCurrencyNotInUse(knex.tenantKnex, 'EUR'),
+    ).resolves.toBeUndefined();
+    expect(knex.queried).toEqual(CURRENCY_USAGE_TABLES.map(([t]) => t));
+    expect(new Set(knex.codes)).toEqual(new Set(['EUR']));
+  });
+
+  it('covers every tenant table that stores a currency code', () => {
+    const dir = path.resolve(__dirname, '../../../database/tenant/migrations');
+    const withCurrency = new Set<string>();
+    for (const file of fs.readdirSync(dir)) {
+      const src = fs.readFileSync(path.join(dir, file), 'utf8');
+      // Split on each table definition; a block that declares currency_code belongs to it.
+      const parts = src.split(
+        /(?:createTable|alterTable|\.table)\(\s*['"]([a-z_]+)['"]/,
+      );
+      for (let i = 1; i < parts.length; i += 2) {
+        if (/string\(\s*['"]currency_code['"]/.test(parts[i + 1])) {
+          withCurrency.add(parts[i]);
+        }
+      }
+    }
+    const own = ['currencies', 'exchange_rates', 'ob_exchange_rates'];
+    const checked = CURRENCY_USAGE_TABLES.map(([t]) => t);
+    const missing = [...withCurrency].filter(
+      (t) => !own.includes(t) && !checked.includes(t),
+    );
+    expect(missing).toEqual([]);
+    expect(withCurrency.size).toBeGreaterThan(30);
+  });
+
+  it('refuses the home currency, whatever its case', async () => {
+    await expect(
+      service([], []).svc.deleteCurrency('USD'),
+    ).rejects.toMatchObject({ errorType: 'CANNOT_DELETE_BASE_CURRENCY' });
+    await expect(
+      service([], []).svc.deleteCurrency('usd'),
     ).rejects.toMatchObject({ errorType: 'CANNOT_DELETE_BASE_CURRENCY' });
   });
 
-  it('deletes an unused currency', async () => {
+  it('deletes an unused currency, upper-casing the code', async () => {
     const deleted: string[] = [];
-    await expect(
-      service(undefined, undefined, deleted).deleteCurrency('EUR'),
-    ).resolves.toBeUndefined();
+    const { svc, knex, lookups } = service([], deleted);
+    await expect(svc.deleteCurrency('eur')).resolves.toBeUndefined();
+    expect(lookups).toEqual(['EUR']);
+    expect(new Set(knex.codes)).toEqual(new Set(['EUR']));
     expect(deleted).toEqual(['EUR']);
   });
 });

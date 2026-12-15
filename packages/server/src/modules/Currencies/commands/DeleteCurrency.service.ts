@@ -4,8 +4,8 @@ import { Currency } from '../models/Currency.model';
 import { ServiceError } from '@/modules/Items/ServiceError';
 import { TenancyContext } from '@/modules/Tenancy/TenancyContext.service';
 import { ERRORS } from '../Currencies.constants';
-import { Contact } from '@/modules/Contacts/models/Contact';
-import { Account } from '@/modules/Accounts/models/Account.model';
+import { Knex } from 'knex';
+import { TENANCY_DB_CONNECTION } from '@/modules/Tenancy/TenancyDB/TenancyDB.constants';
 import { assertCurrencyNotInUse } from '@/modules/ob/Fx/currency-in-use';
 
 @Injectable()
@@ -14,10 +14,8 @@ export class DeleteCurrencyService {
     @Inject(Currency.name)
     private readonly currencyModel: TenantModelProxy<typeof Currency>,
     private readonly tenancyContext: TenancyContext,
-    @Inject(Contact.name)
-    private readonly contactModel: TenantModelProxy<typeof Contact>,
-    @Inject(Account.name)
-    private readonly accountModel: TenantModelProxy<typeof Account>,
+    @Inject(TENANCY_DB_CONNECTION)
+    private readonly tenantKnex: () => Knex,
   ) {}
 
   /**
@@ -25,7 +23,9 @@ export class DeleteCurrencyService {
    * @param {string} currencyCode
    * @return {Promise<void>}
    */
-  public async deleteCurrency(currencyCode: string): Promise<void> {
+  public async deleteCurrency(code: string): Promise<void> {
+    // Evenbooks M8-FX: codes are stored upper-case; `/currencies/usd` must hit the same checks.
+    const currencyCode = code.toUpperCase();
     await this.currencyModel()
       .query()
       .findOne('currency_code', currencyCode)
@@ -34,12 +34,8 @@ export class DeleteCurrencyService {
     // Validate currency code not equals base currency.
     await this.validateCannotDeleteBaseCurrency(currencyCode);
 
-    // Evenbooks M8-FX: refuse a currency still used by a contact or account.
-    await assertCurrencyNotInUse(
-      this.contactModel,
-      this.accountModel,
-      currencyCode,
-    );
+    // Evenbooks M8-FX: refuse a currency still used by a contact, account or transaction.
+    await assertCurrencyNotInUse(this.tenantKnex, currencyCode);
 
     await this.currencyModel()
       .query()
