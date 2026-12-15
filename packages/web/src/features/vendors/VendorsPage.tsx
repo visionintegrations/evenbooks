@@ -23,7 +23,7 @@ import { useIsSampleData } from '@/data/use-sample-data';
 import { errorMessage } from '@/lib/api/errors';
 import { cn } from '@/lib/cn';
 import { todayIso } from '@/lib/dates';
-import { formatMoney } from '@/lib/money';
+import { contactAmountText } from '@/features/transactions/txn-fx';
 import { MoneyBar, type MoneyBarSegment } from '@/features/customers/MoneyBar';
 import { ExportMenu } from '@/features/export/ExportMenu';
 import { VendorFormSheet } from './VendorFormSheet';
@@ -100,7 +100,8 @@ export function VendorsPage() {
   ];
 
   // M8-FX: a Currency column while multi-currency is on.
-  const showCurrency = showCurrencyPicker(useQuery(fxQ.settings()).data);
+  const fxSettings = useQuery(fxQ.settings()).data;
+  const showCurrency = showCurrencyPicker(fxSettings);
   const columns = useMemo<ColumnDef<Vendor, unknown>[]>(
     () => [
       {
@@ -139,7 +140,7 @@ export function VendorsPage() {
         meta: { align: 'right', width: '150px' },
         cell: ({ row: { original: v } }) => (
           <Money className={cn(inSegment(activity.byVendor.get(v.id), 'overdue') && 'text-danger')}>
-            {formatMoney(v.openBalance, { symbol: true })}
+            {contactAmountText(v.openBalance, v.currency, fxSettings)}
           </Money>
         ),
       },
@@ -154,7 +155,7 @@ export function VendorsPage() {
       },
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [activity, showCurrency],
+    [activity, showCurrency, fxSettings],
   );
 
   return (

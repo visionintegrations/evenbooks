@@ -137,7 +137,18 @@ export interface TaxRate {
   rate: number;
 }
 
-export interface InvoiceSummary {
+/**
+ * M8-FX slice 4: a document's currency and stored rate as list endpoints send them (both optional: older builds and
+ * home documents may send neither). The lists show the home equivalent only for a foreign document.
+ */
+export interface DocFxFields {
+  /** The document's currency code, upper case. */
+  currency?: string;
+  /** Stored rate as canonical decimal text ("1.1"). */
+  exchangeRate?: string;
+}
+
+export interface InvoiceSummary extends DocFxFields {
   id: string;
   invoiceNo: string;
   customerId: string;
@@ -241,7 +252,7 @@ export interface PaymentInput {
   exchangeRate?: string;
 }
 
-export interface PaymentSummary {
+export interface PaymentSummary extends DocFxFields {
   id: string;
   paymentNo: string;
   customerId: string;
@@ -441,7 +452,7 @@ export interface BillInput {
   exchangeRate?: string;
 }
 
-export interface BillSummary {
+export interface BillSummary extends DocFxFields {
   id: string;
   billNo: string;
   vendorId: string;
@@ -452,8 +463,6 @@ export interface BillSummary {
   balance: Cents;
   paid: Cents;
   open: boolean;
-  /** M8-FX: the bill's currency as the engine stored it; absent when the engine didn't send one. */
-  currency?: string;
 }
 
 export interface BillDetail extends BillSummary {
@@ -747,7 +756,7 @@ export interface VendorInput {
   openingBalanceAt: string;
 }
 
-export interface BillPaymentSummary {
+export interface BillPaymentSummary extends DocFxFields {
   id: string;
   paymentNo: string;
   vendorId: string;

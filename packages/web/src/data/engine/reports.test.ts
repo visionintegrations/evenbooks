@@ -5,6 +5,7 @@ import { stubEngine } from '@/test/stub-engine';
 import { REPORTS } from '@/features/reports/catalog';
 import { VENDOR_1099_REPORT_KEYS } from '@/features/vendor-1099/Vendor1099ReportPage';
 import { MILEAGE_REPORT_KEY } from '@/features/mileage/MileageDeductionReportPage';
+import { REALIZED_REPORT_KEY, UNREALIZED_REPORT_KEY } from '@/features/fx-revaluation/GainLossReportPages';
 import { accountDrillFor, mapDimensionReport, reportPlan } from './reports';
 import { engineSource } from './index';
 
@@ -15,7 +16,14 @@ describe('reportPlan', () => {
     // The 1099 reports (M7-3a) are available but ReportRoute opens them on their own screen
     // (Vendor1099ReportPage, backed by /api/ob/vendor-1099), never the engine-plan viewer, so they have no plan.
     // Mileage Deduction (M7-3d) and the Audit Log (M8 P9a) likewise have their own screens.
-    const ownScreen = new Set<string>([...VENDOR_1099_REPORT_KEYS, MILEAGE_REPORT_KEY, AUDIT_LOG_REPORT_KEY]);
+    // So do the M8-FX gain/loss reports (features/fx-revaluation).
+    const ownScreen = new Set<string>([
+      ...VENDOR_1099_REPORT_KEYS,
+      MILEAGE_REPORT_KEY,
+      AUDIT_LOG_REPORT_KEY,
+      REALIZED_REPORT_KEY,
+      UNREALIZED_REPORT_KEY,
+    ]);
     for (const r of REPORTS) {
       const expected = r.available && !ownScreen.has(r.key);
       expect(Boolean(reportPlan(r.key, P)), r.key).toBe(expected);

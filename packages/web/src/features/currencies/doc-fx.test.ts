@@ -8,6 +8,7 @@ import type { Dimensions, ExchangeRate, FxSettings } from '@/data/types';
 import { ApiError, parseApiError } from '@/lib/api/errors';
 import {
   billPayableFrom,
+  docFxFields,
   foreignCurrencies,
   fxInput,
   fxRateProblem,
@@ -244,5 +245,17 @@ describe('removing a currency the engine refuses (#129)', () => {
   });
   it('falls back to the general message', () => {
     expect(removeCurrencyMessage(new ApiError('Nope.', 500), 'EUR')).toBe('Nope.');
+  });
+});
+
+describe('docFxFields (slice 4 lists)', () => {
+  it('keeps only the keys the engine sent, the rate as canonical text', () => {
+    expect(docFxFields({ currencyCode: 'eur', exchangeRate: '1.100000000' })).toEqual({
+      currency: 'EUR',
+      exchangeRate: '1.1',
+    });
+    expect(docFxFields({ exchangeRate: 1.25 })).toEqual({ exchangeRate: '1.25' });
+    expect(docFxFields({})).toEqual({});
+    expect(docFxFields({ currencyCode: null, exchangeRate: null })).toEqual({});
   });
 });

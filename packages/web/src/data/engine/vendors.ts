@@ -6,6 +6,7 @@ import { centsToNumber, str, toCents } from '@/lib/api/normalize';
 import { todayIso } from '@/lib/dates';
 import type { Address, BillPaymentSummary, Vendor, VendorDetail, VendorInput } from '../types';
 import { LIST_LIMIT } from '../types';
+import { docFxFields } from '@/features/currencies/doc-fx';
 import { baseCurrency } from './catalog';
 import { request } from './http';
 import { mapVendor, type RawVendor } from './purchases';
@@ -128,6 +129,8 @@ interface RawBillPayment {
   paymentDate: string;
   paymentAccount?: { name?: string } | null;
   amount: number;
+  currencyCode?: string | null;
+  exchangeRate?: number | string | null;
 }
 
 export async function listBillPayments(): Promise<BillPaymentSummary[]> {
@@ -142,5 +145,6 @@ export async function listBillPayments(): Promise<BillPaymentSummary[]> {
     paymentDate: p.paymentDate.slice(0, 10),
     paymentAccountName: p.paymentAccount?.name ?? '',
     amount: toCents(p.amount),
+    ...docFxFields(p),
   }));
 }

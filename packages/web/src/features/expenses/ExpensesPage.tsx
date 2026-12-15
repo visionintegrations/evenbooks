@@ -28,6 +28,13 @@ import {
 } from '@/features/transactions/transaction-filters';
 import { contactsOf, TxnToolbar } from '@/features/transactions/TxnToolbar';
 import { useOpenTxn } from '@/features/transactions/use-open-txn';
+import {
+  foreignAmountColumn,
+  HomeMoney,
+  homeHeader,
+  txnForeign,
+  useTxnFx,
+} from '@/features/transactions/fx-columns';
 import { formatDate, todayIso } from '@/lib/dates';
 import { formatMoney } from '@/lib/money';
 
@@ -85,7 +92,9 @@ export function ExpensesPage() {
   const [filter, setFilter] = useState<TxnFilter>(NO_FILTER);
   const today = todayIso();
 
-  const all = useMemo<TxnRow[]>(
+  // M8-FX slice 4: vendor currencies for bills and bill payments without their own `currency_code`.
+  const vendors = useQuery({ ...q.vendors(), retry: false });
+  const base = useMemo<TxnRow[]>(
     () => [
       ...(expenses.data ?? []).map(expenseRow),
       ...(bills.data ?? []).map((b) => billRow(b, today)),
@@ -94,6 +103,7 @@ export function ExpensesPage() {
     ],
     [expenses.data, bills.data, billPayments.data, purchaseOrders.data, poEnabled, today],
   );
+  const { rows: all, fx, show: showForeign } = useTxnFx(base, vendors.data);
   const rows = useMemo(() => filterTransactions(all, filter, today), [all, filter, today]);
 
   const columns = useMemo<ColumnDef<TxnRow, unknown>[]>(
@@ -108,17 +118,29 @@ export function ExpensesPage() {
       { id: 'no', header: 'No.', accessorFn: (r) => r.no },
       { id: 'payee', header: 'Payee', accessorFn: (r) => r.contactName },
       { id: 'category', header: 'Category', accessorFn: (r) => r.category },
+      ...(showForeign ? [foreignAmountColumn(txnForeign)] : []),
       {
         id: 'total',
-        header: 'Total',
-        accessorFn: (r) => r.amount,
+        header: homeHeader('Total', fx, showForeign),
+        accessorFn: (r) => (r.fx ? r.fx.home : r.amount),
         meta: { align: 'right', width: '140px' },
         cell: ({ row: { original: r } }) => (
           <div>
-            <Money>{formatMoney(r.amount, { symbol: true })}</Money>
+            {r.fx ? (
+              <HomeMoney cents={r.fx.home} />
+            ) : (
+              <Money>{formatMoney(r.amount, { symbol: true })}</Money>
+            )}
             {r.kind === 'bill' && r.balance > 0 && r.balance < r.amount ? (
               <div className="mt-0.5 text-xs text-muted">
-                <span className="num">{formatMoney(r.balance, { symbol: true })}</span> open
+                <span className="num">
+                  {r.fx
+                    ? r.fx.homeBalance === null
+                      ? '—'
+                      : formatMoney(r.fx.homeBalance, { symbol: true })
+                    : formatMoney(r.balance, { symbol: true })}
+                </span>{' '}
+                open
               </div>
             ) : null}
           </div>
@@ -167,7 +189,7 @@ export function ExpensesPage() {
         },
       },
     ],
-    [],
+    [showForeign, fx],
   );
 
   const error = expenses.error ?? bills.error ?? billPayments.error;

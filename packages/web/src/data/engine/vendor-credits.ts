@@ -3,7 +3,7 @@
  * A1 void), applications to bills, refunds (A1 void) and the list rows. Responses arrive camelised; money goes
  * through `toCents` / `centsToNumber`. Lines use the bill's wire shape (category lines carry `costAccountId`).
  */
-import { storedRateText } from '@/features/currencies/doc-fx';
+import { docFxFields, storedRateText } from '@/features/currencies/doc-fx';
 import { centsToNumber, str, toCents } from '@/lib/api/normalize';
 import type {
   VendorCredit,
@@ -34,6 +34,7 @@ export interface RawVendorCredit {
   amount?: number | string | null;
   creditsRemaining?: number | string | null;
   exchangeRate?: number | string | null;
+  currencyCode?: string | null;
   entries?: RawBill['entries'];
 }
 
@@ -63,6 +64,7 @@ export function mapVendorCreditSummary(r: RawVendorCredit, voided: boolean): Ven
     total: voided ? 0 : toCents(r.total ?? r.amount),
     remaining: voided ? 0 : toCents(r.creditsRemaining ?? 0),
     voided,
+    ...docFxFields(r),
   };
 }
 

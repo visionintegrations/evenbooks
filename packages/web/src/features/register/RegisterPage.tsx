@@ -12,6 +12,8 @@ import { formatDate } from '@/lib/dates';
 import { formatMoney, type Cents } from '@/lib/money';
 import { cn } from '@/lib/cn';
 import { registerQueries } from './register-data';
+import { fxQ } from '@/data/fx-queries';
+import { isForeign } from '@/features/currencies/doc-fx';
 import {
   filterRegister,
   periodRange,
@@ -42,6 +44,9 @@ export function RegisterPage() {
   const register = useQuery(registerQueries.register(accountId, range));
 
   const account = accounts.data?.find((a) => a.id === accountId);
+  // M8-FX slice 4: the engine's register lines are in home currency only (no foreign amounts per line yet).
+  const fx = useQuery(fxQ.settings()).data;
+  const foreignAccount = isForeign(fx, account?.currency) ? account!.currency!.toUpperCase() : null;
   const cols = registerColumns(account?.accountType ?? '');
   const money1 = cols.first === 'decrease' ? 'decrease' : 'increase';
   const money2 = cols.first === 'decrease' ? 'increase' : 'decrease';
@@ -76,6 +81,12 @@ export function RegisterPage() {
           <p className="text-sm text-muted">
             {account ? `${accountTypeLabel(account.accountType)} · ` : ''}Account history
           </p>
+          {foreignAccount ? (
+            <p className="mt-1 text-sm text-muted" data-testid="register-currency-note">
+              A {foreignAccount} account. Amounts and balances here are in {fx?.baseCurrency}, the home
+              currency, as the ledger records them.
+            </p>
+          ) : null}
         </div>
         {register.data ? (
           <div className="text-right">

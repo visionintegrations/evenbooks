@@ -27,7 +27,7 @@ import type { Customer } from '@/data/types';
 import { useIsSampleData } from '@/data/use-sample-data';
 import { errorMessage } from '@/lib/api/errors';
 import { cn } from '@/lib/cn';
-import { formatMoney } from '@/lib/money';
+import { contactAmountText } from '@/features/transactions/txn-fx';
 import { addDays, todayIso } from '@/lib/dates';
 import { ExportMenu } from '@/features/export/ExportMenu';
 import { CustomerFormSheet } from './CustomerFormSheet';
@@ -81,7 +81,8 @@ export function CustomersPage() {
     currency: false,
   });
   // M8-FX: with multi-currency on, the Currency column starts shown (once; the user can still hide it).
-  const fxOn = Boolean(useQuery(fxQ.settings()).data?.enabled);
+  const fxSettings = useQuery(fxQ.settings()).data;
+  const fxOn = Boolean(fxSettings?.enabled);
   const [currencyDefaulted, setCurrencyDefaulted] = useState(false);
   if (fxOn && !currencyDefaulted) {
     setCurrencyDefaulted(true);
@@ -190,7 +191,7 @@ export function CustomersPage() {
         meta: { align: 'right', width: '150px' },
         cell: ({ row: { original: c } }) => (
           <Money className={cn(c.overdueBalance > 0 && 'text-danger')}>
-            {formatMoney(c.openBalance, { symbol: true })}
+            {contactAmountText(c.openBalance, c.currency, fxSettings)}
           </Money>
         ),
       },
@@ -205,7 +206,7 @@ export function CustomersPage() {
       },
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [],
+    [fxSettings],
   );
 
   return (

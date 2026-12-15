@@ -14,6 +14,8 @@ import type { CreditMemoSummary, RefundReceiptSummary, SalesReceiptSummary } fro
 import { invoiceStatus, type StatusTone } from '@/features/invoices/invoice-schema';
 import { addDays, todayIso } from '@/lib/dates';
 import type { Cents } from '@/lib/money';
+import type { DocFxFields } from '@/data/types';
+import type { TxnFx } from './txn-fx';
 
 export type TxnKind =
   | 'invoice'
@@ -62,6 +64,10 @@ export interface TxnRow {
   balance: Cents;
   status: { key: TxnStatusKey; label: string; tone: StatusTone };
   link: TxnLink;
+  /** M8-FX slice 4: the document's currency and stored rate when the engine sent them (see `txn-fx.ts`). */
+  doc?: DocFxFields;
+  /** M8-FX slice 4: foreign amount + home equivalent, set by `withFx` for foreign documents only. */
+  fx?: TxnFx;
 }
 
 export const TYPE_LABEL: Record<TxnKind, string> = {
@@ -75,6 +81,17 @@ export const TYPE_LABEL: Record<TxnKind, string> = {
   'bill-payment': 'Bill Payment',
   'purchase-order': 'Purchase Order',
 };
+
+/** Only the currency keys the summary carries (none for home rows from older builds). */
+const docOf = (d: DocFxFields): { doc?: DocFxFields } =>
+  d.currency || d.exchangeRate
+    ? {
+        doc: {
+          ...(d.currency ? { currency: d.currency } : {}),
+          ...(d.exchangeRate ? { exchangeRate: d.exchangeRate } : {}),
+        },
+      }
+    : {};
 
 const CLOSED = { key: 'paid' as const, label: 'Closed', tone: 'neutral' as const };
 
@@ -96,6 +113,7 @@ export function invoiceRow(i: InvoiceSummary, today = todayIso()): TxnRow {
     balance: Math.max(0, i.balance),
     status: { key, label: s.label, tone: s.tone },
     link: { to: '/invoices/$id', id: i.id },
+    ...docOf(i),
   };
 }
 
@@ -115,6 +133,7 @@ export function paymentRow(p: PaymentSummary, customerNames: Map<string, string>
     balance: 0,
     status: CLOSED,
     link: { to: '/payments/$id', id: p.id },
+    ...docOf(p),
   };
 }
 
@@ -137,6 +156,7 @@ export function salesReceiptRow(s: SalesReceiptSummary): TxnRow {
     balance: 0,
     status: s.voided ? VOIDED : { key: 'paid', label: 'Paid', tone: 'positive' },
     link: { to: '/sales-receipts/$id', id: s.id },
+    ...docOf(s),
   };
 }
 
@@ -178,6 +198,7 @@ export function creditMemoRow(c: CreditMemoSummary): TxnRow {
     balance: open ? -c.remaining : 0,
     status: c.voided ? VOIDED : open ? { key: 'open', label: 'Unapplied', tone: 'info' } : CLOSED,
     link: { to: '/credit-memos/$id', id: c.id },
+    ...docOf(c),
   };
 }
 
@@ -225,6 +246,7 @@ export function billRow(b: BillSummary, today = todayIso()): TxnRow {
     balance: Math.max(0, b.balance),
     status,
     link: { to: '/bills/$id', id: b.id },
+    ...docOf(b),
   };
 }
 
@@ -244,6 +266,7 @@ export function billPaymentRow(p: BillPaymentSummary): TxnRow {
     balance: 0,
     status: CLOSED,
     link: { to: '/bill-payments/$id', id: p.id },
+    ...docOf(p),
   };
 }
 
@@ -328,7 +351,10 @@ export function filterTransactions(rows: TxnRow[], f: TxnFilter, today = todayIs
     .sort((a, b) => b.date.localeCompare(a.date) || b.no.localeCompare(a.no, undefined, { numeric: true }));
 }
 
-/** Sales money bar figures (spec 4.5): Unpaid Overdue / Open invoices, Paid in the last 30 days. */
+/**
+ * Sales money bar figures (spec 4.5): Unpaid Overdue / Open invoices, Paid in the last 30 days. Always in home
+ * currency: a foreign invoice (M8-FX, `withFx`) counts with its home equivalent (0 while its rate is unknown).
+ */
 export function salesMoneyBar(rows: TxnRow[], today = todayIso()) {
   const invoices = rows.filter((r) => r.kind === 'invoice');
   const sum = (xs: TxnRow[], pick: (r: TxnRow) => number) => xs.reduce((s, r) => s + pick(r), 0);
@@ -336,11 +362,14 @@ export function salesMoneyBar(rows: TxnRow[], today = todayIso()) {
   const open = invoices.filter((r) => r.status.key === 'open');
   const paid = invoices.filter((r) => inSalesSegment(r, 'paid', today));
   return {
-    overdue: { amount: sum(overdue, (r) => r.balance), count: overdue.length },
-    open: { amount: sum(open, (r) => r.balance), count: open.length },
-    paid: { amount: sum(paid, (r) => r.amount), count: paid.length },
+    overdue: { amount: sum(overdue, balanceOf), count: overdue.length },
+    open: { amount: sum(open, balanceOf), count: open.length },
+    paid: { amount: sum(paid, amountOf), count: paid.length },
   };
 }
+
+const amountOf = (r: TxnRow): Cents => (r.fx ? (r.fx.home ?? 0) : r.amount);
+const balanceOf = (r: TxnRow): Cents => (r.fx ? (r.fx.homeBalance ?? 0) : r.balance);
 
 export type SalesSegment = 'overdue' | 'open' | 'paid';
 

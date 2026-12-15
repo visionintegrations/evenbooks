@@ -22,7 +22,7 @@ import type {
 } from '../types';
 import { LIST_LIMIT } from '../types';
 import { dimensions, tagsFrom, trackingFor, type RawTag } from './dimensions';
-import { storedRateText } from '@/features/currencies/doc-fx';
+import { docFxFields, storedRateText } from '@/features/currencies/doc-fx';
 import { baseCurrency } from './catalog';
 import { request } from './http';
 import { receiptBody } from './purchase-orders';
@@ -344,7 +344,7 @@ export function mapBillSummary(r: RawBill): BillSummary {
     balance: r.dueAmount === null || r.dueAmount === undefined ? total : toCents(r.dueAmount),
     paid: toCents(r.paymentAmount),
     open: r.isOpen === undefined ? Boolean(r.openedAt) : bool(r.isOpen),
-    ...(str(r.currencyCode) ? { currency: str(r.currencyCode)!.toUpperCase() } : {}),
+    ...docFxFields(r),
   };
 }
 

@@ -5,7 +5,7 @@
  */
 import { mockSalesForms } from '@/mocks/sales-forms';
 import type { Cents } from '@/lib/money';
-import type { PaymentInput } from './types';
+import type { DocFxFields, PaymentInput } from './types';
 import { isSampleData } from './source';
 import { engineSalesForms } from './engine/sales-forms';
 
@@ -100,7 +100,7 @@ export interface RefundReceiptTextEdit {
   checkNumber: string;
 }
 
-export interface SalesReceiptSummary {
+export interface SalesReceiptSummary extends DocFxFields {
   id: string;
   number: string;
   date: string;

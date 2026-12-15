@@ -539,6 +539,21 @@ const KNOWN: Record<string, { field?: string; message: string }> = {
   ACCOUNT_CURRENCY_NOT_SAME_PARENT_ACCOUNT: {
     field: 'currency',
     message: 'A sub-account must use the same currency as its parent account.',
+  }, // M8-FX slice 4: revaluation and gain/loss reports.
+  FX_REVALUATION_NOTHING_TO_POST: {
+    message: 'Nothing changes at these rates on this date, so there is nothing to post.',
+  },
+  FX_REVALUATION_ALREADY_POSTED: {
+    message: 'A revaluation for this date was just posted by someone else. Refresh to see it.',
+  },
+  FX_REVALUATION_ALREADY_VOIDED: { message: 'This revaluation is already voided.' },
+  FX_REVALUATION_NOT_FOUND: { message: 'That revaluation no longer exists.' },
+  FX_REVALUATION_RATE_UNUSED: { message: 'Nothing is open in one of these currencies on this date.' },
+  FX_REVALUATION_INVALID_CURRENCY_CODE: { message: 'A currency code must be three letters.' },
+  FX_REVALUATION_INVALID_DATE: { message: 'Enter a valid date.' },
+  FX_REVALUATION_INVALID_DATE_RANGE: { message: 'The start date is after the end date.' },
+  FX_REVALUATION_UNBALANCED: {
+    message: 'The revaluation entry would not balance, so nothing was posted. Contact support.',
   },
 };
 

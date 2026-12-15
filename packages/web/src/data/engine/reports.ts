@@ -22,6 +22,12 @@ import type { SavedReport, SavedReportInput } from '../types';
 import { listAccounts } from './accounts';
 import { ApiError } from '@/lib/api/errors';
 import { request, type EnginePath } from './http';
+import { foreignBalances, withForeignBalanceColumn } from '@/features/reports/aging-fx';
+import { getFxSettings } from './fx';
+import { listCustomers } from './customers';
+import { listInvoices } from './invoices';
+import { listBills, listVendors } from './purchases';
+import { todayIso } from '@/lib/dates';
 
 export interface ReportParams {
   /** ISO dates; '' or missing = open-ended. */
@@ -603,6 +609,43 @@ export function mapOpenPurchaseOrders(
 
 const ACCEPT_TABLE = { accept: 'application/json+table' };
 
+/**
+ * M8-FX slice 4: adds the "Foreign balance" column to an aging summary when multi-currency is on (`aging-fx.ts`).
+ * Any failure reading the extra data leaves the engine's table as it is.
+ */
+async function withAgingForeign(
+  key: 'ar-aging-summary' | 'ap-aging-summary',
+  table: ReportTable,
+  asOf: string,
+): Promise<ReportTable> {
+  try {
+    const fx = await getFxSettings();
+    if (!fx?.enabled) return table;
+    if (key === 'ar-aging-summary') {
+      const [contacts, invoices] = await Promise.all([listCustomers(), listInvoices()]);
+      const docs = invoices.map((i) => ({
+        contactId: i.customerId,
+        date: i.invoiceDate,
+        open: i.balance,
+        posted: i.delivered,
+        ...(i.currency ? { currency: i.currency } : {}),
+      }));
+      return withForeignBalanceColumn(table, contacts, foreignBalances(docs, contacts, asOf, fx));
+    }
+    const [contacts, bills] = await Promise.all([listVendors(), listBills()]);
+    const docs = bills.map((b) => ({
+      contactId: b.vendorId,
+      date: b.billDate,
+      open: b.balance,
+      posted: b.open,
+      ...(b.currency ? { currency: b.currency } : {}),
+    }));
+    return withForeignBalanceColumn(table, contacts, foreignBalances(docs, contacts, asOf, fx));
+  } catch {
+    return table;
+  }
+}
+
 /** Runs a report for an API session. */
 export async function runReport(key: string, title: string, p: ReportParams): Promise<ReportTable> {
   const plan = reportPlan(key, p);
@@ -615,6 +658,8 @@ export async function runReport(key: string, title: string, p: ReportParams): Pr
       });
       const drill = accountDrillFor(plan);
       const table = mapEngineTable(raw, title);
+      if (key === 'ar-aging-summary' || key === 'ap-aging-summary')
+        return withAgingForeign(key, table, String(plan.query.asDate ?? '') || todayIso());
       if (!drill) return table;
       const moneyKeys = table.columns.filter((c) => c.type === 'money').map((c) => c.key);
       return mapEngineTable(raw, title, { accountDrill: (id) => drill(id, moneyKeys) });
