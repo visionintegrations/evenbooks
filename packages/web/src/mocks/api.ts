@@ -453,6 +453,16 @@ export const mockSource: DataSource = {
           : mockSource.saveExpense(null, source.input),
   ),
   ...slice3Mock,
+  // G39: the sample invoice numbering follows the invoices already saved, as the engine's does.
+  preferences: async () => ({
+    ...(await slice3Mock.preferences()),
+    invoiceNextNumber: String(nextInvoiceNo),
+  }),
+  savePreferences: async (patch) => {
+    const n = Number(patch.invoiceNextNumber);
+    if (patch.invoiceNextNumber !== undefined && Number.isInteger(n) && n > 0) nextInvoiceNo = n;
+    return slice3Mock.savePreferences(patch);
+  },
   ...salesTaxMock,
   ...reportsMock,
   ...vendor1099Mock,

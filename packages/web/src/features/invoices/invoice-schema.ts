@@ -3,7 +3,8 @@ import { evaluateExpression } from '@/lib/quickmath';
 import { computeInvoiceTotals, isSubCent, lineAmount, parseMoney, type InvoiceTotals } from '@/lib/money';
 import { daysBetween, formatDate, todayIso } from '@/lib/dates';
 import { BUILTIN_TERMS, dueDateForTerm, type PaymentTerm } from '@/lib/terms';
-import type { InvoiceDetail, InvoiceInput, InvoiceSummary, InvoiceView } from '@/data/types';
+import type { InvoiceDetail, InvoiceInput, InvoiceSummary, InvoiceView, Preferences } from '@/data/types';
+import { defaultDocMessage, nextDocNumber } from '@/features/settings/settings-model';
 
 /** One row of the line-item grid. Numeric cells stay strings while editing (QuickMath, partial input). */
 export const lineSchema = z.object({
@@ -122,6 +123,21 @@ export function defaultInvoice(
     taxRateId: '',
     messageOnInvoice: '',
     messageOnStatement: '',
+  };
+}
+
+/**
+ * A new invoice from Settings → Sales (G39): the next invoice number (blank when the user numbers invoices) and the
+ * default message. Without settings both are blank and the engine numbers the invoice on save.
+ */
+export function defaultNewInvoice(
+  prefs: Preferences | undefined,
+  now = new Date(),
+  term: PaymentTerm | null = NET_30,
+): InvoiceValues {
+  return {
+    ...defaultInvoice(nextDocNumber(prefs, 'invoice'), now, term),
+    messageOnInvoice: defaultDocMessage(prefs, 'invoice'),
   };
 }
 

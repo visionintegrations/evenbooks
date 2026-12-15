@@ -23,7 +23,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { useToast } from '@/components/ui/toast';
 import { q, SALES_KEYS } from '@/data/queries';
 import { ds } from '@/data/source';
-import type { CustomerDetail, InvoiceDetail, PickedCharge, Product } from '@/data/types';
+import type { CustomerDetail, InvoiceDetail, PickedCharge, Preferences, Product } from '@/data/types';
 import { useIsSampleData } from '@/data/use-sample-data';
 import { emptyCustomer, formToCustomerInput } from '@/features/customers/customer-schema';
 import { MakeRecurringButton } from '@/features/recurring/MakeRecurring';
@@ -37,7 +37,7 @@ import { useLocalStorage } from '@/lib/use-local-storage';
 import { useShortcutHandler } from '@/lib/shortcuts/provider';
 import {
   cellNumber,
-  defaultInvoice,
+  defaultNewInvoice,
   fmtCell,
   fromInvoiceDetail,
   invoiceSchema,
@@ -53,6 +53,7 @@ import {
   type InvoiceValues,
 } from './invoice-schema';
 import { useInFlight } from '@/lib/use-in-flight';
+import { useFreshPreferences } from '@/features/settings/use-fresh-preferences';
 import { sq, SALES_DOC_KEYS } from '@/data/sales-docs-queries';
 import type { DelayedTxn, SourceEstimate } from '@/data/sales-docs';
 import { invoiceFromEstimate } from '@/features/estimates/estimate-schema';
@@ -116,34 +117,35 @@ export function DateField({
 /** New invoice (spec 3.0 + 3.1). `?customerId=` preselects the customer (Customers row action). */
 export function InvoiceFormPage() {
   const search = useSearch({ strict: false }) as { customerId?: string; fromEstimate?: string };
-  const nextNo = useQuery(q.nextInvoiceNumber());
+  // G39: the number and message come from Settings → Sales.
+  const fresh = useFreshPreferences();
   const terms = useQuery(q.paymentTerms());
   // ?fromEstimate= (B2 full conversion): prefill from the estimate, then save with from_estimate_id.
   const estimate = useQuery({
     ...sq.estimate(search.fromEstimate ?? ''),
     enabled: Boolean(search.fromEstimate),
   });
-  const error = nextNo.error ?? terms.error ?? estimate.error;
+  const error = terms.error ?? estimate.error;
   if (error)
     return (
       <LoadError
         className="mt-10"
         error={error}
         onRetry={() => {
-          void nextNo.refetch();
           void terms.refetch();
           if (search.fromEstimate) void estimate.refetch();
         }}
       />
     );
-  if (nextNo.data === undefined || !terms.data || (search.fromEstimate && !estimate.data))
+  if (!fresh.ready || !terms.data || (search.fromEstimate && !estimate.data))
     return <Loading label="Loading invoice…" />;
-  const blank = defaultInvoice(nextNo.data, new Date(), defaultTermFor(terms.data) ?? null);
+  const blank = defaultNewInvoice(fresh.prefs, new Date(), defaultTermFor(terms.data) ?? null);
   return (
     <InvoiceForm
       key={search.fromEstimate ? `from-${search.fromEstimate}` : 'new'}
       invoiceId={null}
       initial={estimate.data ? invoiceFromEstimate(estimate.data, blank) : blank}
+      prefs={fresh.prefs}
       initialCustomerId={estimate.data?.customerId ?? search.customerId}
       fromEstimate={
         estimate.data ? { estimateId: estimate.data.id, estimateNo: estimate.data.estimateNo } : undefined
@@ -169,12 +171,15 @@ function InvoiceForm({
   invoiceId,
   initial,
   saved,
+  prefs,
   initialCustomerId,
   fromEstimate,
 }: {
   invoiceId: string | null;
   initial: InvoiceValues;
   saved?: InvoiceDetail;
+  /** Settings → Sales, for a new invoice's number and message (G39). */
+  prefs?: Preferences;
   initialCustomerId?: string;
   fromEstimate?: SourceEstimate;
 }) {
@@ -183,6 +188,8 @@ function InvoiceForm({
   const toast = useToast();
   const cf = useCustomFieldValues('SaleInvoice', invoiceId ?? undefined);
   const queryClient = useQueryClient();
+  // The newest settings seen (save and new reads them again).
+  const latestPrefs = useRef(prefs);
   const sample = useIsSampleData();
   const online = useOnlinePayments(invoiceId, !sample);
   const sendPrint = useSendPrint('invoice', invoiceId, saved?.invoiceNo ?? '', !sample);
@@ -430,10 +437,17 @@ function InvoiceForm({
         toast(`Invoice ${no} saved (${total}).`);
       }
       if (action === 'new') {
-        const next = await queryClient.fetchQuery(q.nextInvoiceNumber());
         if (invoiceId) void navigate({ to: '/invoices/new' });
         else {
-          reset(defaultInvoice(next, new Date(), defaultTermFor(terms) ?? null));
+          // The engine moved the next number on; read it again for the blank form.
+          // If that read fails, keep the last settings (default message) but leave the number for the engine.
+          const next = await queryClient
+            .fetchQuery({ ...q.preferences(), staleTime: 0 })
+            .catch(() =>
+              latestPrefs.current ? { ...latestPrefs.current, invoiceAutoNumber: false } : undefined,
+            );
+          latestPrefs.current = next;
+          reset(defaultNewInvoice(next, new Date(), defaultTermFor(terms) ?? null));
           files.reset([]);
         }
       } else if (action === 'close') {
