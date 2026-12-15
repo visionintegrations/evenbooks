@@ -115,6 +115,11 @@ export const ROW_MESSAGES: Record<string, string | ((e: QboRowError) => string)>
   LINE_AMOUNT_MISMATCH: atRow("Amount doesn't equal quantity × rate"),
   LINE_AMOUNT_REQUIRED: atRow('Give a rate or an amount'),
   TOTAL_NOT_POSITIVE: 'The total must be more than zero',
+  CONTACT_TYPE_MISMATCH: atRow('A/R lines need a customer and A/P lines need a vendor'),
+  ACCOUNT_INACTIVE: named('Account', 'is inactive; make it active first'),
+  ITEM_INACTIVE: named('Product or service', 'is inactive; make it active first'),
+  AMOUNT_TOO_LARGE: atRow('This amount is too large to import exactly'),
+  NUMBER_RESERVED: 'This journal number is kept for the opening-balance journal; use another one',
   DUPLICATE_KEY:
     'Another transaction in this file has the same date, payee, account and total; give each a Ref no.',
   DOCUMENT_NUMBER_EXISTS: "This number is already used by a document that wasn't imported",
