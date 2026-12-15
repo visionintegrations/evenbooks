@@ -97,9 +97,10 @@ Each screen ships with Playwright e2e tests.
 
 - ☑ **M8-ops** backup/restore scripts (`scripts/evenbooks/backup.py`, `restore.py`), upgrade path and install docs
   (`docs/evenbooks/UPGRADE.md`, `INSTALL.md`), GHCR images (`.github/workflows/release-images.yml`). Design: `design/m8-ops.md`
-- ◐ Security review, MFA (`design/m8-security-mfa.md`). Merged: M8a MFA engine gaps (PR #62), M8c pending-challenge
-  revocation (PR #67), M8b web screens (sign-in code and required setup pages, Sign-in & security, admin
-  Security section in Settings → Advanced; PR #71). Next: the rest of the M8c security review.
+- ☑ Security review, MFA (`design/m8-security-mfa.md`). Merged: M8a MFA engine (PR #62), M8c pending-challenge
+  revocation (PR #67), M8b web screens (sign-in code and required setup pages, Sign-in & security, admin Security
+  section in Settings → Advanced; PR #71), and M8c hardening: output escaping and request handling (PR #85),
+  attachments (PR #92), API keys (PR #84) and route permissions (PR #87). Follow-ups are tracked separately.
 - ◐ Remove `packages/webapp` (classic) once `packages/web` covers everything (web parity). Parity audit and
   slice owners (Core: sign-in flows, users; Ops: send and print; Banking: money movement; Sales: credits and
   receipts): `design/m8-web-parity.md`. Merged: P3 send and print (PDF preview and email for invoices,
