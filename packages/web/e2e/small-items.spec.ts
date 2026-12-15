@@ -78,14 +78,14 @@ test('P9a: classes and locations, audit log, export, overview and the cleaned-up
     await gear(page, 'Classes and locations');
     await expect(page).toHaveURL(/\/classes$/);
     await page.getByRole('button', { name: 'New class' }).click();
-    await page.getByLabel('Name').fill('North');
+    await page.getByLabel('Name', { exact: true }).fill('North');
     await page.getByRole('button', { name: 'Save' }).click();
     await expect(page.getByRole('table', { name: 'Classes' }).getByText('North')).toBeVisible();
     await page.getByRole('button', { name: 'New class' }).click();
-    await page.getByLabel('Name').fill('South');
+    await page.getByLabel('Name', { exact: true }).fill('South');
     await page.getByRole('button', { name: 'Save' }).click();
     await page.getByRole('button', { name: 'Edit South' }).click();
-    await page.getByLabel('Name').fill('Coast');
+    await page.getByLabel('Name', { exact: true }).fill('Coast');
     await page.getByRole('button', { name: 'Save' }).click();
     await expect(page.getByRole('table', { name: 'Classes' }).getByText('Coast')).toBeVisible();
 
