@@ -1,9 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
-import {
-  ISaleInvoiceWriteoffCreatePayload,
-  ISaleInvoiceWrittenOffCanceledPayload,
-} from '../SaleInvoice.types';
+import { ISaleInvoiceWriteoffCreatePayload } from '../SaleInvoice.types';
 import { SaleInvoiceWriteoffGLStorage } from '../commands/writeoff/SaleInvoiceWriteoffGLStorage';
 import { events } from '@/common/events/events';
 
@@ -23,15 +20,6 @@ export class SaleInvoiceWriteoffSubscriber {
     await this.writeGLStorage.writeInvoiceWriteoffEntries(saleInvoice.id, trx);
   }
 
-  /**
-   * Reverts the written-of sale invoice jounral entries.
-   * @param {ISaleInvoiceWrittenOffCanceledPayload}
-   */
-  @OnEvent(events.saleInvoice.onWrittenoffCanceled)
-  public async revertJournalEntriesOnce({
-    saleInvoice,
-    trx,
-  }: ISaleInvoiceWrittenOffCanceledPayload) {
-    await this.writeGLStorage.revertInvoiceWriteoffEntries(saleInvoice.id, trx);
-  }
+  // Evenbooks C1u: cancelling a write-off reverses its ledger rows instead of deleting them
+  // (ob/Void/UndoActionReversal.subscriber.ts).
 }

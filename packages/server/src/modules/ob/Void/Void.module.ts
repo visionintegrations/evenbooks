@@ -17,6 +17,8 @@ import { VoidDocumentService } from './VoidDocument.service';
 import { DOCUMENT_VOID_CONTROLLERS, VoidController } from './Void.controller';
 import { PostedDocumentGuardInterceptor } from './PostedDocumentGuard.interceptor';
 import { VoidedDocumentEditGuardSubscriber } from './VoidedDocumentEditGuard.subscriber';
+import { LedgerReversalService } from './LedgerReversal.service';
+import { UndoActionReversalSubscriber } from './UndoActionReversal.subscriber';
 
 @Module({
   imports: [
@@ -30,11 +32,17 @@ import { VoidedDocumentEditGuardSubscriber } from './VoidedDocumentEditGuard.sub
   providers: [
     VoidDocumentService,
     VoidedDocumentEditGuardSubscriber,
+    LedgerReversalService,
+    UndoActionReversalSubscriber,
     TransactionsLockingGuard,
     TransactionsLockingRepository,
     AuthorizationGuard,
     { provide: APP_INTERCEPTOR, useClass: PostedDocumentGuardInterceptor },
   ],
-  exports: [VoidDocumentService, VoidedDocumentEditGuardSubscriber],
+  exports: [
+    VoidDocumentService,
+    VoidedDocumentEditGuardSubscriber,
+    LedgerReversalService,
+  ],
 })
 export class ObVoidModule {}

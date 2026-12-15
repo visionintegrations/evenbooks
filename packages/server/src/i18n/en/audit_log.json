@@ -63,6 +63,7 @@
   "action.webhook_received": "Webhook Received",
   "subject.ClosingDate": "Closing date",
   "action.voided": "Voided",
+  "action.landed_cost_removed": "Landed Cost Removed",
   "action.closing_date_set": "Closing date set",
   "action.online_payment_received": "Online payment received",
   "action.online_payment_review_resolved": "Online payment review cleared",
