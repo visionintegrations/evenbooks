@@ -124,7 +124,9 @@ function ReceivePaymentForm({ editing }: { editing?: PaymentDetail }) {
   // (with each one's home balance); off (or when the setting can't be read), the upstream list as before.
   const fxSettings = useQuery(fxQ.settings());
   const fxOn = Boolean(fxSettings.data?.enabled);
-  const fxSettled = fxSettings.isFetched || fxSettings.isError;
+  // The home path waits only for the first answer: a failed settings call (even one still being retried) means
+  // "off", so the upstream list loads at once; a later success with multi-currency on switches to the FX list.
+  const fxSettled = fxSettings.isFetched || fxSettings.isError || fxSettings.failureCount > 0;
   const customerCurrency = (customer?.currency || fxSettings.data?.baseCurrency || '').toUpperCase();
   const fxOpen = useQuery({
     ...fxQ.openDocuments('receive', { contactId: customerId, currency: customerCurrency }),

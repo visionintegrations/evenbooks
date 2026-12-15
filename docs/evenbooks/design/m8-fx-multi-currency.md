@@ -358,7 +358,10 @@ A/R to zero.
   foreign payment's `amount` is its home value, so a foreign deposit learns of a wrong-currency payment from
   `CURRENCY_MISMATCH` at save. The saved bank deposit has `currency_code` but no `exchange_rate`. The saved transfer and
   deposit views are unchanged (amounts as the engine returns them). The preview has no credits: Receive payment
-  with credits and Pay bills vendors with a credit applied show no hint.
+  with credits and Pay bills vendors with a credit applied show no hint. The bill payment edit and receive payment edit
+  screens show no home open balance, because they use the upstream lists. A deposit into a foreign account can't show
+  its total in that currency while undeposited payments are ticked (their foreign amounts are unknown), so the header
+  then shows only the home figure ("Deposit in USD").
 
 ## 4. Risks and open questions (recommended default; we decide)
 

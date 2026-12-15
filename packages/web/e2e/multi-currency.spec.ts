@@ -530,10 +530,12 @@ test('multi-currency part 4: payment gain/loss preview and saved, foreign transf
 
   // Transfer from the home bank into a EUR bank account: the amount is in EUR and saves with the typed rate.
   await post('/api/accounts', { name: 'Sparkasse EUR', account_type: 'bank', currency_code: 'EUR' });
+  await post('/api/accounts', { name: 'Hafen Operating', account_type: 'bank' });
   await page.goto('/transfers/new');
   const from = page.getByRole('combobox', { name: 'Transfer funds from' });
   await from.click();
-  await page.getByRole('option').filter({ hasNotText: 'Sparkasse EUR' }).first().click();
+  await from.fill('Hafen');
+  await page.getByRole('option', { name: /^Hafen Operating/ }).click();
   const to = page.getByRole('combobox', { name: 'Transfer funds to' });
   await to.click();
   await to.fill('Sparkasse');

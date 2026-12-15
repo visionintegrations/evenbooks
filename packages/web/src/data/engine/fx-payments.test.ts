@@ -109,13 +109,25 @@ describe('fx-3b request mappers: one spelling of the rate key', () => {
     expect(rateKeys(body)).toEqual([]);
   });
 
-  it('sends the transfer and deposit rate as the decimal string, payments as a number', () => {
+  it('sends every rate as the decimal string (transfers, deposits, payments and previews)', () => {
     expect(transferBody({ ...transfer, exchangeRate: '1.123456789' })).toMatchObject({
       exchangeRate: '1.123456789',
     });
     expect(bankDepositBody({ ...deposit, exchangeRate: '0.9' })).toMatchObject({ exchangeRate: '0.9' });
     expect(billPaymentEditBody({ ...billPayment, exchangeRate: '1.25' })).toMatchObject({
-      exchangeRate: 1.25,
+      exchangeRate: '1.25',
+    });
+    expect(paymentBody({ ...payment, exchangeRate: '1.123456789' })).toMatchObject({
+      exchangeRate: '1.123456789',
+    });
+    expect(
+      billPaymentBody(billPayment, '9', [{ billId: '61', amount: 5000, exchangeRate: '1.1' }]),
+    ).toMatchObject({ exchangeRate: '1.1' });
+    expect(
+      fxPreviewBody({ kind: 'pay', input: { ...billPayment, exchangeRate: '0.987654321' }, paymentId: '3' }),
+    ).toMatchObject({ exchangeRate: '0.987654321', paymentId: 3 });
+    expect(fxPreviewBody({ kind: 'receive', input: { ...payment, exchangeRate: '1.25' } })).toMatchObject({
+      exchangeRate: '1.25',
     });
     expect(transferBody(transfer)).not.toHaveProperty('homeAmount');
   });
@@ -232,7 +244,7 @@ describe('fx-3b engine adapters', () => {
       paymentId: '4',
     });
     expect(p).toEqual({ exchangeRate: '1.15', currency: 'EUR', gainLoss: { amount: 500, currency: 'USD' } });
-    expect(calls[0]!.body).toMatchObject({ exchangeRate: 1.15, paymentId: 4, customerId: 7 });
+    expect(calls[0]!.body).toMatchObject({ exchangeRate: '1.15', paymentId: 4, customerId: 7 });
     const home = await previewPaymentFx({ kind: 'pay', input: billPayment });
     expect(home.gainLoss).toBeNull();
     expect(calls[1]!.path).toBe('/api/ob/fx/payments/paid/preview');

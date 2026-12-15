@@ -191,7 +191,7 @@ describe('payloads: home unchanged, foreign adds exchange_rate', () => {
       entries: [{ invoiceId: '1', amount: 4000 }],
     };
     expect(paymentBody(pay)).not.toHaveProperty('exchangeRate');
-    expect(paymentBody({ ...pay, exchangeRate: '1.12' }).exchangeRate).toBe(1.12);
+    expect(paymentBody({ ...pay, exchangeRate: '1.12' }).exchangeRate).toBe('1.12');
   });
 });
 
@@ -219,7 +219,7 @@ describe('pay bills across currencies', () => {
     const body = payBillsBody({ paymentAccountId: '3', paymentDate: '2026-12-10', payments: withRates }) as {
       payments: Record<string, unknown>[];
     };
-    expect(body.payments[0]!.exchangeRate).toBe(1.08);
+    expect(body.payments[0]!.exchangeRate).toBe('1.08');
     expect(body.payments[1]).not.toHaveProperty('exchangeRate');
   });
 });

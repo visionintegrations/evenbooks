@@ -480,8 +480,8 @@ export function billPaymentBody(
   vendorId: string,
   lines: { billId: string; amount: number; exchangeRate?: string }[],
 ): Record<string, unknown> {
-  // M8-FX slice 3: a foreign vendor's payment carries its rate as a JSON number (the bill-payment DTO is
-  // `@IsNumber` and `ob/pay-bills` bypasses the FX request check). Home vendors: no key, as before.
+  // M8-FX: a foreign vendor's payment carries its rate as the decimal string; `ob/pay-bills` runs the engine's FX
+  // request check on each payment, which turns it into a number before the `@IsNumber` DTO. Home: no key.
   const rate = lines.find((l) => l.exchangeRate)?.exchangeRate;
   return {
     vendorId: Number(vendorId),
@@ -489,7 +489,7 @@ export function billPaymentBody(
     paymentDate: input.paymentDate,
     amount: centsToNumber(lines.reduce((s, l) => s + l.amount, 0)),
     entries: lines.map((l) => ({ billId: Number(l.billId), paymentAmount: centsToNumber(l.amount) })),
-    ...(rate ? { exchangeRate: Number(rate) } : {}),
+    ...(rate ? { exchangeRate: rate } : {}),
   };
 }
 

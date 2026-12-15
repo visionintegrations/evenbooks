@@ -264,6 +264,30 @@ describe('<ReceivePaymentPage /> fx-3b', () => {
     });
   });
 
+  it('a failed multi-currency settings call does not hold up the upstream list', async () => {
+    resetMockState();
+    vi.spyOn(mockSource, 'fxSettings').mockRejectedValue(new Error('settings unavailable'));
+    const fxOpen = vi.spyOn(mockSource, 'fxOpenDocuments');
+    vi.spyOn(mockSource, 'openInvoices').mockResolvedValue([
+      {
+        id: 'i1',
+        invoiceNo: '1001',
+        invoiceDate: '2026-11-01',
+        dueDate: '2026-12-01',
+        total: 5_000,
+        balance: 5_000,
+      },
+    ]);
+    const customers = await mockSource.customers();
+    renderRoute(() => <ReceivePaymentPage />, {
+      routePath: '/payments/new',
+      url: `/payments/new?customerId=${customers[0]!.id}&invoiceId=i1`,
+    });
+    expect(await screen.findByLabelText('Payment for invoice 1001')).toHaveValue('50.00');
+    expect(screen.queryByTestId('foreign-currency')).toBeNull();
+    expect(fxOpen).not.toHaveBeenCalled();
+  });
+
   it('multi-currency off: the upstream list, no FX calls, no home column, no currency box', async () => {
     resetMockState();
     const fxOpen = vi.spyOn(mockSource, 'fxOpenDocuments');

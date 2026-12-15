@@ -114,9 +114,12 @@ export function ForeignCurrencyFields({
   showError = false,
   className = '',
   readOnly = false,
+  showHomeTotal = true,
   children,
 }: {
   fx: DocumentFx;
+  /** fx-3b: false when the form shows its own (fuller) home figure in `children`, e.g. a bank deposit. */
+  showHomeTotal?: boolean;
   /** fx-3b: extra lines under the totals (the payment gain/loss hint). */
   children?: ReactNode;
   /** Document total in the foreign currency (cents). */
@@ -188,12 +191,14 @@ export function ForeignCurrencyFields({
             {money(total, fx.currency)}
           </span>
         </p>
-        <p className="text-muted">
-          In {fx.home}{' '}
-          <span className="num" data-testid="home-total">
-            {home === null ? '—' : money(home, fx.home)}
-          </span>
-        </p>
+        {showHomeTotal ? (
+          <p className="text-muted">
+            In {fx.home}{' '}
+            <span className="num" data-testid="home-total">
+              {home === null ? '—' : money(home, fx.home)}
+            </span>
+          </p>
+        ) : null}
         {children}
       </div>
     </section>

@@ -296,8 +296,9 @@ export function billPaymentEditBody(input: BillPaymentInput): Record<string, unk
     statement: input.memo.trim() || undefined,
     amount: centsToNumber(entries.reduce((s, e) => s + e.amount, 0)),
     entries: entries.map((e) => ({ billId: Number(e.billId), paymentAmount: centsToNumber(e.amount) })),
-    // fx-3b: a foreign vendor's payment carries its rate (JSON number, as on Pay bills); home: no key, as before.
-    ...(input.exchangeRate ? { exchangeRate: Number(input.exchangeRate) } : {}),
+    // fx-3b: a foreign vendor's payment carries its rate as the decimal string (the engine's FX request check
+    // turns it into a number before the DTO); home: no key, as before.
+    ...(input.exchangeRate ? { exchangeRate: input.exchangeRate } : {}),
   };
 }
 
