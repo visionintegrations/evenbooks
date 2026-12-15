@@ -123,6 +123,20 @@ const KNOWN: Record<string, { field?: string; message: string }> = {
     field: 'paymentAccountId',
     message: 'Pay bills from a bank or cash account.',
   },
+  // P10a: classic features kept for companies that used them (ADR-0003).
+  BILL_HAS_ASSOCIATED_LANDED_COSTS: {
+    message:
+      'This bill’s cost was spread to other purchases (landed cost) in the classic app. Remove those allocations through the API first, then try again.',
+  },
+  BRANCH_ID_REQUIRED: {
+    message:
+      'This company uses the classic branches feature and the transaction has no branch. Reload and try again.',
+  },
+  BRANCH_ID_NOT_FOUND: { message: 'The branch for this transaction no longer exists. Reload and try again.' },
+  WAREHOUSE_ID_NOT_FOUND: {
+    message:
+      'This company uses the classic warehouses feature and the warehouse wasn’t found. Reload and try again.',
+  },
   // Recurring transactions (B4).
   RECURRING_TEMPLATE_NAME_EXISTS: { field: 'name', message: 'Another template already uses this name.' },
   RECURRING_TEMPLATE_NOT_FOUND: { message: 'That recurring template no longer exists.' },

@@ -57,6 +57,12 @@ More; its "Applied to" list removes an application or voids a refund. Receive pa
 credits under Credits, and Pay bills fills "Credit applied" from the vendor's credits; both save credits and the
 payment in one engine call (`ob/receive-payment`, `ob/pay-bills`) with one Idempotency-Key per Save click.
 
+API keys and classic features (P10a): administrators get Gear → **API keys** (`/settings/api-keys`) to list, create
+(the full key is shown once, with Copy) and revoke the company's keys. When a company has the classic branches or
+warehouses feature on, `request()` fills in the primary branch / warehouse on document saves
+(`data/engine/classic-features.ts`) and Settings → Advanced says so in one line
+([design note](../../docs/evenbooks/design/p10a-api-keys-compat.md)).
+
 Register and attachments (M8 P7): **View register** on a balance-sheet account in the chart of accounts (and **Go to
 register** on Banking) opens `/register/$accountId`, the account's lines with a running balance from the engine's
 transaction report, filtered by dates, type and text; each line opens its form. Expense, bill and invoice forms and the
