@@ -174,20 +174,38 @@ function cents(value: CellValue): number | null {
  * of debits and credit = sum of credits (the per-transaction TOTAL row of a QuickBooks Journal report).
  * Only journals use this: a real line dropped by mistake leaves the entry unbalanced, which is reported.
  */
+interface JournalTotals {
+  counted: number;
+  debits: number;
+  credits: number;
+  valid: boolean;
+}
+
+/** Running totals per group, extended only by rows added since the last call (each row is read once). */
+const journalTotals = new WeakMap<Group, JournalTotals>();
+
 function matchesJournalTotal(g: Group, r: QboSheetRow): boolean {
   const debit = cents(r.cells.debit);
   const credit = cents(r.cells.credit);
   if (debit === null || credit === null) return false;
-  let debits = 0;
-  let credits = 0;
-  for (const line of g.rows) {
+  let t = journalTotals.get(g);
+  if (!t) {
+    t = { counted: 0, debits: 0, credits: 0, valid: true };
+    journalTotals.set(g, t);
+  }
+  for (; t.counted < g.rows.length; t.counted++) {
+    if (!t.valid) continue;
+    const line = g.rows[t.counted];
     const d = cents(line.cells.debit);
     const c = cents(line.cells.credit);
-    if (d === null || c === null) return false;
-    debits += d;
-    credits += c;
+    if (d === null || c === null) {
+      t.valid = false;
+      continue;
+    }
+    t.debits += d;
+    t.credits += c;
   }
-  return debit === debits && credit === credits;
+  return t.valid && debit === t.debits && credit === t.credits;
 }
 
 interface Group {
