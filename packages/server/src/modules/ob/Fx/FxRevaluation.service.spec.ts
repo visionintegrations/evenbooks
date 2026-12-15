@@ -1,0 +1,185 @@
+import { FxRevaluationService } from './FxRevaluation.service';
+import { documentItem } from './fx-revaluation';
+
+/**
+ * Evenbooks M8-FX R8 (service rules): closing date on D and D+1 before any
+ * write, re-run voids the earlier run of the date first, void reverses both
+ * journals and is refused twice, nothing to post is an error.
+ */
+const item = documentItem('invoice', {
+  id: 1,
+  number: 'INV-1',
+  contactId: 7,
+  accountId: 11,
+  accountNormal: 'debit',
+  currencyCode: 'EUR',
+  total: 200,
+  rate: 1.1,
+  payments: [50],
+});
+
+const chain = (result: any, calls: string[], name: string) => {
+  const q: any = {};
+  for (const m of [
+    'where',
+    'whereNull',
+    'orderBy',
+    'withGraphFetched',
+    'onBuild',
+    'first',
+  ]) {
+    q[m] = () => (calls.push(`${name}.${m}`), q);
+  }
+  q.forUpdate = () => (calls.push(`${name}.forUpdate`), q);
+  q.findById = (id: number) => (calls.push(`${name}.findById:${id}`), q);
+  q.patch = async (v: any) => (calls.push(`${name}.patch`), v);
+  q.insertAndFetch = async (v: any) => (
+    calls.push(`${name}.insert`), { id: 42, ...v }
+  );
+  q.then = (resolve: any) => resolve(result());
+  return q;
+};
+
+const make = (opts: { previous?: any[]; locked?: string[] } = {}) => {
+  const calls: string[] = [];
+  const runs: any[] = opts.previous ?? [];
+  const runModel = () => ({
+    query: () => chain(() => runs, calls, 'run'),
+  });
+  const ledgerRows: any[] = [];
+  const transactionModel = () => ({
+    query: () => chain(() => ledgerRows, calls, 'gl'),
+  });
+  const ledgerStorage = {
+    commit: jest.fn(async (ledger: any) => {
+      calls.push(`commit:${ledger.entries.length}`);
+    }),
+  };
+  const lockingGuard = {
+    transactionsLockingGuard: jest.fn(async (date: string) => {
+      calls.push(`lock:${date}`);
+      if (opts.locked?.includes(date))
+        throw new Error('TRANSACTIONS_DATE_LOCKED');
+    }),
+  };
+  const trx: any = (table: string) => {
+    const q: any = {
+      where: () => q,
+      first: async () => (table === 'accounts' ? { id: 99 } : undefined),
+    };
+    return q;
+  };
+  const uow = { withTransaction: (fn: any) => fn(trx) };
+  const service = new FxRevaluationService(
+    uow as any,
+    { get: () => 1 } as any,
+    { getTenantMetadata: async () => ({ baseCurrency: 'USD' }) } as any,
+    { resolve: async () => '1.250000000' } as any,
+    ledgerStorage as any,
+    lockingGuard as any,
+    runModel as any,
+    transactionModel as any,
+    (() => ({})) as any,
+    (() => ({})) as any,
+    (() => ({})) as any,
+    (() => ({})) as any,
+  );
+  jest.spyOn(service, 'loadItems').mockResolvedValue([item]);
+  return { service, calls, ledgerStorage, lockingGuard, ledgerRows, runs };
+};
+
+describe('FxRevaluationService.create', () => {
+  it('checks the closing date on D and D+1 before writing, then posts the journal and its reversal', async () => {
+    const { service, calls } = make();
+    const run = await service.create({ date: '2026-12-31' });
+    expect(calls.slice(0, 2)).toEqual(['lock:2026-12-31', 'lock:2027-01-01']);
+    expect(calls.filter((c) => c.startsWith('commit'))).toEqual([
+      'commit:2',
+      'commit:2',
+    ]);
+    expect(run).toMatchObject({
+      id: 42,
+      date: '2026-12-31',
+      reversalDate: '2027-01-01',
+      status: 'posted',
+      gainLoss: 22.5,
+      rates: { EUR: '1.250000000' },
+    });
+  });
+
+  it('refuses when D+1 is in a closed period, before anything is written', async () => {
+    const { service, calls } = make({ locked: ['2027-01-01'] });
+    await expect(service.create({ date: '2026-12-31' })).rejects.toThrow(
+      'TRANSACTIONS_DATE_LOCKED',
+    );
+    expect(
+      calls.some((c) => c.startsWith('commit') || c === 'run.insert'),
+    ).toBe(false);
+  });
+
+  it('re-running a date voids the earlier run first', async () => {
+    const previous = {
+      id: 5,
+      date: '2026-12-31',
+      journalType: 'ObFxRevaluation',
+      reversalType: 'ObFxRevaluationReversal',
+    };
+    const { service, calls, ledgerRows } = make({ previous: [previous] });
+    ledgerRows.push(
+      {
+        id: 1,
+        accountId: 11,
+        debit: 10,
+        credit: 0,
+        date: '2026-12-31',
+        referenceType: 'ObFxRevaluation',
+        referenceId: 5,
+        account: { accountNormal: 'debit' },
+      },
+      {
+        id: 2,
+        accountId: 99,
+        debit: 0,
+        credit: 10,
+        date: '2026-12-31',
+        referenceType: 'ObFxRevaluation',
+        referenceId: 5,
+        account: { accountNormal: 'debit' },
+      },
+    );
+    await service.create({ date: '2026-12-31' });
+    const voidPatch = calls.indexOf('run.patch');
+    const insert = calls.indexOf('run.insert');
+    expect(voidPatch).toBeGreaterThan(-1);
+    expect(voidPatch).toBeLessThan(insert);
+  });
+
+  it('nothing to revalue is an error, not an empty journal', async () => {
+    const { service } = make();
+    await expect(
+      service.create({ date: '2026-12-31', rates: { EUR: '1.1' } }),
+    ).rejects.toMatchObject({ errorType: 'FX_REVALUATION_NOTHING_TO_POST' });
+  });
+
+  it('an invalid entered rate is refused', async () => {
+    const { service } = make();
+    await expect(
+      service.create({ date: '2026-12-31', rates: { EUR: '-1' } }),
+    ).rejects.toMatchObject({ errorType: 'INVALID_EXCHANGE_RATE' });
+  });
+});
+
+describe('FxRevaluationService.void', () => {
+  it('refuses a run that is already voided', async () => {
+    const { service } = make({
+      previous: [{ id: 5, voidedAt: '2026-12-31 10:00:00' }],
+    });
+    // findById resolves to the list stub; take its first element.
+    jest
+      .spyOn(service as any, 'findRun')
+      .mockResolvedValue({ id: 5, voidedAt: '2026-12-31 10:00:00' });
+    await expect(service.void(5)).rejects.toMatchObject({
+      errorType: 'FX_REVALUATION_ALREADY_VOIDED',
+    });
+  });
+});

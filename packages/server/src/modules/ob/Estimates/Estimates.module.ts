@@ -14,6 +14,7 @@ import { EstimateMemoService } from './EstimateMemo.service';
 import { EstimateLinksSubscriber } from './EstimateLinks.subscriber';
 import { EstimateStatusService } from './EstimateStatus.service';
 import { ProgressInvoicingService } from './ProgressInvoicing.service';
+import { ObFxModule } from '../Fx/Fx.module';
 import {
   ObEstimatesController,
   ObInvoiceEstimateController,
@@ -32,7 +33,7 @@ const models = [
  * fix and progress invoicing. See docs/evenbooks/design/b2-estimates.md.
  */
 @Module({
-  imports: [TenancyModule, SaleInvoicesModule, ...models],
+  imports: [TenancyModule, SaleInvoicesModule, ObFxModule, ...models],
   controllers: [
     ObEstimatesController,
     ObInvoiceEstimateController,

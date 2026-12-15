@@ -18,7 +18,19 @@ import { FxSiblingPaymentsSubscriber } from './FxSiblingPayments.subscriber';
 import { FxRecurringSubscriber } from './FxRecurring.subscriber';
 import { TransactionsLockingGuard } from '@/modules/TransactionsLocking/guards/TransactionsLockingGuard';
 import { TransactionsLockingRepository } from '@/modules/TransactionsLocking/TransactionsLockingRepository';
-import { ObFxRatesController, ObFxSettingsController } from './Fx.controller';
+import {
+  ObFxRatesController,
+  ObFxReportsController,
+  ObFxRevaluationsController,
+  ObFxSettingsController,
+} from './Fx.controller';
+import { LedgerModule } from '@/modules/Ledger/Ledger.module';
+import { SaleInvoice } from '@/modules/SaleInvoices/models/SaleInvoice';
+import { Bill } from '@/modules/Bills/models/Bill';
+import { CreditNote } from '@/modules/CreditNotes/models/CreditNote';
+import { VendorCredit } from '@/modules/VendorCredit/models/VendorCredit';
+import { ObFxRevaluation } from './models/ObFxRevaluation.model';
+import { FxRevaluationService } from './FxRevaluation.service';
 
 const models = [
   RegisterTenancyModel(ObExchangeRate),
@@ -26,6 +38,11 @@ const models = [
   RegisterTenancyModel(Contact),
   RegisterTenancyModel(Account),
   RegisterTenancyModel(AccountTransaction),
+  RegisterTenancyModel(ObFxRevaluation),
+  RegisterTenancyModel(SaleInvoice),
+  RegisterTenancyModel(Bill),
+  RegisterTenancyModel(CreditNote),
+  RegisterTenancyModel(VendorCredit),
 ];
 
 /**
@@ -44,10 +61,18 @@ export const registerBaseCurrencyLocks = () => {
   }
 };
 
-/** Evenbooks M8-FX slice 1a: rates, multi-currency switch, request checks. See docs/evenbooks/design/m8-fx-multi-currency.md. */
+/**
+ * Evenbooks M8-FX: rates, multi-currency switch, request checks (slice 1a);
+ * revaluation and gain/loss reports (slice 1b). See docs/evenbooks/design/m8-fx-multi-currency.md.
+ */
 @Module({
-  imports: [TenancyModule, SettingsModule, ...models],
-  controllers: [ObFxRatesController, ObFxSettingsController],
+  imports: [TenancyModule, SettingsModule, LedgerModule, ...models],
+  controllers: [
+    ObFxRatesController,
+    ObFxSettingsController,
+    ObFxRevaluationsController,
+    ObFxReportsController,
+  ],
   providers: [
     ExchangeRateResolver,
     FxRatesService,
@@ -55,6 +80,7 @@ export const registerBaseCurrencyLocks = () => {
     FxRequestCheckService,
     FxSiblingPaymentsSubscriber,
     FxRecurringSubscriber,
+    FxRevaluationService,
     TransactionsLockingGuard,
     TransactionsLockingRepository,
     { provide: APP_INTERCEPTOR, useClass: FxRequestInterceptor },

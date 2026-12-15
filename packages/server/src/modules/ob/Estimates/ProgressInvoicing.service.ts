@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { HttpStatus, Inject, Injectable, Optional } from '@nestjs/common';
 import { Knex } from 'knex';
 import { sumBy } from 'lodash';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
@@ -10,6 +10,7 @@ import { ItemEntry } from '@/modules/TransactionItemEntry/models/ItemEntry';
 import { ServiceError } from '@/modules/Items/ServiceError';
 import { DiscountType } from '@/common/types/Discount';
 import { EstimateLinksService } from './EstimateLinks.service';
+import { ExchangeRateResolver } from '../Fx/ExchangeRateResolver.service';
 import { PrimaryDimensionsService } from '../PrimaryDimensions/PrimaryDimensions.service';
 import { CreateProgressInvoiceDto } from './dtos/Estimates.dto';
 import {
@@ -62,7 +63,27 @@ export class ProgressInvoicingService {
     private readonly saleInvoiceModel: TenantModelProxy<typeof SaleInvoice>,
 
     private readonly primaryDimensions: PrimaryDimensionsService,
+
+    @Optional()
+    private readonly rates?: ExchangeRateResolver,
   ) {}
+
+  /**
+   * Evenbooks M8-FX R15/R13: the invoice rate is resolved at the invoice date
+   * (an entered rate wins), not copied from the estimate.
+   */
+  async invoiceExchangeRate(
+    estimate: { currencyCode?: string; exchangeRate?: number },
+    dto: { invoiceDate: string; exchangeRate?: number },
+  ): Promise<number> {
+    if (dto.exchangeRate) return Number(dto.exchangeRate);
+    if (!this.rates || !estimate.currencyCode) {
+      return Number(estimate.exchangeRate) || 1;
+    }
+    return Number(
+      await this.rates.resolve(estimate.currencyCode, dto.invoiceDate),
+    );
+  }
 
   async createProgressInvoice(
     estimateId: number,
@@ -149,7 +170,7 @@ export class ProgressInvoicingService {
       referenceNo: dto.referenceNo ?? estimate.reference,
       delivered: dto.delivered ?? true,
       invoiceMessage: dto.invoiceMessage,
-      exchangeRate: estimate.exchangeRate,
+      exchangeRate: await this.invoiceExchangeRate(estimate as any, dto),
       branchId: estimate.branchId,
       warehouseId: estimate.warehouseId,
       entries,

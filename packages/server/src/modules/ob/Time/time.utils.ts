@@ -30,6 +30,7 @@ export enum TimeError {
   TIME_TIMESHEET_ENTRY_UNKNOWN = 'TIME_TIMESHEET_ENTRY_UNKNOWN',
   TIME_PROJECT_MISMATCH = 'TIME_PROJECT_MISMATCH',
   TIME_PROJECTS_MIXED = 'TIME_PROJECTS_MIXED',
+  TIME_FOREIGN_CURRENCY_UNSUPPORTED = 'TIME_FOREIGN_CURRENCY_UNSUPPORTED',
   CUSTOMER_NOT_FOUND = 'CUSTOMER_NOT_FOUND',
   ITEM_NOT_FOUND = 'ITEM_NOT_FOUND',
 }
@@ -61,9 +62,27 @@ const MESSAGES: Record<TimeError, string> = {
     'The time entry belongs to another project than the invoice. Change the invoice project or pick time from that project.',
   TIME_PROJECTS_MIXED:
     'The selected time entries belong to different projects (or some have no project). Bill each project on its own invoice.',
+  TIME_FOREIGN_CURRENCY_UNSUPPORTED:
+    "Time can't be billed on an invoice in a foreign currency yet (time rates are in the home currency). Add the hours as an ordinary line instead.",
   CUSTOMER_NOT_FOUND: 'The customer was not found.',
   ITEM_NOT_FOUND: 'The product or service was not found.',
 };
+
+/**
+ * Evenbooks M8-FX R16: time rates are in the home currency, so time is not
+ * billed onto an invoice for a foreign-currency customer (converting at the
+ * invoice rate is a follow-up).
+ */
+export function validateTimeInvoiceCurrency(
+  customerCurrency: string | null | undefined,
+  homeCurrency: string | null | undefined,
+): void {
+  if (customerCurrency && homeCurrency && customerCurrency !== homeCurrency) {
+    throw timeError(TimeError.TIME_FOREIGN_CURRENCY_UNSUPPORTED, {
+      currencyCode: customerCurrency,
+    });
+  }
+}
 
 export function timeError(type: TimeError, payload?: unknown) {
   const notFound = [
