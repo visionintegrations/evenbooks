@@ -95,6 +95,22 @@ describe('<ReceivePaymentEditPage /> (M8 P6 follow-ups)', () => {
     expect(screen.queryByRole('button', { name: /More/ })).not.toBeInTheDocument();
   });
 
+  it('a read-only payment locks its header fields and never re-spreads the split', async () => {
+    const user = userEvent.setup();
+    open(detail({ voided: true }));
+    const amount = await screen.findByLabelText('Amount received');
+    expect(amount).toHaveAttribute('readonly');
+    expect(screen.getByLabelText('Payment date')).toHaveAttribute('readonly');
+    expect(screen.getByLabelText('Reference no.')).toHaveAttribute('readonly');
+    expect(screen.getByLabelText('Memo')).toHaveAttribute('readonly');
+    expect(screen.getByLabelText('Deposit to')).toBeDisabled();
+    await user.type(amount, '9');
+    await user.tab();
+    expect(amount).toHaveValue('60.00');
+    expect(pay('2001')).toHaveValue('10.00');
+    expect(pay('2002')).toHaveValue('50.00');
+  });
+
   it('a locked row (invoice not returned) stays read-only and keeps its part when the amount is spread', async () => {
     const user = userEvent.setup();
     const d = detail();

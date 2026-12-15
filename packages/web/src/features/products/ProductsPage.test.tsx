@@ -16,5 +16,10 @@ describe('<ProductsPage /> opened by id (M8 P6 search)', () => {
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
     await user.keyboard('{Escape}');
     await waitFor(() => expect(router.state.location.pathname).toBe('/products'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    // The same search result again (same /:id) opens the form again.
+    await router.navigate({ to: `/products/${item.id}` });
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
   });
 });

@@ -169,6 +169,7 @@ function ReceivePaymentForm({ editing }: { editing?: PaymentDetail }) {
     amountAtFocus.current = parseMoney(amountText);
   };
   const onAmountBlur = () => {
+    if (readOnly) return;
     const c = parseMoney(amountText);
     if (c === null) return;
     setAmountText(money(c));
@@ -266,7 +267,6 @@ function ReceivePaymentForm({ editing }: { editing?: PaymentDetail }) {
         `Payment ${r.paymentNo || editing?.paymentNo || ''} of ${formatMoney(amountReceived, { symbol: true })} saved.${credit}${sample ? ' Sample data: nothing was sent to the server.' : ''}`,
       );
       if (action === 'close') close();
-      else if (editing) void navigate({ to: '/receive-payment' });
       else {
         pickCustomer('');
         clear();
@@ -354,7 +354,7 @@ function ReceivePaymentForm({ editing }: { editing?: PaymentDetail }) {
       noValidate
       onSubmit={(e) => {
         e.preventDefault();
-        void save('close');
+        if (!readOnly) void save('close');
       }}
     >
       <div className="flex h-14 shrink-0 items-center gap-3 border-b border-border bg-surface px-5">
@@ -424,10 +424,11 @@ function ReceivePaymentForm({ editing }: { editing?: PaymentDetail }) {
                 id="pay-date"
                 type="date"
                 value={paymentDate}
+                readOnly={readOnly}
                 aria-invalid={Boolean(errors.paymentDate)}
                 onChange={(e) => setPaymentDate(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.ctrlKey || e.altKey || e.metaKey) return;
+                  if (readOnly || e.ctrlKey || e.altKey || e.metaKey) return;
                   const next = applyDateKey(paymentDate, e.key);
                   if (next) {
                     e.preventDefault();
@@ -439,13 +440,19 @@ function ReceivePaymentForm({ editing }: { editing?: PaymentDetail }) {
             </div>
             <div>
               <Label htmlFor="pay-ref">Reference no.</Label>
-              <Input id="pay-ref" value={referenceNo} onChange={(e) => setReferenceNo(e.target.value)} />
+              <Input
+                id="pay-ref"
+                value={referenceNo}
+                readOnly={readOnly}
+                onChange={(e) => setReferenceNo(e.target.value)}
+              />
             </div>
             <div>
               <Label htmlFor="pay-deposit">Deposit to</Label>
               <Select
                 id="pay-deposit"
                 value={depositAccountId}
+                disabled={readOnly}
                 aria-invalid={Boolean(errors.depositAccountId)}
                 onChange={(e) => setDepositAccountId(e.target.value)}
               >
@@ -466,6 +473,7 @@ function ReceivePaymentForm({ editing }: { editing?: PaymentDetail }) {
                 inputMode="decimal"
                 className="num text-right"
                 value={amountText}
+                readOnly={readOnly}
                 aria-invalid={Boolean(errors.amount)}
                 onChange={(e) => setAmountText(e.target.value)}
                 onFocus={onAmountFocus}
@@ -502,7 +510,13 @@ function ReceivePaymentForm({ editing }: { editing?: PaymentDetail }) {
           <div className="mt-6 grid gap-8 pb-8 md:grid-cols-[1fr_340px]">
             <div>
               <Label htmlFor="pay-memo">Memo</Label>
-              <Textarea id="pay-memo" rows={3} value={memo} onChange={(e) => setMemo(e.target.value)} />
+              <Textarea
+                id="pay-memo"
+                rows={3}
+                value={memo}
+                readOnly={readOnly}
+                onChange={(e) => setMemo(e.target.value)}
+              />
             </div>
             <div className="space-y-2">
               <FormAlert>{serverError}</FormAlert>
