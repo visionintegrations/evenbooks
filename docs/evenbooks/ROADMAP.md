@@ -134,6 +134,11 @@ File import is the supported migration path: the M1 CSV / QuickBooks export impo
   Merged: P4 credits (credit memo, vendor credit, credits in Receive payment and Pay bills). P4d: credit memo and
   vendor credit forms (apply, refund, unapply, void), Credits grid in Receive payment, Credit applied in Pay bills.
   Open follow-ups: the three deferred P4c items in the design note.
+- ◐ **M8-FX multi-currency** (`design/m8-fx-multi-currency.md`). Merged: 1a engine (exchange rates, one-way
+  multi-currency switch with a locked home currency, foreign invoices, bills and payments posted in home currency
+  with realized gain or loss, sibling payments re-posted on later payments and write-offs, closing-date lock respected;
+  PR #107). Next: 1b revaluation and realized/unrealized reports, 2 web settings, contacts and accounts, 3 forms and
+  payments, 4 lists, aging, reports and e2e.
 - ☐ Design-partner parallel run, then make the repo public
 
 ## Needs a human (tracked, not blocking other work)
