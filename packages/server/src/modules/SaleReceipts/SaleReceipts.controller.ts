@@ -56,10 +56,12 @@ import { SmsNotificationsFeatureGuard } from '../SMS/SmsNotificationsFeatureGuar
 @ApiExtraModels(ValidateBulkDeleteResponseDto)
 @ApiExtraModels(SaleReceiptHtmlContentResponseDto)
 @ApiExtraModels(SmsNotificationDetailsResponseDto)
+@UseGuards(AuthorizationGuard, PermissionGuard)
 export class SaleReceiptsController {
   constructor(private saleReceiptApplication: SaleReceiptApplication) {}
 
   @Post('validate-bulk-delete')
+  @RequirePermission('Delete', AbilitySubject.SaleReceipt)
   @ApiOperation({
     summary:
       'Validates which sale receipts can be deleted and returns the results.',
@@ -81,6 +83,7 @@ export class SaleReceiptsController {
   }
 
   @Post('bulk-delete')
+  @RequirePermission('Delete', AbilitySubject.SaleReceipt)
   @ApiOperation({ summary: 'Deletes multiple sale receipts.' })
   @ApiResponse({
     status: 200,
@@ -94,12 +97,14 @@ export class SaleReceiptsController {
   }
 
   @Post()
+  @RequirePermission('Create', AbilitySubject.SaleReceipt)
   @ApiOperation({ summary: 'Create a new sale receipt.' })
   createSaleReceipt(@Body() saleReceiptDTO: CreateSaleReceiptDto) {
     return this.saleReceiptApplication.createSaleReceipt(saleReceiptDTO);
   }
 
   @Post(':id/mail')
+  @RequirePermission('View', AbilitySubject.SaleReceipt)
   @HttpCode(200)
   @ApiOperation({ summary: 'Send the sale receipt mail.' })
   @ApiParam({
@@ -116,6 +121,7 @@ export class SaleReceiptsController {
   }
 
   @Get('state')
+  @RequirePermission('View', AbilitySubject.SaleReceipt)
   @ApiOperation({ summary: 'Retrieves the sale receipt state.' })
   @ApiResponse({
     status: 200,
@@ -129,6 +135,7 @@ export class SaleReceiptsController {
   }
 
   @Get(':id/mail')
+  @RequirePermission('View', AbilitySubject.SaleReceipt)
   @HttpCode(200)
   @ApiOperation({ summary: 'Retrieves the sale receipt mail.' })
   @ApiParam({
@@ -180,6 +187,7 @@ export class SaleReceiptsController {
   }
 
   @Put(':id')
+  @RequirePermission('Edit', AbilitySubject.SaleReceipt)
   @ApiOperation({ summary: 'Edit the given sale receipt.' })
   @ApiParam({
     name: 'id',
@@ -195,6 +203,7 @@ export class SaleReceiptsController {
   }
 
   @Get(':id')
+  @RequirePermission('View', AbilitySubject.SaleReceipt)
   @ApiOperation({ summary: 'Retrieves the sale receipt details.' })
   @ApiResponse({
     status: 200,
@@ -240,6 +249,7 @@ export class SaleReceiptsController {
   }
 
   @Get()
+  @RequirePermission('View', AbilitySubject.SaleReceipt)
   @ApiOperation({ summary: 'Retrieves the sale receipts paginated list' })
   @ApiResponse({
     status: 200,
@@ -263,6 +273,7 @@ export class SaleReceiptsController {
   }
 
   @Delete(':id')
+  @RequirePermission('Delete', AbilitySubject.SaleReceipt)
   @ApiOperation({ summary: 'Delete the given sale receipt.' })
   @ApiParam({
     name: 'id',
@@ -275,6 +286,7 @@ export class SaleReceiptsController {
   }
 
   @Post(':id/close')
+  @RequirePermission('Edit', AbilitySubject.SaleReceipt)
   @ApiOperation({ summary: 'Close the given sale receipt.' })
   @ApiParam({
     name: 'id',

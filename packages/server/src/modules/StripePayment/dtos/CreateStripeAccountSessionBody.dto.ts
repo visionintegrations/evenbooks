@@ -1,4 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
+import { IsOptional, IsString } from 'class-validator';
 
 export class CreateStripeAccountSessionBodyDto {
   @ApiProperty({
@@ -6,5 +7,7 @@ export class CreateStripeAccountSessionBodyDto {
     example: 'acct_1234567890',
     required: false,
   })
+  @IsOptional()
+  @IsString()
   account?: string;
 }

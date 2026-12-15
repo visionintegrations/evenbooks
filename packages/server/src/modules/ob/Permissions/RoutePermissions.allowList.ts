@@ -1,0 +1,198 @@
+/**
+ * Evenbooks: routes that are reviewed and need no `@RequirePermission`.
+ * One line per route ("METHOD /path" as Nest registers it) with the reason.
+ * Checked by RoutePermissions.inventory.spec.ts: a new route must either
+ * declare its permission or be added here after review.
+ */
+export interface RoutePermissionAllowListEntry {
+  route: string;
+  reason: string;
+}
+
+const entries = (
+  reason: string,
+  routes: string[],
+): RoutePermissionAllowListEntry[] =>
+  routes.map((route) => ({ route, reason }));
+
+export const ROUTE_PERMISSION_ALLOW_LIST: RoutePermissionAllowListEntry[] = [
+  // Own account and sign-in security: act only on the signed-in user.
+  ...entries('Own account: acts only on the signed-in user', [
+    'POST /auth/signup/verify/resend',
+    'GET /auth/account',
+    'GET /auth/two-factor',
+    'POST /auth/two-factor/setup',
+    'POST /auth/two-factor/setup/confirm',
+    'POST /auth/two-factor/recovery-codes',
+    'POST /auth/two-factor/disable',
+    'GET /auth/two-factor/webauthn',
+    'POST /auth/two-factor/webauthn/reauth/google/start',
+    'POST /auth/two-factor/webauthn/register/reauth/start',
+    'POST /auth/two-factor/webauthn/register/start',
+    'POST /auth/two-factor/webauthn/register/confirm',
+    'PATCH /auth/two-factor/webauthn/:id',
+    'POST /auth/two-factor/webauthn/:id/delete/start',
+    'POST /auth/two-factor/webauthn/:id/delete',
+    'POST /auth/two-factor/webauthn/recovery-codes/start',
+    'POST /auth/two-factor/webauthn/recovery-codes/confirm',
+    'POST /ob/auth/sessions/revoke',
+    'POST /ob/auth/password',
+    'GET /notifications',
+    'GET /notifications/unread-count',
+    'POST /notifications/:id/read',
+    'POST /notifications/read-all',
+    'POST /notifications/:id/delete',
+  ]),
+  ...entries(
+    'Companies of the signed-in user and company setup (system level)',
+    [
+      'GET /workspaces',
+      'POST /workspaces',
+      'DELETE /workspaces/:organizationId',
+      'PUT /workspaces/:organizationId/inactivate',
+      'PUT /workspaces/:organizationId/activate',
+      'GET /workspaces/build/:buildJobId',
+      'PUT /workspaces/default',
+      'POST /organization/build',
+      'GET /organization/build/:buildJobId',
+    ],
+  ),
+  // Company configuration that every member's screens read (no amounts).
+  ...entries('Configuration read used by every screen; no amounts', [
+    'GET /ob/attachments/status',
+    'GET /organization/current',
+    'GET /organization/base-currency-mutate',
+    'GET /organization/two-factor',
+    'GET /dashboard/boot',
+    'GET /settings',
+    'GET /settings/sms-notifications',
+    'GET /settings/sms-notification/:key',
+    'GET /subscription',
+    'GET /subscription/plans',
+    'GET /currencies',
+    'GET /currencies/:currencyCode',
+    'GET /exchange-rates/latest',
+    'GET /date-formats',
+    'GET /branches',
+    'GET /branches/:id',
+    'GET /warehouses',
+    'GET /warehouses/:id',
+    'GET /tracking-categories',
+    'GET /tracking-categories/:id',
+    'GET /payment-services',
+    'GET /payment-services/state',
+    'GET /payment-services/:paymentServiceId',
+    'GET /pdf-templates/state',
+    'GET /pdf-templates/:id',
+    'GET /pdf-templates',
+    'GET /resources/:resourceModel/meta',
+    'GET /views/resource/:resourceModel',
+    'GET /transactions-locking',
+    'GET /transactions-locking/:module',
+    'GET /closing-date',
+    'GET /ob/billable/settings',
+    'GET /ob/custom-fields',
+    'GET /ob/custom-fields/:id',
+    'GET /ob/dimensions/settings',
+    'GET /ob/classes',
+    'GET /ob/locations',
+    'GET /ob/fiscal-year',
+    'GET /ob/tie-out/context',
+    'GET /ob/mail/status',
+  ]),
+  // Handlers that check the member's abilities themselves (subject depends on the request).
+  ...entries(
+    'AI assistant: the service checks the report abilities of the member',
+    [
+      'GET /ai/status',
+      'POST /ai/chat',
+      'GET /ai/conversations',
+      'POST /ai/conversations',
+      'GET /ai/conversations/:id',
+      'PATCH /ai/conversations/:id/messages/:messageId/feedback',
+      'DELETE /ai/conversations/:id',
+    ],
+  ),
+  ...entries(
+    'Custom field values: the service checks the permission of the entity type',
+    [
+      'GET /ob/custom-field-values',
+      'GET /ob/custom-field-values/:entityType/:entityId',
+      'PUT /ob/custom-field-values/:entityType/:entityId',
+    ],
+  ),
+  ...entries(
+    'Integrations: the handler checks the permission of each entity type',
+    [
+      'PUT /integrations/external-ids',
+      'GET /integrations/external-ids',
+      'GET /integrations/external-ids/lookup',
+      'DELETE /integrations/external-ids/:id',
+    ],
+  ),
+  ...entries(
+    'Migration import: the handler checks the create permission of the resource',
+    [
+      'POST /ob/migration/qbo/:resource/dry-run',
+      'POST /ob/migration/qbo/:resource/commit',
+    ],
+  ),
+  ...entries(
+    'Recurring templates: the handler checks the permission of the template type',
+    [
+      'GET /ob/recurring-transactions',
+      'GET /ob/recurring-transactions/reminders',
+      'GET /ob/recurring-transactions/:id',
+      'GET /ob/recurring-transactions/:id/runs',
+      'POST /ob/recurring-transactions',
+      'PUT /ob/recurring-transactions/:id',
+      'DELETE /ob/recurring-transactions/:id',
+      'POST /ob/recurring-transactions/:id/pause',
+      'POST /ob/recurring-transactions/:id/resume',
+      'POST /ob/recurring-transactions/:id/use',
+      'POST /ob/recurring-transactions/:id/run',
+    ],
+  ),
+  ...entries(
+    'Reports: the handler checks the report or document permission it reads',
+    [
+      'GET /ob/reports/custom/fields',
+      'POST /ob/reports/custom/validate',
+      'POST /ob/reports/custom/run',
+      'GET /ob/report-groups',
+      'GET /ob/reports/open-documents',
+      'GET /ob/reports/document-list',
+      'GET /ob/sent-mails',
+    ],
+  ),
+  ...entries('Search and voids list: results are filtered to viewable types', [
+    'GET /search',
+    'GET /voids',
+  ]),
+  ...entries(
+    'Payment details: the handler checks the permission of the document type',
+    ['GET /ob/payment-details/:type/:id', 'PUT /ob/payment-details/:type/:id'],
+  ),
+  ...entries('Tie-out runs: the handler checks the report permission', [
+    'POST /ob/tie-out/runs',
+    'GET /ob/tie-out/runs',
+    'GET /ob/tie-out/runs/:id',
+    'PUT /ob/tie-out/runs/:id/mappings',
+    'GET /ob/tie-out/runs/:id/export.csv',
+    'DELETE /ob/tie-out/runs/:id',
+  ]),
+];
+
+/**
+ * Admin guards that count as a permission declaration in the inventory test
+ * (matched by class name on the controller or handler `@UseGuards`).
+ */
+export const RECOGNISED_ADMIN_GUARDS = ['MemberManagementGuard'];
+
+/**
+ * Temporary holding list for routes whose guard lands in a later change. The
+ * inventory test reports an entry here as stale once the route carries
+ * permission metadata or a recognised admin guard. Empty now that the API key
+ * routes are guarded.
+ */
+export const PENDING_GUARD_ROUTES: RoutePermissionAllowListEntry[] = [];

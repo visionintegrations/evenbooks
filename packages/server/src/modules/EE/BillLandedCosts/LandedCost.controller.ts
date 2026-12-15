@@ -26,6 +26,11 @@ import { ApiCommonHeaders } from '@/common/decorators/ApiCommonHeaders';
 import { LandedCostFeatureGuard } from './LandedCostFeatureGuard';
 import { RequireSubscriptionFeature } from '@/modules/Subscription/decorators/RequireSubscriptionFeature.decorator';
 import { SubscriptionFeature } from '@/modules/Subscription/SubscriptionFeatures';
+import { AbilitySubject } from '@/modules/Roles/Roles.types';
+import { AuthorizationGuard } from '@/modules/Roles/Authorization.guard';
+import { BillAction } from '@/modules/Bills/Bills.types';
+import { PermissionGuard } from '@/modules/Roles/Permission.guard';
+import { RequirePermission } from '@/modules/Roles/RequirePermission.decorator';
 
 @ApiTags('Landed Cost')
 @Controller('landed-cost')
@@ -33,6 +38,7 @@ import { SubscriptionFeature } from '@/modules/Subscription/SubscriptionFeatures
 @UseGuards(LandedCostFeatureGuard)
 @ApiExtraModels(BillLandedCostTransactionDto)
 @ApiCommonHeaders()
+@UseGuards(AuthorizationGuard, PermissionGuard)
 export class BillAllocateLandedCostController {
   constructor(
     private allocateLandedCost: AllocateLandedCostService,
@@ -42,6 +48,7 @@ export class BillAllocateLandedCostController {
   ) {}
 
   @Get('/transactions')
+  @RequirePermission(BillAction.View, AbilitySubject.Bill)
   @ApiOperation({ summary: 'Get landed cost transactions' })
   @ApiResponse({
     status: 200,
@@ -57,6 +64,7 @@ export class BillAllocateLandedCostController {
   }
 
   @Post('/bills/:billId/allocate')
+  @RequirePermission(BillAction.Edit, AbilitySubject.Bill)
   @ApiOperation({ summary: 'Allocate landed cost to bill items' })
   @ApiResponse({
     status: 201,
@@ -77,6 +85,7 @@ export class BillAllocateLandedCostController {
   }
 
   @Delete('/:allocatedLandedCostId')
+  @RequirePermission(BillAction.Edit, AbilitySubject.Bill)
   @ApiOperation({ summary: 'Delete allocated landed cost' })
   @ApiResponse({
     status: 200,
@@ -95,6 +104,7 @@ export class BillAllocateLandedCostController {
   }
 
   @Get('/bills/:billId/transactions')
+  @RequirePermission(BillAction.View, AbilitySubject.Bill)
   @ApiOperation({ summary: 'Get bill landed cost transactions' })
   @ApiResponse({
     status: 200,

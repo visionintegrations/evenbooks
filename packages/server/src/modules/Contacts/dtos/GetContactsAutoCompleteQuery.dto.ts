@@ -1,12 +1,19 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsNumber, IsOptional, IsString } from 'class-validator';
+import { Type } from 'class-transformer';
+import { IsInt, IsOptional, IsString, Max, Min } from 'class-validator';
+
+/** Evenbooks: the most contacts one auto-complete request returns. */
+export const CONTACTS_AUTO_COMPLETE_MAX_LIMIT = 50;
 
 export class GetContactsAutoCompleteQuery {
   @ApiPropertyOptional({
-    description: 'Maximum number of contacts to return.',
+    description: 'Maximum number of contacts to return (at most 50).',
     example: 10,
   })
-  @IsNumber()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(CONTACTS_AUTO_COMPLETE_MAX_LIMIT)
   @IsOptional()
   limit: number;
 

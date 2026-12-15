@@ -5,7 +5,7 @@ import {
   getSchemaPath,
 } from '@nestjs/swagger';
 import { ApiTags } from '@nestjs/swagger';
-import { Controller, Put, Get, Body, Param } from '@nestjs/common';
+import { Controller, Put, Get, Body, Param, UseGuards } from '@nestjs/common';
 import { TransactionsLockingService } from './commands/CommandTransactionsLockingService';
 import { TransactionsLockingGroup } from './types/TransactionsLocking.types';
 import { ITransactionLockingPartiallyDTO } from './types/TransactionsLocking.types';
@@ -18,12 +18,19 @@ import { TransactionLockingResponseDto } from './dtos/TransactionLockingResponse
 import { ApiCommonHeaders } from '@/common/decorators/ApiCommonHeaders';
 import { RequireSubscriptionFeature } from '@/modules/Subscription/decorators/RequireSubscriptionFeature.decorator';
 import { SubscriptionFeature } from '@/modules/Subscription/SubscriptionFeatures';
+import { AbilitySubject } from '@/modules/Roles/Roles.types';
+import { AccountAction } from '@/modules/Accounts/Accounts.types';
+import { AuthorizationGuard } from '@/modules/Roles/Authorization.guard';
+import { PermissionGuard } from '@/modules/Roles/Permission.guard';
+import { PreferencesAction } from '@/modules/Settings/Settings.types';
+import { RequirePermissions } from '@/modules/Roles/RequirePermission.decorator';
 
 @Controller('transactions-locking')
 @ApiTags('Transactions Locking')
 @RequireSubscriptionFeature(SubscriptionFeature.TransactionsLocking)
 @ApiExtraModels(TransactionLockingResponseDto)
 @ApiCommonHeaders()
+@UseGuards(AuthorizationGuard, PermissionGuard)
 export class TransactionsLockingController {
   constructor(
     private readonly transactionsLockingService: TransactionsLockingService,
@@ -31,6 +38,18 @@ export class TransactionsLockingController {
   ) {}
 
   @Put('lock')
+  @RequirePermissions(
+    ...[
+      {
+        ability: PreferencesAction.Mutate,
+        subject: AbilitySubject.Preferences,
+      },
+      {
+        ability: AccountAction.TransactionsLocking,
+        subject: AbilitySubject.Account,
+      },
+    ],
+  )
   @ApiOperation({
     summary: 'Lock all transactions for a module or all modules',
   })
@@ -57,6 +76,18 @@ export class TransactionsLockingController {
   }
 
   @Put('cancel-lock')
+  @RequirePermissions(
+    ...[
+      {
+        ability: PreferencesAction.Mutate,
+        subject: AbilitySubject.Preferences,
+      },
+      {
+        ability: AccountAction.TransactionsLocking,
+        subject: AbilitySubject.Account,
+      },
+    ],
+  )
   @ApiOperation({
     summary: 'Cancel all transactions locking for a module or all modules',
   })
@@ -82,6 +113,18 @@ export class TransactionsLockingController {
   }
 
   @Put('unlock-partial')
+  @RequirePermissions(
+    ...[
+      {
+        ability: PreferencesAction.Mutate,
+        subject: AbilitySubject.Preferences,
+      },
+      {
+        ability: AccountAction.TransactionsLocking,
+        subject: AbilitySubject.Account,
+      },
+    ],
+  )
   @ApiOperation({
     summary:
       'Partial unlock all transactions locking for a module or all modules',
@@ -109,6 +152,18 @@ export class TransactionsLockingController {
   }
 
   @Put('cancel-unlock-partial')
+  @RequirePermissions(
+    ...[
+      {
+        ability: PreferencesAction.Mutate,
+        subject: AbilitySubject.Preferences,
+      },
+      {
+        ability: AccountAction.TransactionsLocking,
+        subject: AbilitySubject.Account,
+      },
+    ],
+  )
   @ApiOperation({
     summary:
       'Cancel partial unlocking all transactions locking for a module or all modules',

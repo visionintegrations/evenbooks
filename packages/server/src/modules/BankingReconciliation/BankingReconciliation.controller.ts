@@ -7,6 +7,7 @@ import {
   Post,
   Put,
   Query,
+  UseGuards,
 } from '@nestjs/common';
 import { ApiOperation, ApiParam, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { ApiCommonHeaders } from '@/common/decorators/ApiCommonHeaders';
@@ -21,14 +22,21 @@ import {
   BankReconciliationDetailResponseDto,
   BankReconciliationsListResponseDto,
 } from './dtos/BankReconciliationMeta.dto';
+import { AbilitySubject } from '@/modules/Roles/Roles.types';
+import { AuthorizationGuard } from '@/modules/Roles/Authorization.guard';
+import { CashflowAction } from '@/modules/BankingTransactions/types/BankingTransactions.types';
+import { PermissionGuard } from '@/modules/Roles/Permission.guard';
+import { RequirePermission } from '@/modules/Roles/RequirePermission.decorator';
 
 @Controller('banking/reconciliations')
 @ApiTags('Banking Reconciliation')
 @ApiCommonHeaders()
+@UseGuards(AuthorizationGuard, PermissionGuard)
 export class BankingReconciliationController {
   constructor(private readonly application: BankingReconciliationApplication) {}
 
   @Get()
+  @RequirePermission(CashflowAction.View, AbilitySubject.Cashflow)
   @ApiOperation({ summary: 'Retrieve the bank account reconciliations.' })
   @ApiResponse({
     status: 200,
@@ -42,6 +50,7 @@ export class BankingReconciliationController {
   }
 
   @Post()
+  @RequirePermission(CashflowAction.Reconcile, AbilitySubject.Cashflow)
   @ApiOperation({ summary: 'Start a new bank reconciliation.' })
   @ApiResponse({
     status: 201,
@@ -58,6 +67,7 @@ export class BankingReconciliationController {
   }
 
   @Get(':id')
+  @RequirePermission(CashflowAction.View, AbilitySubject.Cashflow)
   @ApiOperation({ summary: 'Retrieve the given bank reconciliation.' })
   @ApiParam({ name: 'id', type: Number })
   @ApiResponse({
@@ -70,6 +80,7 @@ export class BankingReconciliationController {
   }
 
   @Put(':id')
+  @RequirePermission(CashflowAction.Reconcile, AbilitySubject.Cashflow)
   @ApiOperation({ summary: 'Update the given bank reconciliation draft.' })
   @ApiParam({ name: 'id', type: Number })
   @ApiResponse({
@@ -88,6 +99,7 @@ export class BankingReconciliationController {
   }
 
   @Post(':id/finish')
+  @RequirePermission(CashflowAction.Reconcile, AbilitySubject.Cashflow)
   @ApiOperation({ summary: 'Finish the given bank reconciliation.' })
   @ApiParam({ name: 'id', type: Number })
   @ApiResponse({
@@ -106,6 +118,7 @@ export class BankingReconciliationController {
   }
 
   @Post(':id/undo')
+  @RequirePermission(CashflowAction.UndoReconciliation, AbilitySubject.Cashflow)
   @ApiOperation({ summary: 'Undo the given bank reconciliation.' })
   @ApiParam({ name: 'id', type: Number })
   @ApiResponse({
@@ -121,6 +134,7 @@ export class BankingReconciliationController {
   }
 
   @Delete(':id')
+  @RequirePermission(CashflowAction.UndoReconciliation, AbilitySubject.Cashflow)
   @ApiOperation({ summary: 'Delete the given draft/voided reconciliation.' })
   @ApiParam({ name: 'id', type: Number })
   @ApiResponse({
