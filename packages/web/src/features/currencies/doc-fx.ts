@@ -6,7 +6,7 @@
  * Rates stay decimal strings; home amounts come from `homeCents` (exact BigInt), for display only.
  */
 import type { ExchangeRate, FxSettings } from '@/data/types';
-import { homeCents } from '@/lib/fx';
+import { canonicalRate, homeCents, rateParts } from '@/lib/fx';
 import type { Cents } from '@/lib/money';
 import { parseRate } from './fx-model';
 
@@ -66,8 +66,9 @@ export function homeEquivalent(fx: DocFx, foreign: Cents): Cents | null {
 /** The engine's stored document rate (number or string) → rate text for the field; '' when absent or 1 at home. */
 export function storedRateText(raw: unknown): string {
   if (raw === null || raw === undefined || raw === '') return '';
-  const parsed = parseRate(String(raw));
-  return 'rate' in parsed ? parsed.rate : '';
+  // String-safe trim ("1.100000000" → "1.1"); not parseRate, whose typing limits must not drop a stored rate.
+  const rate = canonicalRate(raw);
+  return rate && rateParts(rate) ? rate : '';
 }
 
 // --- Pay bills: several vendors, possibly several currencies ------------------------------------------------

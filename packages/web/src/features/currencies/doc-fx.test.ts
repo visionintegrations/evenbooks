@@ -86,6 +86,10 @@ describe('rate field and payload', () => {
   it('reads the stored rate for edit mode', () => {
     expect(storedRateText(1.1)).toBe('1.1');
     expect(storedRateText('1.234567890')).toBe('1.23456789');
+    // The engine's DECIMAL(19,9) text, trimmed as text; even past what can be typed (10 + 9 digits).
+    expect(storedRateText('1.100000000')).toBe('1.1');
+    expect(storedRateText('2.000000000')).toBe('2');
+    expect(storedRateText('1234567890.123456789')).toBe('1234567890.123456789');
     expect(storedRateText(null)).toBe('');
     expect(storedRateText(0)).toBe('');
   });

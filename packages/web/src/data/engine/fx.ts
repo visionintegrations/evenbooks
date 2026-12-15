@@ -7,7 +7,7 @@
 import { ApiError } from '@/lib/api/errors';
 import { bool } from '@/lib/api/normalize';
 import type { Currency, CurrencyInput, ExchangeRate, ExchangeRateInput, FxSettings } from '../types';
-import { rateFromNumber } from '@/lib/fx';
+import { canonicalRate, rateFromNumber } from '@/lib/fx';
 import { request } from './http';
 
 interface RawSettings {
@@ -86,8 +86,8 @@ const mapRate = (r: RawRate): ExchangeRate => ({
   id: String(r.id),
   currencyCode: r.currencyCode,
   date: String(r.date).slice(0, 10),
-  // The engine answers with its normalised decimal string; a number would only come from an older build.
-  rate: String(r.rate),
+  // The engine answers with its DECIMAL(19,9) string ("1.100000000"); fields and labels show "1.1".
+  rate: canonicalRate(r.rate) ?? String(r.rate),
   source: r.source === 'feed' ? 'feed' : 'manual',
 });
 

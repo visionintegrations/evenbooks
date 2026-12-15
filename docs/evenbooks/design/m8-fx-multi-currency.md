@@ -234,7 +234,8 @@ A/R to zero.
   form takes the latest stored rate on or before the document date from `GET /api/ob/fx/rates` (the same R5 rule the
   engine applies) and re-defaults when the date or contact changes until the user types a rate (Save and new
   and Clear forget a typed rate). Edit mode loads the
-  document's stored `exchange_rate` and keeps it. No stored rate: the field is empty and Save asks for one.
+  document's stored `exchange_rate` and keeps it. Stored rates arrive as DECIMAL(19,9) text ("1.100000000") and are
+  shown trimmed as text (`canonicalRate`: "1.1", "2"). No stored rate: the field is empty and Save asks for one.
 - **Get latest rate.** `GET /api/ob/fx/settings` now returns `feed_configured`; when true the field (and the
   currency's rate list on `/currencies`) offer "Get latest rate" (`GET /api/exchange-rates/latest?from_currency=EUR&to_currency=USD`,
   a JSON number turned into a decimal string with at most 9 decimals). It fills the field; it stores nothing.

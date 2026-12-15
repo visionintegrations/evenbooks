@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { formatTotals, homeCents, moneyIn, rateFromNumber, rateParts, totalsByCurrency } from './fx';
+import {
+  canonicalRate,
+  formatTotals,
+  homeCents,
+  moneyIn,
+  rateFromNumber,
+  rateParts,
+  totalsByCurrency,
+} from './fx';
 
 describe('homeCents (exact foreign → home, half away from zero)', () => {
   it('converts at a plain rate', () => {
@@ -89,5 +97,18 @@ describe('totals per currency (Pay bills, payments)', () => {
     expect(moneyIn(40_000, 'EUR')).toBe('€400.00');
     expect(moneyIn(40_000)).toBe('$400.00');
     expect(moneyIn(40_000, 'NOT-A-CODE')).toBe('400.00 NOT-A-CODE');
+  });
+});
+
+describe('canonicalRate (stored DECIMAL(19,9) rates)', () => {
+  it('trims trailing and leading zeros as text, never through a float', () => {
+    expect(canonicalRate('1.100000000')).toBe('1.1');
+    expect(canonicalRate('2.000000000')).toBe('2');
+    expect(canonicalRate('0012.50')).toBe('12.5');
+    expect(canonicalRate('0.000123456')).toBe('0.000123456');
+    expect(canonicalRate('1234567890.123456789')).toBe('1234567890.123456789');
+    expect(canonicalRate(' 1.084512345 ')).toBe('1.084512345');
+    expect(canonicalRate(1.1)).toBe('1.1');
+    for (const bad of ['', 'abc', '-1', '1e3', '.']) expect(canonicalRate(bad)).toBeNull();
   });
 });

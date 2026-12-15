@@ -173,6 +173,22 @@ describe('multi-currency on the engine (M8-FX slice 3)', () => {
     await expect(engineSource.latestFeedRate('EUR', 'USD')).rejects.toBeInstanceOf(ApiError);
   });
 
+  it('shows stored rates canonically ("1.100000000" from DECIMAL(19,9) → "1.1")', async () => {
+    stubEngine((req) =>
+      pathOf(req) === 'GET /api/ob/fx/rates'
+        ? {
+            body: {
+              data: [
+                { id: 1, currency_code: 'EUR', date: '2026-01-10', rate: '1.100000000', source: 'manual' },
+                { id: 2, currency_code: 'GBP', date: '2026-01-10', rate: '2.000000000', source: 'feed' },
+              ],
+            },
+          }
+        : undefined,
+    );
+    expect((await engineSource.exchangeRates()).map((r) => r.rate)).toEqual(['1.1', '2']);
+  });
+
   it('gives a customer or vendor with no currency the home currency, not USD', async () => {
     stubEngine((req) => {
       const p = pathOf(req);

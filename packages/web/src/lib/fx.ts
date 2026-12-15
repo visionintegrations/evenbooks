@@ -37,6 +37,20 @@ export function homeCents(foreign: Cents, rate: string): Cents | null {
   return Number(neg ? -q : q);
 }
 
+/**
+ * A stored rate (the engine's DECIMAL(19,9) comes back as "1.100000000") → its canonical decimal string ("1.1";
+ * "2.000000000" → "2"; "0012.50" → "12.5"), by string work only, so no digit is ever lost to a float. A JSON number
+ * (older builds) goes through `rateFromNumber`. null when it is not a plain decimal.
+ */
+export function canonicalRate(raw: unknown): string | null {
+  if (typeof raw === 'number') return rateFromNumber(raw);
+  const m = /^(\d*)(?:\.(\d*))?$/.exec(String(raw ?? '').trim());
+  if (!m || (!m[1] && !m[2])) return null;
+  const int = (m[1] ?? '').replace(/^0+/, '') || '0';
+  const frac = (m[2] ?? '').replace(/0+$/, '');
+  return frac ? `${int}.${frac}` : int;
+}
+
 /** Feed rates come back as JSON numbers: plain decimal text, cut to 9 decimals (half up), trailing zeros dropped. */
 export function rateFromNumber(n: unknown): string | null {
   const v = typeof n === 'string' ? Number(n) : n;
