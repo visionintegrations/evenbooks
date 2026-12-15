@@ -283,6 +283,8 @@ export class PaymentReceivedCashGL {
             docRate: invoice.exchangeRate,
             otherPaidAmounts: (entry as PaymentReceivedEntry & WithOtherPaid)
               .obOtherPaidAmounts,
+            otherCredits: (entry as PaymentReceivedEntry & WithOtherPaid)
+              .obOtherCredits,
           },
           paymentRate: this.paymentReceived.exchangeRate,
           gainLossAccountId: this.exchangeGainOrLossAccountId,

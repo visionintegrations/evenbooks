@@ -29,11 +29,27 @@ export interface FxSettlementLine {
    * Unknown (undefined) means the final-payment rule is not applied.
    */
   otherPaidAmounts?: number[];
+  /**
+   * Credits applied to the document (credit notes / vendor credits at their
+   * own rate, write-offs at the document rate). They count toward what is
+   * settled and took their own home value off the A/R or A/P.
+   */
+  otherCredits?: FxCredit[];
 }
 
-/** A payment entry carrying the other payments of its document (set by attachOtherDocPayments). */
+export interface FxCredit {
+  amount: number;
+  rate: number;
+}
+
+/**
+ * A payment entry carrying what else settles its document (set by
+ * attachOtherDocPayments). obOtherPaidAmounts is left undefined when a later
+ * payment exists, so only the last payment applies the final-payment rule.
+ */
 export interface WithOtherPaid {
   obOtherPaidAmounts?: number[];
+  obOtherCredits?: FxCredit[];
 }
 
 export const settlementReliefCents = (line: FxSettlementLine): Cents => {
@@ -43,13 +59,19 @@ export const settlementReliefCents = (line: FxSettlementLine): Cents => {
     (s, a) => s + toCents(a),
     0n,
   );
-  const paid = othersForeign + toCents(line.paymentAmount);
+  const credits = line.otherCredits ?? [];
+  const creditsForeign = credits.reduce((s, c) => s + toCents(c.amount), 0n);
+  const paid = othersForeign + creditsForeign + toCents(line.paymentAmount);
   if (paid < toCents(line.docTotal)) return plain;
   const othersHome = line.otherPaidAmounts.reduce(
     (s, a) => s + homeCents(a, line.docRate),
     0n,
   );
-  return homeCents(line.docTotal, line.docRate) - othersHome;
+  const creditsHome = credits.reduce(
+    (s, c) => s + homeCents(c.amount, c.rate),
+    0n,
+  );
+  return homeCents(line.docTotal, line.docRate) - othersHome - creditsHome;
 };
 
 const isForeignSettlement = (paymentRate: number, lines: FxSettlementLine[]) =>
@@ -96,6 +118,7 @@ export const receivedGainLoss = (payment: {
         docTotal: e.invoice?.total ?? 0,
         docRate: defaultTo(e.invoice?.exchangeRate, 1),
         otherPaidAmounts: e.obOtherPaidAmounts,
+        otherCredits: e.obOtherCredits,
       })),
     ),
   );
@@ -120,6 +143,7 @@ export const paidGainLoss = (payment: {
         docTotal: e.bill?.total ?? 0,
         docRate: defaultTo(e.bill?.exchangeRate, 1),
         otherPaidAmounts: e.obOtherPaidAmounts,
+        otherCredits: e.obOtherCredits,
       })),
     ),
   ) || 0;

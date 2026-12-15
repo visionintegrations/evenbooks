@@ -272,6 +272,8 @@ export class BillPaymentCashGL {
             docRate: bill.exchangeRate,
             otherPaidAmounts: (entry as BillPaymentEntry & WithOtherPaid)
               .obOtherPaidAmounts,
+            otherCredits: (entry as BillPaymentEntry & WithOtherPaid)
+              .obOtherCredits,
           },
           paymentRate: this.billPayment.exchangeRate,
           gainLossAccountId: this.exchangeGainOrLossAccountId,

@@ -14,6 +14,7 @@ import { FxRatesService } from './FxRates.service';
 import { FxSettingsService } from './FxSettings.service';
 import { FxRequestCheckService } from './FxRequestCheck.service';
 import { FxRequestInterceptor } from './FxRequest.interceptor';
+import { FxSiblingPaymentsSubscriber } from './FxSiblingPayments.subscriber';
 import { ObFxRatesController, ObFxSettingsController } from './Fx.controller';
 
 const models = [
@@ -49,6 +50,7 @@ export const registerBaseCurrencyLocks = () => {
     FxRatesService,
     FxSettingsService,
     FxRequestCheckService,
+    FxSiblingPaymentsSubscriber,
     { provide: APP_INTERCEPTOR, useClass: FxRequestInterceptor },
   ],
   exports: [ExchangeRateResolver, FxSettingsService],
