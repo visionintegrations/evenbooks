@@ -8112,6 +8112,9 @@ def fx_reval_checks(ctx):
           st == 200 and fx_exact(float(a4_get(unr, "total") or 0), 15.5) and a4_get(unr, "posted") is None,
           f"{st} {str(unr)[:300]}")
 
+    check("fx_unrealized_rates_shape: the entered rate comes back as a list keyed by currency code (not e_u_r)",
+          st == 200 and [(a4_get(r, "currency_code"), float(a4_get(r, "rate") or 0)) for r in (a4_get(unr, "rates") or [])
+                         if isinstance(r, dict)] == [(fc, 1.25)], f"{st} rates={a4_get(unr, 'rates')}")
     numbers = [a4_get(i, "number") for i in (a4_get(unr, "items") or [])]
     check("fx_unrealized_settled_docs_excluded (R3): settled foreign documents are not revalued",
           st == 200 and not any(n in (f"FX-R14-{tag}", f"FX-CN-{tag}") for n in numbers), f"{numbers}")
@@ -8123,6 +8126,9 @@ def fx_reval_checks(ctx):
     run_id = a4_get(run, "id")
     check("fx_reval_posted (R8): gain 15.50", st in (200, 201) and fx_exact(float(a4_get(run, "gain_loss") or 0), 15.5),
           f"{st} {str(run)[:300]}")
+    check("fx_reval_run_rates_shape: the run lists its rate keyed by currency code",
+          [(a4_get(r, "currency_code"), float(a4_get(r, "rate") or 0)) for r in (a4_get(run, "rates") or [])
+           if isinstance(r, dict)] == [(fc, 1.25)], f"rates={a4_get(run, 'rates')}")
     on_d = (fx_tb_net_at(ar_fc, d)[1], -fx_tb_net_at(ap_fc, d)[1], fx_tb_net_at(fbank, d)[1])
     check("fx_reval_on_D (R8): home = foreign x rate_D (A/R 187.50, A/P 100.00, bank 62.50)",
           fx_exact(on_d[0], 187.5) and fx_exact(on_d[1], 100.0) and fx_exact(on_d[2], 62.5), f"{on_d}")
