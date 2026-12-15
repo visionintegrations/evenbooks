@@ -8202,32 +8202,83 @@ def fx_reval_checks(ctx):
     check("fx_reval_trial_balance_cash_balances", fx_tb_balanced("cash"))
 
 
+def fx_rate_is_one(value):
+    """Exact decimal comparison: the API returns rates as strings or numbers, never compare them as floats."""
+    try:
+        return value is not None and Decimal(str(value)) == 1
+    except ArithmeticError:
+        return False
+
+
+def fx_rate_list_all(path):
+    """Every row of a paginated list endpoint, page by page (page_size 200, the purchase-order cap).
+    Returns (rows, error): error is set when a page fails or the paging never ends."""
+    rows, seen = [], set()
+    for page in range(1, 1001):
+        st, resp = a6_call("GET", f"{path}?page={page}&page_size=200")
+        if st != 200:
+            return rows, f"GET {path} page {page} -> {st} {str(resp)[:200]}"
+        batch = a6_list(resp, "data")
+        fresh = [r for r in batch if a4_get(r, "id") not in seen]
+        seen.update(a4_get(r, "id") for r in batch)
+        rows.extend(fresh)
+        total = (resp.get("pagination") or {}).get("total") if isinstance(resp, dict) else None
+        if len(batch) < 200 or not fresh or (total is not None and len(rows) >= int(total)):
+            return rows, None
+    return rows, f"GET {path}: more than 1000 pages"
+
+
 def fx_rate_default_checks():
-    """Home-currency documents saved without an exchange rate store 1, never NULL, in every Evenbooks table with a
-    rate column (migration 20261231120100 restores NOT NULL / DEFAULT 1 there). The API fills 1 in on create, so
-    this guards the API path; the column default itself is covered by FxRateColumnDefaults.spec.ts."""
+    """Exchange rate columns that must never hold NULL (migration 20261231120100 restores NOT NULL / DEFAULT 1).
+
+    1. Tenant-wide: every purchase order, recurring invoice and recurring journal listed through the API has a rate.
+       Generating from a recurring template copies its rate into the new invoice or journal, so one NULL template
+       rate spreads into posted documents. The purchase-order serializer turns NULL into 0, so a rate that is
+       missing, NULL or not positive fails.
+    2. API path: a home-currency document created without a rate is saved with 1. The create paths fill 1 in
+       themselves, so this guards them, not the column default (FxRateColumnDefaults.spec.ts covers the migration)."""
     start = a4_add_days(d, 60)
     st, po = a6_call("POST", "/ob/purchase-orders", {"vendorId": vend_id, "poDate": d, "lines": [
         {"lineType": "category", "accountId": acct("Rent"), "amount": 10, "description": "FX default"}]})
     po_id = a4_get(po, "id")
     got = a4_get(a5_unwrap(call("GET", f"/ob/purchase-orders/{po_id}", auth=auth)), "exchange_rate") if po_id else None
-    check("fx_rate_default_purchase_order: home PO without a rate stores 1",
-          st in (200, 201) and got is not None and near(float(got), 1), f"{st} rate={got} {str(po)[:200]}")
+    check("fx_rate_api_purchase_order: home PO created through the API without a rate stores 1",
+          st in (200, 201) and fx_rate_is_one(got), f"{st} rate={got} {str(po)[:200]}")
     st, ri = a6_call("POST", "/recurring-invoices", {
         "customerId": cust_id, "profileName": f"FX default {secrets.token_hex(3)}", "startDate": start,
         "frequency": "month", "entries": [{"index": 1, "itemId": item_id, "rate": 10, "quantity": 1}]})
     ri_id = a4_get(ri, "id")
     got = a4_get(a5_unwrap(call("GET", f"/recurring-invoices/{ri_id}", auth=auth)), "exchange_rate") if ri_id else None
-    check("fx_rate_default_recurring_invoice: home template without a rate stores 1",
-          st in (200, 201) and got is not None and near(float(got), 1), f"{st} rate={got} {str(ri)[:200]}")
+    check("fx_rate_api_recurring_invoice: home template created through the API without a rate stores 1",
+          st in (200, 201) and fx_rate_is_one(got), f"{st} rate={got} {str(ri)[:200]}")
     st, rj = a6_call("POST", "/recurring-journals", {
         "profileName": f"FX default {secrets.token_hex(3)}", "startDate": start, "frequency": "month",
         "entries": [{"index": 1, "accountId": acct("Rent"), "debit": 5},
                     {"index": 2, "accountId": bank["id"], "credit": 5}]})
     rj_id = a4_get(rj, "id")
     got = a4_get(a5_unwrap(call("GET", f"/recurring-journals/{rj_id}", auth=auth)), "exchange_rate") if rj_id else None
-    check("fx_rate_default_recurring_journal: home template without a rate stores 1",
-          st in (200, 201) and got is not None and near(float(got), 1), f"{st} rate={got} {str(rj)[:200]}")
+    check("fx_rate_api_recurring_journal: home template created through the API without a rate stores 1",
+          st in (200, 201) and fx_rate_is_one(got), f"{st} rate={got} {str(rj)[:200]}")
+
+    # Tenant-wide scan, while the rows created above exist (so each list is known to be non-empty).
+    for name, path, created in (("purchase_orders", "/ob/purchase-orders", po_id),
+                                ("recurring_invoices", "/recurring-invoices", ri_id),
+                                ("recurring_journals", "/recurring-journals", rj_id)):
+        rows, err = fx_rate_list_all(path)
+        bad = []
+        for r in rows:
+            rate = r.get("exchange_rate") if isinstance(r, dict) else None
+            try:
+                ok = rate is not None and Decimal(str(rate)) > 0
+            except ArithmeticError:
+                ok = False
+            if not ok:
+                bad.append((a4_get(r, "id"), rate))
+        listed = any(a4_get(r, "id") == created for r in rows) if created else True
+        check(f"fx_rate_tenant_{name}: every listed row has an exchange rate (none NULL, missing or <= 0)",
+              err is None and listed and not bad,
+              f"rows={len(rows)} listed_new={listed} bad={bad[:20]} err={err}")
+
     for path, obj_id in (("/ob/purchase-orders", po_id), ("/recurring-invoices", ri_id),
                          ("/recurring-journals", rj_id)):
         if obj_id:
