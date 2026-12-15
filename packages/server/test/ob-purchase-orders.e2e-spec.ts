@@ -3,6 +3,11 @@ import { faker } from '@faker-js/faker';
 import { Knex } from 'knex';
 import { app, AuthorizationHeader, orgainzationId } from './init-app-test';
 import { SystemKnexConnection } from '../src/modules/System/SystemDB/SystemDB.constants';
+import {
+  journalDocs,
+  postAnchorExpense,
+  yearJournal,
+} from './_utils/ob-projects-helpers';
 
 /**
  * Evenbooks M7-3c: purchase orders (non-posting), received onto bills and expenses
@@ -23,6 +28,11 @@ const api = {
 };
 
 const today = new Date().toISOString().slice(0, 10);
+/**
+ * AT1 dates its purchase order in this year and compares only this year's journal: other specs (and
+ * background jobs they leave on the shared queue) post into "today". No other spec posts in this year.
+ */
+const YEAR = 2037;
 const FREIGHT_ACCOUNT = 1021; // seeded expense account
 // Item accounts are looked up by type: seeded ids differ between companies.
 const itemAccounts = { sell: 0, cost: 0, inventory: 0 };
@@ -97,16 +107,6 @@ const receiveBill = (
     ...over,
   });
 
-const ledger = async () => {
-  const tb = await api.get(
-    `/reports/trial-balance-sheet?fromDate=${today}&toDate=${today}`,
-  );
-  const bs = await api.get(
-    `/reports/balance-sheet?fromDate=${today}&toDate=${today}`,
-  );
-  return JSON.stringify([tb.body?.data, bs.body?.data]);
-};
-
 const line = (po: any, type: 'item' | 'category') =>
   po.lines.find((l: any) => l.line_type === type);
 
@@ -134,15 +134,20 @@ describe('Evenbooks M7-3c purchase orders (e2e)', () => {
   });
 
   it('create, edit, close and delete leave the ledger unchanged (AT1)', async () => {
-    const before = await ledger();
-    const po = await newPo();
+    const anchorId = await postAnchorExpense(`${YEAR}-01-10`);
+    const before = await yearJournal(YEAR);
+    expect(journalDocs(before)).toEqual(
+      expect.arrayContaining([`Expense:${anchorId}`]),
+    );
+    const poDate = `${YEAR}-06-01`;
+    const po = await newPo({ poDate });
     expect(po.status).toBe(201);
     expect(po.body.total).toBe(80);
     expect(po.body.status).toBe('open');
     const id = po.body.id;
     const edited = await api.put(`/ob/purchase-orders/${id}`, {
       vendorId,
-      poDate: today,
+      poDate,
       memo: 'edited',
       lines: po.body.lines.map((l: any) => ({
         id: l.id,
@@ -164,7 +169,7 @@ describe('Evenbooks M7-3c purchase orders (e2e)', () => {
     const del = await api.delete(`/ob/purchase-orders/${id}`);
     expect(del.status).toBe(200);
     expect((await api.get(`/ob/purchase-orders/${id}`)).status).toBe(404);
-    expect(await ledger()).toBe(before);
+    expect(await yearJournal(YEAR)).toEqual(before);
   });
 
   it('auto-numbers and rejects a duplicate typed number (AT2)', async () => {

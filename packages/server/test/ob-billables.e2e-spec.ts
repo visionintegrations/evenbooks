@@ -1,6 +1,7 @@
 import request = require('supertest');
 import { faker } from '@faker-js/faker';
 import { app, AuthorizationHeader, orgainzationId } from './init-app-test';
+import { journalDocs, yearJournal } from './_utils/ob-projects-helpers';
 
 /**
  * Evenbooks M7-3b: billable expense lines with markup, pulled onto invoices through the
@@ -20,6 +21,13 @@ const api = {
 };
 
 const today = new Date().toISOString().slice(0, 10);
+/**
+ * The ledger checks post their documents in this year and compare only this year's journal. Other specs (and
+ * background jobs they leave on the shared queue) post into "today", so an org-wide report for today can move
+ * between two reads. No other spec posts in this year.
+ */
+const YEAR = 2036;
+const inYear = `${YEAR}-03-15`;
 let customerId: number;
 let otherCustomerId: number;
 let vendorId: number;
@@ -70,9 +78,9 @@ const charges = async (status = 'unbilled', customer = customerId) =>
     )
   ).body.data as any[];
 
-const arBalance = async () => {
+const arBalance = async (asDate = today) => {
   const res = await api.get(
-    `/reports/customer-balance-summary?asDate=${today}&customersIds[]=${customerId}`,
+    `/reports/customer-balance-summary?asDate=${asDate}&customersIds[]=${customerId}`,
   );
   const row = (res.body?.data?.customers || []).find(
     (r: any) => r.id === customerId,
@@ -80,25 +88,21 @@ const arBalance = async () => {
   return row ? Number(row.total.amount) : 0;
 };
 
-const invoiceWith = (chargeList: object[], customer = customerId) =>
+const invoiceWith = (
+  chargeList: object[],
+  customer = customerId,
+  date = today,
+) =>
   api.post('/ob/sale-invoices', {
     customerId: customer,
-    invoiceDate: today,
-    dueDate: today,
+    invoiceDate: date,
+    dueDate: date,
     delivered: true,
     entries: [],
     billableCharges: chargeList,
   });
 
-const reports = async () => {
-  const tb = await api.get(
-    `/reports/trial-balance-sheet?fromDate=${today}&toDate=${today}`,
-  );
-  const pl = await api.get(
-    `/reports/profit-loss-sheet?fromDate=${today}&toDate=${today}`,
-  );
-  return JSON.stringify([tb.body?.data, pl.body?.data]);
-};
+const ownYearJournal = () => yearJournal(YEAR);
 
 const invoiceCount = async () => {
   const res = await api.get('/sale-invoices?page=1&pageSize=1');
@@ -217,20 +221,23 @@ describe('Evenbooks M7-3b billable expenses (e2e)', () => {
     });
   });
 
-  it('marking an existing line billable leaves the trial balance and P&L unchanged', async () => {
+  it('marking an existing line billable leaves the ledger unchanged', async () => {
     const exp = await postExpense(
       75,
-      {},
+      { paymentDate: inYear },
       { billable: false, billableCustomerId: null },
     );
     expect(exp.status).toBe(201);
-    const before = await reports();
+    const before = await ownYearJournal();
+    expect(journalDocs(before)).toEqual(
+      expect.arrayContaining([`Expense:${exp.body.id}`]),
+    );
     const edit = await api.put(`/expenses/${exp.body.id}`, {
       exchangeRate: 1,
       paymentAccountId: 1000,
       referenceNo: faker.string.alphanumeric(10),
       publish: true,
-      paymentDate: today,
+      paymentDate: inYear,
       categories: [
         {
           index: 1,
@@ -246,7 +253,7 @@ describe('Evenbooks M7-3b billable expenses (e2e)', () => {
     expect(
       (await charges()).find((c) => c.source_id === exp.body.id),
     ).toBeTruthy();
-    expect(await reports()).toBe(before);
+    expect(await ownYearJournal()).toEqual(before);
   });
 
   it('needs a customer, and refuses inventory items', async () => {
@@ -509,12 +516,19 @@ describe('Evenbooks M7-3b billable expenses (e2e)', () => {
     );
     await api.put('/ob/billable/settings', { markupAccountId: markupAcc.id });
     try {
-      const exp = await postExpense(100);
+      const exp = await postExpense(100, { paymentDate: inYear });
       const charge = (await charges()).find((c) => c.source_id === exp.body.id);
-      const inv = await invoiceWith([{ id: charge.id }]);
+      const inv = await invoiceWith([{ id: charge.id }], customerId, inYear);
       expect(inv.status).toBe(201);
-      const arBefore = await arBalance();
-      const glBefore = await reports();
+      const arAsOf = `${YEAR}-12-31`;
+      const arBefore = await arBalance(arAsOf);
+      const glBefore = await ownYearJournal();
+      expect(journalDocs(glBefore)).toEqual(
+        expect.arrayContaining([
+          `Expense:${exp.body.id}`,
+          `SaleInvoice:${inv.body.id}`,
+        ]),
+      );
       const linkBefore = await getCharge(charge.id);
       expect(linkBefore).toMatchObject({
         status: 'billed',
@@ -536,8 +550,8 @@ describe('Evenbooks M7-3b billable expenses (e2e)', () => {
         invoice_markup_line_index: 2,
         markup_amount: 10,
       });
-      expect(await arBalance()).toBe(arBefore);
-      expect(await reports()).toBe(glBefore);
+      expect(await arBalance(arAsOf)).toBe(arBefore);
+      expect(await ownYearJournal()).toEqual(glBefore);
       const invoice = (await api.get(`/sale-invoices/${inv.body.id}`)).body;
       const data = invoice.data ?? invoice;
       expect(data.entries.map((e: any) => e.sell_account_id)).toEqual([
@@ -558,7 +572,7 @@ describe('Evenbooks M7-3b billable expenses (e2e)', () => {
         markup_amount: 15,
         invoice_markup_line_index: 2,
       });
-      expect(await arBalance()).toBe(arBefore + 5);
+      expect(await arBalance(arAsOf)).toBe(arBefore + 5);
     } finally {
       await api.put('/ob/billable/settings', {
         markupAccountId: incomeAccountId,

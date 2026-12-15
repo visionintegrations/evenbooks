@@ -1,10 +1,14 @@
 import {
   api,
+  cancelLock,
   createCustomer,
   errorType,
+  journalDocs,
+  postAnchorExpense,
   today,
   trialBalance,
   uniq,
+  yearJournal,
 } from './_utils/ob-projects-helpers';
 
 /**
@@ -14,7 +18,10 @@ import {
  *
  * The e2e tenant is shared: the billable and mileage settings this spec changes are read
  * first and put back afterwards, and every test uses its own customer and vehicle.
+ * Trips are dated in TRIP_YEAR, which no other spec posts in, so the "trips post nothing" check
+ * compares only that year's journal and can't pick up other specs' postings.
  */
+const TRIP_YEAR = 2039;
 let vehicleId: number;
 let incomeAccountId: number;
 let savedBillable: any;
@@ -26,7 +33,7 @@ const setRate = async (billableRatePerMile: number | null) => {
 };
 
 const tripBody = (customerId: number, over: Record<string, unknown> = {}) => ({
-  tripDate: '2025-02-03',
+  tripDate: `${TRIP_YEAR}-02-03`,
   vehicleId,
   miles: 120,
   purposeType: 'business',
@@ -81,6 +88,7 @@ const invoiceCount = async () =>
 
 describe('Evenbooks M7-3d-c billable trips (e2e)', () => {
   beforeAll(async () => {
+    await cancelLock();
     savedBillable = (await api().get('/ob/billable/settings')).body;
     savedMileage = (await api().get('/ob/mileage-settings')).body;
     // Default markup 10 %: trips must still bill at the rate, with no markup.
@@ -110,10 +118,14 @@ describe('Evenbooks M7-3d-c billable trips (e2e)', () => {
 
   it('worked example: 120 mi at 0.80 bills 96.00, locks the trip, and void releases it', async () => {
     const customerId = await createCustomer('M7-3d-c Worked');
-    const before = await trialBalance();
+    const anchorId = await postAnchorExpense(`${TRIP_YEAR}-01-10`);
+    const before = await yearJournal(TRIP_YEAR);
+    expect(journalDocs(before)).toEqual(
+      expect.arrayContaining([`Expense:${anchorId}`]),
+    );
     const trip = await createTrip(customerId);
     // Trips post nothing (acceptance test 1), billable or not.
-    expect(await trialBalance()).toEqual(before);
+    expect(await yearJournal(TRIP_YEAR)).toEqual(before);
     expect(trip).toMatchObject({
       billing_status: 'unbilled',
       billable_amount: 96,
@@ -125,9 +137,9 @@ describe('Evenbooks M7-3d-c billable trips (e2e)', () => {
       source_id: trip.id,
       cost_amount: 96,
       amount: 96,
-      description: 'Mileage 2025-02-03: 120 mi at 0.80/mi, Site visit',
+      description: `Mileage ${TRIP_YEAR}-02-03: 120 mi at 0.80/mi, Site visit`,
     });
-    expect(String(charge.source_date)).toContain('2025-02');
+    expect(String(charge.source_date)).toContain(`${TRIP_YEAR}-02`);
     expect(trip.billable_charge_id).toBe(charge.id);
 
     const inv = await invoiceWith(customerId, [{ id: charge.id }]);
@@ -161,7 +173,7 @@ describe('Evenbooks M7-3d-c billable trips (e2e)', () => {
       { miles: 121 },
       { customerId: other },
       { billable: false },
-      { tripDate: '2025-02-04' },
+      { tripDate: `${TRIP_YEAR}-02-04` },
     ]) {
       const res = await api().put(
         `/ob/trips/${trip.id}`,
