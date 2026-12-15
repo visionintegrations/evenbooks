@@ -181,6 +181,10 @@ jobs:
           # this in .env.example, docker-compose or any real deployment.
           OB_PAYMENTS_TEST_PROVIDER_ALLOW_PROD=true
           OB_PORTAL_BASE_URL=http://127.0.0.1:5220
+          # G36 passkeys.spec.ts: passkeys can't be bound to an IP address, so that spec opens the web app as
+          # localhost:5220 (the dev server answers it) and the engine trusts that origin.
+          WEBAUTHN_RP_ID=localhost
+          WEBAUTHN_ORIGIN=http://localhost:5220
           EOF
 
       - name: Grant tenant database privileges
