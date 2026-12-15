@@ -63,4 +63,16 @@ describe('engine error parsing', () => {
       /no longer exists/,
     );
   });
+
+  it('explains classic landed-cost, branch and warehouse refusals in plain words (P10a)', () => {
+    const landed = parseApiError(400, {
+      errors: [{ type: 'BILL_HAS_ASSOCIATED_LANDED_COSTS', message: 'x' }],
+    });
+    expect(landed.codes).toEqual(['BILL_HAS_ASSOCIATED_LANDED_COSTS']);
+    expect(landed.message).toMatch(/spread to other purchases/);
+    expect(parseApiError(400, { errors: [{ type: 'BRANCH_ID_REQUIRED' }] }).message).toMatch(/branches/);
+    expect(parseApiError(400, { errors: [{ type: 'WAREHOUSE_ID_NOT_FOUND' }] }).message).toMatch(
+      /warehouses/,
+    );
+  });
 });

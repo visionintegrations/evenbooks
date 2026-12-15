@@ -17,6 +17,7 @@ import { FiscalYearAndCloseRows } from './AccountingSettingsSection';
 import { BillableSettingsSection } from './BillableSettingsSection';
 import { PaymentsSettingsPanel } from './PaymentsSettingsSection';
 import { SecuritySettingsSections } from './SecuritySettingsSection';
+import { ClassicFeaturesNotice } from './ClassicFeaturesNotice';
 import { BillApprovalSettingsSection } from '@/features/bill-approvals/BillApprovalSettingsSection';
 import {
   accountingMethodLabel,
@@ -758,6 +759,8 @@ function AdvancedSections({ c, p }: { c: CompanySettings; p: Preferences }) {
   const summary = d ? categoriesSummary(d) : null;
   return (
     <>
+      {/* P10a: classic branches / warehouses on (ADR-0003). */}
+      <ClassicFeaturesNotice />
       <SettingsSection
         id="adv-accounting"
         title="Accounting"
