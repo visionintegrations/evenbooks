@@ -123,3 +123,32 @@ export const normalizeRateInput = (value: unknown): string | null => {
   if (scaled >= 10n ** 10n * RATE_UNIT) return null; // DECIMAL(19,9)
   return `${scaled / RATE_UNIT}.${String(scaled % RATE_UNIT).padStart(RATE_SCALE, '0')}`;
 };
+
+/** Cents to a decimal string with 2 places (e.g. "-1.00"). */
+export const centsToString = (cents: Cents): string => {
+  const negative = cents < 0n;
+  const abs = negative ? -cents : cents;
+  return `${negative ? '-' : ''}${abs / 100n}.${String(abs % 100n).padStart(2, '0')}`;
+};
+
+/**
+ * The rate (9 dp, half away from zero) that turns `amount` foreign into
+ * `homeAmount` home, or null when no 9-dp rate reproduces the home amount
+ * to the cent (or either amount is not positive).
+ */
+export const deriveRate = (
+  amount: unknown,
+  homeAmount: unknown,
+): string | null => {
+  const foreign = toScaled(amount, AMOUNT_SCALE);
+  const home = toCents(homeAmount);
+  if (foreign <= 0n || home <= 0n) return null;
+  // rate x 10^9 = home x 10^(9 - 2) x 10^6 / foreign(10^6)
+  const scaled = divRound(
+    home * 10n ** BigInt(RATE_SCALE - 2) * 10n ** BigInt(AMOUNT_SCALE),
+    foreign,
+  );
+  if (scaled <= 0n) return null;
+  const rate = `${scaled / RATE_UNIT}.${String(scaled % RATE_UNIT).padStart(RATE_SCALE, '0')}`;
+  return homeCents(amount, rate) === home ? rate : null;
+};

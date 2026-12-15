@@ -13,6 +13,8 @@ export const FX_ERRORS = {
   MULTI_CURRENCY_DISABLED: 'MULTI_CURRENCY_DISABLED',
   MULTI_CURRENCY_IN_USE: 'MULTI_CURRENCY_IN_USE',
   FOREIGN_CURRENCY_NOT_SUPPORTED: 'FOREIGN_CURRENCY_NOT_SUPPORTED',
+  /** A document or account is in a currency the transaction cannot take (slice 3). */
+  CURRENCY_MISMATCH: 'CURRENCY_MISMATCH',
 } as const;
 
 export const fxError = (
