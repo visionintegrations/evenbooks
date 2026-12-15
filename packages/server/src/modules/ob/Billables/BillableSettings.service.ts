@@ -15,6 +15,9 @@ import {
   parseMarkupPercent,
 } from './Billables.utils';
 
+/** The M7-3d mileage settings group (kept here so Billables does not import Mileage). */
+const MILEAGE_SETTINGS_GROUP_KEY = 'ob_mileage';
+
 export interface BillableSettings {
   enabled: boolean;
   defaultMarkupPercent: number;
@@ -65,6 +68,21 @@ export class BillableSettingsService {
       incomeAccountId,
       markupAccountId: asId(read('markup_account_id')) ?? incomeAccountId,
     };
+  }
+
+  /**
+   * M7-3d-c: the account a billed trip credits: `ob_mileage.billable_income_account_id`,
+   * else the billable expense income account.
+   */
+  public async tripIncomeAccountId(trx?: Knex.Transaction) {
+    const store = await this.settingsStore(trx);
+    const own = asId(
+      store.get({
+        group: MILEAGE_SETTINGS_GROUP_KEY,
+        key: 'billable_income_account_id',
+      }),
+    );
+    return own ?? (await this.getSettings(trx)).incomeAccountId;
   }
 
   private async assertIncomeAccount(id: number) {

@@ -5,11 +5,13 @@ import { Bill } from '@/modules/Bills/models/Bill';
 import { Expense } from '@/modules/Expenses/models/Expense.model';
 import { ExpenseCategory } from '@/modules/Expenses/models/ExpenseCategory.model';
 import { ItemEntry } from '@/modules/TransactionItemEntry/models/ItemEntry';
+import { TENANCY_DB_CONNECTION } from '@/modules/Tenancy/TenancyDB/TenancyDB.constants';
 import { ObBillableCharge } from './models/ObBillableCharge.model';
 import {
   BillableError,
   BillableSourceType,
   ComparableLine,
+  DesiredCharge,
   SourceLine,
   billEntryCostMilli,
   billableError,
@@ -83,6 +85,8 @@ export class BillableChargesService {
     private readonly categoryModel: TenantModelProxy<typeof ExpenseCategory>,
     @Inject(ItemEntry.name)
     private readonly entryModel: TenantModelProxy<typeof ItemEntry>,
+    @Inject(TENANCY_DB_CONNECTION)
+    private readonly tenantKnex: () => Knex,
   ) {}
 
   public charges() {
@@ -159,10 +163,48 @@ export class BillableChargesService {
     const src = await this.loadSource(type, id, trx);
     if (!src) return;
     const existing = await this.chargesForSource(type, id, trx);
-    const plan = planRebuild(
-      existing as any,
-      desiredCharges(src.header, src.lines),
+    await this.applyPlan(
+      planRebuild(existing as any, desiredCharges(src.header, src.lines)),
+      trx,
     );
+  }
+
+  /**
+   * M7-3d-c: makes the unbilled charges of each given source match `desired` (one entry
+   * per source id; null = no charge). Billed rows are never touched. Locks the rows first.
+   */
+  public async syncCharges(
+    type: BillableSourceType,
+    desired: Map<number, DesiredCharge | null>,
+    trx: Knex.Transaction,
+    existingRows?: ObBillableCharge[],
+  ) {
+    const ids = [...desired.keys()];
+    if (!ids.length) return;
+    const existing =
+      existingRows ??
+      (await this.chargeModel()
+        .query(trx)
+        .where('source_type', type)
+        .whereIn('source_id', ids)
+        .orderBy('id')
+        .forUpdate());
+    for (const id of ids) {
+      const want = desired.get(id);
+      await this.applyPlan(
+        planRebuild(
+          existing.filter((c) => Number(c.sourceId) === id) as any,
+          want ? [want] : [],
+        ),
+        trx,
+      );
+    }
+  }
+
+  private async applyPlan(
+    plan: ReturnType<typeof planRebuild>,
+    trx: Knex.Transaction,
+  ) {
     if (plan.deleteIds.length) {
       await this.chargeModel()
         .query(trx)
@@ -268,7 +310,15 @@ export class BillableChargesService {
     const bills = ids('bill').length
       ? await this.billModel().query().whereIn('id', ids('bill'))
       : [];
+    const trips = ids('trip').length
+      ? await this.tenantKnex()('obTrips')
+          .whereIn('id', ids('trip'))
+          .select('id', 'tripDate')
+      : [];
     const info = new Map<string, { date: any; number: string | null }>();
+    trips.forEach((t: any) =>
+      info.set(`trip:${t.id}`, { date: t.tripDate, number: null }),
+    );
     exp.forEach((e: any) =>
       info.set(`expense:${e.id}`, {
         date: e.paymentDate,

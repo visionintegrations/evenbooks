@@ -10,7 +10,7 @@ import {
   chargeInvoiceEntries,
   fromMilli,
   markupMilli,
-  parseMarkupPercent,
+  chargeMarkupPercent,
   toMilli,
 } from './Billables.utils';
 
@@ -94,6 +94,10 @@ export class BillableInvoicesService {
       throw billableError(BillableError.BILLABLE_ACCOUNT_INVALID);
     }
     const rows = await this.charges.charges().query().whereIn('id', ids);
+    // M7-3d-c: trip lines credit the mileage income account (default: the billable one).
+    const tripIncomeAccountId = rows.some((c) => c.sourceType === 'trip')
+      ? await this.settings.tripIncomeAccountId()
+      : null;
     const customer = await this.customerModel().query().findById(customerId);
     const defaultPct = Math.round(settings.defaultMarkupPercent * 1000);
     const picked = reqs.map((r) => {
@@ -120,10 +124,11 @@ export class BillableInvoicesService {
           id: c.id,
         });
       }
-      const pct =
-        r.markupPercent == null || r.markupPercent === ''
-          ? defaultPct
-          : parseMarkupPercent(r.markupPercent);
+      const pct = chargeMarkupPercent(
+        c.sourceType,
+        r.markupPercent,
+        defaultPct,
+      );
       const costMilli = toMilli(c.costAmount);
       return { c, pct, costMilli, markup: markupMilli(costMilli, pct) };
     });
@@ -133,6 +138,7 @@ export class BillableInvoicesService {
         description: p.c.description,
         costMilli: p.costMilli,
         markup: p.markup,
+        incomeAccountId: p.c.sourceType === 'trip' ? tripIncomeAccountId : null,
       })),
       startIndex,
       {

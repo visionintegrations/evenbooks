@@ -87,6 +87,26 @@ export function parseMarkupPercent(v: unknown): number {
   return Math.round(n * 1000);
 }
 
+/**
+ * The markup (thousandths of a percent) for a picked charge. M7-3d-c: a trip is priced by the
+ * billable mileage rate, so it never takes the default markup and a non-zero markup is refused.
+ */
+export function chargeMarkupPercent(
+  sourceType: string,
+  requested: unknown,
+  defaultPctMilli: number,
+): number {
+  const missing = requested == null || requested === '';
+  if (sourceType === 'trip') {
+    if (missing || parseMarkupPercent(requested) === 0) return 0;
+    throw billableError(BillableError.BILLABLE_MARKUP_INVALID, {
+      value: requested,
+      reason: 'trip',
+    });
+  }
+  return missing ? defaultPctMilli : parseMarkupPercent(requested);
+}
+
 export function billEntryCostMilli(e: {
   quantity: number | string;
   rate: number | string;
@@ -274,6 +294,8 @@ export function chargeInvoiceEntries(
     description?: string | null;
     costMilli: number;
     markup: number;
+    /** M7-3d-c: a trip charge credits the mileage income account instead. */
+    incomeAccountId?: number | null;
   }>,
   startIndex: number,
   accounts: { incomeAccountId: number; markupAccountId: number },
@@ -301,7 +323,7 @@ export function chargeInvoiceEntries(
       description: chargeLineDescription(c.description),
       quantity: 1,
       rate: fromMilli(markupLine ? c.costMilli : c.costMilli + c.markup),
-      sellAccountId: accounts.incomeAccountId,
+      sellAccountId: c.incomeAccountId || accounts.incomeAccountId,
     });
     let markupLineIndex: number | null = null;
     if (markupLine) {

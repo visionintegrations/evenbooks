@@ -13,7 +13,7 @@ export const PURPOSE_TYPES: PurposeType[] = ['business', 'personal'];
 
 export enum MileageError {
   TRIP_NOT_FOUND = 'TRIP_NOT_FOUND',
-  /** Reserved for slice 3d-c (billable trips on invoices); never thrown in 3d-a. */
+  /** 3d-c: the trip's charge is on an invoice; billing fields and delete are locked. */
   TRIP_BILLED = 'TRIP_BILLED',
   TRIP_MILES_INVALID = 'TRIP_MILES_INVALID',
   TRIP_BILLABLE_NEEDS_CUSTOMER = 'TRIP_BILLABLE_NEEDS_CUSTOMER',
