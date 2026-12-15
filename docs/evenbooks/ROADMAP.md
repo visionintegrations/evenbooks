@@ -136,8 +136,8 @@ File import is the supported migration path: the M1 CSV / QuickBooks export impo
   "Transactions" group). Slice 2: payments received and bill payments (applied to named invoices/bills, never over the
   open balance), vendor credits (new `vendor_credit` external-id type), item categories and tax rates ("More lists"),
   journals without a number, time-boxed batched commits (`next_batch_start`), tax codes and classes on lines (other
-  tax and discount columns reported per row). Still to come: unapplied payments/credits, transaction-level discounts,
-  live verification of slice 2 on the test stack.
+  tax and discount columns reported per row). Slices 1 (#126) and 2 (#137) merged; slice 2 verified live on the test
+  stack. Still to come: unapplied payments/credits, transaction-level discounts.
   ☑ Removal step 5 prep: classic-only e2e coverage ported (`design/m8-classic-e2e-port.md`): web e2e for chart of
   accounts search and the invite dialog, server e2e for branches, warehouses, item categories, account bulk-inactivate
   and bulk invites. The root `e2e/` specs can now be deleted with the package.
