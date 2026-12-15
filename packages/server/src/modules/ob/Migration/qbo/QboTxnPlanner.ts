@@ -278,7 +278,11 @@ export function groupTxnRows(
 ): Group[] {
   const groups: Group[] = [];
   const byNum = new Map<string, Group>();
-  const lineField = isSalesTxn(resource) ? 'item' : 'account';
+  const lineField = isSalesTxn(resource)
+    ? 'item'
+    : isPaymentTxn(resource)
+      ? 'doc'
+      : 'account';
   let current: Group | null = null;
   for (const r of rows) {
     const num = cellText(r.cells.num);

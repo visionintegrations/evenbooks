@@ -157,6 +157,20 @@ describe('payments received', () => {
     ]);
   });
 
+  it('never drops a continuation row that names an invoice', () => {
+    const rows = plan(
+      'payments-received',
+      [
+        PAY_HEAD,
+        'P-1,2025-04-01,Lakeside Cafe,Checking,INV-1,10.00',
+        ',,,,INV-2,',
+      ],
+      invoices,
+    );
+    expect(rows[0].rows).toEqual([2, 3]);
+    expect(codes(rows)).toEqual([['AMOUNT_INVALID']]);
+  });
+
   it('keys a payment without a number on date, customer, account, ref no and total', () => {
     const rows = plan(
       'payments-received',
