@@ -7765,6 +7765,117 @@ def p8_checks():
 p8_checks()
 # ==== end P8 ====
 
+# --- FX --- M8-FX slice 1a: multi-currency switch, stored rates, exact foreign settlement (accrual and cash basis).
+# docs/evenbooks/design/m8-fx-multi-currency.md, section 2 (R1-R7). Runs last on the main company: a fully paid
+# foreign invoice and bill, so A/R and A/P are unchanged and net income moves by the expected amounts only.
+def fx_ni(basis):
+    pl = call("GET", f"/reports/profit-loss-sheet{q}&basis={basis}", auth=auth)["data"]
+    return row_total(pl, "NET_INCOME") or 0
+
+
+def fx_tb_balanced(basis):
+    t = call("GET", f"/reports/trial-balance-sheet{q}&basis={basis}", auth=auth)["data"]["total"]
+    return near(float(a4_get(t, "debit") or 0), float(a4_get(t, "credit") or 0))
+
+
+def fx_control_account(account_type, currency):
+    accs = a5_unwrap(call("GET", "/accounts", auth=auth))
+    accs = accs if isinstance(accs, list) else accs.get("accounts", [])
+    return next((a["id"] for a in accs if a4_get(a, "account_type") == account_type
+                 and a4_get(a, "currency_code") == currency), None)
+
+
+def fx_checks():
+    tag = secrets.token_hex(3)
+    st, s0 = a6_call("GET", "/ob/fx/settings")
+    base_ccy = a4_get(s0, "base_currency")
+    fc = "GBP" if base_ccy == "EUR" else "EUR"
+    check("fx_switch_off_by_default", st == 200 and a4_get(s0, "enabled") is False, f"{st} {s0}")
+
+    # R6: a foreign customer is refused while multi-currency is off.
+    st, res = a6_call("POST", "/customers", {"customerType": "business", "displayName": f"FX off {tag}",
+                                             "currencyCode": fc})
+    check("fx_foreign_contact_refused_while_off", st == 400 and m7e_err(res) == "MULTI_CURRENCY_DISABLED", f"{st} {res}")
+
+    st, s1 = a6_call("POST", "/ob/fx/settings/enable", {})
+    check("fx_switch_enable", st in (200, 201) and a4_get(s1, "enabled") is True, f"{st} {s1}")
+    st, locks = a6_call("GET", "/organization/base-currency-mutate")
+    check("fx_home_currency_locked (ledger entries exist, switch on)",
+          st == 200 and len(a4_get(locks, "abilities") or []) > 0, f"{st} {locks}")
+
+    cust = a3_id(call("POST", "/customers", {"customerType": "business", "displayName": f"FX Customer {tag}",
+                                             "currencyCode": fc}, auth))
+    vend = a3_id(call("POST", "/vendors", {"displayName": f"FX Vendor {tag}", "currencyCode": fc}, auth))
+    st, res = a6_call("POST", "/ob/fx/settings/disable", {})
+    check("fx_switch_one_way: off refused once a foreign contact exists",
+          st == 400 and m7e_err(res) == "MULTI_CURRENCY_IN_USE", f"{st} {res}")
+
+    # R5: no stored rate -> EXCHANGE_RATE_REQUIRED (never a silent 1); a stored rate is applied.
+    inv_body = {"customerId": cust, "invoiceDate": d, "dueDate": d, "delivered": True,
+                "invoiceNo": f"FX-INV-{tag}", "entries": [{"index": 1, "itemId": item_id, "rate": 100, "quantity": 1}]}
+    st, res = a6_call("POST", "/sale-invoices", inv_body)
+    check("fx_rate_required_without_stored_rate", st == 400 and m7e_err(res) == "EXCHANGE_RATE_REQUIRED", f"{st} {res}")
+    st, rate = a6_call("POST", "/ob/fx/rates", {"currencyCode": fc, "date": d, "rate": "1.10"})
+    check("fx_rate_stored", st in (200, 201) and a4_get(rate, "rate") == "1.100000000", f"{st} {rate}")
+
+    ni_acc0, ni_cash0 = fx_ni("accrual"), fx_ni("cash")
+    inv_id = a3_id(call("POST", "/sale-invoices", inv_body, auth))
+    inv = a5_unwrap(call("GET", f"/sale-invoices/{inv_id}", auth=auth))
+    check("fx_stored_rate_applied: invoice without a rate takes 1.10",
+          near(float(a4_get(inv, "exchange_rate") or 0), 1.1), f"rate={a4_get(inv, 'exchange_rate')}")
+    ar_fc = fx_control_account("accounts-receivable", fc)
+    check("fx_invoice_home_ar: A/R(foreign) home = round(100 x 1.10) = 110.00",
+          ar_fc is not None and near(a5_balance(ar_fc), 110.0), f"ar={ar_fc and a5_balance(ar_fc)}")
+
+    # R3: 40 @1.12 + 60 @1.07 -> A/R(foreign) home 0.00, realized gain/loss exactly -1.00.
+    pays = []
+    for i, (amount, rate_) in enumerate(((40, 1.12), (60, 1.07))):
+        pays.append(a3_id(call("POST", "/payments-received", {
+            "customerId": cust, "paymentDate": d, "depositAccountId": bank["id"], "exchangeRate": rate_,
+            "paymentReceiveNo": f"FX-PR-{tag}-{i}", "entries": [{"invoiceId": inv_id, "paymentAmount": amount}]}, auth)))
+    check("fx_invoice_settled_to_zero_home: A/R(foreign) home 0.00", near(a5_balance(ar_fc), 0.0),
+          f"ar={a5_balance(ar_fc)}")
+    check("fx_payments_balanced (R1): every payment balances",
+          all(m7d_balanced(m7d_legs("PaymentReceive", p)) for p in pays))
+    ni_acc, ni_cash = fx_ni("accrual") - ni_acc0, fx_ni("cash") - ni_cash0
+    # Income 110.00 at the invoice rate, realized loss 1.00 (40 x 0.02 - 60 x 0.03), both bases.
+    check("fx_realized_gain_loss_sales: net income +109.00 accrual and cash", near(ni_acc, 109.0) and near(ni_cash, 109.0),
+          f"accrual={ni_acc} cash={ni_cash}")
+
+    # Same on the purchase side: bill 100 @1.10, paid 40 @1.12 + 60 @1.07 -> A/P home 0.00, gain +1.00.
+    ni_acc0, ni_cash0 = fx_ni("accrual"), fx_ni("cash")
+    bill_id = a3_id(call("POST", "/bills", {"vendorId": vend, "billDate": d, "dueDate": d, "billNumber": f"FX-B-{tag}",
+                                            "open": True,
+                                            "entries": [{"index": 1, "itemId": item_id, "rate": 100, "quantity": 1}]},
+                         auth))
+    ap_fc = fx_control_account("accounts-payable", fc)
+    check("fx_bill_home_ap: A/P(foreign) home 110.00", ap_fc is not None and near(a5_balance(ap_fc), 110.0),
+          f"ap={ap_fc and a5_balance(ap_fc)}")
+    for i, (amount, rate_) in enumerate(((40, 1.12), (60, 1.07))):
+        call("POST", "/bill-payments", {"vendorId": vend, "paymentAccountId": bank["id"], "paymentDate": d,
+                                        "exchangeRate": rate_, "paymentNumber": f"FX-BP-{tag}-{i}",
+                                        "entries": [{"billId": bill_id, "paymentAmount": amount}]}, auth)
+    check("fx_bill_settled_to_zero_home: A/P(foreign) home 0.00", near(a5_balance(ap_fc), 0.0), f"ap={a5_balance(ap_fc)}")
+    ni_acc, ni_cash = fx_ni("accrual") - ni_acc0, fx_ni("cash") - ni_cash0
+    check("fx_realized_gain_loss_purchases: net income -109.00 accrual and cash",
+          near(ni_acc, -109.0) and near(ni_cash, -109.0), f"accrual={ni_acc} cash={ni_cash}")
+
+    # R4: the cash-basis trial balance balances in home currency, foreign payments at another rate included.
+    check("fx_trial_balance_accrual_balances", fx_tb_balanced("accrual"))
+    check("fx_trial_balance_cash_balances (foreign payments at a different rate)", fx_tb_balanced("cash"))
+
+    # R7: an Evenbooks flow that posts at rate 1 refuses a foreign account.
+    eur_bank = a3_id(call("POST", "/accounts", {"name": f"FX Bank {tag}", "accountType": "bank", "currencyCode": fc},
+                          auth))
+    st, res = a6_call("POST", "/ob/transfers", {"date": d, "fromAccountId": bank["id"], "toAccountId": eur_bank,
+                                                "amount": 10})
+    check("fx_foreign_not_supported: ob/transfers to a foreign bank -> FOREIGN_CURRENCY_NOT_SUPPORTED",
+          st == 400 and m7e_err(res) == "FOREIGN_CURRENCY_NOT_SUPPORTED", f"{st} {res}")
+
+
+fx_checks()
+# --- end FX ---
+
 if os.environ.get("EVENBOOKS_SHOW_CREDENTIALS"):
     print("\ncredentials for UI login:", email, pw)
 passed = sum(ok for _, ok, _ in results)
