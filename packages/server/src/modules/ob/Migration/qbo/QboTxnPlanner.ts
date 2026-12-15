@@ -1095,9 +1095,10 @@ function planPayment(
       );
     } else {
       const candidates = ctx.openDocs(docNo);
-      target = received
-        ? candidates[0]
-        : candidates.find((d) => d.contactId === contact?.id);
+      // Prefer the contact's own document; an invoice of another customer is reported as a mismatch.
+      target =
+        candidates.find((d) => d.contactId === contact?.id) ??
+        (received ? candidates[0] : undefined);
       if (!target) {
         errors.push(
           err(
@@ -1364,7 +1365,8 @@ export function checkOpenBalances(
   const remaining = new Map<number, number>();
   for (const d of index.openDocs || []) remaining.set(d.id, d.dueCents);
   for (const p of planned) {
-    if (p.entityId === undefined) continue;
+    // A refused payment is not re-imported, so what it applies today stays applied.
+    if (p.entityId === undefined || p.g.errors.length) continue;
     for (const [docId, c] of index.appliedByLinked?.get(p.entityId) || []) {
       remaining.set(docId, (remaining.get(docId) ?? 0) + c);
     }

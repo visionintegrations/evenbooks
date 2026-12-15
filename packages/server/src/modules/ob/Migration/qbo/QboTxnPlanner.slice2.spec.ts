@@ -130,6 +130,45 @@ describe('payments received', () => {
     expect(codes(more)).toEqual([['PAYMENT_EXCEEDS_BALANCE']]);
   });
 
+  it('adds back what a linked payment applies only when that payment is valid', () => {
+    const idx = index({
+      ...invoices,
+      openDocs: [doc({ id: 900, number: 'INV-1', dueCents: 3000 })],
+      links: new Map([['P-1', 500]]),
+      appliedByLinked: new Map([[500, new Map([[900, 7000]])]]),
+    });
+    const rows = plan(
+      'payments-received',
+      [
+        PAY_HEAD,
+        'P-1,2025-04-01,Lakeside Cafe,Visa,INV-1,70.00',
+        'P-2,2025-04-02,Lakeside Cafe,Checking,INV-1,50.00',
+      ],
+      idx,
+    );
+    // P-1 is refused (account type), so its 70.00 stays applied and only 30.00 is open for P-2.
+    expect(codes(rows)).toEqual([
+      ['DEPOSIT_ACCOUNT_INVALID'],
+      ['PAYMENT_EXCEEDS_BALANCE'],
+    ]);
+  });
+
+  it('picks the invoice of the payment customer when two invoices share a number', () => {
+    const idx = index({
+      openDocs: [
+        doc({ id: 910, number: 'DUP', contactId: 51 }),
+        doc({ id: 911, number: 'DUP', contactId: 50 }),
+      ],
+    });
+    const rows = plan(
+      'payments-received',
+      [PAY_HEAD, 'P-1,2025-04-01,Lakeside Cafe,Checking,DUP,10.00'],
+      idx,
+    );
+    expect(codes(rows)).toEqual([[]]);
+    expect(rows[0].doc.lines[0].docId).toBe(911);
+  });
+
   it('checks the invoice, its customer, delivery, duplicates, account type and unapplied money', () => {
     const rows = plan(
       'payments-received',
