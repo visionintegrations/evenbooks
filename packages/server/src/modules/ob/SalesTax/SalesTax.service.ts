@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { Knex } from 'knex';
 import * as moment from 'moment';
 import { ClsService } from 'nestjs-cls';
@@ -42,6 +42,7 @@ import {
   validateStartDate,
   ymd,
 } from './SalesTax.utils';
+import { PrimaryDimensionsService } from '../PrimaryDimensions/PrimaryDimensions.service';
 import {
   AssignRateAgencyDto,
   CreateCombinedRateDto,
@@ -112,6 +113,9 @@ export class SalesTaxService {
     private readonly transactionModel: TenantModelProxy<
       typeof AccountTransaction
     >,
+
+    @Optional()
+    private readonly primaryDimensions?: PrimaryDimensionsService,
   ) {}
 
   // ------------------------------------------------------------------ agencies
@@ -1028,8 +1032,12 @@ export class SalesTaxService {
       agency.liabilityAccountId,
       normals,
     );
+    // Branches on: the GL rows take the primary branch (a void mirrors what it reverses).
+    const branched = this.primaryDimensions
+      ? await this.primaryDimensions.fillLedgerEntries(entries, trx)
+      : entries;
     await this.ledgerStorage.commit(
-      new Ledger(reverse ? reverseEntries(entries) : entries),
+      new Ledger(reverse ? reverseEntries(branched) : branched),
       trx,
     );
   }
