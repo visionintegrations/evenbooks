@@ -6,7 +6,9 @@ import { SaleEstimatesApplication } from '@/modules/SaleEstimates/SaleEstimates.
 import { PaymentReceivesApplication } from '@/modules/PaymentReceived/PaymentReceived.application';
 import { BillPaymentsApplication } from '@/modules/BillPayments/BillPaymentsApplication.service';
 import { VendorCreditsApplicationService } from '@/modules/VendorCredit/VendorCreditsApplication.service';
+import { AutoIncrementManualJournal } from '@/modules/ManualJournals/commands/AutoIncrementManualJournal.service';
 import { QboTxnImportService, dueCentsOf } from './QboTxnImport.service';
+import { importJournalNumber } from './qbo/QboTxnPlanner';
 import { TxnIndex } from './qbo/QboTxnPlanner';
 
 const csv = (lines: string[]) => Buffer.from(lines.join('\n'));
@@ -40,6 +42,10 @@ const index = (over: Partial<TxnIndex> = {}): TxnIndex => ({
 
 function make(idx: TxnIndex, existing = new Map<string, number>()) {
   const engines = new Map<any, any>([
+    [
+      AutoIncrementManualJournal,
+      { getNextJournalNumber: jest.fn(async () => 'J-00007') },
+    ],
     [
       ManualJournalsApplication,
       {
@@ -115,7 +121,10 @@ function make(idx: TxnIndex, existing = new Map<string, number>()) {
     moduleRef as any,
   );
   jest.spyOn(svc, 'buildIndex').mockResolvedValue(idx);
-  return { svc, externalIds, engines };
+  const journalNumberTaken = jest
+    .spyOn(svc, 'journalNumberTaken')
+    .mockResolvedValue(false);
+  return { svc, externalIds, engines, journalNumberTaken };
 }
 
 const JOURNAL = csv([
@@ -400,7 +409,7 @@ describe('QboTxnImportService (G38 slice 2)', () => {
     ]);
   });
 
-  it('posts a journal without a number with tracking categories and no journal number', async () => {
+  it('posts a journal without a number with tracking categories and the next auto journal number', async () => {
     const { svc, engines } = make(
       index({
         tracking: [
@@ -425,10 +434,69 @@ describe('QboTxnImportService (G38 slice 2)', () => {
     expect(out).toMatchObject({ created: 1, failed: 0 });
     const dto = engines.get(ManualJournalsApplication).createManualJournal.mock
       .calls[0][0];
-    expect(dto.journalNumber).toBeUndefined();
+    expect(dto.journalNumber).toBe('J-00007');
     expect(dto.entries[0].trackingCategories).toEqual([
       { categoryId: 1, optionId: 11 },
     ]);
+  });
+
+  const NUMBERLESS = csv([
+    'Num,Date,Account,Debit,Credit',
+    ',2025-01-15,Office Supplies,5.00,',
+    ',2025-01-15,Checking,,5.00',
+  ]);
+
+  it('falls back to the stable IMP- number when the next auto number is taken or auto-numbering is off', async () => {
+    const taken = make(index());
+    taken.journalNumberTaken.mockResolvedValue(true);
+    const out = await taken.svc.commit('journal-entries', NUMBERLESS, {});
+    const key = out.rows[0].key;
+    expect(out).toMatchObject({ created: 1, failed: 0 });
+    expect(
+      taken.engines.get(ManualJournalsApplication).createManualJournal.mock
+        .calls[0][0].journalNumber,
+    ).toBe(importJournalNumber(key));
+
+    const off = make(index({ journalAutoNumber: false }));
+    const dry = await off.svc.dryRun('journal-entries', NUMBERLESS, {});
+    expect(dry.rows[0]).toMatchObject({
+      action: 'create',
+      errors: [],
+      data: { number: importJournalNumber(key) },
+    });
+    await off.svc.commit('journal-entries', NUMBERLESS, {});
+    expect(
+      off.engines.get(AutoIncrementManualJournal).getNextJournalNumber,
+    ).not.toHaveBeenCalled();
+    expect(
+      off.engines.get(ManualJournalsApplication).createManualJournal.mock
+        .calls[0][0].journalNumber,
+    ).toBe(importJournalNumber(key));
+  });
+
+  it('re-committing a journal without a number creates nothing and keeps its number', async () => {
+    const first = make(index());
+    const out = await first.svc.commit('journal-entries', NUMBERLESS, {});
+    const key = out.rows[0].key;
+    const again = make(
+      index({ links: new Map([[key, 11]]) }),
+      new Map([[key, 11]]),
+    );
+    const out2 = await again.svc.commit('journal-entries', NUMBERLESS, {});
+    expect(out2).toMatchObject({
+      created: 0,
+      updated: 1,
+      matched: 0,
+      failed: 0,
+    });
+    const app = again.engines.get(ManualJournalsApplication);
+    expect(app.createManualJournal).not.toHaveBeenCalled();
+    const [id, dto] = app.editManualJournal.mock.calls[0];
+    expect(id).toBe(11);
+    expect(dto).not.toHaveProperty('journalNumber');
+    expect(
+      again.engines.get(AutoIncrementManualJournal).getNextJournalNumber,
+    ).not.toHaveBeenCalled();
   });
 });
 

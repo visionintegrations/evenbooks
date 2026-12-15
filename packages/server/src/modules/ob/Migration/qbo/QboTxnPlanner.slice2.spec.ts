@@ -1,6 +1,11 @@
 import { readSheetWithSpec } from './QboSheet';
 import { TXN_COLUMNS, TxnResource } from './QboTxnColumns';
-import { OpenDoc, TxnIndex, planTxnRows } from './QboTxnPlanner';
+import {
+  OpenDoc,
+  TxnIndex,
+  importJournalNumber,
+  planTxnRows,
+} from './QboTxnPlanner';
 
 /** Evenbooks G38 slice 2 (design m8-g38-import.md, "Slice 2"). */
 
@@ -314,6 +319,56 @@ describe('journal entries without a number', () => {
     expect(rows[2].key).toMatch(/^je:2025-01-16:1000:/);
     expect(rows[0].key).not.toBe(rows[2].key);
     expect(rows[0].doc.number).toBeUndefined();
+  });
+
+  it('with journal auto-numbering off, gives each entry a stable IMP- number from its key', () => {
+    const lines = [
+      'Date,Account,Debit,Credit',
+      '2025-01-15,Office Supplies,10.00,',
+      '2025-01-15,Checking,,10.00',
+      '2025-01-15,Office Supplies,10.00,',
+      '2025-01-15,Checking,,10.00',
+    ];
+    const idx = index({ journalAutoNumber: false });
+    const rows = plan('journal-entries', lines, idx);
+    expect(codes(rows)).toEqual([[], []]);
+    const numbers = rows.map((r) => r.doc.number);
+    expect(numbers[0]).toBe(importJournalNumber(rows[0].key));
+    expect(numbers[0]).toMatch(/^IMP-[0-9A-F]{10}$/);
+    expect(numbers[1]).not.toBe(numbers[0]);
+    expect(rows.map((r) => r.data.number)).toEqual(numbers);
+    expect(
+      plan('journal-entries', lines, idx).map((r) => r.doc.number),
+    ).toEqual(numbers);
+  });
+
+  it('refuses a generated IMP- number used by a journal not imported from this source', () => {
+    const lines = [
+      'Date,Account,Debit,Credit',
+      '2025-01-15,Office Supplies,10.00,',
+      '2025-01-15,Checking,,10.00',
+    ];
+    const key = plan('journal-entries', lines)[0].key;
+    const taken = new Map([[importJournalNumber(key).toLowerCase(), 99]]);
+    const refused = plan(
+      'journal-entries',
+      lines,
+      index({ journalAutoNumber: false, documentNumbers: taken }),
+    );
+    expect(codes(refused)).toEqual([['DOCUMENT_NUMBER_EXISTS']]);
+    const relinked = plan(
+      'journal-entries',
+      lines,
+      index({
+        journalAutoNumber: false,
+        documentNumbers: taken,
+        links: new Map([[key, 99]]),
+      }),
+    );
+    expect(codes(relinked)).toEqual([[]]);
+    expect(relinked[0].action).toBe('update');
+    // Already imported: the edit keeps the journal's number, whatever the setting was then.
+    expect(relinked[0].doc.number).toBeUndefined();
   });
 
   it('keeps report layout (continuation rows without a date) and gives identical entries distinct stable keys', () => {

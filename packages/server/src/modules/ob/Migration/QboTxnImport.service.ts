@@ -6,6 +6,7 @@ import { ClsService } from 'nestjs-cls';
 import { ServiceError } from '@/modules/Items/ServiceError';
 import { TENANCY_DB_CONNECTION } from '@/modules/Tenancy/TenancyDB/TenancyDB.constants';
 import { ManualJournalsApplication } from '@/modules/ManualJournals/ManualJournalsApplication.service';
+import { AutoIncrementManualJournal } from '@/modules/ManualJournals/commands/AutoIncrementManualJournal.service';
 import {
   CreateManualJournalDto,
   EditManualJournalDto,
@@ -72,6 +73,7 @@ import {
   TxnDoc,
   TxnIndex,
   TxnPlannedRow,
+  importJournalNumber,
   planTxnRows,
 } from './qbo/QboTxnPlanner';
 
@@ -180,6 +182,27 @@ export class QboTxnImportService {
     }
   }
 
+  /** Whether a manual journal already has this number. */
+  async journalNumberTaken(number: string): Promise<boolean> {
+    const row = await this.db()('manualJournals')
+      .where('journalNumber', number)
+      .first('id');
+    return Boolean(row);
+  }
+
+  /**
+   * The number of a new journal the file gives none: the engine's next journal number when its
+   * auto-numbering is on (the engine then advances it, as for the journal form), else, or when that
+   * number is already used, the stable `importJournalNumber(key)`. The engine itself refuses a journal
+   * without a number (MANUAL_JOURNAL_NO_REQUIRED).
+   */
+  private async newJournalNumber(key: string): Promise<string> {
+    const auto = await this.engine(AutoIncrementManualJournal);
+    const next = String((await auto.getNextJournalNumber()) || '').trim();
+    if (next && !(await this.journalNumberTaken(next))) return next;
+    return importJournalNumber(key);
+  }
+
   /** Overridable in tests. */
   commitBudgetMs = COMMIT_BUDGET_MS;
 
@@ -231,6 +254,15 @@ export class QboTxnImportService {
         : {}),
       ...(sales ? await this.taxIndex() : {}),
       ...(isPaymentTxn(resource) ? {} : { tracking: await this.tracking() }),
+      ...(resource === 'journal-entries'
+        ? {
+            journalAutoNumber: Boolean(
+              await (
+                await this.engine(AutoIncrementManualJournal)
+              ).autoIncrementEnabled(),
+            ),
+          }
+        : {}),
       accounts,
       customers: needsCustomers
         ? await this.qboImport.loadContacts('customer')
@@ -458,7 +490,7 @@ export class QboTxnImportService {
       const r = rows[i];
       if (r.errors.length) continue;
       try {
-        const ops = await this.buildOps(resource, r.doc);
+        const ops = await this.buildOps(resource, r.doc, r.key);
         const result = await this.externalIds.upsert(
           { entityType: TXN_ENTITY[resource], source, externalId: r.key },
           ops,
@@ -495,7 +527,7 @@ export class QboTxnImportService {
   }
 
   /** The engine create/edit pair for one planned transaction. */
-  async buildOps(resource: TxnResource, d: TxnDoc): Promise<Ops> {
+  async buildOps(resource: TxnResource, d: TxnDoc, key = ''): Promise<Ops> {
     const pair = async <A, C extends object, E extends object>(
       app: ClassConstructor<A>,
       createDto: ClassConstructor<C>,
@@ -540,7 +572,7 @@ export class QboTxnImportService {
           EditManualJournalDto,
           {
             date: d.date,
-            journalNumber: d.number,
+            ...(d.number ? { journalNumber: d.number } : {}),
             ...(d.memo ? { description: d.memo } : {}),
             publish: true,
             entries: d.lines.map((l, i) => ({
@@ -553,7 +585,16 @@ export class QboTxnImportService {
               ...tracking(l),
             })),
           },
-          (a, dto) => a.createManualJournal(dto),
+          // A journal without a number gets one on create (taken inside the gate, just before the
+          // engine create); an edit sends no number, so the journal keeps the one it has.
+          async (a, dto) =>
+            a.createManualJournal(
+              d.number
+                ? dto
+                : Object.assign(dto, {
+                    journalNumber: await this.newJournalNumber(key),
+                  }),
+            ),
           (a, id, dto) => a.editManualJournal(id, dto),
         );
       case 'expenses':

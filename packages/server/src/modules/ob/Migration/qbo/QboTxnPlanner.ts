@@ -56,6 +56,11 @@ export interface TxnIndex {
   salesTaxEnabled?: boolean;
   /** Slice 2: tracking categories (Class, Location) with their options and enabled modules. */
   tracking?: TrackingIndex[];
+  /**
+   * Journals: the engine's manual journal auto-numbering (settings `manual_journals.auto_increment`).
+   * When off, a journal without a number gets `importJournalNumber(key)`. Unset means on.
+   */
+  journalAutoNumber?: boolean;
 }
 
 export interface OpenDoc {
@@ -1178,6 +1183,15 @@ function journalKey(doc: TxnDoc): string {
   return `je:${doc.date}:${doc.totalCents}:${hash}`;
 }
 
+/**
+ * A journal without a number, when the engine's auto-numbering is off (or its next number is taken): a
+ * stable number derived from the journal's key, so re-importing the same file gives the same number.
+ */
+export function importJournalNumber(key: string): string {
+  const hash = createHash('sha1').update(key).digest('hex').slice(0, 10);
+  return `IMP-${hash.toUpperCase()}`;
+}
+
 interface Planned {
   g: Group;
   h: Record<string, string>;
@@ -1271,6 +1285,10 @@ export function planTxnRows(
       const n = (journalKeys.get(base) || 0) + 1;
       journalKeys.set(base, n);
       key = n > 1 ? `${base}#${n}` : base;
+      // Auto-numbering on: the engine's next journal number is taken at commit (see the service). A
+      // journal already imported keeps the number it got, so an edit sends none.
+      if (index.journalAutoNumber === false && !index.links.has(key))
+        doc.number = importJournalNumber(key);
     } else if (isPaymentTxn(resource)) {
       key = [
         doc.date,
@@ -1298,13 +1316,14 @@ export function planTxnRows(
     seenKeys.add(lower(key));
 
     const entityId = index.links.get(key);
-    if (g.num && entityId === undefined) {
-      const owner = index.documentNumbers.get(lower(g.num));
+    const number = g.num || doc.number;
+    if (number && entityId === undefined) {
+      const owner = index.documentNumbers.get(lower(number));
       if (owner !== undefined) {
         g.errors.push(
           err(
             'DOCUMENT_NUMBER_EXISTS',
-            `Number ${g.num} is already used by a ${LABEL[resource]} that was not imported from this source.`,
+            `Number ${number} is already used by a ${LABEL[resource]} that was not imported from this source.`,
             'num',
           ),
         );
