@@ -3753,8 +3753,11 @@ def m7_checkout(ref, action, amount=None, currency=None):
 
 
 def m7_deliver(delivery):
-    return m7_public("POST", "/ob/payments/webhooks/test", delivery["body"].encode(),
-                     {"x-ob-test-signature": delivery["signature"]})
+    """Replay a signed test-provider delivery. A missing body (no test provider) is a failed delivery."""
+    body, sig = (delivery or {}).get("body"), (delivery or {}).get("signature")
+    if body is None or sig is None:
+        return 0, {"error": "no test-provider delivery to replay (is the test payment provider active?)"}
+    return m7_public("POST", "/ob/payments/webhooks/test", body.encode(), {"x-ob-test-signature": sig})
 
 
 def m7_intents(inv_id):
@@ -3782,7 +3785,7 @@ def m7_gl_balanced(payment_id):
 def m7_checks():
     from concurrent.futures import ThreadPoolExecutor
     st, settings = a6_call("GET", "/ob/payments/settings")
-    if st != 200 or not settings.get("enabled"):
+    if st != 200 or not settings.get("enabled") or settings.get("provider") != "test":
         for name in ("m7_online_payment_posts", "m7_partial_payment_balance", "m7_deposit_default_undeposited",
                      "m7_webhook_idempotent", "m7_overpayment_credit", "m7_currency_mismatch_posts_nothing",
                      "m7_voided_invoice_credit_only", "m7_failed_posts_nothing", "m7_bad_signature_rejected"):
@@ -4825,6 +4828,56 @@ def m7c_checks():
 
 m7c_checks()
 # --- end M7c ---
+
+
+# ==== Voided online payment review (Team Sales) ====
+# Voiding a Payment Received that was paid online reverses the GL (A1) but the money stays at the
+# provider: the online payment is flagged for review, never refunded automatically.
+M7_VOID_REVIEW_REASON = "payment voided; refund at provider not issued"
+
+
+def m7_void_review_checks():
+    st, settings = a6_call("GET", "/ob/payments/settings")
+    if st != 200 or not settings.get("enabled") or settings.get("provider") != "test":
+        for name in ("m7_voided_payment_flagged", "m7_voided_online_payments_all_flagged"):
+            print(f"[SKIP] {name} (test payment provider not enabled on this stack: {st})")
+        return
+
+    # m7_voided_payment_flagged: pay 90 online, void the Payment Received.
+    inv, intent, pay_id, posted = m7c_paid_online(90)
+    legs_before = m7_legs(pay_id) if pay_id else []
+    vst, _ = a6_call("POST", f"/payments-received/{pay_id}/void", {"reason": "Customer paid twice"})
+    after = next((i for i in m7_intents(inv) if i.get("id") == intent.get("id")), {})
+    legs_after = m7_legs(pay_id) if pay_id else []
+    net = m7c_net_by_account(legs_after)
+    check("m7_voided_payment_flagged: voided online payment is flagged for review, status kept, nothing refunded",
+          posted and vst == 200 and after.get("needs_review") is True
+          and M7_VOID_REVIEW_REASON in (after.get("review_reason") or "") and after.get("status") == "succeeded"
+          and near(float(after.get("refunded_amount") or 0), 0),
+          f"posted={posted} void={vst} {after.get('status')} {after.get('needs_review')} {after.get('review_reason')}")
+    check("m7_voided_payment_flagged: the void reverses the GL (rows kept, every account nets to zero), invoice reopens",
+          bool(legs_before) and len(legs_after) == 2 * len(legs_before) and all(v == 0 for v in net.values())
+          and m7_gl_balanced(pay_id)[0] and near(m7_due(inv), 90),
+          f"before={len(legs_before)} after={len(legs_after)} net={net} due={m7_due(inv)}")
+
+    # m7_voided_online_payments_all_flagged: every voided payment with a succeeded online payment is
+    # flagged (or was reviewed and resolved, which leaves a review note).
+    # One call lists every voided Payment Received (uncapped); each one's online payments are then
+    # read by payment_received_id, so the 200-row cap of the intents list never hides one.
+    vst, voids = a6_call("GET", "/voids?document_type=PaymentReceive")
+    voided_ids = sorted({int(v.get("document_id") or v.get("documentId"))
+                         for v in ((voids or {}).get("data") or []) if v.get("document_id") or v.get("documentId")})
+    unflagged = []
+    for pid in voided_ids:
+        for i in call("GET", f"/ob/payments/intents?payment_received_id={pid}", auth=auth).get("data", []):
+            if i.get("status") == "succeeded" and not i.get("needs_review") and not i.get("review_note"):
+                unflagged.append(i.get("id"))
+    check("m7_voided_online_payments_all_flagged: no voided payment with a succeeded online payment is unflagged",
+          vst == 200 and not unflagged, f"voids={vst} voided={len(voided_ids)} unflagged intents={unflagged[:10]}")
+
+
+m7_void_review_checks()
+# --- end voided online payment review ---
 # ==== M7-3b billable expenses with markup (Team Core) ====
 # Billable expense lines -> unbilled charges -> invoice lines at cost + markup (docs/evenbooks/design/m7-po-1099-mileage.md).
 

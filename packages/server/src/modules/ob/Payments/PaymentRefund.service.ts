@@ -18,6 +18,12 @@ import { TestCheckoutService } from './TestCheckout.service';
 import { intentView } from './InvoicePayments.service';
 import { milliToDecimal, milliToMinor, toMilli } from './Payments.money';
 import { PAYMENT_ERRORS } from './Payments.rules';
+import { VoidDocumentService } from '../Void/VoidDocument.service';
+import { VOID_DOCUMENTS_BY_TYPE } from '../Void/VoidDocuments.registry';
+import {
+  appendReviewReason,
+  PAYMENT_VOIDED_REVIEW_REASON,
+} from './VoidedOnlinePayment.subscriber';
 import {
   REFUND_ERRORS,
   refundAmountMilli,
@@ -28,6 +34,8 @@ import {
 } from './Payments.refund';
 
 const REFUND_FAILED_REASON: RefundReviewReason = 'refund_failed';
+
+const PAYMENT_VOID = VOID_DOCUMENTS_BY_TYPE.get('PaymentReceive')!;
 
 const nowSql = () => moment().format('YYYY-MM-DD HH:mm:ss');
 
@@ -101,6 +109,8 @@ export class PaymentRefundService {
 
     @Inject(ObPaymentRefund.name)
     private readonly refundModel: TenantModelProxy<typeof ObPaymentRefund>,
+
+    private readonly voids: VoidDocumentService,
   ) {}
 
   async refund(
@@ -324,7 +334,9 @@ export class PaymentRefundService {
 
   /**
    * The refund did not happen: the payment stands, so the intent goes back to `succeeded`. When the
-   * provider was asked and failed (`flag`), it is flagged `refund_failed`, as the webhook does.
+   * provider was asked and failed (`flag`), it is flagged `refund_failed`, as the webhook does. When
+   * its Payment Received was voided by hand meanwhile, the money is still at the provider, so it is
+   * flagged for review too (VoidedOnlinePaymentSubscriber's reason).
    */
   private async release(intentId: number, rowId: number, flag: boolean) {
     await this.refundModel()
@@ -336,6 +348,19 @@ export class PaymentRefundService {
         reviewReason: flag ? REFUND_FAILED_REASON : 'provider_unavailable',
         completedAt: nowSql(),
       } as any);
+    const current = (await this.intentModel().query().findById(intentId)) as
+      | ObPaymentIntent
+      | undefined;
+    const voided = current?.paymentReceivedId
+      ? await this.voids.isVoided(PAYMENT_VOID, current.paymentReceivedId)
+      : false;
+    let reviewReason: string | null = flag ? REFUND_FAILED_REASON : null;
+    if (voided) {
+      reviewReason = appendReviewReason(
+        reviewReason ?? (current?.needsReview ? current.reviewReason : null),
+        PAYMENT_VOIDED_REVIEW_REASON,
+      );
+    }
     await this.intentModel()
       .query()
       .findById(intentId)
@@ -343,10 +368,8 @@ export class PaymentRefundService {
       .patch({
         status: 'succeeded',
         refundRequestedAt: null,
-        ...(flag
-          ? { needsReview: true, reviewReason: REFUND_FAILED_REASON }
-          : {}),
-      });
+        ...(reviewReason ? { needsReview: true, reviewReason } : {}),
+      } as any);
   }
 }
 

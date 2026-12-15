@@ -29,6 +29,7 @@ import { assertLedgerRowsUnlocked, LedgerGuardCodes } from './ledgerGuards';
 import {
   OB_DOCUMENT_VOIDED_EVENT,
   ObDocumentVoidedPayload,
+  VoidCause,
 } from './Void.events';
 
 export const VOIDS_TABLE = 'obDocumentVoids';
@@ -58,6 +59,8 @@ const A1_LEDGER_GUARD_CODES: LedgerGuardCodes = {
  */
 export interface VoidDocumentOptions {
   fromBankFeedUndo?: boolean;
+  /** Carried to `OB_DOCUMENT_VOIDED_EVENT` listeners; unset for a user's void. */
+  cause?: VoidCause;
 }
 
 const BANK_FEED_UNDO_GUARD_CODES: LedgerGuardCodes = {
@@ -266,6 +269,7 @@ export class VoidDocumentService {
         documentId: id,
         void: result,
         trx,
+        ...(options.cause ? { cause: options.cause } : {}),
       };
       await this.eventEmitter.emitAsync(OB_DOCUMENT_VOIDED_EVENT, payload);
       return result;

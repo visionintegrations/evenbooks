@@ -21,6 +21,7 @@ import { AccountTransaction } from '@/modules/Accounts/models/AccountTransaction
 import { RefundSettlementService } from './RefundSettlement.service';
 import { PaymentFeeService } from './PaymentFee.service';
 import { RefundedPaymentGuardSubscriber } from './RefundedPaymentGuard.subscriber';
+import { VoidedOnlinePaymentSubscriber } from './VoidedOnlinePayment.subscriber';
 import { PaymentProviderRegistry } from './providers/PaymentProviderRegistry';
 import { PaymentsSettingsService } from './PaymentsSettings.service';
 import { InvoicePaymentsService } from './InvoicePayments.service';
@@ -78,6 +79,7 @@ const models = [
     RefundSettlementService,
     PaymentFeeService,
     RefundedPaymentGuardSubscriber,
+    VoidedOnlinePaymentSubscriber,
     TransactionsLockingGuard,
     TransactionsLockingRepository,
   ],
