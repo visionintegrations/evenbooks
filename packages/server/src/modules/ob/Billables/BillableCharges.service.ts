@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Knex } from 'knex';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
 import { Bill } from '@/modules/Bills/models/Bill';
@@ -7,6 +8,10 @@ import { ExpenseCategory } from '@/modules/Expenses/models/ExpenseCategory.model
 import { ItemEntry } from '@/modules/TransactionItemEntry/models/ItemEntry';
 import { TENANCY_DB_CONNECTION } from '@/modules/Tenancy/TenancyDB/TenancyDB.constants';
 import { ObBillableCharge } from './models/ObBillableCharge.model';
+import {
+  OB_BILLABLE_CHARGES_RELEASED,
+  ObBillableChargesReleasedPayload,
+} from './Billables.events';
 import {
   BillableError,
   BillableSourceType,
@@ -87,6 +92,7 @@ export class BillableChargesService {
     private readonly entryModel: TenantModelProxy<typeof ItemEntry>,
     @Inject(TENANCY_DB_CONNECTION)
     private readonly tenantKnex: () => Knex,
+    private readonly eventEmitter: EventEmitter2,
   ) {}
 
   public charges() {
@@ -268,13 +274,18 @@ export class BillableChargesService {
       .increment('invoiced_amount', fromMilli(deltaMilli));
   }
 
-  /** Returns the invoice's charges to unbilled and takes their cost off the sources. */
+  /**
+   * Returns the invoice's charges to unbilled and takes their cost off the sources, then
+   * announces the released charges (M7-3d-c: trip charges are re-priced at the current rate).
+   */
   public async releaseCharges(
     charges: ObBillableCharge[],
     trx: Knex.Transaction,
   ) {
+    const released: ObBillableCharge[] = [];
     for (const c of charges) {
       if (c.status !== 'billed') continue;
+      released.push(c);
       await this.chargeModel()
         .query(trx)
         .findById(c.id)
@@ -294,6 +305,12 @@ export class BillableChargesService {
         -toMilli(c.costAmount),
         trx,
       );
+    }
+    if (released.length) {
+      await this.eventEmitter.emitAsync(OB_BILLABLE_CHARGES_RELEASED, {
+        charges: released,
+        trx,
+      } as ObBillableChargesReleasedPayload);
     }
   }
 

@@ -379,6 +379,7 @@ export interface RematchEntry extends InvoiceEntryLike {
 
 export interface RematchCharge {
   id: number;
+  sourceType?: string | null;
   description?: string | null;
   costAmount: number | string;
   invoiceLineIndex?: number | null;
@@ -471,6 +472,15 @@ export function rematchCharges(
         total += entryAmountMilli(entries[m]);
         markupLineIndex = indexAt(m);
       }
+    }
+    // M7-3d-c: a trip is billed at its cost (the billable mileage rate is the price), so a
+    // trip line whose amount was edited is refused, as a markup on a new trip line is.
+    if (c.sourceType === 'trip' && total !== toMilli(c.costAmount)) {
+      throw billableError(BillableError.BILLABLE_MARKUP_INVALID, {
+        value: fromMilli(total - toMilli(c.costAmount)),
+        reason: 'trip',
+        id: c.id,
+      });
     }
     keep.push({
       id: c.id,
