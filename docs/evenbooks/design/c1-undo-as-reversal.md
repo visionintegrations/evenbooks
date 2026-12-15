@@ -1,6 +1,6 @@
 # C1 follow-up: undo actions reverse the ledger instead of deleting it
 
-Status: PR 1 (uncategorize + unmatch) built. PR 2 (cancel write-off + landed-cost removal) is next.
+Status: built. PR 1: uncategorize + unmatch. PR 2: cancel write-off + landed-cost removal.
 
 ## Problem
 
@@ -27,8 +27,12 @@ actions still removed ledger rows, or left the books wrong after an undo:
   invoice or bill, the engine created one payment for all of them: undoing any one line undoes the whole group,
   so every line of it goes back to For review and the payment is voided once. If that payment was later edited
   to pay other invoices or bills too, the void un-applies all of them, so they are open again as well.
-- **Cancel write-off / remove landed cost (PR 2):** the write-off or allocation rows stay in the GL with a
-  same-date reversal.
+- **Cancel write-off:** the invoice is open again for the written-off balance, as before. The write-off rows stay
+  in the GL with a reversal on the write-off date. Writing off again posts a fresh pair; cancelling it again
+  reverses only that pair.
+- **Remove landed cost:** the allocation disappears from the bill's landed-cost list and the cost can be
+  allocated again, as before. The allocation's GL rows stay with a reversal on the target bill's date. Removing
+  an allocation on a bill dated on or before the closing date now needs the closing-date override.
 
 ## Design (PR 1, built)
 
@@ -93,26 +97,57 @@ now needs it too (the payment void checks the payment date): intended. **Permiss
   trial balance balances, and re-categorize / re-match move the bank once; a two-line match unmatched from one
   line puts both lines back in For review and voids the payment once.
 
-## Next: PR 2 (cancel write-off + landed cost)
+## Design (PR 2, built)
 
-- Shared helper `modules/ob/Void/LedgerReversal.service.ts`, `reverseOpenRows(referenceType, referenceId, trx)`:
-  locks the reference's GL rows, nets them per (account, contact, date, currency, rate, branch, project, item,
-  basis, tracking) and posts the negation of every non-zero net, so repeated cycles (write-off → cancel →
-  write-off → cancel) reverse only the open pair.
-- **Cancel write-off:** subscriber on `onWrittenoffCanceled` calls `reverseOpenRows('InvoiceWriteOff', id)` and
-  writes the audit action `writeoff_canceled`. Upstream edit: remove `revertJournalEntriesOnce` from
-  `SaleInvoiceWriteoffSubscriber`. No `ob_document_voids` row (a write-off can repeat).
-- **Landed cost:** subscriber on `billLandedCostEvents.onDeleted` runs the transactions-lock guard on the target
-  bill's date, calls `reverseOpenRows('LandedCost', id)` and records an `ob_document_voids` row
-  (`document_type = 'LandedCost'`, read-only in `GET /api/voids`). Upstream edit: remove
-  `revertGLEntriesOnceLandedCostDeleted`. Allocation rows are still deleted (metadata, not ledger).
-- Invariants part 2: write-off cycle twice leaves the invoice due unchanged; landed-cost removal keeps and nets
-  its rows.
+**Shared helper.** `modules/ob/Void/LedgerReversal.service.ts`, `reverseOpenRows(referenceType, referenceId, trx,
+{ lockGroup })`, with the pure builder `buildOpenRowsReversal` in `LedgerReversal.ts`. It locks the reference's GL
+rows (`FOR UPDATE`), nets them per (account, contact, date, currency, rate, branch, project, item, basis, cost flag,
+tracking) in fixed point and builds the negation of every non-zero net through A1 `buildVoidReversal` (note
+`Voided`, same date). Nets already at zero post nothing, so write-off → cancel → write-off → cancel reverses only
+the open pair. Before posting it checks the closing date / transactions lock on every reversal date (override
+hook applies), refuses a matched or reconciled row (`DOCUMENT_MATCHED_TO_BANK`, `DOCUMENT_RECONCILED`; neither
+can happen for these two references today) and refuses an unbalanced reversal (`VOID_LEDGER_UNBALANCED`).
+
+`modules/ob/Void/UndoActionReversal.subscriber.ts` (registered in `ObVoidModule`):
+
+1. **Cancel write-off** (`saleInvoice.onWrittenoffCanceled`): `reverseOpenRows('InvoiceWriteOff', invoiceId,
+{ lockGroup: Sales })`. The engine still checks the lock on the write-off date first and resets
+   `writtenoff_amount` / `writtenoff_at` as before; its audit entry `writtenoff_canceled` is unchanged. No
+   `ob_document_voids` row: a write-off can repeat, so the GL rows and the audit log carry the history. Upstream
+   edit: the `revertJournalEntriesOnce` handler is removed from `SaleInvoiceWriteoffSubscriber`.
+2. **Remove landed cost** (`billLandedCostEvents.onDeleted`): checks the closing date / transactions lock
+   (Purchases) on the target bill's date (new: the engine had no check), then `reverseOpenRows('LandedCost', id,
+{ lockGroup: Purchases })`, then writes an audit entry `landed_cost_removed` on the bill (landed-cost id,
+   amount, source, reversed rows). Upstream edit: `revertGLEntriesOnceLandedCostDeleted` is removed from
+   `LandedCostGLEntriesSubscriber`. Unchanged engine behaviour: the allocation rows are deleted (allocation
+   metadata, not ledger), the source's `allocated_cost_amount` is decremented, and the `LandedCost` inventory
+   transactions are removed, which schedules the item cost job as before, so the inventory valuation goes back
+   to its value before the allocation. The `LandedCost` GL rows are not cost rows, so the cost job never touches
+   them or their reversal. A refusal rolls back the whole removal. Deviation from the plan: no
+   `ob_document_voids` row (`LandedCost` is not a void document type; adding it would expose it in
+   `GET /api/voids` and the web's type lists). The audit entry records the removal instead.
+
+**Data, migration and API (PR 2).** No migration. No route, response or permission change. New refusal on
+`DELETE /landed-cost/:id`: the closing-date errors. `BILL_HAS_ASSOCIATED_LANDED_COSTS` is untouched. Earlier
+cancels and removals left no rows to repair.
+
+**Tests (PR 2).** Jest unit `LedgerReversal.spec.ts` (single pair, already-zero, repeated cycle, per-item and
+tracking netting, fixed point, cost flag) and `UndoActionReversal.subscriber.spec.ts` (calls and lock groups, the
+closed-period refusal before any reversal, and a tripwire that the two removed upstream handlers stay removed).
+Jest e2e `test/ob-undo-reversal-2.e2e-spec.ts`: write-off → cancel keeps 2 rows + 2 same-date reversal rows, net
+zero, due restored, trial balance balances; a second cycle gives 8 rows, net zero; cancel in a closed period
+refused and accepted with the override; landed-cost removal keeps 2 rows + reversal, inventory account and source
+allocation back, bill voidable again; removal in a closed period refused and accepted with the override.
+`test/bill-landed-costs.e2e-spec.ts` now asserts the kept and reversed rows. Invariants subsection `C1u-2`:
+write-off cycle twice (rows kept, net zero, due and trial balance unchanged), landed-cost removal (rows kept, net
+zero, inventory account, item valuation and source allocation back), closed-period refusal and password override.
 
 ## Risks and open questions
 
 - Subscriber removal means a future upstream sync could re-add GL deletion silently. The invariants "no rows
-  disappear" check is the tripwire.
+  disappear" checks and the PR 2 unit tripwire catch it.
+- `SaleInvoiceWriteoffGLStorage.revertInvoiceWriteoffEntries` / `rewriteInvoiceWriteoffEntries` and
+  `LandedCostGLEntriesService.revertLandedCostGLEntries` still exist upstream with no Evenbooks caller.
 - The engine's unrouted `categorizeTransactionAsExpenseType` (ref type `Expense`) is left as it is.
 - Clearing `uncategorized_transaction_id` on the voided cashflow transaction is the one change to an engine
   column's meaning; the alternative (filter voided documents in the read model) was not needed.
