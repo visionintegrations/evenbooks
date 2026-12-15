@@ -204,6 +204,45 @@ describe('M8-FX fx-3b: expense currency and rate', () => {
     expect(body.currencyCode).toBe('EUR');
   });
 
+  it('a line account in another foreign currency is refused', async () => {
+    await expect(
+      check().apply(create, {
+        paymentAccountId: 20,
+        categories: [
+          { index: 1, expenseAccountId: 10, amount: 5 },
+          { index: 2, expenseAccountId: 30, amount: 5 },
+        ],
+      }),
+    ).rejects.toMatchObject({
+      errorType: 'CURRENCY_MISMATCH',
+      payload: { field: 'categories', accountId: 30, currencyCode: 'GBP' },
+    });
+  });
+
+  it('a foreign line account on a home-currency expense is refused', async () => {
+    await expect(
+      check().apply(obCreate, {
+        paymentAccountId: 10,
+        categories: [{ index: 1, expenseAccountId: 20, amount: 5 }],
+      }),
+    ).rejects.toMatchObject({
+      errorType: 'CURRENCY_MISMATCH',
+      payload: { field: 'categories', allowed: ['USD'] },
+    });
+  });
+
+  it('line accounts in home or the expense currency are accepted', async () => {
+    const body: any = {
+      paymentAccountId: 20,
+      categories: [
+        { index: 1, expense_account_id: 10, amount: 5 },
+        { index: 2, expense_account_id: 20, amount: 5 },
+      ],
+    };
+    await check().apply(create, body);
+    expect(body.currencyCode).toBe('EUR');
+  });
+
   it('a checked field sent twice is refused', async () => {
     await expect(
       check().apply(create, {

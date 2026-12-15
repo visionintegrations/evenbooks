@@ -319,6 +319,7 @@ export class FxRequestCheckService {
         { field: 'payee_id', payeeId, currencyCode: payeeCcy, allowed },
       );
     }
+    await this.expenseLineAccounts(body, accountId, base, currency, allowed);
     writeField(body, 'currencyCode', currency);
     if (currency === base) {
       writeField(body, 'exchangeRate', 1);
@@ -341,6 +342,46 @@ export class FxRequestCheckService {
       kept ??
       (await this.resolver.resolve(currency, readField(body, 'paymentDate')));
     writeField(body, 'exchangeRate', Number(rate));
+  }
+
+  /**
+   * Every other account the expense names (category / line accounts) is home
+   * or the expense currency, else CURRENCY_MISMATCH (field `categories`).
+   */
+  private async expenseLineAccounts(
+    body: any,
+    paymentAccountId: number,
+    base: string,
+    currency: string,
+    allowed: string[],
+  ) {
+    const ids = collectReferencedIds(body).accountIds.filter(
+      (id) => id !== paymentAccountId,
+    );
+    if (!ids.length) return;
+    const rows: Array<{ id: number; currencyCode?: string | null }> =
+      await this.accountModel()
+        .query()
+        .whereIn('id', ids)
+        .select('id', 'currencyCode');
+    const other = rows.find(
+      (r) =>
+        !!r.currencyCode &&
+        r.currencyCode !== base &&
+        r.currencyCode !== currency,
+    );
+    if (other) {
+      throw fxError(
+        'CURRENCY_MISMATCH',
+        `Account ${other.id} is in ${other.currencyCode}; the expense lines must use ${allowed.join(' or ')} accounts.`,
+        {
+          field: 'categories',
+          accountId: other.id,
+          currencyCode: other.currencyCode,
+          allowed,
+        },
+      );
+    }
   }
 
   /** The stored rate of an edited expense, unless its currency or payment date changes. */

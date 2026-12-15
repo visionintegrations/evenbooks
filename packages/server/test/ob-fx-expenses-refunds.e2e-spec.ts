@@ -178,6 +178,23 @@ describe('M8-FX fx-3b expenses, checks and refund receipts (e2e)', () => {
       expect(errorOf(res).payload?.field).toBe('payment_account_id');
     });
 
+    it('refuses a line account in another foreign currency', async () => {
+      const res = await api()
+        .post('/expenses')
+        .set(authHeaders())
+        .send(
+          expense({
+            categories: [
+              { index: 1, expenseAccountId: EXPENSE_ACCOUNT, amount: 10 },
+              { index: 2, expenseAccountId: otherBank, amount: 5 },
+            ],
+          }),
+        )
+        .expect(400);
+      expect(errorOf(res).type).toBe('CURRENCY_MISMATCH');
+      expect(errorOf(res).payload?.field).toBe('categories');
+    });
+
     it('refuses a foreign payment account on a home-currency expense', async () => {
       const res = await api()
         .post('/expenses')
