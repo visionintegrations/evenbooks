@@ -2083,6 +2083,117 @@ try:
     c1u_checks()
 except RuntimeError as e:
     check("C1u undo-as-reversal checks ran without an API error", False, str(e)[:300])
+
+
+# --- C1u-2 --- cancel write-off and landed-cost removal reverse the ledger, never delete it
+def c1u2_due(inv_id):
+    return float(a4_get(call("GET", f"/sale-invoices/{inv_id}", auth=auth), "due_amount") or 0)
+
+
+def c1u2_valuation(item):
+    st, r = a1_call("GET", f"/reports/inventory-valuation?asDate={d}&itemsIds[]={item}")
+    rows = ((a5_unwrap(r) or {}).get("items") or []) if st == 200 else []
+    row = next((x for x in rows if x.get("id") == item), None)
+    return float(row.get("valuation") or 0) if row else 0.0
+
+
+def c1u2_checks():
+    tag = secrets.token_hex(3)
+    # 1. Write-off -> cancel -> write-off -> cancel: every row kept, nets to zero, invoice due back.
+    bad_debt = next((a["id"] for a in accounts if "bad debt" in a["name"].lower()), acct("Rent"))
+    inv = a4_invoice(cust_id, 120, invoiceNo=f"C1U2-WO-{tag}", dueDate=d)
+    inv_id = a4_get(inv, "id")
+    due0 = c1u2_due(inv_id)
+    wo = {"expenseAccountId": bad_debt, "date": d, "reason": "C1u-2"}
+    call("POST", f"/sale-invoices/{inv_id}/writeoff", wo, auth)
+    first = c1u_legs("InvoiceWriteOff", inv_id)
+    call("POST", f"/sale-invoices/{inv_id}/cancel-writeoff", {}, auth)
+    once = c1u_legs("InvoiceWriteOff", inv_id)
+    check("C1u-2 cancel write-off keeps the write-off rows and adds a reversal that nets to zero",
+          len(first) == 2 and len(once) == 4 and c1u_kept(first, once) and c1u_nets_zero(once)
+          and near(c1u2_due(inv_id), due0), f"first={first} after={once} due={c1u2_due(inv_id)} due0={due0}")
+    call("POST", f"/sale-invoices/{inv_id}/writeoff", wo, auth)
+    call("POST", f"/sale-invoices/{inv_id}/cancel-writeoff", {}, auth)
+    twice = c1u_legs("InvoiceWriteOff", inv_id)
+    tb = c1_tb()
+    check("C1u-2 a second write-off/cancel cycle reverses only the open pair (8 rows, net zero, due unchanged)",
+          len(twice) == 8 and c1u_kept(once, twice) and c1u_nets_zero(twice) and near(c1u2_due(inv_id), due0)
+          and near(tb[0], tb[1]),
+          f"rows={len(twice)} kept={c1u_kept(once, twice)} net0={c1u_nets_zero(twice)} due={c1u2_due(inv_id)} tb={tb}")
+
+    # 2. Remove an allocated landed cost: GL rows kept and netted, inventory value back, closed period refused.
+    call("PUT", "/settings", {"options": [{"group": "features", "key": "landed_cost", "value": 1}]}, auth)
+    try:
+        inv_acct = acct("Inventory Asset")
+        it = call("POST", "/items", {"name": f"C1U2 Crate {tag}", "type": "inventory", "sellable": True,
+                                     "purchasable": True, "sellPrice": 90, "costPrice": 50,
+                                     "sellAccountId": acct("Sales of Product Income"),
+                                     "costAccountId": acct("Cost of Goods Sold"), "inventoryAccountId": inv_acct}, auth)
+        it_id = a4_get(it, "id")
+
+        def bill(no, day, landed=False):
+            r = call("POST", "/bills", {"vendorId": vend_id, "billDate": day, "dueDate": day, "billNumber": no,
+                                        "exchangeRate": 1, "open": True,
+                                        "entries": [{"index": 1, "itemId": it_id, "rate": 50, "quantity": 2,
+                                                     **({"landedCost": True} if landed else {})}]}, auth)
+            b_id = a4_get(r, "id")
+            return b_id, a4_get(call("GET", f"/bills/{b_id}", auth=auth), "entries")[0]["id"]
+
+        def allocate(target, source, cost):
+            r = call("POST", f"/landed-cost/bills/{target[0]}/allocate", {
+                "transactionId": source[0], "transactionType": "Bill", "transactionEntryId": source[1],
+                "allocationMethod": "value", "description": "C1u-2 freight",
+                "items": [{"entryId": target[1], "cost": cost}]}, auth)
+            return a4_get(r, "id")
+
+        src = bill(f"C1U2-SRC-{tag}", d, landed=True)
+        tgt = bill(f"C1U2-TGT-{tag}", d)
+        val0 = a1_wait(lambda: c1u2_valuation(it_id), 200)
+        inv0 = a5_balance(inv_acct)
+        lc_id = allocate(tgt, src, 20)
+        lc_before = c1u_legs("LandedCost", lc_id)
+        val1 = a1_wait(lambda: c1u2_valuation(it_id), val0 + 20)
+        call("DELETE", f"/landed-cost/{lc_id}", None, auth)
+        lc_after = c1u_legs("LandedCost", lc_id)
+        tb = c1_tb()
+        src_bill = call("GET", f"/bills/{src[0]}", auth=auth)
+        check("C1u-2 landed-cost removal keeps its GL rows plus a reversal that nets to zero",
+              len(lc_before) == 2 and len(lc_after) == 4 and c1u_kept(lc_before, lc_after)
+              and c1u_nets_zero(lc_after) and near(tb[0], tb[1]), f"before={lc_before} after={lc_after} tb={tb}")
+        val2 = a1_wait(lambda: c1u2_valuation(it_id), val0)
+        check("C1u-2 landed-cost removal returns the inventory account, item valuation and source allocation",
+              near(a5_balance(inv_acct), inv0) and near(val1, val0 + 20) and near(val2, val0)
+              and near(float(a4_get(src_bill, "allocated_cost_amount") or 0), 0),
+              f"inv={a5_balance(inv_acct)} inv0={inv0} val0={val0} val1={val1} val2={val2}")
+
+        # Closed period: the removal now checks the closing date on the target bill's date.
+        old = (datetime.date.fromisoformat(d) - datetime.timedelta(days=40)).isoformat()
+        close = (datetime.date.fromisoformat(d) - datetime.timedelta(days=30)).isoformat()
+        src2 = bill(f"C1U2-SRC2-{tag}", old, landed=True)
+        tgt2 = bill(f"C1U2-TGT2-{tag}", old)
+        lc2 = allocate(tgt2, src2, 10)
+        pw = "Close-" + secrets.token_urlsafe(8)
+        a1_call("PUT", "/closing-date", {"closing_date": close, "mode": "password", "password": pw})
+        try:
+            st, r = a1_call("DELETE", f"/landed-cost/{lc2}")
+            kept = c1u_legs("LandedCost", lc2)
+            check("C1u-2 landed-cost removal in a closed period needs the password and changes nothing",
+                  st == 400 and a1_error_type(r) == "CLOSING_DATE_PASSWORD_REQUIRED" and len(kept) == 2,
+                  f"status={st} type={a1_error_type(r)} rows={len(kept)}")
+            st, r = a1_call("DELETE", f"/landed-cost/{lc2}", None, {"x-closing-date-password": pw})
+            rows = c1u_legs("LandedCost", lc2)
+            check("C1u-2 landed-cost removal in a closed period succeeds with the password and reverses",
+                  st == 200 and len(rows) == 4 and c1u_nets_zero(rows), f"status={st} rows={rows}")
+        finally:
+            a1_call("DELETE", "/closing-date")
+    finally:
+        call("PUT", "/settings", {"options": [{"group": "features", "key": "landed_cost", "value": 0}]}, auth)
+
+
+try:
+    c1u2_checks()
+except RuntimeError as e:
+    check("C1u-2 write-off/landed-cost reversal checks ran without an API error", False, str(e)[:300])
 # --- end C1u ---
 
 

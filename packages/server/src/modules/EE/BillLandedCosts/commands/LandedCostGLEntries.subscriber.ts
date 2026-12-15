@@ -1,7 +1,4 @@
-import {
-  IAllocatedLandedCostCreatedPayload,
-  IAllocatedLandedCostDeletedPayload,
-} from '../types/BillLandedCosts.types';
+import { IAllocatedLandedCostCreatedPayload } from '../types/BillLandedCosts.types';
 import { OnEvent } from '@nestjs/event-emitter';
 import { Injectable } from '@nestjs/common';
 import { billLandedCostEvents } from '../BillLandedCosts.events';
@@ -28,18 +25,6 @@ export class LandedCostGLEntriesSubscriber {
     );
   }
 
-  /**
-   * Reverts GL entries associated to landed cost transaction once deleted.
-   * @param {IAllocatedLandedCostDeletedPayload} payload -
-   */
-  @OnEvent(billLandedCostEvents.onDeleted)
-  async revertGLEntriesOnceLandedCostDeleted({
-    oldBillLandedCost,
-    trx,
-  }: IAllocatedLandedCostDeletedPayload) {
-    await this.landedCostGLEntries.revertLandedCostGLEntries(
-      oldBillLandedCost.id,
-      trx,
-    );
-  }
+  // Evenbooks C1u: removing an allocation reverses its ledger rows instead of deleting them
+  // (ob/Void/UndoActionReversal.subscriber.ts).
 }

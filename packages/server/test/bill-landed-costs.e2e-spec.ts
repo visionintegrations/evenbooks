@@ -1,7 +1,7 @@
 import request = require('supertest');
 import { faker } from '@faker-js/faker';
 import { app, AuthorizationHeader, orgainzationId } from './init-app-test';
-import { expectLegs, fetchLegs } from './_utils/gl';
+import { expectBalanced, expectLegs, fetchLegs, sumDebits } from './_utils/gl';
 
 const authHeaders = () => ({
   'organization-id': orgainzationId,
@@ -236,6 +236,12 @@ describe('Bill Landed Costs (e2e)', () => {
       await createBillAllocatedFixture();
 
     await deleteAllocatedLandedCost(allocatedLandedCostId).expect(200);
+
+    // Evenbooks (C1u): the GL rows are kept and reversed, not deleted.
+    const legs = await fetchLegs('LandedCost', allocatedLandedCostId);
+    expect(legs).toHaveLength(4);
+    expectBalanced(legs);
+    expect(sumDebits(legs)).toBe(200);
 
     const targetTransactions = await request(app.getHttpServer())
       .get(`/landed-cost/bills/${targetBillId}/transactions`)
