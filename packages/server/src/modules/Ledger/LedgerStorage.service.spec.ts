@@ -229,6 +229,7 @@ describe('LedgerStorageService', () => {
       });
       await expect(service.commit(ledger())).rejects.toMatchObject({
         errorType: 'LEDGER_HOME_CURRENCY_UNRESOLVED',
+        payload: { cause: 'tenant_lookup_failed' },
       });
       expect(saveEntries).not.toHaveBeenCalled();
     });
@@ -239,6 +240,7 @@ describe('LedgerStorageService', () => {
       });
       await expect(service.commit(ledger())).rejects.toMatchObject({
         errorType: 'LEDGER_HOME_CURRENCY_UNRESOLVED',
+        payload: { cause: 'no_base_currency' },
       });
       expect(saveEntries).not.toHaveBeenCalled();
     });
@@ -247,6 +249,7 @@ describe('LedgerStorageService', () => {
       const { service } = build(undefined);
       await expect(service.commit(ledger())).rejects.toMatchObject({
         errorType: 'LEDGER_HOME_CURRENCY_UNRESOLVED',
+        payload: { cause: 'no_tenancy_context' },
       });
     });
 

@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { ServiceError } from '@/modules/Items/ServiceError';
 import { ILedgerEntry } from '@/modules/Ledger/types/Ledger.types';
 import { AccountingBasis } from '@/common/types/AccountingBasis';
@@ -49,18 +50,25 @@ export const homeRoundingScale = (homeCurrency?: string | null): number =>
  * refused with LEDGER_HOME_CURRENCY_UNRESOLVED instead of rounding at a
  * default scale.
  */
+const logger = new Logger('LedgerBalanceGuard');
+
 export const requireHomeCurrency = async (tenancyContext?: {
   getTenantMetadata: () => Promise<
     { baseCurrency?: string | null } | undefined
   >;
 }): Promise<string> => {
-  let cause: string | null = null;
+  // The payload carries a fixed reason code; the underlying error is logged.
+  let cause = tenancyContext ? 'no_base_currency' : 'no_tenancy_context';
   const baseCurrency = tenancyContext
     ? await tenancyContext
         .getTenantMetadata()
         .then((meta) => meta?.baseCurrency ?? null)
         .catch((err: unknown) => {
-          cause = err instanceof Error ? err.message : String(err);
+          cause = 'tenant_lookup_failed';
+          logger.error(
+            'Tenant lookup failed while resolving the home currency',
+            err instanceof Error ? err.stack : String(err),
+          );
           return null;
         })
     : null;
@@ -68,10 +76,7 @@ export const requireHomeCurrency = async (tenancyContext?: {
     throw new ServiceError(
       LEDGER_HOME_CURRENCY_UNRESOLVED,
       'The home currency could not be resolved, so the foreign-currency entries cannot be rounded.',
-      {
-        cause:
-          cause ?? (tenancyContext ? 'no base currency' : 'no tenancy context'),
-      },
+      { cause },
     );
   }
   return baseCurrency;
