@@ -7785,6 +7785,11 @@ def fx_control_account(account_type, currency):
                  and a4_get(a, "currency_code") == currency), None)
 
 
+def fx_exact(a, b):
+    """Equal as stored (to the milli), not within a tolerance."""
+    return a is not None and round(a * 1000) == round(b * 1000)
+
+
 def fx_checks():
     tag = secrets.token_hex(3)
     st, s0 = a6_call("GET", "/ob/fx/settings")
@@ -7827,14 +7832,20 @@ def fx_checks():
     check("fx_invoice_home_ar: A/R(foreign) home = round(100 x 1.10) = 110.00",
           ar_fc is not None and near(a5_balance(ar_fc), 110.0), f"ar={ar_fc and a5_balance(ar_fc)}")
 
-    # R3: 40 @1.12 + 60 @1.07 -> A/R(foreign) home 0.00, realized gain/loss exactly -1.00.
+    # R3 / AC4: 40 @1.12 + 60 @1.07 -> A/R(foreign) home exactly 0.00, realized gain/loss exactly -1.00.
+    gl_acct = by_name.get("Exchange Gain or Loss", {}).get("id")
+    gl0 = a5_balance(gl_acct) if gl_acct else None
     pays = []
     for i, (amount, rate_) in enumerate(((40, 1.12), (60, 1.07))):
         pays.append(a3_id(call("POST", "/payments-received", {
             "customerId": cust, "paymentDate": d, "depositAccountId": bank["id"], "exchangeRate": rate_,
             "paymentReceiveNo": f"FX-PR-{tag}-{i}", "entries": [{"invoiceId": inv_id, "paymentAmount": amount}]}, auth)))
-    check("fx_invoice_settled_to_zero_home: A/R(foreign) home 0.00", near(a5_balance(ar_fc), 0.0),
+    check("fx_invoice_settled_to_zero_home (AC4): A/R(foreign) home exactly 0.00", fx_exact(a5_balance(ar_fc), 0.0),
           f"ar={a5_balance(ar_fc)}")
+    # Exchange Gain or Loss is an other-expense (debit-normal) account: a 1.00 loss raises its balance by 1.00.
+    gl_delta = (a5_balance(gl_acct) - gl0) if gl_acct else None
+    check("fx_realized_gain_loss_exact (AC4): gain/loss exactly -1.00",
+          gl_delta is not None and fx_exact(-gl_delta, -1.0), f"account={gl_acct} delta={gl_delta}")
     check("fx_payments_balanced (R1): every payment balances",
           all(m7d_balanced(m7d_legs("PaymentReceive", p)) for p in pays))
     ni_acc, ni_cash = fx_ni("accrual") - ni_acc0, fx_ni("cash") - ni_cash0
