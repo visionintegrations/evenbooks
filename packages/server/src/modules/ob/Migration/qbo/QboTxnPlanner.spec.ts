@@ -319,6 +319,25 @@ describe('planTxnRows: review fixes', () => {
     expect(rows[1].doc.totalCents).toBe(100050);
   });
 
+  it('compares a total row with totals that include lines added after an earlier non-matching row', () => {
+    const rows = plan('journal-entries', [
+      'Journal no,Date,Account,Debit,Credit',
+      'J1,2025-01-01,Checking,100.00,',
+      ',,,40.00,',
+      ',,Sales,,140.00',
+      ',,,140.00,140.00',
+      'J2,2025-01-02,Checking,10.00,',
+      ',,Sales,,abc',
+      ',,,10.00,0.00',
+    ]);
+    expect(rows.map((r) => r.rows)).toEqual([
+      [2, 3, 4],
+      [6, 7, 8],
+    ]);
+    expect(codes(rows)[0]).toContain('ACCOUNT_NOT_FOUND');
+    expect(codes(rows)[1]).toContain('ACCOUNT_NOT_FOUND');
+  });
+
   it('still refuses a money row without an account that does not match the totals', () => {
     const rows = plan('journal-entries', [
       'Journal no,Date,Account,Debit,Credit',

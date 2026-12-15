@@ -169,11 +169,6 @@ function cents(value: CellValue): number | null {
   return typeof v === 'number' ? v : null;
 }
 
-/**
- * True when a journal row's money exactly equals the entry's running totals, in integer cents: debit = sum
- * of debits and credit = sum of credits (the per-transaction TOTAL row of a QuickBooks Journal report).
- * Only journals use this: a real line dropped by mistake leaves the entry unbalanced, which is reported.
- */
 interface JournalTotals {
   counted: number;
   debits: number;
@@ -184,6 +179,11 @@ interface JournalTotals {
 /** Running totals per group, extended only by rows added since the last call (each row is read once). */
 const journalTotals = new WeakMap<Group, JournalTotals>();
 
+/**
+ * True when a journal row's money exactly equals the entry's running totals, in integer cents: debit = sum
+ * of debits and credit = sum of credits (the per-transaction TOTAL row of a QuickBooks Journal report).
+ * Only journals use this: a real line dropped by mistake leaves the entry unbalanced, which is reported.
+ */
 function matchesJournalTotal(g: Group, r: QboSheetRow): boolean {
   const debit = cents(r.cells.debit);
   const credit = cents(r.cells.credit);
