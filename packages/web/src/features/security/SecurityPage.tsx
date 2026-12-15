@@ -1,6 +1,6 @@
 /**
  * Sign-in & security (M8b, design/m8-security-mfa.md §2.4 and §2.8), from the account menu: two-step verification
- * on/off, new recovery codes, passkeys (read-only until passkey management comes to this app) and sign out
+ * on/off, new recovery codes, passkeys (G36: add, rename, remove; `PasskeysSection.tsx`) and sign out
  * everywhere. Each section is the signed-in person's own; nothing here is per company.
  */
 import { useEffect, useReducer, useRef, useState, type ReactNode } from 'react';
@@ -19,18 +19,18 @@ import {
   confirmTwoStepSetup,
   disableTwoStep,
   getTwoStepStatus,
-  listPasskeys,
   regenerateRecoveryCodes,
   signOutEverywhere,
   startTwoStepSetup,
   type SecondFactor,
 } from '@/lib/auth/two-step-api';
+import { PasskeysSection, passkeysKey } from './PasskeysSection';
 import { ReauthDialog } from './ReauthDialog';
 import { AuthenticatorSetup, RecoveryCodesPanel } from './two-step-parts';
 
 export const securityKeys = {
   status: ['security', 'two-step-status'] as const,
-  passkeys: ['security', 'passkeys'] as const,
+  passkeys: passkeysKey,
 };
 
 const formatWhen = (iso: string | null | undefined) =>
@@ -65,7 +65,9 @@ export function SecurityPage() {
       ) : (
         <>
           <TwoStepSection />
-          <PasskeysSection />
+          <Section title="Passkeys and security keys" icon={<KeyRound />}>
+            <PasskeysSection />
+          </Section>
           <SignOutEverywhereSection />
         </>
       )}
@@ -268,36 +270,6 @@ function NewCodesDialog({
         setCodes(await regenerateRecoveryCodes(password, requireFactor(factor)));
       }}
     />
-  );
-}
-
-function PasskeysSection() {
-  const passkeys = useQuery({ queryKey: securityKeys.passkeys, queryFn: listPasskeys });
-  return (
-    <Section title="Passkeys and security keys" icon={<KeyRound />}>
-      <p className="text-sm text-muted">
-        Passkeys added in the classic app are listed here. Adding and removing them comes to this app later;
-        until then, use the classic app.
-      </p>
-      {passkeys.isPending ? <Loading /> : null}
-      {passkeys.isError ? <LoadError error={passkeys.error} onRetry={() => void passkeys.refetch()} /> : null}
-      {passkeys.data ? (
-        passkeys.data.length === 0 ? (
-          <p className="mt-3 text-sm">No passkeys yet.</p>
-        ) : (
-          <ul className="mt-3 divide-y divide-border rounded-md border border-border text-sm">
-            {passkeys.data.map((p) => (
-              <li key={p.id} className="flex items-center justify-between px-3 py-2">
-                <span className="font-medium">{p.name || 'Passkey'}</span>
-                <span className="text-muted">
-                  {p.lastUsedAt ? `Last used ${formatWhen(p.lastUsedAt)}` : 'Not used yet'}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )
-      ) : null}
-    </Section>
   );
 }
 

@@ -1,12 +1,14 @@
 /**
  * The second step of signing in (M8b, design/m8-security-mfa.md §2.3 and §2.8):
- * - `/login/verify`: a code from the authenticator app, or a recovery code instead.
+ * - `/login/verify`: a passkey (G36) when the engine offers one, a code from the authenticator app, or a recovery
+ *   code instead.
  * - `/login/setup`: the company requires two-step and this person has none yet; set it up to finish signing in.
  * The pending challenge comes from the password step (`saveChallenge`); without one, or once it has expired, both
  * pages go back to `/login` with a message.
  */
 import { useEffect, useReducer, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
+import { KeyRound } from 'lucide-react';
 import { Logo } from '@/components/brand/Logo';
 import { Button } from '@/components/ui/button';
 import { Input, Label } from '@/components/ui/input';
@@ -33,6 +35,8 @@ import {
   startSigninSetup,
   type SecondFactor,
 } from '@/lib/auth/two-step-api';
+import { completeSigninWithPasskey } from '@/lib/auth/passkey-api';
+import { browserSupportsWebAuthn, passkeyCancelled, PASSKEY_TEXT } from '@/lib/auth/webauthn';
 import { safeRedirect } from '@/lib/safe-redirect';
 import { AuthenticatorSetup, CodeField, RecoveryCodesPanel } from '@/features/security/two-step-parts';
 
@@ -91,24 +95,37 @@ export function VerifyPage() {
   const [recovery, setRecovery] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [webauthn] = useState(() => browserSupportsWebAuthn());
 
   if (!challenge) return <Loading label="Returning to sign in…" />;
   const canRecover = offers('recovery_code');
-  const passkeyOnly = !canUseApp && challenge.methods.includes('webauthn');
+  // Only when the engine names it: an empty method list means the usual app code + recovery code.
+  const canUsePasskey = webauthn && challenge.methods.includes('webauthn');
 
-  const finish = async (factor: SecondFactor) => {
+  const finish = async (factor: SecondFactor | 'passkey') => {
     setBusy(true);
     setError(null);
     try {
       // A second step begun by Google has no email yet (G37): read it before storing the session.
-      const session = await withAccountEmail(await completeSignin(challenge, factor));
+      const session = await withAccountEmail(
+        factor === 'passkey'
+          ? await completeSigninWithPasskey(challenge)
+          : await completeSignin(challenge, factor),
+      );
       clearChallenge();
       setSession(session);
-      if ('recoveryCode' in factor) void warnIfFewCodesLeft(toast);
+      if (factor !== 'passkey' && 'recoveryCode' in factor) void warnIfFewCodesLeft(toast);
       void navigate({ to: safeRedirect(search.redirect) });
     } catch (e) {
       if (e instanceof ApiError && e.codes.some((c) => RESTART_CODES.includes(c))) {
         restart(navigate, NOTICES.expired);
+        return;
+      }
+      if (factor === 'passkey') {
+        // Closing the browser prompt is not an error: the button is simply ready again.
+        if (!passkeyCancelled(e)) {
+          setError(e instanceof DOMException ? PASSKEY_TEXT.browserFailed : errorMessage(e));
+        }
         return;
       }
       setError(errorMessage(e));
@@ -133,7 +150,16 @@ export function VerifyPage() {
     <AuthCard
       title="Two-step verification"
       intro={
-        mode === 'code' ? (
+        canUsePasskey ? (
+          canUseApp ? (
+            <>Use your passkey to finish signing in. No passkey on this device? Use a code instead.</>
+          ) : (
+            <>
+              Use your passkey to finish signing in. No passkey on this device? Enter one of your recovery
+              codes.
+            </>
+          )
+        ) : mode === 'code' ? (
           <>Open your authenticator app and enter the 6-digit code it shows for Evenbooks.</>
         ) : (
           <>
@@ -143,6 +169,23 @@ export function VerifyPage() {
         )
       }
     >
+      {canUsePasskey ? (
+        <>
+          <Button
+            variant="primary"
+            size="lg"
+            className="w-full"
+            disabled={busy}
+            onClick={() => void finish('passkey')}
+          >
+            <KeyRound aria-hidden />
+            {busy ? 'Waiting for your passkey…' : 'Use a passkey'}
+          </Button>
+          <div className="my-5 flex items-center gap-3 text-xs text-subtle">
+            <span className="h-px flex-1 bg-border" /> or <span className="h-px flex-1 bg-border" />
+          </div>
+        </>
+      ) : null}
       <form className="space-y-4" onSubmit={onSubmit} noValidate>
         {mode === 'code' ? (
           <CodeField
@@ -151,7 +194,7 @@ export function VerifyPage() {
             onChange={setCode}
             onComplete={(c) => void finish({ code: c })}
             busy={busy}
-            autoFocus
+            autoFocus={!canUsePasskey}
           />
         ) : (
           <div>
@@ -160,7 +203,7 @@ export function VerifyPage() {
               id="signin-recovery"
               autoComplete="off"
               spellCheck={false}
-              autoFocus
+              autoFocus={!canUsePasskey}
               className="font-mono"
               placeholder="xxxx-xxxx-xxxx-xxxx"
               value={recovery}
@@ -173,16 +216,16 @@ export function VerifyPage() {
             {error}
           </p>
         ) : null}
-        <Button type="submit" variant="primary" size="lg" className="w-full" disabled={busy}>
+        <Button
+          type="submit"
+          variant={canUsePasskey ? 'secondary' : 'primary'}
+          size="lg"
+          className="w-full"
+          disabled={busy}
+        >
           {busy ? 'Checking…' : 'Continue'}
         </Button>
       </form>
-      {passkeyOnly ? (
-        <p className="mt-4 text-sm text-muted" data-testid="passkey-hint">
-          Signing in with a passkey works in the classic app for now. Here you can use one of your recovery
-          codes.
-        </p>
-      ) : null}
       <div className="mt-4 flex flex-col items-start gap-2 text-sm">
         {canRecover && canUseApp ? (
           <Button

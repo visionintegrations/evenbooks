@@ -4,13 +4,17 @@ import { useQuery } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
+import { KeyRound } from 'lucide-react';
 import { Logo } from '@/components/brand/Logo';
 import { Button } from '@/components/ui/button';
 import { Input, Label } from '@/components/ui/input';
 import { authMeta } from '@/data/engine/onboarding';
+import { ApiError } from '@/lib/api/errors';
+import { signInWithPasskey } from '@/lib/auth/passkey-api';
 import { DEMO_SESSION, setSession } from '@/lib/auth/session';
 import { signin, SigninError } from '@/lib/auth/signin';
 import { saveChallenge, takeSigninNotice } from '@/lib/auth/two-step';
+import { browserSupportsWebAuthn, passkeyCancelled, PASSKEY_TEXT } from '@/lib/auth/webauthn';
 import { safeRedirect } from '@/lib/safe-redirect';
 import { GoogleSigninButton, GoogleSigninError } from './GoogleSignin';
 
@@ -20,12 +24,31 @@ export const loginSchema = z.object({
 });
 type LoginValues = z.infer<typeof loginSchema>;
 
+/** What a failed passkey sign-in shows (design/m8-g36-g37-passkeys-google.md §5); null shows nothing. */
+export function passkeySigninMessage(e: unknown): string | null {
+  if (passkeyCancelled(e)) return null;
+  if (e instanceof ApiError) {
+    if (e.status === 429) return 'Too many attempts. Wait a few minutes, then try again.';
+    if (e.codes.includes('WEBAUTHN_VERIFICATION_FAILED')) return PASSKEY_TEXT.notRegistered;
+    if (e.codes.some((c) => c === 'WEBAUTHN_CHALLENGE_INVALID' || c === 'TWO_FACTOR_CHALLENGE_INVALID')) {
+      return PASSKEY_TEXT.tooSlow;
+    }
+    if (e.codes.includes('USER_INACTIVE')) return 'This account is turned off. Ask your company admin.';
+    return e.message;
+  }
+  if (e instanceof DOMException) return PASSKEY_TEXT.browserFailed;
+  return 'Could not reach the server.';
+}
+
 export function LoginPage() {
   const navigate = useNavigate();
   const search = useSearch({ from: '/login' });
   const [serverError, setServerError] = useState<string | null>(null);
   // Why the user landed here (signed out elsewhere, sign-in timed out, company now requires two-step); shown once.
   const [notice] = useState(() => takeSigninNotice());
+  // Passkeys (G36): offered only where the browser can use them.
+  const [passkeys] = useState(() => browserSupportsWebAuthn());
+  const [passkeyBusy, setPasskeyBusy] = useState(false);
   // Same query (and cache key) as the sign-up page: offer "Create an account" only when the engine allows sign-up.
   const meta = useQuery({ queryKey: ['auth-meta'], queryFn: authMeta, staleTime: 60_000 });
   const signupOpen = meta.data ? !meta.data.signupDisabled : false;
@@ -60,6 +83,20 @@ export function LoginPage() {
       setServerError(e instanceof SigninError ? e.message : 'Could not reach the server.');
     }
   });
+
+  const onPasskey = async () => {
+    setServerError(null);
+    setPasskeyBusy(true);
+    try {
+      // The passkey counts as both steps (it needs a PIN or biometric), so this always ends in a session.
+      setSession(await signInWithPasskey());
+      goNext();
+    } catch (e) {
+      setServerError(passkeySigninMessage(e));
+    } finally {
+      setPasskeyBusy(false);
+    }
+  };
 
   return (
     <div className="flex min-h-full items-center justify-center bg-bg px-4 py-10">
@@ -119,7 +156,13 @@ export function LoginPage() {
                 {serverError}
               </p>
             ) : null}
-            <Button type="submit" variant="primary" size="lg" className="w-full" disabled={isSubmitting}>
+            <Button
+              type="submit"
+              variant="primary"
+              size="lg"
+              className="w-full"
+              disabled={isSubmitting || passkeyBusy}
+            >
               {isSubmitting ? 'Signing in…' : 'Sign in'}
             </Button>
           </form>
@@ -134,6 +177,19 @@ export function LoginPage() {
           <div className="my-5 flex items-center gap-3 text-xs text-subtle">
             <span className="h-px flex-1 bg-border" /> or <span className="h-px flex-1 bg-border" />
           </div>
+          {/* Secondary ways in (design §3.1): a passkey, then Google, below the divider. */}
+          {passkeys ? (
+            <Button
+              variant="secondary"
+              size="lg"
+              className="mb-3 w-full"
+              disabled={isSubmitting || passkeyBusy}
+              onClick={() => void onPasskey()}
+            >
+              <KeyRound aria-hidden />
+              {passkeyBusy ? 'Waiting for your passkey…' : 'Sign in with a passkey'}
+            </Button>
+          ) : null}
           <GoogleSigninButton className="mb-3" />
           <Button
             variant="secondary"

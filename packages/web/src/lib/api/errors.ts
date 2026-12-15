@@ -96,8 +96,15 @@ const KNOWN: Record<string, { field?: string; message: string }> = {
   REAUTH_FAILED: { field: 'password', message: 'Your password or code didn’t match.' },
   TWO_FACTOR_API_KEY_NOT_ALLOWED: { message: 'Two-step settings can’t be changed with an API key.' },
   WEBAUTHN_GOOGLE_REAUTH_REQUIRED: {
-    message: 'This account signs in with Google. Set up two-step verification in the classic app.',
+    message: 'This account signs in with Google. Confirm with Google again to continue.',
   },
+  // G36 passkeys (design/m8-g36-g37-passkeys-google.md §5). Our own wording.
+  WEBAUTHN_LAST_METHOD_REQUIRED: {
+    message: 'Your company requires two-step verification. Add another method first.',
+  },
+  WEBAUTHN_VERIFICATION_FAILED: { message: 'That passkey didn’t work here. Try again or use another way.' },
+  WEBAUTHN_CHALLENGE_INVALID: { message: 'That took too long. Try again.' },
+  WEBAUTHN_CREDENTIAL_NOT_FOUND: { message: 'That passkey is no longer on your account.' },
   // Expenses, bills, bill payments (design/m3-expenses-bills-coa.md).
   payment_account_not_found: { field: 'paymentAccountId', message: 'That payment account no longer exists.' },
   payment_account_has_invalid_type: {
