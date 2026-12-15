@@ -31,21 +31,25 @@ const api = () => request(app.getHttpServer());
 const authed = (r: request.Test) =>
   r.set('Authorization', auth).set('organization-id', orgId);
 
-const YEAR = 2035 + Math.floor(Math.random() * 40);
+// Above every fixed year other specs post in (the highest is 2035, in ob-budgets).
+const YEAR = 2040 + Math.floor(Math.random() * 35);
 const RUN_DATE = `${YEAR}-02-01`;
 const incomeAmount = 1234.56;
 
 let savedReportId: number;
 let scheduleId: number;
 
-const tbTotals = async () => {
+/**
+ * The journal for this spec's own year. Other spec files run in parallel against the same organization and
+ * post entries, so an org-wide trial balance can move between two reads (it did in CI, by another spec's
+ * 500.00). No other spec posts in 2040 or later, so this snapshot changes only if a schedule run writes to the ledger.
+ */
+const ownYearJournal = async () => {
   const res = await authed(
-    api().get(
-      '/reports/trial-balance-sheet?fromDate=2000-01-01&toDate=2099-12-31',
-    ),
+    api().get(`/reports/journal?fromDate=${YEAR}-01-01&toDate=${YEAR}-12-31`),
   );
   expect(res.status).toBe(200);
-  return res.body.data.total;
+  return res.body.data;
 };
 
 const netIncomeOf = (rows: any[]): number =>
@@ -149,7 +153,7 @@ describe('M7.4e scheduled reports (e2e)', () => {
   });
 
   it('run-due twice for the same date sends once, with last month in the attachment (AR7)', async () => {
-    const before = await tbTotals();
+    const before = await ownYearJournal();
     sent.length = 0;
     const first = await authed(api().post('/ob/report-schedules/run-due')).send(
       {
@@ -194,7 +198,7 @@ describe('M7.4e scheduled reports (e2e)', () => {
     );
 
     // AR1: no ledger change.
-    expect(await tbTotals()).toEqual(before);
+    expect(await ownYearJournal()).toEqual(before);
 
     const schedule = await authed(
       api().get(`/ob/report-schedules/${scheduleId}`),
