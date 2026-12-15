@@ -49,11 +49,22 @@ export function CreateCompanyPage() {
   const [phase, setPhase] = useState<Phase>(() => {
     const stored = readNewCompanyJob(owner());
     if (!stored) return { kind: 'form' };
+    if (stored.ready) {
+      // Remounted by the switch into the new company: carry on with the invite step.
+      if (getSession()?.organizationId === stored.organizationId)
+        return { kind: 'invite', name: companyName(stored) };
+      storeJob(null);
+      return { kind: 'form' };
+    }
     return stored.failed
       ? { kind: 'failed', job: stored, message: 'Setting it up didn’t finish.' }
       : { kind: 'building', job: stored };
   });
   const [step, setStep] = useState<BuildStep>(0);
+  // The invite step is showing: the build entry has done its job (a reload from here opens the form).
+  useEffect(() => {
+    if (phase.kind === 'invite') storeJob(null);
+  }, [phase.kind]);
   const [retryError, setRetryError] = useState<string | null>(null);
 
   const close = () => {
@@ -77,7 +88,9 @@ export function CreateCompanyPage() {
       .then((result) => {
         if (cancelled || result === 'cancelled') return;
         if (result === 'ready') {
-          storeJob(null);
+          // Switching company remounts this page (the router's CompanyScope keys every screen on the company), so
+          // the stored entry tells the new mount to open on the invite step instead of the empty form.
+          storeJob({ ...building, jobId: null, ready: true });
           void queryClient.invalidateQueries({ queryKey: ['companies'] });
           switchCompany(building.organizationId);
           setPhase({ kind: 'invite', name: companyName(building) });

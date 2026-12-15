@@ -13,6 +13,11 @@ export interface NewCompanyJob {
   values: SetupValues;
   /** The last build failed: a reload shows Try again instead of polling. */
   failed?: boolean;
+  /**
+   * The build finished and the session was switched into the company. Switching remounts every screen (the
+   * router's CompanyScope), so the remounted page reads this to open on the invite step; it then clears the entry.
+   */
+  ready?: boolean;
 }
 
 /** Who a stored build belongs to: the user id, or the email when the session has no id. */
@@ -33,6 +38,7 @@ export function readNewCompanyJob(owner: string | null): NewCompanyJob | null {
         jobId: typeof job.jobId === 'string' && job.jobId ? job.jobId : null,
         values: job.values,
         ...(job.failed ? { failed: true } : {}),
+        ...(job.ready ? { ready: true } : {}),
       };
     sessionStorage.removeItem(NEW_COMPANY_JOB_KEY);
     return null;

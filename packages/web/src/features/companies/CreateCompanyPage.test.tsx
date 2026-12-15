@@ -1,7 +1,8 @@
+import { Fragment } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { configure, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { DEMO_SESSION, getSession, NEW_COMPANY_JOB_KEY, setSession } from '@/lib/auth/session';
+import { DEMO_SESSION, getSession, NEW_COMPANY_JOB_KEY, setSession, useSession } from '@/lib/auth/session';
 import { SETUP_TIMING } from '@/features/onboarding/setup-logic';
 import { renderRoute } from '@/test/render-route';
 import { stubEngine } from '@/test/stub-engine';
@@ -19,6 +20,15 @@ const API = {
 };
 const path = (req: Request) => new URL(req.url).pathname;
 const renderPage = () => renderRoute(() => <CreateCompanyPage />, { routePath: '/companies/new' });
+/** Like the router's CompanyScope: a company switch remounts the page. */
+function Keyed() {
+  return (
+    <Fragment key={useSession()?.organizationId ?? ''}>
+      <CreateCompanyPage />
+    </Fragment>
+  );
+}
+const renderScoped = () => renderRoute(() => <Keyed />, { routePath: '/companies/new' });
 const take = <T,>(q: T[]) => (q.length > 1 ? q.shift()! : q[0]!);
 
 const job = (state: 'waiting' | 'running' | 'completed' | 'failed') => ({
@@ -150,6 +160,42 @@ describe('<CreateCompanyPage />', () => {
     expect(create?.org).toBe('org-old');
     await user.click(screen.getByRole('button', { name: 'Skip for now' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/dashboard'));
+  });
+
+  it('the switch into the new company remounts the page, which opens on the invite step', async () => {
+    const user = userEvent.setup();
+    engine({});
+    const { router } = renderScoped();
+    await fillForm(user);
+    await user.click(screen.getByRole('button', { name: 'Create company' }));
+    expect(
+      await screen.findByRole('heading', { name: 'Invite people to Cedar Hollow Studio' }),
+    ).toBeInTheDocument();
+    expect(getSession()?.organizationId).toBe('org-new');
+    expect(screen.queryByLabelText('Business name')).toBeNull();
+    await waitFor(() => expect(sessionStorage.getItem(NEW_COMPANY_JOB_KEY)).toBeNull());
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/dashboard'));
+  });
+
+  it('a finished build stored for another company opens the form', async () => {
+    writeNewCompanyJob(newCompanyOwner(API), {
+      organizationId: 'org-new',
+      jobId: null,
+      ready: true,
+      values: {
+        name: 'Cedar Hollow Studio',
+        industry: '',
+        country: 'CA',
+        baseCurrency: 'CAD',
+        fiscalYearStart: 'january',
+        timezone: 'America/Toronto',
+      },
+    });
+    engine({});
+    renderPage();
+    expect(await screen.findByRole('heading', { name: 'Add a company' })).toBeInTheDocument();
+    expect(sessionStorage.getItem(NEW_COMPANY_JOB_KEY)).toBeNull();
   });
 
   it('invite step: checks the email, preselects Staff, keeps a failed row and retries once', async () => {
