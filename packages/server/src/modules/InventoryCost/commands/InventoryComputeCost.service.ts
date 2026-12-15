@@ -1,4 +1,5 @@
 import { Queue } from 'bullmq';
+import * as moment from 'moment';
 import { ClsService } from 'nestjs-cls';
 import Redis from 'ioredis';
 import { Inject, Injectable } from '@nestjs/common';
@@ -104,6 +105,7 @@ export class InventoryComputeCostService {
 
     // Check if there's an existing debounced job
     const existingJobId = await this.redisClient.get(debounceKey);
+    let effectiveStartingDate = startingDate;
 
     if (existingJobId) {
       // Attempt to remove or mark the previous job as skippable
@@ -112,13 +114,29 @@ export class InventoryComputeCostService {
       const state = await existingJob?.getState();
 
       if (existingJob && ['waiting', 'delayed'].includes(state)) {
+        // The replacement job recomputes from the earliest date of the
+        // collapsed schedules, so an earlier change is not skipped.
+        const previousStartingDate = existingJob.data?.startingDate;
+
+        if (
+          previousStartingDate &&
+          moment(previousStartingDate).isBefore(moment(startingDate))
+        ) {
+          effectiveStartingDate = previousStartingDate;
+        }
         await existingJob.remove(); // Remove the previous job if it's still waiting
       }
     }
     // Add the new job with a delay (debounce period)
     const _job = await this.computeItemCostProcessor.add(
       ComputeItemCostQueueJob,
-      { itemId, startingDate, jobId, organizationId, userId },
+      {
+        itemId,
+        startingDate: effectiveStartingDate,
+        jobId,
+        organizationId,
+        userId,
+      },
       {
         jobId, // Custom job ID
         delay: debounceTime, // Delay execution by 1 minute

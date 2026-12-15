@@ -16,6 +16,10 @@ function createHarness() {
   const redisService = { getOrThrow: jest.fn(() => redisClient) };
 
   const jobs = new Map<string, { data: any; removed: boolean }>();
+  let state = 'delayed';
+  const setState = (next: string) => {
+    state = next;
+  };
   const queue = {
     add: jest.fn(async (_name: string, data: any, opts: { jobId: string }) => {
       jobs.set(opts.jobId, { data, removed: false });
@@ -25,7 +29,8 @@ function createHarness() {
       const job = jobs.get(jobId);
       if (!job || job.removed) return undefined;
       return {
-        getState: jest.fn(async () => 'delayed'),
+        data: job.data,
+        getState: jest.fn(async () => state),
         remove: jest.fn(async () => {
           job.removed = true;
         }),
@@ -54,7 +59,7 @@ function createHarness() {
     context.userId = 1;
   };
 
-  return { service, pendingJobs, asOrganization, redisClient };
+  return { service, pendingJobs, asOrganization, redisClient, setState };
 }
 
 describe('InventoryComputeCostService.scheduleComputeItemCost', () => {
@@ -75,7 +80,7 @@ describe('InventoryComputeCostService.scheduleComputeItemCost', () => {
     ]);
   });
 
-  it('still replaces the pending job when the same company schedules the same item again', async () => {
+  it('collapses repeat schedules of one item into one job from the earliest date', async () => {
     const { service, pendingJobs, asOrganization } = createHarness();
 
     asOrganization('org-a');
@@ -87,8 +92,34 @@ describe('InventoryComputeCostService.scheduleComputeItemCost', () => {
     expect(pending[0]).toMatchObject({
       organizationId: 'org-a',
       itemId: 1,
-      startingDate: '2026-01-02',
+      startingDate: '2026-01-01',
     });
+  });
+
+  it('keeps the earlier date when the later date is scheduled first', async () => {
+    const { service, pendingJobs, asOrganization } = createHarness();
+
+    asOrganization('org-a');
+    await service.scheduleComputeItemCost(1, '2026-03-15');
+    await service.scheduleComputeItemCost(1, '2026-02-01');
+    await service.scheduleComputeItemCost(1, '2026-04-01');
+
+    const pending = pendingJobs();
+    expect(pending).toHaveLength(1);
+    expect(pending[0]).toMatchObject({ itemId: 1, startingDate: '2026-02-01' });
+  });
+
+  it('does not carry the date of a job that is already running', async () => {
+    const { service, pendingJobs, asOrganization, setState } = createHarness();
+
+    asOrganization('org-a');
+    await service.scheduleComputeItemCost(1, '2026-01-01');
+    setState('active');
+    await service.scheduleComputeItemCost(1, '2026-01-05');
+
+    const pending = pendingJobs();
+    expect(pending).toHaveLength(2);
+    expect(pending[1]).toMatchObject({ startingDate: '2026-01-05' });
   });
 
   it('keeps jobs for different items of the same company', async () => {

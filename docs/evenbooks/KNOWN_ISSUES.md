@@ -94,6 +94,9 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
   The C3 report centre should pass the company start month (`ds().fiscalYear()`) to its period presets.
 - A user's name change (`PUT /api/users/:id`, M8 P5 E5) updates this company's user row and the system user, but
   not the same person's user rows in their other companies, so those companies keep showing the old name.
+- Invoice item cost scheduling (`SaleInvoices/SalesInvoicesCost.ts`, `getMaxDateInventoryTransactions`) passes the
+  latest transaction date per item in a batch, so a batch with older and newer dates for one item starts the
+  cost recompute from the newer date. Follow-up: pass the earliest date per item.
 
 ## B4 year-end close (B4b)
 

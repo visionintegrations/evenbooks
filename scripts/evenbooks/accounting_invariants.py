@@ -7063,7 +7063,38 @@ def ic_checks():
     check("IC: company B inventory COGS computed from its own sale (21)", near(got_b, 21), f"got {got_b}")
 
 
+def ic_backdated_checks():
+    """A backdated bill and a later sale of one item, back to back: the cost job runs once (the schedules collapse)
+    and must recompute from the bill's earlier date, so COGS and the inventory value use the bill's cost."""
+    co = ic_company_setup(m1_new_company())
+    a = co["auth"]
+    accts = call("GET", "/accounts", auth=a)
+    accts = accts.get("accounts", accts.get("data", accts))
+    inv_acct = next(x["id"] for x in accts if x["name"] == "Inventory Asset")
+    bill_day = (datetime.date.fromisoformat(d) - datetime.timedelta(days=30)).isoformat()
+    call("POST", "/bills", {"vendorId": co["vendor"], "billDate": bill_day, "dueDate": bill_day,
+                            "billNumber": "IC-B-BACK", "exchangeRate": 1, "open": True,
+                            "entries": [{"index": 1, "itemId": co["item"], "rate": 10, "quantity": 10}]}, a)
+    call("POST", "/sale-invoices", {"customerId": co["customer"], "invoiceDate": d, "dueDate": d, "delivered": True,
+                                    "invoiceNo": "IC-INV-LATER",
+                                    "entries": [{"index": 1, "itemId": co["item"], "rate": 30, "quantity": 4}]}, a)
+
+    def cogs():
+        pl = call("GET", f"/reports/profit-loss-sheet?fromDate={bill_day}&toDate={d}&basis=accrual", auth=a)["data"]
+        return row_total(pl, "COST_OF_SALES") or 0
+
+    def inventory_value():
+        return float(a4_get(call("GET", f"/accounts/{inv_acct}", auth=a), "amount") or 0)
+
+    # 4 sold at the backdated cost of 10 = 40 COGS; 10 x 10 bought - 40 = 60 left in Inventory Asset.
+    got = a1_wait(cogs, 40)
+    check("IC: backdated bill then later sale, COGS uses the backdated cost (40)", near(got, 40), f"got {got}")
+    val = a1_wait(inventory_value, 60)
+    check("IC: backdated bill then later sale, inventory value 60", near(val, 60), f"got {val}")
+
+
 ic_checks()
+ic_backdated_checks()
 # ==== end inventory cost job per company ====
 
 if os.environ.get("EVENBOOKS_SHOW_CREDENTIALS"):
