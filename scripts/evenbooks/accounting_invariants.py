@@ -8507,12 +8507,89 @@ def fx_p9b_writeoff_exact_check(ctx):
           "within 0.01 home (known invoice-rounding gap)", abs(round(ar_net * 1000)) <= 10, f"ar_net={ar_net}")
 
 
+# --- FX 3b --- expenses / checks and refund receipts in a foreign currency (rate default, account currency check,
+# home amounts round(foreign x rate) that balance; a foreign refund receipt's A/R nets to 0.00).
+def fx3b_round(amount, rate):
+    from decimal import Decimal, ROUND_HALF_UP
+    return float((Decimal(str(amount)) * Decimal(str(rate))).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+
+
+def fx3b_checks(ctx):
+    tag, fc, cust, eur_bank, ar_fc = ctx["tag"], ctx["fc"], ctx["cust"], ctx["eur_bank"], ctx["ar_fc"]
+    st, base = a6_call("GET", "/ob/fx/settings")
+    home = a4_get(base, "base_currency")
+    st, rz = a6_call("GET", f"/ob/fx/rates/resolve?currency_code={fc}&date={d}")
+    rate = a4_get(rz, "rate")
+    check("fx3b: a stored rate exists for the date", st == 200 and bool(rate), f"{st} {rz}")
+    if not rate:
+        return
+    lines = [{"index": 1, "expenseAccountId": acct("Rent"), "amount": 33.33},
+             {"index": 2, "expenseAccountId": acct("Rent"), "amount": 21.07}]
+    home_total = fx3b_round(54.40, rate)
+
+    def exp_body(**extra):
+        return {"referenceNo": f"FX3B-{tag}-{secrets.token_hex(3)}", "paymentDate": d, "paymentAccountId": eur_bank,
+                "publish": True, "categories": lines, **extra}
+
+    st, res = a6_call("POST", "/expenses", exp_body())
+    eid = a3_id(res) if st in (200, 201) else None
+    st2, saved = a6_call("GET", f"/expenses/{eid}") if eid else (0, {})
+    check("fx3b_expense_rate_default: a foreign bank expense without a rate takes the stored rate",
+          eid and a4_get(saved, "currency_code") == fc
+          and abs(float(a4_get(saved, "exchange_rate") or 0) - float(rate)) < 1e-9, f"{st} {str(res)[:200]}")
+    legs = m7d_legs("Expense", eid) if eid else []
+    bank_net = sum(l[1] - l[2] for l in legs if l[0] == eur_bank)
+    check("fx3b_expense_home_amounts (R1): balanced, the bank pays round(54.40 x rate) exactly",
+          m7d_balanced(legs) and fx_exact(bank_net, -home_total), f"bank={bank_net} want={-home_total} {legs}")
+    st, res = a6_call("POST", "/expenses", exp_body(currencyCode=home))
+    check("fx3b_expense_account_currency_mismatch: a foreign bank on a home expense -> CURRENCY_MISMATCH",
+          st == 400 and m7e_err(res) == "CURRENCY_MISMATCH", f"{st} {res}")
+    st, res = a6_call("POST", "/ob/expenses", exp_body())
+    oid = a4_get(a5_unwrap(res), "id") if st in (200, 201) else None
+    check("fx3b_check_converted: ob/expenses on a foreign bank posts balanced home amounts",
+          oid and m7d_balanced(m7d_legs("Expense", oid))
+          and fx_exact(sum(l[1] - l[2] for l in m7d_legs("Expense", oid) if l[0] == eur_bank), -home_total),
+          f"{st} {str(res)[:200]}")
+
+    # Refund receipt for a foreign customer from the home bank: rate default, both halves balanced in home.
+    st, rr = a6_call("POST", "/ob/refund-receipts", {
+        "customerId": cust, "creditNoteDate": d, "creditNoteNumber": f"FX3B-RR-{tag}", "refundAccountId": bank["id"],
+        "entries": [{"index": 1, "itemId": item_id, "rate": 57.07, "quantity": 1}]})
+    rr = a5_unwrap(rr) if st in (200, 201) else {}
+    cn_id, rf_id = a4_get(rr, "credit_note_id"), a4_get(rr, "refund_credit_note_id")
+    check("fx3b_refund_receipt_rate_default", rr and a4_get(rr, "currency_code") == fc
+          and abs(float(a4_get(rr, "exchange_rate") or 0) - float(rate)) < 1e-9, f"{st} {str(rr)[:200]}")
+    cn_legs = m7d_legs("CreditNote", cn_id) if cn_id else []
+    rf_legs = m7d_legs("RefundCreditNote", rf_id) if rf_id else []
+    check("fx3b_refund_receipt_balanced (R1): both halves balance, the bank pays round(57.07 x rate)",
+          m7d_balanced(cn_legs) and m7d_balanced(rf_legs)
+          and fx_exact(sum(l[1] - l[2] for l in rf_legs if l[0] == bank["id"]), -fx3b_round(57.07, rate)),
+          f"cn={cn_legs} rf={rf_legs}")
+    check("fx3b_refund_receipt_ar_nets_to_zero: foreign A/R moves 0.00 exactly",
+          bool(rf_legs) and fx_exact(sum(l[1] - l[2] for l in cn_legs + rf_legs if l[0] == ar_fc), 0.0),
+          f"cn={cn_legs} rf={rf_legs}")
+    st, lst = a6_call("GET", f"/ob/refund-receipts?customer_id={cust}")
+    row = next((r for r in (a5_unwrap(lst) or []) if isinstance(r, dict) and a4_get(r, "id") == a4_get(rr, "id")),
+               None)
+    check("fx3b_refund_receipt_list_currency: list rows carry currency_code and exchange_rate",
+          row is not None and a4_get(row, "currency_code") == fc and a4_get(row, "exchange_rate") is not None,
+          f"{st} {row}")
+    st, res = a6_call("POST", "/ob/refund-receipts", {
+        "customerId": cust, "creditNoteDate": d, "creditNoteNumber": f"FX3B-RRX-{tag}",
+        "refundAccountId": eur_bank, "exchangeRate": rate,
+        "entries": [{"index": 1, "itemId": item_id, "rate": 1, "quantity": 1}]})
+    check("fx3b_refund_receipt_account_in_customer_currency_accepted", st in (200, 201), f"{st} {str(res)[:200]}")
+    check("fx3b_trial_balance_accrual_balances", fx_tb_balanced("accrual"))
+    check("fx3b_trial_balance_cash_balances", fx_tb_balanced("cash"))
+
+
 fx_ctx = fx_checks()
 fx_r14_checks(fx_ctx)
 fx_reval_checks(fx_ctx)
 fx_rate_default_checks()
 fx3_checks(fx_ctx)
 fx_p9b_writeoff_exact_check(fx_ctx)
+fx3b_checks(fx_ctx)
 # --- end FX ---
 
 # ==== P9b G22 bad-debt write-off (docs/evenbooks/design/m8-p9-small-items.md, P9b item 1) ====

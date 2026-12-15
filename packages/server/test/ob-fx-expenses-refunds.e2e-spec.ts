@@ -1,0 +1,299 @@
+import request = require('supertest');
+import { faker } from '@faker-js/faker';
+import { app } from './init-app-test';
+import {
+  authHeaders,
+  cancelTransactionsLock,
+  createCustomer,
+  createServiceItem,
+  createVendor,
+  enableMultiCurrency,
+  fetchLegs,
+  getBaseCurrency,
+  GLTestLeg,
+} from './_utils/gl';
+
+/**
+ * Evenbooks M8-FX fx-3b: expenses / checks and refund receipts in a foreign
+ * currency. The rate defaults from the stored rates, the payment / refund
+ * account must be home or the document currency, and the ledger carries
+ * home amounts (round(foreign x rate)) that balance. Dates stay in 2032 and
+ * every assertion is on this spec's own documents.
+ */
+const api = () => request(app.getHttpServer());
+const RATE = '1.123456789';
+const DAY = '2032-03-10';
+const HOME_BANK = 1000;
+const EXPENSE_ACCOUNT = 1021;
+
+const body = (res: request.Response) => res.body?.data ?? res.body;
+const errorOf = (res: request.Response) => res.body?.errors?.[0];
+const cents = (v: number) => Math.round(v * 100);
+const legCents = (legs: GLTestLeg[], accountId: number) =>
+  legs
+    .filter((l) => l.accountId === accountId)
+    .reduce((s, l) => s + cents(l.debit.amount) - cents(l.credit.amount), 0);
+const totalCents = (legs: GLTestLeg[]) =>
+  legs.reduce((s, l) => s + cents(l.debit.amount) - cents(l.credit.amount), 0);
+
+/** A fresh three-letter currency (the shared test company is never reset). */
+const createCurrency = async (): Promise<string> => {
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const code = faker.string.alpha({ length: 3, casing: 'upper' });
+    const res = await api()
+      .post('/currencies')
+      .set(authHeaders())
+      .send({
+        currencyName: `FX3b ${code}`,
+        currencyCode: code,
+        currencySign: code,
+      });
+    if (res.status === 201) return code;
+    if (errorOf(res)?.type !== 'CURRENCY_CODE_EXISTS') {
+      throw new Error(
+        `currency ${code}: ${res.status} ${JSON.stringify(res.body)}`,
+      );
+    }
+  }
+  throw new Error('No free currency code');
+};
+
+const createBank = async (currencyCode: string): Promise<number> =>
+  (
+    await api()
+      .post('/accounts')
+      .set(authHeaders())
+      .send({
+        name: `FX3b bank ${currencyCode} ${faker.string.alphanumeric(6)}`,
+        accountType: 'bank',
+        code: faker.string.alphanumeric({ length: 6 }).toUpperCase(),
+        currencyCode,
+      })
+      .expect(201)
+  ).body.id;
+
+describe('M8-FX fx-3b expenses, checks and refund receipts (e2e)', () => {
+  let home: string;
+  let fc: string;
+  let other: string;
+  let fcBank: number;
+  let otherBank: number;
+
+  beforeAll(async () => {
+    await cancelTransactionsLock();
+    await enableMultiCurrency();
+    home = await getBaseCurrency();
+    fc = await createCurrency();
+    other = await createCurrency();
+    await api()
+      .post('/ob/fx/rates')
+      .set(authHeaders())
+      .send({ currencyCode: fc, date: '2032-03-01', rate: RATE })
+      .expect(201);
+    fcBank = await createBank(fc);
+    otherBank = await createBank(other);
+  });
+
+  const expense = (overrides: Record<string, unknown> = {}) => ({
+    referenceNo: `FX3B-${faker.string.alphanumeric(8)}`,
+    paymentDate: DAY,
+    paymentAccountId: fcBank,
+    publish: true,
+    branchId: 1,
+    categories: [
+      { index: 1, expenseAccountId: EXPENSE_ACCOUNT, amount: 33.33 },
+      { index: 2, expenseAccountId: EXPENSE_ACCOUNT, amount: 21.07 },
+    ],
+    ...overrides,
+  });
+
+  describe('expenses', () => {
+    it('a foreign bank expense without a rate takes the stored rate and posts balanced home amounts', async () => {
+      const created = await api()
+        .post('/expenses')
+        .set(authHeaders())
+        .send(expense())
+        .expect(201);
+      const id = created.body.id;
+      const saved = body(
+        await api().get(`/expenses/${id}`).set(authHeaders()).expect(200),
+      );
+      expect(saved.currency_code).toBe(fc);
+      expect(Number(saved.exchange_rate)).toBeCloseTo(Number(RATE), 9);
+
+      const legs = await fetchLegs('Expense', id);
+      expect(totalCents(legs)).toBe(0);
+      // round(54.40 x 1.123456789) = 61.12 leaves the foreign bank.
+      expect(legCents(legs, fcBank)).toBe(-6112);
+      expect(legCents(legs, EXPENSE_ACCOUNT)).toBe(6112);
+    });
+
+    it('an edit that keeps the date keeps the stored rate', async () => {
+      const id = (
+        await api()
+          .post('/expenses')
+          .set(authHeaders())
+          .send(expense({ exchangeRate: 1.2 }))
+          .expect(201)
+      ).body.id;
+      await api()
+        .put(`/expenses/${id}`)
+        .set(authHeaders())
+        .send(expense())
+        .expect(200);
+      const saved = body(
+        await api().get(`/expenses/${id}`).set(authHeaders()).expect(200),
+      );
+      expect(Number(saved.exchange_rate)).toBe(1.2);
+      const legs = await fetchLegs('Expense', id);
+      expect(legCents(legs, fcBank)).toBe(-6528); // round(54.40 x 1.2)
+      expect(totalCents(legs)).toBe(0);
+    });
+
+    it('a foreign vendor paid from the home bank makes a foreign expense', async () => {
+      const vendor = await createVendor(fc);
+      const id = (
+        await api()
+          .post('/expenses')
+          .set(authHeaders())
+          .send(expense({ paymentAccountId: HOME_BANK, payeeId: vendor }))
+          .expect(201)
+      ).body.id;
+      const saved = body(
+        await api().get(`/expenses/${id}`).set(authHeaders()).expect(200),
+      );
+      expect(saved.currency_code).toBe(fc);
+      const legs = await fetchLegs('Expense', id);
+      expect(legCents(legs, HOME_BANK)).toBe(-6112);
+      expect(totalCents(legs)).toBe(0);
+    });
+
+    it('refuses a payment account in another foreign currency', async () => {
+      const res = await api()
+        .post('/expenses')
+        .set(authHeaders())
+        .send(expense({ paymentAccountId: otherBank, currencyCode: fc }))
+        .expect(400);
+      expect(errorOf(res)).toMatchObject({ type: 'CURRENCY_MISMATCH' });
+      expect(errorOf(res).payload?.field).toBe('payment_account_id');
+    });
+
+    it('refuses a foreign payment account on a home-currency expense', async () => {
+      const res = await api()
+        .post('/expenses')
+        .set(authHeaders())
+        .send(expense({ currencyCode: home }))
+        .expect(400);
+      expect(errorOf(res).type).toBe('CURRENCY_MISMATCH');
+    });
+
+    it('needs a rate when none is stored for the date', async () => {
+      const res = await api()
+        .post('/expenses')
+        .set(authHeaders())
+        .send(expense({ paymentAccountId: otherBank }))
+        .expect(400);
+      expect(errorOf(res).type).toBe('EXCHANGE_RATE_REQUIRED');
+    });
+
+    it('ob/expenses (checks) converts instead of refusing foreign currency', async () => {
+      const created = body(
+        await api()
+          .post('/ob/expenses')
+          .set(authHeaders())
+          .send(expense())
+          .expect(201),
+      );
+      const saved = body(
+        await api()
+          .get(`/expenses/${created.id}`)
+          .set(authHeaders())
+          .expect(200),
+      );
+      expect(saved.currency_code).toBe(fc);
+      const legs = await fetchLegs('Expense', created.id);
+      expect(legCents(legs, fcBank)).toBe(-6112);
+      expect(totalCents(legs)).toBe(0);
+    });
+  });
+
+  describe('refund receipts', () => {
+    let customerId: number;
+    let itemId: number;
+
+    beforeAll(async () => {
+      customerId = await createCustomer(fc);
+      itemId = await createServiceItem();
+    });
+
+    const refundReceipt = (overrides: Record<string, unknown> = {}) =>
+      api()
+        .post('/ob/refund-receipts')
+        .set(authHeaders())
+        .send({
+          customerId,
+          creditNoteDate: DAY,
+          creditNoteNumber: faker.string.uuid(),
+          refundAccountId: HOME_BANK,
+          branchId: 1,
+          warehouseId: 1,
+          entries: [{ index: 1, itemId, quantity: 1, rate: 57.07 }],
+          ...overrides,
+        });
+
+    it('a foreign customer refund takes the stored rate; both halves balance in home and A/R nets to 0.00', async () => {
+      const receipt = body(await refundReceipt().expect(201));
+      expect(receipt.currency_code).toBe(fc);
+      expect(Number(receipt.exchange_rate)).toBeCloseTo(Number(RATE), 9);
+
+      for (const basis of ['accrual', 'cash'] as const) {
+        const cn = await fetchLegs('CreditNote', receipt.credit_note_id, basis);
+        const rf = await fetchLegs(
+          'RefundCreditNote',
+          receipt.refund_credit_note_id,
+          basis,
+        );
+        expect(totalCents(cn)).toBe(0);
+        expect(totalCents(rf)).toBe(0);
+        // round(57.07 x 1.123456789) = 64.12 leaves the home bank.
+        expect(legCents(rf, HOME_BANK)).toBe(-6412);
+      }
+      const cn = await fetchLegs(
+        'CreditNote',
+        receipt.credit_note_id,
+        'accrual',
+      );
+      const rf = await fetchLegs(
+        'RefundCreditNote',
+        receipt.refund_credit_note_id,
+        'accrual',
+      );
+      const arNet = [...cn, ...rf]
+        .filter((l) => l.contactId === customerId)
+        .reduce(
+          (s, l) => s + cents(l.debit.amount) - cents(l.credit.amount),
+          0,
+        );
+      expect(arNet).toBe(0);
+
+      const list = body(
+        await api()
+          .get('/ob/refund-receipts')
+          .query({ customerId })
+          .set(authHeaders())
+          .expect(200),
+      );
+      const row = list.find((r: any) => r.id === receipt.id);
+      expect(row).toMatchObject({ currency_code: fc });
+      expect(Number(row.exchange_rate)).toBeCloseTo(Number(RATE), 9);
+    });
+
+    it('refuses a refund account in another foreign currency', async () => {
+      const res = await refundReceipt({ refundAccountId: otherBank }).expect(
+        400,
+      );
+      expect(errorOf(res).type).toBe('CURRENCY_MISMATCH');
+      expect(errorOf(res).payload?.field).toBe('refund_account_id');
+    });
+  });
+});
