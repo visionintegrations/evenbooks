@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { clearClassicCookies, writeClassicCookies } from './classic-cookies';
 
 /**
  * The signed-in session.
@@ -9,6 +10,9 @@ import { useSyncExternalStore } from 'react';
  *
  * Stored in localStorage so a reload keeps you signed in. Phase 2 moves the token to an httpOnly cookie
  * once the engine supports it (localStorage is readable by any script on the origin).
+ *
+ * A real (API) session is also copied into the classic app's cookies so `/classic` opens signed in
+ * (`classic-cookies.ts`); sign-out clears them.
  */
 export interface Session {
   mode: 'api' | 'demo';
@@ -58,6 +62,8 @@ export function setSession(session: Session | null): void {
   } catch {
     /* ignore */
   }
+  if (session) writeClassicCookies(session);
+  else clearClassicCookies();
   if (!session) {
     try {
       sessionStorage.removeItem(SETUP_JOB_KEY);
@@ -67,6 +73,12 @@ export function setSession(session: Session | null): void {
     }
   }
   listeners.forEach((l) => l());
+}
+
+// Refresh the classic cookies on every load: they are session cookies, the web session is not.
+{
+  const current = read();
+  if (current) writeClassicCookies(current);
 }
 
 export function signOut(): void {
