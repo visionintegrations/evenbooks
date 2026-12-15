@@ -11,12 +11,15 @@ import {
   FX_SETTINGS_GROUP,
 } from './models/ObMultiCurrencyFlag.model';
 import { fxError } from './fx.errors';
+import { isFxFeedConfigured } from './currency-in-use';
 
 export interface FxSettings {
   enabled: boolean;
   baseCurrency: string | null;
   /** Foreign contacts or accounts exist: the switch can no longer be turned off. */
   inUse: boolean;
+  /** An exchange-rate feed (Open Exchange Rates app id) is configured; "get latest" is offered only then. */
+  feedConfigured: boolean;
 }
 
 const isOn = (v: unknown) => v === true || v === 1 || v === '1' || v === 'true';
@@ -76,7 +79,12 @@ export class FxSettingsService {
       this.isEnabled(),
       this.foreignInUse(base),
     ]);
-    return { enabled, baseCurrency: base, inUse };
+    return {
+      enabled,
+      baseCurrency: base,
+      inUse,
+      feedConfigured: isFxFeedConfigured(),
+    };
   }
 
   private async write(value: boolean) {
