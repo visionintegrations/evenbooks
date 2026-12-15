@@ -102,12 +102,95 @@ export function formatCompanyAddress(a: CompanyAddress): string {
   return [a.address1, a.address2, cityLine].filter(Boolean).join('\n');
 }
 
-/** Read-mode invoice numbering line. */
-export function invoiceNumberingLabel(p: Preferences): string {
-  if (!p.invoiceAutoNumber) return 'On (you enter each invoice number)';
-  const next = `${p.invoicePrefix}${p.invoiceNextNumber}`;
-  return next ? `Off (next invoice no. ${next})` : 'Off';
+// --- Sales form numbering and default notes (G39) -----------------------------------------------------------
+
+/** The sales forms whose numbering and default notes live in Settings → Sales. */
+export const SALES_DOC_KINDS = ['invoice', 'estimate', 'receipt', 'creditMemo'] as const;
+export type SalesDocKind = (typeof SALES_DOC_KINDS)[number];
+
+type PrefKey<T> = { [K in keyof Preferences]: Preferences[K] extends T ? K : never }[keyof Preferences];
+
+export interface SalesDocPrefs {
+  /** Singular, lower case ("sales receipt"), for sentences. */
+  noun: string;
+  /** Plural, capitalised ("Sales receipts"), for headings. */
+  plural: string;
+  /** Short id used in field ids (`set-est-prefix`). */
+  idPart: string;
+  auto: PrefKey<boolean>;
+  prefix: PrefKey<string>;
+  next: PrefKey<string>;
+  message: PrefKey<string>;
+  terms: PrefKey<string>;
 }
+
+export const SALES_DOC_PREFS: Record<SalesDocKind, SalesDocPrefs> = {
+  invoice: {
+    noun: 'invoice',
+    plural: 'Invoices',
+    idPart: 'inv',
+    auto: 'invoiceAutoNumber',
+    prefix: 'invoicePrefix',
+    next: 'invoiceNextNumber',
+    message: 'invoiceMessage',
+    terms: 'invoiceTermsAndConditions',
+  },
+  estimate: {
+    noun: 'estimate',
+    plural: 'Estimates',
+    idPart: 'est',
+    auto: 'estimateAutoNumber',
+    prefix: 'estimatePrefix',
+    next: 'estimateNextNumber',
+    message: 'estimateMessage',
+    terms: 'estimateTermsAndConditions',
+  },
+  receipt: {
+    noun: 'sales receipt',
+    plural: 'Sales receipts',
+    idPart: 'rcpt',
+    auto: 'receiptAutoNumber',
+    prefix: 'receiptPrefix',
+    next: 'receiptNextNumber',
+    message: 'receiptMessage',
+    terms: 'receiptTermsAndConditions',
+  },
+  creditMemo: {
+    noun: 'credit memo',
+    plural: 'Credit memos',
+    idPart: 'cm',
+    auto: 'creditMemoAutoNumber',
+    prefix: 'creditMemoPrefix',
+    next: 'creditMemoNextNumber',
+    message: 'creditMemoMessage',
+    terms: 'creditMemoTermsAndConditions',
+  },
+};
+
+/**
+ * The number a new form starts with: prefix + next number while the engine numbers this form, else blank (the
+ * user types one). Blank also when settings are not loaded; the engine then numbers the form on save.
+ */
+export function nextDocNumber(p: Preferences | undefined, kind: SalesDocKind): string {
+  if (!p) return '';
+  const k = SALES_DOC_PREFS[kind];
+  return p[k.auto] ? `${p[k.prefix]}${p[k.next]}` : '';
+}
+
+/** The default message a new form starts with (blank when settings are not loaded). */
+export const defaultDocMessage = (p: Preferences | undefined, kind: SalesDocKind): string =>
+  p ? p[SALES_DOC_PREFS[kind].message] : '';
+
+/** Read-mode numbering line for one form type. */
+export function numberingLabel(p: Preferences, kind: SalesDocKind = 'invoice'): string {
+  const { noun } = SALES_DOC_PREFS[kind];
+  if (!p[SALES_DOC_PREFS[kind].auto]) return `On (you enter each ${noun} number)`;
+  const next = nextDocNumber(p, kind);
+  return next ? `Off (next ${noun} no. ${next})` : 'Off';
+}
+
+/** Read-mode invoice numbering line. */
+export const invoiceNumberingLabel = (p: Preferences) => numberingLabel(p, 'invoice');
 
 export const classAssignmentLabel = (perTransaction: boolean) =>
   perTransaction ? 'One to entire transaction' : 'One to each row in transaction';
@@ -151,23 +234,28 @@ export interface InvoiceNumberingForm {
   nextNumber: string;
 }
 
-export const invoiceNumberingForm = (p: Preferences): InvoiceNumberingForm => ({
-  custom: !p.invoiceAutoNumber,
-  prefix: p.invoicePrefix,
-  nextNumber: p.invoiceNextNumber,
-});
+export const numberingForm = (p: Preferences, kind: SalesDocKind = 'invoice'): InvoiceNumberingForm => {
+  const k = SALES_DOC_PREFS[kind];
+  return { custom: !p[k.auto], prefix: p[k.prefix], nextNumber: p[k.next] };
+};
+export const invoiceNumberingForm = (p: Preferences) => numberingForm(p, 'invoice');
 
 export function invoiceNumberingErrors(f: InvoiceNumberingForm): Record<string, string> {
   if (f.custom) return {};
   return /^\d+$/.test(f.nextNumber.trim()) ? {} : { nextNumber: 'Enter the next number (digits only)' };
 }
 
-/** Auto-numbering patch; prefix and next number are only sent when the engine numbers invoices. */
-export function invoiceNumberingPatch(f: InvoiceNumberingForm): Partial<Preferences> {
+/** Auto-numbering patch; prefix and next number are only sent when the engine numbers the form. */
+export function numberingPatch(
+  f: InvoiceNumberingForm,
+  kind: SalesDocKind = 'invoice',
+): Partial<Preferences> {
+  const k = SALES_DOC_PREFS[kind];
   return f.custom
-    ? { invoiceAutoNumber: false }
-    : { invoiceAutoNumber: true, invoicePrefix: f.prefix.trim(), invoiceNextNumber: f.nextNumber.trim() };
+    ? { [k.auto]: false }
+    : { [k.auto]: true, [k.prefix]: f.prefix.trim(), [k.next]: f.nextNumber.trim() };
 }
+export const invoiceNumberingPatch = (f: InvoiceNumberingForm) => numberingPatch(f, 'invoice');
 
 /** G27 "Enable account numbers": on requires a number on every account and keeps numbers unique. */
 export function accountNumbersPatch(on: boolean): Partial<Preferences> {

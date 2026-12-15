@@ -75,6 +75,21 @@ export const PREFERENCE_KEYS: Record<keyof Preferences, { group: string; key: st
   invoiceNextNumber: { group: 'sales_invoices', key: 'next_number' },
   invoiceMessage: { group: 'sales_invoices', key: 'customer_notes' },
   invoiceTermsAndConditions: { group: 'sales_invoices', key: 'terms_conditions' },
+  estimateAutoNumber: { group: 'sales_estimates', key: 'auto_increment' },
+  estimatePrefix: { group: 'sales_estimates', key: 'number_prefix' },
+  estimateNextNumber: { group: 'sales_estimates', key: 'next_number' },
+  estimateMessage: { group: 'sales_estimates', key: 'customer_notes' },
+  estimateTermsAndConditions: { group: 'sales_estimates', key: 'terms_conditions' },
+  receiptAutoNumber: { group: 'sales_receipts', key: 'auto_increment' },
+  receiptPrefix: { group: 'sales_receipts', key: 'number_prefix' },
+  receiptNextNumber: { group: 'sales_receipts', key: 'next_number' },
+  receiptMessage: { group: 'sales_receipts', key: 'receipt_message' },
+  receiptTermsAndConditions: { group: 'sales_receipts', key: 'terms_conditions' },
+  creditMemoAutoNumber: { group: 'credit_note', key: 'auto_increment' },
+  creditMemoPrefix: { group: 'credit_note', key: 'number_prefix' },
+  creditMemoNextNumber: { group: 'credit_note', key: 'next_number' },
+  creditMemoMessage: { group: 'credit_note', key: 'customer_notes' },
+  creditMemoTermsAndConditions: { group: 'credit_note', key: 'terms_conditions' },
   expensePaymentAccountId: { group: 'expenses', key: 'preferred_payment_account' },
   billPaymentAccountId: { group: 'bill_payments', key: 'withdrawal_account' },
   accountNumbersRequired: { group: 'accounts', key: 'account_code_required' },
@@ -94,17 +109,36 @@ export function mapPreferences(rows: RawSetting[]): Preferences {
     const v = get(k);
     return v === null || v === undefined || v === '' ? null : String(v);
   };
-  const auto = get('invoiceAutoNumber');
+  // Auto-numbering is off unless the engine stores it on (AutoIncrementOrders.service.ts reads a missing value as false).
+  const auto = (k: keyof Preferences) => {
+    const v = get(k);
+    return v === undefined || v === null ? false : bool(v);
+  };
   // Engine defaults (AccountsSettings.service.ts): numbers optional, unique when given.
   const required = get('accountNumbersRequired');
   const unique = get('accountNumbersUnique');
   return {
     accountingBasis: get('accountingBasis') === 'cash' ? 'cash' : 'accrual',
-    invoiceAutoNumber: auto === undefined ? true : bool(auto),
+    invoiceAutoNumber: auto('invoiceAutoNumber'),
     invoicePrefix: text('invoicePrefix'),
     invoiceNextNumber: text('invoiceNextNumber'),
     invoiceMessage: text('invoiceMessage'),
     invoiceTermsAndConditions: text('invoiceTermsAndConditions'),
+    estimateAutoNumber: auto('estimateAutoNumber'),
+    estimatePrefix: text('estimatePrefix'),
+    estimateNextNumber: text('estimateNextNumber'),
+    estimateMessage: text('estimateMessage'),
+    estimateTermsAndConditions: text('estimateTermsAndConditions'),
+    receiptAutoNumber: auto('receiptAutoNumber'),
+    receiptPrefix: text('receiptPrefix'),
+    receiptNextNumber: text('receiptNextNumber'),
+    receiptMessage: text('receiptMessage'),
+    receiptTermsAndConditions: text('receiptTermsAndConditions'),
+    creditMemoAutoNumber: auto('creditMemoAutoNumber'),
+    creditMemoPrefix: text('creditMemoPrefix'),
+    creditMemoNextNumber: text('creditMemoNextNumber'),
+    creditMemoMessage: text('creditMemoMessage'),
+    creditMemoTermsAndConditions: text('creditMemoTermsAndConditions'),
     expensePaymentAccountId: idOrNull('expensePaymentAccountId'),
     billPaymentAccountId: idOrNull('billPaymentAccountId'),
     accountNumbersRequired: required === undefined || required === null ? false : bool(required),

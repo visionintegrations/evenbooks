@@ -6,6 +6,7 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import type { FieldErrors, Resolver } from 'react-hook-form';
 import type { EstimateDetail, EstimateInput } from '@/data/sales-docs';
+import type { Preferences } from '@/data/types';
 import { addDays, todayIso } from '@/lib/dates';
 import {
   cellNumber,
@@ -15,6 +16,7 @@ import {
   toInvoiceInput,
   type InvoiceValues,
 } from '@/features/invoices/invoice-schema';
+import { defaultDocMessage, nextDocNumber } from '@/features/settings/settings-model';
 
 const REWORD: Record<string, string> = {
   'Enter the invoice date': 'Enter the estimate date',
@@ -37,10 +39,17 @@ export const estimateResolver: Resolver<InvoiceValues> = async (values, ctx, opt
   return r;
 };
 
-/** A new estimate: today, expiring in 30 days, no terms (estimates have none). */
-export function defaultEstimate(now = new Date()): InvoiceValues {
+/**
+ * A new estimate: today, expiring in 30 days, no terms (estimates have none). With Settings loaded (G39) the
+ * number is the next estimate number (blank when the user numbers estimates) and the message is the default one.
+ */
+export function defaultEstimate(now = new Date(), prefs?: Preferences): InvoiceValues {
   const today = todayIso(now);
-  return { ...defaultInvoice('', now, null), dueDate: addDays(today, 30) };
+  return {
+    ...defaultInvoice(nextDocNumber(prefs, 'estimate'), now, null),
+    dueDate: addDays(today, 30),
+    messageOnInvoice: defaultDocMessage(prefs, 'estimate'),
+  };
 }
 
 export function fromEstimateDetail(d: EstimateDetail): InvoiceValues {

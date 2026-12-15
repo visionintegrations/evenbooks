@@ -293,6 +293,22 @@ describe('slice 3 engine mappers', () => {
       invoiceNextNumber: '00001',
       invoiceMessage: '',
       invoiceTermsAndConditions: '',
+      // G39: missing auto_increment reads as off, as the engine reads it (AutoIncrementOrders.service.ts).
+      estimateAutoNumber: false,
+      estimatePrefix: '',
+      estimateNextNumber: '',
+      estimateMessage: '',
+      estimateTermsAndConditions: '',
+      receiptAutoNumber: false,
+      receiptPrefix: '',
+      receiptNextNumber: '',
+      receiptMessage: '',
+      receiptTermsAndConditions: '',
+      creditMemoAutoNumber: false,
+      creditMemoPrefix: '',
+      creditMemoNextNumber: '',
+      creditMemoMessage: '',
+      creditMemoTermsAndConditions: '',
       expensePaymentAccountId: '1000',
       billPaymentAccountId: null,
       // Engine defaults: numbers optional, unique when given.
@@ -315,6 +331,50 @@ describe('slice 3 engine mappers', () => {
       options: [
         { group: 'bill_payments', key: 'withdrawal_account', value: 1001 },
         { group: 'sales_invoices', key: 'customer_notes', value: 'Thanks' },
+      ],
+    });
+  });
+
+  it('G39: estimates, sales receipts and credit memos read and save their own engine groups', () => {
+    const p = mapPreferences([
+      { group: 'sales_estimates', key: 'auto_increment', value: true },
+      { group: 'sales_estimates', key: 'number_prefix', value: 'EST-' },
+      { group: 'sales_estimates', key: 'next_number', value: '00007' },
+      { group: 'sales_estimates', key: 'customer_notes', value: 'Valid for 30 days.' },
+      { group: 'sales_estimates', key: 'terms_conditions', value: 'Prices exclude delivery.' },
+      { group: 'sales_receipts', key: 'auto_increment', value: '0' },
+      { group: 'sales_receipts', key: 'receipt_message', value: 'Paid in full.' },
+      { group: 'credit_note', key: 'auto_increment', value: 1 },
+      { group: 'credit_note', key: 'number_prefix', value: 'CN-' },
+      { group: 'credit_note', key: 'next_number', value: '00002' },
+      { group: 'credit_note', key: 'customer_notes', value: 'Credit for returned goods.' },
+    ]);
+    expect(p).toMatchObject({
+      estimateAutoNumber: true,
+      estimatePrefix: 'EST-',
+      estimateNextNumber: '00007',
+      estimateMessage: 'Valid for 30 days.',
+      estimateTermsAndConditions: 'Prices exclude delivery.',
+      receiptAutoNumber: false,
+      receiptMessage: 'Paid in full.',
+      creditMemoAutoNumber: true,
+      creditMemoPrefix: 'CN-',
+      creditMemoNextNumber: '00002',
+      creditMemoMessage: 'Credit for returned goods.',
+    });
+    expect(
+      preferencesBody({
+        estimatePrefix: 'Q-',
+        receiptMessage: 'Thanks',
+        receiptAutoNumber: false,
+        creditMemoTermsAndConditions: 'No cash value.',
+      }),
+    ).toEqual({
+      options: [
+        { group: 'sales_estimates', key: 'number_prefix', value: 'Q-' },
+        { group: 'sales_receipts', key: 'receipt_message', value: 'Thanks' },
+        { group: 'sales_receipts', key: 'auto_increment', value: false },
+        { group: 'credit_note', key: 'terms_conditions', value: 'No cash value.' },
       ],
     });
   });
