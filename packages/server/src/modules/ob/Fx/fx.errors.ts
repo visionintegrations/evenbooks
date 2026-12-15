@@ -17,6 +17,8 @@ export const FX_ERRORS = {
   CURRENCY_MISMATCH: 'CURRENCY_MISMATCH',
   /** A checked field was sent under two names (camelCase and snake_case). */
   AMBIGUOUS_FIELD: 'AMBIGUOUS_FIELD',
+  /** An account / contact id field holds a list, object or boolean. */
+  INVALID_ID_FIELD: 'INVALID_ID_FIELD',
 } as const;
 
 export const fxError = (

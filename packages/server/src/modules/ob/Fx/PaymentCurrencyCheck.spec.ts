@@ -197,7 +197,6 @@ describe('M8-FX slice 3: R7 guard lifted only on converted flows', () => {
     'ob/bank-feed',
     'ob/credit-card-credits',
     'ob/sales-tax',
-    'ob/expenses',
   ])('%s keeps refusing foreign currency', (prefix) => {
     expect(matchFxRoute('POST', `/api/${prefix}`)).toEqual({
       kind: 'foreign-unsupported',

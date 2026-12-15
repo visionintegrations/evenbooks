@@ -133,6 +133,9 @@ export class RefundReceiptsService {
       .select(
         'r.*',
         'c.credit_note_number as creditNoteNumber',
+        // M8-FX fx-3b: the currency and rate of the refund (the credit note's).
+        'c.currency_code as creditNoteCurrencyCode',
+        'c.exchange_rate as creditNoteExchangeRate',
         'k.display_name as customerName',
       )
       .orderBy([
@@ -154,6 +157,8 @@ export class RefundReceiptsService {
         customerName: r.customerName,
         refundAccountId: r.refundAccountId,
         amount: Number(r.amount),
+        currencyCode: r.creditNoteCurrencyCode ?? null,
+        exchangeRate: Number(r.creditNoteExchangeRate) || 1,
         date: ymd(r.date),
         voided: !!r.voidedAt,
       })),

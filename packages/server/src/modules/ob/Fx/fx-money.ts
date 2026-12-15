@@ -159,6 +159,16 @@ export const normalizeRateInput = (value: unknown): string | null => {
   return `${scaled / RATE_UNIT}.${String(scaled % RATE_UNIT).padStart(RATE_SCALE, '0')}`;
 };
 
+/**
+ * A document amount in home currency as a JS number: the amount itself at
+ * rate 1 (home documents keep their stored precision), else
+ * round_half_away(amount x rate, 2 dp), exact.
+ */
+export const homeAmount = (amount: unknown, rate: unknown): number =>
+  isHomeRate(rate)
+    ? Number(amount) || 0
+    : centsToNumber(homeCents(amount ?? 0, rate));
+
 /** Cents to a decimal string with 2 places (e.g. "-1.00"). */
 export const centsToString = (cents: Cents): string => {
   const negative = cents < 0n;

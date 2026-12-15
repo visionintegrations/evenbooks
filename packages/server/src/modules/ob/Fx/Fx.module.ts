@@ -16,6 +16,7 @@ import { FxRequestCheckService } from './FxRequestCheck.service';
 import { FxRequestInterceptor } from './FxRequest.interceptor';
 import { FxSiblingPaymentsSubscriber } from './FxSiblingPayments.subscriber';
 import { FxRecurringSubscriber } from './FxRecurring.subscriber';
+import { FxExpenseDtoSubscriber } from './FxExpenseDto.subscriber';
 import { TransactionsLockingGuard } from '@/modules/TransactionsLocking/guards/TransactionsLockingGuard';
 import { TransactionsLockingRepository } from '@/modules/TransactionsLocking/TransactionsLockingRepository';
 import {
@@ -84,6 +85,7 @@ export const registerBaseCurrencyLocks = () => {
     FxRequestCheckService,
     FxSiblingPaymentsSubscriber,
     FxRecurringSubscriber,
+    FxExpenseDtoSubscriber,
     FxRevaluationService,
     TransactionsLockingGuard,
     TransactionsLockingRepository,
