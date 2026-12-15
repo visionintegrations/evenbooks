@@ -113,6 +113,7 @@ import { ObDimensionsModule } from '../ob/Dimensions/Dimensions.module';
 // Evenbooks (A1): void and closing date.
 import { ObVoidModule } from '../ob/Void/Void.module';
 import { ObBooksClosingModule } from '../ob/BooksClosing/BooksClosing.module';
+import { ObBadDebtModule } from '../ob/BadDebt/BadDebt.module';
 // Evenbooks (B4): fiscal year and year-end close.
 import { ObYearEndModule } from '../ob/YearEnd/YearEnd.module';
 import { TenantModelsInitializeModule } from '../Tenancy/TenantModelsInitialize.module';
@@ -338,6 +339,7 @@ import { ObFxModule } from '../ob/Fx/Fx.module';
     ObIntegrationsModule,
     ObBooksClosingModule,
     ObVoidModule,
+    ObBadDebtModule,
     ObDelayedTransactionsModule,
     ObStatementsModule,
     ObBankFeedModule,

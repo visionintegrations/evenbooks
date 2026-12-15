@@ -270,6 +270,7 @@ export class FinancialAuditLogSubscriber {
   @OnEvent(events.saleInvoice.onWrittenoff)
   async onSaleInvoiceWrittenoff({
     saleInvoice,
+    writeoffDTO,
     trx,
   }: ISaleInvoiceWriteoffCreatePayload) {
     await this.write(
@@ -279,6 +280,11 @@ export class FinancialAuditLogSubscriber {
       saleInvoice.id,
       {
         invoiceNumber: saleInvoice.invoiceNo,
+        // Evenbooks G22: keep what was written off, when, to which account and why.
+        amount: saleInvoice.dueAmount,
+        date: writeoffDTO?.date,
+        expenseAccountId: writeoffDTO?.expenseAccountId,
+        reason: writeoffDTO?.reason || undefined,
       },
     );
   }

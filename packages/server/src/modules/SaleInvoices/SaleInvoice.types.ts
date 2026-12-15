@@ -79,7 +79,7 @@ export interface ISalesInvoicesFilter extends IDynamicListFilter {
 export interface ISaleInvoiceWriteoffDTO {
   expenseAccountId: number;
   date?: Date | string;
-  reason: string;
+  reason?: string;
 }
 
 export type InvoiceNotificationType = 'details' | 'reminder';

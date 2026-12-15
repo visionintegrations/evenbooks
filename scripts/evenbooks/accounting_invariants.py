@@ -7963,6 +7963,82 @@ def fx_checks():
 fx_checks()
 # --- end FX ---
 
+# ==== P9b G22 bad-debt write-off (docs/evenbooks/design/m8-p9-small-items.md, P9b item 1) ====
+# Self-contained: p9b_* helpers; reuses the shared seed (auth, d, cust_id) and a1_call / a4_* / c1u_* / c1_tb.
+def p9b_writeoff_ok(inv):
+    """A written-off invoice has write-off rows that balance and net to its written-off amount: debit on the expense
+    account, credit on A/R. A cancelled write-off (not written off now) nets to zero on every account."""
+    inv_id = a4_get(inv, "id")
+    legs = c1u_legs("InvoiceWriteOff", inv_id)
+    total_dr = round(sum(dr for _, dr, _ in legs), 2)
+    total_cr = round(sum(cr for _, _, cr in legs), 2)
+    if not near(total_dr, total_cr):
+        return False, f"inv={inv_id} unbalanced dr={total_dr} cr={total_cr}"
+    nets = {}
+    for acc, dr, cr in legs:
+        nets[acc] = round(nets.get(acc, 0) + dr - cr, 2)
+    open_nets = {k: v for k, v in nets.items() if not near(v, 0)}
+    if not a4_get(inv, "is_writtenoff"):
+        return not open_nets, f"inv={inv_id} cancelled but nets={open_nets}"
+    amount = float(a4_get(inv, "writtenoff_amount") or 0)
+    rate = float(a4_get(inv, "exchange_rate") or 1)
+    want = round(amount * rate, 2)
+    exp_id = a4_get(inv, "writtenoff_expense_account_id")
+    ok = (amount > 0 and len(open_nets) == 2 and near(open_nets.get(exp_id, 0), want)
+          and near(sum(v for k, v in open_nets.items() if k != exp_id), -want))
+    return ok, f"inv={inv_id} amount={amount} nets={open_nets}"
+
+
+def p9b_checks():
+    tag = secrets.token_hex(3)
+    bad_debt = a4_get(call("POST", "/accounts", {"name": f"Bad debt {tag}", "accountType": "expense"}, auth), "id")
+    inv = a4_invoice(cust_id, 120, invoiceNo=f"P9B-WO-{tag}", dueDate=d)
+    inv_id = a4_get(inv, "id")
+    call("POST", f"/sale-invoices/{inv_id}/writeoff", {"expenseAccountId": bad_debt, "date": d}, auth)
+    legs = c1u_legs("InvoiceWriteOff", inv_id)
+    after = call("GET", f"/sale-invoices/{inv_id}", auth=auth)
+    check("P9b write-off of 120.00 posts one balanced entry: debit the expense account, credit A/R; due drops to 0",
+          len(legs) == 2 and any(a == bad_debt and near(dr, 120) for a, dr, _ in legs)
+          and any(a != bad_debt and near(cr, 120) for a, _, cr in legs)
+          and near(float(a4_get(after, "due_amount") or 0), 0), f"legs={legs} due={a4_get(after, 'due_amount')}")
+
+    # A write-off dated on or before the closing date is refused and posts nothing.
+    old = a4_invoice(cust_id, 75, invoiceNo=f"P9B-OLD-{tag}", invoiceDate="2001-01-10", dueDate="2001-01-10")
+    old_id = a4_get(old, "id")
+    st, _ = a1_call("PUT", "/closing-date", {"closingDate": "2001-03-31", "mode": "warn"})
+    try:
+        st, r = a1_call("POST", f"/sale-invoices/{old_id}/writeoff",
+                        {"expenseAccountId": bad_debt, "date": "2001-02-15"})
+        check("P9b write-off dated inside a closed period is refused and posts nothing",
+              st == 400 and "CLOSING_DATE" in json.dumps(r) and not c1u_legs("InvoiceWriteOff", old_id),
+              f"status={st} body={json.dumps(r)[:160]}")
+    finally:
+        a1_call("DELETE", "/closing-date")
+
+    # Cancel one write-off so the sweep below also covers a cancelled one.
+    can = a4_invoice(cust_id, 60, invoiceNo=f"P9B-CAN-{tag}", dueDate=d)
+    can_id = a4_get(can, "id")
+    call("POST", f"/sale-invoices/{can_id}/writeoff", {"expenseAccountId": bad_debt, "date": d}, auth)
+    call("POST", f"/sale-invoices/{can_id}/cancel-writeoff", {}, auth)
+
+    # Sweep: every written-off invoice in the company, plus the cancelled one.
+    res = call("GET", "/sale-invoices?page_size=500", auth=auth)
+    invoices = res.get("sales_invoices") or res.get("data") or []
+    written = [i for i in invoices if a4_get(i, "is_writtenoff") or a4_get(i, "writtenoff_at")]
+    written.append(call("GET", f"/sale-invoices/{can_id}", auth=auth))
+    bad = [msg for ok, msg in (p9b_writeoff_ok(i) for i in written) if not ok]
+    tb = c1_tb()
+    check("P9b every written-off invoice has a balanced write-off entry equal to its written-off amount; "
+          "cancelled ones net to zero", len(written) >= 2 and not bad and near(tb[0], tb[1]),
+          f"checked={len(written)} bad={bad[:3]} tb={tb}")
+
+
+try:
+    p9b_checks()
+except RuntimeError as e:
+    check("P9b bad-debt write-off checks ran without an API error", False, str(e)[:300])
+# ==== end P9b G22 ====
+
 if os.environ.get("EVENBOOKS_SHOW_CREDENTIALS"):
     print("\ncredentials for UI login:", email, pw)
 passed = sum(ok for _, ok, _ in results)
