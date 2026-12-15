@@ -436,8 +436,8 @@ _Expenses and purchases_. The invoice drawer's billable section shows trips.
 
 **3d-b follow-ups**
 
-- Billing: the Billable flag is stored only until 3d-c. When 3d-c lands, the invoice billable drawer shows trips,
-  billed trips lock in the form (`TRIP_BILLED`) and the Trips list should show a billed status.
+- Billing: done in 3d-c (see "3d-c design (built)"): the invoice billable drawer lists trip charges, the Trips list
+  has a Billing column, and a billed trip's form locks its billing fields (`TRIP_BILLED`) and hides Delete.
 - Customer page: no trips tab yet; the Trips list's customer filter covers it for now.
 - Report: no Customize panel, saving, export or print yet (own screen, like the 1099 reports); customer names are
   not on report rows because the engine returns only `customer_id` there.
@@ -486,9 +486,11 @@ _Expenses and purchases_. The invoice drawer's billable section shows trips.
   `billable_charge_id`, `billable_amount` (the charge cost, or null) and `invoice_id`. `GET /ob/billable-charges`
   returns trip charges like the others; `source_date` is the trip date and `source_number` is null. Cost and source
   fields of a trip charge need Mileage View (redacted otherwise, as for expense/bill View). No new error codes.
-- **Web.** The invoice drawer lists trip charges in the billable section (source "Trip", markup shown as "None" and
-  not editable). The Trips list gets a Billing column (Billed / Unbilled / No rate). The trip form shows a notice
+- **Web.** The invoice drawer lists trip charges in the billable section (source "Mileage", markup shown as "None"
+  and not editable, sent as 0 %; added rows say "Mileage rate"). The Trips list gets a Billing column (Billed /
+  Not yet billed with the amount / No billable rate) and hides Delete for a billed trip. The trip form shows a notice
   and disables the locked fields for a billed trip; `TRIP_BILLED` maps to our own message in `lib/api/errors.ts`.
+  Sample data mirrors the engine (a seeded trip charge, sync on trip and rate saves, the same lock).
 - **Invariant (M7-3d-c).** A billed trip links to exactly one non-void invoice; an unbilled trip charge to none.
   Live worked example on a fresh company: billable rate 0.8, a 120 mi billable trip → charge 96.00 → invoice posts
   Dr A/R 96.00 / Cr income 96.00 and the trip is locked (`TRIP_BILLED`); void → the charge is unbilled and the trip
@@ -517,8 +519,10 @@ Each slice adds its own section before the summary (keep-both on rebases):
   Each line's `received_quantity`/`received_amount` equals the sum of its receipts. A PO is `closed` exactly when
   every line is received or closed (or the PO was closed by hand). Voiding a receiving bill re-opens the PO. The
   receiving bill's GL balances and equals a bill entered without the PO.
-- **M7-3d**: trips create no ledger rows. The deduction equals the sum of business miles × rate. A billed trip links to
-  exactly one non-void invoice.
+- **M7-3d**: trips create no ledger rows. The deduction equals the sum of business miles × rate.
+- **M7-3d-c**: a billed trip links to exactly one non-void invoice, and an unbilled trip charge to none; the trip reports
+  the same state as its charge. Live worked example: 120 mi × 0.80 → invoice posts A/R and income +96.00, the trip
+  refuses edit/delete (`TRIP_BILLED`), and voiding the invoice reverses both and releases the trip.
 
 ## Upstream files touched (each gets an `UPSTREAM_DIFF.md` row)
 
