@@ -7578,6 +7578,10 @@ def p8_inventory_checks():
                       f"P8-DUP-{tag}", shrink_id)
     check("P8 the same product twice is refused", st == 400 and a1_error_type(r) == "INVENTORY_ADJUSTMENT_DUPLICATE_ITEM",
           f"{st} {str(r)[:160]}")
+    st, r = p8_adjust([{"item_id": item_id, "quantity_change": 1}], f"P8-BADDAY-{tag}", shrink_id, date="2026-02-31")
+    check("P8 an impossible date (2026-02-31) is refused with 400 and creates nothing",
+          st == 400 and near(p8_qty(item_id), before_qty) and near(a5_balance(inv_id), before_bal),
+          f"{st} {str(r)[:160]} qty={p8_qty(item_id)}")
 
     # A posted adjustment is voided, never deleted.
     st, r = a1_call("DELETE", f"/inventory-adjustments/{dec_id}")
