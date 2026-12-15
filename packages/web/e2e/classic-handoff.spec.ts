@@ -6,7 +6,7 @@ import { newCompany } from './session';
  * served at /classic, so links into /classic are not a dead end; signing out of web signs classic out.
  * Needs the stack behind Envoy (WEB_BASE_URL at the proxy) with a web image built with VITE_CLASSIC_HANDOFF=true
  * (the image default) and classic built for /classic/. Skips where /classic/ is not the classic app (the web dev
- * server answers it with its own index.html).
+ * server answers it with its own index.html); with E2E_REQUIRE_CLASSIC=1 (live slot runs) that fails instead.
  */
 test.setTimeout(600_000);
 
@@ -22,7 +22,12 @@ async function expectClassicSignedIn(page: Page, path: RegExp) {
 test('web sign-in reaches /classic signed in; web sign-out signs classic out', async ({ page, request }) => {
   const res = await request.get('/classic/');
   const html = res.ok() ? await res.text() : '';
-  test.skip(!html.includes('/classic/assets/'), '/classic/ is not served by the classic app here');
+  const isClassic = html.includes('/classic/assets/');
+  if (!isClassic && process.env.E2E_REQUIRE_CLASSIC === '1')
+    throw new Error(
+      '/classic/ is not served by the classic app here, but E2E_REQUIRE_CLASSIC=1 requires it.',
+    );
+  test.skip(!isClassic, '/classic/ is not served by the classic app here');
 
   // A company to sign in to. Its helper seeds a web session into the page it gets, so give it a scratch page.
   const scratch = await page.context().newPage();
