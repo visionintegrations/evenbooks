@@ -1,3 +1,4 @@
+// Loads pluralize and lodash from packages/server on purpose: the test checks the names against the engine's own rule.
 import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
