@@ -23,6 +23,7 @@ const fakeKnex = (tables: Record<string, Row[]>) => (table: string) => {
   const filters: Array<(r: Row) => boolean> = [];
   let columns: string[] = [];
   const b: any = {
+    where: (c: string, v: any) => (filters.push((r) => r[c] === v), b),
     whereIn: (c: string, v: any[]) => (
       filters.push((r) => v.map(Number).includes(Number(r[c]))), b
     ),
@@ -47,7 +48,7 @@ const fakeKnex = (tables: Record<string, Row[]>) => (table: string) => {
   return b;
 };
 
-const setup = () => {
+const setup = (opts: { lockedTo?: string } = {}) => {
   const tables: Record<string, Row[]> = {
     sales_invoices: [
       { id: 1, total: 1, exchange_rate: RATE, writtenoff_amount: 0 },
@@ -56,8 +57,11 @@ const setup = () => {
     payment_receives_entries: [],
     credit_note_applied_invoice: [],
     credit_notes: [],
+    accounts_transactions: [],
   };
   const knex = fakeKnex(tables) as any;
+  /** The engine passes its transaction to every handler; here it is the same fake. */
+  const trx = knex;
   /** Posted ledgers by key (payment id, or another source). */
   const ledgers = new Map<string, ILedgerEntry[]>();
   ledgers.set('invoice', [
@@ -95,6 +99,34 @@ const setup = () => {
       .GLEntries();
     normalizeLedgerEntries(entries, { homeCurrency: 'USD' });
     ledgers.set(`payment:${id}`, entries);
+    syncRows(id, entries);
+  };
+
+  /** The posted rows of a payment, as the subscriber reads them back. */
+  const syncRows = (id: number, entries: ILedgerEntry[]) => {
+    tables.accounts_transactions = [
+      ...tables.accounts_transactions.filter((r) => r.reference_id !== id),
+      ...entries.map((e) => ({
+        reference_type: 'PaymentReceive',
+        reference_id: id,
+        account_id: e.accountId,
+        debit: e.debit,
+        credit: e.credit,
+      })),
+    ];
+  };
+
+  /** The engine's closing-date lock: refuses a date on or before lockedTo. */
+  const lockChecks: Array<{ date: string; group: string }> = [];
+  const lockingGuard = {
+    transactionsLockingGuard: async (date: string, group: string) => {
+      lockChecks.push({ date, group });
+      if (opts.lockedTo && date <= opts.lockedTo) {
+        throw Object.assign(new Error('Transactions locked'), {
+          errorType: 'TRANSACTIONS_DATE_LOCKED',
+        });
+      }
+    },
   };
 
   const subscriber = new FxSiblingPaymentsSubscriber(
@@ -104,6 +136,7 @@ const setup = () => {
       }),
     } as any,
     () => knex,
+    lockingGuard as any,
   );
 
   const pay = async (id: number, amount: number, date: string, rate = RATE) => {
@@ -116,6 +149,7 @@ const setup = () => {
     await post(id);
     await subscriber.onPaymentReceivedCreated({
       paymentReceive: { id, entries: [{ invoiceId: 1 }] },
+      trx,
     });
   };
 
@@ -136,6 +170,7 @@ const setup = () => {
       paymentReceiveId: id,
       paymentReceive: old,
       oldPaymentReceive: old,
+      trx,
     });
   };
 
@@ -147,9 +182,37 @@ const setup = () => {
       (e) => e.payment_receive_id !== id,
     );
     ledgers.delete(`payment:${id}`);
+    syncRows(id, []);
     await subscriber.onPaymentReceivedDeleted({
       paymentReceiveId: id,
       oldPaymentReceive: { id, entries: [{ invoiceId: 1 }] },
+      trx,
+    });
+  };
+
+  /** Writes off the open balance at the invoice rate (its own GL), then re-posts the payments. */
+  const writeOff = async (amount: number) => {
+    tables.sales_invoices[0].writtenoff_amount = amount;
+    ledgers.set('write-off', [
+      {
+        accountId: AR,
+        debit: 0,
+        credit: Number(homeCents(amount, RATE)) / 100,
+      } as ILedgerEntry,
+    ]);
+    await subscriber.onInvoiceWrittenOff({
+      saleInvoiceId: 1,
+      saleInvoice: { id: 1 },
+      trx,
+    });
+  };
+
+  const cancelWriteOff = async () => {
+    tables.sales_invoices[0].writtenoff_amount = null;
+    ledgers.delete('write-off');
+    await subscriber.onInvoiceWriteOffCanceled({
+      saleInvoice: { id: 1 },
+      trx,
     });
   };
 
@@ -159,7 +222,17 @@ const setup = () => {
       .filter((e) => e.accountId === accountId)
       .reduce((s, e) => s + toCents(e.debit) - toCents(e.credit), 0n);
 
-  return { tables, ledgers, pay, edit, remove, balance };
+  return {
+    tables,
+    ledgers,
+    pay,
+    edit,
+    remove,
+    writeOff,
+    cancelWriteOff,
+    balance,
+    lockChecks,
+  };
 };
 
 describe('FX settlement over a sequence of postings (R3)', () => {
@@ -233,5 +306,33 @@ describe('FX settlement over a sequence of postings (R3)', () => {
     await t.pay(5, 0.5, '2026-01-20');
     await t.pay(6, 0.5, '2026-01-05');
     expect(t.balance(AR)).toBe(0n);
+  });
+  it('a write-off after the payments re-posts the last one as final, and cancelling it undoes that', async () => {
+    const t = setup();
+    await t.pay(1, 0.5, '2026-01-10');
+    // Half open: plain relief of 0.50 on 1.01.
+    expect(t.balance(AR)).toBe(51n);
+    await t.writeOff(0.5);
+    expect(t.balance(AR)).toBe(0n);
+    await t.cancelWriteOff();
+    expect(t.balance(AR)).toBe(51n);
+  });
+
+  it('refuses a write-off that would change a payment posted in a closed period', async () => {
+    const t = setup({ lockedTo: '2026-01-31' });
+    await t.pay(1, 0.5, '2026-01-10');
+    await expect(t.writeOff(0.5)).rejects.toMatchObject({
+      errorType: 'TRANSACTIONS_DATE_LOCKED',
+    });
+    // The handler rethrows (suppressErrors: false), so the engine transaction rolls back.
+    expect(t.lockChecks).toContainEqual({ date: '2026-01-10', group: 'sales' });
+  });
+
+  it('a new payment in an open period does not touch a closed-period payment whose posting is unchanged', async () => {
+    const t = setup({ lockedTo: '2026-01-31' });
+    await t.pay(1, 0.5, '2026-01-10');
+    await t.pay(2, 0.5, '2026-02-10');
+    expect(t.balance(AR)).toBe(0n);
+    expect(t.lockChecks.map((c) => c.date)).not.toContain('2026-01-10');
   });
 });

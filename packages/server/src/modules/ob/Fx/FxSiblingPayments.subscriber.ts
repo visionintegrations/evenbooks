@@ -6,7 +6,15 @@ import { events } from '@/common/events/events';
 import { TENANCY_DB_CONNECTION } from '@/modules/Tenancy/TenancyDB/TenancyDB.constants';
 import { PaymentReceivedGLEntries } from '@/modules/PaymentReceived/commands/PaymentReceivedGLEntries';
 import { BillPaymentGLEntries } from '@/modules/BillPayments/commands/BillPaymentGLEntries';
-import { FxSettlementKind, siblingPaymentIds } from './fx-other-payments';
+import { TransactionsLockingGuard } from '@/modules/TransactionsLocking/guards/TransactionsLockingGuard';
+import { TransactionsLockingGroup } from '@/modules/TransactionsLocking/types/TransactionsLocking.types';
+import {
+  FX_SETTLEMENT_SOURCES,
+  FxSettlementKind,
+  siblingPaymentIds,
+} from './fx-other-payments';
+import { toIsoDate } from './fx-dates';
+import { toCents } from './fx-money';
 
 type Rewriter = {
   rewritePaymentGLEntries: (
@@ -14,6 +22,21 @@ type Rewriter = {
     trx?: Knex.Transaction,
   ) => Promise<void>;
 };
+
+/** Ledger reference type and closing-date lock group of each payment kind. */
+const POSTING = {
+  receive: {
+    referenceType: 'PaymentReceive',
+    lockGroup: TransactionsLockingGroup.Sales,
+  },
+  pay: {
+    referenceType: 'BillPayment',
+    lockGroup: TransactionsLockingGroup.Purchases,
+  },
+} as const;
+
+/** Never swallow a failed re-post: it must fail the engine transaction. */
+const RETHROW = { suppressErrors: false } as const;
 
 const docIdsOf = (key: 'invoiceId' | 'billId', ...payments: any[]) =>
   payments.flatMap((p) => (p?.entries ?? []).map((e: any) => Number(e?.[key])));
@@ -23,7 +46,14 @@ const docIdsOf = (key: 'invoiceId' | 'billId', ...payments: any[]) =>
  * one (and takes the remaining home balance) depends on the other payments.
  * When a payment is created, edited or deleted, the GL of the other payments
  * on the same documents is written again so the relief stays exact and the
- * A/R or A/P of a fully settled document stays at 0.00 home.
+ * A/R or A/P of a fully settled document stays at 0.00 home. An invoice
+ * write-off (or its cancel) re-posts all the invoice's payments for the same
+ * reason.
+ *
+ * Closing date: a re-post that changes the posting of a payment dated in a
+ * locked period goes through the engine's transactions-locking guard (so it
+ * is refused unless the closing date is overridden). A re-post that leaves
+ * the posting unchanged is allowed.
  */
 @Injectable()
 export class FxSiblingPaymentsSubscriber {
@@ -31,6 +61,7 @@ export class FxSiblingPaymentsSubscriber {
     private readonly moduleRef: ModuleRef,
     @Inject(TENANCY_DB_CONNECTION)
     private readonly tenantKnex: () => Knex,
+    private readonly lockingGuard: TransactionsLockingGuard,
   ) {}
 
   private rewriter(kind: FxSettlementKind): Rewriter {
@@ -39,7 +70,41 @@ export class FxSiblingPaymentsSubscriber {
     return this.moduleRef.get<Rewriter>(token as any, { strict: false });
   }
 
-  /** Re-posts the GL of the other payments on the given documents. */
+  /** A payment's posted rows, as a comparable signature (cents per account). */
+  private async postingSignature(
+    knex: Knex | Knex.Transaction,
+    kind: FxSettlementKind,
+    paymentId: number,
+  ): Promise<string> {
+    const rows: Array<{ accountId: number; debit: unknown; credit: unknown }> =
+      await knex('accounts_transactions')
+        .where('reference_type', POSTING[kind].referenceType)
+        .where('reference_id', paymentId)
+        .select('account_id as accountId', 'debit', 'credit');
+    return rows
+      .map((r) => `${r.accountId}:${toCents(r.debit)}:${toCents(r.credit)}`)
+      .sort()
+      .join('|');
+  }
+
+  private async paymentDate(
+    knex: Knex | Knex.Transaction,
+    kind: FxSettlementKind,
+    paymentId: number,
+  ): Promise<string | null> {
+    const [row]: Array<{ date: unknown }> = await knex(
+      FX_SETTLEMENT_SOURCES[kind].paymentsTable,
+    )
+      .whereIn('id', [paymentId])
+      .select('payment_date as date');
+    return row?.date ? toIsoDate(row.date) : null;
+  }
+
+  /**
+   * Re-posts the GL of the other payments on the given documents
+   * (paymentId 0 = all of them). Throws when a changed posting falls in a
+   * locked period and the lock is not overridden.
+   */
   async repostSiblings(
     kind: FxSettlementKind,
     paymentId: number,
@@ -50,13 +115,40 @@ export class FxSiblingPaymentsSubscriber {
     const siblings = await siblingPaymentIds(knex, kind, paymentId, docIds);
     if (siblings.length === 0) return siblings;
     const rewriter = this.rewriter(kind);
+    const { lockGroup } = POSTING[kind];
     for (const id of siblings) {
+      const date = await this.paymentDate(knex, kind, id);
+      // Without a transaction a refused re-post could not be rolled back:
+      // check the lock first.
+      if (!trx && date) {
+        await this.lockingGuard.transactionsLockingGuard(date, lockGroup);
+      }
+      const before = await this.postingSignature(knex, kind, id);
       await rewriter.rewritePaymentGLEntries(id, trx);
+      const after = await this.postingSignature(knex, kind, id);
+      if (trx && date && before !== after) {
+        await this.lockingGuard.transactionsLockingGuard(date, lockGroup);
+      }
     }
     return siblings;
   }
 
-  @OnEvent(events.paymentReceive.onCreated)
+  @OnEvent(events.saleInvoice.onWrittenoff, RETHROW)
+  async onInvoiceWrittenOff({ saleInvoiceId, saleInvoice, trx }: any) {
+    await this.repostSiblings(
+      'receive',
+      0,
+      [Number(saleInvoiceId ?? saleInvoice?.id)],
+      trx,
+    );
+  }
+
+  @OnEvent(events.saleInvoice.onWrittenoffCanceled, RETHROW)
+  async onInvoiceWriteOffCanceled({ saleInvoice, trx }: any) {
+    await this.repostSiblings('receive', 0, [Number(saleInvoice?.id)], trx);
+  }
+
+  @OnEvent(events.paymentReceive.onCreated, RETHROW)
   async onPaymentReceivedCreated({ paymentReceive, trx }: any) {
     await this.repostSiblings(
       'receive',
@@ -66,7 +158,7 @@ export class FxSiblingPaymentsSubscriber {
     );
   }
 
-  @OnEvent(events.paymentReceive.onEdited)
+  @OnEvent(events.paymentReceive.onEdited, RETHROW)
   async onPaymentReceivedEdited({
     paymentReceiveId,
     paymentReceive,
@@ -81,7 +173,7 @@ export class FxSiblingPaymentsSubscriber {
     );
   }
 
-  @OnEvent(events.paymentReceive.onDeleted)
+  @OnEvent(events.paymentReceive.onDeleted, RETHROW)
   async onPaymentReceivedDeleted({
     paymentReceiveId,
     oldPaymentReceive,
@@ -95,7 +187,7 @@ export class FxSiblingPaymentsSubscriber {
     );
   }
 
-  @OnEvent(events.billPayment.onCreated)
+  @OnEvent(events.billPayment.onCreated, RETHROW)
   async onBillPaymentCreated({ billPayment, trx }: any) {
     await this.repostSiblings(
       'pay',
@@ -105,7 +197,7 @@ export class FxSiblingPaymentsSubscriber {
     );
   }
 
-  @OnEvent(events.billPayment.onEdited)
+  @OnEvent(events.billPayment.onEdited, RETHROW)
   async onBillPaymentEdited({
     billPaymentId,
     billPayment,
@@ -120,7 +212,7 @@ export class FxSiblingPaymentsSubscriber {
     );
   }
 
-  @OnEvent(events.billPayment.onDeleted)
+  @OnEvent(events.billPayment.onDeleted, RETHROW)
   async onBillPaymentDeleted({ billPaymentId, oldBillPayment, trx }: any) {
     await this.repostSiblings(
       'pay',

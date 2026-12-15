@@ -7853,6 +7853,23 @@ def fx_checks():
     check("fx_realized_gain_loss_sales: net income +109.00 accrual and cash", near(ni_acc, 109.0) and near(ni_cash, 109.0),
           f"accrual={ni_acc} cash={ni_cash}")
 
+    # R3 + write-off: 1.00 @1.0051 = 1.01 home; paid 0.50 (plain relief 0.50), then the rest (0.50 = 0.50 home)
+    # written off. The write-off re-posts the payment as final, so A/R(foreign) home is exactly 0.00 again.
+    ar_before = a5_balance(ar_fc)
+    bad_debt = a3_id(call("POST", "/accounts", {"name": f"FX Bad Debt {tag}", "accountType": "expense"}, auth))
+    wo_inv = a3_id(call("POST", "/sale-invoices", {
+        **inv_body, "invoiceNo": f"FX-WO-{tag}", "exchangeRate": 1.0051,
+        "entries": [{"index": 1, "itemId": item_id, "rate": 1, "quantity": 1}]}, auth))
+    wo_pay = a3_id(call("POST", "/payments-received", {
+        "customerId": cust, "paymentDate": d, "depositAccountId": bank["id"], "exchangeRate": 1.0051,
+        "paymentReceiveNo": f"FX-PR-WO-{tag}", "entries": [{"invoiceId": wo_inv, "paymentAmount": 0.5}]}, auth))
+    st, res = a6_call("POST", f"/sale-invoices/{wo_inv}/writeoff",
+                      {"expenseAccountId": bad_debt, "date": d, "reason": "FX invariant"})
+    check("fx_writeoff_after_payment_settles_to_zero_home (R3): A/R(foreign) home back to its prior balance exactly",
+          st in (200, 201) and fx_exact(a5_balance(ar_fc), ar_before),
+          f"{st} {res} ar={a5_balance(ar_fc)} before={ar_before}")
+    check("fx_writeoff_payment_balanced (R1)", m7d_balanced(m7d_legs("PaymentReceive", wo_pay)))
+
     # Same on the purchase side: bill 100 @1.10, paid 40 @1.12 + 60 @1.07 -> A/P home 0.00, gain +1.00.
     ni_acc0, ni_cash0 = fx_ni("accrual"), fx_ni("cash")
     bill_id = a3_id(call("POST", "/bills", {"vendorId": vend, "billDate": d, "dueDate": d, "billNumber": f"FX-B-{tag}",

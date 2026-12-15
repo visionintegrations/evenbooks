@@ -16,6 +16,8 @@ import { FxRequestCheckService } from './FxRequestCheck.service';
 import { FxRequestInterceptor } from './FxRequest.interceptor';
 import { FxSiblingPaymentsSubscriber } from './FxSiblingPayments.subscriber';
 import { FxRecurringSubscriber } from './FxRecurring.subscriber';
+import { TransactionsLockingGuard } from '@/modules/TransactionsLocking/guards/TransactionsLockingGuard';
+import { TransactionsLockingRepository } from '@/modules/TransactionsLocking/TransactionsLockingRepository';
 import { ObFxRatesController, ObFxSettingsController } from './Fx.controller';
 
 const models = [
@@ -53,6 +55,8 @@ export const registerBaseCurrencyLocks = () => {
     FxRequestCheckService,
     FxSiblingPaymentsSubscriber,
     FxRecurringSubscriber,
+    TransactionsLockingGuard,
+    TransactionsLockingRepository,
     { provide: APP_INTERCEPTOR, useClass: FxRequestInterceptor },
   ],
   exports: [ExchangeRateResolver, FxSettingsService],
