@@ -313,7 +313,9 @@ export class FinancialAuditLogSubscriber {
             saleInvoice.exchangeRate,
             isHomeRate(saleInvoice.exchangeRate)
               ? null
-              : await this.homeCurrency(),
+              : // Unresolved (null) reads 2 dp; the GL path refuses that commit
+                // (LEDGER_HOME_CURRENCY_UNRESOLVED), so the transaction rolls back.
+                await this.homeCurrency(),
           ) ??
           centsToNumber(
             homeCents(saleInvoice.dueAmount, saleInvoice.exchangeRate),

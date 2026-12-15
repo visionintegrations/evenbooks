@@ -364,7 +364,7 @@ export class SaleInvoice extends TenantBaseModel {
    * @returns {number}
    */
   get writtenoffAmountLocal() {
-    return writeoffHomeAmount(this.writtenoffAmount, this.exchangeRate) ?? 0;
+    return writeoffHomeAmount(this.writtenoffAmount, this.exchangeRate);
   }
 
   /**

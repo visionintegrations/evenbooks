@@ -8477,15 +8477,16 @@ def fx_p9b_writeoff_exact_check(ctx):
     write-off net to 0.00 home."""
     tag, cust, ar_fc = ctx["tag"], ctx["cust"], ctx["ar_fc"]
     rate = 1.234449995
+    p9b_d = "2031-03-20"
     bad_debt = a3_id(call("POST", "/accounts", {"name": f"FX P9b Bad Debt {tag}", "accountType": "expense"}, auth))
     inv = a3_id(call("POST", "/sale-invoices", {
-        "customerId": cust, "invoiceDate": d, "dueDate": d, "delivered": True, "invoiceNo": f"FX-P9B-{tag}",
+        "customerId": cust, "invoiceDate": p9b_d, "dueDate": p9b_d, "delivered": True, "invoiceNo": f"FX-P9B-{tag}",
         "exchangeRate": rate, "entries": [{"index": 1, "itemId": item_id, "rate": 200, "quantity": 1}]}, auth))
     pay = a3_id(call("POST", "/payments-received", {
-        "customerId": cust, "paymentDate": d, "depositAccountId": bank["id"], "exchangeRate": rate,
+        "customerId": cust, "paymentDate": p9b_d, "depositAccountId": bank["id"], "exchangeRate": rate,
         "paymentReceiveNo": f"FX-PR-P9B-{tag}", "entries": [{"invoiceId": inv, "paymentAmount": 100}]}, auth))
     st, res = a6_call("POST", f"/sale-invoices/{inv}/writeoff",
-                      {"expenseAccountId": bad_debt, "date": d, "reason": "P9b exact"})
+                      {"expenseAccountId": bad_debt, "date": p9b_d, "reason": "P9b exact"})
     legs = m7d_legs("InvoiceWriteOff", inv)
     ast, rows = a1_audit_rows("SaleInvoice")
     meta = next((r.get("metadata") or {} for r in rows
