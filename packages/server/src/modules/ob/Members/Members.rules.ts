@@ -22,6 +22,9 @@ export const OB_MEMBERS_ERRORS = {
   LAST_ADMIN: 'LAST_ADMIN_REQUIRED',
   CURRENT_PASSWORD_INVALID: 'CURRENT_PASSWORD_INVALID',
   PASSWORD_UNCHANGED: 'PASSWORD_UNCHANGED',
+  COMPANY_UNKNOWN: 'MEMBERS_COMPANY_UNKNOWN',
+  // The engine's own code (Users.constants.ts), now also checked here.
+  CANNOT_CHANGE_OWN_ROLE: 'CANNOT_AUTHORIZED_USER_MUTATE_ROLE',
 } as const;
 
 const MESSAGES: Record<string, string> = {
@@ -36,6 +39,8 @@ const MESSAGES: Record<string, string> = {
   USER_NOT_FOUND: 'The user was not found.',
   ROLE_NOT_FOUND: 'The role was not found.',
   MEMBERS_ID_INVALID: 'The id must be a whole number.',
+  MEMBERS_COMPANY_UNKNOWN: 'The current company could not be found.',
+  CANNOT_AUTHORIZED_USER_MUTATE_ROLE: 'You cannot change your own role.',
   LAST_ADMIN_REQUIRED:
     'The company needs at least one other active Admin before this Admin can be removed or demoted.',
 };
@@ -122,18 +127,17 @@ export interface MemberRefusal {
   status: HttpStatus;
 }
 
-const refuse = (
+export const refuse = (
   code: string,
   status: HttpStatus = HttpStatus.BAD_REQUEST,
 ): MemberRefusal => ({ code, message: MESSAGES[code] ?? code, status });
 
+/**
+ * Sign-up and the engine's user edit store the email exactly as sent (no
+ * trimming or case folding), so only an identical string is "unchanged".
+ */
 const sameEmail = (a?: string, b?: string) =>
-  String(a ?? '')
-    .trim()
-    .toLowerCase() ===
-  String(b ?? '')
-    .trim()
-    .toLowerCase();
+  String(a ?? '') === String(b ?? '');
 
 /** Removing or demoting this Admin would leave no other active Admin. */
 const lastAdmin = (facts: MemberFacts) =>
@@ -166,9 +170,15 @@ export function decideMemberAction(
 
     case 'user.edit': {
       const { target } = facts;
-      // Anyone may save their own name. Their own role change is refused by
-      // the engine (CANNOT_AUTHORIZED_USER_MUTATE_ROLE).
+      // Anyone may save their own name, but not change their own role (the
+      // engine checks this too) or, once accepted, their own email.
       if (target?.isSelf) {
+        if (
+          facts.edit?.roleId !== undefined &&
+          Number(facts.edit.roleId) !== Number(target.roleId)
+        ) {
+          return refuse(OB_MEMBERS_ERRORS.CANNOT_CHANGE_OWN_ROLE);
+        }
         return emailChanged(facts)
           ? refuse(OB_MEMBERS_ERRORS.EMAIL_READ_ONLY)
           : null;

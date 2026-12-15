@@ -52,4 +52,32 @@ describe('api client sign-out rules (M8b)', () => {
     expect(getSession()).toBeNull();
     expect(takeSigninNotice()).toBeNull();
   });
+
+  it('keeps the session when a 401 answers a request sent with an older token', async () => {
+    signedIn();
+    // The request leaves with 'tok'; before it answers, a password change swaps in a new token.
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        setSession({ mode: 'api', token: 'new-tok', organizationId: 'org', email: 'a@example.com' });
+        return new Response(JSON.stringify({ code: 'SESSION_REVOKED' }), {
+          status: 401,
+          headers: { 'content-type': 'application/json' },
+        });
+      }),
+    );
+    await untypedGet('/api/ob/users/security');
+    expect(getSession()?.token).toBe('new-tok');
+    expect(takeSigninNotice()).toBeNull();
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        setSession({ mode: 'api', token: 'newer-tok', organizationId: 'org', email: 'a@example.com' });
+        return new Response(JSON.stringify({ message: 'Unauthorized' }), { status: 401 });
+      }),
+    );
+    await untypedGet('/api/ob/users/security');
+    expect(getSession()?.token).toBe('newer-tok');
+  });
 });

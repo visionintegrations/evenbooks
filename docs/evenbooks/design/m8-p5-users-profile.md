@@ -444,3 +444,15 @@ Playwright (live engine, CI web e2e job with Mailpit):
 - Banking may switch `AdminTwoFactorReset.service.ts` to the shared `outranks` helper.
 - Banking adds labels for the new audit event names in the recent-events list.
 - E5: name changes don't reach the same person's user rows in other companies (`KNOWN_ISSUES.md`).
+- **Done:** the member guard fails closed when the current company is unknown (`MEMBERS_COMPANY_UNKNOWN`, 403)
+  instead of skipping the owner and rank checks.
+- **Done:** an accepted user's email is compared exactly, as sign-up and the engine's edit store it (no trimming or
+  case folding), so any change to the stored string is refused with `EMAIL_READ_ONLY`.
+- **Done:** the guard itself refuses a change to your own role (`CANNOT_AUTHORIZED_USER_MUTATE_ROLE`), not only the
+  engine.
+- **Done:** the web client signs out on a 401 only when the request carried the current token, so a request still in
+  flight with the old token during a password-change token swap no longer ends the new session.
+- **Done:** the "Password changed" note is kept in sessionStorage for the signed-in person and cleared on sign-out,
+  not in a module-level variable.
+- **Done:** the users-and-roles Playwright spec shows the bills request succeeding as Staff before the role change
+  and refused (403) after it.

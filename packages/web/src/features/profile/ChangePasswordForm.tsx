@@ -12,7 +12,7 @@ import { Input, Label } from '@/components/ui/input';
 import { FormAlert } from '@/components/ui/query-state';
 import { membersDs } from '@/data/members/source';
 import { ApiError, errorMessage } from '@/lib/api/errors';
-import { getSession, setSession, signOut } from '@/lib/auth/session';
+import { getSession, PASSWORD_CHANGED_KEY, setSession, signOut } from '@/lib/auth/session';
 import { setSigninNotice } from '@/lib/auth/two-step';
 import { FieldError } from '@/features/users/parts';
 import {
@@ -27,10 +27,30 @@ const EMPTY: PasswordForm = { currentPassword: '', newPassword: '', confirmPassw
 
 /**
  * Swapping the token is a session change, which clears the query cache and remounts this page, so the
- * "Password changed" confirmation is remembered here rather than in component state.
+ * "Password changed" confirmation is kept in sessionStorage for this signed-in person (cleared on sign-out)
+ * rather than in component state.
  */
-let changedAt = 0;
-const recentlyChanged = () => Date.now() - changedAt < 60_000;
+function markChanged(on: boolean) {
+  try {
+    const email = getSession()?.email;
+    if (on && email) sessionStorage.setItem(PASSWORD_CHANGED_KEY, JSON.stringify({ at: Date.now(), email }));
+    else sessionStorage.removeItem(PASSWORD_CHANGED_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
+function recentlyChanged(): boolean {
+  try {
+    const raw = sessionStorage.getItem(PASSWORD_CHANGED_KEY);
+    const mark = raw ? (JSON.parse(raw) as { at?: unknown; email?: unknown }) : null;
+    return (
+      typeof mark?.at === 'number' && mark.email === getSession()?.email && Date.now() - mark.at < 60_000
+    );
+  } catch {
+    return false;
+  }
+}
 
 /** Puts the new token in the session; false when there is no token or no signed-in session to update. */
 export function swapToken(token: string | null): boolean {
@@ -55,9 +75,9 @@ export function ChangePasswordForm() {
   const save = useMutation({
     mutationFn: () => membersDs().changePassword(form.currentPassword, form.newPassword),
     onSuccess: ({ token }) => {
-      changedAt = Date.now();
+      markChanged(true);
       if (!swapToken(token)) {
-        changedAt = 0;
+        markChanged(false);
         signOut();
         setSigninNotice(PASSWORD_CHANGED_SIGN_IN);
         void navigate({ to: '/login' });
@@ -89,7 +109,7 @@ export function ChangePasswordForm() {
         <Button
           size="sm"
           onClick={() => {
-            changedAt = 0;
+            markChanged(false);
             setDone(false);
             setOpen(true);
           }}

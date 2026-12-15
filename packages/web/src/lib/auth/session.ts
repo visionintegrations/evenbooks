@@ -26,6 +26,11 @@ const KEY = 'evenbooks.session';
  * user and company, so it is stored with their ids and cleared on sign-out.
  */
 export const SETUP_JOB_KEY = 'evenbooks.setup-job';
+/**
+ * When this session last changed its password (sessionStorage), so the profile page can say "Password changed"
+ * after the token swap remounts it. Cleared on sign-out.
+ */
+export const PASSWORD_CHANGED_KEY = 'evenbooks.password-changed';
 const listeners = new Set<() => void>();
 let cached: Session | null | undefined;
 
@@ -56,6 +61,7 @@ export function setSession(session: Session | null): void {
   if (!session) {
     try {
       sessionStorage.removeItem(SETUP_JOB_KEY);
+      sessionStorage.removeItem(PASSWORD_CHANGED_KEY);
     } catch {
       /* ignore */
     }
