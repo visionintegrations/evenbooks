@@ -198,7 +198,7 @@ describe('pay bills across currencies', () => {
       { billId: '1', vendorId: 'v-eur', amount: 5000 },
       { billId: '2', vendorId: 'v-usd', amount: 2000 },
     ];
-    const currencyOf = (id: string) => (id === 'v-eur' ? 'EUR' : 'USD');
+    const currencyOf = (l: { vendorId: string }) => (l.vendorId === 'v-eur' ? 'EUR' : 'USD');
     const withRates = linesWithRates(lines, currencyOf, { EUR: '1.08' }, ON);
     expect(withRates).toEqual([{ ...lines[0], exchangeRate: '1.08' }, lines[1]]);
     expect(linesWithRates(lines, currencyOf, { EUR: '1.08' }, OFF)).toEqual(lines);

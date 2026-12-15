@@ -97,17 +97,17 @@ export function foreignCurrencies(
 }
 
 /**
- * Pay bills lines with each foreign vendor's rate: `currencyOf(vendorId)` is the vendor's currency, `rates` the
- * checked rate per foreign currency. Home vendors' lines come back unchanged (no `exchangeRate` key).
+ * Pay bills lines with each foreign bill's rate: `currencyOf(line)` is the line's bill currency, `rates` the
+ * checked rate per foreign currency. Home bills' lines come back unchanged (no `exchangeRate` key).
  */
 export function linesWithRates<T extends { vendorId: string }>(
   lines: readonly T[],
-  currencyOf: (vendorId: string) => string | null | undefined,
+  currencyOf: (line: T) => string | null | undefined,
   rates: Readonly<Record<string, string>>,
   fx: FxSettings | null | undefined,
 ): (T & { exchangeRate?: string })[] {
   return lines.map((l) => {
-    const code = currencyOf(l.vendorId);
+    const code = currencyOf(l);
     if (!code || !isForeign(fx, code)) return l;
     const rate = rates[code.toUpperCase()];
     return rate ? { ...l, exchangeRate: rate } : l;

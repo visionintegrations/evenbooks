@@ -25,6 +25,7 @@ import { Input, Label, Select, Textarea } from '@/components/ui/input';
 import { Loading, LoadError } from '@/components/ui/query-state';
 import { useToast } from '@/components/ui/toast';
 import { VoidTxnDialog } from '@/components/VoidTxnDialog';
+import { fxQ } from '@/data/fx-queries';
 import { q } from '@/data/queries';
 import {
   newIdempotencyKey,
@@ -48,6 +49,7 @@ import {
   useClose,
 } from '@/features/money/MoneyFormShell';
 import { DimensionSelect } from '@/features/expenses/purchase-form';
+import { isForeign } from '@/features/currencies/doc-fx';
 import { errorMessage } from '@/lib/api/errors';
 import { formatDate } from '@/lib/dates';
 import { cn } from '@/lib/cn';
@@ -79,6 +81,10 @@ import {
   type SalesFormValues,
 } from './sales-form-logic';
 import { ApplyCreditDialog, CreditActivity, CreditRefundDialog } from './CreditMemoActions';
+
+/** M8-FX slice 3: refund receipts stay in the home currency until the engine converts them. */
+const REFUND_HOME_ONLY =
+  'Refund receipts are home-currency only for now. This customer uses another currency, so this refund receipt can’t be saved.';
 
 const ICONS: Record<SalesFormKind, React.ReactNode> = {
   'sales-receipt': <ReceiptText className="size-5 text-primary" />,
@@ -225,6 +231,10 @@ function SalesForm({
     savedRate: doc && 'exchangeRate' in doc ? doc.exchangeRate : undefined,
   });
   const [fxShown, setFxShown] = useState(false);
+  // The engine doesn't convert refund receipts yet: one for a foreign customer would post at rate 1, so it can't
+  // be saved.
+  const fxSettings = useQuery({ ...fxQ.settings(), enabled: kind === 'refund-receipt' });
+  const refundForeign = kind === 'refund-receipt' && isForeign(fxSettings.data, customer?.currency);
   const refundAccount = refs.accounts.find((a) => a.id === v.accountId);
   const checkAllowed = kind === 'refund-receipt' && checkNumberAllowed(refundAccount);
   const [serverError, setServerError] = useState<string | null>(null);
@@ -244,6 +254,10 @@ function SalesForm({
 
   const create = inFlight(async (values: SalesFormValues) => {
     setServerError(null);
+    if (refundForeign) {
+      setServerError(REFUND_HOME_ONLY);
+      return;
+    }
     if (fx.problem) {
       setFxShown(true);
       setServerError(fx.problem);
@@ -277,6 +291,7 @@ function SalesForm({
           : undefined;
         latestPrefs.current = next;
         reset(blank(next));
+        fx.reset();
       } else close();
     } catch (err) {
       setServerError(errorMessage(err));
@@ -364,7 +379,10 @@ function SalesForm({
   ) : (
     <NewFooter
       onCancel={close}
-      onClear={() => reset(blank())}
+      onClear={() => {
+        reset(blank());
+        fx.reset();
+      }}
       onSaveNew={() => submitNew('new')}
       saving={saving || !abilities.create}
     />
@@ -523,6 +541,14 @@ function SalesForm({
         </p>
       ) : null}
 
+      {refundForeign && !saved ? (
+        <p
+          className="mt-4 rounded-md border border-border bg-surface px-3 py-2 text-sm text-danger"
+          role="status"
+        >
+          {REFUND_HOME_ONLY}
+        </p>
+      ) : null}
       <ForeignCurrencyFields
         fx={fx}
         total={totals.total}

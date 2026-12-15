@@ -1,4 +1,4 @@
-import type { RealizedGainLoss } from '@/lib/fx';
+import { moneyIn, type RealizedGainLoss } from '@/lib/fx';
 import { ForeignCurrencyFields, useDocumentFx } from '@/components/ForeignCurrencyFields';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useRouter, useSearch } from '@tanstack/react-router';
@@ -159,6 +159,8 @@ function ReceivePaymentForm({ editing }: { editing?: PaymentDetail }) {
     savedRate: editing?.exchangeRate,
   });
   const [fxShown, setFxShown] = useState(false);
+  // Amounts show in the payment's currency: a foreign customer's own, else the default (home) formatting.
+  const shown = (c: number) => moneyIn(c, fx.foreign ? fx.currency : '');
 
   const setAlloc = (a: Allocation) =>
     setTexts(Object.fromEntries(Object.entries(a).map(([id, v]) => [id, v ? money(v) : ''])));
@@ -274,22 +276,20 @@ function ReceivePaymentForm({ editing }: { editing?: PaymentDetail }) {
       };
       const r = editing ? await ds().updatePayment(editing.id, input) : await ds().savePayment(input);
       await Promise.all(SALES_KEYS.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
-      const credit =
-        totals.amountToCredit > 0
-          ? ` ${formatMoney(totals.amountToCredit, { symbol: true })} kept as credit.`
-          : '';
+      const credit = totals.amountToCredit > 0 ? ` ${shown(totals.amountToCredit)} kept as credit.` : '';
       // M8-FX slice 3: only when the engine reports it (never computed here).
       const gl = (r as { gainLoss?: RealizedGainLoss }).gainLoss;
       const fxNote = gl?.amount
         ? ` Exchange ${gl.amount > 0 ? 'gain' : 'loss'}: ${formatMoney(Math.abs(gl.amount), { symbol: true, currency: gl.currency })}.`
         : '';
       toast(
-        `Payment ${r.paymentNo || editing?.paymentNo || ''} of ${formatMoney(amountReceived, { symbol: true })} saved.${credit}${fxNote}${sample ? ' Sample data: nothing was sent to the server.' : ''}`,
+        `Payment ${r.paymentNo || editing?.paymentNo || ''} of ${shown(amountReceived)} saved.${credit}${fxNote}${sample ? ' Sample data: nothing was sent to the server.' : ''}`,
       );
       if (action === 'close') close();
       else {
         pickCustomer('');
         clear();
+        fx.reset();
       }
     } catch (err) {
       setServerError(errorMessage(err));
@@ -323,19 +323,17 @@ function ReceivePaymentForm({ editing }: { editing?: PaymentDetail }) {
     await Promise.all(
       [...SALES_KEYS, ...SALES_FORM_KEYS].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
     );
-    const extra =
-      totals.amountToCredit > 0
-        ? ` ${formatMoney(totals.amountToCredit, { symbol: true })} kept as credit.`
-        : '';
+    const extra = totals.amountToCredit > 0 ? ` ${shown(totals.amountToCredit)} kept as credit.` : '';
     toast(
       payment
-        ? `Payment of ${formatMoney(amountReceived, { symbol: true })} saved with ${formatMoney(creditsUsed, { symbol: true })} of credits applied.${extra}`
-        : `${formatMoney(creditsUsed, { symbol: true })} of credits applied.`,
+        ? `Payment of ${shown(amountReceived)} saved with ${shown(creditsUsed)} of credits applied.${extra}`
+        : `${shown(creditsUsed)} of credits applied.`,
     );
     if (action === 'close') close();
     else {
       pickCustomer('');
       clear();
+      fx.reset();
     }
   };
 
@@ -433,7 +431,7 @@ function ReceivePaymentForm({ editing }: { editing?: PaymentDetail }) {
             <div className="text-right">
               <p className="text-xs font-semibold uppercase tracking-wide text-muted">Amount received</p>
               <p className="num text-[34px] font-semibold leading-tight tracking-tight" aria-live="polite">
-                {formatMoney(amountReceived, { symbol: true })}
+                {shown(amountReceived)}
               </p>
             </div>
           </div>
@@ -593,7 +591,7 @@ function ReceivePaymentForm({ editing }: { editing?: PaymentDetail }) {
           {voiding ? (
             <VoidPaymentDialog
               title={`Void payment ${editing.paymentNo}?`.replace(' ?', '?')}
-              description={`${formatMoney(editing.amount, { symbol: true })} from ${editing.customerName}`}
+              description={`${shown(editing.amount)} from ${editing.customerName}`}
               appliesTo="invoices"
               onVoid={voidPayment}
               onDone={() => setVoiding(false)}

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ExchangeRate, FxSettings } from '@/data/types';
 import { ForeignCurrencyFields, useDocumentFx, type DocumentFx } from './ForeignCurrencyFields';
@@ -67,6 +67,26 @@ describe('ForeignCurrencyFields', () => {
     expect(last!.input).toEqual({ exchangeRate: '1.25' });
     fireEvent.click(screen.getByRole('button', { name: 'Get latest rate' }));
     await waitFor(() => expect(screen.getByLabelText('Exchange rate')).toHaveValue('1.2345'));
+  });
+
+  it('reset (Save and new) forgets a typed rate and follows the stored rates again', async () => {
+    settings = { enabled: true, baseCurrency: 'USD', inUse: true };
+    rates = [
+      { id: '1', currencyCode: 'EUR', date: '2026-12-01', rate: '1.1', source: 'manual' },
+      { id: '2', currencyCode: 'EUR', date: '2026-12-20', rate: '1.3', source: 'manual' },
+    ];
+    const view = renderWith({ currency: 'EUR', date: '2026-12-10' });
+    await waitFor(() => expect(screen.getByLabelText('Exchange rate')).toHaveValue('1.1'));
+    fireEvent.change(screen.getByLabelText('Exchange rate'), { target: { value: '1.25' } });
+    act(() => last!.reset());
+    await waitFor(() => expect(screen.getByLabelText('Exchange rate')).toHaveValue('1.1'));
+    // Untouched again: a new date takes that date's stored rate.
+    view.rerender(
+      <QueryClientProvider client={new QueryClient()}>
+        <Harness currency="EUR" date="2026-12-21" />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(screen.getByLabelText('Exchange rate')).toHaveValue('1.3'));
   });
 
   it('keeps the stored rate in edit mode and asks for a rate when none is stored', async () => {

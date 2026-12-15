@@ -8,6 +8,15 @@ import { ApiError, errorMessage } from '@/lib/api/errors';
 /** Most decimals the engine stores on a rate (DECIMAL(19,9)). */
 export const RATE_MAX_DECIMALS = 9;
 
+/** Most digits before the decimal point (DECIMAL(19,9) holds 10). */
+export const RATE_MAX_INT_DIGITS = 10;
+
+/**
+ * Most significant digits in all: payment routes send the rate as a JSON number, and a double gives back any
+ * decimal of up to 15 significant digits exactly, so `Number(rate)` never changes the rate.
+ */
+export const RATE_MAX_SIGNIFICANT_DIGITS = 15;
+
 /** Account types that can hold a foreign currency (the engine's `multiCurrency` account types). */
 export const FX_ACCOUNT_TYPES: readonly string[] = ['cash', 'bank', 'credit-card'];
 
@@ -15,8 +24,8 @@ export const accountTakesCurrency = (accountType: string) => FX_ACCOUNT_TYPES.in
 
 /**
  * Checks a typed rate and returns its canonical decimal string (no leading zeros, no trailing fractional zeros),
- * or an error message. Accepts `1.1`, `0.000123456`, `.5`; refuses signs, exponents, commas, zero and more than
- * nine decimals.
+ * or an error message. Accepts `1.1`, `0.000123456`, `.5`; refuses signs, exponents, commas, zero, more than
+ * nine decimals, more than ten digits before the point and more than 15 significant digits.
  */
 export function parseRate(input: string): { rate: string } | { error: string } {
   const raw = input.trim();
@@ -29,6 +38,12 @@ export function parseRate(input: string): { rate: string } | { error: string } {
     return { error: `Use at most ${RATE_MAX_DECIMALS} decimal places` };
   }
   const int = (m[1] ?? '').replace(/^0+/, '') || '0';
+  if (int.length > RATE_MAX_INT_DIGITS) {
+    return { error: `Use at most ${RATE_MAX_INT_DIGITS} digits before the decimal point` };
+  }
+  if (`${int}${frac}`.replace(/^0+/, '').length > RATE_MAX_SIGNIFICANT_DIGITS) {
+    return { error: `Use at most ${RATE_MAX_SIGNIFICANT_DIGITS} digits in all` };
+  }
   if (int === '0' && !/[1-9]/.test(frac)) return { error: 'The rate must be greater than 0' };
   return { rate: frac ? `${int}.${frac}` : int };
 }

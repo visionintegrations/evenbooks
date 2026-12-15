@@ -226,7 +226,7 @@ test('multi-currency part 2: EUR invoice and payment, EUR bill and pay bills', a
   await payBox.getByLabel('Exchange rate', { exact: true }).fill('1.25');
   await expect(payBox.getByTestId('home-total')).toHaveText('$500.00');
   await page.getByRole('button', { name: 'Save and close' }).click();
-  await expect(page.getByText(/^Payment \S* ?of .*400\.00 saved\./)).toBeVisible();
+  await expect(page.getByText(/^Payment \S* ?of €400\.00 saved\./)).toBeVisible();
   const payments = (await get('/api/payments-received?page_size=10')).data as Record<string, unknown>[];
   expect(payments).toHaveLength(1);
   expect(Number(payments[0]!.exchange_rate)).toBe(1.25);
@@ -257,7 +257,9 @@ test('multi-currency part 2: EUR invoice and payment, EUR bill and pay bills', a
   await expect(eurRate).toHaveValue('1.1');
   await eurRate.fill('1.15');
   await expect(rates).toContainText('$575.00');
+  await expect(page.getByTestId('pay-bills-total')).toHaveText('€500.00');
   await page.getByRole('button', { name: 'Save and close' }).click();
+  await expect(page.getByText(/^1 bill payment of €500\.00 saved\./)).toBeVisible();
   await expect(page).not.toHaveURL(/\/pay-bills/);
   const billPayments = (await get('/api/bill-payments?page_size=10')).data as Record<string, unknown>[];
   expect(billPayments).toHaveLength(1);

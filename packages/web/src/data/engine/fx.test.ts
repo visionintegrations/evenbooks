@@ -191,4 +191,62 @@ describe('multi-currency on the engine (M8-FX slice 3)', () => {
     expect(customers.map((c) => c.currency)).not.toContain('USD');
     expect((await engineSource.vendors()).map((v) => v.currency)).toEqual(['GBP']);
   });
+
+  it('gives every vendor (active and inactive) and one vendor’s detail the home currency when it has none', async () => {
+    stubEngine((req) => {
+      const p = pathOf(req);
+      if (p === 'GET /api/organization/current') return { body: { metadata: { base_currency: 'GBP' } } };
+      if (p === 'GET /api/vendors') {
+        const inactive = new URL(req.url).searchParams.has('inactive_mode');
+        return {
+          body: {
+            data: inactive
+              ? [{ id: 3, display_name: 'Cog', currency_code: 'EUR', active: false }]
+              : [{ id: 2, display_name: 'Bolt', currency_code: null, active: true }],
+          },
+        };
+      }
+      if (p === 'GET /api/vendors/2') return { body: { id: 2, display_name: 'Bolt', currency_code: null } };
+      return undefined;
+    });
+    expect((await engineSource.allVendors()).map((v) => [v.displayName, v.currency])).toEqual([
+      ['Bolt', 'GBP'],
+      ['Cog', 'EUR'],
+    ]);
+    expect((await engineSource.vendor('2')).currency).toBe('GBP');
+  });
+
+  it('reads a bill’s own currency for Pay bills (absent when the engine sends none)', async () => {
+    stubEngine((req) =>
+      pathOf(req) === 'GET /api/bills'
+        ? {
+            body: {
+              data: [
+                {
+                  id: 1,
+                  vendor_id: 2,
+                  bill_date: '2026-11-01',
+                  total: 500,
+                  due_amount: 500,
+                  is_open: true,
+                  currency_code: 'eur',
+                },
+                {
+                  id: 2,
+                  vendor_id: 3,
+                  bill_date: '2026-11-01',
+                  total: 200,
+                  due_amount: 200,
+                  is_open: true,
+                  currency_code: null,
+                },
+              ],
+            },
+          }
+        : undefined,
+    );
+    const bills = await engineSource.openBills();
+    expect(bills[0]!.currency).toBe('EUR');
+    expect(bills[1]).not.toHaveProperty('currency');
+  });
 });

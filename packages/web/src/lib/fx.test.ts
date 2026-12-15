@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { homeCents, rateFromNumber, rateParts } from './fx';
+import { formatTotals, homeCents, moneyIn, rateFromNumber, rateParts, totalsByCurrency } from './fx';
 
 describe('homeCents (exact foreign → home, half away from zero)', () => {
   it('converts at a plain rate', () => {
@@ -67,5 +67,27 @@ describe('realizedGainLossFrom (tolerant, exact)', async () => {
     expect(realizedGainLossFrom(null)).toBeNull();
     expect(realizedGainLossFrom({ amount: 1.5, currencyCode: '' })).toBeNull();
     expect(realizedGainLossFrom({ amount: '1.234', currencyCode: 'USD' })).toBeNull();
+  });
+});
+
+describe('totals per currency (Pay bills, payments)', () => {
+  it('never adds cents of different currencies and shows each in its own currency', () => {
+    const totals = totalsByCurrency([
+      { currency: 'EUR', amount: 50_000 },
+      { currency: 'USD', amount: 20_000 },
+      { currency: 'eur', amount: 1_000 },
+    ]);
+    expect(totals).toEqual([
+      { currency: 'EUR', amount: 51_000 },
+      { currency: 'USD', amount: 20_000 },
+    ]);
+    expect(formatTotals(totals)).toBe('€510.00 and $200.00');
+    expect(formatTotals([...totals, { currency: 'GBP', amount: 5 }])).toBe('€510.00, $200.00 and £0.05');
+    expect(formatTotals([], 'EUR')).toBe('€0.00');
+  });
+  it('formats one amount in its currency, the default without a code, and survives an unknown code', () => {
+    expect(moneyIn(40_000, 'EUR')).toBe('€400.00');
+    expect(moneyIn(40_000)).toBe('$400.00');
+    expect(moneyIn(40_000, 'NOT-A-CODE')).toBe('400.00 NOT-A-CODE');
   });
 });

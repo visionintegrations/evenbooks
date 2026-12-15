@@ -27,6 +27,8 @@ export interface DocumentFx extends DocFx {
   /** The operator configured a rate feed: offer "Get latest rate". */
   feed: boolean;
   setRateText(text: string): void;
+  /** A blank new document (Save and new, Clear): forget a typed rate and follow the stored rates again. */
+  reset(): void;
   /** Why Save can't go ahead, or null. */
   problem: string | null;
   /** Spread into the save input: `{ exchangeRate }` only for a foreign document. */
@@ -82,6 +84,10 @@ export function useDocumentFx({
     setRateText: (text) => {
       setText(text);
       setTouched(true);
+    },
+    reset: () => {
+      setTouched(false);
+      setText(suggested ?? '');
     },
     problem: fxRateProblem(value),
     input: fxInput(value),

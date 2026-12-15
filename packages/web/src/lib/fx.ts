@@ -6,7 +6,7 @@
  * applies, so nothing goes through a float product. The engine stays the source of truth for posted figures:
  * these values are previews on forms.
  */
-import type { Cents } from './money';
+import { formatMoney, type Cents } from './money';
 
 /** Most decimals a rate carries (the engine's DECIMAL(19,9)). */
 export const FX_RATE_SCALE = 9;
@@ -63,4 +63,36 @@ export function realizedGainLossFrom(raw: unknown): RealizedGainLoss | null {
   const cents = Number(m[2]) * 100 + Number(((m[3] ?? '') + '00').slice(0, 2));
   if (!Number.isSafeInteger(cents)) return null;
   return { amount: m[1] && cents ? -cents : cents, currency: r.currencyCode.toUpperCase() };
+}
+
+/**
+ * Money in its own currency for display ("€400.00"). No code: the default formatting, as before multi-currency.
+ * A code Intl doesn't know shows as "400.00 XYZ".
+ */
+export function moneyIn(cents: Cents, currency?: string | null): string {
+  if (!currency) return formatMoney(cents, { symbol: true });
+  try {
+    return formatMoney(cents, { symbol: true, currency });
+  } catch {
+    return `${formatMoney(cents)} ${currency}`;
+  }
+}
+
+/** Amounts added up per currency (codes compared in upper case), in first-seen order. Never mixes currencies. */
+export function totalsByCurrency(
+  items: readonly { currency: string; amount: Cents }[],
+): { currency: string; amount: Cents }[] {
+  const out = new Map<string, Cents>();
+  for (const { currency, amount } of items) {
+    const code = currency.toUpperCase();
+    out.set(code, (out.get(code) ?? 0) + amount);
+  }
+  return [...out].map(([currency, amount]) => ({ currency, amount }));
+}
+
+/** "€500.00 and $200.00": each total in its own currency ('' = default formatting). Nothing: the zero amount. */
+export function formatTotals(totals: readonly { currency: string; amount: Cents }[], fallback = ''): string {
+  if (!totals.length) return moneyIn(0, fallback);
+  const parts = totals.map((t) => moneyIn(t.amount, t.currency));
+  return parts.length === 1 ? parts[0]! : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
 }

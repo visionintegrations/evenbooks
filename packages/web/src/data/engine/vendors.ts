@@ -6,6 +6,7 @@ import { centsToNumber, str, toCents } from '@/lib/api/normalize';
 import { todayIso } from '@/lib/dates';
 import type { Address, BillPaymentSummary, Vendor, VendorDetail, VendorInput } from '../types';
 import { LIST_LIMIT } from '../types';
+import { baseCurrency } from './catalog';
 import { request } from './http';
 import { mapVendor, type RawVendor } from './purchases';
 
@@ -28,13 +29,18 @@ async function fetchVendorRows(inactive: boolean): Promise<RawVendor[]> {
 
 /** Every vendor, active and inactive (the engine lists them separately), sorted by name. */
 export async function listAllVendors(): Promise<Vendor[]> {
-  const [active, inactive] = await Promise.all([fetchVendorRows(false), fetchVendorRows(true)]);
+  const [active, inactive, home] = await Promise.all([
+    fetchVendorRows(false),
+    fetchVendorRows(true),
+    baseCurrency().catch(() => ''),
+  ]);
   const byId = new Map<string, Vendor>();
-  for (const r of [...active, ...inactive]) byId.set(String(r.id), mapVendor(r));
+  for (const r of [...active, ...inactive]) byId.set(String(r.id), mapVendor(r, home));
   return [...byId.values()].sort((a, b) => a.displayName.localeCompare(b.displayName));
 }
 
-export function mapVendorDetail(r: RawVendorDetail): VendorDetail {
+/** `home`: the company's home currency, used when the engine gives the vendor no currency code. */
+export function mapVendorDetail(r: RawVendorDetail, home = ''): VendorDetail {
   const billing: Address = {
     line1: str(r.billingAddress1),
     line2: str(r.billingAddress2),
@@ -44,7 +50,7 @@ export function mapVendorDetail(r: RawVendorDetail): VendorDetail {
     country: str(r.billingAddressCountry),
   };
   return {
-    ...mapVendor(r),
+    ...mapVendor(r, home),
     // The detail endpoint's closing balance includes the opening balance.
     openBalance: toCents(r.closingBalance ?? r.balance),
     salutation: str(r.salutation),
@@ -60,7 +66,11 @@ export function mapVendorDetail(r: RawVendorDetail): VendorDetail {
 }
 
 export async function getVendor(id: string): Promise<VendorDetail> {
-  return mapVendorDetail(await request<RawVendorDetail>('GET', '/api/vendors/{id}', { path: { id } }));
+  const [raw, home] = await Promise.all([
+    request<RawVendorDetail>('GET', '/api/vendors/{id}', { path: { id } }),
+    baseCurrency().catch(() => ''),
+  ]);
+  return mapVendorDetail(raw, home);
 }
 
 /** Body for POST/PUT /api/vendors (`CreateVendorDto` / `EditVendorDto`). */

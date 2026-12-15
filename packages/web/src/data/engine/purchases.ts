@@ -326,6 +326,8 @@ export interface RawBill {
   isOpen?: boolean | number;
   openedAt?: string | null;
   exchangeRate?: number | string | null;
+  /** The bill's own currency (the vendor's when it was saved). */
+  currencyCode?: string | null;
   entries?: RawBillEntry[];
 }
 
@@ -342,6 +344,7 @@ export function mapBillSummary(r: RawBill): BillSummary {
     balance: r.dueAmount === null || r.dueAmount === undefined ? total : toCents(r.dueAmount),
     paid: toCents(r.paymentAmount),
     open: r.isOpen === undefined ? Boolean(r.openedAt) : bool(r.isOpen),
+    ...(str(r.currencyCode) ? { currency: str(r.currencyCode)!.toUpperCase() } : {}),
   };
 }
 

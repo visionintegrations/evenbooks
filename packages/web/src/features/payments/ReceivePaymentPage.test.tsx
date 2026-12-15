@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { PaymentDetail } from '@/data/types';
-import { mockSource } from '@/mocks/api';
+import type { Customer, PaymentDetail } from '@/data/types';
+import { mockSource, resetMockState } from '@/mocks/api';
 import { renderRoute } from '@/test/render-route';
-import { ReceivePaymentEditPage } from './ReceivePaymentPage';
+import { ReceivePaymentEditPage, ReceivePaymentPage } from './ReceivePaymentPage';
 
 // A saved $60.00 payment split by hand: $10.00 on the older invoice 2001, $50.00 on the newer 2002.
 const detail = (over: Partial<PaymentDetail> = {}): PaymentDetail => ({
@@ -124,5 +124,67 @@ describe('<ReceivePaymentEditPage /> (M8 P6 follow-ups)', () => {
     await user.tab();
     await waitFor(() => expect(pay('2001')).toHaveValue('30.00'));
     expect(pay('2002')).toHaveValue('50.00');
+  });
+});
+
+describe('<ReceivePaymentPage /> for a foreign customer (M8-FX slice 3)', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('says the amounts in the customer’s currency and forgets a typed rate on Save and new', async () => {
+    resetMockState();
+    const eurCustomer = {
+      id: 'c-eur',
+      displayName: 'Atelier Rivoli',
+      active: true,
+      currency: 'EUR',
+    } as Customer;
+    vi.spyOn(mockSource, 'customers').mockResolvedValue([eurCustomer]);
+    vi.spyOn(mockSource, 'fxSettings').mockResolvedValue({ enabled: true, baseCurrency: 'USD', inUse: true });
+    vi.spyOn(mockSource, 'exchangeRates').mockResolvedValue([
+      { id: 'r1', currencyCode: 'EUR', date: '2026-01-01', rate: '1.1', source: 'manual' },
+    ]);
+    vi.spyOn(mockSource, 'openInvoices').mockResolvedValue([
+      {
+        id: 'i9',
+        invoiceNo: '3001',
+        invoiceDate: '2026-11-01',
+        dueDate: '2026-12-01',
+        total: 100_000,
+        balance: 100_000,
+      },
+    ]);
+    const save = vi
+      .spyOn(mockSource, 'savePayment')
+      .mockResolvedValue({ id: 'p9', paymentNo: 'PR-9' } as never);
+    const user = userEvent.setup();
+    renderRoute(() => <ReceivePaymentPage />, {
+      routePath: '/payments/new',
+      url: '/payments/new?customerId=c-eur',
+    });
+    const rate = await screen.findByLabelText('Exchange rate', { exact: true });
+    await waitFor(() => expect(rate).toHaveValue('1.1'));
+    await user.clear(rate);
+    await user.type(rate, '1.25');
+    const amount = screen.getByLabelText('Amount received');
+    await user.type(amount, '1200');
+    await user.tab();
+    await user.click(screen.getByRole('button', { name: 'Save and new' }));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    expect(save.mock.calls[0]![0]).toMatchObject({
+      customerId: 'c-eur',
+      amount: 120_000,
+      exchangeRate: '1.25',
+    });
+    // €1,200 received on a €1,000 invoice: both in euros, never "$".
+    expect(
+      await screen.findByText(/^Payment PR-9 of €1,200\.00 saved\. €200\.00 kept as credit\./),
+    ).toBeInTheDocument();
+
+    // The blank form, same customer again: the stored rate, not the one typed for the last payment.
+    const customer = screen.getByRole('combobox', { name: 'Customer' });
+    await user.click(customer);
+    await user.type(customer, 'Atelier');
+    await user.click(await screen.findByRole('option', { name: /Atelier Rivoli/ }));
+    await waitFor(() => expect(screen.getByLabelText('Exchange rate', { exact: true })).toHaveValue('1.1'));
   });
 });

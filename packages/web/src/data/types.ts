@@ -452,6 +452,8 @@ export interface BillSummary {
   balance: Cents;
   paid: Cents;
   open: boolean;
+  /** M8-FX: the bill's currency as the engine stored it; absent when the engine didn't send one. */
+  currency?: string;
 }
 
 export interface BillDetail extends BillSummary {
