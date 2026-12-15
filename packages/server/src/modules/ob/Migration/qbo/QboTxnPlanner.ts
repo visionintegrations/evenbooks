@@ -747,7 +747,7 @@ export function planTxnRows(
         date: doc.date || h.date || null,
         name: h.customer || h.payee || null,
         lines: g.rows.length,
-        total: (doc.totalCents / 100).toFixed(2),
+        totalCents: doc.totalCents,
         ...(doc.memo ? { memo: doc.memo } : {}),
       },
       doc: errors.length ? undefined : doc,

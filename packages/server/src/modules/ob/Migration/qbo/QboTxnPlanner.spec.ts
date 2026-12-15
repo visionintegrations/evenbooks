@@ -83,7 +83,7 @@ describe('planTxnRows: journal entries', () => {
       [2, 12050, 0],
       [1, 0, 12050],
     ]);
-    expect(rows[1].data.total).toBe('300.00');
+    expect(rows[1].data.totalCents).toBe(30000);
   });
 
   it('rejects unbalanced, one-sided, single-line and A/R lines without a name', () => {
