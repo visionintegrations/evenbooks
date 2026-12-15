@@ -76,7 +76,7 @@ Each screen ships with Playwright e2e tests.
 
 File import is the supported migration path: the M1 CSV / QuickBooks export import plus the M2 opening-balance wizard.
 
-- ☑ **M1 Importer** [M1]: CSV / QuickBooks export import, engine and web (Import data hub at `/migration` and a per-type import wizard). ~~QuickBooks Online API importer (OAuth)~~: dropped (2026-12-14).
+- ◐ **M1 Importer** [M1]: CSV / QuickBooks export import, engine and web (Import data hub at `/migration` and a per-type import wizard). ~~QuickBooks Online API importer (OAuth)~~: dropped (2026-12-14).
 - ☑ **M2 Opening-balance wizard** [M2]. Engine (PR #16) and web wizard at `/migration/opening-balances` (PR #36).
 - ☑ **M3 Tie-out report** comparing TB, P&L, BS, A/R and A/P against QuickBooks [M3] ([design note](design/m3-tie-out.md))
 
