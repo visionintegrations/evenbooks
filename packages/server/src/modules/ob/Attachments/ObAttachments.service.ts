@@ -1,3 +1,4 @@
+import { Readable } from 'node:stream';
 import { Inject, Injectable, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ModuleRef } from '@nestjs/core';
@@ -200,16 +201,21 @@ export class ObAttachmentsService implements OnModuleInit {
     return out;
   }
 
-  /** The stored file with its metadata (original name, content type). */
+  /**
+   * The stored file with its metadata (original name, content type, length). The body is the
+   * storage stream, so callers pipe it rather than holding the whole file in memory. The key is
+   * looked up in this organization's documents before storage is read.
+   */
   async file(key: string) {
     const doc = await this.findDocument(key);
     const obj = await this.getAttachment.getAttachment(key);
-    const bytes = await obj.Body.transformToByteArray();
     return {
       name: doc.originName,
       contentType:
         doc.mimeType || obj.ContentType || 'application/octet-stream',
-      buffer: Buffer.from(bytes),
+      contentLength:
+        typeof obj.ContentLength === 'number' ? obj.ContentLength : undefined,
+      body: obj.Body as Readable,
     };
   }
 

@@ -120,17 +120,6 @@ export function linkLabel(
   return value === null || value === undefined ? '' : String(value);
 }
 
-/** `attachment` disposition with an ASCII fallback name and the UTF-8 original (RFC 6266 / 5987). */
-export function contentDisposition(name: string | null | undefined): string {
-  const original = (name ?? '').trim() || 'attachment';
-  const ascii = original.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_');
-  const encoded = encodeURIComponent(original).replace(
-    /['()*]/g,
-    (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
-  );
-  return `attachment; filename="${ascii}"; filename*=UTF-8''${encoded}`;
-}
-
 export interface DocumentRow {
   id: number;
   key: string;
