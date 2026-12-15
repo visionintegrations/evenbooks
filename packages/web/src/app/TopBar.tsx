@@ -65,7 +65,15 @@ export function TopBar() {
 
 function CompanySwitcher() {
   const session = useSession();
-  const { data: orgs = [] } = useQuery(q.organizations());
+  const sample = useIsSampleData();
+  // M8 P9a: signed-in sessions show the real company name; switching between companies arrives in P9b.
+  const company = useQuery({ ...q.companySettings(), enabled: !sample });
+  const sampleOrgs = useQuery({ ...q.organizations(), enabled: sample });
+  const orgs = sample
+    ? (sampleOrgs.data ?? [])
+    : company.data
+      ? [{ id: session?.organizationId ?? 'current', name: company.data.name }]
+      : [];
   const [currentId, setCurrentId] = useState(session?.organizationId ?? 'demo-org');
   const current = orgs.find((o) => o.id === currentId) ?? orgs[0];
   return (
@@ -74,18 +82,32 @@ function CompanySwitcher() {
         <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-primary-soft text-primary">
           <Building2 className="size-4" />
         </span>
-        <span className="truncate text-[15px] font-semibold">{current?.name ?? 'Your company'}</span>
+        <span className="truncate text-[15px] font-semibold" data-testid="company-name">
+          {current?.name ?? 'Your company'}
+        </span>
         <ChevronDown className="size-4 shrink-0 text-muted" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-72">
-        <DropdownMenuLabel>Switch company</DropdownMenuLabel>
-        {orgs.map((o) => (
-          <DropdownMenuItem key={o.id} onSelect={() => setCurrentId(o.id)}>
-            <Building2 />
-            <span className="flex-1">{o.name}</span>
-            {o.id === current?.id ? <Check className="!text-primary" /> : null}
-          </DropdownMenuItem>
-        ))}
+        <DropdownMenuLabel>{sample ? 'Switch company' : 'Your company'}</DropdownMenuLabel>
+        {sample
+          ? orgs.map((o) => (
+              <DropdownMenuItem key={o.id} onSelect={() => setCurrentId(o.id)}>
+                <Building2 />
+                <span className="flex-1">{o.name}</span>
+                {o.id === current?.id ? <Check className="!text-primary" /> : null}
+              </DropdownMenuItem>
+            ))
+          : // Not a menu item until switching companies exists (P9b): it only shows the open company.
+            orgs.map((o) => (
+              <div
+                key={o.id}
+                className="flex items-center gap-2 px-2 py-1.5 text-sm [&_svg]:size-4 [&_svg]:text-muted"
+                data-testid="current-company"
+              >
+                <Building2 />
+                <span className="flex-1">{o.name}</span>
+              </div>
+            ))}
         <DropdownMenuSeparator />
         <DropdownMenuItem disabled>Add a company…</DropdownMenuItem>
       </DropdownMenuContent>

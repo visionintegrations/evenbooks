@@ -25,6 +25,7 @@ import { cn } from '@/lib/cn';
 import { todayIso } from '@/lib/dates';
 import { formatMoney } from '@/lib/money';
 import { MoneyBar, type MoneyBarSegment } from '@/features/customers/MoneyBar';
+import { ExportMenu } from '@/features/export/ExportMenu';
 import { VendorFormSheet } from './VendorFormSheet';
 import { inSegment, vendorActivity, type VendorSegment } from './vendor-schema';
 
@@ -151,6 +152,9 @@ export function VendorsPage() {
         <h1 className="text-2xl font-semibold tracking-tight">
           Vendors {sample ? <Badge tone="warning">Sample data</Badge> : null}
         </h1>
+        <div className="ml-auto mr-2">
+          <ExportMenu resource="vendors" />
+        </div>
         <Button variant="primary" onClick={() => setFormOpen(true)}>
           New vendor
         </Button>

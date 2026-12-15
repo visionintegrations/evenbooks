@@ -20,6 +20,7 @@ import { useIsSampleData } from '@/data/use-sample-data';
 import { errorMessage } from '@/lib/api/errors';
 import { cn } from '@/lib/cn';
 import { formatMoney } from '@/lib/money';
+import { ExportMenu } from '@/features/export/ExportMenu';
 import { ProductFormDialog } from './ProductFormDialog';
 import { filterItems, ITEM_TYPE_LABELS, type ItemStatusFilter } from './product-schema';
 
@@ -85,6 +86,9 @@ export function ProductsPage() {
         <h1 className="text-2xl font-semibold tracking-tight">
           Products and services {sample ? <Badge tone="warning">Sample data</Badge> : null}
         </h1>
+        <div className="ml-auto mr-2">
+          <ExportMenu resource="items" />
+        </div>
         <Button variant="primary" aria-label="New product or service" onClick={() => openForm(null)}>
           New
         </Button>

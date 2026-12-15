@@ -7,7 +7,7 @@ import { useCan } from '@/lib/permissions';
 
 /** Gear (settings) mega-menu, four columns (spec 1.2). Items QBO has that Evenbooks skips are left out. */
 type Item = { label: string; to: string; adminOnly?: boolean };
-const COLUMNS: { heading: string; items: Item[] }[] = [
+export const GEAR_COLUMNS: { heading: string; items: Item[] }[] = [
   {
     heading: 'Your company',
     items: [
@@ -28,7 +28,7 @@ const COLUMNS: { heading: string; items: Item[] }[] = [
       { label: 'Recurring transactions', to: '/recurring' },
       { label: 'Attachments', to: '/attachments' },
       { label: 'Custom fields', to: '/settings/custom-fields' },
-      { label: 'Tags', to: '/tags' },
+      { label: 'Classes and locations', to: '/classes' },
       { label: 'Rules', to: '/rules' },
     ],
   },
@@ -40,7 +40,7 @@ const COLUMNS: { heading: string; items: Item[] }[] = [
       { label: 'Reconcile', to: '/reconcile' },
       { label: 'Tie out to QuickBooks reports', to: '/tie-out' },
       { label: 'Budgeting', to: '/budgets' },
-      { label: 'Audit log', to: '/audit-log' },
+      { label: 'Audit log', to: '/reports/audit-log' },
     ],
   },
   {
@@ -70,7 +70,7 @@ export function GearMenu() {
       </PopoverTrigger>
       <PopoverContent align="end" className="w-[680px] p-0" aria-label="Settings menu">
         <div className="grid grid-cols-4 gap-4 p-5">
-          {COLUMNS.map((col) => (
+          {GEAR_COLUMNS.map((col) => (
             <section key={col.heading}>
               <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-subtle">
                 {col.heading}

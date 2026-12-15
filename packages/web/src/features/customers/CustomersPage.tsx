@@ -29,6 +29,7 @@ import { errorMessage } from '@/lib/api/errors';
 import { cn } from '@/lib/cn';
 import { formatMoney } from '@/lib/money';
 import { addDays, todayIso } from '@/lib/dates';
+import { ExportMenu } from '@/features/export/ExportMenu';
 import { CustomerFormSheet } from './CustomerFormSheet';
 import { MoneyBar, type MoneyBarSegment } from './MoneyBar';
 
@@ -206,6 +207,9 @@ export function CustomersPage() {
         <h1 className="text-2xl font-semibold tracking-tight">
           Customers {sample ? <Badge tone="warning">Sample data</Badge> : null}
         </h1>
+        <div className="ml-auto mr-2">
+          <ExportMenu resource="customers" />
+        </div>
         <div className="flex">
           <Button variant="primary" className="rounded-r-none" onClick={() => setFormOpen(true)}>
             New customer

@@ -1,13 +1,11 @@
 import {
   BarChart3,
-  Bookmark,
   Briefcase,
   Calculator,
   Clock,
   FolderKanban,
   Home,
   Landmark,
-  LayoutGrid,
   PiggyBank,
   Receipt,
   ShoppingBag,
@@ -34,10 +32,8 @@ export interface NavHub {
 
 /** Fixed top rail (spec 1.3). "+ New" is rendered separately above it. */
 export const RAIL: (NavLink & { icon: LucideIcon })[] = [
-  { label: 'Bookmarks', to: '/bookmarks', icon: Bookmark, planned: true },
   { label: 'Home', to: '/dashboard', icon: Home },
   { label: 'Reports', to: '/reports', icon: BarChart3 },
-  { label: 'All apps', to: '/apps', icon: LayoutGrid, planned: true },
 ];
 
 /** Hubs in the spec's order (section 1.3 table). */
@@ -49,12 +45,10 @@ export const HUBS: NavHub[] = [
     pinned: true,
     links: [
       { label: 'Bank transactions', to: '/banking' },
-      { label: 'Receipts', to: '/receipts', planned: true },
       { label: 'Reconcile', to: '/reconcile' },
       { label: 'Rules', to: '/rules' },
       { label: 'Chart of accounts', to: '/chart-of-accounts' },
       { label: 'Recurring transactions', to: '/recurring' },
-      { label: 'My accountant', to: '/my-accountant', planned: true },
     ],
   },
   {
@@ -63,7 +57,7 @@ export const HUBS: NavHub[] = [
     icon: ShoppingBag,
     pinned: true,
     links: [
-      { label: 'Overview', to: '/sales', planned: true },
+      { label: 'Overview', to: '/sales' },
       { label: 'All sales', to: '/sales/all' },
       { label: 'Invoices', to: '/invoices' },
       { label: 'Estimates', to: '/estimates' },
