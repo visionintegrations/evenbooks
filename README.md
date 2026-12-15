@@ -13,6 +13,7 @@ the cent. It costs nothing, has no subscription, and you can self-host it with y
 
 Evenbooks is built on the accounting engine of [Bigcapital](https://github.com/bigcapitalhq/bigcapital)
 (AGPL-3.0). It provides:
+
 - a double-entry general ledger
 - invoices, estimates, bills and expenses
 - inventory
@@ -25,7 +26,7 @@ On top of that engine we are building:
 
 - **A new web app shaped like QuickBooks Online.** It has the same left navigation, "+ New" menu, forms,
   report names and banking review flow, so there's nothing new to learn.
-- **QuickBooks Online migration**, with a tie-out report comparing the trial balance, P&L, balance sheet,
+- **QuickBooks Online migration** by file import (QuickBooks exports and an opening-balance wizard), with a tie-out report comparing the trial balance, P&L, balance sheet,
   A/R and A/P.
 - **The features a QuickBooks user expects that the engine lacks:**
   - Classes and Locations, deposits/retainers, progress invoicing, undeposited funds, statements

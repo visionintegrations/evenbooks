@@ -141,7 +141,8 @@ credit balance = 6,700 + 1,500 − 450 = 7,750.00 = total assets 14,000.00 − l
 
 ## Known gaps
 
-- QuickBooks Online API importer (OAuth), history import, classes/locations/tax codes/attachments (rest of M1).
+- History import, classes/locations/tax codes/attachments (rest of M1). The QuickBooks Online API importer (OAuth) is
+  dropped (2026-12-14); file import is the supported migration path.
 - Credit memos, unapplied payments and vendor credits in the open-item reports; multi-currency.
 - Mid-year conversions: year-to-date income and expense balances are not posted (balance-sheet accounts only).
 - Inventory quantities on hand (use an inventory adjustment); vendor terms; item categories.

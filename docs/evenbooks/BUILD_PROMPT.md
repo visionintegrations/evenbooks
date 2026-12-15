@@ -142,7 +142,7 @@ Alternatives considered and rejected:
 
 **Migration from QuickBooks (P0, without it nobody can switch)**
 
-- Importer for QuickBooks Online: chart of accounts, customers, vendors, items, open invoices/bills, and historical transactions as journal entries or native transactions where mappable. Sources: the QBO API (OAuth) if a developer app is available, otherwise QBO report/CSV exports. Map classes, locations, tax codes and attachments where possible.
+- Importer for QuickBooks Online: chart of accounts, customers, vendors, items, open invoices/bills, and historical transactions as journal entries or native transactions where mappable. Source: QBO report/CSV exports (file import is the supported migration path; the QBO API (OAuth) importer is dropped, 2026-12-14). Map classes, locations, tax codes and attachments where possible.
 - Opening-balance wizard as a fallback ("start fresh on <date>" using trial-balance import).
 - **Validation step:** after import, Evenbooks's trial balance, P&L and balance sheet for the same dates must match the QuickBooks reports to the cent. Generate a diff report.
 

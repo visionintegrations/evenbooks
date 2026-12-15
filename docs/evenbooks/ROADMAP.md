@@ -74,7 +74,9 @@ Each screen ships with Playwright e2e tests.
 
 ## Milestone 6: QuickBooks migration (Phase 5)
 
-- ◐ **M1 Importer**: QuickBooks Online API (OAuth, needs an Intuit developer app) plus CSV fallback [M1]. CSV fallback merged, engine and web (Import data hub at `/migration` and a per-type import wizard); QuickBooks Online API importer pending (needs Intuit app).
+File import is the supported migration path: the M1 CSV / QuickBooks export import plus the M2 opening-balance wizard.
+
+- ◐ **M1 Importer** [M1]: CSV / QuickBooks export import, engine and web (Import data hub at `/migration` and a per-type import wizard). ~~QuickBooks Online API importer (OAuth)~~: dropped (2026-12-14).
 - ☑ **M2 Opening-balance wizard** [M2]. Engine (PR #16) and web wizard at `/migration/opening-balances` (PR #36).
 - ☑ **M3 Tie-out report** comparing TB, P&L, BS, A/R and A/P against QuickBooks [M3] ([design note](design/m3-tie-out.md))
 
@@ -129,6 +131,6 @@ Each screen ships with Playwright e2e tests.
 
 ## Needs a human (tracked, not blocking other work)
 
-- An Intuit developer account and app credentials (M1). A real QuickBooks company to import (M3).
+- A real QuickBooks company to import (M3).
 - Stripe and Plaid production keys (only operators need these. Development uses sandbox).
 - An experienced QuickBooks user to review UX once the core screens work.
