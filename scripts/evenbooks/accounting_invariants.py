@@ -7785,6 +7785,13 @@ def fx_control_account(account_type, currency):
                  and a4_get(a, "currency_code") == currency), None)
 
 
+def fx_home(account_id, credit_normal=False):
+    """Home-currency balance of an account from the all-dates trial balance. GET /accounts/{id} `amount` is in
+    the account's own currency for a foreign account (LedgetAccountStorage), so A/R(EUR) would read 100, not 110."""
+    net = p7_tb_net(account_id)
+    return -net if credit_normal else net
+
+
 def fx_exact(a, b):
     """Equal as stored (to the milli), not within a tolerance."""
     return a is not None and round(a * 1000) == round(b * 1000)
@@ -7800,7 +7807,7 @@ def fx_closed_period_check(tag, cust, inv_body, ar_fc, bad_debt):
     pay = a3_id(call("POST", "/payments-received", {
         "customerId": cust, "paymentDate": old, "depositAccountId": bank["id"], "exchangeRate": 1.0051,
         "paymentReceiveNo": f"FX-PR-LOCK-{tag}", "entries": [{"invoiceId": inv, "paymentAmount": 0.5}]}, auth))
-    legs0, ar0 = sorted(m7d_legs("PaymentReceive", pay)), a5_balance(ar_fc)
+    legs0, ar0 = sorted(m7d_legs("PaymentReceive", pay)), fx_home(ar_fc)
 
     st, prior = a1_call("GET", "/closing-date")
     prior = prior.get("data", prior) if isinstance(prior, dict) else {}
@@ -7815,7 +7822,7 @@ def fx_closed_period_check(tag, cust, inv_body, ar_fc, bad_debt):
         check("fx_closed_period_payment_journal_unchanged (R17)",
               sorted(m7d_legs("PaymentReceive", pay)) == legs0, f"{m7d_legs('PaymentReceive', pay)} vs {legs0}")
         check("fx_closed_period_ar_unchanged (R17): A/R(foreign) home exactly as before",
-              fx_exact(a5_balance(ar_fc), ar0), f"ar={a5_balance(ar_fc)} before={ar0}")
+              fx_exact(fx_home(ar_fc), ar0), f"ar={fx_home(ar_fc)} before={ar0}")
         inv_row = a5_unwrap(call("GET", f"/sale-invoices/{inv}", auth=auth))
         check("fx_closed_period_writeoff_rolled_back (R17)", not a4_get(inv_row, "writtenoff_amount"),
               f"writtenoff={a4_get(inv_row, 'writtenoff_amount')}")
@@ -7831,7 +7838,7 @@ def fx_closed_period_check(tag, cust, inv_body, ar_fc, bad_debt):
     st, res = a6_call("POST", f"/sale-invoices/{inv}/writeoff",
                       {"expenseAccountId": bad_debt, "date": d, "reason": "FX closed period"})
     check("fx_closed_period_writeoff_after_unlock settles to zero home",
-          st in (200, 201) and fx_exact(a5_balance(ar_fc), ar0 - 0.51), f"{st} {res} ar={a5_balance(ar_fc)}")
+          st in (200, 201) and fx_exact(fx_home(ar_fc), ar0 - 0.51), f"{st} {res} ar={fx_home(ar_fc)}")
 
 
 def fx_checks():
@@ -7874,7 +7881,7 @@ def fx_checks():
           near(float(a4_get(inv, "exchange_rate") or 0), 1.1), f"rate={a4_get(inv, 'exchange_rate')}")
     ar_fc = fx_control_account("accounts-receivable", fc)
     check("fx_invoice_home_ar: A/R(foreign) home = round(100 x 1.10) = 110.00",
-          ar_fc is not None and near(a5_balance(ar_fc), 110.0), f"ar={ar_fc and a5_balance(ar_fc)}")
+          ar_fc is not None and near(fx_home(ar_fc), 110.0), f"ar={ar_fc and fx_home(ar_fc)}")
 
     # R3 / AC4: 40 @1.12 + 60 @1.07 -> A/R(foreign) home exactly 0.00, realized gain/loss exactly -1.00.
     gl_acct = by_name.get("Exchange Gain or Loss", {}).get("id")
@@ -7884,8 +7891,8 @@ def fx_checks():
         pays.append(a3_id(call("POST", "/payments-received", {
             "customerId": cust, "paymentDate": d, "depositAccountId": bank["id"], "exchangeRate": rate_,
             "paymentReceiveNo": f"FX-PR-{tag}-{i}", "entries": [{"invoiceId": inv_id, "paymentAmount": amount}]}, auth)))
-    check("fx_invoice_settled_to_zero_home (AC4): A/R(foreign) home exactly 0.00", fx_exact(a5_balance(ar_fc), 0.0),
-          f"ar={a5_balance(ar_fc)}")
+    check("fx_invoice_settled_to_zero_home (AC4): A/R(foreign) home exactly 0.00", fx_exact(fx_home(ar_fc), 0.0),
+          f"ar={fx_home(ar_fc)}")
     # Exchange Gain or Loss is an other-expense (debit-normal) account: a 1.00 loss raises its balance by 1.00.
     gl_delta = (a5_balance(gl_acct) - gl0) if gl_acct else None
     check("fx_realized_gain_loss_exact (AC4): gain/loss exactly -1.00",
@@ -7899,7 +7906,7 @@ def fx_checks():
 
     # R3 + write-off: 1.00 @1.0051 = 1.01 home; paid 0.50 (plain relief 0.50), then the rest (0.50 = 0.50 home)
     # written off. The write-off re-posts the payment as final, so A/R(foreign) home is exactly 0.00 again.
-    ar_before = a5_balance(ar_fc)
+    ar_before = fx_home(ar_fc)
     bad_debt = a3_id(call("POST", "/accounts", {"name": f"FX Bad Debt {tag}", "accountType": "expense"}, auth))
     wo_inv = a3_id(call("POST", "/sale-invoices", {
         **inv_body, "invoiceNo": f"FX-WO-{tag}", "exchangeRate": 1.0051,
@@ -7910,8 +7917,8 @@ def fx_checks():
     st, res = a6_call("POST", f"/sale-invoices/{wo_inv}/writeoff",
                       {"expenseAccountId": bad_debt, "date": d, "reason": "FX invariant"})
     check("fx_writeoff_after_payment_settles_to_zero_home (R3): A/R(foreign) home back to its prior balance exactly",
-          st in (200, 201) and fx_exact(a5_balance(ar_fc), ar_before),
-          f"{st} {res} ar={a5_balance(ar_fc)} before={ar_before}")
+          st in (200, 201) and fx_exact(fx_home(ar_fc), ar_before),
+          f"{st} {res} ar={fx_home(ar_fc)} before={ar_before}")
     check("fx_writeoff_payment_balanced (R1)", m7d_balanced(m7d_legs("PaymentReceive", wo_pay)))
 
     fx_closed_period_check(tag, cust, inv_body, ar_fc, bad_debt)
@@ -7923,13 +7930,13 @@ def fx_checks():
                                             "entries": [{"index": 1, "itemId": item_id, "rate": 100, "quantity": 1}]},
                          auth))
     ap_fc = fx_control_account("accounts-payable", fc)
-    check("fx_bill_home_ap: A/P(foreign) home 110.00", ap_fc is not None and near(a5_balance(ap_fc), 110.0),
-          f"ap={ap_fc and a5_balance(ap_fc)}")
+    check("fx_bill_home_ap: A/P(foreign) home 110.00", ap_fc is not None and near(fx_home(ap_fc, credit_normal=True), 110.0),
+          f"ap={ap_fc and fx_home(ap_fc, credit_normal=True)}")
     for i, (amount, rate_) in enumerate(((40, 1.12), (60, 1.07))):
         call("POST", "/bill-payments", {"vendorId": vend, "paymentAccountId": bank["id"], "paymentDate": d,
                                         "exchangeRate": rate_, "paymentNumber": f"FX-BP-{tag}-{i}",
                                         "entries": [{"billId": bill_id, "paymentAmount": amount}]}, auth)
-    check("fx_bill_settled_to_zero_home: A/P(foreign) home 0.00", near(a5_balance(ap_fc), 0.0), f"ap={a5_balance(ap_fc)}")
+    check("fx_bill_settled_to_zero_home: A/P(foreign) home 0.00", near(fx_home(ap_fc, credit_normal=True), 0.0), f"ap={fx_home(ap_fc, credit_normal=True)}")
     ni_acc, ni_cash = fx_ni("accrual") - ni_acc0, fx_ni("cash") - ni_cash0
     check("fx_realized_gain_loss_purchases: net income -109.00 accrual and cash",
           near(ni_acc, -109.0) and near(ni_cash, -109.0), f"accrual={ni_acc} cash={ni_cash}")
