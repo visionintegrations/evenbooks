@@ -8579,6 +8579,49 @@ def fx3b_checks(ctx):
         "refundAccountId": eur_bank, "exchangeRate": rate,
         "entries": [{"index": 1, "itemId": item_id, "rate": 1, "quantity": 1}]})
     check("fx3b_refund_receipt_account_in_customer_currency_accepted", st in (200, 201), f"{st} {str(res)[:200]}")
+
+    # A second foreign currency (no stored rate) for the mismatch checks.
+    fc2 = next(c for c in ("CHF", "SEK", "NOK") if c not in (home, fc))
+    a6_call("POST", "/currencies", {"currencyName": f"FX3b {fc2}", "currencyCode": fc2, "currencySign": fc2})
+    st, res = a6_call("POST", "/accounts", {"name": f"FX3b {fc2} expense {tag}", "accountType": "expense",
+                                            "currencyCode": fc2})
+    fc2_exp = a3_id(res) if st in (200, 201) else None
+    st, res = a6_call("POST", "/accounts", {"name": f"FX3b {fc2} bank {tag}", "accountType": "bank",
+                                            "currencyCode": fc2})
+    fc2_bank = a3_id(res) if st in (200, 201) else None
+    st, res = a6_call("POST", "/expenses", exp_body(categories=[
+        {"index": 1, "expenseAccountId": acct("Rent"), "amount": 10},
+        {"index": 2, "expenseAccountId": fc2_exp, "amount": 5}]))
+    err = res.get("errors", [{}])[0] if isinstance(res, dict) and res.get("errors") else {}
+    check("fx3b_expense_line_account_currency_mismatch: a line account in another foreign currency -> "
+          "CURRENCY_MISMATCH (field categories)",
+          bool(fc2_exp) and st == 400 and m7e_err(res) == "CURRENCY_MISMATCH"
+          and a4_get(err.get("payload") or {}, "field") == "categories", f"{st} {res}")
+    st, res = a6_call("POST", "/expenses", exp_body(paymentAccountId=fc2_bank))
+    check("fx3b_expense_rate_required: a foreign expense with no stored rate -> EXCHANGE_RATE_REQUIRED",
+          bool(fc2_bank) and st == 400 and m7e_err(res) == "EXCHANGE_RATE_REQUIRED", f"{st} {res}")
+    st, res = a6_call("POST", "/ob/refund-receipts", {
+        "customerId": cust, "creditNoteDate": d, "creditNoteNumber": f"FX3B-RRY-{tag}",
+        "refundAccountId": fc2_bank, "entries": [{"index": 1, "itemId": item_id, "rate": 1, "quantity": 1}]})
+    err = res.get("errors", [{}])[0] if isinstance(res, dict) and res.get("errors") else {}
+    check("fx3b_refund_receipt_other_foreign_account_refused: -> CURRENCY_MISMATCH (field refund_account_id)",
+          bool(fc2_bank) and st == 400 and m7e_err(res) == "CURRENCY_MISMATCH"
+          and a4_get(err.get("payload") or {}, "field") == "refund_account_id", f"{st} {res}")
+
+    # A home-currency refund receipt posts unconverted, exactly as before fx-3b.
+    st, hr = a6_call("POST", "/ob/refund-receipts", {
+        "customerId": cust_id, "creditNoteDate": d, "creditNoteNumber": f"FX3B-RRH-{tag}",
+        "refundAccountId": bank["id"], "entries": [{"index": 1, "itemId": item_id, "rate": 57.07, "quantity": 1}]})
+    hr = a5_unwrap(hr) if st in (200, 201) else {}
+    h_cn, h_rf = a4_get(hr, "credit_note_id"), a4_get(hr, "refund_credit_note_id")
+    h_cn_legs = m7d_legs("CreditNote", h_cn) if h_cn else []
+    h_rf_legs = m7d_legs("RefundCreditNote", h_rf) if h_rf else []
+    h_bank = sum(l[1] - l[2] for l in h_rf_legs if l[0] == bank["id"])
+    check("fx3b_refund_receipt_home_unchanged: home customer -> rate 1, both halves balanced, the bank pays 57.07",
+          bool(hr) and a4_get(hr, "currency_code") in (None, home)
+          and float(a4_get(hr, "exchange_rate") or 1) == 1.0
+          and m7d_balanced(h_cn_legs) and m7d_balanced(h_rf_legs) and fx_exact(h_bank, -57.07),
+          f"{st} {str(hr)[:200]} rf={h_rf_legs}")
     check("fx3b_trial_balance_accrual_balances", fx_tb_balanced("accrual"))
     check("fx3b_trial_balance_cash_balances", fx_tb_balanced("cash"))
 
