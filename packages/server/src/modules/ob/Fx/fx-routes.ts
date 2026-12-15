@@ -58,6 +58,18 @@ export const DOCUMENT_ROUTES: Record<string, Omit<DocumentRule, 'kind'>> = {
     dateKey: 'vendorCreditDate',
     table: 'vendor_credits',
   },
+  // Evenbooks flows that create the same documents.
+  'ob/sale-invoices': {
+    contactKey: 'customerId',
+    dateKey: 'invoiceDate',
+    table: 'sales_invoices',
+  },
+  'ob/bills': { contactKey: 'vendorId', dateKey: 'billDate', table: 'bills' },
+  'ob/purchase-orders': {
+    contactKey: 'vendorId',
+    dateKey: 'poDate',
+    table: 'ob_purchase_orders',
+  },
 };
 
 /** Contacts and accounts that may carry a currency (R6: rejected while multi-currency is off). */
@@ -79,7 +91,26 @@ export const FOREIGN_UNSUPPORTED_PREFIXES = [
   'ob/customer-deposit-allocations',
   'ob/sales-tax',
   'ob/transfers',
+  'ob/expenses',
 ];
+
+/**
+ * Evenbooks M8-FX: recurring transaction types that are foreign-capable
+ * documents. Each run resolves the rate at the generated document's date.
+ * The other types (expense, journal entry, transfer) are refused when they
+ * touch a foreign account or contact.
+ */
+export const RECURRING_DOCUMENT_TYPES: Record<
+  string,
+  Omit<DocumentRule, 'kind'>
+> = {
+  invoice: DOCUMENT_ROUTES['sale-invoices'],
+  sales_receipt: DOCUMENT_ROUTES['sale-receipts'],
+  estimate: DOCUMENT_ROUTES['sale-estimates'],
+  credit_memo: DOCUMENT_ROUTES['credit-notes'],
+  bill: DOCUMENT_ROUTES['bills'],
+  vendor_credit: DOCUMENT_ROUTES['vendor-credits'],
+};
 
 const MUTATING = new Set(['POST', 'PUT', 'PATCH']);
 

@@ -148,3 +148,74 @@ describe('Document rate on edit (R5)', () => {
     expect(body.exchangeRate).toBe(1.3);
   });
 });
+
+describe('Evenbooks document flows (R5/R7 coverage)', () => {
+  it('a foreign vendor PO resolves the rate instead of defaulting to 1', async () => {
+    const rule = matchFxRoute('POST', '/api/ob/purchase-orders')!;
+    expect(rule).toMatchObject({ kind: 'document', dateKey: 'poDate' });
+    const body: any = { vendorId: 2, poDate: '2026-01-15' };
+    await check().apply(rule, body);
+    expect(body.exchangeRate).toBe(1.1);
+    expect(matchFxRoute('PUT', '/api/ob/purchase-orders/:id')).toMatchObject({
+      kind: 'document',
+    });
+  });
+
+  it('ob/bills and ob/sale-invoices resolve the rate like the upstream routes', () => {
+    expect(matchFxRoute('POST', 'ob/bills')).toMatchObject({
+      kind: 'document',
+      contactKey: 'vendorId',
+    });
+    expect(matchFxRoute('PUT', 'ob/sale-invoices/:id')).toMatchObject({
+      kind: 'document',
+      contactKey: 'customerId',
+    });
+  });
+
+  it('ob/expenses refuses a foreign account or payee', async () => {
+    const rule = matchFxRoute('POST', 'ob/expenses')!;
+    await expect(
+      check().apply(rule, { paymentAccountId: 20 }),
+    ).rejects.toMatchObject({ errorType: 'FOREIGN_CURRENCY_NOT_SUPPORTED' });
+  });
+});
+
+describe('Recurring runs (R5)', () => {
+  it('a recurring invoice resolves the rate at the generated date, ignoring the saved one', async () => {
+    const dates: unknown[] = [];
+    const svc = new FxRequestCheckService(
+      {
+        baseCurrency: async () => 'USD',
+        resolve: async (_c: string, d: unknown) => (dates.push(d), '1.2'),
+      } as any,
+      {} as any,
+      modelRows([{ id: 2, currencyCode: 'EUR' }]) as any,
+      modelRows([]) as any,
+    );
+    const dto: any = {
+      customerId: 2,
+      invoiceDate: '2026-03-01',
+      exchangeRate: 1.05,
+    };
+    await svc.prepareRecurring('invoice', dto);
+    expect(dto.exchangeRate).toBe(1.2);
+    expect(dates).toEqual(['2026-03-01']);
+  });
+
+  it('a recurring home-currency bill gets rate 1', async () => {
+    const dto: any = { vendorId: 1, billDate: '2026-03-01', exchangeRate: 3 };
+    await check().prepareRecurring('bill', dto);
+    expect(dto.exchangeRate).toBe(1);
+  });
+
+  it('a recurring expense or journal touching a foreign account is refused', async () => {
+    await expect(
+      check().prepareRecurring('journal_entry', {
+        entries: [{ accountId: 20, debit: 5 }],
+      }),
+    ).rejects.toMatchObject({ errorType: 'FOREIGN_CURRENCY_NOT_SUPPORTED' });
+    await expect(
+      check().prepareRecurring('expense', { paymentAccountId: 10 }),
+    ).resolves.toBeUndefined();
+  });
+});

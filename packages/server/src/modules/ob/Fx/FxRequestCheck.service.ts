@@ -14,6 +14,7 @@ import {
   DocumentRule,
   FxRouteRule,
   readField,
+  RECURRING_DOCUMENT_TYPES,
   writeField,
 } from './fx-routes';
 
@@ -52,6 +53,19 @@ export class FxRequestCheckService {
       case 'foreign-unsupported':
         return this.foreignUnsupported(body, params);
     }
+  }
+
+  /**
+   * A recurring run about to create its transaction: documents get the rate
+   * at the generated document's date (any rate saved on the template is
+   * dropped); other types are refused when they touch a foreign currency.
+   */
+  async prepareRecurring(txnType: string, dto: any): Promise<void> {
+    if (!dto || typeof dto !== 'object') return;
+    const rule = RECURRING_DOCUMENT_TYPES[txnType];
+    if (!rule) return this.foreignUnsupported(dto);
+    writeField(dto, 'exchangeRate', undefined);
+    return this.document({ kind: 'document', ...rule }, dto);
   }
 
   private async document(rule: DocumentRule, body: any, params?: any) {
