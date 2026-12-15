@@ -16,6 +16,10 @@ import type {
   ExchangeRate,
   ExchangeRateInput,
   FxSettings,
+  FxOpenDocument,
+  FxPaymentKind,
+  FxPaymentPreview,
+  FxPaymentPreviewRequest,
   ApplyDepositInput,
   CustomerDeposit,
   CustomerDepositInput,
@@ -387,11 +391,17 @@ export interface DataSource {
   /** Engine global search (contacts, items, accounts, transactions by name, number, reference or amount). */
   search(q: string, limit?: number): Promise<EngineSearchResult[]>;
   payment(id: string): Promise<PaymentDetail>;
-  updatePayment(id: string, input: PaymentInput): Promise<{ id: string; paymentNo: string }>;
+  updatePayment(
+    id: string,
+    input: PaymentInput,
+  ): Promise<{ id: string; paymentNo: string; gainLoss?: RealizedGainLoss }>;
   /** Voids (never deletes) a received payment: zero amounts, invoices reopen, ledger reversed on its date. */
   voidPayment(id: string, reason?: string): Promise<void>;
   billPayment(id: string): Promise<BillPaymentDetail>;
-  updateBillPayment(id: string, input: BillPaymentInput): Promise<{ id: string }>;
+  updateBillPayment(
+    id: string,
+    input: BillPaymentInput,
+  ): Promise<{ id: string; gainLoss?: RealizedGainLoss }>;
   voidBillPayment(id: string, reason?: string): Promise<void>;
   // M8-FX slice 2 (design/m8-fx-multi-currency.md): switch, currencies, stored rates.
   /** Null when the engine has no multi-currency module. */
@@ -406,6 +416,16 @@ export interface DataSource {
   deleteExchangeRate(id: string): Promise<void>;
   /** Slice 3: 1 `code` in `home` from the operator's rate feed (only when `feedConfigured`). */
   latestFeedRate(code: string, home: string): Promise<string>;
+  // M8-FX fx-3b (design/m8-fx-multi-currency.md, "fx-3b web").
+  /** The default rate for `code` on `date` (latest stored on or before it); null when none is stored. */
+  resolveExchangeRate(code: string, date: string): Promise<string | null>;
+  /** Open invoices (receive) or bills (pay) with currency and home due amount; one contact / currency when given. */
+  fxOpenDocuments(
+    kind: FxPaymentKind,
+    opts: { contactId?: string; currency?: string },
+  ): Promise<FxOpenDocument[]>;
+  /** The realized gain/loss a payment would post; nothing is written. */
+  paymentFxPreview(req: FxPaymentPreviewRequest): Promise<FxPaymentPreview>;
 }
 
 /** True when the screens read sample data (demo session or signed out). */

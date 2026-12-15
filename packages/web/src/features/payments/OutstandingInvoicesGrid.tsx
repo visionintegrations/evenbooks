@@ -4,6 +4,7 @@ import { Loading, LoadError } from '@/components/ui/query-state';
 import type { OpenInvoice } from '@/data/types';
 import { formatDate } from '@/lib/dates';
 import { formatMoney, parseMoney } from '@/lib/money';
+import { moneyIn } from '@/lib/fx';
 import type { Allocation } from './payment-allocation';
 
 const money = (cents: number) => formatMoney(cents);
@@ -26,6 +27,7 @@ export function OutstandingInvoicesGrid({
   onTextsChange,
   onToggle,
   readOnly = false,
+  homeCurrency,
 }: {
   state: GridState;
   invoices: OpenInvoice[];
@@ -34,7 +36,13 @@ export function OutstandingInvoicesGrid({
   onTextsChange: (texts: Record<string, string>) => void;
   onToggle: (inv: OpenInvoice, checked: boolean) => void;
   readOnly?: boolean;
+  /**
+   * fx-3b: a foreign payment's home currency. Adds "Open balance (USD)" from the engine's `due_amount_home`; unset
+   * (home payment, multi-currency off) leaves the grid exactly as before.
+   */
+  homeCurrency?: string;
 }) {
+  const cols = homeCurrency ? 7 : 6;
   return (
     <>
       <h2 className="mt-6 text-base font-semibold">Outstanding transactions</h2>
@@ -49,31 +57,36 @@ export function OutstandingInvoicesGrid({
               <th className="px-2">Due date</th>
               <th className="px-2 text-right">Original amount</th>
               <th className="px-2 text-right">Open balance</th>
+              {homeCurrency ? (
+                <th scope="col" className="px-2 text-right">
+                  Open balance ({homeCurrency})
+                </th>
+              ) : null}
               <th className="w-40 px-2 text-right">Payment</th>
             </tr>
           </thead>
           <tbody>
             {state.kind === 'no-customer' ? (
               <tr>
-                <td colSpan={6} className="px-3 py-6 text-center text-muted">
+                <td colSpan={cols} className="px-3 py-6 text-center text-muted">
                   Choose a customer to see their open invoices.
                 </td>
               </tr>
             ) : state.kind === 'error' ? (
               <tr>
-                <td colSpan={6} className="p-3">
+                <td colSpan={cols} className="p-3">
                   <LoadError error={state.error} onRetry={state.onRetry} />
                 </td>
               </tr>
             ) : state.kind === 'loading' ? (
               <tr>
-                <td colSpan={6}>
+                <td colSpan={cols}>
                   <Loading label="Loading open invoices…" />
                 </td>
               </tr>
             ) : invoices.length === 0 ? (
               <tr>
-                <td colSpan={6} className="px-3 py-6 text-center text-muted">
+                <td colSpan={cols} className="px-3 py-6 text-center text-muted">
                   This customer has no open invoices. Anything you receive is kept as a credit.
                 </td>
               </tr>
@@ -94,6 +107,11 @@ export function OutstandingInvoicesGrid({
                   <td className="num px-2">{formatDate(inv.dueDate)}</td>
                   <td className="num px-2 text-right">{money(inv.total)}</td>
                   <td className="num px-2 text-right">{money(inv.balance)}</td>
+                  {homeCurrency ? (
+                    <td className="num px-2 text-right" data-testid="balance-home">
+                      {inv.balanceHome === undefined ? '—' : moneyIn(inv.balanceHome, homeCurrency)}
+                    </td>
+                  ) : null}
                   <td className="px-2 py-1">
                     <Input
                       aria-label={`Payment for invoice ${inv.invoiceNo}`}

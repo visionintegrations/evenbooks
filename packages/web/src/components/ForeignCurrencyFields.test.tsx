@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ExchangeRate, FxSettings } from '@/data/types';
+import { rateOnDate } from '@/features/currencies/doc-fx';
 import { ForeignCurrencyFields, useDocumentFx, type DocumentFx } from './ForeignCurrencyFields';
 
 let settings: FxSettings | null = null;
@@ -10,6 +11,7 @@ vi.mock('@/data/source', () => ({
   ds: () => ({
     fxSettings: async () => settings,
     exchangeRates: async () => rates,
+    resolveExchangeRate: async (code: string, date: string) => rateOnDate(rates, code, date),
     latestFeedRate: async () => '1.2345',
   }),
 }));

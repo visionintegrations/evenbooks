@@ -37,6 +37,8 @@ import { budgetReport, budgetsMock, resetBudgetsMock } from './budgets';
 import { mileageMock, resetMileageMock } from './mileage';
 import { purchaseOrdersMock, resetPurchaseOrdersMock } from './purchase-orders';
 import { fxMock, resetFxMock } from './fx';
+import { rateOnDate } from '@/features/currencies/doc-fx';
+import { homeCents } from '@/lib/fx';
 
 const latency = <T>(value: T, ms = 120): Promise<T> =>
   new Promise((resolve) =>
@@ -510,6 +512,45 @@ export const mockSource: DataSource = {
   },
   // M8-FX slice 2: multi-currency starts off.
   ...fxMock,
+  // M8-FX fx-3b: the engine's R5 default over the sample rates; open documents from the sample lists, each in its
+  // contact's currency (bills: their own), converted at the stored rate for display; the preview computes nothing.
+  resolveExchangeRate: async (code, date) => rateOnDate(await mockSource.exchangeRates(), code, date),
+  fxOpenDocuments: async (kind, opts) => {
+    const home = ((await mockSource.fxSettings())?.baseCurrency ?? 'USD').toUpperCase();
+    const want = opts.currency?.toUpperCase();
+    const rates = await mockSource.exchangeRates();
+    const rows =
+      kind === 'receive'
+        ? opts.contactId
+          ? (await mockSource.openInvoices(opts.contactId)).map((i) => ({
+              id: i.id,
+              number: i.invoiceNo,
+              date: i.invoiceDate,
+              dueDate: i.dueDate,
+              total: i.total,
+              due: i.balance,
+              currency: want ?? home,
+            }))
+          : []
+        : (await mockSource.openBills())
+            .filter((b) => !opts.contactId || b.vendorId === opts.contactId)
+            .map((b) => ({
+              id: b.id,
+              number: b.billNo,
+              date: b.billDate,
+              dueDate: b.dueDate,
+              total: b.total,
+              due: b.balance,
+              currency: (b.currency ?? home).toUpperCase(),
+            }));
+    return rows
+      .filter((r) => !want || r.currency === want)
+      .map((r) => {
+        const rate = r.currency === home ? '1' : (rateOnDate(rates, r.currency, r.date) ?? '1');
+        return { ...r, exchangeRate: rate, dueHome: homeCents(r.due, rate) ?? r.due };
+      });
+  },
+  paymentFxPreview: async () => latency({ exchangeRate: null, currency: null, gainLoss: null }),
   // M8 P6 find and fix transactions.
   ...makeFindFixMock(() => mockSource),
 };

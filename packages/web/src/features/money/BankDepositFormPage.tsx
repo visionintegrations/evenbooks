@@ -4,7 +4,10 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Landmark, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { ForeignCurrencyFields, useDocumentFx } from '@/components/ForeignCurrencyFields';
 import { Combobox, type ComboOption } from '@/components/ui/combobox';
+import { homeEquivalent } from '@/features/currencies/doc-fx';
+import { moneyIn } from '@/lib/fx';
 import { Input, Label, Select, Textarea } from '@/components/ui/input';
 import { Loading, LoadError } from '@/components/ui/query-state';
 import { useToast } from '@/components/ui/toast';
@@ -112,6 +115,14 @@ export function BankDepositFormPage() {
     [all, depositAccountId, undepositedId],
   );
   const totals = depositTotals(items, selected, rows, cashBackAmount);
+  // fx-3b: a deposit into a foreign-currency account: added funds and cash back are in its currency and convert at
+  // the deposit rate; selected payments keep their own (their amounts are home values).
+  const fx = useDocumentFx({
+    currency: all.find((a) => a.id === depositAccountId)?.currency,
+    date: depositDate,
+  });
+  const [fxShown, setFxShown] = useState(false);
+  const convertedHome = homeEquivalent(fx, totals.funds - totals.cashBack);
   const allState = selectAllState(items, selected);
 
   const setRow = (i: number, patch: Partial<FundsRow>) => {
@@ -137,6 +148,7 @@ export function BankDepositFormPage() {
     setCashBackAmount('');
     setErrors({});
     setServerError(null);
+    fx.reset();
   };
 
   const inFlight = useInFlight();
@@ -154,14 +166,20 @@ export function BankDepositFormPage() {
     const errs = depositProblems(draft);
     setErrors(errs);
     if (Object.keys(errs).length) return;
+    if (fx.problem) {
+      setFxShown(true);
+      setServerError(fx.problem);
+      return;
+    }
     setSaving(true);
     try {
-      const d = await moneyDs().saveBankDeposit(
-        toDepositInput({ ...draft, referenceNo, memo, cashBackMemo }),
-      );
+      const d = await moneyDs().saveBankDeposit({
+        ...toDepositInput({ ...draft, referenceNo, memo, cashBackMemo }),
+        ...fx.input,
+      });
       await Promise.all(MONEY_KEYS.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
       toast(
-        `Deposit of ${formatMoney(d.total, { symbol: true })} saved.${sample ? ' Sample data: nothing was sent to the server.' : ''}`,
+        `Deposit of ${fx.foreign ? moneyIn(d.total, fx.home) : formatMoney(d.total, { symbol: true })} saved.${sample ? ' Sample data: nothing was sent to the server.' : ''}`,
       );
       // Save and close opens the saved deposit read-only (P2 has no list of deposits yet).
       if (action === 'close') void navigate({ to: `/bank-deposits/${d.id}`, replace: true });
@@ -250,6 +268,23 @@ export function BankDepositFormPage() {
         </div>
         <BigAmount label="Amount">{formatMoney(Math.max(totals.total, 0), { symbol: true })}</BigAmount>
       </div>
+      <ForeignCurrencyFields
+        fx={fx}
+        total={totals.funds - totals.cashBack}
+        showError={fxShown}
+        className="mt-4"
+      >
+        <p className="max-w-xs text-xs text-muted">
+          Added funds and cash back are in {fx.currency} at this rate. Selected payments keep their own rate
+          and show in {fx.home}.
+        </p>
+        <p data-testid="bd-home-total">
+          Deposit in {fx.home}{' '}
+          <span className="num font-medium">
+            {convertedHome === null ? '—' : moneyIn(totals.items + convertedHome, fx.home)}
+          </span>
+        </p>
+      </ForeignCurrencyFields>
 
       <section className="mt-6" aria-labelledby="bd-waiting">
         <h2 id="bd-waiting" className="text-base font-semibold">

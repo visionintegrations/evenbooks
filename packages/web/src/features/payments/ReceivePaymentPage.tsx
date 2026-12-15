@@ -1,5 +1,11 @@
 import { moneyIn, type RealizedGainLoss } from '@/lib/fx';
-import { ForeignCurrencyFields, useDocumentFx } from '@/components/ForeignCurrencyFields';
+import {
+  ForeignCurrencyFields,
+  GainLossHint,
+  useDocumentFx,
+  usePaymentFxPreview,
+} from '@/components/ForeignCurrencyFields';
+import { fxQ } from '@/data/fx-queries';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useRouter, useSearch } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -21,7 +27,7 @@ import { q, SALES_KEYS } from '@/data/queries';
 import { ds } from '@/data/source';
 import { newIdempotencyKey, sfs, type OpenCredit } from '@/data/sales-forms';
 import { SALES_FORM_KEYS, sfq } from '@/data/sales-forms-queries';
-import type { OpenInvoice, PaymentDetail } from '@/data/types';
+import type { FxOpenDocument, FxPaymentPreviewRequest, OpenInvoice, PaymentDetail } from '@/data/types';
 import { useIsSampleData } from '@/data/use-sample-data';
 import { errorMessage } from '@/lib/api/errors';
 import { applyDateKey, todayIso } from '@/lib/dates';
@@ -71,6 +77,17 @@ export const paymentDetailQuery = (id: string) => ({
   queryFn: () => ds().payment(id),
 });
 
+/** fx-3b: an open invoice from `/api/ob/fx/payments/received/open-invoices` as a grid row (with its home balance). */
+export const openInvoiceFromFx = (d: FxOpenDocument): OpenInvoice => ({
+  id: d.id,
+  invoiceNo: d.number,
+  invoiceDate: d.date,
+  dueDate: d.dueDate,
+  total: d.total,
+  balance: d.due,
+  balanceHome: d.dueHome,
+});
+
 const entryTexts = (p: PaymentDetail) =>
   Object.fromEntries(p.entries.filter((e) => e.amount > 0).map((e) => [e.invoiceId, money(e.amount)]));
 
@@ -102,8 +119,36 @@ function ReceivePaymentForm({ editing }: { editing?: PaymentDetail }) {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [preselectInvoice, setPreselectInvoice] = useState(editing ? undefined : search.invoiceId);
+  const customer = customers.data?.find((c) => c.id === customerId);
+  // fx-3b: with multi-currency on, the open invoices come from the engine's FX list for the customer's currency
+  // (with each one's home balance); off (or when the setting can't be read), the upstream list as before.
+  const fxSettings = useQuery(fxQ.settings());
+  const fxOn = Boolean(fxSettings.data?.enabled);
+  const fxSettled = fxSettings.isFetched || fxSettings.isError;
+  const customerCurrency = (customer?.currency || fxSettings.data?.baseCurrency || '').toUpperCase();
+  const fxOpen = useQuery({
+    ...fxQ.openDocuments('receive', { contactId: customerId, currency: customerCurrency }),
+    // Wait for the customer list: its currency picks the list (never the home one by default for a foreign customer).
+    enabled: fxOn && !editing && Boolean(customerId && customers.data && customerCurrency),
+  });
+  const upstreamOpen = useQuery({
+    ...q.openInvoices(customerId),
+    enabled: !editing && Boolean(customerId) && fxSettled && !fxOn,
+  });
+  const fxRows = useMemo(
+    () => (fxOpen.data ? fxOpen.data.filter((d) => d.due > 0).map(openInvoiceFromFx) : undefined),
+    [fxOpen.data],
+  );
+  const open = fxOn
+    ? {
+        data: fxRows,
+        isError: fxOpen.isError,
+        error: fxOpen.error,
+        isPending: fxOpen.isPending,
+        refetch: fxOpen.refetch,
+      }
+    : upstreamOpen;
   // A saved payment brings its own grid (applied invoices with this payment's part, then the other open ones).
-  const open = useQuery({ ...q.openInvoices(customerId), enabled: !editing && Boolean(customerId) });
   const invoices = useMemo(() => editing?.invoices ?? open.data ?? [], [editing, open.data]);
   // A saved payment can't take credits here (they are applied from the credit memo instead).
   const creditsQuery = useQuery({
@@ -151,14 +196,43 @@ function ReceivePaymentForm({ editing }: { editing?: PaymentDetail }) {
     Object.values(u).reduce((s, v) => s + (Number.isNaN(v) || v < 0 ? 0 : v), 0);
   const creditsUsed = sumUsed(used);
   const totals = paymentTotals(amountReceived, alloc, creditsUsed);
-  const customer = customers.data?.find((c) => c.id === customerId);
   // M8-FX slice 3: a payment is in its customer's currency (so are the invoices listed); a foreign one sends a rate.
   const fx = useDocumentFx({
-    currency: customer?.currency,
+    currency: editing?.currency || customer?.currency,
     date: paymentDate,
     savedRate: editing?.exchangeRate,
   });
   const [fxShown, setFxShown] = useState(false);
+  // fx-3b: the engine's gain/loss preview for what is on the form (payment_id on edit). Payments that use credits
+  // save through another call, so they get no preview.
+  const previewEntries = invoices
+    .map((i) => ({ invoiceId: i.id, amount: alloc[i.id] ?? 0 }))
+    .filter((e) => e.amount > 0);
+  const previewReq: FxPaymentPreviewRequest | null =
+    fx.foreign &&
+    fx.input.exchangeRate &&
+    !readOnly &&
+    creditsUsed === 0 &&
+    customerId &&
+    depositAccountId &&
+    paymentDate &&
+    (previewEntries.length || amountReceived > 0)
+      ? {
+          kind: 'receive',
+          input: {
+            customerId,
+            paymentDate,
+            amount: amountReceived,
+            referenceNo: '',
+            depositAccountId,
+            memo: '',
+            entries: previewEntries,
+            exchangeRate: fx.input.exchangeRate,
+          },
+          ...(editing ? { paymentId: editing.id } : {}),
+        }
+      : null;
+  const preview = usePaymentFxPreview(previewReq);
   // Amounts show in the payment's currency: a foreign customer's own, else the default (home) formatting.
   const shown = (c: number) => moneyIn(c, fx.foreign ? fx.currency : '');
 
@@ -510,7 +584,15 @@ function ReceivePaymentForm({ editing }: { editing?: PaymentDetail }) {
             showError={fxShown}
             readOnly={readOnly}
             className="mb-4"
-          />
+          >
+            {editing && editing.gainLoss !== undefined ? (
+              <GainLossHint saved gainLoss={editing.gainLoss} />
+            ) : null}
+            {previewReq && preview.preview ? <GainLossHint gainLoss={preview.preview.gainLoss} /> : null}
+            {previewReq && !preview.preview && preview.pending ? (
+              <p className="text-sm text-muted">Checking the exchange gain or loss…</p>
+            ) : null}
+          </ForeignCurrencyFields>
           <OutstandingInvoicesGrid
             state={gridState}
             invoices={invoices}
@@ -519,6 +601,9 @@ function ReceivePaymentForm({ editing }: { editing?: PaymentDetail }) {
             onTextsChange={setTexts}
             onToggle={onToggle}
             readOnly={readOnly}
+            homeCurrency={
+              fx.foreign && invoices.some((i) => i.balanceHome !== undefined) ? fx.home : undefined
+            }
           />
           {errors.entries ? <p className="mt-1 text-xs text-danger">{errors.entries}</p> : null}
 

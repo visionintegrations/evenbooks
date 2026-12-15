@@ -442,3 +442,115 @@ test('multi-currency part 3: lists, aging, realized and unrealized gain/loss, re
   );
   await expect(page.getByTestId('fx-posted-note')).toHaveCount(0);
 });
+
+/**
+ * Part 4 (fx-3b web): a foreign payment shows the engine's gain/loss preview before save and the same realized amount
+ * after save; a transfer into a EUR bank account saves with a typed rate. Invoice of 1,000.00 EUR at 1.2 (booked
+ * 1,200.00); paid in full at 1.25 (1,250.00): a realized gain of 50.00. Invented names only.
+ */
+test('multi-currency part 4: payment gain/loss preview and saved, foreign transfer with a rate', async ({
+  page,
+  request,
+}) => {
+  const { headers } = await newCompany(request, page);
+  const post = async (url: string, data: object) => {
+    const res = await request.post(url, { headers, data });
+    expect(res.ok(), `${url}: ${await res.text()}`).toBeTruthy();
+    return res.json();
+  };
+  const get = async (path: string) => (await request.get(path, { headers })).json();
+  const one = (r: { data?: unknown } & Record<string, unknown>) => (r.data ?? r) as Record<string, unknown>;
+
+  await post('/api/ob/fx/settings/enable', {});
+  const currencies = (await get('/api/currencies')) as
+    { currency_code: string }[] | { data: { currency_code: string }[] };
+  const codes = (Array.isArray(currencies) ? currencies : currencies.data).map((c) => c.currency_code);
+  if (!codes.includes('EUR'))
+    await post('/api/currencies', { currency_code: 'EUR', currency_name: 'Euro', currency_sign: '€' });
+  await post('/api/ob/fx/rates', { currency_code: 'EUR', date: '2026-01-01', rate: '1.1' });
+
+  const accounts: { id: number; slug: string }[] = (await get('/api/accounts?structure=flat')).accounts;
+  const income = accounts.find((a) => a.slug === 'sales-of-service-income')!;
+  const item = one(
+    await post('/api/items', {
+      name: 'Strudel consulting',
+      type: 'service',
+      sellable: true,
+      sell_price: 1000,
+      sell_account_id: income.id,
+    }),
+  );
+  const customer = one(
+    await post('/api/customers', {
+      customer_type: 'business',
+      display_name: 'Backstube Nordlicht',
+      currency_code: 'EUR',
+    }),
+  );
+  const invoice = one(
+    await post('/api/sale-invoices', {
+      customer_id: customer.id,
+      invoice_date: '2026-11-03',
+      due_date: '2026-12-31',
+      invoice_no: 'EU-401',
+      delivered: true,
+      exchange_rate: '1.2',
+      entries: [{ index: 1, item_id: item.id, rate: 1000, quantity: 1 }],
+    }),
+  );
+
+  // Receive payment: the FX open-invoices list with the home balance, the resolved rate, then the live preview.
+  await page.goto(`/payments/new?customerId=${customer.id}&invoiceId=${invoice.id}`);
+  await expect(page.locator('#pay-amount')).toHaveValue('1,000.00');
+  await expect(page.getByTestId('balance-home')).toHaveText('$1,200.00');
+  // A fixed date inside this test's data (after the invoice, after the stored rate).
+  await page.locator('#pay-date').fill('2026-12-10');
+  const payBox = page.getByRole('region', { name: 'Currency', exact: true });
+  const payRate = payBox.getByLabel('Exchange rate', { exact: true });
+  await expect(payRate).toHaveValue('1.1');
+  await payRate.fill('1.25');
+  await expect(payBox.getByTestId('gain-loss-preview')).toHaveText('Exchange gain on this payment: $50.00');
+  await page.getByRole('button', { name: 'Save and close' }).click();
+  await expect(page.getByText(/^Payment \S* ?of €1,000\.00 saved\./)).toBeVisible();
+
+  const payments = (await get('/api/payments-received?page_size=10')).data as Record<string, unknown>[];
+  expect(payments).toHaveLength(1);
+  const paymentId = payments[0]!.id;
+  const saved = await get(`/api/payments-received/${paymentId}`);
+  const savedFx = { ...one(saved), ...saved } as Record<string, unknown>;
+  expect(savedFx.realized_gain_loss).toMatchObject({ amount: '50.00', currency_code: 'USD' });
+
+  // The saved payment shows its rate, currency and the posted gain; the edit preview agrees.
+  await page.goto(`/payments/${paymentId}`);
+  const viewBox = page.getByRole('region', { name: 'Currency', exact: true });
+  await expect(viewBox.getByTestId('document-currency')).toHaveText('EUR');
+  await expect(viewBox.getByLabel('Exchange rate', { exact: true })).toHaveValue('1.25');
+  await expect(viewBox.getByTestId('realized-gain-loss')).toHaveText('Realized exchange gain: $50.00');
+  await expect(viewBox.getByTestId('gain-loss-preview')).toHaveText('Exchange gain on this payment: $50.00');
+
+  // Transfer from the home bank into a EUR bank account: the amount is in EUR and saves with the typed rate.
+  await post('/api/accounts', { name: 'Sparkasse EUR', account_type: 'bank', currency_code: 'EUR' });
+  await page.goto('/transfers/new');
+  const from = page.getByRole('combobox', { name: 'Transfer funds from' });
+  await from.click();
+  await page.getByRole('option').filter({ hasNotText: 'Sparkasse EUR' }).first().click();
+  const to = page.getByRole('combobox', { name: 'Transfer funds to' });
+  await to.click();
+  await to.fill('Sparkasse');
+  await page.getByRole('option', { name: /^Sparkasse EUR/ }).click();
+  await page.locator('#tr-date').fill('2026-12-10');
+  await page.locator('#tr-amount').fill('100');
+  await page.locator('#tr-amount').blur();
+  const trBox = page.getByRole('region', { name: 'Currency', exact: true });
+  await expect(trBox.getByTestId('document-currency')).toHaveText('EUR');
+  const trRate = trBox.getByLabel('Exchange rate', { exact: true });
+  await expect(trRate).toHaveValue('1.1');
+  await trRate.fill('1.3');
+  await expect(trBox.getByTestId('home-total')).toHaveText('$130.00');
+  await page.getByRole('button', { name: 'Save and close' }).click();
+  await expect(page).toHaveURL(/\/transfers\/\d+$/);
+  const transferId = page.url().split('/').pop()!;
+  const tx = one(await get(`/api/banking/transactions/${transferId}`));
+  expect(Number(tx.exchange_rate)).toBe(1.3);
+  expect(Number(tx.amount)).toBe(100);
+});

@@ -4,6 +4,7 @@
  * payments are never hard-deleted.
  */
 import { storedRateText } from '@/features/currencies/doc-fx';
+import { realizedGainLossFrom, type RealizedGainLoss } from '@/lib/fx';
 import { centsToNumber, str, toCents } from '@/lib/api/normalize';
 import type {
   BillPaymentBillLine,
@@ -88,8 +89,30 @@ export interface RawPaymentDetail {
   depositAccountId: number;
   statement?: string | null;
   exchangeRate?: number | string | null;
+  /** fx-3b (engine #135): the payment's currency and its posted realized gain/loss ({ amount, currency_code } | null). */
+  currencyCode?: string | null;
+  realizedGainLoss?: unknown;
   entries?: RawPaymentEntry[];
 }
+
+/** fx-3b: currency and posted gain/loss of a saved payment, only the keys the engine sent. */
+function savedFx(r: { currencyCode?: string | null; realizedGainLoss?: unknown }): {
+  currency?: string;
+  gainLoss?: RealizedGainLoss | null;
+} {
+  const code = typeof r.currencyCode === 'string' ? r.currencyCode.trim().toUpperCase() : '';
+  return {
+    ...(code ? { currency: code } : {}),
+    ...('realizedGainLoss' in r ? { gainLoss: realizedGainLossFrom(r.realizedGainLoss) } : {}),
+  };
+}
+
+/** The interceptor adds the fx keys at the top level, also when the payment itself comes wrapped in `data`. */
+const unwrap = <T extends object>(raw: T | { data: T }): T =>
+  'data' in raw && raw.data && typeof raw.data === 'object'
+    ? { ...(raw.data as T), ...withoutData(raw) }
+    : (raw as T);
+const withoutData = (raw: object) => Object.fromEntries(Object.entries(raw).filter(([k]) => k !== 'data'));
 
 /**
  * Grid rows for an opened payment: applied invoices first (open balance = due + this payment's part), then the
@@ -136,6 +159,7 @@ export function mapPaymentDetail(
     voided,
     ...(voidedOrUnknown === null ? { voidUnknown: true } : {}),
     exchangeRate: storedRateText(r.exchangeRate),
+    ...savedFx(r),
   };
 }
 
@@ -147,7 +171,7 @@ export async function getPayment(id: string): Promise<PaymentDetail> {
       path: { id },
     },
   );
-  const r = 'data' in raw ? raw.data : raw;
+  const r = unwrap(raw);
   const [open, voided] = await Promise.all([
     listOpenInvoices(String(r.customerId)),
     isVoided('PaymentReceive', id),
@@ -159,13 +183,18 @@ export async function getPayment(id: string): Promise<PaymentDetail> {
 export async function updatePayment(
   id: string,
   input: PaymentInput,
-): Promise<{ id: string; paymentNo: string }> {
-  const saved = await request<{ id?: number; paymentReceiveNo?: string | null }>(
+): Promise<{ id: string; paymentNo: string; gainLoss?: RealizedGainLoss }> {
+  const saved = await request<{ id?: number; paymentReceiveNo?: string | null; realizedGainLoss?: unknown }>(
     'PUT',
     '/api/payments-received/{id}',
     { path: { id }, body: paymentBody(input) },
   );
-  return { id: String(saved?.id ?? id), paymentNo: saved?.paymentReceiveNo ?? '' };
+  const gainLoss = realizedGainLossFrom(saved?.realizedGainLoss);
+  return {
+    id: String(saved?.id ?? id),
+    paymentNo: saved?.paymentReceiveNo ?? '',
+    ...(gainLoss ? { gainLoss } : {}),
+  };
 }
 
 export async function voidPayment(id: string, reason?: string): Promise<void> {
@@ -192,6 +221,9 @@ export interface RawBillPaymentDetail {
   paymentAccountId: number;
   statement?: string | null;
   amount: number;
+  exchangeRate?: number | string | null;
+  currencyCode?: string | null;
+  realizedGainLoss?: unknown;
   entries?: RawBillPaymentEntry[];
 }
 
@@ -227,6 +259,8 @@ export function mapBillPaymentDetail(
     bills: [...applied, ...open.filter((b) => !ids.has(b.id))],
     voided,
     ...(voidedOrUnknown === null ? { voidUnknown: true } : {}),
+    exchangeRate: storedRateText(r.exchangeRate),
+    ...savedFx(r),
   };
 }
 
@@ -236,7 +270,7 @@ export async function getBillPayment(id: string): Promise<BillPaymentDetail> {
     '/api/bill-payments/{billPaymentId}',
     { path: { billPaymentId: id } },
   );
-  const r = 'data' in raw ? raw.data : raw;
+  const r = unwrap(raw);
   const [bills, voided] = await Promise.all([listOpenBills(), isVoided('BillPayment', id)]);
   const open = bills
     .filter((b) => b.vendorId === String(r.vendorId))
@@ -262,15 +296,25 @@ export function billPaymentEditBody(input: BillPaymentInput): Record<string, unk
     statement: input.memo.trim() || undefined,
     amount: centsToNumber(entries.reduce((s, e) => s + e.amount, 0)),
     entries: entries.map((e) => ({ billId: Number(e.billId), paymentAmount: centsToNumber(e.amount) })),
+    // fx-3b: a foreign vendor's payment carries its rate (JSON number, as on Pay bills); home: no key, as before.
+    ...(input.exchangeRate ? { exchangeRate: Number(input.exchangeRate) } : {}),
   };
 }
 
-export async function updateBillPayment(id: string, input: BillPaymentInput): Promise<{ id: string }> {
-  await request('PUT', '/api/bill-payments/{billPaymentId}', {
-    path: { billPaymentId: id },
-    body: billPaymentEditBody(input),
-  });
-  return { id };
+export async function updateBillPayment(
+  id: string,
+  input: BillPaymentInput,
+): Promise<{ id: string; gainLoss?: RealizedGainLoss }> {
+  const saved = await request<{ realizedGainLoss?: unknown } | undefined>(
+    'PUT',
+    '/api/bill-payments/{billPaymentId}',
+    {
+      path: { billPaymentId: id },
+      body: billPaymentEditBody(input),
+    },
+  );
+  const gainLoss = realizedGainLossFrom(saved?.realizedGainLoss);
+  return { id, ...(gainLoss ? { gainLoss } : {}) };
 }
 
 export async function voidBillPayment(id: string, reason?: string): Promise<void> {

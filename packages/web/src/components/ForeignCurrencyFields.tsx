@@ -5,18 +5,13 @@
  * home), keeps the rate field's text, defaults it from the stored rates for the document date until the user
  * types one, and loads the stored rate in edit mode. `ForeignCurrencyFields` renders nothing for a home document.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { fxQ } from '@/data/fx-queries';
 import { ds } from '@/data/source';
-import {
-  fxInput,
-  fxRateProblem,
-  homeEquivalent,
-  isForeign,
-  rateOnDate,
-  type DocFx,
-} from '@/features/currencies/doc-fx';
+import { fxInput, fxRateProblem, homeEquivalent, isForeign, type DocFx } from '@/features/currencies/doc-fx';
+import type { FxPaymentPreview, FxPaymentPreviewRequest } from '@/data/types';
+import { gainLossText, type RealizedGainLoss } from '@/lib/fx';
 import { errorMessage } from '@/lib/api/errors';
 import type { Cents } from '@/lib/money';
 import { formatMoney } from '@/lib/money';
@@ -54,10 +49,11 @@ export function useDocumentFx({
   const fx = settings.data;
   const foreign = isForeign(fx, currency);
   const code = (currency ?? '').toUpperCase();
-  const rates = useQuery({ ...fxQ.rates(), enabled: foreign });
+  // fx-3b: the engine's default for the date (GET /api/ob/fx/rates/resolve); null = none stored.
+  const resolved = useQuery({ ...fxQ.resolve(code, date ?? ''), enabled: foreign && Boolean(date) });
   const [rateText, setText] = useState(savedRate ?? '');
   const [touched, setTouched] = useState(Boolean(savedRate));
-  const suggested = foreign ? rateOnDate(rates.data ?? [], code, date ?? '') : null;
+  const suggested = foreign ? (resolved.data ?? null) : null;
 
   // The stored rate arrives with the document (edit mode): keep it.
   useEffect(() => {
@@ -118,8 +114,11 @@ export function ForeignCurrencyFields({
   showError = false,
   className = '',
   readOnly = false,
+  children,
 }: {
   fx: DocumentFx;
+  /** fx-3b: extra lines under the totals (the payment gain/loss hint). */
+  children?: ReactNode;
   /** Document total in the foreign currency (cents). */
   total: Cents;
   id?: string;
@@ -195,6 +194,7 @@ export function ForeignCurrencyFields({
             {home === null ? '—' : money(home, fx.home)}
           </span>
         </p>
+        {children}
       </div>
     </section>
   );
@@ -278,5 +278,60 @@ export function PaymentRatesFields({
       })}
       {feedError ? <p className="text-xs text-danger">{feedError}</p> : null}
     </section>
+  );
+}
+
+/**
+ * fx-3b: the realized gain/loss a payment would post, from the engine's preview, 400 ms after the last change.
+ * `req` null (home payment, no rate, nothing applied) asks nothing. A failed preview gives null: it never blocks Save.
+ */
+export function usePaymentFxPreview(
+  req: FxPaymentPreviewRequest | null,
+  delay = 400,
+): { preview: FxPaymentPreview | null; pending: boolean } {
+  const key = req ? JSON.stringify(req) : '';
+  const [settled, setSettled] = useState<{ key: string; req: FxPaymentPreviewRequest | null }>({
+    key: '',
+    req: null,
+  });
+  const reqRef = useRef(req);
+  reqRef.current = req;
+  useEffect(() => {
+    if (!key) {
+      setSettled({ key: '', req: null });
+      return;
+    }
+    const t = setTimeout(() => setSettled({ key, req: reqRef.current }), delay);
+    return () => clearTimeout(t);
+  }, [key, delay]);
+  const query = useQuery({
+    queryKey: ['fx', 'payment-preview', settled.key],
+    queryFn: () => ds().paymentFxPreview(settled.req!),
+    enabled: Boolean(settled.key && settled.req),
+    retry: false,
+    staleTime: 30_000,
+  });
+  const current = Boolean(key) && settled.key === key;
+  return {
+    preview: current && query.data ? query.data : null,
+    pending: Boolean(key) && (!current || query.isFetching),
+  };
+}
+
+/** One line: the previewed (or posted) realized gain or loss in home currency. */
+export function GainLossHint({
+  gainLoss,
+  saved = false,
+  testId = saved ? 'realized-gain-loss' : 'gain-loss-preview',
+}: {
+  gainLoss: RealizedGainLoss | null;
+  /** A saved payment: what it posted, not what it would post. */
+  saved?: boolean;
+  testId?: string;
+}) {
+  return (
+    <p className="text-sm" data-testid={testId} aria-live="polite">
+      {gainLossText(gainLoss, saved)}
+    </p>
   );
 }
