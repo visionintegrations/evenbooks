@@ -49,7 +49,11 @@ function Field({
     <div className={className}>
       <Label htmlFor={id}>{label}</Label>
       {children}
-      {error ? <p className="mt-1 text-xs text-danger">{error}</p> : null}
+      {error ? (
+        <p id={`${id}-error`} className="mt-1 text-xs text-danger">
+          {error}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -141,6 +145,7 @@ function NumberingEditor({ p, close }: { p: Preferences; close: () => void }) {
                     id={`set-${d.idPart}-next`}
                     value={f.nextNumber}
                     aria-invalid={Boolean(errors[`${kind}.nextNumber`])}
+                    aria-describedby={errors[`${kind}.nextNumber`] ? `set-${d.idPart}-next-error` : undefined}
                     onChange={(e) => set(kind, { nextNumber: e.target.value })}
                   />
                 </Field>

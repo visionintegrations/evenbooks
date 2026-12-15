@@ -4,7 +4,12 @@ import userEvent from '@testing-library/user-event';
 import type { RefundReceipt } from '@/data/sales-forms';
 import type * as Permissions from '@/lib/permissions';
 import { renderRoute } from '@/test/render-route';
-import { RefundReceiptNewPage, RefundReceiptViewPage, SalesReceiptNewPage } from './SalesFormPage';
+import {
+  RefundReceiptNewPage,
+  RefundReceiptViewPage,
+  SalesReceiptNewPage,
+  SalesReceiptViewPage,
+} from './SalesFormPage';
 
 const source = {
   createSalesReceipt: vi.fn(),
@@ -18,6 +23,7 @@ const source = {
 let keySeq = 0;
 /** Settings → Sales (G39); tests change it before rendering. */
 const prefs = vi.hoisted(() => ({
+  fail: false,
   value: {
     receiptAutoNumber: true,
     receiptPrefix: 'REC-',
@@ -33,7 +39,13 @@ vi.mock('@/data/sales-forms', async (importOriginal) => ({
 
 vi.mock('@/data/queries', () => ({
   q: {
-    preferences: () => ({ queryKey: ['settings', 'preferences'], queryFn: async () => ({ ...prefs.value }) }),
+    preferences: () => ({
+      queryKey: ['settings', 'preferences'],
+      queryFn: async () => {
+        if (prefs.fail) throw new Error('settings down');
+        return { ...prefs.value };
+      },
+    }),
     customers: () => ({
       queryKey: ['customers'],
       queryFn: async () => [
@@ -103,6 +115,7 @@ describe('<SalesFormPage />', () => {
   beforeEach(() => {
     Object.values(source).forEach((f) => f.mockReset());
     keySeq = 0;
+    prefs.fail = false;
     prefs.value = {
       receiptAutoNumber: true,
       receiptPrefix: 'REC-',
@@ -136,6 +149,46 @@ describe('<SalesFormPage />', () => {
       message: 'Thanks for shopping with us.',
     });
     await waitFor(() => expect(screen.getByLabelText('Sales receipt no.')).toHaveValue('REC-00008'));
+  });
+
+  it('G39: if the settings re-read after Save and new fails, the number is blank and the message kept', async () => {
+    source.createSalesReceipt.mockResolvedValue({
+      receipt: { ...saved, number: 'REC-00007' },
+      paymentDetailsSaved: true,
+    });
+    const user = userEvent.setup();
+    renderRoute(() => <SalesReceiptNewPage />, {
+      routePath: '/sales-receipts/new',
+      url: '/sales-receipts/new?customerId=c1',
+    });
+    expect(await screen.findByLabelText('Sales receipt no.')).toHaveValue('REC-00007');
+    const product = screen.getByRole('combobox', { name: 'Product or service, line 1' });
+    await user.click(product);
+    await user.type(product, 'Kayak');
+    await user.click(await screen.findByRole('option', { name: /Kayak tour/ }));
+    prefs.fail = true;
+    await user.click(screen.getByRole('button', { name: /Save and new/ }));
+    await waitFor(() => expect(source.createSalesReceipt).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByLabelText('Sales receipt no.')).toHaveValue(''));
+    expect(screen.getByLabelText('Message on receipt')).toHaveValue('Thanks for shopping with us.');
+  });
+
+  it('G39: a saved sales receipt keeps its own number and message, not the Settings defaults', async () => {
+    source.salesReceipt.mockResolvedValue({
+      ...saved,
+      id: '5',
+      number: 'REC-00003',
+      message: 'Paid at the counter.',
+      depositAccountId: 'uf',
+      referenceNo: '',
+    });
+    renderRoute(() => <SalesReceiptViewPage />, {
+      routePath: '/sales-receipts/$id',
+      url: '/sales-receipts/5',
+    });
+    expect(await screen.findByLabelText('Message on receipt')).toHaveValue('Paid at the counter.');
+    expect(screen.getByText('REC-00003')).toBeInTheDocument();
+    expect(screen.queryByText('REC-00007')).toBeNull();
   });
 
   it('G39: with custom receipt numbers the number starts blank; refund receipts never use these settings', async () => {

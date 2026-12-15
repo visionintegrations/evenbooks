@@ -26,7 +26,12 @@ import {
   totalsFor,
   type InvoiceLine,
 } from '@/features/invoices/invoice-schema';
-import { defaultDocMessage, nextDocNumber, type SalesDocKind } from '@/features/settings/settings-model';
+import {
+  defaultDocMessage,
+  nextDocNumber,
+  SALES_DOC_PREFS,
+  type SalesDocKind,
+} from '@/features/settings/settings-model';
 
 export type SalesFormKind = 'sales-receipt' | 'refund-receipt' | 'credit-memo';
 
@@ -175,6 +180,15 @@ export function salesFormSettingsDefaults(
   const docKind = SETTINGS_KIND[kind];
   if (!docKind) return { number: '', message: '' };
   return { number: nextDocNumber(prefs, docKind), message: defaultDocMessage(prefs, docKind) };
+}
+
+/**
+ * Settings with this kind's auto-numbering turned off, so a new form keeps the default message but leaves the
+ * number blank (used when a fresh read of the next number fails).
+ */
+export function withoutAutoNumber(prefs: Preferences, kind: SalesFormKind): Preferences {
+  const docKind = SETTINGS_KIND[kind];
+  return docKind ? { ...prefs, [SALES_DOC_PREFS[docKind].auto]: false } : prefs;
 }
 
 /** Subtotal, discount, tax and total in cents, the invoice's way (one tax rate on the taxable lines). */

@@ -62,6 +62,7 @@ import {
   fromSalesDoc,
   salesFormSettingsDefaults,
   usesSalesSettings,
+  withoutAutoNumber,
   RECEIPT_LOCKED_HINT,
   REFUND_LOCKED_HINT,
   refundChoices,
@@ -254,8 +255,11 @@ function SalesForm({
       toast(`${cfg.title} ${number} saved.`);
       if (afterSave.current === 'new') {
         // The engine moved the next number on; read it again for the blank form.
+        // If that read fails, keep the last settings (default message) but leave the number for the engine.
         const next = usesSalesSettings(kind)
-          ? await queryClient.fetchQuery({ ...q.preferences(), staleTime: 0 }).catch(() => undefined)
+          ? await queryClient
+              .fetchQuery({ ...q.preferences(), staleTime: 0 })
+              .catch(() => (latestPrefs.current ? withoutAutoNumber(latestPrefs.current, kind) : undefined))
           : undefined;
         latestPrefs.current = next;
         reset(blank(next));

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { CustomFieldsBlock, useCustomFieldValues } from '@/features/custom-fields';
 import { useNavigate, useParams, useRouter, useSearch } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -17,6 +17,7 @@ import { Badge } from '@/components/ui/misc';
 import { FormAlert, Loading, LoadError } from '@/components/ui/query-state';
 import { useToast } from '@/components/ui/toast';
 import { q } from '@/data/queries';
+import type { Preferences } from '@/data/types';
 import { sds, type EstimateDetail, type EstimateProgress, type SavedEstimate } from '@/data/sales-docs';
 import { SALES_DOC_KEYS, sq } from '@/data/sales-docs-queries';
 import { ApiError, errorMessage } from '@/lib/api/errors';
@@ -45,6 +46,7 @@ export function EstimateFormPage() {
       key="new"
       estimateId={null}
       initial={defaultEstimate(new Date(), prefs)}
+      prefs={prefs}
       initialCustomerId={search.customerId}
     />
   );
@@ -84,12 +86,15 @@ function EstimateForm({
   initial,
   saved,
   progress,
+  prefs,
   initialCustomerId,
 }: {
   estimateId: string | null;
   initial: InvoiceValues;
   saved?: EstimateDetail;
   progress?: EstimateProgress;
+  /** Settings → Sales, for a new estimate's number and message (G39). */
+  prefs?: Preferences;
   initialCustomerId?: string;
 }) {
   const navigate = useNavigate();
@@ -98,6 +103,8 @@ function EstimateForm({
   const cf = useCustomFieldValues('SaleEstimate', estimateId ?? undefined);
   const sendPrint = useSendPrint('estimate', estimateId, saved?.estimateNo ?? '', true);
   const queryClient = useQueryClient();
+  // The newest settings seen (save and new reads them again).
+  const latestPrefs = useRef(prefs);
   const { data: customers = [] } = useQuery(q.customers());
   const { data: products = [] } = useQuery(q.products());
   const { data: taxRates = [] } = useQuery(q.taxRates());
@@ -214,10 +221,14 @@ function EstimateForm({
         if (estimateId) void navigate({ to: '/estimates/new' });
         else {
           // The engine moved the next number on; read it again for the blank form.
-          const prefs = await queryClient
+          // If that read fails, keep the last settings (default message) but leave the number for the engine.
+          const next = await queryClient
             .fetchQuery({ ...q.preferences(), staleTime: 0 })
-            .catch(() => undefined);
-          reset(defaultEstimate(new Date(), prefs));
+            .catch(() =>
+              latestPrefs.current ? { ...latestPrefs.current, estimateAutoNumber: false } : undefined,
+            );
+          latestPrefs.current = next;
+          reset(defaultEstimate(new Date(), next));
           setMemo('');
           setAcceptedBy('');
           setAcceptedDate('');

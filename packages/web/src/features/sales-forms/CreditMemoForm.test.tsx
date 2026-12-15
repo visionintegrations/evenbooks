@@ -157,6 +157,14 @@ describe('<SalesFormPage kind="credit-memo" />', () => {
     expect(input.lines).toHaveLength(1);
   });
 
+  it('G39: a saved credit memo keeps its own number and message, not the Settings defaults', async () => {
+    source.creditMemo.mockResolvedValue({ ...saved, message: 'Damaged on delivery.' });
+    renderRoute(() => <CreditMemoViewPage />, { routePath: '/credit-memos/$id', url: '/credit-memos/30' });
+    expect(await screen.findByLabelText('Message on credit memo')).toHaveValue('Damaged on delivery.');
+    expect(screen.getByText('CN-30')).toBeInTheDocument();
+    expect(screen.queryByText('CN-00031')).toBeNull();
+  });
+
   it('applies the credit left to the oldest invoice first', async () => {
     source.applyCreditMemo.mockResolvedValue(undefined);
     const user = userEvent.setup();

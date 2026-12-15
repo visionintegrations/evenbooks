@@ -109,10 +109,10 @@ export function mapPreferences(rows: RawSetting[]): Preferences {
     const v = get(k);
     return v === null || v === undefined || v === '' ? null : String(v);
   };
-  // Auto-numbering is on unless the engine says otherwise (the seeded default).
+  // Auto-numbering is off unless the engine stores it on (AutoIncrementOrders.service.ts reads a missing value as false).
   const auto = (k: keyof Preferences) => {
     const v = get(k);
-    return v === undefined || v === null ? true : bool(v);
+    return v === undefined || v === null ? false : bool(v);
   };
   // Engine defaults (AccountsSettings.service.ts): numbers optional, unique when given.
   const required = get('accountNumbersRequired');

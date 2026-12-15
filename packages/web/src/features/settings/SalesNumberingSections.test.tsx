@@ -89,6 +89,7 @@ describe('Settings → Sales numbering and messages (G39) on sample data', () =>
     await user.type(next, 'A1');
     await user.click(screen.getByRole('button', { name: 'Save' }));
     expect(screen.getByLabelText('Next sales receipt no.')).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByLabelText('Next sales receipt no.')).toHaveAccessibleDescription(/.+/);
     expect((await mockSource.preferences()).receiptAutoNumber).toBe(false);
   });
 
