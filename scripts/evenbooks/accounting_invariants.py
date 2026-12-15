@@ -8251,10 +8251,17 @@ def fx_rate_default_checks():
     got = a4_get(a5_unwrap(call("GET", f"/recurring-invoices/{ri_id}", auth=auth)), "exchange_rate") if ri_id else None
     check("fx_rate_api_recurring_invoice: home template created through the API without a rate stores 1",
           st in (200, 201) and fx_rate_is_one(got), f"{st} rate={got} {str(ri)[:200]}")
-    st, rj = a6_call("POST", "/recurring-journals", {
+    rj_body = {
         "profileName": f"FX default {secrets.token_hex(3)}", "startDate": start, "frequency": "month",
         "entries": [{"index": 1, "accountId": acct("Rent"), "debit": 5},
-                    {"index": 2, "accountId": bank["id"], "credit": 5}]})
+                    {"index": 2, "accountId": bank["id"], "credit": 5}]}
+    st, rj = a6_call("POST", "/recurring-journals", rj_body)
+    rj_feature_turned_on = False
+    if st == 400 and "RECURRING_JOURNAL_FEATURE_NOT_ENABLED" in str(rj):
+        # The feature is off by default; turn it on for this check and back off at the end.
+        call("PUT", "/settings", {"options": [{"group": "features", "key": "recurring_journals", "value": 1}]}, auth)
+        rj_feature_turned_on = True
+        st, rj = a6_call("POST", "/recurring-journals", rj_body)
     rj_id = a4_get(rj, "id")
     got = a4_get(a5_unwrap(call("GET", f"/recurring-journals/{rj_id}", auth=auth)), "exchange_rate") if rj_id else None
     check("fx_rate_api_recurring_journal: home template created through the API without a rate stores 1",
@@ -8267,7 +8274,7 @@ def fx_rate_default_checks():
         rows, err = fx_rate_list_all(path)
         bad = []
         for r in rows:
-            rate = r.get("exchange_rate") if isinstance(r, dict) else None
+            rate = a4_get(r, "exchange_rate") if isinstance(r, dict) else None
             try:
                 ok = rate is not None and Decimal(str(rate)) > 0
             except ArithmeticError:
@@ -8283,6 +8290,8 @@ def fx_rate_default_checks():
                          ("/recurring-journals", rj_id)):
         if obj_id:
             a6_call("DELETE", f"{path}/{obj_id}")
+    if rj_feature_turned_on:
+        call("PUT", "/settings", {"options": [{"group": "features", "key": "recurring_journals", "value": 0}]}, auth)
 
 
 fx_ctx = fx_checks()
