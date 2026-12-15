@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Popover, PopoverAnchor, PopoverContent } from './popover';
 import { Plus } from 'lucide-react';
 import { cn } from '@/lib/cn';
@@ -43,6 +43,14 @@ export function Combobox({
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const blurTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // A blur timer still pending at unmount would fire after the component (or a test environment) is gone.
+  useEffect(
+    () => () => {
+      if (blurTimer.current !== null) clearTimeout(blurTimer.current);
+    },
+    [],
+  );
   const shown = text ?? selected?.label ?? '';
 
   const filtered = useMemo(() => {
@@ -90,7 +98,11 @@ export function Combobox({
             }}
             onBlur={() => {
               // Leave the typed text only while the list is open; otherwise revert to the selection.
-              setTimeout(() => setText(null), 120);
+              if (blurTimer.current !== null) clearTimeout(blurTimer.current);
+              blurTimer.current = setTimeout(() => {
+                blurTimer.current = null;
+                setText(null);
+              }, 120);
             }}
             onKeyDown={(e) => {
               if (e.key === 'ArrowDown' || (e.altKey && e.key === 'ArrowDown')) {
