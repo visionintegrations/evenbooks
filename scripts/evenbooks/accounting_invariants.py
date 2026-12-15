@@ -8255,43 +8255,45 @@ def fx_rate_default_checks():
         "profileName": f"FX default {secrets.token_hex(3)}", "startDate": start, "frequency": "month",
         "entries": [{"index": 1, "accountId": acct("Rent"), "debit": 5},
                     {"index": 2, "accountId": bank["id"], "credit": 5}]}
-    st, rj = a6_call("POST", "/recurring-journals", rj_body)
     rj_feature_turned_on = False
-    if st == 400 and "RECURRING_JOURNAL_FEATURE_NOT_ENABLED" in str(rj):
-        # The feature is off by default; turn it on for this check and back off at the end.
-        call("PUT", "/settings", {"options": [{"group": "features", "key": "recurring_journals", "value": 1}]}, auth)
-        rj_feature_turned_on = True
+    try:
         st, rj = a6_call("POST", "/recurring-journals", rj_body)
-    rj_id = a4_get(rj, "id")
-    got = a4_get(a5_unwrap(call("GET", f"/recurring-journals/{rj_id}", auth=auth)), "exchange_rate") if rj_id else None
-    check("fx_rate_api_recurring_journal: home template created through the API without a rate stores 1",
-          st in (200, 201) and fx_rate_is_one(got), f"{st} rate={got} {str(rj)[:200]}")
+        if st == 400 and "RECURRING_JOURNAL_FEATURE_NOT_ENABLED" in str(rj):
+            # The feature is off by default; turn it on for this check and back off at the end.
+            call("PUT", "/settings", {"options": [{"group": "features", "key": "recurring_journals", "value": 1}]}, auth)
+            rj_feature_turned_on = True
+            st, rj = a6_call("POST", "/recurring-journals", rj_body)
+        rj_id = a4_get(rj, "id")
+        got = a4_get(a5_unwrap(call("GET", f"/recurring-journals/{rj_id}", auth=auth)), "exchange_rate") if rj_id else None
+        check("fx_rate_api_recurring_journal: home template created through the API without a rate stores 1",
+              st in (200, 201) and fx_rate_is_one(got), f"{st} rate={got} {str(rj)[:200]}")
 
-    # Tenant-wide scan, while the rows created above exist (so each list is known to be non-empty).
-    for name, path, created in (("purchase_orders", "/ob/purchase-orders", po_id),
-                                ("recurring_invoices", "/recurring-invoices", ri_id),
-                                ("recurring_journals", "/recurring-journals", rj_id)):
-        rows, err = fx_rate_list_all(path)
-        bad = []
-        for r in rows:
-            rate = a4_get(r, "exchange_rate") if isinstance(r, dict) else None
-            try:
-                ok = rate is not None and Decimal(str(rate)) > 0
-            except ArithmeticError:
-                ok = False
-            if not ok:
-                bad.append((a4_get(r, "id"), rate))
-        listed = any(a4_get(r, "id") == created for r in rows) if created else True
-        check(f"fx_rate_tenant_{name}: every listed row has an exchange rate (none NULL, missing or <= 0)",
-              err is None and listed and not bad,
-              f"rows={len(rows)} listed_new={listed} bad={bad[:20]} err={err}")
+        # Tenant-wide scan, while the rows created above exist (so each list is known to be non-empty).
+        for name, path, created in (("purchase_orders", "/ob/purchase-orders", po_id),
+                                    ("recurring_invoices", "/recurring-invoices", ri_id),
+                                    ("recurring_journals", "/recurring-journals", rj_id)):
+            rows, err = fx_rate_list_all(path)
+            bad = []
+            for r in rows:
+                rate = a4_get(r, "exchange_rate") if isinstance(r, dict) else None
+                try:
+                    ok = rate is not None and Decimal(str(rate)) > 0
+                except ArithmeticError:
+                    ok = False
+                if not ok:
+                    bad.append((a4_get(r, "id"), rate))
+            listed = any(a4_get(r, "id") == created for r in rows) if created else True
+            check(f"fx_rate_tenant_{name}: every listed row has an exchange rate (none NULL, missing or <= 0)",
+                  err is None and listed and not bad,
+                  f"rows={len(rows)} listed_new={listed} bad={bad[:20]} err={err}")
 
-    for path, obj_id in (("/ob/purchase-orders", po_id), ("/recurring-invoices", ri_id),
-                         ("/recurring-journals", rj_id)):
-        if obj_id:
-            a6_call("DELETE", f"{path}/{obj_id}")
-    if rj_feature_turned_on:
-        call("PUT", "/settings", {"options": [{"group": "features", "key": "recurring_journals", "value": 0}]}, auth)
+        for path, obj_id in (("/ob/purchase-orders", po_id), ("/recurring-invoices", ri_id),
+                             ("/recurring-journals", rj_id)):
+            if obj_id:
+                a6_call("DELETE", f"{path}/{obj_id}")
+    finally:
+        if rj_feature_turned_on:
+            call("PUT", "/settings", {"options": [{"group": "features", "key": "recurring_journals", "value": 0}]}, auth)
 
 
 fx_ctx = fx_checks()
