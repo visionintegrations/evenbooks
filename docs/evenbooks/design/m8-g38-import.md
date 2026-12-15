@@ -119,3 +119,116 @@ each imported journal and expense balances, trial balance balances, expected acc
 ## Upstream files touched
 
 None.
+
+## Slice 2: payments, vendor credits, item categories, tax rates, and slice-1 follow-ups
+
+Same routes and response shapes; new `:resource` values `payments-received`, `bill-payments`, `vendor-credits`,
+`item-categories`, `tax-rates`. Permissions: dry run View, commit Create and Edit, on the engine subject
+(PaymentReceive, PaymentMade, VendorCredit, Item for categories as the engine's category routes do, TaxRate).
+
+### Columns (\* = required; aliases case/punctuation-insensitive)
+
+| Type              | Transaction columns                                                                                        | Line columns                                                      |
+| ----------------- | ---------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| Payments received | `Payment no`/`Num`, `Payment date`/`Date`\*, `Customer`\*, `Deposit to`\*, `Ref no`/`Reference no`, `Memo` | `Invoice no`/`Applied to`\*, `Amount`/`Amount applied`\*          |
+| Bill payments     | `Payment no`/`Num`/`Check no`, `Payment date`/`Date`\*, `Vendor`/`Payee`\*, `Payment account`\*, `Memo`    | `Bill no`/`Applied to`\*, `Amount`/`Amount applied`\*             |
+| Vendor credits    | `Vendor credit no`/`Num`\*, `Vendor`\*, `Date`\*, `Ref no`, `Memo`                                         | as sales documents (`Product/Service`\*, `Qty`, `Rate`, `Amount`) |
+| Item categories   | `Category`/`Name`\*, `Description` (one row per category)                                                  |                                                                   |
+| Tax rates         | `Tax rate name`/`Name`\*, `Code`, `Rate`/`Rate (%)`\*, `Description` (one row per rate)                    |                                                                   |
+
+Grouping is slice 1's: rows sharing a number are one payment or credit; a row with neither number nor date continues
+the one above. A payment with no number gets the key `date|name|account|ref no|total` (`DUPLICATE_KEY` if two in the
+file share it, as for expenses); give a number to apply one payment to several invoices on flat files.
+
+### Matching and rules (all money integer cents)
+
+- **Payments received**: the invoice is found by its number and must belong to the payment's customer
+  (`INVOICE_NOT_FOUND`, `INVOICE_CUSTOMER_MISMATCH`), be delivered (`INVOICE_NOT_DELIVERED`), appear once per payment
+  (`DUPLICATE_APPLICATION`), and each amount must be > 0. **A payment never exceeds the open balance**: per invoice, the
+  sum applied by every payment in the file must be ≤ the invoice's due amount (the engine's `dueAmount`: total after
+  discount, adjustment and exclusive tax, less payments, write-offs and credits) plus what the linked payment already
+  applies to it on a re-import (`PAYMENT_EXCEEDS_BALANCE`). The deposit account must be cash, bank or other current
+  asset (the engine rule; `DEPOSIT_ACCOUNT_INVALID`). Unapplied amounts (a row with money but no invoice) are refused
+  (`INVOICE_REQUIRED`), never posted as customer credit. Posting: Dr deposit account / Cr A/R.
+- **Bill payments**: the bill is found by vendor + bill number (bill numbers repeat across vendors), must be open
+  (`BILL_NOT_OPEN`), and the same balance rule applies against the bill's due amount. The payment account must be cash,
+  bank or other current asset (engine rule; credit-card bill payments are refused, `PAYMENT_ACCOUNT_INVALID`).
+  Posting: Dr A/P / Cr payment account.
+- **Vendor credits**: vendor by name, item lines only (the item must be purchasable, `ITEM_NOT_PURCHASABLE`), same
+  qty × rate and precision rules as sales documents. New A6 entity type `vendor_credit` (search and external ids; its
+  links are removed when the credit is deleted). Posting: Dr A/P / Cr each item's cost (or inventory) account.
+- **Item categories**: matched by name (case-insensitive; `Parent:Child` names are kept whole because engine
+  categories are flat). Existing with the same description = match (no write); different description = edit.
+- **Tax rates**: matched by code, else by name; the code defaults to the name. Rate is a percentage 0–100 with at
+  most 4 decimals. An existing rate with a **different** percentage is refused (`TAX_RATE_DIFFERS`): changing a
+  rate already used on documents is an edit for Settings, not an import. Same rate = match. The whole file is refused
+  when sales tax is off (`SALES_TAX_FEATURE_NOT_ENABLED`, the engine's guard on its own tax-rate routes).
+
+### Idempotency
+
+Payments, bill payments and vendor credits: A6 external id `source` + type + key, upserted through the engine's
+create/edit commands; re-committing edits the same records. Item categories and tax rates have no posting and a
+natural unique key in the engine (name, code), so they match on it instead of an external id: re-importing is a no-op.
+A payment without a number is keyed on its date, name, account, ref no and total, so re-importing it with a changed
+amount (or any of those fields changed) creates a new payment, which the open-balance rule then checks like any other;
+give payments a number to edit them on re-import. A blank category description keeps the existing description (the
+row is a match and nothing is written); a different non-blank description edits it. Large list files are committed in
+the same time-boxed batches as transactions.
+
+### Defaults (conservative, like slice 1)
+
+Payments received and bill payments post on import (the engine has no draft state for them); vendor credits are
+**opened** (posted, like credit memos); imported tax rates are active; nothing is ever applied automatically
+(vendor credits are not applied to bills, payments only to the invoices or bills named in the file). Slice 1's stay:
+expense payee must be a vendor; receipts closed, credit memos open, estimates delivered.
+
+### Slice-1 follow-ups
+
+- **Journals without a number** are no longer refused. A dated row with no number starts a journal entry unless the
+  entry above also has no number, has the same date and does not balance yet; then it is a further line of that entry.
+  Rows with neither number nor date continue the entry above (report layout). So a flat file that repeats the date on
+  every line splits into entries at each point where debits equal credits. Key: `je:<date>:<total cents>:<hash of the lines>`
+  plus `#n` for the n-th identical entry in the file, so re-committing the same file matches the same journals. The
+  engine refuses a journal without a number (`MANUAL_JOURNAL_NO_REQUIRED`, even with auto-numbering on), so the import
+  supplies one on create: with journal auto-numbering on (Settings, the default) the engine's next journal number,
+  which the engine then advances as it does for the journal form; with it off, or when that next number is already
+  used, `IMP-` + the first 10 hex digits (upper case) of the SHA-1 of the key, so a re-import yields the same number.
+  The dry run shows the `IMP-` number and refuses it (`DOCUMENT_NUMBER_EXISTS`) when a journal not imported from this
+  source has it; an auto number is taken at commit, so the dry run shows none. Re-committing edits the linked journal
+  without sending a number, so it keeps the one it got.
+- **Large files**: a commit stops starting new transactions after ~20 seconds and returns `next_batch_start` (the
+  index of the first transaction not processed; `null` when done). The client sends `batch_start` to continue; every
+  request re-reads and re-validates the whole file (refusal is all-or-nothing, as before) and skips the transactions
+  before `batch_start`. The web wizard loops until done. Safe to stop and resume because posting is idempotent.
+- **Sales tax, discounts, classes**: `Tax code`/`Tax rate` on a sales or vendor-credit line resolves to an active
+  tax rate by code, then name (`TAX_RATE_NOT_FOUND`), and is imported as the line's tax rate (amounts are tax
+  exclusive) when sales tax is on; with sales tax off, or for other tax columns (`Tax amount`, `Taxable`), the row
+  gets a warning that its tax was not imported. `Class` and `Location` resolve to the options of the tracking category
+  of that name (`CLASS_NOT_FOUND` / `LOCATION_NOT_FOUND` when the option is missing) and are imported on journal,
+  expense, sales and vendor-credit lines; when the company has no such category, or it is not enabled for that type,
+  the row is warned "not imported". `Discount` columns are transaction-level in QuickBooks and the engine discounts
+  only lines, so they are warned "not imported" on every row that has one; the totals then differ, so the warning
+  says so.
+
+### Refusals added
+
+`INVOICE_NOT_FOUND`, `INVOICE_CUSTOMER_MISMATCH`, `INVOICE_NOT_DELIVERED`, `BILL_NOT_FOUND`, `BILL_NOT_OPEN`,
+`DUPLICATE_APPLICATION`, `PAYMENT_EXCEEDS_BALANCE`, `INVOICE_REQUIRED`, `BILL_REQUIRED`, `DEPOSIT_ACCOUNT_INVALID`,
+`PAYMENT_ACCOUNT_INVALID`, `VENDOR_NOT_FOUND`, `ITEM_NOT_PURCHASABLE`, `TAX_RATE_NOT_FOUND`, `TAX_RATE_DIFFERS`,
+`RATE_INVALID`, `NAME_REQUIRED`, `CLASS_NOT_FOUND`, `LOCATION_NOT_FOUND`, `SALES_TAX_FEATURE_NOT_ENABLED`.
+
+### Worked example (invariant fixture, slice 2)
+
+Invoice S2-INV-1 100.00 to a customer (Dr A/R 100 / Cr Sales 100), bill S2-BILL-1 60.00 (Dr Expense 60 / Cr A/P 60).
+Payment S2-PAY-1 applies 70.00: Dr Checking 70 / Cr A/R 70 (invoice due 30.00). A second file applying 40.00 more is
+refused (`PAYMENT_EXCEEDS_BALANCE`, 40.00 > 30.00). Bill payment S2-BP-1 60.00: Dr A/P 60 / Cr Checking 60 (bill paid).
+Vendor credit S2-VC-1 1 × 12.00: Dr A/P 12 / Cr the item's cost account 12. Each set balances, re-committing creates
+nothing, the trial balance balances.
+
+### Tests (slice 2)
+
+Jest planner: payment grouping, invoice/bill resolution, open-balance rule across two payments in one file and with
+the re-import allowance, deposit/payment account types, vendor credit items, journal blank-number grouping and keys,
+tax/class/discount handling, categories and tax rates matching. Service: batch budget and `next_batch_start`,
+commit through mocked engine services. Web vitest: new steps, batched commit loop. Invariants: `# ---- Ops M8 G38
+slice 2 ----` section. Upstream files touched: none (the new entity type and subscriber are Evenbooks modules).

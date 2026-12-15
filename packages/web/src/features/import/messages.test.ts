@@ -78,6 +78,8 @@ describe('rowErrorText', () => {
         .filter((f) => f.endsWith('.ts') && !f.endsWith('.spec.ts'))
         .map((f) => join(root, 'qbo', f)),
       join(root, 'QboImport.service.ts'),
+      join(root, 'QboTxnImport.service.ts'),
+      join(root, 'QboListImport.service.ts'),
       join(root, 'Migration.controller.ts'),
     ];
     const codes = new Set<string>();

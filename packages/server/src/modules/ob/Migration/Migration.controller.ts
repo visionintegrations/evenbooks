@@ -38,6 +38,12 @@ import { OpeningBalancesService } from './OpeningBalances.service';
 import { QboTxnImportService, TXN_ENTITY } from './QboTxnImport.service';
 import { TXN_RESOURCES, TxnResource, isTxnResource } from './qbo/QboTxnColumns';
 import { MAX_FILE_BYTES } from './qbo/QboSheet';
+import { QboListImportService } from './QboListImport.service';
+import {
+  LIST_RESOURCES,
+  ListResource,
+  isListResource,
+} from './qbo/QboListPlanner';
 import { OpeningBalancesDto, QboImportBodyDto } from './dtos/Migration.dto';
 
 type AbilityRequest = Request & { ability?: Ability };
@@ -47,10 +53,22 @@ const uploadOptions = {
   limits: { fileSize: MAX_FILE_BYTES },
 };
 
-const ALL_RESOURCES = [...QBO_RESOURCES, ...TXN_RESOURCES];
+const ALL_RESOURCES = [...QBO_RESOURCES, ...TXN_RESOURCES, ...LIST_RESOURCES];
 
-function resourceOf(value: string): QboResource | TxnResource {
-  if (!isQboResource(value) && !isTxnResource(value)) {
+type AnyResource = QboResource | TxnResource | ListResource;
+
+/** Evenbooks G38 slice 2: item categories use the engine's Item permissions, tax rates TaxRate. */
+const LIST_SUBJECT: Record<ListResource, AbilitySubject> = {
+  'item-categories': AbilitySubject.Item,
+  'tax-rates': AbilitySubject.TaxRate,
+};
+
+function resourceOf(value: string): AnyResource {
+  if (
+    !isQboResource(value) &&
+    !isTxnResource(value) &&
+    !isListResource(value)
+  ) {
     throw new ServiceError(
       'IMPORT_RESOURCE_UNKNOWN',
       `Unknown resource. Use one of: ${ALL_RESOURCES.join(', ')}.`,
@@ -62,14 +80,16 @@ function resourceOf(value: string): QboResource | TxnResource {
 function assertCan(
   req: AbilityRequest,
   actions: string[],
-  resource: QboResource | TxnResource | AbilitySubject,
+  resource: AnyResource | AbilitySubject,
 ) {
   // Evenbooks G38: transaction imports check the engine subject of their type.
   const subject = isQboResource(resource)
     ? OB_ENTITY_DEFS[RESOURCE_ENTITY[resource]].subject
     : isTxnResource(resource)
       ? OB_ENTITY_DEFS[TXN_ENTITY[resource]].subject
-      : resource;
+      : isListResource(resource)
+        ? LIST_SUBJECT[resource]
+        : resource;
   for (const action of actions) {
     if (!req.ability?.can(action, subject)) {
       throw new ForbiddenException(
@@ -109,6 +129,7 @@ function readInput(
       source: pick('source', 'source'),
       conversionDate: pick('conversionDate', 'conversion_date'),
       skipInvalid: truthy(pick('skipInvalid', 'skip_invalid')),
+      batchStart: Number(pick('batchStart', 'batch_start')) || 0,
     },
   };
 }
@@ -121,6 +142,11 @@ const IMPORT_BODY = {
       source: { type: 'string' },
       conversion_date: { type: 'string', example: '2025-12-31' },
       skip_invalid: { type: 'boolean' },
+      batch_start: {
+        type: 'integer',
+        description:
+          "Transaction imports: continue a commit at this transaction (the previous response's next_batch_start).",
+      },
       content: { type: 'string', description: 'JSON alternative to file' },
       encoding: { type: 'string', enum: ['utf8', 'base64'] },
     },
@@ -137,6 +163,7 @@ export class ObMigrationController {
     private readonly qboImport: QboImportService,
     private readonly openingBalances: OpeningBalancesService,
     private readonly txnImport: QboTxnImportService,
+    private readonly listImport: QboListImportService,
   ) {}
 
   @Post('qbo/:resource/dry-run')
@@ -161,6 +188,9 @@ export class ObMigrationController {
     const { buffer, options } = readInput(file, body, req.body);
     if (isTxnResource(resource)) {
       return this.txnImport.dryRun(resource, buffer, options);
+    }
+    if (isListResource(resource)) {
+      return this.listImport.dryRun(resource, buffer, options);
     }
     return this.qboImport.dryRun(resource, buffer, options);
   }
@@ -192,6 +222,9 @@ export class ObMigrationController {
     const { buffer, options } = readInput(file, body, req.body);
     if (isTxnResource(resource)) {
       return this.txnImport.commit(resource, buffer, options);
+    }
+    if (isListResource(resource)) {
+      return this.listImport.commit(resource, buffer, options);
     }
     return this.qboImport.commit(resource, buffer, options);
   }

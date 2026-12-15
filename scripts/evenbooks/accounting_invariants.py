@@ -8510,6 +8510,152 @@ def g38_checks():
 g38_checks()
 # ---- end Ops M8 G38 ----
 
+# ---- Ops M8 G38 slice 2 (design/m8-g38-import.md, "Slice 2") ----
+# Fresh company: payments received and bill payments applied to open invoices and bills (never more than is due),
+# vendor credits, a journal without a number, item categories and tax rates, each committed twice (idempotent).
+def g38s2_file(lines):
+    return "\n".join(lines)
+
+
+def g38s2_checks():
+    a = m1_new_company()
+    for name, typ in (("S2 Checking", "bank"), ("S2 Supplies", "expense"), ("S2 Sales", "income")):
+        call("POST", "/accounts", {"name": name, "accountType": typ}, a)
+    acc = {n: (m1_account(a, name=n) or {}).get("id") for n in ("S2 Checking", "S2 Supplies", "S2 Sales")}
+    cust = g38_id(call("POST", "/customers", {"customerType": "business", "displayName": "Cove Studio",
+                                              "currencyCode": "USD"}, a))
+    vend = g38_id(call("POST", "/vendors", {"displayName": "Slate Paper", "currencyCode": "USD"}, a))
+    sell = g38_id(call("POST", "/items", {"name": "S2 Design", "type": "service", "sellable": True,
+                                          "purchasable": False, "sellPrice": 100, "sellAccountId": acc["S2 Sales"]}, a))
+    buy = g38_id(call("POST", "/items", {"name": "S2 Paper", "type": "service", "sellable": False,
+                                         "purchasable": True, "costPrice": 12, "costAccountId": acc["S2 Supplies"]}, a))
+    day = "2025-03-01"
+    inv = g38_id(call("POST", "/sale-invoices", {"customerId": cust, "invoiceDate": day, "dueDate": day,
+                                                  "delivered": True, "invoiceNo": "S2-INV-1",
+                                                  "entries": [{"index": 1, "itemId": sell, "rate": 100,
+                                                               "quantity": 1}]}, a))
+    bill = g38_id(call("POST", "/bills", {"vendorId": vend, "billDate": day, "dueDate": day, "billNumber": "S2-BILL-1",
+                                          "open": True, "entries": [{"index": 1, "itemId": buy, "rate": 60,
+                                                                     "quantity": 1}]}, a))
+
+    files = {
+        "payments-received": g38s2_file([
+            "Payment no,Date,Customer,Deposit to,Invoice no,Amount",
+            "S2-PAY-1,03/05/2025,Cove Studio,S2 Checking,S2-INV-1,70.00"]),
+        "bill-payments": g38s2_file([
+            "Check no,Date,Vendor,Payment account,Bill no,Amount",
+            "S2-BP-1,03/06/2025,Slate Paper,S2 Checking,S2-BILL-1,60.00"]),
+        "vendor-credits": g38s2_file([
+            "Vendor credit no,Vendor,Date,Product/Service,Qty,Rate",
+            "S2-VC-1,Slate Paper,03/07/2025,S2 Paper,1,12.00"]),
+        "journal-entries": g38s2_file([
+            "Date,Account,Debit,Credit",
+            "03/08/2025,S2 Supplies,5.00,",
+            "03/08/2025,S2 Checking,,5.00"]),
+    }
+    ref_type = {"payments-received": "PaymentReceive", "bill-payments": "BillPayment",
+                "vendor-credits": "VendorCredit", "journal-entries": "Journal"}
+    created = {}
+    for resource, content in files.items():
+        st, dr = m1_req("POST", f"/ob/migration/qbo/{resource}/dry-run", {"content": content}, a)
+        check(f"G38 slice 2 {resource} dry run is clean", st == 200 and dr.get("error_rows") == 0,
+              f"{st} {[r.get('errors') for r in dr.get('rows', []) if r.get('errors')]}"[:300])
+        st, cm = m1_req("POST", f"/ob/migration/qbo/{resource}/commit", {"content": content}, a)
+        created[resource] = [r.get("id") for r in cm.get("rows", [])]
+        check(f"G38 slice 2 {resource} commit creates every transaction",
+              st == 200 and cm.get("failed") == 0 and cm.get("created") == 1 and cm.get("next_batch_start") is None,
+              f"{st} {cm.get('created')} {[r.get('error') for r in cm.get('rows', []) if r.get('error')]}"[:300])
+
+    # A payment never exceeds the open balance: 30.00 is left on the invoice, so 40.00 more is refused.
+    over = g38s2_file(["Payment no,Date,Customer,Deposit to,Invoice no,Amount",
+                       "S2-PAY-2,03/09/2025,Cove Studio,S2 Checking,S2-INV-1,40.00"])
+    st, dr = m1_req("POST", "/ob/migration/qbo/payments-received/dry-run", {"content": over}, a)
+    codes = [e.get("code") for r in dr.get("rows", []) for e in r.get("errors", [])]
+    check("G38 slice 2 refuses a payment over the open balance (PAYMENT_EXCEEDS_BALANCE)",
+          st == 200 and codes == ["PAYMENT_EXCEEDS_BALANCE"], f"{st} {codes}")
+    st, r = m1_req("POST", "/ob/migration/qbo/payments-received/commit", {"content": over}, a)
+    check("G38 slice 2 over-payment commit writes nothing", st == 400 and m1_err_code(r) == "IMPORT_VALIDATION_FAILED",
+          f"{st} {m1_err_code(r)}")
+    # Two payments in one file that each fit but together exceed the 30.00 still due: refused, nothing written.
+    pair = g38s2_file(["Payment no,Date,Customer,Deposit to,Invoice no,Amount",
+                       "S2-PAY-3,03/09/2025,Cove Studio,S2 Checking,S2-INV-1,20.00",
+                       "S2-PAY-4,03/10/2025,Cove Studio,S2 Checking,S2-INV-1,20.00"])
+    st, dr = m1_req("POST", "/ob/migration/qbo/payments-received/dry-run", {"content": pair}, a)
+    codes = [[e.get("code") for e in r.get("errors", [])] for r in dr.get("rows", [])]
+    check("G38 slice 2 refuses two payments that together exceed the invoice due",
+          st == 200 and codes == [[], ["PAYMENT_EXCEEDS_BALANCE"]], f"{st} {codes}")
+    st, r = m1_req("POST", "/ob/migration/qbo/payments-received/commit", {"content": pair}, a)
+    due_after = float(a4_get(call("GET", f"/sale-invoices/{inv}", auth=a), "due_amount") or 0)
+    check("G38 slice 2 refused over-payments write nothing and the invoice due stays 30.00 (never below zero)",
+          st == 400 and m1_err_code(r) == "IMPORT_VALIDATION_FAILED" and due_after >= 0 and near(due_after, 30.0),
+          f"{st} {m1_err_code(r)} due={due_after}")
+
+    for resource, typ in ref_type.items():
+        for ref_id in created.get(resource, []):
+            rows = call("GET", f"/reports/transactions-by-reference?referenceType={typ}&referenceId={ref_id}",
+                        auth=a).get("transactions", [])
+            dr_, cr_ = sum(m7_amt(x.get("debit")) for x in rows), sum(m7_amt(x.get("credit")) for x in rows)
+            check(f"G38 slice 2 imported {resource} #{ref_id} posts balanced entries", bool(rows) and near(dr_, cr_),
+                  f"debit={dr_} credit={cr_} legs={len(rows)}")
+
+    inv_due = float(a4_get(call("GET", f"/sale-invoices/{inv}", auth=a), "due_amount") or 0)
+    bill_due = float(a4_get(call("GET", f"/bills/{bill}", auth=a), "due_amount") or 0)
+    check("G38 slice 2 payments reduce the open balances (invoice 30.00 due, bill paid)",
+          near(inv_due, 30.0) and near(bill_due, 0.0), f"invoice={inv_due} bill={bill_due}")
+    bal, total = g38_tb(a)
+    want = {"S2 Checking": 70 - 60 - 5, "S2 Supplies": 60 - 12 + 5, "S2 Sales": -100}
+    got = {k: bal.get(k) for k in want}
+    check("G38 slice 2 ledger matches the worked example (Checking 5.00, Supplies 53.00, Sales 100.00 Cr)",
+          all(near(got[k] or 0, v) for k, v in want.items()), f"{got}")
+    check("G38 slice 2 trial balance balances", near(total["debit"], total["credit"]),
+          f"debit={total['debit']} credit={total['credit']}")
+
+    # A journal without a number gets one (the engine's next journal number, or IMP-<hash of its key> when
+    # auto-numbering is off): the engine refuses a journal with none (MANUAL_JOURNAL_NO_REQUIRED).
+    je_ids = [i for i in created.get("journal-entries", []) if i]
+    je_no = a4_get(call("GET", f"/manual-journals/{je_ids[0]}", auth=a), "journal_number") if je_ids else None
+    check("G38 slice 2 a journal imported without a number gets a journal number", bool(je_no), f"{je_ids} {je_no!r}")
+
+    again, recommit = 0, {}
+    for resource, content in files.items():
+        st, cm = m1_req("POST", f"/ob/migration/qbo/{resource}/commit", {"content": content}, a)
+        ok = st == 200 and cm.get("failed") == 0
+        again += cm.get("created", 0) if ok else 0
+        recommit[resource] = (st, cm.get("created"), cm.get("updated"), cm.get("failed"))
+    bal2, _ = g38_tb(a)
+    inv_due2 = float(a4_get(call("GET", f"/sale-invoices/{inv}", auth=a), "due_amount") or 0)
+    je_no2 = a4_get(call("GET", f"/manual-journals/{je_ids[0]}", auth=a), "journal_number") if je_ids else None
+    check("G38 slice 2 re-committing creates nothing, edits each record once, and leaves the ledger and open balances unchanged",
+          again == 0 and all(v == (200, 0, 1, 0) for v in recommit.values())
+          and all(near(bal2.get(k) or 0, bal.get(k) or 0) for k in want) and near(inv_due2, 30.0),
+          f"(status, created, updated, failed)={recommit} due={inv_due2} {[(k, bal2.get(k)) for k in want]}")
+    check("G38 slice 2 re-committing keeps the imported journal's number", bool(je_no) and je_no2 == je_no,
+          f"{je_no!r} -> {je_no2!r}")
+
+    cats = g38s2_file(["Category,Description", "S2 Stationery,Paper goods"])
+    first = m1_req("POST", "/ob/migration/qbo/item-categories/commit", {"content": cats}, a)[1]
+    second = m1_req("POST", "/ob/migration/qbo/item-categories/commit", {"content": cats}, a)[1]
+    check("G38 slice 2 item categories import once and match on re-import",
+          first.get("created") == 1 and second.get("created") == 0 and second.get("matched") == 1,
+          f"{first.get('created')} {second.get('created')}/{second.get('matched')}")
+
+    rates = g38s2_file(["Tax rate name,Code,Rate", "S2 City,S2-CITY,2.5"])
+    st, first = m1_req("POST", "/ob/migration/qbo/tax-rates/commit", {"content": rates}, a)
+    if st == 400 and m1_err_code(first) == "SALES_TAX_FEATURE_NOT_ENABLED":
+        check("G38 slice 2 tax rates are refused while sales tax is off", True)
+    else:
+        second = m1_req("POST", "/ob/migration/qbo/tax-rates/commit", {"content": rates}, a)[1]
+        changed = g38s2_file(["Tax rate name,Code,Rate", "S2 City,S2-CITY,3"])
+        st3, dr3 = m1_req("POST", "/ob/migration/qbo/tax-rates/dry-run", {"content": changed}, a)
+        codes3 = [e.get("code") for r in dr3.get("rows", []) for e in r.get("errors", [])]
+        check("G38 slice 2 tax rates import once, match on re-import and never change an existing rate",
+              st == 200 and first.get("created") == 1 and second.get("matched") == 1 and codes3 == ["TAX_RATE_DIFFERS"],
+              f"{st} {first.get('created')} {second.get('matched')} {codes3}")
+
+
+g38s2_checks()
+# ---- end Ops M8 G38 slice 2 ----
+
 if os.environ.get("EVENBOOKS_SHOW_CREDENTIALS"):
     print("\ncredentials for UI login:", email, pw)
 passed = sum(ok for _, ok, _ in results)

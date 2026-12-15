@@ -222,6 +222,72 @@ const SAMPLE_ROWS: Record<QboResource, { columns: Record<string, string>; rows: 
       }),
     ],
   },
+  'payments-received': {
+    columns: {
+      date: 'Date',
+      customer: 'Customer',
+      depositAccount: 'Deposit to',
+      doc: 'Invoice no',
+      amount: 'Amount',
+    },
+    rows: [
+      {
+        ...ok(2, 'PAY-21', 'create', {
+          number: 'PAY-21',
+          date: '2025-03-04',
+          name: 'Maple Row Bakery',
+          lines: 2,
+          totalCents: 18000,
+        }),
+        rows: [2, 3],
+      },
+    ],
+  },
+  'bill-payments': {
+    columns: {
+      num: 'Check no',
+      date: 'Date',
+      vendor: 'Vendor',
+      paymentAccount: 'Payment account',
+      doc: 'Bill no',
+      amount: 'Amount',
+    },
+    rows: [
+      ok(2, '4410', 'create', {
+        number: '4410',
+        date: '2025-03-06',
+        name: 'Northgate Paper Supply',
+        lines: 1,
+        totalCents: 6000,
+      }),
+    ],
+  },
+  'vendor-credits': {
+    columns: {
+      num: 'Vendor credit no',
+      vendor: 'Vendor',
+      date: 'Date',
+      item: 'Product/Service',
+      amount: 'Amount',
+    },
+    rows: [
+      ok(2, 'VC-2', 'create', {
+        number: 'VC-2',
+        date: '2025-03-08',
+        name: 'Northgate Paper Supply',
+        lines: 1,
+        totalCents: 1200,
+      }),
+    ],
+  },
+  'item-categories': {
+    columns: { name: 'Category', description: 'Description' },
+    rows: [ok(2, 'Baked goods', 'create', { name: 'Baked goods', description: 'Breads and pastries' })],
+  },
+  'tax-rates': {
+    columns: { name: 'Tax rate name', code: 'Code', rate: 'Rate' },
+    rows: [ok(2, 'CITY', 'create', { name: 'City tax', code: 'CITY', rate: 2.5 })],
+  },
 };
 
 const pause = () => new Promise((r) => setTimeout(r, 150));

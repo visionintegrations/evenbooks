@@ -1,7 +1,13 @@
 import { useState } from 'react';
 import { Badge } from '@/components/ui/misc';
 import { useIsSampleData } from '@/data/use-sample-data';
-import { abilityReason, IMPORT_STEPS, OPENING_BALANCES_PATH, TRANSACTION_STEPS } from './import-logic';
+import {
+  abilityReason,
+  IMPORT_STEPS,
+  MORE_LIST_STEPS,
+  OPENING_BALANCES_PATH,
+  TRANSACTION_STEPS,
+} from './import-logic';
 import { readStatuses } from './import-status';
 import { ImportStepCard } from './ImportStepCard';
 import { useImportAbilities } from './use-import-abilities';
@@ -61,11 +67,38 @@ export function ImportHubPage() {
         </li>
       </ol>
 
+      <h2 className="mt-8 text-lg font-semibold tracking-tight">More lists</h2>
+      <p className="mt-1 max-w-3xl text-sm text-muted">
+        Product categories and sales tax rates. A name or code that already exists is matched, so importing
+        the same file again changes nothing; an existing tax rate is never changed by an import.
+      </p>
+      <ol aria-label="More list import steps" className="mt-3 space-y-3">
+        {MORE_LIST_STEPS.map((step) => (
+          <li key={step.resource}>
+            <ImportStepCard
+              order={step.order}
+              title={step.title}
+              hint={
+                <>
+                  Use a CSV or Excel file with one row per record, such as the{' '}
+                  <span className="font-medium text-fg">{step.exportHint}</span> from QuickBooks Online.
+                </>
+              }
+              to={`/migration/${step.resource}`}
+              disabledReason={abilityReason(step, abilities[step.resource], 'check')}
+              status={statuses[step.resource] ?? null}
+              idPrefix="import-list"
+            />
+          </li>
+        ))}
+      </ol>
+
       <h2 className="mt-8 text-lg font-semibold tracking-tight">Transactions</h2>
       <p className="mt-1 max-w-3xl text-sm text-muted">
         Bring over past transactions after your lists. Each transaction posts through the same rules as one
-        entered by hand; journal entries must balance. Transactions dated on or before your opening balances
-        may count twice, so the check step flags them.
+        entered by hand; journal entries must balance, and payments never pay more than an invoice or bill
+        still owes. Transactions dated on or before your opening balances may count twice, so the check step
+        flags them.
       </p>
       <ol aria-label="Transaction import steps" className="mt-3 space-y-3">
         {TRANSACTION_STEPS.map((step) => (

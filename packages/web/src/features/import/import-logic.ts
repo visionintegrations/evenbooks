@@ -7,6 +7,7 @@ import type {
   FieldSpec,
   ImportAbilities,
   ImportStep,
+  PreviewColumn,
   QboPlan,
   QboPlanRow,
   QboResource,
@@ -182,7 +183,27 @@ const salesTxnFields = (numberLabel: string, extra: FieldSpec[] = []): FieldSpec
   { field: 'qty', label: 'Qty' },
   { field: 'rate', label: 'Rate' },
   { field: 'amount', label: 'Amount' },
-  { field: 'tax', label: 'Tax (not imported)' },
+  { field: 'taxRate', label: 'Tax code' },
+  { field: 'tax', label: 'Tax amount (not imported)' },
+  { field: 'discount', label: 'Discount (not imported)' },
+  { field: 'class', label: 'Class' },
+  { field: 'location', label: 'Location' },
+];
+
+const paymentFields = (
+  contact: FieldSpec,
+  account: FieldSpec,
+  doc: FieldSpec,
+  extra: FieldSpec[] = [],
+): FieldSpec[] => [
+  { field: 'num', label: 'Payment no.' },
+  { field: 'date', label: 'Payment date', required: true },
+  contact,
+  account,
+  ...extra,
+  { field: 'memo', label: 'Memo' },
+  doc,
+  { field: 'amount', label: 'Amount applied', required: true },
 ];
 
 const txnStep = (
@@ -213,7 +234,8 @@ const txnStep = (
  */
 export const TRANSACTION_STEPS: ImportStep[] = [
   txnStep(1, 'journal-entries', 'Journal entries', 'journal entries', 'Journal report', 'ManualJournal', [
-    { field: 'num', label: 'Journal no.', required: true },
+    // Slice 2: optional; entries without a number are grouped by date until they balance.
+    { field: 'num', label: 'Journal no.' },
     { field: 'date', label: 'Date', required: true },
     { field: 'account', label: 'Account', required: true },
     { field: 'debit', label: 'Debit' },
@@ -222,6 +244,8 @@ export const TRANSACTION_STEPS: ImportStep[] = [
     { field: 'name', label: 'Name' },
     { field: 'memo', label: 'Memo' },
     { field: 'txnType', label: 'Transaction type' },
+    { field: 'class', label: 'Class' },
+    { field: 'location', label: 'Location' },
   ]),
   txnStep(2, 'expenses', 'Expenses', 'expenses', 'Transaction List by Date (expenses)', 'Expense', [
     { field: 'num', label: 'Ref no.' },
@@ -232,6 +256,8 @@ export const TRANSACTION_STEPS: ImportStep[] = [
     { field: 'amount', label: 'Amount', required: true },
     { field: 'description', label: 'Description' },
     { field: 'memo', label: 'Memo' },
+    { field: 'class', label: 'Class' },
+    { field: 'location', label: 'Location' },
   ]),
   txnStep(
     3,
@@ -260,9 +286,110 @@ export const TRANSACTION_STEPS: ImportStep[] = [
     'CreditNote',
     salesTxnFields('Credit memo no.'),
   ),
+  txnStep(
+    6,
+    'payments-received',
+    'Payments received',
+    'payments',
+    'Transaction List by Date (payments)',
+    'PaymentReceive',
+    paymentFields(
+      { field: 'customer', label: 'Customer', required: true },
+      { field: 'depositAccount', label: 'Deposit to', required: true },
+      { field: 'doc', label: 'Invoice no.', required: true },
+      [{ field: 'refNo', label: 'Ref no.' }],
+    ),
+  ),
+  txnStep(
+    7,
+    'bill-payments',
+    'Bill payments',
+    'bill payments',
+    'Transaction List by Date (bill payments)',
+    'PaymentMade',
+    paymentFields(
+      { field: 'vendor', label: 'Vendor', required: true },
+      { field: 'paymentAccount', label: 'Payment account', required: true },
+      { field: 'doc', label: 'Bill no.', required: true },
+    ),
+  ),
+  txnStep(
+    8,
+    'vendor-credits',
+    'Vendor credits',
+    'vendor credits',
+    'Transaction List by Date (vendor credits)',
+    'VendorCredit',
+    [
+      { field: 'num', label: 'Vendor credit no.', required: true },
+      { field: 'vendor', label: 'Vendor', required: true },
+      { field: 'date', label: 'Date', required: true },
+      { field: 'refNo', label: 'Ref no.' },
+      { field: 'memo', label: 'Memo' },
+      ...salesTxnFields('').slice(4),
+    ],
+  ),
 ];
 
-const ALL_STEPS = [...IMPORT_STEPS, ...TRANSACTION_STEPS];
+const listStep = (
+  order: number,
+  resource: QboResource,
+  title: string,
+  noun: string,
+  exportHint: string,
+  subject: string,
+  fields: FieldSpec[],
+  preview: PreviewColumn[],
+): ImportStep => ({
+  resource,
+  order,
+  title,
+  noun,
+  exportHint,
+  subject,
+  needsJournal: false,
+  conversionDateRequired: false,
+  plainList: true,
+  fields,
+  preview,
+});
+
+/** G38 slice 2: more lists, matched on their name (categories) or code (tax rates); nothing posts. */
+export const MORE_LIST_STEPS: ImportStep[] = [
+  listStep(
+    1,
+    'item-categories',
+    'Product categories',
+    'product categories',
+    'Product categories list',
+    'Item',
+    [
+      { field: 'name', label: 'Category', required: true },
+      { field: 'description', label: 'Description' },
+    ],
+    [{ label: 'Description', keys: ['description'] }],
+  ),
+  listStep(
+    2,
+    'tax-rates',
+    'Sales tax rates',
+    'tax rates',
+    'Sales tax rates list',
+    'TaxRate',
+    [
+      { field: 'name', label: 'Tax rate name', required: true },
+      { field: 'code', label: 'Code' },
+      { field: 'rate', label: 'Rate (%)', required: true },
+      { field: 'description', label: 'Description' },
+    ],
+    [
+      { label: 'Code', keys: ['code'] },
+      { label: 'Rate (%)', keys: ['rate'] },
+    ],
+  ),
+];
+
+const ALL_STEPS = [...IMPORT_STEPS, ...MORE_LIST_STEPS, ...TRANSACTION_STEPS];
 
 export const OPENING_BALANCES_PATH = '/migration/opening-balances';
 
@@ -386,6 +513,13 @@ export function validateSource(source: string): string | null {
 
 /** The step after this one: the next data type, then opening balances. */
 export function nextStep(resource: QboResource): { label: string; to: string; resource?: QboResource } {
+  const l = MORE_LIST_STEPS.findIndex((s) => s.resource === resource);
+  if (l >= 0) {
+    const nextList = MORE_LIST_STEPS[l + 1];
+    return nextList
+      ? { label: nextList.title, to: `/migration/${nextList.resource}`, resource: nextList.resource }
+      : { label: 'Import data', to: '/migration' };
+  }
   const t = TRANSACTION_STEPS.findIndex((s) => s.resource === resource);
   if (t >= 0) {
     const nextTxn = TRANSACTION_STEPS[t + 1];
@@ -424,6 +558,16 @@ export function invalidatedKeys(resource: QboResource): string[][] {
       return [['sales-forms'], ['accounts'], ['customers'], ['dashboard'], ['reports']];
     case 'credit-memos':
       return [['sales-forms'], ['customers'], ['dashboard'], ['reports']];
+    case 'payments-received':
+      return [['payments'], ['invoices'], ['customers'], ['accounts'], ['dashboard'], ['reports']];
+    case 'bill-payments':
+      return [['bill-payments'], ['bills'], ['vendors'], ['accounts'], ['dashboard'], ['reports']];
+    case 'vendor-credits':
+      return [['vendor-credits'], ['vendors'], ['dashboard'], ['reports']];
+    case 'item-categories':
+      return [['items'], ['products']];
+    case 'tax-rates':
+      return [['tax-rates'], ['sales-tax']];
   }
 }
 

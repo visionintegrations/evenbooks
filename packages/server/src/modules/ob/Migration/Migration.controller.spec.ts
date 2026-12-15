@@ -15,12 +15,17 @@ function makeController() {
     dryRun: jest.fn(async () => ({})),
     commit: jest.fn(async () => ({})),
   };
+  const listImport = {
+    dryRun: jest.fn(async () => ({})),
+    commit: jest.fn(async () => ({})),
+  };
   const controller = new ObMigrationController(
     qboImport as any,
     {} as any,
     txnImport as any,
+    listImport as any,
   );
-  return { controller, qboImport, txnImport };
+  return { controller, qboImport, txnImport, listImport };
 }
 
 const body = { content: 'x' } as any;
@@ -82,6 +87,9 @@ describe('ObMigrationController transaction imports (G38)', () => {
     ['estimates', 'SaleEstimate'],
     ['sales-receipts', 'SaleReceipt'],
     ['credit-memos', 'CreditNote'],
+    ['payments-received', 'PaymentReceive'],
+    ['bill-payments', 'PaymentMade'],
+    ['vendor-credits', 'VendorCredit'],
   ] as const;
 
   it('needs View of the type to dry run and Create and Edit to commit', async () => {
@@ -118,5 +126,62 @@ describe('ObMigrationController transaction imports (G38)', () => {
     expect(() =>
       controller.dryRun('payments', undefined, body, req([])),
     ).toThrow(/Unknown resource/);
+  });
+});
+
+describe('ObMigrationController list imports (G38 slice 2)', () => {
+  const cases = [
+    ['item-categories', 'Item'],
+    ['tax-rates', 'TaxRate'],
+  ] as const;
+
+  it('checks the engine subject and routes to the list import', async () => {
+    for (const [resource, subject] of cases) {
+      const { controller, listImport, txnImport } = makeController();
+      expect(() =>
+        controller.dryRun(resource, undefined, body, req([])),
+      ).toThrow(ForbiddenException);
+      await controller.dryRun(
+        resource,
+        undefined,
+        body,
+        req([`View:${subject}`]),
+      );
+      expect(() =>
+        controller.commit(
+          resource,
+          undefined,
+          body,
+          req([`Create:${subject}`]),
+        ),
+      ).toThrow(ForbiddenException);
+      await controller.commit(
+        resource,
+        undefined,
+        body,
+        req([`Create:${subject}`, `Edit:${subject}`]),
+      );
+      expect(listImport.dryRun).toHaveBeenCalledTimes(1);
+      expect(listImport.commit).toHaveBeenCalledTimes(1);
+      expect(txnImport.commit).not.toHaveBeenCalled();
+    }
+  });
+
+  it('passes batch_start through to transaction commits', async () => {
+    const { controller, txnImport } = makeController();
+    await controller.commit(
+      'payments-received',
+      undefined,
+      { content: 'x' } as any,
+      {
+        ability: allow(['Create:PaymentReceive', 'Edit:PaymentReceive']),
+        body: { content: 'x', batch_start: '40' },
+      } as any,
+    );
+    expect(txnImport.commit).toHaveBeenCalledWith(
+      'payments-received',
+      expect.any(Buffer),
+      expect.objectContaining({ batchStart: 40 }),
+    );
   });
 });

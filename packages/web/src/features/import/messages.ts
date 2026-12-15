@@ -23,6 +23,8 @@ export const FILE_MESSAGES = {
   IMPORT_VALIDATION_FAILED: 'Some rows changed since you checked the file. Review them and import again.',
   CONVERSION_DATE_REQUIRED: 'Enter a valid conversion date.',
   CONVERSION_DATE_INVALID: 'Enter a valid conversion date.',
+  SALES_TAX_FEATURE_NOT_ENABLED:
+    'Sales tax is turned off. Turn it on in Settings before importing tax rates.',
   OPENING_BALANCE_EQUITY_NOT_FOUND:
     'The Opening Balance Equity account is missing. Import the chart of accounts first.',
 } as const satisfies Record<string, string>;
@@ -104,7 +106,10 @@ export const ROW_MESSAGES: Record<string, string | ((e: QboRowError) => string)>
     return m ? `Debits (${m[1]}) and credits (${m[2]}) must be equal` : 'Debits and credits must be equal';
   },
   PAYMENT_ACCOUNT_NOT_FOUND: named('Payment account', 'not found; import the chart of accounts first'),
-  PAYMENT_ACCOUNT_INVALID: 'Expenses are paid from a bank, cash, credit card or asset account',
+  PAYMENT_ACCOUNT_INVALID: (e) =>
+    /cannot pay this payment/.test(e.message ?? '')
+      ? 'Bill payments are paid from a bank, cash or other current asset account'
+      : 'Expenses are paid from a bank, cash, credit card or asset account',
   PAYEE_NOT_FOUND: named('Vendor', 'not found; import vendors first'),
   DEPOSIT_ACCOUNT_NOT_FOUND: named('Deposit account', 'not found; import the chart of accounts first'),
   DEPOSIT_ACCOUNT_INVALID: 'Deposit to must be a bank, cash or other current asset account',
@@ -124,6 +129,26 @@ export const ROW_MESSAGES: Record<string, string | ((e: QboRowError) => string)>
     'Another transaction in this file has the same date, payee, account and total; give each a Ref no.',
   DOCUMENT_NUMBER_EXISTS: "This number is already used by a document that wasn't imported",
   PARENT_NOT_COMMITTED: couldNotSave,
+  // G38 slice 2 (design m8-g38-import.md, "Slice 2")
+  VENDOR_NOT_FOUND: named('Vendor', 'not found; import vendors first'),
+  ITEM_NOT_PURCHASABLE: atRow("This product or service isn't set up to be purchased"),
+  INVOICE_NOT_FOUND: atRow(named('Invoice', 'not found; import open invoices first')),
+  INVOICE_CUSTOMER_MISMATCH: atRow('This invoice belongs to another customer'),
+  INVOICE_NOT_DELIVERED: atRow('This invoice is a draft; send or mark it sent first'),
+  INVOICE_REQUIRED: atRow('Name the invoice this amount pays; unapplied amounts are not imported'),
+  BILL_NOT_FOUND: atRow(named('Bill', 'not found for this vendor; import unpaid bills first')),
+  BILL_NOT_OPEN: atRow('This bill is a draft; open it first'),
+  BILL_REQUIRED: atRow('Name the bill this amount pays; unapplied amounts are not imported'),
+  DUPLICATE_APPLICATION: atRow('The same invoice or bill appears twice in this payment; use one row'),
+  PAYMENT_EXCEEDS_BALANCE: atRow((e) => {
+    const m = /still open on (?:invoice|bill) .*$/.exec(e.message ?? '');
+    return m ? `More than the amount ${m[0].replace(/\.$/, '')}` : 'More than the invoice or bill still owes';
+  }),
+  TAX_RATE_NOT_FOUND: atRow(named('Tax code', 'not found or inactive; import tax rates first')),
+  TAX_RATE_DIFFERS: 'This tax rate already exists with a different rate; change it in Settings',
+  RATE_INVALID: 'Rate must be a percentage from 0 to 100 with at most 4 decimals',
+  CLASS_NOT_FOUND: atRow(named('Class', 'not found; add it to your classes first')),
+  LOCATION_NOT_FOUND: atRow(named('Location', 'not found; add it to your locations first')),
 };
 
 /** A row error in our words, with the column name when the engine gives one. */

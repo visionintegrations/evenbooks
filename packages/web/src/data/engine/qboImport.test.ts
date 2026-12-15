@@ -1,7 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '@/lib/api/client';
 import { setSession } from '@/lib/auth/session';
-import { importFormFields, qboImportApi, QboImportError } from './qboImport';
+import {
+  commitInBatches,
+  importFormFields,
+  qboImportApi,
+  QboImportError,
+  type QboCommitResult,
+} from './qboImport';
 
 interface Seen {
   method: string;
@@ -47,6 +53,34 @@ describe('qboImport engine client', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     setSession(null);
+  });
+
+  it('continues list imports (tax rates) at next_batch_start until done', async () => {
+    let call = 0;
+    const seen = stubMultipart(() => {
+      call += 1;
+      return {
+        body: {
+          resource: 'tax-rates',
+          source: 'qbo-csv',
+          total_rows: 2,
+          skipped: 0,
+          created: 1,
+          updated: 0,
+          matched: 0,
+          failed: 0,
+          rows: [{ row: call + 1, key: `T${call}`, id: call, action: 'create' }],
+          batch_start: call - 1,
+          next_batch_start: call === 1 ? 1 : null,
+        },
+      };
+    });
+    const out = await qboImportApi.commit('tax-rates', { file: file() });
+    expect(seen.map((s) => [s.path, s.fields.batch_start ?? null])).toEqual([
+      ['/api/ob/migration/qbo/tax-rates/commit', null],
+      ['/api/ob/migration/qbo/tax-rates/commit', '1'],
+    ]);
+    expect(out).toMatchObject({ created: 2, nextBatchStart: null });
   });
 
   it('builds snake_case multipart fields; skip_invalid only when set', () => {
@@ -148,5 +182,47 @@ describe('qboImport engine client', () => {
       status: 400,
       payload: { totalRows: 2, errorRows: 1, validRows: 1, rows: [] },
     });
+  });
+});
+
+describe('commitInBatches (G38 slice 2)', () => {
+  const part = (over: Partial<QboCommitResult>): QboCommitResult => ({
+    resource: 'journal-entries',
+    source: 'qbo-csv',
+    totalRows: 3,
+    skipped: 0,
+    created: 1,
+    updated: 0,
+    matched: 0,
+    failed: 0,
+    rows: [],
+    ...over,
+  });
+
+  it('keeps committing from next_batch_start and adds the batches up', async () => {
+    const seen: number[] = [];
+    const out = await commitInBatches(async (start) => {
+      seen.push(start);
+      return part({
+        batchStart: start,
+        nextBatchStart: start < 2 ? start + 1 : null,
+        rows: [{ row: start + 2, key: `JE-${start}`, id: start, action: 'create' }],
+      });
+    });
+    expect(seen).toEqual([0, 1, 2]);
+    expect(out).toMatchObject({ created: 3, batchStart: 0, nextBatchStart: null });
+    expect(out.rows.map((r) => r.key)).toEqual(['JE-0', 'JE-1', 'JE-2']);
+  });
+
+  it('stops when the engine does not move forward', async () => {
+    const send = vi.fn(async () => part({ nextBatchStart: 0 }));
+    const out = await commitInBatches(send);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(out.created).toBe(1);
+  });
+
+  it('sends batch_start only after the first batch', () => {
+    expect(importFormFields({ batchStart: 0 })).toEqual({});
+    expect(importFormFields({ batchStart: 40 })).toEqual({ batch_start: '40' });
   });
 });
