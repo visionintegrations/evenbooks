@@ -185,11 +185,17 @@ expense payee must be a vendor; receipts closed, credit memos open, estimates de
 ### Slice-1 follow-ups
 
 - **Journals without a number** are no longer refused. A dated row with no number starts a journal entry unless the
-  entry above also has no number, has the same date and does not balance yet; then it is a further line of that
-  entry. Rows with neither number nor date continue the entry above (report layout). So a flat file that repeats the
-  date on every line splits into entries at each point where debits equal credits. The engine gives the entry its
-  next journal number. Key: `je:<date>:<total cents>:<hash of the lines>` plus `#n` for the n-th identical entry in
-  the file, so re-committing the same file matches the same journals.
+  entry above also has no number, has the same date and does not balance yet; then it is a further line of that entry.
+  Rows with neither number nor date continue the entry above (report layout). So a flat file that repeats the date on
+  every line splits into entries at each point where debits equal credits. Key: `je:<date>:<total cents>:<hash of the lines>`
+  plus `#n` for the n-th identical entry in the file, so re-committing the same file matches the same journals. The
+  engine refuses a journal without a number (`MANUAL_JOURNAL_NO_REQUIRED`, even with auto-numbering on), so the import
+  supplies one on create: with journal auto-numbering on (Settings, the default) the engine's next journal number,
+  which the engine then advances as it does for the journal form; with it off, or when that next number is already
+  used, `IMP-` + the first 10 hex digits (upper case) of the SHA-1 of the key, so a re-import yields the same number.
+  The dry run shows the `IMP-` number and refuses it (`DOCUMENT_NUMBER_EXISTS`) when a journal not imported from this
+  source has it; an auto number is taken at commit, so the dry run shows none. Re-committing edits the linked journal
+  without sending a number, so it keeps the one it got.
 - **Large files**: a commit stops starting new transactions after ~20 seconds and returns `next_batch_start` (the
   index of the first transaction not processed; `null` when done). The client sends `batch_start` to continue; every
   request re-reads and re-validates the whole file (refusal is all-or-nothing, as before) and skips the transactions

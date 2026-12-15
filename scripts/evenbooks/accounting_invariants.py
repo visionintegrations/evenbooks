@@ -8610,15 +8610,27 @@ def g38s2_checks():
     check("G38 slice 2 trial balance balances", near(total["debit"], total["credit"]),
           f"debit={total['debit']} credit={total['credit']}")
 
-    again = 0
+    # A journal without a number gets one (the engine's next journal number, or IMP-<hash of its key> when
+    # auto-numbering is off): the engine refuses a journal with none (MANUAL_JOURNAL_NO_REQUIRED).
+    je_ids = [i for i in created.get("journal-entries", []) if i]
+    je_no = a4_get(call("GET", f"/manual-journals/{je_ids[0]}", auth=a), "journal_number") if je_ids else None
+    check("G38 slice 2 a journal imported without a number gets a journal number", bool(je_no), f"{je_ids} {je_no!r}")
+
+    again, recommit = 0, {}
     for resource, content in files.items():
         st, cm = m1_req("POST", f"/ob/migration/qbo/{resource}/commit", {"content": content}, a)
-        again += cm.get("created", 99) if st == 200 and cm.get("failed") == 0 else 99
+        ok = st == 200 and cm.get("failed") == 0
+        again += cm.get("created", 0) if ok else 0
+        recommit[resource] = (st, cm.get("created"), cm.get("updated"), cm.get("failed"))
     bal2, _ = g38_tb(a)
     inv_due2 = float(a4_get(call("GET", f"/sale-invoices/{inv}", auth=a), "due_amount") or 0)
-    check("G38 slice 2 re-committing creates nothing and leaves the ledger and open balances unchanged",
-          again == 0 and all(near(bal2.get(k) or 0, bal.get(k) or 0) for k in want) and near(inv_due2, 30.0),
-          f"created={again} due={inv_due2} {[(k, bal2.get(k)) for k in want]}")
+    je_no2 = a4_get(call("GET", f"/manual-journals/{je_ids[0]}", auth=a), "journal_number") if je_ids else None
+    check("G38 slice 2 re-committing creates nothing, edits each record once, and leaves the ledger and open balances unchanged",
+          again == 0 and all(v == (200, 0, 1, 0) for v in recommit.values())
+          and all(near(bal2.get(k) or 0, bal.get(k) or 0) for k in want) and near(inv_due2, 30.0),
+          f"(status, created, updated, failed)={recommit} due={inv_due2} {[(k, bal2.get(k)) for k in want]}")
+    check("G38 slice 2 re-committing keeps the imported journal's number", bool(je_no) and je_no2 == je_no,
+          f"{je_no!r} -> {je_no2!r}")
 
     cats = g38s2_file(["Category,Description", "S2 Stationery,Paper goods"])
     first = m1_req("POST", "/ob/migration/qbo/item-categories/commit", {"content": cats}, a)[1]
