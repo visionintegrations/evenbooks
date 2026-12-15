@@ -15,6 +15,7 @@ import { cn } from '@/lib/cn';
 import { MileageSettingsSections } from '@/features/mileage/MileageSettingsSections';
 import { FiscalYearAndCloseRows } from './AccountingSettingsSection';
 import { BillableSettingsSection } from './BillableSettingsSection';
+import { ProductsSettingsSection } from './ItemDefaultAccountsSection';
 import { PaymentsSettingsPanel } from './PaymentsSettingsSection';
 import { SecuritySettingsSections } from './SecuritySettingsSection';
 import { ClassicFeaturesNotice } from './ClassicFeaturesNotice';
@@ -437,17 +438,7 @@ function SalesSections({ p }: { p: Preferences }) {
       />
       <SalesNumberingSection p={p} />
       <SalesMessagesSection p={p} />
-      <SettingsSection
-        id="sales-products"
-        title="Products and services"
-        read={
-          <>
-            <SettingRow label="Inventory quantity tracking">On</SettingRow>
-            <UnavailableRow label="Show SKU column" />
-            <UnavailableRow label="Turn on price rules" />
-          </>
-        }
-      />
+      <ProductsSettingsSection p={p} />
       <SettingsSection
         id="sales-content"
         title="Sales form content"

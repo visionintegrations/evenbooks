@@ -842,6 +842,12 @@ export interface Preferences {
   accountNumbersRequired: boolean;
   /** No two accounts share a number (engine `account_code_unique`, on by default). */
   accountNumbersUnique: boolean;
+  /** G39 default accounts for new items (engine `items` group); null = chosen automatically. Income: products. */
+  itemIncomeAccountId: string | null;
+  /** Cost account for new inventory items. */
+  itemCostAccountId: string | null;
+  /** Inventory asset account for new inventory items. */
+  itemInventoryAccountId: string | null;
 }
 
 /** A2 settings as stored (Settings → Advanced → Categories). */

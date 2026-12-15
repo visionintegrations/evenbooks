@@ -314,6 +314,9 @@ describe('slice 3 engine mappers', () => {
       // Engine defaults: numbers optional, unique when given.
       accountNumbersRequired: false,
       accountNumbersUnique: true,
+      itemIncomeAccountId: null,
+      itemCostAccountId: null,
+      itemInventoryAccountId: null,
     });
     expect(
       mapPreferences([
@@ -331,6 +334,22 @@ describe('slice 3 engine mappers', () => {
       options: [
         { group: 'bill_payments', key: 'withdrawal_account', value: 1001 },
         { group: 'sales_invoices', key: 'customer_notes', value: 'Thanks' },
+      ],
+    });
+  });
+
+  it('G39: item default accounts read and save the engine items group, ids as numbers', () => {
+    expect(
+      mapPreferences([
+        { group: 'items', key: 'preferred_sell_account', value: 4001 },
+        { group: 'items', key: 'preferred_cost_account', value: '5001' },
+        { group: 'items', key: 'preferred_inventory_account', value: null },
+      ]),
+    ).toMatchObject({ itemIncomeAccountId: '4001', itemCostAccountId: '5001', itemInventoryAccountId: null });
+    expect(preferencesBody({ itemIncomeAccountId: '4002', itemInventoryAccountId: null })).toEqual({
+      options: [
+        { group: 'items', key: 'preferred_sell_account', value: 4002 },
+        { group: 'items', key: 'preferred_inventory_account', value: null },
       ],
     });
   });

@@ -94,6 +94,9 @@ export const PREFERENCE_KEYS: Record<keyof Preferences, { group: string; key: st
   billPaymentAccountId: { group: 'bill_payments', key: 'withdrawal_account' },
   accountNumbersRequired: { group: 'accounts', key: 'account_code_required' },
   accountNumbersUnique: { group: 'accounts', key: 'account_code_unique' },
+  itemIncomeAccountId: { group: 'items', key: 'preferred_sell_account' },
+  itemCostAccountId: { group: 'items', key: 'preferred_cost_account' },
+  itemInventoryAccountId: { group: 'items', key: 'preferred_inventory_account' },
 };
 
 export function mapPreferences(rows: RawSetting[]): Preferences {
@@ -143,6 +146,9 @@ export function mapPreferences(rows: RawSetting[]): Preferences {
     billPaymentAccountId: idOrNull('billPaymentAccountId'),
     accountNumbersRequired: required === undefined || required === null ? false : bool(required),
     accountNumbersUnique: unique === undefined || unique === null ? true : bool(unique),
+    itemIncomeAccountId: idOrNull('itemIncomeAccountId'),
+    itemCostAccountId: idOrNull('itemCostAccountId'),
+    itemInventoryAccountId: idOrNull('itemInventoryAccountId'),
   };
 }
 
