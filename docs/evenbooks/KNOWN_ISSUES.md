@@ -12,6 +12,12 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
 | `e2e/dashboard-bank-accounts.spec.ts` | loads selected bank account details and saves widget changes                             | 60 s timeout                                                                  |
 | `e2e/workspace-invites.spec.ts`       | invites teammates and retries failed invitations; requires a role when no default exists | timeout / text mismatch                                                       |
 
+The behaviour of the two `workspace-invites` cases is covered for the web app by
+`packages/web/e2e/classic-port-invites.spec.ts` (invalid email, Staff preselected, failed send keeps the entry and the
+retry sends once) and by `packages/server/test/ob-classic-port-accounts-invites.e2e-spec.ts` (bulk invite reports
+the failed address beside the sent one); see `design/m8-classic-e2e-port.md`. The classic rows stay until the root
+`e2e/` specs are deleted.
+
 ## CI workflows
 
 - "Generate OpenAPI SDK Types" fails on `main` at its "Create Pull Request" step. The repository does not allow

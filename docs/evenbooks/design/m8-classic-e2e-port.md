@@ -84,12 +84,18 @@ New files (separate from upstream specs and from Ops' import spec):
   search by number, by name, by the parent's name, and clear.
 - `packages/web/e2e/classic-port-invites.spec.ts`: invalid email (no request sent), Staff preselected, a 503 on
   `PATCH /api/invite` keeps email and role, the retry sends one request and the row shows Invited.
-- `packages/server/test/ob-classic-port-accounts.e2e-spec.ts`: required name/type; bulk-inactivate the child only.
+- `packages/server/test/ob-classic-port-accounts-invites.e2e-spec.ts`: required account name; bulk-inactivate the
+  child only; bulk invite with one new address and one already in the company returns one invited and one failed;
+  an entry without a role is refused.
 - `packages/server/test/ob-classic-port-branches-warehouses.e2e-spec.ts`: one fresh company; activate, list,
   required name, create/edit/delete round-trip and mark primary, for branches and warehouses.
 - `packages/server/test/ob-classic-port-item-categories.e2e-spec.ts`: required name, list, edit, unique name.
-- `packages/server/test/ob-classic-port-invites.e2e-spec.ts`: bulk invite with one new and one already-invited
-  email returns one invited and one failed.
 
-Runs: web e2e against a test slot with the dev server on :5204 (workers 1); server specs one file at a time with
-`--runInBand` against the same slot (socat method).
+Runs: web e2e against a test slot with the dev server on :5204 (workers 1). Server specs run in the CI "Server
+Tests" Jest e2e job (the local machine was too short of memory for an in-process Nest app); every request and
+expected answer in them was first checked by hand against a live slot (2026-12-15).
+
+## Results (2026-12-15)
+
+- Web e2e, slot 2: `classic-port-accounts.spec.ts` and `classic-port-invites.spec.ts`, 2 passed.
+- Server e2e: see the PR's CI run.

@@ -85,7 +85,8 @@ Start only when every row in Remaining gaps is closed or marked out of scope.
    check that `lint.yml`, `typecheck.yml` and `format-check.yml` still pass, since they run across all packages.
 5. **e2e suites:** delete the root `e2e/` classic specs and the root `playwright.config.ts` and
    `playwright.screenshots.config.ts`; move any engine coverage they hold (accounts, branches, warehouses, invites)
-   into `packages/web/e2e` or server tests first.
+   into `packages/web/e2e` or server tests first. ☑ Coverage ported (2026-12-15): mapping and new specs in
+   [m8-classic-e2e-port.md](m8-classic-e2e-port.md); only the deletion itself is left for this step.
 6. **Workspace:** delete the folder (`pnpm-workspace.yaml` picks up `packages/*` by glob), remove the root
    `package.json` scripts `dev:webapp`, `build:webapp`, `e2e:webapp` and `screenshot:webapp`, and refresh the lockfile.
    The lerna scopes `@bigcapital/utils`, `@bigcapital/pdf-templates` and `@bigcapital/sdk-ts` stay: other packages
