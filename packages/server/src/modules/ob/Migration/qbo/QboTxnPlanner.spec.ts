@@ -256,8 +256,9 @@ describe('planTxnRows: sales documents', () => {
       [],
     ]);
     expect(rows[0].doc.expirationDate).toBe('2025-03-01');
+    // G38 slice 2: other tax columns are reported per row as not imported.
     expect(rows[2].warnings).toEqual([
-      'Sales tax columns are not imported; lines are imported without tax.',
+      'Row 4: tax "8.25%" not imported; add a Tax code column naming a tax rate to import tax.',
     ]);
   });
 

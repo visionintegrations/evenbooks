@@ -10,6 +10,10 @@ export const TXN_RESOURCES = [
   'estimates',
   'sales-receipts',
   'credit-memos',
+  // Evenbooks G38 slice 2.
+  'payments-received',
+  'bill-payments',
+  'vendor-credits',
 ] as const;
 
 export type TxnResource = (typeof TXN_RESOURCES)[number];
@@ -17,10 +21,23 @@ export type TxnResource = (typeof TXN_RESOURCES)[number];
 export const isTxnResource = (value: unknown): value is TxnResource =>
   (TXN_RESOURCES as readonly unknown[]).includes(value);
 
-export type SalesTxnResource = 'estimates' | 'sales-receipts' | 'credit-memos';
+export type SalesTxnResource =
+  | 'estimates'
+  | 'sales-receipts'
+  | 'credit-memos'
+  | 'vendor-credits';
 
+/** Item-line documents (vendor credits have item lines like the sales documents). */
 export const isSalesTxn = (r: TxnResource): r is SalesTxnResource =>
-  r === 'estimates' || r === 'sales-receipts' || r === 'credit-memos';
+  r === 'estimates' ||
+  r === 'sales-receipts' ||
+  r === 'credit-memos' ||
+  r === 'vendor-credits';
+
+export type PaymentTxnResource = 'payments-received' | 'bill-payments';
+
+export const isPaymentTxn = (r: TxnResource): r is PaymentTxnResource =>
+  r === 'payments-received' || r === 'bill-payments';
 
 /** Fields read from a transaction's first row; later rows may repeat them but not change them. */
 export const TXN_HEADER_FIELDS: Record<TxnResource, string[]> = {
@@ -29,6 +46,32 @@ export const TXN_HEADER_FIELDS: Record<TxnResource, string[]> = {
   estimates: ['date', 'customer', 'expirationDate', 'memo'],
   'sales-receipts': ['date', 'customer', 'depositAccount', 'memo'],
   'credit-memos': ['date', 'customer', 'memo'],
+  'payments-received': ['date', 'customer', 'depositAccount', 'refNo', 'memo'],
+  'bill-payments': ['date', 'vendor', 'paymentAccount', 'memo'],
+  'vendor-credits': ['date', 'vendor', 'refNo', 'memo'],
+};
+
+/** Slice 2: tax, discount and class/location columns read per line (see the design note). */
+const lineExtras = {
+  class: ['Class', 'Class name'],
+  location: ['Location', 'Location name', 'Department'],
+};
+const taxExtras = {
+  taxRate: [
+    'Tax code',
+    'Tax rate',
+    'Tax rate name',
+    'Sales tax code',
+    'Tax name',
+  ],
+  tax: ['Tax', 'Tax amount', 'Taxable', 'Sales tax', 'Sales tax amount'],
+  discount: [
+    'Discount',
+    'Discount amount',
+    'Discount %',
+    'Discount percent',
+    'Discount value',
+  ],
 };
 
 const salesLine = {
@@ -37,7 +80,8 @@ const salesLine = {
   qty: ['Qty', 'Quantity', 'Item quantity'],
   rate: ['Rate', 'Unit price', 'Sales price', 'Item rate'],
   amount: ['Amount', 'Line amount', 'Item amount'],
-  tax: ['Tax', 'Tax amount', 'Taxable', 'Tax code'],
+  ...taxExtras,
+  ...lineExtras,
 };
 
 const salesSpec = (
@@ -70,8 +114,10 @@ export const TXN_COLUMNS: Record<TxnResource, QboColumnSpec> = {
       description: ['Description', 'Line description', 'Memo/Description'],
       name: ['Name', 'Customer/Vendor'],
       memo: ['Memo', 'Journal memo'],
+      ...lineExtras,
     },
-    required: ['num', 'date', 'account'],
+    // Slice 2: the number is optional (journals without one are grouped by date and balance).
+    required: ['date', 'account'],
     contentFields: ['account', 'description', 'name', 'memo'],
   },
   expenses: {
@@ -99,6 +145,7 @@ export const TXN_COLUMNS: Record<TxnResource, QboColumnSpec> = {
         'Memo/Description',
       ],
       memo: ['Memo'],
+      ...lineExtras,
     },
     required: ['date', 'paymentAccount', 'account', 'amount'],
     contentFields: [
@@ -122,4 +169,70 @@ export const TXN_COLUMNS: Record<TxnResource, QboColumnSpec> = {
     ['Credit memo no', 'Credit memo number', 'Credit no'],
     ['Credit memo date'],
   ),
+  'payments-received': {
+    fields: {
+      num: ['Payment no', 'Payment number', 'Payment no.', 'Num', 'No.'],
+      date: ['Payment date', 'Date'],
+      customer: ['Customer', 'Customer name', 'Received from', 'Name'],
+      depositAccount: ['Deposit to', 'Deposit account'],
+      refNo: ['Ref no', 'Ref no.', 'Reference no', 'Reference number'],
+      memo: ['Memo'],
+      doc: [
+        'Invoice no',
+        'Invoice number',
+        'Invoice no.',
+        'Applied to',
+        'Invoice',
+      ],
+      amount: ['Amount', 'Amount applied', 'Applied amount', 'Payment amount'],
+    },
+    required: ['date', 'customer', 'depositAccount', 'doc', 'amount'],
+    contentFields: ['doc', 'customer', 'memo'],
+  },
+  'bill-payments': {
+    fields: {
+      num: [
+        'Payment no',
+        'Payment number',
+        'Check no',
+        'Check no.',
+        'Ref no',
+        'Ref no.',
+        'Num',
+        'No.',
+      ],
+      date: ['Payment date', 'Date'],
+      vendor: ['Vendor', 'Vendor name', 'Payee', 'Name'],
+      paymentAccount: [
+        'Payment account',
+        'Bank/Credit account',
+        'Paid from',
+        'Bank account',
+      ],
+      memo: ['Memo'],
+      doc: ['Bill no', 'Bill number', 'Bill no.', 'Applied to', 'Bill'],
+      amount: ['Amount', 'Amount applied', 'Applied amount', 'Payment amount'],
+    },
+    required: ['date', 'vendor', 'paymentAccount', 'doc', 'amount'],
+    contentFields: ['doc', 'vendor', 'memo'],
+  },
+  'vendor-credits': {
+    fields: {
+      num: [
+        'Vendor credit no',
+        'Vendor credit number',
+        'Credit no',
+        'Num',
+        'No.',
+        'Number',
+      ],
+      vendor: ['Vendor', 'Vendor name', 'Payee', 'Name'],
+      date: ['Vendor credit date', 'Credit date', 'Date'],
+      refNo: ['Ref no', 'Ref no.', 'Reference no'],
+      memo: ['Memo', 'Note'],
+      ...salesLine,
+    },
+    required: ['num', 'vendor', 'date', 'item'],
+    contentFields: ['item', 'description', 'vendor', 'memo'],
+  },
 };

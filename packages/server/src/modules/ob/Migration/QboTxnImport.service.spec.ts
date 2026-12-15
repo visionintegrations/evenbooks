@@ -3,7 +3,10 @@ import { ExpensesApplication } from '@/modules/Expenses/ExpensesApplication.serv
 import { SaleReceiptApplication } from '@/modules/SaleReceipts/SaleReceiptApplication.service';
 import { CreditNoteApplication } from '@/modules/CreditNotes/CreditNoteApplication.service';
 import { SaleEstimatesApplication } from '@/modules/SaleEstimates/SaleEstimates.application';
-import { QboTxnImportService } from './QboTxnImport.service';
+import { PaymentReceivesApplication } from '@/modules/PaymentReceived/PaymentReceived.application';
+import { BillPaymentsApplication } from '@/modules/BillPayments/BillPaymentsApplication.service';
+import { VendorCreditsApplicationService } from '@/modules/VendorCredit/VendorCreditsApplication.service';
+import { QboTxnImportService, dueCentsOf } from './QboTxnImport.service';
 import { TxnIndex } from './qbo/QboTxnPlanner';
 
 const csv = (lines: string[]) => Buffer.from(lines.join('\n'));
@@ -26,7 +29,10 @@ const index = (over: Partial<TxnIndex> = {}): TxnIndex => ({
   vendors: [
     { id: 60, displayName: 'Paper Supply Co', fullName: 'Paper Supply Co' },
   ],
-  items: [{ id: 70, name: 'Consulting', sellable: true }],
+  items: [
+    { id: 70, name: 'Consulting', sellable: true },
+    { id: 72, name: 'Paper', sellable: false, purchasable: true },
+  ],
   documentNumbers: new Map(),
   openingBalanceDate: null,
   ...over,
@@ -67,6 +73,27 @@ function make(idx: TxnIndex, existing = new Map<string, number>()) {
       {
         createCreditNote: jest.fn(async () => ({ id: 15 })),
         editCreditNote: jest.fn(),
+      },
+    ],
+    [
+      PaymentReceivesApplication,
+      {
+        createPaymentReceived: jest.fn(async () => ({ id: 16 })),
+        editPaymentReceive: jest.fn(),
+      },
+    ],
+    [
+      BillPaymentsApplication,
+      {
+        createBillPayment: jest.fn(async () => ({ id: 17 })),
+        editBillPayment: jest.fn(),
+      },
+    ],
+    [
+      VendorCreditsApplicationService,
+      {
+        createVendorCredit: jest.fn(async () => ({ id: 18 })),
+        editVendorCredit: jest.fn(),
       },
     ],
   ]);
@@ -248,5 +275,192 @@ describe('QboTxnImportService', () => {
       code: 'TRANSACTIONS_DATE_LOCKED',
       message: 'closed period',
     });
+  });
+});
+
+describe('QboTxnImportService (G38 slice 2)', () => {
+  const openDocs = [
+    { id: 900, number: 'INV-1', contactId: 50, dueCents: 10000, payable: true },
+    { id: 800, number: 'B-1', contactId: 60, dueCents: 6000, payable: true },
+  ];
+
+  it('posts payments received and bill payments applied to the named invoice or bill', async () => {
+    const { svc, engines, externalIds } = make(index({ openDocs }));
+    await svc.commit(
+      'payments-received',
+      csv([
+        'Payment no,Date,Customer,Deposit to,Ref no,Invoice no,Amount,Memo',
+        'P-1,2025-04-01,Lakeside Cafe,Checking,CHK 7,INV-1,70.00,Thanks',
+      ]),
+      {},
+    );
+    expect(
+      engines.get(PaymentReceivesApplication).createPaymentReceived.mock
+        .calls[0][0],
+    ).toMatchObject({
+      customerId: 50,
+      depositAccountId: 1,
+      amount: 70,
+      paymentReceiveNo: 'P-1',
+      referenceNo: 'CHK 7',
+      statement: 'Thanks',
+      entries: [{ index: 1, invoiceId: 900, paymentAmount: 70 }],
+    });
+    expect(externalIds.upsert.mock.calls[0][0]).toMatchObject({
+      entityType: 'payment_received',
+      externalId: 'P-1',
+    });
+
+    await svc.commit(
+      'bill-payments',
+      csv([
+        'Check no,Date,Vendor,Payment account,Bill no,Amount',
+        'C-1,2025-05-01,Paper Supply Co,Checking,B-1,60.00',
+      ]),
+      {},
+    );
+    const bp = engines.get(BillPaymentsApplication).createBillPayment.mock
+      .calls[0][0];
+    expect(bp).toMatchObject({
+      vendorId: 60,
+      paymentAccountId: 1,
+      amount: 60,
+      paymentNumber: 'C-1',
+      entries: [{ billId: 800, paymentAmount: 60 }],
+    });
+    expect(bp.entries[0].index).toBeUndefined();
+  });
+
+  it('a payment over the open balance writes nothing', async () => {
+    const { svc, externalIds } = make(index({ openDocs }));
+    await expect(
+      svc.commit(
+        'payments-received',
+        csv([
+          'Payment no,Date,Customer,Deposit to,Invoice no,Amount',
+          'P-1,2025-04-01,Lakeside Cafe,Checking,INV-1,100.01',
+        ]),
+        {},
+      ),
+    ).rejects.toMatchObject({ errorType: 'IMPORT_VALIDATION_FAILED' });
+    expect(externalIds.upsert).not.toHaveBeenCalled();
+  });
+
+  it('opens vendor credits with purchasable item lines', async () => {
+    const { svc, engines, externalIds } = make(index());
+    await svc.commit(
+      'vendor-credits',
+      csv([
+        'Vendor credit no,Vendor,Date,Product/Service,Qty,Rate',
+        'VC-1,Paper Supply Co,2025-06-01,Paper,2,6.00',
+      ]),
+      {},
+    );
+    expect(
+      engines.get(VendorCreditsApplicationService).createVendorCredit.mock
+        .calls[0][0],
+    ).toMatchObject({
+      vendorId: 60,
+      vendorCreditNumber: 'VC-1',
+      open: true,
+      entries: [{ itemId: 72, quantity: 2, rate: 6 }],
+    });
+    expect(externalIds.upsert.mock.calls[0][0].entityType).toBe(
+      'vendor_credit',
+    );
+  });
+
+  it('commits in time-boxed batches and resumes at next_batch_start', async () => {
+    const file = csv([
+      'Journal no,Date,Account,Debits,Credits',
+      ...[1, 2, 3].flatMap((n) => [
+        `JE-${n},2025-01-15,Office Supplies,1.00,`,
+        `JE-${n},2025-01-15,Checking,,1.00`,
+      ]),
+    ]);
+    const { svc, externalIds } = make(index());
+    svc.commitBudgetMs = 0;
+    const first = await svc.commit('journal-entries', file, {});
+    expect(first).toMatchObject({
+      created: 1,
+      batchStart: 0,
+      nextBatchStart: 1,
+    });
+    const second = await svc.commit('journal-entries', file, {
+      batchStart: 1,
+    });
+    expect(second).toMatchObject({ created: 1, nextBatchStart: 2 });
+    svc.commitBudgetMs = 60_000;
+    const last = await svc.commit('journal-entries', file, { batchStart: 2 });
+    expect(last).toMatchObject({ created: 1, nextBatchStart: null });
+    expect(externalIds.upsert.mock.calls.map((c) => c[0].externalId)).toEqual([
+      'JE-1',
+      'JE-2',
+      'JE-3',
+    ]);
+  });
+
+  it('posts a journal without a number with tracking categories and no journal number', async () => {
+    const { svc, engines } = make(
+      index({
+        tracking: [
+          {
+            id: 1,
+            name: 'Class',
+            modules: ['manual_journals'],
+            options: [{ id: 11, name: 'Retail', active: true }],
+          },
+        ],
+      }),
+    );
+    const out = await svc.commit(
+      'journal-entries',
+      csv([
+        'Date,Account,Debit,Credit,Class',
+        '2025-01-15,Office Supplies,10.00,,Retail',
+        '2025-01-15,Checking,,10.00,',
+      ]),
+      {},
+    );
+    expect(out).toMatchObject({ created: 1, failed: 0 });
+    const dto = engines.get(ManualJournalsApplication).createManualJournal.mock
+      .calls[0][0];
+    expect(dto.journalNumber).toBeUndefined();
+    expect(dto.entries[0].trackingCategories).toEqual([
+      { categoryId: 1, optionId: 11 },
+    ]);
+  });
+});
+
+describe('dueCentsOf', () => {
+  it('mirrors the engine due amount in integer cents', () => {
+    expect(
+      dueCentsOf(
+        {
+          discountType: 'percentage',
+          discount: 10,
+          adjustment: 1.5,
+          isInclusiveTax: false,
+          taxAmountWithheld: 8.25,
+          paymentAmount: 20,
+          writtenoffAmount: 0,
+          creditedAmount: 5,
+        },
+        100,
+      ),
+    ).toBe(10000 - 1000 + 150 + 825 - 2000 - 500);
+    expect(
+      dueCentsOf(
+        {
+          discountType: 'amount',
+          discount: 3,
+          isInclusiveTax: true,
+          taxAmountWithheld: 9,
+          paymentAmount: 0,
+        },
+        '50.10',
+      ),
+    ).toBe(4710);
+    expect(dueCentsOf({ paymentAmount: 80 }, 50)).toBe(0);
   });
 });

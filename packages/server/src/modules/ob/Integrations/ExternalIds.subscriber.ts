@@ -168,4 +168,14 @@ export class ExternalIdsSubscriber {
       p.trx,
     );
   }
+
+  // Evenbooks G38 slice 2: vendor credits have external ids (file import).
+  @OnEvent(events.vendorCredit.onDeleted, { suppressErrors: false })
+  onVendorCreditDeleted(p: DeletedPayload) {
+    return this.externalIds.removeForEntity(
+      'vendor_credit',
+      Number(p.vendorCreditId),
+      p.trx,
+    );
+  }
 }

@@ -30,6 +30,24 @@ import {
   CreateCreditNoteDto,
   EditCreditNoteDto,
 } from '@/modules/CreditNotes/dtos/CreditNote.dto';
+import { PaymentReceivesApplication } from '@/modules/PaymentReceived/PaymentReceived.application';
+import {
+  CreatePaymentReceivedDto,
+  EditPaymentReceivedDto,
+} from '@/modules/PaymentReceived/dtos/PaymentReceived.dto';
+import { BillPaymentsApplication } from '@/modules/BillPayments/BillPaymentsApplication.service';
+import {
+  CreateBillPaymentDto,
+  EditBillPaymentDto,
+} from '@/modules/BillPayments/dtos/BillPayment.dto';
+import { VendorCreditsApplicationService } from '@/modules/VendorCredit/VendorCreditsApplication.service';
+import {
+  CreateVendorCreditDto,
+  EditVendorCreditDto,
+} from '@/modules/VendorCredit/dtos/VendorCredit.dto';
+import { FeaturesManager } from '@/modules/Features/FeaturesManager';
+import { Features } from '@/common/types/Features';
+import { normalizeTrackingCategoryModules } from '@/modules/TrackingCategories/utils';
 import { ObEntityType } from '../Search/ObEntityTypes';
 import { ExternalIdsService } from '../Integrations/ExternalIds.service';
 import { toEditDto as validateDto } from '../Integrations/IntegrationsUpsert.service';
@@ -41,9 +59,16 @@ import {
   migrationSource,
 } from './QboImport.service';
 import { readSheetWithSpec } from './qbo/QboSheet';
-import { TXN_COLUMNS, TxnResource } from './qbo/QboTxnColumns';
 import {
+  TXN_COLUMNS,
+  TxnResource,
+  isPaymentTxn,
+  isSalesTxn,
+} from './qbo/QboTxnColumns';
+import {
+  OpenDoc,
   QTY_SCALE,
+  TrackingIndex,
   TxnDoc,
   TxnIndex,
   TxnPlannedRow,
@@ -56,7 +81,34 @@ export const TXN_ENTITY: Record<TxnResource, ObEntityType> = {
   estimates: 'estimate',
   'sales-receipts': 'receipt',
   'credit-memos': 'credit_note',
+  'payments-received': 'payment_received',
+  'bill-payments': 'bill_payment',
+  'vendor-credits': 'vendor_credit',
 };
+
+/** Slice 2: a commit stops starting transactions after this long and returns next_batch_start. */
+export const COMMIT_BUDGET_MS = 20_000;
+
+const toCents = (v: unknown) => Math.round(Number(v || 0) * 100);
+
+/**
+ * Due amount of an invoice or bill in cents, mirroring the engine's dueAmount getter: total (base less
+ * discount, plus adjustment, plus exclusive tax) less payments, write-offs (invoices) and credits.
+ */
+export function dueCentsOf(row: any, base: unknown): number {
+  const baseCents = toCents(base);
+  const discount =
+    row.discountType === 'amount'
+      ? toCents(row.discount)
+      : Math.round((baseCents * Number(row.discount || 0)) / 100);
+  const tax = row.isInclusiveTax ? 0 : toCents(row.taxAmountWithheld);
+  const total = baseCents - discount + toCents(row.adjustment) + tax;
+  const settled =
+    toCents(row.paymentAmount) +
+    toCents(row.writtenoffAmount) +
+    toCents(row.creditedAmount);
+  return Math.max(total - settled, 0);
+}
 
 /** Table and number column of each type, for number collisions (tenant knex maps camelCase). */
 const NUMBER_COLUMN: Partial<Record<TxnResource, [string, string]>> = {
@@ -64,6 +116,9 @@ const NUMBER_COLUMN: Partial<Record<TxnResource, [string, string]>> = {
   estimates: ['salesEstimates', 'estimateNumber'],
   'sales-receipts': ['salesReceipts', 'receiptNumber'],
   'credit-memos': ['creditNotes', 'creditNoteNumber'],
+  'payments-received': ['paymentReceives', 'paymentReceiveNo'],
+  'bill-payments': ['billsPayments', 'paymentNumber'],
+  'vendor-credits': ['vendorCredits', 'vendorCreditNumber'],
 };
 
 /** Cents and quantity units to the engine's numbers (exact: integer / power of ten). */
@@ -125,14 +180,22 @@ export class QboTxnImportService {
     }
   }
 
+  /** Overridable in tests. */
+  commitBudgetMs = COMMIT_BUDGET_MS;
+
   async buildIndex(resource: TxnResource, source: string): Promise<TxnIndex> {
-    const sales =
-      resource === 'estimates' ||
-      resource === 'sales-receipts' ||
-      resource === 'credit-memos';
-    const needsVendors =
-      resource === 'journal-entries' || resource === 'expenses';
-    const needsCustomers = resource !== 'expenses';
+    const sales = isSalesTxn(resource);
+    const needsVendors = [
+      'journal-entries',
+      'expenses',
+      'bill-payments',
+      'vendor-credits',
+    ].includes(resource);
+    const needsCustomers = ![
+      'expenses',
+      'bill-payments',
+      'vendor-credits',
+    ].includes(resource);
     const numberCol = NUMBER_COLUMN[resource];
     const numbers = numberCol
       ? await this.db()(numberCol[0])
@@ -143,7 +206,13 @@ export class QboTxnImportService {
       .where('journalNumber', OPENING_JOURNAL_NUMBER)
       .first('date');
     const items = sales
-      ? await this.db()('items').select('id', 'name', 'sellable', 'active')
+      ? await this.db()('items').select(
+          'id',
+          'name',
+          'sellable',
+          'purchasable',
+          'active',
+        )
       : [];
     const inactiveAccounts = new Set(
       (await this.db()('accounts').where('active', false).select('id')).map(
@@ -154,8 +223,14 @@ export class QboTxnImportService {
       ...a,
       active: !inactiveAccounts.has(a.id),
     }));
+    const links = await this.qboImport.links(TXN_ENTITY[resource], source);
     return {
-      links: await this.qboImport.links(TXN_ENTITY[resource], source),
+      links,
+      ...(isPaymentTxn(resource)
+        ? await this.paymentIndex(resource, links)
+        : {}),
+      ...(sales ? await this.taxIndex() : {}),
+      ...(isPaymentTxn(resource) ? {} : { tracking: await this.tracking() }),
       accounts,
       customers: needsCustomers
         ? await this.qboImport.loadContacts('customer')
@@ -165,6 +240,7 @@ export class QboTxnImportService {
         id: i.id,
         name: i.name,
         sellable: Boolean(i.sellable),
+        purchasable: Boolean(i.purchasable),
         active:
           i.active === undefined || i.active === null
             ? true
@@ -175,6 +251,142 @@ export class QboTxnImportService {
       ),
       openingBalanceDate: opening?.date ? toYmd(opening.date) : null,
     };
+  }
+
+  /** Slice 2: payable invoices or bills with their due amounts, and what linked payments apply today. */
+  private async paymentIndex(
+    resource: 'payments-received' | 'bill-payments',
+    links: Map<string, number>,
+  ): Promise<Pick<TxnIndex, 'openDocs' | 'appliedByLinked'>> {
+    const received = resource === 'payments-received';
+    const common = [
+      'id',
+      'discount',
+      'discountType',
+      'adjustment',
+      'isInclusiveTax',
+      'taxAmountWithheld',
+      'paymentAmount',
+      'creditedAmount',
+    ];
+    const rows = received
+      ? await this.db()('salesInvoices').select(
+          ...common,
+          'invoiceNo as number',
+          'customerId as contactId',
+          'balance as base',
+          'writtenoffAmount',
+          'deliveredAt as payableAt',
+        )
+      : await this.db()('bills').select(
+          ...common,
+          'billNumber as number',
+          'vendorId as contactId',
+          'amount as base',
+          'openedAt as payableAt',
+        );
+    const openDocs: OpenDoc[] = rows
+      .filter((r: any) => r.number !== null && r.number !== undefined)
+      .map((r: any) => ({
+        id: r.id,
+        number: String(r.number).trim(),
+        contactId: r.contactId,
+        dueCents: dueCentsOf(r, r.base),
+        payable: Boolean(r.payableAt),
+      }));
+    const ids = [...new Set(links.values())];
+    const entries = ids.length
+      ? received
+        ? await this.db()('paymentReceivesEntries')
+            .whereIn('paymentReceiveId', ids)
+            .select(
+              'paymentReceiveId as paymentId',
+              'invoiceId as docId',
+              'paymentAmount',
+            )
+        : await this.db()('billsPaymentsEntries')
+            .whereIn('billPaymentId', ids)
+            .select(
+              'billPaymentId as paymentId',
+              'billId as docId',
+              'paymentAmount',
+            )
+      : [];
+    const appliedByLinked = new Map<number, Map<number, number>>();
+    for (const e of entries as any[]) {
+      const m = appliedByLinked.get(e.paymentId) || new Map<number, number>();
+      m.set(e.docId, (m.get(e.docId) || 0) + toCents(e.paymentAmount));
+      appliedByLinked.set(e.paymentId, m);
+    }
+    return { openDocs, appliedByLinked };
+  }
+
+  /** Slice 2: tax rates, read only when sales tax is on (the engine ignores line tax rates otherwise). */
+  private async taxIndex(): Promise<
+    Pick<TxnIndex, 'taxRates' | 'salesTaxEnabled'>
+  > {
+    const features = await this.engine(FeaturesManager);
+    const salesTaxEnabled = Boolean(
+      await features.accessible(Features.SALES_TAX),
+    );
+    if (!salesTaxEnabled) return { salesTaxEnabled, taxRates: [] };
+    const rates = await this.db()('taxRates').select(
+      'id',
+      'code',
+      'name',
+      'active',
+    );
+    return {
+      salesTaxEnabled,
+      taxRates: rates.map((r: any) => ({
+        id: r.id,
+        code: String(r.code ?? ''),
+        name: String(r.name ?? ''),
+        active: r.active === undefined || r.active === null || !!r.active,
+      })),
+    };
+  }
+
+  /** Slice 2: tracking categories (Class, Location) with their options and modules. */
+  private async tracking(): Promise<TrackingIndex[]> {
+    const categories = await this.db()('trackingCategories').select(
+      'id',
+      'name',
+      'active',
+      'modules',
+    );
+    const active = categories.filter(
+      (c: any) => c.active !== 0 && c.active !== false,
+    );
+    if (!active.length) return [];
+    const options = await this.db()('trackingCategoryOptions')
+      .whereIn(
+        'categoryId',
+        active.map((c: any) => c.id),
+      )
+      .select('id', 'categoryId', 'name', 'active');
+    return active.map((c: any) => {
+      let modules = c.modules;
+      if (typeof modules === 'string') {
+        try {
+          modules = JSON.parse(modules);
+        } catch {
+          modules = null;
+        }
+      }
+      return {
+        id: c.id,
+        name: String(c.name),
+        modules: normalizeTrackingCategoryModules(modules) as string[],
+        options: options
+          .filter((o: any) => o.categoryId === c.id)
+          .map((o: any) => ({
+            id: o.id,
+            name: String(o.name),
+            active: o.active !== 0 && o.active !== false,
+          })),
+      };
+    });
   }
 
   async plan(resource: TxnResource, buffer: Buffer, options: ImportOptions) {
@@ -234,7 +446,17 @@ export class QboTxnImportService {
     }
     const counts = { created: 0, updated: 0, matched: 0, failed: 0 };
     const results: any[] = [];
-    for (const r of rows.filter((x) => !x.errors.length)) {
+    // Slice 2: large files are committed in time-boxed batches; the caller resumes at next_batch_start.
+    const batchStart = Math.max(0, Math.floor(Number(options.batchStart) || 0));
+    const started = Date.now();
+    let nextBatchStart: number | null = null;
+    for (let i = batchStart; i < rows.length; i++) {
+      if (i > batchStart && Date.now() - started >= this.commitBudgetMs) {
+        nextBatchStart = i;
+        break;
+      }
+      const r = rows[i];
+      if (r.errors.length) continue;
       try {
         const ops = await this.buildOps(resource, r.doc);
         const result = await this.externalIds.upsert(
@@ -267,6 +489,8 @@ export class QboTxnImportService {
       skipped: invalid.length,
       ...counts,
       rows: results,
+      batchStart,
+      nextBatchStart,
     };
   }
 
@@ -294,6 +518,19 @@ export class QboTxnImportService {
         quantity: quantity(l.qtyUnits),
         rate: amount(l.rateCents),
         ...(l.description ? { description: l.description } : {}),
+        ...(l.taxRateId ? { taxRateId: l.taxRateId } : {}),
+        ...tracking(l),
+      }));
+    const tracking = (l: TxnDoc['lines'][number]) =>
+      l.trackingCategories?.length
+        ? { trackingCategories: l.trackingCategories }
+        : {};
+    const applied = (key: 'invoiceId' | 'billId') =>
+      // Bill payment entries have no index column; payment received entries do.
+      d.lines.map((l, i) => ({
+        ...(key === 'invoiceId' ? { index: i + 1 } : {}),
+        [key]: l.docId,
+        paymentAmount: amount(l.amountCents),
       }));
     switch (resource) {
       case 'journal-entries':
@@ -313,6 +550,7 @@ export class QboTxnImportService {
               credit: amount(l.creditCents),
               ...(l.contactId ? { contactId: l.contactId } : {}),
               ...(l.description ? { note: l.description } : {}),
+              ...tracking(l),
             })),
           },
           (a, dto) => a.createManualJournal(dto),
@@ -335,6 +573,7 @@ export class QboTxnImportService {
               expenseAccountId: l.accountId,
               amount: amount(l.amountCents),
               ...(l.description ? { description: l.description } : {}),
+              ...tracking(l),
             })),
           },
           (a, dto) => a.createExpense(dto),
@@ -389,6 +628,58 @@ export class QboTxnImportService {
           },
           (a, dto) => a.createCreditNote(dto),
           (a, id, dto) => a.editCreditNote(id, dto),
+        );
+      case 'payments-received':
+        return pair(
+          PaymentReceivesApplication,
+          CreatePaymentReceivedDto,
+          EditPaymentReceivedDto,
+          {
+            customerId: d.customerId,
+            paymentDate: d.date,
+            depositAccountId: d.depositAccountId,
+            amount: amount(d.totalCents),
+            ...(d.number ? { paymentReceiveNo: d.number } : {}),
+            ...(d.referenceNo ? { referenceNo: d.referenceNo } : {}),
+            ...(d.memo ? { statement: d.memo } : {}),
+            entries: applied('invoiceId'),
+          },
+          (a, dto) => a.createPaymentReceived(dto),
+          (a, id, dto) => a.editPaymentReceive(id, dto),
+        );
+      case 'bill-payments':
+        return pair(
+          BillPaymentsApplication,
+          CreateBillPaymentDto,
+          EditBillPaymentDto,
+          {
+            vendorId: d.vendorId,
+            paymentDate: d.date,
+            paymentAccountId: d.paymentAccountId,
+            amount: amount(d.totalCents),
+            ...(d.number ? { paymentNumber: d.number } : {}),
+            ...(d.memo ? { statement: d.memo } : {}),
+            entries: applied('billId'),
+          },
+          (a, dto) => a.createBillPayment(dto),
+          (a, id, dto) => a.editBillPayment(id, dto),
+        );
+      case 'vendor-credits':
+        return pair(
+          VendorCreditsApplicationService,
+          CreateVendorCreditDto,
+          EditVendorCreditDto,
+          {
+            vendorId: d.vendorId,
+            vendorCreditDate: d.date,
+            vendorCreditNumber: d.number,
+            ...(d.referenceNo ? { referenceNo: d.referenceNo } : {}),
+            open: true,
+            ...(d.memo ? { note: d.memo } : {}),
+            entries: itemEntries(),
+          },
+          (a, dto) => a.createVendorCredit(dto),
+          (a, id, dto) => a.editVendorCredit(id, dto),
         );
     }
   }

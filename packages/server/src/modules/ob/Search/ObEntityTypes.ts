@@ -23,6 +23,8 @@ export const OB_ENTITY_TYPES = [
   'credit_note',
   'manual_journal',
   'bank_deposit',
+  // Evenbooks G38 slice 2: vendor credits imported from a file.
+  'vendor_credit',
 ] as const;
 
 export type ObEntityType = (typeof OB_ENTITY_TYPES)[number];
@@ -218,6 +220,19 @@ export const OB_ENTITY_DEFS: Record<ObEntityType, ObEntityDef> = {
       referenceCol: 'reference',
       amountCol: 'amount',
       dateCol: 'date',
+    },
+  ),
+  vendor_credit: doc(
+    'vendor_credit',
+    'Vendor credit',
+    AbilitySubject.VendorCredit,
+    'vendorCredits',
+    {
+      numberCol: 'vendorCreditNumber',
+      referenceCol: 'referenceNo',
+      amountCol: 'amount',
+      dateCol: 'vendorCreditDate',
+      contactCol: 'vendorId',
     },
   ),
   // Evenbooks A5 bank deposits (soft-deleted; voided deposits stay searchable).
