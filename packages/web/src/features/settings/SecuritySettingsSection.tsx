@@ -24,6 +24,7 @@ import {
 import { useCan } from '@/lib/permissions';
 import { ReauthDialog } from '@/features/security/ReauthDialog';
 import { SectionEditor, SettingRow, SettingsSection } from './SettingsSection';
+import { securityEventLabel } from '@/features/users/member-events';
 
 const keys = {
   required: ['security', 'company-required'] as const,
@@ -268,7 +269,7 @@ function SigninActivity() {
                     <td className="py-1.5 pr-3 whitespace-nowrap">{when(e.createdAt)}</td>
                     <td className="py-1.5 pr-3">{nameOf(e.userId)}</td>
                     <td className="py-1.5 pr-3">
-                      {EVENT_LABELS[e.event] ?? e.event}
+                      {securityEventLabel(e.event, EVENT_LABELS)}
                       {e.actorUserId && e.actorUserId !== e.userId ? (
                         <span className="text-muted"> (by {nameOf(e.actorUserId)})</span>
                       ) : null}

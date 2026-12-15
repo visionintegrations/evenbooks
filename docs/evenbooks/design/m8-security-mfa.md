@@ -318,6 +318,13 @@ The orchestrator took the default for each question.
   `INSTALL.md`) moves rows from the `APP_JWT_SECRET` fallback to the dedicated key.
 - **Q8 No "remember this device".**
 
+## Outcome
+
+M8 is done. M8a added the MFA engine, M8b the web screens, and M8c a round of hardening across the product: API
+keys, route permissions, output escaping, webhooks, response headers and attachments. Each area now has tighter
+checks with tests, and the sign-in activity list in Settings names every event it records. Follow-ups are tracked
+separately in the issue tracker and in section 7 below.
+
 ## 7. Follow-ups (not in M8a)
 
 - Sockets re-check revocation only when they connect; an open socket outlives a revoked session until it reconnects.
