@@ -1,5 +1,6 @@
 // import { getTransactionTypeLabel } from '@/utils/transactions-types';
 import { Transformer } from '../../Transformer/Transformer';
+import { withoutTenantOwnedAttributes } from '@/modules/ob/common/pdfAddress';
 
 export class GetPdfTemplateTransformer extends Transformer {
   /**
@@ -48,8 +49,9 @@ export class GetPdfTemplateTransformer extends Transformer {
    * @returns
    */
   protected attributes = (template) => {
+    // Evenbooks: older rows may still hold a company address; it is not returned.
     return this.item(
-      template.attributes,
+      withoutTenantOwnedAttributes(template.attributes),
       new GetPdfTemplateAttributesTransformer(),
     );
   };

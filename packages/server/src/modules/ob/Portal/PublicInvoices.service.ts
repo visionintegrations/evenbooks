@@ -32,6 +32,7 @@ import {
 } from '../Payments/Payments.rules';
 import { PublicPayInvoiceDto } from '../Payments/dtos/Payments.dto';
 import { PublicLink, resolvePublicToken } from './PublicToken';
+import { organizationAddressText } from '../common/pdfAddress';
 
 /** Per-link limit on new checkouts (design security checklist). */
 export const PAY_INTENTS_PER_HOUR = 10;
@@ -171,7 +172,7 @@ export class PublicInvoicesService {
       organization: {
         name: meta?.name ?? null,
         logoUri: meta?.logoUri ?? null,
-        address: meta?.addressTextFormatted ?? null,
+        address: organizationAddressText(meta),
       },
       invoice: {
         invoiceNo: invoice.invoiceNo,

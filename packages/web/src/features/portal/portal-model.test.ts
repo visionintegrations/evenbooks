@@ -81,7 +81,13 @@ describe('formatting', () => {
         stateProvince: 'IL',
         postalCode: '62701',
       }),
-    ).toBe('1 Main St, Springfield IL 62701');
+    ).toBe('1 Main St\nSpringfield IL 62701');
+  });
+
+  it('keeps the address lines as plain text', () => {
+    expect(formatOrgAddress(`O'Brien & Co\n 1 "Main" St \n\nSpringfield\n`)).toBe(
+      `O'Brien & Co\n1 "Main" St\nSpringfield`,
+    );
   });
 
   it('reads ?payment= whether it parsed as a string or a number', () => {

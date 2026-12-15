@@ -11,7 +11,7 @@ export type PayMethod = 'card' | 'bank';
 export interface PublicOrganization {
   name: string | null;
   logoUri: string | null;
-  /** The engine sends either one formatted string or the address parts. */
+  /** The engine sends either plain-text lines joined with "\n" or the address parts. */
   address: string | Record<string, string | null | undefined> | null;
 }
 
@@ -95,13 +95,18 @@ export function publicMoney(value: number | string | null | undefined, currency 
   }
 }
 
-/** One line for the organization address, whichever shape the engine sent. */
+/** The organization address as plain-text lines joined with "\n", whichever shape the engine sent. */
 export function formatOrgAddress(address: PublicOrganization['address']): string {
   if (!address) return '';
-  if (typeof address === 'string') return address.trim();
+  if (typeof address === 'string')
+    return address
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .join('\n');
   const a = address;
   const cityLine = [a.city, a.stateProvince ?? a.state, a.postalCode ?? a.postcode].filter(Boolean).join(' ');
-  return [a.address1, a.address2, cityLine, a.country].filter(Boolean).join(', ');
+  return [a.address1, a.address2, cityLine, a.country].filter(Boolean).join('\n');
 }
 
 export const METHOD_LABELS: Record<PayMethod, string> = { card: 'Card', bank: 'Bank transfer' };

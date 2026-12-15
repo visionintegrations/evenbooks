@@ -1,4 +1,9 @@
-import { formatAddressHtml, withoutTenantOwnedAttributes } from './pdfAddress';
+import {
+  formatAddressHtml,
+  formatAddressText,
+  organizationAddressText,
+  withoutTenantOwnedAttributes,
+} from './pdfAddress';
 import {
   contactAddressTextFormat,
   defaultOrganizationAddressFormat,
@@ -9,21 +14,21 @@ import { TenantMetadata } from '@/modules/System/models/TenantMetadataModel';
 import { SaleInvoicePdfTemplate } from '@/modules/SaleInvoices/queries/SaleInvoicePdfTemplate.service';
 import { defaultInvoicePdfTemplateAttributes } from '@/modules/SaleInvoices/constants';
 
-const SCRIPT = '<script>alert(1)</script>';
-const IMG = '<img src=x onerror=alert(1)>';
+const BOLD = '<b>x</b>';
+const IMG = '<img src=x>';
+const BOLD_ESCAPED = '&lt;b&gt;x&lt;/b&gt;';
+const IMG_ESCAPED = '&lt;img src=x&gt;';
 
 describe('pdfAddress', () => {
   describe('formatAddressHtml', () => {
     it('escapes markup in every value and keeps the template line breaks', () => {
       const html = formatAddressHtml('<strong>{NAME}</strong>\n{A1}\n{A2}', {
         NAME: 'Acme & Co',
-        A1: SCRIPT,
+        A1: BOLD,
         A2: IMG,
       });
       expect(html).toBe(
-        '<strong>Acme &amp; Co</strong><br />' +
-          '&lt;script&gt;alert(1)&lt;/script&gt;<br />' +
-          '&lt;img src=x onerror=alert(1)&gt;',
+        `<strong>Acme &amp; Co</strong><br />${BOLD_ESCAPED}<br />${IMG_ESCAPED}`,
       );
     });
 
@@ -34,9 +39,48 @@ describe('pdfAddress', () => {
     });
 
     it('turns a line break inside a value into a break after escaping', () => {
-      expect(formatAddressHtml('{A}', { A: '<b>x</b>\ny' })).toBe(
-        '&lt;b&gt;x&lt;/b&gt;<br />y',
+      expect(formatAddressHtml('{A}', { A: `${BOLD}\ny` })).toBe(
+        `${BOLD_ESCAPED}<br />y`,
       );
+    });
+
+    it('does not expand placeholders found inside a value', () => {
+      expect(
+        formatAddressHtml('{ADDRESS_1}\n{CITY}', {
+          ADDRESS_1: 'Suite {CITY}',
+          CITY: 'Springfield',
+        }),
+      ).toBe('Suite {CITY}<br />Springfield');
+    });
+  });
+
+  describe('formatAddressText', () => {
+    it('joins the lines with line breaks and leaves values unescaped', () => {
+      expect(
+        formatAddressText('{A}\n{B}\n{C} {D}', {
+          A: `O'Brien & "Sons"`,
+          C: 'Springfield',
+          D: '62701',
+        }),
+      ).toBe(`O'Brien & "Sons"\nSpringfield 62701`);
+    });
+  });
+
+  describe('organizationAddressText', () => {
+    it('builds a plain-text organization address', () => {
+      expect(
+        organizationAddressText({
+          name: `O'Brien & Co`,
+          location: 'US',
+          address: {
+            address1: '1 "Main" St',
+            city: 'Springfield',
+            stateProvince: 'IL',
+            postalCode: '62701',
+          },
+        }),
+      ).toBe(`O'Brien & Co\n1 "Main" St\nSpringfield IL 62701\nUnited States`);
+      expect(organizationAddressText(null)).toBeNull();
     });
   });
 
@@ -46,7 +90,7 @@ describe('pdfAddress', () => {
         defaultOrganizationAddressFormat,
         {
           organizationName: IMG,
-          address1: SCRIPT,
+          address1: BOLD,
           address2: '"quoted" & \'single\'',
           city: 'Springfield',
           state: 'IL',
@@ -55,11 +99,9 @@ describe('pdfAddress', () => {
           phone: '555-0100',
         },
       );
-      expect(html).not.toMatch(/<script|<img/i);
-      expect(html).toContain(
-        '<strong>&lt;img src=x onerror=alert(1)&gt;</strong>',
-      );
-      expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+      expect(html).not.toMatch(/<b>|<img/i);
+      expect(html).toContain(`<strong>${IMG_ESCAPED}</strong>`);
+      expect(html).toContain(BOLD_ESCAPED);
       expect(html).toContain('&quot;quoted&quot; &amp; &#39;single&#39;');
       expect(html).toContain('Springfield IL 62701<br />United States');
     });
@@ -70,22 +112,19 @@ describe('pdfAddress', () => {
         name: 'Acme',
         baseCurrency: 'USD',
         location: 'US',
-        address: { address1: SCRIPT, city: IMG },
+        address: { address1: BOLD, city: IMG },
       });
       const html = meta.addressTextFormatted;
-      expect(html).not.toMatch(/<script|<img/i);
-      expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+      expect(html).not.toMatch(/<b>|<img/i);
+      expect(html).toContain(BOLD_ESCAPED);
     });
 
     it('escapes markup in the customer address', () => {
       const html = contactAddressTextFormat({
-        displayName: SCRIPT,
+        displayName: BOLD,
         billingAddress1: IMG,
       });
-      expect(html).toBe(
-        '&lt;script&gt;alert(1)&lt;/script&gt;<br />' +
-          '&lt;img src=x onerror=alert(1)&gt;',
-      );
+      expect(html).toBe(`${BOLD_ESCAPED}<br />${IMG_ESCAPED}`);
     });
   });
 
@@ -93,7 +132,7 @@ describe('pdfAddress', () => {
     it('removes tenant-owned attributes', () => {
       expect(
         withoutTenantOwnedAttributes({
-          companyAddress: SCRIPT,
+          companyAddress: BOLD,
           primaryColor: '#000',
         }),
       ).toEqual({ primaryColor: '#000' });
@@ -102,7 +141,7 @@ describe('pdfAddress', () => {
 
     it('ignores a template attribute override of the company address', () => {
       const merged = mergePdfTemplateWithDefaultAttributes(
-        { companyAddress: SCRIPT, primaryColor: '#123456' },
+        { companyAddress: BOLD, primaryColor: '#123456' },
         { companyAddress: 'Acme<br />1 Main St', primaryColor: '#000000' },
       );
       expect(merged.companyAddress).toBe('Acme<br />1 Main St');

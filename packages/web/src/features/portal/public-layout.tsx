@@ -50,7 +50,7 @@ export function OrgHeader({
       {logoUri ? <img src={logoUri} alt="" className="h-10 w-auto max-w-[120px] object-contain" /> : null}
       <div>
         <p className="text-lg font-semibold">{name}</p>
-        {address ? <p className="text-sm text-muted">{address}</p> : null}
+        {address ? <p className="whitespace-pre-line text-sm text-muted">{address}</p> : null}
       </div>
     </header>
   );
