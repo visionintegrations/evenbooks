@@ -226,6 +226,12 @@ export interface AccountRow {
   currencyCode?: string | null;
   /** Foreign amount of the source document's single row on this account, when known. */
   sourceAmount?: unknown;
+  /**
+   * The source amount is the row's exact foreign amount even though the home
+   * amount is not amount x rate (a foreign bank deposit: items at their own
+   * rates, stored with the deposit rate).
+   */
+  sourceExact?: boolean;
 }
 
 const RATE_ONE = rateScaled(1);
@@ -252,6 +258,9 @@ export const exactRowForeign = (
   if (source !== undefined && source !== null && source !== '') {
     const f = toCents(source);
     const absF = f < 0n ? -f : f;
+    if (row.sourceExact && absMilli !== 0n) {
+      return { cents: sign * absF };
+    }
     if (homeCents(centsToNumberString(absF), row.rate) * 10n === absMilli) {
       return { cents: sign * absF };
     }

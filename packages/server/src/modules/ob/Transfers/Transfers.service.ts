@@ -7,12 +7,20 @@ import { CreateBankTransactionService } from '@/modules/BankingTransactions/comm
 import { CreateBankTransactionDto } from '@/modules/BankingTransactions/dtos/CreateBankTransaction.dto';
 import { validateTransfer } from './Transfers.utils';
 import { CreateTransferDto } from './dtos/Transfer.dto';
+import { ExchangeRateResolver } from '@/modules/ob/Fx/ExchangeRateResolver.service';
+import {
+  planTransferPosting,
+  transferForeignCurrency,
+  transferRate,
+} from './Transfers.fx';
 
 /**
  * Evenbooks M8 P2: Transfer and Pay down credit card. Validates (from != to, money accounts,
- * amount, home currency), then delegates to the engine cashflow create service as a published
+ * amount), then delegates to the engine cashflow create service as a published
  * `transfer_to_account` (Cr from, Dr to; reference type CashflowTransaction). Read, void and
  * bank-feed matching stay on the engine/A1 cashflow paths.
+ * M8-FX R9: a foreign side converts at one rate (given, derived from the
+ * entered home amount, or resolved for the date); see Transfers.fx.ts.
  */
 @Injectable()
 export class TransfersService {
@@ -22,6 +30,7 @@ export class TransfersService {
     private readonly cls: ClsService,
     @Inject(Account.name)
     private readonly accountModel: TenantModelProxy<typeof Account>,
+    private readonly rates: ExchangeRateResolver,
   ) {}
 
   public async createTransfer(dto: CreateTransferDto) {
@@ -37,13 +46,30 @@ export class TransfersService {
       baseCurrency: meta?.baseCurrency,
       kind: dto.kind || 'transfer',
     });
+    const currencyCode = transferForeignCurrency(
+      from!,
+      to!,
+      meta?.baseCurrency,
+    );
+    const rate = currencyCode
+      ? (transferRate(dto) ??
+        (await this.rates.resolve(currencyCode, dto.date)))
+      : null;
+    const plan = planTransferPosting({
+      from: from!,
+      to: to!,
+      amount: dto.amount,
+      currencyCode,
+      rate,
+      kind: dto.kind || 'transfer',
+    });
     const cashflowDto = {
       date: dto.date as any,
-      transactionType: 'transfer_to_account',
-      cashflowAccountId: dto.fromAccountId,
-      creditAccountId: dto.toAccountId,
-      amount: dto.amount,
-      exchangeRate: 1,
+      transactionType: plan.transactionType,
+      cashflowAccountId: plan.cashflowAccountId,
+      creditAccountId: plan.creditAccountId,
+      amount: plan.amount,
+      exchangeRate: plan.exchangeRate,
       description: dto.memo ?? '',
       referenceNo: dto.referenceNo,
       transactionNumber: dto.transactionNumber,

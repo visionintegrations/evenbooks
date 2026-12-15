@@ -24,6 +24,9 @@ import {
   ObFxRevaluationsController,
   ObFxSettingsController,
 } from './Fx.controller';
+import { ObFxPaymentsController } from './FxPayments.controller';
+import { FxPaymentsService } from './FxPayments.service';
+import { FxPaymentResponseInterceptor } from './FxPaymentResponse.interceptor';
 import { LedgerModule } from '@/modules/Ledger/Ledger.module';
 import { SaleInvoice } from '@/modules/SaleInvoices/models/SaleInvoice';
 import { Bill } from '@/modules/Bills/models/Bill';
@@ -72,6 +75,7 @@ export const registerBaseCurrencyLocks = () => {
     ObFxSettingsController,
     ObFxRevaluationsController,
     ObFxReportsController,
+    ObFxPaymentsController,
   ],
   providers: [
     ExchangeRateResolver,
@@ -83,7 +87,9 @@ export const registerBaseCurrencyLocks = () => {
     FxRevaluationService,
     TransactionsLockingGuard,
     TransactionsLockingRepository,
+    FxPaymentsService,
     { provide: APP_INTERCEPTOR, useClass: FxRequestInterceptor },
+    { provide: APP_INTERCEPTOR, useClass: FxPaymentResponseInterceptor },
   ],
   exports: [ExchangeRateResolver, FxSettingsService],
 })

@@ -209,6 +209,37 @@ describe('revaluation items (R8)', () => {
     expect(item.foreignOpen).toBe(10000n);
   });
 
+  it('a foreign bank deposit row: the exact source amount wins although home != amount x rate', () => {
+    // 50 EUR received @1.12, deposited @1.15: the row books 56.00 at 1.15.
+    const row = {
+      debit: 56,
+      credit: 0,
+      rate: 1.15,
+      currencyCode: 'EUR',
+      sourceAmount: '50',
+      sourceExact: true,
+    };
+    const one = accountItem({
+      id: 11,
+      accountNormal: 'debit',
+      currencyCode: 'EUR',
+      rows: [row],
+    });
+    expect(one.notRevalued).toBeFalsy();
+    expect(one.foreignOpen).toBe(5000n);
+    expect(revalueItems([one], { EUR: '1.20' })[0].revaluedHome).toBe(6000n);
+    // Voided: the reversal mirrors it, so nothing is left in either view.
+    const voided = accountItem({
+      id: 11,
+      accountNormal: 'debit',
+      currencyCode: 'EUR',
+      rows: [row, { ...row, debit: 0, credit: 56 }],
+    });
+    expect(voided.notRevalued).toBeFalsy();
+    expect(voided.foreignOpen).toBe(0n);
+    expect(voided.bookedHome).toBe(0n);
+  });
+
   it('a row in another currency (e.g. home at rate 1) makes the account not revalued', () => {
     const item = accountItem({
       id: 9,

@@ -20,6 +20,8 @@ import {
   requireHomeCurrency,
 } from '../ob/Fx/LedgerBalanceGuard';
 import { TenancyContext } from '../Tenancy/TenancyContext.service';
+import { Account } from '../Accounts/models/Account.model';
+import { ACCOUNT_TYPE } from '@/constants/accounts';
 
 @Injectable()
 export class LedgerStorageService {
@@ -48,7 +50,23 @@ export class LedgerStorageService {
 
     @Optional()
     private readonly tenancyContext?: TenancyContext,
+
+    @Optional()
+    @Inject(Account.name)
+    private readonly accountModel?: TenantModelProxy<typeof Account>,
   ) {}
+
+  /** Evenbooks M8-FX R10: ids of the tax payable accounts (foreign commits only). */
+  private taxPayableAccountIds = async (
+    trx?: Knex.Transaction,
+  ): Promise<number[]> => {
+    if (!this.accountModel) return [];
+    const rows = await this.accountModel()
+      .query(trx)
+      .where('accountType', ACCOUNT_TYPE.TAX_PAYABLE)
+      .select('id');
+    return rows.map((row) => row.id);
+  };
 
   /**
    * Commit the ledger to the storage layer as one unit-of-work.
@@ -61,10 +79,12 @@ export class LedgerStorageService {
   ): Promise<void> => {
     // Evenbooks M8-FX R1/R2: cent rounding of foreign entries + balance guard.
     const entries = ledger.getEntries();
-    const homeCurrency = hasForeignEntries(entries)
+    const foreign = hasForeignEntries(entries);
+    const homeCurrency = foreign
       ? await requireHomeCurrency(this.tenancyContext)
       : null;
-    normalizeLedgerEntries(entries, { homeCurrency });
+    const taxAccountIds = foreign ? await this.taxPayableAccountIds(trx) : [];
+    normalizeLedgerEntries(entries, { homeCurrency, taxAccountIds });
 
     const tasks = [
       // Saves the ledger entries.

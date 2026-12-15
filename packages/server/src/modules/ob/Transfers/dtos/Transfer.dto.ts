@@ -31,8 +31,27 @@ export class CreateTransferDto {
 
   @ToNumber()
   @IsNumber({ maxDecimalPlaces: 2 })
-  @ApiProperty({ description: 'Amount, more than zero, at most two decimals' })
+  @ApiProperty({
+    description:
+      'Amount, more than zero, at most two decimals. When one side is a foreign-currency account, in that currency.',
+  })
   amount: number;
+
+  @IsOptional()
+  @ApiPropertyOptional({
+    description:
+      'M8-FX: home units per one foreign unit (decimal string or number, at most 9 decimals). Omitted: derived from home_amount, else the stored rate on or before the date.',
+    example: '1.100000000',
+  })
+  exchangeRate?: string | number;
+
+  @IsOptional()
+  @ApiPropertyOptional({
+    description:
+      'M8-FX: the home-currency amount both sides move by; the rate is derived from it (9 decimals).',
+    example: 1105,
+  })
+  homeAmount?: string | number;
 
   @IsOptional()
   @IsIn(['transfer', 'pay_down_credit_card'])

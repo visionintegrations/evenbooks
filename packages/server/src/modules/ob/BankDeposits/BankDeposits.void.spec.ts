@@ -87,6 +87,7 @@ function setup(storedRows: any[]) {
     { commit: async (ledger: any) => committed.push(ledger) } as any,
     { transactionsLockingGuard: async () => undefined } as any,
     {} as any,
+    {} as any, // M8-FX rate resolver (not used by void)
     (() => ({ query: () => query(DEPOSIT, depositPatches) })) as any,
     (() => ({ query: () => query([], linePatches) })) as any,
     (() => ({ query: () => query([], []) })) as any,

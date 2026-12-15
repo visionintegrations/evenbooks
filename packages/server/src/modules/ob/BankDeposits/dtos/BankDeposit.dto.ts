@@ -135,6 +135,14 @@ export class CreateBankDepositDto {
   @MaxLength(255)
   @ApiPropertyOptional()
   cashBackMemo?: string;
+
+  @IsOptional()
+  @ApiPropertyOptional({
+    description:
+      'M8-FX: rate of a deposit into a foreign-currency account (home per one unit, at most 9 decimals). Omitted: the stored rate on or before the deposit date. Selected payments keep their own rate; lines and cash back use this one.',
+    example: '1.100000000',
+  })
+  exchangeRate?: string | number;
 }
 
 export class VoidBankDepositDto {

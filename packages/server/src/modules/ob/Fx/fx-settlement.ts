@@ -5,6 +5,7 @@ import {
   Cents,
   centsToNumber,
   homeCents,
+  homeCentsAllocation,
   isHomeRate,
   toCents,
 } from './fx-money';
@@ -230,4 +231,64 @@ export const balanceCashSettlementEntries = (
       index: lines.length + 2,
     },
   ];
+};
+
+/**
+ * Slice 3: the cash-basis bank rows of one foreign payment add up to its
+ * accrual home amount, round(sum of entries x payment rate), which is also
+ * what a bank deposit moves out of Undeposited Funds. Each entry's rows
+ * (`groups[i]`, from balanceCashSettlementEntries: bank row first, then the
+ * document lines, then an optional Exchange Gain or Loss row) get the entry's
+ * largest-remainder share as the bank amount, and the gain/loss row is
+ * recomputed so every group still balances. Home-rate payments are returned
+ * as they are (their rows are already exact).
+ */
+export const allocateCashBankRows = (
+  groups: ILedgerEntry[][],
+  amounts: number[],
+  opts: {
+    side: 'receive' | 'pay';
+    paymentRate: number;
+    gainLossAccountId?: number;
+  },
+): ILedgerEntry[] => {
+  const posted = groups
+    .map((rows, i) => ({ rows, amount: amounts[i] }))
+    .filter((g) => g.rows.length > 0);
+  if (isHomeRate(opts.paymentRate) || posted.length < 2) return groups.flat();
+  const shares = homeCentsAllocation(
+    posted.map((g) => g.amount),
+    opts.paymentRate,
+  );
+  const bankSide = opts.side === 'receive' ? 'debit' : 'credit';
+  posted.forEach(({ rows }, i) => {
+    const [bank] = rows;
+    const delta = shares[i] - toCents(bank[bankSide]);
+    if (delta === 0n) return;
+    bank[bankSide] = centsToNumber(shares[i]);
+    if (!opts.gainLossAccountId) return;
+    // Customer: more home received = gain (credit). Vendor: more paid = loss (debit).
+    const gainDelta = opts.side === 'receive' ? delta : -delta;
+    const glIndex = rows.findIndex(
+      (r, j) => j > 0 && r.accountId === opts.gainLossAccountId,
+    );
+    const current =
+      glIndex > 0
+        ? toCents(rows[glIndex].credit) - toCents(rows[glIndex].debit)
+        : 0n;
+    const gain = current + gainDelta;
+    if (glIndex > 0) rows.splice(glIndex, 1);
+    if (gain === 0n) return;
+    const abs = gain < 0n ? -gain : gain;
+    rows.push({
+      ...bank,
+      debit: gain < 0n ? centsToNumber(abs) : 0,
+      credit: gain > 0n ? centsToNumber(abs) : 0,
+      accountId: opts.gainLossAccountId,
+      contactId: undefined,
+      accountNormal: AccountNormal.DEBIT,
+      index: rows.length + 1,
+    });
+  });
+  return groups.flat();
 };

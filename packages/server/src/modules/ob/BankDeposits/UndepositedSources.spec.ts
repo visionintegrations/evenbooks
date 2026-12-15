@@ -10,6 +10,7 @@ const proxy = (rows: any[], one?: any) => () =>
     query: () => {
       const q: any = {
         where: () => q,
+        whereIn: () => q,
         whereNull: () => q,
         whereNotNull: () => q,
         select: () => q,

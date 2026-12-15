@@ -161,8 +161,11 @@ File import is the supported migration path: the M1 CSV / QuickBooks export impo
   and Pay bills forms; "Get latest rate" when a feed is configured; e2e part 2; PR #133); 4 web (foreign
   amount and home equivalent on the Sales and Expenses lists and customer and vendor pages, foreign balance column on
   the A/R and A/P aging summaries, Realized and Unrealized Gain and Loss reports with Revalue now and a revaluation
-  history with Void; e2e part 3; PR #140). In progress: 3 engine (transfers, bank deposits, sales tax, payment rates). Next:
-  engine read-model gaps for foreign register balances and aging (see the design note's slice 4 notes).
+  history with Void; e2e part 3; PR #140); 3 engine (PR #135: foreign transfers and bank deposits, sales tax on foreign
+  invoices at round(tax x rate), receive payment / pay bills currency checks with rate default, gain/loss preview and
+  posted gain/loss, open documents per currency, `GET /ob/fx/rates/resolve`, journal permission on revaluations, re-run
+  safe 1b migrations). Next: fx-3b engine (expenses/checks, refund receipts) and engine read-model gaps for foreign
+  register balances and aging (see the design note's slice 4 notes).
 - ☐ Design-partner parallel run, then make the repo public
 
 ## Needs a human (tracked, not blocking other work)

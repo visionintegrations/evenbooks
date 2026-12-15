@@ -1,7 +1,7 @@
 /**
  * Evenbooks M8 P2: the engine-side guard for Transfer and Pay down credit card.
  * The upstream cashflow create path checks only the to-account type; this closes the rest
- * (from = to, from-account type, amount, home currency). See
+ * (from = to, from-account type, amount). Currencies: Transfers.fx.ts (M8-FX R9). See
  * docs/evenbooks/design/m8-p2-money-movement.md, sections 2.2, 2.3 and 7.
  */
 import { ServiceError } from '@/modules/Items/ServiceError';
@@ -88,11 +88,5 @@ export function validateTransfer(input: TransferInput): void {
     fail(TransferError.TRANSFER_TO_ACCOUNT_INVALID);
   }
   if (from!.id === to!.id) fail(TransferError.TRANSFER_SAME_ACCOUNT);
-  const foreign = (a: TransferAccount) =>
-    !!a.currencyCode &&
-    !!input.baseCurrency &&
-    a.currencyCode !== input.baseCurrency;
-  if (foreign(from!) || foreign(to!)) {
-    fail(TransferError.TRANSFER_CURRENCY_UNSUPPORTED);
-  }
+  // Currencies: see Transfers.fx.ts (M8-FX R9).
 }
