@@ -344,8 +344,18 @@ function ItemsTable({ report: r }: { report: UnrealizedReport }) {
   );
 }
 
-/** A revaluation (or its void) posts journals: refresh the FX screens, reports, registers and account balances. */
-const REVALUATION_KEYS = [['fx'], ['reports'], ['register'], ['accounts']] as const;
+/**
+ * A revaluation (or its void) posts journals: refresh the FX screens, reports, registers, account balances, the
+ * journal list and the dashboard figures.
+ */
+export const REVALUATION_KEYS = [
+  ['fx'],
+  ['reports'],
+  ['register'],
+  ['accounts'],
+  ['journals'],
+  ['dashboard'],
+] as const;
 const invalidateAfterPosting = (queryClient: QueryClient) =>
   Promise.all(REVALUATION_KEYS.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
 

@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { sq } from '@/data/sales-docs-queries';
+import { sfq } from '@/data/sales-forms-queries';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import type { ColumnDef, RowSelectionState, VisibilityState } from '@tanstack/react-table';
@@ -32,7 +33,7 @@ import { todayIso } from '@/lib/dates';
 import { ExportMenu } from '@/features/export/ExportMenu';
 import { CustomerFormSheet } from './CustomerFormSheet';
 import { MoneyBar, type MoneyBarSegment } from './MoneyBar';
-import { customerMoneyBar, hasForeignCustomer } from './customer-money-bar';
+import { customerMoneyBar, hasForeignCustomer, withOverdueFromInvoices } from './customer-money-bar';
 
 type Segment = 'estimates' | 'unbilled' | 'overdue' | 'open' | 'paid';
 
@@ -47,9 +48,15 @@ export const SEGMENT_FILTERS: Record<Segment, (c: Customer) => boolean> = {
 /** Customers list (spec 4.0 + 4.1). */
 export function CustomersPage() {
   const customersQuery = useQuery(q.customers());
-  const customers = useMemo(() => customersQuery.data ?? [], [customersQuery.data]);
   const toast = useToast();
   const sample = useIsSampleData();
+  // Every invoice (all pages, read once here): overdue balances count invoices past the engine's first page, and
+  // foreign customers' figures come from them too. The shared customers query stays a single page for pickers.
+  const allInvoices = useQuery({ ...q.allInvoices(), enabled: !sample });
+  const customers = useMemo(
+    () => withOverdueFromInvoices(customersQuery.data ?? [], allInvoices.data, todayIso()),
+    [customersQuery.data, allInvoices.data],
+  );
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { data: payments = [] } = useQuery({ ...q.payments(), enabled: !sample });
@@ -104,10 +111,20 @@ export function CustomersPage() {
 
   // M8-FX slice 4: foreign customers' open and overdue balances come from their invoices at the stored rates.
   const foreignCustomers = hasForeignCustomer(customers, fxSettings);
-  const { data: invoices = [] } = useQuery({ ...q.invoices(), enabled: foreignCustomers });
+  // Every invoice and credit memo (all pages), so no older open balance or credit is left out.
+  const invoices = useMemo(() => allInvoices.data ?? [], [allInvoices.data]);
+  const { data: credits = [] } = useQuery({ ...sfq.allCreditMemos(), enabled: foreignCustomers });
   const bar = useMemo(
-    () => customerMoneyBar(customers, foreignCustomers ? invoices : [], payments, fxSettings, todayIso()),
-    [customers, foreignCustomers, invoices, payments, fxSettings],
+    () =>
+      customerMoneyBar(
+        customers,
+        foreignCustomers ? invoices : [],
+        payments,
+        fxSettings,
+        todayIso(),
+        foreignCustomers ? credits : [],
+      ),
+    [customers, foreignCustomers, invoices, payments, fxSettings, credits],
   );
   const count = (pred: (c: Customer) => boolean) => customers.filter(pred).length;
 

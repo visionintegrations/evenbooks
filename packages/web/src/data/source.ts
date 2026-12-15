@@ -158,7 +158,8 @@ export interface DataSource {
   paymentTerms(): Promise<PaymentTerm[]>;
   products(): Promise<Product[]>;
   taxRates(): Promise<TaxRate[]>;
-  invoices(opts?: { customerId?: string }): Promise<InvoiceSummary[]>;
+  /** `all`: every invoice, not only the first page (the engine pages its list). */
+  invoices(opts?: { customerId?: string; all?: boolean }): Promise<InvoiceSummary[]>;
   invoice(id: string): Promise<InvoiceDetail>;
   saveInvoice(id: string | null, input: InvoiceInput): Promise<{ id: string; invoiceNo: string }>;
   openInvoices(customerId: string): Promise<OpenInvoice[]>;

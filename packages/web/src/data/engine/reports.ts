@@ -18,10 +18,11 @@ import {
 } from '@/features/reports/report-model';
 import type { ColumnsBy } from '@/features/reports/catalog';
 import { formatMoney } from '@/lib/money';
-import { LIST_LIMIT, type SavedReport, type SavedReportInput } from '../types';
+import type { SavedReport, SavedReportInput } from '../types';
 import { listAccounts } from './accounts';
 import { ApiError } from '@/lib/api/errors';
 import { request, type EnginePath } from './http';
+import { allPages } from './paging';
 import {
   AGING_FX_FILTER_NOTICE,
   AGING_FX_TOO_MANY_NOTICE,
@@ -615,25 +616,13 @@ export function mapOpenPurchaseOrders(
 
 const ACCEPT_TABLE = { accept: 'application/json+table' };
 
-/** Most pages of a list the aging column reads (1,000 documents each) before it gives up. */
-const AGING_FX_MAX_PAGES = 50;
-
-/** Every row of a document list, page by page; null past `AGING_FX_MAX_PAGES`. */
+/** Every row of a document list, page by page (`allPages`); null when it has more than 50,000 rows. */
 async function allListRows<T>(
   path: '/api/sale-invoices' | '/api/bills',
   sortBy: string,
 ): Promise<T[] | null> {
-  const out: T[] = [];
-  for (let page = 1; page <= AGING_FX_MAX_PAGES; page++) {
-    const res = await request<{ data?: T[]; pagination?: { total?: number } }>('GET', path, {
-      query: { page, page_size: LIST_LIMIT, column_sort_by: sortBy, sort_order: 'asc' },
-    });
-    const rows = res.data ?? [];
-    out.push(...rows);
-    const total = res.pagination?.total;
-    if (rows.length < LIST_LIMIT || (total !== undefined && out.length >= total)) return out;
-  }
-  return null;
+  const { rows, complete } = await allPages<T>(path, { column_sort_by: sortBy, sort_order: 'asc' });
+  return complete ? rows : null;
 }
 
 /**

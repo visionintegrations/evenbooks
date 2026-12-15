@@ -22,6 +22,12 @@ export const sfq = {
       queryKey: ['sales-forms', 'credit-memos', customerId ?? 'all'],
       queryFn: () => sfs().creditMemos({ customerId }),
     }),
+  /** Every credit memo (all pages), for figures that must count them all. */
+  allCreditMemos: () =>
+    queryOptions({
+      queryKey: ['sales-forms', 'credit-memos', 'every'],
+      queryFn: () => sfs().creditMemos({ all: true }),
+    }),
   creditMemo: (id: string) =>
     queryOptions({ queryKey: ['sales-forms', 'credit-memo', id], queryFn: () => sfs().creditMemo(id) }),
   creditMemoActivity: (id: string) =>

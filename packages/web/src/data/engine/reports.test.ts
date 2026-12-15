@@ -7,7 +7,7 @@ import { VENDOR_1099_REPORT_KEYS } from '@/features/vendor-1099/Vendor1099Report
 import { MILEAGE_REPORT_KEY } from '@/features/mileage/MileageDeductionReportPage';
 import { REALIZED_REPORT_KEY, UNREALIZED_REPORT_KEY } from '@/features/fx-revaluation/GainLossReportPages';
 import { accountDrillFor, mapDimensionReport, reportPlan, withAgingForeign } from './reports';
-import { AGING_FX_FILTER_NOTICE } from '@/features/reports/aging-fx';
+import { AGING_FX_FILTER_NOTICE, AGING_FX_TOO_MANY_NOTICE } from '@/features/reports/aging-fx';
 import { engineSource } from './index';
 
 const P = { from: '2026-01-01', to: '2026-06-30', basis: 'cash' as const, rows: 'active' as const };
@@ -478,6 +478,8 @@ describe('aging summary foreign balance (M8-FX slice 4)', () => {
     ...(currency ? { currency_code: currency, exchange_rate: 1.2 } : {}),
   });
   const route = (pages: unknown[][]) =>
+    routePages((page) => ({ data: pages[page - 1] ?? [], pagination: { total: pages.flat().length } }));
+  const routePages = (invoicePage: (page: number) => unknown) =>
     stubEngine((req) => {
       const url = new URL(req.url);
       switch (url.pathname) {
@@ -494,10 +496,8 @@ describe('aging summary foreign balance (M8-FX slice 4)', () => {
                   ],
             },
           };
-        case '/api/sale-invoices': {
-          const page = Number(url.searchParams.get('page') ?? 1);
-          return { body: { data: pages[page - 1] ?? [], pagination: { total: pages.flat().length } } };
-        }
+        case '/api/sale-invoices':
+          return { body: invoicePage(Number(url.searchParams.get('page') ?? 1)) };
         case '/api/payments-received':
           return { body: { data: [] } };
         case '/api/organization/current':
@@ -527,5 +527,44 @@ describe('aging summary foreign balance (M8-FX slice 4)', () => {
     expect(out.columns.map((c) => c.key)).toEqual(['c0', 'c1']);
     expect(out.notice).toBe(AGING_FX_FILTER_NOTICE);
     expect(calls.some((c) => c.path === '/api/sale-invoices')).toBe(false);
+  });
+
+  const invoicePages = (calls: { path: string; search: string }[]) =>
+    calls
+      .filter((c) => c.path === '/api/sale-invoices')
+      .map((c) => new URLSearchParams(c.search).get('page'));
+
+  it('keeps reading past a short page while the reported total says there is more', async () => {
+    // The engine sends 500 rows a page although 1,000 were asked for; the total says 501.
+    const page1 = Array.from({ length: 500 }, (_, i) => invoice(i + 10, 2, 10));
+    const calls = routePages((page) => ({
+      data: page === 1 ? page1 : page === 2 ? [invoice(5000, 1, 600, 'EUR')] : [],
+      pagination: { total: 501 },
+    }));
+    const out = await withAgingForeign('ar-aging-summary', agingTable, { asDate: '2026-11-30' });
+    expect(out.rows[0]!.cells.foreignBalance).toBe('600.00 EUR');
+    expect(invoicePages(calls)).toContain('2');
+    expect(invoicePages(calls)).not.toContain('3');
+  });
+
+  it('without pagination meta, reads until an empty page', async () => {
+    const calls = routePages((page) => ({
+      data: page === 1 ? [invoice(1, 2, 10)] : page === 2 ? [invoice(2, 1, 600, 'EUR')] : [],
+    }));
+    const out = await withAgingForeign('ar-aging-summary', agingTable, { asDate: '2026-11-30' });
+    expect(out.rows[0]!.cells.foreignBalance).toBe('600.00 EUR');
+    expect(invoicePages(calls)).toContain('3');
+  });
+
+  it('stops after 50 pages (50,000 rows) and says why the column is missing', async () => {
+    // One row a page and a total that never runs out: the reader gives up at its cap.
+    const calls = routePages((page) => ({
+      data: [invoice(page, 1, 10, 'EUR')],
+      pagination: { total: 60_000 },
+    }));
+    const out = await withAgingForeign('ar-aging-summary', agingTable, { asDate: '2026-11-30' });
+    expect(out.notice).toBe(AGING_FX_TOO_MANY_NOTICE);
+    expect(out.columns.map((c) => c.key)).toEqual(['c0', 'c1']);
+    expect(Math.max(...invoicePages(calls).map(Number))).toBe(50);
   });
 });

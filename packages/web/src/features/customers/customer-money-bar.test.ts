@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { CreditMemoSummary } from '@/data/sales-forms';
 import type { Customer, FxSettings, InvoiceSummary, PaymentSummary } from '@/data/types';
 import { customerMoneyBar, hasForeignCustomer } from './customer-money-bar';
 
@@ -70,5 +71,30 @@ describe('customers money bar in home currency (M8-FX slice 4)', () => {
     expect(bar.overdue).toEqual({ amount: 64_000, unconverted: 0 });
     expect(bar.paid).toEqual({ amount: 14_000, unconverted: 0 });
     expect(hasForeignCustomer(customers, off)).toBe(false);
+  });
+
+  it("takes a foreign customer's open credit memos off its open balance at their stored rates", () => {
+    const credit = (over: Partial<CreditMemoSummary>): CreditMemoSummary => ({
+      id: 'cm',
+      number: 'CM-1',
+      date: '2026-11-20',
+      customerId: 'eur',
+      customerName: '',
+      total: 0,
+      remaining: 0,
+      voided: false,
+      ...over,
+    });
+    const credits = [
+      credit({ id: 'a', total: 10_000, remaining: 10_000, currency: 'EUR', exchangeRate: '1.2' }), // -120.00
+      credit({ id: 'b', total: 3_333, remaining: 3_333, currency: 'EUR', exchangeRate: '1.5' }), // -49.995 -> -50.00
+      credit({ id: 'c', remaining: 2_000, currency: 'EUR' }), // no rate: not converted
+      credit({ id: 'd', remaining: 0, exchangeRate: '1.2' }), // fully used: nothing to take off
+      credit({ id: 'e', remaining: 4_000, voided: true, exchangeRate: '1.2' }), // voided
+      credit({ id: 'f', customerId: 'usd', remaining: 5_000 }), // home: already in the customer balance
+    ];
+    const bar = customerMoneyBar(customers, invoices, payments, ON, TODAY, credits);
+    expect(bar.open).toEqual({ amount: 10_000 + 72_000 + 27_500 - 12_000 - 5_000, unconverted: 2 });
+    expect(bar.overdue).toEqual({ amount: 4_000 + 72_000, unconverted: 0 });
   });
 });

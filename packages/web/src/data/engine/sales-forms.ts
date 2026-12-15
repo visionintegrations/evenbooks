@@ -30,6 +30,7 @@ import type {
 } from '../sales-forms';
 import { LIST_LIMIT, type Dimensions } from '../types';
 import { dimensions, tagsFrom, trackingFor, type RawTag } from './dimensions';
+import { allPages } from './paging';
 import { request } from './http';
 import { paymentBody } from './invoices';
 
@@ -567,7 +568,7 @@ export const engineSalesForms: SalesFormsSource = {
       body: reason.trim() ? { reason: reason.trim() } : {},
     });
   },
-  creditMemos: (opts = {}) => listCreditMemos(opts.customerId),
+  creditMemos: (opts = {}) => listCreditMemos(opts.customerId, opts.all),
   async creditMemo(id) {
     const [raw, dims, voided] = await Promise.all([
       request<RawCreditNote & { data?: RawCreditNote }>('GET', '/api/credit-notes/{id}', { path: { id } }),
@@ -683,12 +684,18 @@ export const engineSalesForms: SalesFormsSource = {
   },
 };
 
-async function listCreditMemos(customerId?: string): Promise<CreditMemoSummary[]> {
+async function listCreditMemos(customerId?: string, all = false): Promise<CreditMemoSummary[]> {
   const opts = { customerId };
+  const query = { column_sort_by: 'credit_date', sort_order: 'desc' };
   const [res, owned, voided] = await Promise.all([
-    request<{ creditNotes?: RawCreditNote[]; data?: RawCreditNote[] }>('GET', '/api/credit-notes', {
-      query: { page: 1, page_size: LIST_LIMIT, column_sort_by: 'credit_date', sort_order: 'desc' },
-    }),
+    all
+      ? allPages<RawCreditNote>('/api/credit-notes', query, { rowsKey: 'creditNotes' }).then((r) => ({
+          creditNotes: r.rows,
+          data: undefined,
+        }))
+      : request<{ creditNotes?: RawCreditNote[]; data?: RawCreditNote[] }>('GET', '/api/credit-notes', {
+          query: { page: 1, page_size: LIST_LIMIT, ...query },
+        }),
     // Every refund receipt, voided too: its credit memo is shown as the refund receipt (D2).
     // A failure fails the list: otherwise each refund receipt's credit memo would show as a second row.
     listRefundReceipts(opts.customerId),

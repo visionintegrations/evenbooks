@@ -199,7 +199,8 @@ export interface SalesFormsSource {
   /** Voids both halves in one engine transaction. */
   voidRefundReceipt(id: string, reason: string): Promise<void>;
   /** Credit memos, without the ones a refund receipt owns (they show as the refund receipt). */
-  creditMemos(opts?: { customerId?: string }): Promise<CreditMemoSummary[]>;
+  /** `all`: every credit memo, not only the first page. */
+  creditMemos(opts?: { customerId?: string; all?: boolean }): Promise<CreditMemoSummary[]>;
   creditMemo(id: string): Promise<CreditMemo>;
   /** Posts the credit memo (always open, D8). */
   createCreditMemo(input: CreditMemoInput, idempotencyKey: string): Promise<CreditMemo>;

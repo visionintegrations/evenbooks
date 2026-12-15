@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { InvoiceSummary } from '@/data/types';
+import type { FxSettings, InvoiceSummary } from '@/data/types';
 import { invoiceSegments, isInvoiceSegment } from './invoice-segments';
 
 const inv = (over: Partial<InvoiceSummary>): InvoiceSummary => ({
@@ -43,5 +43,26 @@ describe('invoiceSegments', () => {
     expect(isInvoiceSegment('overdue')).toBe(true);
     expect(isInvoiceSegment('everything')).toBe(false);
     expect(isInvoiceSegment(undefined)).toBe(false);
+  });
+
+  it('adds foreign invoices in home currency at their stored rates (multi-currency on)', () => {
+    const fx: FxSettings = { enabled: true, baseCurrency: 'USD', inUse: true, feedConfigured: false };
+    const today = '2026-12-14';
+    const segs = invoiceSegments(
+      [
+        inv({ id: '1', dueDate: '2026-12-01', balance: 10000, currency: 'EUR', exchangeRate: '1.2' }), // 120.00
+        inv({ id: '2', dueDate: '2026-12-01', balance: 3333, currency: 'EUR', exchangeRate: '1.5' }), // 49.995 -> 50.00
+        inv({ id: '3', dueDate: '2026-12-01', balance: 700, currency: 'USD' }), // home: as it is
+        inv({ id: '4', dueDate: '2026-12-31', balance: 9000, currency: 'GBP' }), // no rate: left out
+        inv({ id: '5', total: 20000, balance: 0, currency: 'EUR', exchangeRate: '1.1' }), // paid: 220.00
+      ],
+      today,
+      fx,
+    );
+    expect(segs.map((s) => [s.id, s.amount, s.count, s.unconverted])).toEqual([
+      ['overdue', 12000 + 5000 + 700, 3, 0],
+      ['notDue', 0, 1, 1],
+      ['paid', 22000, 1, 0],
+    ]);
   });
 });
