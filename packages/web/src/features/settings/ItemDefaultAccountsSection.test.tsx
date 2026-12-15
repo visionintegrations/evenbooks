@@ -53,7 +53,7 @@ describe('Settings → Sales → Products and services default accounts (G39) on
 
     await user.selectOptions(income, 'Event services');
     await user.selectOptions(cost, 'Linen rental');
-    await user.click(screen.getByRole('button', { name: 'Save', exact: true }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() =>
       expect(save).toHaveBeenCalledWith({ itemIncomeAccountId: 'inc1', itemCostAccountId: 'exp5' }),
