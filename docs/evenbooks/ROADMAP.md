@@ -133,7 +133,11 @@ File import is the supported migration path: the M1 CSV / QuickBooks export impo
   unchanged). Still to come: PR 2 (classic under `/classic`, sign-in handoff), PR 3 (the switch).
   ◐ G38 file import for more transaction types (`design/m8-g38-import.md`): journal entries, expenses, estimates,
   sales receipts and credit memos from CSV/Excel (engine `ob/migration/qbo/:resource` + Import data hub
-  "Transactions" group). Still to come: payments received, bill payments, vendor credits, item categories, tax rates.
+  "Transactions" group). Slice 2: payments received and bill payments (applied to named invoices/bills, never over the
+  open balance), vendor credits (new `vendor_credit` external-id type), item categories and tax rates ("More lists"),
+  journals without a number, time-boxed batched commits (`next_batch_start`), tax codes and classes on lines (other
+  tax and discount columns reported per row). Still to come: unapplied payments/credits, transaction-level discounts,
+  live verification of slice 2 on the test stack.
   ☑ Removal step 5 prep: classic-only e2e coverage ported (`design/m8-classic-e2e-port.md`): web e2e for chart of
   accounts search and the invite dialog, server e2e for branches, warehouses, item categories, account bulk-inactivate
   and bulk invites. The root `e2e/` specs can now be deleted with the package.
