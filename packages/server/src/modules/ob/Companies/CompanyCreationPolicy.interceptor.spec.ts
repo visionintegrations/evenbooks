@@ -1,4 +1,4 @@
-import { lastValueFrom, of } from 'rxjs';
+import { defer, lastValueFrom, of } from 'rxjs';
 import { CompanyCreationPolicyInterceptor } from './CompanyCreationPolicy.interceptor';
 
 class WorkspacesController {
@@ -31,15 +31,59 @@ interface Setup {
   queueFails?: boolean;
 }
 
-function build(setup: Setup = {}) {
+/**
+ * A stand-in for MySQL named locks: GET_LOCK waits for the previous holder of
+ * the same name, RELEASE_LOCK lets the next one in. Records every call.
+ */
+function fakeLockKnex(options: { refuse?: boolean } = {}) {
+  const calls: string[] = [];
+  const tails = new Map<string, Promise<void>>();
+  const releases = new Map<unknown, () => void>();
+  let connections = 0;
+  const knex = {
+    client: {
+      acquireConnection: jest.fn(async () => ({ id: ++connections })),
+      releaseConnection: jest.fn(async () => undefined),
+    },
+    raw: (sql: string, bindings: unknown[]) => ({
+      connection: async (connection: unknown) => {
+        const name = String(bindings[0]);
+        if (sql.includes('GET_LOCK')) {
+          calls.push(`GET_LOCK ${name}`);
+          if (options.refuse) return [[{ v: 0 }], []];
+          const previous = tails.get(name) ?? Promise.resolve();
+          let release!: () => void;
+          tails.set(
+            name,
+            new Promise<void>((resolve) => {
+              release = resolve;
+            }),
+          );
+          releases.set(connection, release);
+          await previous;
+          return [[{ v: 1 }], []];
+        }
+        calls.push(`RELEASE_LOCK ${name}`);
+        releases.get(connection)?.();
+        return [[{ v: 1 }], []];
+      },
+    }),
+  };
+  return { knex, calls };
+}
+
+type OwnedTenant = NonNullable<Setup['owned']>[number];
+
+function build(setup: Setup = {}, lockOptions: { refuse?: boolean } = {}) {
   const user = setup.user === undefined ? { verified: true } : setup.user;
-  const owned = (setup.owned ?? []).map((tenant) => ({ tenant }));
+  // Shared and read at query time, so a create shows up for the next check.
+  const owned: OwnedTenant[] = [...(setup.owned ?? [])];
   const userQuery = { findById: jest.fn(async () => user) };
   const systemUserModel: any = { query: jest.fn(() => userQuery) };
   const where = jest.fn();
   const tenantsQuery: any = {
     where: where.mockImplementation(() => tenantsQuery),
-    withGraphFetched: jest.fn(async () => owned),
+    withGraphFetched: jest.fn(async () => owned.map((tenant) => ({ tenant }))),
   };
   const userTenantModel: any = { query: jest.fn(() => tenantsQuery) };
   const buildQueue = {
@@ -48,15 +92,25 @@ function build(setup: Setup = {}) {
       return (setup.queued ?? []).map((data) => ({ data }));
     }),
   };
+  const lock = fakeLockKnex(lockOptions);
   const cls: any = { get: jest.fn(() => 7) };
   const interceptor = new CompanyCreationPolicyInterceptor(
     cls,
     systemUserModel,
     userTenantModel,
     buildQueue,
+    lock.knex,
   );
   const handler = { handle: jest.fn(() => of({ ok: true })) };
-  return { interceptor, handler, systemUserModel, where, buildQueue };
+  return {
+    interceptor,
+    handler,
+    systemUserModel,
+    where,
+    buildQueue,
+    lock,
+    owned,
+  };
 }
 
 const create = () => ctx(WorkspacesController, 'createWorkspace', 'POST');
@@ -153,6 +207,73 @@ describe('CompanyCreationPolicyInterceptor', () => {
     ).resolves.toBeTruthy();
   });
 
+  it('holds a per-user lock across the check and the create, and releases it', async () => {
+    const { interceptor, handler, lock } = build();
+    await lastValueFrom(await interceptor.intercept(create(), handler));
+    expect(lock.calls).toEqual([
+      'GET_LOCK evenbooks_company_create_7',
+      'RELEASE_LOCK evenbooks_company_create_7',
+    ]);
+    expect(lock.knex.client.releaseConnection).toHaveBeenCalledTimes(1);
+  });
+
+  it('releases the lock when the check refuses', async () => {
+    const { interceptor, handler, lock } = build({ user: { verified: false } });
+    await expect(
+      interceptor.intercept(create(), handler),
+    ).rejects.toMatchObject({ errorType: 'EMAIL_NOT_CONFIRMED' });
+    expect(lock.calls).toEqual([
+      'GET_LOCK evenbooks_company_create_7',
+      'RELEASE_LOCK evenbooks_company_create_7',
+    ]);
+    expect(handler.handle).not.toHaveBeenCalled();
+    expect(lock.knex.client.releaseConnection).toHaveBeenCalledTimes(1);
+  });
+
+  it('answers like a build in progress when the lock is not granted', async () => {
+    const { interceptor, handler, lock } = build({}, { refuse: true });
+    await expect(
+      interceptor.intercept(create(), handler),
+    ).rejects.toMatchObject({ errorType: 'COMPANY_BUILD_IN_PROGRESS' });
+    expect(handler.handle).not.toHaveBeenCalled();
+    expect(lock.calls).toEqual(['GET_LOCK evenbooks_company_create_7']);
+    expect(lock.knex.client.releaseConnection).toHaveBeenCalledTimes(1);
+  });
+
+  it('two concurrent creates one below the limit: exactly one succeeds', async () => {
+    process.env.EVENBOOKS_MAX_COMPANIES_PER_USER = '2';
+    const { interceptor, owned } = build({ owned: builtCompanies(1) });
+    let created = 0;
+    // The create adds a built company after an async step, like the engine.
+    const handler = {
+      handle: jest.fn(() =>
+        defer(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 5));
+          created += 1;
+          owned.push({
+            organizationId: `new-${created}`,
+            builtAt: '2026-12-15 00:00:00',
+            buildJobId: null,
+          });
+          return { ok: true };
+        }),
+      ),
+    };
+    const attempt = async () =>
+      lastValueFrom(await interceptor.intercept(create(), handler));
+    const results = await Promise.allSettled([attempt(), attempt()]);
+
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    const refused = results.filter(
+      (r): r is PromiseRejectedResult => r.status === 'rejected',
+    );
+    expect(refused).toHaveLength(1);
+    expect(refused[0].reason).toMatchObject({
+      errorType: 'COMPANY_LIMIT_REACHED',
+    });
+    expect(created).toBe(1);
+  });
+
   describe('a user at or over the limit keeps every other route', () => {
     beforeEach(() => {
       process.env.EVENBOOKS_MAX_COMPANIES_PER_USER = '2';
@@ -163,15 +284,18 @@ describe('CompanyCreationPolicyInterceptor', () => {
       ['build status', WorkspacesController, 'buildJobStatus', 'GET'],
       ['retry a build', OrganizationController, 'build', 'POST'],
     ])('%s passes through untouched', async (_name, cls, handlerName, verb) => {
-      const { interceptor, handler, systemUserModel, buildQueue } = build({
-        owned: builtCompanies(30),
-      });
+      const { interceptor, handler, systemUserModel, buildQueue, lock } = build(
+        {
+          owned: builtCompanies(30),
+        },
+      );
       const result = await lastValueFrom(
         await interceptor.intercept(ctx(cls, handlerName, verb), handler),
       );
       expect(result).toEqual({ ok: true });
       expect(systemUserModel.query).not.toHaveBeenCalled();
       expect(buildQueue.getJobs).not.toHaveBeenCalled();
+      expect(lock.calls).toEqual([]);
     });
   });
 });

@@ -313,4 +313,37 @@ describe('Adding another company (e2e)', () => {
       )(http().get('/accounts')).expect(200);
     });
   });
+  it('two concurrent creates one below the limit: exactly one company is added', async () => {
+    const owned = await ownedCount(owner.userId);
+    await withLimit(String(owned + 1), async () => {
+      const send = (n: number) =>
+        asSession(owner)(http().post('/workspaces')).send({
+          name: `M8 Concurrent Co ${n}`,
+          ...COMPANY,
+        });
+      const results = await Promise.all([send(1), send(2)]);
+      const statuses = results.map((r) => r.status).sort();
+      expect(statuses).toEqual([200, 400]);
+      const refused = results.find((r) => r.status === 400)!;
+      expect(['COMPANY_LIMIT_REACHED', 'COMPANY_BUILD_IN_PROGRESS']).toContain(
+        errorType(refused),
+      );
+      expect(await ownedCount(owner.userId)).toBe(owned + 1);
+
+      // Let the added company finish building before the app closes.
+      const ok = results.find((r) => r.status === 200)!;
+      const jobId = String(field(ok.body, 'job_id', 'jobId'));
+      for (let i = 0; i < 150; i++) {
+        const job = (
+          await asSession(owner)(http().get(`/workspaces/build/${jobId}`))
+        ).body;
+        if (
+          field(job, 'is_completed', 'isCompleted') ||
+          field(job, 'is_failed', 'isFailed')
+        )
+          break;
+        await sleep(2000);
+      }
+    });
+  }, 600_000);
 });
