@@ -7856,9 +7856,10 @@ def fx_exact(a, b):
     return a is not None and round(a * 1000) == round(b * 1000)
 
 
-def fx_tb_net_at(account_id, to_date=P7_OPEN_END):
-    """(present, debit - credit) of an account in the trial balance up to to_date (all bases: accrual)."""
-    tb = call("GET", f"/reports/trial-balance-sheet?fromDate=1900-01-01&toDate={to_date}", auth=auth)["data"]
+def fx_tb_net_at(account_id, to_date=P7_OPEN_END, basis=None):
+    """(present, debit - credit) of an account in the trial balance up to to_date (default basis: accrual)."""
+    extra = f"&basis={basis}" if basis else ""
+    tb = call("GET", f"/reports/trial-balance-sheet?fromDate=1900-01-01&toDate={to_date}{extra}", auth=auth)["data"]
 
     def find(nodes):
         for n in nodes or []:
@@ -8412,6 +8413,7 @@ def fx3_checks(ctx):
     check("fx3_payment_into_uf: 100.00 @1.1234471 posts 112.34 to Undeposited Funds",
           fx_exact(sum(l[1] - l[2] for l in pay_uf), 112.34), f"{pay_uf}")
     uf0, eur0 = fx_tb_net_at(uf_id)[1], fx_tb_net_at(eur_bank)[1]
+    st, unr0 = a6_call("GET", f"/ob/fx/reports/unrealized-gain-loss?asOfDate={d}&rates={fc}:1.20")
     st, dep = a6_call("POST", "/ob/bank-deposits", {
         "depositAccountId": eur_bank, "depositDate": d, "exchangeRate": "1.15", "referenceNo": f"FX3-DEP-{tag}",
         "items": [{"type": "payment_received", "id": pd}]})
@@ -8430,6 +8432,38 @@ def fx3_checks(ctx):
     skipped = [a4_get(i, "account_id") for i in (a4_get(unr, "not_revalued") or []) if isinstance(i, dict)]
     check("fx3_revaluation_after_foreign_deposit: the foreign bank is revalued", st == 200 and eur_bank not in skipped,
           f"{st} not_revalued={a4_get(unr, 'not_revalued')}")
+
+    def bank_foreign(report):
+        line = next((i for i in (a4_get(report, "items") or []) if isinstance(i, dict)
+                     and a4_get(i, "account_id") == eur_bank), None)
+        return float(a4_get(line, "foreign_open") or 0) if line else 0.0
+    f0, f1 = bank_foreign(unr0), bank_foreign(unr)
+    check("fx3_revaluation_after_foreign_deposit_amount: the bank's revalued foreign amount grew by exactly the "
+          "deposit's 100.00 EUR", st == 200 and fx_exact(f1 - f0, 100.0), f"before={f0} after={f1}")
+
+    # Cash basis: two payments of 0.50 EUR at 1.005 into Undeposited Funds, deposited together. The accrual posting
+    # (and so the deposit) moves round(1.00 x 1.005) = 1.01 per payment of two entries; the cash-basis rows of a
+    # payment must add up to the same, so Undeposited Funds ends at 0.00 on both bases.
+    halves = [a3_id(call("POST", "/sale-invoices", {
+        "customerId": cust, "invoiceDate": d, "dueDate": d, "delivered": True, "invoiceNo": f"FX3-HC{n}-{tag}",
+        "exchangeRate": "1.005", "entries": [{"index": 1, "itemId": item_id, "rate": 0.5, "quantity": 1}]}, auth))
+        for n in (1, 2)]
+    uf_before = {b: fx_tb_net_at(uf_id, basis=b)[1] for b in ("accrual", "cash")}
+    st, ph = a6_call("POST", "/payments-received", {
+        "customerId": cust, "paymentDate": d, "depositAccountId": uf_id, "exchangeRate": "1.005",
+        "paymentReceiveNo": f"FX3-PH-{tag}",
+        "entries": [{"invoiceId": i, "paymentAmount": 0.5} for i in halves]})
+    ph_id = a3_id(ph) if st in (200, 201) else None
+    uf_paid = {b: fx_tb_net_at(uf_id, basis=b)[1] - uf_before[b] for b in ("accrual", "cash")}
+    check("fx3_cash_basis_uf_rows_sum_to_accrual: 2 x 0.50 EUR @1.005 puts 1.01 in Undeposited Funds on both bases",
+          ph_id and fx_exact(uf_paid["accrual"], 1.01) and fx_exact(uf_paid["cash"], 1.01), f"{st} {uf_paid}")
+    st, dep2 = a6_call("POST", "/ob/bank-deposits", {
+        "depositAccountId": eur_bank, "depositDate": d, "exchangeRate": "1.005", "referenceNo": f"FX3-DEPH-{tag}",
+        "items": [{"type": "payment_received", "id": ph_id}]})
+    uf_after = {b: fx_tb_net_at(uf_id, basis=b)[1] - uf_before[b] for b in ("accrual", "cash")}
+    check("fx3_cash_basis_uf_zero_after_deposit: Undeposited Funds back to 0.00 on accrual and cash",
+          st in (200, 201) and fx_exact(uf_after["accrual"], 0.0) and fx_exact(uf_after["cash"], 0.0),
+          f"{st} {uf_after} {str(dep2)[:200]}")
 
     check("fx3_trial_balance_accrual_balances", fx_tb_balanced("accrual"))
     check("fx3_trial_balance_cash_balances", fx_tb_balanced("cash"))
