@@ -8469,11 +8469,47 @@ def fx3_checks(ctx):
     check("fx3_trial_balance_cash_balances", fx_tb_balanced("cash"))
 
 
+def fx_p9b_writeoff_exact_check(ctx):
+    """P9b follow-up: a foreign write-off at a 9-decimal rate posts the exact home amount, and the audit log's
+    amountLocal is that same amount. Invoice 200 @1.234449995 (246.889999 -> 246.89), paid 100 at the same rate,
+    the other 100 written off: 100 x 1.234449995 = 123.4449995 -> 123.44 exactly (a float product read to 6 decimals
+    first gave 123.45). Scoped to this invoice's own transactions: the A/R legs of the invoice, the payment and the
+    write-off net to 0.00 home."""
+    tag, cust, ar_fc = ctx["tag"], ctx["cust"], ctx["ar_fc"]
+    rate = 1.234449995
+    bad_debt = a3_id(call("POST", "/accounts", {"name": f"FX P9b Bad Debt {tag}", "accountType": "expense"}, auth))
+    inv = a3_id(call("POST", "/sale-invoices", {
+        "customerId": cust, "invoiceDate": d, "dueDate": d, "delivered": True, "invoiceNo": f"FX-P9B-{tag}",
+        "exchangeRate": rate, "entries": [{"index": 1, "itemId": item_id, "rate": 200, "quantity": 1}]}, auth))
+    pay = a3_id(call("POST", "/payments-received", {
+        "customerId": cust, "paymentDate": d, "depositAccountId": bank["id"], "exchangeRate": rate,
+        "paymentReceiveNo": f"FX-PR-P9B-{tag}", "entries": [{"invoiceId": inv, "paymentAmount": 100}]}, auth))
+    st, res = a6_call("POST", f"/sale-invoices/{inv}/writeoff",
+                      {"expenseAccountId": bad_debt, "date": d, "reason": "P9b exact"})
+    legs = m7d_legs("InvoiceWriteOff", inv)
+    ast, rows = a1_audit_rows("SaleInvoice")
+    meta = next((r.get("metadata") or {} for r in rows
+                 if r.get("subject_id") == inv and (r.get("metadata") or {}).get("reason") == "P9b exact"), {})
+    local = meta.get("amount_local", meta.get("amountLocal"))
+    wo_dr = sum(dr for _, dr, _ in legs)
+    wo_cr = sum(cr for _, _, cr in legs)
+    check("P9b foreign write-off at a 9-decimal rate posts a balanced entry of exactly 123.44 home, equal to the "
+          "audit log amountLocal",
+          st in (200, 201) and len(legs) == 2 and fx_exact(wo_dr, 123.44) and fx_exact(wo_cr, 123.44)
+          and local is not None and fx_exact(float(local), wo_cr),
+          f"{st} {str(res)[:160]} legs={legs} audit={ast} amountLocal={local}")
+    ar_net = sum(dr - cr for ref, rid in (("SaleInvoice", inv), ("PaymentReceive", pay), ("InvoiceWriteOff", inv))
+                 for acc, dr, cr in m7d_legs(ref, rid) if acc == ar_fc)
+    check("P9b foreign write-off after a payment: A/R(foreign) legs of the invoice, payment and write-off net to "
+          "0.00 home exactly", fx_exact(ar_net, 0.0), f"ar_net={ar_net}")
+
+
 fx_ctx = fx_checks()
 fx_r14_checks(fx_ctx)
 fx_reval_checks(fx_ctx)
 fx_rate_default_checks()
 fx3_checks(fx_ctx)
+fx_p9b_writeoff_exact_check(fx_ctx)
 # --- end FX ---
 
 # ==== P9b G22 bad-debt write-off (docs/evenbooks/design/m8-p9-small-items.md, P9b item 1) ====
@@ -8530,7 +8566,8 @@ def p9b_checks():
     est, er = a1_call("PUT", f"/sale-invoices/{inv_id}", edit)
     edited = call("GET", f"/sale-invoices/{inv_id}", auth=auth)
     wo_ok, wo_msg = p9b_writeoff_ok(edited)
-    check("P9b editing a written-off invoice is refused until the write-off is cancelled; the entry is unchanged",
+    check("P9b editing a written-off invoice is refused (the entry is unchanged) until the write-off is cancelled; "
+          "then the edit goes through and the write-off nets to zero",
           refused and 200 <= cst < 300 and 200 <= est < 300 and not a4_get(edited, "is_writtenoff")
           and near(float(a4_get(edited, "total") or 0), 200) and near(float(a4_get(edited, "due_amount") or 0), 200)
           and len(c1u_legs("InvoiceWriteOff", inv_id)) > len(legs) and wo_ok,
