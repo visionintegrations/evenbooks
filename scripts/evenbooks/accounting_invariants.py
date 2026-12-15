@@ -7856,6 +7856,32 @@ def fx_exact(a, b):
     return a is not None and round(a * 1000) == round(b * 1000)
 
 
+def fx_tb_net_at(account_id, to_date=P7_OPEN_END):
+    """(present, debit - credit) of an account in the trial balance up to to_date (all bases: accrual)."""
+    tb = call("GET", f"/reports/trial-balance-sheet?fromDate=1900-01-01&toDate={to_date}", auth=auth)["data"]
+
+    def find(nodes):
+        for n in nodes or []:
+            if n.get("id") == account_id:
+                return n
+            hit = find(n.get("children"))
+            if hit:
+                return hit
+        return None
+    node = find(tb.get("accounts") or tb.get("data") or [])
+    if not node:
+        return False, 0.0
+    return True, float(a4_get(node, "debit") or 0) - float(a4_get(node, "credit") or 0)
+
+
+FX_LOCK_ERRORS = ("TRANSACTIONS_DATE_LOCKED",)
+
+
+def fx_is_lock_error(res):
+    err = m7e_err(res) or ""
+    return err in FX_LOCK_ERRORS or err.startswith("CLOSING_DATE")
+
+
 def fx_closed_period_check(tag, cust, inv_body, ar_fc, bad_debt):
     """R17: a write-off in an open period that would re-post (change) a payment dated in a closed period is
     refused, the payment's journal and A/R stay as they were; once the closing date is lifted it goes through."""
@@ -7876,8 +7902,8 @@ def fx_closed_period_check(tag, cust, inv_body, ar_fc, bad_debt):
         # The write-off is dated today (open), but makes the old payment final: its posting would change.
         st, res = a6_call("POST", f"/sale-invoices/{inv}/writeoff",
                           {"expenseAccountId": bad_debt, "date": d, "reason": "FX closed period"})
-        check("fx_closed_period_repost_refused (R17): write-off that changes a closed-period payment -> 4xx",
-              400 <= st < 500, f"{st} {res}")
+        check("fx_closed_period_repost_refused (R17): write-off that changes a closed-period payment -> closing-date error",
+              400 <= st < 500 and fx_is_lock_error(res), f"{st} {res}")
         check("fx_closed_period_payment_journal_unchanged (R17)",
               sorted(m7d_legs("PaymentReceive", pay)) == legs0, f"{m7d_legs('PaymentReceive', pay)} vs {legs0}")
         check("fx_closed_period_ar_unchanged (R17): A/R(foreign) home exactly as before",
@@ -7939,8 +7965,9 @@ def fx_checks():
     check("fx_stored_rate_applied: invoice without a rate takes 1.10",
           near(float(a4_get(inv, "exchange_rate") or 0), 1.1), f"rate={a4_get(inv, 'exchange_rate')}")
     ar_fc = fx_control_account("accounts-receivable", fc)
-    check("fx_invoice_home_ar: A/R(foreign) home = round(100 x 1.10) = 110.00",
-          ar_fc is not None and near(fx_home(ar_fc), 110.0), f"ar={ar_fc and fx_home(ar_fc)}")
+    ar_present = ar_fc is not None and fx_tb_net_at(ar_fc)[0]
+    check("fx_invoice_home_ar: A/R(foreign) in the trial balance and home = round(100 x 1.10) = 110.00 exactly",
+          ar_present and fx_exact(fx_home(ar_fc), 110.0), f"ar={ar_fc and fx_home(ar_fc)} present={ar_present}")
 
     # R3 / AC4: 40 @1.12 + 60 @1.07 -> A/R(foreign) home exactly 0.00, realized gain/loss exactly -1.00.
     gl_acct = by_name.get("Exchange Gain or Loss", {}).get("id")
@@ -7989,13 +8016,16 @@ def fx_checks():
                                             "entries": [{"index": 1, "itemId": item_id, "rate": 100, "quantity": 1}]},
                          auth))
     ap_fc = fx_control_account("accounts-payable", fc)
-    check("fx_bill_home_ap: A/P(foreign) home 110.00", ap_fc is not None and near(fx_home(ap_fc, credit_normal=True), 110.0),
-          f"ap={ap_fc and fx_home(ap_fc, credit_normal=True)}")
+    ap_present = ap_fc is not None and fx_tb_net_at(ap_fc)[0]
+    check("fx_bill_home_ap: A/P(foreign) in the trial balance, home 110.00 exactly",
+          ap_present and fx_exact(fx_home(ap_fc, credit_normal=True), 110.0),
+          f"ap={ap_fc and fx_home(ap_fc, credit_normal=True)} present={ap_present}")
     for i, (amount, rate_) in enumerate(((40, 1.12), (60, 1.07))):
         call("POST", "/bill-payments", {"vendorId": vend, "paymentAccountId": bank["id"], "paymentDate": d,
                                         "exchangeRate": rate_, "paymentNumber": f"FX-BP-{tag}-{i}",
                                         "entries": [{"billId": bill_id, "paymentAmount": amount}]}, auth)
-    check("fx_bill_settled_to_zero_home: A/P(foreign) home 0.00", near(fx_home(ap_fc, credit_normal=True), 0.0), f"ap={fx_home(ap_fc, credit_normal=True)}")
+    check("fx_bill_settled_to_zero_home: A/P(foreign) home exactly 0.00", fx_exact(fx_home(ap_fc, credit_normal=True), 0.0),
+          f"ap={fx_home(ap_fc, credit_normal=True)}")
     ni_acc, ni_cash = fx_ni("accrual") - ni_acc0, fx_ni("cash") - ni_cash0
     check("fx_realized_gain_loss_purchases: net income -109.00 accrual and cash",
           near(ni_acc, -109.0) and near(ni_cash, -109.0), f"accrual={ni_acc} cash={ni_cash}")
@@ -8011,9 +8041,135 @@ def fx_checks():
                                                 "amount": 10})
     check("fx_foreign_not_supported: ob/transfers to a foreign bank -> FOREIGN_CURRENCY_NOT_SUPPORTED",
           st == 400 and m7e_err(res) == "FOREIGN_CURRENCY_NOT_SUPPORTED", f"{st} {res}")
+    return {"tag": tag, "fc": fc, "cust": cust, "vend": vend, "ar_fc": ar_fc, "ap_fc": ap_fc,
+            "eur_bank": eur_bank, "gl_acct": gl_acct}
 
 
-fx_checks()
+# --- FX 1b --- revaluation (R8), realized/unrealized reports, credit apply after payments (R14).
+def fx_r14_checks(ctx):
+    """Invoice 100 @1.10 (110.00), paid 60 @1.12 (relief 66.00), then a credit note 40 @1.05 (42.00) applied:
+    the credit completes the invoice, the payment is re-posted as final (relief 68.00) and A/R(foreign) home
+    is back exactly where it was. Unapplying puts the open 40 back at the invoice rate (44.00)."""
+    tag, cust, ar_fc = ctx["tag"], ctx["cust"], ctx["ar_fc"]
+    ar0 = fx_home(ar_fc)
+    inv = a3_id(call("POST", "/sale-invoices", {
+        "customerId": cust, "invoiceDate": d, "dueDate": d, "delivered": True, "invoiceNo": f"FX-R14-{tag}",
+        "exchangeRate": 1.1, "entries": [{"index": 1, "itemId": item_id, "rate": 100, "quantity": 1}]}, auth))
+    pay = a3_id(call("POST", "/payments-received", {
+        "customerId": cust, "paymentDate": d, "depositAccountId": bank["id"], "exchangeRate": 1.12,
+        "paymentReceiveNo": f"FX-PR-R14-{tag}", "entries": [{"invoiceId": inv, "paymentAmount": 60}]}, auth))
+    cn = a3_id(call("POST", "/credit-notes", {
+        "customerId": cust, "creditNoteDate": d, "creditNoteNumber": f"FX-CN-{tag}", "open": True,
+        "exchangeRate": 1.05, "entries": [{"index": 1, "itemId": item_id, "rate": 40, "quantity": 1}]}, auth))
+    check("fx_r14_before_apply: A/R(foreign) = +110.00 - 66.00 - 42.00", fx_exact(fx_home(ar_fc), ar0 + 2.0),
+          f"ar={fx_home(ar_fc)} ar0={ar0}")
+    st, res = a6_call("POST", f"/credit-notes/{cn}/apply-invoices", {"entries": [{"invoiceId": inv, "amount": 40}]})
+    check("fx_r14_credit_apply_settles_to_zero (R14): A/R(foreign) home back exactly to its prior balance",
+          st in (200, 201) and fx_exact(fx_home(ar_fc), ar0), f"{st} {res} ar={fx_home(ar_fc)} ar0={ar0}")
+    check("fx_r14_payment_balanced (R1)", m7d_balanced(m7d_legs("PaymentReceive", pay)))
+    applied = a5_unwrap(call("GET", f"/credit-notes/{cn}/applied-invoices", auth=auth))
+    applied = applied if isinstance(applied, list) else (applied or {}).get("data", [])
+    app_id = next((a.get("id") for a in applied if a4_get(a, "invoice_id") == inv), None)
+    st, res = a6_call("DELETE", f"/credit-notes/applied-invoices/{app_id}")
+    check("fx_r14_credit_unapply_reposts (R14): open 40 back on the invoice at its rate (+44.00), credit open (-42.00)",
+          st == 200 and fx_exact(fx_home(ar_fc), ar0 + 2.0), f"{st} {res} ar={fx_home(ar_fc)}")
+    # Re-apply so the invoice and credit are closed for the revaluation below.
+    st, res = a6_call("POST", f"/credit-notes/{cn}/apply-invoices", {"entries": [{"invoiceId": inv, "amount": 40}]})
+    check("fx_r14_reapply_settles_to_zero", st in (200, 201) and fx_exact(fx_home(ar_fc), ar0), f"{st} ar={fx_home(ar_fc)}")
+
+
+def fx_reval_checks(ctx):
+    """R8 worked example: invoice 200 @1.10 paid 50 @1.15 into the foreign bank (open 150, booked 165.00), bill 80 @1.10
+    (booked 88.00), foreign bank 50 at 57.50. Revalued at 1.25 on D: A/R 187.50, A/P 100.00, bank 62.50 (gain 15.50);
+    on D+1 back to 165.00 / 88.00 / 57.50."""
+    tag, fc, cust, vend = ctx["tag"], ctx["fc"], ctx["cust"], ctx["vend"]
+    ar_fc, ap_fc, fbank, gl_acct = ctx["ar_fc"], ctx["ap_fc"], ctx["eur_bank"], ctx["gl_acct"]
+    d1 = a4_add_days(d, 1)
+    ar0, ap0, bk0 = fx_tb_net_at(ar_fc, d)[1], -fx_tb_net_at(ap_fc, d)[1], fx_tb_net_at(fbank, d)[1]
+    check("fx_reval_baseline: A/R, A/P and the foreign bank hold no open foreign balance",
+          fx_exact(ar0, 0.0) and fx_exact(ap0, 0.0) and fx_exact(bk0, 0.0), f"ar={ar0} ap={ap0} bank={bk0}")
+    inv = a3_id(call("POST", "/sale-invoices", {
+        "customerId": cust, "invoiceDate": d, "dueDate": d, "delivered": True, "invoiceNo": f"FX-RV-{tag}",
+        "exchangeRate": 1.1, "entries": [{"index": 1, "itemId": item_id, "rate": 200, "quantity": 1}]}, auth))
+    st, res = a6_call("POST", "/payments-received", {
+        "customerId": cust, "paymentDate": d, "depositAccountId": fbank, "exchangeRate": 1.15,
+        "paymentReceiveNo": f"FX-PR-RV-{tag}", "entries": [{"invoiceId": inv, "paymentAmount": 50}]})
+    check("fx_reval_setup: payment into the foreign bank", st in (200, 201), f"{st} {res}")
+    call("POST", "/bills", {"vendorId": vend, "billDate": d, "dueDate": d, "billNumber": f"FX-RV-B-{tag}", "open": True,
+                            "exchangeRate": 1.1,
+                            "entries": [{"index": 1, "itemId": item_id, "rate": 80, "quantity": 1}]}, auth)
+    pre = (fx_tb_net_at(ar_fc, d)[1], -fx_tb_net_at(ap_fc, d)[1], fx_tb_net_at(fbank, d)[1])
+    check("fx_reval_pre: booked A/R 165.00, A/P 88.00, bank 57.50",
+          fx_exact(pre[0], 165.0) and fx_exact(pre[1], 88.0) and fx_exact(pre[2], 57.5), f"{pre}")
+    gl0 = fx_tb_net_at(gl_acct, d)[1]
+
+    st, unr = a6_call("GET", f"/ob/fx/reports/unrealized-gain-loss?asOfDate={d}&rates={fc}:1.25")
+    check("fx_unrealized_preview: total 15.50, nothing posted yet",
+          st == 200 and fx_exact(float(a4_get(unr, "total") or 0), 15.5) and a4_get(unr, "posted") is None,
+          f"{st} {str(unr)[:300]}")
+
+    st, run = a6_call("POST", "/ob/fx/revaluations", {"date": d, "rates": {fc: "1.25"}})
+    run_id = a4_get(run, "id")
+    check("fx_reval_posted (R8): gain 15.50", st in (200, 201) and fx_exact(float(a4_get(run, "gain_loss") or 0), 15.5),
+          f"{st} {str(run)[:300]}")
+    on_d = (fx_tb_net_at(ar_fc, d)[1], -fx_tb_net_at(ap_fc, d)[1], fx_tb_net_at(fbank, d)[1])
+    check("fx_reval_on_D (R8): home = foreign x rate_D (A/R 187.50, A/P 100.00, bank 62.50)",
+          fx_exact(on_d[0], 187.5) and fx_exact(on_d[1], 100.0) and fx_exact(on_d[2], 62.5), f"{on_d}")
+    check("fx_reval_gain_on_D: Exchange Gain or Loss credited 15.50 on D",
+          fx_exact(gl0 - fx_tb_net_at(gl_acct, d)[1], 15.5), f"gl0={gl0} gl={fx_tb_net_at(gl_acct, d)[1]}")
+    on_d1 = (fx_tb_net_at(ar_fc, d1)[1], -fx_tb_net_at(ap_fc, d1)[1], fx_tb_net_at(fbank, d1)[1])
+    check("fx_reval_reversed_on_D+1 (R8): back to the pre-revaluation balances exactly", all(
+        fx_exact(a, b) for a, b in zip(on_d1, pre)), f"{on_d1} vs {pre}")
+    legs = m7d_legs("ObFxRevaluation", run_id) + m7d_legs("ObFxRevaluationReversal", run_id)
+    check("fx_reval_journal_balanced (R1)", m7d_balanced(m7d_legs("ObFxRevaluation", run_id)))
+    check("fx_reval_reversal_nets_to_zero", len(legs) > 0 and m7d_balanced(legs) and fx_exact(
+        sum(l[1] - l[2] for l in legs if l[0] == ar_fc), 0.0), f"{legs}")
+
+    st, unr = a6_call("GET", f"/ob/fx/reports/unrealized-gain-loss?asOfDate={d}&rates={fc}:1.25")
+    posted = a4_get(unr, "posted") or {}
+    check("fx_unrealized_matches_journal: report total = posted run = 15.50",
+          st == 200 and fx_exact(float(a4_get(unr, "total") or 0), 15.5)
+          and fx_exact(float(a4_get(posted, "gain_loss") or 0), 15.5) and a4_get(posted, "id") == run_id,
+          f"{st} {str(unr)[:300]}")
+
+    # Re-run for the same date at another rate: the first run is voided, balances are not doubled.
+    st, run2 = a6_call("POST", "/ob/fx/revaluations", {"date": d, "rates": {fc: "1.30"}})
+    run2_id = a4_get(run2, "id")
+    st1, first = a6_call("GET", f"/ob/fx/revaluations/{run_id}")
+    check("fx_reval_rerun_voids_previous", st in (200, 201) and a4_get(first, "status") == "voided",
+          f"{st} {str(run2)[:200]} first={a4_get(first, 'status')}")
+    on_d = (fx_tb_net_at(ar_fc, d)[1], -fx_tb_net_at(ap_fc, d)[1], fx_tb_net_at(fbank, d)[1])
+    check("fx_reval_rerun_on_D: A/R 195.00, A/P 104.00, bank 65.00 (not doubled)",
+          fx_exact(on_d[0], 195.0) and fx_exact(on_d[1], 104.0) and fx_exact(on_d[2], 65.0), f"{on_d}")
+
+    # Void: balances on D back to booked, run kept as voided, a second void refused.
+    st, v = a6_call("POST", f"/ob/fx/revaluations/{run2_id}/void", {})
+    on_d = (fx_tb_net_at(ar_fc, d)[1], -fx_tb_net_at(ap_fc, d)[1], fx_tb_net_at(fbank, d)[1])
+    check("fx_reval_void (R8): balances on D back to booked, run voided",
+          st in (200, 201) and a4_get(v, "status") == "voided" and all(fx_exact(a, b) for a, b in zip(on_d, pre)),
+          f"{st} {str(v)[:200]} {on_d}")
+    st, res = a6_call("POST", f"/ob/fx/revaluations/{run2_id}/void", {})
+    check("fx_reval_void_twice_refused", st == 400 and m7e_err(res) == "FX_REVALUATION_ALREADY_VOIDED", f"{st} {res}")
+    on_d1 = (fx_tb_net_at(ar_fc, d1)[1], -fx_tb_net_at(ap_fc, d1)[1], fx_tb_net_at(fbank, d1)[1])
+    check("fx_reval_void_D+1 unchanged", all(fx_exact(a, b) for a, b in zip(on_d1, pre)), f"{on_d1}")
+    check("fx_reval_gain_loss_account_back", fx_exact(fx_tb_net_at(gl_acct, d1)[1], gl0), f"gl={fx_tb_net_at(gl_acct, d1)[1]}")
+
+    # Realized report: equals the Exchange Gain or Loss activity in the range, revaluations excluded.
+    frm = a4_add_days(d, -30)
+    st, rz = a6_call("GET", f"/ob/fx/reports/realized-gain-loss?fromDate={frm}&toDate={d}")
+    types = [a4_get(t, "transaction_type") for t in (a4_get(rz, "by_type") or [])]
+    gl_range = -(fx_tb_net_at(gl_acct, d)[1] - fx_tb_net_at(gl_acct, a4_add_days(frm, -1))[1])
+    check("fx_realized_report_matches_account: total = Exchange Gain or Loss credit - debit in the range",
+          st == 200 and fx_exact(float(a4_get(rz, "total") or 0), gl_range), f"{st} total={a4_get(rz, 'total')} gl={gl_range}")
+    check("fx_realized_report_excludes_revaluations", st == 200 and not any(
+        str(t).startswith("ObFxRevaluation") for t in types) and "PaymentReceive" in types, f"{types}")
+    check("fx_reval_trial_balance_accrual_balances", fx_tb_balanced("accrual"))
+    check("fx_reval_trial_balance_cash_balances", fx_tb_balanced("cash"))
+
+
+fx_ctx = fx_checks()
+fx_r14_checks(fx_ctx)
+fx_reval_checks(fx_ctx)
 # --- end FX ---
 
 # ==== P9b G22 bad-debt write-off (docs/evenbooks/design/m8-p9-small-items.md, P9b item 1) ====
