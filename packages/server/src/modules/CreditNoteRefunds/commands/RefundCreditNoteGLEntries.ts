@@ -10,6 +10,7 @@ import { AccountNormal } from '@/interfaces/Account';
 import { AccountingBasis } from '@/common/types/AccountingBasis';
 import { AccountRepository } from '@/modules/Accounts/repositories/Account.repository';
 import { RefundCreditNoteCashGL } from './RefundCreditNoteCashGL';
+import { homeAmount } from '@/modules/ob/Fx/fx-money';
 
 @Injectable()
 export class RefundCreditNoteGLEntries {
@@ -72,7 +73,8 @@ export class RefundCreditNoteGLEntries {
 
     return {
       ...commonEntry,
-      debit: refundCreditNote.amount,
+      // Evenbooks M8-FX fx-3b: home currency, round(amount x rate).
+      debit: homeAmount(refundCreditNote.amount, refundCreditNote.exchangeRate),
       accountId: ARAccountId,
       contactId: refundCreditNote.creditNote.customerId,
       index: 1,
@@ -92,7 +94,10 @@ export class RefundCreditNoteGLEntries {
 
     return {
       ...commonEntry,
-      credit: refundCreditNote.amount,
+      credit: homeAmount(
+        refundCreditNote.amount,
+        refundCreditNote.exchangeRate,
+      ),
       accountId: refundCreditNote.fromAccountId,
       index: 2,
       accountNormal: AccountNormal.DEBIT,
@@ -178,10 +183,14 @@ export class RefundCreditNoteGLEntries {
       .findById(refundCreditNoteId)
       .withGraphFetched('creditNote.entries.item');
 
-    // Receivable account A/R.
-    const receivableAccount = await this.accountModel()
-      .query()
-      .findOne('slug', 'accounts-receivable');
+    // Evenbooks M8-FX fx-3b: the A/R account of the credit note's currency,
+    // the one the credit note posted to (a foreign credit uses its currency's A/R).
+    const receivableAccount =
+      await this.accountRepository.findOrCreateAccountReceivable(
+        refundCreditNote.currencyCode,
+        {},
+        trx,
+      );
 
     // Retrieve refund credit ledger entries.
     const ledger = await this.getRefundCreditNoteGLedger(

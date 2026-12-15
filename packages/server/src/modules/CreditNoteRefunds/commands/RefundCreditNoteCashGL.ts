@@ -10,6 +10,7 @@ import {
   roundedLineTax,
 } from '@/modules/ob/SalesTax/documentTax.utils';
 import { lineTrackingCategories } from '@/modules/ob/Dimensions/dimensions.utils';
+import { homeAmount } from '@/modules/ob/Fx/fx-money';
 
 /**
  * Evenbooks P4b: rounds every row to whole cents and puts the rounding remainder on the last
@@ -146,7 +147,20 @@ export class RefundCreditNoteCashGL {
     if (creditNoteTotalLocal <= 0) {
       return 0;
     }
-    return this.refundCreditNote.amount / creditNoteTotalLocal;
+    // Evenbooks M8-FX fx-3b: home over home (the refund converted at its rate).
+    return this.refundAmountLocal / creditNoteTotalLocal;
+  }
+
+  /**
+   * Evenbooks M8-FX fx-3b: the refund in home currency, round(amount x rate);
+   * the stored amount at rate 1.
+   * @returns {number}
+   */
+  private get refundAmountLocal(): number {
+    return homeAmount(
+      this.refundCreditNote.amount,
+      this.refundCreditNote.exchangeRate,
+    );
   }
 
   /**
@@ -156,7 +170,7 @@ export class RefundCreditNoteCashGL {
   private get refundEntry(): ILedgerEntry {
     return {
       ...this.cashEntriesCommonEntry,
-      credit: this.refundCreditNote.amount,
+      credit: this.refundAmountLocal,
       accountId: this.refundCreditNote.fromAccountId,
       index: 1,
       accountNormal: AccountNormal.DEBIT,
