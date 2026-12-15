@@ -10,7 +10,9 @@ import {
   rateScaled,
   toCents,
   toScaled,
+  toUnits,
 } from './fx-money';
+import { settlementReliefCents } from './fx-settlement';
 
 /**
  * Evenbooks M8-FX R8: unrealized gain or loss (revaluation) of open foreign
@@ -46,6 +48,11 @@ export interface RevaluationItem {
   foreignOpen: Cents;
   /** Home balance from the item's own postings, debit-positive cents. */
   bookedHome: Cents;
+  /**
+   * Set when the exact foreign balance can't be computed (foreign bank/card
+   * accounts): the item is listed with this reason and never revalued.
+   */
+  notRevalued?: string | null;
 }
 
 export interface RevaluationLine extends RevaluationItem {
@@ -66,37 +73,83 @@ export interface DocumentFacts {
   currencyCode: string;
   total: unknown;
   rate: unknown;
-  /** Payments dated on or before the revaluation date (foreign). */
-  payments?: unknown[];
-  /** Credits applied to the document, each at its own rate. */
-  credits?: Array<{ amount: unknown; rate: unknown }>;
-  /** Invoice write-off at the document rate (on or before the date). */
+  /**
+   * Every payment on the document, in posting order (date, then id). A plain
+   * amount or `{ amount, counted: false }` for a payment dated after D (it
+   * still decides which payment is final, as posted).
+   */
+  payments?: Array<unknown | DatedAmount>;
+  /** Credits applied to the document, each at its own rate (counted: false = after D). */
+  credits?: Array<{ amount: unknown; rate: unknown; counted?: boolean }>;
+  /** Invoice write-off at the document rate. */
   writtenOff?: unknown;
+  /** False when the write-off is dated after D. */
+  writtenOffCounted?: boolean;
 }
 
+export interface DatedAmount {
+  amount: unknown;
+  counted?: boolean;
+}
+
+const asDated = (p: unknown): { amount: unknown; counted: boolean } =>
+  p !== null && typeof p === 'object' && 'amount' in (p as any)
+    ? {
+        amount: (p as DatedAmount).amount,
+        counted: (p as DatedAmount).counted !== false,
+      }
+    : { amount: p, counted: true };
+
 /**
- * An invoice (side +1) or bill (side -1): foreign open = total - payments -
- * credits - write-off; booked home = round(total x r) - each payment at r -
- * each credit at its own rate - write-off at r (the reliefs a non-final
- * payment posts, R3).
+ * An invoice (side +1) or bill (side -1) as of D: foreign open = total -
+ * payments - credits - write-off counted at D; booked home = round(total x r)
+ * - the relief each counted payment actually posted - each counted credit at
+ * its own rate - the counted write-off at r. The relief follows R3 from the
+ * full current set: every payment takes round(amount x r) except the last
+ * one, which takes the remaining home balance when the document is settled.
  */
 export const documentItem = (
   kind: 'invoice' | 'bill',
   doc: DocumentFacts,
 ): RevaluationItem => {
   const side = kind === 'invoice' ? 1n : -1n;
-  const payments = doc.payments ?? [];
-  const credits = doc.credits ?? [];
+  const payments = (doc.payments ?? []).map(asDated);
+  const credits = (doc.credits ?? []).map((c) => ({
+    ...c,
+    counted: c.counted !== false,
+  }));
+  const writtenOff = doc.writtenOff ?? 0;
+  const writtenOffCounted = doc.writtenOffCounted !== false;
+  const allCredits = [
+    ...credits.map((c) => ({ amount: Number(c.amount), rate: Number(c.rate) })),
+    ...(toCents(writtenOff) > 0n
+      ? [{ amount: Number(writtenOff), rate: Number(doc.rate) }]
+      : []),
+  ];
+  const reliefs = payments.map((p, i) =>
+    i === payments.length - 1
+      ? settlementReliefCents({
+          paymentAmount: Number(p.amount),
+          docTotal: Number(doc.total),
+          docRate: Number(doc.rate),
+          otherPaidAmounts: payments.slice(0, -1).map((o) => Number(o.amount)),
+          otherCredits: allCredits,
+        })
+      : homeCents(p.amount, doc.rate),
+  );
+  const countedPayments = payments.filter((p) => p.counted);
+  const countedCredits = credits.filter((c) => c.counted);
+  const countedWriteOff = writtenOffCounted ? writtenOff : 0;
   const foreign =
     toCents(doc.total) -
-    sum(payments.map(toCents)) -
-    sum(credits.map((c) => toCents(c.amount))) -
-    toCents(doc.writtenOff ?? 0);
+    sum(countedPayments.map((p) => toCents(p.amount))) -
+    sum(countedCredits.map((c) => toCents(c.amount))) -
+    toCents(countedWriteOff);
   const home =
     homeCents(doc.total, doc.rate) -
-    sum(payments.map((p) => homeCents(p, doc.rate))) -
-    sum(credits.map((c) => homeCents(c.amount, c.rate))) -
-    homeCents(doc.writtenOff ?? 0, doc.rate);
+    sum(reliefs.filter((_, i) => payments[i].counted)) -
+    sum(countedCredits.map((c) => homeCents(c.amount, c.rate))) -
+    homeCents(countedWriteOff, doc.rate);
   return {
     kind,
     id: doc.id,
@@ -165,26 +218,105 @@ export const rowForeignCents = (row: {
   );
 };
 
-/** A foreign bank, cash or credit card account from its ledger rows (revaluation rows excluded). */
+export interface AccountRow {
+  debit: unknown;
+  credit: unknown;
+  rate: unknown;
+  /** The row's own currency code (must be the account's). */
+  currencyCode?: string | null;
+  /** Foreign amount of the source document's single row on this account, when known. */
+  sourceAmount?: unknown;
+}
+
+const RATE_ONE = rateScaled(1);
+
+/**
+ * Exact foreign cents of one row, or the reason it can't be known exactly.
+ * The source document's amount wins when it converts to the stored home
+ * amount; else home / rate, only at a rate >= 1 (each home cent then maps to
+ * one foreign cent) and only when it converts back to the stored home.
+ */
+export const exactRowForeign = (
+  row: AccountRow,
+  accountCurrency: string,
+): { cents: Cents } | { reason: string } => {
+  if (row.currencyCode !== accountCurrency) {
+    return {
+      reason: `a ledger row is in ${row.currencyCode ?? 'no currency'}, not ${accountCurrency}`,
+    };
+  }
+  const homeMilli = toUnits(row.debit ?? 0, 3) - toUnits(row.credit ?? 0, 3);
+  const sign = homeMilli < 0n ? -1n : 1n;
+  const absMilli = homeMilli < 0n ? -homeMilli : homeMilli;
+  const source = row.sourceAmount;
+  if (source !== undefined && source !== null && source !== '') {
+    const f = toCents(source);
+    const absF = f < 0n ? -f : f;
+    if (homeCents(centsToNumberString(absF), row.rate) * 10n === absMilli) {
+      return { cents: sign * absF };
+    }
+  }
+  if (rateScaled(row.rate) < RATE_ONE) {
+    return {
+      reason: `a ledger row at rate ${row.rate} (below 1) has no source amount that converts to it`,
+    };
+  }
+  const derived = rowForeignCents(row);
+  const absD = derived < 0n ? -derived : derived;
+  if (homeCents(centsToNumberString(absD), row.rate) * 10n !== absMilli) {
+    return {
+      reason: `a ledger row's home amount is not one foreign amount at rate ${row.rate}`,
+    };
+  }
+  return { cents: derived };
+};
+
+/**
+ * A foreign bank, cash or credit card account from its ledger rows
+ * (revaluation rows excluded). Booked home is summed in thousandths. When
+ * any row's foreign amount can't be known exactly the account is returned
+ * with `notRevalued` (reason) and is never revalued.
+ */
 export const accountItem = (account: {
   id: number;
   name?: string | null;
   accountNormal: string;
   currencyCode: string;
-  rows: Array<{ debit: unknown; credit: unknown; rate: unknown }>;
-}): RevaluationItem => ({
-  kind: 'account',
-  id: account.id,
-  number: account.name ?? null,
-  contactId: null,
-  accountId: account.id,
-  accountNormal: account.accountNormal,
-  currencyCode: account.currencyCode,
-  foreignOpen: sum(account.rows.map(rowForeignCents)),
-  bookedHome: sum(
-    account.rows.map((r) => toCents(r.debit ?? 0) - toCents(r.credit ?? 0)),
-  ),
-});
+  rows: AccountRow[];
+}): RevaluationItem => {
+  const bookedMilli = sum(
+    account.rows.map(
+      (r) => toUnits(r.debit ?? 0, 3) - toUnits(r.credit ?? 0, 3),
+    ),
+  );
+  let foreign = 0n;
+  let reason: string | null = null;
+  for (const row of account.rows) {
+    const r = exactRowForeign(row, account.currencyCode);
+    if ('reason' in r) {
+      reason = r.reason;
+      break;
+    }
+    foreign += r.cents;
+  }
+  if (!reason && bookedMilli % 10n !== 0n) {
+    reason = 'the booked home balance has fractions of a cent';
+  }
+  return {
+    kind: 'account',
+    id: account.id,
+    number: account.name ?? null,
+    contactId: null,
+    accountId: account.id,
+    accountNormal: account.accountNormal,
+    currencyCode: account.currencyCode,
+    foreignOpen: reason ? 0n : foreign,
+    bookedHome: reason ? 0n : bookedMilli / 10n,
+    notRevalued: reason
+      ? `Not revalued: the balance can't be computed exactly (${reason}).`
+      : null,
+  };
+};
 
 export const REVALUATION_RATE_MISSING = 'REVALUATION_RATE_MISSING';
 
@@ -194,6 +326,7 @@ export const revalueItems = (
   rates: Record<string, string>,
 ): RevaluationLine[] =>
   items
+    .filter((i) => !i.notRevalued)
     .filter((i) => i.foreignOpen !== 0n || i.bookedHome !== 0n)
     .map((item) => {
       const rate = rates[item.currencyCode];
@@ -320,6 +453,19 @@ export const ledgerImbalance = (
     cash: net((e) => e.basis !== AccountingBasis.Accrual),
   };
 };
+
+/** Items left out of a run because their balance can't be computed exactly. */
+export const serializeNotRevalued = (items: RevaluationItem[]) =>
+  items
+    .filter((i) => i.notRevalued)
+    .map((i) => ({
+      kind: i.kind,
+      id: i.id,
+      number: i.number ?? null,
+      accountId: i.accountId,
+      currencyCode: i.currencyCode,
+      reason: i.notRevalued,
+    }));
 
 /** JSON-friendly line for the API and the stored snapshot. */
 export const serializeLine = (line: RevaluationLine) => ({

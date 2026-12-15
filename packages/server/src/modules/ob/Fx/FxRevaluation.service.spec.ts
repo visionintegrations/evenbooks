@@ -18,7 +18,14 @@ const item = documentItem('invoice', {
   payments: [50],
 });
 
-const chain = (result: any, calls: string[], name: string) => {
+const values: any[] = [];
+const patches: any[] = [];
+const chain = (
+  result: any,
+  calls: string[],
+  name: string,
+  opts: { insertError?: any } = {},
+) => {
   const q: any = {};
   for (const m of [
     'where',
@@ -32,19 +39,27 @@ const chain = (result: any, calls: string[], name: string) => {
   }
   q.forUpdate = () => (calls.push(`${name}.forUpdate`), q);
   q.findById = (id: number) => (calls.push(`${name}.findById:${id}`), q);
-  q.patch = async (v: any) => (calls.push(`${name}.patch`), v);
-  q.insertAndFetch = async (v: any) => (
-    calls.push(`${name}.insert`), { id: 42, ...v }
-  );
+  q.patch = async (v: any) => (calls.push(`${name}.patch`), patches.push(v), v);
+  q.insertAndFetch = async (v: any) => {
+    calls.push(`${name}.insert`);
+    if (opts.insertError) throw opts.insertError;
+    values.push(v);
+    return { id: 42, ...v };
+  };
   q.then = (resolve: any) => resolve(result());
   return q;
 };
 
-const make = (opts: { previous?: any[]; locked?: string[] } = {}) => {
+const make = (
+  opts: { previous?: any[]; locked?: string[]; insertError?: any } = {},
+) => {
+  values.length = 0;
+  patches.length = 0;
   const calls: string[] = [];
   const runs: any[] = opts.previous ?? [];
   const runModel = () => ({
-    query: () => chain(() => runs, calls, 'run'),
+    query: () =>
+      chain(() => runs, calls, 'run', { insertError: opts.insertError }),
   });
   const ledgerRows: any[] = [];
   const transactionModel = () => ({
@@ -161,11 +176,56 @@ describe('FxRevaluationService.create', () => {
     ).rejects.toMatchObject({ errorType: 'FX_REVALUATION_NOTHING_TO_POST' });
   });
 
+  it('a posted run holds its date in posted_date (unique), so a second posted run of D is impossible', async () => {
+    const { service } = make();
+    await service.create({ date: '2026-12-31' });
+    expect(values[0]).toMatchObject({ postedDate: '2026-12-31' });
+  });
+
+  it('a concurrent run of the same date that loses the unique index is refused clearly', async () => {
+    const { service } = make({
+      insertError: Object.assign(new Error('Duplicate entry'), {
+        code: 'ER_DUP_ENTRY',
+      }),
+    });
+    await expect(service.create({ date: '2026-12-31' })).rejects.toMatchObject({
+      errorType: 'FX_REVALUATION_ALREADY_POSTED',
+    });
+  });
+
+  it('rate keys are upper-cased; malformed codes and currencies with nothing open are refused', async () => {
+    const { service } = make();
+    const run: any = await service.create({
+      date: '2026-12-31',
+      rates: { eur: '1.3' },
+    });
+    expect(run.rates).toEqual({ EUR: '1.300000000' });
+    await expect(
+      service.create({ date: '2026-12-31', rates: { EURO: '1.3' } }),
+    ).rejects.toMatchObject({
+      errorType: 'FX_REVALUATION_INVALID_CURRENCY_CODE',
+    });
+    await expect(
+      service.create({ date: '2026-12-31', rates: { GBP: '0.8' } }),
+    ).rejects.toMatchObject({ errorType: 'FX_REVALUATION_RATE_UNUSED' });
+  });
+
   it('an invalid entered rate is refused', async () => {
     const { service } = make();
     await expect(
       service.create({ date: '2026-12-31', rates: { EUR: '-1' } }),
     ).rejects.toMatchObject({ errorType: 'INVALID_EXCHANGE_RATE' });
+  });
+});
+
+describe('FxRevaluationService.realized', () => {
+  it('refuses a start date after the end date', async () => {
+    const { service } = make();
+    await expect(
+      service.realized({ fromDate: '2026-12-31', toDate: '2026-01-01' }),
+    ).rejects.toMatchObject({
+      errorType: 'FX_REVALUATION_INVALID_DATE_RANGE',
+    });
   });
 });
 
@@ -181,5 +241,14 @@ describe('FxRevaluationService.void', () => {
     await expect(service.void(5)).rejects.toMatchObject({
       errorType: 'FX_REVALUATION_ALREADY_VOIDED',
     });
+  });
+
+  it('voiding clears posted_date so the date can be revalued again', async () => {
+    const { service } = make();
+    jest
+      .spyOn(service as any, 'findRun')
+      .mockResolvedValue({ id: 5, journalType: 'A', reversalType: 'B' });
+    await service.void(5);
+    expect(patches[0]).toMatchObject({ postedDate: null });
   });
 });

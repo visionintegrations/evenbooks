@@ -3,6 +3,7 @@ import {
   REVALUATION_TYPES,
   RevaluationLine,
   serializeLine,
+  serializeNotRevalued,
   totalAdjustment,
 } from './fx-revaluation';
 
@@ -18,6 +19,10 @@ export interface GainLossRow {
   debit: unknown;
   credit: unknown;
 }
+
+/** Report type of a ledger reference type: manual journals are their own group. */
+const REPORT_TYPES: Record<string, string> = { Journal: 'ManualJournal' };
+const reportType = (type: string) => REPORT_TYPES[type] ?? type;
 
 const isoDate = (value: unknown) =>
   value instanceof Date
@@ -46,7 +51,7 @@ export const realizedGainLoss = (rows: GainLossRow[]) => {
     const key = `${r.transactionType}:${r.transactionId}`;
     const t = byTxn.get(key) ?? {
       date: isoDate(r.date),
-      transactionType: r.transactionType,
+      transactionType: reportType(r.transactionType),
       transactionId: Number(r.transactionId),
       transactionNumber: r.transactionNumber ?? null,
       cents: 0n,
@@ -92,10 +97,12 @@ export const unrealizedGainLoss = (
   rates: Record<string, string>,
   lines: RevaluationLine[],
   posted: { id: number; gainLoss: number } | null,
+  notRevalued: ReturnType<typeof serializeNotRevalued> = [],
 ) => ({
   asOfDate,
   rates,
   items: lines.map(serializeLine),
+  notRevalued,
   total: centsToNumber(totalAdjustment(lines)),
   posted,
 });

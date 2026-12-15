@@ -4,6 +4,8 @@ import { BaseModel } from '@/models/Model';
 export class ObFxRevaluation extends BaseModel {
   date!: string | Date;
   reversalDate!: string | Date;
+  /** = date while posted, null once voided (unique: one posted run per date). */
+  postedDate?: string | Date | null;
   journalType!: string;
   reversalType!: string;
   /** DECIMAL(19,3) as a string from the driver. */

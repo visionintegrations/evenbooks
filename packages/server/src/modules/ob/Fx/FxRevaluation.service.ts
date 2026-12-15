@@ -36,6 +36,7 @@ import {
   documentItem,
   ledgerImbalance,
   revalueItems,
+  serializeNotRevalued,
   reverseRevaluationEntries,
   serializeLine,
   totalAdjustment,
@@ -49,6 +50,10 @@ export const FX_REVALUATION_ERRORS = {
   NOTHING_TO_POST: 'FX_REVALUATION_NOTHING_TO_POST',
   INVALID_DATE: 'FX_REVALUATION_INVALID_DATE',
   UNBALANCED: 'FX_REVALUATION_UNBALANCED',
+  INVALID_DATE_RANGE: 'FX_REVALUATION_INVALID_DATE_RANGE',
+  INVALID_CURRENCY_CODE: 'FX_REVALUATION_INVALID_CURRENCY_CODE',
+  RATE_UNUSED: 'FX_REVALUATION_RATE_UNUSED',
+  ALREADY_POSTED: 'FX_REVALUATION_ALREADY_POSTED',
 } as const;
 
 const revalError = (
@@ -59,6 +64,33 @@ const revalError = (
 ) => new ServiceError(FX_REVALUATION_ERRORS[type], message, payload, status);
 
 const FOREIGN_ACCOUNT_TYPES = ['bank', 'cash', 'credit-card'];
+
+/** Source documents that post exactly one row (their foreign amount x rate) to a bank/cash/card account. */
+const BANK_ROW_SOURCES: Record<
+  string,
+  { table: string; amount: string; account: string }
+> = {
+  PaymentReceive: {
+    table: 'payment_receives',
+    amount: 'amount',
+    account: 'deposit_account_id',
+  },
+  BillPayment: {
+    table: 'bills_payments',
+    amount: 'amount',
+    account: 'payment_account_id',
+  },
+  CashflowTransaction: {
+    table: 'cashflow_transactions',
+    amount: 'amount',
+    account: 'cashflow_account_id',
+  },
+  Expense: {
+    table: 'expenses_transactions',
+    amount: 'total_amount',
+    account: 'payment_account_id',
+  },
+};
 const LOCK_GROUP = TransactionsLockingGroup.Financial;
 
 const parseJson = <T>(text: unknown, fallback: T): T => {
@@ -67,6 +99,17 @@ const parseJson = <T>(text: unknown, fallback: T): T => {
   } catch {
     return fallback;
   }
+};
+
+const isDuplicateOrDeadlock = (err: any) =>
+  ['ER_DUP_ENTRY', 'ER_LOCK_DEADLOCK'].includes(
+    err?.code ?? err?.nativeError?.code,
+  );
+
+/** A stored date on or before the ISO date D (null = not dated: not counted). */
+const onOrBefore = (value: unknown, date: string): boolean => {
+  const iso = value ? toIsoDate(value) : null;
+  return !!iso && iso <= date;
 };
 
 const group = <T>(rows: T[], key: (r: T) => number) => {
@@ -176,28 +219,33 @@ export class FxRevaluationService {
       await trx('payment_receives_entries as e')
         .join('payment_receives as p', 'p.id', 'e.payment_receive_id')
         .whereIn('e.invoice_id', ids)
-        .where('p.payment_date', '<=', date)
-        .select('e.invoice_id as docId', 'e.payment_amount as amount'),
+        .orderBy([
+          { column: 'p.payment_date', order: 'asc' },
+          { column: 'p.id', order: 'asc' },
+        ])
+        .select(
+          'e.invoice_id as docId',
+          'e.payment_amount as amount',
+          'p.payment_date as date',
+        ),
       (r: any) => Number(r.docId),
     );
     const credits = group(
       await trx('credit_note_applied_invoice as a')
         .join('credit_notes as c', 'c.id', 'a.credit_note_id')
         .whereIn('a.invoice_id', ids)
-        .where('c.credit_note_date', '<=', date)
         .select(
           'a.invoice_id as docId',
           'a.amount as amount',
           'c.exchange_rate as rate',
+          'c.credit_note_date as date',
         ),
       (r: any) => Number(r.docId),
     );
     return docs
       .filter((d) => control.has(d.id))
-      .map((d: any) => {
-        const writtenOnTime =
-          d.writtenoffAt && toIsoDate(d.writtenoffAt) <= date;
-        return documentItem('invoice', {
+      .map((d: any) =>
+        documentItem('invoice', {
           id: d.id,
           number: d.invoiceNo,
           contactId: d.customerId,
@@ -205,14 +253,19 @@ export class FxRevaluationService {
           currencyCode: d.currencyCode,
           total: d.total,
           rate: d.exchangeRate,
-          payments: (payments.get(d.id) ?? []).map((p: any) => p.amount),
+          payments: (payments.get(d.id) ?? []).map((p: any) => ({
+            amount: p.amount,
+            counted: onOrBefore(p.date, date),
+          })),
           credits: (credits.get(d.id) ?? []).map((c: any) => ({
             amount: c.amount,
             rate: c.rate,
+            counted: onOrBefore(c.date, date),
           })),
-          writtenOff: writtenOnTime ? d.writtenoffAmount : 0,
-        });
-      });
+          writtenOff: d.writtenoffAmount ?? 0,
+          writtenOffCounted: onOrBefore(d.writtenoffAt, date),
+        }),
+      );
   }
 
   private async billItems(
@@ -237,19 +290,26 @@ export class FxRevaluationService {
       await trx('bills_payments_entries as e')
         .join('bills_payments as p', 'p.id', 'e.bill_payment_id')
         .whereIn('e.bill_id', ids)
-        .where('p.payment_date', '<=', date)
-        .select('e.bill_id as docId', 'e.payment_amount as amount'),
+        .orderBy([
+          { column: 'p.payment_date', order: 'asc' },
+          { column: 'p.id', order: 'asc' },
+        ])
+        .select(
+          'e.bill_id as docId',
+          'e.payment_amount as amount',
+          'p.payment_date as date',
+        ),
       (r: any) => Number(r.docId),
     );
     const credits = group(
       await trx('vendor_credit_applied_bill as a')
         .join('vendor_credits as c', 'c.id', 'a.vendor_credit_id')
         .whereIn('a.bill_id', ids)
-        .where('c.vendor_credit_date', '<=', date)
         .select(
           'a.bill_id as docId',
           'a.amount as amount',
           'c.exchange_rate as rate',
+          'c.vendor_credit_date as date',
         ),
       (r: any) => Number(r.docId),
     );
@@ -264,10 +324,14 @@ export class FxRevaluationService {
           currencyCode: d.currencyCode,
           total: d.total,
           rate: d.exchangeRate,
-          payments: (payments.get(d.id) ?? []).map((p: any) => p.amount),
+          payments: (payments.get(d.id) ?? []).map((p: any) => ({
+            amount: p.amount,
+            counted: onOrBefore(p.date, date),
+          })),
           credits: (credits.get(d.id) ?? []).map((c: any) => ({
             amount: c.amount,
             rate: c.rate,
+            counted: onOrBefore(c.date, date),
           })),
         }),
       );
@@ -393,18 +457,74 @@ export class FxRevaluationService {
           'debit',
           'credit',
           'exchange_rate as rate',
+          'currency_code as currencyCode',
+          'reference_type as referenceType',
+          'reference_id as referenceId',
         ),
       (r: any) => Number(r.accountId),
     );
-    return accounts.map((a) =>
-      accountItem({
+    const sources = await this.sourceAmounts(trx, [...rows.values()].flat());
+    return accounts.map((a) => {
+      const accountRows = (rows.get(a.id) ?? []) as any[];
+      // A source amount is only meaningful when the document has a single row on the account.
+      const perDoc = new Map<string, number>();
+      for (const r of accountRows) {
+        const key = `${r.referenceType}:${r.referenceId}`;
+        perDoc.set(key, (perDoc.get(key) ?? 0) + 1);
+      }
+      return accountItem({
         id: a.id,
         name: a.name,
         accountNormal: a.accountNormal,
         currencyCode: a.currencyCode,
-        rows: (rows.get(a.id) ?? []) as any[],
-      }),
-    );
+        rows: accountRows.map((r) => {
+          const key = `${r.referenceType}:${r.referenceId}`;
+          const src = sources.get(key);
+          return {
+            debit: r.debit,
+            credit: r.credit,
+            rate: r.rate,
+            currencyCode: r.currencyCode,
+            sourceAmount:
+              perDoc.get(key) === 1 && src && src.accountId === a.id
+                ? src.amount
+                : null,
+          };
+        }),
+      });
+    });
+  }
+
+  /**
+   * Foreign amount (and account) of the source documents that post one row
+   * to a bank, cash or card account. Used only when it converts to the
+   * stored home amount (accountItem checks), so a wrong match is ignored.
+   */
+  private async sourceAmounts(
+    trx: Knex.Transaction,
+    rows: Array<{ referenceType: string; referenceId: number }>,
+  ): Promise<Map<string, { amount: unknown; accountId: number }>> {
+    const out = new Map<string, { amount: unknown; accountId: number }>();
+    for (const [type, src] of Object.entries(BANK_ROW_SOURCES)) {
+      const ids = [
+        ...new Set(
+          rows
+            .filter((r) => r.referenceType === type)
+            .map((r) => Number(r.referenceId)),
+        ),
+      ];
+      if (!ids.length) continue;
+      const list: any[] = await trx(src.table)
+        .whereIn('id', ids)
+        .select('id', `${src.amount} as amount`, `${src.account} as accountId`);
+      for (const d of list) {
+        out.set(`${type}:${d.id}`, {
+          amount: d.amount,
+          accountId: Number(d.accountId),
+        });
+      }
+    }
+    return out;
   }
 
   async loadItems(
@@ -419,7 +539,13 @@ export class FxRevaluationService {
       ...(await this.creditItems(trx, date, home, 'vendor_credit')),
       ...(await this.accountItems(trx, date, home)),
     ];
-    return items.filter((i) => i.foreignOpen !== 0n || i.bookedHome !== 0n);
+    // A settled document (nothing open in its currency) is not revalued; an
+    // account is listed while it has a balance or can't be computed exactly.
+    return items.filter((i) =>
+      i.kind === 'account'
+        ? !!i.notRevalued || i.foreignOpen !== 0n || i.bookedHome !== 0n
+        : i.foreignOpen !== 0n,
+    );
   }
 
   /** Rate per currency: the entered one, else the stored rate on or before the date (R5). */
@@ -430,8 +556,32 @@ export class FxRevaluationService {
     trx?: Knex.Transaction,
   ): Promise<Record<string, string>> {
     const rates: Record<string, string> = {};
-    for (const ccy of [...new Set(items.map((i) => i.currencyCode))].sort()) {
-      const raw = entered?.[ccy];
+    const currencies = [
+      ...new Set(
+        items.filter((i) => !i.notRevalued).map((i) => i.currencyCode),
+      ),
+    ].sort();
+    const given: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(entered ?? {})) {
+      const ccy = String(key).trim().toUpperCase();
+      if (!/^[A-Z]{3}$/.test(ccy)) {
+        throw revalError(
+          'INVALID_CURRENCY_CODE',
+          `${key} is not a 3-letter currency code.`,
+          { currencyCode: key },
+        );
+      }
+      if (!currencies.includes(ccy)) {
+        throw revalError(
+          'RATE_UNUSED',
+          `There is nothing open in ${ccy} to revalue on this date.`,
+          { currencyCode: ccy, currencies },
+        );
+      }
+      given[ccy] = value;
+    }
+    for (const ccy of currencies) {
+      const raw = given[ccy];
       if (raw !== undefined && raw !== null && raw !== '') {
         const rate = normalizeRateInput(raw);
         if (!rate) {
@@ -533,7 +683,7 @@ export class FxRevaluationService {
         throw revalError(
           'NOTHING_TO_POST',
           'Nothing to revalue: every open foreign balance is already at the rate of this date.',
-          { date, rates },
+          { date, rates, notRevalued: serializeNotRevalued(items) },
         );
       }
       const gainLossAccount = requireGainLossAccountId(
@@ -545,6 +695,8 @@ export class FxRevaluationService {
         .query(trx)
         .insertAndFetch({
           date,
+          // Unique while posted: a concurrent run of the same date fails here.
+          postedDate: date,
           reversalDate,
           journalType: REVALUATION_TYPE,
           reversalType: REVALUATION_REVERSAL_TYPE,
@@ -552,7 +704,18 @@ export class FxRevaluationService {
           rates: JSON.stringify(rates),
           lines: JSON.stringify(lines.map(serializeLine)),
           userId: this.cls.get('userId') ?? null,
-        } as any);
+        } as any)
+        .catch((err: any) => {
+          if (isDuplicateOrDeadlock(err)) {
+            throw revalError(
+              'ALREADY_POSTED',
+              'Another revaluation for this date was posted at the same time. Reload and try again.',
+              { date },
+              HttpStatus.CONFLICT,
+            );
+          }
+          throw err;
+        });
       const entries = buildRevaluationEntries(lines, {
         runId: run.id,
         date,
@@ -571,7 +734,10 @@ export class FxRevaluationService {
       }
       await this.ledgerStorage.commit(new Ledger(entries), trx);
       await this.ledgerStorage.commit(new Ledger(reversal), trx);
-      return this.present(run);
+      return {
+        ...this.present(run),
+        notRevalued: serializeNotRevalued(items),
+      };
     });
   }
 
@@ -613,18 +779,26 @@ export class FxRevaluationService {
       .patch({
         voidedAt: moment().format('YYYY-MM-DD HH:mm:ss'),
         voidedBy: userId,
+        postedDate: null,
       } as any);
   }
 
   // ---------------------------------------------------------------- reports
 
-  realized(query: { fromDate?: unknown; toDate?: unknown }) {
+  async realized(query: { fromDate?: unknown; toDate?: unknown }) {
     const toDate = query?.toDate
       ? this.date(query.toDate)
       : moment().format('YYYY-MM-DD');
     const fromDate = query?.fromDate
       ? this.date(query.fromDate)
       : moment(toDate).startOf('year').format('YYYY-MM-DD');
+    if (fromDate > toDate) {
+      throw revalError(
+        'INVALID_DATE_RANGE',
+        'The start date must be on or before the end date.',
+        { fromDate, toDate },
+      );
+    }
     return this.uow.withTransaction(async (trx) => {
       const account = await findGainLossAccount(trx);
       const rows = account?.id
@@ -677,6 +851,7 @@ export class FxRevaluationService {
                 gainLoss: centsToNumber(toCents(posted.gainLoss)),
               }
             : null,
+          serializeNotRevalued(items),
         ),
       };
     });

@@ -42,7 +42,7 @@ const bank = accountItem({
   name: 'EUR bank',
   accountNormal: 'debit',
   currencyCode: 'EUR',
-  rows: [{ debit: 57.5, credit: 0, rate: 1.15 }],
+  rows: [{ debit: 57.5, credit: 0, rate: 1.15, currencyCode: 'EUR' }],
 });
 
 describe('revaluation items (R8)', () => {
@@ -71,6 +71,56 @@ describe('revaluation items (R8)', () => {
     expect(item.bookedHome).toBe(7250n);
   });
 
+  it('settled document: the final payment took the remaining home (R3), so nothing is left booked', () => {
+    const item = documentItem('invoice', {
+      ...AR,
+      id: 31,
+      total: 100,
+      rate: 1.115,
+      payments: [33.33, 33.33, 33.34],
+    });
+    expect(item.foreignOpen).toBe(0n);
+    expect(item.bookedHome).toBe(0n); // not the 0.01 of per-payment rounding
+  });
+
+  it('settled by a payment and a credit at another rate: the payment relief is the remainder (R14)', () => {
+    const item = documentItem('invoice', {
+      ...AR,
+      id: 32,
+      total: 100,
+      rate: 1.1,
+      payments: [60],
+      credits: [{ amount: 40, rate: 1.05 }],
+    });
+    expect(item.foreignOpen).toBe(0n);
+    expect(item.bookedHome).toBe(0n); // 110.00 - 68.00 - 42.00, not 2.00
+  });
+
+  it('a final payment dated after D is not counted, the earlier payments keep their plain relief', () => {
+    const item = documentItem('invoice', {
+      ...AR,
+      id: 33,
+      total: 100,
+      rate: 1.115,
+      payments: [33.33, 33.33, { amount: 33.34, counted: false }],
+    });
+    expect(item.foreignOpen).toBe(3334n);
+    expect(item.bookedHome).toBe(3718n); // 111.50 - 37.16 - 37.16
+  });
+
+  it('a credit applied after D still made the earlier payment final as posted (R14 re-post)', () => {
+    const item = documentItem('invoice', {
+      ...AR,
+      id: 34,
+      total: 100,
+      rate: 1.1,
+      payments: [60],
+      credits: [{ amount: 40, rate: 1.05, counted: false }],
+    });
+    expect(item.foreignOpen).toBe(4000n);
+    expect(item.bookedHome).toBe(4200n); // 110.00 - 68.00
+  });
+
   it('credit note is a credit balance; vendor credit a debit balance', () => {
     const cn = creditItem('credit_note', {
       ...AR,
@@ -96,6 +146,91 @@ describe('revaluation items (R8)', () => {
     expect(bank.foreignOpen).toBe(5000n);
     expect(bank.bookedHome).toBe(5750n);
     expect(rowForeignCents({ debit: 0, credit: 110, rate: 1.1 })).toBe(-10000n);
+  });
+
+  const mxnBank = (rows: any[]) =>
+    accountItem({ id: 7, accountNormal: 'debit', currencyCode: 'MXN', rows });
+
+  it('bank account below rate 1: the source document amount gives the exact foreign balance', () => {
+    // MXN at 0.05: 10.01 and 10.00 both book 0.50 home; home / rate cannot tell them apart.
+    const item = mxnBank([
+      {
+        debit: 0.5,
+        credit: 0,
+        rate: 0.05,
+        currencyCode: 'MXN',
+        sourceAmount: '10.01',
+      },
+      {
+        debit: 0,
+        credit: 0.5,
+        rate: 0.05,
+        currencyCode: 'MXN',
+        sourceAmount: '10.01',
+      },
+      {
+        debit: 0.5,
+        credit: 0,
+        rate: 0.05,
+        currencyCode: 'MXN',
+        sourceAmount: '10.01',
+      },
+    ]);
+    expect(item.notRevalued).toBeFalsy();
+    expect(item.foreignOpen).toBe(1001n);
+    expect(item.bookedHome).toBe(50n);
+  });
+
+  it('bank account below rate 1 without a source amount is not revalued (never a guessed balance)', () => {
+    const item = mxnBank([
+      { debit: 0.5, credit: 0, rate: 0.05, currencyCode: 'MXN' },
+    ]);
+    expect(item.notRevalued).toMatch(/exactly/);
+    const lines = revalueItems([item], { MXN: '0.06' });
+    expect(lines).toHaveLength(0);
+  });
+
+  it('a source amount that does not convert to the row is ignored; rate >= 1 derives exactly', () => {
+    const item = accountItem({
+      id: 8,
+      accountNormal: 'debit',
+      currencyCode: 'EUR',
+      rows: [
+        {
+          debit: 110,
+          credit: 0,
+          rate: 1.1,
+          currencyCode: 'EUR',
+          sourceAmount: '90',
+        },
+      ],
+    });
+    expect(item.notRevalued).toBeFalsy();
+    expect(item.foreignOpen).toBe(10000n);
+  });
+
+  it('a row in another currency (e.g. home at rate 1) makes the account not revalued', () => {
+    const item = accountItem({
+      id: 9,
+      accountNormal: 'debit',
+      currencyCode: 'EUR',
+      rows: [
+        { debit: 110, credit: 0, rate: 1.1, currencyCode: 'EUR' },
+        { debit: 20, credit: 0, rate: 1, currencyCode: 'USD' },
+      ],
+    });
+    expect(item.notRevalued).toMatch(/USD/);
+    expect(revalueItems([item], { EUR: '1.2' })).toHaveLength(0);
+  });
+
+  it('booked home is summed in thousandths; a balance with fractions of a cent is not revalued', () => {
+    const item = accountItem({
+      id: 10,
+      accountNormal: 'debit',
+      currencyCode: 'EUR',
+      rows: [{ debit: 1.105, credit: 0, rate: 1.105, currencyCode: 'EUR' }],
+    });
+    expect(item.notRevalued).toBeTruthy();
   });
 });
 

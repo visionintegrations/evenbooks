@@ -54,6 +54,29 @@ describe('realizedGainLoss', () => {
     expect(report.transactions[0].gainLoss).toBe(-1.8);
   });
 
+  it('manual journals on Exchange Gain or Loss are their own type (not a settlement)', () => {
+    const report = realizedGainLoss([
+      ...rows,
+      {
+        date: '2026-12-04',
+        transactionType: 'Journal',
+        transactionId: 9,
+        transactionNumber: 'MJ-9',
+        debit: 0,
+        credit: 2,
+      },
+    ]);
+    expect(report.byType).toContainEqual({
+      transactionType: 'ManualJournal',
+      gainLoss: 2,
+    });
+    expect(
+      report.transactions.find((t) => t.transactionId === 9),
+    ).toMatchObject({
+      transactionType: 'ManualJournal',
+    });
+  });
+
   it('nets one transaction posted in several rows', () => {
     const report = realizedGainLoss([
       { ...rows[0], debit: 0.1, credit: 0 },
