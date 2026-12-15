@@ -169,52 +169,25 @@ function cents(value: CellValue): number | null {
   return typeof v === 'number' ? v : null;
 }
 
-/** A line's amount in cents: the Amount cell, else qty × rate when exact; null when unknown. */
-function lineAmountCents(r: QboSheetRow): number | null {
-  if (cellText(r.cells.amount)) return cents(r.cells.amount);
-  const rate = parseScaled(r.cells.rate, 2);
-  if (typeof rate !== 'number') return null;
-  const qtyRaw = parseScaled(r.cells.qty, QTY_SCALE);
-  const qty = qtyRaw === null ? QTY_ONE : qtyRaw;
-  if (typeof qty !== 'number') return null;
-  const product = qty * rate;
-  if (!Number.isSafeInteger(product) || product % QTY_ONE !== 0) return null;
-  return product / QTY_ONE;
-}
-
 /**
- * True when a row's money equals the sums of the group's lines so far, in integer cents: for journals
- * debit = sum of debits and credit = sum of credits; otherwise amount = sum of line amounts.
+ * True when a journal row's money exactly equals the entry's running totals, in integer cents: debit = sum
+ * of debits and credit = sum of credits (the per-transaction TOTAL row of a QuickBooks Journal report).
+ * Only journals use this: a real line dropped by mistake leaves the entry unbalanced, which is reported.
  */
-function matchesRunningTotal(
-  resource: TxnResource,
-  g: Group,
-  r: QboSheetRow,
-): boolean {
-  if (resource === 'journal-entries') {
-    const debit = cents(r.cells.debit);
-    const credit = cents(r.cells.credit);
-    if (debit === null || credit === null) return false;
-    let debits = 0;
-    let credits = 0;
-    for (const line of g.rows) {
-      const d = cents(line.cells.debit);
-      const c = cents(line.cells.credit);
-      if (d === null || c === null) return false;
-      debits += d;
-      credits += c;
-    }
-    return debit === debits && credit === credits;
-  }
-  const amount = cents(r.cells.amount);
-  if (amount === null) return false;
-  let sum = 0;
+function matchesJournalTotal(g: Group, r: QboSheetRow): boolean {
+  const debit = cents(r.cells.debit);
+  const credit = cents(r.cells.credit);
+  if (debit === null || credit === null) return false;
+  let debits = 0;
+  let credits = 0;
   for (const line of g.rows) {
-    const a = lineAmountCents(line);
-    if (a === null) return false;
-    sum += a;
+    const d = cents(line.cells.debit);
+    const c = cents(line.cells.credit);
+    if (d === null || c === null) return false;
+    debits += d;
+    credits += c;
   }
-  return amount === sum;
+  return debit === debits && credit === credits;
 }
 
 interface Group {
@@ -236,17 +209,19 @@ export function groupTxnRows(
     const num = cellText(r.cells.num);
     const date = cellText(r.cells.date);
     if (!num && !date) {
-      // A report subtotal row carries no line content (no account/item, description, qty or rate) and
-      // either no money or money that exactly equals the transaction's running totals (the per-transaction
-      // TOTAL row of a QuickBooks Journal report). Any other line with money goes through the normal
-      // checks (a missing account or item is an error), so no money is ever dropped silently.
+      // A report subtotal row carries no line content (no account/item, description, qty or rate) and either
+      // no money or, for journals only, money that exactly equals the entry's running debit and credit totals
+      // (the per-transaction TOTAL row of a QuickBooks Journal report). For other types any row with money
+      // goes through the normal checks (a missing account or item is an error), so no money is dropped.
       const isSubtotal =
         !cellText(r.cells[lineField]) &&
         !cellText(r.cells.description) &&
         !cellText(r.cells.qty) &&
         !cellText(r.cells.rate) &&
         (isMoneyEmpty(resource, r) ||
-          (current !== null && matchesRunningTotal(resource, current, r)));
+          (resource === 'journal-entries' &&
+            current !== null &&
+            matchesJournalTotal(current, r)));
       if (isSubtotal) continue;
       if (current) {
         current.rows.push(r);

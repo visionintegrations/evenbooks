@@ -330,33 +330,24 @@ describe('planTxnRows: review fixes', () => {
     expect(codes(rows)[0]).toContain('ACCOUNT_NOT_FOUND');
   });
 
-  it('skips an expense total row that matches the sum of the line amounts', () => {
+  it('refuses an expense row with a repeated amount and no account (no running-total skip)', () => {
     const rows = plan('expenses', [
       'Ref no,Date,Payment account,Expense account,Amount',
-      'EXP-1,2025-01-20,Checking,Office Supplies,50.00',
-      ',,,Travel:Meals,25.25',
-      ',,,,75.25',
-      'EXP-2,2025-01-21,Checking,Office Supplies,10.00',
-      ',,,,10.01',
+      'EXP-1,2025-01-20,Checking,Office Supplies,100.00',
+      ',,,,100.00',
     ]);
-    expect(rows.map((r) => r.rows)).toEqual([
-      [2, 3],
-      [5, 6],
-    ]);
-    expect(codes(rows)).toEqual([[], ['ACCOUNT_NOT_FOUND']]);
-    expect(rows[0].doc.totalCents).toBe(7525);
+    expect(rows[0].rows).toEqual([2, 3]);
+    expect(codes(rows)[0]).toContain('ACCOUNT_NOT_FOUND');
   });
 
-  it('skips a sales document total row that matches the line amounts', () => {
+  it('refuses a sales document row with a repeated amount and no item (no running-total skip)', () => {
     const rows = plan('estimates', [
-      'Num,Customer,Date,Product/Service,Qty,Rate,Amount',
-      'E-1,Lakeside Cafe,2025-03-01,Consulting,2,10.00,',
-      ',,,Consulting,,,5.00',
-      ',,,,,,25.00',
+      'Num,Customer,Date,Product/Service,Amount',
+      'E-1,Lakeside Cafe,2025-03-01,Consulting,100.00',
+      ',,,,100.00',
     ]);
-    expect(codes(rows)).toEqual([[]]);
     expect(rows[0].rows).toEqual([2, 3]);
-    expect(rows[0].doc.totalCents).toBe(2500);
+    expect(codes(rows)[0]).toContain('ITEM_NOT_FOUND');
   });
 
   it('keeps a line whose item is named "Total ..."', () => {
