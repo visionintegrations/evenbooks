@@ -1,5 +1,6 @@
-import { x } from '@xstyled/emotion';
-import { Box } from '../lib/layout/Box';
+import { x } from "@xstyled/emotion";
+import { Box } from "../lib/layout/Box";
+import { toStyleElementText } from "../lib/style-text";
 
 export interface TableColumn {
   key: string;
@@ -10,8 +11,11 @@ export interface TableColumn {
 
 export interface TableCell {
   key: string;
+  /** Rendered as text. */
   value: string;
   classNames?: string;
+  /** Number of indent steps drawn before the value, for nested rows. */
+  indent?: number;
 }
 
 export interface TableRow {
@@ -157,7 +161,12 @@ export function FinancialSheetTemplate({
                         : `cell--${cell.key}`
                     }
                   >
-                    <span dangerouslySetInnerHTML={{ __html: cell.value }} />
+                    <span>
+                      {Array.from({ length: cell.indent ?? 0 }, (_, index) => (
+                        <span key={index} style={{ paddingLeft: "15px" }} />
+                      ))}
+                      {cell.value}
+                    </span>
                   </x.td>
                 ))}
               </x.tr>
@@ -166,7 +175,9 @@ export function FinancialSheetTemplate({
         </x.table>
 
         {customCSS && (
-          <x.style dangerouslySetInnerHTML={{ __html: customCSS }} />
+          <x.style
+            dangerouslySetInnerHTML={{ __html: toStyleElementText(customCSS) }}
+          />
         )}
       </Box>
     </Box>

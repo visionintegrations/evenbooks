@@ -262,3 +262,4 @@ files are not listed.
 - Interim wordmark only: the final logo, favicon (`/favicons/*`, `public/bigcapital.svg`, `logo192/512.png`) and the email logo
   `packages/server/static/images/bigcapital.png`.
 - Generated SDK/OpenAPI titles in `shared/sdk-ts` (regenerated from the server).
+  | 2026-12-15 | `shared/pdf-templates/src/components/FinancialSheetTemplate.tsx`, `ExportResourceTableTemplate.tsx`, new `src/lib/style-text.ts`; `packages/server/src/modules/FinancialStatements/common/TableSheetPdf.ts`, `Export/ExportPdf.ts` | Report and export cell values render as text; nested-row spacing comes from a new `indent` cell field instead of an HTML prefix; `customCSS` has `<` removed before it goes into its `<style>` element; the server callers pass plain text (no pre-escaping) | Cell values are data, not markup; keeps nested-row spacing and every report's look unchanged |

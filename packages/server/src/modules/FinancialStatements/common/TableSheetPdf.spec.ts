@@ -127,6 +127,11 @@ const renderPdfHtml = async (
   (await renderPdf(customCSS, showNegativeInRed, data)).html;
 
 /**
+ * The spacer the template draws for one indent step of a nested row.
+ */
+const SPACER = '<span style="padding-left:15px"></span>';
+
+/**
  * Returns the header labels rendered by the PDF template, in order.
  */
 const readHeaderLabels = (html: string): string[] =>
@@ -171,7 +176,40 @@ describe('TableSheetPdf', () => {
       '&lt;iframe src=&quot;https://example.invalid/&quot;&gt;&lt;/iframe&gt;',
     );
     expect(html).toContain('&lt;b&gt;Account&lt;/b&gt;');
-    expect(html).toContain('<span style="padding-left: 15px;"></span>');
+    expect(html).toContain(`<span>${SPACER}${SPACER}&lt;iframe`);
+  });
+
+  it('renders entity-like and markup text in cell values exactly once escaped', async () => {
+    const html = await renderPdfHtml(undefined, undefined, {
+      columns: [
+        { key: 'name', label: 'Account name' },
+        { key: 'total', label: 'Total' },
+      ],
+      rows: [
+        {
+          cells: [
+            { key: 'name', value: 'Smith & Co <b>West</b> &amp;' },
+            { key: 'total', value: '$1.00' },
+          ],
+        },
+      ],
+    });
+
+    expect(html).toContain(
+      '<span>Smith &amp; Co &lt;b&gt;West&lt;/b&gt; &amp;amp;</span>',
+    );
+    expect(html).not.toContain('<b>West</b>');
+  });
+
+  it('keeps the report custom CSS inside its own <style> element', async () => {
+    const html = await renderPdfHtml(
+      'td { color: red; }</style><img src="x"><style>',
+    );
+
+    expect(html).not.toContain('<img');
+    expect(html).toMatch(
+      /<style[^>]*>td \{ color: red; \}\/style>img src="x">style><\/style>/,
+    );
   });
 
   it('renders the report custom CSS verbatim in a <style> after the template styles', async () => {
@@ -204,9 +242,47 @@ describe('TableSheetPdf', () => {
     const html = await renderPdfHtml();
 
     expect(html).toMatch(/<tr class="row-type--account row-id--1001[ "]/);
-    expect(html).toContain(
-      '<span style="padding-left: 15px;"></span>Petty Cash',
-    );
+    expect(html).toContain(`<span>${SPACER}${SPACER}Petty Cash</span>`);
+    expect(html).toContain('<span>Assets</span>');
+    expect(html).toContain('<span>Total Assets</span>');
+  });
+
+  it('adds a spacer per level for deeper rows and none for top-level rows', async () => {
+    const html = await renderPdfHtml(undefined, undefined, {
+      columns: [
+        { key: 'name', label: 'Account name' },
+        { key: 'total', label: 'Total' },
+      ],
+      rows: [
+        {
+          cells: [
+            { key: 'name', value: 'L1' },
+            { key: 'total', value: '' },
+          ],
+          children: [
+            {
+              cells: [
+                { key: 'name', value: 'L2' },
+                { key: 'total', value: '$2.00' },
+              ],
+              children: [
+                {
+                  cells: [
+                    { key: 'name', value: 'L3' },
+                    { key: 'total', value: '$3.00' },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+
+    expect(html).toContain('<span>L1</span>');
+    expect(html).toContain(`<span>${SPACER}${SPACER}L2</span>`);
+    expect(html).toContain(`<span>${SPACER}${SPACER}${SPACER}L3</span>`);
+    expect(html).toContain('<span>$3.00</span>');
   });
 
   describe('nested columns', () => {
@@ -310,9 +386,7 @@ describe('TableSheetPdf', () => {
       const html = await renderPdfHtml(HtmlTableCustomCss, true, negativeTable);
 
       expect(html).not.toMatch(/<td class="cell--name is-negative-amount/);
-      expect(html).toContain(
-        '<span style="padding-left: 15px;"></span>(1,200.00)',
-      );
+      expect(html).toContain(`${SPACER}${SPACER}(1,200.00)`);
     });
 
     it('never marks a top-level label that looks negative', async () => {
