@@ -12,6 +12,7 @@ import { ObBankDepositLine } from './models/ObBankDepositLine.model';
 import { fromMilli, toMilli } from './BankDeposits.utils';
 import { listUndepositedSources } from './UndepositedSources';
 import { refundDocumentTotals } from './RefundedPayments';
+import { ITEM_REFERENCE_TYPE, itemHomeMilli } from './BankDeposits.fx';
 
 export const UNDEPOSITED_FUNDS_SLUG = 'undeposited-funds';
 
@@ -143,6 +144,26 @@ export class UndepositedFundsService {
         )
       : new Map<number, { amount: number; credit: number }>();
 
+    // M8-FX: each item at the home amount its own posting put in the account.
+    const posted = await this.postedHome(
+      account.id,
+      [
+        ...payments.map((p) => [ITEM_REFERENCE_TYPE.payment_received, p.id]),
+        ...receipts.map((r) => [ITEM_REFERENCE_TYPE.sale_receipt, r.id]),
+      ] as Array<[string, number]>,
+      trx,
+    );
+    const home = (
+      type: string,
+      doc: { id: number; amount: unknown; exchangeRate?: unknown },
+      localAmount: unknown,
+    ) =>
+      itemHomeMilli(posted.get(`${type}:${doc.id}`) ?? null, {
+        amount: doc.amount,
+        exchangeRate: doc.exchangeRate,
+        localAmount,
+      });
+
     const items: UndepositedItem[] = [
       ...payments
         .filter((p) => !deposited.payment_received.has(p.id))
@@ -156,7 +177,8 @@ export class UndepositedFundsService {
           customerName: (p as any).customer?.displayName || null,
           currencyCode: p.currencyCode,
           amount: fromMilli(
-            toMilli(p.localAmount) - (refunded.get(p.id)?.amount ?? 0),
+            home(ITEM_REFERENCE_TYPE.payment_received, p, p.localAmount) -
+              (refunded.get(p.id)?.amount ?? 0),
           ),
         })),
       ...receipts
@@ -170,7 +192,13 @@ export class UndepositedFundsService {
           customerId: r.customerId,
           customerName: (r as any).customer?.displayName || null,
           currencyCode: r.currencyCode,
-          amount: fromMilli(toMilli(r.totalLocal)),
+          amount: fromMilli(
+            home(
+              ITEM_REFERENCE_TYPE.sale_receipt,
+              { id: r.id, amount: r.total, exchangeRate: r.exchangeRate },
+              r.totalLocal,
+            ),
+          ),
         })),
     ];
     for (const source of listUndepositedSources()) {
@@ -185,6 +213,28 @@ export class UndepositedFundsService {
     return items
       .filter((i) => toMilli(i.amount) !== 0)
       .sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id);
+  }
+
+  /** Home milli-units each payment/receipt posted to the account (accrual view), keyed `type:id`. */
+  private async postedHome(
+    accountId: number,
+    docs: Array<[string, number]>,
+    trx?: Knex.Transaction,
+  ): Promise<Map<string, number>> {
+    const out = new Map<string, number>();
+    if (!docs.length) return out;
+    const rows = await this.accountTransactionModel()
+      .query(trx)
+      .where('account_id', accountId)
+      .whereIn('reference_type', [...new Set(docs.map(([t]) => t))])
+      .whereIn('reference_id', [...new Set(docs.map(([, id]) => id))])
+      .where((q) => q.whereNull('basis').orWhere('basis', 'accrual'))
+      .select('reference_type', 'reference_id', 'debit', 'credit');
+    for (const r of rows as any[]) {
+      const key = `${r.referenceType}:${r.referenceId}`;
+      out.set(key, (out.get(key) ?? 0) + toMilli(r.debit) - toMilli(r.credit));
+    }
+    return out;
   }
 
   /** Undeposited Funds ledger balance (accrual basis) vs. the sum of undeposited items. */

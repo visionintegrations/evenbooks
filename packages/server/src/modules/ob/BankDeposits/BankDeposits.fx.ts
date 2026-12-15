@@ -8,7 +8,49 @@
  *   added lines and cash back convert at the deposit rate (exact decimal).
  */
 import { fxError } from '@/modules/ob/Fx/fx.errors';
-import { homeCents, toCents, type Cents } from '@/modules/ob/Fx/fx-money';
+import {
+  homeCents,
+  isHomeRate,
+  toCents,
+  toUnits,
+  type Cents,
+} from '@/modules/ob/Fx/fx-money';
+
+/** Milli-units (same as BankDeposits.utils toMilli; local to avoid an import cycle). */
+const toMilli = (v: unknown): number => Number(toUnits(v, 3));
+
+/** Ledger reference type each selectable item posts under. */
+export const ITEM_REFERENCE_TYPE = {
+  payment_received: 'PaymentReceive',
+  sale_receipt: 'SaleReceipt',
+} as const;
+
+/**
+ * Home milli-units a document posted to `accountId` (accrual view: rows with
+ * no basis or the accrual basis), summed from the given ledger rows, or null
+ * when it posted none there.
+ */
+export const postedAccountHome = (
+  rows: Array<{ debit?: unknown; credit?: unknown }>,
+): number | null =>
+  rows.length
+    ? rows.reduce<number>((s, r) => s + toMilli(r.debit) - toMilli(r.credit), 0)
+    : null;
+
+/**
+ * Home milli-units an item went into Undeposited Funds with: what its own
+ * posting put there, else round(amount x rate) to cents (never a float product).
+ */
+export const itemHomeMilli = (
+  posted: number | null,
+  doc: { amount: unknown; exchangeRate?: unknown; localAmount?: unknown },
+): number => {
+  if (posted !== null) return posted;
+  if (isHomeRate(doc.exchangeRate ?? 1)) {
+    return toMilli(doc.localAmount ?? doc.amount);
+  }
+  return Number(homeCents(doc.amount, doc.exchangeRate)) * 10;
+};
 
 export const assertDepositItemCurrency = (
   itemCurrency: string | null | undefined,

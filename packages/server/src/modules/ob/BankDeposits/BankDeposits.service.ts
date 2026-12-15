@@ -49,6 +49,9 @@ import { normalizeRateInput } from '@/modules/ob/Fx/fx-money';
 import {
   assertDepositAccountCurrencies,
   assertDepositItemCurrency,
+  ITEM_REFERENCE_TYPE,
+  itemHomeMilli,
+  postedAccountHome,
 } from './BankDeposits.fx';
 
 const isDuplicateKey = (e: any) =>
@@ -348,7 +351,21 @@ export class BankDepositsService {
         const refunded =
           (await refundDocumentTotals(trx, [p.id], ufAccountId)).get(p.id)
             ?.amount ?? 0;
-        const net = toMilli(p.localAmount) - refunded;
+        // M8-FX: the home amount the payment itself posted to Undeposited Funds.
+        const posted = itemHomeMilli(
+          await this.postedToAccount(
+            'payment_received',
+            p.id,
+            ufAccountId,
+            trx,
+          ),
+          {
+            amount: p.amount,
+            exchangeRate: p.exchangeRate,
+            localAmount: p.localAmount,
+          },
+        );
+        const net = posted - refunded;
         if (net <= 0) {
           throw depositError(BankDepositError.UNDEPOSITED_ITEM_NOT_FOUND, s);
         }
@@ -387,6 +404,14 @@ export class BankDepositsService {
           );
         }
         fit(s, r.currencyCode);
+        const receiptHome = itemHomeMilli(
+          await this.postedToAccount('sale_receipt', r.id, ufAccountId, trx),
+          {
+            amount: r.total,
+            exchangeRate: r.exchangeRate,
+            localAmount: r.totalLocal,
+          },
+        );
         items.push({
           ...s,
           date: ymd(r.receiptDate),
@@ -395,8 +420,8 @@ export class BankDepositsService {
           description: `Sales receipt ${r.receiptNumber || r.id}`,
           amount: foreignDeposit
             ? fromMilli(toMilli(r.total))
-            : fromMilli(toMilli(r.totalLocal)),
-          homeAmount: fromMilli(toMilli(r.totalLocal)),
+            : fromMilli(receiptHome),
+          homeAmount: fromMilli(receiptHome),
         });
       } else {
         // Registered sources (B1 customer deposits).
@@ -435,6 +460,23 @@ export class BankDepositsService {
       throw depositError(BankDepositError.DEPOSIT_LINE_AMOUNT_INVALID);
     }
     return items;
+  }
+
+  /** M8-FX: home milli-units a payment/receipt posted to `accountId` (accrual view), or null if none. */
+  private async postedToAccount(
+    type: keyof typeof ITEM_REFERENCE_TYPE,
+    id: number,
+    accountId: number,
+    trx: Knex.Transaction,
+  ): Promise<number | null> {
+    const rows = await this.transactionModel()
+      .query(trx)
+      .where('reference_type', ITEM_REFERENCE_TYPE[type])
+      .where('reference_id', id)
+      .where('account_id', accountId)
+      .where((q) => q.whereNull('basis').orWhere('basis', 'accrual'))
+      .select('debit', 'credit');
+    return postedAccountHome(rows);
   }
 
   private async loadOtherAccounts(
