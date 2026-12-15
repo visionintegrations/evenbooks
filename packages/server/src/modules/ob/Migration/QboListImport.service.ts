@@ -15,6 +15,7 @@ import { FeaturesManager } from '@/modules/Features/FeaturesManager';
 import { Features } from '@/common/types/Features';
 import { toEditDto as validateDto } from '../Integrations/IntegrationsUpsert.service';
 import { ImportOptions, migrationSource } from './QboImport.service';
+import { COMMIT_BUDGET_MS } from './QboTxnImport.service';
 import { readSheetWithSpec } from './qbo/QboSheet';
 import {
   LIST_COLUMNS,
@@ -69,6 +70,9 @@ export class QboListImportService {
   }
 
   /** Tax rates follow the engine's guard on its own tax-rate routes: refused while sales tax is off. */
+  /** Overridable in tests; same time box as transaction commits. */
+  commitBudgetMs = COMMIT_BUDGET_MS;
+
   async assertAvailable(resource: ListResource) {
     if (resource !== 'tax-rates') return;
     const features = await this.engine(FeaturesManager);
@@ -161,7 +165,17 @@ export class QboListImportService {
     }
     const counts = { created: 0, updated: 0, matched: 0, failed: 0 };
     const results: any[] = [];
-    for (const r of rows.filter((x) => !x.errors.length)) {
+    // Large files: time-boxed batches; the caller resumes at next_batch_start (as transaction commits do).
+    const batchStart = Math.max(0, Math.floor(Number(options.batchStart) || 0));
+    const started = Date.now();
+    let nextBatchStart: number | null = null;
+    for (let i = batchStart; i < rows.length; i++) {
+      if (i > batchStart && Date.now() - started >= this.commitBudgetMs) {
+        nextBatchStart = i;
+        break;
+      }
+      const r = rows[i];
+      if (r.errors.length) continue;
       try {
         let id = r.entityId ?? null;
         if (r.action === 'create') id = await this.create(resource, r.dto);
@@ -192,8 +206,8 @@ export class QboListImportService {
       skipped: invalid.length,
       ...counts,
       rows: results,
-      batchStart: 0,
-      nextBatchStart: null,
+      batchStart,
+      nextBatchStart,
     };
   }
 

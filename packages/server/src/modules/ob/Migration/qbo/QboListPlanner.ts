@@ -72,18 +72,40 @@ const err = (code: string, message: string, field?: string): RowError => ({
   ...(field ? { field } : {}),
 });
 
+/** Lookups built once per file (name / code, lower-cased; first one wins as before). */
+interface Lookups {
+  category: Map<string, ListIndex['categories'][number]>;
+  taxByCode: Map<string, ListIndex['taxRates'][number]>;
+  taxByName: Map<string, ListIndex['taxRates'][number]>;
+}
+
+function lookups(index: ListIndex): Lookups {
+  const first = <T>(list: T[], key: (t: T) => string) => {
+    const m = new Map<string, T>();
+    for (const t of list) if (!m.has(lower(key(t)))) m.set(lower(key(t)), t);
+    return m;
+  };
+  return {
+    category: first(index.categories, (c) => c.name),
+    taxByCode: first(index.taxRates, (t) => String(t.code ?? '')),
+    taxByName: first(index.taxRates, (t) => String(t.name ?? '')),
+  };
+}
+
 function planCategory(
   r: QboSheetRow,
-  index: ListIndex,
+  look: Lookups,
 ): Omit<ListPlannedRow, 'row' | 'rows' | 'warnings'> {
   const name = cellText(r.cells.name);
   const description = cellText(r.cells.description);
   const errors: RowError[] = [];
   if (!name)
     errors.push(err('NAME_REQUIRED', 'The category name is empty.', 'name'));
-  const existing = index.categories.find((c) => lower(c.name) === lower(name));
+  const existing = look.category.get(lower(name));
   const dto = { name, ...(description ? { description } : {}) };
-  const same = existing && (existing.description || '') === (description || '');
+  // A blank description keeps the existing one: the row is a match, nothing is written.
+  const same =
+    existing && (!description || (existing.description || '') === description);
   return {
     key: name,
     action: errors.length
@@ -102,7 +124,7 @@ function planCategory(
 
 function planTaxRate(
   r: QboSheetRow,
-  index: ListIndex,
+  look: Lookups,
 ): Omit<ListPlannedRow, 'row' | 'rows' | 'warnings'> {
   const name = cellText(r.cells.name);
   const code = cellText(r.cells.code) || name;
@@ -122,8 +144,7 @@ function planTaxRate(
     );
   }
   const existing =
-    index.taxRates.find((t) => lower(t.code) === lower(code)) ||
-    index.taxRates.find((t) => lower(t.name) === lower(name));
+    look.taxByCode.get(lower(code)) ?? look.taxByName.get(lower(name));
   const rate = typeof units === 'number' ? units / 10 ** RATE_SCALE : null;
   if (
     existing &&
@@ -165,11 +186,12 @@ export function planListRows(
   index: ListIndex,
 ): ListPlannedRow[] {
   const seen = new Set<string>();
+  const look = lookups(index);
   return rows.map((r) => {
     const p =
       resource === 'item-categories'
-        ? planCategory(r, index)
-        : planTaxRate(r, index);
+        ? planCategory(r, look)
+        : planTaxRate(r, look);
     const k = lower(p.key);
     if (k && seen.has(k)) {
       p.errors.push(

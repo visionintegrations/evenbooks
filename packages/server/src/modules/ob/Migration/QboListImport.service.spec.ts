@@ -78,3 +78,29 @@ describe('QboListImportService (G38 slice 2)', () => {
     ).not.toHaveBeenCalled();
   });
 });
+
+describe('QboListImportService batches', () => {
+  it('commits in time-boxed batches and resumes at next_batch_start', async () => {
+    const { svc, engines } = make({ categories: [], taxRates: [] });
+    const file = csv(['Category', 'A', 'B', 'C']);
+    svc.commitBudgetMs = 0;
+    const first = await svc.commit('item-categories', file, {});
+    expect(first).toMatchObject({
+      created: 1,
+      batchStart: 0,
+      nextBatchStart: 1,
+    });
+    svc.commitBudgetMs = 60_000;
+    const rest = await svc.commit('item-categories', file, { batchStart: 1 });
+    expect(rest).toMatchObject({
+      created: 2,
+      batchStart: 1,
+      nextBatchStart: null,
+    });
+    expect(
+      engines
+        .get(ItemCategoryApplication)
+        .createItemCategory.mock.calls.map((c) => c[0].name),
+    ).toEqual(['A', 'B', 'C']);
+  });
+});

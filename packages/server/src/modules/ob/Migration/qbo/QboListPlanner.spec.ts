@@ -77,3 +77,67 @@ describe('planListRows (G38 slice 2)', () => {
     });
   });
 });
+
+describe('planListRows review fixes', () => {
+  it('a blank description keeps the existing one (match, no write)', () => {
+    const idx: ListIndex = {
+      categories: [{ id: 1, name: 'Supplies', description: 'Paper and ink' }],
+      taxRates: [],
+    };
+    const rows = planListRows(
+      'item-categories',
+      readSheetWithSpec(
+        LIST_COLUMNS['item-categories'],
+        Buffer.from('Category,Description\nSupplies,\n'),
+      ).rows,
+      idx,
+    );
+    expect(rows[0]).toMatchObject({ action: 'match', entityId: 1 });
+    expect(rows[0].dto).toBeUndefined();
+  });
+
+  it('plans a large file in linear time', () => {
+    const n = 20000;
+    const idx: ListIndex = {
+      categories: Array.from({ length: n }, (_, i) => ({
+        id: i + 1,
+        name: `Cat ${i}`,
+        description: null,
+      })),
+      taxRates: Array.from({ length: n }, (_, i) => ({
+        id: i + 1,
+        code: `C${i}`,
+        name: `Rate ${i}`,
+        rate: 1,
+      })),
+    };
+    const cats = [
+      'Category',
+      ...Array.from({ length: n }, (_, i) => `Cat ${i}`),
+    ];
+    const rates = [
+      'Name,Code,Rate',
+      ...Array.from({ length: n }, (_, i) => `Rate ${i},C${i},1`),
+    ];
+    const started = Date.now();
+    const a = planListRows(
+      'item-categories',
+      readSheetWithSpec(
+        LIST_COLUMNS['item-categories'],
+        Buffer.from(cats.join('\n')),
+      ).rows,
+      idx,
+    );
+    const b = planListRows(
+      'tax-rates',
+      readSheetWithSpec(
+        LIST_COLUMNS['tax-rates'],
+        Buffer.from(rates.join('\n')),
+      ).rows,
+      idx,
+    );
+    expect(a.every((r) => r.action === 'match')).toBe(true);
+    expect(b.every((r) => r.action === 'match')).toBe(true);
+    expect(Date.now() - started).toBeLessThan(5000);
+  });
+});
