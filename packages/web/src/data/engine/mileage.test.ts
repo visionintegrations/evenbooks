@@ -50,6 +50,21 @@ describe('mileage on the engine', () => {
                   billable: false,
                   deduction: null,
                 },
+                {
+                  id: 8,
+                  trip_date: '2024-01-02',
+                  vehicle_id: 2,
+                  vehicle_name: 'Van',
+                  miles: 20,
+                  purpose_type: 'business',
+                  customer_id: 9,
+                  billable: true,
+                  deduction: 14,
+                  billing_status: 'not_priced',
+                  billable_charge_id: null,
+                  billable_amount: null,
+                  invoice_id: null,
+                },
               ],
               pagination: { page: 2, page_size: 50, total: 52 },
             },
@@ -93,6 +108,12 @@ describe('mileage on the engine', () => {
       deduction: null,
       miles: 1000,
       billingStatus: 'not_billable',
+      billableAmount: null,
+      invoiceId: null,
+    });
+    // A billable trip saved before billing existed has no charge yet (M7-3d-c).
+    expect(list.rows[2]).toMatchObject({
+      billingStatus: 'not_priced',
       billableAmount: null,
       invoiceId: null,
     });

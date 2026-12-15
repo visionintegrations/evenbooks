@@ -5,6 +5,7 @@ import type { MileageRate } from '@/data/types';
 import {
   BILLED_LOCKED_FIELDS,
   BILLING_LABEL,
+  NOT_PRICED_HINT,
   isTripBilled,
   tripBillableCents,
   tripChargeDescription,
@@ -221,6 +222,8 @@ describe('billable trips (M7-3d-c)', () => {
   it('labels the billing states and knows a billed trip', () => {
     expect(BILLING_LABEL.billed).toBe('Billed');
     expect(BILLING_LABEL.not_billable).toBe('');
+    expect(BILLING_LABEL.not_priced).toBe('Not ready to bill');
+    expect(NOT_PRICED_HINT).toMatch(/save this trip/i);
     expect(isTripBilled({ billingStatus: 'billed' })).toBe(true);
     expect(isTripBilled({ billingStatus: 'unbilled' })).toBe(false);
     expect(BILLED_LOCKED_FIELDS).not.toContain('purpose');

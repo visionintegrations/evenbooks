@@ -24,6 +24,7 @@ export const TRIP_SOURCE_LINE_INDEX = 1;
 export type TripBillingStatus =
   | 'not_billable'
   | 'no_rate'
+  | 'not_priced'
   | 'unbilled'
   | 'billed';
 
@@ -135,5 +136,7 @@ export function tripBillingStatus(
   if (charge?.status === 'billed') return 'billed';
   if (!isBillable(t)) return 'not_billable';
   if (charge) return 'unbilled';
-  return rateSet ? 'unbilled' : 'no_rate';
+  // A billable trip saved before 3d-c has no charge until the trip or the billable rate is
+  // saved again. Reads never write the charge.
+  return rateSet ? 'not_priced' : 'no_rate';
 }

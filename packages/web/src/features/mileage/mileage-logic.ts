@@ -201,12 +201,16 @@ export function missingRateDates(err: unknown): string[] | null {
 export const BILLING_LABEL: Record<TripBillingStatus, string> = {
   not_billable: '',
   no_rate: 'No billable rate',
+  not_priced: 'Not ready to bill',
   unbilled: 'Not yet billed',
   billed: 'Billed',
 };
 
 export const NO_BILLABLE_RATE_HINT =
   'Set a billable rate per mile in Settings, Expenses, Mileage so this trip can go on an invoice.';
+
+export const NOT_PRICED_HINT =
+  'Save this trip again, or save the billable rate per mile, so it can be added to an invoice.';
 
 export const BILLED_TRIP_NOTICE =
   'This trip is on an invoice, so its date, vehicle, miles, type, customer and Billable box are fixed. ' +

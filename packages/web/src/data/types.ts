@@ -1422,7 +1422,8 @@ export interface Trip {
 }
 
 /** M7-3d-c: not billable, billable but no billable rate set, waiting for an invoice, or on one. */
-export type TripBillingStatus = 'not_billable' | 'no_rate' | 'unbilled' | 'billed';
+/** `not_priced`: billable, a rate is set, but the trip has no charge yet (saved before billing existed). */
+export type TripBillingStatus = 'not_billable' | 'no_rate' | 'not_priced' | 'unbilled' | 'billed';
 
 export interface TripInput {
   tripDate: string;

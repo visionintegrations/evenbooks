@@ -112,9 +112,11 @@ function view(t: StoredTrip): Trip {
       ? 'billed'
       : !isBillable(t)
         ? 'not_billable'
-        : charge || settings.billableRatePerMile
+        : charge
           ? 'unbilled'
-          : 'no_rate',
+          : settings.billableRatePerMile
+            ? 'not_priced'
+            : 'no_rate',
     billableAmount: charge ? charge.cost : null,
     invoiceId: billed ? (charge.invoiceId ?? null) : null,
   };

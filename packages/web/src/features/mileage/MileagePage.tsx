@@ -29,6 +29,7 @@ import {
   BILLING_LABEL,
   mileageAbilities,
   NO_BILLABLE_RATE_HINT,
+  NOT_PRICED_HINT,
   NO_RATE_HINT,
   PURPOSE_LABEL,
   TRIPS_PAGE_SIZE,
@@ -176,6 +177,12 @@ function TripsTab() {
               <Info className="size-3.5" aria-hidden />
               <span>{BILLING_LABEL.no_rate}</span>
               <span className="sr-only">. {NO_BILLABLE_RATE_HINT}</span>
+            </span>
+          ) : t.billingStatus === 'not_priced' ? (
+            <span className="inline-flex items-center gap-1 text-xs text-subtle" title={NOT_PRICED_HINT}>
+              <Info className="size-3.5" aria-hidden />
+              <span>{BILLING_LABEL.not_priced}</span>
+              <span className="sr-only">. {NOT_PRICED_HINT}</span>
             </span>
           ) : t.billingStatus === 'unbilled' ? (
             <span className="text-xs text-muted">

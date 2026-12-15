@@ -112,6 +112,8 @@ describe('M7-3d-c billing status', () => {
       'not_billable',
     );
     expect(tripBillingStatus(trip(), null, false)).toBe('no_rate');
+    // A billable trip saved before 3d-c has no charge yet: nothing to add in the drawer.
+    expect(tripBillingStatus(trip(), null, true)).toBe('not_priced');
     expect(tripBillingStatus(trip(), { status: 'unbilled' }, true)).toBe(
       'unbilled',
     );
