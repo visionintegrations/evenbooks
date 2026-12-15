@@ -3,6 +3,11 @@ import { parseApiError } from '@/lib/api/errors';
 import { canWith } from '@/lib/permissions';
 import type { MileageRate } from '@/data/types';
 import {
+  BILLED_LOCKED_FIELDS,
+  BILLING_LABEL,
+  isTripBilled,
+  tripBillableCents,
+  tripChargeDescription,
   mileageAbilities,
   missingRateDates,
   rateOn,
@@ -88,6 +93,9 @@ describe('trip form', () => {
         customerName: '',
         billable: false,
         deduction: null,
+        billingStatus: 'not_billable',
+        billableAmount: null,
+        invoiceId: null,
       },
       '2026-12-14',
     );
@@ -194,5 +202,28 @@ describe('settings and errors', () => {
     ]);
     expect(mileageAbilities(can)).toEqual({ view: true, manage: false, editSettings: true });
     expect(mileageAbilities(canWith(undefined))).toEqual({ view: false, manage: false, editSettings: false });
+  });
+});
+
+describe('billable trips (M7-3d-c)', () => {
+  it('prices a trip like the engine: 120 mi × 0.80 = 96.00, half up per trip', () => {
+    expect(tripBillableCents(12000, 8000)).toBe(9600);
+    expect(tripBillableCents(1001, 8000)).toBe(801); // 8.008 -> 8.01
+  });
+  it('writes the same invoice line text as the engine', () => {
+    expect(tripChargeDescription({ tripDate: '2025-02-03', miles: 12000, purpose: 'Site visit' }, 8000)).toBe(
+      'Mileage 2025-02-03: 120 mi at 0.80/mi, Site visit',
+    );
+    expect(tripChargeDescription({ tripDate: '2025-02-03', miles: 1050, purpose: ' ' }, 7250)).toBe(
+      'Mileage 2025-02-03: 10.5 mi at 0.725/mi',
+    );
+  });
+  it('labels the billing states and knows a billed trip', () => {
+    expect(BILLING_LABEL.billed).toBe('Billed');
+    expect(BILLING_LABEL.not_billable).toBe('');
+    expect(isTripBilled({ billingStatus: 'billed' })).toBe(true);
+    expect(isTripBilled({ billingStatus: 'unbilled' })).toBe(false);
+    expect(BILLED_LOCKED_FIELDS).not.toContain('purpose');
+    expect(BILLED_LOCKED_FIELDS).toContain('miles');
   });
 });

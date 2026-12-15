@@ -4,7 +4,13 @@ import type { DataSource } from '@/data/source';
 import type { MileageRate, MileageSettings, Trip, TripInput, Vehicle } from '@/data/types';
 import { parseApiError } from '@/lib/api/errors';
 import { deductionCents } from '@/lib/scaled';
-import { rateOn } from '@/features/mileage/mileage-logic';
+import {
+  BILLED_LOCKED_FIELDS,
+  rateOn,
+  tripBillableCents,
+  tripChargeDescription,
+} from '@/features/mileage/mileage-logic';
+import { mockTripCharge, syncMockTripCharge } from './billable';
 import { CUSTOMERS } from './fixtures/customers';
 
 const latency = <T>(value: T, ms = 60): Promise<T> =>
@@ -15,7 +21,10 @@ const latency = <T>(value: T, ms = 60): Promise<T> =>
 const fail = (type: string, payload?: unknown, status = 400) =>
   parseApiError(status, { errors: [{ type, payload }] });
 
-type StoredTrip = Omit<Trip, 'vehicleName' | 'customerName' | 'deduction'>;
+type StoredTrip = Omit<
+  Trip,
+  'vehicleName' | 'customerName' | 'deduction' | 'billingStatus' | 'billableAmount' | 'invoiceId'
+>;
 
 const seedVehicles = (): Vehicle[] => [
   { id: 'v1', name: 'Delivery van', description: 'White cargo van', active: true },
@@ -89,12 +98,50 @@ function deductionOf(t: StoredTrip): number | null {
   return rate ? deductionCents(t.miles, rate.ratePerMile) : null;
 }
 
-const view = (t: StoredTrip): Trip => ({
-  ...t,
-  vehicleName: vehicles.find((v) => v.id === t.vehicleId)?.name ?? '',
-  customerName: customerName(t.customerId),
-  deduction: deductionOf(t),
-});
+const isBillable = (t: StoredTrip) => t.billable && t.purposeType === 'business' && Boolean(t.customerId);
+
+function view(t: StoredTrip): Trip {
+  const charge = mockTripCharge(t.id);
+  const billed = charge?.status === 'billed';
+  return {
+    ...t,
+    vehicleName: vehicles.find((v) => v.id === t.vehicleId)?.name ?? '',
+    customerName: customerName(t.customerId),
+    deduction: deductionOf(t),
+    billingStatus: billed
+      ? 'billed'
+      : !isBillable(t)
+        ? 'not_billable'
+        : charge || settings.billableRatePerMile
+          ? 'unbilled'
+          : 'no_rate',
+    billableAmount: charge ? charge.cost : null,
+    invoiceId: billed ? (charge.invoiceId ?? null) : null,
+  };
+}
+
+/** M7-3d-c: the sample trip's unbilled charge follows the trip and the billable rate, as in the engine. */
+function syncCharge(t: StoredTrip | null, id: string) {
+  const rate = settings.billableRatePerMile;
+  syncMockTripCharge(
+    id,
+    t && isBillable(t) && rate
+      ? {
+          customerId: t.customerId!,
+          sourceDate: t.tripDate,
+          description: tripChargeDescription(t, rate),
+          cost: tripBillableCents(t.miles, rate),
+        }
+      : null,
+  );
+}
+
+/** Locked fields a billed sample trip would change (the engine answers TRIP_BILLED). */
+function billedChanges(current: StoredTrip, input: TripInput): string[] {
+  const next: Record<string, unknown> = { ...input };
+  const cur: Record<string, unknown> = { ...current };
+  return BILLED_LOCKED_FIELDS.filter((f) => (next[f] ?? null) !== (cur[f] ?? null));
+}
 
 const newest = (a: StoredTrip, b: StoredTrip) =>
   b.tripDate.localeCompare(a.tripDate) || Number(b.id.slice(2)) - Number(a.id.slice(2));
@@ -169,6 +216,11 @@ export const mileageMock: Pick<
     const current = id ? trips.find((t) => t.id === id) : undefined;
     if (id && !current) throw fail('TRIP_NOT_FOUND', undefined, 404);
     checkTrip(input, current);
+    const billedCharge = id ? mockTripCharge(id) : undefined;
+    if (current && billedCharge?.status === 'billed') {
+      const fields = billedChanges(current, input);
+      if (fields.length) throw fail('TRIP_BILLED', { fields, invoiceId: billedCharge.invoiceId });
+    }
     const next: StoredTrip = {
       id: id ?? `tr${++seq}`,
       tripDate: input.tripDate,
@@ -182,10 +234,13 @@ export const mileageMock: Pick<
       billable: input.billable,
     };
     trips = id ? trips.map((t) => (t.id === id ? next : t)) : [...trips, next];
+    syncCharge(next, next.id);
     return latency({ id: next.id });
   },
   deleteTrip: async (id) => {
     if (!trips.some((t) => t.id === id)) throw fail('TRIP_NOT_FOUND', undefined, 404);
+    if (mockTripCharge(id)?.status === 'billed') throw fail('TRIP_BILLED', { fields: [] });
+    syncCharge(null, id);
     trips = trips.filter((t) => t.id !== id);
     await latency(null);
   },
@@ -205,6 +260,8 @@ export const mileageMock: Pick<
   mileageSettings: () => latency(settings),
   saveMileageSettings: async (input) => {
     settings = { ...input };
+    // Unbilled sample trip charges follow the billable rate; billed ones keep their amount.
+    trips.forEach((t) => syncCharge(t, t.id));
     return latency(settings);
   },
   mileageDeduction: async ({ from, to, vehicleId }) => {

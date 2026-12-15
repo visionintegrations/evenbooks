@@ -25,6 +25,8 @@ import {
   vehicleChoices,
   type TripErrors,
   type TripValues,
+  BILLED_TRIP_NOTICE,
+  isTripBilled,
 } from './mileage-logic';
 
 export function TripFormSheet({
@@ -87,6 +89,8 @@ export function TripFormSheet({
     ) : null;
 
   const business = v.purposeType === 'business';
+  // M7-3d-c: a billed trip keeps what its invoice line was priced from (the engine answers TRIP_BILLED).
+  const locked = isTripBilled(trip);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -101,12 +105,21 @@ export function TripFormSheet({
           }}
         >
           <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4">
+            {locked ? (
+              <p
+                role="note"
+                className="rounded-md border border-border bg-surface-hover px-3 py-2 text-sm text-muted"
+              >
+                {BILLED_TRIP_NOTICE}
+              </p>
+            ) : null}
             <div className="w-48">
               <Label htmlFor="trip-date">Trip date *</Label>
               <Input
                 id="trip-date"
                 type="date"
                 value={v.tripDate}
+                disabled={locked}
                 aria-invalid={Boolean(errors.tripDate)}
                 onChange={(e) => set({ tripDate: e.target.value })}
               />
@@ -117,6 +130,7 @@ export function TripFormSheet({
               <Select
                 id="trip-vehicle"
                 value={v.vehicleId}
+                disabled={locked}
                 aria-invalid={Boolean(errors.vehicleId)}
                 onChange={(e) => set({ vehicleId: e.target.value })}
               >
@@ -142,6 +156,7 @@ export function TripFormSheet({
                       name="trip-purpose-type"
                       value={p}
                       checked={v.purposeType === p}
+                      disabled={locked}
                       onChange={() => set({ purposeType: p })}
                     />
                     {p === 'business' ? 'Business' : 'Personal'}
@@ -156,6 +171,7 @@ export function TripFormSheet({
                 className="num text-right"
                 inputMode="decimal"
                 value={v.miles}
+                disabled={locked}
                 aria-invalid={Boolean(errors.miles)}
                 onChange={(e) => set({ miles: e.target.value })}
               />
@@ -173,20 +189,24 @@ export function TripFormSheet({
             {business ? (
               <div>
                 <Label htmlFor="trip-customer">Customer</Label>
-                <Combobox
-                  id="trip-customer"
-                  ariaLabel="Customer"
-                  placeholder="None"
-                  invalid={Boolean(errors.customerId)}
-                  options={[
-                    { value: '', label: 'None' },
-                    ...(customers.data ?? [])
-                      .filter((c) => c.active || c.id === v.customerId)
-                      .map((c) => ({ value: c.id, label: c.displayName })),
-                  ]}
-                  value={v.customerId}
-                  onChange={(id) => set({ customerId: id, ...(id ? {} : { billable: false }) })}
-                />
+                {locked ? (
+                  <Input id="trip-customer" value={trip?.customerName ?? ''} disabled readOnly />
+                ) : (
+                  <Combobox
+                    id="trip-customer"
+                    ariaLabel="Customer"
+                    placeholder="None"
+                    invalid={Boolean(errors.customerId)}
+                    options={[
+                      { value: '', label: 'None' },
+                      ...(customers.data ?? [])
+                        .filter((c) => c.active || c.id === v.customerId)
+                        .map((c) => ({ value: c.id, label: c.displayName })),
+                    ]}
+                    value={v.customerId}
+                    onChange={(id) => set({ customerId: id, ...(id ? {} : { billable: false }) })}
+                  />
+                )}
                 {err('customerId')}
               </div>
             ) : null}
@@ -196,6 +216,7 @@ export function TripFormSheet({
                   <Checkbox
                     aria-label="Billable"
                     checked={v.billable}
+                    disabled={locked}
                     onCheckedChange={(c) => set({ billable: c === true })}
                   />
                   Billable

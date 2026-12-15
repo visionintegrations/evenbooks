@@ -252,7 +252,10 @@ const KNOWN: Record<string, { field?: string; message: string }> = {
   BILLABLE_MARKUP_INVALID: { message: 'The markup must be between 0 and 1000 %.' },
   // Mileage (M7-3d; design/m7-po-1099-mileage.md).
   TRIP_NOT_FOUND: { message: 'That trip no longer exists.' },
-  TRIP_BILLED: { message: 'This trip is on an invoice. Change or void that invoice first.' },
+  TRIP_BILLED: {
+    message:
+      'This trip is on an invoice, so its date, vehicle, miles, type, customer and Billable box are fixed. Void the invoice to change them.',
+  },
   TRIP_MILES_INVALID: { field: 'miles', message: 'Enter miles above 0, with up to 2 decimal places.' },
   TRIP_BILLABLE_NEEDS_CUSTOMER: { field: 'customerId', message: 'Pick the customer to bill for this trip.' },
   TRIP_PERSONAL_NOT_BILLABLE: {

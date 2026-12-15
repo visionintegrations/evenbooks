@@ -34,6 +34,10 @@ describe('mileage on the engine', () => {
                   customer_name: 'Maple Street Bakery',
                   billable: true,
                   deduction: 84.35,
+                  billing_status: 'billed',
+                  billable_charge_id: 31,
+                  billable_amount: 96.4,
+                  invoice_id: 77,
                 },
                 {
                   id: 6,
@@ -79,8 +83,19 @@ describe('mileage on the engine', () => {
       customerName: 'Maple Street Bakery',
       billable: true,
       deduction: 8435,
+      billingStatus: 'billed',
+      billableAmount: 9640,
+      invoiceId: '77',
     });
-    expect(list.rows[1]).toMatchObject({ customerId: null, deduction: null, miles: 1000 });
+    // An engine without 3d-c fields: derived from the Billable flag.
+    expect(list.rows[1]).toMatchObject({
+      customerId: null,
+      deduction: null,
+      miles: 1000,
+      billingStatus: 'not_billable',
+      billableAmount: null,
+      invoiceId: null,
+    });
   });
 
   it('saves a trip with exact decimal miles and no customer on a personal trip', async () => {

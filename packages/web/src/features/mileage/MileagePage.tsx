@@ -25,7 +25,14 @@ import { formatDate } from '@/lib/dates';
 import { formatMoney } from '@/lib/money';
 import { useCan } from '@/lib/permissions';
 import { formatMiles } from '@/lib/scaled';
-import { mileageAbilities, NO_RATE_HINT, PURPOSE_LABEL, TRIPS_PAGE_SIZE } from './mileage-logic';
+import {
+  BILLING_LABEL,
+  mileageAbilities,
+  NO_BILLABLE_RATE_HINT,
+  NO_RATE_HINT,
+  PURPOSE_LABEL,
+  TRIPS_PAGE_SIZE,
+} from './mileage-logic';
 import { TripFormSheet } from './TripFormSheet';
 import { VehicleFormSheet } from './VehicleFormSheet';
 
@@ -153,6 +160,31 @@ function TripsTab() {
           ) : null,
       },
       {
+        // M7-3d-c: where a billable trip is in billing (read from its billable charge).
+        id: 'billing',
+        header: 'Billing',
+        accessorFn: (t) => BILLING_LABEL[t.billingStatus],
+        meta: { width: '150px' },
+        cell: ({ row: { original: t } }) =>
+          t.billingStatus === 'billed' ? (
+            <Badge tone="positive">{BILLING_LABEL.billed}</Badge>
+          ) : t.billingStatus === 'no_rate' ? (
+            <span
+              className="inline-flex items-center gap-1 text-xs text-subtle"
+              title={NO_BILLABLE_RATE_HINT}
+            >
+              <Info className="size-3.5" aria-hidden />
+              <span>{BILLING_LABEL.no_rate}</span>
+              <span className="sr-only">. {NO_BILLABLE_RATE_HINT}</span>
+            </span>
+          ) : t.billingStatus === 'unbilled' ? (
+            <span className="text-xs text-muted">
+              {BILLING_LABEL.unbilled}
+              {t.billableAmount !== null ? <> · {formatMoney(t.billableAmount)}</> : null}
+            </span>
+          ) : null,
+      },
+      {
         id: 'deduction',
         header: 'Deduction',
         accessorFn: (t) => t.deduction ?? -1,
@@ -185,14 +217,17 @@ function TripsTab() {
                   >
                     Edit
                   </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    aria-label={`Delete trip ${t.tripDate}`}
-                    onClick={() => void remove(t)}
-                  >
-                    Delete
-                  </Button>
+                  {/* A billed trip can't be deleted until its invoice is voided (TRIP_BILLED). */}
+                  {t.billingStatus === 'billed' ? null : (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label={`Delete trip ${t.tripDate}`}
+                      onClick={() => void remove(t)}
+                    >
+                      Delete
+                    </Button>
+                  )}
                 </span>
               ),
             } satisfies ColumnDef<Trip, unknown>,

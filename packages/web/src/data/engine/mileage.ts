@@ -15,6 +15,7 @@ import type {
   Trip,
   TripInput,
   TripList,
+  TripBillingStatus,
   TripPurposeType,
   TripQuery,
   Vehicle,
@@ -77,6 +78,9 @@ interface RawTrip {
   customerName?: string | null;
   billable?: boolean | number | null;
   deduction?: Num;
+  billingStatus?: TripBillingStatus | null;
+  billableAmount?: Num;
+  invoiceId?: number | null;
 }
 
 export const mapTrip = (t: RawTrip): Trip => ({
@@ -93,6 +97,10 @@ export const mapTrip = (t: RawTrip): Trip => ({
   customerName: t.customerName ?? '',
   billable: Boolean(t.billable),
   deduction: t.deduction === null || t.deduction === undefined ? null : toCents(t.deduction),
+  billingStatus: t.billingStatus ?? (t.billable ? 'unbilled' : 'not_billable'),
+  billableAmount:
+    t.billableAmount === null || t.billableAmount === undefined ? null : toCents(t.billableAmount),
+  invoiceId: sid(t.invoiceId),
 });
 
 export async function listTrips(query: TripQuery = {}): Promise<TripList> {

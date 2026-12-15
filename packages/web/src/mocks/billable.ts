@@ -50,6 +50,19 @@ function seedCharges(): BillableCharge[] {
       description: 'Floral supplies',
       cost: 6450,
     },
+    // M7-3d-c: sample trip tr1 (120 mi billable to c02) at the sample billable rate 0.80 (mocks/mileage.ts).
+    {
+      ...base,
+      id: 'bc-t1',
+      sourceType: 'trip',
+      sourceId: 'tr1',
+      sourceLineIndex: 1,
+      sourceDate: '2026-11-03',
+      sourceNumber: null,
+      customerId: 'c02',
+      description: 'Mileage 2026-11-03: 120 mi at 0.80/mi, Venue walk-through',
+      cost: 9600,
+    },
   ];
 }
 
@@ -99,6 +112,44 @@ export function syncMockCharges(
   charges = [...charges.filter((c) => c.sourceId !== sourceId || c.status === 'billed'), ...fresh];
 }
 
+/** M7-3d-c: a sample trip's charge (billed or not), if it has one. */
+export const mockTripCharge = (tripId: string): BillableCharge | undefined =>
+  charges.find((c) => c.sourceType === 'trip' && c.sourceId === tripId);
+
+/**
+ * M7-3d-c: keeps a sample trip's unbilled charge in step with the trip (null = no charge), like the
+ * engine. A billed charge is never touched.
+ */
+export function syncMockTripCharge(
+  tripId: string,
+  want: { customerId: string; sourceDate: string; description: string; cost: Cents } | null,
+): void {
+  const current = mockTripCharge(tripId);
+  if (current?.status === 'billed') return;
+  const rest = charges.filter((c) => c !== current);
+  if (!want) {
+    charges = rest;
+    return;
+  }
+  charges = [
+    ...rest,
+    {
+      id: current?.id ?? `bc-t${++seq}`,
+      sourceType: 'trip',
+      sourceId: tripId,
+      sourceLineIndex: 1,
+      sourceNumber: null,
+      projectId: null,
+      currencyCode: 'USD',
+      status: 'unbilled',
+      markupPercent: null,
+      markupAmount: 0,
+      invoiceId: null,
+      ...want,
+    },
+  ];
+}
+
 /** Marks picked charges billed on a sample invoice; returns the cents they add (cost + markup). */
 export function billMockCharges(
   picked: { id: string; markupPercent?: number }[],
@@ -111,7 +162,10 @@ export function billMockCharges(
     if (!c || c.status !== 'unbilled') throw new Error('A picked billable expense is already on an invoice.');
     if (c.customerId !== customerId)
       throw new Error('A picked billable expense belongs to another customer.');
-    const pct = p.markupPercent ?? settings.defaultMarkupPercent;
+    // M7-3d-c: a trip bills at the mileage rate, never with a markup.
+    if (c.sourceType === 'trip' && p.markupPercent)
+      throw new Error('The markup must be between 0 and 1000 %.');
+    const pct = c.sourceType === 'trip' ? 0 : (p.markupPercent ?? settings.defaultMarkupPercent);
     const amount = chargeAmountCents(c.cost, percentToMilli(pct));
     added += amount;
     charges = charges.map((x) =>

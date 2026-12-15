@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { mockSource, resetMockState } from '@/mocks/api';
+import { billMockCharges } from '@/mocks/billable';
 import { renderRoute } from '@/test/render-route';
 import { SettingsEditProvider } from '@/features/settings/SettingsSection';
 import { MileagePage } from './MileagePage';
@@ -32,6 +33,37 @@ describe('mileage screens (sample data)', () => {
     expect(within(show).getByTitle(/No mileage rate covers this date/)).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent(/no deduction yet/);
     expect(within(table).getByRole('row', { name: /Weekend errand/ })).not.toHaveTextContent('No rate');
+  });
+
+  it('shows a billable trip waiting for an invoice with its billed amount (M7-3d-c)', async () => {
+    renderRoute(MileagePage, { routePath: '/mileage' });
+    const table = await screen.findByRole('table', { name: 'Trips' });
+    // 120 mi at the sample billable rate 0.80 = 96.00, waiting for an invoice.
+    expect(await within(table).findByRole('row', { name: /Venue walk-through/ })).toHaveTextContent(
+      'Not yet billed · 96.00',
+    );
+  });
+
+  it('a billed trip locks its billing fields and cannot be deleted (M7-3d-c)', async () => {
+    billMockCharges([{ id: 'bc-t1' }], 'c02', 'inv-sample-9');
+    renderRoute(MileagePage, { routePath: '/mileage' });
+    const table = await screen.findByRole('table', { name: 'Trips' });
+    const venue = await within(table).findByRole('row', { name: /Venue walk-through/ });
+    await waitFor(() => expect(venue).toHaveTextContent('Billed'));
+    expect(within(venue).queryByRole('button', { name: /Delete trip/ })).toBeNull();
+    await userEvent.click(within(venue).getByRole('button', { name: /Edit trip/ }));
+    const form = await screen.findByRole('form', { name: 'Trip' });
+    expect(within(form).getByRole('note')).toHaveTextContent(/on an invoice/);
+    expect(within(form).getByLabelText('Miles *')).toBeDisabled();
+    expect(within(form).getByLabelText('Trip date *')).toBeDisabled();
+    expect(within(form).getByRole('checkbox', { name: 'Billable' })).toBeDisabled();
+    expect(within(form).getByLabelText('Purpose')).toBeEnabled();
+    // The sample source refuses a locked change the way the engine does.
+    const trip = await mockSource.trip('tr1');
+    await expect(mockSource.saveTrip('tr1', { ...trip, miles: 13000 } as never)).rejects.toMatchObject({
+      codes: ['TRIP_BILLED'],
+    });
+    await expect(mockSource.deleteTrip('tr1')).rejects.toMatchObject({ codes: ['TRIP_BILLED'] });
   });
 
   it('filters by purpose type', async () => {

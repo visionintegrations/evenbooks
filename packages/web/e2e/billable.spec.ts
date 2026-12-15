@@ -88,3 +88,59 @@ test('billable expense → Add to invoice with 10 % markup → invoice total is 
   expect(billed.status).toBe('billed');
   expect(String(billed.invoice_id)).toBe(invoiceId);
 });
+
+test('billable trip (M7-3d-c) → Add to invoice at the mileage rate, no markup → the trip shows Billed', async ({
+  page,
+  request,
+}) => {
+  const { headers } = await newCompany(request, page);
+  const call = async (method: 'post' | 'put' | 'get', url: string, data?: object) => {
+    const res = await request[method](url, { headers, ...(data ? { data } : {}) });
+    expect(res.ok(), `${method.toUpperCase()} ${url}: ${await res.text()}`).toBeTruthy();
+    return res.json();
+  };
+  // A 10 % default markup must not apply to a trip: it bills at the rate per mile.
+  await call('put', '/api/ob/billable/settings', { enabled: true, defaultMarkupPercent: 10 });
+  await call('put', '/api/ob/mileage-settings', { billableRatePerMile: '0.8000' });
+  const vehicle = await call('post', '/api/ob/vehicles', { name: 'Courier hatchback' });
+  const customer = await call('post', '/api/customers', {
+    customer_type: 'business',
+    display_name: 'Marigold Events',
+    currency_code: 'USD',
+  });
+  const customerId: number = customer.id ?? customer.data?.id;
+  const trip = await call('post', '/api/ob/trips', {
+    tripDate: todayIso(),
+    vehicleId: vehicle.id,
+    miles: '120',
+    purposeType: 'business',
+    purpose: 'Stage set-up',
+    customerId,
+    billable: true,
+  });
+  expect(trip.billing_status).toBe('unbilled');
+
+  await page.goto(`/invoices/new?customerId=${customerId}`);
+  await page.getByRole('button', { name: 'Add to invoice' }).click();
+  const drawer = page.getByRole('dialog', { name: 'Add to invoice' });
+  const row = drawer
+    .getByRole('table', { name: 'Billable expenses' })
+    .getByRole('row')
+    .filter({ hasText: 'Stage set-up' });
+  await expect(row).toContainText('Mileage');
+  await expect(row).toContainText('None');
+  await expect(row.getByRole('textbox')).toHaveCount(0);
+  await row.getByRole('button', { name: 'Add', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('invoice-total-with-extras')).toHaveText('$96.00');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page).toHaveURL(/\/invoices\/\d+$/);
+  const invoiceId = page.url().split('/').pop()!;
+  const inv = await call('get', `/api/sale-invoices/${invoiceId}`);
+  expect((inv.data ?? inv).total).toBeCloseTo(96, 2);
+
+  await page.goto('/mileage');
+  const tripRow = page.getByRole('table', { name: 'Trips' }).getByRole('row', { name: /Stage set-up/ });
+  await expect(tripRow).toContainText('Billed');
+  await expect(tripRow.getByRole('button', { name: /Delete trip/ })).toHaveCount(0);
+});

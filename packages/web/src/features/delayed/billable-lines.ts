@@ -62,17 +62,21 @@ export function pickedChargesTotal(picked: PickedCharge[]): Cents {
 /** Read-only invoice rows for picked charges. They are not sent as entries: the engine writes the lines. */
 export function pickedChargeRows(
   picked: PickedCharge[],
-): { id: string; label: string; description: string; markup: string; amount: Cents }[] {
+): { id: string; label: string; description: string; markup: string | null; amount: Cents }[] {
   return picked.map((p) => ({
     id: p.charge.id,
     label: sourceLabel(p.charge),
     description: p.charge.description ?? '',
-    markup: formatPercentMilli(p.markupMilli),
+    // M7-3d-c: a trip has no markup (null); it bills at the mileage rate.
+    markup: p.charge.sourceType === 'trip' ? null : formatPercentMilli(p.markupMilli),
     amount: chargeAmountCents(p.charge.cost, p.markupMilli),
   }));
 }
 
 /** The `billableCharges` field of an invoice save. */
 export function toBillableChargeInputs(picked: PickedCharge[]): { id: string; markupPercent: number }[] {
-  return picked.map((p) => ({ id: p.charge.id, markupPercent: Number(formatPercentMilli(p.markupMilli)) }));
+  return picked.map((p) => ({
+    id: p.charge.id,
+    markupPercent: p.charge.sourceType === 'trip' ? 0 : Number(formatPercentMilli(p.markupMilli)),
+  }));
 }

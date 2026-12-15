@@ -201,3 +201,56 @@ describe('<PickedChargeRows />', () => {
     expect(container).toBeEmptyDOMElement();
   });
 });
+
+describe('<AddToInvoiceDrawer /> mileage trips (M7-3d-c)', () => {
+  const trip: BillableCharge = {
+    id: 't1',
+    sourceType: 'trip',
+    sourceId: 'tr1',
+    sourceLineIndex: 1,
+    sourceDate: '2025-02-03',
+    sourceNumber: null,
+    projectId: null,
+    customerId: 'c1',
+    description: 'Mileage 2025-02-03: 120 mi at 0.80/mi, Site visit',
+    cost: 9600,
+    currencyCode: 'USD',
+    status: 'unbilled',
+    markupPercent: null,
+    markupAmount: 0,
+    invoiceId: null,
+  };
+
+  it('lists a trip charge at its cost with no markup field and adds it at 0 %', async () => {
+    const user = userEvent.setup();
+    const onChargesChange = vi.fn();
+    render(
+      <AddToInvoiceDrawer
+        open
+        onOpenChange={() => {}}
+        available={[]}
+        picked={[]}
+        onChange={() => {}}
+        charges={[trip]}
+        pickedCharges={[]}
+        onChargesChange={onChargesChange}
+        defaultMarkupPercent={10}
+      />,
+    );
+    const table = screen.getByRole('table', { name: 'Billable expenses' });
+    const row = within(table)
+      .getByText(/120 mi at 0.80\/mi/)
+      .closest('tr')!;
+    expect(row).toHaveTextContent('Mileage');
+    expect(row).toHaveTextContent('None');
+    expect(within(row).queryByRole('textbox')).not.toBeInTheDocument();
+    expect(within(row).getAllByText('$96.00')).toHaveLength(2); // cost and amount
+    await user.click(within(row).getByRole('button', { name: 'Add' }));
+    expect(onChargesChange).toHaveBeenLastCalledWith([{ charge: trip, markupMilli: 0 }]);
+  });
+
+  it('shows a picked trip as billed at the mileage rate', () => {
+    render(<PickedChargeRows picked={[{ charge: trip, markupMilli: 0 }]} onRemove={() => {}} />);
+    expect(screen.getByRole('table', { name: 'Added billable expenses' })).toHaveTextContent('Mileage rate');
+  });
+});
