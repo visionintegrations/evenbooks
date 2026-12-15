@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { mockSource, resetMockState } from '@/mocks/api';
 import { budgetReport } from '@/mocks/budgets';
@@ -12,6 +12,11 @@ import { ReportViewerPage } from '@/features/reports/ReportViewerPage';
 // the tests do not depend on the real clock. Only Date is faked; timers stay real for user-event and waitFor.
 const NOW = new Date(2026, 5, 15, 12);
 const fy = NOW.getFullYear();
+
+// A focused cell selects its text on the next animation frame. Typing before that frame lets the late select()
+// swallow the first keystrokes ("100" becomes "00"), so wait one frame after focusing a cell. rAF callbacks run in
+// order, so this one runs after the cell's.
+const nextFrame = () => act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
 
 describe('Budgets (sample data)', () => {
   beforeEach(() => {
@@ -74,12 +79,14 @@ describe('Budgets (sample data)', () => {
     // Cells stay read-only until the role's abilities load (a separate query); typing before then is ignored.
     await waitFor(() => expect(q1).not.toHaveAttribute('readonly'));
     await user.click(q1);
+    await nextFrame();
     await user.keyboard('100');
     expect(screen.getByText(/is saved month by month: .*33\.33.*33\.33.*33\.34/)).toBeInTheDocument();
     await user.keyboard('{Tab}');
     const q2 = screen.getByLabelText(`Design fees, Q2 ${fy}`);
     expect(q2).toHaveFocus();
     expect(q1).toHaveValue('100.00');
+    await nextFrame();
 
     // A block from a spreadsheet, starting at Q2: two rows, with a negative in parentheses and a blank.
     await user.paste('$1,000.00\t(5.00)\n2\t\n');
