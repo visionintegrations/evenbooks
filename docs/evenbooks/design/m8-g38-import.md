@@ -169,6 +169,11 @@ file share it, as for expenses); give a number to apply one payment to several i
 Payments, bill payments and vendor credits: A6 external id `source` + type + key, upserted through the engine's
 create/edit commands; re-committing edits the same records. Item categories and tax rates have no posting and a
 natural unique key in the engine (name, code), so they match on it instead of an external id: re-importing is a no-op.
+A payment without a number is keyed on its date, name, account, ref no and total, so re-importing it with a changed
+amount (or any of those fields changed) creates a new payment, which the open-balance rule then checks like any other;
+give payments a number to edit them on re-import. A blank category description keeps the existing description (the
+row is a match and nothing is written); a different non-blank description edits it. Large list files are committed in
+the same time-boxed batches as transactions.
 
 ### Defaults (conservative, like slice 1)
 
