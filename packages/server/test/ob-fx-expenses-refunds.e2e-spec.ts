@@ -128,33 +128,30 @@ const pickCurrencies = async (home: string) => {
   return { fc, other };
 };
 
-const createBank = async (currencyCode: string): Promise<number> =>
+/**
+ * A foreign-currency account. Only cash, bank and credit card accounts can
+ * carry a currency (upstream ACCOUNT_TYPE_NOT_SUPPORTS_MULTI_CURRENCY), so an
+ * expense-type line account is always home: the "line account in another
+ * currency" cases use a bank or credit card account as the line account.
+ */
+const createAccount = async (
+  accountType: 'bank' | 'credit-card',
+  currencyCode: string,
+): Promise<number> =>
   (
     await api()
       .post('/accounts')
       .set(authHeaders())
       .send({
-        name: `FX3b bank ${currencyCode} ${faker.string.alphanumeric(6)}`,
-        accountType: 'bank',
+        name: `FX3b ${accountType} ${currencyCode} ${faker.string.alphanumeric(6)}`,
+        accountType,
         code: faker.string.alphanumeric({ length: 6 }).toUpperCase(),
         currencyCode,
       })
       .expect(status(201))
   ).body.id;
-
-const createExpenseAccount = async (currencyCode: string): Promise<number> =>
-  (
-    await api()
-      .post('/accounts')
-      .set(authHeaders())
-      .send({
-        name: `FX3b expense ${currencyCode} ${faker.string.alphanumeric(6)}`,
-        accountType: 'expense',
-        code: faker.string.alphanumeric({ length: 6 }).toUpperCase(),
-        currencyCode,
-      })
-      .expect(status(201))
-  ).body.id;
+const createBank = (currencyCode: string) =>
+  createAccount('bank', currencyCode);
 
 describe('M8-FX fx-3b expenses, checks and refund receipts (e2e)', () => {
   let home: string;
@@ -162,7 +159,7 @@ describe('M8-FX fx-3b expenses, checks and refund receipts (e2e)', () => {
   let other: string;
   let fcBank: number;
   let otherBank: number;
-  let otherExpense: number;
+  let otherCard: number;
 
   beforeAll(async () => {
     await cancelTransactionsLock();
@@ -171,7 +168,7 @@ describe('M8-FX fx-3b expenses, checks and refund receipts (e2e)', () => {
     ({ fc, other } = await pickCurrencies(home));
     fcBank = await createBank(fc);
     otherBank = await createBank(other);
-    otherExpense = await createExpenseAccount(other);
+    otherCard = await createAccount('credit-card', other);
   });
 
   const expense = (overrides: Record<string, unknown> = {}) => ({
@@ -309,7 +306,7 @@ describe('M8-FX fx-3b expenses, checks and refund receipts (e2e)', () => {
         .send(
           expense({
             categories: [
-              { index: 1, expenseAccountId: [otherExpense], amount: 10 },
+              { index: 1, expenseAccountId: [EXPENSE_ACCOUNT], amount: 10 },
             ],
           }),
         )
@@ -317,15 +314,13 @@ describe('M8-FX fx-3b expenses, checks and refund receipts (e2e)', () => {
       expect(errorOf(res).type).toBe('INVALID_ID_FIELD');
     });
 
-    it('refuses an expense-type line account in another foreign currency', async () => {
+    it('refuses a credit card line account in another foreign currency', async () => {
       const res = await api()
         .post('/expenses')
         .set(authHeaders())
         .send(
           expense({
-            categories: [
-              { index: 1, expenseAccountId: otherExpense, amount: 10 },
-            ],
+            categories: [{ index: 1, expenseAccountId: otherCard, amount: 10 }],
           }),
         )
         .expect(status(400));
@@ -367,7 +362,11 @@ describe('M8-FX fx-3b expenses, checks and refund receipts (e2e)', () => {
       expect(totalCents(legs)).toBe(0);
     });
 
-    it('a purchase order line onto a check is held to the check currency', async () => {
+    // A purchase order line can name a foreign bank account, but a check line
+    // must be an expense account, which is always home. So the expense type
+    // check refuses it before the currency check (FxExpenseDtoSubscriber, kept
+    // as defence for other callers) could; the mismatch itself is unit-tested.
+    it('a purchase order line in another foreign currency never posts on a check', async () => {
       const vendorId = await createVendor(fc);
       const po = await api()
         .post('/ob/purchase-orders')
@@ -375,9 +374,7 @@ describe('M8-FX fx-3b expenses, checks and refund receipts (e2e)', () => {
         .send({
           vendorId,
           poDate: DAY,
-          lines: [
-            { lineType: 'category', accountId: otherExpense, amount: 25 },
-          ],
+          lines: [{ lineType: 'category', accountId: otherBank, amount: 25 }],
         })
         .expect(status(201));
       const res = await api()
@@ -391,8 +388,7 @@ describe('M8-FX fx-3b expenses, checks and refund receipts (e2e)', () => {
           }),
         )
         .expect(status(400));
-      expect(errorOf(res)).toMatchObject({ type: 'CURRENCY_MISMATCH' });
-      expect(errorOf(res).payload?.field).toBe('categories');
+      expect(errorOf(res)?.type).toBe('expenses_account_has_invalid_type');
     });
 
     it('ob/expenses (checks) converts instead of refusing foreign currency', async () => {
