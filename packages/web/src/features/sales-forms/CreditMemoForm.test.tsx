@@ -28,6 +28,16 @@ vi.mock('@/data/sales-forms', async (importOriginal) => ({
 vi.mock('@/data/queries', () => ({
   SALES_KEYS: [['invoices']],
   q: {
+    // Settings → Sales (G39).
+    preferences: () => ({
+      queryKey: ['settings', 'preferences'],
+      queryFn: async () => ({
+        creditMemoAutoNumber: true,
+        creditMemoPrefix: 'CN-',
+        creditMemoNextNumber: '00031',
+        creditMemoMessage: 'Credit for the returned items.',
+      }),
+    }),
     customers: () => ({
       queryKey: ['customers'],
       queryFn: async () => [
@@ -129,6 +139,9 @@ describe('<SalesFormPage kind="credit-memo" />', () => {
       url: '/credit-memos/new?customerId=c1',
     });
     await screen.findByLabelText('Credit memo date');
+    // G39: number and message start from Settings → Sales.
+    expect(screen.getByLabelText('Credit memo no.')).toHaveValue('CN-00031');
+    expect(screen.getByLabelText('Message on credit memo')).toHaveValue('Credit for the returned items.');
     expect(screen.queryByLabelText('Payment method')).toBeNull();
     expect(screen.queryByLabelText('Deposit to')).toBeNull();
     expect(screen.getAllByText('Total credit').length).toBeGreaterThan(0);
@@ -140,7 +153,7 @@ describe('<SalesFormPage kind="credit-memo" />', () => {
     await waitFor(() => expect(source.createCreditMemo).toHaveBeenCalledTimes(1));
     const [input, key] = source.createCreditMemo.mock.calls[0]!;
     expect(key).toBe('key-1');
-    expect(input).toMatchObject({ customerId: 'c1', paymentMethod: null });
+    expect(input).toMatchObject({ customerId: 'c1', paymentMethod: null, number: 'CN-00031' });
     expect(input.lines).toHaveLength(1);
   });
 

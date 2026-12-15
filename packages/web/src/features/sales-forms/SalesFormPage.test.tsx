@@ -16,6 +16,15 @@ const source = {
   voidSalesReceipt: vi.fn(),
 };
 let keySeq = 0;
+/** Settings → Sales (G39); tests change it before rendering. */
+const prefs = vi.hoisted(() => ({
+  value: {
+    receiptAutoNumber: true,
+    receiptPrefix: 'REC-',
+    receiptNextNumber: '00007',
+    receiptMessage: 'Thanks for shopping with us.',
+  } as Record<string, unknown>,
+}));
 vi.mock('@/data/sales-forms', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   sfs: () => source,
@@ -24,6 +33,7 @@ vi.mock('@/data/sales-forms', async (importOriginal) => ({
 
 vi.mock('@/data/queries', () => ({
   q: {
+    preferences: () => ({ queryKey: ['settings', 'preferences'], queryFn: async () => ({ ...prefs.value }) }),
     customers: () => ({
       queryKey: ['customers'],
       queryFn: async () => [
@@ -93,6 +103,50 @@ describe('<SalesFormPage />', () => {
   beforeEach(() => {
     Object.values(source).forEach((f) => f.mockReset());
     keySeq = 0;
+    prefs.value = {
+      receiptAutoNumber: true,
+      receiptPrefix: 'REC-',
+      receiptNextNumber: '00007',
+      receiptMessage: 'Thanks for shopping with us.',
+    };
+  });
+
+  it('G39: a new sales receipt starts with the next number and default message from Settings', async () => {
+    source.createSalesReceipt.mockResolvedValue({
+      receipt: { ...saved, number: 'REC-00007' },
+      paymentDetailsSaved: true,
+    });
+    const user = userEvent.setup();
+    renderRoute(() => <SalesReceiptNewPage />, {
+      routePath: '/sales-receipts/new',
+      url: '/sales-receipts/new?customerId=c1',
+    });
+    expect(await screen.findByLabelText('Sales receipt no.')).toHaveValue('REC-00007');
+    expect(screen.getByLabelText('Message on receipt')).toHaveValue('Thanks for shopping with us.');
+    const product = screen.getByRole('combobox', { name: 'Product or service, line 1' });
+    await user.click(product);
+    await user.type(product, 'Kayak');
+    await user.click(await screen.findByRole('option', { name: /Kayak tour/ }));
+    // Save and new: the engine moved the number on, so the blank form shows the new next number.
+    prefs.value = { ...prefs.value, receiptNextNumber: '00008' };
+    await user.click(screen.getByRole('button', { name: /Save and new/ }));
+    await waitFor(() => expect(source.createSalesReceipt).toHaveBeenCalledTimes(1));
+    expect(source.createSalesReceipt.mock.calls[0]![0]).toMatchObject({
+      number: 'REC-00007',
+      message: 'Thanks for shopping with us.',
+    });
+    await waitFor(() => expect(screen.getByLabelText('Sales receipt no.')).toHaveValue('REC-00008'));
+  });
+
+  it('G39: with custom receipt numbers the number starts blank; refund receipts never use these settings', async () => {
+    prefs.value = { ...prefs.value, receiptAutoNumber: false };
+    const view = renderRoute(() => <SalesReceiptNewPage />, { routePath: '/sales-receipts/new' });
+    expect(await screen.findByLabelText('Sales receipt no.')).toHaveValue('');
+    expect(screen.getByLabelText('Message on receipt')).toHaveValue('Thanks for shopping with us.');
+    view.unmount();
+    renderRoute(() => <RefundReceiptNewPage />, { routePath: '/refund-receipts/new' });
+    expect(await screen.findByLabelText('Refund receipt no.')).toHaveValue('');
+    expect(screen.getByLabelText('Message on refund receipt')).toHaveValue('');
   });
 
   it('shows Check no. only when Refund from is a bank account, and never lists Undeposited Funds', async () => {

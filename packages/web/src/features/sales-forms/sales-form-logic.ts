@@ -15,7 +15,7 @@ import type {
   SalesReceipt,
   SalesReceiptInput,
 } from '@/data/sales-forms';
-import type { Account, DepositAccount } from '@/data/types';
+import type { Account, DepositAccount, Preferences } from '@/data/types';
 import { todayIso } from '@/lib/dates';
 import {
   cellNumber,
@@ -26,6 +26,7 @@ import {
   totalsFor,
   type InvoiceLine,
 } from '@/features/invoices/invoice-schema';
+import { defaultDocMessage, nextDocNumber, type SalesDocKind } from '@/features/settings/settings-model';
 
 export type SalesFormKind = 'sales-receipt' | 'refund-receipt' | 'credit-memo';
 
@@ -152,6 +153,28 @@ export function defaultSalesForm(accountId = '', now = new Date()): SalesFormVal
     message: '',
     memo: '',
   };
+}
+
+/** The Settings → Sales form type (G39) whose numbering and default message a new form of this kind uses. */
+const SETTINGS_KIND: Partial<Record<SalesFormKind, SalesDocKind>> = {
+  'sales-receipt': 'receipt',
+  'credit-memo': 'creditMemo',
+};
+
+/** Whether a new form of this kind takes its number and message from Settings (refund receipts don't). */
+export const usesSalesSettings = (kind: SalesFormKind) => SETTINGS_KIND[kind] !== undefined;
+
+/**
+ * A new form's number and message from Settings (G39): the next number while the engine numbers this form (blank
+ * when the user types each number) and the default message. Blank without settings; the engine then numbers it.
+ */
+export function salesFormSettingsDefaults(
+  kind: SalesFormKind,
+  prefs: Preferences | undefined,
+): Pick<SalesFormValues, 'number' | 'message'> {
+  const docKind = SETTINGS_KIND[kind];
+  if (!docKind) return { number: '', message: '' };
+  return { number: nextDocNumber(prefs, docKind), message: defaultDocMessage(prefs, docKind) };
 }
 
 /** Subtotal, discount, tax and total in cents, the invoice's way (one tax rate on the taxable lines). */

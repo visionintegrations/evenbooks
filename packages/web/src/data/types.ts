@@ -799,6 +799,22 @@ export interface Preferences {
   /** Default message shown on invoices. */
   invoiceMessage: string;
   invoiceTermsAndConditions: string;
+  /** G39: the same numbering and default notes for estimates, sales receipts and credit memos (engine credit notes). */
+  estimateAutoNumber: boolean;
+  estimatePrefix: string;
+  estimateNextNumber: string;
+  estimateMessage: string;
+  estimateTermsAndConditions: string;
+  receiptAutoNumber: boolean;
+  receiptPrefix: string;
+  receiptNextNumber: string;
+  receiptMessage: string;
+  receiptTermsAndConditions: string;
+  creditMemoAutoNumber: boolean;
+  creditMemoPrefix: string;
+  creditMemoNextNumber: string;
+  creditMemoMessage: string;
+  creditMemoTermsAndConditions: string;
   /** Default payment account for expenses; null = first bank account. */
   expensePaymentAccountId: string | null;
   /** Default payment account for Pay bills; null = first bank account. */

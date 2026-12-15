@@ -3,7 +3,7 @@ import { Link, useNavigate, useRouter, useSearch } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Input, Label, Select, Textarea } from '@/components/ui/input';
+import { Input, Label, Select } from '@/components/ui/input';
 import { Badge } from '@/components/ui/misc';
 import { Loading, LoadError } from '@/components/ui/query-state';
 import { q } from '@/data/queries';
@@ -18,6 +18,7 @@ import { BillableSettingsSection } from './BillableSettingsSection';
 import { PaymentsSettingsPanel } from './PaymentsSettingsSection';
 import { SecuritySettingsSections } from './SecuritySettingsSection';
 import { ClassicFeaturesNotice } from './ClassicFeaturesNotice';
+import { SalesMessagesSection, SalesNumberingSection } from './SalesNumberingSections';
 import { BillApprovalSettingsSection } from '@/features/bill-approvals/BillApprovalSettingsSection';
 import {
   accountingMethodLabel,
@@ -31,10 +32,6 @@ import {
   DATE_FORMATS,
   dateFormatLabel,
   formatCompanyAddress,
-  invoiceNumberingErrors,
-  invoiceNumberingForm,
-  invoiceNumberingLabel,
-  invoiceNumberingPatch,
   LOCATION_LABELS,
   SETTINGS_TABS,
   tabFrom,
@@ -437,23 +434,8 @@ function SalesSections({ p }: { p: Preferences }) {
         editor={termsOn ? (close) => <TermsEditor close={close} /> : undefined}
         disabledNote={termsOn ? undefined : 'Needs payment terms on the server.'}
       />
-      <SettingsSection
-        id="sales-numbers"
-        title="Custom transaction numbers"
-        read={<SettingRow label="Custom transaction numbers">{invoiceNumberingLabel(p)}</SettingRow>}
-        editor={(close) => <NumberingEditor p={p} close={close} />}
-      />
-      <SettingsSection
-        id="sales-messages"
-        title="Messages"
-        read={
-          <>
-            <SettingRow label="Default message shown on invoice">{p.invoiceMessage}</SettingRow>
-            <SettingRow label="Terms and conditions">{p.invoiceTermsAndConditions}</SettingRow>
-          </>
-        }
-        editor={(close) => <MessagesEditor p={p} close={close} />}
-      />
+      <SalesNumberingSection p={p} />
+      <SalesMessagesSection p={p} />
       <SettingsSection
         id="sales-products"
         title="Products and services"
@@ -528,81 +510,6 @@ function TermsEditor({ close }: { close: () => void }) {
               </option>
             ))}
         </Select>
-      </Field>
-    </SectionEditor>
-  );
-}
-
-function NumberingEditor({ p, close }: { p: Preferences; close: () => void }) {
-  const save = useSavePreferences(p);
-  const [f, setF] = useState(invoiceNumberingForm(p));
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  return (
-    <SectionEditor
-      label="Custom transaction numbers"
-      close={close}
-      errors={errors}
-      setErrors={setErrors}
-      onSave={async () => {
-        const errs = invoiceNumberingErrors(f);
-        if (Object.keys(errs).length) return errs;
-        await save(invoiceNumberingPatch(f));
-      }}
-    >
-      <label className="flex items-center gap-2 text-sm">
-        <Checkbox
-          checked={f.custom}
-          onCheckedChange={(v) => setF({ ...f, custom: v === true })}
-          aria-label="Custom transaction numbers"
-        />
-        Custom transaction numbers (you enter each invoice number)
-      </label>
-      {!f.custom ? (
-        <div className="flex gap-3">
-          <Field id="set-inv-prefix" label="Invoice no. prefix" className="w-36">
-            <Input
-              id="set-inv-prefix"
-              value={f.prefix}
-              onChange={(e) => setF({ ...f, prefix: e.target.value })}
-            />
-          </Field>
-          <Field id="set-inv-next" label="Next invoice no." error={errors.nextNumber} className="w-36">
-            <Input
-              id="set-inv-next"
-              value={f.nextNumber}
-              aria-invalid={Boolean(errors.nextNumber)}
-              onChange={(e) => setF({ ...f, nextNumber: e.target.value })}
-            />
-          </Field>
-        </div>
-      ) : null}
-    </SectionEditor>
-  );
-}
-
-function MessagesEditor({ p, close }: { p: Preferences; close: () => void }) {
-  const save = useSavePreferences(p);
-  const [message, setMessage] = useState(p.invoiceMessage);
-  const [tc, setTc] = useState(p.invoiceTermsAndConditions);
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  return (
-    <SectionEditor
-      label="Messages"
-      close={close}
-      errors={errors}
-      setErrors={setErrors}
-      onSave={() => save({ invoiceMessage: message.trim(), invoiceTermsAndConditions: tc.trim() })}
-    >
-      <Field id="set-inv-message" label="Default message shown on invoice" className="max-w-xl">
-        <Textarea
-          id="set-inv-message"
-          rows={3}
-          value={message}
-          onChange={(e) => setMessage(e.target.value)}
-        />
-      </Field>
-      <Field id="set-inv-tc" label="Terms and conditions" className="max-w-xl">
-        <Textarea id="set-inv-tc" rows={3} value={tc} onChange={(e) => setTc(e.target.value)} />
       </Field>
     </SectionEditor>
   );

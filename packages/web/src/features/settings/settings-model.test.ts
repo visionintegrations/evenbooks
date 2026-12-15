@@ -9,12 +9,17 @@ import {
   companyNameErrors,
   companyNamePatch,
   dateFormatLabel,
+  defaultDocMessage,
   formatCompanyAddress,
   invoiceNumberingErrors,
   invoiceNumberingForm,
   invoiceNumberingLabel,
   invoiceNumberingPatch,
   monthLabel,
+  nextDocNumber,
+  numberingForm,
+  numberingLabel,
+  numberingPatch,
   tabFrom,
   timezoneChoices,
 } from './settings-model';
@@ -26,6 +31,21 @@ const PREFS: Preferences = {
   invoiceNextNumber: '00001',
   invoiceMessage: '',
   invoiceTermsAndConditions: '',
+  estimateAutoNumber: true,
+  estimatePrefix: 'EST-',
+  estimateNextNumber: '00004',
+  estimateMessage: 'Good for 30 days.',
+  estimateTermsAndConditions: '',
+  receiptAutoNumber: false,
+  receiptPrefix: 'REC-',
+  receiptNextNumber: '00001',
+  receiptMessage: 'Paid with thanks.',
+  receiptTermsAndConditions: '',
+  creditMemoAutoNumber: true,
+  creditMemoPrefix: 'CN-',
+  creditMemoNextNumber: '00012',
+  creditMemoMessage: '',
+  creditMemoTermsAndConditions: '',
   expensePaymentAccountId: null,
   billPaymentAccountId: null,
   accountNumbersRequired: false,
@@ -91,6 +111,28 @@ describe('settings model', () => {
       invoiceAutoNumber: true,
       invoicePrefix: 'S-',
       invoiceNextNumber: '10',
+    });
+  });
+
+  it('G39: estimates, sales receipts and credit memos number and word their own forms', () => {
+    expect(numberingLabel(PREFS, 'estimate')).toBe('Off (next estimate no. EST-00004)');
+    expect(numberingLabel(PREFS, 'receipt')).toBe('On (you enter each sales receipt number)');
+    expect(numberingLabel(PREFS, 'creditMemo')).toBe('Off (next credit memo no. CN-00012)');
+    expect(nextDocNumber(PREFS, 'estimate')).toBe('EST-00004');
+    expect(nextDocNumber(PREFS, 'receipt')).toBe('');
+    expect(nextDocNumber(PREFS, 'creditMemo')).toBe('CN-00012');
+    expect(nextDocNumber(undefined, 'estimate')).toBe('');
+    expect(defaultDocMessage(PREFS, 'estimate')).toBe('Good for 30 days.');
+    expect(defaultDocMessage(PREFS, 'receipt')).toBe('Paid with thanks.');
+    expect(defaultDocMessage(undefined, 'receipt')).toBe('');
+    expect(numberingForm(PREFS, 'receipt')).toEqual({ custom: true, prefix: 'REC-', nextNumber: '00001' });
+    expect(numberingPatch({ custom: false, prefix: ' Q- ', nextNumber: '7' }, 'estimate')).toEqual({
+      estimateAutoNumber: true,
+      estimatePrefix: 'Q-',
+      estimateNextNumber: '7',
+    });
+    expect(numberingPatch({ custom: true, prefix: '', nextNumber: '' }, 'creditMemo')).toEqual({
+      creditMemoAutoNumber: false,
     });
   });
 

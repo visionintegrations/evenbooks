@@ -23,6 +23,7 @@ import { ApiError, errorMessage } from '@/lib/api/errors';
 import { formatMoney } from '@/lib/money';
 import { useShortcutHandler } from '@/lib/shortcuts/provider';
 import { useInFlight } from '@/lib/use-in-flight';
+import { useFreshPreferences } from '@/features/settings/use-fresh-preferences';
 import { DateField, LineGrid, TotalsBlock } from '@/features/invoices/InvoiceFormPage';
 import { newLine, totalsFor, type InvoiceValues } from '@/features/invoices/invoice-schema';
 import { canInvoice, canShareLink, estimateStatus, statusChoices } from './estimate-status';
@@ -36,11 +37,14 @@ type SaveAction = 'new' | 'close' | 'send';
 /** New estimate (spec 3.2). `?customerId=` preselects the customer. */
 export function EstimateFormPage() {
   const search = useSearch({ strict: false }) as { customerId?: string };
+  // G39: the number and message come from Settings → Sales.
+  const { ready, prefs } = useFreshPreferences();
+  if (!ready) return <Loading label="Loading estimate…" />;
   return (
     <EstimateForm
       key="new"
       estimateId={null}
-      initial={defaultEstimate()}
+      initial={defaultEstimate(new Date(), prefs)}
       initialCustomerId={search.customerId}
     />
   );
@@ -209,7 +213,11 @@ function EstimateForm({
       if (action === 'new') {
         if (estimateId) void navigate({ to: '/estimates/new' });
         else {
-          reset(defaultEstimate());
+          // The engine moved the next number on; read it again for the blank form.
+          const prefs = await queryClient
+            .fetchQuery({ ...q.preferences(), staleTime: 0 })
+            .catch(() => undefined);
+          reset(defaultEstimate(new Date(), prefs));
           setMemo('');
           setAcceptedBy('');
           setAcceptedDate('');

@@ -6,6 +6,9 @@ import { renderRoute } from '@/test/render-route';
 import type * as EstimateSchema from './estimate-schema';
 import { EstimateFormPage } from './EstimateFormPage';
 
+/** Settings → Sales (G39); tests change it before rendering. */
+const prefs = vi.hoisted(() => ({ value: {} as Record<string, unknown> }));
+
 const saveEstimate = vi.fn<(id: string | null, input: EstimateInput) => Promise<SavedEstimate>>();
 
 vi.mock('@/data/sales-docs', () => ({
@@ -19,6 +22,7 @@ vi.mock('@/data/queries', () => ({
     customers: () => ({ queryKey: ['customers'], queryFn: async () => [] }),
     products: () => ({ queryKey: ['products'], queryFn: async () => [] }),
     taxRates: () => ({ queryKey: ['taxRates'], queryFn: async () => [] }),
+    preferences: () => ({ queryKey: ['settings', 'preferences'], queryFn: async () => ({ ...prefs.value }) }),
   },
 }));
 
@@ -31,6 +35,37 @@ vi.mock('./estimate-schema', async (importOriginal) => ({
 describe('<EstimateFormPage />', () => {
   beforeEach(() => {
     saveEstimate.mockReset();
+    prefs.value = {};
+  });
+
+  it('G39: a new estimate starts with the next estimate number and default message from Settings', async () => {
+    prefs.value = {
+      estimateAutoNumber: true,
+      estimatePrefix: 'EST-',
+      estimateNextNumber: '00004',
+      estimateMessage: 'Prices good for 30 days.',
+    };
+    saveEstimate.mockResolvedValue({ id: '12', estimateNo: 'EST-00004' });
+    const user = userEvent.setup();
+    renderRoute(() => <EstimateFormPage />, { routePath: '/estimates/new' });
+    expect(await screen.findByLabelText('Estimate no.')).toHaveValue('EST-00004');
+    expect(screen.getByLabelText('Message displayed on estimate')).toHaveValue('Prices good for 30 days.');
+    // Save and new: the blank form shows the number the engine moved on to.
+    prefs.value = { ...prefs.value, estimateNextNumber: '00005' };
+    await user.click(screen.getByRole('button', { name: 'More save options' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Save and new' }));
+    await waitFor(() => expect(saveEstimate).toHaveBeenCalledTimes(1));
+    expect(saveEstimate.mock.calls[0]![1]).toMatchObject({
+      estimateNo: 'EST-00004',
+      message: 'Prices good for 30 days.',
+    });
+    await waitFor(() => expect(screen.getByLabelText('Estimate no.')).toHaveValue('EST-00005'));
+  });
+
+  it('G39: with custom estimate numbers the number starts blank', async () => {
+    prefs.value = { estimateAutoNumber: false, estimatePrefix: 'EST-', estimateNextNumber: '00004' };
+    renderRoute(() => <EstimateFormPage />, { routePath: '/estimates/new' });
+    expect(await screen.findByLabelText('Estimate no.')).toHaveValue('');
   });
 
   it('leaves "new" for the saved estimate when only the memo fails, so Save cannot duplicate it', async () => {

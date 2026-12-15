@@ -34,7 +34,7 @@ import {
   type SalesReceipt,
 } from '@/data/sales-forms';
 import { SALES_FORM_KEYS, sfq } from '@/data/sales-forms-queries';
-import type { Account, DepositAccount, Dimensions, Product, TaxRate } from '@/data/types';
+import type { Account, DepositAccount, Dimensions, Preferences, Product, TaxRate } from '@/data/types';
 import { useIsSampleData } from '@/data/use-sample-data';
 import { DateField, LineGrid } from '@/features/invoices/InvoiceFormPage';
 import type { InvoiceValues } from '@/features/invoices/invoice-schema';
@@ -53,12 +53,15 @@ import { cn } from '@/lib/cn';
 import { formatMoney } from '@/lib/money';
 import { useCan } from '@/lib/permissions';
 import { useInFlight } from '@/lib/use-in-flight';
+import { useFreshPreferences } from '@/features/settings/use-fresh-preferences';
 import {
   checkNumberAllowed,
   CREDIT_MEMO_LOCKED_HINT,
   defaultSalesForm,
   depositChoices,
   fromSalesDoc,
+  salesFormSettingsDefaults,
+  usesSalesSettings,
   RECEIPT_LOCKED_HINT,
   REFUND_LOCKED_HINT,
   refundChoices,
@@ -136,10 +139,12 @@ function SalesFormLoader({ kind, id }: { kind: SalesFormKind; id?: string }) {
         : sfq.refundReceipt(id ?? '')),
     enabled: Boolean(id),
   } as ReturnType<typeof sfq.salesReceipt>);
+  // G39: a new sales receipt or credit memo takes its number and message from Settings → Sales.
+  const fresh = useFreshPreferences(!id && usesSalesSettings(kind));
   const all = [customers, products, taxRates, deposit, accounts, dims, ...(id ? [doc] : [])];
   const failed = all.find((x) => x.isError);
   if (failed) return <LoadError error={failed.error} onRetry={() => all.forEach((x) => void x.refetch())} />;
-  if (all.some((x) => !x.data)) return <Loading label="Loading…" />;
+  if (all.some((x) => !x.data) || !fresh.ready) return <Loading label="Loading…" />;
   const refs: Refs = {
     customers: customers.data!,
     products: products.data!,
@@ -154,6 +159,7 @@ function SalesFormLoader({ kind, id }: { kind: SalesFormKind; id?: string }) {
       kind={kind}
       refs={refs}
       doc={id ? (doc.data as SalesReceipt | RefundReceipt | CreditMemo) : undefined}
+      prefs={fresh.prefs}
     />
   );
 }
@@ -162,10 +168,13 @@ function SalesForm({
   kind,
   refs,
   doc,
+  prefs,
 }: {
   kind: SalesFormKind;
   refs: Refs;
   doc?: SalesReceipt | RefundReceipt | CreditMemo;
+  /** Settings → Sales, for a new form's number and message (G39). */
+  prefs?: Preferences;
 }) {
   const cfg = SALES_FORM_CONFIG[kind];
   const sample = useIsSampleData();
@@ -188,8 +197,11 @@ function SalesForm({
     [refs.accounts, undepositedIds],
   );
   const defaultAccount = kind === 'sales-receipt' ? depositOpts.defaultId : '';
-  const blank = () => ({
+  // The newest settings seen (save and new reads them again), so Clear also starts from the next number.
+  const latestPrefs = useRef(prefs);
+  const blank = (p: Preferences | undefined = latestPrefs.current) => ({
     ...defaultSalesForm(defaultAccount),
+    ...salesFormSettingsDefaults(kind, p),
     customerId: search.customerId ?? '',
   });
 
@@ -240,8 +252,14 @@ function SalesForm({
       }
       await invalidate();
       toast(`${cfg.title} ${number} saved.`);
-      if (afterSave.current === 'new') reset(blank());
-      else close();
+      if (afterSave.current === 'new') {
+        // The engine moved the next number on; read it again for the blank form.
+        const next = usesSalesSettings(kind)
+          ? await queryClient.fetchQuery({ ...q.preferences(), staleTime: 0 }).catch(() => undefined)
+          : undefined;
+        latestPrefs.current = next;
+        reset(blank(next));
+      } else close();
     } catch (err) {
       setServerError(errorMessage(err));
     } finally {

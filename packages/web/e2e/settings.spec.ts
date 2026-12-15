@@ -72,6 +72,39 @@ test('settings: company, sales, expenses and advanced save to the engine', async
     settings.find((s) => s.group === group && s.key === key)?.value;
   expect(setting('sales_invoices', 'customer_notes')).toBe('Thank you for choosing us.');
 
+  // G39: estimates, sales receipts and credit memos keep their own numbering and default message, and new forms
+  // start from them.
+  await page.getByRole('button', { name: 'Edit Messages' }).click();
+  await page.locator('#set-est-message').fill('Prices hold for 30 days.');
+  await page.locator('#set-rcpt-message').fill('Paid in full, thank you.');
+  await page.locator('#set-cm-message').fill('Credit for returned goods.');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await saved(page);
+  await page.getByRole('button', { name: 'Edit Custom transaction numbers' }).click();
+  await page.locator('#set-est-prefix').fill('Q-');
+  await page.locator('#set-est-next').fill('0100');
+  await page.getByRole('checkbox', { name: 'Custom credit memo numbers' }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await saved(page);
+  await expect(section(page, 'Custom transaction numbers')).toContainText('Off (next estimate no. Q-0100)');
+  settings = await get('/api/settings');
+  expect(setting('sales_estimates', 'customer_notes')).toBe('Prices hold for 30 days.');
+  expect(setting('sales_estimates', 'number_prefix')).toBe('Q-');
+  expect(setting('sales_estimates', 'next_number')).toBe('0100');
+  expect(setting('sales_receipts', 'receipt_message')).toBe('Paid in full, thank you.');
+  expect(setting('credit_note', 'customer_notes')).toBe('Credit for returned goods.');
+  expect(String(setting('credit_note', 'auto_increment'))).toMatch(/^(false|0)$/);
+  await page.goto('/estimates/new');
+  await expect(page.locator('#estimateNo')).toHaveValue('Q-0100');
+  await expect(page.locator('#msgEstimate')).toHaveValue('Prices hold for 30 days.');
+  await page.goto('/sales-receipts/new');
+  await expect(page.locator('#sf-number')).toHaveValue(/^REC-\d+$/);
+  await expect(page.locator('#sf-message')).toHaveValue('Paid in full, thank you.');
+  await page.goto('/credit-memos/new');
+  await expect(page.locator('#sf-message')).toHaveValue('Credit for returned goods.');
+  await expect(page.locator('#sf-number')).toHaveValue('');
+  await page.goto('/settings?tab=sales');
+
   // Expenses: default payment account, then the Expense form preselects it.
   await page.getByRole('tab', { name: 'Expenses' }).click();
   await page.getByRole('button', { name: 'Edit Bills and expenses' }).click();
