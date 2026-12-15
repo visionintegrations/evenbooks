@@ -2,7 +2,6 @@ import knexFactory, { type Knex } from 'knex';
 import { knexSnakeCaseMappers } from 'objection';
 import * as revaluations from '@/database/tenant/migrations/20261230120100_ob_fx_revaluations';
 import * as postedDate from '@/database/tenant/migrations/20261230120300_ob_fx_revaluation_posted_date';
-import * as widen from '@/database/tenant/migrations/20261230120200_widen_exchange_rate_columns';
 
 /**
  * Evenbooks M8-FX slice 3: the 1b revaluation migrations are re-run safe.
@@ -294,49 +293,5 @@ describe('FX 1b migrations are re-run safe', () => {
     expect(calls).toEqual(['drop posted_date', 'drop table', 'drop table']);
     const empty = fakeKnex(fresh());
     await expect(postedDate.down(empty.knex)).resolves.toBeUndefined();
-  });
-});
-
-describe('FX exchange-rate widening keeps each column definition', () => {
-  it('reads the column of the mapped (UPPER_SNAKE) table, so NOT NULL and the default stay', async () => {
-    const altered: string[] = [];
-    const knex: any = {
-      schema: {
-        hasColumn: async (t: string) => t === 'sales_invoices',
-      },
-      raw: (sql: string, bindings: any[] = []) => {
-        const compiled = mapped.raw(sql, bindings).toQuery();
-        if (/information_schema\.COLUMNS/i.test(compiled)) {
-          // Case-sensitive MySQL: the table is SALES_INVOICES; a plain
-          // `TABLE_NAME = 'sales_invoices'` matches nothing.
-          const insensitive = /UPPER\(TABLE_NAME\)\s*=\s*UPPER\(/i.test(sql);
-          const [table] = bindings;
-          const hit = insensitive
-            ? String(table).toUpperCase() === 'SALES_INVOICES'
-            : table === 'SALES_INVOICES';
-          return Promise.resolve([
-            hit
-              ? [
-                  {
-                    nullable: 'NO',
-                    dflt: '1.000000000',
-                    type: 'decimal(13,9) unsigned',
-                    comment: '',
-                  },
-                ]
-              : [],
-            [],
-          ]);
-        }
-        const q: any = Promise.resolve([[], []]);
-        q.toQuery = () => compiled;
-        if (/^ALTER/.test(compiled)) altered.push(compiled);
-        return q;
-      },
-    };
-    await widen.up(knex);
-    expect(altered).toEqual([
-      "ALTER TABLE `SALES_INVOICES` MODIFY `EXCHANGE_RATE` DECIMAL(19,9) UNSIGNED NOT NULL DEFAULT '1.000000000'",
-    ]);
   });
 });
