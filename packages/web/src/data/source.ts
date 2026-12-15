@@ -160,8 +160,6 @@ export interface DataSource {
   invoices(opts?: { customerId?: string }): Promise<InvoiceSummary[]>;
   invoice(id: string): Promise<InvoiceDetail>;
   saveInvoice(id: string | null, input: InvoiceInput): Promise<{ id: string; invoiceNo: string }>;
-  /** Suggested next number; '' when the engine numbers invoices itself. */
-  nextInvoiceNumber(): Promise<string>;
   openInvoices(customerId: string): Promise<OpenInvoice[]>;
   depositAccounts(): Promise<DepositAccount[]>;
   payments(opts?: { customerId?: string }): Promise<PaymentSummary[]>;

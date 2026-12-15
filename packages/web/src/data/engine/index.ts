@@ -185,8 +185,6 @@ export const engineSource: DataSource = {
   invoices: listInvoices,
   invoice: getInvoice,
   saveInvoice,
-  // The engine auto-numbers when the field is left blank.
-  nextInvoiceNumber: async () => '',
   openInvoices: listOpenInvoices,
   depositAccounts: listDepositAccounts,
   payments: listPayments,

@@ -72,7 +72,7 @@ test('settings: company, sales, expenses and advanced save to the engine', async
     settings.find((s) => s.group === group && s.key === key)?.value;
   expect(setting('sales_invoices', 'customer_notes')).toBe('Thank you for choosing us.');
 
-  // G39: estimates, sales receipts and credit memos keep their own numbering and default message, and new forms
+  // G39: invoices, estimates, sales receipts and credit memos keep their own numbering and default message, and new forms
   // start from them.
   await page.getByRole('button', { name: 'Edit Messages' }).click();
   await page.locator('#set-est-message').fill('Prices hold for 30 days.');
@@ -94,6 +94,13 @@ test('settings: company, sales, expenses and advanced save to the engine', async
   expect(setting('sales_receipts', 'receipt_message')).toBe('Paid in full, thank you.');
   expect(setting('credit_note', 'customer_notes')).toBe('Credit for returned goods.');
   expect(String(setting('credit_note', 'auto_increment'))).toMatch(/^(false|0)$/);
+  // The invoice number is exactly the engine's prefix + next number (the seeded company numbers invoices).
+  expect(String(setting('sales_invoices', 'auto_increment'))).toMatch(/^(true|1)$/);
+  const nextInvoiceNo = `${setting('sales_invoices', 'number_prefix') ?? ''}${setting('sales_invoices', 'next_number') ?? ''}`;
+  expect(nextInvoiceNo).toMatch(/\d+$/);
+  await page.goto('/invoices/new');
+  await expect(page.locator('#invoiceNo')).toHaveValue(nextInvoiceNo);
+  await expect(page.locator('#msgInvoice')).toHaveValue('Thank you for choosing us.');
   await page.goto('/estimates/new');
   await expect(page.locator('#estimateNo')).toHaveValue('Q-0100');
   await expect(page.locator('#msgEstimate')).toHaveValue('Prices hold for 30 days.');

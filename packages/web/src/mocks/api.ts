@@ -27,7 +27,7 @@ import { resetYearEndMock, yearEndMock } from './year-end';
 import { PNL_SECTIONS } from './fixtures/profit-and-loss';
 import { purchasesMock } from './purchases';
 import { makeRecurringMock, resetRecurringMock } from './recurring';
-import { slice3Mock } from './slice3';
+import { mockPreferences, slice3Mock } from './slice3';
 import { resetSalesTaxMock, salesTaxMock } from './sales-tax';
 import { reportsMock, resetReportsMock } from './reports';
 import { resetVendor1099Mock, vendor1099Mock } from './vendor1099';
@@ -228,8 +228,10 @@ export const mockSource: DataSource = {
     return inv ? latency(inv) : Promise.reject(new Error('Invoice not found'));
   },
   saveInvoice: (id, input: InvoiceInput) => {
-    const invoiceNo = input.invoiceNo.trim() || String(nextInvoiceNo);
-    if (!id && invoiceNo === String(nextInvoiceNo)) nextInvoiceNo++;
+    // G39: the next number carries the Settings prefix; saving it (or a blank number) moves the counter on.
+    const autoNo = `${mockPreferences().invoicePrefix}${nextInvoiceNo}`;
+    const invoiceNo = input.invoiceNo.trim() || autoNo;
+    if (!id && invoiceNo === autoNo) nextInvoiceNo++;
     const lines = input.lines.map((l) => ({ ...l, amount: lineAmount(l.qty, l.rate * 100) }));
     const taxRateId = input.lines.find((l) => l.taxRateId)?.taxRateId;
     const t = computeInvoiceTotals({
@@ -284,7 +286,6 @@ export const mockSource: DataSource = {
     recomputeBalances();
     return latency({ id: inv.id, invoiceNo });
   },
-  nextInvoiceNumber: () => latency(String(nextInvoiceNo)),
   openInvoices: (customerId) =>
     latency(
       invoices
@@ -453,6 +454,16 @@ export const mockSource: DataSource = {
           : mockSource.saveExpense(null, source.input),
   ),
   ...slice3Mock,
+  // G39: the sample invoice numbering follows the invoices already saved, as the engine's does.
+  preferences: async () => ({
+    ...(await slice3Mock.preferences()),
+    invoiceNextNumber: String(nextInvoiceNo),
+  }),
+  savePreferences: async (patch) => {
+    const n = Number(patch.invoiceNextNumber);
+    if (patch.invoiceNextNumber !== undefined && Number.isInteger(n) && n > 0) nextInvoiceNo = n;
+    return slice3Mock.savePreferences(patch);
+  },
   ...salesTaxMock,
   ...reportsMock,
   ...vendor1099Mock,

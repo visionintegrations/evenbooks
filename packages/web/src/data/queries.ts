@@ -38,8 +38,6 @@ export const q = {
     }),
   invoice: (id: string) =>
     queryOptions({ queryKey: ['invoices', 'one', id], queryFn: () => ds().invoice(id) }),
-  nextInvoiceNumber: () =>
-    queryOptions({ queryKey: ['invoices', 'next-number'], queryFn: () => ds().nextInvoiceNumber() }),
   openInvoices: (customerId: string) =>
     queryOptions({
       queryKey: ['invoices', 'open', customerId],

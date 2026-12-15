@@ -118,6 +118,8 @@ let items: Item[] = structuredClone(ITEMS);
 let journals: JournalDetail[] = [];
 let company: CompanySettings = structuredClone(COMPANY);
 let preferences: Preferences = structuredClone(PREFERENCES);
+/** The current sample settings, read synchronously (sample invoice numbering, G39). */
+export const mockPreferences = (): Preferences => preferences;
 let dimensionSettings: DimensionSettings = {
   trackClasses: false,
   classPerTransaction: false,

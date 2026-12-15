@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import type { Preferences } from '@/data/types';
 import {
   defaultInvoice,
+  defaultNewInvoice,
   fromInvoiceDetail,
   invoiceSchema,
   invoiceStatus,
@@ -24,6 +26,38 @@ describe('invoice form logic', () => {
     expect(v.termId).toBe('net_30');
     expect(v.invoiceDate).toBe('2026-12-12');
     expect(v.dueDate).toBe('2027-01-11');
+  });
+
+  it('G39: a new invoice takes the next number and default message from Settings', () => {
+    const prefs = {
+      invoiceAutoNumber: true,
+      invoicePrefix: 'INV-',
+      invoiceNextNumber: '0042',
+      invoiceMessage: 'Payment due on receipt.',
+    } as Preferences;
+    const v = defaultNewInvoice(prefs, new Date(2026, 11, 12), null);
+    expect(v.invoiceNo).toBe('INV-0042');
+    expect(v.messageOnInvoice).toBe('Payment due on receipt.');
+    expect(v.termId).toBe('');
+    expect(v.dueDate).toBe('2026-12-12');
+  });
+
+  it('G39: custom invoice numbers start blank but keep the default message', () => {
+    const prefs = {
+      invoiceAutoNumber: false,
+      invoicePrefix: 'INV-',
+      invoiceNextNumber: '0042',
+      invoiceMessage: 'Payment due on receipt.',
+    } as Preferences;
+    const v = defaultNewInvoice(prefs);
+    expect(v.invoiceNo).toBe('');
+    expect(v.messageOnInvoice).toBe('Payment due on receipt.');
+  });
+
+  it('G39: without settings a new invoice is blank and the engine numbers it', () => {
+    const v = defaultNewInvoice(undefined);
+    expect(v.invoiceNo).toBe('');
+    expect(v.messageOnInvoice).toBe('');
   });
 
   it('computes line amounts from QuickMath qty and rate', () => {
