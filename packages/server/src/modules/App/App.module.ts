@@ -161,6 +161,8 @@ import { ObCreditCardCreditsModule } from '../ob/CreditCardCredits/CreditCardCre
 import { ObTransfersModule } from '../ob/Transfers/Transfers.module';
 import { ObAttachmentsModule } from '../ob/Attachments/ObAttachments.module';
 import { ObPrimaryDimensionsModule } from '../ob/PrimaryDimensions/PrimaryDimensions.module';
+import { ObInventoryAdjustmentsModule } from '../ob/InventoryAdjustments/ObInventoryAdjustments.module';
+import { ObFormStylesModule } from '../ob/FormStyles/FormStyles.module';
 
 @Module({
   imports: [
@@ -366,6 +368,8 @@ import { ObPrimaryDimensionsModule } from '../ob/PrimaryDimensions/PrimaryDimens
     ObCreditApplicationsModule,
     ObAttachmentsModule,
     ObPrimaryDimensionsModule,
+    ObInventoryAdjustmentsModule,
+    ObFormStylesModule,
   ],
   controllers: [AppController],
   providers: [
