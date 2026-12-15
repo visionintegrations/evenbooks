@@ -164,10 +164,110 @@ export const IMPORT_STEPS: ImportStep[] = [
   },
 ];
 
+const TXN_PREVIEW = [
+  { label: 'Date', keys: ['date'] },
+  { label: 'Name', keys: ['name'] },
+  { label: 'Lines', keys: ['lines'] },
+  { label: 'Total', keys: ['totalCents'], money: true },
+];
+
+const salesTxnFields = (numberLabel: string, extra: FieldSpec[] = []): FieldSpec[] => [
+  { field: 'num', label: numberLabel, required: true },
+  { field: 'customer', label: 'Customer', required: true },
+  { field: 'date', label: 'Date', required: true },
+  ...extra,
+  { field: 'memo', label: 'Memo' },
+  { field: 'item', label: 'Product/Service', required: true },
+  { field: 'description', label: 'Description' },
+  { field: 'qty', label: 'Qty' },
+  { field: 'rate', label: 'Rate' },
+  { field: 'amount', label: 'Amount' },
+  { field: 'tax', label: 'Tax (not imported)' },
+];
+
+const txnStep = (
+  order: number,
+  resource: QboResource,
+  title: string,
+  noun: string,
+  exportHint: string,
+  subject: string,
+  fields: FieldSpec[],
+): ImportStep => ({
+  resource,
+  order,
+  title,
+  noun,
+  exportHint,
+  subject,
+  needsJournal: false,
+  conversionDateRequired: false,
+  transactions: true,
+  fields,
+  preview: TXN_PREVIEW,
+});
+
+/**
+ * G38 (design m8-g38-import.md): transactions, after lists and open items. One file row per line; rows with
+ * the same number are one transaction. Each step needs its own type's permissions.
+ */
+export const TRANSACTION_STEPS: ImportStep[] = [
+  txnStep(1, 'journal-entries', 'Journal entries', 'journal entries', 'Journal report', 'ManualJournal', [
+    { field: 'num', label: 'Journal no.', required: true },
+    { field: 'date', label: 'Date', required: true },
+    { field: 'account', label: 'Account', required: true },
+    { field: 'debit', label: 'Debit' },
+    { field: 'credit', label: 'Credit' },
+    { field: 'description', label: 'Description' },
+    { field: 'name', label: 'Name' },
+    { field: 'memo', label: 'Memo' },
+    { field: 'txnType', label: 'Transaction type' },
+  ]),
+  txnStep(2, 'expenses', 'Expenses', 'expenses', 'Transaction List by Date (expenses)', 'Expense', [
+    { field: 'num', label: 'Ref no.' },
+    { field: 'date', label: 'Payment date', required: true },
+    { field: 'paymentAccount', label: 'Payment account', required: true },
+    { field: 'payee', label: 'Payee' },
+    { field: 'account', label: 'Expense account', required: true },
+    { field: 'amount', label: 'Amount', required: true },
+    { field: 'description', label: 'Description' },
+    { field: 'memo', label: 'Memo' },
+  ]),
+  txnStep(
+    3,
+    'estimates',
+    'Estimates',
+    'estimates',
+    'Estimates by Customer',
+    'SaleEstimate',
+    salesTxnFields('Estimate no.', [{ field: 'expirationDate', label: 'Expiration date' }]),
+  ),
+  txnStep(
+    4,
+    'sales-receipts',
+    'Sales receipts',
+    'sales receipts',
+    'Transaction List by Date (sales receipts)',
+    'SaleReceipt',
+    salesTxnFields('Sales receipt no.', [{ field: 'depositAccount', label: 'Deposit to', required: true }]),
+  ),
+  txnStep(
+    5,
+    'credit-memos',
+    'Credit memos',
+    'credit memos',
+    'Transaction List by Date (credit memos)',
+    'CreditNote',
+    salesTxnFields('Credit memo no.'),
+  ),
+];
+
+const ALL_STEPS = [...IMPORT_STEPS, ...TRANSACTION_STEPS];
+
 export const OPENING_BALANCES_PATH = '/migration/opening-balances';
 
 export function stepFor(resource: QboResource): ImportStep {
-  return IMPORT_STEPS.find((s) => s.resource === resource)!;
+  return ALL_STEPS.find((s) => s.resource === resource)!;
 }
 
 const createAndEdit = (can: Can, subject: string) => can(subject, 'Create') && can(subject, 'Edit');
@@ -176,7 +276,7 @@ const createAndEdit = (can: Can, subject: string) => can(subject, 'Create') && c
 export function importAbilities(can: Can): ImportAbilities {
   const journal = createAndEdit(can, 'ManualJournal');
   const out = { openingBalances: journal } as ImportAbilities;
-  for (const step of IMPORT_STEPS) {
+  for (const step of ALL_STEPS) {
     const check = can(step.subject, 'View');
     const ability: ResourceAbility = {
       check,
@@ -286,6 +386,13 @@ export function validateSource(source: string): string | null {
 
 /** The step after this one: the next data type, then opening balances. */
 export function nextStep(resource: QboResource): { label: string; to: string; resource?: QboResource } {
+  const t = TRANSACTION_STEPS.findIndex((s) => s.resource === resource);
+  if (t >= 0) {
+    const nextTxn = TRANSACTION_STEPS[t + 1];
+    return nextTxn
+      ? { label: nextTxn.title, to: `/migration/${nextTxn.resource}`, resource: nextTxn.resource }
+      : { label: 'Import data', to: '/migration' };
+  }
   const i = IMPORT_STEPS.findIndex((s) => s.resource === resource);
   const next = IMPORT_STEPS[i + 1];
   if (next) return { label: next.title, to: `/migration/${next.resource}`, resource: next.resource };
@@ -307,6 +414,16 @@ export function invalidatedKeys(resource: QboResource): string[][] {
       return [['invoices'], ['customers'], ['payment-terms'], ['dashboard'], ['reports']];
     case 'bills':
       return [['bills'], ['vendors'], ['dashboard'], ['reports']];
+    case 'journal-entries':
+      return [['journals'], ['accounts'], ['dashboard'], ['reports']];
+    case 'expenses':
+      return [['expenses'], ['accounts'], ['dashboard'], ['reports']];
+    case 'estimates':
+      return [['estimates'], ['customers']];
+    case 'sales-receipts':
+      return [['sales-forms'], ['accounts'], ['customers'], ['dashboard'], ['reports']];
+    case 'credit-memos':
+      return [['sales-forms'], ['customers'], ['dashboard'], ['reports']];
   }
 }
 

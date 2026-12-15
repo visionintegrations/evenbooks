@@ -83,29 +83,34 @@ export function UploadStep({ step, draft, onChange, onSubmit, pending, error }: 
             Use the <span className="font-medium text-fg">{step.exportHint}</span> exported from QuickBooks
             Online. Report title rows, blank lines and total rows are skipped, and columns are matched by
             their headings.
+            {step.transactions
+              ? ' One row per line: rows with the same number make one transaction, and a row with no number or date continues the one above.'
+              : null}
           </span>
         </p>
       </fieldset>
 
-      <div>
-        <Label htmlFor="import-conversion-date">
-          Conversion date{step.conversionDateRequired ? '' : ' (optional)'}
-        </Label>
-        <Input
-          id="import-conversion-date"
-          type="date"
-          value={draft.conversionDate}
-          required={step.conversionDateRequired}
-          aria-describedby="import-conversion-date-help"
-          onChange={(e) => onChange({ conversionDate: e.target.value })}
-          className="w-44"
-        />
-        <p id="import-conversion-date-help" className="mt-1 text-xs text-muted">
-          {step.conversionDateRequired
-            ? 'The day your books in Evenbooks start. Open items must be dated on or before it.'
-            : 'The day your books in Evenbooks start. Not needed for lists.'}
-        </p>
-      </div>
+      {step.transactions ? null : (
+        <div>
+          <Label htmlFor="import-conversion-date">
+            Conversion date{step.conversionDateRequired ? '' : ' (optional)'}
+          </Label>
+          <Input
+            id="import-conversion-date"
+            type="date"
+            value={draft.conversionDate}
+            required={step.conversionDateRequired}
+            aria-describedby="import-conversion-date-help"
+            onChange={(e) => onChange({ conversionDate: e.target.value })}
+            className="w-44"
+          />
+          <p id="import-conversion-date-help" className="mt-1 text-xs text-muted">
+            {step.conversionDateRequired
+              ? 'The day your books in Evenbooks start. Open items must be dated on or before it.'
+              : 'The day your books in Evenbooks start. Not needed for lists.'}
+          </p>
+        </div>
+      )}
 
       <div>
         <button

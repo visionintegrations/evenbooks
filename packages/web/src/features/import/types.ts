@@ -59,6 +59,8 @@ export interface ImportStep {
   /** Invoices and bills post to Opening Balance Equity, so they also need journal rights. */
   needsJournal: boolean;
   conversionDateRequired: boolean;
+  /** G38 transaction imports: one row per line, no conversion date. */
+  transactions?: boolean;
   fields: FieldSpec[];
   preview: PreviewColumn[];
 }

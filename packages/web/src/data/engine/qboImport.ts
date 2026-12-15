@@ -12,7 +12,20 @@ import { ApiError, parseApiError } from '@/lib/api/errors';
 import { camelize } from '@/lib/api/normalize';
 import type { EnginePath } from './http';
 
-export const QBO_RESOURCES = ['accounts', 'customers', 'vendors', 'items', 'invoices', 'bills'] as const;
+export const QBO_RESOURCES = [
+  'accounts',
+  'customers',
+  'vendors',
+  'items',
+  'invoices',
+  'bills',
+  // G38 (design m8-g38-import.md): transactions, one file row per line.
+  'journal-entries',
+  'expenses',
+  'estimates',
+  'sales-receipts',
+  'credit-memos',
+] as const;
 export type QboResource = (typeof QBO_RESOURCES)[number];
 
 export const isQboResource = (value: unknown): value is QboResource =>
@@ -29,6 +42,8 @@ export type QboPlanAction = 'create' | 'update' | 'match';
 export interface QboPlanRow {
   /** 1-based row number in the uploaded file. */
   row: number;
+  /** Transaction imports (G38): every file row of the transaction. */
+  rows?: number[];
   key: string;
   /** null when the row has errors and could not be planned. */
   action: QboPlanAction | null;

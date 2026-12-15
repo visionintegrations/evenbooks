@@ -49,6 +49,13 @@ const named = (prefix: string, rest: string) => (e: QboRowError) => {
 
 const couldNotSave = (e: QboRowError) => `Couldn't be saved: ${e.message || 'the engine refused this row.'}`;
 
+/** G38 transaction lines: keep the engine's "Row N:" prefix so a multi-row transaction points at the line. */
+const atRow = (text: string | ((e: QboRowError) => string)) => (e: QboRowError) => {
+  const row = /^Row (\d+):/.exec(e.message ?? '')?.[1];
+  const body = typeof text === 'function' ? text(e) : text;
+  return row ? `Row ${row}: ${body}` : body;
+};
+
 /** Row-level codes (`errors[].code`). */
 export const ROW_MESSAGES: Record<string, string | ((e: QboRowError) => string)> = {
   NAME_REQUIRED: 'Name is empty',
@@ -78,13 +85,39 @@ export const ROW_MESSAGES: Record<string, string | ((e: QboRowError) => string)>
   INVOICE_NUMBER_EXISTS: "This number is already used by a document that wasn't imported",
   BILL_NUMBER_EXISTS: "This number is already used by a document that wasn't imported",
   DUPLICATE_NUMBER: "This number is already used by a document that wasn't imported",
-  AMOUNT_INVALID: "Amount isn't a valid positive number",
+  AMOUNT_INVALID: atRow("Amount isn't a valid positive number with at most 2 decimals"),
   OPEN_BALANCE_INVALID: "Amount isn't a valid positive number",
   OPEN_BALANCE_EXCEEDS_AMOUNT: 'Open balance is more than the amount',
   DATE_INVALID: "Date isn't valid",
   DATE_AFTER_CONVERSION: 'Dated after the conversion date',
-  UNSUPPORTED_TRANSACTION_TYPE: "Only invoices and bills are imported here; credits and payments aren't",
+  UNSUPPORTED_TRANSACTION_TYPE: "This transaction type isn't imported in this step",
   IMPORT_ROW_FAILED: couldNotSave,
+  // G38 transaction imports (design m8-g38-import.md)
+  LINE_WITHOUT_TRANSACTION: atRow('A line with no number or date has no transaction above it'),
+  HEADER_CONFLICT: atRow('Lines of one transaction disagree on this value; they must match the first line'),
+  LINE_DEBIT_CREDIT: atRow('Each line needs either a debit or a credit, and it must be positive'),
+  CONTACT_AMBIGUOUS: atRow('This name is both a customer and a vendor; rename one first'),
+  CONTACT_NOT_FOUND: atRow(named('Customer or vendor', 'not found; import them first')),
+  JOURNAL_TOO_FEW_LINES: 'A journal entry needs at least two lines',
+  JOURNAL_UNBALANCED: (e) => {
+    const m = /Debits ([\d.]+) and credits ([\d.]+)/.exec(e.message ?? '');
+    return m ? `Debits (${m[1]}) and credits (${m[2]}) must be equal` : 'Debits and credits must be equal';
+  },
+  PAYMENT_ACCOUNT_NOT_FOUND: named('Payment account', 'not found; import the chart of accounts first'),
+  PAYMENT_ACCOUNT_INVALID: 'Expenses are paid from a bank, cash, credit card or asset account',
+  PAYEE_NOT_FOUND: named('Vendor', 'not found; import vendors first'),
+  DEPOSIT_ACCOUNT_NOT_FOUND: named('Deposit account', 'not found; import the chart of accounts first'),
+  DEPOSIT_ACCOUNT_INVALID: 'Deposit to must be a bank, cash or other current asset account',
+  ITEM_NOT_FOUND: atRow(named('Product or service', 'not found; import products and services first')),
+  ITEM_NOT_SELLABLE: atRow("This product or service isn't set up to be sold"),
+  QUANTITY_INVALID: atRow('Quantity must be a positive number with at most 4 decimals'),
+  LINE_AMOUNT_NOT_EXACT: atRow("Quantity × rate doesn't come to whole cents; give the rate"),
+  LINE_AMOUNT_MISMATCH: atRow("Amount doesn't equal quantity × rate"),
+  LINE_AMOUNT_REQUIRED: atRow('Give a rate or an amount'),
+  TOTAL_NOT_POSITIVE: 'The total must be more than zero',
+  DUPLICATE_KEY:
+    'Another transaction in this file has the same date, payee, account and total; give each a Ref no.',
+  DOCUMENT_NUMBER_EXISTS: "This number is already used by a document that wasn't imported",
   PARENT_NOT_COMMITTED: couldNotSave,
 };
 

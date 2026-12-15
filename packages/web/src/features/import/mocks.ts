@@ -137,6 +137,91 @@ const SAMPLE_ROWS: Record<QboResource, { columns: Record<string, string>; rows: 
       }),
     ],
   },
+  'journal-entries': {
+    columns: { num: 'Journal no', date: 'Date', account: 'Account', debit: 'Debits', credit: 'Credits' },
+    rows: [
+      {
+        ...ok(2, 'JE-101', 'create', { number: 'JE-101', date: '2025-01-15', lines: 2, totalCents: 12050 }),
+        rows: [2, 3],
+      },
+    ],
+  },
+  expenses: {
+    columns: {
+      num: 'Ref no',
+      date: 'Payment date',
+      paymentAccount: 'Payment account',
+      account: 'Category',
+      amount: 'Amount',
+    },
+    rows: [
+      {
+        ...ok(2, 'EXP-12', 'create', {
+          number: 'EXP-12',
+          date: '2025-01-20',
+          name: 'Northgate Paper Supply',
+          lines: 2,
+          totalCents: 7525,
+        }),
+        rows: [2, 3],
+      },
+    ],
+  },
+  estimates: {
+    columns: {
+      num: 'Estimate no',
+      customer: 'Customer',
+      date: 'Date',
+      item: 'Product/Service',
+      rate: 'Rate',
+    },
+    rows: [
+      ok(2, '1001', 'create', {
+        number: '1001',
+        date: '2025-02-01',
+        name: 'Maple Row Bakery',
+        lines: 1,
+        totalCents: 12000,
+      }),
+    ],
+  },
+  'sales-receipts': {
+    columns: {
+      num: 'Sales receipt no',
+      customer: 'Customer',
+      date: 'Date',
+      depositAccount: 'Deposit to',
+      item: 'Product/Service',
+      amount: 'Amount',
+    },
+    rows: [
+      ok(2, 'SR-7', 'create', {
+        number: 'SR-7',
+        date: '2025-02-02',
+        name: 'Maple Row Bakery',
+        lines: 1,
+        totalCents: 8000,
+      }),
+    ],
+  },
+  'credit-memos': {
+    columns: {
+      num: 'Credit memo no',
+      customer: 'Customer',
+      date: 'Date',
+      item: 'Product/Service',
+      amount: 'Amount',
+    },
+    rows: [
+      ok(2, 'CM-3', 'create', {
+        number: 'CM-3',
+        date: '2025-02-03',
+        name: 'Juniper Lane Florist',
+        lines: 1,
+        totalCents: 1500,
+      }),
+    ],
+  },
 };
 
 const pause = () => new Promise((r) => setTimeout(r, 150));

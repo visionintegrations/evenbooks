@@ -70,6 +70,42 @@ describe('<ImportHubPage />', () => {
   });
 });
 
+describe('<ImportHubPage /> transactions (G38)', () => {
+  it('lists the five transaction types after the lists', async () => {
+    renderHub();
+    const steps = await screen.findByRole('list', { name: 'Transaction import steps' });
+    const cards = within(steps).getAllByRole('group');
+    expect(cards.map((c) => within(c).getByRole('heading').textContent)).toEqual([
+      'Step 1: Journal entries',
+      'Step 2: Expenses',
+      'Step 3: Estimates',
+      'Step 4: Sales receipts',
+      'Step 5: Credit memos',
+    ]);
+    expect(await screen.findByRole('link', { name: 'Start Journal entries' })).toHaveAttribute(
+      'href',
+      '/migration/journal-entries',
+    );
+  });
+
+  it('checks and imports journal entries on sample data without a conversion date', async () => {
+    const user = userEvent.setup();
+    renderWizard('journal-entries');
+    expect(await screen.findByText(/rows with the same number make one transaction/)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Conversion date/)).not.toBeInTheDocument();
+    await uploadAndCheck(user, 'Journal entries file');
+    const rows = await screen.findByRole('table', { name: 'Rows in your file' });
+    expect(within(rows).getByText('JE-101')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Import 1 transaction' }));
+    const results = await screen.findByLabelText('Import results');
+    expect(within(results).getByText('Created').nextSibling).toHaveTextContent('1');
+    expect(screen.getByRole('link', { name: 'Next: Expenses' })).toHaveAttribute(
+      'href',
+      '/migration/expenses',
+    );
+  });
+});
+
 describe('<ImportWizardPage /> on sample data', () => {
   it('uploads, checks, blocks import on errors until skipped, then shows the summary', async () => {
     const user = userEvent.setup();

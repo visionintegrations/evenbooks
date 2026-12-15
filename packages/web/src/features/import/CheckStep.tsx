@@ -169,7 +169,11 @@ export function CheckStep({
               </div>
             ) : null}
             <Button variant="primary" onClick={onImport} disabled={!allowed || pending}>
-              {pending ? 'Importing…' : `Import ${s.ready} ${s.ready === 1 ? 'row' : 'rows'}`}
+              {pending
+                ? 'Importing…'
+                : step.transactions
+                  ? `Import ${s.ready} ${s.ready === 1 ? 'transaction' : 'transactions'}`
+                  : `Import ${s.ready} ${s.ready === 1 ? 'row' : 'rows'}`}
             </Button>
             {!allowed && s.errors > 0 && s.ready > 0 && !missing.length ? (
               <p className="text-sm text-muted">Fix the rows with errors, or skip them, to import.</p>
