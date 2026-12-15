@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import { EVENT_LISTENER_METADATA } from '@nestjs/event-emitter/dist/constants';
 import { events } from '@/common/events/events';
 import { FxSiblingPaymentsSubscriber } from './FxSiblingPayments.subscriber';
+import { PaymentReceivedGLEntries } from '@/modules/PaymentReceived/commands/PaymentReceivedGLEntries';
 
 /**
  * Evenbooks M8-FX R3: a failed sibling re-post must fail the engine
@@ -138,14 +139,14 @@ const setup = (next: Array<{ debit: string; credit: string }>) => {
       throw LOCKED;
     }),
   };
-  const moduleRef = { get: () => rewriter };
+  const moduleRef = { resolve: jest.fn(async () => rewriter) };
   const knex = fakeKnex(tables);
   const trx = knex as any;
   const subscriber = new FxSiblingPaymentsSubscriber(
     moduleRef as any,
     guard as any,
   );
-  return { subscriber, rewriter, guard, trx };
+  return { subscriber, rewriter, guard, trx, moduleRef };
 };
 
 describe('FxSiblingPaymentsSubscriber.repostSiblings closing-date lock (R17)', () => {
@@ -217,5 +218,25 @@ describe('FxSiblingPaymentsSubscriber.repostSiblings closing-date lock (R17)', (
     ).rejects.toThrow(/requires the caller's transaction/);
     expect(rewriter.rewritePaymentGLEntries).not.toHaveBeenCalled();
     expect(guard.transactionsLockingGuard).not.toHaveBeenCalled();
+  });
+});
+
+describe('FxSiblingPaymentsSubscriber GL writer lookup', () => {
+  it('resolves a real (non-singleton) GL writer, not the get() placeholder', async () => {
+    const { subscriber, rewriter, moduleRef, trx } = setup([
+      { debit: '110.000', credit: '0.000' },
+      { debit: '0.000', credit: '110.000' },
+    ]);
+    // Live, get() returned Nest's prototype placeholder: no arrow-function methods.
+    (moduleRef as any).get = () => ({});
+    await expect(
+      subscriber.repostSiblings('receive', 12, [5], trx),
+    ).resolves.toEqual([11]);
+    expect(moduleRef.resolve).toHaveBeenCalledWith(
+      PaymentReceivedGLEntries,
+      expect.anything(),
+      { strict: false },
+    );
+    expect(rewriter.rewritePaymentGLEntries).toHaveBeenCalledWith(11, trx);
   });
 });

@@ -131,7 +131,7 @@ const setup = (opts: { lockedTo?: string } = {}) => {
 
   const subscriber = new FxSiblingPaymentsSubscriber(
     {
-      get: () => ({
+      resolve: async () => ({
         rewritePaymentGLEntries: (id: number) => post(id),
       }),
     } as any,

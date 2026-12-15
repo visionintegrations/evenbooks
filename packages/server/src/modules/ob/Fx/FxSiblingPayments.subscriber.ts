@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { ModuleRef } from '@nestjs/core';
+import { ContextIdFactory, ModuleRef } from '@nestjs/core';
 import { OnEvent } from '@nestjs/event-emitter';
 import { Knex } from 'knex';
 import { events } from '@/common/events/events';
@@ -64,10 +64,21 @@ export class FxSiblingPaymentsSubscriber {
     private readonly lockingGuard: TransactionsLockingGuard,
   ) {}
 
-  private rewriter(kind: FxSettlementKind): Rewriter {
+  /**
+   * The engine's GL writers are not singletons (their tenant model proxies
+   * make the dependency tree non-static), so `moduleRef.get` returns Nest's
+   * prototype placeholder, which lacks their arrow-function methods. Resolve
+   * a real instance instead; the tenant comes from CLS and the transaction is
+   * passed explicitly.
+   */
+  private rewriter(kind: FxSettlementKind): Promise<Rewriter> {
     const token =
       kind === 'receive' ? PaymentReceivedGLEntries : BillPaymentGLEntries;
-    return this.moduleRef.get<Rewriter>(token as any, { strict: false });
+    return this.moduleRef.resolve<Rewriter>(
+      token as any,
+      ContextIdFactory.create(),
+      { strict: false },
+    );
   }
 
   /**
@@ -129,7 +140,7 @@ export class FxSiblingPaymentsSubscriber {
     const knex = trx;
     const siblings = await siblingPaymentIds(knex, kind, paymentId, docIds);
     if (siblings.length === 0) return siblings;
-    const rewriter = this.rewriter(kind);
+    const rewriter = await this.rewriter(kind);
     const { lockGroup } = POSTING[kind];
     for (const id of siblings) {
       const date = await this.paymentDate(knex, kind, id);
