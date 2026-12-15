@@ -8,11 +8,21 @@ import { BudgetGridView } from './BudgetGridPage';
 import { BudgetsListPage } from './BudgetsListPage';
 import { ReportViewerPage } from '@/features/reports/ReportViewerPage';
 
-const fy = new Date().getFullYear();
+// The sample budget, the Add budget defaults and the actuals all follow "today": pin it (local noon, mid-year) so
+// the tests do not depend on the real clock. Only Date is faked; timers stay real for user-event and waitFor.
+const NOW = new Date(2026, 5, 15, 12);
+const fy = NOW.getFullYear();
 
 describe('Budgets (sample data)', () => {
-  beforeEach(() => resetMockState());
-  afterEach(() => resetMockState());
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW);
+    resetMockState();
+  });
+  afterEach(() => {
+    resetMockState();
+    vi.useRealTimers();
+  });
 
   it('lists budgets and adds one, then opens its grid', async () => {
     const user = userEvent.setup();
@@ -61,6 +71,8 @@ describe('Budgets (sample data)', () => {
     const user = userEvent.setup();
     renderRoute(() => <BudgetGridView id={b.id} subdivision={null} />, { routePath: '/budgets/x' });
     const q1 = await screen.findByLabelText(`Design fees, Q1 ${fy}`);
+    // Cells stay read-only until the role's abilities load (a separate query); typing before then is ignored.
+    await waitFor(() => expect(q1).not.toHaveAttribute('readonly'));
     await user.click(q1);
     await user.keyboard('100');
     expect(screen.getByText(/is saved month by month: .*33\.33.*33\.33.*33\.34/)).toBeInTheDocument();
