@@ -76,6 +76,11 @@ describe('inventory adjustments wire shape (M8 P8, G19)', () => {
     expect(
       mapAdjustment({ id: 5, date: '2026-12-01', type: 'increment', adjustmentAccountId: 7 }, true).status,
     ).toBe('voided');
+    // The engine stores no entry value: an increase is qty × cost.
+    const inc = { id: 6, date: '2026-12-01', type: 'increment', adjustmentAccountId: 7 };
+    expect(
+      mapAdjustment({ ...inc, entries: [{ itemId: 2, quantity: 10, cost: 5, value: null }] }, false).value,
+    ).toBe(5000);
   });
 
   it('posts with the idempotency key, lists newest first with void status, and voids', async () => {

@@ -392,6 +392,8 @@ export function InventoryAdjustmentViewPage() {
   if (!doc.data || !items.data || !accounts.data) return <Loading label="Loading…" />;
   const a = doc.data;
   const voided = a.status === 'voided';
+  // A decrease is valued by the engine's cost job at average cost; the entry itself carries no cost.
+  const atAverage = a.type === 'decrement' && a.value === 0 && !voided;
   const itemName = a.itemName || items.data.find((i) => i.id === a.itemId)?.name || '';
   const accountName =
     a.adjustmentAccountName || accounts.data.find((x) => x.id === a.adjustmentAccountId)?.name || '';
@@ -424,7 +426,7 @@ export function InventoryAdjustmentViewPage() {
         </div>
         <BigAmount label="Change in value">
           <span data-testid="doc-amount">
-            {formatMoney(a.type === 'decrement' ? -a.value : a.value, { symbol: true })}
+            {atAverage ? 'Average cost' : formatMoney(a.value, { symbol: true })}
           </span>
         </BigAmount>
       </div>
@@ -445,8 +447,10 @@ export function InventoryAdjustmentViewPage() {
             <td className="num px-2 py-2 text-right" data-testid="doc-change">
               {a.quantityChange > 0 ? `+${a.quantityChange}` : String(a.quantityChange)}
             </td>
-            <td className="num px-2 py-2 text-right">{formatMoney(a.unitCost)}</td>
-            <td className="num px-2 py-2 text-right">{formatMoney(a.value)}</td>
+            <td className="num px-2 py-2 text-right">
+              {atAverage ? 'Average cost' : formatMoney(a.unitCost)}
+            </td>
+            <td className="num px-2 py-2 text-right">{atAverage ? '' : formatMoney(a.value)}</td>
           </tr>
         </tbody>
       </table>

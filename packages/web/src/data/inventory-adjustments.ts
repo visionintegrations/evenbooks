@@ -44,7 +44,7 @@ export interface InventoryAdjustment {
   quantityChange: number;
   /** Cents per unit. */
   unitCost: Cents;
-  /** Cents; quantity × cost as the engine stored it. */
+  /** Cents; quantity × unit cost. 0 for a decrease (posted at average cost by the engine's cost job). */
   value: Cents;
   status: AdjustmentStatus;
 }
@@ -107,7 +107,9 @@ export function mapAdjustment(r: RawAdjustment, voided: boolean): InventoryAdjus
     itemName: str(e?.item?.name) ?? '',
     quantityChange: type === 'decrement' ? -qty : qty,
     unitCost: toCents(e?.cost ?? 0),
-    value: toCents(e?.value ?? 0),
+    // The engine stores no value on the entry: an increase is qty × cost; a decrease is valued later at average
+    // cost by the cost job (0 here; the screens say "Average cost").
+    value: toCents(e?.value ?? 0) || qty * toCents(e?.cost ?? 0),
     status: voided ? 'voided' : r.publishedAt === null ? 'draft' : 'posted',
   };
 }

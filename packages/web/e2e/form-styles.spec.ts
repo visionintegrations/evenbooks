@@ -57,7 +57,12 @@ test('custom form styles: new invoice style, live preview, make default, invoice
   await expect(page).toHaveURL(/\/settings\/forms$/);
   const row = table.getByRole('row', { name: /Harbor invoice/ });
   await expect(row).toContainText('Default');
-  await expect(table.getByRole('row', { name: /Standard Invoice/ })).not.toContainText('Default');
+  await expect(
+    table
+      .getByRole('row')
+      .filter({ hasText: 'Standard' })
+      .filter({ hasText: /^Standard\s*Invoice/ }),
+  ).not.toContainText('Default');
 
   const styles = (await json(
     await request.get('/api/pdf-templates?resource=SaleInvoice', { headers }),

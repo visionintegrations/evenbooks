@@ -84,7 +84,11 @@ export function InventoryAdjustmentsPage() {
                       {a.quantityChange > 0 ? `+${a.quantityChange}` : a.quantityChange}
                     </td>
                     <td className="num px-3 text-right">
-                      {formatMoney(a.type === 'decrement' ? -a.value : a.value)}
+                      {a.type === 'decrement' && a.value === 0
+                        ? a.status === 'voided'
+                          ? ''
+                          : 'Average cost'
+                        : formatMoney(a.type === 'decrement' ? -a.value : a.value)}
                     </td>
                     <td className="px-3">{a.adjustmentAccountName}</td>
                     <td className="px-3">
