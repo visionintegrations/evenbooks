@@ -7,6 +7,7 @@ import {
   createServiceItem,
   createTaxRate,
   createVendor,
+  enableMultiCurrency,
   expectBalanced,
   expectLegs,
   fetchLegs,
@@ -25,6 +26,7 @@ describe('GL entries — Purchases transactions (e2e)', () => {
 
     baseCurrency = await getBaseCurrency();
     vendorId = await createVendor(baseCurrency);
+    await enableMultiCurrency();
     foreignVendorId = await createVendor('EUR');
     itemId = await createServiceItem();
     taxRate10 = await createTaxRate(10);

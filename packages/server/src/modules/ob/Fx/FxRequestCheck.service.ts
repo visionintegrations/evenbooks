@@ -1,0 +1,184 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { Knex } from 'knex';
+import { TENANCY_DB_CONNECTION } from '@/modules/Tenancy/TenancyDB/TenancyDB.constants';
+import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
+import { Contact } from '@/modules/Contacts/models/Contact';
+import { Account } from '@/modules/Accounts/models/Account.model';
+import { ExchangeRateResolver } from './ExchangeRateResolver.service';
+import { FxSettingsService } from './FxSettings.service';
+import { normalizeRateInput } from './fx-money';
+import { fxError } from './fx.errors';
+import { toIsoDate } from './fx-dates';
+import {
+  collectReferencedIds,
+  DocumentRule,
+  FxRouteRule,
+  readField,
+  RECURRING_DOCUMENT_TYPES,
+  writeField,
+} from './fx-routes';
+
+const blank = (v: unknown) =>
+  v === undefined || v === null || v === '' || Number(v) === 0;
+
+/**
+ * Evenbooks M8-FX: request-time checks, run before the upstream DTO
+ * transformer (which would default a missing rate to 1).
+ * - document: rate defaulting (R5) and validation.
+ * - contact / account: foreign currency only while multi-currency is on (R6).
+ * - foreign-unsupported: Evenbooks flows that post at rate 1 (R7).
+ */
+@Injectable()
+export class FxRequestCheckService {
+  constructor(
+    private readonly resolver: ExchangeRateResolver,
+    private readonly settings: FxSettingsService,
+    @Inject(Contact.name)
+    private readonly contactModel: TenantModelProxy<typeof Contact>,
+    @Inject(Account.name)
+    private readonly accountModel: TenantModelProxy<typeof Account>,
+    @Inject(TENANCY_DB_CONNECTION)
+    private readonly tenantKnex: () => Knex,
+  ) {}
+
+  async apply(rule: FxRouteRule, body: any, params?: any): Promise<void> {
+    if (!body || typeof body !== 'object') return;
+    switch (rule.kind) {
+      case 'document':
+        return this.document(rule, body, params);
+      case 'contact':
+      case 'account':
+        return this.currencyOwner(body);
+      case 'foreign-unsupported':
+        return this.foreignUnsupported(body, params);
+    }
+  }
+
+  /**
+   * A recurring run about to create its transaction: documents get the rate
+   * at the generated document's date (any rate saved on the template is
+   * dropped); other types are refused when they touch a foreign currency.
+   */
+  async prepareRecurring(txnType: string, dto: any): Promise<void> {
+    if (!dto || typeof dto !== 'object') return;
+    const rule = RECURRING_DOCUMENT_TYPES[txnType];
+    if (!rule) return this.foreignUnsupported(dto);
+    writeField(dto, 'exchangeRate', undefined);
+    return this.document({ kind: 'document', ...rule }, dto);
+  }
+
+  private async document(rule: DocumentRule, body: any, params?: any) {
+    const { contactKey, dateKey } = rule;
+    const contactId = Number(readField(body, contactKey));
+    if (!Number.isInteger(contactId) || contactId <= 0) return;
+    const contact = await this.contactModel()
+      .query()
+      .findById(contactId)
+      .select('id', 'currencyCode');
+    if (!contact) return; // the upstream validator reports the missing contact
+    const base = await this.resolver.baseCurrency();
+    if (!contact.currencyCode || contact.currencyCode === base) {
+      writeField(body, 'exchangeRate', 1);
+      return;
+    }
+    const given = readField(body, 'exchangeRate');
+    if (!blank(given)) {
+      const rate = normalizeRateInput(given);
+      if (!rate) {
+        throw fxError(
+          'INVALID_EXCHANGE_RATE',
+          'The exchange rate must be greater than 0 with at most 9 decimals.',
+        );
+      }
+      writeField(body, 'exchangeRate', Number(rate));
+      return;
+    }
+    const kept = await this.storedRateOnEdit(rule, body, params, contactId);
+    if (kept) {
+      writeField(body, 'exchangeRate', Number(kept));
+      return;
+    }
+    const rate = await this.resolver.resolve(
+      contact.currencyCode,
+      readField(body, dateKey),
+    );
+    writeField(body, 'exchangeRate', Number(rate));
+  }
+
+  /**
+   * On an edit (route with :id) without a rate: the document's stored rate,
+   * unless the edit changes its contact or date (then null: resolve again).
+   */
+  private async storedRateOnEdit(
+    rule: DocumentRule,
+    body: any,
+    params: any,
+    contactId: number,
+  ): Promise<string | null> {
+    const id = Number(params?.id);
+    if (!Number.isInteger(id) || id <= 0) return null;
+    const snake = (k: string) =>
+      k.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
+    const contactColumn = snake(rule.contactKey);
+    const dateColumn = snake(rule.dateKey);
+    const row = await this.tenantKnex()(rule.table)
+      .where('id', id)
+      .first(contactColumn, dateColumn, 'exchange_rate');
+    if (!row || blank(row.exchange_rate)) return null;
+    if (Number(row[contactColumn]) !== contactId) return null;
+    const givenDate = readField(body, rule.dateKey);
+    if (
+      !blank(givenDate) &&
+      toIsoDate(givenDate) !== toIsoDate(row[dateColumn])
+    ) {
+      return null;
+    }
+    return normalizeRateInput(String(row.exchange_rate));
+  }
+
+  private async currencyOwner(body: any) {
+    const code = readField(body, 'currencyCode');
+    if (blank(code)) return;
+    const base = await this.settings.baseCurrency();
+    if (String(code).toUpperCase() === base) return;
+    if (!(await this.settings.isEnabled())) {
+      throw fxError(
+        'MULTI_CURRENCY_DISABLED',
+        'Turn on multi-currency to use a currency other than the home currency.',
+        { currencyCode: code },
+      );
+    }
+  }
+
+  private async foreignUnsupported(body: any, params?: any) {
+    const { accountIds, contactIds } = collectReferencedIds(body, params);
+    if (accountIds.length === 0 && contactIds.length === 0) return;
+    const base = await this.resolver.baseCurrency();
+    if (!base) return;
+    const [accounts, contacts] = await Promise.all([
+      accountIds.length
+        ? this.accountModel()
+            .query()
+            .whereIn('id', accountIds)
+            .select('id', 'currencyCode')
+        : [],
+      contactIds.length
+        ? this.contactModel()
+            .query()
+            .whereIn('id', contactIds)
+            .select('id', 'currencyCode')
+        : [],
+    ]);
+    const foreign = [...accounts, ...contacts].find(
+      (r: { currencyCode?: string | null }) =>
+        !!r.currencyCode && r.currencyCode !== base,
+    );
+    if (foreign) {
+      throw fxError(
+        'FOREIGN_CURRENCY_NOT_SUPPORTED',
+        `This flow works in ${base} only. ${foreign.currencyCode} is not supported here yet.`,
+        { currencyCode: foreign.currencyCode },
+      );
+    }
+  }
+}

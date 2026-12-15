@@ -9,6 +9,11 @@ import { BillPayment } from '../models/BillPayment';
 import { AccountRepository } from '@/modules/Accounts/repositories/Account.repository';
 import { TenancyContext } from '@/modules/Tenancy/TenancyContext.service';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
+import { attachOtherDocPayments } from '@/modules/ob/Fx/fx-other-payments';
+import {
+  isForeignPayment,
+  requireGainLossAccountId,
+} from '@/modules/ob/Fx/fx-gain-loss-account';
 
 @Injectable()
 export class BillPaymentGLEntries {
@@ -38,6 +43,12 @@ export class BillPaymentGLEntries {
       .query(trx)
       .findById(billPaymentId)
       .withGraphFetched('entries.bill.entries.item');
+    // Evenbooks M8-FX R3: the other payments of each bill (final-payment residual).
+    await attachOtherDocPayments(
+      trx ?? this.billPaymentModel().knex(),
+      'pay',
+      payment,
+    );
 
     // Retrieves the given tenant metadata.
     const tenantMeta = await this.tenancyContext.getTenantMetadata();
@@ -111,10 +122,15 @@ export class BillPaymentGLEntries {
       .query(trx)
       .modify('findBySlug', 'exchange-grain-loss')
       .first();
+    // Evenbooks M8-FX: required for a foreign payment, before any entry is built.
+    const EXGainLossAccountId = requireGainLossAccountId(
+      EXGainLossAccount,
+      isForeignPayment(billPayment, 'bill'),
+    );
 
     const billPaymentAccrualGL = new BillPaymentAccrualGL(billPayment)
       .setAPAccountId(APAccount.id)
-      .setGainLossAccountId(EXGainLossAccount.id)
+      .setGainLossAccountId(EXGainLossAccountId)
       .setBaseCurrency(baseCurrency);
 
     // Accrual basis ledger entries.
@@ -133,7 +149,8 @@ export class BillPaymentGLEntries {
     const billPaymentCashGL = new BillPaymentCashGL(billPayment)
       .setTaxPayableAccountId(taxPayableAccount.id)
       .setPurchaseDiscountAccountId(purchaseDiscountAccount.id)
-      .setOtherExpensesAccountId(otherExpensesAccount.id);
+      .setOtherExpensesAccountId(otherExpensesAccount.id)
+      .setExchangeGainOrLossAccountId(EXGainLossAccountId);
 
     // Cash basis ledger entries.
     const cashLedger = billPaymentCashGL.getLedger();

@@ -1,5 +1,5 @@
 import { Knex } from 'knex';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { events } from '@/common/events/events';
 import { ILedger } from './types/Ledger.types';
@@ -14,6 +14,12 @@ import { LedgerClickHouseSink } from '../Analytics/services/LedgerClickHouseSink
 import { BankReconciliationTransaction } from '../BankingReconciliation/models/BankReconciliationTransaction';
 import { ERRORS as BANK_RECONCILIATION_ERRORS } from '../BankingReconciliation/constants';
 import { ServiceError } from '../Items/ServiceError';
+import {
+  hasForeignEntries,
+  normalizeLedgerEntries,
+  requireHomeCurrency,
+} from '../ob/Fx/LedgerBalanceGuard';
+import { TenancyContext } from '../Tenancy/TenancyContext.service';
 
 @Injectable()
 export class LedgerStorageService {
@@ -39,6 +45,9 @@ export class LedgerStorageService {
 
     private ledgerClickHouseSink: LedgerClickHouseSink,
     private readonly eventEmitter: EventEmitter2,
+
+    @Optional()
+    private readonly tenancyContext?: TenancyContext,
   ) {}
 
   /**
@@ -50,6 +59,13 @@ export class LedgerStorageService {
     ledger: ILedger,
     trx?: Knex.Transaction,
   ): Promise<void> => {
+    // Evenbooks M8-FX R1/R2: cent rounding of foreign entries + balance guard.
+    const entries = ledger.getEntries();
+    const homeCurrency = hasForeignEntries(entries)
+      ? await requireHomeCurrency(this.tenancyContext)
+      : null;
+    normalizeLedgerEntries(entries, { homeCurrency });
+
     const tasks = [
       // Saves the ledger entries.
       this.ledgerEntriesService.saveEntries(ledger, trx),

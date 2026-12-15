@@ -9,8 +9,13 @@ import { AccountRepository } from '@/modules/Accounts/repositories/Account.repos
 import { Injectable } from '@nestjs/common';
 import { Inject } from '@nestjs/common';
 import { TenancyContext } from '@/modules/Tenancy/TenancyContext.service';
-import { Account } from '@/modules/Accounts/models/Account.model';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
+import { attachOtherDocPayments } from '@/modules/ob/Fx/fx-other-payments';
+import {
+  findGainLossAccount,
+  isForeignPayment,
+  requireGainLossAccountId,
+} from '@/modules/ob/Fx/fx-gain-loss-account';
 
 @Injectable()
 export class PaymentReceivedGLEntries {
@@ -47,6 +52,12 @@ export class PaymentReceivedGLEntries {
       .query(trx)
       .findById(paymentReceiveId)
       .withGraphFetched('entries.invoice.entries');
+    // Evenbooks M8-FX R3: the other payments of each invoice (final-payment residual).
+    await attachOtherDocPayments(
+      trx ?? this.paymentReceivedModel().knex(),
+      'receive',
+      paymentReceive,
+    );
 
     // Retrives the payment receive ledger.
     const ledger = await this.getPaymentReceiveGLedger(
@@ -90,6 +101,16 @@ export class PaymentReceivedGLEntries {
     await this.writePaymentGLEntries(paymentReceiveId, trx);
   };
 
+  /** Evenbooks M8-FX: the Exchange Gain or Loss account id, looked up in trx; required for a foreign payment. */
+  private gainLossAccountId = async (
+    paymentReceive: PaymentReceived,
+    trx?: Knex.Transaction,
+  ): Promise<number | undefined> =>
+    requireGainLossAccountId(
+      await findGainLossAccount(trx ?? this.paymentReceivedModel().knex()),
+      isForeignPayment(paymentReceive, 'invoice'),
+    );
+
   /**
    * Retrieves the payment receive accrual basis ledger.
    * @param {PaymentReceived} paymentReceive - Payment received.
@@ -109,16 +130,17 @@ export class PaymentReceivedGLEntries {
         {},
         trx,
       );
-    // Exchange gain/loss account.
-    const exGainLossAccount = (await this.accountRepository.findBySlug(
-      'exchange-grain-loss',
-    )) as Account;
+    // Exchange gain/loss account (Evenbooks M8-FX: read in trx, required when foreign).
+    const exGainLossAccountId = await this.gainLossAccountId(
+      paymentReceive,
+      trx,
+    );
 
     const paymentReceivedAccrualGL = new PaymentReceivedAccrualGL(
       paymentReceive,
     )
       .setARAccountId(receivableAccount.id)
-      .setExchangeGainOrLossAccountId(exGainLossAccount.id)
+      .setExchangeGainOrLossAccountId(exGainLossAccountId)
       .setBaseCurrencyCode(baseCurrencyCode);
 
     return paymentReceivedAccrualGL.getLedger();
@@ -144,10 +166,17 @@ export class PaymentReceivedGLEntries {
     const otherChargesAccount =
       await this.accountRepository.findOrCreateOtherChargesAccount({}, trx);
 
+    // Evenbooks M8-FX R4: foreign settlements post the rate difference.
+    const exGainLossAccountId = await this.gainLossAccountId(
+      paymentReceive,
+      trx,
+    );
+
     const paymentReceivedCashGL = new PaymentReceivedCashGL(paymentReceive)
       .setTaxPayableAccountId(taxPayableAccount.id)
       .setDiscountAccountId(discountAccount.id)
-      .setOtherChargesAccountId(otherChargesAccount.id);
+      .setOtherChargesAccountId(otherChargesAccount.id)
+      .setExchangeGainOrLossAccountId(exGainLossAccountId);
 
     return paymentReceivedCashGL.getLedger();
   };

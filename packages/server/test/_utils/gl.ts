@@ -166,6 +166,18 @@ export const expectLegs = (
   expected.forEach((exp) => expectLeg(nonZeroLegs, exp, referenceLabel));
 };
 
+/**
+ * Turns multi-currency on (M8-FX). Foreign-currency customers, vendors and
+ * accounts are refused while it is off. Idempotent.
+ */
+export const enableMultiCurrency = async () => {
+  await request(app.getHttpServer())
+    .post('/ob/fx/settings/enable')
+    .set(authHeaders())
+    .send({})
+    .expect(201);
+};
+
 export const createCustomer = async (currencyCode: string) => {
   const res = await request(app.getHttpServer())
     .post('/customers')

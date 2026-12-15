@@ -1,9 +1,9 @@
 import { ILedgerEntry } from '@/modules/Ledger/types/Ledger.types';
 import { PaymentReceived } from '../models/PaymentReceived';
-import { sumBy } from 'lodash';
 import { AccountNormal } from '@/interfaces/Account';
 import { Ledger } from '@/modules/Ledger/Ledger';
 import { AccountingBasis } from '@/common/types/AccountingBasis';
+import { receivedGainLoss } from '@/modules/ob/Fx/fx-settlement';
 
 export class PaymentReceivedAccrualGL {
   private readonly paymentReceived: PaymentReceived;
@@ -55,13 +55,8 @@ export class PaymentReceivedAccrualGL {
    * @returns {number}
    */
   private paymentExGainOrLoss = (): number => {
-    return sumBy(this.paymentReceived.entries, (entry) => {
-      const paymentLocalAmount =
-        entry.paymentAmount * this.paymentReceived.exchangeRate;
-      const invoicePayment = entry.paymentAmount * entry.invoice.exchangeRate;
-
-      return paymentLocalAmount - invoicePayment;
-    });
+    // Evenbooks M8-FX R3: exact, and the final payment clears the invoice to 0.00 home.
+    return receivedGainLoss(this.paymentReceived);
   };
 
   /**
