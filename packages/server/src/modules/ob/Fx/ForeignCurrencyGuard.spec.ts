@@ -25,7 +25,7 @@ const modelRows =
     },
   });
 
-const check = (resolved = '1.100000000') =>
+const check = (resolved = '1.100000000', docs: Record<string, any> = {}) =>
   new FxRequestCheckService(
     { baseCurrency: async () => 'USD', resolve: async () => resolved } as any,
     {} as any,
@@ -37,6 +37,11 @@ const check = (resolved = '1.100000000') =>
       { id: 10, currencyCode: 'USD' },
       { id: 20, currencyCode: 'EUR' },
     ]) as any,
+    (() => (table: string) => ({
+      where: (_c: string, id: number) => ({
+        first: async () => docs[`${table}:${id}`],
+      }),
+    })) as any,
   );
 
 describe('Foreign-currency guard on Evenbooks flows (R7)', () => {
@@ -97,5 +102,49 @@ describe('Document rate defaulting (R5 wiring)', () => {
     const body = { customerId: 1, exchangeRate: 1.3 };
     await check().apply(matchFxRoute('POST', 'payments-received')!, body);
     expect(body.exchangeRate).toBe(1);
+  });
+});
+
+describe('Document rate on edit (R5)', () => {
+  const stored = {
+    'sales_invoices:7': {
+      customer_id: 2,
+      invoice_date: '2026-01-15',
+      exchange_rate: '1.234500000',
+    },
+  };
+  const rule = matchFxRoute('PUT', '/api/sale-invoices/:id')!;
+
+  it('an edit without a rate keeps the stored rate', async () => {
+    const body: any = { customerId: 2, invoiceDate: '2026-01-15' };
+    await check('1.1', stored).apply(rule, body, { id: '7' });
+    expect(body.exchangeRate).toBe(1.2345);
+  });
+
+  it('an edit without a rate or a date keeps the stored rate', async () => {
+    const body: any = { customerId: 2 };
+    await check('1.1', stored).apply(rule, body, { id: '7' });
+    expect(body.exchangeRate).toBe(1.2345);
+  });
+
+  it('a changed date resolves the rate again', async () => {
+    const body: any = { customerId: 2, invoiceDate: '2026-02-01' };
+    await check('1.1', stored).apply(rule, body, { id: '7' });
+    expect(body.exchangeRate).toBe(1.1);
+  });
+
+  it('a changed contact resolves the rate again', async () => {
+    const docs = {
+      'sales_invoices:7': { ...stored['sales_invoices:7'], customer_id: 3 },
+    };
+    const body: any = { customerId: 2, invoiceDate: '2026-01-15' };
+    await check('1.1', docs).apply(rule, body, { id: '7' });
+    expect(body.exchangeRate).toBe(1.1);
+  });
+
+  it('a rate the user entered on the edit wins', async () => {
+    const body: any = { customerId: 2, exchangeRate: '1.3' };
+    await check('1.1', stored).apply(rule, body, { id: '7' });
+    expect(body.exchangeRate).toBe(1.3);
   });
 });

@@ -1,4 +1,6 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
+import { Knex } from 'knex';
+import { TENANCY_DB_CONNECTION } from '@/modules/Tenancy/TenancyDB/TenancyDB.constants';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
 import { Contact } from '@/modules/Contacts/models/Contact';
 import { Account } from '@/modules/Accounts/models/Account.model';
@@ -6,8 +8,10 @@ import { ExchangeRateResolver } from './ExchangeRateResolver.service';
 import { FxSettingsService } from './FxSettings.service';
 import { normalizeRateInput } from './fx-money';
 import { fxError } from './fx.errors';
+import { toIsoDate } from './fx-dates';
 import {
   collectReferencedIds,
+  DocumentRule,
   FxRouteRule,
   readField,
   writeField,
@@ -32,13 +36,16 @@ export class FxRequestCheckService {
     private readonly contactModel: TenantModelProxy<typeof Contact>,
     @Inject(Account.name)
     private readonly accountModel: TenantModelProxy<typeof Account>,
+    @Optional()
+    @Inject(TENANCY_DB_CONNECTION)
+    private readonly tenantKnex?: () => Knex,
   ) {}
 
   async apply(rule: FxRouteRule, body: any, params?: any): Promise<void> {
     if (!body || typeof body !== 'object') return;
     switch (rule.kind) {
       case 'document':
-        return this.document(rule.contactKey, rule.dateKey, body);
+        return this.document(rule, body, params);
       case 'contact':
       case 'account':
         return this.currencyOwner(body);
@@ -47,7 +54,8 @@ export class FxRequestCheckService {
     }
   }
 
-  private async document(contactKey: string, dateKey: string, body: any) {
+  private async document(rule: DocumentRule, body: any, params?: any) {
+    const { contactKey, dateKey } = rule;
     const contactId = Number(readField(body, contactKey));
     if (!Number.isInteger(contactId) || contactId <= 0) return;
     const contact = await this.contactModel()
@@ -72,11 +80,47 @@ export class FxRequestCheckService {
       writeField(body, 'exchangeRate', Number(rate));
       return;
     }
+    const kept = await this.storedRateOnEdit(rule, body, params, contactId);
+    if (kept) {
+      writeField(body, 'exchangeRate', Number(kept));
+      return;
+    }
     const rate = await this.resolver.resolve(
       contact.currencyCode,
       readField(body, dateKey),
     );
     writeField(body, 'exchangeRate', Number(rate));
+  }
+
+  /**
+   * On an edit (route with :id) without a rate: the document's stored rate,
+   * unless the edit changes its contact or date (then null: resolve again).
+   */
+  private async storedRateOnEdit(
+    rule: DocumentRule,
+    body: any,
+    params: any,
+    contactId: number,
+  ): Promise<string | null> {
+    const id = Number(params?.id);
+    if (!this.tenantKnex || !Number.isInteger(id) || id <= 0) return null;
+    const snake = (k: string) =>
+      k.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
+    const contactColumn = snake(rule.contactKey);
+    const dateColumn = snake(rule.dateKey);
+    const row = await this.tenantKnex()(rule.table)
+      .where('id', id)
+      .first(contactColumn, dateColumn, 'exchange_rate');
+    if (!row || blank(row.exchange_rate)) return null;
+    if (Number(row[contactColumn]) !== contactId) return null;
+    const givenDate = readField(body, rule.dateKey);
+    if (
+      !blank(givenDate) &&
+      toIsoDate(givenDate) !== toIsoDate(row[dateColumn])
+    ) {
+      return null;
+    }
+    return normalizeRateInput(String(row.exchange_rate));
   }
 
   private async currencyOwner(body: any) {

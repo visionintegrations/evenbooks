@@ -6,6 +6,8 @@ export interface DocumentRule {
   kind: 'document';
   contactKey: 'customerId' | 'vendorId';
   dateKey: string;
+  /** Tenant table of the document (edits keep its stored rate, R5). */
+  table: string;
 }
 export interface CurrencyOwnerRule {
   kind: 'contact' | 'account';
@@ -20,14 +22,42 @@ export type FxRouteRule =
 
 /** Foreign-capable sales/purchase documents and payments (R5). */
 export const DOCUMENT_ROUTES: Record<string, Omit<DocumentRule, 'kind'>> = {
-  'sale-invoices': { contactKey: 'customerId', dateKey: 'invoiceDate' },
-  'sale-estimates': { contactKey: 'customerId', dateKey: 'estimateDate' },
-  'sale-receipts': { contactKey: 'customerId', dateKey: 'receiptDate' },
-  'credit-notes': { contactKey: 'customerId', dateKey: 'creditNoteDate' },
-  'payments-received': { contactKey: 'customerId', dateKey: 'paymentDate' },
-  bills: { contactKey: 'vendorId', dateKey: 'billDate' },
-  'bill-payments': { contactKey: 'vendorId', dateKey: 'paymentDate' },
-  'vendor-credits': { contactKey: 'vendorId', dateKey: 'vendorCreditDate' },
+  'sale-invoices': {
+    contactKey: 'customerId',
+    dateKey: 'invoiceDate',
+    table: 'sales_invoices',
+  },
+  'sale-estimates': {
+    contactKey: 'customerId',
+    dateKey: 'estimateDate',
+    table: 'sales_estimates',
+  },
+  'sale-receipts': {
+    contactKey: 'customerId',
+    dateKey: 'receiptDate',
+    table: 'sales_receipts',
+  },
+  'credit-notes': {
+    contactKey: 'customerId',
+    dateKey: 'creditNoteDate',
+    table: 'credit_notes',
+  },
+  'payments-received': {
+    contactKey: 'customerId',
+    dateKey: 'paymentDate',
+    table: 'payment_receives',
+  },
+  bills: { contactKey: 'vendorId', dateKey: 'billDate', table: 'bills' },
+  'bill-payments': {
+    contactKey: 'vendorId',
+    dateKey: 'paymentDate',
+    table: 'bills_payments',
+  },
+  'vendor-credits': {
+    contactKey: 'vendorId',
+    dateKey: 'vendorCreditDate',
+    table: 'vendor_credits',
+  },
 };
 
 /** Contacts and accounts that may carry a currency (R6: rejected while multi-currency is off). */
