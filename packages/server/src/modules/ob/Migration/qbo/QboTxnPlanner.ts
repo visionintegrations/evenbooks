@@ -1,5 +1,6 @@
 import { createHash } from 'crypto';
 import { ACCOUNT_TYPES } from '@/constants/accounts';
+import { transactionIncrement } from '@/utils/transaction-increment';
 import { SUPPORTED_EXPENSE_PAYMENT_ACCOUNT_TYPES } from '@/modules/Expenses/constants';
 import {
   OPENING_JOURNAL_EXTERNAL_ID,
@@ -47,9 +48,12 @@ export interface TxnIndex {
   documentNumbers: Map<string, number>;
   /** Date of the M2 opening-balance journal, if posted. */
   openingBalanceDate: string | null;
-  /** Slice 2, payments: the invoices (payments received) or bills (bill payments) that can be paid. */
+  /**
+   * Slice 2, payments (slice 3, also credits): the invoices (payments received, credit memos) or bills (bill
+   * payments, vendor credits) that can be paid or credited.
+   */
   openDocs?: OpenDoc[];
-  /** Slice 2, payments: linked payment id -> (invoice or bill id -> cents it applies today). */
+  /** Linked payment or credit id -> (invoice or bill id -> cents it applies today). */
   appliedByLinked?: Map<number, Map<number, number>>;
   /** Slice 2: tax rates, used only when sales tax is on. */
   taxRates?: Array<{ id: number; code: string; name: string; active: boolean }>;
@@ -61,6 +65,8 @@ export interface TxnIndex {
    * When off, a journal without a number gets `importJournalNumber(key)`. Unset means on.
    */
   journalAutoNumber?: boolean;
+  /** Slice 3: the engine's next journal number (prefix included) when auto-numbering is on. */
+  journalNextNumber?: string;
 }
 
 export interface OpenDoc {
@@ -110,7 +116,23 @@ export interface TxnDoc {
   vendorId?: number;
   referenceNo?: string;
   lines: TxnLine[];
+  /** Net total: sales documents after the discount; payments include the unapplied amount. */
   totalCents: number;
+  /** Slice 3: transaction discount in cents (sent to the engine as an amount). */
+  discountCents?: number;
+  /** Slice 3: payments, the part not applied to an invoice or bill (customer credit / vendor prepayment). */
+  unappliedCents?: number;
+  /** Slice 3: credit memos and vendor credits, the invoices or bills the file applies the credit to. */
+  applications?: TxnApplication[];
+}
+
+export interface TxnApplication {
+  row: number;
+  docId: number;
+  /** The amount the credit should apply to the document. */
+  amountCents: number;
+  /** What the import still has to apply (0 when a re-import finds it already applied). */
+  toApplyCents: number;
 }
 
 export interface TxnPlannedRow {
@@ -302,6 +324,10 @@ export function groupTxnRows(
         !cellText(r.cells.description) &&
         !cellText(r.cells.qty) &&
         !cellText(r.cells.rate) &&
+        // Slice 3: a credit's application or a payment total is content, never a subtotal.
+        !cellText(r.cells.applyDoc) &&
+        !cellText(r.cells.applyAmount) &&
+        !cellText(r.cells.total) &&
         (isMoneyEmpty(resource, r) ||
           (resource === 'journal-entries' &&
             current !== null &&
@@ -462,6 +488,8 @@ interface Ctx {
     text: string,
   ) => NonNullable<TxnIndex['taxRates']>[number] | undefined;
   openDocs: (number: string) => OpenDoc[];
+  /** Header text of each mapped column (slice 3: tells a percentage discount column). */
+  columns: Record<string, string>;
 }
 
 /** Engine tracking-category module of each type (class/location lines). */
@@ -570,7 +598,11 @@ function lineExtras(
     );
   }
   const discount = cellText(r.cells.discount);
-  if (discount && !isZeroDiscount(discount)) {
+  if (
+    discount &&
+    !isZeroDiscount(discount) &&
+    !TXN_HEADER_FIELDS[resource].includes('discount')
+  ) {
     warnings.push(
       `Row ${r.row}: discount "${discount}" not imported; the total will differ from the original.`,
     );
@@ -815,8 +847,10 @@ function planSales(
       err('NUMBER_REQUIRED', 'Each transaction needs a number.', 'num'),
     );
   const purchase = resource === 'vendor-credits';
+  let contact: IndexContact | undefined;
   if (purchase) {
     const vendor = h.vendor ? ctx.vendor(h.vendor) : undefined;
+    contact = vendor;
     if (!vendor) {
       errors.push(
         err(
@@ -830,6 +864,7 @@ function planSales(
     if (h.refNo) doc.referenceNo = h.refNo;
   } else {
     const customer = h.customer ? ctx.customer(h.customer) : undefined;
+    contact = customer;
     if (!customer) {
       errors.push(
         err(
@@ -887,7 +922,21 @@ function planSales(
     }
     doc.depositAccountId = dep?.id;
   }
+  // Slice 3: credit memos apply to invoices, vendor credits to bills.
+  const applySide: DocSide | null =
+    resource === 'credit-memos'
+      ? 'invoice'
+      : resource === 'vendor-credits'
+        ? 'bill'
+        : null;
+  const applySeen = new Set<number>();
   for (const r of g.rows) {
+    const applies =
+      applySide !== null &&
+      Boolean(cellText(r.cells.applyDoc) || cellText(r.cells.applyAmount));
+    if (applies)
+      planApplication(applySide, r, contact, ctx, doc, applySeen, errors);
+    if (applies && !hasLineContent(r)) continue;
     const itemName = cellText(r.cells.item);
     const item = itemName ? ctx.item(itemName) : undefined;
     if (!item) {
@@ -999,6 +1048,18 @@ function planSales(
     doc.lines.push(line);
     doc.totalCents += amountCents ?? 0;
   }
+  if (!doc.lines.length) {
+    errors.push(
+      err(
+        'ITEM_NOT_FOUND',
+        'The transaction has no product/service line.',
+        'item',
+      ),
+    );
+  }
+  if (TXN_HEADER_FIELDS[resource].includes('discount') && h.discount) {
+    planDiscount(h.discount, ctx.columns.discount || '', doc, errors, warnings);
+  }
   if (doc.totalCents <= 0) {
     errors.push(
       err(
@@ -1007,6 +1068,214 @@ function planSales(
       ),
     );
   }
+}
+
+type DocSide = 'invoice' | 'bill';
+
+/** A row carries an item line (as opposed to only a credit application). */
+const hasLineContent = (r: QboSheetRow) =>
+  ['item', 'description', 'qty', 'rate', 'amount'].some((f) =>
+    cellText(r.cells[f]),
+  );
+
+/**
+ * The invoice (customer side) or bill (vendor side) a payment line or credit application names: it must be
+ * the contact's, payable (invoice delivered, bill open) and named once per payment or credit.
+ */
+function resolveDoc(
+  side: DocSide,
+  docNo: string,
+  contact: IndexContact | undefined,
+  row: number,
+  ctx: Ctx,
+  seen: Set<number>,
+  what: 'payment' | 'credit',
+  errors: RowError[],
+): OpenDoc | undefined {
+  const received = side === 'invoice';
+  const candidates = ctx.openDocs(docNo);
+  // Prefer the contact's own document; an invoice of another customer is reported as a mismatch.
+  const target =
+    candidates.find((d) => d.contactId === contact?.id) ??
+    (received ? candidates[0] : undefined);
+  if (!target) {
+    errors.push(
+      err(
+        received ? 'INVOICE_NOT_FOUND' : 'BILL_NOT_FOUND',
+        received || !contact
+          ? `Row ${row}: no ${side} numbered "${docNo}".`
+          : `Row ${row}: ${contact.displayName} has no bill numbered "${docNo}".`,
+        what === 'payment' ? 'doc' : 'applyDoc',
+      ),
+    );
+    return undefined;
+  }
+  const field = what === 'payment' ? 'doc' : 'applyDoc';
+  if (received && contact && target.contactId !== contact.id) {
+    errors.push(
+      err(
+        'INVOICE_CUSTOMER_MISMATCH',
+        `Row ${row}: invoice ${docNo} belongs to another customer.`,
+        field,
+      ),
+    );
+  } else if (!target.payable) {
+    errors.push(
+      received
+        ? err(
+            'INVOICE_NOT_DELIVERED',
+            `Row ${row}: invoice ${docNo} is a draft; deliver it before ${what === 'payment' ? 'recording payments' : 'applying credit'}.`,
+            field,
+          )
+        : err(
+            'BILL_NOT_OPEN',
+            `Row ${row}: bill ${docNo} is a draft; open it before ${what === 'payment' ? 'recording payments' : 'applying credit'}.`,
+            field,
+          ),
+    );
+  } else if (seen.has(target.id)) {
+    errors.push(
+      err(
+        'DUPLICATE_APPLICATION',
+        `Row ${row}: ${side} ${docNo} appears twice in this ${what}; put its amount on one row.`,
+        field,
+      ),
+    );
+  }
+  seen.add(target.id);
+  return target;
+}
+
+/** Slice 3: one row's application of a credit memo (vendor credit) to an invoice (bill). */
+function planApplication(
+  side: DocSide,
+  r: QboSheetRow,
+  contact: IndexContact | undefined,
+  ctx: Ctx,
+  doc: TxnDoc,
+  seen: Set<number>,
+  errors: RowError[],
+) {
+  const docNo = cellText(r.cells.applyDoc);
+  const amount = money(r.cells.applyAmount, 'applyAmount', r.row, errors);
+  if (amount === null && !cellText(r.cells.applyAmount)) {
+    errors.push(
+      err(
+        'AMOUNT_INVALID',
+        `Row ${r.row}: the amount applied is empty.`,
+        'applyAmount',
+      ),
+    );
+  } else if (amount !== null && amount <= 0) {
+    errors.push(
+      err(
+        'AMOUNT_INVALID',
+        `Row ${r.row}: the amount applied must be more than zero.`,
+        'applyAmount',
+      ),
+    );
+  }
+  if (!docNo) {
+    errors.push(
+      err(
+        side === 'invoice' ? 'INVOICE_REQUIRED' : 'BILL_REQUIRED',
+        `Row ${r.row}: name the ${side} this credit applies to.`,
+        'applyDoc',
+      ),
+    );
+    return;
+  }
+  const target = resolveDoc(
+    side,
+    docNo,
+    contact,
+    r.row,
+    ctx,
+    seen,
+    'credit',
+    errors,
+  );
+  if (target && amount !== null && amount > 0) {
+    (doc.applications ||= []).push({
+      row: r.row,
+      docId: target.id,
+      amountCents: amount,
+      toApplyCents: amount,
+    });
+  }
+}
+
+/**
+ * Slice 3: a transaction discount, an amount or a percentage of the subtotal, kept as integer cents. A
+ * percentage becomes an amount (half up to the cent) because the engine computes percentages in floating point.
+ */
+function planDiscount(
+  text: string,
+  header: string,
+  doc: TxnDoc,
+  errors: RowError[],
+  warnings: string[],
+) {
+  if (isZeroDiscount(text)) return;
+  const trimmed = text.trim();
+  const percent = /%$/.test(trimmed) || /%|percent|rate/i.test(header);
+  const value = parseScaled(trimmed.replace(/%$/, ''), percent ? QTY_SCALE : 2);
+  const subtotal = doc.totalCents;
+  if (
+    typeof value !== 'number' ||
+    value < 0 ||
+    (percent && value > 100 * QTY_ONE)
+  ) {
+    errors.push(
+      err(
+        'DISCOUNT_INVALID',
+        percent
+          ? `Discount "${text}" must be a percentage from 0 to 100 with at most ${QTY_SCALE} decimals.`
+          : `Discount "${text}" must be a positive amount with at most 2 decimals.`,
+        'discount',
+      ),
+    );
+    return;
+  }
+  let cents = value;
+  if (percent) {
+    // subtotal × percent / 100, with the percent scaled by 10^4: divide by 10^6, half up.
+    const product = subtotal * value;
+    if (!Number.isSafeInteger(product)) {
+      errors.push(tooLarge());
+      return;
+    }
+    const whole = Math.floor(product / 1_000_000);
+    const rest = product - whole * 1_000_000;
+    cents = rest * 2 >= 1_000_000 ? whole + 1 : whole;
+    if (rest !== 0) {
+      warnings.push(
+        `Discount ${trimmed} of ${(subtotal / 100).toFixed(2)} is imported as ${(cents / 100).toFixed(2)} (rounded to the cent).`,
+      );
+    }
+  }
+  if (doc.lines.some((l) => l.taxRateId !== undefined)) {
+    errors.push(
+      err(
+        'DISCOUNT_WITH_TAX',
+        'A discount on a taxed document is not imported: the tax would be worked out before the discount. Import it without the tax code or without the discount.',
+        'discount',
+      ),
+    );
+    return;
+  }
+  if (cents > subtotal) {
+    errors.push(
+      err(
+        'DISCOUNT_EXCEEDS_SUBTOTAL',
+        `Discount ${(cents / 100).toFixed(2)} is more than the subtotal ${(subtotal / 100).toFixed(2)}.`,
+        'discount',
+      ),
+    );
+    return;
+  }
+  doc.discountCents = cents;
+  doc.totalCents = subtotal - cents;
 }
 
 /** Engine rule for payment deposit (received) and payment (bills) accounts: cash, bank or other current asset. */
@@ -1022,10 +1291,10 @@ function planPayment(
   h: Record<string, string>,
   ctx: Ctx,
   doc: TxnDoc,
+  warnings: string[],
 ) {
   const errors = g.errors;
   const received = resource === 'payments-received';
-  const docLabel = received ? 'invoice' : 'bill';
   const contactName = received ? h.customer : h.vendor;
   const contact = contactName
     ? received
@@ -1073,8 +1342,12 @@ function planPayment(
   if (h.refNo) doc.referenceNo = h.refNo;
 
   const seen = new Set<number>();
+  let unapplied = 0;
   for (const r of g.rows) {
     const docNo = cellText(r.cells.doc);
+    // Slice 3: a row that only gives the payment's total is not a line.
+    if (!docNo && !cellText(r.cells.amount) && cellText(r.cells.total))
+      continue;
     const amount = money(r.cells.amount, 'amount', r.row, errors);
     if (amount === null && !cellText(r.cells.amount)) {
       errors.push(
@@ -1091,61 +1364,19 @@ function planPayment(
     }
     let target: OpenDoc | undefined;
     if (!docNo) {
-      errors.push(
-        err(
-          received ? 'INVOICE_REQUIRED' : 'BILL_REQUIRED',
-          `Row ${r.row}: name the ${docLabel} this amount pays; unapplied amounts are not imported.`,
-          'doc',
-        ),
-      );
+      // Slice 3: an amount without an invoice (bill) is kept unapplied on the payment.
+      if (amount !== null && amount > 0) unapplied += amount;
     } else {
-      const candidates = ctx.openDocs(docNo);
-      // Prefer the contact's own document; an invoice of another customer is reported as a mismatch.
-      target =
-        candidates.find((d) => d.contactId === contact?.id) ??
-        (received ? candidates[0] : undefined);
-      if (!target) {
-        errors.push(
-          err(
-            received ? 'INVOICE_NOT_FOUND' : 'BILL_NOT_FOUND',
-            received || !contact
-              ? `Row ${r.row}: no ${docLabel} numbered "${docNo}".`
-              : `Row ${r.row}: ${contact.displayName} has no bill numbered "${docNo}".`,
-            'doc',
-          ),
-        );
-      } else if (received && contact && target.contactId !== contact.id) {
-        errors.push(
-          err(
-            'INVOICE_CUSTOMER_MISMATCH',
-            `Row ${r.row}: invoice ${docNo} belongs to another customer.`,
-            'doc',
-          ),
-        );
-      } else if (!target.payable) {
-        errors.push(
-          received
-            ? err(
-                'INVOICE_NOT_DELIVERED',
-                `Row ${r.row}: invoice ${docNo} is a draft; deliver it before recording payments.`,
-                'doc',
-              )
-            : err(
-                'BILL_NOT_OPEN',
-                `Row ${r.row}: bill ${docNo} is a draft; open it before recording payments.`,
-                'doc',
-              ),
-        );
-      } else if (seen.has(target.id)) {
-        errors.push(
-          err(
-            'DUPLICATE_APPLICATION',
-            `Row ${r.row}: ${docLabel} ${docNo} appears twice in this payment; put its amount on one row.`,
-            'doc',
-          ),
-        );
-      }
-      if (target) seen.add(target.id);
+      target = resolveDoc(
+        received ? 'invoice' : 'bill',
+        docNo,
+        contact,
+        r.row,
+        ctx,
+        seen,
+        'payment',
+        errors,
+      );
     }
     doc.lines.push({
       row: r.row,
@@ -1153,6 +1384,35 @@ function planPayment(
       amountCents: amount ?? 0,
     });
     doc.totalCents += amount ?? 0;
+  }
+  // Slice 3: a total above the lines leaves the excess unapplied; below them is refused.
+  if (h.total) {
+    const total = money(h.total, 'total', g.rows[0].row, errors);
+    if (total !== null && total < doc.totalCents) {
+      errors.push(
+        err(
+          'PAYMENT_TOTAL_TOO_SMALL',
+          `Total amount ${(total / 100).toFixed(2)} is less than the lines (${(doc.totalCents / 100).toFixed(2)}).`,
+          'total',
+        ),
+      );
+    } else if (total !== null) {
+      unapplied += total - doc.totalCents;
+      doc.totalCents = total;
+    }
+  }
+  if (doc.totalCents <= 0 && !errors.length) {
+    errors.push(
+      err('TOTAL_NOT_POSITIVE', 'The payment total must be more than zero.'),
+    );
+  }
+  doc.unappliedCents = unapplied;
+  if (unapplied > 0) {
+    warnings.push(
+      received
+        ? `${(unapplied / 100).toFixed(2)} is not applied to an invoice; it is kept as credit for the customer.`
+        : `${(unapplied / 100).toFixed(2)} is not applied to a bill; it is kept as a prepayment to the vendor.`,
+    );
   }
 }
 
@@ -1199,6 +1459,8 @@ interface Planned {
   warnings: string[];
   key: string;
   entityId?: number;
+  /** Slice 3: the number auto-numbering will give a new journal without one (preview only). */
+  autoNumber?: string;
 }
 
 /** Groups, validates and plans every transaction of a sheet. */
@@ -1206,6 +1468,7 @@ export function planTxnRows(
   resource: TxnResource,
   rows: QboSheetRow[],
   index: TxnIndex,
+  columns: Record<string, string> = {},
 ): TxnPlannedRow[] {
   const docsByNumber = new Map<string, OpenDoc[]>();
   for (const d of index.openDocs || []) {
@@ -1235,6 +1498,7 @@ export function planTxnRows(
     })(),
     taxRate: (text) => taxByCode.get(lower(text)) ?? taxByName.get(lower(text)),
     openDocs: (number) => docsByNumber.get(lower(number)) || [],
+    columns,
   };
   const seenKeys = new Set<string>();
   const journalKeys = new Map<string, number>();
@@ -1260,7 +1524,8 @@ export function planTxnRows(
     };
     if (resource === 'journal-entries') planJournal(g, h, ctx, doc, warnings);
     else if (resource === 'expenses') planExpense(g, h, ctx, doc, warnings);
-    else if (isPaymentTxn(resource)) planPayment(resource, g, h, ctx, doc);
+    else if (isPaymentTxn(resource))
+      planPayment(resource, g, h, ctx, doc, warnings);
     else planSales(resource, g, h, ctx, doc, warnings);
     checkDoc(doc, ctx, g.errors);
     if (
@@ -1339,12 +1604,19 @@ export function planTxnRows(
         `Dated on or before the opening balance date (${index.openingBalanceDate}); balances may be counted twice.`,
       );
     }
+    if (isPaymentTxn(resource) && entityId !== undefined) {
+      checkAppliedSinceImport(resource, g, doc, entityId, index);
+    }
     return { g, h, doc, warnings, key, entityId };
   });
 
   if (isPaymentTxn(resource)) checkOpenBalances(resource, planned, index);
+  if (resource === 'credit-memos' || resource === 'vendor-credits') {
+    checkCreditApplications(resource, planned, index);
+  }
+  if (resource === 'journal-entries') reserveJournalNumbers(planned, index);
 
-  return planned.map(({ g, h, doc, warnings, key, entityId }) => {
+  return planned.map(({ g, h, doc, warnings, key, entityId, autoNumber }) => {
     const errors = g.errors;
     return {
       row: g.rows[0].row,
@@ -1359,12 +1631,22 @@ export function planTxnRows(
       errors,
       warnings,
       data: {
-        number: doc.number ?? null,
+        number: doc.number ?? autoNumber ?? null,
         date: doc.date || h.date || null,
         name: h.customer || h.payee || h.vendor || null,
         lines: g.rows.length,
         totalCents: doc.totalCents,
         ...(doc.memo ? { memo: doc.memo } : {}),
+        ...(doc.discountCents ? { discountCents: doc.discountCents } : {}),
+        ...(doc.unappliedCents ? { unappliedCents: doc.unappliedCents } : {}),
+        ...(doc.applications?.length
+          ? {
+              appliedCents: doc.applications.reduce(
+                (a, x) => a + x.amountCents,
+                0,
+              ),
+            }
+          : {}),
       },
       doc: errors.length ? undefined : doc,
     };
@@ -1374,22 +1656,48 @@ export function planTxnRows(
 /**
  * Slice 2: a payment never exceeds the open balance. Per invoice (bill), the amounts applied by the valid
  * payments of the file, in file order, must fit in its due amount plus what the payments being re-imported
- * already apply to it (their edit replaces those amounts).
+ * already apply to it (their edit replaces those amounts). Slice 3: a linked payment refused by this check is
+ * not edited, so what it applies today stays applied; the check repeats without its allowance until no new
+ * linked payment is refused (the refused set only grows, so this ends).
  */
 export function checkOpenBalances(
   resource: 'payments-received' | 'bill-payments',
   planned: Array<{ g: Group; doc: TxnDoc; entityId?: number }>,
   index: TxnIndex,
 ) {
+  const before = planned.map((p) => p.g.errors.length);
+  const withoutAllowance = new Set<number>();
+  for (;;) {
+    planned.forEach((p, i) => (p.g.errors.length = before[i]));
+    openBalancePass(resource, planned, index, before, withoutAllowance);
+    const refused = planned.filter(
+      (p, i) =>
+        p.entityId !== undefined &&
+        p.g.errors.length > before[i] &&
+        !withoutAllowance.has(p.entityId),
+    );
+    if (!refused.length) return;
+    for (const p of refused) withoutAllowance.add(p.entityId as number);
+  }
+}
+
+function openBalancePass(
+  resource: 'payments-received' | 'bill-payments',
+  planned: Array<{ g: Group; doc: TxnDoc; entityId?: number }>,
+  index: TxnIndex,
+  before: number[],
+  withoutAllowance: Set<number>,
+) {
   const remaining = new Map<number, number>();
   for (const d of index.openDocs || []) remaining.set(d.id, d.dueCents);
-  for (const p of planned) {
+  planned.forEach((p, i) => {
     // A refused payment is not re-imported, so what it applies today stays applied.
-    if (p.entityId === undefined || p.g.errors.length) continue;
+    if (p.entityId === undefined || before[i]) return;
+    if (withoutAllowance.has(p.entityId)) return;
     for (const [docId, c] of index.appliedByLinked?.get(p.entityId) || []) {
       remaining.set(docId, (remaining.get(docId) ?? 0) + c);
     }
-  }
+  });
   const numbers = new Map((index.openDocs || []).map((d) => [d.id, d.number]));
   for (const p of planned) {
     if (p.g.errors.length) continue;
@@ -1415,5 +1723,150 @@ export function checkOpenBalances(
       if (l.docId === undefined) continue;
       remaining.set(l.docId, (remaining.get(l.docId) ?? 0) - l.amountCents);
     }
+  }
+}
+
+/**
+ * Slice 3: a linked payment that has since been applied in the app to an invoice (bill) the file does not
+ * name is refused: the re-import's edit would remove that application.
+ */
+function checkAppliedSinceImport(
+  resource: 'payments-received' | 'bill-payments',
+  g: Group,
+  doc: TxnDoc,
+  entityId: number,
+  index: TxnIndex,
+) {
+  const named = new Set(doc.lines.map((l) => l.docId));
+  const numbers = new Map((index.openDocs || []).map((d) => [d.id, d.number]));
+  const label = resource === 'payments-received' ? 'invoice' : 'bill';
+  for (const docId of (
+    index.appliedByLinked?.get(entityId) || new Map()
+  ).keys()) {
+    if (named.has(docId)) continue;
+    g.errors.push(
+      err(
+        'PAYMENT_APPLIED_SINCE_IMPORT',
+        `This payment was applied to ${label} ${numbers.get(docId) ?? `#${docId}`} after it was imported; re-importing it would undo that. Leave it out of the file, or name that ${label} with its amount.`,
+      ),
+    );
+  }
+}
+
+/**
+ * Slice 3: credits applied in the file. Each credit's applications (plus what it already applies to
+ * documents the file does not name) fit in its total, and per invoice (bill) what the file still has to
+ * apply fits in its due amount, in file order. A re-import leaves an equal application alone and refuses a
+ * changed one.
+ */
+export function checkCreditApplications(
+  resource: 'credit-memos' | 'vendor-credits',
+  planned: Array<{ g: Group; doc: TxnDoc; entityId?: number }>,
+  index: TxnIndex,
+) {
+  const label = resource === 'credit-memos' ? 'invoice' : 'bill';
+  const remaining = new Map<number, number>();
+  const numbers = new Map<number, string>();
+  for (const d of index.openDocs || []) {
+    remaining.set(d.id, d.dueCents);
+    numbers.set(d.id, d.number);
+  }
+  for (const p of planned) {
+    const apps = p.doc.applications || [];
+    if (p.g.errors.length || !apps.length) continue;
+    const existing =
+      p.entityId !== undefined
+        ? index.appliedByLinked?.get(p.entityId) || new Map<number, number>()
+        : new Map<number, number>();
+    const errors: RowError[] = [];
+    const named = new Set(apps.map((a) => a.docId));
+    let total = 0;
+    for (const [docId, c] of existing) if (!named.has(docId)) total += c;
+    for (const a of apps) {
+      total += a.amountCents;
+      const already = existing.get(a.docId) ?? 0;
+      if (already && already !== a.amountCents) {
+        errors.push(
+          err(
+            'CREDIT_APPLICATION_CHANGED',
+            `Row ${a.row}: this credit already applies ${(already / 100).toFixed(2)} to ${label} ${numbers.get(a.docId)}; change that in the app, not by re-importing.`,
+            'applyAmount',
+          ),
+        );
+        continue;
+      }
+      a.toApplyCents = already ? 0 : a.amountCents;
+      const left = remaining.get(a.docId) ?? 0;
+      if (a.toApplyCents > left) {
+        errors.push(
+          err(
+            'CREDIT_EXCEEDS_BALANCE',
+            `Row ${a.row}: ${(a.amountCents / 100).toFixed(2)} is more than the ${(left / 100).toFixed(2)} still open on ${label} ${numbers.get(a.docId)}.`,
+            'applyAmount',
+          ),
+        );
+      }
+    }
+    if (total > p.doc.totalCents) {
+      errors.push(
+        err(
+          'CREDIT_EXCEEDS_TOTAL',
+          `The credit applies ${(total / 100).toFixed(2)}, more than its total of ${(p.doc.totalCents / 100).toFixed(2)}.`,
+          'applyAmount',
+        ),
+      );
+    }
+    if (errors.length) {
+      p.g.errors.push(...errors);
+      continue;
+    }
+    for (const a of apps) {
+      remaining.set(a.docId, (remaining.get(a.docId) ?? 0) - a.toApplyCents);
+    }
+  }
+}
+
+/**
+ * Slice 3: the dry run reserves journal auto-numbers. In commit order, each new journal without a number gets
+ * the engine's next number (its IMP- number when that one is taken), and the engine advances the number for
+ * every new journal, numbered or not. A later journal whose own number was reserved is refused.
+ */
+function reserveJournalNumbers(planned: Planned[], index: TxnIndex) {
+  if (index.journalAutoNumber === false || !index.journalNextNumber) return;
+  let next = index.journalNextNumber;
+  const used = new Map<string, number>();
+  const taken = (n: string) =>
+    index.documentNumbers.has(lower(n)) || used.has(lower(n));
+  for (const p of planned) {
+    if (p.g.errors.length || p.entityId !== undefined) continue;
+    if (p.g.num) {
+      const row = used.get(lower(p.g.num));
+      if (row !== undefined) {
+        p.g.errors.push(
+          err(
+            'DOCUMENT_NUMBER_EXISTS',
+            `Number ${p.g.num} will be given by auto-numbering to the journal entry on row ${row}; use another number.`,
+            'num',
+          ),
+        );
+        continue;
+      }
+      used.set(lower(p.g.num), p.g.rows[0].row);
+    } else {
+      const number = taken(next) ? importJournalNumber(p.key) : next;
+      if (number !== next && taken(number)) {
+        p.g.errors.push(
+          err(
+            'DOCUMENT_NUMBER_EXISTS',
+            `Number ${number} is already used by a journal entry that was not imported from this source.`,
+            'num',
+          ),
+        );
+        continue;
+      }
+      p.autoNumber = number;
+      used.set(lower(number), p.g.rows[0].row);
+    }
+    next = transactionIncrement(next);
   }
 }

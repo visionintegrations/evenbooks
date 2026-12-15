@@ -46,6 +46,8 @@ import {
   CreateVendorCreditDto,
   EditVendorCreditDto,
 } from '@/modules/VendorCredit/dtos/VendorCredit.dto';
+import { CreditNoteApplyToInvoices } from '@/modules/CreditNotesApplyInvoice/commands/CreditNoteApplyToInvoices.service';
+import { ApplyVendorCreditToBillsService } from '@/modules/VendorCreditsApplyBills/command/ApplyVendorCreditToBills.service';
 import { FeaturesManager } from '@/modules/Features/FeaturesManager';
 import { Features } from '@/common/types/Features';
 import { normalizeTrackingCategoryModules } from '@/modules/TrackingCategories/utils';
@@ -76,6 +78,14 @@ import {
   importJournalNumber,
   planTxnRows,
 } from './qbo/QboTxnPlanner';
+
+/** Slice 2/3: the documents a payment pays or a credit applies to. */
+const DOC_SIDE: Partial<Record<TxnResource, 'invoice' | 'bill'>> = {
+  'payments-received': 'invoice',
+  'bill-payments': 'bill',
+  'credit-memos': 'invoice',
+  'vendor-credits': 'bill',
+};
 
 export const TXN_ENTITY: Record<TxnResource, ObEntityType> = {
   'journal-entries': 'manual_journal',
@@ -200,7 +210,15 @@ export class QboTxnImportService {
     const auto = await this.engine(AutoIncrementManualJournal);
     const next = String((await auto.getNextJournalNumber()) || '').trim();
     if (next && !(await this.journalNumberTaken(next))) return next;
-    return importJournalNumber(key);
+    // Slice 3: the fallback is checked too, so a taken IMP- number fails the row with a clear code.
+    const fallback = importJournalNumber(key);
+    if (await this.journalNumberTaken(fallback)) {
+      throw new ServiceError(
+        'DOCUMENT_NUMBER_EXISTS',
+        `Number ${fallback} is already used by a journal entry that was not imported from this source.`,
+      );
+    }
+    return fallback;
   }
 
   /** Overridable in tests. */
@@ -247,20 +265,33 @@ export class QboTxnImportService {
       active: !inactiveAccounts.has(a.id),
     }));
     const links = await this.qboImport.links(TXN_ENTITY[resource], source);
+    const side = DOC_SIDE[resource];
+    const journalAuto =
+      resource === 'journal-entries'
+        ? Boolean(
+            await (
+              await this.engine(AutoIncrementManualJournal)
+            ).autoIncrementEnabled(),
+          )
+        : undefined;
     return {
       links,
-      ...(isPaymentTxn(resource)
-        ? await this.paymentIndex(resource, links)
-        : {}),
+      ...(side ? await this.paymentIndex(resource, side, links) : {}),
       ...(sales ? await this.taxIndex() : {}),
       ...(isPaymentTxn(resource) ? {} : { tracking: await this.tracking() }),
       ...(resource === 'journal-entries'
         ? {
-            journalAutoNumber: Boolean(
-              await (
-                await this.engine(AutoIncrementManualJournal)
-              ).autoIncrementEnabled(),
-            ),
+            journalAutoNumber: journalAuto,
+            // Slice 3: the dry run reserves auto-numbers from the engine's next number.
+            ...(journalAuto
+              ? {
+                  journalNextNumber: String(
+                    (await (
+                      await this.engine(AutoIncrementManualJournal)
+                    ).getNextJournalNumber()) || '',
+                  ).trim(),
+                }
+              : {}),
           }
         : {}),
       accounts,
@@ -285,12 +316,16 @@ export class QboTxnImportService {
     };
   }
 
-  /** Slice 2: payable invoices or bills with their due amounts, and what linked payments apply today. */
+  /**
+   * Slice 2: payable invoices or bills with their due amounts, and what linked payments apply today.
+   * Slice 3: the same for credit memos (invoices) and vendor credits (bills), from their applications.
+   */
   private async paymentIndex(
-    resource: 'payments-received' | 'bill-payments',
+    resource: TxnResource,
+    side: 'invoice' | 'bill',
     links: Map<string, number>,
   ): Promise<Pick<TxnIndex, 'openDocs' | 'appliedByLinked'>> {
-    const received = resource === 'payments-received';
+    const received = side === 'invoice';
     const common = [
       'id',
       'discount',
@@ -327,23 +362,39 @@ export class QboTxnImportService {
         payable: Boolean(r.payableAt),
       }));
     const ids = [...new Set(links.values())];
-    const entries = ids.length
-      ? received
-        ? await this.db()('paymentReceivesEntries')
-            .whereIn('paymentReceiveId', ids)
+    const entries = !ids.length
+      ? []
+      : resource === 'credit-memos'
+        ? await this.db()('creditNoteAppliedInvoice')
+            .whereIn('creditNoteId', ids)
             .select(
-              'paymentReceiveId as paymentId',
+              'creditNoteId as paymentId',
               'invoiceId as docId',
-              'paymentAmount',
+              'amount as paymentAmount',
             )
-        : await this.db()('billsPaymentsEntries')
-            .whereIn('billPaymentId', ids)
-            .select(
-              'billPaymentId as paymentId',
-              'billId as docId',
-              'paymentAmount',
-            )
-      : [];
+        : resource === 'vendor-credits'
+          ? await this.db()('vendorCreditAppliedBill')
+              .whereIn('vendorCreditId', ids)
+              .select(
+                'vendorCreditId as paymentId',
+                'billId as docId',
+                'amount as paymentAmount',
+              )
+          : received
+            ? await this.db()('paymentReceivesEntries')
+                .whereIn('paymentReceiveId', ids)
+                .select(
+                  'paymentReceiveId as paymentId',
+                  'invoiceId as docId',
+                  'paymentAmount',
+                )
+            : await this.db()('billsPaymentsEntries')
+                .whereIn('billPaymentId', ids)
+                .select(
+                  'billPaymentId as paymentId',
+                  'billId as docId',
+                  'paymentAmount',
+                );
     const appliedByLinked = new Map<number, Map<number, number>>();
     for (const e of entries as any[]) {
       const m = appliedByLinked.get(e.paymentId) || new Map<number, number>();
@@ -432,7 +483,11 @@ export class QboTxnImportService {
       );
     }
     const index = await this.buildIndex(resource, source);
-    return { source, sheet, rows: planTxnRows(resource, sheet.rows, index) };
+    return {
+      source,
+      sheet,
+      rows: planTxnRows(resource, sheet.rows, index, sheet.columns),
+    };
   }
 
   private summary(
@@ -497,11 +552,20 @@ export class QboTxnImportService {
           this.gate,
         );
         counts[result.created ? 'created' : 'updated']++;
+        // Slice 3: credits are applied after the credit is posted; a failure leaves the credit posted.
+        const applyError = await this.applyCredits(resource, result.id, r.doc)
+          .then(() => null)
+          .catch((e) => ({
+            code: 'CREDIT_APPLY_FAILED',
+            message: `The credit was imported but not applied: ${errorOf(e).message}`,
+          }));
+        if (applyError) counts.failed++;
         results.push({
           row: r.row,
           key: r.key,
           action: result.created ? 'create' : 'update',
           id: result.id,
+          ...(applyError ? { error: applyError } : {}),
         });
       } catch (e) {
         counts.failed++;
@@ -524,6 +588,62 @@ export class QboTxnImportService {
       batchStart,
       nextBatchStart,
     };
+  }
+
+  /**
+   * Slice 3: applies a credit memo (vendor credit) to the invoices (bills) the file names, through the
+   * engine's apply commands, one document per call. Re-reads what the credit applies now: an equal amount is
+   * left alone, a missing one is applied, a different one is refused (the dry run reports it first).
+   */
+  async applyCredits(resource: TxnResource, creditId: number, d: TxnDoc) {
+    const apps = d.applications || [];
+    if (!apps.length) return;
+    const memo = resource === 'credit-memos';
+    const applied = await this.creditApplied(memo, creditId);
+    for (const a of apps) {
+      const already = applied.get(a.docId) || 0;
+      if (already === a.amountCents) continue;
+      if (already) {
+        throw new ServiceError(
+          'CREDIT_APPLICATION_CHANGED',
+          `Row ${a.row}: the credit already applies ${(already / 100).toFixed(2)} to this document.`,
+        );
+      }
+      if (memo) {
+        const service = await this.engine(CreditNoteApplyToInvoices);
+        await this.gate(() =>
+          service.applyCreditNoteToInvoices(creditId, {
+            entries: [{ invoiceId: a.docId, amount: amount(a.amountCents) }],
+          }),
+        );
+      } else {
+        const service = await this.engine(ApplyVendorCreditToBillsService);
+        await this.gate(() =>
+          service.applyVendorCreditToBills(creditId, {
+            entries: [{ billId: a.docId, amount: amount(a.amountCents) }],
+          }),
+        );
+      }
+    }
+  }
+
+  /** What a credit memo (vendor credit) applies today: invoice (bill) id -> cents. */
+  async creditApplied(
+    memo: boolean,
+    creditId: number,
+  ): Promise<Map<number, number>> {
+    const current = memo
+      ? await this.db()('creditNoteAppliedInvoice')
+          .where('creditNoteId', creditId)
+          .select('invoiceId as docId', 'amount')
+      : await this.db()('vendorCreditAppliedBill')
+          .where('vendorCreditId', creditId)
+          .select('billId as docId', 'amount');
+    const applied = new Map<number, number>();
+    for (const c of current as any[]) {
+      applied.set(c.docId, (applied.get(c.docId) || 0) + toCents(c.amount));
+    }
+    return applied;
   }
 
   /** The engine create/edit pair for one planned transaction. */
@@ -557,13 +677,21 @@ export class QboTxnImportService {
       l.trackingCategories?.length
         ? { trackingCategories: l.trackingCategories }
         : {};
+    const discount = () =>
+      // Slice 3: always an amount in cents (the engine computes percentages in floating point).
+      d.discountCents
+        ? { discount: amount(d.discountCents), discountType: 'amount' }
+        : {};
     const applied = (key: 'invoiceId' | 'billId') =>
-      // Bill payment entries have no index column; payment received entries do.
-      d.lines.map((l, i) => ({
-        ...(key === 'invoiceId' ? { index: i + 1 } : {}),
-        [key]: l.docId,
-        paymentAmount: amount(l.amountCents),
-      }));
+      // Bill payment entries have no index column; payment received entries do. Slice 3: lines without an
+      // invoice (bill) are the unapplied part, carried by the payment amount only.
+      d.lines
+        .filter((l) => l.docId !== undefined)
+        .map((l, i) => ({
+          ...(key === 'invoiceId' ? { index: i + 1 } : {}),
+          [key]: l.docId,
+          paymentAmount: amount(l.amountCents),
+        }));
     switch (resource) {
       case 'journal-entries':
         return pair(
@@ -631,6 +759,7 @@ export class QboTxnImportService {
             expirationDate: d.expirationDate || d.date,
             estimateNumber: d.number,
             delivered: true,
+            ...discount(),
             ...(d.memo ? { note: d.memo } : {}),
             entries: itemEntries(),
           },
@@ -648,6 +777,7 @@ export class QboTxnImportService {
             receiptNumber: d.number,
             depositAccountId: d.depositAccountId,
             closed: true,
+            ...discount(),
             ...(d.memo ? { receiptMessage: d.memo } : {}),
             entries: itemEntries(),
           },
@@ -664,6 +794,7 @@ export class QboTxnImportService {
             creditNoteDate: d.date,
             creditNoteNumber: d.number,
             open: true,
+            ...discount(),
             ...(d.memo ? { note: d.memo } : {}),
             entries: itemEntries(),
           },

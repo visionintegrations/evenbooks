@@ -448,7 +448,8 @@ describe('QboTxnImportService (G38 slice 2)', () => {
 
   it('falls back to the stable IMP- number when the next auto number is taken or auto-numbering is off', async () => {
     const taken = make(index());
-    taken.journalNumberTaken.mockResolvedValue(true);
+    // Only the engine's next number is taken (slice 3 also checks the IMP- fallback).
+    taken.journalNumberTaken.mockImplementation(async (n) => n === 'J-00007');
     const out = await taken.svc.commit('journal-entries', NUMBERLESS, {});
     const key = out.rows[0].key;
     expect(out).toMatchObject({ created: 1, failed: 0 });

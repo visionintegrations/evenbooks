@@ -174,7 +174,7 @@ describe('payments received', () => {
     expect(rows[0].doc.lines[0].docId).toBe(911);
   });
 
-  it('checks the invoice, its customer, delivery, duplicates, account type and unapplied money', () => {
+  it('checks the invoice, its customer, delivery, duplicates and account type', () => {
     const rows = plan(
       'payments-received',
       [
@@ -196,7 +196,8 @@ describe('payments received', () => {
       ['INVOICE_NOT_DELIVERED'],
       ['DUPLICATE_APPLICATION'],
       ['DEPOSIT_ACCOUNT_INVALID'],
-      ['INVOICE_REQUIRED'],
+      // Slice 3: an amount without an invoice is kept as customer credit.
+      [],
       ['AMOUNT_INVALID'],
     ]);
   });
@@ -424,7 +425,8 @@ describe('tax, discount and class columns', () => {
       'sales-receipts',
       [
         HEAD,
-        'SR-1,Lakeside Cafe,2025-02-02,Checking,Consulting,80.00,CA,Retail,North,5%',
+        // Slice 3 imports the discount (DISCOUNT_WITH_TAX on a taxed receipt): none here.
+        'SR-1,Lakeside Cafe,2025-02-02,Checking,Consulting,80.00,CA,Retail,North,',
         'SR-2,Lakeside Cafe,2025-02-02,Checking,Consulting,80.00,OLD,Closed,,0',
       ],
       tracked,
@@ -439,7 +441,6 @@ describe('tax, discount and class columns', () => {
     });
     expect(rows[0].warnings).toEqual([
       'Row 2: Location "North" not imported; the company has no Location list.',
-      'Row 2: discount "5%" not imported; the total will differ from the original.',
     ]);
   });
 

@@ -242,6 +242,14 @@ the failed address beside the sent one); see `design/m8-classic-e2e-port.md`. Th
 
 ## Ops
 
+- **G38 file import, out of scope (slice 3, 2026-12-15):** two imports (or an import and the journal form) creating
+  journals without a number at the same moment can both read the same next auto-number; the second create then
+  fails or falls back to its `IMP-` number. The engine's own journal form has the same race. Foreign-currency
+  payments, bill payments and credits are not handled by the importer (no exchange rate column; amounts are taken
+  as the contact's currency). Applying a vendor prepayment (a bill payment's unapplied part) to a later bill has no
+  dedicated screen: edit the bill payment and add the bill. On the cash basis a bill payment's unapplied part, like
+  a payment received's, is not posted until applied.
+
 - **Mail server down crashed the API** (fixed 2026-12-14): the user-invite mail was sent without `await`, so an SMTP
   error (`ECONNREFUSED 127.0.0.1:587`) was an unhandled rejection that restarted the server. It now fails the
   `SendInviteUserMail` job and is logged. A failed invite mail is not retried or shown in the UI: resend the invite.
