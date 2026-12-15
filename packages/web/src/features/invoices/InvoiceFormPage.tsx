@@ -29,7 +29,7 @@ import { emptyCustomer, formToCustomerInput } from '@/features/customers/custome
 import { MakeRecurringButton } from '@/features/recurring/MakeRecurring';
 import { ApiError, errorMessage } from '@/lib/api/errors';
 import { cn } from '@/lib/cn';
-import { applyDateKey } from '@/lib/dates';
+import { applyDateKey, formatDate } from '@/lib/dates';
 import { defaultTermFor, dueDateForTerm } from '@/lib/terms';
 import { formatMoney, parseMoney, SUB_CENT_WARNING } from '@/lib/money';
 import { invoiceDepositProblems } from '@/features/deposits/deposit-logic';
@@ -65,9 +65,16 @@ import {
 import { pickedChargesTotal, toBillableChargeInputs } from '@/features/delayed/billable-lines';
 import { OnlinePaymentsSection, useOnlinePayments } from '@/features/portal/OnlinePaymentsSection';
 import { ShareLinkDialog } from '@/features/portal/ShareLinkDialog';
+import { Dialog } from '@/components/ui/dialog';
+import { useCan } from '@/lib/permissions';
+import { canWriteOff, useCancelWriteOff, WriteOffDialog } from './WriteOffDialog';
 import { markPendingSend, sentLabel, useSendPrint } from '@/features/send/use-send-print';
 
 type SaveAction = 'send' | 'new' | 'close' | 'share';
+/** M8 P9b: same wording as the engine's WRITEOFF_INVOICE_EDIT_REFUSED. */
+const WRITTEN_OFF_EDIT_MESSAGE =
+  'This invoice was written off as bad debt. Cancel the write-off first, then edit the invoice.';
+
 const SAVE_LABELS: Record<SaveAction, string> = {
   send: 'Save and send',
   new: 'Save and new',
@@ -181,6 +188,10 @@ function InvoiceForm({
   const sendPrint = useSendPrint('invoice', invoiceId, saved?.invoiceNo ?? '', !sample);
   const shareSearch = useSearch({ strict: false }) as { share?: string };
   const [sharing, setSharing] = useState(Boolean(invoiceId) && shareSearch.share === '1' && !sample);
+  // M8 P9b (G22) bad-debt write-off from the More menu.
+  const [writingOff, setWritingOff] = useState(false);
+  const mayWriteOff = useCan()('SaleInvoice', 'Writeoff');
+  const cancelWriteOff = useCancelWriteOff(saved);
   const { data: customers = [] } = useQuery(q.customers());
   const { data: products = [] } = useQuery(q.products());
   const { data: taxRates = [] } = useQuery(q.taxRates());
@@ -240,10 +251,12 @@ function InvoiceForm({
   );
   const customer = customers.find((c) => c.id === watched.customerId);
   const paid = saved?.paid ?? 0;
+  // M8 P9b: a written-off amount is no longer due, but it is not a payment: TotalsBlock shows it on its own row.
+  const writtenOff = saved?.writtenOff?.amount ?? 0;
   const delayedTotal = pickedTotal(picked);
   const chargesTotal = pickedChargesTotal(pickedCharges);
   const extrasTotal = delayedTotal + chargesTotal;
-  const balanceDue = totals.balanceDue - paid - Math.max(depositCents, 0) + extrasTotal;
+  const balanceDue = totals.balanceDue - paid - writtenOff - Math.max(depositCents, 0) + extrasTotal;
   const billable = useQuery(q.billableSettings()).data;
   const unbilledCharges = useQuery({
     ...q.unbilledCharges(watched.customerId ?? ''),
@@ -325,6 +338,11 @@ function InvoiceForm({
   const save = inFlight((action: SaveAction | 'save') =>
     handleSubmit(async (values) => {
       setServerError(null);
+      // M8 P9b: the engine refuses to edit a written-off invoice (its write-off entry would go stale).
+      if (saved?.writtenOff) {
+        setServerError(WRITTEN_OFF_EDIT_MESSAGE);
+        return;
+      }
       const depositTo = depositAccountId || depositAccounts[0]?.id || '';
       const depositProblem = invoiceDepositProblems(totals.total, depositCents, depositTo) ?? cf.check();
       if (depositProblem) {
@@ -681,7 +699,18 @@ function InvoiceForm({
                   Receive payment
                 </Link>
               ) : null}
-              {saved && saved.total > 0 && saved.balance <= 0 ? <Badge tone="positive">Paid</Badge> : null}
+              {saved?.writtenOff ? (
+                <Badge
+                  tone="warning"
+                  data-testid="invoice-written-off"
+                  title={`On ${formatDate(saved.writtenOff.date)}`}
+                >
+                  Written off{' '}
+                  <span className="num">{formatMoney(saved.writtenOff.amount, { symbol: true })}</span>
+                </Badge>
+              ) : saved && saved.total > 0 && saved.balance <= 0 ? (
+                <Badge tone="positive">Paid</Badge>
+              ) : null}
               {overCredit ? (
                 <p className="mt-1 text-xs font-medium text-warning" role="status">
                   This invoice takes the customer over their credit limit.
@@ -842,6 +871,7 @@ function InvoiceForm({
                 totals={totals}
                 taxRates={taxRates}
                 paid={paid}
+                writtenOff={writtenOff}
                 deposit={
                   invoiceId
                     ? undefined
@@ -884,6 +914,11 @@ function InvoiceForm({
         </div>
       </div>
       {sendPrint.dialog}
+      {saved ? (
+        <Dialog open={writingOff} onOpenChange={setWritingOff}>
+          {writingOff ? <WriteOffDialog invoice={saved} onDone={() => setWritingOff(false)} /> : null}
+        </Dialog>
+      ) : null}
       {sharing && invoiceId ? (
         <ShareLinkDialog
           target={{ kind: 'invoice', id: invoiceId, label: saved?.invoiceNo ?? '' }}
@@ -955,15 +990,29 @@ function InvoiceForm({
           </Button>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" className="text-footer-bar-fg hover:bg-white/10" disabled>
+              <Button
+                variant="ghost"
+                className="text-footer-bar-fg hover:bg-white/10"
+                disabled={!mayWriteOff || !(canWriteOff(saved) || saved?.writtenOff)}
+              >
                 More
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent>
-              <DropdownMenuItem>Copy</DropdownMenuItem>
-              <DropdownMenuItem>Void</DropdownMenuItem>
-              <DropdownMenuItem>Transaction journal</DropdownMenuItem>
-              <DropdownMenuItem>Audit history</DropdownMenuItem>
+              {canWriteOff(saved) ? (
+                <DropdownMenuItem
+                  onSelect={() => {
+                    if (formState.isDirty)
+                      toast('Save your changes first, then write off the invoice.', 'info');
+                    else setWritingOff(true);
+                  }}
+                >
+                  Write off
+                </DropdownMenuItem>
+              ) : null}
+              {saved?.writtenOff ? (
+                <DropdownMenuItem onSelect={() => void cancelWriteOff()}>Cancel write-off</DropdownMenuItem>
+              ) : null}
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
@@ -1226,12 +1275,15 @@ export function TotalsBlock({
   totals,
   taxRates,
   paid,
+  writtenOff = 0,
   deposit,
 }: {
   form: Form;
   totals: ReturnType<typeof totalsFor>;
   taxRates: { id: string; label: string; rate: number }[];
   paid: number;
+  /** M8 P9b: the open balance written off as bad debt (not a payment). */
+  writtenOff?: number;
   /** New invoices only: the Deposit field and its Deposit to account. */
   deposit?: {
     text: string;
@@ -1342,10 +1394,18 @@ export function TotalsBlock({
           <dd className="num text-muted">{formatMoney(-paid, { symbol: true })}</dd>
         </div>
       ) : null}
+      {writtenOff > 0 ? (
+        <div className={row} data-testid="totals-written-off">
+          <dt className="text-muted">Written off as bad debt</dt>
+          <dd className="num text-muted">{formatMoney(-writtenOff, { symbol: true })}</dd>
+        </div>
+      ) : null}
       <div className={cn(row, 'border-t border-border pt-2.5 text-base')}>
         <dt className="font-semibold">Balance due</dt>
         <dd className="num font-semibold">
-          {formatMoney(totals.balanceDue - paid - Math.max(deposit?.cents ?? 0, 0), { symbol: true })}
+          {formatMoney(totals.balanceDue - paid - writtenOff - Math.max(deposit?.cents ?? 0, 0), {
+            symbol: true,
+          })}
         </dd>
       </div>
     </dl>

@@ -150,6 +150,7 @@ import {
 
 import { vendor1099Engine } from './vendor1099';
 import { findFixEngine } from './find-fix';
+import { cancelInvoiceWriteOff, writeOffInvoice } from './bad-debt';
 import {
   listInvoiceViews,
   listOnlineFeePayments,
@@ -317,6 +318,8 @@ export const engineSource: DataSource = {
   onlineFeePayments: listOnlineFeePayments,
   voidOnlineFee,
   invoiceViews: listInvoiceViews,
+  writeOffInvoice,
+  cancelInvoiceWriteOff,
   // M8 P6 find and fix transactions.
   ...findFixEngine,
 };

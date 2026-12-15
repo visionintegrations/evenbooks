@@ -56,6 +56,7 @@ import type {
   CustomerInput,
   DepositAccount,
   InvoiceDetail,
+  InvoiceWriteOffInput,
   InvoiceInput,
   InvoiceSummary,
   ListTotals,
@@ -371,6 +372,11 @@ export interface DataSource {
   voidOnlineFee(id: string, reason?: string): Promise<OnlineFee>;
   /** Views of these invoices (at most 200 ids per call); invoices never viewed are left out. */
   invoiceViews(ids: string[]): Promise<InvoiceView[]>;
+  // M8 P9b (G22) bad-debt write-off.
+  /** Writes off the invoice's open balance to an expense account (one balanced entry: expense / A/R). */
+  writeOffInvoice(id: string, input: InvoiceWriteOffInput): Promise<void>;
+  /** Cancels the write-off; the engine keeps the journal lines and posts a same-date reversal. */
+  cancelInvoiceWriteOff(id: string): Promise<void>;
   // M8 P6 find and fix transactions (design/m8-p6-find-fix.md).
   /** Engine global search (contacts, items, accounts, transactions by name, number, reference or amount). */
   search(q: string, limit?: number): Promise<EngineSearchResult[]>;

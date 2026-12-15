@@ -12,7 +12,8 @@ export class SaleInvoiceWriteoffSubscriber {
    * Write the written-off sale invoice journal entries.
    * @param {ISaleInvoiceWriteoffCreatePayload}
    */
-  @OnEvent(events.saleInvoice.onWrittenoff)
+  // Evenbooks G22: a failed GL write must roll the write-off back, not be logged and swallowed.
+  @OnEvent(events.saleInvoice.onWrittenoff, { suppressErrors: false })
   public async writeJournalEntriesOnceWriteoffCreate({
     saleInvoice,
     trx,

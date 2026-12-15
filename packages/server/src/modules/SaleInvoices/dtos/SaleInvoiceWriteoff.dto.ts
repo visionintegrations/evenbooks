@@ -27,12 +27,13 @@ export class SaleInvoiceWriteoffDto {
   })
   date?: Date;
 
+  // Evenbooks G22: the reason is optional.
+  @IsOptional()
   @IsString()
-  @IsNotEmpty()
   @MaxLength(65535)
-  @ApiProperty({
+  @ApiPropertyOptional({
     description: 'The reason of writing off the invoice',
     example: 'Customer is bankrupt',
   })
-  reason: string;
+  reason?: string;
 }

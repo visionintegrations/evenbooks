@@ -34,6 +34,9 @@ export interface RawInvoice {
   paymentTermId?: number | null;
   entries?: RawEntry[];
   attachments?: RawAttachment[] | null;
+  writtenoffAmount?: number | null;
+  writtenoffAt?: string | null;
+  writtenoffExpenseAccountId?: number | null;
 }
 
 interface RawEntry {
@@ -85,6 +88,13 @@ export function mapInvoiceDetail(r: RawInvoice): InvoiceDetail {
     })),
     subtotal,
     attachments: mapAttachments(r.attachments),
+    writtenOff: r.writtenoffAt
+      ? {
+          amount: toCents(r.writtenoffAmount),
+          date: String(r.writtenoffAt).slice(0, 10),
+          expenseAccountId: r.writtenoffExpenseAccountId ? String(r.writtenoffExpenseAccountId) : null,
+        }
+      : null,
   };
 }
 

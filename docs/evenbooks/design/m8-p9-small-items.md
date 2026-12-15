@@ -1,8 +1,8 @@
 # M8 P9 "Small items and placeholder clean-up" (G21, G22, G24, G26 to G29)
 
 Owner: Core. Parent: [m8-web-parity.md](m8-web-parity.md) (rows G21, G22, G24, G26 to G29, the "Remaining
-placeholders" table, slice P9). Status: P9a implemented; P9b part 1 (G24 switch company, G27 account numbers,
-G29 journal templates) in progress on `ws/m8-p9b-small-items`; P9b write-off (G22) design.
+placeholders" table, slice P9). Status: P9a, P9b part 1 (G24 switch company, G27 account numbers, G29 journal
+templates) and P9b part 2 (G22 bad-debt write-off) implemented.
 
 Today the Gear menu and sidebar still lead to placeholder pages: Tags, Export data, Audit log, All lists, Feedback,
 Privacy, Switch company, Sales Overview, plus four entries the parity audit ruled out of scope for 1.0 (Receipts, My
@@ -44,6 +44,13 @@ small gaps G21 to G29 that are not covered by another slice.
    `commands/writeoff/SaleInvoiceWriteoffGL.ts` (debit the chosen expense account, credit Accounts Receivable, for
    the invoice's open balance). P9b must check that the write-off date respects the closing date (BooksClosing)
    and add an invariant check; if either is missing, that is the P9b engine work.
+   **Done (P9b part 2):** the closing date was already enforced (engine `SalesTransactionLockingGuardSubscriber` on
+   the write-off date, and on the write-off date again when cancelling). `ob/BadDebt` adds the missing checks: the
+   invoice must be posted (`WRITEOFF_INVOICE_NOT_DELIVERED`) with an open balance (`WRITEOFF_NO_OPEN_BALANCE`), the
+   date can't be before the invoice date (`WRITEOFF_DATE_BEFORE_INVOICE`), and the account must exist, be active and
+   be an expense-root account (`WRITEOFF_ACCOUNT_NOT_FOUND` / `_INACTIVE` / `_NOT_EXPENSE`). The reason is
+   optional and kept in the audit log with the amount, date and account. The write-off GL handler no longer
+   swallows errors. Cancelling keeps the rows and posts a same-date reversal (C1u, #108).
 5. **Switch company (G24, P9b):** `GET /api/workspaces` lists the user's companies (tenant-agnostic route). The
    tenancy guard accepts any `organization-id` the user is a member of (`TenancyGlobal.guard.ts`, `user_tenants`
    lookup), so switching is only a session change in the web app. No engine change. The top-bar company switcher

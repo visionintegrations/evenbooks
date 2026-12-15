@@ -245,6 +245,14 @@ export const mockSource: DataSource = {
       taxRatePercent: TAX_RATES.find((r) => r.id === taxRateId)?.rate ?? 0,
     });
     const prev = invoices.find((i) => i.id === id);
+    // M8 P9b: like the engine, a written-off invoice can't be edited until the write-off is cancelled.
+    if (prev?.writtenOff) {
+      return Promise.reject(
+        new Error(
+          'This invoice was written off as bad debt. Cancel the write-off first, then edit the invoice.',
+        ),
+      );
+    }
     const paid = prev?.paid ?? 0;
     const invoiceId = id ?? `inv${++seq}`;
     // M7-3b: picked billable expenses are billed and added to the total (the engine adds them as lines).
@@ -260,9 +268,10 @@ export const mockSource: DataSource = {
       invoiceDate: input.invoiceDate,
       dueDate: input.dueDate,
       total,
-      balance: total - paid,
+      balance: total - paid - (prev?.writtenOff?.amount ?? 0),
       paid,
       delivered: true,
+      writtenOff: prev?.writtenOff ?? null,
       termId: input.termId ?? null,
       poNumber: input.poNumber,
       message: input.message,
@@ -464,6 +473,29 @@ export const mockSource: DataSource = {
   onlineFeePayments: () => latency([]),
   voidOnlineFee: () => Promise.reject(new Error('Sample data has no processing fees to void.')),
   invoiceViews: () => latency([]),
+  // M8 P9b (G22): write-off in memory (the sample company has no ledger to post to).
+  writeOffInvoice: (id, input) => {
+    const inv = invoices.find((i) => i.id === id);
+    if (!inv) return Promise.reject(new Error('Invoice not found'));
+    if (inv.writtenOff) return Promise.reject(new Error('This invoice is already written off.'));
+    if (inv.balance <= 0) return Promise.reject(new Error('The invoice has no open balance to write off.'));
+    if (input.date < inv.invoiceDate)
+      return Promise.reject(new Error('The write-off date cannot be before the invoice date.'));
+    const writtenOff = { amount: inv.balance, date: input.date, expenseAccountId: input.expenseAccountId };
+    invoices = invoices.map((i) => (i.id === id ? { ...i, balance: 0, writtenOff } : i));
+    recomputeBalances();
+    return latency(undefined);
+  },
+  cancelInvoiceWriteOff: (id) => {
+    const inv = invoices.find((i) => i.id === id);
+    if (!inv?.writtenOff) return Promise.reject(new Error('This invoice is not written off.'));
+    const amount = inv.writtenOff.amount;
+    invoices = invoices.map((i) =>
+      i.id === id ? { ...i, balance: i.balance + amount, writtenOff: null } : i,
+    );
+    recomputeBalances();
+    return latency(undefined);
+  },
   // M8 P6 find and fix transactions.
   ...makeFindFixMock(() => mockSource),
 };
