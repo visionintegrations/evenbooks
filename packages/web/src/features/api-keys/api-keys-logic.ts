@@ -8,7 +8,7 @@ export const HOW_KEYS_WORK: readonly string[] = [
   'A key acts as the person who created it, with that person’s role. What it does is recorded as theirs.',
   'A key stops working when that person is made inactive or removed from this company.',
   'All of a person’s keys are revoked when they reset a forgotten password, sign out everywhere, or turn off two-step verification, and when an administrator resets their two-step verification. Changing a password from My profile keeps them.',
-  'A key can’t be limited to some data or actions. Give it only to programs you trust with that access.',
+  'A key can’t be limited to some data or actions: it can do whatever its creator’s role allows.',
 ];
 
 export const keyLabel = (k: Pick<ApiKey, 'name' | 'token'>): string =>

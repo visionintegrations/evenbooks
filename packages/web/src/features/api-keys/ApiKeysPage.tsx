@@ -121,6 +121,8 @@ function CreateKey() {
   const [copied, setCopied] = useState(false);
   const create = useMutation({
     mutationFn: () => createApiKey(name),
+    // The secret must not stay in the mutation cache once the dialog closes.
+    gcTime: 0,
     onSuccess: (r) => {
       setSecret(r.key);
       void queryClient.invalidateQueries({ queryKey: KEYS });
@@ -152,7 +154,7 @@ function CreateKey() {
           title={secret ? 'Copy your API key' : 'Create API key'}
           description={
             secret
-              ? 'This is the only time the full key is shown. Store it somewhere safe.'
+              ? 'This is the only time the full key is shown.'
               : 'The key acts as you, with your role, until it is revoked.'
           }
         >

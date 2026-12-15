@@ -126,7 +126,7 @@ const KNOWN: Record<string, { field?: string; message: string }> = {
   // P10a: classic features kept for companies that used them (ADR-0003).
   BILL_HAS_ASSOCIATED_LANDED_COSTS: {
     message:
-      'This bill’s cost was spread to other purchases (landed cost) in the classic app. Remove those allocations through the API first, then try again.',
+      'This bill’s cost was spread to other purchases (landed cost) in the classic app. Remove those allocations in the classic app or through the API first, then try again.',
   },
   BRANCH_ID_REQUIRED: {
     message:

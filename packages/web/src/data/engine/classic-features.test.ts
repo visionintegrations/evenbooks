@@ -33,6 +33,11 @@ describe('fillDocument', () => {
     expect(fillDocument({}, rule, D)).toEqual({ branchId: 3 });
   });
 
+  it('fills a warehouse on a refund receipt (saved as a credit note by the engine)', () => {
+    const rule = matchDocumentPath('POST', '/api/ob/refund-receipts')!.rule;
+    expect(fillDocument({ customerId: 1 }, rule, D)).toEqual({ customerId: 1, branchId: 3, warehouseId: 7 });
+  });
+
   it('skips a feature that is off', () => {
     const rule = matchDocumentPath('POST', '/api/sale-invoices')!.rule;
     expect(fillDocument({}, rule, { branchId: null, warehouseId: 7 })).toEqual({ warehouseId: 7 });

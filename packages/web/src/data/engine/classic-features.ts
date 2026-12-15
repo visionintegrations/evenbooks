@@ -36,6 +36,8 @@ const RULES: Record<string, Rule> = {
   '/api/ob/bills': both('/api/bills/{id}'),
   '/api/vendor-credits': both('/api/vendor-credits/{id}'),
   '/api/inventory-adjustments/quick': both(),
+  // The engine saves a refund receipt as a credit note, which the warehouses validator checks too.
+  '/api/ob/refund-receipts': both(),
   '/api/payments-received': branch('/api/payments-received/{id}'),
   '/api/bill-payments': branch('/api/bill-payments/{id}'),
   '/api/expenses': branch('/api/expenses/{id}'),
@@ -44,7 +46,6 @@ const RULES: Record<string, Rule> = {
   '/api/banking/transactions': branch(),
   '/api/credit-notes/{creditNoteId}/refunds': branch(),
   '/api/vendor-credits/{vendorCreditId}/refund': branch(),
-  '/api/ob/refund-receipts': branch(),
   '/api/ob/bank-deposits': branch(),
   '/api/ob/transfers': branch(),
   '/api/ob/credit-card-credits': branch(),

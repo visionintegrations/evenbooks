@@ -63,20 +63,24 @@ shared helper fills them in, in `request()` (`src/data/engine/http.ts` → `src/
    editing never moves a document to another branch.
 3. Paths and where the fields go:
 
-| Branch + warehouse (top level)                                                                                                                                           | Branch only (top level)                                                                                                                                                                                                                                                                       | Nested                                                                                                                                               |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `sale-invoices`, `ob/sale-invoices`, `sale-receipts`, `sale-estimates`, `credit-notes`, `bills`, `ob/bills`, `vendor-credits`, `inventory-adjustments/quick` (+ `/{id}`) | `payments-received`, `bill-payments`, `expenses`, `ob/expenses`, `manual-journals`, `banking/transactions`, `credit-notes/{id}/refunds`, `vendor-credits/{id}/refund`, `ob/refund-receipts`, `ob/bank-deposits`, `ob/transfers`, `ob/credit-card-credits`, `ob/customer-deposits` (+ `/{id}`) | `ob/receive-payment` → `payment`; `ob/pay-bills` → each of `payments[]`; `customers`/`vendors` with an opening balance → `opening_balance_branch_id` |
+| Branch + warehouse (top level)                                                                                                                                                                                                        | Branch only (top level)                                                                                                                                                                                                                                                 | Nested                                                                                                                                               |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sale-invoices`, `ob/sale-invoices`, `sale-receipts`, `sale-estimates`, `credit-notes`, `bills`, `ob/bills`, `vendor-credits`, `inventory-adjustments/quick` (+ `/{id}`), `ob/refund-receipts` (the engine saves it as a credit note) | `payments-received`, `bill-payments`, `expenses`, `ob/expenses`, `manual-journals`, `banking/transactions`, `credit-notes/{id}/refunds`, `vendor-credits/{id}/refund`, `ob/bank-deposits`, `ob/transfers`, `ob/credit-card-credits`, `ob/customer-deposits` (+ `/{id}`) | `ob/receive-payment` → `payment`; `ob/pay-bills` → each of `payments[]`; `customers`/`vendors` with an opening balance → `opening_balance_branch_id` |
 
 Settings → Advanced shows one line when either feature is on: "This company has the classic branches (or
 warehouses) feature on. Evenbooks records new transactions in the primary branch (warehouse)." Companies without
 them see nothing.
 
 **Not covered (documented gaps):** documents the engine builds on its own from a stored payload (recurring
-templates run by the scheduler, progress invoices from an estimate, bank-feed "Add", sales-tax payments and
+templates run by the scheduler, progress invoices from an estimate, bank-feed "Add" and "Transfer"
+(`ob/bank-feed/transactions/{id}/add`, `ob/bank-feed/transactions/{id}/transfer`), sales-tax payments and
 adjustments, reconciliation adjustments) do not pass through the web helper. On a company with branches on, those
 fail with the engine's error, shown in plain words (below). Fixing them needs an engine default and is left for a
 follow-up if a design partner has the feature on. Line-level warehouses set in the classic app are replaced by the
-document's warehouse when a line is re-saved.
+document's warehouse when a line is re-saved. Likewise a journal entry whose lines carry their own branches
+(set in the classic app) is re-saved with the document-level branch (its own, else the primary one), because the
+web resends lines without per-line branches; the engine accepts that (`validateEntriesHasBranchId` takes the
+document branch) but the lines then all post to that branch.
 
 ## 3. Landed cost (G31)
 
