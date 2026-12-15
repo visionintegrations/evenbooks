@@ -99,7 +99,15 @@ describe('C1u undo as reversal helpers', () => {
       expect(codes.reconciled.code).toBe(
         'BANK_RECONCILIATION_TRANSACTION_LOCKED',
       );
-      expect(codes.matched.code).toBe('DOCUMENT_MATCHED_TO_BANK');
+    });
+
+    it('the bank-feed undo keeps the engine code for a transaction matched by another line', () => {
+      expect(
+        voidLedgerGuardCodes({ fromBankFeedUndo: true }).matched.code,
+      ).toBe('CANNOT_DELETE_TRANSACTION_MATCHED');
+      expect(voidLedgerGuardCodes().matched.code).toBe(
+        'DOCUMENT_MATCHED_TO_BANK',
+      );
     });
   });
 });

@@ -52,15 +52,21 @@ const A1_LEDGER_GUARD_CODES: LedgerGuardCodes = {
 
 /**
  * C1u: the bank-feed undo voids the document a categorized bank line created. The bank-feed origin
- * check is skipped (the undo is the sanctioned path) and a reconciled row keeps the engine's
- * `BANK_RECONCILIATION_TRANSACTION_LOCKED` refusal, so the uncategorize routes answer as before.
+ * check is skipped (the undo is the sanctioned path), and a reconciled row and a transaction matched
+ * by another line keep the engine's `BANK_RECONCILIATION_TRANSACTION_LOCKED` and
+ * `CANNOT_DELETE_TRANSACTION_MATCHED` refusals, so the uncategorize routes answer as before.
  */
 export interface VoidDocumentOptions {
   fromBankFeedUndo?: boolean;
 }
 
 const BANK_FEED_UNDO_GUARD_CODES: LedgerGuardCodes = {
-  matched: A1_LEDGER_GUARD_CODES.matched,
+  // A transaction another line matched (a transfer) keeps the engine's delete refusal code.
+  matched: {
+    code: 'CANNOT_DELETE_TRANSACTION_MATCHED',
+    message:
+      'The transaction is matched to another bank transaction. Unmatch it first.',
+  },
   reconciled: {
     code: 'BANK_RECONCILIATION_TRANSACTION_LOCKED',
     message:

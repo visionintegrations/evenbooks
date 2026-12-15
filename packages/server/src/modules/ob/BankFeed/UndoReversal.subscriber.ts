@@ -4,6 +4,7 @@ import { Knex } from 'knex';
 import { events } from '@/common/events/events';
 import { ICashflowTransactionUncategorizingPayload } from '@/modules/BankingCategorize/types/BankingCategorize.types';
 import { IBankTransactionUnmatchingEventPayload } from '@/modules/BankingMatching/types';
+import { UnmatchMatchedBankTransaction } from '@/modules/BankingMatching/commands/UnmatchMatchedTransaction.service';
 import { VoidDocumentService, VOIDS_TABLE } from '../Void/VoidDocument.service';
 import { VOID_DOCUMENTS_BY_TYPE } from '../Void/VoidDocuments.registry';
 import {
@@ -21,13 +22,18 @@ import {
  *   transaction the line created is voided through A1 (zeroed, ledger reversed on its date) instead of
  *   deleted. Its link to the line is cleared so the line can be categorized again into a new document.
  * - Unmatch: a payment the match itself created for an invoice or bill is voided, so the invoice or
- *   bill is open again. A document the user matched directly is left as it is.
+ *   bill is open again. A document the user matched directly is left as it is. When several lines
+ *   were matched together, the created payment is linked to all of them: unmatching one line
+ *   unmatches the whole group (every line back to For review) and voids the payment once.
  *
  * Both run inside the engine's transaction. See docs/evenbooks/design/c1-undo-as-reversal.md.
  */
 @Injectable()
 export class UndoReversalSubscriber {
-  constructor(private readonly voids: VoidDocumentService) {}
+  constructor(
+    private readonly voids: VoidDocumentService,
+    private readonly unmatch: UnmatchMatchedBankTransaction,
+  ) {}
 
   @OnEvent(events.cashflow.onTransactionUncategorizing, {
     suppressErrors: false,
@@ -61,21 +67,37 @@ export class UndoReversalSubscriber {
     const created = matchCreatedPayments(rows, applications);
     if (!created.length) return;
 
-    // The engine deletes these link rows right after this event; removing them first lets the A1
-    // matched-to-bank check still refuse a payment that another line keeps matched.
+    // The engine deletes these link rows right after this event; removing them first (and the
+    // group's below) lets the A1 matched-to-bank check refuse a payment still matched elsewhere.
     await trx('matchedBankTransactions')
       .where('uncategorizedTransactionId', lineId)
       .delete();
 
     for (const payment of created) {
-      const stillMatched = await trx('matchedBankTransactions')
+      // A multi-line match links one created payment to every line of the group. Unmatch the other
+      // lines too (engine command, same transaction), or a line back in For review would count the
+      // money twice when categorized again. Each nested unmatch removes its own link rows first, so
+      // a line already handled further down is skipped here.
+      const groupLines = await trx('matchedBankTransactions')
         .where({
           referenceType: payment.referenceType,
           referenceId: payment.referenceId,
         })
-        .first('id');
-      // Another line of the same match still holds the payment: leave it posted.
-      if (stillMatched) continue;
+        .select('uncategorizedTransactionId');
+      const otherLines = [
+        ...new Set(groupLines.map((r) => Number(r.uncategorizedTransactionId))),
+      ];
+      for (const otherLineId of otherLines) {
+        const stillLinked = await trx('matchedBankTransactions')
+          .where({
+            uncategorizedTransactionId: otherLineId,
+            referenceType: payment.referenceType,
+            referenceId: payment.referenceId,
+          })
+          .first('id');
+        if (!stillLinked) continue;
+        await this.unmatch.unmatchMatchedTransaction(otherLineId, trx);
+      }
       const voided = await trx(VOIDS_TABLE)
         .where({
           documentType: payment.referenceType,

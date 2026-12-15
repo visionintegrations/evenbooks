@@ -5,6 +5,7 @@ import {
   cancelLock,
   createCustomer,
   createServiceItem,
+  createVendor,
   errorType,
   today,
   trialBalance,
@@ -283,6 +284,115 @@ describe('Evenbooks C1u undo as reversal (e2e)', () => {
       expect(nets(payLegs)).toEqual([]);
       const tb = await trialBalance();
       expect(tb.debit).toBeCloseTo(tb.credit, 2);
+    });
+
+    const newInvoice = async (amount: number) => {
+      const customerId = await createCustomer('C1U Customer');
+      const itemId = await createServiceItem(amount);
+      const inv = await api().post('/sale-invoices', {
+        customerId,
+        invoiceDate: today,
+        dueDate: today,
+        invoiceNo: `C1U-${uniq()}`,
+        delivered: true,
+        branchId: 1,
+        warehouseId: 1,
+        entries: [{ index: 1, itemId, quantity: 1, rate: amount }],
+      });
+      expect(inv.status).toBe(201);
+      return Number(inv.body.id);
+    };
+
+    /** The created payment's id among a matched line's match rows. */
+    const createdPayment = async (
+      bankId: number,
+      lineId: number,
+      type: string,
+    ) => {
+      const matched = (await lines(bankId, 'categorized')).find(
+        (l) => Number(l.id) === lineId,
+      );
+      expect(matched).toBeDefined();
+      const row = (pick(matched.result, 'matches') || []).find(
+        (m: any) => pick(m, 'referenceType') === type,
+      );
+      expect(row).toBeDefined();
+      return Number(pick(row, 'referenceId'));
+    };
+
+    it('unmatching one line of a multi-line match unmatches the group and voids the payment once', async () => {
+      const bankId = await account('C1U Group', 'bank');
+      const invoiceId = await newInvoice(100);
+      const lineA = await importLine(bankId, '50.00', `C1U GRP A ${uniq()}`);
+      const lineB = await importLine(bankId, '50.00', `C1U GRP B ${uniq()}`);
+      const match = await api().post('/banking/matching/match', {
+        uncategorizedTransactions: [lineA, lineB],
+        matchedTransactions: [
+          { referenceType: 'SaleInvoice', referenceId: invoiceId },
+        ],
+      });
+      expect([200, 201]).toContain(match.status);
+      expect(await invoiceDue(invoiceId)).toBe(0);
+      expect(await balance(bankId)).toBe(10000);
+      const paymentId = await createdPayment(bankId, lineA, 'PaymentReceive');
+      expect(await createdPayment(bankId, lineB, 'PaymentReceive')).toBe(
+        paymentId,
+      );
+
+      const res = await patch(`/banking/matching/unmatch/${lineA}`);
+      expect(res.status).toBe(200);
+      expect(await inReview(bankId, lineA)).toBe(true);
+      expect(await inReview(bankId, lineB)).toBe(true);
+      expect(await invoiceDue(invoiceId)).toBe(100);
+      expect(await balance(bankId)).toBe(0);
+      const payVoid = await api().get(`/payments-received/${paymentId}/void`);
+      expect(payVoid.status).toBe(200);
+      expect(nets(await legs('PaymentReceive', paymentId))).toEqual([]);
+
+      // Categorizing one line again moves the bank by that line only.
+      await categorize(lineA, incomeId);
+      expect(await balance(bankId)).toBe(5000);
+      const tb = await trialBalance();
+      expect(tb.debit).toBeCloseTo(tb.credit, 2);
+    });
+
+    it('voids the bill payment a bill match created and re-opens the bill', async () => {
+      const bankId = await account('C1U Bill Match', 'bank');
+      const vendorId = await createVendor('C1U Vendor');
+      const itemId = await createServiceItem(60);
+      const bill = await api().post('/bills', {
+        vendorId,
+        billDate: today,
+        dueDate: today,
+        billNumber: `C1U-${uniq()}`,
+        open: true,
+        branchId: 1,
+        warehouseId: 1,
+        entries: [{ index: 1, itemId, quantity: 1, rate: 60 }],
+      });
+      expect(bill.status).toBe(201);
+      const billId = Number(bill.body.id);
+      const billDue = async () =>
+        Number(pick(body(await api().get(`/bills/${billId}`)), 'dueAmount'));
+      const lineId = await importLine(bankId, '-60.00', `C1U BILL ${uniq()}`);
+      const match = await api().post('/banking/matching/match', {
+        uncategorizedTransactions: [lineId],
+        matchedTransactions: [{ referenceType: 'Bill', referenceId: billId }],
+      });
+      expect([200, 201]).toContain(match.status);
+      expect(await billDue()).toBe(0);
+      expect(await balance(bankId)).toBe(-6000);
+      const paymentId = await createdPayment(bankId, lineId, 'BillPayment');
+
+      const res = await patch(`/banking/matching/unmatch/${lineId}`);
+      expect(res.status).toBe(200);
+      expect(await billDue()).toBe(60);
+      expect(await balance(bankId)).toBe(0);
+      expect(await inReview(bankId, lineId)).toBe(true);
+      const payVoid = await api().get(`/bill-payments/${paymentId}/void`);
+      expect(payVoid.status).toBe(200);
+      expect(pick(body(payVoid), 'reason')).toBe('Unmatch');
+      expect(nets(await legs('BillPayment', paymentId))).toEqual([]);
     });
 
     it('leaves a directly matched document untouched', async () => {

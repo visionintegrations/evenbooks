@@ -2050,6 +2050,34 @@ def c1u_checks():
     check("C1u re-matching after an unmatch pays the invoice once and moves the bank once",
           near(due2, 0) and near(a5_balance(bank_id), bank0 + 90), f"due={due2} bank={a5_balance(bank_id)}")
 
+    # 3. A multi-line match shares one created payment: unmatching one line unmatches the group, voids it once.
+    call("POST", "/ob/bank-feed/imports", {"accountId": bank_id, "content": c1_ofx([
+        (d, "45.00", f"C1U-C-{tag}", f"C1U GROUP A {tag}"), (d, "45.00", f"C1U-D-{tag}", f"C1U GROUP B {tag}")])},
+         auth)
+    ginv = call("POST", "/sale-invoices", {"customerId": cust_id, "invoiceDate": d, "dueDate": d, "delivered": True,
+                                           "invoiceNo": f"C1U-G-{tag}",
+                                           "entries": [{"index": 1, "itemId": item_id, "rate": 90, "quantity": 1}]},
+                auth)
+    ginv_id = ginv.get("id") or ginv.get("data", {}).get("id")
+    ga = a4_get(c1_line(bank_id, "review", f"C1U GROUP A {tag}"), "id")
+    gb = a4_get(c1_line(bank_id, "review", f"C1U GROUP B {tag}"), "id")
+    bank1 = a5_balance(bank_id)
+    call("POST", "/banking/matching/match", {"uncategorizedTransactions": [ga, gb],
+                                             "matchedTransactions": [{"referenceType": "SaleInvoice",
+                                                                      "referenceId": ginv_id}]}, auth)
+    gmatches = a4_get(c1u_result(bank_id, ga), "matches") or []
+    gpay = next((a4_get(m, "reference_id") for m in gmatches if a4_get(m, "reference_type") == "PaymentReceive"),
+                None)
+    call("PATCH", f"/banking/matching/unmatch/{ga}", None, auth)
+    gdue = float(a4_get(call("GET", f"/sale-invoices/{ginv_id}", auth=auth), "due_amount"))
+    gvoid = call("GET", f"/payments-received/{gpay}/void", auth=auth) if gpay else {}
+    tb = c1_tb()
+    check("C1u unmatching one line of a multi-line match returns every line to For review and voids the payment once",
+          gpay and c1u_in_review(bank_id, ga) and c1u_in_review(bank_id, gb) and near(gdue, 90)
+          and near(a5_balance(bank_id), bank1) and a4_get(gvoid, "reason") == "Unmatch"
+          and c1u_nets_zero(c1u_legs("PaymentReceive", gpay)) and near(tb[0], tb[1]),
+          f"pay={gpay} due={gdue} bank={a5_balance(bank_id)} bank1={bank1} tb={tb}")
+
 
 try:
     c1u_checks()
