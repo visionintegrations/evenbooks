@@ -22,10 +22,22 @@ import type { Knex } from 'knex';
  *    the identifier mapper resolves the real table name).
  * 2. Rows with a NULL rate: a home-currency row (currency code empty or equal
  *    to the base currency) gets 1. A NULL rate on a foreign-currency row can't
- *    be guessed, so the migration stops with an error naming the table and
- *    the row count, and changes nothing on that table.
+ *    be guessed:
+ *    - On a NOT NULL column (ob_purchase_orders) the MODIFY would fail on it,
+ *      so the migration stops with an error naming the tenant database, the
+ *      table, the row count and up to 20 row ids, and changes nothing on that
+ *      table.
+ *    - On a nullable column (the recurring templates) NULL stays legal, so the
+ *      row is left as it is and a warning names the database, the count and
+ *      up to 20 ids. Stopping there would block every later migration for a
+ *      row the restored definition still allows; an operator sets the rate
+ *      by hand before the template generates documents (they copy its rate).
  * 3. MODIFY the column back to its original definition, only when its current
  *    definition differs. Re-running is a no-op.
+ *
+ * The base currency is inferred from the seeded accounts, not read from the
+ * tenant's organization setting: that setting lives in the system database,
+ * which a tenant migration's knex can't reach.
  */
 export const RATE_COLUMNS: ReadonlyArray<{
   table: string;
@@ -114,33 +126,66 @@ const baseCurrency = async (knex: Knex): Promise<string | null> => {
   return codes.length === 1 ? codes[0].toUpperCase() : null;
 };
 
+const MAX_IDS = 20;
+
+/** The tenant database name, for error and warning messages. */
+const databaseName = async (knex: Knex): Promise<string> => {
+  try {
+    const result: any = await knex.raw('SELECT DATABASE() AS db');
+    const rows = Array.isArray(result?.[0]) ? result[0] : (result ?? []);
+    return String((rows[0] && pick(rows[0], 'db')) ?? 'unknown');
+  } catch {
+    return 'unknown';
+  }
+};
+
+const listIds = (ids: unknown[]) =>
+  ids.slice(0, MAX_IDS).join(', ') +
+  (ids.length > MAX_IDS ? `, and ${ids.length - MAX_IDS} more` : '');
+
 const fillHomeRates = async (
   knex: Knex,
   table: string,
   column: string,
+  notNullable: boolean,
   base: () => Promise<string | null>,
 ) => {
   const rows: Array<Record<string, unknown>> = await knex(table)
     .whereNull(column)
     .select('id', 'currency_code');
   if (rows.length === 0) return;
-  const codes = rows.map((r) =>
-    String(pick(r, 'currency_code') ?? '')
+  const coded = rows.map((r) => ({
+    id: pick(r, 'id'),
+    code: String(pick(r, 'currency_code') ?? '')
       .trim()
       .toUpperCase(),
-  );
-  const home = codes.some(Boolean) ? await base() : null;
-  const foreign = codes.filter((c) => c && c !== home).length;
-  if (foreign > 0) {
-    throw new Error(
-      `${table}.${column}: ${foreign} row(s) in a foreign currency have no ` +
-        `exchange rate${home ? '' : ' (base currency unknown)'}. Set their ` +
-        'rates by hand, then run the migration again.',
+  }));
+  const home = coded.some((r) => r.code) ? await base() : null;
+  const isHome = (code: string) => !code || code === home;
+  const foreignIds = coded.filter((r) => !isHome(r.code)).map((r) => r.id);
+  if (foreignIds.length > 0) {
+    const message =
+      `${table}.${column} in database ${await databaseName(knex)}: ` +
+      `${foreignIds.length} row(s) in a foreign currency have no exchange ` +
+      `rate${home ? '' : ' (base currency unknown)'} (ids: ` +
+      `${listIds(foreignIds)}).`;
+    if (notNullable) {
+      throw new Error(
+        `${message} Set their rates by hand, then run the migration again.`,
+      );
+    }
+    // eslint-disable-next-line no-console
+    console.warn(
+      `${message} Left NULL; set their rates by hand before they generate documents.`,
     );
   }
-  await knex(table)
-    .whereNull(column)
-    .update({ [column]: 1 });
+  const homeIds = coded.filter((r) => isHome(r.code)).map((r) => r.id);
+  for (let i = 0; i < homeIds.length; i += 500) {
+    await knex(table)
+      .whereNull(column)
+      .whereIn('id', homeIds.slice(i, i + 500) as any[])
+      .update({ [column]: 1 });
+  }
 };
 
 export async function up(knex: Knex): Promise<void> {
@@ -149,7 +194,7 @@ export async function up(knex: Knex): Promise<void> {
   for (const { table, column, notNullable } of RATE_COLUMNS) {
     const info = await describeColumn(knex, table, column);
     if (!info) continue;
-    await fillHomeRates(knex, table, column, base);
+    await fillHomeRates(knex, table, column, notNullable, base);
     if (isCorrect(info, notNullable)) continue;
     const comment = pick(info, 'Comment')
       ? ` COMMENT ${knex.raw('?', [String(pick(info, 'Comment'))]).toQuery()}`
