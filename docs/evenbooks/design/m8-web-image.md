@@ -90,8 +90,11 @@ Google token survives the 302.
    get a small compat map in `packages/web/src/app/classic-paths.ts`.
 9. **Sign-in handoff: web writes classic's cookies.** `setSession()` also sets `token`, `organization_id`,
    `tenant_id` and `authenticated_user_id` (path `/`, `SameSite=Lax`, `Secure` on https) and clears them on sign-out.
-   Opening `/classic` then needs no second sign-in. The token is already readable by scripts in `localStorage`, and
-   the server ignores cookies, so this adds no new exposure.
+   Opening `/classic` then needs no second sign-in. This does widen exposure: cookies are scoped to the host, not
+   the port, so any app on any port of the host can read the token, and on plain http the browser sends it in
+   cleartext to every port. (The server ignores cookies, so it adds no CSRF risk.) So the write is opt-in at build
+   time (`VITE_CLASSIC_HANDOFF=true`): off in PR 2, turned on in the web image by PR 3 when classic moves under
+   `/classic`. Clearing on sign-out always runs, since it only deletes.
    - Not done: classic to web. Signing in on classic (for example with Google, G37) does not sign in web. Signing
      out of classic does not sign out web.
    - Alternative: ask the user to sign in again at `/classic`. Rejected: every "use the classic app" message
@@ -163,14 +166,25 @@ As built (PR 2):
   slot-local copy. With the default `/` build nothing links there. PR 3 keeps these routes and changes only `/`.
 - **`public/preload-theme.js`** (upstream, an eighth classic file) checks for the payment page relative to the base
   path, so `/classic/payment/...` keeps its light theme.
-- **Cookie mirror** lives in `packages/web/src/lib/auth/classic-cookies.ts`, called from `setSession()`. Session
-  cookies (no expiry), written again on every web load while the web session lasts. Only `mode: 'api'` sessions are
-  written; a sample-data session leaves them alone. A missing `tenantId`/`userId` removes that cookie. Cookies ignore
-  the port, so the handoff also works from the 8080 preview to port 80 on the same host.
+- **Cookie mirror** lives in `packages/web/src/lib/auth/classic-cookies.ts`, called from `setSession()` and once on
+  module load (refresh). Writing needs `VITE_CLASSIC_HANDOFF=true` at build time (web `Dockerfile` `ARG`, default
+  `false`); clearing on sign-out is unconditional. Session cookies (no expiry), written again on every web load
+  while the web session lasts. Only `mode: 'api'` sessions are written; a sample-data session leaves them alone. A
+  missing `tenantId`/`userId` removes that cookie. Cookies ignore the port, so the handoff also works from the 8080
+  preview to port 80 on the same host (see decision 9 for what that exposes).
+- **Same scheme for both apps.** `Secure` follows the web app's protocol. Web on https writes `Secure` cookies a
+  classic served over http cannot read; web on http writes cookies sent in cleartext. Serve web and classic on the
+  same scheme (https in production).
+- **The mirror overwrites classic's own cookies** (classic writes them with a 1, 30 or 365-day expiry; the mirror
+  replaces them with session cookies on sign-in and on every web load). **Signing out of web signs classic out
+  too.** Both accepted: the handoff is one-way by design, web is the source of truth.
 - **Web theme script**: the inline pre-paint theme script in `packages/web/index.html` moved to
   `packages/web/public/theme-init.js`, loaded with a plain `<script src>` in `<head>` (blocking, so no light flash),
   because the CSP is `script-src 'self'`.
 - CI: the classic `/classic/` build is a second job in `web-image.yml` (`packages/webapp/**` added to its paths).
+- **PR 3 checklist:** Envoy redirects for classic's root-relative exits: `/auth/login` from the 401 handler
+  (`packages/webapp/src/services/auth-session.ts:47`) and `/preferences/*` (`GlobalErrors.tsx:103`, hosted billing),
+  plus `VITE_CLASSIC_HANDOFF=true` in the web image.
 
 ### PR 3: the switch (`/` to web, `/classic` to classic)
 
