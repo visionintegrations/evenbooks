@@ -180,11 +180,8 @@ describe('Evenbooks document flows (R5/R7 coverage)', () => {
     });
   });
 
-  it('ob/expenses refuses a foreign account or payee', async () => {
-    const rule = matchFxRoute('POST', 'ob/expenses')!;
-    await expect(
-      check().apply(rule, { paymentAccountId: 20 }),
-    ).rejects.toMatchObject({ errorType: 'FOREIGN_CURRENCY_NOT_SUPPORTED' });
+  it('ob/expenses converts foreign currency (fx-3b) instead of refusing it', () => {
+    expect(matchFxRoute('POST', 'ob/expenses')).toEqual({ kind: 'expense' });
   });
 });
 

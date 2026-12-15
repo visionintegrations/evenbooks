@@ -17,13 +17,24 @@ export interface DocumentRule {
   idParam?: string;
   /** Payments (slice 3): the account and the settled documents must fit the contact's currency. */
   payment?: PaymentCurrencyRule;
+  /** Only the create route (`POST <prefix>`) is checked; `<prefix>/:id` is not an edit of the document. */
+  createOnly?: boolean;
 }
 export interface PaymentCurrencyRule {
-  /** Deposit / payment account: home or the contact's currency. */
-  accountKey: 'depositAccountId' | 'paymentAccountId';
+  /** Deposit / payment / refund account: home or the contact's currency. */
+  accountKey: 'depositAccountId' | 'paymentAccountId' | 'refundAccountId';
   /** Entry key of the settled document, and its table: the contact's currency only. */
-  docKey: 'invoiceId' | 'billId';
-  docTable: 'sales_invoices' | 'bills';
+  docKey?: 'invoiceId' | 'billId';
+  docTable?: 'sales_invoices' | 'bills';
+}
+/**
+ * fx-3b: an expense or check. Its currency comes from the request, the
+ * payment account or the payee; the rate is the one for the payment date.
+ */
+export interface ExpenseRule {
+  kind: 'expense';
+  /** Route param of the expense id on an edit route. */
+  idParam?: string;
 }
 export interface CurrencyOwnerRule {
   kind: 'contact' | 'account';
@@ -44,6 +55,7 @@ export interface PaymentBundleRule {
   documentRoute: 'payments-received' | 'bill-payments';
 }
 export type FxRouteRule =
+  | ExpenseRule
   | PaymentBundleRule
   | DocumentRule
   | CurrencyOwnerRule
@@ -129,7 +141,20 @@ export const DOCUMENT_ROUTES: Record<string, Omit<DocumentRule, 'kind'>> = {
     dateKey: 'poDate',
     table: 'ob_purchase_orders',
   },
+  // fx-3b: a refund receipt creates a credit note and refunds it from this account.
+  'ob/refund-receipts': {
+    contactKey: 'customerId',
+    dateKey: 'creditNoteDate',
+    table: 'credit_notes',
+    createOnly: true,
+    payment: { accountKey: 'refundAccountId' },
+  },
 };
+
+/** fx-3b: expenses and checks (upstream, and the Evenbooks route with purchase order lines). */
+export const EXPENSE_ROUTES = ['expenses', 'ob/expenses'];
+/** Table of the expenses the expense routes edit. */
+export const EXPENSE_TABLE = 'expenses_transactions';
 
 /** Slice 3: Evenbooks receive payment / pay bills (with credits). */
 export const PAYMENT_BUNDLE_ROUTES: Record<
@@ -154,8 +179,9 @@ export const CURRENCY_OWNER_ROUTES: Record<string, 'contact' | 'account'> = {
 
 /**
  * Evenbooks flows that post at rate 1 and cannot convert yet (R7). Slice 3
- * converted transfers (R9) and bank deposits; sales tax filing stays in the
- * home currency, so its payments and adjustments keep refusing foreign accounts.
+ * converted transfers (R9) and bank deposits, fx-3b expenses and checks; sales
+ * tax filing stays in the home currency, so its payments and adjustments keep
+ * refusing foreign accounts.
  */
 export const FOREIGN_UNSUPPORTED_PREFIXES = [
   'ob/undeposited-funds',
@@ -164,7 +190,6 @@ export const FOREIGN_UNSUPPORTED_PREFIXES = [
   'ob/customer-deposits',
   'ob/customer-deposit-allocations',
   'ob/sales-tax',
-  'ob/expenses',
 ];
 
 /**
@@ -213,8 +238,13 @@ export const matchFxRoute = (
 
   for (const [prefix, rule] of Object.entries(DOCUMENT_ROUTES)) {
     if (path === prefix) return { kind: 'document', ...rule };
-    const idParam = editParam(path, prefix);
+    const idParam = rule.createOnly ? null : editParam(path, prefix);
     if (idParam) return { kind: 'document', ...rule, idParam };
+  }
+  for (const prefix of EXPENSE_ROUTES) {
+    if (path === prefix) return { kind: 'expense' };
+    const idParam = editParam(path, prefix);
+    if (idParam) return { kind: 'expense', idParam };
   }
   if (PAYMENT_BUNDLE_ROUTES[path]) {
     return { kind: 'payment-bundle', ...PAYMENT_BUNDLE_ROUTES[path] };
