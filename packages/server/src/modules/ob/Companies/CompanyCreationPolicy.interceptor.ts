@@ -1,6 +1,7 @@
 import {
   CallHandler,
   ExecutionContext,
+  HttpStatus,
   Inject,
   Injectable,
   NestInterceptor,
@@ -14,6 +15,7 @@ import { UserTenant } from '@/modules/System/models/UserTenant.model';
 import { OrganizationBuildQueue } from '@/modules/Organization/Organization.types';
 import { SystemKnexConnection } from '@/modules/System/SystemDB/SystemDB.constants';
 import {
+  COMPANY_CREATE_BUSY_MESSAGE,
   COMPANY_CREATION_MESSAGES,
   companyCreationRefusal,
   isCreateCompanyRoute,
@@ -30,8 +32,11 @@ export interface BuildQueueReader {
 
 const QUEUED_STATES = ['waiting', 'delayed', 'prioritized', 'paused', 'active'];
 
-/** Seconds a second add-a-company request of the same user waits for the first. */
-export const CREATE_LOCK_TIMEOUT_SECONDS = 10;
+/**
+ * GET_LOCK timeout in seconds: 0, so a second request never waits while it
+ * holds a pool connection; it is refused at once instead.
+ */
+export const CREATE_LOCK_TIMEOUT_SECONDS = 0;
 
 export const createLockName = (userId: number) =>
   `evenbooks_company_create_${userId}`;
@@ -98,11 +103,15 @@ export class CompanyCreationPolicyInterceptor implements NestInterceptor {
       return next.handle();
     }
     const userId = Number(this.cls.get('userId'));
-    // The check and the create run under one per-user lock, so two requests
-    // of the same user are decided one after the other: the second one sees
-    // the company the first one added.
+    // Cheap check first, before any lock or pinned connection. (A signed-in
+    // session is already required by SignedInSessionOnlyGuard.)
+    const user = await this.systemUserModel.query().findById(userId);
+    this.refuseIf(companyCreationRefusal(user, 0, 0, 0));
+
+    // The count checks and the create run under one per-user lock, so two
+    // requests of the same user can't both pass the checks.
     return this.withUserLock(userId, async () => {
-      await this.assertMayCreate(userId);
+      await this.assertMayCreate(userId, user);
       const result = await lastValueFrom(next.handle(), {
         defaultValue: undefined,
       });
@@ -110,9 +119,17 @@ export class CompanyCreationPolicyInterceptor implements NestInterceptor {
     });
   }
 
+  private refuseIf(refusal: ReturnType<typeof companyCreationRefusal>) {
+    if (refusal) {
+      throw new ServiceError(refusal, COMPANY_CREATION_MESSAGES[refusal]);
+    }
+  }
+
   /** Throws the reason when the user may not add a company now. */
-  private async assertMayCreate(userId: number): Promise<void> {
-    const user = await this.systemUserModel.query().findById(userId);
+  private async assertMayCreate(
+    userId: number,
+    user: SystemUser | undefined,
+  ): Promise<void> {
     const owned = (await this.userTenantModel
       .query()
       .where('userId', userId)
@@ -129,22 +146,23 @@ export class CompanyCreationPolicyInterceptor implements NestInterceptor {
     const queued = await this.queuedOrganizationIds(userId);
     const { ownedCount, buildingCount } = summarizeOwnedCompanies(rows, queued);
 
-    const refusal = companyCreationRefusal(
-      user,
-      ownedCount,
-      buildingCount,
-      maxCompaniesPerUser(),
+    this.refuseIf(
+      companyCreationRefusal(
+        user,
+        ownedCount,
+        buildingCount,
+        maxCompaniesPerUser(),
+      ),
     );
-    if (refusal) {
-      throw new ServiceError(refusal, COMPANY_CREATION_MESSAGES[refusal]);
-    }
   }
 
   /**
    * Runs `work` while holding a MySQL named lock for the user, taken and
    * released on one pinned system-DB connection (named locks belong to a
-   * connection). Released in `finally`, also when `work` throws. A request
-   * that cannot get the lock in time is answered like a build in progress.
+   * connection). The lock is not waited for: when another add-a-company
+   * request of the user holds it, this one is refused at once (409). The lock
+   * and the connection are released in `finally`, also when `work` throws, so
+   * a connection is held only for the length of one create.
    */
   private async withUserLock<T>(
     userId: number,
@@ -163,8 +181,12 @@ export class CompanyCreationPolicyInterceptor implements NestInterceptor {
           .connection(connection),
       );
       if (Number(got) !== 1) {
-        const code = OB_COMPANIES_ERRORS.COMPANY_BUILD_IN_PROGRESS;
-        throw new ServiceError(code, COMPANY_CREATION_MESSAGES[code]);
+        throw new ServiceError(
+          OB_COMPANIES_ERRORS.COMPANY_CREATE_BUSY,
+          COMPANY_CREATE_BUSY_MESSAGE,
+          null,
+          HttpStatus.CONFLICT,
+        );
       }
       try {
         return await work();

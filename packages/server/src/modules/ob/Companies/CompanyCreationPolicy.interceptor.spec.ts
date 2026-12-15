@@ -32,13 +32,12 @@ interface Setup {
 }
 
 /**
- * A stand-in for MySQL named locks: GET_LOCK waits for the previous holder of
- * the same name, RELEASE_LOCK lets the next one in. Records every call.
+ * A stand-in for MySQL named locks with timeout 0: GET_LOCK answers 0 while
+ * the name is held, RELEASE_LOCK frees it. Records every call.
  */
 function fakeLockKnex(options: { refuse?: boolean } = {}) {
   const calls: string[] = [];
-  const tails = new Map<string, Promise<void>>();
-  const releases = new Map<unknown, () => void>();
+  const held = new Set<string>();
   let connections = 0;
   const knex = {
     client: {
@@ -46,25 +45,16 @@ function fakeLockKnex(options: { refuse?: boolean } = {}) {
       releaseConnection: jest.fn(async () => undefined),
     },
     raw: (sql: string, bindings: unknown[]) => ({
-      connection: async (connection: unknown) => {
+      connection: async (_connection: unknown) => {
         const name = String(bindings[0]);
         if (sql.includes('GET_LOCK')) {
           calls.push(`GET_LOCK ${name}`);
-          if (options.refuse) return [[{ v: 0 }], []];
-          const previous = tails.get(name) ?? Promise.resolve();
-          let release!: () => void;
-          tails.set(
-            name,
-            new Promise<void>((resolve) => {
-              release = resolve;
-            }),
-          );
-          releases.set(connection, release);
-          await previous;
+          if (options.refuse || held.has(name)) return [[{ v: 0 }], []];
+          held.add(name);
           return [[{ v: 1 }], []];
         }
         calls.push(`RELEASE_LOCK ${name}`);
-        releases.get(connection)?.();
+        held.delete(name);
         return [[{ v: 1 }], []];
       },
     }),
@@ -217,11 +207,21 @@ describe('CompanyCreationPolicyInterceptor', () => {
     expect(lock.knex.client.releaseConnection).toHaveBeenCalledTimes(1);
   });
 
-  it('releases the lock when the check refuses', async () => {
+  it('refuses an unconfirmed email before taking any connection or lock', async () => {
     const { interceptor, handler, lock } = build({ user: { verified: false } });
     await expect(
       interceptor.intercept(create(), handler),
     ).rejects.toMatchObject({ errorType: 'EMAIL_NOT_CONFIRMED' });
+    expect(lock.calls).toEqual([]);
+    expect(lock.knex.client.acquireConnection).not.toHaveBeenCalled();
+  });
+
+  it('releases the lock and the connection when a check under the lock refuses', async () => {
+    process.env.EVENBOOKS_MAX_COMPANIES_PER_USER = '1';
+    const { interceptor, handler, lock } = build({ owned: builtCompanies(1) });
+    await expect(
+      interceptor.intercept(create(), handler),
+    ).rejects.toMatchObject({ errorType: 'COMPANY_LIMIT_REACHED' });
     expect(lock.calls).toEqual([
       'GET_LOCK evenbooks_company_create_7',
       'RELEASE_LOCK evenbooks_company_create_7',
@@ -230,11 +230,34 @@ describe('CompanyCreationPolicyInterceptor', () => {
     expect(lock.knex.client.releaseConnection).toHaveBeenCalledTimes(1);
   });
 
-  it('answers like a build in progress when the lock is not granted', async () => {
+  it('releases the lock and the connection when the create fails', async () => {
+    const { interceptor, lock } = build();
+    const failing = {
+      handle: jest.fn(() =>
+        defer(async () => {
+          throw new Error('create failed');
+        }),
+      ),
+    };
+    await expect(
+      (async () =>
+        lastValueFrom(await interceptor.intercept(create(), failing)))(),
+    ).rejects.toThrow('create failed');
+    expect(lock.calls).toEqual([
+      'GET_LOCK evenbooks_company_create_7',
+      'RELEASE_LOCK evenbooks_company_create_7',
+    ]);
+    expect(lock.knex.client.releaseConnection).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not wait for a busy lock: refused at once with 409', async () => {
     const { interceptor, handler, lock } = build({}, { refuse: true });
     await expect(
       interceptor.intercept(create(), handler),
-    ).rejects.toMatchObject({ errorType: 'COMPANY_BUILD_IN_PROGRESS' });
+    ).rejects.toMatchObject({
+      errorType: 'COMPANY_CREATE_BUSY',
+      httpStatus: 409,
+    });
     expect(handler.handle).not.toHaveBeenCalled();
     expect(lock.calls).toEqual(['GET_LOCK evenbooks_company_create_7']);
     expect(lock.knex.client.releaseConnection).toHaveBeenCalledTimes(1);
@@ -268,9 +291,9 @@ describe('CompanyCreationPolicyInterceptor', () => {
       (r): r is PromiseRejectedResult => r.status === 'rejected',
     );
     expect(refused).toHaveLength(1);
-    expect(refused[0].reason).toMatchObject({
-      errorType: 'COMPANY_LIMIT_REACHED',
-    });
+    expect(['COMPANY_LIMIT_REACHED', 'COMPANY_CREATE_BUSY']).toContain(
+      refused[0].reason.errorType,
+    );
     expect(created).toBe(1);
   });
 

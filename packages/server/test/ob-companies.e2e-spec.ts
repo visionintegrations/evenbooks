@@ -322,17 +322,22 @@ describe('Adding another company (e2e)', () => {
           ...COMPANY,
         });
       const results = await Promise.all([send(1), send(2)]);
-      const statuses = results.map((r) => r.status).sort();
-      expect(statuses).toEqual([200, 400]);
-      const refused = results.find((r) => r.status === 400)!;
-      expect(['COMPANY_LIMIT_REACHED', 'COMPANY_BUILD_IN_PROGRESS']).toContain(
-        errorType(refused),
-      );
+      const ok = results.filter((r) => r.status === 200);
+      const refused = results.filter((r) => r.status !== 200);
+      expect(ok).toHaveLength(1);
+      expect(refused).toHaveLength(1);
+      // Refused by the limit after the first create, or at once while the
+      // first one still holds the per-user lock.
+      expect([400, 409]).toContain(refused[0].status);
+      expect([
+        'COMPANY_LIMIT_REACHED',
+        'COMPANY_BUILD_IN_PROGRESS',
+        'COMPANY_CREATE_BUSY',
+      ]).toContain(errorType(refused[0]));
       expect(await ownedCount(owner.userId)).toBe(owned + 1);
 
       // Let the added company finish building before the app closes.
-      const ok = results.find((r) => r.status === 200)!;
-      const jobId = String(field(ok.body, 'job_id', 'jobId'));
+      const jobId = String(field(ok[0].body, 'job_id', 'jobId'));
       for (let i = 0; i < 150; i++) {
         const job = (
           await asSession(owner)(http().get(`/workspaces/build/${jobId}`))
