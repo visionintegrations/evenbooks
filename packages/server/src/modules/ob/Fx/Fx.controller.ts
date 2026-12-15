@@ -17,6 +17,7 @@ import { PermissionGuard } from '@/modules/Roles/Permission.guard';
 import { AuthorizationGuard } from '@/modules/Roles/Authorization.guard';
 import { AbilitySubject } from '@/modules/Roles/Roles.types';
 import { PreferencesAction } from '@/modules/Settings/Settings.types';
+import { ReportsAction } from '@/modules/FinancialStatements/types/Report.types';
 import { FxRatesService } from './FxRates.service';
 import { FxSettingsService } from './FxSettings.service';
 import { FxRevaluationService } from './FxRevaluation.service';
@@ -113,12 +114,14 @@ export class ObFxRevaluationsController {
   constructor(private readonly revaluations: FxRevaluationService) {}
 
   @Get()
+  @RequirePermission(ReportsAction.READ_JOURNAL, AbilitySubject.Report)
   @ApiOperation({ summary: 'List revaluation runs (newest first).' })
   list(@Query() query: ListFxRevaluationsQueryDto) {
     return this.revaluations.list(query);
   }
 
   @Get(':id')
+  @RequirePermission(ReportsAction.READ_JOURNAL, AbilitySubject.Report)
   @ApiOperation({ summary: 'One revaluation run with its lines.' })
   get(@Param('id', ParseIntPipe) id: number) {
     return this.revaluations.get(id);
@@ -154,6 +157,7 @@ export class ObFxReportsController {
   constructor(private readonly revaluations: FxRevaluationService) {}
 
   @Get('realized-gain-loss')
+  @RequirePermission(ReportsAction.READ_PROFIT_LOSS, AbilitySubject.Report)
   @ApiOperation({
     summary:
       'Realized exchange gain/loss in a date range, by transaction type (revaluations excluded).',
@@ -163,6 +167,7 @@ export class ObFxReportsController {
   }
 
   @Get('unrealized-gain-loss')
+  @RequirePermission(ReportsAction.READ_PROFIT_LOSS, AbilitySubject.Report)
   @ApiOperation({
     summary:
       'Unrealized exchange gain/loss of open foreign balances at a date (not posted), with the posted run of that date.',
