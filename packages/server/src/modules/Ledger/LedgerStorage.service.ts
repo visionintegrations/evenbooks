@@ -17,6 +17,7 @@ import { ServiceError } from '../Items/ServiceError';
 import {
   hasForeignEntries,
   normalizeLedgerEntries,
+  requireHomeCurrency,
 } from '../ob/Fx/LedgerBalanceGuard';
 import { TenancyContext } from '../Tenancy/TenancyContext.service';
 
@@ -61,10 +62,7 @@ export class LedgerStorageService {
     // Evenbooks M8-FX R1/R2: cent rounding of foreign entries + balance guard.
     const entries = ledger.getEntries();
     const homeCurrency = hasForeignEntries(entries)
-      ? await this.tenancyContext
-          ?.getTenantMetadata()
-          .then((meta) => meta?.baseCurrency)
-          .catch(() => null)
+      ? await requireHomeCurrency(this.tenancyContext)
       : null;
     normalizeLedgerEntries(entries, { homeCurrency });
 

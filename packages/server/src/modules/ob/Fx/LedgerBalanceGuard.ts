@@ -25,15 +25,57 @@ import { isHomeRate, toUnits, unitsToNumber } from './fx-money';
  */
 export const LEDGER_UNBALANCED = 'LEDGER_UNBALANCED';
 export const LEDGER_ROUNDING_UNPLACEABLE = 'LEDGER_ROUNDING_UNPLACEABLE';
+export const LEDGER_HOME_CURRENCY_UNRESOLVED =
+  'LEDGER_HOME_CURRENCY_UNRESOLVED';
 
 export interface LedgerGuardOptions {
   /** Home (base) currency code; sets the rounding scale of foreign transactions. */
   homeCurrency?: string | null;
 }
 
-/** Decimal places foreign transactions are rounded to in home currency: 3 for 3-decimal currencies, else 2. */
+/**
+ * Decimal places foreign transactions are rounded to in home currency: 3 for
+ * 3-decimal currencies, else 2. Zero-decimal home currencies (JPY, KRW) also
+ * round to 2: the settlement math (fx-settlement, homeCents) works in cents,
+ * so a coarser ledger scale would leave a residual on a settled document.
+ */
 export const homeRoundingScale = (homeCurrency?: string | null): number =>
   homeCurrency && currencyExponent(homeCurrency) >= 3 ? 3 : 2;
+
+/**
+ * The home currency a commit with foreign entries is rounded in. Never
+ * guessed: when the tenant (or its base currency) cannot be resolved, e.g. a
+ * queue or cron job without the organization in context, the commit is
+ * refused with LEDGER_HOME_CURRENCY_UNRESOLVED instead of rounding at a
+ * default scale.
+ */
+export const requireHomeCurrency = async (tenancyContext?: {
+  getTenantMetadata: () => Promise<
+    { baseCurrency?: string | null } | undefined
+  >;
+}): Promise<string> => {
+  let cause: string | null = null;
+  const baseCurrency = tenancyContext
+    ? await tenancyContext
+        .getTenantMetadata()
+        .then((meta) => meta?.baseCurrency ?? null)
+        .catch((err: unknown) => {
+          cause = err instanceof Error ? err.message : String(err);
+          return null;
+        })
+    : null;
+  if (!baseCurrency) {
+    throw new ServiceError(
+      LEDGER_HOME_CURRENCY_UNRESOLVED,
+      'The home currency could not be resolved, so the foreign-currency entries cannot be rounded.',
+      {
+        cause:
+          cause ?? (tenancyContext ? 'no base currency' : 'no tenancy context'),
+      },
+    );
+  }
+  return baseCurrency;
+};
 
 /** True when any entry carries a rate other than 1 (the caller then needs the home currency). */
 export const hasForeignEntries = (entries: ILedgerEntry[]): boolean =>

@@ -191,4 +191,72 @@ describe('LedgerStorageService', () => {
       );
     });
   });
+  describe('Evenbooks M8-FX: home currency of a foreign commit', () => {
+    // 1.00 EUR @1.0051 on both sides: foreign entries, so the rounding scale
+    // depends on the home currency and must never be guessed.
+    const foreign = (over: any) =>
+      ({
+        currencyCode: 'EUR',
+        exchangeRate: 1.0051,
+        basis: 'accrual',
+        transactionType: 'Journal',
+        transactionId: 1,
+        ...over,
+      }) as any;
+    const ledger = () =>
+      new Ledger([
+        foreign({ accountId: 10, debit: 1.0051, credit: 0 }),
+        foreign({ accountId: 30, debit: 0, credit: 1.0051 }),
+      ]);
+    const build = (tenancyContext?: any) => {
+      const saveEntries = jest.fn().mockResolvedValue(undefined);
+      const service = new LedgerStorageService(
+        { saveContactsBalance: jest.fn() } as any,
+        { saveAccountsBalance: jest.fn() } as any,
+        { saveEntries } as any,
+        jest.fn() as any,
+        jest.fn() as any,
+        { onLedgerCommitted: jest.fn() } as any,
+        new EventEmitter2(),
+        tenancyContext,
+      );
+      return { service, saveEntries };
+    };
+
+    it('refuses the commit when the tenant cannot be resolved (no silent 2-decimal fallback)', async () => {
+      const { service, saveEntries } = build({
+        getTenantMetadata: () => Promise.reject(new Error('Tenant not found')),
+      });
+      await expect(service.commit(ledger())).rejects.toMatchObject({
+        errorType: 'LEDGER_HOME_CURRENCY_UNRESOLVED',
+      });
+      expect(saveEntries).not.toHaveBeenCalled();
+    });
+
+    it('refuses the commit when the tenant has no base currency', async () => {
+      const { service, saveEntries } = build({
+        getTenantMetadata: async () => ({}),
+      });
+      await expect(service.commit(ledger())).rejects.toMatchObject({
+        errorType: 'LEDGER_HOME_CURRENCY_UNRESOLVED',
+      });
+      expect(saveEntries).not.toHaveBeenCalled();
+    });
+
+    it('refuses the commit when no tenancy context is available', async () => {
+      const { service } = build(undefined);
+      await expect(service.commit(ledger())).rejects.toMatchObject({
+        errorType: 'LEDGER_HOME_CURRENCY_UNRESOLVED',
+      });
+    });
+
+    it('rounds to the home currency scale once resolved (KWD: 3 decimals)', async () => {
+      const { service, saveEntries } = build({
+        getTenantMetadata: async () => ({ baseCurrency: 'KWD' }),
+      });
+      await service.commit(ledger());
+      const saved = saveEntries.mock.calls[0][0].getEntries();
+      expect(saved.map((e: any) => e.debit + e.credit)).toEqual([1.005, 1.005]);
+    });
+  });
 });
