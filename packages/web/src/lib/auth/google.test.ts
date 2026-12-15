@@ -2,6 +2,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { stubEngine } from '@/test/stub-engine';
 import {
   fetchAccountEmail,
+  markGoogleSigninStarted,
+  PENDING_MAX_AGE_MS,
+  takeGoogleSigninStarted,
   googleErrorMessage,
   parseGoogleCallback,
   safeGoogleErrorCode,
@@ -50,15 +53,15 @@ describe('parseGoogleCallback (G37)', () => {
     });
   });
 
-  it('falls back to the query string (older engines) and prefers the fragment', () => {
-    expect(parseGoogleCallback('', '?token=q&organization_id=o', NOW)).toMatchObject({
-      kind: 'session',
-      token: 'q',
+  it('reads the session and challenge only from the fragment; an error code also from the query', () => {
+    expect(parseGoogleCallback('', '?token=q&organization_id=o', NOW)).toEqual({
+      kind: 'error',
+      code: 'google_auth_failed',
     });
-    expect(
-      parseGoogleCallback('#token=h&organization_id=o', '?token=q&organization_id=o', NOW),
-    ).toMatchObject({
-      token: 'h',
+    expect(parseGoogleCallback('', '?challenge_token=c', NOW)).toMatchObject({ kind: 'error' });
+    expect(parseGoogleCallback('', '?error=access_denied', NOW)).toEqual({
+      kind: 'error',
+      code: 'access_denied',
     });
   });
 
@@ -117,5 +120,33 @@ describe('account email lookup', () => {
     expect(await withAccountEmail(s)).toEqual(s);
     const withEmail = { ...s, email: 'x@example.com' };
     expect(await withAccountEmail(withEmail)).toBe(withEmail);
+  });
+});
+
+describe('pending Google sign-in marker', () => {
+  afterEach(() => sessionStorage.clear());
+
+  it('is missing until this tab starts a sign-in', () => {
+    expect(takeGoogleSigninStarted(NOW)).toBe(false);
+  });
+
+  it('is accepted once within 10 minutes, then cleared', () => {
+    markGoogleSigninStarted(NOW);
+    const stored = JSON.parse(sessionStorage.getItem('evenbooks.google-signin') ?? '{}');
+    expect(stored.id).toMatch(/^[0-9a-f]{32}$/);
+    expect(takeGoogleSigninStarted(NOW + PENDING_MAX_AGE_MS - 1)).toBe(true);
+    expect(sessionStorage.getItem('evenbooks.google-signin')).toBeNull();
+    expect(takeGoogleSigninStarted(NOW + 1)).toBe(false);
+  });
+
+  it('is rejected (and cleared) once it is 10 minutes old', () => {
+    markGoogleSigninStarted(NOW);
+    expect(takeGoogleSigninStarted(NOW + PENDING_MAX_AGE_MS)).toBe(false);
+    expect(sessionStorage.getItem('evenbooks.google-signin')).toBeNull();
+  });
+
+  it('is rejected when it was not written by this app', () => {
+    sessionStorage.setItem('evenbooks.google-signin', JSON.stringify({ id: 'x', at: NOW }));
+    expect(takeGoogleSigninStarted(NOW)).toBe(false);
   });
 });

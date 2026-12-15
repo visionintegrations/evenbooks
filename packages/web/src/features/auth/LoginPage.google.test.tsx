@@ -52,6 +52,7 @@ describe('<LoginPage /> Google sign-in (G37)', () => {
     ['no_active_workspace', 'This account is not part of a company yet.'],
     ['access_denied', 'Google sign-in was cancelled.'],
     ['google_auth_failed', 'Google sign-in did not work. Try again or use your password.'],
+    ['google_signin_not_started', 'Sign-in could not be completed. Start again.'],
     ['invalid_request', 'Google sign-in did not work. Try again or use your password.'],
     ['%3Cb%3Ehi', 'Google sign-in did not work. Try again or use your password.'],
   ])('explains ?error=%s in fixed wording', async (code, text) => {

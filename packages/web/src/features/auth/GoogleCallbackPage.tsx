@@ -2,8 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useRouter } from '@tanstack/react-router';
 import { AuthCard, Spinner } from '@/features/onboarding/auth-layout';
 import { useNoIndex } from '@/features/portal/public-layout';
-import { fetchAccountEmail, GENERIC_GOOGLE_ERROR, parseGoogleCallback } from '@/lib/auth/google';
-import { setSession } from '@/lib/auth/session';
+import {
+  fetchAccountEmail,
+  GENERIC_GOOGLE_ERROR,
+  NOT_STARTED_ERROR,
+  parseGoogleCallback,
+  takeGoogleSigninStarted,
+} from '@/lib/auth/google';
+import { getSession, setSession, signOut } from '@/lib/auth/session';
 import { clearChallenge, saveChallenge } from '@/lib/auth/two-step';
 
 /** The page's own URL as the browser opened it, in case the router has already re-encoded it. */
@@ -35,10 +41,18 @@ export function GoogleCallbackPage() {
 
     const toLogin = (code: string) => void navigate({ to: '/login', search: { error: code }, replace: true });
 
+    const startedHere = takeGoogleSigninStarted();
     if (result.kind === 'error') {
       toLogin(result.code);
       return;
     }
+    // Finish only a sign-in this tab started (in the last 10 minutes); otherwise keep nothing from the URL.
+    if (!startedHere) {
+      toLogin(NOT_STARTED_ERROR);
+      return;
+    }
+    // Like the sign-in page: whoever was signed in here is signed out before another account signs in.
+    if (getSession()) signOut();
     if (result.kind === 'challenge') {
       saveChallenge(result.challenge);
       void navigate({

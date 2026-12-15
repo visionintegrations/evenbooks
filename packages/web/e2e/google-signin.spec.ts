@@ -13,30 +13,44 @@ const json = (route: Route, body: unknown, status = 200) =>
 async function mockEngine(page: Page, { google }: { google: boolean }) {
   const accountAuth: string[] = [];
   // Match on the path: a glob like **/api/** would also catch the dev server's /src/lib/api/*.ts modules.
-  await page.route((url) => url.pathname.startsWith('/api/'), (route) => {
-    const path = new URL(route.request().url()).pathname;
-    if (path === '/api/auth/meta') return json(route, { signup_disabled: false, google_enabled: google });
-    if (path === '/api/auth/account') {
-      accountAuth.push(route.request().headers()['authorization'] ?? '');
-      return json(route, {
-        id: 7,
-        first_name: 'Robin',
-        last_name: 'Ash',
-        email: 'robin.ash@example.test',
-        verified: true,
-      });
-    }
-    if (path === '/api/organization/current') {
-      return json(route, {
-        id: 1,
-        organization_id: 'org-g37',
-        is_ready: true,
-        metadata: { name: 'Test Co' },
-      });
-    }
-    return json(route, {});
-  });
+  await page.route(
+    (url) => url.pathname.startsWith('/api/'),
+    (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === '/api/auth/meta') return json(route, { signup_disabled: false, google_enabled: google });
+      if (path === '/api/auth/account') {
+        accountAuth.push(route.request().headers()['authorization'] ?? '');
+        return json(route, {
+          id: 7,
+          first_name: 'Robin',
+          last_name: 'Ash',
+          email: 'robin.ash@example.test',
+          verified: true,
+        });
+      }
+      if (path === '/api/organization/current') {
+        return json(route, {
+          id: 1,
+          organization_id: 'org-g37',
+          is_ready: true,
+          metadata: { name: 'Test Co' },
+        });
+      }
+      return json(route, {});
+    },
+  );
   return accountAuth;
+}
+
+/** What "Sign in with Google" records in this tab before leaving for the engine. */
+async function startedHere(page: Page) {
+  await page.goto('/login');
+  await page.evaluate(() =>
+    sessionStorage.setItem(
+      'evenbooks.google-signin',
+      JSON.stringify({ id: '0123456789abcdef0123456789abcdef', at: Date.now() }),
+    ),
+  );
 }
 
 const storedSession = (page: Page) =>
@@ -86,6 +100,7 @@ test('Sign in with Google: the engine round trip lands signed in with the token 
 
 test('a Google sign-in that needs a second step continues on the code page', async ({ page }) => {
   await mockEngine(page, { google: true });
+  await startedHere(page);
   await page.goto(
     '/auth/google/callback#challenge_token=ch-g37&purpose=verify&expires_in=300&methods=totp%2Crecovery_code&default_method=totp',
   );
@@ -109,5 +124,13 @@ test('a cancelled or failed Google sign-in comes back to sign-in with a plain me
   await expect(page.getByRole('alert')).toHaveText(
     'Google sign-in did not work. Try again or use your password.',
   );
+  expect(await storedSession(page)).toBeNull();
+});
+
+test('a callback this tab did not start keeps nothing and asks to start again', async ({ page }) => {
+  await mockEngine(page, { google: true });
+  await page.goto('/auth/google/callback#token=jwt-other&organization_id=org-g37');
+  await expect(page).toHaveURL(/\/login\?error=google_signin_not_started$/);
+  await expect(page.getByRole('alert')).toHaveText('Sign-in could not be completed. Start again.');
   expect(await storedSession(page)).toBeNull();
 });

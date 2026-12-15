@@ -5,7 +5,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { buttonVariants } from '@/components/ui/button';
 import { authMeta } from '@/data/engine/onboarding';
-import { googleErrorMessage } from '@/lib/auth/google';
+import { googleErrorMessage, markGoogleSigninStarted } from '@/lib/auth/google';
 import { cn } from '@/lib/cn';
 
 /** The engine route that starts the Google round trip (a full page navigation, never fetch). */
@@ -19,6 +19,8 @@ export function GoogleSigninButton({ className }: { className?: string }) {
   return (
     <a
       href={GOOGLE_START_PATH}
+      // The callback page finishes only a sign-in this tab started.
+      onClick={() => markGoogleSigninStarted()}
       className={cn(buttonVariants({ variant: 'secondary', size: 'lg' }), 'w-full', className)}
     >
       Sign in with Google

@@ -30,13 +30,13 @@ const toInt = (v: string | null): number | undefined => {
 };
 
 /**
- * Reads the callback URL's fragment (and query, which older engines used). Fragment values win. Never throws:
- * anything unusable is the generic error.
+ * Reads the callback URL's fragment, where the engine puts the session or challenge. Only an `error` code is also
+ * read from the query. Never throws: anything unusable is the generic error.
  */
 export function parseGoogleCallback(hash: string, search = '', now = Date.now()): GoogleCallback {
   const fromQuery = new URLSearchParams(search.replace(/^\?/, ''));
   const fromHash = new URLSearchParams(hash.replace(/^#/, ''));
-  const get = (key: string) => fromHash.get(key) ?? fromQuery.get(key);
+  const get = (key: string) => fromHash.get(key);
 
   const challengeToken = get('challenge_token');
   if (challengeToken) {
@@ -65,7 +65,43 @@ export function parseGoogleCallback(hash: string, search = '', now = Date.now())
     };
   }
 
-  return { kind: 'error', code: safeGoogleErrorCode(get('error')) ?? GENERIC_GOOGLE_ERROR };
+  const error = get('error') ?? fromQuery.get('error');
+  return { kind: 'error', code: safeGoogleErrorCode(error) ?? GENERIC_GOOGLE_ERROR };
+}
+
+/**
+ * This tab's pending Google sign-in (sessionStorage): set when the person clicks "Sign in with Google", taken by the
+ * callback page. The callback finishes a sign-in only when this tab started one in the last 10 minutes.
+ */
+const PENDING_KEY = 'evenbooks.google-signin';
+export const PENDING_MAX_AGE_MS = 10 * 60 * 1000;
+export const NOT_STARTED_ERROR = 'google_signin_not_started';
+
+export function markGoogleSigninStarted(now = Date.now()): void {
+  const bytes = new Uint8Array(16);
+  globalThis.crypto.getRandomValues(bytes);
+  const id = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  try {
+    sessionStorage.setItem(PENDING_KEY, JSON.stringify({ id, at: now }));
+  } catch {
+    /* ignore */
+  }
+}
+
+/** True when this tab started a Google sign-in less than 10 minutes ago. Always clears the marker. */
+export function takeGoogleSigninStarted(now = Date.now()): boolean {
+  try {
+    const raw = sessionStorage.getItem(PENDING_KEY);
+    sessionStorage.removeItem(PENDING_KEY);
+    const marker = raw ? (JSON.parse(raw) as { id?: unknown; at?: unknown }) : null;
+    if (!marker || typeof marker.id !== 'string' || marker.id.length < 16 || typeof marker.at !== 'number') {
+      return false;
+    }
+    const age = now - marker.at;
+    return age >= 0 && age < PENDING_MAX_AGE_MS;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -76,6 +112,7 @@ const GOOGLE_ERROR_TEXT: Record<string, string> = {
   account_inactive: 'This account is turned off. Ask your company admin.',
   no_active_workspace: 'This account is not part of a company yet.',
   access_denied: 'Google sign-in was cancelled.',
+  [NOT_STARTED_ERROR]: 'Sign-in could not be completed. Start again.',
 };
 const GENERIC_TEXT = 'Google sign-in did not work. Try again or use your password.';
 

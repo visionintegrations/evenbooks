@@ -10,7 +10,8 @@ import {
   RouterProvider,
   useSearch,
 } from '@tanstack/react-router';
-import { getSession, setSession } from '@/lib/auth/session';
+import { markGoogleSigninStarted, PENDING_MAX_AGE_MS } from '@/lib/auth/google';
+import { DEMO_SESSION, getSession, setSession } from '@/lib/auth/session';
 import { clearChallenge, loadChallenge } from '@/lib/auth/two-step';
 import { stubEngine } from '@/test/stub-engine';
 import { GoogleCallbackPage } from './GoogleCallbackPage';
@@ -53,9 +54,11 @@ describe('<GoogleCallbackPage /> (G37)', () => {
     vi.unstubAllGlobals();
     setSession(null);
     clearChallenge();
+    sessionStorage.clear();
   });
 
   it('signs in with the token from the fragment, reading the email from the account', async () => {
+    markGoogleSigninStarted();
     const calls = stubEngine((req) =>
       new URL(req.url).pathname === '/api/auth/account'
         ? { body: { id: 2, email: 'pat@example.com', first_name: 'Pat' } }
@@ -76,6 +79,7 @@ describe('<GoogleCallbackPage /> (G37)', () => {
   });
 
   it('hands a challenge to the code page without signing in', async () => {
+    markGoogleSigninStarted();
     const calls = stubEngine(() => undefined);
     const router = renderAt(
       '/auth/google/callback#challenge_token=ch-9&purpose=verify&expires_in=300&methods=totp%2Crecovery_code&default_method=totp',
@@ -93,6 +97,7 @@ describe('<GoogleCallbackPage /> (G37)', () => {
   });
 
   it('sends a required-setup challenge to the setup page', async () => {
+    markGoogleSigninStarted();
     stubEngine(() => undefined);
     renderAt('/auth/google/callback#challenge_token=ch-3&purpose=setup&expires_in=600&methods=totp');
     expect(await screen.findByText('Setup page')).toBeInTheDocument();
@@ -113,10 +118,50 @@ describe('<GoogleCallbackPage /> (G37)', () => {
   });
 
   it('does not sign in when the account cannot be read with the token', async () => {
+    markGoogleSigninStarted();
     stubEngine(() => ({ status: 401, body: { message: 'Unauthorized' } }));
     const router = renderAt('/auth/google/callback#token=bad&organization_id=org-1');
     expect(await screen.findByText('Sign-in page google_auth_failed')).toBeInTheDocument();
     expect(getSession()).toBeNull();
     expectNoSecretsInHistory(router);
+  });
+
+  it('keeps nothing from a callback this tab did not start', async () => {
+    const calls = stubEngine(() => undefined);
+    const router = renderAt('/auth/google/callback#token=jwt-x&organization_id=org-1');
+    expect(await screen.findByText('Sign-in page google_signin_not_started')).toBeInTheDocument();
+    expect(getSession()).toBeNull();
+    expect(calls).toHaveLength(0);
+    expectNoSecretsInHistory(router);
+  });
+
+  it('keeps nothing from a sign-in started more than 10 minutes ago', async () => {
+    markGoogleSigninStarted(Date.now() - PENDING_MAX_AGE_MS - 1);
+    stubEngine(() => undefined);
+    renderAt('/auth/google/callback#challenge_token=ch-old&purpose=verify');
+    expect(await screen.findByText('Sign-in page google_signin_not_started')).toBeInTheDocument();
+    expect(loadChallenge()).toBeNull();
+  });
+
+  it('accepts a sign-in this tab started once, clearing the marker', async () => {
+    markGoogleSigninStarted();
+    stubEngine(() => ({ body: { id: 2, email: 'pat@example.com' } }));
+    renderAt('/auth/google/callback#token=jwt-2&organization_id=org-2');
+    expect(await screen.findByText('Dashboard page')).toBeInTheDocument();
+    expect(sessionStorage.getItem('evenbooks.google-signin')).toBeNull();
+  });
+
+  it('signs the current account out before another one signs in', async () => {
+    setSession(DEMO_SESSION);
+    markGoogleSigninStarted();
+    const seen: Array<string | null> = [];
+    stubEngine(() => {
+      seen.push(getSession()?.token ?? null);
+      return { body: { id: 2, email: 'pat@example.com' } };
+    });
+    renderAt('/auth/google/callback#token=jwt-3&organization_id=org-3');
+    expect(await screen.findByText('Dashboard page')).toBeInTheDocument();
+    expect(seen).toEqual([null]);
+    expect(getSession()).toMatchObject({ token: 'jwt-3', email: 'pat@example.com' });
   });
 });
