@@ -8202,9 +8202,42 @@ def fx_reval_checks(ctx):
     check("fx_reval_trial_balance_cash_balances", fx_tb_balanced("cash"))
 
 
+def fx_rate_default_checks():
+    """Home-currency documents saved without an exchange rate store 1, never NULL, in every Evenbooks table with a
+    rate column (migration 20261231120100 restores NOT NULL / DEFAULT 1 there). The API fills 1 in on create, so
+    this guards the API path; the column default itself is covered by FxRateColumnDefaults.spec.ts."""
+    start = a4_add_days(d, 60)
+    st, po = a6_call("POST", "/ob/purchase-orders", {"vendorId": vend_id, "poDate": d, "lines": [
+        {"lineType": "category", "accountId": acct("Rent"), "amount": 10, "description": "FX default"}]})
+    po_id = a4_get(po, "id")
+    got = a4_get(a5_unwrap(call("GET", f"/ob/purchase-orders/{po_id}", auth=auth)), "exchange_rate") if po_id else None
+    check("fx_rate_default_purchase_order: home PO without a rate stores 1",
+          st in (200, 201) and got is not None and near(float(got), 1), f"{st} rate={got} {str(po)[:200]}")
+    st, ri = a6_call("POST", "/recurring-invoices", {
+        "customerId": cust_id, "profileName": f"FX default {secrets.token_hex(3)}", "startDate": start,
+        "frequency": "month", "entries": [{"index": 1, "itemId": item_id, "rate": 10, "quantity": 1}]})
+    ri_id = a4_get(ri, "id")
+    got = a4_get(a5_unwrap(call("GET", f"/recurring-invoices/{ri_id}", auth=auth)), "exchange_rate") if ri_id else None
+    check("fx_rate_default_recurring_invoice: home template without a rate stores 1",
+          st in (200, 201) and got is not None and near(float(got), 1), f"{st} rate={got} {str(ri)[:200]}")
+    st, rj = a6_call("POST", "/recurring-journals", {
+        "profileName": f"FX default {secrets.token_hex(3)}", "startDate": start, "frequency": "month",
+        "entries": [{"index": 1, "accountId": acct("Rent"), "debit": 5},
+                    {"index": 2, "accountId": bank["id"], "credit": 5}]})
+    rj_id = a4_get(rj, "id")
+    got = a4_get(a5_unwrap(call("GET", f"/recurring-journals/{rj_id}", auth=auth)), "exchange_rate") if rj_id else None
+    check("fx_rate_default_recurring_journal: home template without a rate stores 1",
+          st in (200, 201) and got is not None and near(float(got), 1), f"{st} rate={got} {str(rj)[:200]}")
+    for path, obj_id in (("/ob/purchase-orders", po_id), ("/recurring-invoices", ri_id),
+                         ("/recurring-journals", rj_id)):
+        if obj_id:
+            a6_call("DELETE", f"{path}/{obj_id}")
+
+
 fx_ctx = fx_checks()
 fx_r14_checks(fx_ctx)
 fx_reval_checks(fx_ctx)
+fx_rate_default_checks()
 # --- end FX ---
 
 # ==== P9b G22 bad-debt write-off (docs/evenbooks/design/m8-p9-small-items.md, P9b item 1) ====
