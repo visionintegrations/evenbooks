@@ -259,6 +259,12 @@ const switchCompanyRoute = createRoute({
   path: '/switch-company',
   component: lazyRouteComponent(() => import('@/features/companies/SwitchCompanyPage'), 'SwitchCompanyPage'),
 });
+/** Add a company (design/m8-create-company.md): full page, no sidebar. */
+const newCompanyRoute = createRoute({
+  getParentRoute: () => formLayout,
+  path: '/companies/new',
+  component: lazyRouteComponent(() => import('@/features/companies/CreateCompanyPage'), 'CreateCompanyPage'),
+});
 const depositsRoute = createRoute({
   getParentRoute: () => appLayout,
   path: '/deposits',
@@ -1231,6 +1237,7 @@ const routeTree = rootRoute.addChildren([
     splatRoute,
   ]),
   formLayout.addChildren([
+    newCompanyRoute,
     invoiceNewRoute,
     invoiceEditRoute,
     receivePaymentRoute,

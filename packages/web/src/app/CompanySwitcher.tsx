@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
-import { Building2, Check, ChevronDown } from 'lucide-react';
+import { Building2, Check, ChevronDown, Plus } from 'lucide-react';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -55,12 +55,14 @@ export function useCompanies() {
     else if (!switchCompany(id)) return;
     void navigate({ to: '/dashboard' });
   };
-  return { list, companies, current, currentName, currentId, open };
+  // Add a company (design/m8-create-company.md): engine sessions only.
+  const addCompany = sample ? null : () => void navigate({ to: '/companies/new' });
+  return { list, companies, current, currentName, currentId, open, addCompany };
 }
 
 /** Top-bar company switcher. */
 export function CompanySwitcher() {
-  const { companies, currentName, currentId, open } = useCompanies();
+  const { companies, currentName, currentId, open, addCompany } = useCompanies();
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -89,7 +91,17 @@ export function CompanySwitcher() {
           </DropdownMenuItem>
         ))}
         <DropdownMenuSeparator />
-        <DropdownMenuItem disabled>Add a company…</DropdownMenuItem>
+        {addCompany ? (
+          <DropdownMenuItem onSelect={addCompany}>
+            <Plus />
+            Add a company…
+          </DropdownMenuItem>
+        ) : (
+          <DropdownMenuItem disabled title="Not available with sample data">
+            <Plus />
+            Add a company…
+          </DropdownMenuItem>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );

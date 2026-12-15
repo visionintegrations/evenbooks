@@ -376,6 +376,14 @@ const KNOWN: Record<string, { field?: string; message: string }> = {
   },
   TENANT_ALREADY_BUILT: { message: 'Your company is already set up.' },
   TENANT_IS_BUILDING: { message: 'Your company is being set up.' },
+  // M8 add a company (design/m8-create-company.md, ob/Companies).
+  EMAIL_NOT_CONFIRMED: { message: 'Confirm your email before adding a company.' },
+  COMPANY_LIMIT_REACHED: {
+    message: 'You’ve reached the most companies one sign-in can own here. Ask your administrator.',
+  },
+  COMPANY_BUILD_IN_PROGRESS: { message: 'Another company is still being set up. Wait for it to finish.' },
+  COMPANY_CREATE_BUSY: { message: 'A company is already being added for you. Try again in a moment.' },
+  SIGNED_IN_SESSION_REQUIRED: { message: 'Sign in to add or change companies.' },
   // M8 P2 bank deposits (ob/bank-deposits).
   DEPOSIT_EMPTY: { field: 'items', message: 'Tick a payment or add funds to deposit.' },
   DEPOSIT_TOTAL_NOT_POSITIVE: { field: 'total', message: 'The deposit total must be more than zero.' },
