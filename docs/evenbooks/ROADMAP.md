@@ -158,10 +158,10 @@ File import is the supported migration path: the M1 CSV / QuickBooks export impo
   isolated, default refuse); 2 web (Settings → Advanced → Currency switch, `/currencies` list and dated exchange
   rates, currency on customer, vendor and cash/bank/card account forms, `e2e/multi-currency.spec.ts` part 1); 3 web
   (exchange rate and home total on invoice, estimate, sales receipt, credit memo, bill, vendor credit, Receive payment
-  and Pay bills forms; "Get latest rate" when a feed is configured; e2e part 2; PR #133). In review: 4 web (foreign
+  and Pay bills forms; "Get latest rate" when a feed is configured; e2e part 2; PR #133); 4 web (foreign
   amount and home equivalent on the Sales and Expenses lists and customer and vendor pages, foreign balance column on
   the A/R and A/P aging summaries, Realized and Unrealized Gain and Loss reports with Revalue now and a revaluation
-  history with Void; e2e part 3). In progress: 3 engine (transfers, bank deposits, sales tax, payment rates). Next:
+  history with Void; e2e part 3; PR #140). In progress: 3 engine (transfers, bank deposits, sales tax, payment rates). Next:
   engine read-model gaps for foreign register balances and aging (see the design note's slice 4 notes).
 - ☐ Design-partner parallel run, then make the repo public
 
