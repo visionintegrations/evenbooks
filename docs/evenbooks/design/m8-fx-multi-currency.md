@@ -75,6 +75,87 @@ Conventions: rate is a decimal string, at most 9 dp, `> 0`, home per foreign. Ev
   - Targeted jest (`--maxWorkers=2`), server e2e on the live stack, invariant script with new `# --- FX ---` section green.
 - **e2e:** server API e2e only (no web yet): the acceptance flow above through HTTP, plus the invariant section.
 
+### Slice 1b (engine): revaluation, gain/loss reports, R14-R17
+
+Built on 1a (rates, switch, exact settlement). New code in `ob/Fx/`; upstream untouched except where noted.
+
+**Revaluation (R8).** Table `ob_fx_revaluations` (migration `20261230120100_ob_fx_revaluations.ts`): `id`, `date`,
+`reversal_date` (D+1), `journal_type` (`ObFxRevaluation`), `reversal_type` (`ObFxRevaluationReversal`), `gain_loss`
+DECIMAL(19,3), `rates` (JSON `{ccy: "rate"}`), `lines` (JSON snapshot of the items), `user_id`, `voided_at`,
+`voided_by`, timestamps. The ledger rows of a run are `(journal_type, id)` dated D and `(reversal_type, id)` dated D+1.
+
+- `POST /api/ob/fx/revaluations` `{ date, rates?: { EUR: "1.25" } }`. A currency without an entered rate takes the
+  stored rate on or before D (R5, `EXCHANGE_RATE_REQUIRED` when none). Response = the run (below). Nothing to revalue:
+  `FX_REVALUATION_NOTHING_TO_POST` (400).
+- `GET /api/ob/fx/revaluations?includeVoided` (newest first), `GET /api/ob/fx/revaluations/:id`
+  (`{ id, date, reversalDate, status: posted|voided, gainLoss, rates, lines[], voidedAt }`).
+- `POST /api/ob/fx/revaluations/:id/void`: reverses the still-open rows of both journals on their own dates
+  (`LedgerReversalService`, A1 checks), sets `voided_at`. Never deleted. Already voided: `FX_REVALUATION_ALREADY_VOIDED`.
+- Re-run for a date with a posted run: the earlier run is voided first, in the same transaction.
+- Closing date (A1): both D and D+1 go through the transactions-locking guard (group Financial) before anything is written.
+
+Items (as of D, only the document's own postings; earlier revaluations have reversed by D):
+
+| Item                               | Foreign open at D                                                                          | Booked home (debit-positive)                                                                  |
+| ---------------------------------- | ------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------- |
+| Invoice (delivered, dated ≤ D)     | total − payments dated ≤ D − credit-note applications (credit dated ≤ D) − write-off (≤ D) | round(total × r) − Σ round(paid × r) − Σ round(applied × r_credit) − round(written off × r)   |
+| Bill (open, dated ≤ D)             | total − payments ≤ D − vendor-credit applications (credit dated ≤ D)                       | −(same on the credit side)                                                                    |
+| Credit note / vendor credit (open) | total − applications (to docs dated ≤ D) − refunds ≤ D                                     | −round(total × r) + Σ round(applied × r) + Σ round(refund × r) (vendor credit: opposite sign) |
+| Foreign bank, cash, credit card    | Σ round((debit − credit) / row rate, 2) over rows ≤ D, revaluation rows excluded           | Σ (debit − credit) over the same rows                                                         |
+
+Only open documents (foreign open ≠ 0) whose contact currency is not home, and foreign accounts with a non-zero foreign
+or home balance. `target = sign × round(foreign open × rate_D)`, `adj = target − booked` (debit-positive). Items with
+adj = 0 are listed but post nothing.
+
+Journal at D (all lines home currency, rate 1, exact cents, balanced; ledger type `ObFxRevaluation`):
+
+- per item with adj ≠ 0: the control account (A/R or A/P of the document's currency, or the bank/card account), the
+  document's contact, Dr adj when adj > 0 else Cr |adj|;
+- Exchange Gain or Loss: one line per basis group, Cr Σadj when Σadj > 0 (gain) else Dr. Document lines are
+  `accrual` basis (A/R and A/P are not in the cash view), bank lines `general`, so each view balances on its own.
+- Reversal at D+1 (`ObFxRevaluationReversal`): the same lines with debit and credit swapped.
+
+Worked example (EUR, rate_D 1.25): invoice 200 @1.10 paid 50 @1.15 (open 150, booked 165.00, target 187.50,
+adj +22.50); bill 80 @1.10 (booked −88.00, target −100.00, adj −12.00); EUR bank 50 at 57.50 (target 62.50, adj +5.00).
+D: Dr A/R(EUR) 22.50, Cr A/P(EUR) 12.00, Dr bank 5.00, Cr Exchange Gain or Loss 10.50 (accrual) and 5.00 (general).
+D+1: the exact reverse. Gain = Σadj = 15.50.
+
+**Reports.**
+
+- `GET /api/ob/fx/reports/realized-gain-loss?fromDate&toDate`: rows of `accounts_transactions` on Exchange Gain or Loss
+  in the range, accrual view (general + accrual rows), `ObFxRevaluation*` excluded. Response
+  `{ fromDate, toDate, currencyCode, total, byType: [{ transactionType, gainLoss }], transactions: [{ date,
+transactionType, transactionId, transactionNumber, gainLoss }] }`; gain is positive (credit − debit), exact decimals.
+- `GET /api/ob/fx/reports/unrealized-gain-loss?asOfDate&rates[EUR]=…`: the item computation above without posting:
+  `{ asOfDate, currencyCode, rates, items: [{ kind, id, number, contactId, accountId, currencyCode, foreignOpen,
+bookedHome, rate, revaluedHome, gainLoss }], total, posted: { id, gainLoss } | null }`. `posted` is the run posted
+  for that date (if any): its `gainLoss` equals `total` when nothing changed since.
+
+**R14.** `FxSiblingPaymentsSubscriber` also listens to credit note apply/unapply (`creditNote.onApplyToInvoicesCreated`,
+`onApplyToInvoicesDeleted`) and vendor credit apply/unapply (`vendorCredit.onApplyToInvoicesCreated`, `…Deleted`) and
+re-posts every payment on the affected documents (suppressErrors false).
+
+**R15.** `ProgressInvoicingService` resolves the invoice rate with `ExchangeRateResolver` at the invoice date (an
+`exchangeRate` in the request wins); a home-currency estimate stays at 1.
+
+**R16.** Guard: billing time onto an invoice for a foreign-currency customer is refused with
+`TIME_FOREIGN_CURRENCY_UNSUPPORTED` (time carries home-currency rates). Converting time at the invoice rate is a
+follow-up.
+
+**R17 seam.** `ob/Fx/fx-closed-period-policy.ts` holds `CLOSED_PERIOD_REPOST_POLICY` (default `'refuse'`) and
+`enforceClosedPeriodRepostPolicy()`, the only place the sibling re-post decides what happens when a changed posting
+falls in a closed period. `'refuse'` = today's behaviour (transactions-locking guard, `TRANSACTIONS_DATE_LOCKED` unless
+overridden). `'adjust-in-open-period'` is declared but not built: selecting it throws until the residual adjustment is
+written. Switching = changing that one constant (plus building the alternative).
+
+**Tests first.** `FxRevaluation.spec.ts` (item maths for invoices, bills, credits, bank; journal lines balance;
+reversal = exact swap; worked example), `FxRevaluation.service.spec.ts` (re-run voids first, closing date on D and D+1,
+void), `FxReports.spec.ts` (realized split by type, revaluation excluded; unrealized equals the run), R14 listener
+spec, `ProgressInvoicing.service.spec.ts` (rate resolved at invoice date), time guard spec, `fx-closed-period-policy.spec.ts`.
+Invariants (FX section): revaluation round trip (home = foreign × rate_D on D, back on D+1, reversal nets to 0,
+re-run, void), unrealized report = journal, realized report = Exchange Gain or Loss activity, R14 credit apply settles
+A/R to zero.
+
 ### Slice 2 (web): settings, currencies, rates, contacts, accounts
 
 - **Scope:** Settings -> Advanced -> Currency: home currency (read-only), "Multi-currency" toggle with a one-way confirm, Currencies list (add/remove), Exchange rates screen (per currency, dated, add/edit, "get latest" only when the engine says a feed is configured). Customer and vendor forms: currency picker shown only when multi-currency is on, locked after save (engine rule). Chart of accounts: currency on bank, cash, credit card (and the auto-created A/R, A/P shown read-only). Lists show a currency column when on.
@@ -114,7 +195,7 @@ Conventions: rate is a decimal string, at most 9 dp, `> 0`, home per foreign. Ev
 | R11 | QBO import rejects foreign currencies (`QboPlanner.ts:321`).                                                                                                                                                  | Out of scope; follow-up ticket "import foreign-currency contacts and open balances" after slice 4.                                                                                                                                                                                                                                                             |
 | R12 | Foreign bank balance in `Ledger.ts` is home / rate (float).                                                                                                                                                   | Registers/reports compute foreign balances by summing foreign amounts (store or derive `amount / rate` exactly per entry with BigInt); do not rely on `Ledger.ts:183`.                                                                                                                                                                                         |
 | R13 | Recurring invoices and estimates converted to invoices in a foreign currency: which rate?                                                                                                                     | Rate resolved at the generated document's date (not copied from the template); estimate conversion re-resolves unless the user edits.                                                                                                                                                                                                                          |
-| R14 | Applying or unapplying a credit note / vendor credit after a foreign document's payments does not re-post those payments, so a document completed by a late credit can keep a cent of residual on A/R or A/P. | Follow-up (slice 1b): hook the credit apply/unapply events into `FxSiblingPaymentsSubscriber`. Payment create/edit/delete already re-post sibling payments.                                                                                                                                                                                                    |
+| R14 | Applying or unapplying a credit note / vendor credit after a foreign document's payments does not re-post those payments, so a document completed by a late credit can keep a cent of residual on A/R or A/P. | Slice 1b: credit apply/unapply events re-post the sibling payments (`FxSiblingPaymentsSubscriber`). Payment create/edit/delete already re-post sibling payments.                                                                                                                                                                                               |
 | R15 | Progress invoices from a foreign estimate (`ob/estimates/:id/progress-invoices`) still copy the estimate's rate instead of re-resolving at the invoice date (R13).                                            | Follow-up (slice 1b): resolve with `ExchangeRateResolver` in `ProgressInvoicing.service.ts`.                                                                                                                                                                                                                                                                   |
 | R16 | Time entries billed onto a foreign invoice carry home-currency rates (charges from bills/expenses are already refused on a currency mismatch).                                                                | Follow-up: refuse pending time links on a foreign invoice, or convert them.                                                                                                                                                                                                                                                                                    |
 | R17 | A sibling re-post (R3) can change the posting of a payment dated in a closed period, e.g. an invoice written off in an open period after a partial payment in a closed one.                                   | Current: the re-post goes through the engine's transactions-locking guard only when the payment's posted rows change; it is refused (TRANSACTIONS_DATE_LOCKED) unless the closing date is overridden, and the whole write-off or payment rolls back. Unchanged re-posts pass. Open: post the residual as an adjustment in the open period instead of refusing. |
