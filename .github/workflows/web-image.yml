@@ -1,6 +1,6 @@
-# Evenbooks: builds the packages/web production image (no push), runs it and checks that nginx serves the app,
-# falls back to index.html on a deep route, serves a hashed asset with a long cache and 404s a missing asset.
-# Publishing is release-images.yml's job.
+# Evenbooks: validates the Envoy config, builds the packages/web production image (no push), runs it and checks
+# that nginx serves the app, falls back to index.html on a deep route, serves a hashed asset with a long cache and
+# 404s a missing asset. Publishing is release-images.yml's job.
 name: Web Image
 
 on:
@@ -11,15 +11,21 @@ on:
     paths:
       - "packages/web/**"
       - "shared/sdk-ts/**"
+      - "package.json"
+      - "pnpm-workspace.yaml"
       - "pnpm-lock.yaml"
       - ".dockerignore"
+      - "docker/envoy/**"
       - ".github/workflows/web-image.yml"
   pull_request:
     paths:
       - "packages/web/**"
       - "shared/sdk-ts/**"
+      - "package.json"
+      - "pnpm-workspace.yaml"
       - "pnpm-lock.yaml"
       - ".dockerignore"
+      - "docker/envoy/**"
       - ".github/workflows/web-image.yml"
 
 permissions:
@@ -42,6 +48,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Same image tag as the proxy service in docker-compose.prod.yml; the file is mounted as is (no env substitution).
+      - name: Validate Envoy config
+        run: >-
+          docker run --rm -v "$PWD/docker/envoy:/etc/envoy:ro" envoyproxy/envoy:v1.30-latest
+          --mode validate -c /etc/envoy/envoy.yaml
+
       - uses: docker/setup-buildx-action@v3
 
       - name: Build
@@ -52,9 +64,7 @@ jobs:
           push: false
           load: true
           tags: evenbooks/web:ci
-          cache-from: |
-            type=gha,scope=evenbooks-web-ci
-            type=gha,scope=evenbooks-web
+          cache-from: type=gha,scope=evenbooks-web-ci
           cache-to: type=gha,mode=max,scope=evenbooks-web-ci
 
       - name: Run
@@ -78,12 +88,14 @@ jobs:
           grep -q '<div id="root">' /tmp/body
           check '/portal/abc/invoices?x=1' 200
           grep -q '<div id="root">' /tmp/body
-          curl -sI "$base/" | grep -qi '^cache-control: no-cache'
+          curl -sI -o /tmp/headers "$base/"
+          grep -qi '^cache-control: no-cache' /tmp/headers
 
-          asset=$(grep -o '/assets/[^"]*\.js' /tmp/body | head -n1)
+          asset=$(grep -o '/assets/[^"]*\.js' /tmp/body | sed -n 1p)
           [ -n "$asset" ] || { echo "no asset in index.html"; exit 1; }
           check "$asset" 200
-          curl -sI "$base$asset" | grep -qi '^cache-control: .*immutable'
+          curl -sI -o /tmp/headers "$base$asset"
+          grep -qi '^cache-control: .*immutable' /tmp/headers
           check /assets/missing-file.js 404
 
       - name: Logs
