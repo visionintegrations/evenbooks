@@ -11,6 +11,7 @@ import { AccountingBasis } from '@/common/types/AccountingBasis';
 import { AccountRepository } from '@/modules/Accounts/repositories/Account.repository';
 import { RefundCreditNoteCashGL } from './RefundCreditNoteCashGL';
 import { homeAmount } from '@/modules/ob/Fx/fx-money';
+import { TenancyContext } from '@/modules/Tenancy/TenancyContext.service';
 
 @Injectable()
 export class RefundCreditNoteGLEntries {
@@ -25,6 +26,8 @@ export class RefundCreditNoteGLEntries {
     private readonly refundCreditNoteModel: TenantModelProxy<
       typeof RefundCreditNote
     >,
+
+    private readonly tenancyContext: TenancyContext,
   ) {}
 
   /**
@@ -185,9 +188,13 @@ export class RefundCreditNoteGLEntries {
 
     // Evenbooks M8-FX fx-3b: the A/R account of the credit note's currency,
     // the one the credit note posted to (a foreign credit uses its currency's A/R).
+    // No currency means home: never let a blank code match a foreign A/R.
+    const currencyCode =
+      refundCreditNote.currencyCode ||
+      (await this.tenancyContext.getTenantMetadata())?.baseCurrency;
     const receivableAccount =
       await this.accountRepository.findOrCreateAccountReceivable(
-        refundCreditNote.currencyCode,
+        currencyCode,
         {},
         trx,
       );

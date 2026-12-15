@@ -55,6 +55,7 @@ const accrualEntries = (refund: any) =>
     null as any,
     null as any,
     null as any,
+    null as any,
   ).getRefundCreditGLEntries(refund, AR);
 
 const cashEntries = (refund: any) =>
@@ -127,5 +128,40 @@ describe('M8-FX fx-3b: foreign refund receipt GL', () => {
     expect(accrualEntries(refund).find((e) => e.accountId === AR)!.debit).toBe(
       100.5,
     );
+  });
+});
+
+describe('M8-FX fx-3b: refund A/R account', () => {
+  const run = async (currencyCode: string | null) => {
+    const asked: unknown[] = [];
+    const refund = { ...refundOf(creditNote(1, [10])), currencyCode };
+    const service = new RefundCreditNoteGLEntries(
+      { commit: async () => undefined } as any,
+      {
+        findOrCreateAccountReceivable: async (ccy: unknown) => (
+          asked.push(ccy), { id: AR }
+        ),
+        findOrCreateDiscountAccount: async () => ({ id: 2 }),
+        findOrCreateOtherChargesAccount: async () => ({ id: 3 }),
+        findOrCreateTaxPayable: async () => ({ id: TAX }),
+      } as any,
+      null as any,
+      (() => ({
+        query: () => ({
+          findById: () => ({ withGraphFetched: async () => refund }),
+        }),
+      })) as any,
+      { getTenantMetadata: async () => ({ baseCurrency: 'USD' }) } as any,
+    );
+    await service.createRefundCreditGLEntries(1);
+    return asked;
+  };
+
+  it('a refund without a currency uses the home-currency A/R', async () => {
+    expect(await run(null)).toEqual(['USD']);
+  });
+
+  it('a foreign refund uses its currency A/R', async () => {
+    expect(await run('EUR')).toEqual(['EUR']);
   });
 });
