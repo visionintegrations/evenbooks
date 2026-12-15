@@ -37,11 +37,11 @@ const createInvoice = async (delivered = true, invoiceDate = '2026-03-01') => {
   return res.body.id as number;
 };
 
-const createBill = async (billDate = '2026-03-02') => {
+const createBill = async (billDate = '2026-03-02', dueDate = '2026-04-01') => {
   const res = await authed(api().post('/bills')).send({
     vendorId,
     billDate,
-    dueDate: billDate,
+    dueDate,
     billNumber: `CF-${faker.string.alphanumeric(10)}`,
     open: true,
     branchId: 1,
@@ -79,6 +79,8 @@ const ownYearJournal = async () => {
     api().get(`/reports/journal?fromDate=${YEAR}-01-01&toDate=${YEAR}-12-31`),
   );
   expect(res.status).toBe(200);
+  // The whole report on purpose, not just totals: contact names, transaction numbers and per-line amounts
+  // must not change either.
   return res.body.data as any[];
 };
 
@@ -208,7 +210,7 @@ describe('Evenbooks custom fields (e2e)', () => {
 
   it('round-trips values on an invoice, a bill and a customer without changing the ledger', async () => {
     const invoiceId = await createInvoice(true, `${YEAR}-03-01`);
-    const billId = await createBill(`${YEAR}-03-02`);
+    const billId = await createBill(`${YEAR}-03-02`, `${YEAR}-04-01`);
     const before = await ownYearJournal();
     // The snapshot holds this test's own posted invoice and bill, so it is not trivially empty.
     const posted = before.map((g) => `${g.transaction_type}:${g.reference_id}`);
