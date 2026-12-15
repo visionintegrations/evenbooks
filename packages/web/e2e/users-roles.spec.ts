@@ -237,34 +237,48 @@ test('accept, change role, inactive and active again, delete; Staff sees read-on
   await expect(staff.page.getByRole('button', { name: 'Edit Sam Reed' })).toBeEnabled();
   await staff.context.close();
 
-  // Before the role change, the same bills request succeeds for the member (Staff can view bills), so the 403
+  // Two custom roles: one grants bills, the other grants invoices only. The seeded Staff role is not used as
+  // the baseline because its seeded abilities are lowercase ('view') and the engine checks 'View', so Staff is
+  // refused bills already.
+  const billsRoleName = `Bills ${t}`;
+  const roleName = `Clerk ${t}`;
+  for (const [name, description, subject] of [
+    [billsRoleName, 'Bills only', 'Bill'],
+    [roleName, 'Invoices only', 'SaleInvoice'],
+  ]) {
+    await ok(
+      await request.post('/api/roles', {
+        headers,
+        data: {
+          role_name: name,
+          role_description: description,
+          permissions: [{ subject, ability: 'View', value: true }],
+        },
+      }),
+      `create role ${name}`,
+    );
+  }
+  const changeRole = async (label: string) => {
+    await page.reload();
+    await row.getByRole('button', { name: 'Edit Sam Reed' }).click();
+    const edit = page.getByRole('dialog', { name: 'Edit user' });
+    await expect(edit.getByLabel('Email')).toBeDisabled();
+    await edit.getByLabel('Role').selectOption({ label });
+    await edit.getByRole('button', { name: 'Save' }).click();
+    await expect(row).toContainText(label);
+  };
+
+  // Before the change to the invoices-only role, the same bills request succeeds for the member, so the 403
   // below comes from the role change and not from anything else about the member or the request.
+  await changeRole(billsRoleName);
   const billsBefore = await request.get('/api/bills?page_size=1', { headers: member.headers });
   expect(billsBefore.status()).toBe(200);
 
-  // Change the role to a custom one.
-  const roleName = `Clerk ${t}`;
-  await ok(
-    await request.post('/api/roles', {
-      headers,
-      data: {
-        role_name: roleName,
-        role_description: 'Invoices only',
-        permissions: [{ subject: 'SaleInvoice', ability: 'View', value: true }],
-      },
-    }),
-    'create role',
-  );
-  await page.reload();
-  await row.getByRole('button', { name: 'Edit Sam Reed' }).click();
-  const edit = page.getByRole('dialog', { name: 'Edit user' });
-  await expect(edit.getByLabel('Email')).toBeDisabled();
-  await edit.getByLabel('Role').selectOption({ label: roleName });
-  await edit.getByRole('button', { name: 'Save' }).click();
-  await expect(row).toContainText(roleName);
+  // Change the role to the invoices-only one.
+  await changeRole(roleName);
 
   // The engine enforces the custom role for the member: invoices (granted) load, and the bills request that
-  // succeeded as Staff is now refused.
+  // succeeded under the bills role is now refused.
   const invoicesAsMember = await request.get('/api/sale-invoices?page_size=1', { headers: member.headers });
   expect(invoicesAsMember.status()).toBe(200);
   const billsAsMember = await request.get('/api/bills?page_size=1', { headers: member.headers });
