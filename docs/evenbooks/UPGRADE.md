@@ -95,19 +95,23 @@ New companies are migrated when they are created.
 
    ```bash
    EVENBOOKS_SERVER_IMAGE=ghcr.io/visionintegrations/evenbooks-server:1.1.0
+   EVENBOOKS_WEB_IMAGE=ghcr.io/visionintegrations/evenbooks-web:1.1.0
    EVENBOOKS_WEBAPP_IMAGE=ghcr.io/visionintegrations/evenbooks-webapp:1.1.0
    ```
 
    ```bash
-   $DC pull server webapp
+   $DC pull server web webapp
    ```
+
+   Move the compose files and all three images together. `EVENBOOKS_WEB_IMAGE` is new in the release that adds the
+   new web app: add it to `.env`, or `up` fails because the default `evenbooks/web:dev` does not exist on your host.
 
 5. **Migrate, then restart the app:**
 
    ```bash
    $DC stop server webapp                 # no writes while the schema changes
    $DC run --rm database_migration        # system DB, then every company DB
-   $DC up -d server webapp proxy
+   $DC up -d server webapp web proxy
    ```
 
    Read the migration output. Each company prints `Batch N run: M migrations` or `Already up to date`. If any
@@ -169,7 +173,7 @@ lost, so decide quickly.
 4. Start the old version and rebuild the analytics store from the restored ledgers:
 
    ```bash
-   $DC up -d garage server webapp proxy
+   $DC up -d garage server webapp web proxy
    $DC exec server node packages/server/dist/cli.js analytics:backfill     # only if CLICKHOUSE_ENABLED=true
    ```
 
@@ -189,7 +193,7 @@ databases are empty apart from the system database the first start created, so a
 ```bash
 $DC stop server webapp garage
 python3 scripts/evenbooks/restore.py /srv/backups/evenbooks-backup-<timestamp>.tar --force
-$DC up -d garage server webapp proxy
+$DC up -d garage server webapp web proxy
 ```
 
 If the restore fails partway, re-run the same command with `--force` (see "Rolling back").

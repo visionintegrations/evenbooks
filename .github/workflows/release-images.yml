@@ -1,18 +1,18 @@
 name: Release images
 
-# Builds the Evenbooks server and web (classic webapp) images and publishes them to GHCR:
-#   ghcr.io/<owner>/evenbooks-server, ghcr.io/<owner>/evenbooks-webapp
+# Builds the Evenbooks server, web (packages/web) and classic web (packages/webapp) images and publishes them to GHCR:
+#   ghcr.io/<owner>/evenbooks-server, ghcr.io/<owner>/evenbooks-web, ghcr.io/<owner>/evenbooks-webapp
 # On a `v*` tag: tags <version>, <major>.<minor>, latest (latest only for non-prerelease versions) and sha-<short>.
 # On manual dispatch: tags <branch> and sha-<short>; arm64 can be added there (QEMU build of native modules is slow).
 
 on:
   push:
     tags:
-      - 'v*'
+      - "v*"
   workflow_dispatch:
     inputs:
       platforms:
-        description: 'Target platforms'
+        description: "Target platforms"
         type: choice
         default: linux/amd64
         options:
@@ -40,10 +40,14 @@ jobs:
             dockerfile: packages/server/Dockerfile
             title: Evenbooks server
             description: Evenbooks accounting API server (NestJS); also runs the system and tenant database migrations.
+          - image: evenbooks-web
+            dockerfile: packages/web/Dockerfile
+            title: Evenbooks web
+            description: Evenbooks web app (packages/web) served by nginx.
           - image: evenbooks-webapp
             dockerfile: packages/webapp/Dockerfile
-            title: Evenbooks web
-            description: Evenbooks web front end served by nginx.
+            title: Evenbooks classic web
+            description: Evenbooks classic web front end (packages/webapp) served by nginx.
     steps:
       - name: Checkout
         uses: actions/checkout@v4

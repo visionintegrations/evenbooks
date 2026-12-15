@@ -111,6 +111,22 @@ Environment: "+ New" items the engine does not support yet are hidden by default
 `VITE_SHOW_PLANNED=true` (e.g. `VITE_SHOW_PLANNED=true pnpm dev`) to show them with a "Soon" tag, as in the Phase 1
 mockups and screenshots, so reviewers see the full QBO layout.
 
+## Production image
+
+`Dockerfile` builds the app with `vite build` (type checking stays in CI) and serves `dist/` with nginx on port 80
+(`nginx/default.conf`: SPA fallback to `index.html`, `index.html` with `no-cache`, `/assets/` cached for a year,
+gzip). Build from the repo root:
+
+```bash
+git archive HEAD | docker build -f packages/web/Dockerfile -t evenbooks/web:dev -
+```
+
+Build arguments: `VITE_SHOW_PLANNED` (default `false`), `VITE_FEEDBACK_URL`, `VITE_DOCS_URL`. Releases publish it as
+`ghcr.io/<owner>/evenbooks-web` (`.github/workflows/release-images.yml`); `web-image.yml` builds and smoke-tests it
+on PRs. In the stack it is the `web` service of `docker-compose.evenbooks.yml`, served by Envoy's preview listener
+on port 8080 for now ([design note](../../docs/evenbooks/design/m8-web-image.md),
+[`INSTALL.md`](../../docs/evenbooks/INSTALL.md)).
+
 ## Architecture
 
 ```

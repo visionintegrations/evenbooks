@@ -18,7 +18,7 @@ static_resources:
                   name: local_route
                   # Baseline headers for both apps; a value the upstream already set is kept.
                   # The CSP is report-only for now so it cannot break the web apps.
-                  response_headers_to_add:
+                  response_headers_to_add: &baseline_headers
                     - header: { key: X-Content-Type-Options, value: nosniff }
                       append_action: ADD_IF_ABSENT
                     - header:
@@ -56,6 +56,42 @@ static_resources:
                     typed_config:
                       "@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
 
+    # Evenbooks preview: the new web app (packages/web) with /api to the server, side by side with classic on
+    # port 80. Container port 8080 is not published by docker-compose.prod.yml; publish it to try the new app.
+    # Removed when port 80 switches to the new app (docs/evenbooks/design/m8-web-image.md, PR 3).
+    - name: web_preview
+      address:
+        socket_address:
+          address: 0.0.0.0
+          port_value: 8080
+      filter_chains:
+        - filters:
+            - name: envoy.filters.network.http_connection_manager
+              typed_config:
+                "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+                stat_prefix: web_preview_http
+                use_remote_address: true
+                xff_num_trusted_hops: 0
+                route_config:
+                  name: web_preview_route
+                  response_headers_to_add: *baseline_headers
+                  virtual_hosts:
+                    - name: web_preview
+                      domains: ["*"]
+                      routes:
+                        - match:
+                            prefix: "/api"
+                          route:
+                            cluster: dynamic_server
+                        - match:
+                            prefix: "/"
+                          route:
+                            cluster: web
+                http_filters:
+                  - name: envoy.filters.http.router
+                    typed_config:
+                      "@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
+
   clusters:
     - name: dynamic_server
       connect_timeout: 0.25s
@@ -85,4 +121,19 @@ static_resources:
                   address:
                     socket_address:
                       address: webapp
+                      port_value: 80
+
+    - name: web
+      connect_timeout: 0.25s
+      type: STRICT_DNS
+      dns_lookup_family: V4_ONLY
+      lb_policy: ROUND_ROBIN
+      load_assignment:
+        cluster_name: web
+        endpoints:
+          - lb_endpoints:
+              - endpoint:
+                  address:
+                    socket_address:
+                      address: web
                       port_value: 80
