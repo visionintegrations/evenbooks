@@ -8,6 +8,15 @@ export interface DocumentRule {
   dateKey: string;
   /** Tenant table of the document (edits keep its stored rate, R5). */
   table: string;
+  /** Payments (slice 3): the account and the settled documents must fit the contact's currency. */
+  payment?: PaymentCurrencyRule;
+}
+export interface PaymentCurrencyRule {
+  /** Deposit / payment account: home or the contact's currency. */
+  accountKey: 'depositAccountId' | 'paymentAccountId';
+  /** Entry key of the settled document, and its table: the contact's currency only. */
+  docKey: 'invoiceId' | 'billId';
+  docTable: 'sales_invoices' | 'bills';
 }
 export interface CurrencyOwnerRule {
   kind: 'contact' | 'account';
@@ -70,12 +79,22 @@ export const DOCUMENT_ROUTES: Record<string, Omit<DocumentRule, 'kind'>> = {
     contactKey: 'customerId',
     dateKey: 'paymentDate',
     table: 'payment_receives',
+    payment: {
+      accountKey: 'depositAccountId',
+      docKey: 'invoiceId',
+      docTable: 'sales_invoices',
+    },
   },
   bills: { contactKey: 'vendorId', dateKey: 'billDate', table: 'bills' },
   'bill-payments': {
     contactKey: 'vendorId',
     dateKey: 'paymentDate',
     table: 'bills_payments',
+    payment: {
+      accountKey: 'paymentAccountId',
+      docKey: 'billId',
+      docTable: 'bills',
+    },
   },
   'vendor-credits': {
     contactKey: 'vendorId',
@@ -105,16 +124,18 @@ export const CURRENCY_OWNER_ROUTES: Record<string, 'contact' | 'account'> = {
   accounts: 'account',
 };
 
-/** Evenbooks flows that post at rate 1 and cannot convert yet (R7). */
+/**
+ * Evenbooks flows that post at rate 1 and cannot convert yet (R7). Slice 3
+ * converted transfers (R9) and bank deposits; sales tax filing stays in the
+ * home currency, so its payments and adjustments keep refusing foreign accounts.
+ */
 export const FOREIGN_UNSUPPORTED_PREFIXES = [
-  'ob/bank-deposits',
   'ob/undeposited-funds',
   'ob/bank-feed',
   'ob/credit-card-credits',
   'ob/customer-deposits',
   'ob/customer-deposit-allocations',
   'ob/sales-tax',
-  'ob/transfers',
   'ob/expenses',
 ];
 

@@ -14,6 +14,7 @@ import {
   CREDIT_REFUND_ROUTES,
   DocumentRule,
   FxRouteRule,
+  PaymentCurrencyRule,
   readField,
   RECURRING_DOCUMENT_TYPES,
   writeField,
@@ -101,6 +102,14 @@ export class FxRequestCheckService {
       .select('id', 'currencyCode');
     if (!contact) return; // the upstream validator reports the missing contact
     const base = await this.resolver.baseCurrency();
+    if (rule.payment) {
+      await this.paymentCurrencies(
+        rule.payment,
+        body,
+        base,
+        contact.currencyCode || base,
+      );
+    }
     if (!contact.currencyCode || contact.currencyCode === base) {
       writeField(body, 'exchangeRate', 1);
       return;
@@ -158,6 +167,72 @@ export class FxRequestCheckService {
       return null;
     }
     return normalizeRateInput(String(row.exchange_rate));
+  }
+
+  /**
+   * Slice 3: a payment's deposit / payment account is home or the contact's
+   * currency, and every settled invoice / bill is in the contact's currency.
+   * Otherwise CURRENCY_MISMATCH (fields named snake_case, as the API sends them).
+   */
+  private async paymentCurrencies(
+    rule: PaymentCurrencyRule,
+    body: any,
+    base: string | null,
+    contactCurrency: string | null,
+  ) {
+    if (!base || !contactCurrency) return;
+    const snake = (k: string) =>
+      k.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
+    const accountId = Number(readField(body, rule.accountKey));
+    if (Number.isInteger(accountId) && accountId > 0) {
+      const account = await this.accountModel()
+        .query()
+        .findById(accountId)
+        .select('id', 'currencyCode');
+      const ccy = account?.currencyCode || base;
+      if (account && ccy !== base && ccy !== contactCurrency) {
+        throw fxError(
+          'CURRENCY_MISMATCH',
+          `The account must be in ${base} or ${contactCurrency}, not ${ccy}.`,
+          {
+            field: snake(rule.accountKey),
+            accountId,
+            currencyCode: ccy,
+            allowed: [...new Set([base, contactCurrency])],
+          },
+        );
+      }
+    }
+    const entries = readField(body, 'entries');
+    if (!Array.isArray(entries)) return;
+    const ids = [
+      ...new Set(
+        entries
+          .map((e) => Number(readField(e, rule.docKey)))
+          .filter((id) => Number.isInteger(id) && id > 0),
+      ),
+    ];
+    if (!ids.length) return;
+    const rows: Array<{ id: number; currency_code: string | null }> =
+      await this.tenantKnex()(rule.docTable)
+        .whereIn('id', ids)
+        .select('id', 'currency_code');
+    const other = rows.find(
+      (r) => (r.currency_code || base) !== contactCurrency,
+    );
+    if (other) {
+      const ccy = other.currency_code || base;
+      throw fxError(
+        'CURRENCY_MISMATCH',
+        `Only ${contactCurrency} documents can be paid here; document ${other.id} is in ${ccy}.`,
+        {
+          field: 'entries',
+          documentId: other.id,
+          currencyCode: ccy,
+          allowed: [contactCurrency],
+        },
+      );
+    }
   }
 
   private async currencyOwner(body: any) {
