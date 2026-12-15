@@ -41,7 +41,7 @@ const latency = <T>(v: T): Promise<T> =>
   new Promise((r) => setTimeout(() => r(structuredClone(v)), import.meta.env.MODE === 'test' ? 0 : 100));
 
 function amountOf(s: RecurringSource): number {
-  if (s.txnType === 'journal_entry') return s.input.lines.reduce((t, l) => t + l.debit, 0);
+  if (s.txnType === 'journal_entry') return s.input.lines.reduce((t, l) => t + Math.round(l.debit), 0);
   if (s.txnType === 'expense') return s.input.lines.reduce((t, l) => t + l.amount, 0);
   if (s.txnType === 'bill') {
     return (
@@ -204,8 +204,9 @@ export function makeRecurringMock(save: (source: RecurringSource) => Promise<{ i
       ),
     createRecurring: (source, schedule) => {
       if (source.txnType === 'journal_entry') {
-        const debit = source.input.lines.reduce((t, l) => t + l.debit, 0);
-        const credit = source.input.lines.reduce((t, l) => t + l.credit, 0);
+        // Lines carry integer cents; round each one so the sums compare as whole cents, never as floats.
+        const debit = source.input.lines.reduce((t, l) => t + Math.round(l.debit), 0);
+        const credit = source.input.lines.reduce((t, l) => t + Math.round(l.credit), 0);
         if (debit !== credit || debit === 0) {
           return Promise.reject(
             new Error('Debits and credits must be equal before the template can be saved.'),

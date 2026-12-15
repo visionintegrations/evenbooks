@@ -11,6 +11,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { companiesQ } from '@/data/companies';
+import { q } from '@/data/queries';
 import { useIsSampleData } from '@/data/use-sample-data';
 import { useSession } from '@/lib/auth/session';
 import { switchCompany } from '@/lib/auth/switch-company';
@@ -45,29 +46,32 @@ export function useCompanies() {
   const currentId = sample ? sampleId : (session?.organizationId ?? '');
   const companies = list.data ?? [];
   const current: Organization | undefined = companies.find((c) => c.id === currentId);
+  // Until the list arrives, or if the open company is not in it, name it from its own settings (as in P9a).
+  const settings = useQuery({ ...q.companySettings(), enabled: !sample && !current });
+  const currentName = current?.name || settings.data?.name || 'Your company';
   const open = (id: string) => {
     if (id === currentId) return;
     if (sample) setSampleCurrent(id);
     else if (!switchCompany(id)) return;
     void navigate({ to: '/dashboard' });
   };
-  return { list, companies, current, currentId, open };
+  return { list, companies, current, currentName, currentId, open };
 }
 
 /** Top-bar company switcher. */
 export function CompanySwitcher() {
-  const { companies, current, currentId, open } = useCompanies();
+  const { companies, currentName, currentId, open } = useCompanies();
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
         className="flex max-w-[260px] items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-surface-hover"
-        aria-label={`Company: ${current?.name ?? 'Your company'}. Switch company`}
+        aria-label={`Company: ${currentName}. Switch company`}
       >
         <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-primary-soft text-primary">
           <Building2 className="size-4" />
         </span>
         <span className="truncate text-[15px] font-semibold" data-testid="company-name">
-          {current?.name ?? 'Your company'}
+          {currentName}
         </span>
         <ChevronDown className="size-4 shrink-0 text-muted" />
       </DropdownMenuTrigger>

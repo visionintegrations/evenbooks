@@ -32,6 +32,8 @@ test('settings: company, sales, expenses and advanced save to the engine', async
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await saved(page);
   await expect(section(page, 'Company name')).toContainText('Maple Lane Studio');
+  // The top bar shows the new name straight away, without a reload.
+  await expect(page.getByTestId('company-name')).toHaveText('Maple Lane Studio');
 
   await page.getByRole('button', { name: 'Edit Address' }).click();
   await page.locator('#set-address1').fill('42 Orchard Way');

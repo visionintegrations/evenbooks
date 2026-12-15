@@ -183,6 +183,8 @@ function useSaveCompany() {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ['settings'] }),
       queryClient.invalidateQueries({ queryKey: ['base-currency'] }),
+      // The top-bar company name and Switch company read the company list.
+      queryClient.invalidateQueries({ queryKey: ['companies'] }),
     ]);
   };
 }
