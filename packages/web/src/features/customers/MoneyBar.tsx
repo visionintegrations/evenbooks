@@ -8,6 +8,8 @@ export interface MoneyBarSegment<T extends string> {
   amount: number;
   count: number;
   tone: 'info' | 'primary' | 'danger' | 'warning' | 'positive';
+  /** M8-FX: foreign amounts left out of `amount` because no exchange rate is stored for them. */
+  unconverted?: number;
 }
 
 const TONE: Record<MoneyBarSegment<string>['tone'], string> = {
@@ -65,6 +67,14 @@ export function MoneyBar<T extends string>({
                     <p className="truncate text-xs text-muted">
                       {s.count} {s.label.toUpperCase()}
                     </p>
+                    {s.unconverted ? (
+                      <p
+                        className="truncate text-xs text-subtle"
+                        title="No exchange rate is stored for these foreign amounts, so they are left out of the total."
+                      >
+                        {s.unconverted} not converted
+                      </p>
+                    ) : null}
                     <div className={cn('mt-1.5 h-1.5 rounded-full', TONE[s.tone])} />
                   </button>
                 );

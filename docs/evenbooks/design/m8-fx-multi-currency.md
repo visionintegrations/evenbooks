@@ -283,8 +283,12 @@ A/R to zero.
 - **Lists.** Sales and Expenses transactions and the customer and vendor pages: when multi-currency is on and a row's
   currency (the document's `currency_code`, else its contact's) is not home, the row gets `fx` (`features/transactions/txn-fx.ts`):
   a "Foreign amount" column ("€1,000.00") and the Amount/Total column in home currency, headed "Amount (USD)".
-  Home = amount × the document's stored `exchange_rate` with `homeCents` (the engine's own rounding, so it equals
-  `total_local`). The money bar adds home equivalents. Off, or no foreign row: the same rows and columns as before.
+  Expenses and purchase orders never take the contact's currency (a home bank pays a foreign vendor in home
+  currency): their own currency, else home. Home = amount × the document's stored `exchange_rate` with `homeCents`
+  (the engine's own rounding, so it equals `total_local`). Off, or no foreign row: the same rows and columns as before.
+- **Money bars** (Sales, Customers, Vendors) are in home currency: each foreign document or payment at its stored
+  rate. A foreign customer's balance has no rate, so its open and overdue parts come from its delivered invoices.
+  A foreign amount with no stored rate is left out and the segment says "N not converted".
   Mapped from: `/api/sale-invoices`, `/api/payments-received`, `/api/sale-receipts`, `/api/credit-notes`,
   `/api/bills`, `/api/bill-payments` (all send `currency_code` and `exchange_rate`).
 - **Contact balances.** `/api/customers` and `/api/vendors` send a foreign contact's `balance` in its own currency:
@@ -294,7 +298,11 @@ A/R to zero.
 - **Aging summaries.** The engine's A/R and A/P aging summary is home only and its rows carry no contact id. When
   multi-currency is on, the web adds a "Foreign balance" column: per contact (matched by display name), the sum of
   the foreign `due_amount` of its delivered invoices (open bills) dated on or before the as-of date, the same rows
-  the engine ages. Home rows stay blank. Home totals are the engine's.
+  the engine ages. It reads every page of `/api/sale-invoices` (`/api/bills`), up to 50,000 documents (past that
+  the column is left off with a notice). A name used by more than one contact shows a dash with a hint, never a
+  guess. The invoice and bill lists can't filter by Class or Location, so with either filter on the column is
+  left off and the report says why. Home rows stay blank. Home totals are the engine's. Known limit: the foreign
+  balance is today's `due_amount` of documents dated by the as-of date (a payment after that date is not added back).
 - **Gain/loss reports** (`features/fx-revaluation/`, report keys `realized-gain-loss`, `unrealized-gain-loss`, own
   screens in the report centre under Ledgers and accountant tools). Realized: `GET /api/ob/fx/reports/realized-gain-loss?from_date&to_date`,
   a by-type summary and one line per transaction linked to its form. Unrealized: `GET
@@ -302,7 +310,9 @@ A/R to zero.
   booked home, rate, revalued home, gain/loss), `not_revalued` with its reason, and the run already posted for that
   date. Rates on the wire are a list `[{currency_code, rate}]` with 9 decimals, shown through `canonicalRate`.
 - **Revalue now.** A dialog with the date and one rate per currency, prefilled from the report's rates (the stored
-  rate on or before the date), editable, checked with `parseRate`. `POST /api/ob/fx/revaluations` takes
+  rate on or before the date), editable, checked with `parseRate`. A currency can be left out (blank rate or "Leave
+  EUR out") as long as one remains. Cancel and Close are disabled while it posts; after posting or voiding, the FX,
+  report, register and account queries refresh. `POST /api/ob/fx/revaluations` takes
   `{ date, rates: { EUR: "1.25" } }`: the create DTO's `rates` is a map (only the responses use the list).
   History: `GET /api/ob/fx/revaluations` (newest first, voided included) with Void behind a confirm dialog
   (`POST /api/ob/fx/revaluations/:id/void`). Re-running a date voids the earlier run (engine), so the dialog says so.

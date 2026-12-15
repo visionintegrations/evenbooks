@@ -341,7 +341,11 @@ export function revalueFormFrom(report: Pick<UnrealizedReport, 'asOf' | 'rates'>
   return { date: report.asOf, rates: report.rates.map((r) => ({ currency: r.currency, text: r.rate })) };
 }
 
-/** Checks the form: a date and a valid rate (> 0, ≤ 9 decimals) per currency. Errors keyed by currency or 'date'. */
+/**
+ * Checks the form: a date, and a valid rate (> 0, ≤ 9 decimals) for each currency whose rate is filled in. A blank
+ * rate leaves that currency out of the request; at least one must remain. Errors keyed by currency, 'date' or
+ * 'rates'.
+ */
 export function checkRevalueForm(
   form: RevalueForm,
 ): { ok: true; date: string; rates: RateEntry[] } | { ok: false; errors: Record<string, string> } {
@@ -349,14 +353,13 @@ export function checkRevalueForm(
   if (!/^\d{4}-\d{2}-\d{2}$/.test(form.date)) errors.date = 'Choose the revaluation date.';
   const rates: RateEntry[] = [];
   for (const r of form.rates) {
-    if (!r.text.trim()) {
-      errors[r.currency] = `Enter the ${r.currency} rate.`;
-      continue;
-    }
+    if (!r.text.trim()) continue;
     const parsed = parseRate(r.text);
     if ('error' in parsed) errors[r.currency] = parsed.error;
     else rates.push({ currency: r.currency, rate: parsed.rate });
   }
+  if (!rates.length && !form.rates.some((r) => r.text.trim()))
+    errors.rates = 'Enter a rate for at least one currency.';
   return Object.keys(errors).length ? { ok: false, errors } : { ok: true, date: form.date, rates };
 }
 

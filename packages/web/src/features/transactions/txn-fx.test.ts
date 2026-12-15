@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { FxSettings, InvoiceSummary } from '@/data/types';
-import { invoiceRow, paymentRow, salesMoneyBar } from './transaction-filters';
+import {
+  billRow,
+  expenseRow,
+  invoiceRow,
+  paymentRow,
+  purchaseOrderRow,
+  salesMoneyBar,
+} from './transaction-filters';
 import {
   contactAmountText,
   currencyByContact,
@@ -118,7 +125,72 @@ describe('foreign amounts on list rows (M8-FX slice 4)', () => {
       contacts,
     );
     // 100.00 USD + 600.00 EUR × 1.2 = 820.00 USD open.
-    expect(salesMoneyBar(rows, TODAY).open).toEqual({ amount: 82000, count: 2 });
+    expect(salesMoneyBar(rows, TODAY).open).toEqual({ amount: 82000, count: 2, unconverted: 0 });
+  });
+
+  it('leaves a foreign invoice without a stored rate out of the money bar and counts it as not converted', () => {
+    const rows = withFx(
+      [
+        invoiceRow(invoice({ id: '1', customerId: 'c-usd', balance: 10000, total: 10000 }), TODAY),
+        invoiceRow(invoice({ id: '2', currency: 'EUR' }), TODAY),
+      ],
+      ON,
+      contacts,
+    );
+    expect(salesMoneyBar(rows, TODAY).open).toEqual({ amount: 10000, count: 2, unconverted: 1 });
+  });
+
+  it('never takes a foreign vendor’s currency for an expense or a purchase order (paid or ordered in home)', () => {
+    const vendors = currencyByContact([{ id: 'v-eur', currency: 'EUR' }]);
+    const expense = expenseRow({
+      id: 'e1',
+      paymentDate: '2026-12-01',
+      refNo: '',
+      payeeId: 'v-eur',
+      payeeName: 'Euro Vendor',
+      paymentAccountId: 'bank',
+      paymentAccountName: 'Checking',
+      category: 'Supplies',
+      total: 10000,
+    });
+    expect(txnFx(expense, ON, vendors)).toBeNull();
+    expect(withFx([expense], ON, vendors)[0]).toBe(expense);
+    const po = {
+      id: 'po1',
+      poNumber: 'PO-1',
+      vendorId: 'v-eur',
+      vendorName: 'Euro Vendor',
+      poDate: '2026-12-01',
+      total: 10000,
+      status: 'open' as const,
+      currencyCode: '',
+    };
+    expect(txnFx(purchaseOrderRow(po), ON, vendors)).toBeNull();
+    // Its own currency still counts (no stored rate: no home figure).
+    expect(txnFx(purchaseOrderRow({ ...po, currencyCode: 'eur' }), ON, vendors)).toEqual({
+      currency: 'EUR',
+      rate: null,
+      home: null,
+      homeBalance: null,
+    });
+    // A bill from the same vendor still takes the vendor's currency.
+    const bill = billRow(
+      {
+        id: 'b1',
+        billNo: 'B1',
+        vendorId: 'v-eur',
+        vendorName: 'Euro Vendor',
+        billDate: '2026-12-01',
+        dueDate: '2026-12-31',
+        total: 10000,
+        balance: 10000,
+        paid: 0,
+        open: true,
+        exchangeRate: '1.1',
+      },
+      TODAY,
+    );
+    expect(txnFx(bill, ON, vendors)).toMatchObject({ currency: 'EUR', home: 11000 });
   });
 
   it('formats a contact balance in its own currency only when it is foreign', () => {

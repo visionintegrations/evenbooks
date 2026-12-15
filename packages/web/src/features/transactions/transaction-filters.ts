@@ -287,6 +287,8 @@ export function purchaseOrderRow(po: PurchaseOrderSummary): TxnRow {
     balance: 0,
     status: po.status === 'open' ? { key: 'open', label: 'Open', tone: 'info' } : CLOSED,
     link: { to: '/purchase-orders/$id', id: po.id },
+    // M8-FX slice 4: its own currency only (never the vendor's), so `txn-fx` treats a blank one as home.
+    ...(po.currencyCode ? { doc: { currency: po.currencyCode.toUpperCase() } } : {}),
   };
 }
 
@@ -353,7 +355,8 @@ export function filterTransactions(rows: TxnRow[], f: TxnFilter, today = todayIs
 
 /**
  * Sales money bar figures (spec 4.5): Unpaid Overdue / Open invoices, Paid in the last 30 days. Always in home
- * currency: a foreign invoice (M8-FX, `withFx`) counts with its home equivalent (0 while its rate is unknown).
+ * currency: a foreign invoice (M8-FX, `withFx`) counts with its home equivalent; without a stored rate it is left
+ * out and counted in `unconverted` (the bar says "N not converted").
  */
 export function salesMoneyBar(rows: TxnRow[], today = todayIso()) {
   const invoices = rows.filter((r) => r.kind === 'invoice');
@@ -361,10 +364,24 @@ export function salesMoneyBar(rows: TxnRow[], today = todayIso()) {
   const overdue = invoices.filter((r) => r.status.key === 'overdue');
   const open = invoices.filter((r) => r.status.key === 'open');
   const paid = invoices.filter((r) => inSalesSegment(r, 'paid', today));
+  const unconverted = (xs: TxnRow[], pick: (r: TxnRow) => Cents | null) =>
+    xs.filter((r) => r.fx && pick(r) === null).length;
   return {
-    overdue: { amount: sum(overdue, balanceOf), count: overdue.length },
-    open: { amount: sum(open, balanceOf), count: open.length },
-    paid: { amount: sum(paid, amountOf), count: paid.length },
+    overdue: {
+      amount: sum(overdue, balanceOf),
+      count: overdue.length,
+      unconverted: unconverted(overdue, (r) => r.fx!.homeBalance),
+    },
+    open: {
+      amount: sum(open, balanceOf),
+      count: open.length,
+      unconverted: unconverted(open, (r) => r.fx!.homeBalance),
+    },
+    paid: {
+      amount: sum(paid, amountOf),
+      count: paid.length,
+      unconverted: unconverted(paid, (r) => r.fx!.home),
+    },
   };
 }
 

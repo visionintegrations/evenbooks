@@ -91,4 +91,67 @@ describe('Unrealized Gain and Loss: Revalue now and Void (M8-FX slice 4)', () =>
     await waitFor(() => expect(voided).toBe(true), WAIT);
     expect(await screen.findByText('Voided', {}, WAIT)).toBeInTheDocument();
   }, 20_000);
+
+  it('leaves a removed currency out, and keeps the dialog open with Cancel and Close disabled while posting', async () => {
+    let release: (() => void) | null = null;
+    const calls = stubEngine((req) => {
+      switch (pathOf(req)) {
+        case 'GET /api/ob/fx/settings':
+          return { body: { enabled: true, base_currency: 'USD', in_use: true } };
+        case 'GET /api/ob/fx/reports/unrealized-gain-loss':
+          return {
+            body: {
+              as_of_date: '2026-11-30',
+              currency_code: 'USD',
+              rates: [
+                { currency_code: 'EUR', rate: '1.250000000' },
+                { currency_code: 'GBP', rate: '1.270000000' },
+              ],
+              items: [
+                {
+                  kind: 'invoice',
+                  id: 7,
+                  number: 'INV-1',
+                  currency_code: 'EUR',
+                  foreign_open: '150',
+                  booked_home: '165',
+                  rate: '1.250000000',
+                  revalued_home: '187.5',
+                  gain_loss: '22.5',
+                },
+              ],
+              not_revalued: [],
+              total: '22.5',
+              posted: null,
+            },
+          };
+        case 'GET /api/ob/fx/revaluations':
+          return { body: { revaluations: [] } };
+        case 'POST /api/ob/fx/revaluations':
+          return new Promise((resolve) => {
+            release = () => resolve({ body: run(5, 'posted') });
+          });
+        default:
+          return undefined;
+      }
+    });
+    const user = userEvent.setup();
+    renderRoute(() => <UnrealizedGainLossReportPage />);
+    await user.click(await screen.findByRole('button', { name: 'Revalue now' }, WAIT));
+    const dialog = await screen.findByRole('dialog', { name: 'Revalue foreign balances' });
+    await user.click(within(dialog).getByRole('button', { name: 'Leave GBP out of this revaluation' }));
+    expect(within(dialog).queryByLabelText('1 GBP = ? USD')).toBeNull();
+    // The last currency can't be removed.
+    expect(within(dialog).queryByRole('button', { name: /^Leave EUR out/ })).toBeNull();
+    await user.click(within(dialog).getByRole('button', { name: 'Post revaluation' }));
+    await waitFor(() => expect(release).not.toBeNull(), WAIT);
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    expect(within(dialog).getByRole('button', { name: 'Close' })).toBeDisabled();
+    await user.keyboard('{Escape}');
+    expect(screen.getByRole('dialog', { name: 'Revalue foreign balances' })).toBeInTheDocument();
+    release!();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), WAIT);
+    const post = calls.find((c) => c.method === 'POST' && c.path === '/api/ob/fx/revaluations');
+    expect(post?.body).toEqual({ date: '2026-11-30', rates: { EUR: '1.25' } });
+  }, 20_000);
 });

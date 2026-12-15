@@ -3,7 +3,8 @@
  * Expenses lists and the customer and vendor pages. Pure.
  *
  * A row is foreign when multi-currency is on and its currency (the document's `currency_code`, else its contact's
- * currency, which is what the engine stores on the document) is not home. Its home equivalent is the amount times
+ * currency, which is what the engine stores on the document; never the contact's for expenses and purchase orders)
+ * is not home. Its home equivalent is the amount times
  * the document's stored rate, rounded half away from zero like the engine (`lib/fx.ts homeCents`); without a
  * stored rate it is unknown (null) and the list says so instead of guessing. With multi-currency off, or only home
  * rows, nothing changes: `withFx` hands back the very same rows and `showFx` is false.
@@ -25,9 +26,17 @@ export interface TxnFx {
   homeBalance: Cents | null;
 }
 
-/** The row's currency: the document's own, else its contact's (from the customer or vendor list). */
+/**
+ * Kinds whose currency is never the contact's by default: an expense is paid from an account (a home bank pays a
+ * foreign vendor in home currency) and a purchase order is not posted. They use their own currency, else home.
+ */
+const NO_CONTACT_FALLBACK: ReadonlySet<TxnRow['kind']> = new Set(['expense', 'purchase-order']);
+
+/** The row's currency: the document's own, else its contact's (from the customer or vendor list), else null (home). */
 export function rowCurrency(r: TxnRow, contactCurrency: ReadonlyMap<string, string>): string | null {
-  return r.doc?.currency ?? contactCurrency.get(r.contactId) ?? null;
+  if (r.doc?.currency) return r.doc.currency;
+  if (NO_CONTACT_FALLBACK.has(r.kind)) return null;
+  return contactCurrency.get(r.contactId) ?? null;
 }
 
 /** Foreign amounts for one row, or null for a home row (or with multi-currency off). */
@@ -95,3 +104,32 @@ export function contactAmountText(
 /** Home equivalent of a foreign document amount at its stored rate; null without a rate. */
 export const homeAt = (cents: Cents, rate: string | null | undefined): Cents | null =>
   rate ? homeCents(cents, rate) : null;
+
+/** A money-bar figure in home currency, plus how many foreign amounts were left out for want of a stored rate. */
+export interface HomeTotal {
+  amount: Cents;
+  /** Foreign amounts with no stored rate: left out of `amount` (never added in their own units). */
+  unconverted: number;
+}
+
+export const emptyHomeTotal = (): HomeTotal => ({ amount: 0, unconverted: 0 });
+
+/**
+ * Add one amount to a home total: as it is when its currency is home (or multi-currency is off), else at its
+ * document's stored rate (`homeCents`); without a rate it is counted in `unconverted` and left out.
+ */
+export function addHome(
+  t: HomeTotal,
+  cents: Cents,
+  currency: string | null | undefined,
+  rate: string | null | undefined,
+  fx: FxSettings | null | undefined,
+): void {
+  if (!isForeign(fx, currency)) {
+    t.amount += cents;
+    return;
+  }
+  const home = rate ? homeCents(cents, rate) : null;
+  if (home === null) t.unconverted += 1;
+  else t.amount += home;
+}

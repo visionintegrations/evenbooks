@@ -235,7 +235,28 @@ describe('gain/loss reports and revaluation (M8-FX slice 4)', () => {
       ],
     });
     expect(bad.ok).toBe(false);
-    if (!bad.ok) expect(Object.keys(bad.errors).sort()).toEqual(['EUR', 'GBP', 'JPY', 'date']);
+    if (!bad.ok) expect(Object.keys(bad.errors).sort()).toEqual(['EUR', 'JPY', 'date']);
+  });
+
+  it('leaves a currency with a blank rate out of the request, as long as one remains', () => {
+    expect(
+      checkRevalueForm({
+        date: '2026-11-30',
+        rates: [
+          { currency: 'EUR', text: '1.3' },
+          { currency: 'GBP', text: '  ' },
+        ],
+      }),
+    ).toEqual({ ok: true, date: '2026-11-30', rates: [{ currency: 'EUR', rate: '1.3' }] });
+    const none = checkRevalueForm({
+      date: '2026-11-30',
+      rates: [
+        { currency: 'EUR', text: '' },
+        { currency: 'GBP', text: '' },
+      ],
+    });
+    expect(none).toEqual({ ok: false, errors: { rates: 'Enter a rate for at least one currency.' } });
+    expect(checkRevalueForm({ date: '2026-11-30', rates: [] }).ok).toBe(false);
   });
 
   it('defaults the as-of date to the last month end', () => {

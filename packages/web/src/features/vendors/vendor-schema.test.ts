@@ -139,6 +139,29 @@ describe('vendor money bar', () => {
     expect(inSegment(byVendor.get('v3'), 'open')).toBe(false);
   });
 
+  it('adds foreign bills and payments to the home totals at their stored rates, leaving rate-less ones out', () => {
+    const fx = { enabled: true, baseCurrency: 'USD', inUse: true, feedConfigured: false };
+    const vendorCurrency = new Map([['v2', 'EUR']]);
+    const fxBills = [
+      bill('1', 'v1', '2026-12-01', 10_000, 10_000), // home, overdue
+      { ...bill('5', 'v2', '2026-12-01', 20_000, 20_000), exchangeRate: '1.1' }, // EUR overdue: 220.00 home
+      bill('6', 'v2', '2026-12-30', 5_000, 5_000), // EUR open, no rate: not converted
+    ];
+    const fxPayments = [
+      payment('p1', 'v1', '2026-12-10', 3_000),
+      { ...payment('p3', 'v2', '2026-12-11', 10_000), currency: 'EUR', exchangeRate: '1.15' },
+    ];
+    const { home, byVendor } = vendorActivity(fxBills, fxPayments, today, fx, vendorCurrency);
+    expect(home.overdue).toEqual({ amount: 32_000, unconverted: 0 });
+    expect(home.open).toEqual({ amount: 32_000, unconverted: 1 });
+    expect(home.paid).toEqual({ amount: 14_500, unconverted: 0 });
+    // A vendor's own figures stay in its currency (its page shows them so).
+    expect(byVendor.get('v2')?.open).toBe(25_000);
+    // Multi-currency off: home equals the plain sums.
+    const off = vendorActivity(fxBills, fxPayments, today, { ...fx, enabled: false }, vendorCurrency);
+    expect(off.home.open).toEqual({ amount: off.total.open, unconverted: 0 });
+  });
+
   it('lists the vendor transactions newest first with bill status', () => {
     const expenses: ExpenseSummary[] = [
       {

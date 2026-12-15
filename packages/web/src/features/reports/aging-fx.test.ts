@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { FxSettings } from '@/data/types';
-import { FOREIGN_BALANCE_KEY, foreignBalances, withForeignBalanceColumn } from './aging-fx';
+import {
+  AMBIGUOUS_NAME_HINT,
+  FOREIGN_BALANCE_KEY,
+  foreignBalances,
+  withForeignBalanceColumn,
+} from './aging-fx';
 import type { ReportTable } from './report-model';
 
 const ON: FxSettings = { enabled: true, baseCurrency: 'USD', inUse: true, feedConfigured: false };
@@ -58,6 +63,26 @@ describe('aging summary foreign balance column (M8-FX slice 4)', () => {
     expect(out.rows.map((r) => r.cells[FOREIGN_BALANCE_KEY])).toEqual(['600.00 EUR', '', '']);
     // Home totals stay the engine's.
     expect(out.rows[2]!.cells.c2).toBe('820.00');
+  });
+
+  it('shows a dash with a hint, never a guess, when a name belongs to more than one contact', () => {
+    // A EUR and a USD contact share the name; the EUR one has a foreign balance.
+    const dupes = [...contacts, { id: '3', displayName: 'Konditorei Abendrot ', currency: 'USD' }];
+    const out = withForeignBalanceColumn(table, dupes, new Map([['1', { currency: 'EUR', amount: 60000 }]]));
+    expect(out.rows.map((r) => r.cells[FOREIGN_BALANCE_KEY])).toEqual(['—', '', '']);
+    expect(out.rows[0]!.hints).toEqual({ [FOREIGN_BALANCE_KEY]: AMBIGUOUS_NAME_HINT });
+    expect(out.rows[1]!.hints).toBeUndefined();
+    // Two foreign contacts with the same name: still a dash.
+    const twoEur = [...contacts, { id: '4', displayName: 'Konditorei Abendrot', currency: 'EUR' }];
+    const both = withForeignBalanceColumn(
+      table,
+      twoEur,
+      new Map([
+        ['1', { currency: 'EUR', amount: 60000 }],
+        ['4', { currency: 'EUR', amount: 1000 }],
+      ]),
+    );
+    expect(both.rows[0]!.cells[FOREIGN_BALANCE_KEY]).toBe('—');
   });
 
   it('leaves the table untouched when nothing is foreign', () => {

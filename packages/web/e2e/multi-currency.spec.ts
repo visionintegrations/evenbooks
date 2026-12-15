@@ -270,8 +270,12 @@ test('multi-currency part 2: EUR invoice and payment, EUR bill and pay bills', a
 /**
  * Part 3 (slice 4): the whole flow through the reports. Setup goes through the API (parts 1 and 2 cover the forms):
  * a EUR invoice of 1,000.00 at 1.2 and a payment of 400.00 at 1.25 (relief 480.00, cash 500.00: a realized gain of
- * 20.00). Then the lists, the aging foreign column, the realized report, a month-end revaluation at 1.3 (open 600.00
- * EUR booked 720.00, revalued 780.00: +60.00), the unrealized report, and voiding the revaluation.
+ * 20.00), and a EUR bill of 500.00 at 1.2 (booked 600.00). Then the lists, the A/R and A/P aging foreign columns,
+ * the realized report, a month-end revaluation at 1.3 (A/R: open 600.00 EUR booked 720.00, revalued 780.00, +60.00;
+ * A/P: 500.00 EUR booked 600.00, revalued 650.00, −50.00; net +10.00), the unrealized report, and voiding it.
+ * No P&L check: "Exchange Gain or Loss" is an other-expense account (a gain shows as a negative expense) and the
+ * revaluation reverses on the next day, so the line's figure depends on the P&L dates and sign display; the
+ * realized and unrealized reports above are the engine's own figures for it.
  */
 test('multi-currency part 3: lists, aging, realized and unrealized gain/loss, revalue and void', async ({
   page,
@@ -338,6 +342,18 @@ test('multi-currency part 3: lists, aging, realized and unrealized gain/loss, re
     entries: [{ invoice_id: invoice.id, payment_amount: 400 }],
   });
   expect(Number(one(await get(`/api/sale-invoices/${invoice.id}`)).due_amount)).toBe(600);
+  // Purchase side: a EUR vendor's open bill of 500.00 at 1.2.
+  const officeExp = accounts.find((a) => a.slug === 'office-expenses')!;
+  const vendor = one(await post('/api/vendors', { display_name: 'Muehle Silberwind', currency_code: 'EUR' }));
+  await post('/api/bills', {
+    vendor_id: vendor.id,
+    bill_date: '2026-11-05',
+    due_date: '2026-12-31',
+    bill_number: 'EU-B301',
+    open: true,
+    exchange_rate: '1.2',
+    entries: [{ index: 1, cost_account_id: officeExp.id, description: 'Flour', quantity: 1, rate: 500 }],
+  });
 
   // Sales list: foreign amount and its home equivalent at the invoice's own rate.
   await page.goto('/sales/all');
@@ -358,11 +374,17 @@ test('multi-currency part 3: lists, aging, realized and unrealized gain/loss, re
 
   // A/R aging summary: home totals from the engine, the foreign balance per contact.
   await page.goto('/reports/ar-aging-summary');
-  const aging = page.getByRole('table').first();
-  await expect(aging).toContainText('Foreign balance');
+  const aging = page.getByRole('table', { name: /receivable aging summary/i });
+  await expect(aging.getByRole('columnheader', { name: 'Foreign balance' })).toBeVisible();
   await expect(aging.getByRole('row').filter({ hasText: 'Patisserie Morgenrot' })).toContainText(
     '600.00 EUR',
   );
+
+  // A/P aging summary: the bill's foreign balance on the vendor's row.
+  await page.goto('/reports/ap-aging-summary');
+  const apAging = page.getByRole('table', { name: /payable aging summary/i });
+  await expect(apAging.getByRole('columnheader', { name: 'Foreign balance' })).toBeVisible();
+  await expect(apAging.getByRole('row').filter({ hasText: 'Muehle Silberwind' })).toContainText('500.00 EUR');
 
   // Realized gain/loss: +20.00 on the payment, the same figure the engine reports.
   const realized = await get('/api/ob/fx/reports/realized-gain-loss?from_date=2026-01-01&to_date=2026-12-31');
@@ -372,14 +394,16 @@ test('multi-currency part 3: lists, aging, realized and unrealized gain/loss, re
   await page.getByLabel('To', { exact: true }).fill('2026-12-31');
   await expect(page.getByTestId('fx-realized-total')).toHaveText('$20.00');
 
-  // Unrealized at month end, at the stored rate 1.1: 600.00 EUR booked 720.00, revalued 660.00 → −60.00.
+  // Unrealized at month end, at the stored rate 1.1: A/R 600.00 EUR booked 720.00, revalued 660.00 → −60.00;
+  // A/P 500.00 EUR booked 600.00, revalued 550.00 → +50.00. Net −10.00.
   await page.goto('/reports/unrealized-gain-loss');
   await page.getByLabel('As of', { exact: true }).fill('2026-11-30');
   await expect(page.getByTestId('fx-unrealized-rates')).toContainText('1 EUR = 1.1 USD');
-  await expect(page.getByTestId('fx-unrealized-total')).toHaveText('-$60.00');
+  await expect(page.getByRole('row').filter({ hasText: 'EU-B301' })).toBeVisible();
+  await expect(page.getByTestId('fx-unrealized-total')).toHaveText('-$10.00');
   await expect(page.getByText('No revaluations yet.')).toBeVisible();
 
-  // Revalue now at 1.3: +60.00 posted, with its reversal on 1 December.
+  // Revalue now at 1.3: +60.00 on the invoice, −50.00 on the bill, +10.00 posted, reversed on 1 December.
   await page.getByRole('button', { name: 'Revalue now' }).click();
   const dialog = page.getByRole('dialog', { name: 'Revalue foreign balances' });
   const rate = dialog.getByLabel('1 EUR = ? USD', { exact: true });
@@ -389,7 +413,7 @@ test('multi-currency part 3: lists, aging, realized and unrealized gain/loss, re
   await expect(dialog).toBeHidden();
   const history = page.getByRole('table', { name: 'Revaluations' });
   const runRow = history.getByRole('row').filter({ hasText: 'EUR 1.3' });
-  await expect(runRow).toContainText('$60.00');
+  await expect(runRow).toContainText('$10.00');
   await expect(runRow).toContainText('Posted');
   const runs = (await get('/api/ob/fx/revaluations')).revaluations as {
     id: number;
@@ -401,10 +425,10 @@ test('multi-currency part 3: lists, aging, realized and unrealized gain/loss, re
   }[];
   expect(runs).toHaveLength(1);
   expect(runs[0]).toMatchObject({ date: '2026-11-30', reversal_date: '2026-12-01', status: 'posted' });
-  expect(Number(runs[0]!.gain_loss)).toBe(60);
+  expect(Number(runs[0]!.gain_loss)).toBe(10);
   expect(runs[0]!.rates.map((r) => [r.currency_code, Number(r.rate)])).toEqual([['EUR', 1.3]]);
   // The report for that date now names the posted run.
-  await expect(page.getByTestId('fx-posted-note')).toContainText('$60.00');
+  await expect(page.getByTestId('fx-posted-note')).toContainText('$10.00');
 
   // Void it (asks first); the record stays as Voided.
   await history.getByRole('button', { name: /^Void revaluation of / }).click();

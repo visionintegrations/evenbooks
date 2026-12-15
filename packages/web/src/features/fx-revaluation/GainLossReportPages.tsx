@@ -4,7 +4,7 @@
  * (design/m8-fx-multi-currency.md, "Slice 4 web"). The engine computes every figure; this screen only shows them.
  */
 import { useState, type ReactNode } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { type QueryClient, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
@@ -344,6 +344,11 @@ function ItemsTable({ report: r }: { report: UnrealizedReport }) {
   );
 }
 
+/** A revaluation (or its void) posts journals: refresh the FX screens, reports, registers and account balances. */
+const REVALUATION_KEYS = [['fx'], ['reports'], ['register'], ['accounts']] as const;
+const invalidateAfterPosting = (queryClient: QueryClient) =>
+  Promise.all(REVALUATION_KEYS.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
+
 function RevalueDialog({ report, onClose }: { report: UnrealizedReport; onClose: () => void }) {
   const queryClient = useQueryClient();
   const toast = useToast();
@@ -362,7 +367,7 @@ function RevalueDialog({ report, onClose }: { report: UnrealizedReport; onClose:
     setSaving(true);
     try {
       const run = await createRevaluation(checked.date, checked.rates);
-      await queryClient.invalidateQueries({ queryKey: ['fx'] });
+      await invalidateAfterPosting(queryClient);
       toast(`Revaluation for ${formatDate(run.date)} posted (${signed(run.gainLoss)}).`);
       onClose();
     } catch (err) {
@@ -372,11 +377,12 @@ function RevalueDialog({ report, onClose }: { report: UnrealizedReport; onClose:
     }
   };
   return (
-    <Dialog open onOpenChange={(o) => (o ? null : onClose())}>
+    <Dialog open onOpenChange={(o) => (o || saving ? null : onClose())}>
       <DialogContent
         title="Revalue foreign balances"
         description="Posts a journal entry that brings open foreign balances to these rates, and its reversal the next day."
         className="w-[min(520px,92vw)]"
+        closeDisabled={saving}
       >
         <form
           noValidate
@@ -415,9 +421,24 @@ function RevalueDialog({ report, onClose }: { report: UnrealizedReport; onClose:
                   }
                 />
                 {errors[r.currency] ? <p className="mt-1 text-sm text-danger">{errors[r.currency]}</p> : null}
+                {form.rates.length > 1 ? (
+                  <button
+                    type="button"
+                    className="mt-1 text-xs text-primary hover:underline"
+                    aria-label={`Leave ${r.currency} out of this revaluation`}
+                    disabled={saving}
+                    onClick={() => setForm((f) => ({ ...f, rates: f.rates.filter((_, j) => j !== idx) }))}
+                  >
+                    Leave {r.currency} out
+                  </button>
+                ) : null}
               </div>
             ))}
           </div>
+          {form.rates.length > 1 ? (
+            <p className="mt-2 text-xs text-muted">A currency whose rate is left blank is not revalued.</p>
+          ) : null}
+          {errors.rates ? <p className="mt-1 text-sm text-danger">{errors.rates}</p> : null}
           {report.posted && form.date === report.asOf ? (
             <p className="mt-3 text-sm text-muted">
               The revaluation already posted for this date will be voided first.
@@ -427,7 +448,9 @@ function RevalueDialog({ report, onClose }: { report: UnrealizedReport; onClose:
             <FormAlert>{failure}</FormAlert>
           </div>
           <div className="mt-4 flex justify-end gap-2">
-            <Button onClick={onClose}>Cancel</Button>
+            <Button onClick={onClose} disabled={saving}>
+              Cancel
+            </Button>
             <Button variant="primary" type="submit" disabled={saving}>
               {saving ? 'Posting…' : 'Post revaluation'}
             </Button>
@@ -526,7 +549,7 @@ function VoidRevaluationDialog({ run, onClose }: { run: Revaluation; onClose: ()
     setFailure(null);
     try {
       await voidRevaluation(run.id);
-      await queryClient.invalidateQueries({ queryKey: ['fx'] });
+      await invalidateAfterPosting(queryClient);
       toast(`Revaluation for ${formatDate(run.date)} voided.`);
       onClose();
     } catch (err) {
@@ -536,8 +559,8 @@ function VoidRevaluationDialog({ run, onClose }: { run: Revaluation; onClose: ()
     }
   };
   return (
-    <Dialog open onOpenChange={(o) => (o ? null : onClose())}>
-      <DialogContent title="Void this revaluation?" className="w-[min(480px,92vw)]">
+    <Dialog open onOpenChange={(o) => (o || saving ? null : onClose())}>
+      <DialogContent title="Void this revaluation?" className="w-[min(480px,92vw)]" closeDisabled={saving}>
         <p className="text-sm">
           The revaluation of {formatDate(run.date)} ({signed(run.gainLoss)}) and its reversal are taken back
           out of the books. The record stays in the history as Voided.
@@ -546,7 +569,9 @@ function VoidRevaluationDialog({ run, onClose }: { run: Revaluation; onClose: ()
           <FormAlert>{failure}</FormAlert>
         </div>
         <div className="mt-4 flex justify-end gap-2">
-          <Button onClick={onClose}>Cancel</Button>
+          <Button onClick={onClose} disabled={saving}>
+            Cancel
+          </Button>
           <Button variant="danger" onClick={() => void confirm()} disabled={saving}>
             {saving ? 'Voiding…' : 'Void'}
           </Button>

@@ -6,7 +6,8 @@ import { REPORTS } from '@/features/reports/catalog';
 import { VENDOR_1099_REPORT_KEYS } from '@/features/vendor-1099/Vendor1099ReportPage';
 import { MILEAGE_REPORT_KEY } from '@/features/mileage/MileageDeductionReportPage';
 import { REALIZED_REPORT_KEY, UNREALIZED_REPORT_KEY } from '@/features/fx-revaluation/GainLossReportPages';
-import { accountDrillFor, mapDimensionReport, reportPlan } from './reports';
+import { accountDrillFor, mapDimensionReport, reportPlan, withAgingForeign } from './reports';
+import { AGING_FX_FILTER_NOTICE } from '@/features/reports/aging-fx';
 import { engineSource } from './index';
 
 const P = { from: '2026-01-01', to: '2026-06-30', basis: 'cash' as const, rows: 'active' as const };
@@ -447,5 +448,84 @@ describe('sales tax liability (C2)', () => {
   it('still surfaces other errors', async () => {
     stubEngine(() => ({ status: 500, body: { message: 'boom' } }));
     await expect(engineSource.report('sales-tax-liability', 'S', P)).rejects.toBeTruthy();
+  });
+});
+
+describe('aging summary foreign balance (M8-FX slice 4)', () => {
+  beforeEach(() => setSession({ mode: 'api', token: 'tok', organizationId: 'org1', email: 'a@example.com' }));
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    setSession(null);
+  });
+  const agingTable = {
+    title: 'A/R Aging Summary',
+    columns: [
+      { key: 'c0', label: '', type: 'text' as const },
+      { key: 'c1', label: 'Total', type: 'money' as const },
+    ],
+    rows: [{ id: 'a', kind: 'data' as const, cells: { c0: 'Konditorei Abendrot', c1: '720.00' } }],
+  };
+  const invoice = (id: number, customerId: number, dueAmount: number, currency?: string) => ({
+    id,
+    invoice_no: `INV-${id}`,
+    customer_id: customerId,
+    invoice_date: '2026-11-01',
+    due_date: '2026-12-01',
+    total: dueAmount,
+    due_amount: dueAmount,
+    payment_amount: 0,
+    is_delivered: true,
+    ...(currency ? { currency_code: currency, exchange_rate: 1.2 } : {}),
+  });
+  const route = (pages: unknown[][]) =>
+    stubEngine((req) => {
+      const url = new URL(req.url);
+      switch (url.pathname) {
+        case '/api/ob/fx/settings':
+          return { body: { enabled: true, base_currency: 'USD', in_use: true } };
+        case '/api/customers':
+          return {
+            body: {
+              data: url.searchParams.get('inactive_mode')
+                ? []
+                : [
+                    { id: 1, display_name: 'Konditorei Abendrot', currency_code: 'EUR', active: true },
+                    { id: 2, display_name: 'Harbor Supply', currency_code: 'USD', active: true },
+                  ],
+            },
+          };
+        case '/api/sale-invoices': {
+          const page = Number(url.searchParams.get('page') ?? 1);
+          return { body: { data: pages[page - 1] ?? [], pagination: { total: pages.flat().length } } };
+        }
+        case '/api/payments-received':
+          return { body: { data: [] } };
+        case '/api/organization/current':
+          return { body: { metadata: { base_currency: 'USD' } } };
+        default:
+          return undefined;
+      }
+    });
+
+  it('reads every page of invoices, not just the newest 1,000', async () => {
+    const page1 = Array.from({ length: 1000 }, (_, i) => invoice(i + 10, 2, 10));
+    const calls = route([page1, [invoice(5000, 1, 600, 'EUR')]]);
+    const out = await withAgingForeign('ar-aging-summary', agingTable, { asDate: '2026-11-30' });
+    expect(out.rows[0]!.cells.foreignBalance).toBe('600.00 EUR');
+    const pages = calls
+      .filter((c) => c.path === '/api/sale-invoices')
+      .map((c) => new URLSearchParams(c.search).get('page'));
+    expect(pages).toContain('2');
+  });
+
+  it('leaves the column off with a notice while a Class or Location filter is on', async () => {
+    const calls = route([[invoice(1, 1, 600, 'EUR')]]);
+    const out = await withAgingForeign('ar-aging-summary', agingTable, {
+      asDate: '2026-11-30',
+      classIds: '3',
+    });
+    expect(out.columns.map((c) => c.key)).toEqual(['c0', 'c1']);
+    expect(out.notice).toBe(AGING_FX_FILTER_NOTICE);
+    expect(calls.some((c) => c.path === '/api/sale-invoices')).toBe(false);
   });
 });

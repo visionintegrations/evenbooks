@@ -136,9 +136,9 @@ describe('filters', () => {
 
   it('money bar: overdue and open balances, paid in the last 30 days', () => {
     expect(salesMoneyBar(rows, TODAY)).toEqual({
-      overdue: { amount: 10_000, count: 1 },
-      open: { amount: 10_000, count: 1 },
-      paid: { amount: 10_000, count: 1 },
+      overdue: { amount: 10_000, count: 1, unconverted: 0 },
+      open: { amount: 10_000, count: 1, unconverted: 0 },
+      paid: { amount: 10_000, count: 1, unconverted: 0 },
     });
     expect(rows.filter((r) => inSalesSegment(r, 'paid', TODAY)).map((r) => r.id)).toEqual(['3']);
     const old = invoiceRow(inv('4', { invoiceDate: '2026-10-01', balance: 0, paid: 10_000 }), TODAY);
