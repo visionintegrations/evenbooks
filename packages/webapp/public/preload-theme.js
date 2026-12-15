@@ -1,5 +1,9 @@
 const preference = localStorage.getItem('theme');
-const paymentPortal = window.location.pathname.startsWith('/payment');
+// Evenbooks: relative to the base path, so it also matches /classic/payment/...
+const basePath = (import.meta.env?.BASE_URL ?? '/').replace(/\/$/, '');
+const paymentPortal = window.location.pathname
+  .slice(basePath.length)
+  .startsWith('/payment');
 const preferDark =
   preference === 'dark' ||
   (!preference && window.matchMedia('(prefers-color-scheme: dark)').matches);

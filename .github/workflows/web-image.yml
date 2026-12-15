@@ -1,6 +1,7 @@
 # Evenbooks: validates the Envoy config, builds the packages/web production image (no push), runs it and checks
 # that nginx serves the app, falls back to index.html on a deep route, serves a hashed asset with a long cache and
-# 404s a missing asset. Publishing is release-images.yml's job.
+# 404s a missing asset. A second job builds classic (packages/webapp) for the /classic/ base path and checks the
+# output (m8-web-image.md, PR 2). Publishing is release-images.yml's job.
 name: Web Image
 
 on:
@@ -10,6 +11,7 @@ on:
       - main
     paths:
       - "packages/web/**"
+      - "packages/webapp/**"
       - "shared/sdk-ts/**"
       - "package.json"
       - "pnpm-workspace.yaml"
@@ -20,6 +22,7 @@ on:
   pull_request:
     paths:
       - "packages/web/**"
+      - "packages/webapp/**"
       - "shared/sdk-ts/**"
       - "package.json"
       - "pnpm-workspace.yaml"
@@ -101,3 +104,43 @@ jobs:
       - name: Logs
         if: always()
         run: docker logs web || true
+
+  classic_base_path:
+    runs-on: ubuntu-latest
+    name: Build classic for /classic/
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: ".nvmrc"
+
+      - uses: pnpm/action-setup@v2
+        with:
+          version: 9
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # Same build the classic image runs, with the base path its Dockerfile takes as a build arg.
+      - name: Build classic
+        run: pnpm build:webapp
+        env:
+          VITE_BASE_PATH: /classic/
+          VITE_REACT_QUERY_DEVTOOLS: "false"
+          NODE_OPTIONS: "--max-old-space-size=6144"
+
+      - name: Check the base path
+        run: |
+          set -euo pipefail
+          html=packages/webapp/dist/index.html
+          cat "$html"
+          grep -q 'src="/classic/assets/' "$html" || { echo "no /classic/assets/ script in index.html"; exit 1; }
+          # Every root-relative URL in index.html must sit under /classic/ (assets, favicon, manifest).
+          if grep -oE '(src|href)="/[^"]*"' "$html" | grep -v '="/classic/'; then
+            echo "root-relative URLs outside /classic/"; exit 1
+          fi
+          # The router basename and the flag icons come from import.meta.env.BASE_URL.
+          grep -lq '"/classic/"' packages/webapp/dist/assets/*.js || { echo "BASE_URL not in the bundle"; exit 1; }
