@@ -25,7 +25,10 @@ describe('ProgressInvoicingService.lockPendingEstimate', () => {
       {} as any,
       (() => ({})) as any,
       primaryDimensionsFor().service,
-      { resolve: async () => '1.000000000' } as any,
+      {
+        resolve: async () => '1.000000000',
+        baseCurrency: async () => 'USD',
+      } as any,
     );
     return { links, service };
   };
@@ -94,7 +97,10 @@ describe('ProgressInvoicingService document amounts under the estimate lock', ()
       {} as any,
       saleInvoiceModel as any,
       primaryDimensionsFor().service,
-      { resolve: async () => '1.000000000' } as any,
+      {
+        resolve: async () => '1.000000000',
+        baseCurrency: async () => 'USD',
+      } as any,
     );
     return { service, whereIn };
   };
@@ -147,7 +153,7 @@ describe('ProgressInvoicingService invoice rate (R15)', () => {
       {} as any,
       (() => ({})) as any,
       primaryDimensionsFor().service,
-      { resolve } as any,
+      { resolve, baseCurrency: async () => 'USD' } as any,
     );
     return { service, resolve };
   };
@@ -178,6 +184,52 @@ describe('ProgressInvoicingService invoice rate (R15)', () => {
       ),
     ).resolves.toBe(1.3);
     expect(resolve).not.toHaveBeenCalled();
+  });
+
+  it('an entered rate is parsed exactly; a malformed or non-positive one is refused', async () => {
+    const { service } = make();
+    await expect(
+      service.invoiceExchangeRate(
+        estimate as any,
+        {
+          invoiceDate: '2026-12-15',
+          exchangeRate: '1.234567891',
+        } as any,
+      ),
+    ).resolves.toBe(1.234567891);
+    for (const bad of ['abc', '-1', '0', '1.0000000001']) {
+      await expect(
+        service.invoiceExchangeRate(
+          estimate as any,
+          {
+            invoiceDate: '2026-12-15',
+            exchangeRate: bad,
+          } as any,
+        ),
+      ).rejects.toMatchObject({ errorType: 'INVALID_EXCHANGE_RATE' });
+    }
+  });
+
+  it('a home-currency estimate refuses an entered rate other than 1', async () => {
+    const { service } = make();
+    await expect(
+      service.invoiceExchangeRate(
+        { currencyCode: 'USD' } as any,
+        {
+          invoiceDate: '2026-12-15',
+          exchangeRate: 1.3,
+        } as any,
+      ),
+    ).rejects.toMatchObject({ errorType: 'INVALID_EXCHANGE_RATE' });
+    await expect(
+      service.invoiceExchangeRate(
+        { currencyCode: null } as any,
+        {
+          invoiceDate: '2026-12-15',
+          exchangeRate: 1,
+        } as any,
+      ),
+    ).resolves.toBe(1);
   });
 
   it('a home-currency estimate stays at 1', async () => {
