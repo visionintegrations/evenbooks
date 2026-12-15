@@ -675,5 +675,91 @@ describe('GL entries — Sales transactions (e2e)', () => {
       );
       expect(cashLegs).toHaveLength(0);
     });
+
+    // Evenbooks P9b follow-up: a foreign write-off posts the exact home amount
+    // and the audit log records the same one. 200 EUR @1.234449995, 100 paid
+    // at the same rate, the other 100 written off: 100 x 1.234449995 =
+    // 123.4449995 -> 123.44 (a float product read to 6 decimals first gave
+    // 123.45). Dated 2032; assertions stay on this invoice's own rows.
+    it('posts the exact home amount for a foreign write-off at a 9-decimal rate', async () => {
+      const rate = 1.234449995;
+      const invoiceRes = await request(app.getHttpServer())
+        .post('/sale-invoices')
+        .set(authHeaders())
+        .send({
+          customerId: foreignCustomerId,
+          invoiceDate: '2032-03-10',
+          dueDate: '2032-03-10',
+          invoiceNo: faker.string.uuid(),
+          delivered: true,
+          exchangeRate: rate,
+          branchId: 1,
+          warehouseId: 1,
+          entries: [{ index: 1, itemId, quantity: 1, rate: 200 }],
+        })
+        .expect(201);
+      const invoiceId = invoiceRes.body.id;
+
+      const paymentRes = await request(app.getHttpServer())
+        .post('/payments-received')
+        .set(authHeaders())
+        .send({
+          customerId: foreignCustomerId,
+          paymentDate: '2032-03-12',
+          exchangeRate: rate,
+          depositAccountId: 1000,
+          paymentReceiveNo: faker.string.uuid(),
+          entries: [{ index: 1, invoiceId, paymentAmount: 100 }],
+          branchId: 1,
+        })
+        .expect(201);
+
+      const reason = `P9b exact ${faker.string.alphanumeric(6)}`;
+      await request(app.getHttpServer())
+        .post(`/sale-invoices/${invoiceId}/writeoff`)
+        .set(authHeaders())
+        .send({ expenseAccountId: 1024, date: '2032-03-20', reason })
+        .expect(200);
+
+      const legs = await fetchLegs('InvoiceWriteOff', invoiceId);
+      expectBalanced(legs);
+      expect(legs).toHaveLength(2);
+      expect(legs.map((l) => l.debit.amount + l.credit.amount)).toEqual([
+        123.44, 123.44,
+      ]);
+
+      const logs = await request(app.getHttpServer())
+        .get('/audit-logs')
+        .set(authHeaders())
+        .query({ subject: 'SaleInvoice', page: 1, page_size: 100 })
+        .expect(200);
+      const row = (logs.body.data ?? []).find(
+        (r: any) => r.subject_id === invoiceId && r.metadata?.reason === reason,
+      );
+      const amountLocal =
+        row?.metadata?.amount_local ?? row?.metadata?.amountLocal;
+      expect(amountLocal).toBe(123.44);
+
+      // The invoice, the payment (re-posted as final) and the write-off clear
+      // this invoice's A/R to within one cent in home currency. Known gap
+      // (docs/evenbooks/KNOWN_ISSUES.md, P9b): the invoice's own A/R line is
+      // still a float product, while the payment and the write-off settle
+      // against homeCents(total, rate), so the three can differ by a cent.
+      const arCredit = legs.find((l) => l.contactId === foreignCustomerId);
+      expect(arCredit).toBeDefined();
+      const arLegs = [
+        ...(await fetchLegs('SaleInvoice', invoiceId)),
+        ...(await fetchLegs('PaymentReceive', paymentRes.body.id)),
+        ...legs,
+      ].filter((l) => l.accountId === arCredit?.accountId);
+      const net = arLegs.reduce(
+        (s, l) =>
+          s +
+          Math.round(l.debit.amount * 100) -
+          Math.round(l.credit.amount * 100),
+        0,
+      );
+      expect(Math.abs(net)).toBeLessThanOrEqual(1);
+    });
   });
 });

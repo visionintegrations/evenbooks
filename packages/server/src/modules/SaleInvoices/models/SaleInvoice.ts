@@ -14,6 +14,7 @@ import { ISearchRole } from '@/modules/DynamicListing/DynamicFilter/DynamicFilte
 import { sanitizeSortDirection } from '@/modules/DynamicListing/DynamicFilter/sanitizeSortDirection';
 import { TenantBaseModel } from '@/modules/System/models/TenantBaseModel';
 import { documentDimensionQueryBuilder } from '@/modules/ob/Dimensions/reportDimensionScope';
+import { writeoffHomeAmount } from '@/modules/ob/Fx/fx-writeoff';
 import { TransactionPaymentServiceEntry } from '@/modules/PaymentServices/models/TransactionPaymentServiceEntry.model';
 import { InjectAttachable } from '@/modules/Attachments/decorators/InjectAttachable.decorator';
 import { ExportableModel } from '@/modules/Export/decorators/ExportableModel.decorator';
@@ -357,10 +358,13 @@ export class SaleInvoice extends TenantBaseModel {
 
   /**
    * Written-off amount in local currency.
+   * Evenbooks P9b: exact (ob/Fx/fx-writeoff), not a float product. The model
+   * does not know the home currency, so this reads 2 decimals for a foreign
+   * rate; the GL entries use the home currency's precision.
    * @returns {number}
    */
   get writtenoffAmountLocal() {
-    return this.writtenoffAmount * this.exchangeRate;
+    return writeoffHomeAmount(this.writtenoffAmount, this.exchangeRate);
   }
 
   /**

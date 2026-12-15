@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { Knex } from 'knex';
 import { Account } from '@/modules/Accounts/models/Account.model';
 import { AccountRepository } from '@/modules/Accounts/repositories/Account.repository';
@@ -6,6 +6,9 @@ import { LedgerStorageService } from '@/modules/Ledger/LedgerStorage.service';
 import { SaleInvoice } from '../../models/SaleInvoice';
 import { SaleInvoiceWriteoffGL } from './SaleInvoiceWriteoffGL';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
+import { TenancyContext } from '@/modules/Tenancy/TenancyContext.service';
+import { requireHomeCurrency } from '@/modules/ob/Fx/LedgerBalanceGuard';
+import { isHomeRate } from '@/modules/ob/Fx/fx-money';
 
 @Injectable()
 export class SaleInvoiceWriteoffGLStorage {
@@ -23,6 +26,9 @@ export class SaleInvoiceWriteoffGLStorage {
     private readonly accountModel: TenantModelProxy<typeof Account>,
     @Inject(SaleInvoice.name)
     private readonly saleInvoiceModel: TenantModelProxy<typeof SaleInvoice>,
+
+    @Optional()
+    private readonly tenancyContext?: TenancyContext,
   ) {}
 
   /**
@@ -48,8 +54,15 @@ export class SaleInvoiceWriteoffGLStorage {
         {},
         trx,
       );
+    // Evenbooks P9b: a foreign write-off is posted in the home currency's
+    // precision; the ledger guard refuses the commit anyway when it can't be
+    // resolved.
+    const homeCurrency = isHomeRate(saleInvoice.exchangeRate)
+      ? null
+      : await requireHomeCurrency(this.tenancyContext);
     const ledger = new SaleInvoiceWriteoffGL(saleInvoice)
       .setARAccountId(ARAccount.id)
+      .setHomeCurrency(homeCurrency)
       .getInvoiceWriteoffLedger();
 
     return this.ledgerStorage.commit(ledger, trx);

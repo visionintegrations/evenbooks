@@ -1,10 +1,12 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
 import { Knex } from 'knex';
 import { events } from '@/common/events/events';
 import { AbilitySubject } from '@/modules/Roles/Roles.types';
 import { AuditLogService } from '../AuditLog.service';
-import { centsToNumber, homeCents } from '@/modules/ob/Fx/fx-money';
+import { centsToNumber, homeCents, isHomeRate } from '@/modules/ob/Fx/fx-money';
+import { writeoffHomeAmount } from '@/modules/ob/Fx/fx-writeoff';
+import { TenancyContext } from '@/modules/Tenancy/TenancyContext.service';
 import {
   IBillCreatedPayload,
   IBillEditedPayload,
@@ -161,7 +163,22 @@ import {
 
 @Injectable()
 export class FinancialAuditLogSubscriber {
-  constructor(private readonly auditLog: AuditLogService) {}
+  constructor(
+    private readonly auditLog: AuditLogService,
+    @Optional()
+    private readonly tenancyContext?: TenancyContext,
+  ) {}
+
+  /** The tenant's base currency, or null when it can't be resolved. */
+  private async homeCurrency(): Promise<string | null> {
+    if (!this.tenancyContext) return null;
+    try {
+      const meta = await this.tenancyContext.getTenantMetadata();
+      return meta?.baseCurrency ?? null;
+    } catch {
+      return null;
+    }
+  }
 
   private async write(
     trx: Knex.Transaction | undefined,
@@ -282,15 +299,27 @@ export class FinancialAuditLogSubscriber {
       {
         invoiceNumber: saleInvoice.invoiceNo,
         // Evenbooks G22: keep what was written off, when, to which account and why.
-        // `amount` is in the invoice currency; `amountLocal` is in the base currency
-        // (what the GL entry posts: round half away from zero to cents, computed
-        // exactly, never as a float product; a missing rate counts as 1).
+        // `amount` is in the invoice currency; `amountLocal` is in the base currency,
+        // exactly what the write-off GL entries post (ob/Fx/fx-writeoff: no
+        // conversion at rate 1, else round half away from zero to cents, never a
+        // float product). P9b known gap: a foreign rate on a 3-decimal base
+        // currency still records 2 decimals here while the GL posts 3.
         amount: saleInvoice.dueAmount,
         currencyCode: saleInvoice.currencyCode,
         exchangeRate: saleInvoice.exchangeRate,
-        amountLocal: centsToNumber(
-          homeCents(saleInvoice.dueAmount, saleInvoice.exchangeRate),
-        ),
+        amountLocal:
+          writeoffHomeAmount(
+            saleInvoice.dueAmount,
+            saleInvoice.exchangeRate,
+            isHomeRate(saleInvoice.exchangeRate)
+              ? null
+              : // Unresolved (null) reads 2 dp; the GL path refuses that commit
+                // (LEDGER_HOME_CURRENCY_UNRESOLVED), so the transaction rolls back.
+                await this.homeCurrency(),
+          ) ??
+          centsToNumber(
+            homeCents(saleInvoice.dueAmount, saleInvoice.exchangeRate),
+          ),
         date: writeoffDTO?.date,
         expenseAccountId: writeoffDTO?.expenseAccountId,
         reason: writeoffDTO?.reason || undefined,

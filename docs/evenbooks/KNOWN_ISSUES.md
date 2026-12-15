@@ -103,6 +103,18 @@ the failed address beside the sent one); see `design/m8-classic-e2e-port.md`. Th
 - Invoice item cost scheduling (`SaleInvoices/SalesInvoicesCost.ts`, `getMaxDateInventoryTransactions`) passes the
   latest transaction date per item in a batch, so a batch with older and newer dates for one item starts the
   cost recompute from the newer date. Follow-up: pass the earliest date per item.
+- **Foreign invoice A/R can keep one minor unit after a write-off (P9b, Team Sales).** The invoice's own GL lines
+  are float products (`totalLocal`). An unpaid invoice whose total x rate falls on a rounding edge used to clear to
+  zero on write-off (two float errors cancelled) and now leaves one minor unit on A/R (foreign); a paid one already
+  left it. Fix: post the invoice's A/R line as `homeCents(total, rate)` and split the income lines with
+  `homeCentsAllocation`. See `design/m8-p9-small-items.md`.
+  The same minor unit can remain after a partial payment and a foreign write-off: the write-off posts
+  `homeCents(remaining due, rate)` and the re-posted final payment takes `homeCents(total, rate)` minus that, so
+  both settle against the exact total while the invoice's A/R line is the float product. The write-off does not
+  absorb the difference itself, because the final-payment rule (`ob/Fx/fx-settlement.ts`, re-posted by
+  `FxSiblingPayments`) already adjusts after a write-off and the cent would be moved twice. The e2e test
+  (`gl-sales.e2e-spec.ts`, 9-decimal rate write-off) and `fx_p9b_writeoff_exact_check` allow 0.01 home on A/R until
+  the invoice fix lands; tighten both back to 0.00 then.
 
 ## B4 year-end close (B4b)
 
