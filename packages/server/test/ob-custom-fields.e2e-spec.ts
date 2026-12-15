@@ -12,6 +12,10 @@ const authed = (r: request.Test) =>
     .set('Authorization', AuthorizationHeader)
     .set('organization-id', orgainzationId);
 
+// A year no other spec posts in: fixed-date specs stay at 2035 or lower and ob-report-schedules picks
+// 2040-2074. The ledger check below reads only this year.
+const YEAR = 2075 + Math.floor(Math.random() * 24);
+
 const suffix = () => `${Date.now()}-${faker.string.alphanumeric(4)}`;
 
 let customerId: number;
@@ -33,11 +37,11 @@ const createInvoice = async (delivered = true, invoiceDate = '2026-03-01') => {
   return res.body.id as number;
 };
 
-const createBill = async () => {
+const createBill = async (billDate = '2026-03-02', dueDate = '2026-04-01') => {
   const res = await authed(api().post('/bills')).send({
     vendorId,
-    billDate: '2026-03-02',
-    dueDate: '2026-04-01',
+    billDate,
+    dueDate,
     billNumber: `CF-${faker.string.alphanumeric(10)}`,
     open: true,
     branchId: 1,
@@ -65,14 +69,19 @@ const getValues = async (type: string, id: number) => {
   return res.body.fields as any[];
 };
 
-const trialBalance = async () => {
+/**
+ * The journal for this spec's own year. Other spec files run in parallel against the same organization and
+ * post entries, so an org-wide trial balance can move between two reads. Only this spec posts in YEAR, so
+ * this snapshot changes only if saving custom field values writes to the ledger.
+ */
+const ownYearJournal = async () => {
   const res = await authed(
-    api().get(
-      '/reports/trial-balance-sheet?fromDate=2000-01-01&toDate=2099-12-31',
-    ),
+    api().get(`/reports/journal?fromDate=${YEAR}-01-01&toDate=${YEAR}-12-31`),
   );
   expect(res.status).toBe(200);
-  return JSON.stringify(res.body.data);
+  // The whole report on purpose, not just totals: contact names, transaction numbers and per-line amounts
+  // must not change either.
+  return res.body.data as any[];
 };
 
 /** Signs in a new user of this organization whose role has only `permissions`. */
@@ -200,9 +209,14 @@ describe('Evenbooks custom fields (e2e)', () => {
   });
 
   it('round-trips values on an invoice, a bill and a customer without changing the ledger', async () => {
-    const invoiceId = await createInvoice();
-    const billId = await createBill();
-    const before = await trialBalance();
+    const invoiceId = await createInvoice(true, `${YEAR}-03-01`);
+    const billId = await createBill(`${YEAR}-03-02`, `${YEAR}-04-01`);
+    const before = await ownYearJournal();
+    // The snapshot holds this test's own posted invoice and bill, so it is not trivially empty.
+    const posted = before.map((g) => `${g.transaction_type}:${g.reference_id}`);
+    expect(posted).toEqual(
+      expect.arrayContaining([`SaleInvoice:${invoiceId}`, `Bill:${billId}`]),
+    );
 
     const inv = await putValues('SaleInvoice', invoiceId, [
       { fieldId: poField, value: 'PO-1001' },
@@ -239,7 +253,7 @@ describe('Evenbooks custom fields (e2e)', () => {
     expect(list.status).toBe(200);
     expect(list.body.values[invoiceId][poField]).toBe('PO-1001');
 
-    expect(await trialBalance()).toBe(before);
+    expect(await ownYearJournal()).toEqual(before);
   });
 
   it('rejects an unknown dropdown choice, a bad number and a field not used on the record type', async () => {
