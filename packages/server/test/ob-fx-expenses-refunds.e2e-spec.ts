@@ -27,6 +27,14 @@ const HOME_BANK = 1000;
 const EXPENSE_ACCOUNT = 1021;
 
 const body = (res: request.Response) => res.body?.data ?? res.body;
+/** Status check that shows the response body when it fails. */
+const status = (code: number) => (res: request.Response) => {
+  if (res.status !== code) {
+    throw new Error(
+      `expected ${code}, got ${res.status}: ${JSON.stringify(res.body)}`,
+    );
+  }
+};
 const errorOf = (res: request.Response) => res.body?.errors?.[0];
 const cents = (v: number) => Math.round(v * 100);
 const legCents = (legs: GLTestLeg[], accountId: number) =>
@@ -36,26 +44,88 @@ const legCents = (legs: GLTestLeg[], accountId: number) =>
 const totalCents = (legs: GLTestLeg[]) =>
   legs.reduce((s, l) => s + cents(l.debit.amount) - cents(l.credit.amount), 0);
 
-/** A fresh three-letter currency (the shared test company is never reset). */
-const createCurrency = async (): Promise<string> => {
-  for (let attempt = 0; attempt < 10; attempt++) {
-    const code = faker.string.alpha({ length: 3, casing: 'upper' });
-    const res = await api()
-      .post('/currencies')
-      .set(authHeaders())
-      .send({
-        currencyName: `FX3b ${code}`,
-        currencyCode: code,
-        currencySign: code,
-      });
-    if (res.status === 201) return code;
-    if (errorOf(res)?.type !== 'CURRENCY_CODE_EXISTS') {
-      throw new Error(
-        `currency ${code}: ${res.status} ${JSON.stringify(res.body)}`,
-      );
+/** Real ISO 4217 codes (the expense DTO validates them); none is the test company's home. */
+const ISO_CODES = faker.helpers.shuffle([
+  'CHF',
+  'SEK',
+  'NOK',
+  'DKK',
+  'PLN',
+  'CZK',
+  'HUF',
+  'NZD',
+  'SGD',
+  'ZAR',
+  'MXN',
+  'BRL',
+  'INR',
+  'THB',
+  'ILS',
+  'KRW',
+  'TRY',
+  'PHP',
+  'MYR',
+  'IDR',
+  'CLP',
+  'COP',
+  'PEN',
+  'ARS',
+  'EGP',
+  'MAD',
+  'KES',
+  'NGN',
+  'PKR',
+  'VND',
+]);
+
+/** Adds the currency to the shared test company unless it is there already. */
+const ensureCurrency = async (code: string) => {
+  const res = await api()
+    .post('/currencies')
+    .set(authHeaders())
+    .send({
+      currencyName: `FX3b ${code}`,
+      currencyCode: code,
+      currencySign: code,
+    });
+  if (res.status !== 201 && errorOf(res)?.type !== 'CURRENCY_CODE_EXISTS') {
+    throw new Error(
+      `currency ${code}: ${res.status} ${JSON.stringify(res.body)}`,
+    );
+  }
+};
+
+/**
+ * Picks currencies the shared company has not used in this spec's band:
+ * `fc` gets RATE stored on 2032-03-01 (a code whose rate is taken is skipped),
+ * `other` has no rate on or before DAY.
+ */
+const pickCurrencies = async (home: string) => {
+  let fc: string | null = null;
+  let other: string | null = null;
+  for (const code of ISO_CODES.filter((c) => c !== home)) {
+    if (fc && other) break;
+    await ensureCurrency(code);
+    if (!fc) {
+      const res = await api()
+        .post('/ob/fx/rates')
+        .set(authHeaders())
+        .send({ currencyCode: code, date: '2032-03-01', rate: RATE });
+      if (res.status === 201) {
+        fc = code;
+        continue;
+      }
+    }
+    if (!other) {
+      const res = await api()
+        .get('/ob/fx/rates/resolve')
+        .query({ currency_code: code, date: DAY })
+        .set(authHeaders());
+      if (errorOf(res)?.type === 'EXCHANGE_RATE_REQUIRED') other = code;
     }
   }
-  throw new Error('No free currency code');
+  if (!fc || !other) throw new Error('No free test currencies');
+  return { fc, other };
 };
 
 const createBank = async (currencyCode: string): Promise<number> =>
@@ -69,7 +139,7 @@ const createBank = async (currencyCode: string): Promise<number> =>
         code: faker.string.alphanumeric({ length: 6 }).toUpperCase(),
         currencyCode,
       })
-      .expect(201)
+      .expect(status(201))
   ).body.id;
 
 describe('M8-FX fx-3b expenses, checks and refund receipts (e2e)', () => {
@@ -83,13 +153,7 @@ describe('M8-FX fx-3b expenses, checks and refund receipts (e2e)', () => {
     await cancelTransactionsLock();
     await enableMultiCurrency();
     home = await getBaseCurrency();
-    fc = await createCurrency();
-    other = await createCurrency();
-    await api()
-      .post('/ob/fx/rates')
-      .set(authHeaders())
-      .send({ currencyCode: fc, date: '2032-03-01', rate: RATE })
-      .expect(201);
+    ({ fc, other } = await pickCurrencies(home));
     fcBank = await createBank(fc);
     otherBank = await createBank(other);
   });
@@ -113,10 +177,13 @@ describe('M8-FX fx-3b expenses, checks and refund receipts (e2e)', () => {
         .post('/expenses')
         .set(authHeaders())
         .send(expense())
-        .expect(201);
+        .expect(status(201));
       const id = created.body.id;
       const saved = body(
-        await api().get(`/expenses/${id}`).set(authHeaders()).expect(200),
+        await api()
+          .get(`/expenses/${id}`)
+          .set(authHeaders())
+          .expect(status(200)),
       );
       expect(saved.currency_code).toBe(fc);
       expect(Number(saved.exchange_rate)).toBeCloseTo(Number(RATE), 9);
@@ -134,15 +201,18 @@ describe('M8-FX fx-3b expenses, checks and refund receipts (e2e)', () => {
           .post('/expenses')
           .set(authHeaders())
           .send(expense({ exchangeRate: 1.2 }))
-          .expect(201)
+          .expect(status(201))
       ).body.id;
       await api()
         .put(`/expenses/${id}`)
         .set(authHeaders())
         .send(expense())
-        .expect(200);
+        .expect(status(200));
       const saved = body(
-        await api().get(`/expenses/${id}`).set(authHeaders()).expect(200),
+        await api()
+          .get(`/expenses/${id}`)
+          .set(authHeaders())
+          .expect(status(200)),
       );
       expect(Number(saved.exchange_rate)).toBe(1.2);
       const legs = await fetchLegs('Expense', id);
@@ -157,10 +227,13 @@ describe('M8-FX fx-3b expenses, checks and refund receipts (e2e)', () => {
           .post('/expenses')
           .set(authHeaders())
           .send(expense({ paymentAccountId: HOME_BANK, payeeId: vendor }))
-          .expect(201)
+          .expect(status(201))
       ).body.id;
       const saved = body(
-        await api().get(`/expenses/${id}`).set(authHeaders()).expect(200),
+        await api()
+          .get(`/expenses/${id}`)
+          .set(authHeaders())
+          .expect(status(200)),
       );
       expect(saved.currency_code).toBe(fc);
       const legs = await fetchLegs('Expense', id);
@@ -173,7 +246,7 @@ describe('M8-FX fx-3b expenses, checks and refund receipts (e2e)', () => {
         .post('/expenses')
         .set(authHeaders())
         .send(expense({ paymentAccountId: otherBank, currencyCode: fc }))
-        .expect(400);
+        .expect(status(400));
       expect(errorOf(res)).toMatchObject({ type: 'CURRENCY_MISMATCH' });
       expect(errorOf(res).payload?.field).toBe('payment_account_id');
     });
@@ -190,7 +263,7 @@ describe('M8-FX fx-3b expenses, checks and refund receipts (e2e)', () => {
             ],
           }),
         )
-        .expect(400);
+        .expect(status(400));
       expect(errorOf(res).type).toBe('CURRENCY_MISMATCH');
       expect(errorOf(res).payload?.field).toBe('categories');
     });
@@ -200,7 +273,7 @@ describe('M8-FX fx-3b expenses, checks and refund receipts (e2e)', () => {
         .post('/expenses')
         .set(authHeaders())
         .send(expense({ currencyCode: home }))
-        .expect(400);
+        .expect(status(400));
       expect(errorOf(res).type).toBe('CURRENCY_MISMATCH');
     });
 
@@ -209,7 +282,7 @@ describe('M8-FX fx-3b expenses, checks and refund receipts (e2e)', () => {
         .post('/expenses')
         .set(authHeaders())
         .send(expense({ paymentAccountId: otherBank }))
-        .expect(400);
+        .expect(status(400));
       expect(errorOf(res).type).toBe('EXCHANGE_RATE_REQUIRED');
     });
 
@@ -219,13 +292,13 @@ describe('M8-FX fx-3b expenses, checks and refund receipts (e2e)', () => {
           .post('/ob/expenses')
           .set(authHeaders())
           .send(expense())
-          .expect(201),
+          .expect(status(201)),
       );
       const saved = body(
         await api()
           .get(`/expenses/${created.id}`)
           .set(authHeaders())
-          .expect(200),
+          .expect(status(200)),
       );
       expect(saved.currency_code).toBe(fc);
       const legs = await fetchLegs('Expense', created.id);
@@ -259,7 +332,7 @@ describe('M8-FX fx-3b expenses, checks and refund receipts (e2e)', () => {
         });
 
     it('a foreign customer refund takes the stored rate; both halves balance in home and A/R nets to 0.00', async () => {
-      const receipt = body(await refundReceipt().expect(201));
+      const receipt = body(await refundReceipt().expect(status(201)));
       expect(receipt.currency_code).toBe(fc);
       expect(Number(receipt.exchange_rate)).toBeCloseTo(Number(RATE), 9);
 
@@ -298,7 +371,7 @@ describe('M8-FX fx-3b expenses, checks and refund receipts (e2e)', () => {
           .get('/ob/refund-receipts')
           .query({ customerId })
           .set(authHeaders())
-          .expect(200),
+          .expect(status(200)),
       );
       const row = list.find((r: any) => r.id === receipt.id);
       expect(row).toMatchObject({ currency_code: fc });
