@@ -91,6 +91,53 @@ describe('UndoActionReversalSubscriber (C1u PR 2)', () => {
     expect(reversal.reverseOpenRows).not.toHaveBeenCalled();
   });
 
+  it('refuses the landed cost removal when the target bill is missing', async () => {
+    const { sub, reversal, lockingGuard, auditLog } = setup();
+    await expect(
+      sub.reverseLandedCostOnDelete({
+        oldBillLandedCost: { id: 5 },
+        billId: 4,
+        trx: trxFor(undefined),
+      } as any),
+    ).rejects.toMatchObject({ errorType: 'LANDED_COST_BILL_NOT_FOUND' });
+    expect(lockingGuard.transactionsLockingGuard).not.toHaveBeenCalled();
+    expect(reversal.reverseOpenRows).not.toHaveBeenCalled();
+    expect(auditLog.record).not.toHaveBeenCalled();
+  });
+
+  it('a second removal of the same landed cost (already reversed) is refused and not audited twice', async () => {
+    const { sub, reversal, auditLog } = setup();
+    // The first removal committed: the rows are there but nothing is open.
+    reversal.reverseOpenRows.mockResolvedValue({
+      reversedEntries: 0,
+      dates: [],
+      sourceRows: 4,
+    });
+    await expect(
+      sub.reverseLandedCostOnDelete({
+        oldBillLandedCost: { id: 5 },
+        billId: 4,
+        trx: trxFor({ billDate: '2026-01-01' }),
+      } as any),
+    ).rejects.toMatchObject({ errorType: 'LANDED_COST_ALREADY_REMOVED' });
+    expect(auditLog.record).not.toHaveBeenCalled();
+  });
+
+  it('a landed cost that never had ledger rows is still removed and audited', async () => {
+    const { sub, reversal, auditLog } = setup();
+    reversal.reverseOpenRows.mockResolvedValue({
+      reversedEntries: 0,
+      dates: [],
+      sourceRows: 0,
+    });
+    await sub.reverseLandedCostOnDelete({
+      oldBillLandedCost: { id: 5 },
+      billId: 4,
+      trx: trxFor({ billDate: '2026-01-01' }),
+    } as any);
+    expect(auditLog.record).toHaveBeenCalledTimes(1);
+  });
+
   // Tripwire: an upstream sync must not bring the GL delete handlers back.
   it('the engine no longer deletes write-off or landed-cost ledger rows on undo', () => {
     const root = join(__dirname, '..', '..');

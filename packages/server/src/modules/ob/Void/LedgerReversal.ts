@@ -1,7 +1,7 @@
 /**
  * Evenbooks C1u (PR 2): reverses whatever is still open on a ledger reference. The reference's rows
- * are netted per (account, contact, date, currency, rate, branch, project, item, basis, cost flag,
- * tracking) and the negation of every non-zero net is posted, so a repeated cycle (write-off ->
+ * are netted per (account, contact, date, currency, rate, branch, project, item, tax rate, subtype,
+ * basis, cost flag, tracking) and the negation of every non-zero net is posted, so a repeated cycle (write-off ->
  * cancel -> write-off -> cancel) reverses only the open pair and earlier pairs stay as they are.
  * For a single open set of rows the result equals the A1 void reversal (`buildVoidReversal`).
  */
@@ -23,16 +23,25 @@ const trackingKey = (rowId: number, tracking: VoidTrackingRow[]) =>
     .sort()
     .join(',');
 
+/**
+ * The exchange rate is keyed at the GL column scale (decimal 13,9), not at the 3-dp money scale, so two
+ * rates that differ only past the third decimal stay apart. A reversal copies its source row's rate,
+ * tax rate and subtype, so it always lands in its source's group and closes it.
+ */
+const rateKey = (v: unknown) => Math.round(Number(v ?? 1) * 1e9);
+
 const netKey = (r: VoidSourceRow, tracking: VoidTrackingRow[]) =>
   [
     r.accountId,
     r.contactId ?? '',
     dateKey(r.date),
     r.currencyCode ?? '',
-    toMilli(r.exchangeRate ?? 1),
+    rateKey(r.exchangeRate),
     r.branchId ?? '',
     r.projectId ?? '',
     r.itemId ?? '',
+    r.taxRateId ?? '',
+    r.transactionType ?? '',
     r.basis ?? '',
     r.costable ? 1 : 0,
     trackingKey(r.id, tracking),

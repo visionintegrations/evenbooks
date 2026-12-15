@@ -2177,9 +2177,15 @@ def c1u2_checks():
         try:
             st, r = a1_call("DELETE", f"/landed-cost/{lc2}")
             kept = c1u_legs("LandedCost", lc2)
+            # The refusal rolls back the whole removal: the allocation and the source's allocated amount stay.
+            still = call("GET", f"/landed-cost/bills/{tgt2[0]}/transactions", auth=auth).get("data") or []
+            still_ids = [x.get("id") for x in still]
+            src2_alloc = float(a4_get(call("GET", f"/bills/{src2[0]}", auth=auth), "allocated_cost_amount") or 0)
             check("C1u-2 landed-cost removal in a closed period needs the password and changes nothing",
-                  st == 400 and a1_error_type(r) == "CLOSING_DATE_PASSWORD_REQUIRED" and len(kept) == 2,
-                  f"status={st} type={a1_error_type(r)} rows={len(kept)}")
+                  st == 400 and a1_error_type(r) == "CLOSING_DATE_PASSWORD_REQUIRED" and len(kept) == 2
+                  and still_ids == [lc2] and near(src2_alloc, 10),
+                  f"status={st} type={a1_error_type(r)} rows={len(kept)} allocations={still_ids} "
+                  f"src_allocated={src2_alloc}")
             st, r = a1_call("DELETE", f"/landed-cost/{lc2}", None, {"x-closing-date-password": pw})
             rows = c1u_legs("LandedCost", lc2)
             check("C1u-2 landed-cost removal in a closed period succeeds with the password and reverses",

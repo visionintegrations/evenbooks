@@ -287,6 +287,7 @@ describe('Evenbooks C1u undo as reversal, part 2 (e2e)', () => {
           `/landed-cost/bills/${target.id}/transactions`,
         );
         expect(stillAllocated.body.data).toHaveLength(1);
+        expect(Number(stillAllocated.body.data[0].id)).toBe(landedCostId);
         const src = body(await api().get(`/bills/${source.id}`));
         expect(Number(src.allocated_cost_amount)).toBe(20);
 
