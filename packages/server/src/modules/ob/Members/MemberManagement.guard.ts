@@ -1,6 +1,7 @@
 import {
   CanActivate,
   ExecutionContext,
+  HttpStatus,
   Inject,
   Injectable,
 } from '@nestjs/common';
@@ -18,7 +19,9 @@ import {
   decideMemberAction,
   MemberFacts,
   memberActionFor,
+  OB_MEMBERS_ERRORS,
   parseRouteId,
+  refuse,
 } from './Members.rules';
 
 /**
@@ -61,6 +64,19 @@ export class MemberManagementGuard implements CanActivate {
     const tenant = organizationId
       ? await this.tenantModel.query().findOne({ organizationId })
       : undefined;
+    // The owner and rank rules need the company; without it, refuse.
+    if (!tenant) {
+      const refusal = refuse(
+        OB_MEMBERS_ERRORS.COMPANY_UNKNOWN,
+        HttpStatus.FORBIDDEN,
+      );
+      throw new ServiceError(
+        refusal.code,
+        refusal.message,
+        null,
+        refusal.status,
+      );
+    }
 
     const actor = await this.tenantUserModel()
       .query()
@@ -71,9 +87,7 @@ export class MemberManagementGuard implements CanActivate {
 
     const facts: MemberFacts = {
       actorIsAdmin,
-      actorRole: tenant
-        ? await companyRole(userId, tenant.id, this.userTenantModel)
-        : undefined,
+      actorRole: await companyRole(userId, tenant.id, this.userTenantModel),
     };
 
     if (
@@ -94,13 +108,11 @@ export class MemberManagementGuard implements CanActivate {
         facts.target = {
           isSelf:
             !!target.systemUserId && Number(target.systemUserId) === userId,
-          companyRole: tenant
-            ? await companyRole(
-                target.systemUserId,
-                tenant.id,
-                this.userTenantModel,
-              )
-            : undefined,
+          companyRole: await companyRole(
+            target.systemUserId,
+            tenant.id,
+            this.userTenantModel,
+          ),
           inviteAccepted: !!target.inviteAcceptedAt,
           roleId: Number(target.roleId),
           email: target.email,

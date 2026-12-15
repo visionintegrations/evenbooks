@@ -75,7 +75,7 @@ describe('decideMemberAction', () => {
         codeOf(edit, {
           ...staff,
           target: target({ isSelf: true }),
-          edit: { roleId: 2, email: 'MEMBER@example.com ' },
+          edit: { roleId: 2, email: 'member@example.com' },
         }),
       ).toBeNull();
     });
@@ -311,6 +311,58 @@ describe('decideMemberAction', () => {
           id: '3',
         }),
       ).toEqual({ kind: 'user.inactivate', targetId: 3 });
+    });
+  });
+
+  describe('follow-ups (P5)', () => {
+    const edit = { kind: 'user.edit' as const, targetId: 1 };
+
+    it('compares an accepted user email exactly, as sign-up stores it', () => {
+      for (const email of ['MEMBER@example.com', ' member@example.com']) {
+        expect(
+          codeOf(edit, {
+            ...owner,
+            target: target(),
+            edit: { roleId: 2, email },
+          }),
+        ).toBe('EMAIL_READ_ONLY');
+        expect(
+          codeOf(edit, {
+            ...staff,
+            target: target({ isSelf: true }),
+            edit: { roleId: 2, email },
+          }),
+        ).toBe('EMAIL_READ_ONLY');
+      }
+      expect(
+        codeOf(edit, {
+          ...owner,
+          target: target(),
+          edit: { roleId: 2, email: 'member@example.com' },
+        }),
+      ).toBeNull();
+    });
+
+    it('refuses changing your own role, for admins and staff alike', () => {
+      for (const actor of [staff, admin, owner]) {
+        const refusal = decideMemberAction(edit, {
+          ...actor,
+          target: target({ isSelf: true, roleId: 2 }),
+          edit: { roleId: 1, email: 'member@example.com' },
+        });
+        expect(refusal?.code).toBe('CANNOT_AUTHORIZED_USER_MUTATE_ROLE');
+        expect(refusal?.status).toBe(HttpStatus.BAD_REQUEST);
+      }
+    });
+
+    it('lets you save your own row with the same role', () => {
+      expect(
+        codeOf(edit, {
+          ...admin,
+          target: target({ isSelf: true, roleId: 2 }),
+          edit: { roleId: 2, email: 'member@example.com' },
+        }),
+      ).toBeNull();
     });
   });
 });
