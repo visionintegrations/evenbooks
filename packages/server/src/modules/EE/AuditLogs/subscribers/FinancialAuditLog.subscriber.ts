@@ -4,6 +4,7 @@ import { Knex } from 'knex';
 import { events } from '@/common/events/events';
 import { AbilitySubject } from '@/modules/Roles/Roles.types';
 import { AuditLogService } from '../AuditLog.service';
+import { centsToNumber, homeCents } from '@/modules/ob/Fx/fx-money';
 import {
   IBillCreatedPayload,
   IBillEditedPayload,
@@ -282,11 +283,14 @@ export class FinancialAuditLogSubscriber {
         invoiceNumber: saleInvoice.invoiceNo,
         // Evenbooks G22: keep what was written off, when, to which account and why.
         // `amount` is in the invoice currency; `amountLocal` is in the base currency
-        // (what the GL entry posts).
+        // (what the GL entry posts: round half away from zero to cents, computed
+        // exactly, never as a float product; a missing rate counts as 1).
         amount: saleInvoice.dueAmount,
         currencyCode: saleInvoice.currencyCode,
         exchangeRate: saleInvoice.exchangeRate,
-        amountLocal: saleInvoice.dueAmount * (saleInvoice.exchangeRate || 1),
+        amountLocal: centsToNumber(
+          homeCents(saleInvoice.dueAmount, saleInvoice.exchangeRate),
+        ),
         date: writeoffDTO?.date,
         expenseAccountId: writeoffDTO?.expenseAccountId,
         reason: writeoffDTO?.reason || undefined,
