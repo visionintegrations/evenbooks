@@ -4,8 +4,7 @@
 
 Since the switch (design `m8-web-image.md`, PR 3) the stack serves the classic app at `/classic`, but the classic
 Playwright suite (`e2e.yml`, `screenshots.yml`) still runs on `vite preview` at `/` (the build default). No suite
-runs classic under `/classic` behind Envoy; `packages/web/e2e/classic-handoff.spec.ts` covers the sign-in handoff
-and the web app's classic links there.
+runs classic under `/classic` behind Envoy; `packages/web/e2e/classic-handoff.spec.ts` covers the sign-in handoff there.
 
 ## Upstream e2e failures (inherited)
 
