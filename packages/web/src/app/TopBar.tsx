@@ -89,13 +89,25 @@ function CompanySwitcher() {
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-72">
         <DropdownMenuLabel>{sample ? 'Switch company' : 'Your company'}</DropdownMenuLabel>
-        {orgs.map((o) => (
-          <DropdownMenuItem key={o.id} onSelect={() => (sample ? setCurrentId(o.id) : undefined)}>
-            <Building2 />
-            <span className="flex-1">{o.name}</span>
-            {o.id === current?.id ? <Check className="!text-primary" /> : null}
-          </DropdownMenuItem>
-        ))}
+        {sample
+          ? orgs.map((o) => (
+              <DropdownMenuItem key={o.id} onSelect={() => setCurrentId(o.id)}>
+                <Building2 />
+                <span className="flex-1">{o.name}</span>
+                {o.id === current?.id ? <Check className="!text-primary" /> : null}
+              </DropdownMenuItem>
+            ))
+          : // Not a menu item until switching companies exists (P9b): it only shows the open company.
+            orgs.map((o) => (
+              <div
+                key={o.id}
+                className="flex items-center gap-2 px-2 py-1.5 text-sm [&_svg]:size-4 [&_svg]:text-muted"
+                data-testid="current-company"
+              >
+                <Building2 />
+                <span className="flex-1">{o.name}</span>
+              </div>
+            ))}
         <DropdownMenuSeparator />
         <DropdownMenuItem disabled>Add a company…</DropdownMenuItem>
       </DropdownMenuContent>

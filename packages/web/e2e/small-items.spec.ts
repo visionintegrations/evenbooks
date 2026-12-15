@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
+import { EXPORT_LISTS, EXPORT_TRANSACTIONS } from '../src/features/export/export-targets';
 import { newCompany } from './session';
 
 /**
@@ -146,6 +147,15 @@ test('P9a: classes and locations, audit log, export, overview and the cleaned-up
       page.getByRole('menuitem', { name: 'Export to CSV' }).click(),
     ]);
     expect(fromList.suggestedFilename()).toMatch(/^customers-.*\.csv$/);
+
+    // Every list and transaction type the Export data page offers resolves to an engine model.
+    for (const t of [...EXPORT_LISTS, ...EXPORT_TRANSACTIONS]) {
+      const res = await request.get('/api/export', {
+        headers: { ...headers, Accept: 'application/csv' },
+        params: { resource: t.resource },
+      });
+      expect(res.status(), `export ${t.resource}`).toBe(200);
+    }
   });
 
   await test.step('sales overview, all lists, feedback and privacy', async () => {

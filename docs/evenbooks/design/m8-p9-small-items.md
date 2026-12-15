@@ -1,7 +1,7 @@
 # M8 P9 "Small items and placeholder clean-up" (G21, G22, G24, G26 to G29)
 
 Owner: Core. Parent: [m8-web-parity.md](m8-web-parity.md) (rows G21, G22, G24, G26 to G29, the "Remaining
-placeholders" table, slice P9). Status: design.
+placeholders" table, slice P9). Status: P9a implemented; P9b design.
 
 Today the Gear menu and sidebar still lead to placeholder pages: Tags, Export data, Audit log, All lists, Feedback,
 Privacy, Switch company, Sales Overview, plus four entries the parity audit ruled out of scope for 1.0 (Receipts, My
@@ -65,12 +65,14 @@ small gaps G21 to G29 that are not covered by another slice.
   `available: true`, `saveable: false`) under "Ledgers and accountant tools". `/audit-log` (the old Gear target)
   redirects there.
 - `ReportRoute` sends the key to a new `AuditLogReportPage` (same pattern as the mileage and 1099 reports).
-- Filters: date range (default: last 30 days), user (company members from `GET /api/users`), event type
+- Filters: date range (default: from 29 days ago with no end date, so today's events always show), user (company members from `GET /api/users`), event type
   (`filter-options` subjects) and action. A table shows Date and time, User, Event (action + subject label), Name
   (the row summary) and a details toggle for metadata. 20 rows per page with Previous / Next and "Showing a-b of n".
 - No `AuditLog:View`: the page shows a plain "Your role can't view the audit log" notice instead of the table; the
   Gear entry stays (QBO shows it to everyone; the engine decides).
-- Sample data: a few fixture rows from `mocks/api.ts`.
+- Audit-log dates follow server time: the engine reads `from` and `to` as whole days in the server's time zone
+  (`to` runs to the end of that day there). That is why the default range sends no `to`.
+- Sample data: a few fixture rows from `mocks/lists.ts`.
 
 ### 2. Classes and locations (G26)
 
@@ -135,21 +137,25 @@ small gaps G21 to G29 that are not covered by another slice.
 ### 7. Company name in the top bar
 
 - For engine sessions the top-bar company menu shows the signed-in company's real name, not the sample names. The
-  menu lists only that company, with no switching yet; "Add a company…" stays disabled. Sample sessions keep the
+  menu shows only that company as plain text, not a clickable item, until switching arrives in P9b; "Add a
+  company…" stays disabled. Sample sessions keep the
   sample list.
 
 ## P9a data and http layer
 
-- `DataSource` additions (engine in `data/engine/dimensions.ts`, `audit-log.ts`, `export.ts`; mocks in
-  `mocks/api.ts`):
-  - `dimensionOptions(dim, { includeInactive })`, `createDimensionOption(dim, name)`,
-    `editDimensionOption(dim, id, { name?, active? })`;
-  - `auditLogs(query)`, `auditLogFilterOptions()`;
+- P9a calls live in their own `ListsSource` (`data/lists/source.ts`, types in `data/lists/types.ts`): the engine
+  version is `data/lists/engine.ts`, the sample-data version `mocks/lists.ts`.
+  - `dimensionOptions(kind, includeInactive)`, `createDimensionOption(kind, name)`,
+    `editDimensionOption(kind, id, { name?, active? })`;
+  - `auditLogs(query)`, `auditFilterOptions()`;
   - `exportList(resource, format): Promise<Blob>` through `requestBlob` with the Accept header.
-- `ObPath` gains `'/api/ob/classes/{id}'` and `'/api/ob/locations/{id}'`; `/api/audit-logs`, `/api/export` and
-  `/api/users` are in the generated spec.
-- `lib/api/errors.ts` maps the dimension codes to our own messages.
-- Queries: `q.dimensionOptions(dim, includeInactive)`, `q.auditLogs(query)`, `q.auditLogFilterOptions()`.
+- `ObPath` (`data/engine/http.ts`) gains `'/api/ob/classes/{id}'` and `'/api/ob/locations/{id}'`; `/api/audit-logs`,
+  `/api/export` and `/api/users` are in the generated spec.
+- `data/lists/engine.ts` (`dimensionError`) maps the dimension codes to our own messages.
+- Queries (`data/lists/queries.ts`): `listsQ.dimensionOptions(kind, includeInactive)`, `listsQ.auditLogs(query)`,
+  `listsQ.auditFilterOptions()`.
+- Export resources (`features/export/export-targets.ts`) use the engine's resource names: the engine singularizes
+  the name and turns it into a model name (`payment-received` becomes `PaymentReceived`).
 
 ## P9a edge cases
 
@@ -167,11 +173,13 @@ small gaps G21 to G29 that are not covered by another slice.
 
 Vitest (written first where they test logic):
 
-1. `data/engine/dimensions.test.ts`: list (with and without `include_inactive`), create and edit send the right
-   method, path and body; snake_case rows normalise; each dimension error code maps to its message.
-2. `data/engine/audit-log.test.ts`: query building (arrays for subject and action, `page_size`, dates), response
-   normalisation, filter-options mapping.
-3. `data/engine/export.test.ts`: resource and Accept header per format, file-name helper, xlsx blob type.
+1. `data/lists/engine.test.ts`: classes and locations list (with and without `include_inactive`), create and edit
+   send the right method, path and body; snake_case rows normalise; audit-log query building (`page_size`, dates,
+   filters) and filter-options mapping.
+2. `features/audit-log/audit-log-model.test.ts`: the default range sends no `to`.
+3. `features/export/export-model.test.ts`: the lists and transaction types, file-name helper, role check;
+   `features/export/export-engine-names.test.ts`: every export resource, run through the engine's own name rule,
+   is a registered exportable model.
 4. `features/dimensions/DimensionListPage.test.tsx`: tracking off state, read-only without `Preferences:Mutate`,
    add / rename / deactivate / show inactive on sample data.
 5. `features/audit-log/AuditLogReportPage.test.tsx`: renders rows, paging, the role notice on 403.
@@ -186,11 +194,13 @@ Playwright (live engine), `e2e/small-items.spec.ts`:
 
 - **Classes and locations:** `newCompany()`, turn class tracking on in Settings → Advanced, Gear → Classes and
   locations, add "North", add "South", rename "South" to "Coast", make "North" inactive; it disappears from the list
-  and from an invoice line's class picker; "Show inactive" lists it; make it active again.
+  and from the active list the class pickers read (`GET /api/ob/classes`); "Show inactive" lists it; make it active
+  again.
 - **Audit log:** create a customer and an invoice through the UI, then Gear → Audit log shows the invoice creation
   by "Web Tester" in the default range; filtering by event type narrows the table.
 - **Export:** Gear → Export data, Customers CSV downloads a file whose header row and one customer name are
-  checked; Invoices Excel downloads a non-empty `.xlsx`; the Customers page Export menu downloads the same CSV.
+  checked; Invoices Excel downloads a non-empty `.xlsx`; the Customers page Export menu downloads the same CSV;
+  `GET /api/export` answers 200 as CSV for every resource the page offers.
 - **Pages and menus:** Sales Overview shows the invoice in "Not due yet" and its segment opens Invoices; All lists
   links open their pages; Feedback and Privacy render; the sidebar has no Bookmarks, All apps, Receipts or My
   accountant; Ctrl+Alt+L opens All lists.

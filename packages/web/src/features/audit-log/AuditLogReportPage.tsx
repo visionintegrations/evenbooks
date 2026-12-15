@@ -122,7 +122,9 @@ export function AuditLogReportPage() {
           <table className="mt-4 w-full text-sm" aria-label="Audit log">
             <thead>
               <tr className="border-b border-border text-left text-xs uppercase tracking-wide text-subtle">
-                <th className="w-8 py-2" />
+                <th className="w-8 py-2">
+                  <span className="sr-only">Details</span>
+                </th>
                 <th className="py-2 font-semibold">Date and time</th>
                 <th className="py-2 font-semibold">User</th>
                 <th className="py-2 font-semibold">Event</th>

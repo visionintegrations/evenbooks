@@ -1,4 +1,3 @@
-import { ExportMenu } from '@/features/export/ExportMenu';
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
@@ -26,6 +25,7 @@ import { cn } from '@/lib/cn';
 import { todayIso } from '@/lib/dates';
 import { formatMoney } from '@/lib/money';
 import { MoneyBar, type MoneyBarSegment } from '@/features/customers/MoneyBar';
+import { ExportMenu } from '@/features/export/ExportMenu';
 import { VendorFormSheet } from './VendorFormSheet';
 import { inSegment, vendorActivity, type VendorSegment } from './vendor-schema';
 

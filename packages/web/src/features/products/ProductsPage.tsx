@@ -1,4 +1,3 @@
-import { ExportMenu } from '@/features/export/ExportMenu';
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router';
@@ -21,6 +20,7 @@ import { useIsSampleData } from '@/data/use-sample-data';
 import { errorMessage } from '@/lib/api/errors';
 import { cn } from '@/lib/cn';
 import { formatMoney } from '@/lib/money';
+import { ExportMenu } from '@/features/export/ExportMenu';
 import { ProductFormDialog } from './ProductFormDialog';
 import { filterItems, ITEM_TYPE_LABELS, type ItemStatusFilter } from './product-schema';
 
