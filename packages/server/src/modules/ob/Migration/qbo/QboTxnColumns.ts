@@ -55,6 +55,7 @@ const salesSpec = (
     ...salesLine,
   },
   required: ['num', 'customer', 'date', 'item', ...extraRequired],
+  contentFields: ['item', 'description', 'customer', 'memo'],
 });
 
 export const TXN_COLUMNS: Record<TxnResource, QboColumnSpec> = {
@@ -71,6 +72,7 @@ export const TXN_COLUMNS: Record<TxnResource, QboColumnSpec> = {
       memo: ['Memo', 'Journal memo'],
     },
     required: ['num', 'date', 'account'],
+    contentFields: ['account', 'description', 'name', 'memo'],
   },
   expenses: {
     fields: {
@@ -99,6 +101,13 @@ export const TXN_COLUMNS: Record<TxnResource, QboColumnSpec> = {
       memo: ['Memo'],
     },
     required: ['date', 'paymentAccount', 'account', 'amount'],
+    contentFields: [
+      'account',
+      'description',
+      'payee',
+      'paymentAccount',
+      'memo',
+    ],
   },
   estimates: salesSpec(['Estimate no', 'Estimate number'], ['Estimate date'], {
     expirationDate: ['Expiration date', 'Expiry date'],

@@ -23,6 +23,8 @@ export interface QboColumnSpec {
   required: string[];
   /** Field that a grouped report puts on its own header row (open invoices / unpaid bills). */
   groupField?: string;
+  /** Evenbooks G38: line-content columns; a "Total ..." value in one of them is data, not a total row. */
+  contentFields?: string[];
 }
 
 const contactFields = (nameAliases: string[]) => ({

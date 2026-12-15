@@ -69,7 +69,7 @@ describe('planTxnRows: journal entries', () => {
       'JE-1,01/15/2025,Checking,,120.50,,',
       'JE-2,01/16/2025,Checking,300.00,,,',
       ',,Sales,,250.00,,',
-      ',,,300.00,300.00,,',
+      ',,,,,,',
       ',,Owner Equity,,50.00,,',
     ]);
     expect(rows.map((r) => [r.key, r.rows, r.action])).toEqual([
@@ -268,5 +268,132 @@ describe('planTxnRows: sales documents', () => {
       'CM-2,Lakeside Cafe,2025-03-01,Consulting,0',
     ]);
     expect(codes(rows)).toEqual([['NUMBER_REQUIRED'], ['TOTAL_NOT_POSITIVE']]);
+  });
+});
+
+describe('planTxnRows: review fixes', () => {
+  it('never drops a continuation line that has money but no account or item', () => {
+    const jr = plan('journal-entries', [
+      'Journal no,Date,Account,Debit,Credit',
+      'J1,2025-01-01,Checking,300.00,',
+      ',,Sales,,250.00',
+      ',,,,50.00',
+    ]);
+    expect(jr[0].rows).toEqual([2, 3, 4]);
+    expect(codes(jr)).toEqual([['ACCOUNT_NOT_FOUND']]);
+
+    const ex = plan('expenses', [
+      'Ref no,Date,Payment account,Expense account,Amount',
+      'EXP-1,2025-01-20,Checking,Office Supplies,50.00',
+      ',,,,25.25',
+    ]);
+    expect(ex[0].rows).toEqual([2, 3]);
+    expect(codes(ex)).toEqual([['ACCOUNT_NOT_FOUND']]);
+
+    const sr = plan('estimates', [
+      'Num,Customer,Date,Product/Service,Qty,Rate,Amount',
+      'E-1,Lakeside Cafe,2025-03-01,Consulting,1,10.00,10.00',
+      ',,,,2,,',
+    ]);
+    expect(sr[0].rows).toEqual([2, 3]);
+    expect(codes(sr)[0]).toContain('ITEM_NOT_FOUND');
+  });
+
+  it('keeps a line whose item is named "Total ..."', () => {
+    const idx = index({
+      items: [
+        { id: 70, name: 'Consulting', sellable: true },
+        { id: 72, name: 'Total care plan', sellable: true },
+      ],
+    });
+    const rows = plan(
+      'estimates',
+      [
+        'Num,Customer,Date,Product/Service,Amount',
+        'E-1,Lakeside Cafe,2025-03-01,Consulting,10.00',
+        ',,,Total care plan,5.00',
+        'E-2,Lakeside Cafe,2025-03-01,Total care plan,7.00',
+      ],
+      idx,
+    );
+    expect(codes(rows)).toEqual([[], []]);
+    expect(rows[0].doc.lines.map((l) => l.itemId)).toEqual([70, 72]);
+    expect(rows[1].doc.lines.map((l) => l.itemId)).toEqual([72]);
+  });
+
+  it('checks the contact type on A/R and A/P lines', () => {
+    const idx = index({
+      accounts: [
+        ...index().accounts,
+        {
+          id: 8,
+          name: 'A/P',
+          fullName: 'A/P',
+          accountType: 'accounts-payable',
+        },
+      ],
+    });
+    const rows = plan(
+      'journal-entries',
+      [
+        'Journal no,Date,Account,Debit,Credit,Name',
+        'J1,2025-01-01,Accounts Receivable (A/R),5.00,,Paper Supply Co',
+        'J1,2025-01-01,Sales,,5.00,',
+        'J2,2025-01-01,Checking,5.00,,',
+        'J2,2025-01-01,A/P,,5.00,Lakeside Cafe',
+        'J3,2025-01-01,Checking,5.00,,',
+        'J3,2025-01-01,A/P,,5.00,Paper Supply Co',
+      ],
+      idx,
+    );
+    expect(codes(rows)).toEqual([
+      ['CONTACT_TYPE_MISMATCH'],
+      ['CONTACT_TYPE_MISMATCH'],
+      [],
+    ]);
+    expect(rows[2].doc.lines[1].contactId).toBe(60);
+  });
+
+  it('refuses inactive accounts and items', () => {
+    const idx = index();
+    idx.accounts = idx.accounts.map((a) =>
+      a.id === 2 ? { ...a, active: false } : a,
+    );
+    idx.items = [{ id: 70, name: 'Consulting', sellable: true, active: false }];
+    const ex = plan(
+      'expenses',
+      [
+        'Ref no,Date,Payment account,Expense account,Amount',
+        'EXP-1,2025-01-20,Checking,Office Supplies,1.00',
+      ],
+      idx,
+    );
+    expect(codes(ex)).toEqual([['ACCOUNT_INACTIVE']]);
+    const cm = plan(
+      'credit-memos',
+      [
+        'Num,Customer,Date,Product/Service,Amount',
+        'CM-1,Lakeside Cafe,2025-03-01,Consulting,1.00',
+      ],
+      idx,
+    );
+    expect(codes(cm)).toEqual([['ITEM_INACTIVE']]);
+  });
+
+  it('guards qty × rate and totals against unsafe integers', () => {
+    const rows = plan('estimates', [
+      'Num,Customer,Date,Product/Service,Qty,Rate',
+      'E-1,Lakeside Cafe,2025-03-01,Consulting,999999999,99999999999.00',
+    ]);
+    expect(codes(rows)[0]).toContain('AMOUNT_TOO_LARGE');
+  });
+
+  it('reserves the opening-balance journal number', () => {
+    const rows = plan('journal-entries', [
+      'Journal no,Date,Account,Debit,Credit',
+      'Opening-Balance,2025-01-01,Checking,1.00,',
+      'Opening-Balance,2025-01-01,Sales,,1.00',
+    ]);
+    expect(codes(rows)).toEqual([['NUMBER_RESERVED']]);
   });
 });

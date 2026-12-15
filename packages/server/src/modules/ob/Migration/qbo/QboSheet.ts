@@ -252,6 +252,21 @@ export function mapHeader(
 }
 
 /**
+ * Evenbooks G38: in a transaction file a "Total ..." cell can be a real line (an item or account named
+ * "Total care"). Such a row is kept when that cell sits in a line-content column, or the row has a number.
+ */
+function isLineNamedTotal(
+  spec: QboColumnSpec,
+  mapping: Record<string, number>,
+  raw: CellValue[],
+  firstIdx: number,
+): boolean {
+  if (!spec.contentFields) return false;
+  if (spec.contentFields.some((f) => mapping[f] === firstIdx)) return true;
+  return 'num' in mapping && cellText(raw[mapping.num]) !== '';
+}
+
+/**
  * Parses a QuickBooks Online CSV/Excel export: skips report title rows, finds the header, maps columns,
  * and drops blank, total and footer rows. In grouped reports (open invoices, unpaid bills) a row with a
  * single filled cell names the customer/vendor of the rows below it.
@@ -310,7 +325,13 @@ export function readSheetWithSpec(
       .filter((c) => c.text);
     if (!filled.length) continue;
     const first = filled[0].text;
-    if (isTotalRow(first) || isReportFooter(first)) continue;
+    if (isReportFooter(first)) continue;
+    if (
+      isTotalRow(first) &&
+      !isLineNamedTotal(spec, mapping, raw, filled[0].idx)
+    ) {
+      continue;
+    }
     if (spec.groupField && filled.length === 1) {
       group = first;
       continue;

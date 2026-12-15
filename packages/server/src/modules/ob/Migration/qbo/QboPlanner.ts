@@ -28,6 +28,8 @@ export interface IndexAccount {
   slug?: string | null;
   predefined?: boolean;
   code?: string | null;
+  /** Evenbooks G38: false for an inactive account (transaction imports refuse those). */
+  active?: boolean;
 }
 
 export interface IndexContact {

@@ -143,11 +143,20 @@ export class QboTxnImportService {
       .where('journalNumber', OPENING_JOURNAL_NUMBER)
       .first('date');
     const items = sales
-      ? await this.db()('items').select('id', 'name', 'sellable')
+      ? await this.db()('items').select('id', 'name', 'sellable', 'active')
       : [];
+    const inactiveAccounts = new Set(
+      (await this.db()('accounts').where('active', false).select('id')).map(
+        (r: any) => r.id,
+      ),
+    );
+    const accounts = (await this.qboImport.loadAccounts()).map((a) => ({
+      ...a,
+      active: !inactiveAccounts.has(a.id),
+    }));
     return {
       links: await this.qboImport.links(TXN_ENTITY[resource], source),
-      accounts: await this.qboImport.loadAccounts(),
+      accounts,
       customers: needsCustomers
         ? await this.qboImport.loadContacts('customer')
         : [],
@@ -156,6 +165,10 @@ export class QboTxnImportService {
         id: i.id,
         name: i.name,
         sellable: Boolean(i.sellable),
+        active:
+          i.active === undefined || i.active === null
+            ? true
+            : Boolean(i.active),
       })),
       documentNumbers: new Map(
         numbers.map((r: any) => [String(r.number).trim().toLowerCase(), r.id]),

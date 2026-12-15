@@ -32,9 +32,11 @@ const commit = (resource: string, content: string) =>
   authed(api().post(`/ob/migration/qbo/${resource}/commit`)).send({ content });
 
 describe('Evenbooks G38 transaction import (e2e)', () => {
+  const ids: Record<string, number> = {};
+
   beforeAll(async () => {
-    await createAccount(names.bank, 'bank');
-    await createAccount(names.supplies, 'expense');
+    ids.bank = await createAccount(names.bank, 'bank');
+    ids.supplies = await createAccount(names.supplies, 'expense');
     const salesId = await createAccount(names.sales, 'income');
     await authed(api().post('/customers')).send({
       customerType: 'business',
@@ -66,6 +68,36 @@ describe('Evenbooks G38 transaction import (e2e)', () => {
     ]);
     const cm = await commit('journal-entries', bad);
     expect(cm.status).toBe(400);
+    // Nothing was written: the good file still plans a create, with no number clash and no link.
+    const after = await dryRun('journal-entries', journal);
+    expect(after.body.rows[0]).toMatchObject({
+      action: 'create',
+      entity_id: null,
+      errors: [],
+    });
+  });
+
+  it('refuses a number used by a journal that was not imported', async () => {
+    const number = `MJ-${tag}`;
+    const made = await authed(api().post('/manual-journals')).send({
+      date: '2025-01-10',
+      journalNumber: number,
+      publish: true,
+      entries: [
+        { index: 1, accountId: ids.supplies, debit: 1 },
+        { index: 2, accountId: ids.bank, credit: 1 },
+      ],
+    });
+    expect([200, 201]).toContain(made.status);
+    const file = [
+      'Journal no,Date,Account,Debits,Credits',
+      `${number},2025-01-10,${names.supplies},1.00,`,
+      `${number},2025-01-10,${names.bank},,1.00`,
+    ].join('\n');
+    const dr = await dryRun('journal-entries', file);
+    expect(dr.body.rows[0].errors.map((e) => e.code)).toEqual([
+      'DOCUMENT_NUMBER_EXISTS',
+    ]);
   });
 
   it('imports a journal once and edits it on a re-run', async () => {

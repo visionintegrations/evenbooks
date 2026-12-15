@@ -1,5 +1,9 @@
 import { ACCOUNT_TYPES } from '@/constants/accounts';
 import { SUPPORTED_EXPENSE_PAYMENT_ACCOUNT_TYPES } from '@/modules/Expenses/constants';
+import {
+  OPENING_JOURNAL_EXTERNAL_ID,
+  OPENING_JOURNAL_NUMBER,
+} from '../Migration.constants';
 import { IndexAccount, IndexContact } from './QboPlanner';
 import { RowError } from './QboRows';
 import { QboSheetRow } from './QboSheet';
@@ -26,7 +30,12 @@ export interface TxnIndex {
   accounts: IndexAccount[];
   customers: IndexContact[];
   vendors: IndexContact[];
-  items: Array<{ id: number; name: string; sellable: boolean }>;
+  items: Array<{
+    id: number;
+    name: string;
+    sellable: boolean;
+    active?: boolean;
+  }>;
   /** lower-cased document number -> document id (journal, estimate, receipt or credit note numbers). */
   documentNumbers: Map<string, number>;
   /** Date of the M2 opening-balance journal, if posted. */
@@ -160,8 +169,17 @@ export function groupTxnRows(
     const num = cellText(r.cells.num);
     const date = cellText(r.cells.date);
     if (!num && !date) {
+      // A report subtotal row carries no line content at all; a line with any money, qty or rate
+      // cell is a real line and goes through the normal checks (missing account/item is an error).
       const isSubtotal =
-        !cellText(r.cells[lineField]) && !cellText(r.cells.description);
+        !cellText(r.cells[lineField]) &&
+        !cellText(r.cells.description) &&
+        (resource !== 'journal-entries' ||
+          (!cellText(r.cells.debit) && !cellText(r.cells.credit))) &&
+        (resource === 'journal-entries' ||
+          (!cellText(r.cells.amount) &&
+            !cellText(r.cells.qty) &&
+            !cellText(r.cells.rate)));
       if (isSubtotal) continue;
       if (current) {
         current.rows.push(r);
@@ -236,6 +254,61 @@ const money = (
   return v;
 };
 
+const tooLarge = (row?: number) =>
+  err(
+    'AMOUNT_TOO_LARGE',
+    `${row ? `Row ${row}: ` : ''}the amount is too large to import exactly.`,
+  );
+
+/** Journal numbers the opening-balance journal owns (number and external id), compared lower-cased. */
+const RESERVED_NUMBERS = new Set(
+  [OPENING_JOURNAL_NUMBER, OPENING_JOURNAL_EXTERNAL_ID].map((n) =>
+    n.toLowerCase(),
+  ),
+);
+
+/** Inactive accounts/items and totals past the safe-integer range, checked on the built document. */
+function checkDoc(doc: TxnDoc, ctx: Ctx, errors: RowError[]) {
+  const accounts = new Map(ctx.index.accounts.map((a) => [a.id, a]));
+  const items = new Map(ctx.index.items.map((i) => [i.id, i]));
+  const reported = new Set<string>();
+  const inactive = (code: string, label: string, name: string) => {
+    if (reported.has(`${code}:${name}`)) return;
+    reported.add(`${code}:${name}`);
+    errors.push(
+      err(code, `${label} "${name}" is inactive; make it active first.`),
+    );
+  };
+  for (const id of [
+    doc.paymentAccountId,
+    doc.depositAccountId,
+    ...doc.lines.map((l) => l.accountId),
+  ]) {
+    const a = id !== undefined ? accounts.get(id) : undefined;
+    if (a && a.active === false)
+      inactive('ACCOUNT_INACTIVE', 'Account', a.fullName);
+  }
+  for (const l of doc.lines) {
+    const i = l.itemId !== undefined ? items.get(l.itemId) : undefined;
+    if (i && i.active === false)
+      inactive('ITEM_INACTIVE', 'Product or service', i.name);
+  }
+  const sums = [
+    doc.totalCents,
+    ...doc.lines.flatMap((l) => [
+      l.amountCents,
+      l.debitCents ?? 0,
+      l.creditCents ?? 0,
+    ]),
+  ];
+  if (
+    !sums.every(Number.isSafeInteger) &&
+    !errors.some((e) => e.code === 'AMOUNT_TOO_LARGE')
+  ) {
+    errors.push(tooLarge());
+  }
+}
+
 interface Ctx {
   index: TxnIndex;
   account: (name: string) => IndexAccount | undefined;
@@ -299,7 +372,21 @@ function planJournal(
     if (name) {
       const c = ctx.customer(name);
       const v = ctx.vendor(name);
-      if (c && v && c.id !== v.id) {
+      const control =
+        account?.accountType === 'accounts-receivable'
+          ? 'customer'
+          : account?.accountType === 'accounts-payable'
+            ? 'vendor'
+            : null;
+      if (control && !(control === 'customer' ? c : v) && (c || v)) {
+        errors.push(
+          err(
+            'CONTACT_TYPE_MISMATCH',
+            `Row ${r.row}: a line on ${account.fullName} needs a ${control}, and "${name}" is not one.`,
+            'name',
+          ),
+        );
+      } else if (!control && c && v && c.id !== v.id) {
         errors.push(
           err(
             'CONTACT_AMBIGUOUS',
@@ -316,8 +403,12 @@ function planJournal(
           ),
         );
       }
-      const needsVendor = account?.accountType === 'accounts-payable';
-      contactId = needsVendor ? (v ?? c)?.id : (c ?? v)?.id;
+      contactId =
+        control === 'vendor'
+          ? v?.id
+          : control === 'customer'
+            ? c?.id
+            : (c ?? v)?.id;
     }
     if (
       account &&
@@ -569,7 +660,9 @@ function planSales(
     let amountCents: number | null = null;
     if (rate !== null) {
       const product = (qty as number) * rate;
-      if (product % QTY_ONE !== 0) {
+      if (!Number.isSafeInteger(product)) {
+        errors.push(tooLarge(r.row));
+      } else if (product % QTY_ONE !== 0) {
         errors.push(
           err(
             'LINE_AMOUNT_NOT_EXACT',
@@ -591,7 +684,9 @@ function planSales(
     } else if (amount !== null) {
       amountCents = amount;
       const scaled = amount * QTY_ONE;
-      if (scaled % (qty as number) !== 0) {
+      if (!Number.isSafeInteger(scaled)) {
+        errors.push(tooLarge(r.row));
+      } else if (scaled % (qty as number) !== 0) {
         errors.push(
           err(
             'LINE_AMOUNT_NOT_EXACT',
@@ -687,6 +782,20 @@ export function planTxnRows(
     if (resource === 'journal-entries') planJournal(g, h, ctx, doc);
     else if (resource === 'expenses') planExpense(g, h, ctx, doc);
     else planSales(resource, g, h, ctx, doc, warnings);
+    checkDoc(doc, ctx, g.errors);
+    if (
+      resource === 'journal-entries' &&
+      g.num &&
+      RESERVED_NUMBERS.has(lower(g.num))
+    ) {
+      g.errors.push(
+        err(
+          'NUMBER_RESERVED',
+          `"${g.num}" is reserved for the opening-balance journal; use another journal number.`,
+          'num',
+        ),
+      );
+    }
 
     const key =
       g.num ||

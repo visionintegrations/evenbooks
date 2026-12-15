@@ -68,6 +68,14 @@ type` other than Journal Entry is `UNSUPPORTED_TRANSACTION_TYPE`.
 - A transaction dated on or before the M2 opening-balance date is a **warning** ("balances may be counted twice"):
   history before conversion normally lives in the opening balances, but the user may import it on purpose instead.
 
+- A continuation row is skipped as a report subtotal only when it has no account/item, description, debit, credit,
+  amount, qty or rate; any line with money is checked like the others (a missing account or item is an error).
+  So the per-transaction total rows of a QuickBooks Journal report must be removed before import. A "Total ..."
+  value in a line column (an item named "Total care") is data, not a total row.
+- A/R lines need a customer and A/P lines a vendor (`CONTACT_TYPE_MISMATCH`); inactive accounts and items are refused
+  (`ACCOUNT_INACTIVE`, `ITEM_INACTIVE`); qty × rate and totals must stay safe integers (`AMOUNT_TOO_LARGE`); the
+  journal number `OPENING-BALANCE` (any case) is reserved for the M2 journal (`NUMBER_RESERVED`).
+
 ## Posting (through the engine, so its rules apply)
 
 Each transaction is upserted through A6 `ExternalIdsService.upsert` (claim protocol, gate) with the engine's create
@@ -83,6 +91,11 @@ memo CM-1 1 × 15.00 Dr Sales 15.00 / Cr A/R 15.00. Every set balances; the tria
 External id = `source` + type + key (number, or the derived expense key). Committing the same file again edits the
 same records through the engine (no duplicates, counts unchanged). Two rows with the same number are lines of one
 transaction, never two transactions.
+
+## Follow-ups
+
+- Large files: a commit runs every transaction in one request; a file near the 50,000-row limit can outlast the
+  proxy timeout. Re-running is safe, but a background job with progress is the proper fix.
 
 ## Web
 
