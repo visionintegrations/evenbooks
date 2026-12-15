@@ -50,6 +50,30 @@ const A1_LEDGER_GUARD_CODES: LedgerGuardCodes = {
   },
 };
 
+/**
+ * C1u: the bank-feed undo voids the document a categorized bank line created. The bank-feed origin
+ * check is skipped (the undo is the sanctioned path) and a reconciled row keeps the engine's
+ * `BANK_RECONCILIATION_TRANSACTION_LOCKED` refusal, so the uncategorize routes answer as before.
+ */
+export interface VoidDocumentOptions {
+  fromBankFeedUndo?: boolean;
+}
+
+const BANK_FEED_UNDO_GUARD_CODES: LedgerGuardCodes = {
+  matched: A1_LEDGER_GUARD_CODES.matched,
+  reconciled: {
+    code: 'BANK_RECONCILIATION_TRANSACTION_LOCKED',
+    message:
+      'This transaction belongs to a completed reconciliation. Undo the reconciliation before editing or deleting it.',
+  },
+};
+
+/** The bank checks a void runs, by caller. */
+export const voidLedgerGuardCodes = (
+  options: VoidDocumentOptions = {},
+): LedgerGuardCodes =>
+  options.fromBankFeedUndo ? BANK_FEED_UNDO_GUARD_CODES : A1_LEDGER_GUARD_CODES;
+
 export interface DocumentVoid {
   id: number;
   documentType: string;
@@ -85,6 +109,7 @@ export class VoidDocumentService {
     reason?: string | null,
     /** Run inside the caller's transaction (M7c refunds); a new one otherwise. */
     outerTrx?: Knex.Transaction,
+    options: VoidDocumentOptions = {},
   ): Promise<DocumentVoid> {
     return this.uow.withTransaction(async (trx) => {
       const id = Number(documentId);
@@ -115,7 +140,10 @@ export class VoidDocumentService {
           'Only posted documents can be voided. Delete the draft instead.',
         );
       }
-      const blocked = descriptor.dependants?.(doc);
+      // The bank-feed undo skips the descriptor check: it only refuses bank-feed documents.
+      const blocked = options.fromBankFeedUndo
+        ? null
+        : descriptor.dependants?.(doc);
       if (blocked) {
         throw new ServiceError('DOCUMENT_HAS_DEPENDANTS', blocked);
       }
@@ -141,7 +169,7 @@ export class VoidDocumentService {
       await assertLedgerRowsUnlocked(
         trx,
         { glTypes: descriptor.glTypes, referenceId: id, glIds },
-        A1_LEDGER_GUARD_CODES,
+        voidLedgerGuardCodes(options),
       );
       const tracking = glIds.length
         ? await trx('accountTransactionTrackingCategories').whereIn(

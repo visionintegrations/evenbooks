@@ -31,6 +31,8 @@ import { CreditCardCreditMatchType } from './CreditCardCreditMatchType.service';
 import { ReconcileExtrasService } from './ReconcileExtras.service';
 import { BankFeedUncategorizeSubscriber } from './BankFeedUncategorize.subscriber';
 import { ReconcileAuditSubscriber } from './ReconcileAudit.subscriber';
+import { UndoReversalSubscriber } from './UndoReversal.subscriber';
+import { ObVoidModule } from '../Void/Void.module';
 import { FileProvider } from './providers/FileProvider';
 import { PlaidProvider } from './providers/PlaidProvider';
 import { BankFeedProviderRegistry } from './providers/BankFeedProviderRegistry';
@@ -67,6 +69,7 @@ const models = [
     BankingReconciliationModule,
     AuditLogsModule,
     ObDimensionsModule,
+    ObVoidModule,
     ...models,
   ],
   controllers: [
@@ -86,6 +89,7 @@ const models = [
     ReconcileExtrasService,
     BankFeedUncategorizeSubscriber,
     ReconcileAuditSubscriber,
+    UndoReversalSubscriber,
     FileProvider,
     PlaidProvider,
     BankFeedProviderRegistry,
