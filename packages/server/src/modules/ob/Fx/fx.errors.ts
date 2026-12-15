@@ -15,6 +15,8 @@ export const FX_ERRORS = {
   FOREIGN_CURRENCY_NOT_SUPPORTED: 'FOREIGN_CURRENCY_NOT_SUPPORTED',
   /** A document or account is in a currency the transaction cannot take (slice 3). */
   CURRENCY_MISMATCH: 'CURRENCY_MISMATCH',
+  /** A checked field was sent under two names (camelCase and snake_case). */
+  AMBIGUOUS_FIELD: 'AMBIGUOUS_FIELD',
 } as const;
 
 export const fxError = (

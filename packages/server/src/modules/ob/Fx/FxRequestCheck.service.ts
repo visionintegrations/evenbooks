@@ -12,10 +12,12 @@ import { toIsoDate } from './fx-dates';
 import {
   collectReferencedIds,
   CREDIT_REFUND_ROUTES,
+  DOCUMENT_ROUTES,
   DocumentRule,
   FxRouteRule,
   PaymentCurrencyRule,
   readField,
+  readSingleField,
   RECURRING_DOCUMENT_TYPES,
   writeField,
 } from './fx-routes';
@@ -55,6 +57,21 @@ export class FxRequestCheckService {
         return this.foreignUnsupported(body, params);
       case 'foreign-credit-refund':
         return this.foreignCreditRefund(rule, params);
+      case 'payment-bundle': {
+        // Each payment gets the same checks and rate default as on its own route.
+        const docRule: DocumentRule = {
+          kind: 'document',
+          ...DOCUMENT_ROUTES[rule.documentRoute],
+        };
+        const value = readSingleField(body, rule.bodyKey);
+        const payments = Array.isArray(value) ? value : value ? [value] : [];
+        for (const payment of payments) {
+          if (payment && typeof payment === 'object') {
+            await this.document(docRule, payment);
+          }
+        }
+        return;
+      }
     }
   }
 
@@ -94,7 +111,9 @@ export class FxRequestCheckService {
 
   private async document(rule: DocumentRule, body: any, params?: any) {
     const { contactKey, dateKey } = rule;
-    const contactId = Number(readField(body, contactKey));
+    // Checked keys must be unambiguous (one alias each).
+    readSingleField(body, 'exchangeRate');
+    const contactId = Number(readSingleField(body, contactKey));
     if (!Number.isInteger(contactId) || contactId <= 0) return;
     const contact = await this.contactModel()
       .query()
@@ -180,10 +199,14 @@ export class FxRequestCheckService {
     base: string | null,
     contactCurrency: string | null,
   ) {
-    if (!base || !contactCurrency) return;
     const snake = (k: string) =>
       k.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
-    const accountId = Number(readField(body, rule.accountKey));
+    const accountId = Number(readSingleField(body, rule.accountKey));
+    const entries = readSingleField(body, 'entries');
+    const docIds = Array.isArray(entries)
+      ? entries.map((e) => Number(readSingleField(e, rule.docKey)))
+      : [];
+    if (!base || !contactCurrency) return;
     if (Number.isInteger(accountId) && accountId > 0) {
       const account = await this.accountModel()
         .query()
@@ -203,14 +226,8 @@ export class FxRequestCheckService {
         );
       }
     }
-    const entries = readField(body, 'entries');
-    if (!Array.isArray(entries)) return;
     const ids = [
-      ...new Set(
-        entries
-          .map((e) => Number(readField(e, rule.docKey)))
-          .filter((id) => Number.isInteger(id) && id > 0),
-      ),
+      ...new Set(docIds.filter((id) => Number.isInteger(id) && id > 0)),
     ];
     if (!ids.length) return;
     const rows: Array<{ id: number; currency_code: string | null }> =

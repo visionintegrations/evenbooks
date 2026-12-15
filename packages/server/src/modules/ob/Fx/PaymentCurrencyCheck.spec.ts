@@ -204,3 +204,124 @@ describe('M8-FX slice 3: R7 guard lifted only on converted flows', () => {
     });
   });
 });
+
+describe('M8-FX slice 3: ob/receive-payment and ob/pay-bills get the payment rules', () => {
+  const required = () =>
+    new FxRequestCheckService(
+      {
+        baseCurrency: async () => 'USD',
+        resolve: async () => {
+          throw Object.assign(new Error('none'), {
+            errorType: 'EXCHANGE_RATE_REQUIRED',
+          });
+        },
+      } as any,
+      {} as any,
+      modelRows(contacts) as any,
+      modelRows(accounts) as any,
+      knex as any,
+    );
+  const receiveBundle = matchFxRoute('POST', '/api/ob/receive-payment')!;
+  const payBundle = matchFxRoute('POST', '/api/ob/pay-bills')!;
+
+  it('a foreign payment without a rate gets the resolver default for its date', async () => {
+    const body: any = {
+      customerId: 2,
+      payment: {
+        customerId: 2,
+        paymentDate: '2026-12-01',
+        depositAccountId: 10,
+        entries: [{ invoiceId: 100, paymentAmount: 40 }],
+      },
+    };
+    await check().apply(receiveBundle, body);
+    expect(body.payment.exchangeRate).toBe(1.12);
+    const bills: any = {
+      payments: [
+        {
+          vendorId: 2,
+          paymentAccountId: 20,
+          entries: [{ billId: 200, paymentAmount: 1 }],
+        },
+        {
+          vendorId: 1,
+          paymentAccountId: 10,
+          entries: [{ billId: 201, paymentAmount: 1 }],
+        },
+      ],
+    };
+    await check().apply(payBundle, bills);
+    expect(bills.payments[0].exchangeRate).toBe(1.12);
+    expect(bills.payments[1].exchangeRate).toBe(1);
+  });
+
+  it('no stored rate: EXCHANGE_RATE_REQUIRED, never posted at 1', async () => {
+    await expect(
+      required().apply(receiveBundle, {
+        customerId: 2,
+        payment: {
+          customerId: 2,
+          paymentDate: '2026-12-01',
+          depositAccountId: 10,
+        },
+      }),
+    ).rejects.toMatchObject({ errorType: 'EXCHANGE_RATE_REQUIRED' });
+    await expect(
+      required().apply(payBundle, {
+        payments: [
+          { vendorId: 2, paymentDate: '2026-12-01', paymentAccountId: 10 },
+        ],
+      }),
+    ).rejects.toMatchObject({ errorType: 'EXCHANGE_RATE_REQUIRED' });
+  });
+
+  it('currency checks apply inside the bundle', async () => {
+    await expect(
+      check().apply(receiveBundle, {
+        customerId: 2,
+        payment: { customerId: 2, depositAccountId: 30, exchangeRate: 1.1 },
+      }),
+    ).rejects.toMatchObject({ errorType: 'CURRENCY_MISMATCH' });
+    await expect(
+      check().apply(payBundle, {
+        payments: [
+          {
+            vendorId: 2,
+            paymentAccountId: 10,
+            exchangeRate: 1.1,
+            entries: [{ billId: 201, paymentAmount: 1 }],
+          },
+        ],
+      }),
+    ).rejects.toMatchObject({ errorType: 'CURRENCY_MISMATCH' });
+  });
+});
+
+describe('M8-FX slice 3: checked keys must be sent once', () => {
+  it.each([
+    [{ customerId: 2, customer_id: 1 }],
+    [{ customerId: 2, depositAccountId: 10, deposit_account_id: 30 }],
+    [{ customerId: 2, exchangeRate: 1.1, exchange_rate: 1 }],
+    [{ customerId: 2, entries: [], Entries: [] }],
+    [{ customerId: 2, entries: [{ invoiceId: 100, invoice_id: 101 }] }],
+  ])('refuses a body with two aliases of one key (%#)', async (body) => {
+    await expect(check().apply(receive, body)).rejects.toMatchObject({
+      errorType: 'AMBIGUOUS_FIELD',
+    });
+  });
+
+  it('refuses two aliases on a bill payment entry and on the bundle key', async () => {
+    await expect(
+      check().apply(pay, {
+        vendorId: 2,
+        entries: [{ billId: 200, bill_id: 201 }],
+      }),
+    ).rejects.toMatchObject({ errorType: 'AMBIGUOUS_FIELD' });
+    await expect(
+      check().apply(matchFxRoute('POST', '/api/ob/pay-bills')!, {
+        payments: [],
+        Payments: [],
+      }),
+    ).rejects.toMatchObject({ errorType: 'AMBIGUOUS_FIELD' });
+  });
+});
