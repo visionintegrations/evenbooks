@@ -9,6 +9,7 @@ import { FxSettingsService } from './FxSettings.service';
 import { normalizeRateInput } from './fx-money';
 import { fxError } from './fx.errors';
 import { toIsoDate } from './fx-dates';
+import { isRefundAccount } from '@/modules/ob/Refunds/RefundAccountGuard.subscriber';
 import {
   collectReferencedIds,
   CREDIT_REFUND_ROUTES,
@@ -217,9 +218,13 @@ export class FxRequestCheckService {
       const account = await this.accountModel()
         .query()
         .findById(accountId)
-        .select('id', 'currencyCode');
+        .select('id', 'currencyCode', 'accountType', 'slug');
       const ccy = account?.currencyCode || base;
-      if (account && ccy !== base && ccy !== contactCurrency) {
+      // A refund out of A/R, an expense or Undeposited Funds is refused by the
+      // refund account check (REFUND_ACCOUNT_INVALID), not as a currency mismatch.
+      const checked =
+        !!account && (!rule.refundAccount || isRefundAccount(account));
+      if (checked && ccy !== base && ccy !== contactCurrency) {
         throw fxError(
           'CURRENCY_MISMATCH',
           `The account must be in ${base} or ${contactCurrency}, not ${ccy}.`,

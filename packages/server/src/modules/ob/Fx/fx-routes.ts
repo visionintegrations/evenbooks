@@ -26,6 +26,12 @@ export interface PaymentCurrencyRule {
   /** Entry key of the settled document, and its table: the contact's currency only. */
   docKey?: 'invoiceId' | 'billId';
   docTable?: 'sales_invoices' | 'bills';
+  /**
+   * The account must also be a valid refund account (bank, cash, credit card).
+   * One that is not is left to the refund account check, which reports
+   * REFUND_ACCOUNT_INVALID; only a valid one is held to the currency rule.
+   */
+  refundAccount?: boolean;
 }
 /**
  * fx-3b: an expense or check. Its currency comes from the request, the
@@ -147,7 +153,7 @@ export const DOCUMENT_ROUTES: Record<string, Omit<DocumentRule, 'kind'>> = {
     dateKey: 'creditNoteDate',
     table: 'credit_notes',
     createOnly: true,
-    payment: { accountKey: 'refundAccountId' },
+    payment: { accountKey: 'refundAccountId', refundAccount: true },
   },
 };
 

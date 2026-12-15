@@ -18,9 +18,11 @@ const contacts = [
   { id: 4, currencyCode: null as any },
 ];
 const accounts = [
-  { id: 10, currencyCode: 'USD' },
-  { id: 20, currencyCode: 'EUR' },
-  { id: 30, currencyCode: 'GBP' },
+  { id: 10, currencyCode: 'USD', accountType: 'bank' },
+  { id: 20, currencyCode: 'EUR', accountType: 'bank' },
+  { id: 30, currencyCode: 'GBP', accountType: 'credit-card' },
+  // A GBP A/R account: never a valid refund account.
+  { id: 40, currencyCode: 'GBP', accountType: 'accounts-receivable' },
 ];
 
 const modelRows =
@@ -521,6 +523,22 @@ describe('M8-FX fx-3b: refund receipts', () => {
     ).rejects.toMatchObject({
       errorType: 'CURRENCY_MISMATCH',
       payload: { field: 'refund_account_id', currencyCode: 'GBP' },
+    });
+  });
+
+  it('a refund account that is not bank, cash or credit card is left to the refund account check', async () => {
+    // RefundReceiptsService refuses it with REFUND_ACCOUNT_INVALID; the
+    // currency check must not answer first with CURRENCY_MISMATCH.
+    await expect(
+      check().apply(refund, {
+        customerId: 2,
+        refundAccountId: 40,
+        exchangeRate: 1.2,
+      }),
+    ).resolves.toBeUndefined();
+    expect((refund as any).payment).toEqual({
+      accountKey: 'refundAccountId',
+      refundAccount: true,
     });
   });
 
