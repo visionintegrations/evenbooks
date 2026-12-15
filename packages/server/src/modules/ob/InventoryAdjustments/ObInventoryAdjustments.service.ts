@@ -29,8 +29,6 @@ interface StockMove {
   quantity: number | string;
 }
 
-const day = (d: string | Date) => moment(d).format('YYYY-MM-DD');
-
 /**
  * The quantity that can leave stock on `date` without any day from then on going below zero: the lowest
  * end-of-day balance from `date` onwards (moves on `date` itself count before the adjustment). 0 when the
@@ -42,7 +40,7 @@ export function availableFromDate(moves: StockMove[], date: string): number {
   for (const m of moves) {
     const q = Number(m.quantity) || 0;
     const signed = m.direction === 'IN' ? q : m.direction === 'OUT' ? -q : 0;
-    const d = day(m.date);
+    const d = adjustmentDay(m.date);
     byDay.set(d, (byDay.get(d) ?? 0) + signed);
   }
   let running = 0;
