@@ -12,12 +12,15 @@ WORKDIR /app
 RUN npm install -g pnpm@9.0.5
 
 # Build-time settings (see packages/web/README.md). Planned (mockup-only) features stay hidden by default.
+# VITE_CLASSIC_HANDOFF=true copies the sign-in into classic's cookies (off until classic is served at /classic).
 ARG VITE_SHOW_PLANNED=false
 ARG VITE_FEEDBACK_URL=
 ARG VITE_DOCS_URL=
+ARG VITE_CLASSIC_HANDOFF=false
 ENV VITE_SHOW_PLANNED=$VITE_SHOW_PLANNED \
     VITE_FEEDBACK_URL=$VITE_FEEDBACK_URL \
-    VITE_DOCS_URL=$VITE_DOCS_URL
+    VITE_DOCS_URL=$VITE_DOCS_URL \
+    VITE_CLASSIC_HANDOFF=$VITE_CLASSIC_HANDOFF
 
 # Manifests first so the dependency layer is cached across source changes.
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./

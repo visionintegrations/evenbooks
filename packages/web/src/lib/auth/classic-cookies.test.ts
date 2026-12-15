@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CLASSIC_COOKIE_NAMES, writeClassicCookies } from './classic-cookies';
 import { DEMO_SESSION, setSession, signOut, type Session } from './session';
 
@@ -20,9 +20,19 @@ function cookies(): Record<string, string> {
   return out;
 }
 
+function expectNoClassicCookies(): void {
+  const c = cookies();
+  for (const name of CLASSIC_COOKIE_NAMES) expect(c).not.toHaveProperty(name);
+}
+
 describe('classic sign-in handoff cookies (M8 PR 2)', () => {
+  beforeEach(() => {
+    vi.stubEnv('VITE_CLASSIC_HANDOFF', 'true');
+  });
+
   afterEach(() => {
     setSession(null);
+    vi.unstubAllEnvs();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
@@ -55,14 +65,36 @@ describe('classic sign-in handoff cookies (M8 PR 2)', () => {
   it('clears the classic cookies on sign-out', () => {
     setSession(api);
     signOut();
-    const c = cookies();
-    for (const name of CLASSIC_COOKIE_NAMES) expect(c).not.toHaveProperty(name);
+    expectNoClassicCookies();
   });
 
   it('leaves the classic cookies alone for a sample-data session', () => {
     setSession(DEMO_SESSION);
-    const c = cookies();
-    for (const name of CLASSIC_COOKIE_NAMES) expect(c).not.toHaveProperty(name);
+    expectNoClassicCookies();
+  });
+
+  it('writes nothing when the build leaves VITE_CLASSIC_HANDOFF off (the default)', () => {
+    vi.stubEnv('VITE_CLASSIC_HANDOFF', 'false');
+    setSession(api);
+    expectNoClassicCookies();
+    vi.stubEnv('VITE_CLASSIC_HANDOFF', '');
+    setSession({ ...api, token: 'other' });
+    expectNoClassicCookies();
+  });
+
+  it('still clears the classic cookies on sign-out with the handoff off', () => {
+    setSession(api);
+    expect(cookies().token).toBe(api.token);
+    vi.stubEnv('VITE_CLASSIC_HANDOFF', 'false');
+    signOut();
+    expectNoClassicCookies();
+  });
+
+  it('writes the cookies on module load for a stored API session', async () => {
+    localStorage.setItem('evenbooks.session', JSON.stringify(api));
+    vi.resetModules();
+    await import('./session');
+    expect(cookies()).toMatchObject({ token: api.token, organization_id: 'org-a' });
   });
 
   it('marks the cookies Secure on https, SameSite=Lax and path / always', () => {

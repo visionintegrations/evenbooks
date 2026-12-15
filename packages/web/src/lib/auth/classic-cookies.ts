@@ -3,12 +3,16 @@ import type { Session } from './session';
 /**
  * Sign-in handoff to the classic app (packages/webapp, served at /classic).
  *
- * Classic reads its session from these cookies at boot (`authentication.reducer.ts`, path `/`, js-cookie), and the
- * server ignores cookies (JWT from the Authorization header only), so copying the web session into them lets
- * `/classic` open signed in without adding a new credential the browser sends on its own. Cookies are shared
- * across ports on one host, so this also works between the 8080 preview and port 80.
+ * Classic reads its session from these cookies at boot (`authentication.reducer.ts`, path `/`, js-cookie), so
+ * copying the web session into them lets `/classic` open signed in.
  *
- * One way only: signing in or out of classic does not change the web session.
+ * This widens where the token lives: cookies are scoped to the host, not the port, so every app on any port of
+ * the host can read it, and on plain http the browser sends it in cleartext to every port. The server itself
+ * ignores cookies (JWT from the Authorization header only). So writing is opt-in at build time
+ * (`VITE_CLASSIC_HANDOFF=true`, off by default); clearing on sign-out always runs, since it only deletes.
+ *
+ * One way only: signing in or out of classic does not change the web session. The mirror overwrites classic's own
+ * cookies, and signing out of web signs classic out too.
  * See docs/evenbooks/design/m8-web-image.md, decision 9.
  */
 export const CLASSIC_COOKIE_NAMES = [
@@ -31,12 +35,17 @@ function remove(name: string): void {
   document.cookie = `${name}=; Max-Age=0${attributes()}`;
 }
 
+/** Whether this build copies the sign-in into classic's cookies (`VITE_CLASSIC_HANDOFF=true`). */
+export function classicHandoffEnabled(): boolean {
+  return import.meta.env.VITE_CLASSIC_HANDOFF === 'true';
+}
+
 /**
- * Writes the classic session cookies for a real (API) session. Session cookies (no expiry): the web app
+ * Writes the classic session cookies for a real (API) session, when the handoff is enabled. Session cookies (no expiry): the web app
  * writes them again on every load while its own session lasts. A demo session leaves them alone.
  */
 export function writeClassicCookies(session: Session): void {
-  if (session.mode !== 'api' || typeof document === 'undefined') return;
+  if (!classicHandoffEnabled() || session.mode !== 'api' || typeof document === 'undefined') return;
   const values: Record<(typeof CLASSIC_COOKIE_NAMES)[number], string | undefined> = {
     token: session.token,
     organization_id: session.organizationId,
