@@ -142,12 +142,27 @@ const createBank = async (currencyCode: string): Promise<number> =>
       .expect(status(201))
   ).body.id;
 
+const createExpenseAccount = async (currencyCode: string): Promise<number> =>
+  (
+    await api()
+      .post('/accounts')
+      .set(authHeaders())
+      .send({
+        name: `FX3b expense ${currencyCode} ${faker.string.alphanumeric(6)}`,
+        accountType: 'expense',
+        code: faker.string.alphanumeric({ length: 6 }).toUpperCase(),
+        currencyCode,
+      })
+      .expect(status(201))
+  ).body.id;
+
 describe('M8-FX fx-3b expenses, checks and refund receipts (e2e)', () => {
   let home: string;
   let fc: string;
   let other: string;
   let fcBank: number;
   let otherBank: number;
+  let otherExpense: number;
 
   beforeAll(async () => {
     await cancelTransactionsLock();
@@ -156,6 +171,7 @@ describe('M8-FX fx-3b expenses, checks and refund receipts (e2e)', () => {
     ({ fc, other } = await pickCurrencies(home));
     fcBank = await createBank(fc);
     otherBank = await createBank(other);
+    otherExpense = await createExpenseAccount(other);
   });
 
   const expense = (overrides: Record<string, unknown> = {}) => ({
@@ -284,6 +300,99 @@ describe('M8-FX fx-3b expenses, checks and refund receipts (e2e)', () => {
         .send(expense({ paymentAccountId: otherBank }))
         .expect(status(400));
       expect(errorOf(res).type).toBe('EXCHANGE_RATE_REQUIRED');
+    });
+
+    it('refuses a line account id sent as a list', async () => {
+      const res = await api()
+        .post('/expenses')
+        .set(authHeaders())
+        .send(
+          expense({
+            categories: [
+              { index: 1, expenseAccountId: [otherExpense], amount: 10 },
+            ],
+          }),
+        )
+        .expect(status(400));
+      expect(errorOf(res).type).toBe('INVALID_ID_FIELD');
+    });
+
+    it('refuses an expense-type line account in another foreign currency', async () => {
+      const res = await api()
+        .post('/expenses')
+        .set(authHeaders())
+        .send(
+          expense({
+            categories: [
+              { index: 1, expenseAccountId: otherExpense, amount: 10 },
+            ],
+          }),
+        )
+        .expect(status(400));
+      expect(errorOf(res)).toMatchObject({ type: 'CURRENCY_MISMATCH' });
+      expect(errorOf(res).payload?.field).toBe('categories');
+    });
+
+    it('an edit without currency_code keeps the stored currency and rate', async () => {
+      const id = (
+        await api()
+          .post('/expenses')
+          .set(authHeaders())
+          .send(
+            expense({
+              paymentAccountId: HOME_BANK,
+              currencyCode: fc,
+              exchangeRate: 1.2,
+            }),
+          )
+          .expect(status(201))
+      ).body.id;
+      await api()
+        .put(`/expenses/${id}`)
+        .set(authHeaders())
+        .send(
+          expense({ paymentAccountId: HOME_BANK, description: 'memo edit' }),
+        )
+        .expect(status(200));
+      const saved = body(
+        await api()
+          .get(`/expenses/${id}`)
+          .set(authHeaders())
+          .expect(status(200)),
+      );
+      expect(saved.currency_code).toBe(fc);
+      expect(Number(saved.exchange_rate)).toBe(1.2);
+      const legs = await fetchLegs('Expense', id);
+      expect(legCents(legs, HOME_BANK)).toBe(-6528); // round(54.40 x 1.2)
+      expect(totalCents(legs)).toBe(0);
+    });
+
+    it('a purchase order line onto a check is held to the check currency', async () => {
+      const vendorId = await createVendor(fc);
+      const po = await api()
+        .post('/ob/purchase-orders')
+        .set(authHeaders())
+        .send({
+          vendorId,
+          poDate: DAY,
+          lines: [
+            { lineType: 'category', accountId: otherExpense, amount: 25 },
+          ],
+        })
+        .expect(status(201));
+      const res = await api()
+        .post('/ob/expenses')
+        .set(authHeaders())
+        .send(
+          expense({
+            payeeId: vendorId,
+            categories: [],
+            purchaseOrderLines: [{ purchaseOrderLineId: po.body.lines[0].id }],
+          }),
+        )
+        .expect(status(400));
+      expect(errorOf(res)).toMatchObject({ type: 'CURRENCY_MISMATCH' });
+      expect(errorOf(res).payload?.field).toBe('categories');
     });
 
     it('ob/expenses (checks) converts instead of refusing foreign currency', async () => {
