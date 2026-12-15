@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setSession } from '@/lib/auth/session';
 import { stubEngine } from '@/test/stub-engine';
 import { engineSource } from './index';
-import { billPaymentEditBody } from './find-fix';
+import { billPaymentEditBody, mapPaymentDetail } from './find-fix';
 
 const path = (req: Request) => new URL(req.url).pathname;
 
@@ -167,6 +167,64 @@ describe('engine find and fix (M8 P6)', () => {
     const d = await engineSource.payment('12');
     expect(d.voided).toBe(true);
     expect(d.invoices[0]!.balance).toBe(9_000);
+  });
+
+  it('fails closed when the void status cannot be read (403 or network): flagged unknown, never plain editable', async () => {
+    stubEngine((req) => {
+      const p = path(req);
+      if (p === '/api/payments-received/12') return { body: rawPayment };
+      if (p === '/api/bill-payments/21') return { body: rawBillPayment };
+      if (p === '/api/sale-invoices/receivable' || p === '/api/bills') return { body: [] };
+      if (p === '/api/voids') return { status: 403, body: { message: 'Forbidden' } };
+      return undefined;
+    });
+    const d = await engineSource.payment('12');
+    expect(d.voidUnknown).toBe(true);
+    const b = await engineSource.billPayment('21');
+    expect(b.voidUnknown).toBe(true);
+  });
+
+  it('a known void status is not flagged unknown', async () => {
+    stubEngine((req) => {
+      const p = path(req);
+      if (p === '/api/payments-received/12') return { body: rawPayment };
+      if (p === '/api/sale-invoices/receivable') return { body: [] };
+      if (p === '/api/voids') return { body: { data: [] } };
+      return undefined;
+    });
+    expect((await engineSource.payment('12')).voidUnknown).toBeFalsy();
+  });
+
+  it('an applied invoice the engine did not return comes back as a locked (read-only) row', () => {
+    const d = mapPaymentDetail(
+      {
+        id: 12,
+        customerId: 5,
+        paymentDate: '2026-12-05',
+        amount: 100,
+        depositAccountId: 30,
+        entries: [
+          {
+            invoiceId: 7,
+            paymentAmount: 60,
+            invoice: {
+              id: 7,
+              invoiceNo: '1001',
+              customerId: 5,
+              invoiceDate: '2026-11-01',
+              dueDate: '2026-12-01',
+              total: 150,
+              dueAmount: 90,
+            },
+          },
+          { invoiceId: 8, paymentAmount: 40, invoice: null },
+        ],
+      },
+      [],
+      false,
+    );
+    expect(d.invoices.find((i) => i.id === '7')?.locked).toBeFalsy();
+    expect(d.invoices.find((i) => i.id === '8')).toMatchObject({ locked: true, balance: 4_000 });
   });
 
   it('edits with PUT and voids with the A1 endpoint, never DELETE', async () => {

@@ -84,7 +84,7 @@ export function OutstandingInvoicesGrid({
                     <Checkbox
                       aria-label={`Apply to invoice ${inv.invoiceNo}`}
                       checked={(alloc[inv.id] ?? 0) > 0}
-                      disabled={readOnly}
+                      disabled={readOnly || inv.locked}
                       onCheckedChange={(v) => onToggle(inv, v === true)}
                     />
                   </td>
@@ -100,7 +100,7 @@ export function OutstandingInvoicesGrid({
                       inputMode="decimal"
                       className="num h-8 text-right"
                       value={texts[inv.id] ?? ''}
-                      readOnly={readOnly}
+                      readOnly={readOnly || inv.locked}
                       onChange={(e) => onTextsChange({ ...texts, [inv.id]: e.target.value })}
                       onBlur={() => {
                         const c = parseMoney(texts[inv.id] ?? '');

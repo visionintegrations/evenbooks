@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useRouter, useSearch } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, HandCoins, X } from 'lucide-react';
@@ -93,7 +93,9 @@ function ReceivePaymentForm({ editing }: { editing?: PaymentDetail }) {
   const [creditTexts, setCreditTexts] = useState<Record<string, string>>({});
   const [voiding, setVoiding] = useState(false);
   const voided = Boolean(editing?.voided);
-  const readOnly = voided || (editing ? !can('PaymentReceive', 'Edit') : false);
+  // Fail closed: when the void status couldn't be read, the payment may be voided, so it opens read-only.
+  const voidUnknown = Boolean(editing?.voidUnknown);
+  const readOnly = voided || voidUnknown || (editing ? !can('PaymentReceive', 'Edit') : false);
   const [serverError, setServerError] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
@@ -160,12 +162,27 @@ function ReceivePaymentForm({ editing }: { editing?: PaymentDetail }) {
     setErrors({});
   };
 
-  // Entering Amount received applies it to the oldest invoices first.
+  // Entering Amount received applies it to the oldest invoices first, only when the value changed: tabbing through
+  // an unchanged amount keeps a split made by hand (or a saved payment's split). Locked rows keep their part.
+  const amountAtFocus = useRef<number | null>(null);
+  const onAmountFocus = () => {
+    amountAtFocus.current = parseMoney(amountText);
+  };
   const onAmountBlur = () => {
+    if (readOnly) return;
     const c = parseMoney(amountText);
     if (c === null) return;
     setAmountText(money(c));
-    setAlloc(autoApply(c + creditsUsed, invoices));
+    if (c === amountAtFocus.current) return;
+    const locked = Object.fromEntries(invoices.filter((i) => i.locked).map((i) => [i.id, alloc[i.id] ?? 0]));
+    const lockedSum = Object.values(locked).reduce((s, v) => s + v, 0);
+    setAlloc({
+      ...autoApply(
+        c + creditsUsed - lockedSum,
+        invoices.filter((i) => !i.locked),
+      ),
+      ...locked,
+    });
   };
 
   // Ticking a row fills its open balance; Amount received grows to cover what is applied.
@@ -196,7 +213,8 @@ function ReceivePaymentForm({ editing }: { editing?: PaymentDetail }) {
   };
 
   const clear = () => {
-    setTexts({});
+    // Locked rows (a saved payment's invoice the engine didn't return) can't be changed, so Clear keeps them.
+    setTexts(Object.fromEntries(invoices.filter((i) => i.locked).map((i) => [i.id, texts[i.id] ?? ''])));
     setCreditTexts({});
     setAmountText('');
     setReferenceNo('');
@@ -249,7 +267,6 @@ function ReceivePaymentForm({ editing }: { editing?: PaymentDetail }) {
         `Payment ${r.paymentNo || editing?.paymentNo || ''} of ${formatMoney(amountReceived, { symbol: true })} saved.${credit}${sample ? ' Sample data: nothing was sent to the server.' : ''}`,
       );
       if (action === 'close') close();
-      else if (editing) void navigate({ to: '/receive-payment' });
       else {
         pickCustomer('');
         clear();
@@ -301,7 +318,8 @@ function ReceivePaymentForm({ editing }: { editing?: PaymentDetail }) {
     }
   };
 
-  useShortcutHandler('save-and-new', () => void (!readOnly && save('new')), 1);
+  // A saved payment has no Save and new (like the other edit forms).
+  useShortcutHandler('save-and-new', () => void (!readOnly && !editing && save('new')), 1);
   useShortcutHandler('save-and-close', () => void (!readOnly && save('close')), 1);
 
   const voidPayment = async (reason: string) => {
@@ -336,7 +354,7 @@ function ReceivePaymentForm({ editing }: { editing?: PaymentDetail }) {
       noValidate
       onSubmit={(e) => {
         e.preventDefault();
-        void save('close');
+        if (!readOnly) void save('close');
       }}
     >
       <div className="flex h-14 shrink-0 items-center gap-3 border-b border-border bg-surface px-5">
@@ -358,6 +376,13 @@ function ReceivePaymentForm({ editing }: { editing?: PaymentDetail }) {
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto max-w-[1200px] px-6 py-5">
+          {voidUnknown ? (
+            <div className="mb-4">
+              <FormAlert>
+                We couldn’t check whether this payment was voided, so it opens read-only. Reload to try again.
+              </FormAlert>
+            </div>
+          ) : null}
           <div className="flex flex-wrap items-start justify-between gap-6">
             <div className="w-72">
               <Label htmlFor="pay-customer">Customer</Label>
@@ -399,10 +424,11 @@ function ReceivePaymentForm({ editing }: { editing?: PaymentDetail }) {
                 id="pay-date"
                 type="date"
                 value={paymentDate}
+                readOnly={readOnly}
                 aria-invalid={Boolean(errors.paymentDate)}
                 onChange={(e) => setPaymentDate(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.ctrlKey || e.altKey || e.metaKey) return;
+                  if (readOnly || e.ctrlKey || e.altKey || e.metaKey) return;
                   const next = applyDateKey(paymentDate, e.key);
                   if (next) {
                     e.preventDefault();
@@ -414,13 +440,19 @@ function ReceivePaymentForm({ editing }: { editing?: PaymentDetail }) {
             </div>
             <div>
               <Label htmlFor="pay-ref">Reference no.</Label>
-              <Input id="pay-ref" value={referenceNo} onChange={(e) => setReferenceNo(e.target.value)} />
+              <Input
+                id="pay-ref"
+                value={referenceNo}
+                readOnly={readOnly}
+                onChange={(e) => setReferenceNo(e.target.value)}
+              />
             </div>
             <div>
               <Label htmlFor="pay-deposit">Deposit to</Label>
               <Select
                 id="pay-deposit"
                 value={depositAccountId}
+                disabled={readOnly}
                 aria-invalid={Boolean(errors.depositAccountId)}
                 onChange={(e) => setDepositAccountId(e.target.value)}
               >
@@ -441,8 +473,10 @@ function ReceivePaymentForm({ editing }: { editing?: PaymentDetail }) {
                 inputMode="decimal"
                 className="num text-right"
                 value={amountText}
+                readOnly={readOnly}
                 aria-invalid={Boolean(errors.amount)}
                 onChange={(e) => setAmountText(e.target.value)}
+                onFocus={onAmountFocus}
                 onBlur={onAmountBlur}
               />
               {errors.amount ? <p className="mt-1 text-xs text-danger">{errors.amount}</p> : null}
@@ -476,7 +510,13 @@ function ReceivePaymentForm({ editing }: { editing?: PaymentDetail }) {
           <div className="mt-6 grid gap-8 pb-8 md:grid-cols-[1fr_340px]">
             <div>
               <Label htmlFor="pay-memo">Memo</Label>
-              <Textarea id="pay-memo" rows={3} value={memo} onChange={(e) => setMemo(e.target.value)} />
+              <Textarea
+                id="pay-memo"
+                rows={3}
+                value={memo}
+                readOnly={readOnly}
+                onChange={(e) => setMemo(e.target.value)}
+              />
             </div>
             <div className="space-y-2">
               <FormAlert>{serverError}</FormAlert>
@@ -495,7 +535,7 @@ function ReceivePaymentForm({ editing }: { editing?: PaymentDetail }) {
             Clear payment
           </Button>
         )}
-        {editing && !voided && can('PaymentReceive', 'Delete') ? (
+        {editing && !voided && !voidUnknown && can('PaymentReceive', 'Delete') ? (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="footer">
@@ -509,9 +549,11 @@ function ReceivePaymentForm({ editing }: { editing?: PaymentDetail }) {
         ) : null}
         {readOnly ? null : (
           <div className="ml-auto flex gap-2">
-            <Button variant="footer" onClick={() => void save('new')} disabled={saving}>
-              Save and new
-            </Button>
+            {editing ? null : (
+              <Button variant="footer" onClick={() => void save('new')} disabled={saving}>
+                Save and new
+              </Button>
+            )}
             <Button variant="footer-primary" type="submit" disabled={saving}>
               {saving ? 'Saving…' : 'Save and close'}
             </Button>

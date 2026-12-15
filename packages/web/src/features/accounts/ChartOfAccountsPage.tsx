@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useParams } from '@tanstack/react-router';
+import { Link, useNavigate, useParams } from '@tanstack/react-router';
 import { ChevronDown, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -35,6 +35,7 @@ export function ChartOfAccountsPage() {
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState<Account | null>(null);
   const [formOpen, setFormOpen] = useState(false);
+  const navigate = useNavigate();
   const [actionError, setActionError] = useState<string | null>(null);
 
   // M8 P6: `/chart-of-accounts/$id` (a search result) opens that account's edit form once the list loads.
@@ -215,7 +216,15 @@ export function ChartOfAccountsPage() {
           </div>
         </>
       )}
-      <AccountFormDialog open={formOpen} onOpenChange={setFormOpen} account={editing} />
+      <AccountFormDialog
+        open={formOpen}
+        onOpenChange={(o) => {
+          setFormOpen(o);
+          // Closing drops the `/$id` of a search result, so the same result opens again.
+          if (!o && routeId) void navigate({ to: '/chart-of-accounts', replace: true });
+        }}
+        account={editing}
+      />
     </div>
   );
 }
