@@ -8049,12 +8049,11 @@ def fx_checks():
     check("fx_trial_balance_accrual_balances", fx_tb_balanced("accrual"))
     check("fx_trial_balance_cash_balances (foreign payments at a different rate)", fx_tb_balanced("cash"))
 
-    # R7: an Evenbooks flow that posts at rate 1 refuses a foreign account.
+    # R7: an Evenbooks flow that posts at rate 1 refuses a foreign account (transfers convert since slice 3).
     eur_bank = a3_id(call("POST", "/accounts", {"name": f"FX Bank {tag}", "accountType": "bank", "currencyCode": fc},
                           auth))
-    st, res = a6_call("POST", "/ob/transfers", {"date": d, "fromAccountId": bank["id"], "toAccountId": eur_bank,
-                                                "amount": 10})
-    check("fx_foreign_not_supported: ob/transfers to a foreign bank -> FOREIGN_CURRENCY_NOT_SUPPORTED",
+    st, res = a6_call("POST", "/ob/credit-card-credits", {"date": d, "accountId": eur_bank, "amount": 10})
+    check("fx_foreign_not_supported: ob/credit-card-credits on a foreign account -> FOREIGN_CURRENCY_NOT_SUPPORTED",
           st == 400 and m7e_err(res) == "FOREIGN_CURRENCY_NOT_SUPPORTED", f"{st} {res}")
     return {"tag": tag, "fc": fc, "cust": cust, "vend": vend, "ar_fc": ar_fc, "ap_fc": ap_fc,
             "eur_bank": eur_bank, "gl_acct": gl_acct}
@@ -8296,10 +8295,137 @@ def fx_rate_default_checks():
             call("PUT", "/settings", {"options": [{"group": "features", "key": "recurring_journals", "value": 0}]}, auth)
 
 
+# --- FX 3 --- slice 3 engine: transfers (R9), sales tax (R10), receive payment / pay bills, bank deposits.
+def fx3_checks(ctx):
+    tag, fc, cust, vend, eur_bank = ctx["tag"], ctx["fc"], ctx["cust"], ctx["vend"], ctx["eur_bank"]
+    st, base = a6_call("GET", "/ob/fx/settings")
+    home = a4_get(base, "base_currency")
+
+    # Rate pre-fill: the latest stored rate on or before the date.
+    st, rz = a6_call("GET", f"/ob/fx/rates/resolve?currency_code={fc}&date={d}")
+    check("fx3_rate_resolve", st == 200 and a4_get(rz, "currency_code") == fc and a4_get(rz, "rate")
+          and a4_get(rz, "rate_date"), f"{st} {rz}")
+    st, rz = a6_call("GET", f"/ob/fx/rates/resolve?currency_code={fc}&date=1990-01-01")
+    check("fx3_rate_resolve_none -> EXCHANGE_RATE_REQUIRED",
+          st == 400 and m7e_err(rz) == "EXCHANGE_RATE_REQUIRED", f"{st} {rz}")
+
+    # R9: 1,000 foreign @1.10 from the foreign bank to the home bank: both home balances move by 1,100.00.
+    def transfer(body):
+        st, res = a6_call("POST", "/ob/transfers", {"date": d, "fromAccountId": eur_bank, "toAccountId": bank["id"],
+                                                    "amount": 1000, **body})
+        return st, res
+    eur0, home0 = fx_tb_net_at(eur_bank)[1], fx_tb_net_at(bank["id"])[1]
+    st, res = transfer({"exchangeRate": "1.10"})
+    eur1, home1 = fx_tb_net_at(eur_bank)[1], fx_tb_net_at(bank["id"])[1]
+    check("fx3_transfer_R9: foreign bank home -1,100.00, home bank +1,100.00",
+          st in (200, 201) and fx_exact(eur1 - eur0, -1100.0) and fx_exact(home1 - home0, 1100.0),
+          f"{st} {str(res)[:200]} eur={eur1 - eur0} home={home1 - home0}")
+    tid = a3_id(res) if isinstance(res, dict) else None
+    check("fx3_transfer_balanced (R1)", tid and m7d_balanced(m7d_legs("CashflowTransaction", tid)), f"{tid}")
+    st, res = transfer({"homeAmount": 1105})
+    eur2, home2 = fx_tb_net_at(eur_bank)[1], fx_tb_net_at(bank["id"])[1]
+    check("fx3_transfer_home_amount_R9: entered 1,105.00 -> both sides move 1,105.00 (rate derived)",
+          st in (200, 201) and fx_exact(eur2 - eur1, -1105.0) and fx_exact(home2 - home1, 1105.0),
+          f"{st} {str(res)[:200]} eur={eur2 - eur1} home={home2 - home1}")
+    st, res = a6_call("POST", "/ob/transfers", {"date": d, "fromAccountId": bank["id"], "toAccountId": eur_bank,
+                                                "amount": 100, "exchangeRate": "1.234567891"})
+    check("fx3_transfer_home_to_foreign_R9: both sides 123.46",
+          st in (200, 201) and fx_exact(fx_tb_net_at(eur_bank)[1] - eur2, 123.46)
+          and fx_exact(fx_tb_net_at(bank["id"])[1] - home2, -123.46), f"{st} {str(res)[:200]}")
+
+    # R10: foreign invoice 100 + 8% tax @1.234567891 -> tax liability home = round(8 x rate) = 9.88 exactly.
+    tax_r = c2_id(call("POST", "/tax-rates", {"name": f"FX Tax {tag}", "code": f"FX-T-{tag}", "rate": 8,
+                                              "active": True}, auth))
+    rep0 = c2_liability()
+    inv_tax = a3_id(call("POST", "/sale-invoices", {
+        "customerId": cust, "invoiceDate": d, "dueDate": d, "delivered": True, "invoiceNo": f"FX3-TAX-{tag}",
+        "exchangeRate": "1.234567891",
+        "entries": [{"index": 1, "itemId": item_id, "rate": 100, "quantity": 1, "taxRateId": tax_r}]}, auth))
+    legs = m7d_legs("SaleInvoice", inv_tax)
+    tax_acct = c2_account_of_type("tax-payable")
+    tax_home = sum(l[2] - l[1] for l in legs if l[0] == tax_acct)
+    check("fx3_sales_tax_R10: tax liability = round(8 x 1.234567891) = 9.88 exactly",
+          fx_exact(tax_home, 9.88), f"tax={tax_home} legs={legs}")
+    check("fx3_sales_tax_invoice_balanced (R1)", m7d_balanced(legs))
+    rep1 = c2_liability()
+    check("fx3_sales_tax_report_R10: liability report includes the converted tax",
+          fx_exact(float(rep1["totals"]["collected"]) - float(rep0["totals"]["collected"]), 9.88)
+          and c2_reconciles(rep1), f"before={rep0['totals']} after={rep1['totals']}")
+
+    # Receive payment: only the customer's currency documents; account home or customer currency.
+    home_cust = a3_id(call("POST", "/customers", {"customerType": "business", "displayName": f"FX3 Home {tag}"}, auth))
+    home_inv = a3_id(call("POST", "/sale-invoices", {
+        "customerId": home_cust, "invoiceDate": d, "dueDate": d, "delivered": True, "invoiceNo": f"FX3-H-{tag}",
+        "entries": [{"index": 1, "itemId": item_id, "rate": 10, "quantity": 1}]}, auth))
+    st, res = a6_call("POST", "/payments-received", {
+        "customerId": cust, "paymentDate": d, "depositAccountId": bank["id"], "exchangeRate": "1.12",
+        "entries": [{"invoiceId": home_inv, "paymentAmount": 10}]})
+    check("fx3_receive_payment_other_currency_invoice_refused -> CURRENCY_MISMATCH",
+          st == 400 and m7e_err(res) == "CURRENCY_MISMATCH", f"{st} {res}")
+    st, opn = a6_call("GET", f"/ob/fx/payments/received/open-invoices?customer_id={cust}&currency_code={fc}")
+    rows = opn if isinstance(opn, list) else a5_unwrap(opn)
+    check("fx3_open_invoices_filtered_by_currency", st == 200 and rows and all(
+        a4_get(r, "currency_code") == fc for r in rows), f"{st} {str(opn)[:200]}")
+
+    # Pay a 1.10 invoice at 1.12: preview and posted gain = 100 x 0.02 = 2.00.
+    inv_g = a3_id(call("POST", "/sale-invoices", {
+        "customerId": cust, "invoiceDate": d, "dueDate": d, "delivered": True, "invoiceNo": f"FX3-G-{tag}",
+        "exchangeRate": "1.10", "entries": [{"index": 1, "itemId": item_id, "rate": 100, "quantity": 1}]}, auth))
+    pay_body = {"customerId": cust, "paymentDate": d, "depositAccountId": bank["id"], "exchangeRate": "1.12",
+                "paymentReceiveNo": f"FX3-PR-{tag}", "entries": [{"invoiceId": inv_g, "paymentAmount": 100}]}
+    st, pv = a6_call("POST", "/ob/fx/payments/received/preview", pay_body)
+    gl = a4_get(pv, "realized_gain_loss") or {}
+    check("fx3_receive_payment_preview_gain 2.00", st in (200, 201) and gl.get("amount") == "2.00"
+          and gl.get("currency_code") == home, f"{st} {pv}")
+    pid = a3_id(call("POST", "/payments-received", pay_body, auth))
+    st, saved = a6_call("GET", f"/payments-received/{pid}")
+    gl = a4_get(saved, "realized_gain_loss") or {}
+    check("fx3_receive_payment_posted_gain 2.00 (matches preview)", st == 200 and gl.get("amount") == "2.00"
+          and a4_get(saved, "currency_code") == fc, f"{st} gl={gl}")
+    check("fx3_receive_payment_balanced (R1)", m7d_balanced(m7d_legs("PaymentReceive", pid)))
+
+    # Pay bills mirror: a 1.10 bill paid at 1.12 is a loss of 2.00.
+    bill_g = a3_id(call("POST", "/bills", {"vendorId": vend, "billDate": d, "dueDate": d, "billNumber": f"FX3-B-{tag}",
+                                           "open": True, "exchangeRate": "1.10",
+                                           "entries": [{"index": 1, "itemId": item_id, "rate": 100, "quantity": 1}]},
+                        auth))
+    bp_body = {"vendorId": vend, "paymentAccountId": bank["id"], "paymentDate": d, "exchangeRate": "1.12",
+               "paymentNumber": f"FX3-BP-{tag}", "entries": [{"billId": bill_g, "paymentAmount": 100}]}
+    st, pv = a6_call("POST", "/ob/fx/payments/paid/preview", bp_body)
+    check("fx3_pay_bills_preview_loss -2.00", st in (200, 201)
+          and (a4_get(pv, "realized_gain_loss") or {}).get("amount") == "-2.00", f"{st} {pv}")
+    bpid = a3_id(call("POST", "/bill-payments", bp_body, auth))
+    st, saved = a6_call("GET", f"/bill-payments/{bpid}")
+    check("fx3_pay_bills_posted_loss -2.00", st == 200
+          and (a4_get(saved, "realized_gain_loss") or {}).get("amount") == "-2.00", f"{st} {str(saved)[:200]}")
+
+    # Bank deposit of a foreign payment into the foreign bank: it leaves Undeposited Funds at its own home value.
+    uf_id = a4_get(a5_unwrap(call("GET", "/ob/undeposited-funds", auth=auth)), "id")
+    inv_d = a3_id(call("POST", "/sale-invoices", {
+        "customerId": cust, "invoiceDate": d, "dueDate": d, "delivered": True, "invoiceNo": f"FX3-D-{tag}",
+        "exchangeRate": "1.10", "entries": [{"index": 1, "itemId": item_id, "rate": 50, "quantity": 1}]}, auth))
+    pd = a3_id(call("POST", "/payments-received", {
+        "customerId": cust, "paymentDate": d, "depositAccountId": uf_id, "exchangeRate": "1.12",
+        "paymentReceiveNo": f"FX3-PD-{tag}", "entries": [{"invoiceId": inv_d, "paymentAmount": 50}]}, auth))
+    uf0, eur0 = fx_tb_net_at(uf_id)[1], fx_tb_net_at(eur_bank)[1]
+    st, dep = a6_call("POST", "/ob/bank-deposits", {
+        "depositAccountId": eur_bank, "depositDate": d, "exchangeRate": "1.15", "referenceNo": f"FX3-DEP-{tag}",
+        "items": [{"type": "payment_received", "id": pd}]})
+    check("fx3_bank_deposit_foreign: foreign bank +56.00 home (50 @1.12), Undeposited Funds -56.00",
+          st in (200, 201) and fx_exact(fx_tb_net_at(eur_bank)[1] - eur0, 56.0)
+          and fx_exact(fx_tb_net_at(uf_id)[1] - uf0, -56.0), f"{st} {str(dep)[:200]}")
+    dep_id = a4_get(a5_unwrap(dep), "id") if st in (200, 201) else None
+    check("fx3_bank_deposit_balanced (R1)", dep_id and m7d_balanced(m7d_legs("BankDeposit", dep_id)), f"{dep_id}")
+
+    check("fx3_trial_balance_accrual_balances", fx_tb_balanced("accrual"))
+    check("fx3_trial_balance_cash_balances", fx_tb_balanced("cash"))
+
+
 fx_ctx = fx_checks()
 fx_r14_checks(fx_ctx)
 fx_reval_checks(fx_ctx)
 fx_rate_default_checks()
+fx3_checks(fx_ctx)
 # --- end FX ---
 
 # ==== P9b G22 bad-debt write-off (docs/evenbooks/design/m8-p9-small-items.md, P9b item 1) ====
