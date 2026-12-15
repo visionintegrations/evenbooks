@@ -218,8 +218,9 @@ Item "Shelf bracket", inventory, purchase cost 5.00; adjustment account "Invento
   transaction and before any row changes. Publishing a draft now posts GL (above), so a draft dated in a closed
   period cannot be published without the password; the upstream `POST /inventory-adjustments/quick` (draft or
   published) is refused the same way. Lines of the ob multi-line create are marked as already checked, so the form
-  is checked (and an override audited) once. The guard date is the calendar day sent (`date.slice(0, 10)`), not a
-  local-timezone parse.
+  is checked (and an override audited) once. The guarded day is computed with the function upstream stores the
+  date with (`formatDateFields(dto, ['date'])`), so the guarded and stored days always match, and
+  `POST /ob/inventory-adjustments` accepts only a plain `YYYY-MM-DD` date (400 otherwise).
 
 ## Known gaps left upstream (not fixed in P8)
 

@@ -8,6 +8,7 @@ import {
   IsInt,
   IsPositive,
   IsString,
+  Matches,
   MaxLength,
   ValidateNested,
 } from 'class-validator';
@@ -39,6 +40,8 @@ export class ObInventoryAdjustmentLineDto {
 
 export class ObCreateInventoryAdjustmentDto {
   @IsDateString()
+  // A plain calendar day only: an offset or time could make the guarded day differ from the stored day.
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'date must be YYYY-MM-DD' })
   @ApiProperty({ example: '2026-12-10' })
   date: string;
 

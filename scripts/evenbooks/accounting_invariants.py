@@ -7578,6 +7578,12 @@ def p8_review_checks(tag, item_id, inv_id, shrink_id):
     check("P8 a change above 1,000,000 is refused (400 INVENTORY_ADJUSTMENT_QTY_INVALID)",
           st == 400 and a1_error_type(r) == "INVENTORY_ADJUSTMENT_QTY_INVALID", f"{st} {str(r)[:160]}")
 
+    # The date must be a plain YYYY-MM-DD: an offset could make the guarded day differ from the stored day.
+    st, r = p8_adjust([{"item_id": item_id, "quantity_change": 1}], f"P8-TZ-{tag}", shrink_id,
+                      date=f"{d}T23:00:00-05:00")
+    check("P8 a date with a time/offset is refused (400) and creates nothing",
+          st == 400 and near(p8_qty(item_id), qty), f"{st} {str(r)[:160]}")
+
     # Closing date (A1): an adjustment, and a void, dated in a closed period need the override password.
     # A draft created before the books close cannot be published into the closed period without it either
     # (publishing posts GL), and the upstream quick create is guarded too.

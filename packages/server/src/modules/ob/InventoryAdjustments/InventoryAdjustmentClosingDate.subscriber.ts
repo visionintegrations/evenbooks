@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
-import * as moment from 'moment';
+import { formatDateFields } from '@/utils/format-date-fields';
 import { events } from '@/common/events/events';
 import { TransactionsLockingGuard } from '@/modules/TransactionsLocking/guards/TransactionsLockingGuard';
 import { TransactionsLockingGroup } from '@/modules/TransactionsLocking/types/TransactionsLocking.types';
@@ -18,11 +18,12 @@ export function markClosingDateChecked<T extends object>(dto: T): T {
   return dto;
 }
 
-/** The calendar day of a DTO string (no timezone shift) or of a DB date value. */
+/**
+ * The adjustment's day exactly as upstream stores it (CreateQuickInventoryAdjustmentService runs
+ * `formatDateFields(dto, ['date'])`), so the guarded day and the stored day are always the same.
+ */
 export function adjustmentDay(date: unknown): string {
-  return typeof date === 'string'
-    ? date.slice(0, 10)
-    : moment(date as Date).format('YYYY-MM-DD');
+  return formatDateFields({ date }, ['date']).date;
 }
 
 /**

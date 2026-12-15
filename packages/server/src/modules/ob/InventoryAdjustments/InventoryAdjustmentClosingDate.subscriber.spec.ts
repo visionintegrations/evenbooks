@@ -1,6 +1,8 @@
 import { ServiceError } from '@/modules/Items/ServiceError';
+import { formatDateFields } from '@/utils/format-date-fields';
 import {
   InventoryAdjustmentClosingDateSubscriber,
+  adjustmentDay,
   markClosingDateChecked,
 } from './InventoryAdjustmentClosingDate.subscriber';
 
@@ -70,10 +72,7 @@ describe('InventoryAdjustmentClosingDateSubscriber (A1 on upstream adjustment wr
       const err = await errorOf(
         subscriber.onQuickCreating({
           trx: {} as any,
-          quickAdjustmentDTO: {
-            date: '2026-12-05T00:00:00+14:00',
-            publish,
-          } as any,
+          quickAdjustmentDTO: { date: '2026-12-05', publish } as any,
         }),
       );
       expect(err.errorType).toBe('CLOSING_DATE_WARNING');
@@ -82,6 +81,21 @@ describe('InventoryAdjustmentClosingDateSubscriber (A1 on upstream adjustment wr
         'financial',
       );
     }
+  });
+
+  it('guards an offset date string on the day upstream stores (formatDateFields), not its first 10 characters', async () => {
+    const { subscriber, lockingGuard } = setup();
+    const date = '2026-12-01T23:00:00-05:00';
+    const stored = formatDateFields({ date }, ['date']).date;
+    await subscriber.onQuickCreating({
+      trx: {} as any,
+      quickAdjustmentDTO: { date } as any,
+    });
+    expect(lockingGuard.transactionsLockingGuard).toHaveBeenCalledWith(
+      stored,
+      'financial',
+    );
+    expect(adjustmentDay(date)).toBe(stored);
   });
 
   it('does not check again a line of the ob multi-line create (it checked once for the form)', async () => {

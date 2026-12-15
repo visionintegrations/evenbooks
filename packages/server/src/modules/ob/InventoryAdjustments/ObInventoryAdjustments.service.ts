@@ -56,6 +56,8 @@ export function availableFromDate(moves: StockMove[], date: string): number {
   return Math.min(atDate, laterMin);
 }
 
+/** The only date form accepted (no time, no offset). */
+const PLAIN_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 /** Quantities are whole units (the engine's quantity columns are integers). */
 const INTEGER_RE = /^-?\d+$/;
 /** Unit cost: a positive amount with at most two decimals. */
@@ -97,7 +99,13 @@ export class ObInventoryAdjustmentsService {
     outerTrx?: Knex.Transaction,
   ): Promise<{ ids: number[] }> {
     const lines = this.planLines(dto);
-    // The form's calendar day as sent, not through a local-timezone parse.
+    // A plain YYYY-MM-DD only (the DTO enforces it too): its stored day (upstream formatDateFields) is itself.
+    if (!PLAIN_DATE_RE.test(String(dto.date ?? ''))) {
+      throw bad(
+        'INVENTORY_ADJUSTMENT_DATE_INVALID',
+        'Enter the date as YYYY-MM-DD.',
+      );
+    }
     const date = adjustmentDay(dto.date);
 
     return this.uow.withTransaction(async (trx: Knex.Transaction) => {
