@@ -52,12 +52,17 @@ Google token survives the 302.
 ## Decisions
 
 1. **Web image: static build behind nginx, like classic.** New `packages/web/Dockerfile` (node 22 build stage,
-   `pnpm install --frozen-lockfile --filter @evenbooks/web...`, `pnpm -C packages/web build`, then `nginx:alpine` on
+   `pnpm install --frozen-lockfile --ignore-scripts --filter @evenbooks/web...`, `vite build`, then `nginx:alpine` on
    port 80) and `packages/web/nginx/default.conf`: SPA fallback `try_files $uri /index.html`, `index.html` with
    `Cache-Control: no-cache`, `/assets/` with one year `immutable`, gzip on. Security headers stay in Envoy.
    - Alternative: serve the web build from the server or from Envoy directly. Rejected: mixes concerns and Envoy
      cannot do SPA fallback cleanly.
    - Alternative: `nginx-unprivileged` on 8080. Rejected for now: same base as classic keeps one pattern.
+   - As built (PR 1): the image runs `vite build`, not `pnpm build` (`tsc -b && vite build`). The root
+     `.dockerignore` (upstream) drops `tsconfig*.json` except `tsconfig.json`, and test files, so `tsc -b` cannot run
+     in the image; `typecheck.yml` already gates types. `--ignore-scripts` skips the root `prepare` (husky), which is
+     not installed by the filtered install. Only `shared/sdk-ts` is copied besides `packages/web` (web imports its
+     schema as types only).
 2. **Build-time config only.** `VITE_SHOW_PLANNED` defaults to `false`; `VITE_FEEDBACK_URL` and `VITE_DOCS_URL`
    are Dockerfile `ARG`s. Runtime config (an injected `env.js`) waits until an operator needs it.
 3. **Image names: keep `evenbooks-webapp` for classic, add `evenbooks-web`.** Renaming classic would break every
@@ -65,7 +70,8 @@ Google token survives the 302.
 4. **Compose: the `web` service lives only in `docker-compose.evenbooks.yml`.** It is ours, so no upstream edit,
    and upstream has no web image to name in the prod file. It joins `bigcapital_network`, uses
    `${EVENBOOKS_WEB_IMAGE:-evenbooks/web:dev}` and watchtower off. The overlay adds `web` to `proxy.depends_on`,
-   so an operator's existing `up -d ... proxy` also starts `web`.
+   so an operator's existing `up -d ... proxy` also starts `web`. Checked in PR 1: `docker compose config` merges
+   the list (`server`, `webapp`, `web`) rather than replacing it. Container name `bigcapital-web`, like the others.
 5. **Classic gets its base path at build time, default `/`.** `vite.config.ts` sets
    `base: env.VITE_BASE_PATH || '/'`. Both classic routers take `basename` from `import.meta.env.BASE_URL`. The few
    absolute URLs use `import.meta.env.BASE_URL`. With the default, dev, CI and Playwright are unchanged.
@@ -90,7 +96,8 @@ Google token survives the 302.
      becomes a dead end.
 10. **Side-by-side first.** PR 1 adds a second Envoy listener (container port 8080) with the final layout minus
     `/classic`. It is not published by default, so no install gets a new host port. Slots publish it for the smoke.
-    PR 3 removes it.
+    PR 3 removes it. As built, the listener reuses port 80's baseline response headers through a YAML anchor
+    (`&baseline_headers`), so the two cannot drift; `envoy --mode validate` on v1.30 accepts it.
 
 ## PR split
 

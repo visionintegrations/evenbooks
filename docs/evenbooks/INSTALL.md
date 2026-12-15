@@ -11,8 +11,10 @@ Evenbooks images.
 | Service              | What it does                                                                                    |
 | -------------------- | ----------------------------------------------------------------------------------------------- |
 | `proxy`              | Envoy on port 80 inside the stack: `/api` goes to `server`, everything else to `webapp`.        |
+|                      | Its preview port 8080 sends `/api` to `server` and everything else to `web`.                    |
 | `server`             | The API (`EVENBOOKS_SERVER_IMAGE`).                                                             |
-| `webapp`             | The web front end (`EVENBOOKS_WEBAPP_IMAGE`).                                                   |
+| `webapp`             | The classic web front end, served on port 80 (`EVENBOOKS_WEBAPP_IMAGE`).                        |
+| `web`                | The new web app, served on the preview port 8080 for now (`EVENBOOKS_WEB_IMAGE`).               |
 | `database_migration` | One-shot job: runs the system and then all tenant migrations from the server image, then exits. |
 | `mysql`              | MariaDB 10.2 (built from `docker/mariadb`): the system DB plus one DB per company.              |
 | `redis`              | Queues and cache.                                                                               |
@@ -40,13 +42,15 @@ cp .env.example .env
 Release images are published to GHCR by `.github/workflows/release-images.yml`:
 
 - `ghcr.io/visionintegrations/evenbooks-server:<version>`
-- `ghcr.io/visionintegrations/evenbooks-webapp:<version>`
+- `ghcr.io/visionintegrations/evenbooks-web:<version>` (the new web app)
+- `ghcr.io/visionintegrations/evenbooks-webapp:<version>` (the classic web app)
 
 Tags: `<version>` (e.g. `1.0.0`), `<major>.<minor>` (e.g. `1.0`), `latest` and `sha-<short>`. Pin an exact version
 so upgrades only happen when you choose. Add these lines to `.env` (Compose reads `.env` for `${...}` interpolation):
 
 ```bash
 EVENBOOKS_SERVER_IMAGE=ghcr.io/visionintegrations/evenbooks-server:1.0.0
+EVENBOOKS_WEB_IMAGE=ghcr.io/visionintegrations/evenbooks-web:1.0.0
 EVENBOOKS_WEBAPP_IMAGE=ghcr.io/visionintegrations/evenbooks-webapp:1.0.0
 ```
 
@@ -56,10 +60,13 @@ To build the images yourself instead, build from git (not the working tree):
 
 ```bash
 git archive HEAD | docker build -f packages/server/Dockerfile -t evenbooks/server:dev -
+git archive HEAD | docker build -f packages/web/Dockerfile -t evenbooks/web:dev -
 git archive HEAD | docker build -f packages/webapp/Dockerfile -t evenbooks/webapp:dev -
 ```
 
-Those are the default image names in the overlay, so you can then leave both variables unset.
+Those are the default image names in the overlay, so you can then leave the three variables unset. The web image
+takes optional build arguments: `--build-arg VITE_FEEDBACK_URL=...` and `--build-arg VITE_DOCS_URL=...` point the
+Help menu at your own help desk.
 
 ## 3. Fill in `.env`
 
@@ -111,7 +118,7 @@ Set after first run or when you need them:
 
 ```bash
 docker compose -f docker-compose.prod.yml -f docker-compose.evenbooks.yml up -d \
-  redis mysql garage clickhouse gotenberg database_migration server webapp proxy
+  redis mysql garage clickhouse gotenberg database_migration server webapp web proxy
 ```
 
 On the first start MariaDB creates the system database and the application user. `database_migration` retries the
@@ -123,6 +130,24 @@ docker compose -f docker-compose.prod.yml -f docker-compose.evenbooks.yml ps
 ```
 
 The server is healthy when `ps` shows `(healthy)` (its health check calls `/api/system_db`).
+
+### Try the new web app (preview)
+
+Port 80 serves the classic app. The new web app (`web`) is served by Envoy's preview listener on container port
+8080, which the stack does not publish. To try it, publish it in a `docker-compose.override.yml` of your own (keep
+it on loopback or behind your TLS proxy):
+
+```yaml
+services:
+  proxy:
+    ports:
+      - "127.0.0.1:8080:8080"
+```
+
+Add `-f docker-compose.override.yml` to your compose commands, run `up -d proxy`, then open `http://127.0.0.1:8080`.
+Both apps use the same server and the same accounts. Emailed links to customer pages (`/invoice/...`,
+`/estimate/...`, `/portal/...`) only work on a host that serves the new app: set `OB_PORTAL_BASE_URL` to the preview
+URL until the new app moves to port 80.
 
 ## 5. Set up file storage (once)
 
