@@ -140,7 +140,7 @@ jobs:
             -e MINIO_ROOT_USER=test-access-key \
             -e MINIO_ROOT_PASSWORD=test-secret-key \
             -e MINIO_DEFAULT_BUCKETS=test-bucket \
-            bitnamilegacy/minio:2025.7.23
+            bitnamilegacy/minio:2025.7.23@sha256:8935e75fa5d11295c17171e4aa49efe390a1193cd7f12e4d21b92af9ffef09d7
           # The image restarts the server after creating the default bucket, so
           # wait until the bucket answers a signed request.
           export AWS_ACCESS_KEY_ID=test-access-key AWS_SECRET_ACCESS_KEY=test-secret-key
