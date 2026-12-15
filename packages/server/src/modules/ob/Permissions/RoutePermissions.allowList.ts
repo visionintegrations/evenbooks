@@ -59,6 +59,7 @@ export const ROUTE_PERMISSION_ALLOW_LIST: RoutePermissionAllowListEntry[] = [
   ),
   // Company configuration that every member's screens read (no amounts).
   ...entries('Configuration read used by every screen; no amounts', [
+    'GET /ob/attachments/status',
     'GET /organization/current',
     'GET /organization/base-currency-mutate',
     'GET /organization/two-factor',
@@ -189,11 +190,9 @@ export const ROUTE_PERMISSION_ALLOW_LIST: RoutePermissionAllowListEntry[] = [
 export const RECOGNISED_ADMIN_GUARDS = ['MemberManagementGuard'];
 
 /**
- * Temporary: routes whose admin-only guard is added by the API key change. The inventory test reports an entry here as stale once
- * the route carries permission metadata or a recognised admin guard, so this
- * list empties itself as those changes land.
+ * Temporary holding list for routes whose guard lands in a later change. The
+ * inventory test reports an entry here as stale once the route carries
+ * permission metadata or a recognised admin guard. Empty now that the API key
+ * routes are guarded.
  */
-export const PENDING_GUARD_ROUTES: RoutePermissionAllowListEntry[] = entries(
-  'Guard added by the API key change',
-  ['POST /api-keys/generate', 'PUT /api-keys/:id/revoke', 'GET /api-keys'],
-);
+export const PENDING_GUARD_ROUTES: RoutePermissionAllowListEntry[] = [];
