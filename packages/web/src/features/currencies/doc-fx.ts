@@ -34,12 +34,23 @@ export interface DocFx {
   home: string;
   /** What the rate field holds (typed or defaulted). */
   rateText: string;
+  /**
+   * Edit mode: the document's stored rate (canonical text). Accepted as-is while unchanged, even past the typing
+   * limits of `parseRate` (a stored rate over 15 significant digits must not block saving the document again).
+   */
+  savedRate?: string | null;
+}
+
+/** The unchanged stored rate of an edited document, or null. */
+function unchangedSavedRate(fx: DocFx): string | null {
+  return fx.savedRate && fx.rateText.trim() === fx.savedRate ? fx.savedRate : null;
 }
 
 /** Why Save can't go ahead (foreign document without a usable rate), or null. */
 export function fxRateProblem(fx: DocFx): string | null {
   if (!fx.foreign) return null;
   if (!fx.rateText.trim()) return `Enter the exchange rate for ${fx.currency}.`;
+  if (unchangedSavedRate(fx)) return null;
   const parsed = parseRate(fx.rateText);
   return 'error' in parsed ? parsed.error : null;
 }
@@ -47,6 +58,8 @@ export function fxRateProblem(fx: DocFx): string | null {
 /** The canonical rate string of a foreign document, or null (home document or invalid rate). */
 export function fxRate(fx: DocFx): string | null {
   if (!fx.foreign) return null;
+  const saved = unchangedSavedRate(fx);
+  if (saved) return saved;
   const parsed = parseRate(fx.rateText);
   return 'rate' in parsed ? parsed.rate : null;
 }

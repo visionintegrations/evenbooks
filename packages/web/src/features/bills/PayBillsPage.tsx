@@ -176,9 +176,10 @@ export function PayBillsPage() {
     return b ? billCurrency(b) : null;
   };
   // Picked bills whose currency isn't known: Save waits for it (never guess home and post at rate 1).
-  // While the multi-currency setting itself is loading, no picked bill's currency is known yet.
+  // While the multi-currency setting itself is loading, or when it couldn't be loaded, no picked bill's currency
+  // is known (a failed read must never look like "multi-currency off").
   const unknownCurrencyBills =
-    fx?.enabled || fxSettings.isPending
+    fx?.enabled || fxSettings.isPending || fxSettings.isError
       ? bills.filter((b) => selected(b.id) && (!fx || !billCurrency(b)))
       : [];
   const fxCodes = foreignCurrencies(pickedLines.map(lineCurrency), fx);
@@ -198,13 +199,18 @@ export function PayBillsPage() {
       .filter((b) => (validCredit[b.id] ?? 0) > 0 && (!fx?.enabled || billCurrency(b)))
       .map((b) => ({ currency: shownCurrency(b), amount: validCredit[b.id]! })),
   );
-  const unknownCurrencyMessage = unknownCurrencyBills.length
-    ? `We can’t tell which currency ${unknownCurrencyBills
-        .map((b) => (b.billNo ? `bill ${b.billNo}` : `the bill from ${b.vendorName}`))
-        .join(', ')} ${unknownCurrencyBills.length === 1 ? 'is' : 'are'} in yet, so ${
-        unknownCurrencyBills.length === 1 ? 'it' : 'they'
-      } can’t be paid. ${vendors.isError ? 'Vendors couldn’t be loaded: reload the page to try again.' : 'Wait a moment, or reload the page.'}`
-    : null;
+  const unknownBillNames = unknownCurrencyBills
+    .map((b) => (b.billNo ? `bill ${b.billNo}` : `the bill from ${b.vendorName}`))
+    .join(', ');
+  const unknownCurrencyMessage = !unknownCurrencyBills.length
+    ? null
+    : !fx && fxSettings.isError
+      ? `The currency settings couldn’t be loaded, so we can’t tell which currency ${unknownBillNames} ${
+          unknownCurrencyBills.length === 1 ? 'is' : 'are'
+        } in and ${unknownCurrencyBills.length === 1 ? 'it' : 'they'} can’t be paid. Reload the page to try again.`
+      : `We can’t tell which currency ${unknownBillNames} ${unknownCurrencyBills.length === 1 ? 'is' : 'are'} in yet, so ${
+          unknownCurrencyBills.length === 1 ? 'it' : 'they'
+        } can’t be paid. ${vendors.isError ? 'Vendors couldn’t be loaded: reload the page to try again.' : 'Wait a moment, or reload the page.'}`;
   const rateText = (code: string) =>
     rateTexts[code] ?? rateOnDate(fxRates.data ?? [], code, paymentDate) ?? '';
   const rateProblems: Record<string, string> = {};

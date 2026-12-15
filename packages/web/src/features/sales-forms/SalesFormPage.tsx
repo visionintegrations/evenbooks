@@ -85,6 +85,10 @@ import { ApplyCreditDialog, CreditActivity, CreditRefundDialog } from './CreditM
 /** M8-FX slice 3: refund receipts stay in the home currency until the engine converts them. */
 const REFUND_HOME_ONLY =
   'Refund receipts are home-currency only for now. This customer uses another currency, so this refund receipt can’t be saved.';
+const REFUND_FX_LOADING =
+  'Checking the currency settings. This refund receipt can be saved once they have loaded.';
+const REFUND_FX_FAILED =
+  'The currency settings couldn’t be loaded, so we can’t tell whether this customer uses the home currency. This refund receipt can’t be saved yet: reload the page to try again.';
 
 const ICONS: Record<SalesFormKind, React.ReactNode> = {
   'sales-receipt': <ReceiptText className="size-5 text-primary" />,
@@ -235,6 +239,21 @@ function SalesForm({
   // be saved.
   const fxSettings = useQuery({ ...fxQ.settings(), enabled: kind === 'refund-receipt' });
   const refundForeign = kind === 'refund-receipt' && isForeign(fxSettings.data, customer?.currency);
+  // While the setting loads, or when it failed, "not foreign" is unknown: a customer whose currency isn't the
+  // company's home currency (or with home unknown too) can't get a refund receipt until it's known.
+  const fxUnknown =
+    kind === 'refund-receipt' && !fxSettings.data && (fxSettings.isPending || fxSettings.isError);
+  const homeCurrency = useQuery({ ...q.baseCurrency(), enabled: fxUnknown });
+  const customerCurrency = (customer?.currency ?? '').toUpperCase();
+  const refundCurrencyUnknown =
+    fxUnknown && customerCurrency !== '' && customerCurrency !== (homeCurrency.data ?? '').toUpperCase();
+  const refundBlocked = refundForeign
+    ? REFUND_HOME_ONLY
+    : refundCurrencyUnknown
+      ? fxSettings.isError
+        ? REFUND_FX_FAILED
+        : REFUND_FX_LOADING
+      : null;
   const refundAccount = refs.accounts.find((a) => a.id === v.accountId);
   const checkAllowed = kind === 'refund-receipt' && checkNumberAllowed(refundAccount);
   const [serverError, setServerError] = useState<string | null>(null);
@@ -254,8 +273,8 @@ function SalesForm({
 
   const create = inFlight(async (values: SalesFormValues) => {
     setServerError(null);
-    if (refundForeign) {
-      setServerError(REFUND_HOME_ONLY);
+    if (refundBlocked) {
+      setServerError(refundBlocked);
       return;
     }
     if (fx.problem) {
@@ -541,12 +560,12 @@ function SalesForm({
         </p>
       ) : null}
 
-      {refundForeign && !saved ? (
+      {refundBlocked && !saved ? (
         <p
           className="mt-4 rounded-md border border-border bg-surface px-3 py-2 text-sm text-danger"
           role="status"
         >
-          {REFUND_HOME_ONLY}
+          {refundBlocked}
         </p>
       ) : null}
       <ForeignCurrencyFields

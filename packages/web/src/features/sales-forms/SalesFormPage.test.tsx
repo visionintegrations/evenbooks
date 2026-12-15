@@ -42,6 +42,7 @@ vi.mock('@/data/sales-forms', async (importOriginal) => ({
 
 vi.mock('@/data/queries', () => ({
   q: {
+    baseCurrency: () => ({ queryKey: ['base-currency'], queryFn: async () => 'USD' }),
     preferences: () => ({
       queryKey: ['settings', 'preferences'],
       queryFn: async () => {
@@ -334,6 +335,53 @@ describe('<SalesFormPage />', () => {
         'Refund receipts are home-currency only for now.',
       );
       expect(source.createRefundReceipt).not.toHaveBeenCalled();
+    });
+
+    it('refuses a refund receipt for a foreign customer while the currency settings are loading', async () => {
+      vi.spyOn(mockSource, 'fxSettings').mockReturnValue(new Promise(() => {}));
+      const user = userEvent.setup();
+      renderRoute(() => <RefundReceiptNewPage />, {
+        routePath: '/refund-receipts/new',
+        url: '/refund-receipts/new?customerId=c1',
+      });
+      expect(await screen.findByText(/^Checking the currency settings\./)).toBeInTheDocument();
+      await user.selectOptions(screen.getByLabelText('Refund from'), 'chk');
+      await addKayakLine(user);
+      await user.click(screen.getByRole('button', { name: 'Save and close' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent('Checking the currency settings.');
+      expect(source.createRefundReceipt).not.toHaveBeenCalled();
+    });
+
+    it('refuses a refund receipt for a foreign customer when the currency settings fail to load', async () => {
+      vi.spyOn(mockSource, 'fxSettings').mockRejectedValue(new Error('settings down'));
+      const user = userEvent.setup();
+      renderRoute(() => <RefundReceiptNewPage />, {
+        routePath: '/refund-receipts/new',
+        url: '/refund-receipts/new?customerId=c1',
+      });
+      expect(await screen.findByText(/^The currency settings couldn’t be loaded/)).toBeInTheDocument();
+      await user.selectOptions(screen.getByLabelText('Refund from'), 'chk');
+      await addKayakLine(user);
+      await user.click(screen.getByRole('button', { name: 'Save and close' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent('The currency settings couldn’t be loaded');
+      expect(source.createRefundReceipt).not.toHaveBeenCalled();
+    });
+
+    it('still saves a refund receipt for a home-currency customer when the currency settings fail to load', async () => {
+      cust.currency = 'USD';
+      vi.spyOn(mockSource, 'fxSettings').mockRejectedValue(new Error('settings down'));
+      source.createRefundReceipt.mockResolvedValue({ ...saved, number: 'CN-5' });
+      const user = userEvent.setup();
+      renderRoute(() => <RefundReceiptNewPage />, {
+        routePath: '/refund-receipts/new',
+        url: '/refund-receipts/new?customerId=c1',
+      });
+      await screen.findByLabelText('Refund from');
+      await user.selectOptions(screen.getByLabelText('Refund from'), 'chk');
+      await addKayakLine(user);
+      await user.click(screen.getByRole('button', { name: 'Save and close' }));
+      await waitFor(() => expect(source.createRefundReceipt).toHaveBeenCalledTimes(1));
+      expect(screen.queryByText(/currency settings/)).toBeNull();
     });
   });
 });

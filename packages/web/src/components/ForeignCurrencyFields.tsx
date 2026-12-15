@@ -27,7 +27,10 @@ export interface DocumentFx extends DocFx {
   /** The operator configured a rate feed: offer "Get latest rate". */
   feed: boolean;
   setRateText(text: string): void;
-  /** A blank new document (Save and new, Clear): forget a typed rate and follow the stored rates again. */
+  /**
+   * A blank new document (Save and new, Clear): forget a typed rate and follow the stored rates again. In edit
+   * mode the document's own stored rate comes back instead.
+   */
   reset(): void;
   /** Why Save can't go ahead, or null. */
   problem: string | null;
@@ -77,7 +80,7 @@ export function useDocumentFx({
     if (!touched && foreign) setText(suggested ?? '');
   }, [touched, foreign, suggested]);
 
-  const value: DocFx = { foreign, currency: code, home: fx?.baseCurrency ?? '', rateText };
+  const value: DocFx = { foreign, currency: code, home: fx?.baseCurrency ?? '', rateText, savedRate };
   return {
     ...value,
     feed: Boolean(fx?.feedConfigured),
@@ -86,6 +89,11 @@ export function useDocumentFx({
       setTouched(true);
     },
     reset: () => {
+      if (savedRate) {
+        setText(savedRate);
+        setTouched(true);
+        return;
+      }
       setTouched(false);
       setText(suggested ?? '');
     },

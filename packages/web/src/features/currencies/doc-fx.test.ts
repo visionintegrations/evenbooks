@@ -93,6 +93,15 @@ describe('rate field and payload', () => {
     expect(storedRateText(null)).toBe('');
     expect(storedRateText(0)).toBe('');
   });
+  it('accepts an unchanged stored rate past the typing limits, but not an edited one', () => {
+    const stored = storedRateText('1234567890.123456789');
+    const edit = (rateText: string) => ({ ...eur(rateText), savedRate: stored });
+    expect(fxRateProblem(edit(stored))).toBeNull();
+    expect(fxInput(edit(stored))).toEqual({ exchangeRate: '1234567890.123456789' });
+    // Changed by the user: the typing limits apply again.
+    expect(fxRateProblem(edit('1234567890.12345678'))).toMatch(/digits in all/);
+    expect(fxInput(edit('1234567890.12345678'))).toEqual({});
+  });
 });
 
 describe('payloads: home unchanged, foreign adds exchange_rate', () => {

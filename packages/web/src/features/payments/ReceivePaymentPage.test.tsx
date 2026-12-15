@@ -187,4 +187,28 @@ describe('<ReceivePaymentPage /> for a foreign customer (M8-FX slice 3)', () => 
     await user.click(await screen.findByRole('option', { name: /Atelier Rivoli/ }));
     await waitFor(() => expect(screen.getByLabelText('Exchange rate', { exact: true })).toHaveValue('1.1'));
   });
+
+  it('Clear payment forgets a typed rate and takes the stored rate again', async () => {
+    resetMockState();
+    vi.spyOn(mockSource, 'customers').mockResolvedValue([
+      { id: 'c-eur', displayName: 'Atelier Rivoli', active: true, currency: 'EUR' } as Customer,
+    ]);
+    vi.spyOn(mockSource, 'fxSettings').mockResolvedValue({ enabled: true, baseCurrency: 'USD', inUse: true });
+    vi.spyOn(mockSource, 'exchangeRates').mockResolvedValue([
+      { id: 'r1', currencyCode: 'EUR', date: '2026-01-01', rate: '1.1', source: 'manual' },
+    ]);
+    vi.spyOn(mockSource, 'openInvoices').mockResolvedValue([]);
+    const user = userEvent.setup();
+    renderRoute(() => <ReceivePaymentPage />, {
+      routePath: '/payments/new',
+      url: '/payments/new?customerId=c-eur',
+    });
+    const rate = await screen.findByLabelText('Exchange rate', { exact: true });
+    await waitFor(() => expect(rate).toHaveValue('1.1'));
+    await user.clear(rate);
+    await user.type(rate, '1.25');
+    expect(rate).toHaveValue('1.25');
+    await user.click(screen.getByRole('button', { name: 'Clear payment' }));
+    await waitFor(() => expect(screen.getByLabelText('Exchange rate', { exact: true })).toHaveValue('1.1'));
+  });
 });

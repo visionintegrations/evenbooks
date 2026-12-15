@@ -232,6 +232,8 @@ function ReceivePaymentForm({ editing }: { editing?: PaymentDetail }) {
     setMemo('');
     setErrors({});
     setServerError(null);
+    // Like Save and new: forget a typed rate and follow the stored rates again (the saved rate when editing).
+    fx.reset();
   };
 
   const close = () => {

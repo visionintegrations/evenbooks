@@ -138,4 +138,42 @@ describe('<PayBillsPage /> multi-currency (M8-FX slice 3)', () => {
       { billId: 'b2', vendorId: 'v-home', amount: 20_000 },
     ]);
   }, 20_000);
+
+  it('blocks Save while the multi-currency setting is still loading', async () => {
+    vi.spyOn(mockSource, 'fxSettings').mockReturnValue(new Promise(() => {}));
+    vi.spyOn(mockSource, 'allVendors').mockResolvedValue([
+      vendor('v-home', 'USD', true),
+      vendor('v-old', 'EUR', false),
+    ]);
+    const user = userEvent.setup();
+    renderRoute(() => <PayBillsPage />, { routePath: '/pay-bills' });
+    await user.click(await screen.findByLabelText('Pay bill MV-1', {}, WAIT));
+    expect(
+      await screen.findByText(/can’t tell which currency bill MV-1 is in yet.*Wait a moment/, {}, WAIT),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Save and close' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/can’t tell which currency bill MV-1 is in/);
+    expect(payBills).not.toHaveBeenCalled();
+  }, 20_000);
+
+  it('blocks Save when the multi-currency setting fails to load, never treating it as off', async () => {
+    vi.spyOn(mockSource, 'fxSettings').mockRejectedValue(new Error('Server down'));
+    vi.spyOn(mockSource, 'allVendors').mockResolvedValue([
+      vendor('v-home', 'USD', true),
+      vendor('v-old', 'EUR', false),
+    ]);
+    const user = userEvent.setup();
+    renderRoute(() => <PayBillsPage />, { routePath: '/pay-bills' });
+    await user.click(await screen.findByLabelText('Pay bill MV-1', {}, WAIT));
+    expect(
+      await screen.findByText(
+        /^The currency settings couldn’t be loaded.*bill MV-1.*Reload the page/,
+        {},
+        WAIT,
+      ),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Save and close' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/currency settings couldn’t be loaded/);
+    expect(payBills).not.toHaveBeenCalled();
+  }, 20_000);
 });
