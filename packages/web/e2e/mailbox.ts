@@ -14,14 +14,19 @@ interface MailpitSummary {
 }
 
 /**
- * Waits for the newest message to `to` whose text has a link under `/auth/...` and returns that link's path and
- * query (e.g. `/auth/reset_password/abc`), so the spec can open the same path on the web app's origin.
- * `after` ignores older messages (ISO time).
+ * Waits for the newest message to `to` whose text has a link under `prefix` (default `/auth/`) and returns that
+ * link's path and query (e.g. `/auth/reset_password/abc`), so the spec can open the same path on the web app's origin.
+ * `after` ignores older messages (ISO time). Pass the `prefix` of the mail you expect: other auth mail (e.g. the
+ * sign-up confirmation) is sent asynchronously and can arrive after `after`, so time alone does not pick the right one.
  */
 export async function mailedAuthPath(
   request: APIRequestContext,
   to: string,
-  { after, timeoutMs = 90_000 }: { after?: string; timeoutMs?: number } = {},
+  {
+    after,
+    prefix = '/auth/',
+    timeoutMs = 90_000,
+  }: { after?: string; prefix?: string; timeoutMs?: number } = {},
 ): Promise<string> {
   if (!MAILPIT_URL) throw new Error('MAILPIT_URL is not set');
   const deadline = Date.now() + timeoutMs;
@@ -35,11 +40,12 @@ export async function mailedAuthPath(
         if (!full.ok()) continue;
         const body = (await full.json()) as { Text?: string; HTML?: string };
         const text = `${body.Text ?? ''}\n${(body.HTML ?? '').replace(/&amp;/g, '&')}`;
-        const link = text.match(/https?:\/\/[^\s"'<>]+?(\/auth\/[^\s"'<>]+)/);
-        if (link?.[1]) return link[1];
+        for (const link of text.matchAll(/https?:\/\/[^\s"'<>]+?(\/auth\/[^\s"'<>]+)/g)) {
+          if (link[1]?.startsWith(prefix)) return link[1];
+        }
       }
     }
     await new Promise((r) => setTimeout(r, 1500));
   }
-  throw new Error(`no /auth/ link mailed to ${to} within ${timeoutMs / 1000}s`);
+  throw new Error(`no ${prefix} link mailed to ${to} within ${timeoutMs / 1000}s`);
 }

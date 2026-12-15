@@ -93,7 +93,7 @@ test('forgot password → mailed link → new password works, old one does not',
   await page.getByRole('button', { name: 'Send reset link' }).click();
   await expect(page.getByText(/If an account uses that email, we sent a link/)).toBeVisible();
 
-  const link = await mailedAuthPath(request, email, { after: since });
+  const link = await mailedAuthPath(request, email, { after: since, prefix: '/auth/reset_password/' });
   expect(link).toMatch(/^\/auth\/reset_password\//);
   await page.goto(link);
   await page.getByLabel('New password').fill(newPassword);
@@ -133,7 +133,7 @@ test('accept an invitation → Home of the inviting company', async ({ browser, 
   const since = new Date(Date.now() - 5_000).toISOString();
   await ok(await request.patch('/api/invite', { headers, data: { email, role_id: roles[0]!.id } }), 'invite');
 
-  const link = await mailedAuthPath(request, email, { after: since });
+  const link = await mailedAuthPath(request, email, { after: since, prefix: '/auth/invite/' });
   expect(link).toMatch(/^\/auth\/invite\/[^/]+\/accept$/);
   await page.goto(link);
   await expect(page.getByRole('heading', { name: 'Join Evenbooks Web Test Co' })).toBeVisible();
@@ -168,7 +168,7 @@ test('sign up with email confirmation → /verify-email → mailed link → setu
   await expect(page).toHaveURL(/\/verify-email$/, { timeout: 60_000 });
   await expect(page.getByText(email)).toBeVisible();
 
-  const link = await mailedAuthPath(request, email, { after: since });
+  const link = await mailedAuthPath(request, email, { after: since, prefix: '/auth/email_confirmation?' });
   expect(link).toMatch(/^\/auth\/email_confirmation\?/);
   await page.goto(link);
   await expect(page.getByRole('heading', { name: 'Email confirmed' })).toBeVisible();
