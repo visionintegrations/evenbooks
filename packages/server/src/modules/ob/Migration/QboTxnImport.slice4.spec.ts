@@ -207,7 +207,7 @@ describe('QboTxnImportService slice 4', () => {
       errors: [
         {
           code: 'CURRENCY_MISMATCH',
-          field: 'deposit_account_id',
+          field: 'depositAccount',
           details: {
             field: 'deposit_account_id',
             currency_code: 'GBP',
@@ -229,6 +229,107 @@ describe('QboTxnImportService slice 4', () => {
     expect(
       engines.get(PaymentReceivesApplication).createPaymentReceived,
     ).toHaveBeenCalledTimes(1);
+  });
+
+  it('commits a file rate below 1e-6 at exactly that rate (never falls back to 1)', async () => {
+    const { svc, engines, fx } = make(index());
+    // The real check writes the rate back as a JS number: String(5e-7) is '5e-7'.
+    fx.apply.mockImplementation(async (_rule, body) => {
+      body.exchangeRate = Number(body.exchangeRate);
+    });
+    const out = await svc.commit(
+      'payments-received',
+      csv([
+        PAY_HEAD,
+        'P-1,2030-01-20,Rhine Traders,Checking,INV-E1,100.00,0.0000005',
+      ]),
+      {},
+    );
+    expect(out).toMatchObject({ created: 1, failed: 0 });
+    const dto = engines.get(PaymentReceivesApplication).createPaymentReceived
+      .mock.calls[0][0];
+    expect(dto.exchangeRate).toBe(0.0000005);
+    const preview = await svc.dryRun(
+      'payments-received',
+      csv([
+        PAY_HEAD,
+        'P-1,2030-01-20,Rhine Traders,Checking,INV-E1,100.00,0.0000005',
+      ]),
+      {},
+    );
+    expect(preview.rows[0].data).toMatchObject({
+      exchangeRate: '0.000000500',
+      rateSource: 'file',
+    });
+  });
+
+  it('reads a resolved rate below 1e-6 written back as a number', async () => {
+    const { svc, fx } = make(index());
+    fx.apply.mockImplementation(async (_rule, body) => {
+      body.exchangeRate = 0.0000005;
+    });
+    const out = await svc.dryRun(
+      'payments-received',
+      csv([PAY_HEAD, 'P-1,2030-01-20,Rhine Traders,Checking,INV-E1,100.00,']),
+      {},
+    );
+    expect(out.rows[0].errors).toEqual([]);
+    expect(out.rows[0].data).toMatchObject({ exchangeRate: '0.000000500' });
+  });
+
+  it('fails a foreign payment with EXCHANGE_RATE_REQUIRED when the check leaves no rate', async () => {
+    const { svc, engines, fx } = make(index());
+    fx.apply.mockImplementation(async () => undefined);
+    await expect(
+      svc.commit(
+        'payments-received',
+        csv([PAY_HEAD, 'P-1,2030-01-20,Rhine Traders,Checking,INV-E1,100.00,']),
+        {},
+      ),
+    ).rejects.toMatchObject({ errorType: 'IMPORT_VALIDATION_FAILED' });
+    const preview = await svc.dryRun(
+      'payments-received',
+      csv([PAY_HEAD, 'P-1,2030-01-20,Rhine Traders,Checking,INV-E1,100.00,']),
+      {},
+    );
+    expect(preview.rows[0].errors.map((e) => e.code)).toEqual([
+      'EXCHANGE_RATE_REQUIRED',
+    ]);
+    expect(
+      engines.get(PaymentReceivesApplication).createPaymentReceived,
+    ).not.toHaveBeenCalled();
+  });
+
+  it('rethrows a non-FX error from the check instead of calling it a bad rate', async () => {
+    const { svc, fx } = make(index());
+    fx.apply.mockRejectedValueOnce(new Error('connection lost'));
+    await expect(
+      svc.dryRun(
+        'payments-received',
+        csv([PAY_HEAD, 'P-1,2030-01-20,Rhine Traders,Checking,INV-E1,10.00,']),
+        {},
+      ),
+    ).rejects.toThrow('connection lost');
+  });
+
+  it('maps an entries CURRENCY_MISMATCH to the invoice column', async () => {
+    const { svc, fx } = make(index());
+    fx.apply.mockRejectedValueOnce(
+      new ServiceError('CURRENCY_MISMATCH', 'Only EUR documents.', {
+        field: 'entries',
+        currencyCode: 'USD',
+        allowed: ['EUR'],
+      }),
+    );
+    const out = await svc.dryRun(
+      'payments-received',
+      csv([PAY_HEAD, 'P-1,2030-01-20,Rhine Traders,Checking,INV-E1,10.00,']),
+      {},
+    );
+    expect(out.rows[0].errors[0]).toMatchObject({
+      code: 'CURRENCY_MISMATCH',
+      field: 'doc',
+    });
   });
 
   it('refuses a foreign payment when the Exchange Gain or Loss account is missing', async () => {

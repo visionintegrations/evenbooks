@@ -181,6 +181,28 @@ interface Ops {
  * file through the engine's own create/edit commands (resolved like TxnEngineBindings, so no engine module
  * exports change), idempotent by A6 external id. See docs/evenbooks/design/m8-g38-import.md.
  */
+/** A rate read back from a checked body: a decimal string as is, a number at 9 dp (never `String(5e-7)`). */
+const rateText = (value: unknown): string | null =>
+  typeof value === 'number'
+    ? Number.isFinite(value)
+      ? normalizeRateInput(value.toFixed(9))
+      : null
+    : normalizeRateInput(value);
+
+/** The file column of a CURRENCY_MISMATCH from the FX check (it names the API field). */
+const mismatchColumn = (apiField: unknown): string => {
+  switch (apiField) {
+    case 'deposit_account_id':
+      return 'depositAccount';
+    case 'payment_account_id':
+      return 'paymentAccount';
+    case 'entries':
+      return 'doc';
+    default:
+      return 'currency';
+  }
+};
+
 @Injectable()
 export class QboTxnImportService {
   constructor(
@@ -428,13 +450,17 @@ export class QboTxnImportService {
           r.entityId !== undefined ? { id: r.entityId } : {},
         );
       } catch (e: any) {
-        const payload = e?.payload || {};
+        // Only the check's own refusals become row errors; anything else (a DB error) is not a rate problem.
+        if (!(e instanceof ServiceError)) throw e;
+        const payload: any = e.payload || {};
+        const mismatch = e.errorType === 'CURRENCY_MISMATCH';
         fail({
-          code: e?.errorType || 'INVALID_EXCHANGE_RATE',
-          message: e?.message || String(e),
-          ...(e?.errorType === 'CURRENCY_MISMATCH'
+          code: e.errorType || 'INVALID_EXCHANGE_RATE',
+          message: e.message || String(e),
+          ...(mismatch
             ? {
-                field: payload.field,
+                // The file column the preview highlights, not the API field name.
+                field: mismatchColumn(payload.field),
                 details: {
                   field: payload.field,
                   currency_code: payload.currencyCode,
@@ -445,9 +471,32 @@ export class QboTxnImportService {
         });
         continue;
       }
-      const rate = normalizeRateInput(readField(body, 'exchangeRate')) || '1';
       const ccy = d.currencyCode || base;
       const foreign = !!base && ccy !== base;
+      // Never default a foreign payment to rate 1: take the rate text from the file, else from what the
+      // check settled on (written back as a number, so read it at 9 dp: String(5e-7) is not a decimal).
+      const rate = foreign
+        ? d.fileExchangeRate
+          ? normalizeRateInput(d.fileExchangeRate)
+          : rateText(readField(body, 'exchangeRate'))
+        : '1';
+      if (!rate) {
+        fail(
+          d.fileExchangeRate
+            ? {
+                code: 'INVALID_EXCHANGE_RATE',
+                message:
+                  'The exchange rate must be greater than 0 with at most 9 decimals.',
+                field: 'exchangeRate',
+              }
+            : {
+                code: 'EXCHANGE_RATE_REQUIRED',
+                message: `No ${ccy} exchange rate for this payment. Add an Exchange rate column or store a rate for the date.`,
+                field: 'exchangeRate',
+              },
+        );
+        continue;
+      }
       if (foreign) {
         if (gainLossAccount === undefined) {
           gainLossAccount = Boolean(await findGainLossAccount(this.db()));
