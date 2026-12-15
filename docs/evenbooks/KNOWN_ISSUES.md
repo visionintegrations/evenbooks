@@ -377,3 +377,10 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
   now waits until the inventory ledger queues are empty before each test (2026-12-14).
 - Follow-up: give the tie-out spec its own company. Since 2026-12-14 a Jest e2e run can build a fresh
   organization (tenant migrations load with the runtime's own extension, `TenancyDB.module.ts`).
+
+## C1u: bulk uncategorize partial refusals
+
+- The upstream bulk uncategorize route (`DELETE /banking/categorize/bulk`) answers 200 even when some lines are
+  refused (for example a reconciled line). Each line stays all-or-nothing: a refused line keeps its transaction
+  and stays categorized, the others are undone. The response does not say which lines were refused.
+- Follow-up: report refused lines in the bulk response, or refuse the whole batch.

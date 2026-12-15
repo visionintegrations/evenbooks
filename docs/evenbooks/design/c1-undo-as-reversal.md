@@ -23,7 +23,10 @@ actions still removed ledger rows, or left the books wrong after an undo:
   Categorizing the line again creates a new transaction.
 - **Undo of a match:** the line goes back to For review. A document the user matched directly (payment, expense,
   journal, deposit, credit-card credit) stays as it was. A payment that the match itself created for an invoice
-  or bill is **voided**, so the invoice or bill is open again.
+  or bill is **voided**, so the invoice or bill is open again. When several lines were matched together to one
+  invoice or bill, the engine created one payment for all of them: undoing any one line undoes the whole group,
+  so every line of it goes back to For review and the payment is voided once. If that payment was later edited
+  to pay other invoices or bills too, the void un-applies all of them, so they are open again as well.
 - **Cancel write-off / remove landed cost (PR 2):** the write-off or allocation rows stay in the GL with a
   same-date reversal.
 
@@ -37,7 +40,8 @@ in the caller's transaction.
 `voidDocument` takes a new options argument, `{ fromBankFeedUndo: true }`, used only by the uncategorize path. It
 skips the descriptor's `dependants` check and the bank-feed origin check (both only say "uncategorize instead"),
 keeps the matched check, and refuses a reconciled row with the engine's `BANK_RECONCILIATION_TRANSACTION_LOCKED`
-code and message, so the uncategorize routes answer exactly as before.
+code and message and a transaction another line matched (a transfer) with the engine's
+`CANNOT_DELETE_TRANSACTION_MATCHED` code, so the uncategorize routes answer exactly as before.
 
 `modules/ob/BankFeed/UndoReversal.subscriber.ts` (helpers in `undoReversal.utils.ts`):
 
@@ -50,8 +54,12 @@ code and message, so the uncategorize routes answer exactly as before.
 2. **Unmatch** (`bankMatch.onUnmatching`): read the line's match rows. A `PaymentReceive` row whose entries pay a
    `SaleInvoice` also matched to the line, or a `BillPayment` row paying a matched `Bill`, is a payment the match
    created. The subscriber removes the line's link rows first (the engine deletes them right after the event
-   anyway), then voids each created payment through A1 unless another line still matches it (a multi-line match).
-   The A1 unapply re-opens the invoice or bill. A directly matched document is not touched. No upstream edit.
+   anyway). If other lines still link to a created payment (a multi-line match), it unmatches each of them with
+   the engine's `UnmatchMatchedBankTransaction` in the same transaction (their own events run, so counters and
+   the audit log stay right), then voids the payment once through A1. Leaving a partner line matched would
+   leave the payment posted while this line went back to For review, and categorizing it again would count the
+   money twice. The A1 unapply re-opens the invoice or bill (every document the payment pays). A directly
+   matched document is not touched. No upstream edit.
 
 **Locks and the closing date.** Each reversal is dated like its original, so an undo in a closed period needs the
 closing-date override, the same as before for uncategorize. Unmatching an invoice or bill match in a closed period
@@ -62,23 +70,28 @@ now needs it too (the payment void checks the payment date): intended. **Permiss
 ## Data, migration and API
 
 - No migration. `ob_document_voids` already exists.
-- No route or response changes. New refusals possible on unmatch: the closing-date errors, and
-  `DOCUMENT_HAS_DEPENDANTS` if the created payment was since put in a bank deposit.
+- No route or response changes. New refusals possible on unmatch: the closing-date errors,
+  `DOCUMENT_HAS_DEPENDANTS` if the created payment was since put in a bank deposit, and `DOCUMENT_RECONCILED`
+  when unmatching a line whose created payment is in a bank reconciliation. A refusal rolls back the whole
+  unmatch, group lines included.
 - Existing data: earlier uncategorize actions left no rows to repair. No backfill.
 
 ## Tests
 
 - Jest unit: `undoReversal.utils.spec.ts` (cashflow ids per line, match-created payment detection, guard codes by
   caller) and `UndoReversal.subscriber.spec.ts` (void call and link clearing; created payment voided, shared
-  payment kept, direct match untouched).
+  group unmatched and its payment voided once, direct match untouched).
 - Jest e2e `test/ob-undo-reversal.e2e-spec.ts`: categorize → uncategorize keeps the 2 GL rows plus 2 reversal
   rows netting to zero, bank back to 0, trial balance balances, line in For review, document reads Voided;
   bulk uncategorize then re-categorize posts a new document and moves the bank once; the bank-feed Undo voids the
   same way; a reconciled line refuses with `BANK_RECONCILIATION_TRANSACTION_LOCKED`; invoice match → unmatch voids
-  the created payment and re-opens the invoice; a direct expense match is untouched.
+  the created payment and re-opens the invoice; unmatching one line of a two-line match returns both lines to
+  For review and voids the shared payment once; bill match → unmatch voids the created bill payment and
+  re-opens the bill; a direct expense match is untouched.
 - `scripts/evenbooks/accounting_invariants.py`, section `C1u`: no GL row of the undone `CashflowTransaction` or
   `PaymentReceive` disappears, each nets to zero, bank and invoice due return to their pre-action values, the
-  trial balance balances, and re-categorize / re-match move the bank once.
+  trial balance balances, and re-categorize / re-match move the bank once; a two-line match unmatched from one
+  line puts both lines back in For review and voids the payment once.
 
 ## Next: PR 2 (cancel write-off + landed cost)
 
