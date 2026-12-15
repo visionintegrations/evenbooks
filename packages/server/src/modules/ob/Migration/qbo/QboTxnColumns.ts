@@ -43,11 +43,19 @@ export const isPaymentTxn = (r: TxnResource): r is PaymentTxnResource =>
 export const TXN_HEADER_FIELDS: Record<TxnResource, string[]> = {
   'journal-entries': ['date', 'memo', 'txnType'],
   expenses: ['date', 'paymentAccount', 'payee', 'memo'],
-  estimates: ['date', 'customer', 'expirationDate', 'memo'],
-  'sales-receipts': ['date', 'customer', 'depositAccount', 'memo'],
-  'credit-memos': ['date', 'customer', 'memo'],
-  'payments-received': ['date', 'customer', 'depositAccount', 'refNo', 'memo'],
-  'bill-payments': ['date', 'vendor', 'paymentAccount', 'memo'],
+  // Slice 3: the discount is a transaction field on sales documents (lines may repeat it).
+  estimates: ['date', 'customer', 'expirationDate', 'memo', 'discount'],
+  'sales-receipts': ['date', 'customer', 'depositAccount', 'memo', 'discount'],
+  'credit-memos': ['date', 'customer', 'memo', 'discount'],
+  'payments-received': [
+    'date',
+    'customer',
+    'depositAccount',
+    'refNo',
+    'memo',
+    'total',
+  ],
+  'bill-payments': ['date', 'vendor', 'paymentAccount', 'memo', 'total'],
   'vendor-credits': ['date', 'vendor', 'refNo', 'memo'],
 };
 
@@ -70,8 +78,32 @@ const taxExtras = {
     'Discount amount',
     'Discount %',
     'Discount percent',
+    'Discount rate',
     'Discount value',
   ],
+};
+
+/** Slice 3: a credit's application to an invoice (credit memos) or bill (vendor credits). */
+const applyAmount = ['Amount applied', 'Applied amount', 'Amount to apply'];
+const creditMemoApply = {
+  applyDoc: [
+    'Apply to invoice',
+    'Applied to invoice',
+    'Invoice no',
+    'Invoice number',
+    'Applied to',
+  ],
+  applyAmount,
+};
+const vendorCreditApply = {
+  applyDoc: [
+    'Apply to bill',
+    'Applied to bill',
+    'Bill no',
+    'Bill number',
+    'Applied to',
+  ],
+  applyAmount,
 };
 
 const salesLine = {
@@ -168,6 +200,7 @@ export const TXN_COLUMNS: Record<TxnResource, QboColumnSpec> = {
   'credit-memos': salesSpec(
     ['Credit memo no', 'Credit memo number', 'Credit no'],
     ['Credit memo date'],
+    creditMemoApply,
   ),
   'payments-received': {
     fields: {
@@ -185,8 +218,15 @@ export const TXN_COLUMNS: Record<TxnResource, QboColumnSpec> = {
         'Invoice',
       ],
       amount: ['Amount', 'Amount applied', 'Applied amount', 'Payment amount'],
+      total: [
+        'Total amount',
+        'Payment total',
+        'Total payment',
+        'Amount received',
+      ],
     },
-    required: ['date', 'customer', 'depositAccount', 'doc', 'amount'],
+    // Slice 3: the invoice is optional; an amount without one is kept as customer credit.
+    required: ['date', 'customer', 'depositAccount', 'amount'],
     contentFields: ['doc', 'customer', 'memo'],
   },
   'bill-payments': {
@@ -212,8 +252,10 @@ export const TXN_COLUMNS: Record<TxnResource, QboColumnSpec> = {
       memo: ['Memo'],
       doc: ['Bill no', 'Bill number', 'Bill no.', 'Applied to', 'Bill'],
       amount: ['Amount', 'Amount applied', 'Applied amount', 'Payment amount'],
+      total: ['Total amount', 'Payment total', 'Total payment', 'Amount paid'],
     },
-    required: ['date', 'vendor', 'paymentAccount', 'doc', 'amount'],
+    // Slice 3: the bill is optional; an amount without one is a prepayment to the vendor.
+    required: ['date', 'vendor', 'paymentAccount', 'amount'],
     contentFields: ['doc', 'vendor', 'memo'],
   },
   'vendor-credits': {
@@ -231,6 +273,7 @@ export const TXN_COLUMNS: Record<TxnResource, QboColumnSpec> = {
       refNo: ['Ref no', 'Ref no.', 'Reference no'],
       memo: ['Memo', 'Note'],
       ...salesLine,
+      ...vendorCreditApply,
     },
     required: ['num', 'vendor', 'date', 'item'],
     contentFields: ['item', 'description', 'vendor', 'memo'],

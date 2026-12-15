@@ -135,10 +135,10 @@ export const ROW_MESSAGES: Record<string, string | ((e: QboRowError) => string)>
   INVOICE_NOT_FOUND: atRow(named('Invoice', 'not found; import open invoices first')),
   INVOICE_CUSTOMER_MISMATCH: atRow('This invoice belongs to another customer'),
   INVOICE_NOT_DELIVERED: atRow('This invoice is a draft; send or mark it sent first'),
-  INVOICE_REQUIRED: atRow('Name the invoice this amount pays; unapplied amounts are not imported'),
+  INVOICE_REQUIRED: atRow('Name the invoice this credit applies to'),
   BILL_NOT_FOUND: atRow(named('Bill', 'not found for this vendor; import unpaid bills first')),
   BILL_NOT_OPEN: atRow('This bill is a draft; open it first'),
-  BILL_REQUIRED: atRow('Name the bill this amount pays; unapplied amounts are not imported'),
+  BILL_REQUIRED: atRow('Name the bill this credit applies to'),
   DUPLICATE_APPLICATION: atRow('The same invoice or bill appears twice in this payment; use one row'),
   PAYMENT_EXCEEDS_BALANCE: atRow((e) => {
     const m = /still open on (?:invoice|bill) .*$/.exec(e.message ?? '');
@@ -149,6 +149,22 @@ export const ROW_MESSAGES: Record<string, string | ((e: QboRowError) => string)>
   RATE_INVALID: 'Rate must be a percentage from 0 to 100 with at most 4 decimals',
   CLASS_NOT_FOUND: atRow(named('Class', 'not found; add it to your classes first')),
   LOCATION_NOT_FOUND: atRow(named('Location', 'not found; add it to your locations first')),
+  // G38 slice 3 (design m8-g38-import.md, "Slice 3")
+  PAYMENT_TOTAL_TOO_SMALL: 'Total amount is less than the amounts on its lines',
+  PAYMENT_APPLIED_SINCE_IMPORT:
+    'This payment was applied in Evenbooks after it was imported; leave it out of the file or name that invoice or bill too',
+  CREDIT_EXCEEDS_TOTAL: 'The amounts applied are more than the credit total',
+  CREDIT_EXCEEDS_BALANCE: atRow((e) => {
+    const m = /still open on (?:invoice|bill) .*$/.exec(e.message ?? '');
+    return m ? `More than the amount ${m[0].replace(/\.$/, '')}` : 'More than the invoice or bill still owes';
+  }),
+  CREDIT_APPLICATION_CHANGED: atRow(
+    'This credit already applies a different amount here; change it in Evenbooks',
+  ),
+  CREDIT_APPLY_FAILED: (e) => e.message || 'The credit was imported but not applied',
+  DISCOUNT_INVALID: 'Discount must be an amount, or a percentage from 0 to 100',
+  DISCOUNT_EXCEEDS_SUBTOTAL: 'Discount is more than the subtotal',
+  DISCOUNT_WITH_TAX: "A discount can't be imported on a taxed document yet; import it without one of them",
 };
 
 /** A row error in our words, with the column name when the engine gives one. */

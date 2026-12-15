@@ -232,3 +232,103 @@ the re-import allowance, deposit/payment account types, vendor credit items, jou
 tax/class/discount handling, categories and tax rates matching. Service: batch budget and `next_batch_start`,
 commit through mocked engine services. Web vitest: new steps, batched commit loop. Invariants: `# ---- Ops M8 G38
 slice 2 ----` section. Upstream files touched: none (the new entity type and subscriber are Evenbooks modules).
+
+## Slice 3: unapplied payments, credits applied in the file, transaction discounts, slice-2 follow-ups
+
+Same routes, resources and response shapes. Nothing new in the engine: each case below uses a representation the
+engine (or an Evenbooks module) already has, or is refused per row.
+
+### Unapplied payments (payments received, bill payments)
+
+- New optional transaction column `Total amount` (`Payment total`, `Total payment`, `Amount received` for payments
+  received; `Amount paid` for bill payments). The invoice/bill column is no longer required.
+- A payment's total = its applied lines + its lines with an amount but no invoice/bill + (when `Total amount` is
+  given) the excess of `Total amount` over those lines. `Total amount` below the sum of the lines is refused
+  (`PAYMENT_TOTAL_TOO_SMALL`); a total of zero is refused (`TOTAL_NOT_POSITIVE`).
+- Engine representation: the payment's `amount` is the total and its entries are only the applied lines, which the
+  engine accepts on both forms. Payment received: Dr deposit account (total) / Cr A/R (total, customer), so the
+  unapplied part is customer credit (A5 lists it and applies it later through the payment's edit path). Bill
+  payment: Dr A/P (total, vendor) / Cr payment account (total), so the unapplied part is a debit balance on the
+  vendor (a prepayment); it is applied later by editing the bill payment to add the bill. Contact balances come
+  from the A/R and A/P ledger, so both show on the contact. Every payment with an unapplied amount gets a warning
+  that says how much is kept as credit, so a file whose invoice column was not recognised can't post credit unnoticed.
+  On the cash basis the engine posts only the applied part of a payment (see KNOWN_ISSUES), for bill payments too.
+- Re-import guard: a linked payment that Evenbooks has since applied to an invoice/bill not named in the file is
+  refused (`PAYMENT_APPLIED_SINCE_IMPORT`): re-importing it would undo that application.
+- The open-balance rule of slice 2 is unchanged for the applied lines.
+
+### Credits applied in the file (credit memos, vendor credits)
+
+- New optional line columns: `Apply to invoice`/`Invoice no` (credit memos) or `Apply to bill`/`Bill no` (vendor
+  credits), with `Amount applied`. A row may carry an item line, an application, or both; a row with only an
+  application is never taken for a subtotal row.
+- The invoice must be the customer's and delivered; the bill the vendor's and open (`INVOICE_NOT_FOUND`,
+  `INVOICE_CUSTOMER_MISMATCH`, `INVOICE_NOT_DELIVERED`, `BILL_NOT_FOUND`, `BILL_NOT_OPEN`), once per credit
+  (`DUPLICATE_APPLICATION`), amount > 0.
+- Never over-applied: the applications of a credit must fit in its total after discount (`CREDIT_EXCEEDS_TOTAL`;
+  line tax is not counted, so a taxed credit can apply at most its pre-tax total), and per invoice/bill the sum
+  applied by every credit in the file must fit in its due amount (`CREDIT_EXCEEDS_BALANCE`).
+- Posting: the credit is created/edited as in slice 2, then each application runs through the engine's own apply
+  command (`CreditNoteApplyToInvoices`, `ApplyVendorCreditToBillsService`), one invoice or bill per call (the vendor
+  service compares each bill's due with the summed amount). Applying moves no money: no journal lines. What the file
+  does not apply stays open on the credit.
+- Re-import: an application already there with the same amount is left alone; a new one is applied; a different
+  amount on an invoice/bill the credit already applies to is refused (`CREDIT_APPLICATION_CHANGED`; change it in the
+  app). Applications made in the app to documents the file does not name are kept.
+- An application that fails after its credit was posted is reported on the row (`CREDIT_APPLY_FAILED`); the credit
+  stays posted and linked, and a re-import applies what is missing.
+
+### Transaction discounts (estimates, sales receipts, credit memos)
+
+- The `Discount` column (`Discount amount`, `Discount %`, `Discount percent`, `Discount rate`, `Discount value`) is a
+  transaction field: lines may repeat it, a different value is `HEADER_CONFLICT`. It is a percentage when the value
+  ends with `%` or the header says `%`, percent or rate; otherwise an amount.
+- Mapped to the engine's document discount (`discount`, `discountType`), always sent as an **amount** in cents: the
+  engine computes a percentage discount in floating point, which can leave fractions of a cent in the journal. A
+  percentage is converted with integer arithmetic (half up to the cent; a warning shows the amount when rounding was
+  needed). Posting: receipts Dr deposit (net) + Dr Discount (discount) / Cr income (lines); credit memos Dr income
+  (lines) / Cr A/R (net) + Cr Discount (discount); both balance.
+- Refused: not a number, negative, more than 2 decimals (amount) or 4 (percent), over 100% (`DISCOUNT_INVALID`); more
+  than the subtotal (`DISCOUNT_EXCEEDS_SUBTOTAL`); a discount on a document with a line tax code
+  (`DISCOUNT_WITH_TAX`), because the engine taxes the amount before the discount (KNOWN_ISSUES).
+- Vendor credits keep the slice-2 warning (out of scope). Invoices are imported by M1 as their open balance, which
+  already has any discount taken off.
+
+### Slice-2 follow-ups
+
+- (a) The `IMP-` fallback number is checked against existing journals at commit; when taken the row fails with
+  `DOCUMENT_NUMBER_EXISTS` instead of reaching the engine.
+- (b) The dry run reserves auto-numbers: the index carries the engine's next journal number, and the planner walks
+  the file in commit order, giving each new journal without a number the next number (or its `IMP-` number when the
+  next one is taken) and advancing for every new journal, as the engine does. A later explicit `Num` equal to a
+  reserved number is refused (`DOCUMENT_NUMBER_EXISTS`); the preview shows the predicted number.
+- (c) The open-balance check no longer counts what a linked payment applies today as freed when that payment is
+  itself refused by the balance check: the check repeats without the refused payments' allowance until stable.
+- (d) A misplaced doc comment in `QboListImport.service.ts` moved to its method.
+- Out of scope (KNOWN_ISSUES, Ops): two imports racing for the same journal number (the engine form has the same
+  race) and foreign-currency payments.
+
+### Refusals added (slice 3)
+
+`PAYMENT_TOTAL_TOO_SMALL`, `PAYMENT_APPLIED_SINCE_IMPORT`, `CREDIT_EXCEEDS_TOTAL`, `CREDIT_EXCEEDS_BALANCE`,
+`CREDIT_APPLICATION_CHANGED`, `CREDIT_APPLY_FAILED` (commit), `DISCOUNT_INVALID`, `DISCOUNT_EXCEEDS_SUBTOTAL`,
+`DISCOUNT_WITH_TAX`. On payments an amount without a document is now unapplied; `INVOICE_REQUIRED` and
+`BILL_REQUIRED` remain only for a credit's applied amount that names no invoice or bill.
+
+### Worked example (invariant fixture, slice 3)
+
+Invoice S3-INV-1 100.00 and S3-INV-2 50.00 (customer A), bill S3-BILL-1 80.00 (vendor B). Payment S3-PAY-1 total
+130.00 applying 100.00 to S3-INV-1: Dr Checking 130 / Cr A/R 130; customer credit 30.00. Credit memo S3-CM-1
+1 × 40.00, discount 10% (4.00), applies 20.00 to S3-INV-2: Dr Sales 40 / Cr A/R 36 / Cr Discount 4; S3-INV-2 due
+30.00, credit left 16.00. Sales receipt S3-SR-1 2 × 25.00, discount 5.00: Dr Checking 45 + Dr Discount 5 / Cr Sales 50. Bill payment S3-BP-1 total 100.00 applying 80.00 to S3-BILL-1: Dr A/P 100 / Cr Checking 100; vendor balance
+-20.00. Vendor credit S3-VC-1 1 × 12.00 applied 12.00 to a second bill. Each set balances; re-committing creates and
+applies nothing; the trial balance balances.
+
+### Tests (slice 3)
+
+Jest planner (`QboTxnPlanner.slice3.spec.ts`): unapplied lines and totals, the re-import guard, credit
+applications (ownership, over-application per credit and per document across the file, re-import), discounts
+(amount, percent exact and rounded, refusals), auto-number reservation and the `IMP-` check, the stable open-balance
+check. Service spec: engine bodies (amount vs entries, discount fields), applications after upsert, `IMP-` taken at
+commit. e2e `test/ob-migration-slice3.e2e-spec.ts`. Invariants: `# ---- Ops M8 G38 slice 3 ----`. Upstream files
+touched: none.

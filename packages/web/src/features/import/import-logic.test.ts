@@ -279,14 +279,47 @@ describe('transaction steps (G38)', () => {
   });
 });
 
+describe('G38 slice 3 steps', () => {
+  const fields = (r: Parameters<typeof stepFor>[0]) => stepFor(r).fields.map((f) => [f.field, f.label]);
+
+  it('reads totals on payments, applications on credits and the discount on sales documents', () => {
+    expect(fields('payments-received')).toContainEqual(['total', 'Total amount']);
+    expect(fields('bill-payments')).toContainEqual(['total', 'Total amount']);
+    expect(fields('credit-memos')).toEqual(
+      expect.arrayContaining([
+        ['applyDoc', 'Apply to invoice'],
+        ['applyAmount', 'Amount applied'],
+        ['discount', 'Discount'],
+      ]),
+    );
+    expect(fields('vendor-credits')).toEqual(
+      expect.arrayContaining([
+        ['applyDoc', 'Apply to bill'],
+        ['discount', 'Discount (not imported)'],
+      ]),
+    );
+    expect(fields('sales-receipts')).toContainEqual(['discount', 'Discount']);
+  });
+
+  it('previews the unapplied part of payments and the applied part of credits', () => {
+    const labels = (r: Parameters<typeof stepFor>[0]) => stepFor(r).preview.map((p) => p.label);
+    expect(labels('payments-received')).toContain('Unapplied');
+    expect(labels('bill-payments')).toContain('Unapplied');
+    expect(labels('credit-memos')).toContain('Applied');
+    expect(labels('vendor-credits')).toContain('Applied');
+    expect(labels('journal-entries')).not.toContain('Unapplied');
+  });
+});
+
 describe('G38 slice 2 steps', () => {
   it('payments need an invoice or bill and the amount applied; vendor credits a vendor and a product', () => {
     const req = (r: Parameters<typeof stepFor>[0]) =>
       stepFor(r)
         .fields.filter((f) => f.required)
         .map((f) => f.field);
-    expect(req('payments-received')).toEqual(['date', 'customer', 'depositAccount', 'doc', 'amount']);
-    expect(req('bill-payments')).toEqual(['date', 'vendor', 'paymentAccount', 'doc', 'amount']);
+    // G38 slice 3: the invoice or bill is optional (an amount without one is unapplied).
+    expect(req('payments-received')).toEqual(['date', 'customer', 'depositAccount', 'amount']);
+    expect(req('bill-payments')).toEqual(['date', 'vendor', 'paymentAccount', 'amount']);
     expect(req('vendor-credits')).toEqual(['num', 'vendor', 'date', 'item']);
     expect(req('journal-entries')).toEqual(['date', 'account']);
   });

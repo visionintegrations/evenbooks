@@ -8830,6 +8830,137 @@ def g38s2_checks():
 g38s2_checks()
 # ---- end Ops M8 G38 slice 2 ----
 
+# ---- Ops M8 G38 slice 3 (design/m8-g38-import.md, "Slice 3") ----
+# Fresh company: a payment and a bill payment larger than what they apply (customer credit, vendor prepayment),
+# a discounted credit memo and a vendor credit applied in the file, a discounted sales receipt. Amounts balance,
+# unapplied amounts show on the contact, nothing is ever over-applied, and re-committing changes nothing.
+def g38s3_checks():
+    a = m1_new_company()
+    for name, typ in (("S3 Checking", "bank"), ("S3 Supplies", "expense"), ("S3 Sales", "income")):
+        call("POST", "/accounts", {"name": name, "accountType": typ}, a)
+    acc = {n: (m1_account(a, name=n) or {}).get("id") for n in ("S3 Checking", "S3 Supplies", "S3 Sales")}
+    cust = g38_id(call("POST", "/customers", {"customerType": "business", "displayName": "Birch Pottery",
+                                              "currencyCode": "USD"}, a))
+    vend = g38_id(call("POST", "/vendors", {"displayName": "Fern Linens", "currencyCode": "USD"}, a))
+    sell = g38_id(call("POST", "/items", {"name": "S3 Glaze", "type": "service", "sellable": True,
+                                          "purchasable": False, "sellPrice": 25, "sellAccountId": acc["S3 Sales"]}, a))
+    buy = g38_id(call("POST", "/items", {"name": "S3 Cloth", "type": "service", "sellable": False,
+                                         "purchasable": True, "costPrice": 12, "costAccountId": acc["S3 Supplies"]}, a))
+    day = "2025-04-01"
+
+    def invoice(no, rate):
+        return g38_id(call("POST", "/sale-invoices", {"customerId": cust, "invoiceDate": day, "dueDate": day,
+                                                       "delivered": True, "invoiceNo": no,
+                                                       "entries": [{"index": 1, "itemId": sell, "rate": rate,
+                                                                    "quantity": 1}]}, a))
+
+    def bill(no, rate):
+        return g38_id(call("POST", "/bills", {"vendorId": vend, "billDate": day, "dueDate": day, "billNumber": no,
+                                              "open": True, "entries": [{"index": 1, "itemId": buy, "rate": rate,
+                                                                         "quantity": 1}]}, a))
+
+    inv1, inv2 = invoice("S3-INV-1", 100), invoice("S3-INV-2", 50)
+    bill1, bill2 = bill("S3-BILL-1", 80), bill("S3-BILL-2", 30)
+
+    files = {
+        "payments-received": g38s2_file([
+            "Payment no,Date,Customer,Deposit to,Invoice no,Amount,Total amount",
+            "S3-PAY-1,04/05/2025,Birch Pottery,S3 Checking,S3-INV-1,100.00,130.00"]),
+        "credit-memos": g38s2_file([
+            "Credit memo no,Customer,Date,Product/Service,Qty,Rate,Discount %,Apply to invoice,Amount applied",
+            "S3-CM-1,Birch Pottery,04/06/2025,S3 Glaze,1,40.00,10,S3-INV-2,20.00"]),
+        "sales-receipts": g38s2_file([
+            "Sales receipt no,Customer,Date,Deposit to,Product/Service,Qty,Rate,Discount",
+            "S3-SR-1,Birch Pottery,04/07/2025,S3 Checking,S3 Glaze,2,25.00,5.00"]),
+        "bill-payments": g38s2_file([
+            "Check no,Date,Vendor,Payment account,Bill no,Amount,Total amount",
+            "S3-BP-1,04/08/2025,Fern Linens,S3 Checking,S3-BILL-1,80.00,100.00"]),
+        "vendor-credits": g38s2_file([
+            "Vendor credit no,Vendor,Date,Product/Service,Qty,Rate,Apply to bill,Amount applied",
+            "S3-VC-1,Fern Linens,04/09/2025,S3 Cloth,1,12.00,S3-BILL-2,12.00"]),
+    }
+    ref_type = {"payments-received": "PaymentReceive", "credit-memos": "CreditNote", "sales-receipts": "SaleReceipt",
+                "bill-payments": "BillPayment", "vendor-credits": "VendorCredit"}
+    created = {}
+    for resource, content in files.items():
+        st, dr = m1_req("POST", f"/ob/migration/qbo/{resource}/dry-run", {"content": content}, a)
+        check(f"G38 slice 3 {resource} dry run is clean", st == 200 and dr.get("error_rows") == 0,
+              f"{st} {[r.get('errors') for r in dr.get('rows', []) if r.get('errors')]}"[:300])
+        st, cm = m1_req("POST", f"/ob/migration/qbo/{resource}/commit", {"content": content}, a)
+        created[resource] = [r.get("id") for r in cm.get("rows", [])]
+        check(f"G38 slice 3 {resource} commit creates and applies every transaction",
+              st == 200 and cm.get("failed") == 0 and cm.get("created") == 1,
+              f"{st} {cm.get('created')} {[r.get('error') for r in cm.get('rows', []) if r.get('error')]}"[:300])
+
+    # Amounts balance: every imported posting has Dr = Cr (discount lines included).
+    for resource, typ in ref_type.items():
+        for ref_id in created.get(resource, []):
+            rows = call("GET", f"/reports/transactions-by-reference?referenceType={typ}&referenceId={ref_id}",
+                        auth=a).get("transactions", [])
+            dr_, cr_ = sum(m7_amt(x.get("debit")) for x in rows), sum(m7_amt(x.get("credit")) for x in rows)
+            check(f"G38 slice 3 imported {resource} #{ref_id} posts balanced entries", bool(rows) and near(dr_, cr_),
+                  f"debit={dr_} credit={cr_} legs={len(rows)}")
+
+    def due(path, i):
+        return float(a4_get(call("GET", f"/{path}/{i}", auth=a), "due_amount") or 0)
+
+    def state():
+        cm_id = (created.get("credit-memos") or [None])[0]
+        return {
+            "inv1": due("sale-invoices", inv1), "inv2": due("sale-invoices", inv2),
+            "bill1": due("bills", bill1), "bill2": due("bills", bill2),
+            "credit_left": float(a4_get(call("GET", f"/credit-notes/{cm_id}", auth=a), "credits_remaining") or 0)
+            if cm_id else None,
+            "customer_credit": float(a4_get(call("GET", f"/ob/customers/{cust}/credits", auth=a), "total") or 0),
+            "customer_balance": float(a4_get(call("GET", f"/customers/{cust}", auth=a), "balance") or 0),
+            "vendor_balance": float(a4_get(call("GET", f"/vendors/{vend}", auth=a), "balance") or 0),
+        }
+
+    s1 = state()
+    want = {"inv1": 0, "inv2": 30, "bill1": 0, "bill2": 18, "credit_left": 16, "customer_credit": 30,
+            # A/R: invoices 150 - payment 130 - credit memo 36; A/P: bills 110 - payment 100 - vendor credit 12.
+            "customer_balance": -16, "vendor_balance": -2}
+    check("G38 slice 3 unapplied amounts show on the contact (customer credit 30.00, balances -16.00 and -2.00)",
+          all(near(s1[k] or 0, want[k]) for k in ("customer_credit", "customer_balance", "vendor_balance")), f"{s1}")
+    check("G38 slice 3 credits apply only what the file names (S3-INV-2 30.00 due, S3-BILL-2 18.00 due, "
+          "16.00 left on the credit memo)",
+          all(near(s1[k] or 0, want[k]) for k in ("inv1", "inv2", "bill1", "bill2", "credit_left")), f"{s1}")
+
+    # No over-application: a second credit memo applying more than S3-INV-2 still owes is refused, nothing written.
+    over = g38s2_file(["Credit memo no,Customer,Date,Product/Service,Amount,Apply to invoice,Amount applied",
+                       "S3-CM-2,Birch Pottery,04/10/2025,S3 Glaze,40.00,S3-INV-2,30.01"])
+    st, dr = m1_req("POST", "/ob/migration/qbo/credit-memos/dry-run", {"content": over}, a)
+    codes = [e.get("code") for r in dr.get("rows", []) for e in r.get("errors", [])]
+    check("G38 slice 3 refuses a credit applied over the invoice balance (CREDIT_EXCEEDS_BALANCE)",
+          st == 200 and codes == ["CREDIT_EXCEEDS_BALANCE"], f"{st} {codes}")
+    st, r = m1_req("POST", "/ob/migration/qbo/credit-memos/commit", {"content": over}, a)
+    check("G38 slice 3 over-applied credit commit writes nothing (invoice due stays 30.00)",
+          st == 400 and m1_err_code(r) == "IMPORT_VALIDATION_FAILED" and near(due("sale-invoices", inv2), 30),
+          f"{st} {m1_err_code(r)}")
+
+    bal, total = g38_tb(a)
+    ledger = {"S3 Checking": 130 + 45 - 100, "S3 Sales": -(100 + 50) + 40 - 50}
+    check("G38 slice 3 ledger matches the worked example (Checking 75.00, Sales 160.00 Cr)",
+          all(near(bal.get(k) or 0, v) for k, v in ledger.items()), f"{[(k, bal.get(k)) for k in ledger]}")
+    check("G38 slice 3 trial balance balances", near(total["debit"], total["credit"]),
+          f"debit={total['debit']} credit={total['credit']}")
+
+    recommit = {}
+    for resource, content in files.items():
+        st, cm = m1_req("POST", f"/ob/migration/qbo/{resource}/commit", {"content": content}, a)
+        recommit[resource] = (st, cm.get("created"), cm.get("updated"), cm.get("failed"))
+    s2 = state()
+    bal2, _ = g38_tb(a)
+    check("G38 slice 3 re-committing creates and applies nothing, and leaves balances and credits unchanged",
+          all(v == (200, 0, 1, 0) for v in recommit.values())
+          and all(near(s2[k] or 0, s1[k] or 0) for k in s1)
+          and all(near(bal2.get(k) or 0, bal.get(k) or 0) for k in ledger),
+          f"{recommit} {s1} -> {s2}"[:400])
+
+
+g38s3_checks()
+# ---- end Ops M8 G38 slice 3 ----
+
 if os.environ.get("EVENBOOKS_SHOW_CREDENTIALS"):
     print("\ncredentials for UI login:", email, pw)
 passed = sum(ok for _, ok, _ in results)

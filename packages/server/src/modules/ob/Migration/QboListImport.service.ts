@@ -69,10 +69,10 @@ export class QboListImportService {
     }
   }
 
-  /** Tax rates follow the engine's guard on its own tax-rate routes: refused while sales tax is off. */
   /** Overridable in tests; same time box as transaction commits. */
   commitBudgetMs = COMMIT_BUDGET_MS;
 
+  /** Tax rates follow the engine's guard on its own tax-rate routes: refused while sales tax is off. */
   async assertAvailable(resource: ListResource) {
     if (resource !== 'tax-rates') return;
     const features = await this.engine(FeaturesManager);
