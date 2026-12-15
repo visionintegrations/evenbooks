@@ -18,6 +18,8 @@ export interface ImportStepCardProps {
   /** undefined hides the badge (the opening-balances card has its own page). */
   status?: StepStatus | null;
   note?: ReactNode;
+  /** Prefix for the card's element and test ids; each numbered list on a page needs its own (step numbers repeat). */
+  idPrefix?: string;
   action?: string;
 }
 
@@ -31,13 +33,15 @@ export function ImportStepCard({
   status,
   note,
   action = 'Start',
+  idPrefix = 'import',
 }: ImportStepCardProps) {
-  const reasonId = `import-step-${order}-reason`;
+  const reasonId = `${idPrefix}-step-${order}-reason`;
+  const titleId = `${idPrefix}-step-${order}-title`;
   const disabled = disabledReason !== null;
   return (
     <Card
       className={cn('flex items-start gap-4 px-4 py-3.5', disabled && 'opacity-80')}
-      aria-labelledby={`import-step-${order}-title`}
+      aria-labelledby={titleId}
       role="group"
     >
       <span
@@ -48,14 +52,14 @@ export function ImportStepCard({
       </span>
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
-          <h2 id={`import-step-${order}-title`} className="text-[15px] font-semibold">
+          <h2 id={titleId} className="text-[15px] font-semibold">
             <span className="sr-only">Step {order}: </span>
             {title}
           </h2>
           {status !== undefined ? (
             <Badge
               tone={!status ? 'neutral' : status.state === 'checked' ? 'info' : 'positive'}
-              data-testid={`import-status-${order}`}
+              data-testid={`${idPrefix}-status-${order}`}
             >
               {statusLabel(status ?? undefined)}
             </Badge>

@@ -6,12 +6,14 @@ import {
   csvCell,
   IMPORT_STEPS,
   importAbilities,
+  invalidatedKeys,
   issuesCsv,
   missingColumns,
   nextStep,
   rowIssues,
   stepFor,
   summarise,
+  TRANSACTION_STEPS,
   uploadProblems,
   validateSource,
 } from './import-logic';
@@ -228,5 +230,46 @@ describe('upload checks', () => {
         source: 'x',
       }),
     ).toHaveLength(2);
+  });
+});
+
+describe('transaction steps (G38)', () => {
+  it('lists the five transaction types with their engine subjects, no conversion date', () => {
+    expect(TRANSACTION_STEPS.map((s) => [s.resource, s.subject, s.order])).toEqual([
+      ['journal-entries', 'ManualJournal', 1],
+      ['expenses', 'Expense', 2],
+      ['estimates', 'SaleEstimate', 3],
+      ['sales-receipts', 'SaleReceipt', 4],
+      ['credit-memos', 'CreditNote', 5],
+    ]);
+    expect(
+      TRANSACTION_STEPS.every((s) => s.transactions && !s.conversionDateRequired && !s.needsJournal),
+    ).toBe(true);
+    expect(
+      stepFor('sales-receipts')
+        .fields.filter((f) => f.required)
+        .map((f) => f.field),
+    ).toEqual(['num', 'customer', 'date', 'depositAccount', 'item']);
+  });
+
+  it("needs the type's own View, Create and Edit", () => {
+    const a = importAbilities(
+      role('Expense:View', 'ManualJournal:View', 'ManualJournal:Create', 'ManualJournal:Edit'),
+    );
+    expect(a['journal-entries']).toEqual({ check: true, commit: true });
+    expect(a.expenses).toEqual({ check: true, commit: false });
+    expect(a['credit-memos']).toEqual({ check: false, commit: false });
+  });
+
+  it('chains the transaction steps and returns to the hub after the last', () => {
+    expect(nextStep('journal-entries')).toMatchObject({ label: 'Expenses', to: '/migration/expenses' });
+    expect(nextStep('credit-memos')).toEqual({ label: 'Import data', to: '/migration' });
+    expect(invalidatedKeys('journal-entries')).toContainEqual(['journals']);
+    expect(invalidatedKeys('sales-receipts')).toContainEqual(['sales-forms']);
+  });
+
+  it('does not ask for a conversion date', () => {
+    const file = new File(['x'], 'je.csv', { type: 'text/csv' });
+    expect(uploadProblems(stepFor('journal-entries'), { file, conversionDate: '', source: '' })).toEqual([]);
   });
 });

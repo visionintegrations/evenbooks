@@ -216,7 +216,7 @@ export class QboImportService {
     }
   }
 
-  private async links(entityType: ObEntityType, source: string) {
+  async links(entityType: ObEntityType, source: string) {
     const rows = await this.db()('obExternalIds')
       .where({ entityType, source })
       .whereNotNull('entityId')
@@ -226,7 +226,7 @@ export class QboImportService {
     );
   }
 
-  private async loadAccounts(): Promise<IndexAccount[]> {
+  async loadAccounts(): Promise<IndexAccount[]> {
     const rows = await this.db()('accounts').select(
       'id',
       'name',
@@ -247,9 +247,7 @@ export class QboImportService {
     }));
   }
 
-  private async loadContacts(
-    service: 'customer' | 'vendor',
-  ): Promise<IndexContact[]> {
+  async loadContacts(service: 'customer' | 'vendor'): Promise<IndexContact[]> {
     const rows = await this.db()('contacts')
       .where('contactService', service)
       .select('id', 'displayName');

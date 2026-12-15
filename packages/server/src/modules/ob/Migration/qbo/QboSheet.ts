@@ -6,7 +6,7 @@ import {
   SEPARATOR_SCAN_LINES,
   readBoundedCsvSheet,
 } from '../../common/boundedSheet';
-import { QBO_COLUMNS, QboResource } from './QboColumns';
+import { QBO_COLUMNS, QboColumnSpec, QboResource } from './QboColumns';
 import {
   CellValue,
   cellText,
@@ -229,10 +229,10 @@ export function readSheetMatrix(buffer: Buffer): CellValue[][] {
 
 /** Maps a header row to canonical fields: each field takes its first alias present, each column is used once. */
 export function mapHeader(
-  resource: QboResource,
+  resource: QboResource | QboColumnSpec,
   header: CellValue[],
 ): Record<string, number> {
-  const spec = QBO_COLUMNS[resource];
+  const spec = typeof resource === 'string' ? QBO_COLUMNS[resource] : resource;
   const normalised = header.map((h) => normaliseHeader(h));
   const used = new Set<number>();
   const mapped: Record<string, number> = {};
@@ -252,12 +252,34 @@ export function mapHeader(
 }
 
 /**
+ * Evenbooks G38: in a transaction file a "Total ..." cell can be a real line (an item or account named
+ * "Total care"). Such a row is kept when that cell sits in a line-content column, or the row has a number.
+ */
+function isLineNamedTotal(
+  spec: QboColumnSpec,
+  mapping: Record<string, number>,
+  raw: CellValue[],
+  firstIdx: number,
+): boolean {
+  if (!spec.contentFields) return false;
+  if (spec.contentFields.some((f) => mapping[f] === firstIdx)) return true;
+  return 'num' in mapping && cellText(raw[mapping.num]) !== '';
+}
+
+/**
  * Parses a QuickBooks Online CSV/Excel export: skips report title rows, finds the header, maps columns,
  * and drops blank, total and footer rows. In grouped reports (open invoices, unpaid bills) a row with a
  * single filled cell names the customer/vendor of the rows below it.
  */
 export function readQboSheet(resource: QboResource, buffer: Buffer): QboSheet {
-  const spec = QBO_COLUMNS[resource];
+  return readSheetWithSpec(QBO_COLUMNS[resource], buffer);
+}
+
+/** readQboSheet for any column spec (Evenbooks G38 transaction imports use their own specs). */
+export function readSheetWithSpec(
+  spec: QboColumnSpec,
+  buffer: Buffer,
+): QboSheet {
   const matrix = readSheetMatrix(buffer);
   const needed = spec.required.filter((f) => f !== spec.groupField);
 
@@ -265,7 +287,7 @@ export function readQboSheet(resource: QboResource, buffer: Buffer): QboSheet {
   let mapping: Record<string, number> = {};
   let best = { idx: -1, mapping: {} as Record<string, number>, score: 0 };
   for (let i = 0; i < Math.min(matrix.length, HEADER_SCAN_ROWS); i++) {
-    const m = mapHeader(resource, matrix[i]);
+    const m = mapHeader(spec, matrix[i]);
     const score = Object.keys(m).length;
     if (score > best.score) best = { idx: i, mapping: m, score };
     if (score >= Math.min(2, needed.length) && needed.every((f) => f in m)) {
@@ -303,7 +325,13 @@ export function readQboSheet(resource: QboResource, buffer: Buffer): QboSheet {
       .filter((c) => c.text);
     if (!filled.length) continue;
     const first = filled[0].text;
-    if (isTotalRow(first) || isReportFooter(first)) continue;
+    if (isReportFooter(first)) continue;
+    if (
+      isTotalRow(first) &&
+      !isLineNamedTotal(spec, mapping, raw, filled[0].idx)
+    ) {
+      continue;
+    }
     if (spec.groupField && filled.length === 1) {
       group = first;
       continue;

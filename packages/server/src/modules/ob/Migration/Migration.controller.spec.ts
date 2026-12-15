@@ -11,8 +11,16 @@ function makeController() {
     dryRun: jest.fn(async () => ({})),
     commit: jest.fn(async () => ({})),
   };
-  const controller = new ObMigrationController(qboImport as any, {} as any);
-  return { controller, qboImport };
+  const txnImport = {
+    dryRun: jest.fn(async () => ({})),
+    commit: jest.fn(async () => ({})),
+  };
+  const controller = new ObMigrationController(
+    qboImport as any,
+    {} as any,
+    txnImport as any,
+  );
+  return { controller, qboImport, txnImport };
 }
 
 const body = { content: 'x' } as any;
@@ -64,5 +72,51 @@ describe('ObMigrationController commit permissions', () => {
       req(['Create:Customer', 'Edit:Customer']),
     );
     expect(qboImport.commit).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('ObMigrationController transaction imports (G38)', () => {
+  const cases = [
+    ['journal-entries', 'ManualJournal'],
+    ['expenses', 'Expense'],
+    ['estimates', 'SaleEstimate'],
+    ['sales-receipts', 'SaleReceipt'],
+    ['credit-memos', 'CreditNote'],
+  ] as const;
+
+  it('needs View of the type to dry run and Create and Edit to commit', async () => {
+    for (const [resource, subject] of cases) {
+      const { controller, qboImport, txnImport } = makeController();
+      expect(() =>
+        controller.dryRun(resource, undefined, body, req([])),
+      ).toThrow(ForbiddenException);
+      await controller.dryRun(
+        resource,
+        undefined,
+        body,
+        req([`View:${subject}`]),
+      );
+      expect(txnImport.dryRun).toHaveBeenCalledTimes(1);
+      for (const granted of [[`Create:${subject}`], [`Edit:${subject}`]]) {
+        expect(() =>
+          controller.commit(resource, undefined, body, req(granted)),
+        ).toThrow(ForbiddenException);
+      }
+      await controller.commit(
+        resource,
+        undefined,
+        body,
+        req([`Create:${subject}`, `Edit:${subject}`]),
+      );
+      expect(txnImport.commit).toHaveBeenCalledTimes(1);
+      expect(qboImport.commit).not.toHaveBeenCalled();
+    }
+  });
+
+  it('rejects an unknown resource', () => {
+    const { controller } = makeController();
+    expect(() =>
+      controller.dryRun('payments', undefined, body, req([])),
+    ).toThrow(/Unknown resource/);
   });
 });

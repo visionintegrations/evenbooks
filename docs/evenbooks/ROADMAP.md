@@ -131,6 +131,9 @@ File import is the supported migration path: the M1 CSV / QuickBooks export impo
   ◐ Web production image and classic move to `/classic` (`design/m8-web-image.md`): PR 1 merged (nginx image for
   `packages/web`, compose `web` service, `evenbooks-web` release image, preview listener on proxy port 8080; port 80
   unchanged). Still to come: PR 2 (classic under `/classic`, sign-in handoff), PR 3 (the switch).
+  ◐ G38 file import for more transaction types (`design/m8-g38-import.md`): journal entries, expenses, estimates,
+  sales receipts and credit memos from CSV/Excel (engine `ob/migration/qbo/:resource` + Import data hub
+  "Transactions" group). Still to come: payments received, bill payments, vendor credits, item categories, tax rates.
 - ☑ **P4 Credits and paid-at-sale forms** (credit memo, sales receipt, refund receipt, vendor credit):
   `design/p4-credits-paid-at-sale.md`. P4a engine fixes: sales tax on sales receipts and credit memos, remaining credit
   on the posted total, tax return lock for both (PR #75). P4b: refund receipts + credits applied with payments

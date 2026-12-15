@@ -12,6 +12,7 @@ import { ObIntegrationsModule } from '../Integrations/Integrations.module';
 import { ObCustomersModule } from '../Customers/ObCustomers.module';
 import { QboImportService } from './QboImport.service';
 import { OpeningBalancesService } from './OpeningBalances.service';
+import { QboTxnImportService } from './QboTxnImport.service';
 import { ObMigrationController } from './Migration.controller';
 
 /**
@@ -34,6 +35,7 @@ import { ObMigrationController } from './Migration.controller';
     ObBillApprovalsModule,
   ],
   controllers: [ObMigrationController],
-  providers: [QboImportService, OpeningBalancesService],
+  // Evenbooks G38: transaction imports resolve the engine services with ModuleRef (strict: false).
+  providers: [QboImportService, OpeningBalancesService, QboTxnImportService],
 })
 export class ObMigrationModule {}
