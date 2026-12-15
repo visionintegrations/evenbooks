@@ -1,6 +1,8 @@
 import { PassThrough, Readable } from 'node:stream';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { AttachmentsController } from './Attachments.controller';
+import { NotFoundException } from '@nestjs/common';
+import { GetAttachment } from './GetAttachment';
 import { GetAttachmentPresignedUrl } from './GetAttachmentPresignedUrl';
 
 jest.mock('@aws-sdk/s3-request-presigner', () => ({
@@ -86,5 +88,45 @@ describe('GetAttachmentPresignedUrl', () => {
     expect(command.input.ResponseContentDisposition).toBe(
       `attachment; filename="a_b___.pdf"; filename*=UTF-8''a%22b%0D%0A%E2%82%AC.pdf`,
     );
+  });
+});
+
+describe('GetAttachment', () => {
+  const getAttachment = (send: jest.Mock) => {
+    const query = {
+      findOne: jest.fn().mockReturnThis(),
+      throwIfNotFound: jest.fn(async () => ({
+        key: 'org/key',
+        originName: 'receipt.pdf',
+      })),
+    };
+    const service = new GetAttachment(
+      { get: () => 'bucket' } as any,
+      { send } as any,
+      (() => ({ query: () => query })) as any,
+    );
+    return service.getAttachment('org/key');
+  };
+
+  it.each([
+    [Object.assign(new Error('missing'), { name: 'NoSuchKey' })],
+    [Object.assign(new Error('missing'), { name: 'NotFound' })],
+    [
+      Object.assign(new Error('missing'), {
+        name: 'S3ServiceException',
+        $metadata: { httpStatusCode: 404 },
+      }),
+    ],
+  ])('answers 404 when the stored object is missing (%s)', async (error) => {
+    await expect(
+      getAttachment(jest.fn().mockRejectedValue(error)),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('passes other storage errors through', async () => {
+    const error = Object.assign(new Error('denied'), { name: 'AccessDenied' });
+    await expect(
+      getAttachment(jest.fn().mockRejectedValue(error)),
+    ).rejects.toBe(error);
   });
 });

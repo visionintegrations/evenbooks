@@ -5,6 +5,7 @@ import {
   attachmentContentDisposition,
   attachmentFileFilter,
   isAllowedAttachment,
+  storedAttachmentContentType,
 } from './attachmentPolicy';
 
 const runFilter = (
@@ -84,6 +85,9 @@ describe('attachment type allowlist', () => {
     ['page.pdf', 'text/html'],
     ['receipt.html', 'application/pdf'],
     ['report.pdf.html', 'text/html'],
+    // Extensions that match built-in object property names.
+    ['file.constructor', 'application/pdf'],
+    ['file.__proto__', 'application/pdf'],
   ])('refuses %s (%s) with 400', async (originalname, mimetype) => {
     expect(isAllowedAttachment(originalname, mimetype)).toBe(false);
     const { err, accept } = await runFilter({ originalname, mimetype });
@@ -133,6 +137,25 @@ describe('attachmentContentDisposition', () => {
     );
     expect(attachmentContentDisposition(null, 'doc.bin')).toBe(
       `attachment; filename="doc.bin"; filename*=UTF-8''doc.bin`,
+    );
+  });
+});
+
+describe('storedAttachmentContentType', () => {
+  it.each([
+    ['receipt.pdf', 'application/pdf', 'application/pdf'],
+    ['scan.JPG', 'image/pjpeg', 'image/pjpeg'],
+    ['export.csv', 'application/octet-stream', 'text/csv'],
+    ['export.csv', 'application/vnd.ms-excel', 'application/vnd.ms-excel'],
+    ['photo.heic', 'application/octet-stream', 'image/heic'],
+    ['notes.txt', 'text/plain; charset=utf-8', 'text/plain'],
+  ])('stores %s (%s) as %s', (name, declared, stored) => {
+    expect(storedAttachmentContentType(name, declared)).toBe(stored);
+  });
+
+  it('falls back to a generic type for a name off the list', () => {
+    expect(storedAttachmentContentType('file.constructor', 'text/html')).toBe(
+      'application/octet-stream',
     );
   });
 });

@@ -32,6 +32,7 @@ import { S3Client } from '@aws-sdk/client-s3';
 import {
   ATTACHMENT_MULTER_LIMITS,
   attachmentFileFilter,
+  storedAttachmentContentType,
 } from '../ob/common/attachmentPolicy';
 
 const models = [
@@ -74,7 +75,14 @@ const models = [
         storage: multerS3({
           s3,
           bucket: configService.get('s3.bucket'),
-          contentType: multerS3.AUTO_CONTENT_TYPE,
+          // Evenbooks: store the allow-listed type for the file's extension (checked by
+          // the file filter) rather than a type guessed from the bytes.
+          contentType: function (req, file, cb) {
+            cb(
+              null,
+              storedAttachmentContentType(file.originalname, file.mimetype),
+            );
+          },
           metadata: function (req, file, cb) {
             cb(null, { fieldName: file.fieldname });
           },

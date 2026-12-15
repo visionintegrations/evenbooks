@@ -69,17 +69,43 @@ function extensionOf(filename: string): string {
   return name.slice(dot + 1).toLowerCase();
 }
 
+/** The allow-list entry for the file name's extension; own keys only. */
+function allowedTypesFor(filename: string): readonly string[] | undefined {
+  const ext = extensionOf(filename);
+  return Object.prototype.hasOwnProperty.call(ALLOWED_ATTACHMENT_TYPES, ext)
+    ? ALLOWED_ATTACHMENT_TYPES[ext]
+    : undefined;
+}
+
+/**
+ * The content type to store for an allowed file: the declared type when it names the
+ * extension's own format, otherwise the extension's primary type (for example a CSV sent as
+ * `application/octet-stream` is stored as `text/csv`).
+ */
+export function storedAttachmentContentType(
+  filename: string,
+  mimetype: string,
+): string {
+  const types = allowedTypesFor(filename);
+  if (!types) return OCTET;
+  const declared = normalizeType(mimetype);
+  return declared !== OCTET && types.includes(declared) ? declared : types[0];
+}
+
+function normalizeType(mimetype: string): string {
+  return String(mimetype ?? '')
+    .split(';')[0]
+    .trim()
+    .toLowerCase();
+}
+
 export function isAllowedAttachment(
   filename: string,
   mimetype: string,
 ): boolean {
-  const types = ALLOWED_ATTACHMENT_TYPES[extensionOf(filename)];
+  const types = allowedTypesFor(filename);
   if (!types) return false;
-  const declared = String(mimetype ?? '')
-    .split(';')[0]
-    .trim()
-    .toLowerCase();
-  return types.includes(declared);
+  return types.includes(normalizeType(mimetype));
 }
 
 type FileFilterCallback = (error: Error | null, acceptFile: boolean) => void;
@@ -135,4 +161,20 @@ export function attachmentContentDisposition(
 ): string {
   const name = String(filename ?? '').trim() || fallback;
   return `attachment; filename="${asciiFallback(name)}"; filename*=UTF-8''${encodeRfc5987(name)}`;
+}
+
+/** True when an S3 read failed because the object is not in storage. */
+export function isMissingStorageObject(error: unknown): boolean {
+  const err = error as {
+    name?: string;
+    Code?: string;
+    $metadata?: { httpStatusCode?: number };
+  } | null;
+  if (!err) return false;
+  return (
+    err.name === 'NoSuchKey' ||
+    err.name === 'NotFound' ||
+    err.Code === 'NoSuchKey' ||
+    err.$metadata?.httpStatusCode === 404
+  );
 }
