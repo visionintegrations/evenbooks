@@ -237,6 +237,11 @@ test('accept, change role, inactive and active again, delete; Staff sees read-on
   await expect(staff.page.getByRole('button', { name: 'Edit Sam Reed' })).toBeEnabled();
   await staff.context.close();
 
+  // Before the role change, the same bills request succeeds for the member (Staff can view bills), so the 403
+  // below comes from the role change and not from anything else about the member or the request.
+  const billsBefore = await request.get('/api/bills?page_size=1', { headers: member.headers });
+  expect(billsBefore.status()).toBe(200);
+
   // Change the role to a custom one.
   const roleName = `Clerk ${t}`;
   await ok(
@@ -258,7 +263,8 @@ test('accept, change role, inactive and active again, delete; Staff sees read-on
   await edit.getByRole('button', { name: 'Save' }).click();
   await expect(row).toContainText(roleName);
 
-  // The engine enforces the custom role for the member: invoices (granted) load, bills (not granted) are refused.
+  // The engine enforces the custom role for the member: invoices (granted) load, and the bills request that
+  // succeeded as Staff is now refused.
   const invoicesAsMember = await request.get('/api/sale-invoices?page_size=1', { headers: member.headers });
   expect(invoicesAsMember.status()).toBe(200);
   const billsAsMember = await request.get('/api/bills?page_size=1', { headers: member.headers });

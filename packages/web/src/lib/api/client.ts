@@ -30,6 +30,9 @@ const authMiddleware: Middleware = {
   },
   async onResponse({ response, request }) {
     if (response.status !== 401) return response;
+    // Only a 401 for the token in use now ends the session. A request sent with an older token (for example, one
+    // still in flight when a password change swapped in a new token) is answered as is.
+    if (!sentWithCurrentToken(request)) return response;
     // M8: a revoked session (sign out everywhere, two-step turned off or reset, password reset) or a company that
     // now requires two-step ends this session wherever it happens; the sign-in page says why.
     const code = await errorCode(response);
@@ -48,6 +51,13 @@ const authMiddleware: Middleware = {
 };
 
 api.use(authMiddleware);
+
+/** True when the request carried the signed-in session's current token. */
+function sentWithCurrentToken(request: Request): boolean {
+  const session = getSession();
+  if (session?.mode !== 'api') return false;
+  return request.headers.get('authorization') === `Bearer ${session.token}`;
+}
 
 /** The engine's error code (`code` or `errors[0].type`) from a JSON error body, without consuming it. */
 async function errorCode(response: Response): Promise<string | null> {

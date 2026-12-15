@@ -115,4 +115,23 @@ describe('My profile', () => {
     expect(getSession()).toBeNull();
     expect(sessionStorage.getItem('evenbooks.signin-notice')).toMatch(/Password changed/);
   });
+
+  it('forgets the "Password changed" note when the session ends', async () => {
+    engine(() => ({ body: { changed: true, token: 'new-tok' } }));
+    const first = renderRoute(ProfilePage, { routePath: '/account/profile' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Change password' }));
+    fill('Current password', 'old-password-1');
+    fill('New password', 'new-password-2');
+    fill('Confirm new password', 'new-password-2');
+    fireEvent.click(screen.getByRole('button', { name: 'Save password' }));
+    expect(await screen.findByText('Password changed')).toBeInTheDocument();
+    first.unmount();
+
+    // Sign out and back in (same browser tab): the note belongs to the old session.
+    setSession(null);
+    setSession({ mode: 'api', token: 'next-tok', organizationId: 'org1', email: 'robin.ash@example.test' });
+    renderRoute(ProfilePage, { routePath: '/account/profile' });
+    expect(await screen.findByRole('button', { name: 'Change password' })).toBeInTheDocument();
+    expect(screen.queryByText('Password changed')).not.toBeInTheDocument();
+  });
 });
