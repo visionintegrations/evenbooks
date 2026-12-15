@@ -4862,16 +4862,18 @@ def m7_void_review_checks():
 
     # m7_voided_online_payments_all_flagged: every voided payment with a succeeded online payment is
     # flagged (or was reviewed and resolved, which leaves a review note).
-    intents = call("GET", "/ob/payments/intents", auth=auth).get("data", [])
+    # One call lists every voided Payment Received (uncapped); each one's online payments are then
+    # read by payment_received_id, so the 200-row cap of the intents list never hides one.
+    vst, voids = a6_call("GET", "/voids?document_type=PaymentReceive")
+    voided_ids = sorted({int(v.get("document_id") or v.get("documentId"))
+                         for v in ((voids or {}).get("data") or []) if v.get("document_id") or v.get("documentId")})
     unflagged = []
-    for i in intents:
-        if i.get("status") != "succeeded" or not i.get("payment_received_id"):
-            continue
-        voided, _ = a6_call("GET", f"/payments-received/{i['payment_received_id']}/void")
-        if voided == 200 and not i.get("needs_review") and not i.get("review_note"):
-            unflagged.append(i.get("id"))
+    for pid in voided_ids:
+        for i in call("GET", f"/ob/payments/intents?payment_received_id={pid}", auth=auth).get("data", []):
+            if i.get("status") == "succeeded" and not i.get("needs_review") and not i.get("review_note"):
+                unflagged.append(i.get("id"))
     check("m7_voided_online_payments_all_flagged: no voided payment with a succeeded online payment is unflagged",
-          not unflagged, f"unflagged intents={unflagged[:10]}")
+          vst == 200 and not unflagged, f"voids={vst} voided={len(voided_ids)} unflagged intents={unflagged[:10]}")
 
 
 m7_void_review_checks()
