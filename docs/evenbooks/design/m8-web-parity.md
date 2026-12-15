@@ -165,11 +165,19 @@ stack, the invariant script run, and copy written in our own words. Engine chang
    Acceptance: a quantity adjustment changes on-hand and posts to the adjustment account; an admin uploads a logo,
    picks colours and fields, and the PDF from P3 reflects them.
 9. **P9 Small items and placeholder clean-up (G21, G22, G24, G26, G27, G28, G29, plus the placeholder list above).
-   Unassigned.**
+   Owner: Core.**
    Acceptance: lists export to CSV/XLSX; an invoice can be written off as bad debt with a balanced entry; a user with
    two companies switches between them; an admin adds, renames and deactivates classes and locations from the Gear
    menu; Gear links that point at existing reports work; Sales Overview, All lists, Feedback and Privacy are real
    pages; Receipts, My accountant, Bookmarks and All apps are gone from the menus.
+   G27 (decision: no feature switchboard; every shipped feature is on, and accountant preferences are the existing
+   accounting settings): an admin turns on account numbers in Settings → Advanced, after which an account without a
+   number or with a duplicate number is refused.
+   G29 (decision: journal templates are unscheduled recurring templates; upstream `manual-journal-templates` stays
+   unused): from a journal entry the user saves an unscheduled recurring template, and Use on it creates a new
+   balanced journal entry with the template's lines.
+   Split and details: [m8-p9-small-items.md](m8-p9-small-items.md) (P9a web; P9b write-off, switch company, G27
+   and G29).
 10. **P10 Decision: multi-currency and upstream-only features (G25, G30, G31, G32). Decided in
     [ADR-0003](../adr/0003-multi-currency-and-upstream-only-features.md).**
     G25 multi-currency is built before 1.0 as its own L workstream (M8-FX, outline in the ADR). G32 API keys is built
