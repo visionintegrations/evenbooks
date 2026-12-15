@@ -18,10 +18,13 @@ function makeGuard(opts: { organizationId?: string; tenant?: unknown }) {
     systemUserId: 7,
     role: { slug: 'admin', permissions: [] },
   };
+  // The actor edits their own tenant user (id 3, role 1).
+  const self = { id: 3, systemUserId: 7, roleId: 1, email: 'me@example.com' };
+  let row: unknown = admin;
   const tenantUserQuery = {
-    findOne: () => tenantUserQuery,
-    findById: () => tenantUserQuery,
-    withGraphFetched: () => Promise.resolve(admin),
+    findOne: () => ((row = admin), tenantUserQuery),
+    findById: () => ((row = self), tenantUserQuery),
+    withGraphFetched: () => Promise.resolve(row),
   };
   const tenantUserModel = () => ({ query: () => tenantUserQuery });
   const roleModel = () => ({ query: () => ({ findById: async () => null }) });
@@ -44,8 +47,9 @@ function context(
   method: string,
   handler: string,
   controller = 'UsersController',
+  body: Record<string, unknown> = {},
 ) {
-  const request = { method, params: { id: '3' }, body: {} };
+  const request = { method, params: { id: '3' }, body };
   return {
     switchToHttp: () => ({ getRequest: () => request }),
     getClass: () => ({ name: controller }),
@@ -59,7 +63,7 @@ describe('MemberManagementGuard', () => {
       const guard = makeGuard(opts);
       await expect(
         guard.canActivate(
-          context('POST', 'inviteUser', 'UsersInviteController'),
+          context('POST', 'sendInvite', 'UsersInviteController'),
         ),
       ).rejects.toMatchObject({
         errorType: 'MEMBERS_COMPANY_UNKNOWN',
@@ -73,5 +77,26 @@ describe('MemberManagementGuard', () => {
     await expect(guard.canActivate(context('GET', 'listUsers'))).resolves.toBe(
       true,
     );
+  });
+
+  it('refuses changing your own role when role_id is in the body', async () => {
+    const guard = makeGuard({ organizationId: 'org-x', tenant: { id: 1 } });
+    await expect(
+      guard.canActivate(
+        context('PUT', 'editUser', 'UsersController', { role_id: 2 }),
+      ),
+    ).rejects.toMatchObject({
+      errorType: 'CANNOT_AUTHORIZED_USER_MUTATE_ROLE',
+      httpStatus: HttpStatus.BAD_REQUEST,
+    });
+  });
+
+  it('lets you save your own user when role_id is unchanged', async () => {
+    const guard = makeGuard({ organizationId: 'org-x', tenant: { id: 1 } });
+    await expect(
+      guard.canActivate(
+        context('PUT', 'editUser', 'UsersController', { role_id: 1 }),
+      ),
+    ).resolves.toBe(true);
   });
 });
