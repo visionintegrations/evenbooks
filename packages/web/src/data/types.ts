@@ -1808,7 +1808,8 @@ export type EngineSearchType =
   | 'expense'
   | 'credit_note'
   | 'manual_journal'
-  | 'bank_deposit';
+  | 'bank_deposit'
+  | 'vendor_credit';
 
 /** One hit from `GET /api/search`, best match first. */
 export interface EngineSearchResult {

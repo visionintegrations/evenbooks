@@ -61,6 +61,8 @@ export interface ImportStep {
   conversionDateRequired: boolean;
   /** G38 transaction imports: one row per line, no conversion date. */
   transactions?: boolean;
+  /** G38 slice 2 lists (item categories, tax rates): one row per record, no conversion date. */
+  plainList?: boolean;
   fields: FieldSpec[];
   preview: PreviewColumn[];
 }

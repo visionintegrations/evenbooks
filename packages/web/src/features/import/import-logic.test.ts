@@ -13,6 +13,7 @@ import {
   rowIssues,
   stepFor,
   summarise,
+  MORE_LIST_STEPS,
   TRANSACTION_STEPS,
   uploadProblems,
   validateSource,
@@ -234,13 +235,16 @@ describe('upload checks', () => {
 });
 
 describe('transaction steps (G38)', () => {
-  it('lists the five transaction types with their engine subjects, no conversion date', () => {
+  it('lists the transaction types with their engine subjects, no conversion date', () => {
     expect(TRANSACTION_STEPS.map((s) => [s.resource, s.subject, s.order])).toEqual([
       ['journal-entries', 'ManualJournal', 1],
       ['expenses', 'Expense', 2],
       ['estimates', 'SaleEstimate', 3],
       ['sales-receipts', 'SaleReceipt', 4],
       ['credit-memos', 'CreditNote', 5],
+      ['payments-received', 'PaymentReceive', 6],
+      ['bill-payments', 'PaymentMade', 7],
+      ['vendor-credits', 'VendorCredit', 8],
     ]);
     expect(
       TRANSACTION_STEPS.every((s) => s.transactions && !s.conversionDateRequired && !s.needsJournal),
@@ -263,7 +267,8 @@ describe('transaction steps (G38)', () => {
 
   it('chains the transaction steps and returns to the hub after the last', () => {
     expect(nextStep('journal-entries')).toMatchObject({ label: 'Expenses', to: '/migration/expenses' });
-    expect(nextStep('credit-memos')).toEqual({ label: 'Import data', to: '/migration' });
+    expect(nextStep('credit-memos')).toMatchObject({ to: '/migration/payments-received' });
+    expect(nextStep('vendor-credits')).toEqual({ label: 'Import data', to: '/migration' });
     expect(invalidatedKeys('journal-entries')).toContainEqual(['journals']);
     expect(invalidatedKeys('sales-receipts')).toContainEqual(['sales-forms']);
   });
@@ -271,5 +276,31 @@ describe('transaction steps (G38)', () => {
   it('does not ask for a conversion date', () => {
     const file = new File(['x'], 'je.csv', { type: 'text/csv' });
     expect(uploadProblems(stepFor('journal-entries'), { file, conversionDate: '', source: '' })).toEqual([]);
+  });
+});
+
+describe('G38 slice 2 steps', () => {
+  it('payments need an invoice or bill and the amount applied; vendor credits a vendor and a product', () => {
+    const req = (r: Parameters<typeof stepFor>[0]) =>
+      stepFor(r)
+        .fields.filter((f) => f.required)
+        .map((f) => f.field);
+    expect(req('payments-received')).toEqual(['date', 'customer', 'depositAccount', 'doc', 'amount']);
+    expect(req('bill-payments')).toEqual(['date', 'vendor', 'paymentAccount', 'doc', 'amount']);
+    expect(req('vendor-credits')).toEqual(['num', 'vendor', 'date', 'item']);
+    expect(req('journal-entries')).toEqual(['date', 'account']);
+  });
+
+  it('lists categories and tax rates under their engine subjects, without a conversion date', () => {
+    expect(MORE_LIST_STEPS.map((s) => [s.resource, s.subject])).toEqual([
+      ['item-categories', 'Item'],
+      ['tax-rates', 'TaxRate'],
+    ]);
+    expect(MORE_LIST_STEPS.every((s) => s.plainList && !s.conversionDateRequired)).toBe(true);
+    const a = importAbilities(role('TaxRate:View'));
+    expect(a['tax-rates']).toEqual({ check: true, commit: false });
+    expect(nextStep('item-categories')).toMatchObject({ to: '/migration/tax-rates' });
+    expect(invalidatedKeys('payments-received')).toContainEqual(['invoices']);
+    expect(invalidatedKeys('bill-payments')).toContainEqual(['bills']);
   });
 });

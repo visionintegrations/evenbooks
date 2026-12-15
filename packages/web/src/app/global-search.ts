@@ -23,6 +23,7 @@ const GROUP: Record<EngineSearchType, EngineGroup> = {
   credit_note: 'Transactions',
   manual_journal: 'Transactions',
   bank_deposit: 'Transactions',
+  vendor_credit: 'Transactions',
 };
 
 export const TYPE_LABEL: Record<EngineSearchType, string> = {
@@ -40,6 +41,7 @@ export const TYPE_LABEL: Record<EngineSearchType, string> = {
   credit_note: 'Credit memo',
   manual_journal: 'Journal entry',
   bank_deposit: 'Deposit',
+  vendor_credit: 'Vendor credit',
 };
 
 /** The route that opens the result: its form, or its list when the new app has no form for the type yet. */
@@ -73,6 +75,8 @@ export function searchResultPath(r: Pick<EngineSearchResult, 'type' | 'id'>): st
       return '/sales/all';
     case 'bank_deposit':
       return '/banking';
+    case 'vendor_credit':
+      return `/vendor-credits/${id}`;
   }
 }
 

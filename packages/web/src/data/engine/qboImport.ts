@@ -25,6 +25,12 @@ export const QBO_RESOURCES = [
   'estimates',
   'sales-receipts',
   'credit-memos',
+  // G38 slice 2.
+  'payments-received',
+  'bill-payments',
+  'vendor-credits',
+  'item-categories',
+  'tax-rates',
 ] as const;
 export type QboResource = (typeof QBO_RESOURCES)[number];
 
@@ -82,6 +88,9 @@ export interface QboCommitResult {
   matched: number;
   failed: number;
   rows: QboCommitRow[];
+  /** G38 slice 2: the first transaction of this request, and where to continue (null when done). */
+  batchStart?: number;
+  nextBatchStart?: number | null;
 }
 
 export interface ImportInput {
@@ -89,6 +98,8 @@ export interface ImportInput {
   conversionDate?: string;
   source?: string;
   skipInvalid?: boolean;
+  /** G38 slice 2: continue a commit at this transaction (set by `commitInBatches`). */
+  batchStart?: number;
 }
 
 /** An engine error with its code and camelised payload. Extends ApiError so `errorMessage()` works. */
@@ -128,6 +139,7 @@ export function importFormFields(input: Omit<ImportInput, 'file'>): Record<strin
   if (source) fields.source = source;
   if (input.conversionDate) fields.conversion_date = input.conversionDate;
   if (input.skipInvalid) fields.skip_invalid = 'true';
+  if (input.batchStart && input.batchStart > 0) fields.batch_start = String(input.batchStart);
   return fields;
 }
 
@@ -138,10 +150,48 @@ function formOf(input: ImportInput): FormData {
   return form;
 }
 
+/** Adds one batch's result to the running total. Pure; exported for tests. */
+export function mergeCommitResults(total: QboCommitResult, part: QboCommitResult): QboCommitResult {
+  return {
+    ...part,
+    created: total.created + part.created,
+    updated: total.updated + part.updated,
+    matched: total.matched + part.matched,
+    failed: total.failed + part.failed,
+    rows: [...total.rows, ...part.rows],
+    batchStart: total.batchStart ?? 0,
+  };
+}
+
+/**
+ * G38 slice 2: the engine commits a large file in time-boxed batches and returns `nextBatchStart`; keep
+ * sending until it is null. Stops if the engine does not move forward, so a bad response cannot loop.
+ */
+export async function commitInBatches(
+  send: (batchStart: number) => Promise<QboCommitResult>,
+): Promise<QboCommitResult> {
+  let total = await send(0);
+  let next = total.nextBatchStart ?? null;
+  let last = 0;
+  while (next !== null && next > last) {
+    last = next;
+    const part = await send(next);
+    total = mergeCommitResults(total, part);
+    next = part.nextBatchStart ?? null;
+  }
+  return { ...total, nextBatchStart: null };
+}
+
 export const qboImportApi = {
   dryRun: (resource: QboResource, input: ImportInput): Promise<QboPlan> =>
     post<QboPlan>('/api/ob/migration/qbo/{resource}/dry-run', resource, formOf(input)),
 
   commit: (resource: QboResource, input: ImportInput): Promise<QboCommitResult> =>
-    post<QboCommitResult>('/api/ob/migration/qbo/{resource}/commit', resource, formOf(input)),
+    commitInBatches((batchStart) =>
+      post<QboCommitResult>(
+        '/api/ob/migration/qbo/{resource}/commit',
+        resource,
+        formOf({ ...input, batchStart }),
+      ),
+    ),
 };

@@ -71,7 +71,7 @@ describe('<ImportHubPage />', () => {
 });
 
 describe('<ImportHubPage /> transactions (G38)', () => {
-  it('lists the five transaction types after the lists', async () => {
+  it('lists the transaction types after the lists', async () => {
     renderHub();
     const steps = await screen.findByRole('list', { name: 'Transaction import steps' });
     const cards = within(steps).getAllByRole('group');
@@ -81,7 +81,16 @@ describe('<ImportHubPage /> transactions (G38)', () => {
       'Step 3: Estimates',
       'Step 4: Sales receipts',
       'Step 5: Credit memos',
+      'Step 6: Payments received',
+      'Step 7: Bill payments',
+      'Step 8: Vendor credits',
     ]);
+    const more = screen.getByRole('list', { name: 'More list import steps' });
+    expect(
+      within(more)
+        .getAllByRole('group')
+        .map((c) => within(c).getByRole('heading').textContent),
+    ).toEqual(['Step 1: Product categories', 'Step 2: Sales tax rates']);
     expect(await screen.findByRole('link', { name: 'Start Journal entries' })).toHaveAttribute(
       'href',
       '/migration/journal-entries',

@@ -45,7 +45,10 @@ test('import: hub, six data types in order, re-import, row errors and skip, A/R 
   await expect(importSteps.getByRole('group')).toHaveCount(STEPS.length + 1);
   await expect(
     page.getByRole('list', { name: 'Transaction import steps', exact: true }).getByRole('group'),
-  ).toHaveCount(5);
+  ).toHaveCount(8);
+  await expect(
+    page.getByRole('list', { name: 'More list import steps', exact: true }).getByRole('group'),
+  ).toHaveCount(2);
   await expect(page.getByRole('link', { name: 'Open Opening balances' })).toHaveAttribute(
     'href',
     '/migration/opening-balances',
