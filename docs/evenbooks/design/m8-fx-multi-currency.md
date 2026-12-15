@@ -88,7 +88,9 @@ DECIMAL(19,3), `rates` (JSON `{ccy: "rate"}`), `lines` (JSON snapshot of the ite
   stored rate on or before D (R5, `EXCHANGE_RATE_REQUIRED` when none). Response = the run (below). Nothing to revalue:
   `FX_REVALUATION_NOTHING_TO_POST` (400).
 - `GET /api/ob/fx/revaluations?includeVoided` (newest first), `GET /api/ob/fx/revaluations/:id`
-  (`{ id, date, reversalDate, status: posted|voided, gainLoss, rates, lines[], voidedAt }`).
+  (`{ id, date, reversalDate, status: posted|voided, gainLoss, rates, lines[], voidedAt }`). On the wire
+  `rates` is a list `[{ currencyCode, rate }]` sorted by code (the stored JSON stays a map): the global serializer
+  snake-cases object keys, so a `{ EUR: … }` map would reach the client as `e_u_r`.
 - `POST /api/ob/fx/revaluations/:id/void`: reverses the still-open rows of both journals on their own dates
   (`LedgerReversalService`, A1 checks), sets `voided_at`. Never deleted. Already voided: `FX_REVALUATION_ALREADY_VOIDED`.
 - Re-run for a date with a posted run: the earlier run is voided first, in the same transaction.
@@ -148,7 +150,7 @@ D+1: the exact reverse. Gain = Σadj = 15.50.
   `{ fromDate, toDate, currencyCode, total, byType: [{ transactionType, gainLoss }], transactions: [{ date,
 transactionType, transactionId, transactionNumber, gainLoss }] }`; gain is positive (credit − debit), exact decimals.
 - `GET /api/ob/fx/reports/unrealized-gain-loss?asOfDate&rates[EUR]=…`: the item computation above without posting:
-  `{ asOfDate, currencyCode, rates, items: [{ kind, id, number, contactId, accountId, currencyCode, foreignOpen,
+  `{ asOfDate, currencyCode, rates: [{ currencyCode, rate }], items: [{ kind, id, number, contactId, accountId, currencyCode, foreignOpen,
 bookedHome, rate, revaluedHome, gainLoss }], total, posted: { id, gainLoss } | null }`. `posted` is the run posted
   for that date (if any): its `gainLoss` equals `total` when nothing changed since.
 

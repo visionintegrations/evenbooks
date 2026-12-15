@@ -41,7 +41,7 @@ import {
   serializeLine,
   totalAdjustment,
 } from './fx-revaluation';
-import { realizedGainLoss, unrealizedGainLoss } from './fx-reports';
+import { ratesList, realizedGainLoss, unrealizedGainLoss } from './fx-reports';
 import { fxError } from './fx.errors';
 
 export const FX_REVALUATION_ERRORS = {
@@ -610,7 +610,7 @@ export class FxRevaluationService {
       gainLoss: centsToNumber(toCents(run.gainLoss)),
       journalType: run.journalType,
       reversalType: run.reversalType,
-      rates: parseJson<Record<string, string>>(run.rates, {}),
+      rates: ratesList(parseJson<Record<string, string>>(run.rates, {})),
       lines: parseJson<unknown[]>(run.lines, []),
       voidedAt: run.voidedAt ?? null,
     };
@@ -683,7 +683,11 @@ export class FxRevaluationService {
         throw revalError(
           'NOTHING_TO_POST',
           'Nothing to revalue: every open foreign balance is already at the rate of this date.',
-          { date, rates, notRevalued: serializeNotRevalued(items) },
+          {
+            date,
+            rates: ratesList(rates),
+            notRevalued: serializeNotRevalued(items),
+          },
         );
       }
       const gainLossAccount = requireGainLossAccountId(

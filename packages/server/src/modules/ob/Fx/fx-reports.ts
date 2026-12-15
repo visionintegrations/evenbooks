@@ -91,6 +91,15 @@ export const realizedGainLoss = (rows: GainLossRow[]) => {
   };
 };
 
+/**
+ * Rates on the wire: a list sorted by currency, not a `{ EUR: rate }` map. The global SerializeInterceptor
+ * snake-cases every object key, so a map key `EUR` would reach the client as `e_u_r`.
+ */
+export const ratesList = (rates: Record<string, string>) =>
+  Object.keys(rates ?? {})
+    .sort()
+    .map((currencyCode) => ({ currencyCode, rate: rates[currencyCode] }));
+
 /** Unrealized gain/loss at a date: the revaluation computation, not posted. */
 export const unrealizedGainLoss = (
   asOfDate: string,
@@ -100,7 +109,7 @@ export const unrealizedGainLoss = (
   notRevalued: ReturnType<typeof serializeNotRevalued> = [],
 ) => ({
   asOfDate,
-  rates,
+  rates: ratesList(rates),
   items: lines.map(serializeLine),
   notRevalued,
   total: centsToNumber(totalAdjustment(lines)),

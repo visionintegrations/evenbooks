@@ -123,6 +123,19 @@ describe('unrealizedGainLoss', () => {
     expect(report.posted).toBeNull();
   });
 
+  it('returns the rates as a list, so the wire serializer cannot rewrite currency codes (EUR -> e_u_r)', () => {
+    const report = unrealizedGainLoss(
+      '2026-12-31',
+      { USD: '0.9', EUR: '1.25' },
+      lines,
+      null,
+    );
+    expect(report.rates).toEqual([
+      { currencyCode: 'EUR', rate: '1.25' },
+      { currencyCode: 'USD', rate: '0.9' },
+    ]);
+  });
+
   it('shows the posted run of that date next to the computation', () => {
     const report = unrealizedGainLoss('2026-12-31', { EUR: '1.25' }, lines, {
       id: 4,

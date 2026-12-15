@@ -118,7 +118,7 @@ describe('FxRevaluationService.create', () => {
       reversalDate: '2027-01-01',
       status: 'posted',
       gainLoss: 22.5,
-      rates: { EUR: '1.250000000' },
+      rates: [{ currencyCode: 'EUR', rate: '1.250000000' }],
     });
   });
 
@@ -199,7 +199,7 @@ describe('FxRevaluationService.create', () => {
       date: '2026-12-31',
       rates: { eur: '1.3' },
     });
-    expect(run.rates).toEqual({ EUR: '1.300000000' });
+    expect(run.rates).toEqual([{ currencyCode: 'EUR', rate: '1.300000000' }]);
     await expect(
       service.create({ date: '2026-12-31', rates: { EURO: '1.3' } }),
     ).rejects.toMatchObject({
