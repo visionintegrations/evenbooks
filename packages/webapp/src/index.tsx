@@ -15,7 +15,8 @@ import { store, persistor } from '@/store/create-store';
 ReactDOM.render(
   <Provider store={store}>
     <PersistGate loading={null} persistor={persistor}>
-      <BrowserRouter>
+      {/* Evenbooks: classic can be served under a base path (/classic/), see vite.config.ts. */}
+      <BrowserRouter basename={import.meta.env.BASE_URL}>
         <OverlaysProvider>
           <App />
         </OverlaysProvider>

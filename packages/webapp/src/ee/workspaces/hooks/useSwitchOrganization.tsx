@@ -21,7 +21,7 @@ export function useSwitchOrganization() {
       setCookie('organization_id', organizationId);
       dispatch(setOrganizationId(organizationId));
       queryClient.removeQueries();
-      window.location.assign('/');
+      window.location.assign(import.meta.env.BASE_URL);
     },
     [dispatch, queryClient],
   );

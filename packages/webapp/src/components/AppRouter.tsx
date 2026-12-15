@@ -23,7 +23,10 @@ const PaymentPortalPage = lazy(() =>
 );
 
 export function AppRouter() {
-  const [history] = useState(() => createBrowserHistory());
+  const [history] = useState(() =>
+    // Evenbooks: classic can be served under a base path (/classic/), see vite.config.ts.
+    createBrowserHistory({ basename: import.meta.env.BASE_URL }),
+  );
 
   return (
     <Suspense fallback="Loading...">

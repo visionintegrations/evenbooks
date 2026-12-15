@@ -155,6 +155,23 @@ Test plan:
   company. Then sign in on web and open `/classic/`: no second sign-in.
 - Invariants unchanged.
 
+As built (PR 2):
+
+- **Envoy routes `/classic` now, on both listeners** (`docker/envoy/envoy.yaml`): path `/classic` 302 to
+  `/classic/`, prefix `/classic/` to `webapp` with `prefix_rewrite: "/"`. So a classic image built with
+  `VITE_BASE_PATH=/classic/` works at `/classic/` on port 80 and on the 8080 preview with the repo's Envoy file, no
+  slot-local copy. With the default `/` build nothing links there. PR 3 keeps these routes and changes only `/`.
+- **`public/preload-theme.js`** (upstream, an eighth classic file) checks for the payment page relative to the base
+  path, so `/classic/payment/...` keeps its light theme.
+- **Cookie mirror** lives in `packages/web/src/lib/auth/classic-cookies.ts`, called from `setSession()`. Session
+  cookies (no expiry), written again on every web load while the web session lasts. Only `mode: 'api'` sessions are
+  written; a sample-data session leaves them alone. A missing `tenantId`/`userId` removes that cookie. Cookies ignore
+  the port, so the handoff also works from the 8080 preview to port 80 on the same host.
+- **Web theme script**: the inline pre-paint theme script in `packages/web/index.html` moved to
+  `packages/web/public/theme-init.js`, loaded with a plain `<script src>` in `<head>` (blocking, so no light flash),
+  because the CSP is `script-src 'self'`.
+- CI: the classic `/classic/` build is a second job in `web-image.yml` (`packages/webapp/**` added to its paths).
+
 ### PR 3: the switch (`/` to web, `/classic` to classic)
 
 | File                                                                                                               | Owner     | Change                                                                                            |

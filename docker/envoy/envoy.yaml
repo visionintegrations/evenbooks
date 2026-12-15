@@ -47,6 +47,18 @@ static_resources:
                             prefix: "/api"
                           route:
                             cluster: dynamic_server
+                        # Evenbooks: classic under /classic (an image built with VITE_BASE_PATH=/classic/). Envoy strips the
+                        # prefix, so classic's nginx sees /assets/... and /invoices. Unused while classic is built for / (the default).
+                        - match:
+                            path: "/classic"
+                          redirect:
+                            path_redirect: "/classic/"
+                            response_code: FOUND
+                        - match:
+                            prefix: "/classic/"
+                          route:
+                            cluster: webapp
+                            prefix_rewrite: "/"
                         - match:
                             prefix: "/"
                           route:
@@ -83,6 +95,18 @@ static_resources:
                             prefix: "/api"
                           route:
                             cluster: dynamic_server
+                        # Evenbooks: classic under /classic (an image built with VITE_BASE_PATH=/classic/). Envoy strips the
+                        # prefix, so classic's nginx sees /assets/... and /invoices. Unused while classic is built for / (the default).
+                        - match:
+                            path: "/classic"
+                          redirect:
+                            path_redirect: "/classic/"
+                            response_code: FOUND
+                        - match:
+                            prefix: "/classic/"
+                          route:
+                            cluster: webapp
+                            prefix_rewrite: "/"
                         - match:
                             prefix: "/"
                           route:

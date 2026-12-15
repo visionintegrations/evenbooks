@@ -59,7 +59,7 @@ export function GoogleAuthCallback() {
     setCookie('organization_id', read('organization_id') ?? '', 1);
     setCookie('tenant_id', read('tenant_id') ?? '', 1);
 
-    window.location.replace('/');
+    window.location.replace(import.meta.env.BASE_URL);
   }, [history]);
 
   return null;

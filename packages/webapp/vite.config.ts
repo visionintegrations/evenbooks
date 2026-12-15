@@ -32,6 +32,9 @@ export default defineConfig(({ mode }) => {
   return {
     plugins,
     root: rootDir,
+    // Evenbooks: build-time base path, e.g. VITE_BASE_PATH=/classic/ when classic is served under /classic.
+    // Default '/' keeps dev, CI and the stock image unchanged.
+    base: env.VITE_BASE_PATH || '/',
     resolve: {
       alias: {
         '@': path.resolve(rootDir, 'src'),
