@@ -281,7 +281,12 @@ export class FinancialAuditLogSubscriber {
       {
         invoiceNumber: saleInvoice.invoiceNo,
         // Evenbooks G22: keep what was written off, when, to which account and why.
+        // `amount` is in the invoice currency; `amountLocal` is in the base currency
+        // (what the GL entry posts).
         amount: saleInvoice.dueAmount,
+        currencyCode: saleInvoice.currencyCode,
+        exchangeRate: saleInvoice.exchangeRate,
+        amountLocal: saleInvoice.dueAmount * (saleInvoice.exchangeRate || 1),
         date: writeoffDTO?.date,
         expenseAccountId: writeoffDTO?.expenseAccountId,
         reason: writeoffDTO?.reason || undefined,
