@@ -19,6 +19,7 @@ import {
   deleteExchangeRate,
   enableMultiCurrency,
   getFxSettings,
+  latestFeedRate,
   listCurrencies,
   listExchangeRates,
   removeCurrency,
@@ -337,6 +338,7 @@ export const engineSource: DataSource = {
   exchangeRates: listExchangeRates,
   saveExchangeRate,
   deleteExchangeRate,
+  latestFeedRate,
   // M8 P6 find and fix transactions.
   ...findFixEngine,
 };

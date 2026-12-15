@@ -2,6 +2,7 @@
  * Engine side of `sds()`: estimates (upstream `/api/sale-estimates` + B2 `/api/ob/estimates`), delayed
  * charges/credits and statements (B3). Wire shapes are pinned in `sales-docs.test.ts`.
  */
+import { storedRateText } from '@/features/currencies/doc-fx';
 import { ApiError, errorMessage } from '@/lib/api/errors';
 import { centsToNumber, str, toCents } from '@/lib/api/normalize';
 import type {
@@ -76,6 +77,7 @@ export interface RawEstimate {
   note?: string | null;
   total?: number | null;
   amount?: number | null;
+  exchangeRate?: number | string | null;
   subtotal?: number | null;
   discount?: number | null;
   discountType?: string | null;
@@ -114,6 +116,7 @@ export function mapEstimateDetail(r: RawEstimate, memo = ''): EstimateDetail {
     })),
     subtotal: toCents(r.subtotal),
     total: toCents(r.total ?? r.amount),
+    exchangeRate: storedRateText(r.exchangeRate),
   };
 }
 
@@ -135,6 +138,8 @@ export function estimateBody(input: EstimateInput): Record<string, unknown> {
     })),
   };
   if (input.estimateNo.trim()) body.estimateNumber = input.estimateNo.trim();
+  // M8-FX slice 3: only a foreign estimate carries a rate.
+  if (input.exchangeRate) body.exchangeRate = input.exchangeRate;
   if (input.discount && input.discount.value > 0) {
     body.discount = input.discount.value;
     body.discountType = input.discount.kind === 'percent' ? 'percentage' : 'amount';

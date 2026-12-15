@@ -3,6 +3,7 @@
  * editing and voiding received payments and bill payments. Void is A1's `POST /api/<route>/{id}/void`; posted
  * payments are never hard-deleted.
  */
+import { storedRateText } from '@/features/currencies/doc-fx';
 import { centsToNumber, str, toCents } from '@/lib/api/normalize';
 import type {
   BillPaymentBillLine,
@@ -86,6 +87,7 @@ export interface RawPaymentDetail {
   referenceNo?: string | null;
   depositAccountId: number;
   statement?: string | null;
+  exchangeRate?: number | string | null;
   entries?: RawPaymentEntry[];
 }
 
@@ -133,6 +135,7 @@ export function mapPaymentDetail(
     invoices: [...applied, ...open.filter((i) => !ids.has(i.id))],
     voided,
     ...(voidedOrUnknown === null ? { voidUnknown: true } : {}),
+    exchangeRate: storedRateText(r.exchangeRate),
   };
 }
 

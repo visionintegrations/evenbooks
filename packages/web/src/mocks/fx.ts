@@ -40,6 +40,7 @@ export const fxMock: Pick<
   | 'exchangeRates'
   | 'saveExchangeRate'
   | 'deleteExchangeRate'
+  | 'latestFeedRate'
 > = {
   fxSettings: () => latency(settings),
   enableMultiCurrency: () => {
@@ -80,4 +81,6 @@ export const fxMock: Pick<
     rates = rates.filter((r) => r.id !== id);
     return latency(undefined);
   },
+  // Sample data has no rate feed (`feedConfigured` is never true), so this is never offered.
+  latestFeedRate: () => fail('EXCHANGE_RATE_FEED_UNAVAILABLE'),
 };

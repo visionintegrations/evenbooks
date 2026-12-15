@@ -3,9 +3,19 @@
  * strings (home units per one foreign unit): never parsed into floats for arithmetic, only checked and trimmed.
  */
 import type { Account, Currency, CurrencyInput, ExchangeRate, FxSettings } from '@/data/types';
+import { ApiError, errorMessage } from '@/lib/api/errors';
 
 /** Most decimals the engine stores on a rate (DECIMAL(19,9)). */
 export const RATE_MAX_DECIMALS = 9;
+
+/** Most digits before the decimal point (DECIMAL(19,9) holds 10). */
+export const RATE_MAX_INT_DIGITS = 10;
+
+/**
+ * Most significant digits in all: payment routes send the rate as a JSON number, and a double gives back any
+ * decimal of up to 15 significant digits exactly, so `Number(rate)` never changes the rate.
+ */
+export const RATE_MAX_SIGNIFICANT_DIGITS = 15;
 
 /** Account types that can hold a foreign currency (the engine's `multiCurrency` account types). */
 export const FX_ACCOUNT_TYPES: readonly string[] = ['cash', 'bank', 'credit-card'];
@@ -14,8 +24,8 @@ export const accountTakesCurrency = (accountType: string) => FX_ACCOUNT_TYPES.in
 
 /**
  * Checks a typed rate and returns its canonical decimal string (no leading zeros, no trailing fractional zeros),
- * or an error message. Accepts `1.1`, `0.000123456`, `.5`; refuses signs, exponents, commas, zero and more than
- * nine decimals.
+ * or an error message. Accepts `1.1`, `0.000123456`, `.5`; refuses signs, exponents, commas, zero, more than
+ * nine decimals, more than ten digits before the point and more than 15 significant digits.
  */
 export function parseRate(input: string): { rate: string } | { error: string } {
   const raw = input.trim();
@@ -28,6 +38,12 @@ export function parseRate(input: string): { rate: string } | { error: string } {
     return { error: `Use at most ${RATE_MAX_DECIMALS} decimal places` };
   }
   const int = (m[1] ?? '').replace(/^0+/, '') || '0';
+  if (int.length > RATE_MAX_INT_DIGITS) {
+    return { error: `Use at most ${RATE_MAX_INT_DIGITS} digits before the decimal point` };
+  }
+  if (`${int}${frac}`.replace(/^0+/, '').length > RATE_MAX_SIGNIFICANT_DIGITS) {
+    return { error: `Use at most ${RATE_MAX_SIGNIFICANT_DIGITS} digits in all` };
+  }
   if (int === '0' && !/[1-9]/.test(frac)) return { error: 'The rate must be greater than 0' };
   return { rate: frac ? `${int}.${frac}` : int };
 }
@@ -154,3 +170,32 @@ export function accountCurrency(accountType: string, picked: string, home: strin
 
 /** The label for an account's currency in lists: its code, or home when the engine gave none. */
 export const accountCurrencyLabel = (a: Pick<Account, 'currency'>, home: string) => a.currency || home;
+
+// --- Slice 3: removing a currency the engine refuses (#129) ---------------------------------------------------
+
+const USED_BY_TEXT: Record<string, string> = {
+  'customers or vendors': 'customers or vendors',
+  accounts: 'accounts',
+  transactions: 'transactions',
+};
+
+/**
+ * Plain message for a failed `DELETE /api/currencies/{code}`: CURRENCY_IN_USE names what still uses the currency
+ * (payload `usedBy`: customers or vendors, accounts, transactions); the home currency can never go.
+ */
+export function removeCurrencyMessage(err: unknown, code: string): string {
+  if (err instanceof ApiError) {
+    if (err.codes.includes('CANNOT_DELETE_BASE_CURRENCY')) {
+      return `${code} is your home currency, so it stays in the list.`;
+    }
+    if (err.codes.includes('CURRENCY_IN_USE')) {
+      const payload = err.payloads['CURRENCY_IN_USE'] as { usedBy?: unknown } | undefined;
+      const used = (Array.isArray(payload?.usedBy) ? payload.usedBy : [])
+        .map((u) => USED_BY_TEXT[String(u)] ?? String(u))
+        .filter(Boolean);
+      const what = used.length ? used.join(' and ') : 'customers, vendors, accounts or transactions';
+      return `${code} can’t be removed while ${what} use it.`;
+    }
+  }
+  return errorMessage(err);
+}

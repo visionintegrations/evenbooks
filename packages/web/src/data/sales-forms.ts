@@ -48,6 +48,8 @@ export interface SalesDocInput {
   paymentMethod: PaymentMethod | null;
   classId: string | null;
   locationId: string | null;
+  /** M8-FX slice 3: home units per 1 foreign unit (decimal string); only on a foreign document. */
+  exchangeRate?: string;
 }
 
 export interface SalesReceiptInput extends SalesDocInput {
@@ -76,6 +78,8 @@ interface SavedDoc {
   locationId: string | null;
   total: Cents;
   voided: boolean;
+  /** M8-FX slice 3: the stored rate as text ('' when none). */
+  exchangeRate?: string;
 }
 
 export interface SalesReceipt extends SavedDoc {

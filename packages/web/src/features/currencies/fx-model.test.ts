@@ -43,6 +43,19 @@ describe('parseRate', () => {
     expect(parseRate('1.1234567891')).toEqual({ error: 'Use at most 9 decimal places' });
     expect(parseRate('0')).toEqual({ error: 'The rate must be greater than 0' });
   });
+
+  it('caps the rate at 10 digits before the point and 15 in all, so Number(rate) is exact', () => {
+    expect(parseRate('1234567890.5')).toEqual({ rate: '1234567890.5' });
+    expect(parseRate('0001234567890')).toEqual({ rate: '1234567890' });
+    expect(parseRate('12345678901')).toEqual({ error: 'Use at most 10 digits before the decimal point' });
+    expect(parseRate('1234567890.123456')).toEqual({ error: 'Use at most 15 digits in all' });
+    // Leading zeros after the point are not significant.
+    expect(parseRate('0.000123456')).toEqual({ rate: '0.000123456' });
+    for (const ok of ['16234.987654321', '1234567890.12345', '0.123456789', '99999.123456789']) {
+      const parsed = parseRate(ok);
+      expect('rate' in parsed && String(Number(parsed.rate))).toBe(ok);
+    }
+  });
 });
 
 describe('rates and currencies', () => {

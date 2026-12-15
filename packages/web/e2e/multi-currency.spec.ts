@@ -143,3 +143,126 @@ test('multi-currency part 1: switch, rates, EUR customer, vendor and bank accoun
   await expect(page.getByRole('button', { name: 'Remove JPY' })).toBeVisible();
   expect((await get('/api/ob/fx/settings')).in_use).toBe(true);
 });
+
+/**
+ * Part 2 (slice 3): a EUR invoice at a typed rate, a partial payment at another rate, and a EUR bill (rate from the
+ * stored rate) paid through Pay bills at another rate. The engine computes the gain or loss; the web only sends rates.
+ */
+test('multi-currency part 2: EUR invoice and payment, EUR bill and pay bills', async ({ page, request }) => {
+  const { headers } = await newCompany(request, page);
+  const post = async (url: string, data: object) => {
+    const res = await request.post(url, { headers, data });
+    expect(res.ok(), `${url}: ${await res.text()}`).toBeTruthy();
+    return res.json();
+  };
+  const get = async (path: string) => (await request.get(path, { headers })).json();
+  const one = (r: { data?: unknown } & Record<string, unknown>) => (r.data ?? r) as Record<string, unknown>;
+
+  await post('/api/ob/fx/settings/enable', {});
+  const currencies = (await get('/api/currencies')) as
+    { currency_code: string }[] | { data: { currency_code: string }[] };
+  const codes = (Array.isArray(currencies) ? currencies : currencies.data).map((c) => c.currency_code);
+  if (!codes.includes('EUR'))
+    await post('/api/currencies', { currency_code: 'EUR', currency_name: 'Euro', currency_sign: '€' });
+  await post('/api/ob/fx/rates', { currency_code: 'EUR', date: '2026-01-01', rate: '1.1' });
+
+  const raw = await get('/api/accounts?structure=flat');
+  const accounts: { id: number; slug: string }[] = raw.accounts;
+  const income = accounts.find((a) => a.slug === 'sales-of-service-income')!;
+  const officeExp = accounts.find((a) => a.slug === 'office-expenses')!;
+  await post('/api/items', {
+    name: 'Bakery consulting',
+    type: 'service',
+    sellable: true,
+    sell_price: 1000,
+    sell_account_id: income.id,
+  });
+  const customer = one(
+    await post('/api/customers', {
+      customer_type: 'business',
+      display_name: 'Konditorei Abendrot',
+      currency_code: 'EUR',
+    }),
+  );
+  const vendor = one(await post('/api/vendors', { display_name: 'Moulin Vert SARL', currency_code: 'EUR' }));
+
+  // Invoice: the currency box shows with the stored rate; a typed rate wins and both totals show.
+  await page.goto(`/invoices/new?customerId=${customer.id}`);
+  const box = page.getByRole('region', { name: 'Currency', exact: true });
+  await expect(box.getByTestId('document-currency')).toHaveText('EUR');
+  const rate = box.getByLabel('Exchange rate', { exact: true });
+  await expect(rate).toHaveValue('1.1');
+  const product = page.getByRole('combobox', { name: 'Product or service, line 1' });
+  await product.click();
+  await product.fill('Bakery consulting');
+  await page
+    .getByRole('option', { name: /^Bakery consulting/ })
+    .first()
+    .click();
+  await page.getByLabel('Quantity, line 1').fill('1');
+  await page.getByLabel('Quantity, line 1').blur();
+  await rate.fill('1.2');
+  await expect(box.getByTestId('foreign-total')).toContainText('1,000.00');
+  await expect(box.getByTestId('home-total')).toHaveText('$1,200.00');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page).toHaveURL(/\/invoices\/\d+$/);
+  const invoiceId = page.url().split('/').pop()!;
+  const invoice = one(await get(`/api/sale-invoices/${invoiceId}`));
+  expect(invoice.currency_code).toBe('EUR');
+  expect(Number(invoice.exchange_rate)).toBe(1.2);
+  // Edit mode keeps the stored rate.
+  await page.reload();
+  await expect(
+    page.getByRole('region', { name: 'Currency', exact: true }).getByLabel('Exchange rate', { exact: true }),
+  ).toHaveValue('1.2');
+
+  // Receive 400 EUR at 1.25.
+  await page.getByRole('link', { name: 'Receive payment' }).click();
+  await expect(page.locator('#pay-amount')).toHaveValue('1,000.00');
+  await page.locator('#pay-amount').fill('400');
+  await page.locator('#pay-amount').blur();
+  const payBox = page.getByRole('region', { name: 'Currency', exact: true });
+  await expect(payBox.getByLabel('Exchange rate', { exact: true })).toHaveValue('1.1');
+  await payBox.getByLabel('Exchange rate', { exact: true }).fill('1.25');
+  await expect(payBox.getByTestId('home-total')).toHaveText('$500.00');
+  await page.getByRole('button', { name: 'Save and close' }).click();
+  await expect(page.getByText(/^Payment \S* ?of €400\.00 saved\./)).toBeVisible();
+  const payments = (await get('/api/payments-received?page_size=10')).data as Record<string, unknown>[];
+  expect(payments).toHaveLength(1);
+  expect(Number(payments[0]!.exchange_rate)).toBe(1.25);
+  expect(Number(one(await get(`/api/sale-invoices/${invoiceId}`)).due_amount)).toBe(600);
+
+  // A EUR bill without a rate takes the stored one (engine R5); the bill form shows it.
+  const bill = one(
+    await post('/api/bills', {
+      vendor_id: vendor.id,
+      bill_date: '2026-11-01',
+      due_date: '2026-11-30',
+      bill_number: 'MV-1',
+      open: true,
+      entries: [{ index: 1, cost_account_id: officeExp.id, description: 'Flour', quantity: 1, rate: 500 }],
+    }),
+  );
+  expect(Number(one(await get(`/api/bills/${bill.id}`)).exchange_rate)).toBe(1.1);
+  await page.goto(`/bills/${bill.id}`);
+  await expect(
+    page.getByRole('region', { name: 'Currency', exact: true }).getByLabel('Exchange rate', { exact: true }),
+  ).toHaveValue('1.1');
+
+  // Pay bills: one rate for EUR bills, sent on the vendor's payment.
+  await page.goto('/pay-bills');
+  await page.getByLabel('Pay bill MV-1').click();
+  const rates = page.getByRole('region', { name: 'Exchange rates', exact: true });
+  const eurRate = rates.getByLabel('Exchange rate for EUR bills', { exact: true });
+  await expect(eurRate).toHaveValue('1.1');
+  await eurRate.fill('1.15');
+  await expect(rates).toContainText('$575.00');
+  await expect(page.getByTestId('pay-bills-total')).toHaveText('€500.00');
+  await page.getByRole('button', { name: 'Save and close' }).click();
+  await expect(page.getByText(/^1 bill payment of €500\.00 saved\./)).toBeVisible();
+  await expect(page).not.toHaveURL(/\/pay-bills/);
+  const billPayments = (await get('/api/bill-payments?page_size=10')).data as Record<string, unknown>[];
+  expect(billPayments).toHaveLength(1);
+  expect(Number(billPayments[0]!.exchange_rate)).toBe(1.15);
+  expect(Number(one(await get(`/api/bills/${bill.id}`)).due_amount)).toBe(0);
+});

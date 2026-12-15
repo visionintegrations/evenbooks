@@ -1,7 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { RefundReceipt } from '@/data/sales-forms';
+import { mockSource } from '@/mocks/api';
 import type * as Permissions from '@/lib/permissions';
 import { renderRoute } from '@/test/render-route';
 import {
@@ -31,6 +32,8 @@ const prefs = vi.hoisted(() => ({
     receiptMessage: 'Thanks for shopping with us.',
   } as Record<string, unknown>,
 }));
+/** M8-FX: the test customer's currency (undefined = home). */
+const cust = vi.hoisted(() => ({ currency: undefined as string | undefined }));
 vi.mock('@/data/sales-forms', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   sfs: () => source,
@@ -39,6 +42,7 @@ vi.mock('@/data/sales-forms', async (importOriginal) => ({
 
 vi.mock('@/data/queries', () => ({
   q: {
+    baseCurrency: () => ({ queryKey: ['base-currency'], queryFn: async () => 'USD' }),
     preferences: () => ({
       queryKey: ['settings', 'preferences'],
       queryFn: async () => {
@@ -49,7 +53,13 @@ vi.mock('@/data/queries', () => ({
     customers: () => ({
       queryKey: ['customers'],
       queryFn: async () => [
-        { id: 'c1', displayName: 'Harbor Kayaks', email: 'desk@harbor.example', billingAddress: '1 Dock St' },
+        {
+          id: 'c1',
+          displayName: 'Harbor Kayaks',
+          email: 'desk@harbor.example',
+          billingAddress: '1 Dock St',
+          ...(cust.currency ? { currency: cust.currency } : {}),
+        },
       ],
     }),
     products: () => ({
@@ -257,5 +267,121 @@ describe('<SalesFormPage />', () => {
     await user.type(screen.getByLabelText('Reason (optional)'), 'Entered twice');
     await user.click(screen.getByRole('button', { name: 'Void refund receipt' }));
     await waitFor(() => expect(source.voidRefundReceipt).toHaveBeenCalledWith('4', 'Entered twice'));
+  });
+
+  describe('multi-currency (M8-FX slice 3)', () => {
+    beforeEach(() => {
+      cust.currency = 'EUR';
+      vi.spyOn(mockSource, 'fxSettings').mockResolvedValue({
+        enabled: true,
+        baseCurrency: 'USD',
+        inUse: true,
+      });
+      vi.spyOn(mockSource, 'exchangeRates').mockResolvedValue([
+        { id: 'r1', currencyCode: 'EUR', date: '2026-01-01', rate: '1.1', source: 'manual' },
+      ]);
+    });
+    afterEach(() => {
+      cust.currency = undefined;
+      vi.restoreAllMocks();
+    });
+
+    const addKayakLine = async (user: ReturnType<typeof userEvent.setup>) => {
+      const product = screen.getByRole('combobox', { name: 'Product or service, line 1' });
+      await user.click(product);
+      await user.type(product, 'Kayak');
+      await user.click(await screen.findByRole('option', { name: /Kayak tour/ }));
+    };
+
+    it('Save and new forgets a rate typed on the last sales receipt for the same customer', async () => {
+      source.createSalesReceipt.mockResolvedValue({
+        receipt: { ...saved, number: 'REC-00007' },
+        paymentDetailsSaved: true,
+      });
+      const user = userEvent.setup();
+      renderRoute(() => <SalesReceiptNewPage />, {
+        routePath: '/sales-receipts/new',
+        url: '/sales-receipts/new?customerId=c1',
+      });
+      const rate = await screen.findByLabelText('Exchange rate', { exact: true });
+      await waitFor(() => expect(rate).toHaveValue('1.1'));
+      await user.clear(rate);
+      await user.type(rate, '1.25');
+      await addKayakLine(user);
+      await user.click(screen.getByRole('button', { name: /Save and new/ }));
+      await waitFor(() => expect(source.createSalesReceipt).toHaveBeenCalledTimes(1));
+      expect(source.createSalesReceipt.mock.calls[0]![0]).toMatchObject({
+        customerId: 'c1',
+        exchangeRate: '1.25',
+      });
+      // The blank form (same customer) takes the stored rate again, not the one typed last time.
+      await waitFor(() => expect(screen.getByLabelText('Exchange rate', { exact: true })).toHaveValue('1.1'));
+    });
+
+    it('refuses a refund receipt for a foreign customer: refund receipts are home-currency only', async () => {
+      const user = userEvent.setup();
+      renderRoute(() => <RefundReceiptNewPage />, {
+        routePath: '/refund-receipts/new',
+        url: '/refund-receipts/new?customerId=c1',
+      });
+      expect(
+        await screen.findByText(/^Refund receipts are home-currency only for now\./),
+      ).toBeInTheDocument();
+      expect(screen.queryByLabelText('Exchange rate', { exact: true })).toBeNull();
+      await user.selectOptions(screen.getByLabelText('Refund from'), 'chk');
+      await addKayakLine(user);
+      await user.click(screen.getByRole('button', { name: 'Save and close' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'Refund receipts are home-currency only for now.',
+      );
+      expect(source.createRefundReceipt).not.toHaveBeenCalled();
+    });
+
+    it('refuses a refund receipt for a foreign customer while the currency settings are loading', async () => {
+      vi.spyOn(mockSource, 'fxSettings').mockReturnValue(new Promise(() => {}));
+      const user = userEvent.setup();
+      renderRoute(() => <RefundReceiptNewPage />, {
+        routePath: '/refund-receipts/new',
+        url: '/refund-receipts/new?customerId=c1',
+      });
+      expect(await screen.findByText(/^Checking the currency settings\./)).toBeInTheDocument();
+      await user.selectOptions(screen.getByLabelText('Refund from'), 'chk');
+      await addKayakLine(user);
+      await user.click(screen.getByRole('button', { name: 'Save and close' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent('Checking the currency settings.');
+      expect(source.createRefundReceipt).not.toHaveBeenCalled();
+    });
+
+    it('refuses a refund receipt for a foreign customer when the currency settings fail to load', async () => {
+      vi.spyOn(mockSource, 'fxSettings').mockRejectedValue(new Error('settings down'));
+      const user = userEvent.setup();
+      renderRoute(() => <RefundReceiptNewPage />, {
+        routePath: '/refund-receipts/new',
+        url: '/refund-receipts/new?customerId=c1',
+      });
+      expect(await screen.findByText(/^The currency settings couldn’t be loaded/)).toBeInTheDocument();
+      await user.selectOptions(screen.getByLabelText('Refund from'), 'chk');
+      await addKayakLine(user);
+      await user.click(screen.getByRole('button', { name: 'Save and close' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent('The currency settings couldn’t be loaded');
+      expect(source.createRefundReceipt).not.toHaveBeenCalled();
+    });
+
+    it('still saves a refund receipt for a home-currency customer when the currency settings fail to load', async () => {
+      cust.currency = 'USD';
+      vi.spyOn(mockSource, 'fxSettings').mockRejectedValue(new Error('settings down'));
+      source.createRefundReceipt.mockResolvedValue({ ...saved, number: 'CN-5' });
+      const user = userEvent.setup();
+      renderRoute(() => <RefundReceiptNewPage />, {
+        routePath: '/refund-receipts/new',
+        url: '/refund-receipts/new?customerId=c1',
+      });
+      await screen.findByLabelText('Refund from');
+      await user.selectOptions(screen.getByLabelText('Refund from'), 'chk');
+      await addKayakLine(user);
+      await user.click(screen.getByRole('button', { name: 'Save and close' }));
+      await waitFor(() => expect(source.createRefundReceipt).toHaveBeenCalledTimes(1));
+      expect(screen.queryByText(/currency settings/)).toBeNull();
+    });
   });
 });

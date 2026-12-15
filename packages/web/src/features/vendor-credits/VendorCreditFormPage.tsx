@@ -4,6 +4,7 @@
  * never a draft). A saved one opens read-only; More offers Apply to bills, Record a refund and Void. Its "Applied to"
  * history lists bills (Remove) and refunds (Void): the engine refuses to void the credit until those are gone.
  */
+import { ForeignCurrencyFields, useDocumentFx } from '@/components/ForeignCurrencyFields';
 import { useMemo, useRef, useState } from 'react';
 import { useParams, useSearch } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -98,6 +99,9 @@ function NewVendorCredit({ vendorId }: { vendorId: string }) {
   const inFlight = useInFlight();
   const set = (patch: Partial<VendorCreditValues>) => setV((cur) => ({ ...cur, ...patch }));
   const vendor = vendors.data?.find((x) => x.id === v.vendorId);
+  // M8-FX slice 3: a foreign vendor's credit shows and sends its exchange rate.
+  const fx = useDocumentFx({ currency: vendor?.currency, date: v.date });
+  const [fxShown, setFxShown] = useState(false);
   const vendorOptions = useMemo(
     () =>
       (vendors.data ?? [])
@@ -111,6 +115,11 @@ function NewVendorCredit({ vendorId }: { vendorId: string }) {
     const errs = vendorCreditProblems(v);
     setErrors(errs);
     if (Object.keys(errs).length || !dims.data) return;
+    if (fx.problem) {
+      setFxShown(true);
+      setServerError(fx.problem);
+      return;
+    }
     setSaving(true);
     // One key per Save click: a retry of this click cannot post twice.
     const key = newIdempotencyKey();
@@ -120,7 +129,7 @@ function NewVendorCredit({ vendorId }: { vendorId: string }) {
         locationsOn: dims.data.locations.enabled,
         accountName: (id) => accounts.data?.find((a) => a.id === id)?.name ?? '',
       });
-      const r = await vcs().createVendorCredit(input, key);
+      const r = await vcs().createVendorCredit({ ...input, ...fx.input }, key);
       await invalidate();
       toast(
         `Vendor credit${r.number ? ` ${r.number}` : ''} of ${money(vendorCreditTotal(v))} saved.${sample ? ' Sample data: nothing was sent to the server.' : ''}`,
@@ -226,6 +235,7 @@ function NewVendorCredit({ vendorId }: { vendorId: string }) {
         ) : null}
       </div>
 
+      <ForeignCurrencyFields fx={fx} total={vendorCreditTotal(v)} showError={fxShown} className="mt-4" />
       <CategoryGrid
         rows={v.categories}
         onChange={(categories) => set({ categories })}
@@ -281,6 +291,7 @@ function SavedVendorCredit({ credit }: { credit: VendorCredit }) {
   const historyRef = useRef<HTMLElement>(null);
   const live = !credit.voided;
   const vendor = vendors.data?.find((x) => x.id === credit.vendorId);
+  const fx = useDocumentFx({ currency: vendor?.currency, date: credit.date, savedRate: credit.exchangeRate });
   const accountName = (id: string) => accounts.data?.find((a) => a.id === id)?.name ?? '';
 
   const removeApplication = async (id: string) => {
@@ -368,6 +379,7 @@ function SavedVendorCredit({ credit }: { credit: VendorCredit }) {
           ? 'This vendor credit is voided.'
           : 'To change a saved vendor credit, void it and enter it again.'}
       </p>
+      <ForeignCurrencyFields fx={fx} total={credit.total} readOnly className="mt-4" />
 
       <SavedLines credit={credit} accountName={accountName} products={products.data ?? []} />
 

@@ -149,8 +149,10 @@ File import is the supported migration path: the M1 CSV / QuickBooks export impo
   auto-reversing journal, void and re-run; realized and unrealized gain/loss reports; credit apply/unapply re-posts
   payments; progress invoices re-resolve the rate; time refused on foreign invoices; closed-period re-post policy
   isolated, default refuse); 2 web (Settings → Advanced → Currency switch, `/currencies` list and dated exchange
-  rates, currency on customer, vendor and cash/bank/card account forms, `e2e/multi-currency.spec.ts` part 1). Next:
-  3 forms and payments, 4 lists, aging, reports and e2e.
+  rates, currency on customer, vendor and cash/bank/card account forms, `e2e/multi-currency.spec.ts` part 1). In
+  review: 3 web (exchange rate and home total on invoice, estimate, sales receipt, credit memo, bill, vendor credit,
+  Receive payment and Pay bills forms; "Get latest rate" when a feed is configured; e2e part 2). In progress: 3 engine
+  (transfers, bank deposits, sales tax, payment rates). Next: 4 lists, aging, reports and e2e.
 - ☐ Design-partner parallel run, then make the repo public
 
 ## Needs a human (tracked, not blocking other work)
