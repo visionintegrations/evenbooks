@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { HttpStatus, Inject, Injectable, Optional } from '@nestjs/common';
+import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { Knex } from 'knex';
 import { sumBy } from 'lodash';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
@@ -61,8 +61,7 @@ export class ProgressInvoicingService {
     @Inject(SaleInvoice.name)
     private readonly saleInvoiceModel: TenantModelProxy<typeof SaleInvoice>,
 
-    @Optional()
-    private readonly primaryDimensions?: PrimaryDimensionsService,
+    private readonly primaryDimensions: PrimaryDimensionsService,
   ) {}
 
   async createProgressInvoice(
@@ -157,7 +156,7 @@ export class ProgressInvoicingService {
       ...docAmounts,
     } as unknown as CreateSaleInvoiceDto;
     // Branches/warehouses on: an estimate without them takes the primary ones (the engine requires them).
-    await this.primaryDimensions?.fillDocument(invoiceDTO, { warehouse: true });
+    await this.primaryDimensions.fillDocument(invoiceDTO, { warehouse: true });
 
     const pending: PendingProgressInvoice = {
       estimateId,

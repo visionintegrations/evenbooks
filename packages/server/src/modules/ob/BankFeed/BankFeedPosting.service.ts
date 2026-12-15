@@ -1,4 +1,4 @@
-import { Inject, Injectable, Optional } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Knex } from 'knex';
 import * as moment from 'moment';
@@ -96,8 +96,7 @@ export class BankFeedPostingService {
     @Inject(AccountTransaction.name)
     private readonly ledgerModel: TenantModelProxy<typeof AccountTransaction>,
 
-    @Optional()
-    private readonly primaryDimensions?: PrimaryDimensionsService,
+    private readonly primaryDimensions: PrimaryDimensionsService,
   ) {}
 
   public async getPosting(id: number, trx?: Knex.Transaction) {
@@ -279,9 +278,7 @@ export class BankFeedPostingService {
 
   /** Branches on: the GL rows take the primary branch (a void mirrors what it reverses). */
   private withBranch(entries: ILedgerEntry[], trx: Knex.Transaction) {
-    return this.primaryDimensions
-      ? this.primaryDimensions.fillLedgerEntries(entries, trx)
-      : entries;
+    return this.primaryDimensions.fillLedgerEntries(entries, trx);
   }
 
   private async entriesFor(

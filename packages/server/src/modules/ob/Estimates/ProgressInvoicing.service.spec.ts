@@ -1,3 +1,4 @@
+import { primaryDimensionsFor } from '../PrimaryDimensions/PrimaryDimensions.testing';
 import {
   PendingProgressInvoice,
   pendingProgressStore,
@@ -23,6 +24,7 @@ describe('ProgressInvoicingService.lockPendingEstimate', () => {
       links as any,
       {} as any,
       (() => ({})) as any,
+      primaryDimensionsFor().service,
     );
     return { links, service };
   };
@@ -90,6 +92,7 @@ describe('ProgressInvoicingService document amounts under the estimate lock', ()
       links as any,
       {} as any,
       saleInvoiceModel as any,
+      primaryDimensionsFor().service,
     );
     return { service, whereIn };
   };

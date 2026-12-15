@@ -1,4 +1,9 @@
 import { SalesTaxService } from './SalesTax.service';
+import { PrimaryDimensionsService } from '../PrimaryDimensions/PrimaryDimensions.service';
+import {
+  PRIMARY_BRANCH,
+  primaryDimensionsFor,
+} from '../PrimaryDimensions/PrimaryDimensions.testing';
 import { ForbiddenException } from '@nestjs/common';
 import { ObSalesTaxController, voidAbilityFor } from './SalesTax.controller';
 import { SalesTaxError } from './SalesTax.utils';
@@ -67,7 +72,14 @@ const AGENCY = {
   liabilityAccountId: 50,
 };
 
-const setup = (opts: { filed?: boolean; doc?: any } = {}) => {
+const setup = (
+  opts: {
+    filed?: boolean;
+    doc?: any;
+    account?: any;
+    dims?: PrimaryDimensionsService;
+  } = {},
+) => {
   const outerTrxSeen: unknown[] = [];
   const uow: any = {
     withTransaction: async (work: any, trx?: unknown) => {
@@ -87,10 +99,21 @@ const setup = (opts: { filed?: boolean; doc?: any } = {}) => {
       return opts.filed ? { id: 9 } : undefined;
     return [];
   });
-  const paymentModel = fakeModel((calls) =>
-    has(calls, 'findById') ? opts.doc : has(calls, 'first') ? undefined : [],
-  );
   const empty = () => fakeModel(() => []);
+  const paymentModel = fakeModel((calls) =>
+    has(calls, 'findById') || (opts.doc && has(calls, 'insertAndFetch'))
+      ? opts.doc
+      : has(calls, 'first')
+        ? undefined
+        : [],
+  );
+  // The adjustment/offset account: one row by id, a list for the GL normals.
+  const accountModel = opts.account
+    ? fakeModel((calls) =>
+        has(calls, 'findById') ? opts.account : [opts.account],
+      )
+    : empty();
+  const ledgerStorage = { commit: jest.fn() };
   const transactionModel = fakeModel((calls) =>
     has(calls, 'first') ? { credit: 0, debit: 0 } : [],
   );
@@ -98,7 +121,7 @@ const setup = (opts: { filed?: boolean; doc?: any } = {}) => {
     uow,
     { get: () => 5 } as any,
     { getTenantMetadata: async () => ({ baseCurrency: 'USD' }) } as any,
-    { commit: jest.fn() } as any,
+    ledgerStorage as any,
     { transactionsLockingGuard: jest.fn() } as any,
     agencyModel,
     empty(),
@@ -106,11 +129,13 @@ const setup = (opts: { filed?: boolean; doc?: any } = {}) => {
     filingModel,
     paymentModel,
     empty(),
-    empty(),
+    accountModel,
     transactionModel,
+    opts.dims ?? primaryDimensionsFor().service,
   );
   return {
     service,
+    ledgerStorage,
     agencyModel,
     filingModel,
     paymentModel,
@@ -413,5 +438,77 @@ describe('C2 ObSalesTaxController: route protection', () => {
     expect(subjects('voidPayment')).toEqual(['TaxRate']);
     // An adjustment posts a journal entry, so it needs ManualJournal Create.
     expect(subjects('createAdjustment')).toEqual(['TaxRate', 'ManualJournal']);
+  });
+});
+
+describe('C2 sales tax GL rows with branches on', () => {
+  const committed = (ledgerStorage: { commit: jest.Mock }) =>
+    (ledgerStorage.commit.mock.calls[0] as any[])[0].entries.map(
+      (e: any) => e.branchId,
+    );
+  const payment = {
+    id: 3,
+    type: 'payment',
+    agencyId: 1,
+    periodStart: '2026-01-01',
+    date: '2026-04-15',
+    amount: 40,
+    currencyCode: 'USD',
+    bankAccountId: 7,
+  };
+
+  it('posts a new adjustment on the primary branch', async () => {
+    const adjustment = {
+      id: 4,
+      type: 'adjustment',
+      agencyId: 1,
+      periodStart: '2026-01-01',
+      date: '2026-02-01',
+      amount: 10,
+      currencyCode: 'USD',
+      accountId: 60,
+    };
+    const { service, ledgerStorage } = setup({
+      doc: adjustment,
+      account: {
+        id: 60,
+        active: true,
+        accountType: ACCOUNT_TYPE.EXPENSE,
+        currencyCode: 'USD',
+        accountNormal: 'debit',
+      },
+      dims: primaryDimensionsFor({ branches: true }).service,
+    });
+    await service.createAdjustment({
+      agencyId: 1,
+      adjustmentDate: '2026-02-01',
+      periodStart: '2026-01-01',
+      amount: 10,
+      accountId: 60,
+      reason: 'rounding',
+    } as any);
+    expect(committed(ledgerStorage)).toEqual([PRIMARY_BRANCH, PRIMARY_BRANCH]);
+  });
+
+  it("a void reverses on the original rows' branch", async () => {
+    const { service, ledgerStorage } = setup({
+      doc: payment,
+      dims: primaryDimensionsFor({ branches: true, existing: { branchId: 9 } })
+        .service,
+    });
+    await service.voidPayment(3, {}, () => {});
+    expect(committed(ledgerStorage)).toEqual([9, 9]);
+  });
+
+  it('a void of rows posted with no branch stays without one', async () => {
+    const { service, ledgerStorage } = setup({
+      doc: payment,
+      dims: primaryDimensionsFor({
+        branches: true,
+        existing: { branchId: null },
+      }).service,
+    });
+    await service.voidPayment(3, {}, () => {});
+    expect(committed(ledgerStorage)).toEqual([undefined, undefined]);
   });
 });

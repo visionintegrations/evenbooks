@@ -1,4 +1,4 @@
-import { Inject, Injectable, Optional } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { Knex } from 'knex';
 import * as moment from 'moment';
 import { ClsService } from 'nestjs-cls';
@@ -114,8 +114,7 @@ export class SalesTaxService {
       typeof AccountTransaction
     >,
 
-    @Optional()
-    private readonly primaryDimensions?: PrimaryDimensionsService,
+    private readonly primaryDimensions: PrimaryDimensionsService,
   ) {}
 
   // ------------------------------------------------------------------ agencies
@@ -1033,9 +1032,10 @@ export class SalesTaxService {
       normals,
     );
     // Branches on: the GL rows take the primary branch (a void mirrors what it reverses).
-    const branched = this.primaryDimensions
-      ? await this.primaryDimensions.fillLedgerEntries(entries, trx)
-      : entries;
+    const branched = await this.primaryDimensions.fillLedgerEntries(
+      entries,
+      trx,
+    );
     await this.ledgerStorage.commit(
       new Ledger(reverse ? reverseEntries(branched) : branched),
       trx,

@@ -1,5 +1,9 @@
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import { PrimaryDimensionsService } from './PrimaryDimensions.service';
+import {
+  PRIMARY_BRANCH,
+  PRIMARY_WAREHOUSE,
+  primaryDimensionsFor,
+} from './PrimaryDimensions.testing';
 import { PrimaryDimensionsSubscriber } from './PrimaryDimensions.subscriber';
 import { OB_RECURRING_PREPARING } from '../RecurringTransactions/RecurringTransactions.types';
 import { ValidateBranchExistance } from '@/modules/Branches/integrations/ValidateBranchExistance';
@@ -18,6 +22,9 @@ const q = (result: unknown) => {
     'whereIn',
     'orderBy',
     'insertGraphAndFetch',
+    'forUpdate',
+    'withGraphFetched',
+    'patch',
   ])
     b[m] = jest.fn(() => b);
   b.first = jest.fn(() => Promise.resolve(result));
@@ -25,27 +32,7 @@ const q = (result: unknown) => {
   return b;
 };
 
-const PRIMARY_BRANCH = 3;
-const PRIMARY_WAREHOUSE = 8;
-
-const dims = (
-  opts: { branches?: boolean; warehouses?: boolean; existing?: any } = {},
-) => {
-  const branchQuery = q({ id: PRIMARY_BRANCH });
-  const ledgerQuery = q(opts.existing);
-  const service = new PrimaryDimensionsService(
-    {
-      isMultiBranchesActive: async () => (opts.branches ? 1 : undefined),
-    } as any,
-    {
-      isMultiWarehousesActive: async () => (opts.warehouses ? 1 : undefined),
-    } as any,
-    (() => ({ query: () => branchQuery })) as any,
-    (() => ({ query: () => q({ id: PRIMARY_WAREHOUSE }) })) as any,
-    (() => ({ query: () => ledgerQuery })) as any,
-  );
-  return { service, branchQuery, ledgerQuery };
-};
+const dims = primaryDimensionsFor;
 
 describe('PrimaryDimensionsService.fillDocument', () => {
   it('fills the primary branch and warehouse when the features are on and the document has none', async () => {
@@ -58,7 +45,7 @@ describe('PrimaryDimensionsService.fillDocument', () => {
       warehouseId: PRIMARY_WAREHOUSE,
     });
     // The marked primary first, else the first branch.
-    expect(branchQuery.orderBy).toHaveBeenCalledWith('primary', 'desc');
+    expect(branchQuery.calls).toContainEqual(['orderBy', ['primary', 'desc']]);
   });
 
   it('keeps an explicit branch and warehouse', async () => {
@@ -192,8 +179,8 @@ describe('recurring run with branches on', () => {
   });
 });
 
-describe('bank feed Add and reconcile adjustments with branches on', () => {
-  const build = (branches: boolean) => {
+describe('bank feed Add, reconcile adjustments and void with branches on', () => {
+  const build = (service = dims({ branches: true }).service) => {
     const posting = {
       id: 1,
       bankAccountId: 10,
@@ -201,6 +188,7 @@ describe('bank feed Add and reconcile adjustments with branches on', () => {
       date: '2026-01-31',
       amount: 100,
       currencyCode: 'USD',
+      voidedAt: null,
       lines: [{ index: 1, accountId: 20, amount: 100 }],
     };
     const ledgerStorage = { commit: jest.fn(() => Promise.resolve()) };
@@ -227,13 +215,20 @@ describe('bank feed Add and reconcile adjustments with branches on', () => {
           ]),
       })) as any,
       (() => ({})) as any,
-      (() => ({})) as any,
+      // Not reconciled.
+      (() => ({ query: () => q(null) })) as any,
       {} as any,
+      // No in-progress reconcile drafts.
+      (() => ({ query: () => q([]) })) as any,
       (() => ({})) as any,
-      (() => ({})) as any,
-      dims({ branches }).service,
+      service,
     );
     return { s, ledgerStorage };
+  };
+  const branches = (ledgerStorage: { commit: jest.Mock }) => {
+    const ledger = (ledgerStorage.commit.mock.calls[0] as any[])[0];
+    expect(ledger.entries.length).toBe(2);
+    return ledger.entries.map((e: any) => e.branchId);
   };
   const spec = {
     kind: 'expense',
@@ -245,21 +240,40 @@ describe('bank feed Add and reconcile adjustments with branches on', () => {
   } as any;
 
   it('posts the GL rows of an added bank line on the primary branch', async () => {
-    const { s, ledgerStorage } = build(true);
+    const { s, ledgerStorage } = build();
     await s.post(spec, {} as any);
-    const ledger = (ledgerStorage.commit.mock.calls[0] as any[])[0];
-    expect(ledger.entries.length).toBe(2);
-    expect(ledger.entries.map((e: any) => e.branchId)).toEqual([
-      PRIMARY_BRANCH,
-      PRIMARY_BRANCH,
-    ]);
+    expect(branches(ledgerStorage)).toEqual([PRIMARY_BRANCH, PRIMARY_BRANCH]);
+  });
+
+  it('posts a reconciliation adjustment on the primary branch', async () => {
+    const { s, ledgerStorage } = build();
+    await s.post(
+      { ...spec, kind: 'service_charge', reconciliationId: 4 },
+      {} as any,
+    );
+    expect(branches(ledgerStorage)).toEqual([PRIMARY_BRANCH, PRIMARY_BRANCH]);
   });
 
   it('leaves the GL rows without a branch when branches are off', async () => {
-    const { s, ledgerStorage } = build(false);
+    const { s, ledgerStorage } = build(dims().service);
     await s.post({ ...spec, reconciliationId: 4 }, {} as any);
-    const ledger = (ledgerStorage.commit.mock.calls[0] as any[])[0];
-    expect(ledger.entries.every((e: any) => !e.branchId)).toBe(true);
+    expect(branches(ledgerStorage)).toEqual([undefined, undefined]);
+  });
+
+  it("a void reverses on the original rows' branch", async () => {
+    const { s, ledgerStorage } = build(
+      dims({ branches: true, existing: { branchId: 9 } }).service,
+    );
+    await s.voidInTransaction(1, 'undo', {} as any);
+    expect(branches(ledgerStorage)).toEqual([9, 9]);
+  });
+
+  it('a void of rows posted with no branch stays without one', async () => {
+    const { s, ledgerStorage } = build(
+      dims({ branches: true, existing: { branchId: null } }).service,
+    );
+    await s.voidInTransaction(1, 'undo', {} as any);
+    expect(branches(ledgerStorage)).toEqual([undefined, undefined]);
   });
 });
 
