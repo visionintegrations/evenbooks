@@ -21,6 +21,7 @@ function cellValue(data: QboPlanRow['data'], col: PreviewColumn) {
   const raw = col.keys.map((k) => data?.[k]).find((v) => v !== undefined && v !== null && v !== '');
   if (raw === undefined) return '';
   if (col.money && typeof raw === 'number') return <Money>{formatMoney(raw)}</Money>;
+  if (col.labels && typeof raw === 'string') return col.labels[raw] ?? raw;
   if (typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw)) return formatDate(raw);
   return String(raw);
 }
@@ -32,6 +33,14 @@ const dataColumn = (col: PreviewColumn): ColumnDef<QboPlanRow, unknown> => ({
   meta: col.money ? { align: 'right' } : undefined,
   cell: ({ row }) => cellValue(row.original.data, col),
 });
+
+/** G38 slice 4: foreign-currency columns only when some row is in a foreign currency. Pure; exported for tests. */
+export function hasForeignRows(rows: QboPlanRow[]): boolean {
+  return rows.some((r) => {
+    const source = r.data?.rateSource;
+    return typeof source === 'string' && source !== 'home';
+  });
+}
 
 export function filterRows(rows: QboPlanRow[], filter: PreviewFilter): QboPlanRow[] {
   if (filter === 'errors') return rows.filter((r) => r.errors.length);
@@ -49,6 +58,7 @@ export function PreviewTable({
   rows: QboPlanRow[];
   filter: PreviewFilter;
 }) {
+  const foreign = hasForeignRows(rows);
   const columns = useMemo<ColumnDef<QboPlanRow, unknown>[]>(
     () => [
       {
@@ -73,7 +83,7 @@ export function PreviewTable({
           return <Badge tone={ACTION[a].tone}>{ACTION[a].label}</Badge>;
         },
       },
-      ...step.preview.map(dataColumn),
+      ...step.preview.filter((c) => foreign || !c.foreignOnly).map(dataColumn),
       {
         id: 'issues',
         header: 'Issues',
@@ -82,7 +92,7 @@ export function PreviewTable({
         cell: ({ row }) => <IssuesCell issues={rowIssues(row.original, step)} />,
       },
     ],
-    [step],
+    [step, foreign],
   );
   return (
     <DataTable

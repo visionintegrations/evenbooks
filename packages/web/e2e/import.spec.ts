@@ -128,3 +128,84 @@ test('import: a .csv that is really another format is refused as unreadable', as
   });
   await expect(page.getByText(/We couldn't read this file/)).toBeVisible();
 });
+
+/** G38 slice 4 (design m8-g38-import.md, "Slice 4"): a foreign-currency payment file, previewed and imported. */
+test('import: foreign-currency payments show currency, rate and home total; a wrong currency is refused', async ({
+  page,
+  request,
+}) => {
+  const { headers } = await newCompany(request, page);
+  const post = async (url: string, data: object) => {
+    const res = await request.post(url, { headers, data });
+    expect(res.ok(), `${url}: ${await res.text()}`).toBeTruthy();
+    return res.json();
+  };
+  const get = async (path: string) => (await request.get(path, { headers })).json();
+  const one = (r: { data?: unknown } & Record<string, unknown>) => (r.data ?? r) as Record<string, unknown>;
+
+  await post('/api/ob/fx/settings/enable', {});
+  const currencies = (await get('/api/currencies')) as
+    { currency_code: string }[] | { data: { currency_code: string }[] };
+  const codes = (Array.isArray(currencies) ? currencies : currencies.data).map((c) => c.currency_code);
+  if (!codes.includes('EUR'))
+    await post('/api/currencies', { currency_code: 'EUR', currency_name: 'Euro', currency_sign: '€' });
+  await post('/api/ob/fx/rates', { currency_code: 'EUR', date: '2030-01-01', rate: '1.1' });
+  const raw = await get('/api/accounts?structure=flat');
+  const accounts: { id: number; slug: string; name: string }[] = raw.accounts;
+  const income = accounts.find((a) => a.slug === 'sales-of-service-income')!;
+  const bank = accounts.find((a) => a.slug === 'bank-account')!;
+  const item = one(
+    await post('/api/items', {
+      name: 'Canal tours',
+      type: 'service',
+      sellable: true,
+      sell_price: 100,
+      sell_account_id: income.id,
+    }),
+  );
+  const customer = one(
+    await post('/api/customers', {
+      customer_type: 'business',
+      display_name: 'Grachten Reisen',
+      currency_code: 'EUR',
+    }),
+  );
+  await post('/api/sale-invoices', {
+    customer_id: customer.id,
+    invoice_date: '2030-01-10',
+    due_date: '2030-01-10',
+    invoice_no: 'S4-INV-1',
+    delivered: true,
+    exchange_rate: 1.1,
+    entries: [{ index: 1, item_id: item.id, quantity: 1, rate: 100 }],
+  });
+
+  const file = [
+    'Payment no,Date,Customer,Deposit to,Invoice no,Amount,Currency,Exchange rate',
+    `S4-PAY-1,2030-01-20,Grachten Reisen,${bank.name},S4-INV-1,100.00,EUR,1.20`,
+    `S4-PAY-2,2030-01-21,Grachten Reisen,${bank.name},,5.00,GBP,`,
+  ].join('\n');
+  await page.goto('/migration/payments-received');
+  await upload(page, 'Payments received', { name: 'payments-fx.csv', buffer: Buffer.from(file, 'utf8') });
+  await expect(tile(page, 'With errors')).toHaveText('1');
+  const preview = page.getByRole('table').filter({ hasText: 'Home total' });
+  await expect(preview.getByRole('columnheader', { name: 'Exchange rate' })).toBeVisible();
+  const first = preview.getByRole('row').filter({ hasText: 'S4-PAY-1' });
+  await expect(first).toContainText('EUR');
+  await expect(first).toContainText('From file');
+  await expect(first).toContainText('120.00');
+  await expect(page.getByText("GBP doesn't match; use EUR")).toBeVisible();
+
+  await page.getByRole('checkbox', { name: 'Skip rows with errors' }).click();
+  await page.getByRole('button', { name: /^Import 1 row$/ }).click();
+  await expect(page.getByLabel('Import results')).toBeVisible({ timeout: 60_000 });
+  await expect(tile(page, 'Created')).toHaveText('1');
+  await expect(tile(page, 'Failed')).toHaveText('0');
+
+  const invoices = (await get('/api/sale-invoices?search_keyword=S4-INV-1')) as {
+    sales_invoices?: { invoice_no: string; due_amount: number }[];
+    data?: { invoice_no: string; due_amount: number }[];
+  };
+  const list = invoices.sales_invoices ?? invoices.data ?? [];
+  expect(Number(list.find((i) => i.invoice_no === 'S4-INV-1')?.due_amount)).toBe(0);
+});

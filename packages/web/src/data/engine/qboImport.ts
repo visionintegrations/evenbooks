@@ -41,6 +41,8 @@ export interface QboRowError {
   code: string;
   message: string;
   field?: string;
+  /** G38 slice 4: e.g. CURRENCY_MISMATCH `{ field, currencyCode, allowed }` (camelised). */
+  details?: Record<string, unknown>;
 }
 
 export type QboPlanAction = 'create' | 'update' | 'match';
@@ -75,7 +77,7 @@ export interface QboCommitRow {
   key: string;
   id: number | null;
   action: QboPlanAction | null;
-  error?: { code: string; message: string };
+  error?: { code: string; message: string; details?: Record<string, unknown> };
 }
 
 export interface QboCommitResult {
@@ -87,6 +89,8 @@ export interface QboCommitResult {
   updated: number;
   matched: number;
   failed: number;
+  /** G38 slice 4: credits posted whose applications did not all go through (not counted in `failed`). */
+  applyFailed?: number;
   rows: QboCommitRow[];
   /** G38 slice 2: the first transaction of this request, and where to continue (null when done). */
   batchStart?: number;
@@ -158,6 +162,7 @@ export function mergeCommitResults(total: QboCommitResult, part: QboCommitResult
     updated: total.updated + part.updated,
     matched: total.matched + part.matched,
     failed: total.failed + part.failed,
+    applyFailed: (total.applyFailed ?? 0) + (part.applyFailed ?? 0),
     rows: [...total.rows, ...part.rows],
     batchStart: total.batchStart ?? 0,
   };
