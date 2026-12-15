@@ -8,6 +8,7 @@ import {
   createCustomer,
   createServiceItem,
   createTaxRate,
+  enableMultiCurrency,
   expectBalanced,
   expectLegs,
   fetchLegs,
@@ -26,6 +27,7 @@ describe('GL entries — Sales transactions (e2e)', () => {
 
     baseCurrency = await getBaseCurrency();
     customerId = await createCustomer(baseCurrency);
+    await enableMultiCurrency();
     foreignCustomerId = await createCustomer('EUR');
     itemId = await createServiceItem();
     taxRate10 = await createTaxRate(10);
