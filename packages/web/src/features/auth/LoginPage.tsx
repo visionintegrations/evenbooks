@@ -12,6 +12,7 @@ import { DEMO_SESSION, setSession } from '@/lib/auth/session';
 import { signin, SigninError } from '@/lib/auth/signin';
 import { saveChallenge, takeSigninNotice } from '@/lib/auth/two-step';
 import { safeRedirect } from '@/lib/safe-redirect';
+import { GoogleSigninButton, GoogleSigninError } from './GoogleSignin';
 
 export const loginSchema = z.object({
   email: z.string().trim().min(1, 'Enter your email').email('Enter a valid email'),
@@ -74,6 +75,7 @@ export function LoginPage() {
               {notice}
             </p>
           ) : null}
+          <GoogleSigninError code={search.error} />
           <form className="mt-5 space-y-4" onSubmit={onSubmit} noValidate>
             <div>
               <Label htmlFor="email">Email</Label>
@@ -132,6 +134,7 @@ export function LoginPage() {
           <div className="my-5 flex items-center gap-3 text-xs text-subtle">
             <span className="h-px flex-1 bg-border" /> or <span className="h-px flex-1 bg-border" />
           </div>
+          <GoogleSigninButton className="mb-3" />
           <Button
             variant="secondary"
             size="lg"

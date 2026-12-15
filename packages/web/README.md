@@ -28,6 +28,10 @@ Two-step sign-in (M8b): accounts with two-step verification get a code page afte
 or `/login/setup` when the company requires it), the account menu has **Sign-in & security** (`/account/security`)
 and administrators get a Security section in Settings → Advanced
 ([design note](../../docs/evenbooks/design/m8-security-mfa.md)).
+Google sign-in (G37): "Sign in with Google" on `/login` when the engine reports Google on; the engine sends the
+browser back to `/auth/google/callback` with the session or second-step challenge in the URL fragment, and to
+`/login?error=<code>` when it fails. The classic `/preferences/security` path opens `/account/security`
+([design note](../../docs/evenbooks/design/m8-g36-g37-passkeys-google.md)).
 Getting in (M8 P1: `/signup`, `/forgot-password`, the mailed `/auth/reset_password/$token`,
 `/auth/invite/$token/accept` and `/auth/email_confirmation` links, `/verify-email` and `/setup`) works against the
 engine; an account gate (`lib/auth/account-gate.ts`) sends a signed-in user with an unconfirmed email or an
