@@ -355,6 +355,12 @@ const manageUsersRoute = createRoute({
     s.tab === 'roles' ? { tab: 'roles' } : {},
   component: lazyRouteComponent(() => import('@/features/users/ManageUsersPage'), 'ManageUsersPage'),
 });
+/** P10a: API keys (administrators; ADR-0003 G32). */
+const apiKeysRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/settings/api-keys',
+  component: lazyRouteComponent(() => import('@/features/api-keys/ApiKeysPage'), 'ApiKeysPage'),
+});
 const newRoleRoute = createRoute({
   getParentRoute: () => appLayout,
   path: '/settings/users/roles/new',
@@ -997,6 +1003,7 @@ const routeTree = rootRoute.addChildren([
     accountSecurityRoute,
     accountProfileRoute,
     manageUsersRoute,
+    apiKeysRoute,
     newRoleRoute,
     editRoleRoute,
     customersRoute,
