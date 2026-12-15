@@ -108,6 +108,13 @@ the failed address beside the sent one); see `design/m8-classic-e2e-port.md`. Th
   zero on write-off (two float errors cancelled) and now leaves one minor unit on A/R (foreign); a paid one already
   left it. Fix: post the invoice's A/R line as `homeCents(total, rate)` and split the income lines with
   `homeCentsAllocation`. See `design/m8-p9-small-items.md`.
+  The same minor unit can remain after a partial payment and a foreign write-off: the write-off posts
+  `homeCents(remaining due, rate)` and the re-posted final payment takes `homeCents(total, rate)` minus that, so
+  both settle against the exact total while the invoice's A/R line is the float product. The write-off does not
+  absorb the difference itself, because the final-payment rule (`ob/Fx/fx-settlement.ts`, re-posted by
+  `FxSiblingPayments`) already adjusts after a write-off and the cent would be moved twice. The e2e test
+  (`gl-sales.e2e-spec.ts`, 9-decimal rate write-off) and `fx_p9b_writeoff_exact_check` allow 0.01 home on A/R until
+  the invoice fix lands; tighten both back to 0.00 then.
 
 ## B4 year-end close (B4b)
 
