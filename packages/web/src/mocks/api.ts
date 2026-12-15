@@ -245,6 +245,14 @@ export const mockSource: DataSource = {
       taxRatePercent: TAX_RATES.find((r) => r.id === taxRateId)?.rate ?? 0,
     });
     const prev = invoices.find((i) => i.id === id);
+    // M8 P9b: like the engine, a written-off invoice can't be edited until the write-off is cancelled.
+    if (prev?.writtenOff) {
+      return Promise.reject(
+        new Error(
+          'This invoice was written off as bad debt. Cancel the write-off first, then edit the invoice.',
+        ),
+      );
+    }
     const paid = prev?.paid ?? 0;
     const invoiceId = id ?? `inv${++seq}`;
     // M7-3b: picked billable expenses are billed and added to the total (the engine adds them as lines).

@@ -11,6 +11,7 @@ import {
   RouterProvider,
 } from '@tanstack/react-router';
 import { ToastProvider } from '@/components/ui/toast';
+import { formatMoney } from '@/lib/money';
 import { mockSource } from '@/mocks/api';
 import { InvoiceEditPage } from './InvoiceFormPage';
 
@@ -64,5 +65,44 @@ describe('<InvoiceEditPage /> bad-debt write-off (sample data)', () => {
     await user.click(await screen.findByRole('menuitem', { name: 'Cancel write-off' }));
     await waitFor(() => expect(screen.queryByTestId('invoice-written-off')).not.toBeInTheDocument());
     expect((await mockSource.invoice(open.id)).balance).toBe(open.balance);
+  });
+  it('shows the write-off on its own row (not as a payment) and refuses to save until it is cancelled', async () => {
+    const open = (await mockSource.invoices()).filter((i) => i.balance > 2000 && i.delivered).at(-1)!;
+    const detail = await mockSource.invoice(open.id);
+    await mockSource.savePayment({
+      customerId: detail.customerId,
+      paymentDate: detail.invoiceDate,
+      amount: 1000,
+      referenceNo: '',
+      depositAccountId: 'checking',
+      memo: '',
+      entries: [{ invoiceId: open.id, amount: 1000 }],
+    });
+    const owed = (await mockSource.invoice(open.id)).balance;
+    await mockSource.writeOffInvoice(open.id, {
+      date: detail.invoiceDate,
+      expenseAccountId: 'baddebt',
+      reason: '',
+    });
+    const user = userEvent.setup();
+    renderInvoice(open.id);
+
+    const badge = await screen.findByTestId('invoice-written-off');
+    expect(badge.getAttribute('title')).not.toMatch(/\d{4}-\d{2}-\d{2}/);
+    const writtenOffRow = screen.getByTestId('totals-written-off');
+    const totalsBlock = within(writtenOffRow.parentElement!);
+    expect(writtenOffRow).toHaveTextContent(formatMoney(-owed, { symbol: true }));
+    expect(totalsBlock.getByText('Payments received').parentElement!).toHaveTextContent(
+      formatMoney(-1000, { symbol: true }),
+    );
+    expect(totalsBlock.getByText('Balance due').parentElement!).toHaveTextContent(
+      formatMoney(0, { symbol: true }),
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText(/Cancel the write-off first/)).toBeInTheDocument();
+    expect(screen.queryByText('Navigated away')).not.toBeInTheDocument();
+
+    await mockSource.cancelInvoiceWriteOff(open.id);
   });
 });

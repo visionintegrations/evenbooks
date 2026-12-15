@@ -29,7 +29,7 @@ import { emptyCustomer, formToCustomerInput } from '@/features/customers/custome
 import { MakeRecurringButton } from '@/features/recurring/MakeRecurring';
 import { ApiError, errorMessage } from '@/lib/api/errors';
 import { cn } from '@/lib/cn';
-import { applyDateKey } from '@/lib/dates';
+import { applyDateKey, formatDate } from '@/lib/dates';
 import { defaultTermFor, dueDateForTerm } from '@/lib/terms';
 import { formatMoney, parseMoney, SUB_CENT_WARNING } from '@/lib/money';
 import { invoiceDepositProblems } from '@/features/deposits/deposit-logic';
@@ -71,6 +71,10 @@ import { canWriteOff, useCancelWriteOff, WriteOffDialog } from './WriteOffDialog
 import { markPendingSend, sentLabel, useSendPrint } from '@/features/send/use-send-print';
 
 type SaveAction = 'send' | 'new' | 'close' | 'share';
+/** M8 P9b: same wording as the engine's WRITEOFF_INVOICE_EDIT_REFUSED. */
+const WRITTEN_OFF_EDIT_MESSAGE =
+  'This invoice was written off as bad debt. Cancel the write-off first, then edit the invoice.';
+
 const SAVE_LABELS: Record<SaveAction, string> = {
   send: 'Save and send',
   new: 'Save and new',
@@ -246,12 +250,13 @@ function InvoiceForm({
     taxRate,
   );
   const customer = customers.find((c) => c.id === watched.customerId);
-  // M8 P9b: a written-off amount is no longer due, like a payment.
-  const paid = (saved?.paid ?? 0) + (saved?.writtenOff?.amount ?? 0);
+  const paid = saved?.paid ?? 0;
+  // M8 P9b: a written-off amount is no longer due, but it is not a payment: TotalsBlock shows it on its own row.
+  const writtenOff = saved?.writtenOff?.amount ?? 0;
   const delayedTotal = pickedTotal(picked);
   const chargesTotal = pickedChargesTotal(pickedCharges);
   const extrasTotal = delayedTotal + chargesTotal;
-  const balanceDue = totals.balanceDue - paid - Math.max(depositCents, 0) + extrasTotal;
+  const balanceDue = totals.balanceDue - paid - writtenOff - Math.max(depositCents, 0) + extrasTotal;
   const billable = useQuery(q.billableSettings()).data;
   const unbilledCharges = useQuery({
     ...q.unbilledCharges(watched.customerId ?? ''),
@@ -333,6 +338,11 @@ function InvoiceForm({
   const save = inFlight((action: SaveAction | 'save') =>
     handleSubmit(async (values) => {
       setServerError(null);
+      // M8 P9b: the engine refuses to edit a written-off invoice (its write-off entry would go stale).
+      if (saved?.writtenOff) {
+        setServerError(WRITTEN_OFF_EDIT_MESSAGE);
+        return;
+      }
       const depositTo = depositAccountId || depositAccounts[0]?.id || '';
       const depositProblem = invoiceDepositProblems(totals.total, depositCents, depositTo) ?? cf.check();
       if (depositProblem) {
@@ -690,7 +700,11 @@ function InvoiceForm({
                 </Link>
               ) : null}
               {saved?.writtenOff ? (
-                <Badge tone="warning" data-testid="invoice-written-off" title={`On ${saved.writtenOff.date}`}>
+                <Badge
+                  tone="warning"
+                  data-testid="invoice-written-off"
+                  title={`On ${formatDate(saved.writtenOff.date)}`}
+                >
                   Written off{' '}
                   <span className="num">{formatMoney(saved.writtenOff.amount, { symbol: true })}</span>
                 </Badge>
@@ -857,6 +871,7 @@ function InvoiceForm({
                 totals={totals}
                 taxRates={taxRates}
                 paid={paid}
+                writtenOff={writtenOff}
                 deposit={
                   invoiceId
                     ? undefined
@@ -1260,12 +1275,15 @@ export function TotalsBlock({
   totals,
   taxRates,
   paid,
+  writtenOff = 0,
   deposit,
 }: {
   form: Form;
   totals: ReturnType<typeof totalsFor>;
   taxRates: { id: string; label: string; rate: number }[];
   paid: number;
+  /** M8 P9b: the open balance written off as bad debt (not a payment). */
+  writtenOff?: number;
   /** New invoices only: the Deposit field and its Deposit to account. */
   deposit?: {
     text: string;
@@ -1376,10 +1394,18 @@ export function TotalsBlock({
           <dd className="num text-muted">{formatMoney(-paid, { symbol: true })}</dd>
         </div>
       ) : null}
+      {writtenOff > 0 ? (
+        <div className={row} data-testid="totals-written-off">
+          <dt className="text-muted">Written off as bad debt</dt>
+          <dd className="num text-muted">{formatMoney(-writtenOff, { symbol: true })}</dd>
+        </div>
+      ) : null}
       <div className={cn(row, 'border-t border-border pt-2.5 text-base')}>
         <dt className="font-semibold">Balance due</dt>
         <dd className="num font-semibold">
-          {formatMoney(totals.balanceDue - paid - Math.max(deposit?.cents ?? 0, 0), { symbol: true })}
+          {formatMoney(totals.balanceDue - paid - writtenOff - Math.max(deposit?.cents ?? 0, 0), {
+            symbol: true,
+          })}
         </dd>
       </div>
     </dl>
