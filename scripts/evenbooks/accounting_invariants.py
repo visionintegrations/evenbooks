@@ -7016,6 +7016,56 @@ def p7_checks():
 p7_checks()
 # ==== end P7 ====
 
+# ==== Inventory cost job per company ====
+# The inventory cost job waits a few seconds after each inventory change and then recomputes the item cost. Two
+# companies with the same item id (item ids are per-company, so each fresh company's first item has the same id) post
+# a bill and a sale back to back. Each company's COGS must reflect its own sale once the jobs have run.
+def ic_company_setup(a):
+    accts = call("GET", "/accounts", auth=a)
+    accts = accts.get("accounts", accts.get("data", accts))
+    names = {x["name"]: x["id"] for x in accts}
+    v = call("POST", "/vendors", {"displayName": "IC Supplier", "currencyCode": "USD"}, a)
+    c = call("POST", "/customers", {"customerType": "business", "displayName": "IC Customer", "currencyCode": "USD"}, a)
+    it = call("POST", "/items", {"name": "IC Widget", "type": "inventory", "sellable": True, "purchasable": True,
+                                 "sellPrice": 30, "costPrice": 10, "sellAccountId": names["Sales of Product Income"],
+                                 "costAccountId": names["Cost of Goods Sold"],
+                                 "inventoryAccountId": names["Inventory Asset"]}, a)
+    return {"auth": a, "vendor": a4_get(v, "id"), "customer": a4_get(c, "id"), "item": a4_get(it, "id")}
+
+
+def ic_cogs(a):
+    pl = call("GET", f"/reports/profit-loss-sheet{q}&basis=accrual", auth=a)["data"]
+    return row_total(pl, "COST_OF_SALES") or 0
+
+
+def ic_post(co, rate, qty_sold):
+    a = co["auth"]
+    call("POST", "/bills", {"vendorId": co["vendor"], "billDate": d, "dueDate": d, "billNumber": "IC-B1",
+                            "exchangeRate": 1, "open": True,
+                            "entries": [{"index": 1, "itemId": co["item"], "rate": rate, "quantity": 10}]}, a)
+    call("POST", "/sale-invoices", {"customerId": co["customer"], "invoiceDate": d, "dueDate": d, "delivered": True,
+                                    "invoiceNo": "IC-INV1",
+                                    "entries": [{"index": 1, "itemId": co["item"], "rate": 30, "quantity": qty_sold}]},
+         a)
+
+
+def ic_checks():
+    co_a = ic_company_setup(m1_new_company())
+    co_b = ic_company_setup(m1_new_company())
+    same_id = co_a["item"] == co_b["item"]
+    check("IC: two companies' first inventory items share an item id", same_id, f"a={co_a['item']} b={co_b['item']}")
+    # Company A: 4 sold at cost 10 = 40. Company B: 3 sold at cost 7 = 21. Posted back to back, inside the wait.
+    ic_post(co_a, 10, 4)
+    ic_post(co_b, 7, 3)
+    got_a = a1_wait(lambda: ic_cogs(co_a["auth"]), 40)
+    got_b = a1_wait(lambda: ic_cogs(co_b["auth"]), 21)
+    check("IC: company A inventory COGS computed from its own sale (40)", near(got_a, 40), f"got {got_a}")
+    check("IC: company B inventory COGS computed from its own sale (21)", near(got_b, 21), f"got {got_b}")
+
+
+ic_checks()
+# ==== end inventory cost job per company ====
+
 if os.environ.get("EVENBOOKS_SHOW_CREDENTIALS"):
     print("\ncredentials for UI login:", email, pw)
 passed = sum(ok for _, ok, _ in results)
