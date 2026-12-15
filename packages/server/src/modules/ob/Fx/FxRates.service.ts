@@ -1,11 +1,13 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { Knex } from 'knex';
+import { TENANCY_DB_CONNECTION } from '@/modules/Tenancy/TenancyDB/TenancyDB.constants';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
 import { TenancyContext } from '@/modules/Tenancy/TenancyContext.service';
-import { AccountTransaction } from '@/modules/Accounts/models/AccountTransaction.model';
 import { ObExchangeRate } from './models/ObExchangeRate.model';
 import { normalizeRateInput } from './fx-money';
 import { fxError } from './fx.errors';
 import { toIsoDate } from './fx-dates';
+import { findRateUse } from './fx-rate-usage';
 import {
   CreateExchangeRateDto,
   EditExchangeRateDto,
@@ -22,18 +24,16 @@ const present = (row: ObExchangeRate) => ({
 
 /**
  * Evenbooks M8-FX: stored rates (one per currency per date). A rate can be
- * deleted only while no ledger entry in that currency on that date uses it.
+ * deleted only while no document or ledger row uses it (see delete).
  */
 @Injectable()
 export class FxRatesService {
   constructor(
     @Inject(ObExchangeRate.name)
     private readonly rateModel: TenantModelProxy<typeof ObExchangeRate>,
-    @Inject(AccountTransaction.name)
-    private readonly transactionModel: TenantModelProxy<
-      typeof AccountTransaction
-    >,
     private readonly tenancyContext: TenancyContext,
+    @Inject(TENANCY_DB_CONNECTION)
+    private readonly tenantKnex: () => Knex,
   ) {}
 
   private rate(value: unknown): string {
@@ -130,20 +130,32 @@ export class FxRatesService {
     return present(updated);
   }
 
-  /** Delete-if-unused: refused while a ledger entry in that currency on that date carries this rate. */
+  /**
+   * Delete-if-unused. A rate applies from its date up to the next stored
+   * rate of the currency (documents inherit the latest rate on or before
+   * their date). It is in use while any document or ledger row in that
+   * currency, dated in [rate date, next rate date), carries its value.
+   */
   async delete(id: number) {
     const row = await this.find(id);
-    const used = await this.transactionModel()
+    const from = toIsoDate(row.date);
+    const next = await this.rateModel()
       .query()
       .where('currencyCode', row.currencyCode)
-      .where('date', toIsoDate(row.date))
-      .where('exchangeRate', String(row.rate))
-      .select('id')
+      .where('date', '>', from)
+      .orderBy('date', 'asc')
       .first();
+    const used = await findRateUse(this.tenantKnex(), {
+      currencyCode: row.currencyCode,
+      rate: normalizeRateInput(String(row.rate)) ?? String(row.rate),
+      from,
+      to: next ? toIsoDate(next.date) : null,
+    });
     if (used) {
       throw fxError(
         'EXCHANGE_RATE_IN_USE',
         'Transactions use this rate. Edit it instead of deleting it.',
+        { usedBy: used.table },
       );
     }
     await this.rateModel().query().deleteById(id);

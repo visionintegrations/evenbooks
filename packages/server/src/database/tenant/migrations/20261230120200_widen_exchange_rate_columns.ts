@@ -3,7 +3,8 @@ import type { Knex } from 'knex';
 /**
  * Evenbooks M8-FX: widen every document exchange rate from DECIMAL(13,9) to
  * DECIMAL(19,9), so home currencies with large rates (IDR, VND) fit. Additive:
- * the column names, nullability and defaults stay as they were.
+ * the column names, nullability, UNSIGNED flag, default and comment stay as
+ * they were. Same scale (9), wider precision, so no stored value changes.
  */
 const COLUMNS: Array<{ table: string; column: string }> = [
   { table: 'sales_invoices', column: 'exchange_rate' },
@@ -31,7 +32,8 @@ const modify = async (knex: Knex, precision: number) => {
   for (const { table, column } of COLUMNS) {
     if (!(await knex.schema.hasColumn(table, column))) continue;
     const [rows] = await knex.raw(
-      `SELECT IS_NULLABLE AS nullable, COLUMN_DEFAULT AS dflt
+      `SELECT IS_NULLABLE AS nullable, COLUMN_DEFAULT AS dflt,
+              COLUMN_TYPE AS type, COLUMN_COMMENT AS comment
          FROM information_schema.COLUMNS
         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?`,
       [table, column],
@@ -42,8 +44,14 @@ const modify = async (knex: Knex, precision: number) => {
       info.dflt === null || info.dflt === undefined || info.dflt === 'NULL'
         ? ''
         : ` DEFAULT ${knex.raw('?', [String(info.dflt).replace(/^'|'$/g, '')]).toQuery()}`;
+    const unsigned = /unsigned/i.test(String(info.type ?? ''))
+      ? ' UNSIGNED'
+      : '';
+    const comment = info.comment
+      ? ` COMMENT ${knex.raw('?', [String(info.comment)]).toQuery()}`
+      : '';
     await knex.raw(
-      `ALTER TABLE ?? MODIFY ?? DECIMAL(${precision},9) ${nullable}${dflt}`,
+      `ALTER TABLE ?? MODIFY ?? DECIMAL(${precision},9)${unsigned} ${nullable}${dflt}${comment}`,
       [table, column],
     );
   }
