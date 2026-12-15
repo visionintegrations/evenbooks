@@ -44,7 +44,7 @@ async function rowMenu(page: Page, email: string, item: string) {
 
 /** Accepts the mailed invitation through the public API and returns the new member's API headers. */
 async function acceptByMail(request: APIRequestContext, email: string, since: string, password: string) {
-  const link = await mailedAuthPath(request, email, { after: since });
+  const link = await mailedAuthPath(request, email, { after: since, prefix: '/auth/invite/' });
   const token = link.match(/^\/auth\/invite\/([^/]+)\/accept$/)?.[1];
   expect(token).toBeTruthy();
   await ok(
@@ -184,7 +184,7 @@ test('a cancelled invitation link stops working', async ({ page, request }) => {
   const email = `p5b.cancelled.${t}@example.test`;
   const since = new Date(Date.now() - 5_000).toISOString();
   await invite(page, email);
-  const link = await mailedAuthPath(request, email, { after: since });
+  const link = await mailedAuthPath(request, email, { after: since, prefix: '/auth/invite/' });
   const token = link.match(/^\/auth\/invite\/([^/]+)\/accept$/)?.[1];
   expect(token).toBeTruthy();
 
