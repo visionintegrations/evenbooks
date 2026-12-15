@@ -89,7 +89,14 @@ export class FxPaymentsService {
       input.entries = input.entries.map((e: any) => ({ ...e }));
     }
     const rule = DOCUMENT_ROUTES[ROUTE[kind]];
-    await this.requestCheck.apply({ kind: 'document', ...rule }, input);
+    // Same rate resolution as the save: an edit (PUT .../:id) without a rate
+    // keeps the payment's stored rate.
+    const editing = paymentId && paymentId > 0 ? paymentId : null;
+    await this.requestCheck.apply(
+      { kind: 'document', ...rule },
+      input,
+      editing ? { id: String(editing) } : undefined,
+    );
     const source = FX_SETTLEMENT_SOURCES[kind];
     const contactId = Number(readField(input, rule.contactKey));
     const contact = Number.isInteger(contactId)
