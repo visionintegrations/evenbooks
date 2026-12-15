@@ -117,7 +117,6 @@ Each screen ships with Playwright e2e tests.
   CSV/Excel export of lists and transactions, Sales Overview, All lists, Feedback, Privacy, real company name in
   the top bar, out-of-scope menu entries removed). Next: P9b (bad-debt write-off, switch company, account
   numbers, journal templates).
-- ◐ **P4 Credits and paid-at-sale forms** (credit memo, sales receipt, refund receipt, vendor credit):
 - ☑ **P4 Credits and paid-at-sale forms** (credit memo, sales receipt, refund receipt, vendor credit):
   `design/p4-credits-paid-at-sale.md`. P4a engine fixes: sales tax on sales receipts and credit memos, remaining credit
   on the posted total, tax return lock for both (PR #75). P4b: refund receipts + credits applied with payments
