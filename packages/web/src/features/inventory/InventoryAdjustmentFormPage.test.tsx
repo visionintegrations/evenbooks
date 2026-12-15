@@ -89,6 +89,9 @@ describe('<InventoryAdjustmentFormPage /> (M8 P8)', () => {
       url: '/inventory-adjustments/new?itemId=1',
     });
     fireEvent.change(await screen.findByLabelText('Change in qty, line 1'), { target: { value: '-11' } });
+    // A decrease posts at the engine's average cost: the total is only an estimate.
+    expect(screen.getByText('Change in value (estimated)')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Description, line 1')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Save and close' }));
     expect(await screen.findByTestId('line-error-1')).toHaveTextContent(/below zero/);
     expect(create).not.toHaveBeenCalled();

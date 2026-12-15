@@ -10,7 +10,6 @@ import type { Cents } from '@/lib/money';
 export interface AdjRow {
   key: string;
   itemId: string;
-  description: string;
   /** Text as typed. */
   newQty: string;
   change: string;
@@ -19,7 +18,7 @@ export interface AdjRow {
 
 let rowSeq = 0;
 export function blankAdjRow(): AdjRow {
-  return { key: `adj-${++rowSeq}`, itemId: '', description: '', newQty: '', change: '', unitCost: '' };
+  return { key: `adj-${++rowSeq}`, itemId: '', newQty: '', change: '', unitCost: '' };
 }
 
 /** '' → null; a whole number (optional sign) → the number; anything else → NaN. */
@@ -53,12 +52,11 @@ export function defaultAdjustmentAccount(accounts: Account[]): string {
 
 const centsText = (c: Cents | null) => (c === null || c <= 0 ? '' : (c / 100).toFixed(2));
 
-/** A product was chosen: description and purchase cost are prefilled and the quantities start again. */
+/** A product was chosen: the purchase cost is prefilled and the quantities start again. */
 export function pickItem(row: AdjRow, item: Item): AdjRow {
   return {
     ...row,
     itemId: item.id,
-    description: item.purchaseDescription || item.salesDescription || '',
     newQty: '',
     change: '',
     unitCost: centsText(item.cost),
@@ -162,9 +160,11 @@ export function belowZeroRowErrors(lines: BelowZeroLine[], rows: AdjRow[]): Reco
   const out: Record<string, string> = {};
   for (const l of lines) {
     const row = rows.find((r) => r.itemId === l.itemId);
-    if (row)
-      out[row.key] =
-        `Only ${l.quantityOnHand} on hand: a change of ${l.quantityChange} would take quantity below zero.`;
+    if (!row) continue;
+    const dated = l.quantityAvailable !== undefined && l.date && l.quantityAvailable < l.quantityOnHand;
+    out[row.key] = dated
+      ? `Only ${l.quantityAvailable} can be removed as of ${l.date} (later stock would go below zero): a change of ${l.quantityChange} is too large.`
+      : `Only ${l.quantityOnHand} on hand: a change of ${l.quantityChange} would take quantity below zero.`;
   }
   return out;
 }

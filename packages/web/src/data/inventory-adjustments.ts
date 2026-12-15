@@ -118,6 +118,9 @@ export interface BelowZeroLine {
   itemId: string;
   quantityOnHand: number;
   quantityChange: number;
+  /** Backdated decrease: what can leave stock on `date` without a later day going below zero. */
+  quantityAvailable?: number;
+  date?: string;
 }
 
 /** The lines the engine refused with 422 INVENTORY_QTY_BELOW_ZERO (either payload casing); [] otherwise. */
@@ -125,12 +128,20 @@ export function belowZeroLines(err: unknown): BelowZeroLine[] {
   if (!(err instanceof ApiError)) return [];
   const raw = err.payloads.INVENTORY_QTY_BELOW_ZERO;
   if (!Array.isArray(raw)) return [];
-  return camelize<{ itemId: Id; quantityOnHand: number | string; quantityChange: number | string }[]>(
-    raw,
-  ).map((l) => ({
+  return camelize<
+    {
+      itemId: Id;
+      quantityOnHand: number | string;
+      quantityChange: number | string;
+      quantityAvailable?: number | string;
+      date?: string;
+    }[]
+  >(raw).map((l) => ({
     itemId: String(l.itemId),
     quantityOnHand: Number(l.quantityOnHand),
     quantityChange: Number(l.quantityChange),
+    ...(l.quantityAvailable !== undefined ? { quantityAvailable: Number(l.quantityAvailable) } : {}),
+    ...(l.date ? { date: String(l.date) } : {}),
   }));
 }
 

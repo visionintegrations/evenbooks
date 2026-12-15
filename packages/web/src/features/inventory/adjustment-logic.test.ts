@@ -69,11 +69,10 @@ describe('adjustment logic (M8 P8, G19)', () => {
     expect(defaultAdjustmentAccount([acct('c', 'Repairs', 'expense')])).toBe('');
   });
 
-  it('picking a product fills the description and the purchase cost, and clears the quantities', () => {
+  it('picking a product fills the purchase cost and clears the quantities', () => {
     const r = pickItem(row({ newQty: '4', change: '2' }), bracket);
     expect(r).toMatchObject({
       itemId: '1',
-      description: 'Bracket, bulk',
       newQty: '',
       change: '',
       unitCost: '5.00',
@@ -147,5 +146,22 @@ describe('adjustment logic (M8 P8, G19)', () => {
     expect(belowZeroRowErrors([{ itemId: '2', quantityOnHand: 0, quantityChange: -4 }], rows)).toEqual({
       r2: 'Only 0 on hand: a change of -4 would take quantity below zero.',
     });
+  });
+
+  it('explains a backdated decrease by the quantity available on its date', () => {
+    const rows = [row({ key: 'r1', itemId: '1' })];
+    expect(
+      belowZeroRowErrors(
+        [{ itemId: '1', quantityOnHand: 10, quantityChange: -3, quantityAvailable: 0, date: '2026-12-01' }],
+        rows,
+      ),
+    ).toEqual({
+      r1: 'Only 0 can be removed as of 2026-12-01 (later stock would go below zero): a change of -3 is too large.',
+    });
+  });
+
+  it('has no description field: the engine does not store one per line', () => {
+    expect(blankAdjRow()).not.toHaveProperty('description');
+    expect(pickItem(row({}), bracket)).not.toHaveProperty('description');
   });
 });

@@ -123,6 +123,11 @@ export function InventoryAdjustmentFormPage() {
     setRows((rs) => (rs[rs.length - 1]?.itemId ? [...rs, blankAdjRow()] : rs));
   };
 
+  // Decreases post at the average cost the engine computes when it saves; the purchase cost here is a guess.
+  const valueEstimated = rows.some((r) => {
+    const change = parseQty(r.change);
+    return Boolean(r.itemId && change && change < 0);
+  });
   const totalValue = rows.reduce((sum, r) => {
     const change = parseQty(r.change);
     if (!change || Number.isNaN(change)) return sum;
@@ -237,16 +242,17 @@ export function InventoryAdjustmentFormPage() {
             <FieldError>{errors.accountId}</FieldError>
           </div>
         </div>
-        <BigAmount label="Change in value">{formatMoney(totalValue, { symbol: true })}</BigAmount>
+        <BigAmount label={valueEstimated ? 'Change in value (estimated)' : 'Change in value'}>
+          {formatMoney(totalValue, { symbol: true })}
+        </BigAmount>
       </div>
 
       <div className="mt-6 overflow-x-auto">
-        <table className="w-full min-w-[980px] border-collapse text-sm" aria-label="Adjustment lines">
+        <table className="w-full min-w-[760px] border-collapse text-sm" aria-label="Adjustment lines">
           <thead>
             <tr className="border-b border-border bg-surface-2 text-left">
               <th className="w-8 px-2 py-2 font-semibold">#</th>
               <th className="w-64 px-2 py-2 font-semibold">Product</th>
-              <th className="px-2 py-2 font-semibold">Description</th>
               <th className="w-28 px-2 py-2 text-right font-semibold">Qty on hand</th>
               <th className="w-28 px-2 py-2 text-right font-semibold">New qty</th>
               <th className="w-28 px-2 py-2 text-right font-semibold">Change in qty</th>
@@ -278,13 +284,6 @@ export function InventoryAdjustmentFormPage() {
                         {rowErrors[r.key]}
                       </p>
                     ) : null}
-                  </td>
-                  <td className="px-2 py-1">
-                    <Input
-                      aria-label={`Description, line ${n}`}
-                      value={r.description}
-                      onChange={(e) => update(r.key, (x) => ({ ...x, description: e.target.value }))}
-                    />
                   </td>
                   <td className="num px-2 py-2 text-right" data-testid={`on-hand-${n}`}>
                     {item ? qtyText(item.qtyOnHand ?? 0) : ''}

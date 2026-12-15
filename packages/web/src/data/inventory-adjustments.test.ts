@@ -134,6 +134,26 @@ describe('inventory adjustments wire shape (M8 P8, G19)', () => {
       },
     );
     expect(belowZeroLines(err)).toEqual([{ itemId: '2', quantityOnHand: 1, quantityChange: -4 }]);
+    const dated = new ApiError(
+      'x',
+      422,
+      ['INVENTORY_QTY_BELOW_ZERO'],
+      {},
+      {
+        INVENTORY_QTY_BELOW_ZERO: [
+          {
+            item_id: 2,
+            quantity_on_hand: 10,
+            quantity_change: -3,
+            quantity_available: 0,
+            date: '2026-12-01',
+          },
+        ],
+      },
+    );
+    expect(belowZeroLines(dated)).toEqual([
+      { itemId: '2', quantityOnHand: 10, quantityChange: -3, quantityAvailable: 0, date: '2026-12-01' },
+    ]);
     expect(belowZeroLines(new Error('x'))).toEqual([]);
   });
 
