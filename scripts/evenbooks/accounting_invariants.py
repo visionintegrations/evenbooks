@@ -8002,6 +8002,17 @@ def p9b_checks():
           and any(a != bad_debt and near(cr, 120) for a, _, cr in legs)
           and near(float(a4_get(after, "due_amount") or 0), 0), f"legs={legs} due={a4_get(after, 'due_amount')}")
 
+    # Editing a written-off invoice is refused (its write-off entry would go stale); nothing changes.
+    st, r = a1_call("PUT", f"/sale-invoices/{inv_id}", {
+        "customerId": cust_id, "invoiceDate": d, "dueDate": d, "invoiceNo": f"P9B-WO-{tag}", "delivered": True,
+        "entries": [{"index": 1, "itemId": item_id, "rate": 200, "quantity": 1}]})
+    still = call("GET", f"/sale-invoices/{inv_id}", auth=auth)
+    check("P9b editing a written-off invoice is refused until the write-off is cancelled; the entry is unchanged",
+          st == 400 and "WRITEOFF_INVOICE_EDIT_REFUSED" in json.dumps(r)
+          and c1u_legs("InvoiceWriteOff", inv_id) == legs
+          and near(float(a4_get(still, "writtenoff_amount") or 0), 120),
+          f"status={st} body={json.dumps(r)[:160]}")
+
     # A write-off dated on or before the closing date is refused and posts nothing.
     old = a4_invoice(cust_id, 75, invoiceNo=f"P9B-OLD-{tag}", invoiceDate="2001-01-10", dueDate="2001-01-10")
     old_id = a4_get(old, "id")

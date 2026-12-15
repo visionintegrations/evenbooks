@@ -13,6 +13,7 @@ export const WRITEOFF_ERRORS = {
   ACCOUNT_NOT_FOUND: 'WRITEOFF_ACCOUNT_NOT_FOUND',
   ACCOUNT_INACTIVE: 'WRITEOFF_ACCOUNT_INACTIVE',
   ACCOUNT_NOT_EXPENSE: 'WRITEOFF_ACCOUNT_NOT_EXPENSE',
+  EDIT_REFUSED: 'WRITEOFF_INVOICE_EDIT_REFUSED',
 } as const;
 
 export const WRITEOFF_MESSAGES: Record<string, string> = {
@@ -26,6 +27,8 @@ export const WRITEOFF_MESSAGES: Record<string, string> = {
   [WRITEOFF_ERRORS.ACCOUNT_INACTIVE]: 'The expense account is inactive.',
   [WRITEOFF_ERRORS.ACCOUNT_NOT_EXPENSE]:
     'Choose an expense account for the write-off.',
+  [WRITEOFF_ERRORS.EDIT_REFUSED]:
+    'This invoice was written off as bad debt. Cancel the write-off first, then edit the invoice.',
 };
 
 export interface WriteoffInvoiceFacts {
@@ -64,4 +67,15 @@ export function writeoffRefusal(
     return WRITEOFF_ERRORS.ACCOUNT_NOT_EXPENSE;
   }
   return null;
+}
+
+/**
+ * Returns the error type that refuses an edit of the invoice, or null. A written-off invoice
+ * can't be edited: the write-off amount and its GL entry were fixed from the open balance at
+ * the time, so a new total would leave them stale. Cancel the write-off first.
+ */
+export function invoiceEditRefusal(
+  invoice: { writtenoffAt?: unknown } | null | undefined,
+): string | null {
+  return invoice?.writtenoffAt ? WRITEOFF_ERRORS.EDIT_REFUSED : null;
 }

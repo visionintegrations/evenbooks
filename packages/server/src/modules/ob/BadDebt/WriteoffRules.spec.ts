@@ -1,4 +1,4 @@
-import { writeoffRefusal } from './WriteoffRules';
+import { invoiceEditRefusal, writeoffRefusal } from './WriteoffRules';
 
 const invoice = (over: Partial<Record<string, unknown>> = {}) => ({
   invoiceDate: '2026-03-01',
@@ -50,5 +50,19 @@ describe('writeoffRefusal (G22)', () => {
         accountType: 'accounts-receivable',
       }),
     ).toBe('WRITEOFF_ACCOUNT_NOT_EXPENSE');
+  });
+});
+
+describe('invoiceEditRefusal (G22)', () => {
+  it('refuses to edit a written-off invoice', () => {
+    expect(invoiceEditRefusal({ writtenoffAt: new Date('2026-03-15') })).toBe(
+      'WRITEOFF_INVOICE_EDIT_REFUSED',
+    );
+  });
+
+  it('allows an invoice that is not (or no longer) written off', () => {
+    expect(invoiceEditRefusal({ writtenoffAt: null })).toBeNull();
+    expect(invoiceEditRefusal({})).toBeNull();
+    expect(invoiceEditRefusal(undefined)).toBeNull();
   });
 });

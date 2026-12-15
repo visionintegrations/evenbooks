@@ -191,6 +191,35 @@ describe('Evenbooks M8 P9b bad-debt write-off (e2e)', () => {
     await balanced();
   });
 
+  it('refuses to edit a written-off invoice until the write-off is cancelled', async () => {
+    const id = await invoice('2024-10-01');
+    await writeoff(id, { date: '2024-10-15' }).expect(200);
+    const edit = (rate: number) =>
+      api().put(`/sale-invoices/${id}`, {
+        customerId,
+        invoiceDate: '2024-10-01',
+        dueDate: '2024-10-01',
+        delivered: true,
+        entries: [{ index: 1, itemId, quantity: 1, rate }],
+      });
+
+    const refused = await edit(200);
+    expect(refused.status).toBe(400);
+    expect(errorType(refused)).toBe('WRITEOFF_INVOICE_EDIT_REFUSED');
+    const inv = await getInvoice(id);
+    expect(Number(inv.amount)).toBe(120);
+    expect(Number(inv.writtenoff_amount)).toBe(120);
+    expect((await legs(id)).map((r) => r.debit + r.credit)).toEqual([
+      12000, 12000,
+    ]);
+
+    // Once the write-off is cancelled the invoice can be edited again.
+    await api().post(`/sale-invoices/${id}/cancel-writeoff`, {}).expect(200);
+    expect((await edit(200)).status).toBe(200);
+    expect(Number((await getInvoice(id)).due_amount)).toBe(200);
+    await balanced();
+  });
+
   it('refuses a write-off dated in a closed period', async () => {
     const id = await invoice('2003-01-10');
     await withClosingDate('2003-03-31', async () => {

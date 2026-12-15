@@ -4,14 +4,23 @@
  * account that is missing, inactive or not an expense account. The closing date / lock check
  * stays with the engine's SalesTransactionLockingGuardSubscriber (same event), and cancelling
  * reverses the rows through ob/Void/UndoActionReversal.subscriber.ts.
+ * It also refuses to edit an invoice while it is written off (cancel the write-off first),
+ * so the write-off amount and its GL entry can't go stale against a new invoice total.
  */
 import { Injectable } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
 import * as moment from 'moment';
 import { events } from '@/common/events/events';
-import { ISaleInvoiceWriteoffCreatePayload } from '@/modules/SaleInvoices/SaleInvoice.types';
+import {
+  ISaleInvoiceEditingPayload,
+  ISaleInvoiceWriteoffCreatePayload,
+} from '@/modules/SaleInvoices/SaleInvoice.types';
 import { ServiceError } from '@/modules/Items/ServiceError';
-import { WRITEOFF_MESSAGES, writeoffRefusal } from './WriteoffRules';
+import {
+  invoiceEditRefusal,
+  WRITEOFF_MESSAGES,
+  writeoffRefusal,
+} from './WriteoffRules';
 
 @Injectable()
 export class WriteoffGuardSubscriber {
@@ -30,6 +39,19 @@ export class WriteoffGuardSubscriber {
     const refusal = writeoffRefusal(saleInvoice, date, account);
     if (refusal) {
       throw new ServiceError(refusal, WRITEOFF_MESSAGES[refusal]);
+    }
+  }
+
+  /** Runs inside the edit transaction, after the engine locked the invoice row. */
+  @OnEvent(events.saleInvoice.onEditing, { suppressErrors: false })
+  async refuseEditWhileWrittenOff({
+    oldSaleInvoice,
+  }: ISaleInvoiceEditingPayload) {
+    const refusal = invoiceEditRefusal(oldSaleInvoice);
+    if (refusal) {
+      throw new ServiceError(refusal, WRITEOFF_MESSAGES[refusal], {
+        id: oldSaleInvoice?.id,
+      });
     }
   }
 }
