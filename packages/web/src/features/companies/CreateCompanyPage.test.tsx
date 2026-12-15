@@ -7,7 +7,12 @@ import { SETUP_TIMING } from '@/features/onboarding/setup-logic';
 import { renderRoute } from '@/test/render-route';
 import { stubEngine } from '@/test/stub-engine';
 import { CreateCompanyPage } from './CreateCompanyPage';
-import { newCompanyOwner, readNewCompanyJob, writeNewCompanyJob } from './new-company-logic';
+import {
+  newCompanyOwner,
+  READY_ENTRY_MAX_AGE_MS,
+  readNewCompanyJob,
+  writeNewCompanyJob,
+} from './new-company-logic';
 
 configure({ asyncUtilTimeout: 5000 });
 
@@ -196,6 +201,36 @@ describe('<CreateCompanyPage />', () => {
     renderPage();
     expect(await screen.findByRole('heading', { name: 'Add a company' })).toBeInTheDocument();
     expect(sessionStorage.getItem(NEW_COMPANY_JOB_KEY)).toBeNull();
+  });
+
+  it('drops a finished build entry that is too old to belong to this switch', () => {
+    const values = {
+      name: 'Cedar Hollow Studio',
+      industry: '',
+      country: 'CA',
+      baseCurrency: 'CAD',
+      fiscalYearStart: 'january',
+      timezone: 'America/Toronto',
+    } as const;
+    const who = newCompanyOwner(API);
+    const now = Date.now();
+    writeNewCompanyJob(who, { organizationId: 'org-new', jobId: null, ready: true, readyAt: now, values });
+    expect(readNewCompanyJob(who)).toMatchObject({ ready: true, readyAt: now });
+    writeNewCompanyJob(who, {
+      organizationId: 'org-new',
+      jobId: null,
+      ready: true,
+      readyAt: now - READY_ENTRY_MAX_AGE_MS - 1,
+      values,
+    });
+    expect(readNewCompanyJob(who)).toBeNull();
+    expect(sessionStorage.getItem(NEW_COMPANY_JOB_KEY)).toBeNull();
+    // No time recorded: treated as stale too.
+    writeNewCompanyJob(who, { organizationId: 'org-new', jobId: null, ready: true, values });
+    expect(readNewCompanyJob(who)).toBeNull();
+    // A build that is not finished keeps its entry whatever its age.
+    writeNewCompanyJob(who, { organizationId: 'org-new', jobId: '77', values });
+    expect(readNewCompanyJob(who)).toMatchObject({ jobId: '77' });
   });
 
   it('invite step: checks the email, preselects Staff, keeps a failed row and retries once', async () => {

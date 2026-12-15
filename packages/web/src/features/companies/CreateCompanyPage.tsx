@@ -90,7 +90,7 @@ export function CreateCompanyPage() {
         if (result === 'ready') {
           // Switching company remounts this page (the router's CompanyScope keys every screen on the company), so
           // the stored entry tells the new mount to open on the invite step instead of the empty form.
-          storeJob({ ...building, jobId: null, ready: true });
+          storeJob({ ...building, jobId: null, ready: true, readyAt: Date.now() });
           void queryClient.invalidateQueries({ queryKey: ['companies'] });
           switchCompany(building.organizationId);
           setPhase({ kind: 'invite', name: companyName(building) });

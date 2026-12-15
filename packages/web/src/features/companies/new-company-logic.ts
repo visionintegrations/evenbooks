@@ -6,6 +6,13 @@
 import type { SetupValues } from '@/features/onboarding/setup-logic';
 import { NEW_COMPANY_JOB_KEY, type Session } from '@/lib/auth/session';
 
+/**
+ * How long a finished-build entry (`ready`) stays usable. It only has to survive the remount that the switch into
+ * the new company causes; an older one is left over (say, the tab was closed mid-switch) and is dropped.
+ */
+export const READY_ENTRY_MAX_AGE_MS = 5 * 60_000;
+
+/** `failed` and `ready` are mutually exclusive: a build ends one way or the other, and each write sets at most one. */
 export interface NewCompanyJob {
   organizationId: string;
   jobId: string | null;
@@ -18,7 +25,12 @@ export interface NewCompanyJob {
    * router's CompanyScope), so the remounted page reads this to open on the invite step; it then clears the entry.
    */
   ready?: boolean;
+  /** When `ready` was set (epoch ms), for the age check in {@link readNewCompanyJob}. */
+  readyAt?: number;
 }
+
+const isStaleReady = (job: Partial<NewCompanyJob>) =>
+  !!job.ready && (typeof job.readyAt !== 'number' || Date.now() - job.readyAt > READY_ENTRY_MAX_AGE_MS);
 
 /** Who a stored build belongs to: the user id, or the email when the session has no id. */
 export function newCompanyOwner(session: Pick<Session, 'userId' | 'email'> | null): string | null {
@@ -32,13 +44,20 @@ export function readNewCompanyJob(owner: string | null): NewCompanyJob | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as { owner?: unknown; job?: Partial<NewCompanyJob> };
     const job = parsed.job;
-    if (owner && parsed.owner === owner && job && typeof job.organizationId === 'string' && job.values)
+    if (
+      owner &&
+      parsed.owner === owner &&
+      job &&
+      typeof job.organizationId === 'string' &&
+      job.values &&
+      !isStaleReady(job)
+    )
       return {
         organizationId: job.organizationId,
         jobId: typeof job.jobId === 'string' && job.jobId ? job.jobId : null,
         values: job.values,
         ...(job.failed ? { failed: true } : {}),
-        ...(job.ready ? { ready: true } : {}),
+        ...(job.ready ? { ready: true, readyAt: job.readyAt } : {}),
       };
     sessionStorage.removeItem(NEW_COMPANY_JOB_KEY);
     return null;
