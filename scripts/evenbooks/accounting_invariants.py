@@ -7420,7 +7420,8 @@ def p8_inventory_checks():
                                                 "accountType": "cost-of-goods-sold",
                                                 "code": f"5{secrets.randbelow(9000) + 1000}8"})
     inv_id, shrink_id = a4_get(inv_acct, "id"), a4_get(shrink, "id")
-    check("P8 setup: own Inventory Asset and Inventory Shrinkage accounts", st == 200 and st2 == 200 and inv_id and shrink_id,
+    check("P8 setup: own Inventory Asset and Inventory Shrinkage accounts",
+          st in (200, 201) and st2 in (200, 201) and inv_id and shrink_id,
           f"{st} {st2}")
     item = call("POST", "/items", {"name": f"P8 Shelf bracket {tag}", "type": "inventory", "sellable": True,
                                    "purchasable": True, "sellPrice": 9, "costPrice": 5,
@@ -7456,7 +7457,8 @@ def p8_inventory_checks():
     st, inc2 = p8_adjust([{"item_id": item_id, "quantity_change": 2, "unit_cost": "5.00"}], f"P8-INC2-{tag}", shrink_id)
     check("P8 second increase +2 (explicit unit cost) posts", st in (200, 201), f"{st} {str(inc2)[:200]}")
     got = p8_wait(lambda: a5_balance(inv_id), 45)
-    time.sleep(6)  # let any rerun of the cost job finish before re-reading
+    # The cost job is debounced (10 s) and asynchronous: wait until it has rerun (valuation of the item 45).
+    p8_wait(lambda: p8_valuation()[1].get(item_id), 45, tries=60)
     gl = p4_gl("InventoryAdjustment", dec_id)
     check("P8 cost job rerun does not double-post the decrease (Inventory Asset 45, decrease still 15)",
           near(a5_balance(inv_id), 45) and near(p4_net(gl, {inv_id}), -15), f"balance={a5_balance(inv_id)} gl={gl}")
@@ -7492,7 +7494,7 @@ def p8_inventory_checks():
     check("P8 void the decrease", st == 200, f"{st} {str(r)[:200]}")
     check("P8 void: quantity on hand back to 12", near(p8_qty(item_id), 12), str(p8_qty(item_id)))
     got = p8_wait(lambda: a5_balance(inv_id), 60)
-    time.sleep(6)
+    p8_wait(lambda: p8_valuation()[1].get(item_id), 60, tries=60)  # cost job rerun after the void
     gl = p4_gl("InventoryAdjustment", dec_id)
     check("P8 void: Inventory Asset back to 60 and the decrease nets to zero",
           near(a5_balance(inv_id), 60) and near(p4_net(gl, {inv_id}), 0) and near(p4_net(gl, {shrink_id}), 0),
