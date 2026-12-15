@@ -23,6 +23,9 @@ import { PreferencesAction } from '@/modules/Settings/Settings.types';
 import { ManualJournalAction } from '@/modules/ManualJournals/types/ManualJournals.types';
 import { ReportsAction } from '@/modules/FinancialStatements/types/Report.types';
 import { FxRatesService } from './FxRates.service';
+import { ExchangeRateResolver } from './ExchangeRateResolver.service';
+import { fxError } from './fx.errors';
+import { toIsoDate } from './fx-dates';
 import { FxSettingsService } from './FxSettings.service';
 import { FxRevaluationService } from './FxRevaluation.service';
 import {
@@ -42,7 +45,30 @@ import {
 @ApiCommonHeaders()
 @UseGuards(AuthorizationGuard, PermissionGuard)
 export class ObFxRatesController {
-  constructor(private readonly rates: FxRatesService) {}
+  constructor(
+    private readonly rates: FxRatesService,
+    private readonly resolver: ExchangeRateResolver,
+  ) {}
+
+  /** Slice 3: the rate a form pre-fills (same access as the list). */
+  @Get('resolve')
+  @ApiOperation({
+    summary:
+      'The latest stored rate on or before a date: ?currency_code=EUR&date=YYYY-MM-DD -> {currency_code, date, rate, rate_date}. None: 400 EXCHANGE_RATE_REQUIRED.',
+  })
+  async resolve(@Query() query: Record<string, any>) {
+    const code = String(query?.currencyCode ?? query?.currency_code ?? '')
+      .trim()
+      .toUpperCase();
+    if (!/^[A-Z]{3}$/.test(code)) {
+      throw fxError('CURRENCY_NOT_FOUND', 'Send currency_code (3 letters).', {
+        currencyCode: code || null,
+      });
+    }
+    const date = toIsoDate(query?.date);
+    const { rate, rateDate } = await this.resolver.resolveDetail(code, date);
+    return { currency_code: code, date, rate, rate_date: rateDate };
+  }
 
   @Get()
   @ApiOperation({

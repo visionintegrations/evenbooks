@@ -33,8 +33,19 @@ export class ExchangeRateResolver {
     date: unknown,
     trx?: Knex.Transaction,
   ): Promise<string> {
+    return (await this.resolveDetail(currencyCode, date, trx)).rate;
+  }
+
+  /** The rate and the date of the stored row it came from (null for home). */
+  async resolveDetail(
+    currencyCode: string,
+    date: unknown,
+    trx?: Knex.Transaction,
+  ): Promise<{ rate: string; rateDate: string | null }> {
     const base = await this.baseCurrency();
-    if (!currencyCode || currencyCode === base) return HOME_RATE;
+    if (!currencyCode || currencyCode === base) {
+      return { rate: HOME_RATE, rateDate: null };
+    }
     const isoDate = toIsoDate(date);
     const row = isoDate
       ? await this.rateModel()
@@ -52,6 +63,6 @@ export class ExchangeRateResolver {
         { currencyCode, date: isoDate },
       );
     }
-    return rate;
+    return { rate, rateDate: toIsoDate(row!.date) };
   }
 }
