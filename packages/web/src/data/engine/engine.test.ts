@@ -86,12 +86,7 @@ describe('engine data source', () => {
           },
         };
       if (url.pathname === '/api/sale-invoices')
-        return {
-          body: {
-            data: [{ id: 9, customer_id: 1, is_overdue: true, due_amount: 200.25 }],
-            pagination: { total: 1 },
-          },
-        };
+        return { body: { data: [{ id: 9, customer_id: 1, is_overdue: true, due_amount: 200.25 }] } };
       if (url.pathname === '/api/payments-received') return { body: { data: [] } };
       return undefined;
     });

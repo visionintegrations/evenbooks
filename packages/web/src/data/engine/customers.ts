@@ -151,7 +151,7 @@ export async function listCustomers(): Promise<Customer[]> {
   const [active, inactive, invoices, payments, home] = await Promise.all([
     fetchCustomerRows(false),
     fetchCustomerRows(true),
-    fetchInvoiceRows(undefined, true),
+    fetchInvoiceRows(),
     fetchPaymentRows(),
     baseCurrency().catch(() => ''),
   ]);

@@ -59,3 +59,23 @@ export function customerMoneyBar(
   }
   return bar;
 }
+
+/**
+ * Customers with `overdueBalance` worked out from every invoice (all pages): the open balance of each delivered
+ * invoice due before `today`, in the customer's own currency (an invoice is in its customer's currency). The
+ * shared customers query reads only the engine's first page of invoices for it. Without the list (still loading,
+ * or sample data) the customers are returned as they are.
+ */
+export function withOverdueFromInvoices(
+  customers: readonly Customer[],
+  invoices: readonly InvoiceSummary[] | undefined,
+  today: string,
+): Customer[] {
+  if (!invoices) return [...customers];
+  const overdue = new Map<string, number>();
+  for (const i of invoices) {
+    if (!i.delivered || i.balance <= 0 || i.dueDate >= today) continue;
+    overdue.set(i.customerId, (overdue.get(i.customerId) ?? 0) + i.balance);
+  }
+  return customers.map((c) => ({ ...c, overdueBalance: overdue.get(c.id) ?? 0 }));
+}
