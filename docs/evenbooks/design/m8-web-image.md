@@ -217,7 +217,8 @@ Port 80 routes, in order:
 
 Test plan:
 
-- CI: all of PR 2's jobs; `web-e2e.yml` runs the new spec (it skips on the dev server).
+- CI: all of PR 2's jobs. CI has no Envoy or classic, so `web-e2e.yml` skips the new spec; it runs against a live
+  slot with `E2E_REQUIRE_CLASSIC=1` (fails instead of skipping). A CI job that runs it behind Envoy is a follow-up.
 - Live slot, fresh stack and an upgraded one (start on main, create a company, then upgrade images and compose
   files the way `UPGRADE.md` says):
   - `python scripts/evenbooks/smoke_routing.py http://localhost:<port>` passes.
@@ -248,9 +249,11 @@ As built (PR 3):
   on the two-step page links to `/classic/auth/login`. `lib/api/errors.ts` messages stay text.
 - **Playwright:** `packages/web/e2e/classic-handoff.spec.ts` signs in through the web form, checks the four cookies,
   follows the passkeys link and opens `/classic/` signed in, then signs out of web and checks classic asks for
-  sign-in. It skips unless `/classic/` returns classic's `index.html` (`/classic/assets/`).
+  sign-in. It skips unless `/classic/` returns classic's `index.html` (`/classic/assets/`); with
+  `E2E_REQUIRE_CLASSIC=1` (live slot runs) it fails instead. CI does not run it for real (no Envoy, no classic).
 - **Not built in PR 3** (follow-ups): the web not-found page with "Open this page in the classic app" (unknown paths
-  still show the placeholder page), `app/classic-paths.ts`, and `scripts/evenbooks/smoke_routing.py`.
+  still show the placeholder page), `app/classic-paths.ts`, `scripts/evenbooks/smoke_routing.py`, and a CI job
+  that runs `classic-handoff.spec.ts` behind Envoy with classic built for `/classic/` (`E2E_REQUIRE_CLASSIC=1`).
 - **Follow-up (owner decision, open question 1):** `/payment/:linkId` links stay in classic for now (Envoy 302 to
   `/classic/payment/...`). Moving them to the web `/invoice/...` page is a later server change
   (`PUBLIC_PAYMENT_LINK`, an upstream file).

@@ -49,6 +49,10 @@ so upgrades only happen when you choose. With nothing set, the overlay runs the 
 `EVENBOOKS_VERSION`, whose default is the release your compose files come from. To pin explicitly, add these lines
 to `.env` (Compose reads `.env` for `${...}` interpolation), or set only `EVENBOOKS_VERSION=1.0.0`:
 
+> The overlay's default tag, `1.0.0`, can be pulled only once that release is published. Until then, set
+> `EVENBOOKS_VERSION` or the three `EVENBOOKS_*_IMAGE` variables to a tag that exists, or to images you built
+> yourself (below); otherwise `pull` and `up` fail.
+
 ```bash
 EVENBOOKS_SERVER_IMAGE=ghcr.io/visionintegrations/evenbooks-server:1.0.0
 EVENBOOKS_WEB_IMAGE=ghcr.io/visionintegrations/evenbooks-web:1.0.0
@@ -67,7 +71,8 @@ git archive HEAD | docker build -f packages/webapp/Dockerfile -t evenbooks/webap
 
 Then point the three variables at them (`EVENBOOKS_SERVER_IMAGE=evenbooks/server:dev` and so on). Left unset, the
 overlay uses the GHCR images of the release in `EVENBOOKS_VERSION` (an exact version; the overlay's default is the
-release the compose files come from, never `latest`). The web image takes optional build arguments:
+release the compose files come from, never `latest`; `1.0.0` until the first release is published, and that tag
+cannot be pulled before then). The web image takes optional build arguments:
 `--build-arg VITE_FEEDBACK_URL=...` and `--build-arg VITE_DOCS_URL=...` point the Help menu at your own help desk.
 The classic image is built for `/classic/`, where Envoy serves it.
 

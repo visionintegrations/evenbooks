@@ -105,7 +105,9 @@ New companies are migrated when they are created.
 
    Move the compose files and all three images together. `EVENBOOKS_WEB_IMAGE` is new in the release that adds the
    web app: add it to `.env` (or set `EVENBOOKS_VERSION`, which the three image defaults use). The compose overlay
-   no longer defaults to local `evenbooks/*:dev` images: if you build your own, set all three variables.
+   no longer defaults to local `evenbooks/*:dev` images: if you build your own, set all three variables. Its
+   default tag, `1.0.0`, can be pulled only once that release is published; until then set `EVENBOOKS_VERSION` or
+   the `EVENBOOKS_*_IMAGE` variables to an existing tag or to locally built images.
 
 5. **Migrate, then restart the app:**
 
