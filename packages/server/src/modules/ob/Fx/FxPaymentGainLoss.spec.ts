@@ -109,7 +109,7 @@ describe('M8-FX payment response routes', () => {
     ['PUT', '/api/payments-received/:id', 'receive'],
     ['GET', '/api/bill-payments/:billPaymentId', 'pay'],
     ['POST', '/api/bill-payments', 'pay'],
-    ['PUT', '/api/bill-payments/:id', 'pay'],
+    ['PUT', '/api/bill-payments/:billPaymentId', 'pay'],
   ])('%s %s carries realized_gain_loss', (method, path, kind) => {
     expect(paymentGainLossRoute(method, path)).toBe(kind);
   });

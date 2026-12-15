@@ -10,6 +10,11 @@ export interface DocumentRule {
   dateKey: string;
   /** Tenant table of the document (edits keep its stored rate, R5). */
   table: string;
+  /**
+   * Route param holding the document id on an edit route, as the upstream
+   * controller names it (`PUT bill-payments/:billPaymentId`). Default `id`.
+   */
+  idParam?: string;
   /** Payments (slice 3): the account and the settled documents must fit the contact's currency. */
   payment?: PaymentCurrencyRule;
 }
@@ -188,6 +193,16 @@ export const normalizeRoutePath = (path: string): string =>
     .replace(/^api\//, '')
     .replace(/\/+$/, '');
 
+/**
+ * The id param name when `path` is `<prefix>/:<param>` (an edit route),
+ * whatever the upstream controller calls it (`:id`, `:billPaymentId`).
+ */
+const editParam = (path: string, prefix: string): string | null => {
+  if (!path.startsWith(`${prefix}/:`)) return null;
+  const param = path.slice(prefix.length + 2);
+  return /^\w+$/.test(param) ? param : null;
+};
+
 /** The rule for a request, or null when the FX check does not apply. */
 export const matchFxRoute = (
   method: string,
@@ -197,16 +212,16 @@ export const matchFxRoute = (
   const path = normalizeRoutePath(routePath);
 
   for (const [prefix, rule] of Object.entries(DOCUMENT_ROUTES)) {
-    if (path === prefix || path === `${prefix}/:id`) {
-      return { kind: 'document', ...rule };
-    }
+    if (path === prefix) return { kind: 'document', ...rule };
+    const idParam = editParam(path, prefix);
+    if (idParam) return { kind: 'document', ...rule, idParam };
   }
   if (PAYMENT_BUNDLE_ROUTES[path]) {
     return { kind: 'payment-bundle', ...PAYMENT_BUNDLE_ROUTES[path] };
   }
   if (CREDIT_REFUND_ROUTES[path]) return { kind: 'foreign-credit-refund' };
   for (const [prefix, kind] of Object.entries(CURRENCY_OWNER_ROUTES)) {
-    if (path === prefix || path === `${prefix}/:id`) return { kind };
+    if (path === prefix || editParam(path, prefix)) return { kind };
   }
   if (
     FOREIGN_UNSUPPORTED_PREFIXES.some(

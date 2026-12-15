@@ -167,7 +167,7 @@ export class FxRequestCheckService {
     params: any,
     contactId: number,
   ): Promise<string | null> {
-    const id = Number(params?.id);
+    const id = Number(params?.[rule.idParam ?? 'id']);
     if (!Number.isInteger(id) || id <= 0) return null;
     const snake = (k: string) =>
       k.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
@@ -176,16 +176,18 @@ export class FxRequestCheckService {
     const row = await this.tenantKnex()(rule.table)
       .where('id', id)
       .first(contactColumn, dateColumn, 'exchange_rate');
-    if (!row || blank(row.exchange_rate)) return null;
-    if (Number(row[contactColumn]) !== contactId) return null;
+    // The tenant knex returns camelCased keys (exchangeRate); readField takes either.
+    const storedRate = readField(row, 'exchangeRate');
+    if (!row || blank(storedRate)) return null;
+    if (Number(readField(row, rule.contactKey)) !== contactId) return null;
     const givenDate = readField(body, rule.dateKey);
     if (
       !blank(givenDate) &&
-      toIsoDate(givenDate) !== toIsoDate(row[dateColumn])
+      toIsoDate(givenDate) !== toIsoDate(readField(row, rule.dateKey))
     ) {
       return null;
     }
-    return normalizeRateInput(String(row.exchange_rate));
+    return normalizeRateInput(String(storedRate));
   }
 
   /**
@@ -230,15 +232,18 @@ export class FxRequestCheckService {
       ...new Set(docIds.filter((id) => Number.isInteger(id) && id > 0)),
     ];
     if (!ids.length) return;
-    const rows: Array<{ id: number; currency_code: string | null }> =
+    // camelCased by the tenant knex mapper (currencyCode); readField takes either.
+    const rows: Array<{ id: number; ccy: string | null }> = (
       await this.tenantKnex()(rule.docTable)
         .whereIn('id', ids)
-        .select('id', 'currency_code');
-    const other = rows.find(
-      (r) => (r.currency_code || base) !== contactCurrency,
-    );
+        .select('id', 'currency_code')
+    ).map((r: any) => ({
+      id: r.id,
+      ccy: (readField(r, 'currencyCode') as string | null) ?? null,
+    }));
+    const other = rows.find((r) => (r.ccy || base) !== contactCurrency);
     if (other) {
-      const ccy = other.currency_code || base;
+      const ccy = other.ccy || base;
       throw fxError(
         'CURRENCY_MISMATCH',
         `Only ${contactCurrency} documents can be paid here; document ${other.id} is in ${ccy}.`,
