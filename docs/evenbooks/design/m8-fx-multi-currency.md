@@ -96,12 +96,33 @@ DECIMAL(19,3), `rates` (JSON `{ccy: "rate"}`), `lines` (JSON snapshot of the ite
 
 Items (as of D, only the document's own postings; earlier revaluations have reversed by D):
 
-| Item                               | Foreign open at D                                                                          | Booked home (debit-positive)                                                                  |
-| ---------------------------------- | ------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------- |
-| Invoice (delivered, dated ≤ D)     | total − payments dated ≤ D − credit-note applications (credit dated ≤ D) − write-off (≤ D) | round(total × r) − Σ round(paid × r) − Σ round(applied × r_credit) − round(written off × r)   |
-| Bill (open, dated ≤ D)             | total − payments ≤ D − vendor-credit applications (credit dated ≤ D)                       | −(same on the credit side)                                                                    |
-| Credit note / vendor credit (open) | total − applications (to docs dated ≤ D) − refunds ≤ D                                     | −round(total × r) + Σ round(applied × r) + Σ round(refund × r) (vendor credit: opposite sign) |
-| Foreign bank, cash, credit card    | Σ round((debit − credit) / row rate, 2) over rows ≤ D, revaluation rows excluded           | Σ (debit − credit) over the same rows                                                         |
+| Item                               | Foreign open at D                                                                                                              | Booked home (debit-positive)                                                                  |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------- |
+| Invoice (delivered, dated ≤ D)     | total − payments dated ≤ D − credit-note applications (credit dated ≤ D) − write-off (≤ D)                                     | round(total × r) − Σ round(paid × r) − Σ round(applied × r_credit) − round(written off × r)   |
+| Bill (open, dated ≤ D)             | total − payments ≤ D − vendor-credit applications (credit dated ≤ D)                                                           | −(same on the credit side)                                                                    |
+| Credit note / vendor credit (open) | total − applications (to docs dated ≤ D) − refunds ≤ D                                                                         | −round(total × r) + Σ round(applied × r) + Σ round(refund × r) (vendor credit: opposite sign) |
+| Foreign bank, cash, credit card    | Σ exact foreign per row ≤ D (revaluation rows excluded): the source document's amount, else home ÷ rate at rate ≥ 1; see below | Σ (debit − credit) over the same rows, summed in thousandths                                  |
+
+Invoice and bill reliefs follow R3 as posted: each payment takes round(amount × r) except the last one (by date, then
+id), which takes the remaining home balance when the document is settled (credits and write-off counted whatever
+their date, as the re-posted payment did). Only payments, credits and write-offs dated ≤ D count toward the balance
+at D. A settled document (foreign open = 0) is never listed.
+
+Foreign bank/card accounts: the ledger stores only home amounts. A row's foreign amount is the source document's
+amount (payment received, bill payment, bank transaction, expense: one row on the account) when round(amount × rate)
+reproduces the stored home amount; else home ÷ rate, only at a rate ≥ 1 and only when it converts back. A row in
+another currency, a rate < 1 without a matching source amount, or a booked balance with fractions of a cent: the
+account is **not revalued** (nothing posted for it) and is returned in `notRevalued[]` (run result and unrealized
+report) with the reason. Never a guessed adjustment.
+
+At most one posted run per date: `posted_date` (= date while posted, NULL once voided) has a unique index (migration
+`20261230120300_ob_fx_revaluation_posted_date.ts`); the loser of a concurrent run gets `FX_REVALUATION_ALREADY_POSTED`
+(409). Entered rate keys are upper-cased; a key that is not 3 letters (`FX_REVALUATION_INVALID_CURRENCY_CODE`) or a
+currency with nothing open (`FX_REVALUATION_RATE_UNUSED`) is refused. Realized report: `fromDate > toDate` is refused
+(`FX_REVALUATION_INVALID_DATE_RANGE`); manual journals on Exchange Gain or Loss are their own type `ManualJournal`.
+
+**Refunds (R7, 1b).** Upstream posts a credit note / vendor credit refund unconverted, so refunds of a foreign credit
+are refused (`FOREIGN_CURRENCY_NOT_SUPPORTED`). Converting them is a follow-up.
 
 Only open documents (foreign open ≠ 0) whose contact currency is not home, and foreign accounts with a non-zero foreign
 or home balance. `target = sign × round(foreign open × rate_D)`, `adj = target − booked` (debit-positive). Items with
@@ -199,3 +220,5 @@ A/R to zero.
 | R15 | Progress invoices from a foreign estimate copied the estimate's rate.                                                                                                       | Done (slice 1b): `ProgressInvoicingService` resolves the rate at the invoice date (an entered rate wins).                                                                                                                                                                                                                                                                                                                                                                        |
 | R16 | Time entries billed onto a foreign invoice carry home-currency rates.                                                                                                       | Slice 1b guard: refused with `TIME_FOREIGN_CURRENCY_UNSUPPORTED`. Follow-up: convert time at the invoice rate.                                                                                                                                                                                                                                                                                                                                                                   |
 | R17 | A sibling re-post (R3) can change the posting of a payment dated in a closed period, e.g. an invoice written off in an open period after a partial payment in a closed one. | Current: the re-post goes through the engine's transactions-locking guard only when the payment's posted rows change; it is refused (TRANSACTIONS_DATE_LOCKED) unless the closing date is overridden, and the whole write-off or payment rolls back. Unchanged re-posts pass. Open: post the residual as an adjustment in the open period instead of refusing. The decision is isolated in `ob/Fx/fx-closed-period-policy.ts` (`CLOSED_PERIOD_REPOST_POLICY`, default `refuse`). |
+| R18 | Foreign bank/card balances: the ledger stores home amounts only; home ÷ rate is ambiguous below rate 1 and wrong for rows in another currency.                              | Slice 1b: exact foreign per row from the source document (or home ÷ rate at rate ≥ 1, checked by converting back); otherwise the account is not revalued and is listed with the reason. Follow-up: store the foreign amount per ledger row (additive columns) so every foreign bank account can be revalued.                                                                                                                                                                     |
+| R19 | Credit note / vendor credit refunds post the foreign amount as home (upstream `RefundCreditNoteGLEntries`).                                                                 | Slice 1b: refunds of foreign credits are refused. Follow-up: convert refunds at the credit's rate.                                                                                                                                                                                                                                                                                                                                                                               |
