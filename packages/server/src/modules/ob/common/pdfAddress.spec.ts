@@ -13,6 +13,7 @@ import { mergePdfTemplateWithDefaultAttributes } from '@/modules/SaleInvoices/ut
 import { TenantMetadata } from '@/modules/System/models/TenantMetadataModel';
 import { SaleInvoicePdfTemplate } from '@/modules/SaleInvoices/queries/SaleInvoicePdfTemplate.service';
 import { defaultInvoicePdfTemplateAttributes } from '@/modules/SaleInvoices/constants';
+import { SaleEstimatePdfTemplate } from '@/modules/SaleInvoices/queries/SaleEstimatePdfTemplate.service';
 
 const BOLD = '<b>x</b>';
 const IMG = '<img src=x>';
@@ -79,7 +80,7 @@ describe('pdfAddress', () => {
             postalCode: '62701',
           },
         }),
-      ).toBe(`O'Brien & Co\n1 "Main" St\nSpringfield IL 62701\nUnited States`);
+      ).toBe(`1 "Main" St\nSpringfield IL 62701\nUnited States`);
       expect(organizationAddressText(null)).toBeNull();
     });
   });
@@ -171,6 +172,28 @@ describe('pdfAddress', () => {
       expect(result.attributes.showDueDate).toBe(false);
       expect(defaultInvoicePdfTemplateAttributes).toHaveProperty(
         'companyAddress',
+      );
+    });
+
+    it('builds the estimate company address only from the organization', async () => {
+      const service = new SaleEstimatePdfTemplate(
+        {
+          getPdfTemplate: jest.fn().mockResolvedValue({
+            id: 9,
+            attributes: { companyAddress: IMG, showDueDate: false },
+            companyLogoUri: '',
+          }),
+        } as any,
+        {
+          execute: jest.fn().mockResolvedValue({
+            companyName: 'Acme',
+            companyAddress: '<strong>Acme</strong><br />1 Main St',
+          }),
+        } as any,
+      );
+      const result = await service.getEstimatePdfTemplate(9);
+      expect(result.attributes.companyAddress).toBe(
+        '<strong>Acme</strong><br />1 Main St',
       );
     });
   });

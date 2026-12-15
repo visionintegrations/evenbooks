@@ -25,7 +25,7 @@ describe('PublicInvoicesService organization address', () => {
       entries: [],
     });
     expect(view.organization.address).toBe(
-      `O'Brien & Co\n1 "Main" St\nSpringfield\nUnited States`,
+      `1 "Main" St\nSpringfield\nUnited States`,
     );
   });
 });

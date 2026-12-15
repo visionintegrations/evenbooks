@@ -50,8 +50,7 @@ export const formatAddressText = (
     .filter(Boolean)
     .join('\n');
 
-const ORGANIZATION_ADDRESS_LINES = `{ORGANIZATION_NAME}
-{ADDRESS_1}
+const ORGANIZATION_ADDRESS_LINES = `{ADDRESS_1}
 {ADDRESS_2}
 {CITY} {STATE} {POSTAL_CODE}
 {COUNTRY}
@@ -63,14 +62,16 @@ interface OrganizationAddressSource {
   address?: Record<string, any> | null;
 }
 
-/** The organization address as plain-text lines (for the customer portal), or null. */
+/**
+ * The organization address as plain-text lines (for the customer portal), or null. The name is
+ * left out: the portal header shows it above the address.
+ */
 export const organizationAddressText = (
   meta?: OrganizationAddressSource | null,
 ): string | null => {
   if (!meta) return null;
   const address = meta.address ?? {};
   const text = formatAddressText(ORGANIZATION_ADDRESS_LINES, {
-    ORGANIZATION_NAME: meta.name,
     ADDRESS_1: address.address1,
     ADDRESS_2: address.address2,
     CITY: address.city,
