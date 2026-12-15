@@ -252,3 +252,56 @@ describe('FxRevaluationService.void', () => {
     expect(patches[0]).toMatchObject({ postedDate: null });
   });
 });
+
+describe('FxRevaluationService account items: foreign bank deposits (slice 3)', () => {
+  it('50 EUR received @1.12, deposited @1.15, revalued @1.20: the bank is 50 EUR and revalues to 60.00', async () => {
+    const { service } = make();
+    const tables: Record<string, any[]> = {
+      accounts: [
+        { id: 5, name: 'EUR bank', currencyCode: 'EUR', accountType: 'bank' },
+      ],
+      // The deposit's single bank row: the item's own home value (50 x 1.12),
+      // stored with the deposit rate.
+      accounts_transactions: [
+        {
+          accountId: 5,
+          debit: 56,
+          credit: 0,
+          rate: 1.15,
+          currencyCode: 'EUR',
+          referenceType: 'BankDeposit',
+          referenceId: 3,
+        },
+      ],
+      ob_bank_deposits: [{ id: 3, amount: 50, accountId: 5 }],
+    };
+    const trx: any = (table: string) => {
+      const q: any = {};
+      for (const m of [
+        'where',
+        'whereIn',
+        'whereNot',
+        'whereNotIn',
+        'whereNotNull',
+        'select',
+      ]) {
+        q[m] = () => q;
+      }
+      q.then = (res: any, rej: any) =>
+        Promise.resolve(tables[table] ?? []).then(res, rej);
+      return q;
+    };
+    const [bank] = await (service as any).accountItems(
+      trx,
+      '2026-12-31',
+      'USD',
+    );
+    expect(bank.notRevalued).toBeFalsy();
+    expect(bank.foreignOpen).toBe(5000n);
+    expect(bank.bookedHome).toBe(5600n);
+    const { revalueItems } = await import('./fx-revaluation');
+    const [line] = revalueItems([bank], { EUR: '1.20' });
+    expect(line.revaluedHome).toBe(6000n);
+    expect(line.adjustment).toBe(400n);
+  });
+});

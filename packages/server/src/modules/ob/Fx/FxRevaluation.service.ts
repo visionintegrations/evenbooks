@@ -22,7 +22,12 @@ import {
   findGainLossAccount,
   requireGainLossAccountId,
 } from './fx-gain-loss-account';
-import { centsToNumber, normalizeRateInput, toCents } from './fx-money';
+import {
+  centsToNumber,
+  normalizeRateInput,
+  toCents,
+  toUnits,
+} from './fx-money';
 import { toIsoDate } from './fx-dates';
 import {
   REVALUATION_REVERSAL_TYPE,
@@ -65,10 +70,15 @@ const revalError = (
 
 const FOREIGN_ACCOUNT_TYPES = ['bank', 'cash', 'credit-card'];
 
-/** Source documents that post exactly one row (their foreign amount x rate) to a bank/cash/card account. */
+/**
+ * Source documents that post exactly one row (their foreign amount x rate) to
+ * a bank/cash/card account. `exact`: the row's home amount is not amount x
+ * rate (a foreign bank deposit sums its items at their own rates but stores
+ * the deposit rate), so the document's foreign amount is taken as is.
+ */
 const BANK_ROW_SOURCES: Record<
   string,
-  { table: string; amount: string; account: string }
+  { table: string; amount: string; account: string; exact?: boolean }
 > = {
   PaymentReceive: {
     table: 'payment_receives',
@@ -89,6 +99,13 @@ const BANK_ROW_SOURCES: Record<
     table: 'expenses_transactions',
     amount: 'total_amount',
     account: 'payment_account_id',
+  },
+  // Slice 3: total = the deposit's foreign total (items + lines - cash back).
+  BankDeposit: {
+    table: 'ob_bank_deposits',
+    amount: 'total',
+    account: 'deposit_account_id',
+    exact: true,
   },
 };
 const LOCK_GROUP = TransactionsLockingGroup.Financial;
@@ -468,10 +485,22 @@ export class FxRevaluationService {
       const accountRows = (rows.get(a.id) ?? []) as any[];
       // A source amount is only meaningful when the document has a single row on the account.
       const perDoc = new Map<string, number>();
+      const docHome = new Map<string, bigint>();
       for (const r of accountRows) {
         const key = `${r.referenceType}:${r.referenceId}`;
         perDoc.set(key, (perDoc.get(key) ?? 0) + 1);
+        docHome.set(
+          key,
+          (docHome.get(key) ?? 0n) +
+            toUnits(r.debit ?? 0, 3) -
+            toUnits(r.credit ?? 0, 3),
+        );
       }
+      // An exact source also applies to a posting and its void reversal
+      // (two mirrored rows that net to zero).
+      const usesSource = (key: string, src?: { exact?: boolean }) =>
+        perDoc.get(key) === 1 ||
+        (!!src?.exact && perDoc.get(key) === 2 && docHome.get(key) === 0n);
       return accountItem({
         id: a.id,
         name: a.name,
@@ -486,9 +515,11 @@ export class FxRevaluationService {
             rate: r.rate,
             currencyCode: r.currencyCode,
             sourceAmount:
-              perDoc.get(key) === 1 && src && src.accountId === a.id
+              src && src.accountId === a.id && usesSource(key, src)
                 ? src.amount
                 : null,
+            sourceExact:
+              !!src?.exact && src.accountId === a.id && usesSource(key, src),
           };
         }),
       });
@@ -503,8 +534,13 @@ export class FxRevaluationService {
   private async sourceAmounts(
     trx: Knex.Transaction,
     rows: Array<{ referenceType: string; referenceId: number }>,
-  ): Promise<Map<string, { amount: unknown; accountId: number }>> {
-    const out = new Map<string, { amount: unknown; accountId: number }>();
+  ): Promise<
+    Map<string, { amount: unknown; accountId: number; exact?: boolean }>
+  > {
+    const out = new Map<
+      string,
+      { amount: unknown; accountId: number; exact?: boolean }
+    >();
     for (const [type, src] of Object.entries(BANK_ROW_SOURCES)) {
       const ids = [
         ...new Set(
@@ -521,6 +557,7 @@ export class FxRevaluationService {
         out.set(`${type}:${d.id}`, {
           amount: d.amount,
           accountId: Number(d.accountId),
+          exact: !!src.exact,
         });
       }
     }
