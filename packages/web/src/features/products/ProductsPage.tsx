@@ -255,7 +255,8 @@ export function ProductsPage() {
         open={formOpen}
         onOpenChange={(o) => {
           setFormOpen(o);
-          if (!o && search0.new) void navigate({ to: '/products', search: {}, replace: true });
+          // Closing drops `?new=1` or the `/$id` of a search result, so the same result opens again.
+          if (!o && (search0.new || routeId)) void navigate({ to: '/products', search: {}, replace: true });
         }}
         item={editing}
       />
