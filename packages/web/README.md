@@ -47,6 +47,10 @@ with `/new` and `/$id`) read and write the engine through `sfs()` (`src/data/sal
 and payment method on new receipts, Void under More (`components/VoidTxnDialog.tsx`), and a refund receipt is one
 row in All sales and the customer's list ([design note](../../docs/evenbooks/design/p4-credits-paid-at-sale.md)).
 A saved receipt's amounts are read-only (void and enter again); a refund receipt can still change its text.
+Users and roles, My profile (M8 P5b): Gear → Manage users (`/settings/users`, Users and Roles tabs) invites people,
+changes roles, makes users inactive or active and deletes them; the role editor (`/settings/users/roles/...`) builds
+its permission grid from the engine; My profile (`/account/profile`, profile menu and Gear → Your account) changes
+your name and password ([design note](../../docs/evenbooks/design/m8-p5-users-profile.md)).
 
 Register and attachments (M8 P7): **View register** on a balance-sheet account in the chart of accounts (and **Go to
 register** on Banking) opens `/register/$accountId`, the account's lines with a running balance from the engine's

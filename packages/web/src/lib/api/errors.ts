@@ -421,6 +421,46 @@ const KNOWN: Record<string, { field?: string; message: string }> = {
     message: 'A category line has an amount that isn’t valid.',
   },
   CARD_CREDIT_PAYEE_INVALID: { field: 'payeeId', message: 'Choose a vendor as the payee.' },
+  // M8 P5 users, roles and profile (design/m8-p5-users-profile.md). USER_NOT_FOUND is reworded in engine/members.ts.
+  MEMBERS_ADMIN_REQUIRED: { message: 'Only an admin can add or change users and roles.' },
+  MEMBERS_ID_INVALID: { message: 'That user or role reference isn’t valid. Refresh the page and try again.' },
+  EMAIL_READ_ONLY: {
+    field: 'email',
+    message: 'This person already accepted the invitation, so their email can’t be changed.',
+  },
+  EMAIL_ALREADY_EXISTS: { field: 'email', message: 'Another user already has this email.' },
+  LAST_ADMIN_REQUIRED: {
+    message:
+      'The company needs at least one other active Admin first. Make someone else an Admin, then try again.',
+  },
+  CANNOT_DELETE_SELF: { message: 'You can’t delete your own user. Ask another admin to do it.' },
+  MEMBER_OUTRANKS_YOU: { message: 'Only the company owner can change the owner’s user.' },
+  OWNER_CANNOT_BE_REMOVED: { message: 'The company owner can’t be deleted or made inactive.' },
+  OWNER_MUST_STAY_ADMIN: { field: 'roleId', message: 'The company owner always keeps the Admin role.' },
+  CANNOT_AUTHORIZED_USER_MUTATE_ROLE: { field: 'roleId', message: 'You can’t change your own role.' },
+  CANNOT_DELETE_LAST_USER: { message: 'A company needs at least one user, so this one can’t be deleted.' },
+  USER_SAME_THE_AUTHORIZED_USER: { message: 'You can’t make your own user inactive.' },
+  USER_ALREADY_INACTIVE: { message: 'This user is already inactive.' },
+  USER_ALREADY_ACTIVE: { message: 'This user is already active.' },
+  USER_RECENTLY_INVITED: {
+    message: 'The invitation was sent a moment ago. Wait a few minutes, then send it again.',
+  },
+  ROLE_NOT_FOUND: { message: 'That role no longer exists. Refresh the list.' },
+  ROLE_PREFINED: { message: 'Built-in roles can’t be changed or deleted. Create a custom role instead.' },
+  INVALIDATE_PERMISSIONS: {
+    message: 'One of the permissions isn’t recognised. Reload the page and try again.',
+  },
+  CANNT_DELETE_ROLE_ASSOCIATED_TO_USERS: {
+    message: 'Some users still have this role. Give them another role first.',
+  },
+  CURRENT_PASSWORD_INVALID: { field: 'currentPassword', message: 'Your current password isn’t right.' },
+  PASSWORD_UNCHANGED: {
+    field: 'newPassword',
+    message: 'Pick a new password that is different from your current one.',
+  },
+  PASSWORD_API_KEY_NOT_ALLOWED: {
+    message: 'Passwords can only be changed from a signed-in session, not an API key.',
+  },
 };
 
 /** DTO property (engine, camelCase) → form field, where they differ. */
@@ -458,6 +498,10 @@ const PROPERTY_FIELD: Record<string, string> = {
   firstName: 'firstName',
   lastName: 'lastName',
   password: 'password',
+  currentPassword: 'currentPassword',
+  newPassword: 'newPassword',
+  roleId: 'roleId',
+  roleName: 'roleName',
 };
 
 interface ServiceErrorItem {

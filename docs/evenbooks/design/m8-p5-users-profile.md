@@ -1,7 +1,7 @@
 # M8 P5 "Users and roles, My profile" (G9, G23)
 
 Owner: Core. Parent: [m8-web-parity.md](m8-web-parity.md) (G9, G23, slice P5). Coordinates with Team Banking's M8b
-([m8-security-mfa.md](m8-security-mfa.md) §2.8). Status: P5a (engine) built; P5b (web) not built.
+([m8-security-mfa.md](m8-security-mfa.md) §2.8). Status: built. P5a (engine) merged in PR #83; P5b (web) in PR #91.
 
 Today the Gear's **Manage users** opens a placeholder, **Your account** opens a placeholder, and the profile menu's
 **Profile** item opens the catch-all page. An owner cannot invite a bookkeeper or accountant from the new app, and
