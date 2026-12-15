@@ -1,3 +1,4 @@
+import type { Knex } from 'knex';
 import { Injectable } from '@nestjs/common';
 import { CreateCreditNoteService } from './commands/CreateCreditNote.service';
 import { DeleteCreditNoteService } from './commands/DeleteCreditNote.service';
@@ -37,8 +38,8 @@ export class CreditNoteApplication {
    * @param {CreateCreditNoteDto} creditNoteDTO
    * @returns {Promise<CreditNote>}
    */
-  createCreditNote(creditNoteDTO: CreateCreditNoteDto) {
-    return this.createCreditNoteService.creditCreditNote(creditNoteDTO);
+  createCreditNote(creditNoteDTO: CreateCreditNoteDto, trx?: Knex.Transaction) {
+    return this.createCreditNoteService.creditCreditNote(creditNoteDTO, trx);
   }
 
   /**

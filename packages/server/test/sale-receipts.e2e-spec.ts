@@ -72,6 +72,24 @@ describe('Sale Receipts (e2e)', () => {
       .expect(201);
   });
 
+  it('replays a retried /sale-receipts (POST) with the same Idempotency-Key', async () => {
+    const body = makeReceiptRequest();
+    const post = (idempotencyKey: string) =>
+      request(app.getHttpServer())
+        .post('/sale-receipts')
+        .set('organization-id', orgainzationId)
+        .set('Authorization', AuthorizationHeader)
+        .set('Idempotency-Key', idempotencyKey)
+        .send(body);
+    const key = faker.string.uuid();
+
+    const created = await post(key).expect(201);
+    const replay = await post(key).expect(201);
+
+    expect(created.body.id).toBeDefined();
+    expect(replay.body).toEqual(created.body);
+  });
+
   it('/sale-receipts (POST) with a description-only line', async () => {
     const response = await request(app.getHttpServer())
       .post('/sale-receipts')

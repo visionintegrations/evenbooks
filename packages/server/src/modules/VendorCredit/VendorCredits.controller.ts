@@ -1,3 +1,8 @@
+import type { Knex } from 'knex';
+import {
+  Idempotent,
+  IdempotencyTransaction,
+} from '@/modules/Idempotency/Idempotency.decorator';
 import {
   Body,
   Controller,
@@ -86,10 +91,14 @@ export class VendorCreditsController {
   }
 
   @Post()
+  @Idempotent()
   @RequirePermission(VendorCreditAction.Create, AbilitySubject.VendorCredit)
   @ApiOperation({ summary: 'Create a new vendor credit.' })
-  async createVendorCredit(@Body() dto: CreateVendorCreditDto) {
-    return this.vendorCreditsApplication.createVendorCredit(dto);
+  async createVendorCredit(
+    @Body() dto: CreateVendorCreditDto,
+    @IdempotencyTransaction() trx?: Knex.Transaction,
+  ) {
+    return this.vendorCreditsApplication.createVendorCredit(dto, trx);
   }
 
   @Put(':id/open')
