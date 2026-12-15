@@ -10,6 +10,9 @@ possible in `packages/web`. This note lists what the classic UI and the engine A
 ranks each gap by how much a person moving from QuickBooks Online would miss it, and groups the gaps into PR-sized
 slices in rank order.
 
+**Update 2026-12-15:** most slices have merged. The remaining gaps and the steps to move and then delete classic are
+in [m8-classic-readiness.md](m8-classic-readiness.md).
+
 ## Method
 
 1. **Classic inventory.** Route tables in `packages/webapp/src/routes/` (`dashboard.tsx`, `preferences.tsx`,
