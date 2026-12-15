@@ -165,6 +165,7 @@ import { ObPrimaryDimensionsModule } from '../ob/PrimaryDimensions/PrimaryDimens
 import { ObInventoryAdjustmentsModule } from '../ob/InventoryAdjustments/ObInventoryAdjustments.module';
 import { ObFormStylesModule } from '../ob/FormStyles/FormStyles.module';
 import { ObFxModule } from '../ob/Fx/Fx.module';
+import { ObCompaniesModule } from '../ob/Companies/Companies.module';
 
 @Module({
   imports: [
@@ -374,6 +375,7 @@ import { ObFxModule } from '../ob/Fx/Fx.module';
     ObInventoryAdjustmentsModule,
     ObFormStylesModule,
     ObFxModule,
+    ObCompaniesModule,
   ],
   controllers: [AppController],
   providers: [
