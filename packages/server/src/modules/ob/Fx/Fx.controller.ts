@@ -12,11 +12,15 @@ import {
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ApiCommonHeaders } from '@/common/decorators/ApiCommonHeaders';
-import { RequirePermission } from '@/modules/Roles/RequirePermission.decorator';
+import {
+  RequirePermission,
+  RequirePermissions,
+} from '@/modules/Roles/RequirePermission.decorator';
 import { PermissionGuard } from '@/modules/Roles/Permission.guard';
 import { AuthorizationGuard } from '@/modules/Roles/Authorization.guard';
 import { AbilitySubject } from '@/modules/Roles/Roles.types';
 import { PreferencesAction } from '@/modules/Settings/Settings.types';
+import { ManualJournalAction } from '@/modules/ManualJournals/types/ManualJournals.types';
 import { ReportsAction } from '@/modules/FinancialStatements/types/Report.types';
 import { FxRatesService } from './FxRates.service';
 import { FxSettingsService } from './FxSettings.service';
@@ -127,8 +131,15 @@ export class ObFxRevaluationsController {
     return this.revaluations.get(id);
   }
 
+  /** A revaluation posts journals: it needs the journal create permission too. */
   @Post()
-  @RequirePermission(PreferencesAction.Mutate, AbilitySubject.Preferences)
+  @RequirePermissions(
+    { ability: PreferencesAction.Mutate, subject: AbilitySubject.Preferences },
+    {
+      ability: ManualJournalAction.Create,
+      subject: AbilitySubject.ManualJournal,
+    },
+  )
   @ApiOperation({
     summary:
       'Revalue open foreign balances at a date; reverses the next day. Re-running a date voids the earlier run.',
@@ -140,8 +151,15 @@ export class ObFxRevaluationsController {
     });
   }
 
+  /** Voiding reverses posted journals: it needs the journal delete permission too. */
   @Post(':id/void')
-  @RequirePermission(PreferencesAction.Mutate, AbilitySubject.Preferences)
+  @RequirePermissions(
+    { ability: PreferencesAction.Mutate, subject: AbilitySubject.Preferences },
+    {
+      ability: ManualJournalAction.Delete,
+      subject: AbilitySubject.ManualJournal,
+    },
+  )
   @ApiOperation({ summary: 'Void a revaluation (reversing entries, kept).' })
   void(@Param('id', ParseIntPipe) id: number) {
     return this.revaluations.void(id);

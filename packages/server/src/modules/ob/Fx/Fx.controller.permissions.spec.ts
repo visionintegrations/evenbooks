@@ -5,6 +5,7 @@ import { PermissionGuard } from '@/modules/Roles/Permission.guard';
 import { AbilitySubject } from '@/modules/Roles/Roles.types';
 import { ReportsAction } from '@/modules/FinancialStatements/types/Report.types';
 import { PreferencesAction } from '@/modules/Settings/Settings.types';
+import { ManualJournalAction } from '@/modules/ManualJournals/types/ManualJournals.types';
 import {
   ObFxReportsController,
   ObFxRevaluationsController,
@@ -69,27 +70,56 @@ describe('FX reports and revaluations authorization', () => {
     },
   );
 
-  it.each([['create'], ['void']])(
-    'revaluation %s needs the preferences mutate permission',
-    (m) => {
+  const preferences = {
+    action: PreferencesAction.Mutate,
+    subject: AbilitySubject.Preferences,
+  };
+  const journal = (action: string) => ({
+    action,
+    subject: AbilitySubject.ManualJournal,
+  });
+
+  it.each([
+    ['create', ManualJournalAction.Create],
+    ['void', ManualJournalAction.Delete],
+  ])(
+    'revaluation %s is denied (403) without the journal permission',
+    (m, journalAction) => {
+      const c = ObFxRevaluationsController;
       expect(() =>
-        guard.canActivate(
-          ctx(
-            ObFxRevaluationsController,
-            m,
-            report(ReportsAction.READ_JOURNAL),
-          ),
-        ),
+        guard.canActivate(ctx(c, m, report(ReportsAction.READ_JOURNAL))),
       ).toThrow(ForbiddenException);
-      const ability = new Ability([
-        {
-          action: PreferencesAction.Mutate,
-          subject: AbilitySubject.Preferences,
-        },
-      ]);
+      // Preferences alone is not enough.
+      expect(() =>
+        guard.canActivate(ctx(c, m, new Ability([preferences]))),
+      ).toThrow(ForbiddenException);
+      // The journal permission alone is not enough either.
+      expect(() =>
+        guard.canActivate(ctx(c, m, new Ability([journal(journalAction)]))),
+      ).toThrow(ForbiddenException);
+    },
+  );
+
+  it.each([
+    ['create', ManualJournalAction.Create],
+    ['void', ManualJournalAction.Delete],
+  ])(
+    'revaluation %s is allowed with preferences and the journal permission',
+    (m, journalAction) => {
+      const ability = new Ability([preferences, journal(journalAction)]);
       expect(
         guard.canActivate(ctx(ObFxRevaluationsController, m, ability)),
       ).toBe(true);
     },
   );
+
+  it('void needs the journal delete permission, not create', () => {
+    const ability = new Ability([
+      preferences,
+      journal(ManualJournalAction.Create),
+    ]);
+    expect(() =>
+      guard.canActivate(ctx(ObFxRevaluationsController, 'void', ability)),
+    ).toThrow(ForbiddenException);
+  });
 });
