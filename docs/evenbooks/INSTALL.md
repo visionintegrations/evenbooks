@@ -8,19 +8,18 @@ Evenbooks runs as a Docker Compose stack. You need a Linux host (or any machine 
 `docker-compose.prod.yml` defines the services and `docker-compose.evenbooks.yml` is an overlay that swaps in the
 Evenbooks images.
 
-| Service              | What it does                                                                                    |
-| -------------------- | ----------------------------------------------------------------------------------------------- |
-| `proxy`              | Envoy on port 80 inside the stack: `/api` goes to `server`, everything else to `webapp`.        |
-|                      | Its preview port 8080 sends `/api` to `server` and everything else to `web`.                    |
-| `server`             | The API (`EVENBOOKS_SERVER_IMAGE`).                                                             |
-| `webapp`             | The classic web front end, served on port 80 (`EVENBOOKS_WEBAPP_IMAGE`).                        |
-| `web`                | The new web app, served on the preview port 8080 for now (`EVENBOOKS_WEB_IMAGE`).               |
-| `database_migration` | One-shot job: runs the system and then all tenant migrations from the server image, then exits. |
-| `mysql`              | MariaDB 10.2 (built from `docker/mariadb`): the system DB plus one DB per company.              |
-| `redis`              | Queues and cache.                                                                               |
-| `garage`             | S3-compatible storage for uploaded files (attachments, logos).                                  |
-| `clickhouse`         | Analytics store (derived from the ledger).                                                      |
-| `gotenberg`          | PDF rendering.                                                                                  |
+| Service              | What it does                                                                                                        |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `proxy`              | Envoy. Port 80: `/api` to `server`, the rest to `webapp`. Preview port 8080: `/api` to `server`, the rest to `web`. |
+| `server`             | The API (`EVENBOOKS_SERVER_IMAGE`).                                                                                 |
+| `webapp`             | The classic web front end, served on port 80 (`EVENBOOKS_WEBAPP_IMAGE`).                                            |
+| `web`                | The new web app, served on the preview port 8080 for now (`EVENBOOKS_WEB_IMAGE`).                                   |
+| `database_migration` | One-shot job: runs the system and then all tenant migrations from the server image, then exits.                     |
+| `mysql`              | MariaDB 10.2 (built from `docker/mariadb`): the system DB plus one DB per company.                                  |
+| `redis`              | Queues and cache.                                                                                                   |
+| `garage`             | S3-compatible storage for uploaded files (attachments, logos).                                                      |
+| `clickhouse`         | Analytics store (derived from the ledger).                                                                          |
+| `gotenberg`          | PDF rendering.                                                                                                      |
 
 Never start the `auto-update` service in `docker-compose.prod.yml`. It runs Watchtower, which would replace the
 Evenbooks images with upstream Bigcapital ones. Start services by name, as shown below.
@@ -147,8 +146,9 @@ services:
 Add `-f docker-compose.override.yml` to your compose commands, run `up -d web proxy` (`proxy` does not start `web`
 for you), then open `http://127.0.0.1:8080`.
 Both apps use the same server and the same accounts. Emailed links to customer pages (`/invoice/...`,
-`/estimate/...`, `/portal/...`) only work on a host that serves the new app: set `OB_PORTAL_BASE_URL` to the preview
-URL until the new app moves to port 80.
+`/estimate/...`, `/portal/...`) only work on a host that serves the new app: until the new app moves to port 80, set
+`OB_PORTAL_BASE_URL` to a public `https://` URL that reaches the preview port 8080 (through your TLS proxy). Never
+use a loopback address such as `http://127.0.0.1:8080`: customers open these links from their own machines.
 
 ## 5. Set up file storage (once)
 
