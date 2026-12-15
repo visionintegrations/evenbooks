@@ -6,6 +6,7 @@ import type { Cents } from '@/lib/money';
 import type { Mills } from '@/lib/rate';
 import type { PaymentTerm } from '@/lib/terms';
 import type { AttachmentFile } from './attachment-wire';
+import type { RealizedGainLoss } from '@/lib/fx';
 
 export type { PaymentTerm };
 
@@ -232,6 +233,8 @@ export interface OpenInvoice {
   balance: Cents;
   /** M8 P6: a saved payment's row the engine didn't return the invoice for; its Payment can't be changed here. */
   locked?: boolean;
+  /** fx-3b: the open balance in home currency at the invoice's rate (engine `due_amount_home`), foreign rows only. */
+  balanceHome?: Cents;
 }
 
 export interface DepositAccount {
@@ -1854,6 +1857,10 @@ export interface PaymentDetail {
   voidUnknown?: boolean;
   /** M8-FX slice 3: the stored rate as text ('' when none). */
   exchangeRate?: string;
+  /** fx-3b: the payment's currency (engine `currency_code`), when the engine sends it. */
+  currency?: string;
+  /** fx-3b: the realized exchange gain (+) or loss (−) the payment posted, home currency; null = none. */
+  gainLoss?: RealizedGainLoss | null;
 }
 
 /** One bill row on a bill payment: `balance` includes what this payment pays on it. */
@@ -1880,6 +1887,10 @@ export interface BillPaymentDetail {
   voided: boolean;
   /** The void status couldn't be read (403, network): the form opens read-only rather than risk editing a void. */
   voidUnknown?: boolean;
+  /** fx-3b: the stored rate as text ('' when none), currency and posted gain/loss, as on a received payment. */
+  exchangeRate?: string;
+  currency?: string;
+  gainLoss?: RealizedGainLoss | null;
 }
 
 export interface BillPaymentInput {
@@ -1889,7 +1900,42 @@ export interface BillPaymentInput {
   paymentNo: string;
   memo: string;
   entries: { billId: string; amount: Cents }[];
+  /** fx-3b: home units per 1 foreign unit (decimal string); only on a foreign vendor's payment. */
+  exchangeRate?: string;
 }
+
+// --- M8-FX fx-3b: payments in another currency ---------------------------------------------------------------
+
+export type FxPaymentKind = 'receive' | 'pay';
+
+/** One open invoice or bill from `/api/ob/fx/payments/received/open-invoices` or `/paid/open-bills`. */
+export interface FxOpenDocument {
+  id: string;
+  number: string;
+  date: string;
+  dueDate: string;
+  total: Cents;
+  /** Open balance in the document's currency. */
+  due: Cents;
+  currency: string;
+  /** Stored rate, canonical text. */
+  exchangeRate: string;
+  /** Open balance in home currency at the document's rate. */
+  dueHome: Cents;
+}
+
+/** What a payment would post (`/api/ob/fx/payments/.../preview`); nothing is written. */
+export interface FxPaymentPreview {
+  exchangeRate: string | null;
+  currency: string | null;
+  /** Gain (+) or loss (−) in home currency; null = none. */
+  gainLoss: RealizedGainLoss | null;
+}
+
+/** The payment a preview is asked for: the save input, plus the saved payment's id when editing. */
+export type FxPaymentPreviewRequest =
+  | { kind: 'receive'; input: PaymentInput; paymentId?: string }
+  | { kind: 'pay'; input: BillPaymentInput; paymentId?: string };
 
 // --- M8-FX multi-currency, slice 2 (design/m8-fx-multi-currency.md) -------------------------------------------
 

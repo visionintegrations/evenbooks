@@ -4,7 +4,10 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Landmark, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { ForeignCurrencyFields, useDocumentFx } from '@/components/ForeignCurrencyFields';
 import { Combobox, type ComboOption } from '@/components/ui/combobox';
+import { homeEquivalent } from '@/features/currencies/doc-fx';
+import { moneyIn } from '@/lib/fx';
 import { Input, Label, Select, Textarea } from '@/components/ui/input';
 import { Loading, LoadError } from '@/components/ui/query-state';
 import { useToast } from '@/components/ui/toast';
@@ -112,6 +115,28 @@ export function BankDepositFormPage() {
     [all, depositAccountId, undepositedId],
   );
   const totals = depositTotals(items, selected, rows, cashBackAmount);
+  // fx-3b: a deposit into a foreign-currency account: added funds and cash back are in its currency and convert at
+  // the deposit rate; selected payments keep their own (their amounts are home values).
+  const fx = useDocumentFx({
+    currency: all.find((a) => a.id === depositAccountId)?.currency,
+    date: depositDate,
+  });
+  const [fxShown, setFxShown] = useState(false);
+  const convertedHome = homeEquivalent(fx, totals.funds - totals.cashBack);
+  const paymentsPicked = items.some((it) => selected.has(it.key));
+  // The deposit in home currency: selected payments (home values) plus the converted lines and cash back.
+  const homeDeposit = convertedHome === null ? null : totals.items + convertedHome;
+  // The deposit amount as the header and Total say it. Home account: as before. Foreign account: lines and cash back
+  // in its currency; with payments ticked only the home figure, because the web doesn't know a payment's foreign
+  // amount (the engine's undeposited items carry home values only).
+  const amount = !fx.foreign
+    ? { label: 'Amount', text: formatMoney(Math.max(totals.total, 0), { symbol: true }) }
+    : paymentsPicked
+      ? {
+          label: `Deposit in ${fx.home}`,
+          text: homeDeposit === null ? '—' : moneyIn(Math.max(homeDeposit, 0), fx.home),
+        }
+      : { label: 'Amount', text: moneyIn(Math.max(totals.total, 0), fx.currency) };
   const allState = selectAllState(items, selected);
 
   const setRow = (i: number, patch: Partial<FundsRow>) => {
@@ -137,6 +162,7 @@ export function BankDepositFormPage() {
     setCashBackAmount('');
     setErrors({});
     setServerError(null);
+    fx.reset();
   };
 
   const inFlight = useInFlight();
@@ -154,14 +180,21 @@ export function BankDepositFormPage() {
     const errs = depositProblems(draft);
     setErrors(errs);
     if (Object.keys(errs).length) return;
+    if (fx.problem) {
+      setFxShown(true);
+      setServerError(fx.problem);
+      return;
+    }
     setSaving(true);
     try {
-      const d = await moneyDs().saveBankDeposit(
-        toDepositInput({ ...draft, referenceNo, memo, cashBackMemo }),
-      );
+      const d = await moneyDs().saveBankDeposit({
+        ...toDepositInput({ ...draft, referenceNo, memo, cashBackMemo }),
+        ...fx.input,
+      });
       await Promise.all(MONEY_KEYS.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
       toast(
-        `Deposit of ${formatMoney(d.total, { symbol: true })} saved.${sample ? ' Sample data: nothing was sent to the server.' : ''}`,
+        // A foreign account's deposit total comes back in that account's currency.
+        `Deposit of ${fx.foreign ? moneyIn(d.total, fx.currency) : formatMoney(d.total, { symbol: true })} saved.${sample ? ' Sample data: nothing was sent to the server.' : ''}`,
       );
       // Save and close opens the saved deposit read-only (P2 has no list of deposits yet).
       if (action === 'close') void navigate({ to: `/bank-deposits/${d.id}`, replace: true });
@@ -248,8 +281,28 @@ export function BankDepositFormPage() {
             <Input id="bd-ref" value={referenceNo} onChange={(e) => setReferenceNo(e.target.value)} />
           </div>
         </div>
-        <BigAmount label="Amount">{formatMoney(Math.max(totals.total, 0), { symbol: true })}</BigAmount>
+        <BigAmount label={amount.label}>
+          <span data-testid="bd-amount">{amount.text}</span>
+        </BigAmount>
       </div>
+      <ForeignCurrencyFields
+        fx={fx}
+        total={totals.funds - totals.cashBack}
+        showError={fxShown}
+        showHomeTotal={false}
+        className="mt-4"
+      >
+        <p className="max-w-xs text-xs text-muted">
+          Added funds and cash back are in {fx.currency} at this rate. Selected payments keep their own rate
+          and show in {fx.home}.
+        </p>
+        <p data-testid="bd-home-total">
+          Deposit in {fx.home}{' '}
+          <span className="num font-medium">
+            {homeDeposit === null ? '—' : moneyIn(homeDeposit, fx.home)}
+          </span>
+        </p>
+      </ForeignCurrencyFields>
 
       <section className="mt-6" aria-labelledby="bd-waiting">
         <h2 id="bd-waiting" className="text-base font-semibold">
@@ -428,7 +481,9 @@ export function BankDepositFormPage() {
           </Button>
           <span className="ml-auto text-sm text-muted">
             Other funds total{' '}
-            <span className="num font-medium text-fg">{formatMoney(totals.funds, { symbol: true })}</span>
+            <span className="num font-medium text-fg">
+              {fx.foreign ? moneyIn(totals.funds, fx.currency) : formatMoney(totals.funds, { symbol: true })}
+            </span>
           </span>
         </div>
         <FieldError>{errors.lines}</FieldError>
@@ -489,9 +544,9 @@ export function BankDepositFormPage() {
               </div>
             ) : null}
             <div className="mt-2 flex justify-between border-t border-border pt-3 text-lg font-semibold">
-              <dt>Total</dt>
+              <dt>{fx.foreign && paymentsPicked ? amount.label : 'Total'}</dt>
               <dd className="num" data-testid="bd-total">
-                {formatMoney(totals.total, { symbol: true })}
+                {fx.foreign ? amount.text : formatMoney(totals.total, { symbol: true })}
               </dd>
             </div>
           </dl>

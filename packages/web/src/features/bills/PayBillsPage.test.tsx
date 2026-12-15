@@ -86,10 +86,24 @@ describe('<PayBillsPage /> multi-currency (M8-FX slice 3)', () => {
   });
   afterEach(() => vi.restoreAllMocks());
 
-  it('takes an inactive vendor’s currency, asks its rate and keeps totals per currency', async () => {
-    vi.spyOn(mockSource, 'allVendors').mockResolvedValue([
-      vendor('v-home', 'USD', true),
-      vendor('v-old', 'EUR', false),
+  // fx-3b: each bill's currency comes from the engine's open-bills list (no vendor lookup any more).
+  const fxBill = (id: string, number: string, currency: string, due: number, dueHome: number) => ({
+    id,
+    number,
+    date: '2026-11-01',
+    dueDate: '2026-12-01',
+    total: due,
+    due,
+    currency,
+    exchangeRate: currency === 'USD' ? '1' : '1.1',
+    dueHome,
+  });
+
+  it('takes each bill’s currency from the open-bills list, asks its rate and keeps totals per currency', async () => {
+    const vendorsCalled = vi.spyOn(mockSource, 'allVendors');
+    vi.spyOn(mockSource, 'fxOpenDocuments').mockResolvedValue([
+      fxBill('b1', 'MV-1', 'EUR', 50_000, 55_000),
+      fxBill('b2', 'HB-1', 'USD', 20_000, 20_000),
     ]);
     const user = userEvent.setup();
     renderRoute(() => <PayBillsPage />, { routePath: '/pay-bills' });
@@ -97,6 +111,8 @@ describe('<PayBillsPage /> multi-currency (M8-FX slice 3)', () => {
     await user.click(screen.getByLabelText('Pay bill HB-1'));
     const rates = await screen.findByRole('region', { name: 'Exchange rates' }, WAIT);
     expect(within(rates).getByLabelText('Exchange rate for EUR bills')).toHaveValue('1.1');
+    // The foreign bill's open balance in home currency, from the engine's due_amount_home.
+    expect(screen.getAllByTestId('balance-home').map((c) => c.textContent)).toContain('$550.00');
     // Never €500 + $200 = "$700.00": one total per currency, each in its own currency.
     const total = screen.getByTestId('pay-bills-total');
     expect(total).toHaveTextContent('€500.00');
@@ -113,10 +129,11 @@ describe('<PayBillsPage /> multi-currency (M8-FX slice 3)', () => {
     expect(
       await screen.findByText(/^2 bill payments of €500\.00 and \$200\.00 saved\./, {}, WAIT),
     ).toBeInTheDocument();
+    expect(vendorsCalled).not.toHaveBeenCalled();
   }, 20_000);
 
-  it('blocks Save while a picked bill’s currency is unknown (vendors not loaded), never posting at rate 1', async () => {
-    vi.spyOn(mockSource, 'allVendors').mockRejectedValue(new Error('Server down'));
+  it('blocks Save while a picked bill’s currency is unknown (open bills not loaded), never posting at rate 1', async () => {
+    vi.spyOn(mockSource, 'fxOpenDocuments').mockRejectedValue(new Error('Server down'));
     const user = userEvent.setup();
     renderRoute(() => <PayBillsPage />, { routePath: '/pay-bills' });
     await user.click(await screen.findByLabelText('Pay bill MV-1', {}, WAIT));

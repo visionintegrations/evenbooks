@@ -125,6 +125,8 @@ export function bankDepositBody(input: BankDepositInput): Record<string, unknown
           cashBackMemo: input.cashBackMemo || undefined,
         }
       : {}),
+    // fx-3b: only a deposit into a foreign-currency account has a rate.
+    ...(input.exchangeRate ? { exchangeRate: input.exchangeRate } : {}),
   };
 }
 
@@ -162,6 +164,8 @@ export function transferBody(input: TransferInput): Record<string, unknown> {
     toAccountId: Number(input.toAccountId),
     amount: centsToNumber(input.amount),
     memo: input.memo || undefined,
+    // fx-3b: a foreign side's rate as a decimal string (the engine also takes home_amount; we send only the rate).
+    ...(input.exchangeRate ? { exchangeRate: input.exchangeRate } : {}),
   };
 }
 

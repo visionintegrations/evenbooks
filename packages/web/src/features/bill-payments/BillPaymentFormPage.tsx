@@ -2,6 +2,12 @@ import { useMemo, useState } from 'react';
 import { useNavigate, useParams, useRouter } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Banknote, ChevronDown } from 'lucide-react';
+import {
+  ForeignCurrencyFields,
+  GainLossHint,
+  useDocumentFx,
+  usePaymentFxPreview,
+} from '@/components/ForeignCurrencyFields';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog } from '@/components/ui/dialog';
@@ -17,7 +23,8 @@ import { FormAlert, Loading, LoadError } from '@/components/ui/query-state';
 import { useToast } from '@/components/ui/toast';
 import { PURCHASE_KEYS, q } from '@/data/queries';
 import { ds } from '@/data/source';
-import type { BillPaymentDetail } from '@/data/types';
+import type { BillPaymentDetail, FxPaymentPreviewRequest } from '@/data/types';
+import { moneyIn } from '@/lib/fx';
 import { useIsSampleData } from '@/data/use-sample-data';
 import { errorMessage } from '@/lib/api/errors';
 import { accountTree, CHECK_PAYMENT_TYPES } from '@/lib/accounts';
@@ -86,6 +93,32 @@ function BillPaymentForm({ payment }: { payment: BillPaymentDetail }) {
     [payment.bills, texts],
   );
   const total = billPaymentTotal(alloc);
+  // fx-3b: a foreign vendor's payment shows its currency, the stored rate (editable) and the gain/loss.
+  const fx = useDocumentFx({
+    currency: payment.currency,
+    date: paymentDate,
+    savedRate: payment.exchangeRate,
+  });
+  const [fxShown, setFxShown] = useState(false);
+  const entries = payment.bills.map((b) => ({ billId: b.id, amount: alloc[b.id] ?? 0 }));
+  const previewReq: FxPaymentPreviewRequest | null =
+    fx.foreign && fx.input.exchangeRate && !readOnly && paymentAccountId && paymentDate && total > 0
+      ? {
+          kind: 'pay',
+          input: {
+            vendorId: payment.vendorId,
+            paymentAccountId,
+            paymentDate,
+            paymentNo: '',
+            memo: '',
+            entries: entries.filter((e) => e.amount > 0),
+            exchangeRate: fx.input.exchangeRate,
+          },
+          paymentId: payment.id,
+        }
+      : null;
+  const preview = usePaymentFxPreview(previewReq);
+  const shown = (c: number) => (fx.foreign ? moneyIn(c, fx.currency) : formatMoney(c, { symbol: true }));
 
   const close = () => {
     if (window.history.length > 1) router.history.back();
@@ -109,18 +142,28 @@ function BillPaymentForm({ payment }: { payment: BillPaymentDetail }) {
     if (problems.length) errs.entries = problems.join(' ');
     setErrors(errs);
     if (Object.keys(errs).length) return;
+    if (fx.problem) {
+      setFxShown(true);
+      setServerError(fx.problem);
+      return;
+    }
     setSaving(true);
     try {
-      await ds().updateBillPayment(payment.id, {
+      const r = await ds().updateBillPayment(payment.id, {
         vendorId: payment.vendorId,
         paymentAccountId,
         paymentDate,
         paymentNo,
         memo,
-        entries: payment.bills.map((b) => ({ billId: b.id, amount: alloc[b.id] ?? 0 })),
+        entries,
+        ...fx.input,
       });
       await invalidate();
-      toast(`Bill payment of ${formatMoney(total, { symbol: true })} to ${payment.vendorName} saved.`);
+      const gl = r.gainLoss;
+      const fxNote = gl?.amount
+        ? ` Exchange ${gl.amount > 0 ? 'gain' : 'loss'}: ${moneyIn(Math.abs(gl.amount), gl.currency)}.`
+        : '';
+      toast(`Bill payment of ${shown(total)} to ${payment.vendorName} saved.${fxNote}`);
       close();
     } catch (err) {
       setServerError(errorMessage(err));
@@ -214,12 +257,25 @@ function BillPaymentForm({ payment }: { payment: BillPaymentDetail }) {
             <div className="text-right">
               <p className="text-xs font-semibold uppercase tracking-wide text-muted">Amount</p>
               <p className="num text-[34px] font-semibold leading-tight tracking-tight" aria-live="polite">
-                {formatMoney(payment.voided ? 0 : total, { symbol: true })}
+                {shown(payment.voided ? 0 : total)}
               </p>
               {payment.voided ? <Badge tone="danger">Voided</Badge> : null}
             </div>
           </div>
 
+          <ForeignCurrencyFields
+            fx={fx}
+            total={total}
+            showError={fxShown}
+            readOnly={readOnly}
+            className="mt-4"
+          >
+            {payment.gainLoss !== undefined ? <GainLossHint saved gainLoss={payment.gainLoss} /> : null}
+            {previewReq && preview.preview ? <GainLossHint gainLoss={preview.preview.gainLoss} /> : null}
+            {previewReq && !preview.preview && preview.pending ? (
+              <p className="text-sm text-muted">Checking the exchange gain or loss…</p>
+            ) : null}
+          </ForeignCurrencyFields>
           <h2 className="mt-6 text-base font-semibold">Bills</h2>
           <div className="mt-2 overflow-x-auto rounded-md border border-border bg-surface">
             <table className="w-full min-w-[760px] border-collapse text-sm" aria-label="Bills">

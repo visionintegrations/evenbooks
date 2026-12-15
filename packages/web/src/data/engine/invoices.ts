@@ -270,9 +270,10 @@ export function paymentBody(input: PaymentInput): Record<string, unknown> {
     entries: input.entries
       .filter((e) => e.amount > 0)
       .map((e) => ({ invoiceId: Number(e.invoiceId), paymentAmount: centsToNumber(e.amount) })),
-    // M8-FX slice 3: a JSON number here, because `ob/receive-payment` bypasses the engine's FX request check
-    // (which turns a decimal string into a number on document routes). Only a foreign payment has one.
-    ...(input.exchangeRate ? { exchangeRate: Number(input.exchangeRate) } : {}),
+    // M8-FX: the decimal string, as on transfers. Every route this body goes to (payments-received, its edit,
+    // ob/receive-payment and the gain/loss preview) runs the engine's FX request check, which turns it into a
+    // number before the DTO. Only a foreign payment has one.
+    ...(input.exchangeRate ? { exchangeRate: input.exchangeRate } : {}),
   };
 }
 

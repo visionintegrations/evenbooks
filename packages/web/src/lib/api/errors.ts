@@ -537,6 +537,10 @@ const KNOWN: Record<string, { field?: string; message: string }> = {
     message:
       'The documents and accounts in one transaction must share its currency (or use your home currency).',
   },
+  // fx-3b.
+  AMBIGUOUS_FIELD: {
+    message: 'The app sent the same field twice, so nothing was saved. Reload the page and try again.',
+  },
   TIME_FOREIGN_CURRENCY_UNSUPPORTED: {
     message: 'Billable time can’t be added to an invoice in another currency yet.',
   },
@@ -628,6 +632,45 @@ function flattenValidation(items: ValidationItem[], prefix = ''): { property: st
   });
 }
 
+const pick = (p: Record<string, unknown>, camel: string, snake: string): unknown => p[camel] ?? p[snake];
+const codeList = (v: unknown): string[] =>
+  Array.isArray(v)
+    ? v.filter((x): x is string => typeof x === 'string' && Boolean(x)).map((x) => x.toUpperCase())
+    : [];
+const orList = (codes: string[]) =>
+  codes.length <= 1 ? (codes[0] ?? '') : `${codes.slice(0, -1).join(', ')} or ${codes[codes.length - 1]}`;
+
+/**
+ * fx-3b: a sharper message from an error's payload, in our words, or null to use the plain one. CURRENCY_MISMATCH
+ * `{ field, currency_code, allowed }` (documents vs an account), EXCHANGE_RATE_REQUIRED `{ currency_code, date }`,
+ * FOREIGN_CURRENCY_NOT_SUPPORTED `{ currency_code, from_currency_code }` (a transfer between two foreign currencies).
+ */
+export function payloadMessage(code: string, payload: unknown): string | null {
+  if (!payload || typeof payload !== 'object') return null;
+  const p = payload as Record<string, unknown>;
+  const ccy = String(pick(p, 'currencyCode', 'currency_code') ?? '').toUpperCase();
+  if (code === 'CURRENCY_MISMATCH') {
+    const allowed = codeList(p.allowed);
+    if (!ccy || !allowed.length) return null;
+    const field = String(p.field ?? '');
+    if (field === 'entries' || field === 'items')
+      return `This includes a ${ccy} ${field === 'items' ? 'payment' : 'document'}; only ${orList(allowed)} ones can go on this transaction.`;
+    return `That account is in ${ccy}. Choose an account in ${orList(allowed)}.`;
+  }
+  if (code === 'EXCHANGE_RATE_REQUIRED') {
+    const date = String(p.date ?? '');
+    if (!ccy) return null;
+    return `There is no stored ${ccy} rate${date ? ` on or before ${date}` : ''}. Enter the exchange rate.`;
+  }
+  if (code === 'FOREIGN_CURRENCY_NOT_SUPPORTED') {
+    const from = String(pick(p, 'fromCurrencyCode', 'from_currency_code') ?? '').toUpperCase();
+    if (from && ccy && from !== ccy)
+      return `Money can’t move between two other currencies (${from} and ${ccy}) yet. Use a home-currency account for one side.`;
+    return null;
+  }
+  return null;
+}
+
 export const TOO_MANY_ATTEMPTS = 'Too many attempts. Wait a minute and try again.';
 
 export function parseApiError(status: number, body: unknown): ApiError {
@@ -640,7 +683,11 @@ export function parseApiError(status: number, body: unknown): ApiError {
     const codes = b.errors.map((e) => e.type ?? '').filter(Boolean);
     const messages = b.errors.map((e) => {
       const known = e.type ? KNOWN[e.type] : undefined;
-      const text = known?.message ?? e.message ?? (e.type ? humanise(e.type) : 'Something went wrong.');
+      const text =
+        (e.type ? payloadMessage(e.type, e.payload) : null) ??
+        known?.message ??
+        e.message ??
+        (e.type ? humanise(e.type) : 'Something went wrong.');
       if (known?.field && !fieldErrors[known.field]) fieldErrors[known.field] = text;
       return text;
     });

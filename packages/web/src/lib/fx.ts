@@ -80,6 +80,18 @@ export function realizedGainLossFrom(raw: unknown): RealizedGainLoss | null {
 }
 
 /**
+ * fx-3b: the gain/loss line under a foreign payment. `saved` = what the payment posted; else what it would post.
+ * null = none ("No exchange gain or loss …").
+ */
+export function gainLossText(gl: RealizedGainLoss | null, saved = false): string {
+  if (!gl || !gl.amount)
+    return saved ? 'No exchange gain or loss posted.' : 'No exchange gain or loss on this payment.';
+  const kind = gl.amount > 0 ? 'gain' : 'loss';
+  const amount = moneyIn(Math.abs(gl.amount), gl.currency);
+  return saved ? `Realized exchange ${kind}: ${amount}` : `Exchange ${kind} on this payment: ${amount}`;
+}
+
+/**
  * Money in its own currency for display ("€400.00"). No code: the default formatting, as before multi-currency.
  * A code Intl doesn't know shows as "400.00 XYZ".
  */

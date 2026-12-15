@@ -39,6 +39,8 @@ export interface BankDepositInput {
   cashBackAccountId: string | null;
   cashBackAmount: Cents;
   cashBackMemo: string;
+  /** fx-3b: the rate of a deposit into a foreign-currency account (lines and cash back are in its currency). */
+  exchangeRate?: string;
 }
 
 export interface BankDepositLine {
@@ -79,6 +81,11 @@ export interface TransferInput {
   toAccountId: string;
   amount: Cents;
   memo: string;
+  /**
+   * fx-3b: home units per 1 foreign unit (decimal string) when one side is a foreign-currency account; `amount` is
+   * then in that currency. Absent between home accounts.
+   */
+  exchangeRate?: string;
 }
 
 /** A posted transfer or credit card payment (an engine cashflow transaction). */

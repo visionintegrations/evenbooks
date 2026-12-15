@@ -1,9 +1,9 @@
-import { PaymentRatesFields } from '@/components/ForeignCurrencyFields';
-import { billPayableFrom, foreignCurrencies, linesWithRates, rateOnDate } from '@/features/currencies/doc-fx';
+import { GainLossHint, PaymentRatesFields, usePaymentFxPreview } from '@/components/ForeignCurrencyFields';
+import { billPayableFrom, foreignCurrencies, linesWithRates } from '@/features/currencies/doc-fx';
 import { parseRate } from '@/features/currencies/fx-model';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useRouter, useSearch } from '@tanstack/react-router';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Banknote } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -37,7 +37,7 @@ import {
   type OpenVendorCredit,
 } from './pay-bills';
 import { useInFlight } from '@/lib/use-in-flight';
-import type { BillSummary } from '@/data/types';
+import type { BillPaymentLine, BillSummary, FxPaymentPreviewRequest } from '@/data/types';
 
 const money = (cents: number) => formatMoney(cents);
 const cents = (text: string) => (text.trim() ? (parseMoney(text) ?? NaN) : 0);
@@ -57,7 +57,6 @@ export function PayBillsPage() {
   const open = useQuery(q.openBills());
   const prefs = useQuery(q.preferences());
   const vendorCredits = useQuery(vcq.list());
-  const [paymentAccountId, setPaymentAccountId] = useState('');
   const [paymentDate, setPaymentDate] = useState(todayIso());
   const [texts, setTexts] = useState<Record<string, string>>({});
   const [creditTexts, setCreditTexts] = useState<Record<string, string>>({});
@@ -69,20 +68,29 @@ export function PayBillsPage() {
   // M8-FX slice 3: foreign bills need a rate; a foreign payment account pays only its own currency.
   const fxSettings = useQuery(fxQ.settings());
   const fx = fxSettings.data;
-  // Every vendor, inactive ones too: a bill without its own currency takes its vendor's.
-  const vendors = useQuery({ ...q.allVendors(), enabled: Boolean(fx?.enabled) });
-  const fxRates = useQuery({ ...fxQ.rates(), enabled: Boolean(fx?.enabled) });
   const [rateTexts, setRateTexts] = useState<Record<string, string>>({});
   const [rateShown, setRateShown] = useState(false);
   const home = fx?.baseCurrency ?? '';
+  const [paymentAccountId, setPaymentAccountId] = useState('');
+  const payAccountCurrency = (accounts.data ?? []).find((a) => a.id === paymentAccountId)?.currency || home;
+  // fx-3b: the engine's open bills with currency and home due amount (only the account's currency when it is
+  // foreign), replacing the vendor-list lookup of slice 3.
+  const fxOpen = useQuery({
+    ...fxQ.openDocuments('pay', {
+      currency:
+        fx?.enabled && payAccountCurrency && payAccountCurrency !== home ? payAccountCurrency : undefined,
+    }),
+    enabled: Boolean(fx?.enabled),
+  });
+  const fxDocs = useMemo(() => new Map((fxOpen.data ?? []).map((d) => [d.id, d])), [fxOpen.data]);
   /**
-   * A bill's currency: the engine's own field on the bill, else its vendor's. null = not known (vendors still
-   * loading or not loaded, or the vendor isn't in the list): such a bill can't be paid, or it would post at rate 1.
+   * A bill's currency: the engine's own field on the bill, else the FX open-bills row. null = not known (still
+   * loading or not listed): such a bill can't be paid, or it would post at rate 1.
    */
   const billCurrency = (b: BillSummary): string | null => {
     if (b.currency) return b.currency.toUpperCase();
-    const vendor = vendors.data?.find((x) => x.id === b.vendorId);
-    return vendor?.currency ? vendor.currency.toUpperCase() : null;
+    const doc = fxDocs.get(b.id);
+    return doc?.currency ? doc.currency.toUpperCase() : null;
   };
   // The currency an amount of this bill shows in: '' = the default formatting (multi-currency off).
   const shownCurrency = (b: BillSummary | undefined) => (fx?.enabled && b ? (billCurrency(b) ?? '') : '');
@@ -102,8 +110,8 @@ export function PayBillsPage() {
       fx?.enabled
         ? payable.filter((b) => billPayableFrom(billCurrency(b) ?? '', payAccount?.currency, home))
         : payable,
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- billCurrency reads vendors.data
-    [payable, fx?.enabled, vendors.data, payAccount?.currency, home],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- billCurrency reads fxDocs
+    [payable, fx?.enabled, fxDocs, payAccount?.currency, home],
   );
   // Open vendor credits; if they can't be read, bills are simply paid without them.
   const credits: OpenVendorCredit[] = useMemo(
@@ -210,9 +218,10 @@ export function PayBillsPage() {
         } in and ${unknownCurrencyBills.length === 1 ? 'it' : 'they'} can’t be paid. Reload the page to try again.`
       : `We can’t tell which currency ${unknownBillNames} ${unknownCurrencyBills.length === 1 ? 'is' : 'are'} in yet, so ${
           unknownCurrencyBills.length === 1 ? 'it' : 'they'
-        } can’t be paid. ${vendors.isError ? 'Vendors couldn’t be loaded: reload the page to try again.' : 'Wait a moment, or reload the page.'}`;
-  const rateText = (code: string) =>
-    rateTexts[code] ?? rateOnDate(fxRates.data ?? [], code, paymentDate) ?? '';
+        } can’t be paid. ${fxOpen.isError ? 'The open bills’ currencies couldn’t be loaded: reload the page to try again.' : 'Wait a moment, or reload the page.'}`;
+  // fx-3b: each currency's default rate from the engine (GET /api/ob/fx/rates/resolve); none stored: empty.
+  const resolved = useQueries({ queries: fxCodes.map((code) => fxQ.resolve(code, paymentDate)) });
+  const rateText = (code: string) => rateTexts[code] ?? resolved[fxCodes.indexOf(code)]?.data ?? '';
   const rateProblems: Record<string, string> = {};
   const checkedRates: Record<string, string> = {};
   for (const code of fxCodes) {
@@ -222,6 +231,17 @@ export function PayBillsPage() {
     if ('rate' in parsed) checkedRates[code] = parsed.rate;
     else rateProblems[code] = parsed.error;
   }
+
+  // fx-3b: a foreign bill is shown with its home due amount; home-only lists keep their columns.
+  const showHome = Boolean(fx?.enabled) && bills.some((b) => (billCurrency(b) ?? home) !== home);
+  // fx-3b: one gain/loss preview per foreign vendor payment (vendors using a credit save through another call).
+  const previewGroups = previewRequests(
+    linesWithRates(pickedLines, lineCurrency, checkedRates, fx),
+    { paymentAccountId, paymentDate },
+    (vendorId) =>
+      bills.some((b) => b.vendorId === vendorId && (validCredit[b.id] ?? 0) > 0) ||
+      Boolean(unknownCurrencyBills.length),
+  ).map((g) => ({ ...g, name: bills.find((b) => b.vendorId === g.vendorId)?.vendorName ?? '' }));
 
   const close = () => {
     // Back to where the form was opened from; straight to the list when it was opened directly.
@@ -394,6 +414,13 @@ export function PayBillsPage() {
             feed={Boolean(fx?.feedConfigured)}
             problems={rateShown ? rateProblems : {}}
           />
+          {previewGroups.length ? (
+            <div className="mt-2 space-y-1" data-testid="pay-bills-gain-loss">
+              {previewGroups.map((g) => (
+                <VendorGainLoss key={g.vendorId} name={g.name} req={g.req} />
+              ))}
+            </div>
+          ) : null}
           <div className="mt-6 overflow-x-auto rounded-md border border-border bg-surface">
             <table className="w-full min-w-[820px] border-collapse text-sm" aria-label="Open bills">
               <thead>
@@ -409,6 +436,11 @@ export function PayBillsPage() {
                   <th className="px-2">Ref no.</th>
                   <th className="px-2">Due date</th>
                   <th className="px-2 text-right">Open balance</th>
+                  {showHome ? (
+                    <th scope="col" className="px-2 text-right">
+                      Open balance ({home})
+                    </th>
+                  ) : null}
                   <th className="w-40 px-2 text-right">Credit applied</th>
                   <th className="w-40 px-2 text-right">Payment</th>
                 </tr>
@@ -416,7 +448,7 @@ export function PayBillsPage() {
               <tbody>
                 {bills.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="px-3 py-6 text-center text-muted">
+                    <td colSpan={showHome ? 8 : 7} className="px-3 py-6 text-center text-muted">
                       No open bills. Bills you enter show here until they are paid.
                     </td>
                   </tr>
@@ -448,6 +480,11 @@ export function PayBillsPage() {
                           {formatDate(b.dueDate)}
                         </td>
                         <td className="num px-2 text-right">{money(b.balance)}</td>
+                        {showHome ? (
+                          <td className="num px-2 text-right" data-testid="balance-home">
+                            {fxDocs.get(b.id) ? moneyIn(fxDocs.get(b.id)!.dueHome, home) : '—'}
+                          </td>
+                        ) : null}
                         <td className="px-2 py-1">
                           {hasCredit(b.vendorId) || creditTexts[b.id] ? (
                             <Input
@@ -521,5 +558,51 @@ export function PayBillsPage() {
         </div>
       </div>
     </form>
+  );
+}
+
+/**
+ * fx-3b: the preview request of each foreign vendor's payment on Pay bills: the lines that carry a rate, grouped by
+ * vendor, as the bill-payment body the save sends. `skip(vendorId)` leaves a vendor out.
+ */
+export function previewRequests(
+  lines: readonly BillPaymentLine[],
+  head: { paymentAccountId: string; paymentDate: string },
+  skip: (vendorId: string) => boolean = () => false,
+): { vendorId: string; req: FxPaymentPreviewRequest }[] {
+  if (!head.paymentAccountId || !head.paymentDate) return [];
+  const groups = new Map<string, BillPaymentLine[]>();
+  for (const l of lines) {
+    if (!l.exchangeRate || l.amount <= 0) continue;
+    groups.set(l.vendorId, [...(groups.get(l.vendorId) ?? []), l]);
+  }
+  return [...groups]
+    .filter(([vendorId]) => !skip(vendorId))
+    .map(([vendorId, ls]) => ({
+      vendorId,
+      req: {
+        kind: 'pay',
+        input: {
+          vendorId,
+          paymentAccountId: head.paymentAccountId,
+          paymentDate: head.paymentDate,
+          paymentNo: '',
+          memo: '',
+          entries: ls.map((l) => ({ billId: l.billId, amount: l.amount })),
+          exchangeRate: ls[0]!.exchangeRate,
+        },
+      },
+    }));
+}
+
+function VendorGainLoss({ name, req }: { name: string; req: FxPaymentPreviewRequest }) {
+  const { preview, pending } = usePaymentFxPreview(req);
+  if (!preview)
+    return pending ? <p className="text-sm text-muted">Checking the exchange gain or loss…</p> : null;
+  return (
+    <div className="flex gap-2 text-sm">
+      {name ? <span className="font-medium">{name}:</span> : null}
+      <GainLossHint gainLoss={preview.gainLoss} />
+    </div>
   );
 }

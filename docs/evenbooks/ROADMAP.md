@@ -171,7 +171,9 @@ File import is the supported migration path: the M1 CSV / QuickBooks export impo
   history with Void; e2e part 3; PR #140); 3 engine (PR #135: foreign transfers and bank deposits, sales tax on foreign
   invoices at round(tax x rate), receive payment / pay bills currency checks with rate default, gain/loss preview and
   posted gain/loss, open documents per currency, `GET /ob/fx/rates/resolve`, journal permission on revaluations, re-run
-  safe 1b migrations). Next: fx-3b engine (expenses/checks, refund receipts) and engine read-model gaps for foreign
+  safe 1b migrations). In review: fx-3b web (rate defaults from the resolve endpoint, live gain/loss preview on Receive
+  payment, Pay bills and bill payment edit, open documents per currency with home due amounts, posted gain/loss on
+  saved payments, rate on bill payment edit, foreign transfers and bank deposits, e2e part 4). Next: fx-3b engine (expenses/checks, refund receipts) and engine read-model gaps for foreign
   register balances and aging (see the design note's slice 4 notes).
 - ☐ Design-partner parallel run, then make the repo public
 
