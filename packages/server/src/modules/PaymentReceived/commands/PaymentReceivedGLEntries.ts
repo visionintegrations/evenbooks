@@ -11,6 +11,7 @@ import { Inject } from '@nestjs/common';
 import { TenancyContext } from '@/modules/Tenancy/TenancyContext.service';
 import { Account } from '@/modules/Accounts/models/Account.model';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
+import { attachOtherDocPayments } from '@/modules/ob/Fx/fx-other-payments';
 
 @Injectable()
 export class PaymentReceivedGLEntries {
@@ -47,6 +48,12 @@ export class PaymentReceivedGLEntries {
       .query(trx)
       .findById(paymentReceiveId)
       .withGraphFetched('entries.invoice.entries');
+    // Evenbooks M8-FX R3: the other payments of each invoice (final-payment residual).
+    await attachOtherDocPayments(
+      trx ?? this.paymentReceivedModel().knex(),
+      'receive',
+      paymentReceive,
+    );
 
     // Retrives the payment receive ledger.
     const ledger = await this.getPaymentReceiveGLedger(
@@ -144,10 +151,16 @@ export class PaymentReceivedGLEntries {
     const otherChargesAccount =
       await this.accountRepository.findOrCreateOtherChargesAccount({}, trx);
 
+    // Evenbooks M8-FX R4: foreign settlements post the rate difference.
+    const exGainLossAccount = (await this.accountRepository.findBySlug(
+      'exchange-grain-loss',
+    )) as Account;
+
     const paymentReceivedCashGL = new PaymentReceivedCashGL(paymentReceive)
       .setTaxPayableAccountId(taxPayableAccount.id)
       .setDiscountAccountId(discountAccount.id)
-      .setOtherChargesAccountId(otherChargesAccount.id);
+      .setOtherChargesAccountId(otherChargesAccount.id)
+      .setExchangeGainOrLossAccountId(exGainLossAccount?.id);
 
     return paymentReceivedCashGL.getLedger();
   };

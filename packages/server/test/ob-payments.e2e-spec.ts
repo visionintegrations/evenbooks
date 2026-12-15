@@ -463,6 +463,8 @@ describe('Evenbooks online payments (e2e)', () => {
 
   it('foreign-currency invoices are refused (base currency only)', async () => {
     const other = baseCurrency === 'EUR' ? 'GBP' : 'EUR';
+    // M8-FX: foreign customers need multi-currency on.
+    await authed(api().post('/ob/fx/settings/enable')).send({});
     const customer = await authed(api().post('/customers')).send({
       displayName: `M7a FX ${Date.now()}`,
       customerType: 'business',

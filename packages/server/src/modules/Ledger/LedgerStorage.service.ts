@@ -14,6 +14,7 @@ import { LedgerClickHouseSink } from '../Analytics/services/LedgerClickHouseSink
 import { BankReconciliationTransaction } from '../BankingReconciliation/models/BankReconciliationTransaction';
 import { ERRORS as BANK_RECONCILIATION_ERRORS } from '../BankingReconciliation/constants';
 import { ServiceError } from '../Items/ServiceError';
+import { normalizeLedgerEntries } from '../ob/Fx/LedgerBalanceGuard';
 
 @Injectable()
 export class LedgerStorageService {
@@ -50,6 +51,9 @@ export class LedgerStorageService {
     ledger: ILedger,
     trx?: Knex.Transaction,
   ): Promise<void> => {
+    // Evenbooks M8-FX R1/R2: cent rounding of foreign entries + balance guard.
+    normalizeLedgerEntries(ledger.getEntries());
+
     const tasks = [
       // Saves the ledger entries.
       this.ledgerEntriesService.saveEntries(ledger, trx),

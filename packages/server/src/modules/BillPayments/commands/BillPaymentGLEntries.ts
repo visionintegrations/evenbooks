@@ -9,6 +9,7 @@ import { BillPayment } from '../models/BillPayment';
 import { AccountRepository } from '@/modules/Accounts/repositories/Account.repository';
 import { TenancyContext } from '@/modules/Tenancy/TenancyContext.service';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
+import { attachOtherDocPayments } from '@/modules/ob/Fx/fx-other-payments';
 
 @Injectable()
 export class BillPaymentGLEntries {
@@ -38,6 +39,12 @@ export class BillPaymentGLEntries {
       .query(trx)
       .findById(billPaymentId)
       .withGraphFetched('entries.bill.entries.item');
+    // Evenbooks M8-FX R3: the other payments of each bill (final-payment residual).
+    await attachOtherDocPayments(
+      trx ?? this.billPaymentModel().knex(),
+      'pay',
+      payment,
+    );
 
     // Retrieves the given tenant metadata.
     const tenantMeta = await this.tenancyContext.getTenantMetadata();
@@ -133,7 +140,8 @@ export class BillPaymentGLEntries {
     const billPaymentCashGL = new BillPaymentCashGL(billPayment)
       .setTaxPayableAccountId(taxPayableAccount.id)
       .setPurchaseDiscountAccountId(purchaseDiscountAccount.id)
-      .setOtherExpensesAccountId(otherExpensesAccount.id);
+      .setOtherExpensesAccountId(otherExpensesAccount.id)
+      .setExchangeGainOrLossAccountId(EXGainLossAccount.id);
 
     // Cash basis ledger entries.
     const cashLedger = billPaymentCashGL.getLedger();

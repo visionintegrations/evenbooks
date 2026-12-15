@@ -94,6 +94,8 @@ export const ROUTE_PERMISSION_ALLOW_LIST: RoutePermissionAllowListEntry[] = [
     'GET /ob/custom-fields',
     'GET /ob/custom-fields/:id',
     'GET /ob/dimensions/settings',
+    'GET /ob/fx/settings',
+    'GET /ob/fx/rates',
     'GET /ob/classes',
     'GET /ob/locations',
     'GET /ob/fiscal-year',

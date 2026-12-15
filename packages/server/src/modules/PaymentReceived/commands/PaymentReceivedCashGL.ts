@@ -6,6 +6,12 @@ import { PaymentReceived } from '../models/PaymentReceived';
 import { PaymentReceivedEntry } from '../models/PaymentReceivedEntry';
 import { SaleInvoice } from '@/modules/SaleInvoices/models/SaleInvoice';
 import { AccountingBasis } from '@/common/types/AccountingBasis';
+import {
+  balanceCashSettlementEntries,
+  foreignSettlementRatio,
+  isForeignCashSettlement,
+  WithOtherPaid,
+} from '@/modules/ob/Fx/fx-settlement';
 
 /**
  * Records the cash basis journal entries of the payment received.
@@ -22,6 +28,7 @@ export class PaymentReceivedCashGL {
   private taxPayableAccountId: number;
   private discountAccountId: number;
   private otherChargesAccountId: number;
+  private exchangeGainOrLossAccountId: number;
 
   /**
    * Constructor method.
@@ -58,6 +65,12 @@ export class PaymentReceivedCashGL {
    */
   setOtherChargesAccountId(otherChargesAccountId: number) {
     this.otherChargesAccountId = otherChargesAccountId;
+    return this;
+  }
+
+  /** Evenbooks M8-FX R4: the Exchange Gain or Loss account for foreign settlements. */
+  setExchangeGainOrLossAccountId(exchangeGainOrLossAccountId: number) {
+    this.exchangeGainOrLossAccountId = exchangeGainOrLossAccountId;
     return this;
   }
 
@@ -245,12 +258,45 @@ export class PaymentReceivedCashGL {
     entry: PaymentReceivedEntry,
   ): ILedgerEntry[] => {
     const invoice = entry.invoice;
-    const ratio = this.getPaymentEntryRatio(entry);
+    // Evenbooks M8-FX R4: a foreign settlement recognises income at the invoice rate.
+    const foreign =
+      !!invoice &&
+      isForeignCashSettlement(
+        this.paymentReceived.exchangeRate,
+        invoice.exchangeRate,
+      );
+    const ratio = foreign
+      ? foreignSettlementRatio(entry.paymentAmount, invoice.total)
+      : this.getPaymentEntryRatio(entry);
 
     if (!invoice || ratio <= 0) {
       return [];
     }
+    if (foreign) {
+      return balanceCashSettlementEntries(
+        this.getPaymentEntryCashLines(entry, invoice, ratio),
+        {
+          side: 'receive',
+          line: {
+            paymentAmount: entry.paymentAmount,
+            docTotal: invoice.total,
+            docRate: invoice.exchangeRate,
+            otherPaidAmounts: (entry as PaymentReceivedEntry & WithOtherPaid)
+              .obOtherPaidAmounts,
+          },
+          paymentRate: this.paymentReceived.exchangeRate,
+          gainLossAccountId: this.exchangeGainOrLossAccountId,
+        },
+      );
+    }
+    return this.getPaymentEntryCashLines(entry, invoice, ratio);
+  };
 
+  private getPaymentEntryCashLines = (
+    entry: PaymentReceivedEntry,
+    invoice: SaleInvoice,
+    ratio: number,
+  ): ILedgerEntry[] => {
     return [
       this.getPaymentEntryDepositEntry(entry),
       ...this.getPaymentEntryIncomeEntries(invoice, ratio),

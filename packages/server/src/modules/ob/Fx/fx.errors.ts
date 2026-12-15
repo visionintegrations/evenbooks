@@ -1,0 +1,23 @@
+import { HttpStatus } from '@nestjs/common';
+import { ServiceError } from '@/modules/Items/ServiceError';
+
+/** Evenbooks M8-FX error codes. */
+export const FX_ERRORS = {
+  EXCHANGE_RATE_REQUIRED: 'EXCHANGE_RATE_REQUIRED',
+  INVALID_EXCHANGE_RATE: 'INVALID_EXCHANGE_RATE',
+  EXCHANGE_RATE_EXISTS: 'EXCHANGE_RATE_EXISTS',
+  EXCHANGE_RATE_NOT_FOUND: 'EXCHANGE_RATE_NOT_FOUND',
+  EXCHANGE_RATE_IN_USE: 'EXCHANGE_RATE_IN_USE',
+  EXCHANGE_RATE_HOME_CURRENCY: 'EXCHANGE_RATE_HOME_CURRENCY',
+  CURRENCY_NOT_FOUND: 'CURRENCY_NOT_FOUND',
+  MULTI_CURRENCY_DISABLED: 'MULTI_CURRENCY_DISABLED',
+  MULTI_CURRENCY_IN_USE: 'MULTI_CURRENCY_IN_USE',
+  FOREIGN_CURRENCY_NOT_SUPPORTED: 'FOREIGN_CURRENCY_NOT_SUPPORTED',
+} as const;
+
+export const fxError = (
+  type: keyof typeof FX_ERRORS,
+  message: string,
+  payload?: unknown,
+  status: HttpStatus = HttpStatus.BAD_REQUEST,
+) => new ServiceError(FX_ERRORS[type], message, payload, status);

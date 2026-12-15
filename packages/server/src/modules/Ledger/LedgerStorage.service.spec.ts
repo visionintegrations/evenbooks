@@ -119,6 +119,16 @@ describe('LedgerStorageService', () => {
       accountNormal: 'debit',
       basis: 'accrual',
     } as any;
+    // Evenbooks M8-FX: commit refuses an unbalanced ledger, so the fixture
+    // carries the offsetting credit.
+    const offset = {
+      accountId: 30,
+      debit: 0,
+      credit: 100,
+      currencyCode: 'USD',
+      accountNormal: 'credit',
+      basis: 'accrual',
+    } as any;
     const modelProxy = () => ({
       query: () => ({
         findById: async () => ({ id: 10, currencyCode: 'USD' }),
@@ -159,7 +169,7 @@ describe('LedgerStorageService', () => {
     it('resolves when every balance update succeeds', async () => {
       const { service, accountSpy, contactSpy } = build();
       await expect(
-        service.commit(new Ledger([entry])),
+        service.commit(new Ledger([entry, offset])),
       ).resolves.toBeUndefined();
       expect(accountSpy).toHaveBeenCalledWith(10, 100, undefined);
       expect(contactSpy).toHaveBeenCalled();
@@ -168,13 +178,17 @@ describe('LedgerStorageService', () => {
     it('rejects when saveAccountBalance rejects', async () => {
       const { service, accountSpy } = build();
       accountSpy.mockRejectedValue(deadlock);
-      await expect(service.commit(new Ledger([entry]))).rejects.toBe(deadlock);
+      await expect(service.commit(new Ledger([entry, offset]))).rejects.toBe(
+        deadlock,
+      );
     });
 
     it('rejects when saveContactBalance rejects', async () => {
       const { service, contactSpy } = build();
       contactSpy.mockRejectedValue(deadlock);
-      await expect(service.commit(new Ledger([entry]))).rejects.toBe(deadlock);
+      await expect(service.commit(new Ledger([entry, offset]))).rejects.toBe(
+        deadlock,
+      );
     });
   });
 });

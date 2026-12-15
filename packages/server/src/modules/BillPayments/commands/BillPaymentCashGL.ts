@@ -6,6 +6,12 @@ import { AccountNormal } from '@/interfaces/Account';
 import { ItemEntry } from '@/modules/TransactionItemEntry/models/ItemEntry';
 import { Bill } from '@/modules/Bills/models/Bill';
 import { AccountingBasis } from '@/common/types/AccountingBasis';
+import {
+  balanceCashSettlementEntries,
+  foreignSettlementRatio,
+  isForeignCashSettlement,
+  WithOtherPaid,
+} from '@/modules/ob/Fx/fx-settlement';
 import { BillPayment } from '../models/BillPayment';
 import { BillPaymentEntry } from '../models/BillPaymentEntry';
 
@@ -24,6 +30,7 @@ export class BillPaymentCashGL {
   private taxPayableAccountId: number;
   private purchaseDiscountAccountId: number;
   private otherExpensesAccountId: number;
+  private exchangeGainOrLossAccountId: number;
 
   /**
    * Constructor method.
@@ -60,6 +67,12 @@ export class BillPaymentCashGL {
    */
   setOtherExpensesAccountId(otherExpensesAccountId: number) {
     this.otherExpensesAccountId = otherExpensesAccountId;
+    return this;
+  }
+
+  /** Evenbooks M8-FX R4: the Exchange Gain or Loss account for foreign settlements. */
+  setExchangeGainOrLossAccountId(exchangeGainOrLossAccountId: number) {
+    this.exchangeGainOrLossAccountId = exchangeGainOrLossAccountId;
     return this;
   }
 
@@ -237,11 +250,42 @@ export class BillPaymentCashGL {
     entry: BillPaymentEntry,
   ): ILedgerEntry[] => {
     const bill = entry.bill;
-    const ratio = this.getPaymentEntryRatio(entry);
+    // Evenbooks M8-FX R4: a foreign settlement recognises expense at the bill rate.
+    const foreign =
+      !!bill &&
+      isForeignCashSettlement(this.billPayment.exchangeRate, bill.exchangeRate);
+    const ratio = foreign
+      ? foreignSettlementRatio(entry.paymentAmount, bill.total)
+      : this.getPaymentEntryRatio(entry);
 
     if (!bill || ratio <= 0) {
       return [];
     }
+    if (foreign) {
+      return balanceCashSettlementEntries(
+        this.getPaymentEntryCashLines(entry, bill, ratio),
+        {
+          side: 'pay',
+          line: {
+            paymentAmount: entry.paymentAmount,
+            docTotal: bill.total,
+            docRate: bill.exchangeRate,
+            otherPaidAmounts: (entry as BillPaymentEntry & WithOtherPaid)
+              .obOtherPaidAmounts,
+          },
+          paymentRate: this.billPayment.exchangeRate,
+          gainLossAccountId: this.exchangeGainOrLossAccountId,
+        },
+      );
+    }
+    return this.getPaymentEntryCashLines(entry, bill, ratio);
+  };
+
+  private getPaymentEntryCashLines = (
+    entry: BillPaymentEntry,
+    bill: Bill,
+    ratio: number,
+  ): ILedgerEntry[] => {
     return [
       this.getPaymentEntryPaymentAccountEntry(entry),
       ...this.getPaymentEntryItemEntries(bill, ratio),

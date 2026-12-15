@@ -1,5 +1,5 @@
 import * as moment from 'moment';
-import { sumBy } from 'lodash';
+import { paidGainLoss } from '@/modules/ob/Fx/fx-settlement';
 import { BillPayment } from '../models/BillPayment';
 import { AccountNormal } from '@/interfaces/Account';
 import { ILedgerEntry } from '@/modules/Ledger/types/Ledger.types';
@@ -87,13 +87,8 @@ export class BillPaymentAccrualGL {
    * @returns {number}
    */
   private get paymentExGainOrLoss(): number {
-    return sumBy(this.billPayment.entries, (entry) => {
-      const paymentLocalAmount =
-        entry.paymentAmount * this.billPayment.exchangeRate;
-      const invoicePayment = entry.paymentAmount * entry.bill.exchangeRate;
-
-      return invoicePayment - paymentLocalAmount;
-    });
+    // Evenbooks M8-FX R3: exact, and the final payment clears the bill to 0.00 home.
+    return paidGainLoss(this.billPayment);
   }
 
   /**
