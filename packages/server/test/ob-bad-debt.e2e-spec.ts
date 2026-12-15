@@ -207,7 +207,7 @@ describe('Evenbooks M8 P9b bad-debt write-off (e2e)', () => {
     expect(refused.status).toBe(400);
     expect(errorType(refused)).toBe('WRITEOFF_INVOICE_EDIT_REFUSED');
     const inv = await getInvoice(id);
-    expect(Number(inv.amount)).toBe(120);
+    expect(Number(inv.total)).toBe(120);
     expect(Number(inv.writtenoff_amount)).toBe(120);
     expect((await legs(id)).map((r) => r.debit + r.credit)).toEqual([
       12000, 12000,
