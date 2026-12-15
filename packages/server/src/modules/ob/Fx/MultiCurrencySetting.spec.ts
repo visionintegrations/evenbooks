@@ -36,6 +36,9 @@ const build = (foreignContact: unknown = undefined) => {
     settings,
     modelWith(undefined) as any,
     modelWith(undefined) as any,
+    (() => () => {
+      throw new Error('no document lookup expected');
+    }) as any,
   );
   return { settings, check };
 };

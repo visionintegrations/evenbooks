@@ -1,4 +1,4 @@
-import { Inject, Injectable, Optional } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { Knex } from 'knex';
 import { TENANCY_DB_CONNECTION } from '@/modules/Tenancy/TenancyDB/TenancyDB.constants';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
@@ -37,9 +37,8 @@ export class FxRequestCheckService {
     private readonly contactModel: TenantModelProxy<typeof Contact>,
     @Inject(Account.name)
     private readonly accountModel: TenantModelProxy<typeof Account>,
-    @Optional()
     @Inject(TENANCY_DB_CONNECTION)
-    private readonly tenantKnex?: () => Knex,
+    private readonly tenantKnex: () => Knex,
   ) {}
 
   async apply(rule: FxRouteRule, body: any, params?: any): Promise<void> {
@@ -117,7 +116,7 @@ export class FxRequestCheckService {
     contactId: number,
   ): Promise<string | null> {
     const id = Number(params?.id);
-    if (!this.tenantKnex || !Number.isInteger(id) || id <= 0) return null;
+    if (!Number.isInteger(id) || id <= 0) return null;
     const snake = (k: string) =>
       k.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
     const contactColumn = snake(rule.contactKey);

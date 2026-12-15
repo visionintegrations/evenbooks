@@ -1,3 +1,5 @@
+import 'reflect-metadata';
+import { OPTIONAL_DEPS_METADATA } from '@nestjs/common/constants';
 import { FxRequestCheckService } from './FxRequestCheck.service';
 import {
   collectReferencedIds,
@@ -115,6 +117,12 @@ describe('Document rate on edit (R5)', () => {
   };
   const rule = matchFxRoute('PUT', '/api/sale-invoices/:id')!;
 
+  it('the tenant connection is a required dependency (keep-rate-on-edit never silently off)', () => {
+    expect(
+      Reflect.getMetadata(OPTIONAL_DEPS_METADATA, FxRequestCheckService) ?? [],
+    ).toEqual([]);
+  });
+
   it('an edit without a rate keeps the stored rate', async () => {
     const body: any = { customerId: 2, invoiceDate: '2026-01-15' };
     await check('1.1', stored).apply(rule, body, { id: '7' });
@@ -191,6 +199,9 @@ describe('Recurring runs (R5)', () => {
       {} as any,
       modelRows([{ id: 2, currencyCode: 'EUR' }]) as any,
       modelRows([]) as any,
+      (() => () => {
+        throw new Error('no document lookup expected');
+      }) as any,
     );
     const dto: any = {
       customerId: 2,
