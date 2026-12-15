@@ -2,20 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { REPORTS, searchReports } from '@/features/reports/catalog';
-import {
-  Bell,
-  Building2,
-  Check,
-  ChevronDown,
-  CircleHelp,
-  Keyboard,
-  LogOut,
-  Moon,
-  Search,
-  ShieldCheck,
-  Sun,
-  UserRound,
-} from 'lucide-react';
+import { Bell, CircleHelp, Keyboard, LogOut, Moon, Search, ShieldCheck, Sun, UserRound } from 'lucide-react';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -36,6 +23,7 @@ import { CURRENT_USER } from '@/mocks/fixtures/company';
 import { ENGINE_GROUPS, engineSearchRow, type EngineGroup } from './global-search';
 import { HUBS } from './nav';
 import { useShell } from './shell-state';
+import { CompanySwitcher } from './CompanySwitcher';
 import { GearMenu } from './GearMenu';
 import { useIsSampleData } from '@/data/use-sample-data';
 
@@ -60,58 +48,6 @@ export function TopBar() {
         <UserMenu />
       </div>
     </header>
-  );
-}
-
-function CompanySwitcher() {
-  const session = useSession();
-  const sample = useIsSampleData();
-  // M8 P9a: signed-in sessions show the real company name; switching between companies arrives in P9b.
-  const company = useQuery({ ...q.companySettings(), enabled: !sample });
-  const sampleOrgs = useQuery({ ...q.organizations(), enabled: sample });
-  const orgs = sample
-    ? (sampleOrgs.data ?? [])
-    : company.data
-      ? [{ id: session?.organizationId ?? 'current', name: company.data.name }]
-      : [];
-  const [currentId, setCurrentId] = useState(session?.organizationId ?? 'demo-org');
-  const current = orgs.find((o) => o.id === currentId) ?? orgs[0];
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger className="flex max-w-[260px] items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-surface-hover">
-        <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-primary-soft text-primary">
-          <Building2 className="size-4" />
-        </span>
-        <span className="truncate text-[15px] font-semibold" data-testid="company-name">
-          {current?.name ?? 'Your company'}
-        </span>
-        <ChevronDown className="size-4 shrink-0 text-muted" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-72">
-        <DropdownMenuLabel>{sample ? 'Switch company' : 'Your company'}</DropdownMenuLabel>
-        {sample
-          ? orgs.map((o) => (
-              <DropdownMenuItem key={o.id} onSelect={() => setCurrentId(o.id)}>
-                <Building2 />
-                <span className="flex-1">{o.name}</span>
-                {o.id === current?.id ? <Check className="!text-primary" /> : null}
-              </DropdownMenuItem>
-            ))
-          : // Not a menu item until switching companies exists (P9b): it only shows the open company.
-            orgs.map((o) => (
-              <div
-                key={o.id}
-                className="flex items-center gap-2 px-2 py-1.5 text-sm [&_svg]:size-4 [&_svg]:text-muted"
-                data-testid="current-company"
-              >
-                <Building2 />
-                <span className="flex-1">{o.name}</span>
-              </div>
-            ))}
-        <DropdownMenuSeparator />
-        <DropdownMenuItem disabled>Add a company…</DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
   );
 }
 

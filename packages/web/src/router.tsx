@@ -1,3 +1,4 @@
+import { Fragment, type ReactNode } from 'react';
 import {
   createRootRoute,
   createRoute,
@@ -6,7 +7,7 @@ import {
   Outlet,
   redirect,
 } from '@tanstack/react-router';
-import { getSession } from '@/lib/auth/session';
+import { getSession, useSession } from '@/lib/auth/session';
 import { accountStatus, requireReadyAccount } from '@/lib/auth/account-gate';
 import { safeRedirect } from '@/lib/safe-redirect';
 import { ShellStateProvider } from '@/app/shell-state';
@@ -18,11 +19,22 @@ import { parseScheduleSearch, type ScheduleSearch } from '@/features/report-sche
 import { timesheetSearch } from '@/features/time/timesheet-grid';
 import { isInvoiceSegment, type InvoiceSegment } from '@/features/invoices/invoice-segments';
 
+/**
+ * Switching company (M8 P9b) remounts every screen, so nothing keeps showing the previous company's data while
+ * the cleared query cache refetches. A token swap in the same company (password change) does not remount.
+ */
+function CompanyScope({ children }: { children: ReactNode }) {
+  const organizationId = useSession()?.organizationId ?? '';
+  return <Fragment key={organizationId}>{children}</Fragment>;
+}
+
 // Screens are code-split per route; the shell, login and placeholder load eagerly.
 const rootRoute = createRootRoute({
   component: () => (
     <ShellStateProvider>
-      <Outlet />
+      <CompanyScope>
+        <Outlet />
+      </CompanyScope>
     </ShellStateProvider>
   ),
 });
@@ -229,6 +241,12 @@ const attachmentsRoute = createRoute({
   getParentRoute: () => appLayout,
   path: '/attachments',
   component: lazyRouteComponent(() => import('@/features/attachments/AttachmentsPage'), 'AttachmentsPage'),
+});
+/** Gear → Switch company (M8 P9b, G24). */
+const switchCompanyRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/switch-company',
+  component: lazyRouteComponent(() => import('@/features/companies/SwitchCompanyPage'), 'SwitchCompanyPage'),
 });
 const depositsRoute = createRoute({
   getParentRoute: () => appLayout,
@@ -1128,6 +1146,7 @@ const routeTree = rootRoute.addChildren([
     chartOfAccountsRoute,
     registerRoute,
     attachmentsRoute,
+    switchCompanyRoute,
     depositsRoute,
     recurringRoute,
     budgetsRoute,
