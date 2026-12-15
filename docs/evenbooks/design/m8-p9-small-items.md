@@ -51,6 +51,19 @@ small gaps G21 to G29 that are not covered by another slice.
    be an expense-root account (`WRITEOFF_ACCOUNT_NOT_FOUND` / `_INACTIVE` / `_NOT_EXPENSE`). The reason is
    optional and kept in the audit log with the amount, date and account. The write-off GL handler no longer
    swallows errors. Cancelling keeps the rows and posts a same-date reversal (C1u, #108).
+   **Money precision (P9b follow-up):** the write-off GL lines and the `writtenoff` audit `amountLocal` both come
+   from `ob/Fx/fx-writeoff.ts` `writeoffHomeAmount`, built only on the `fx-money` helpers: at rate 1 the amount
+   itself (to the milli); for a foreign rate on a 2-decimal home currency `homeCents` (exact BigInt, half away from
+   zero). The old float product went through the ledger guard's 6-decimal read before the 2-decimal rounding, so
+   100.00 x 1.234449995 = 123.4449995 posted 123.45 instead of 123.44 while the audit log said 123.44. The exact
+   amount is also what the FX settlement assumes a write-off took off A/R.
+   **Follow-ups (known gaps):** (1) a foreign rate on a 3-decimal home currency (KWD, BHD) has no exact helper:
+   `homeCents`/`homeCentsAllocation` work in cents. There the GL keeps the float product (the guard rounds it to
+   3 decimals) and the audit log keeps 2 decimals, so the two can differ by under half a fils; the API field
+   `writtenoff_amount_local` also reads 2 decimals there. Needs an exact home-units product helper in `fx-money`
+   (Team Sales). (2) The invoice's own GL lines are still float products (`totalLocal`), so an invoice whose
+   total x rate sits on the same double-rounding edge posts one cent more than `homeCents(total, rate)`; a full
+   write-off of such an invoice then leaves that cent on A/R(foreign), as a final payment already does.
 5. **Switch company (G24, P9b):** `GET /api/workspaces` lists the user's companies (tenant-agnostic route). The
    tenancy guard accepts any `organization-id` the user is a member of (`TenancyGlobal.guard.ts`, `user_tenants`
    lookup), so switching is only a session change in the web app. No engine change. The top-bar company switcher
