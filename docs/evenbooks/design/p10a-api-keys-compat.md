@@ -71,16 +71,11 @@ Settings → Advanced shows one line when either feature is on: "This company ha
 warehouses) feature on. Evenbooks records new transactions in the primary branch (warehouse)." Companies without
 them see nothing.
 
-**Not covered (documented gaps):** documents the engine builds on its own from a stored payload (recurring
-templates run by the scheduler, progress invoices from an estimate, bank-feed "Add" and "Transfer"
-(`ob/bank-feed/transactions/{id}/add`, `ob/bank-feed/transactions/{id}/transfer`), sales-tax payments and
-adjustments, reconciliation adjustments) do not pass through the web helper. On a company with branches on, those
-fail with the engine's error, shown in plain words (below). Fixing them needs an engine default and is left for a
-follow-up if a design partner has the feature on. Line-level warehouses set in the classic app are replaced by the
-document's warehouse when a line is re-saved. Likewise a journal entry whose lines carry their own branches
-(set in the classic app) is re-saved with the document-level branch (its own, else the primary one), because the
-web resends lines without per-line branches; the engine accepts that (`validateEntriesHasBranchId` takes the
-document branch) but the lines then all post to that branch.
+**Engine-built documents (follow-up, fixed):** documents the engine builds on its own (recurring templates run by
+the scheduler, progress invoices from an estimate, bank-feed "Add" and "Transfer", sales-tax payments and adjustments,
+reconciliation adjustments) do not pass through the web helper. The engine module `ob/PrimaryDimensions` now fills a
+missing branch (and warehouse on sales/purchase documents) with the primary one when the feature is on, and never
+replaces a given value. Voids copy the branch of the rows they reverse.
 
 ## 3. Landed cost (G31)
 
