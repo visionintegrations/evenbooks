@@ -1,3 +1,4 @@
+import { Readable } from 'node:stream';
 import {
   ObAttachmentsService,
   STORAGE_STATUS_TTL_MS,
@@ -33,7 +34,10 @@ function table(rows: Record<string, any>[]) {
   return () => ({ query });
 }
 
-function setup(s3Send: jest.Mock = jest.fn(async () => ({}))) {
+function setup(
+  s3Send: jest.Mock = jest.fn(async () => ({})),
+  getAttachment: Record<string, any> = {},
+) {
   const documents = [
     {
       id: 1,
@@ -75,7 +79,7 @@ function setup(s3Send: jest.Mock = jest.fn(async () => ({}))) {
   const svc = new ObAttachmentsService(
     moduleRef as any,
     config as any,
-    {} as any,
+    getAttachment as any,
     deleteAttachment as any,
     table(documents) as any,
     table(links) as any,
@@ -171,5 +175,36 @@ describe('ObAttachmentsService (M8 P7)', () => {
     await expect(svc.delete('nope')).rejects.toMatchObject({
       errorType: 'ATTACHMENT_NOT_FOUND',
     });
+  });
+
+  it('streams a stored file without reading it into memory', async () => {
+    const body = Readable.from([Buffer.from('%PDF')]);
+    const transformToByteArray = jest.fn();
+    Object.assign(body, { transformToByteArray });
+    const getAttachment = {
+      getAttachment: jest.fn(async () => ({
+        Body: body,
+        ContentType: 'text/html',
+        ContentLength: 4,
+      })),
+    };
+    const { svc } = setup(undefined, getAttachment);
+    const file = await svc.file('org/a');
+    expect(file).toMatchObject({
+      name: 'a.pdf',
+      contentType: 'application/pdf',
+      contentLength: 4,
+    });
+    expect(file.body).toBe(body);
+    expect(transformToByteArray).not.toHaveBeenCalled();
+  });
+
+  it('refuses a key with no document in this organization before reading storage', async () => {
+    const getAttachment = { getAttachment: jest.fn() };
+    const { svc } = setup(undefined, getAttachment);
+    await expect(svc.file('other-org/x')).rejects.toMatchObject({
+      errorType: 'ATTACHMENT_NOT_FOUND',
+    });
+    expect(getAttachment.getAttachment).not.toHaveBeenCalled();
   });
 });

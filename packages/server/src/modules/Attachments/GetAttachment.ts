@@ -1,9 +1,10 @@
 import { GetObjectCommand, S3Client } from '@aws-sdk/client-s3';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { S3_CLIENT } from '../S3/S3.module';
 import { TenantModelProxy } from '../System/models/TenantBaseModel';
 import { DocumentModel } from './models/Document.model';
+import { isMissingStorageObject } from '../ob/common/attachmentPolicy';
 
 @Injectable()
 export class GetAttachment {
@@ -22,7 +23,7 @@ export class GetAttachment {
    * @param {string} filekey
    */
   async getAttachment(filekey: string) {
-    await this.documentModel()
+    const document = await this.documentModel()
       .query()
       .findOne('key', filekey)
       .throwIfNotFound();
@@ -31,8 +32,17 @@ export class GetAttachment {
       Bucket: this.configService.get('s3.bucket'),
       Key: filekey,
     };
-    const data = await this.s3.send(new GetObjectCommand(params));
+    // Evenbooks: a row whose stored object is gone answers 404, not 500.
+    const data = await this.s3
+      .send(new GetObjectCommand(params))
+      .catch((error: unknown) => {
+        if (isMissingStorageObject(error)) {
+          throw new NotFoundException('The attachment file was not found.');
+        }
+        throw error;
+      });
 
-    return data;
+    // Evenbooks: the original file name, for the download disposition.
+    return Object.assign(data, { originName: document.originName as string });
   }
 }

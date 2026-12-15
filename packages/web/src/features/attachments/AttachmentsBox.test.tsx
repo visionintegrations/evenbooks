@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type * as Att from '@/data/attachments';
 import type { AttachmentFile } from '@/data/attachments';
 import { AttachmentsBox } from './AttachmentsBox';
+import { ATTACHMENT_ACCEPT } from './attachment-logic';
 
 let configured = true;
 const upload = vi.fn(async (f: File) => ({
@@ -45,6 +46,7 @@ describe('AttachmentsBox (M8 P7)', () => {
   it('uploads picked files at once and adds them to the list; refuses too-large and empty files', async () => {
     const onChange = renderBox([]);
     const input = screen.getByLabelText('Add attachment') as HTMLInputElement;
+    expect(input.accept).toBe(ATTACHMENT_ACCEPT);
     const ok = new File(['hello'], 'receipt.pdf', { type: 'application/pdf' });
     const empty = new File([], 'empty.txt');
     fireEvent.change(input, { target: { files: [ok, empty] } });

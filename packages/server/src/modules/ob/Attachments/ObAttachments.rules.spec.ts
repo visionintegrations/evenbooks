@@ -1,11 +1,11 @@
 import {
   assertAttachableRef,
   contactMatches,
-  contentDisposition,
   linkLabel,
   listAttachments,
   storageConfigured,
 } from './ObAttachments.rules';
+import { attachmentContentDisposition as contentDisposition } from '../common/attachmentPolicy';
 
 describe('ObAttachments rules (M8 P7)', () => {
   it('storageConfigured: a bucket plus keys, or a bucket on AWS itself', () => {

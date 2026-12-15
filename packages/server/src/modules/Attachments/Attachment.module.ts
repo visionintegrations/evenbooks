@@ -29,6 +29,11 @@ import { AttachmentUploadPipeline } from './S3UploadPipeline';
 import { MULTER_MODULE_OPTIONS } from '@/common/constants/files.constants';
 import { ConfigService } from '@nestjs/config';
 import { S3Client } from '@aws-sdk/client-s3';
+import {
+  ATTACHMENT_MULTER_LIMITS,
+  attachmentFileFilter,
+  storedAttachmentContentType,
+} from '../ob/common/attachmentPolicy';
 
 const models = [
   RegisterTenancyModel(DocumentModel),
@@ -70,7 +75,14 @@ const models = [
         storage: multerS3({
           s3,
           bucket: configService.get('s3.bucket'),
-          contentType: multerS3.AUTO_CONTENT_TYPE,
+          // Evenbooks: store the allow-listed type for the file's extension (checked by
+          // the file filter) rather than a type guessed from the bytes.
+          contentType: function (req, file, cb) {
+            cb(
+              null,
+              storedAttachmentContentType(file.originalname, file.mimetype),
+            );
+          },
           metadata: function (req, file, cb) {
             cb(null, { fieldName: file.fieldname });
           },
@@ -84,13 +96,14 @@ const models = [
             }
             cb(null, `${organizationId}/${randomUUID()}`);
           },
-          acl: function (req, file, cb) {
-            // Conditionally set file to public or private based on isPublic flag
-            const aclValue = true ? 'public-read' : 'private';
-            // Set ACL based on the isPublic flag
-            cb(null, aclValue);
-          },
+          // Evenbooks: objects are private; reads go through the API or a signed URL.
+          acl: 'private',
         }),
+        // Evenbooks: 20 MB cap and a business-document type allowlist.
+        limits: ATTACHMENT_MULTER_LIMITS,
+        fileFilter: attachmentFileFilter,
+        // Browsers send UTF-8 file names; busboy's default is latin1.
+        defParamCharset: 'utf8',
       }),
     },
   ],

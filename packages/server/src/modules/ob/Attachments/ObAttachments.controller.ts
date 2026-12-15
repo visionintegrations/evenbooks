@@ -10,6 +10,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { Response } from 'express';
+import { pipeline } from 'node:stream/promises';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ApiCommonHeaders } from '@/common/decorators/ApiCommonHeaders';
 import { RequirePermission } from '@/modules/Roles/RequirePermission.decorator';
@@ -18,7 +19,7 @@ import { AuthorizationGuard } from '@/modules/Roles/Authorization.guard';
 import { AbilitySubject } from '@/modules/Roles/Roles.types';
 import { AttachmentAction } from '@/modules/Attachments/Attachments.types';
 import { ObAttachmentsService } from './ObAttachments.service';
-import { contentDisposition } from './ObAttachments.rules';
+import { attachmentContentDisposition } from '../common/attachmentPolicy';
 import {
   AttachmentKeyQueryDto,
   AttachmentLinkBodyDto,
@@ -65,9 +66,12 @@ export class ObAttachmentsController {
   async file(@Query() query: AttachmentKeyQueryDto, @Res() res: Response) {
     const file = await this.attachments.file(query.key);
     res.set('Content-Type', file.contentType);
-    res.set('Content-Disposition', contentDisposition(file.name));
+    res.set('Content-Disposition', attachmentContentDisposition(file.name));
     res.set('X-Content-Type-Options', 'nosniff');
-    res.send(file.buffer);
+    if (file.contentLength !== undefined) {
+      res.set('Content-Length', String(file.contentLength));
+    }
+    await pipeline(file.body, res);
   }
 
   @Post('link')

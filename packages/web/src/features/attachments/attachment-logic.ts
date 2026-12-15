@@ -12,10 +12,41 @@ export function formatSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-/** Why a picked file cannot be uploaded, or null. */
+/**
+ * File extensions the server accepts for attachments (packages/server/src/modules/ob/common/attachmentPolicy.ts,
+ * ALLOWED_ATTACHMENT_TYPES). Keep the two lists in step.
+ */
+export const ALLOWED_ATTACHMENT_EXTENSIONS: readonly string[] = [
+  'pdf',
+  'png',
+  'jpg',
+  'jpeg',
+  'gif',
+  'webp',
+  'heic',
+  'heif',
+  'csv',
+  'txt',
+  'xlsx',
+  'xls',
+  'docx',
+  'doc',
+];
+
+/** The `accept` attribute for attachment file pickers. */
+export const ATTACHMENT_ACCEPT = ALLOWED_ATTACHMENT_EXTENSIONS.map((ext) => `.${ext}`).join(',');
+
+function extensionOf(name: string): string {
+  const dot = name.lastIndexOf('.');
+  return dot <= 0 || dot === name.length - 1 ? '' : name.slice(dot + 1).toLowerCase();
+}
+
+/** Why a picked file cannot be uploaded, or null. Drag and drop skips `accept`, so the type is checked here too. */
 export function uploadProblem(file: { name: string; size: number }): string | null {
   if (file.size <= 0) return `${file.name} is empty.`;
   if (file.size > MAX_ATTACHMENT_BYTES) return `${file.name} is larger than 20 MB.`;
+  if (!ALLOWED_ATTACHMENT_EXTENSIONS.includes(extensionOf(file.name)))
+    return `${file.name} cannot be attached. Attach a PDF, image, CSV, text, Excel or Word file.`;
   return null;
 }
 

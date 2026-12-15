@@ -14,12 +14,14 @@ describe('Attachments (e2e)', () => {
 
     // Uploading requires an S3-compatible service which is not available in
     // every test environment, so skip when the upload cannot be performed.
-    if (upload.status !== 200 || !upload.body?.data?.id) {
+    if (upload.status !== 200 || !upload.body?.data?.key) {
       return;
     }
 
     return request(app.getHttpServer())
-      .get(`/attachments/${upload.body.data.id}/presigned-url`)
+      .get(
+        `/attachments/${encodeURIComponent(upload.body.data.key)}/presigned-url`,
+      )
       .set('organization-id', orgainzationId)
       .set('Authorization', AuthorizationHeader)
       .expect(200);

@@ -1,5 +1,8 @@
-import mime from 'mime-types';
+import * as mime from 'mime-types';
 import { Response } from 'express';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { attachmentContentDisposition } from '../ob/common/attachmentPolicy';
 import {
   ApiBody,
   ApiConsumes,
@@ -101,14 +104,22 @@ export class AttachmentsController {
   ): Promise<Response | void> {
     const data = await this.attachmentsApplication.get(documentId);
 
-    const byte = await data.Body.transformToByteArray();
+    // Evenbooks: serve as a download under the original name and stream the
+    // object instead of buffering it.
     const contentType = data.ContentType || 'application/octet-stream';
     const extension = mime.extension(contentType) || 'bin';
-    const buffer = Buffer.from(byte);
+    const fallbackName = `${documentId.split('/').pop()}.${extension}`;
 
-    res.set('Content-Disposition', `filename="${documentId}.${extension}"`);
+    res.set(
+      'Content-Disposition',
+      attachmentContentDisposition(data.originName, fallbackName),
+    );
     res.set('Content-Type', contentType);
-    res.send(buffer);
+    res.set('X-Content-Type-Options', 'nosniff');
+    if (typeof data.ContentLength === 'number') {
+      res.set('Content-Length', String(data.ContentLength));
+    }
+    await pipeline(data.Body as Readable, res);
   }
 
   /**

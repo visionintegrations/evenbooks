@@ -5,6 +5,7 @@ import { ConfigService } from '@nestjs/config';
 import { TenantModelProxy } from '../System/models/TenantBaseModel';
 import { DocumentModel } from './models/Document.model';
 import { S3_CLIENT } from '../S3/S3.module';
+import { attachmentContentDisposition } from '../ob/common/attachmentPolicy';
 
 @Injectable()
 export class GetAttachmentPresignedUrl {
@@ -30,10 +31,11 @@ export class GetAttachmentPresignedUrl {
       .throwIfNotFound();
     const config = this.configService.get('s3');
 
-    let ResponseContentDisposition = 'attachment';
-    if (foundDocument && foundDocument.originName) {
-      ResponseContentDisposition += `; filename="${foundDocument.originName}"`;
-    }
+    // Evenbooks: header-safe download disposition with the original name.
+    const ResponseContentDisposition = attachmentContentDisposition(
+      foundDocument?.originName,
+      'attachment',
+    );
     const command = new GetObjectCommand({
       Bucket: config.bucket,
       Key: key,
