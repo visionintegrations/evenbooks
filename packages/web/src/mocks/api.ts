@@ -27,7 +27,7 @@ import { resetYearEndMock, yearEndMock } from './year-end';
 import { PNL_SECTIONS } from './fixtures/profit-and-loss';
 import { purchasesMock } from './purchases';
 import { makeRecurringMock, resetRecurringMock } from './recurring';
-import { slice3Mock } from './slice3';
+import { mockPreferences, slice3Mock } from './slice3';
 import { resetSalesTaxMock, salesTaxMock } from './sales-tax';
 import { reportsMock, resetReportsMock } from './reports';
 import { resetVendor1099Mock, vendor1099Mock } from './vendor1099';
@@ -228,8 +228,10 @@ export const mockSource: DataSource = {
     return inv ? latency(inv) : Promise.reject(new Error('Invoice not found'));
   },
   saveInvoice: (id, input: InvoiceInput) => {
-    const invoiceNo = input.invoiceNo.trim() || String(nextInvoiceNo);
-    if (!id && invoiceNo === String(nextInvoiceNo)) nextInvoiceNo++;
+    // G39: the next number carries the Settings prefix; saving it (or a blank number) moves the counter on.
+    const autoNo = `${mockPreferences().invoicePrefix}${nextInvoiceNo}`;
+    const invoiceNo = input.invoiceNo.trim() || autoNo;
+    if (!id && invoiceNo === autoNo) nextInvoiceNo++;
     const lines = input.lines.map((l) => ({ ...l, amount: lineAmount(l.qty, l.rate * 100) }));
     const taxRateId = input.lines.find((l) => l.taxRateId)?.taxRateId;
     const t = computeInvoiceTotals({
@@ -284,7 +286,6 @@ export const mockSource: DataSource = {
     recomputeBalances();
     return latency({ id: inv.id, invoiceNo });
   },
-  nextInvoiceNumber: () => latency(String(nextInvoiceNo)),
   openInvoices: (customerId) =>
     latency(
       invoices
