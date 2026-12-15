@@ -4,8 +4,10 @@ import type { Knex } from 'knex';
  * Evenbooks M8-FX R8: foreign-currency revaluation runs. Each run posts a
  * journal at `date` (ledger type `journal_type`, reference id = run id) and
  * its exact reverse at `reversal_date` (`reversal_type`). Voided, never deleted.
+ * Re-run safe: skipped when the table already exists.
  */
 export async function up(knex: Knex): Promise<void> {
+  if (await knex.schema.hasTable('ob_fx_revaluations')) return;
   await knex.schema.createTable('ob_fx_revaluations', (table) => {
     table.increments();
     table.date('date').notNullable();
