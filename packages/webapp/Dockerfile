@@ -23,8 +23,9 @@ RUN pnpm install --frozen-lockfile
 # Copy source code for webapp and dependencies
 COPY --chown=node:node ./packages/webapp ./packages/webapp
 
-# Evenbooks: base path the app is served under (e.g. /classic/ behind Envoy). Must end with a slash.
-ARG VITE_BASE_PATH=/
+# Evenbooks: base path the app is served under. Envoy serves classic at /classic/; build with
+# --build-arg VITE_BASE_PATH=/ to serve it at the root instead. Must end with a slash.
+ARG VITE_BASE_PATH=/classic/
 ENV VITE_BASE_PATH=$VITE_BASE_PATH
 
 # Build webapp package

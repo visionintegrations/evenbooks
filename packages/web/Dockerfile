@@ -12,11 +12,12 @@ WORKDIR /app
 RUN npm install -g pnpm@9.0.5
 
 # Build-time settings (see packages/web/README.md). Planned (mockup-only) features stay hidden by default.
-# VITE_CLASSIC_HANDOFF=true copies the sign-in into classic's cookies (off until classic is served at /classic).
+# VITE_CLASSIC_HANDOFF=true copies the sign-in into classic's cookies, so /classic opens signed in
+# (see docs/evenbooks/design/m8-web-image.md, decision 9). Build with false to turn the copy off.
 ARG VITE_SHOW_PLANNED=false
 ARG VITE_FEEDBACK_URL=
 ARG VITE_DOCS_URL=
-ARG VITE_CLASSIC_HANDOFF=false
+ARG VITE_CLASSIC_HANDOFF=true
 ENV VITE_SHOW_PLANNED=$VITE_SHOW_PLANNED \
     VITE_FEEDBACK_URL=$VITE_FEEDBACK_URL \
     VITE_DOCS_URL=$VITE_DOCS_URL \

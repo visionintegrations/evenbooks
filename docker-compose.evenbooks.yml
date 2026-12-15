@@ -1,14 +1,18 @@
-# Evenbooks overlay for docker-compose.prod.yml: runs locally built Evenbooks images instead of upstream's.
+# Evenbooks overlay for docker-compose.prod.yml: runs Evenbooks images instead of upstream's.
+#
+# Images default to the GHCR release images of EVENBOOKS_VERSION (an exact release version, never `latest`;
+# bump the default below when tagging a release). Set EVENBOOKS_SERVER_IMAGE / EVENBOOKS_WEB_IMAGE /
+# EVENBOOKS_WEBAPP_IMAGE to run other images, e.g. ones built locally from git:
 #
 #   git archive HEAD | docker build -f packages/server/Dockerfile -t evenbooks/server:dev -
 #   git archive HEAD | docker build -f packages/webapp/Dockerfile -t evenbooks/webapp:dev -
 #   git archive HEAD | docker build -f packages/web/Dockerfile -t evenbooks/web:dev -
-#   docker compose -f docker-compose.prod.yml -f docker-compose.evenbooks.yml up -d \
+#   EVENBOOKS_SERVER_IMAGE=evenbooks/server:dev EVENBOOKS_WEBAPP_IMAGE=evenbooks/webapp:dev \
+#   EVENBOOKS_WEB_IMAGE=evenbooks/web:dev docker compose -f docker-compose.prod.yml -f docker-compose.evenbooks.yml up -d \
 #     redis mysql garage clickhouse gotenberg database_migration server webapp web proxy
 #
-# `webapp` is the classic app (served on port 80). `web` is the new app (packages/web); until the switch it is
-# served only by Envoy's preview listener on container port 8080, which is not published unless you add it, e.g.
-# a `proxy.ports` entry '127.0.0.1:8080:8080'. See docs/evenbooks/INSTALL.md.
+# Envoy (port 80) serves the new web app (`web`, packages/web) at / and the classic app (`webapp`, built for
+# /classic/) at /classic. Move the compose files and all three images together. See docs/evenbooks/INSTALL.md.
 #
 # Never start the upstream `auto-update` (watchtower) service: it would replace these images with upstream's.
 # database_migration runs the system + tenant migrations from the same Evenbooks server image as `server`, so
@@ -17,7 +21,7 @@
 
 services:
   database_migration:
-    image: ${EVENBOOKS_SERVER_IMAGE:-evenbooks/server:dev}
+    image: ${EVENBOOKS_SERVER_IMAGE:-ghcr.io/visionintegrations/evenbooks-server:${EVENBOOKS_VERSION:-1.0.0}}
     build: !reset null
     working_dir: /app/packages/server
     # mysql may still be starting: retry the system migration for up to ~2 minutes.
@@ -30,19 +34,23 @@ services:
     labels:
       - "com.centurylinklabs.watchtower.enable=false"
   server:
-    image: ${EVENBOOKS_SERVER_IMAGE:-evenbooks/server:dev}
+    image: ${EVENBOOKS_SERVER_IMAGE:-ghcr.io/visionintegrations/evenbooks-server:${EVENBOOKS_VERSION:-1.0.0}}
     environment:
       # One reverse proxy (Envoy) sits in front of the server; see TRUST_PROXY in .env.example.
       - TRUST_PROXY=${TRUST_PROXY:-1}
     labels:
       - "com.centurylinklabs.watchtower.enable=false"
   webapp:
-    image: ${EVENBOOKS_WEBAPP_IMAGE:-evenbooks/webapp:dev}
+    image: ${EVENBOOKS_WEBAPP_IMAGE:-ghcr.io/visionintegrations/evenbooks-webapp:${EVENBOOKS_VERSION:-1.0.0}}
     labels:
       - "com.centurylinklabs.watchtower.enable=false"
+  # Port 80 serves the new web app, so the proxy needs `web` too (merged with the prod file's server, webapp).
+  proxy:
+    depends_on:
+      - web
   web:
     container_name: bigcapital-web
-    image: ${EVENBOOKS_WEB_IMAGE:-evenbooks/web:dev}
+    image: ${EVENBOOKS_WEB_IMAGE:-ghcr.io/visionintegrations/evenbooks-web:${EVENBOOKS_VERSION:-1.0.0}}
     restart: on-failure
     labels:
       - "com.centurylinklabs.watchtower.enable=false"
