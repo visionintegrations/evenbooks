@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { InjectSystemModel } from '@/modules/System/SystemModels/SystemModels.module';
 import { AuthModule } from '@/modules/Auth/Auth.module';
 import { TenancyModule } from '@/modules/Tenancy/Tenancy.module';
+import { ApiKeyModel } from '@/modules/Auth/models/ApiKey.model';
 import { ObAuthEvent } from './models/ObAuthEvent.model';
 import { AuthEventsService } from './AuthEvents.service';
 import { ObSecuritySubscriber } from './Security.subscriber';
@@ -23,6 +24,7 @@ import {
   controllers: [ObSecurityAdminController, ObSessionsController],
   providers: [
     InjectSystemModel(ObAuthEvent),
+    InjectSystemModel(ApiKeyModel),
     AuthEventsService,
     ObSecuritySubscriber,
     AdminTwoFactorResetService,

@@ -56,17 +56,18 @@ export class AuthApiKeyAuthorizeService {
     if (!tenant) return false;
 
     // Evenbooks M8c: the key acts as its user, so it follows the user's
-    // status, company membership and session revocation.
+    // status and company membership. "Sign out everywhere" and a password
+    // reset revoke the user's keys outright (ob/Security/apiKeyAccess.ts).
     const [user, membership] = await Promise.all([
       this.systemUserModel
         .query()
         .findById(apiKeyRecord.userId)
-        .select('id', 'active', 'tokensValidAfter'),
+        .select('id', 'active'),
       this.userTenantModel
         .query()
         .findOne({ userId: apiKeyRecord.userId, tenantId: tenant.id }),
     ]);
-    if (apiKeyRefusal(user, !!membership, apiKeyRecord.createdAt)) {
+    if (apiKeyRefusal(user, !!membership)) {
       return false;
     }
 

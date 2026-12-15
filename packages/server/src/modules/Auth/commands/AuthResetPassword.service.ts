@@ -10,6 +10,8 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import { events } from '@/common/events/events';
 import { IAuthResetedPasswordEventPayload } from '../Auth.interfaces';
 import { revokeUserTokens } from '@/modules/ob/Security/tokenRevocation';
+import { revokeUserApiKeys } from '@/modules/ob/Security/apiKeyAccess';
+import { ApiKeyModel } from '../models/ApiKey.model';
 
 @Injectable()
 export class AuthResetPasswordService {
@@ -28,6 +30,9 @@ export class AuthResetPasswordService {
 
     @Inject(PasswordReset.name)
     private readonly passwordResetModel: typeof PasswordReset,
+
+    @Inject(ApiKeyModel.name)
+    private readonly apiKeyModel: typeof ApiKeyModel,
   ) {}
 
   /**
@@ -66,8 +71,8 @@ export class AuthResetPasswordService {
     const hashedPassword = await hashPassword(password);
 
     // Evenbooks M8c: consuming the token, the new password and the end of
-    // every older session and pending sign-in challenge are written together,
-    // or not at all. Deleting the token first makes it single-use: a
+    // every older session, pending sign-in challenge and API key are written
+    // together, or not at all. Deleting the token first makes it single-use: a
     // concurrent reset with the same token deletes 0 rows and fails.
     await this.systemUserModel.transaction(async (trx) => {
       const deleted = await this.passwordResetModel
@@ -83,6 +88,7 @@ export class AuthResetPasswordService {
         .findById(user.id)
         .update({ password: hashedPassword });
       await revokeUserTokens(this.systemUserModel, user.id, trx);
+      await revokeUserApiKeys(this.apiKeyModel, user.id, trx);
 
       // Deletes any other outstanding reset tokens of the same email.
       await this.passwordResetModel
