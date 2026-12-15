@@ -51,6 +51,7 @@ const build = (opts: {
   intent?: Record<string, unknown> | null;
   refund?: () => Promise<unknown>;
   enabled?: boolean;
+  voided?: boolean;
 }) => {
   const calls: Call[] = [];
   const refundCalls: Call[] = [];
@@ -73,6 +74,7 @@ const build = (opts: {
     { withTransaction: (work: any) => work({}) } as any,
     (() => ({ query: () => chain(intent, calls) })) as any,
     (() => ({ query: () => chain(refundRow, refundCalls) })) as any,
+    { isVoided: jest.fn(async () => !!opts.voided) } as any,
   );
   return { s, calls, refundCalls, provider, settlement, testCheckout };
 };
@@ -244,6 +246,32 @@ describe('PaymentRefundService (M7c/M7d)', () => {
     expect(patches(calls).pop()).toEqual({
       status: 'succeeded',
       refundRequestedAt: null,
+    });
+  });
+
+  it('a release after the payment was voided by hand flags the intent for review', async () => {
+    const { s, calls } = build({ enabled: false, voided: true });
+    await s.refund(7).catch(() => undefined);
+    expect(patches(calls).pop()).toEqual({
+      status: 'succeeded',
+      refundRequestedAt: null,
+      needsReview: true,
+      reviewReason: 'payment voided; refund at provider not issued',
+    });
+  });
+
+  it('a refused refund of a voided payment keeps refund_failed and adds the void reason', async () => {
+    const { s, calls } = build({
+      refund: () => Promise.reject(new ProviderRefundError('declined')),
+      voided: true,
+    });
+    await s.refund(7).catch(() => undefined);
+    expect(patches(calls).pop()).toEqual({
+      status: 'succeeded',
+      refundRequestedAt: null,
+      needsReview: true,
+      reviewReason:
+        'refund_failed; payment voided; refund at provider not issued',
     });
   });
 

@@ -207,6 +207,7 @@ export class RefundSettlementService {
           paymentId!,
           `Online payment refunded (${intent.provider}${event.refundId ? ` ${event.refundId}` : ''}).`,
           trx,
+          { cause: 'provider_refund' },
         );
       } catch (e) {
         if (isEngineRefusal(e)) {

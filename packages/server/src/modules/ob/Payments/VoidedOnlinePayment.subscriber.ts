@@ -15,11 +15,32 @@ export const PAYMENT_VOIDED_REVIEW_REASON =
 const REVIEW_REASON_MAX = 100;
 
 /**
+ * Adds `reason` to an earlier review reason (`earlier; reason`), unless it is already there. Over
+ * 100 characters the oldest text is dropped at a word boundary, so the newest reason stays whole.
+ */
+export function appendReviewReason(
+  earlier: string | null | undefined,
+  reason: string,
+): string {
+  if (earlier && earlier.includes(reason)) return earlier;
+  const full = earlier ? `${earlier}; ${reason}` : reason;
+  if (full.length <= REVIEW_REASON_MAX) return full;
+  const start = full.length - REVIEW_REASON_MAX;
+  let tail = full.slice(start);
+  if (full[start - 1] !== ' ') {
+    const space = tail.indexOf(' ');
+    tail = space >= 0 ? tail.slice(space + 1) : tail;
+  }
+  return tail.replace(/^[;\s]+/, '');
+}
+
+/**
  * Evenbooks: voiding a Payment Received that was paid online reverses the GL (A1), but the money
  * is still at the provider. The online payment is flagged for review so someone refunds it at the
- * provider or resolves the flag; Evenbooks never refunds on its own here. A void made by a
- * provider refund (RefundSettlement, refund row still in flight in the same transaction) is not
- * flagged: that money already went back.
+ * provider or resolves the flag; Evenbooks never refunds on its own here. Only a void made by a
+ * provider refund (RefundSettlement passes `cause: 'provider_refund'`) is not flagged: that money
+ * already went back. A manual void while an app refund is `refunding` is flagged too; if that
+ * refund is later released, PaymentRefundService keeps the flag.
  */
 @Injectable()
 export class VoidedOnlinePaymentSubscriber {
@@ -30,31 +51,26 @@ export class VoidedOnlinePaymentSubscriber {
     descriptor,
     documentId,
     trx,
-  }: Pick<ObDocumentVoidedPayload, 'documentId' | 'trx'> & {
+    cause,
+  }: Pick<ObDocumentVoidedPayload, 'documentId' | 'trx' | 'cause'> & {
     descriptor: { type: string };
   }) {
     if (descriptor?.type !== 'PaymentReceive') return;
+    if (cause === 'provider_refund') return;
     let intents: Record<string, any>[];
     try {
       intents = await trx('ob_payment_intents')
-        .where({ payment_received_id: documentId, status: 'succeeded' })
+        .where({ payment_received_id: documentId })
+        .whereIn('status', ['succeeded', 'refunding'])
         .select('id', 'needs_review', 'review_reason');
     } catch (e) {
       if (isMissingTableError(e)) return;
       throw e;
     }
     for (const intent of intents) {
-      const inFlight = await trx('ob_payment_refunds')
-        .where({ intent_id: intent.id })
-        .whereIn('status', ['requested', 'pending'])
-        .first('id');
-      if (inFlight) continue;
-      const earlier =
-        intent.needs_review && intent.review_reason
-          ? `${intent.review_reason}; `
-          : '';
-      const reviewReason = `${earlier}${PAYMENT_VOIDED_REVIEW_REASON}`.slice(
-        -REVIEW_REASON_MAX,
+      const reviewReason = appendReviewReason(
+        intent.needs_review ? intent.review_reason : null,
+        PAYMENT_VOIDED_REVIEW_REASON,
       );
       await trx('ob_payment_intents')
         .where({ id: intent.id })

@@ -184,3 +184,75 @@ describe('Evenbooks M7d migration 20261223120000_ob_payment_refunds_fees', () =>
     expect(schema.alterTable).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('voided online payments backfill', () => {
+  const backfill = require('@/database/tenant/migrations/20261231120000_ob_flag_voided_online_payments');
+
+  const recorder = (tables: string[]) => {
+    const calls: { m: string; args: unknown[] }[] = [];
+    const builder = (): any => {
+      const b: any = {};
+      for (const m of [
+        'where',
+        'whereNull',
+        'orWhere',
+        'whereNotNull',
+        'whereRaw',
+        'select',
+        'from',
+      ])
+        b[m] = (...args: unknown[]) => {
+          calls.push({ m, args });
+          if (typeof args[0] === 'function') args[0](builder());
+          return b;
+        };
+      b.whereExists = (fn: (q: any) => void) => {
+        calls.push({ m: 'whereExists', args: [] });
+        fn(builder());
+        return b;
+      };
+      b.update = (patch: unknown) => {
+        calls.push({ m: 'update', args: [patch] });
+        return Promise.resolve(1);
+      };
+      return b;
+    };
+    const knex: any = jest.fn(() => builder());
+    knex.schema = {
+      hasTable: jest.fn((t: string) => Promise.resolve(tables.includes(t))),
+    };
+    knex.raw = (s: string) => s;
+    knex.fn = { now: () => 'NOW()' };
+    return { knex, calls };
+  };
+
+  it('flags succeeded intents of voided payments that have no review note', async () => {
+    const { knex, calls } = recorder([
+      'ob_payment_intents',
+      'ob_document_voids',
+    ]);
+    await backfill.up(knex);
+    expect(knex).toHaveBeenCalledWith('ob_payment_intents');
+    expect(calls).toContainEqual({ m: 'where', args: ['status', 'succeeded'] });
+    expect(calls).toContainEqual({ m: 'whereNull', args: ['review_reason'] });
+    expect(calls).toContainEqual({ m: 'orWhere', args: ['review_reason', ''] });
+    expect(calls).toContainEqual({ m: 'from', args: ['ob_document_voids'] });
+    expect(calls).toContainEqual({
+      m: 'where',
+      args: ['ob_document_voids.document_type', 'PaymentReceive'],
+    });
+    expect(calls.find((c) => c.m === 'update')?.args[0]).toEqual({
+      needs_review: true,
+      review_reason: 'payment voided; refund at provider not issued',
+      updated_at: 'NOW()',
+    });
+  });
+
+  it('skips a tenant without the payments or voids tables, and down() changes nothing', async () => {
+    const { knex, calls } = recorder(['ob_payment_intents']);
+    await backfill.up(knex);
+    expect(calls).toHaveLength(0);
+    await expect(backfill.down(knex)).resolves.toBeUndefined();
+    expect(knex).not.toHaveBeenCalled();
+  });
+});
