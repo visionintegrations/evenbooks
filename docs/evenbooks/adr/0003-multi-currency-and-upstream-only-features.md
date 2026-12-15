@@ -36,7 +36,7 @@ those screens go away at 1.0.
 - Realized gain or loss is posted when a foreign-currency payment is received or a bill is paid
   (`PaymentReceivedAccrualGL.ts`, `BillPaymentAccrualGL.ts`) to the seeded "Exchange Gain or Loss" account.
 - Nothing revalues open foreign balances at a date: a search for unrealized gain/loss finds no code and no report.
-- Web: the customer detail page shows a currency; the customer form uses the home currency; no form sends a foreign
+- Web: the customer form has a currency code field that defaults to the home currency and can be edited only until the customer is saved; the customer detail page shows it. No transaction form sends a foreign
   currency or a rate other than 1, and there is no currencies or rates screen.
 
 **Warehouses and branches (G30).**
@@ -44,8 +44,7 @@ those screens go away at 1.0.
 - Engine: `Warehouses`, `WarehousesTransfers` and `Branches` modules with CRUD, `activate` and mark-as-primary routes.
   Both features are off by default (`FeaturesConfigure.ts`) and there is no route to turn them off again.
 - Once branches are active, the engine rejects new or edited documents without a branch (`BRANCH_ID_REQUIRED`, from
-  the `Branches/subscribers/Validators/*` subscribers). Once warehouses are active, bills, invoices and inventory
-  adjustments need a warehouse on the document or on every line (`WAREHOUSE_ID_NOT_FOUND`).
+  the `Branches/subscribers/Validators/*` subscribers). Once warehouses are active, invoices, sales receipts, estimates, credit notes, bills, vendor credits and inventory adjustments need a warehouse on the document or on every line (`WAREHOUSE_ID_NOT_FOUND`, from the `Warehouses/subscribers/Validators/*` subscribers).
 - Web: nothing. It never sends `branch_id` or `warehouse_id`. Class and Location tracking from the A2 dimensions
   module (`/api/ob/dimensions/*`) already covers the reporting use that branches serve elsewhere.
 
@@ -80,9 +79,10 @@ those screens go away at 1.0.
 ### G25 Multi-currency: build before 1.0
 
 A business that invoices or pays in more than one currency cannot keep its books without it, and QuickBooks Online
-users who have it switched on expect it to be there. Most of the engine work is already done (document rates, ledger
-conversion, realized gain/loss), so the cost is mainly web screens plus two engine pieces. It is its own workstream
-because it touches every transaction form; the outline is below.
+users who have it switched on expect it to be there. The ledger side is already done (document rates, ledger
+conversion, realized gain/loss), but the engine still needs four pieces (a rate table, revaluation, the gain/loss
+reports and an on/off setting), and every transaction form changes on the web, so the whole is size L. It is its own
+workstream; the outline is below.
 
 ### G32 API keys: build before 1.0
 
@@ -132,8 +132,10 @@ asks.
    and bank balances, and post it as a journal that reverses on the next day. The journal is voided or reversed,
    never deleted.
 3. Reports: realized gain/loss (from the entries the engine already posts) and unrealized gain/loss (from item 2).
-4. Turning multi-currency on is one-way once foreign documents exist, and the home currency cannot change after the
-   first posted transaction; check what the engine enforces and add what is missing.
+4. A company setting that turns multi-currency on. The engine has none today (web item 1 depends on it): add it,
+   make it one-way once a foreign-currency document exists, and keep the home currency fixed after the first posted
+   transaction. That last part partly exists: `OrganizationBaseCurrencyLocking` already blocks changing the base
+   currency once locked models hold data; check its coverage and add what is missing.
 
 **Web screens** (`packages/web`):
 
@@ -163,7 +165,7 @@ accounts; (c) transaction forms and payments; (d) lists, aging, reports and the 
 ## Alternatives considered
 
 - **Defer multi-currency to after 1.0.** Rejected: removing the classic UI at 1.0 would leave companies that already
-  bill in another currency with no screen for it, and the engine work left is small.
+  bill in another currency with no screen for it, and much of the ledger work (document rates, realized gain/loss) is already done.
 - **Port warehouses and branches.** Rejected: two more concepts on every form for a need the target users rarely have,
   and Location tracking already covers branch reporting.
 - **Migrate branch and warehouse tags into Location tracking.** Rejected for now: the tags do not change any total,
