@@ -57,6 +57,26 @@ export function billableError(type: BillableError, payload?: unknown) {
   return new ServiceError(type, MESSAGES[type], payload, status);
 }
 
+/** Account types an invoice line may credit for a billable charge. */
+export const BILLABLE_INCOME_ACCOUNT_TYPES = ['income', 'other-income'];
+
+export const isIncomeAccountType = (type: string | null | undefined) =>
+  BILLABLE_INCOME_ACCOUNT_TYPES.includes(String(type));
+
+/**
+ * M7-3d-c: the account a billed trip credits. The mileage account is used only while it is still an
+ * income or other-income account; otherwise (missing, or its type changed) the billable expense
+ * income account is used.
+ */
+export function resolveTripIncomeAccountId(
+  own: { id: number; accountType: string } | null | undefined,
+  fallbackId: number | null,
+): number | null {
+  return own && isIncomeAccountType(own.accountType)
+    ? Number(own.id)
+    : fallbackId;
+}
+
 export const toMilli = (v: unknown): number =>
   Math.round(Number(v || 0) * 1000);
 export const fromMilli = (m: number): number => m / 1000;
@@ -85,6 +105,26 @@ export function parseMarkupPercent(v: unknown): number {
     throw billableError(BillableError.BILLABLE_MARKUP_INVALID, { value: v });
   }
   return Math.round(n * 1000);
+}
+
+/**
+ * The markup (thousandths of a percent) for a picked charge. M7-3d-c: a trip is priced by the
+ * billable mileage rate, so it never takes the default markup and a non-zero markup is refused.
+ */
+export function chargeMarkupPercent(
+  sourceType: string,
+  requested: unknown,
+  defaultPctMilli: number,
+): number {
+  const missing = requested == null || requested === '';
+  if (sourceType === 'trip') {
+    if (missing || parseMarkupPercent(requested) === 0) return 0;
+    throw billableError(BillableError.BILLABLE_MARKUP_INVALID, {
+      value: requested,
+      reason: 'trip',
+    });
+  }
+  return missing ? defaultPctMilli : parseMarkupPercent(requested);
 }
 
 export function billEntryCostMilli(e: {
@@ -274,6 +314,8 @@ export function chargeInvoiceEntries(
     description?: string | null;
     costMilli: number;
     markup: number;
+    /** M7-3d-c: a trip charge credits the mileage income account instead. */
+    incomeAccountId?: number | null;
   }>,
   startIndex: number,
   accounts: { incomeAccountId: number; markupAccountId: number },
@@ -301,7 +343,7 @@ export function chargeInvoiceEntries(
       description: chargeLineDescription(c.description),
       quantity: 1,
       rate: fromMilli(markupLine ? c.costMilli : c.costMilli + c.markup),
-      sellAccountId: accounts.incomeAccountId,
+      sellAccountId: c.incomeAccountId || accounts.incomeAccountId,
     });
     let markupLineIndex: number | null = null;
     if (markupLine) {
@@ -337,6 +379,7 @@ export interface RematchEntry extends InvoiceEntryLike {
 
 export interface RematchCharge {
   id: number;
+  sourceType?: string | null;
   description?: string | null;
   costAmount: number | string;
   invoiceLineIndex?: number | null;
@@ -429,6 +472,15 @@ export function rematchCharges(
         total += entryAmountMilli(entries[m]);
         markupLineIndex = indexAt(m);
       }
+    }
+    // M7-3d-c: a trip is billed at its cost (the billable mileage rate is the price), so a
+    // trip line whose amount was edited is refused, as a markup on a new trip line is.
+    if (c.sourceType === 'trip' && total !== toMilli(c.costAmount)) {
+      throw billableError(BillableError.BILLABLE_MARKUP_INVALID, {
+        value: fromMilli(total - toMilli(c.costAmount)),
+        reason: 'trip',
+        id: c.id,
+      });
     }
     keep.push({
       id: c.id,

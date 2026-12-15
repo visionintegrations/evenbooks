@@ -1413,7 +1413,17 @@ export interface Trip {
   billable: boolean;
   /** Cents; null for a personal trip or a business trip no rate covers. */
   deduction: Cents | null;
+  /** M7-3d-c: where the trip is in billing (read from its billable charge). */
+  billingStatus: TripBillingStatus;
+  /** Cents the trip bills at (miles × billable rate); null without a charge. */
+  billableAmount: Cents | null;
+  /** The invoice that bills the trip, while billed. */
+  invoiceId: string | null;
 }
+
+/** M7-3d-c: not billable, billable but no billable rate set, waiting for an invoice, or on one. */
+/** `not_priced`: billable, a rate is set, but the trip has no charge yet (saved before billing existed). */
+export type TripBillingStatus = 'not_billable' | 'no_rate' | 'not_priced' | 'unbilled' | 'billed';
 
 export interface TripInput {
   tripDate: string;

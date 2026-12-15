@@ -18,6 +18,8 @@ test('mileage: trips list, add trip with billable customer, edit and delete', as
   const venue = table.getByRole('row', { name: /Venue walk-through/ });
   await expect(venue).toContainText('Delivery van');
   await expect(venue).toContainText('87.00');
+  // M7-3d-c: billable at the sample billable rate 0.80 (120 mi = 96.00), not yet on an invoice.
+  await expect(venue).toContainText('Not yet billed · 96.00');
   await expect(table.getByRole('row', { name: /Trade show/ })).toContainText('No rate');
 
   await page.getByRole('button', { name: 'Add trip' }).click();

@@ -436,13 +436,76 @@ _Expenses and purchases_. The invoice drawer's billable section shows trips.
 
 **3d-b follow-ups**
 
-- Billing: the Billable flag is stored only until 3d-c. When 3d-c lands, the invoice billable drawer shows trips,
-  billed trips lock in the form (`TRIP_BILLED`) and the Trips list should show a billed status.
+- Billing: done in 3d-c (see "3d-c design (built)"): the invoice billable drawer lists trip charges, the Trips list
+  has a Billing column, and a billed trip's form locks its billing fields (`TRIP_BILLED`) and hides Delete.
 - Customer page: no trips tab yet; the Trips list's customer filter covers it for now.
 - Report: no Customize panel, saving, export or print yet (own screen, like the 1099 reports); customer names are
   not on report rows because the engine returns only `customer_id` there.
 - The trips list has no column sorting across pages (engine order is newest first); the table sorts the shown page only.
 - Live-engine e2e: `e2e/mileage.spec.ts` runs on sample data; a live-stack spec can follow once the engine PR merges.
+
+**3d-c design (built)** (2026-12-14, `modules/ob/Mileage` + `modules/ob/Billables`)
+
+- **No migration.** `ob_billable_charges.source_type` is a plain varchar that already allows `trip`. A trip's charge
+  is the row (`source_type = 'trip'`, `source_id` = trip id, `source_line_index` = 1); the existing unique key keeps
+  it to one charge per trip. Trip rows gain nothing: a trip's billing state is read from its charge.
+- **When a charge exists.** A trip has one unbilled charge while it is a business trip, marked billable, with a
+  customer, and `ob_mileage.billable_rate_per_mile` is set. Cost = miles × billable rate, worked out in integers
+  (hundredths × ten-thousandths) and rounded half up to cents (120 × 0.8000 = 96.00). Currency is the company's base
+  currency (the rate is in it), so a customer in another currency gets `BILLABLE_CURRENCY_MISMATCH` at invoicing. The
+  charge description (copied onto the invoice line) is `Mileage <date>: <miles> mi at <rate>/mi`, then `, <purpose>`
+  when there is one.
+- **Sync.** Trip create/edit/delete runs in one transaction that locks the trip row, then its charge (`FOR UPDATE`),
+  and creates, updates or deletes the unbilled charge to match. Every change bumps the charge's `updated_at`, so an
+  invoice save racing with the edit fails `BILLABLE_CHARGE_CHANGED` (the M7-3b version check) instead of billing the
+  old amount (unit test: `Billables.trips.spec.ts`, "trip edit racing an invoice save"). Trips saved before 3d-c
+  get their charge the next time the trip or the billable rate is saved; until then they report `not_priced`
+  (reads never write a charge).
+- **Rate capture: at invoicing.** Unbilled trip charges follow the current billable rate: saving
+  `billable_rate_per_mile` re-prices every unbilled trip charge (and creates missing ones) in the same transaction
+  that saves the setting. Clearing the rate removes the unbilled trip charges. Once a charge is billed its cost is
+  frozen; a later rate change never touches it. When a billed trip charge is released (invoice voided or deleted,
+  or its line taken off an edited invoice), `BillableChargesService.releaseCharges` emits
+  `ob.billable.chargesReleased` inside the release transaction, and the mileage module re-prices the charge at the
+  current rate (or removes it when the rate is cleared or the trip is no longer billable). Expense and bill
+  releases are unchanged. Reason: the rate is a price list value, and the user expects the drawer to show today's
+  price until the trip is actually billed (like an item's sales price on an unsent invoice).
+- **Markup: none on trips.** The billable mileage rate already is the selling price, so trip charges are billed at
+  cost (the worked example bills 96.00, not 96.00 + default markup). The invoice wrapper ignores the default markup
+  for trip charges and answers `BILLABLE_MARKUP_INVALID` (payload `reason: 'trip'`) if a non-zero markup is sent for
+  one. No markup line is ever added for a trip. Editing an invoice: a kept trip line whose amount no longer equals
+  the charge cost is refused the same way (`BILLABLE_MARKUP_INVALID`, payload `value` = the difference,
+  `reason: 'trip'`, `id`). We refuse rather than pin the markup to 0 because the invoice line would then differ
+  from cost + markup, which breaks the M7-3b rule that billable lines equal their linked cost + markup.
+- **Income account.** A trip line credits `ob_mileage.billable_income_account_id`, or, when that is empty, the M7-3b
+  income account (`ob_billable.income_account_id`, "Billable Expense Income" by default). Saving a mileage income
+  account that is missing or not an income / other-income account answers `MILEAGE_ACCOUNT_INVALID` (same rule as
+  M7-3b's `BILLABLE_ACCOUNT_INVALID`). The type is checked again each time an invoice pulls a trip charge: if the
+  account is gone or no longer income / other-income, the line **falls back** to the billable expense income account
+  (rather than refusing the invoice), so a later account edit never blocks billing. Invoicing needs billable
+  expenses turned on (`BILLABLE_DISABLED` otherwise), as for every M7-3b charge.
+- **Billing and release.** The invoice path is M7-3b's, unchanged: the B3 wrapper adds one line per charge,
+  `onCreated` marks it billed, A1 void or deleting the invoice returns it to unbilled. Trips have no
+  `invoiced_amount`, so the source total step is skipped for them.
+- **Lock (`TRIP_BILLED`, 400).** While the charge is billed: deleting the trip, or changing its date, vehicle,
+  miles, purpose type, customer or billable flag answers `TRIP_BILLED` (payload `fields`, `invoiceId`). Purpose,
+  start and end place stay editable (notes only; the billed invoice line keeps its text). After the invoice is
+  voided the trip can be edited again.
+- **API.** Trip responses gain `billing_status` (`not_billable` | `no_rate` | `not_priced` | `unbilled` | `billed`;
+  `not_priced` = billable with a rate set but no charge yet, a trip saved before 3d-c),
+  `billable_charge_id`, `billable_amount` (the charge cost, or null) and `invoice_id`. `GET /ob/billable-charges`
+  returns trip charges like the others; `source_date` is the trip date and `source_number` is null. Cost and source
+  fields of a trip charge need Mileage View (redacted otherwise, as for expense/bill View). No new error codes.
+- **Web.** The invoice drawer lists trip charges in the billable section (source "Mileage", markup shown as "None"
+  and not editable, sent as 0 %; added rows say "Mileage rate"). The Trips list gets a Billing column (Billed /
+  Not yet billed with the amount / No billable rate / Not ready to bill, with a hint to save the trip or the
+  billable rate again) and hides Delete for a billed trip. The trip form shows a notice
+  and disables the locked fields for a billed trip; `TRIP_BILLED` maps to our own message in `lib/api/errors.ts`.
+  Sample data mirrors the engine (a seeded trip charge, sync on trip and rate saves, the same lock).
+- **Invariant (M7-3d-c).** A billed trip links to exactly one non-void invoice; an unbilled trip charge to none.
+  Live worked example on a fresh company: billable rate 0.8, a 120 mi billable trip → charge 96.00 → invoice posts
+  Dr A/R 96.00 / Cr income 96.00 and the trip is locked (`TRIP_BILLED`); void → the charge is unbilled and the trip
+  edit succeeds.
 
 **Rounding.** Each business trip's deduction is miles × the rate in force on its date, rounded half up to cents.
 The report's vehicle and grand totals are the sums of those rounded trip amounts, so the trip rows always add up to
@@ -467,8 +530,10 @@ Each slice adds its own section before the summary (keep-both on rebases):
   Each line's `received_quantity`/`received_amount` equals the sum of its receipts. A PO is `closed` exactly when
   every line is received or closed (or the PO was closed by hand). Voiding a receiving bill re-opens the PO. The
   receiving bill's GL balances and equals a bill entered without the PO.
-- **M7-3d**: trips create no ledger rows. The deduction equals the sum of business miles × rate. A billed trip links to
-  exactly one non-void invoice.
+- **M7-3d**: trips create no ledger rows. The deduction equals the sum of business miles × rate.
+- **M7-3d-c**: a billed trip links to exactly one non-void invoice, and an unbilled trip charge to none; the trip reports
+  the same state as its charge. Live worked example: 120 mi × 0.80 → invoice posts A/R and income +96.00, the trip
+  refuses edit/delete (`TRIP_BILLED`), and voiding the invoice reverses both and releases the trip.
 
 ## Upstream files touched (each gets an `UPSTREAM_DIFF.md` row)
 

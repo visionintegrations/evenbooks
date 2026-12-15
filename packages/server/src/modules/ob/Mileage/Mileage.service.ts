@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { OnEvent } from '@nestjs/event-emitter';
 import * as moment from 'moment';
 import { ClsService } from 'nestjs-cls';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
@@ -6,6 +7,16 @@ import { Customer } from '@/modules/Customers/models/Customer';
 import { Account } from '@/modules/Accounts/models/Account.model';
 import { SETTINGS_PROVIDER } from '@/modules/Settings/Settings.types';
 import { SettingsStore } from '@/modules/Settings/SettingsStore';
+import { Knex } from 'knex';
+import { UnitOfWork } from '@/modules/Tenancy/TenancyDB/UnitOfWork.service';
+import { TenancyContext } from '@/modules/Tenancy/TenancyContext.service';
+import { BillableChargesService } from '@/modules/ob/Billables/BillableCharges.service';
+import { ObBillableCharge } from '@/modules/ob/Billables/models/ObBillableCharge.model';
+import type { DesiredCharge } from '@/modules/ob/Billables/Billables.utils';
+import {
+  OB_BILLABLE_CHARGES_RELEASED,
+  ObBillableChargesReleasedPayload,
+} from '@/modules/ob/Billables/Billables.events';
 import { ObVehicle } from './models/ObVehicle.model';
 import { ObTrip } from './models/ObTrip.model';
 import { ObMileageRate } from './models/ObMileageRate.model';
@@ -33,6 +44,13 @@ import {
   VehicleDto,
   VehiclesQueryDto,
 } from './dtos/Mileage.dto';
+import {
+  TRIP_SOURCE_TYPE,
+  assertMileageIncomeAccount,
+  desiredTripCharge,
+  tripBilledChanges,
+  tripBillingStatus,
+} from './tripBilling.utils';
 
 export const MILEAGE_SETTINGS_GROUP = 'ob_mileage';
 
@@ -69,7 +87,12 @@ export class MileageService {
     @Inject(Account.name)
     private readonly accountModel: TenantModelProxy<typeof Account>,
     @Inject(SETTINGS_PROVIDER)
-    private readonly settingsStore: () => Promise<SettingsStore>,
+    private readonly settingsStore: (
+      trx?: Knex.Transaction,
+    ) => Promise<SettingsStore>,
+    private readonly uow: UnitOfWork,
+    private readonly tenancyContext: TenancyContext,
+    private readonly billableCharges: BillableChargesService,
   ) {}
 
   /* -------------------------------- vehicles ------------------------------- */
@@ -242,6 +265,8 @@ export class MileageService {
     rates: MileageRateRow[],
     vehicles: Map<number, string>,
     customers: Map<number, string>,
+    charge: ObBillableCharge | undefined,
+    billableRateSet: boolean,
   ) {
     const cents = this.tripDeduction(t, rates);
     return {
@@ -258,6 +283,12 @@ export class MileageService {
       customerName: t.customerId ? (customers.get(t.customerId) ?? null) : null,
       billable: Boolean(t.billable),
       deduction: cents === null ? null : scaledToNumber(cents, 2),
+      // M7-3d-c: billing state, read from the trip's M7-3b charge.
+      billingStatus: tripBillingStatus(t as any, charge, billableRateSet),
+      billableChargeId: charge?.id ?? null,
+      billableAmount: charge ? Number(charge.costAmount) : null,
+      invoiceId:
+        charge?.status === 'billed' ? (charge.invoiceId ?? null) : null,
       userId: t.userId ?? null,
       createdAt: t.createdAt ?? null,
     };
@@ -282,13 +313,142 @@ export class MileageService {
     };
   }
 
+  private async tripCharges(ids: number[], trx?: Knex.Transaction) {
+    if (!ids.length) return [] as ObBillableCharge[];
+    const q = this.billableCharges
+      .charges()
+      .query(trx)
+      .where('source_type', TRIP_SOURCE_TYPE)
+      .whereIn('source_id', ids)
+      .orderBy('id');
+    return trx ? q.forUpdate() : q;
+  }
+
   private async serializeTrips(trips: ObTrip[]) {
-    const [rates, names] = await Promise.all([
+    const [rates, names, charges, rate] = await Promise.all([
       this.allRates(),
       this.names(trips),
+      this.tripCharges(trips.map((t) => t.id)),
+      this.billableRate(),
     ]);
+    const byTrip = new Map(charges.map((c) => [Number(c.sourceId), c]));
     return trips.map((t) =>
-      this.serializeTrip(t, rates, names.vehicles, names.customers),
+      this.serializeTrip(
+        t,
+        rates,
+        names.vehicles,
+        names.customers,
+        byTrip.get(t.id),
+        rate !== null,
+      ),
+    );
+  }
+
+  /* --------------------------- billable trips (3d-c) ----------------------- */
+
+  /** The billable mileage rate in ten-thousandths, or null when none is set. */
+  private async billableRate(trx?: Knex.Transaction): Promise<bigint | null> {
+    const store = await this.settingsStore(trx);
+    const rate = parseScaled(
+      String(
+        store.get({
+          group: MILEAGE_SETTINGS_GROUP,
+          key: 'billable_rate_per_mile',
+        }) ?? '',
+      ),
+      4,
+    );
+    return rate && rate > 0n ? rate : null;
+  }
+
+  private async baseCurrency(): Promise<string> {
+    const meta = await this.tenancyContext.getTenantMetadata();
+    return (meta as any)?.baseCurrency || 'USD';
+  }
+
+  /** Brings the unbilled charges of these trips in line with them (null trip = deleted). */
+  private async syncTripCharges(
+    trips: Array<{ id: number; trip: ObTrip | null }>,
+    trx: Knex.Transaction,
+    existing: ObBillableCharge[],
+  ) {
+    const [rate, currency] = await Promise.all([
+      this.billableRate(trx),
+      this.baseCurrency(),
+    ]);
+    const desired = new Map<number, DesiredCharge | null>();
+    for (const { id, trip } of trips) {
+      desired.set(
+        id,
+        trip ? desiredTripCharge(trip as any, rate, currency) : null,
+      );
+    }
+    await this.billableCharges.syncCharges(
+      TRIP_SOURCE_TYPE,
+      desired,
+      trx,
+      existing,
+    );
+  }
+
+  /**
+   * Re-prices every unbilled trip charge at the current billable rate, creates missing ones
+   * and removes those no longer wanted (rate cleared). Billed charges keep their cost.
+   */
+  public async resyncAllTripCharges(outerTrx?: Knex.Transaction) {
+    await this.uow.withTransaction(async (trx) => {
+      const existing = await this.billableCharges
+        .charges()
+        .query(trx)
+        .where('source_type', TRIP_SOURCE_TYPE)
+        .orderBy('id')
+        .forUpdate();
+      const trips = await this.tripModel()
+        .query(trx)
+        .where('billable', true)
+        .orderBy('id');
+      const ids = new Set<number>([
+        ...trips.map((t) => t.id),
+        ...existing.map((c) => Number(c.sourceId)),
+      ]);
+      const byId = new Map(trips.map((t) => [t.id, t]));
+      await this.syncTripCharges(
+        [...ids].map((id) => ({ id, trip: byId.get(id) ?? null })),
+        trx,
+        existing,
+      );
+    }, outerTrx);
+  }
+
+  /**
+   * A billed trip charge returned to unbilled (invoice void, delete, or the line taken off an
+   * edited invoice) follows the current billable rate again, like every unbilled trip charge;
+   * it is removed when the rate is cleared or the trip is no longer billable. Runs in the
+   * release transaction. The charge rows are already locked by the release; the trip row is
+   * read without a lock (trip writes lock the trip first, then the charge).
+   */
+  @OnEvent(OB_BILLABLE_CHARGES_RELEASED, { suppressErrors: false })
+  public async onBillableChargesReleased({
+    charges,
+    trx,
+  }: ObBillableChargesReleasedPayload) {
+    const ids = [
+      ...new Set(
+        charges
+          .filter((c) => c.sourceType === TRIP_SOURCE_TYPE)
+          .map((c) => Number(c.sourceId)),
+      ),
+    ];
+    if (!ids.length) return;
+    const [trips, existing] = await Promise.all([
+      this.tripModel().query(trx).whereIn('id', ids),
+      this.tripCharges(ids, trx),
+    ]);
+    const byId = new Map(trips.map((t) => [Number(t.id), t]));
+    await this.syncTripCharges(
+      ids.map((id) => ({ id, trip: byId.get(id) ?? null })),
+      trx,
+      existing,
     );
   }
 
@@ -360,24 +520,63 @@ export class MileageService {
 
   public async createTrip(dto: TripDto) {
     const values = await this.tripValues(dto);
-    const t = await this.tripModel()
-      .query()
-      .insert({ ...values, userId: this.cls.get('userId') ?? null } as any);
-    return this.getTrip(t.id);
+    const id = await this.uow.withTransaction(async (trx) => {
+      const t = await this.tripModel()
+        .query(trx)
+        .insert({ ...values, userId: this.cls.get('userId') ?? null } as any);
+      await this.syncTripCharges([{ id: t.id, trip: t }], trx, []);
+      return t.id;
+    });
+    return this.getTrip(id);
+  }
+
+  /** Locks the trip, then its charge (the order every trip write uses). */
+  private async lockTrip(id: number, trx: Knex.Transaction) {
+    const row = await this.tripModel().query(trx).findById(id).forUpdate();
+    if (!row) throw mileageError(MileageError.TRIP_NOT_FOUND);
+    const charges = await this.tripCharges([id], trx);
+    const billed = charges.find((c) => c.status === 'billed') ?? null;
+    return { row, charges, billed };
   }
 
   public async editTrip(id: number, dto: TripDto) {
     const current = await this.findTripOrFail(id);
     const values = await this.tripValues(dto, current);
-    await this.tripModel()
-      .query()
-      .patchAndFetchById(id, values as any);
+    await this.uow.withTransaction(async (trx) => {
+      const { row, charges, billed } = await this.lockTrip(id, trx);
+      if (billed) {
+        // A billed trip keeps everything the invoice line was priced from.
+        const fields = tripBilledChanges(row as any, values as any);
+        if (fields.length) {
+          throw mileageError(MileageError.TRIP_BILLED, {
+            fields,
+            invoiceId: billed.invoiceId ?? null,
+          });
+        }
+      }
+      const next = await this.tripModel()
+        .query(trx)
+        .patchAndFetchById(id, values as any);
+      if (!billed) {
+        await this.syncTripCharges([{ id, trip: next }], trx, charges);
+      }
+    });
     return this.getTrip(id);
   }
 
   public async deleteTrip(id: number) {
     await this.findTripOrFail(id);
-    await this.tripModel().query().deleteById(id);
+    await this.uow.withTransaction(async (trx) => {
+      const { charges, billed } = await this.lockTrip(id, trx);
+      if (billed) {
+        throw mileageError(MileageError.TRIP_BILLED, {
+          fields: [],
+          invoiceId: billed.invoiceId ?? null,
+        });
+      }
+      await this.syncTripCharges([{ id, trip: null }], trx, charges);
+      await this.tripModel().query(trx).deleteById(id);
+    });
     return { id, deleted: true };
   }
 
@@ -493,7 +692,7 @@ export class MileageService {
     const account = Number(get('billable_income_account_id'));
     return {
       billableRatePerMile: rate === null ? null : scaledToNumber(rate, 4),
-      // The M7-3b "Billable Expense Income" default is applied when 3d-c lands.
+      // Empty: billed trips credit the M7-3b billable income account (3d-c).
       billableIncomeAccountId:
         Number.isInteger(account) && account > 0 ? account : null,
     };
@@ -519,11 +718,18 @@ export class MileageService {
         const account = await this.accountModel()
           .query()
           .findById(dto.billableIncomeAccountId);
-        if (!account) throw mileageError(MileageError.MILEAGE_ACCOUNT_INVALID);
+        assertMileageIncomeAccount(account);
         set('billable_income_account_id', dto.billableIncomeAccountId);
       }
     }
-    await store.save();
+    // M7-3d-c: unbilled trip charges follow the billable rate (cost is frozen once billed).
+    // The setting and the re-priced charges commit together.
+    await this.uow.withTransaction(async (trx) => {
+      await store.save(trx);
+      if (dto.billableRatePerMile !== undefined) {
+        await this.resyncAllTripCharges(trx);
+      }
+    });
     return this.getSettings();
   }
 }

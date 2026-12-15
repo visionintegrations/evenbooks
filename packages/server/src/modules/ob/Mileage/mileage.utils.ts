@@ -13,7 +13,7 @@ export const PURPOSE_TYPES: PurposeType[] = ['business', 'personal'];
 
 export enum MileageError {
   TRIP_NOT_FOUND = 'TRIP_NOT_FOUND',
-  /** Reserved for slice 3d-c (billable trips on invoices); never thrown in 3d-a. */
+  /** 3d-c: the trip's charge is on an invoice; billing fields and delete are locked. */
   TRIP_BILLED = 'TRIP_BILLED',
   TRIP_MILES_INVALID = 'TRIP_MILES_INVALID',
   TRIP_BILLABLE_NEEDS_CUSTOMER = 'TRIP_BILLABLE_NEEDS_CUSTOMER',
@@ -48,7 +48,7 @@ const MESSAGES: Record<MileageError, string> = {
   MILEAGE_RATE_INVALID:
     'The rate per mile must be more than 0, with at most 4 decimal places.',
   MILEAGE_RATE_DUPLICATE_DATE: 'Another mileage rate starts on that date.',
-  MILEAGE_ACCOUNT_INVALID: 'The income account was not found.',
+  MILEAGE_ACCOUNT_INVALID: 'Choose an income or other income account.',
   MILEAGE_DATES_INVALID: 'The end date must be on or after the start date.',
   VEHICLE_NOT_FOUND: 'The vehicle was not found.',
   VEHICLE_NAME_REQUIRED: 'Enter a vehicle name.',

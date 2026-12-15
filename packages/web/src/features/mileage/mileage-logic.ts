@@ -5,12 +5,13 @@
  */
 import { ApiError } from '@/lib/api/errors';
 import type { Can } from '@/lib/permissions';
-import { milesInputText, parseScaled } from '@/lib/scaled';
+import { deductionCents, formatScaled, milesInputText, parseScaled } from '@/lib/scaled';
 import type {
   MileageRate,
   MileageRateInput,
   MileageSettings,
   Trip,
+  TripBillingStatus,
   TripInput,
   TripPurposeType,
   Vehicle,
@@ -192,4 +193,47 @@ export function missingRateDates(err: unknown): string[] | null {
   if (!(err instanceof ApiError) || !err.codes.includes('MILEAGE_RATE_MISSING')) return null;
   const payload = err.payloads.MILEAGE_RATE_MISSING as { dates?: unknown } | undefined;
   return Array.isArray(payload?.dates) ? payload.dates.map(String) : [];
+}
+
+/* ---------------------------- billable trips (M7-3d-c) ---------------------------- */
+
+/** Trips list "Billing" column text (empty for a trip that is not billable). */
+export const BILLING_LABEL: Record<TripBillingStatus, string> = {
+  not_billable: '',
+  no_rate: 'No billable rate',
+  not_priced: 'Not ready to bill',
+  unbilled: 'Not yet billed',
+  billed: 'Billed',
+};
+
+export const NO_BILLABLE_RATE_HINT =
+  'Set a billable rate per mile in Settings, Expenses, Mileage so this trip can go on an invoice.';
+
+export const NOT_PRICED_HINT =
+  'Save this trip again, or save the billable rate per mile, so it can be added to an invoice.';
+
+export const BILLED_TRIP_NOTICE =
+  'This trip is on an invoice, so its date, vehicle, miles, type, customer and Billable box are fixed. ' +
+  'You can still change the purpose and places. Void the invoice to change the rest.';
+
+/** Fields of the trip form that a billed trip keeps (the engine refuses changes with TRIP_BILLED). */
+export const BILLED_LOCKED_FIELDS: (keyof TripValues)[] = [
+  'tripDate',
+  'vehicleId',
+  'purposeType',
+  'miles',
+  'customerId',
+  'billable',
+];
+
+export const isTripBilled = (t: Pick<Trip, 'billingStatus'> | null | undefined) =>
+  t?.billingStatus === 'billed';
+
+/** Billed amount of a trip in cents: miles × billable rate, rounded half up per trip (same as the engine). */
+export const tripBillableCents = (miles: number, rate: number) => deductionCents(miles, rate);
+
+/** The invoice line text the engine writes for a trip charge. */
+export function tripChargeDescription(t: Pick<Trip, 'tripDate' | 'miles' | 'purpose'>, rate: number): string {
+  const base = `Mileage ${t.tripDate}: ${formatScaled(t.miles, 2, 0)} mi at ${formatScaled(rate, 4, 2)}/mi`;
+  return t.purpose.trim() ? `${base}, ${t.purpose.trim()}` : base;
 }

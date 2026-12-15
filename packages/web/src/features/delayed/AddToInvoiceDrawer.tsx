@@ -84,7 +84,10 @@ export function AddToInvoiceDrawer({
 
 const th = 'px-2 py-1 text-left text-xs font-semibold uppercase tracking-wide text-muted';
 
-/** "Billable expenses": each charge's markup % is editable until it is added (0-1000 %). */
+/**
+ * "Billable expenses": each charge's markup % is editable until it is added (0-1000 %). M7-3d-c: a mileage
+ * trip bills at the billable rate per mile, so it has no markup.
+ */
 function BillableChargesSection({
   charges,
   picked,
@@ -121,8 +124,9 @@ function BillableChargesSection({
             {charges.map((c) => {
               const chosen = picked.find((p) => p.charge.id === c.id);
               const label = sourceLabel(c);
+              const trip = c.sourceType === 'trip';
               const text = chosen ? formatPercentMilli(chosen.markupMilli) : (markups[c.id] ?? defaultText);
-              const milli = parsePercentMilli(text);
+              const milli = trip ? 0 : parsePercentMilli(text);
               return (
                 <tr key={c.id} className="border-b border-border align-top last:border-b-0">
                   <td className="px-2 py-1 whitespace-nowrap">{formatDate(c.sourceDate)}</td>
@@ -130,18 +134,27 @@ function BillableChargesSection({
                   <td className="px-2 py-1">{c.description ?? ''}</td>
                   <td className="num px-2 py-1 text-right">{formatMoney(c.cost, { symbol: true })}</td>
                   <td className="px-2 py-1">
-                    <Input
-                      aria-label={`Markup %, ${label}`}
-                      inputMode="decimal"
-                      className="num h-8 text-right"
-                      value={text}
-                      disabled={Boolean(chosen)}
-                      aria-invalid={errors[c.id] ? true : undefined}
-                      onChange={(e) => {
-                        setMarkups({ ...markups, [c.id]: e.target.value });
-                        setErrors({ ...errors, [c.id]: '' });
-                      }}
-                    />
+                    {trip ? (
+                      <span
+                        className="block text-right text-xs text-muted"
+                        title="Billed at the mileage rate"
+                      >
+                        None
+                      </span>
+                    ) : (
+                      <Input
+                        aria-label={`Markup %, ${label}`}
+                        inputMode="decimal"
+                        className="num h-8 text-right"
+                        value={text}
+                        disabled={Boolean(chosen)}
+                        aria-invalid={errors[c.id] ? true : undefined}
+                        onChange={(e) => {
+                          setMarkups({ ...markups, [c.id]: e.target.value });
+                          setErrors({ ...errors, [c.id]: '' });
+                        }}
+                      />
+                    )}
                     {errors[c.id] ? <p className="mt-1 text-xs text-danger">{errors[c.id]}</p> : null}
                   </td>
                   <td className="num px-2 py-1 text-right">
@@ -186,7 +199,7 @@ export function PickedChargeRows({
           <tr key={r.id} className="border-b border-border text-muted">
             <td className="py-1">{r.label}</td>
             <td className="py-1">{r.description}</td>
-            <td className="py-1 text-right">{r.markup}% markup</td>
+            <td className="py-1 text-right">{r.markup === null ? 'Mileage rate' : `${r.markup}% markup`}</td>
             <td className="num py-1 text-right">{formatMoney(r.amount, { symbol: true })}</td>
             <td className="w-20 py-1 text-right">
               <button type="button" className="text-primary hover:underline" onClick={() => onRemove(r.id)}>

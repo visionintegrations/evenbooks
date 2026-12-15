@@ -34,6 +34,10 @@ describe('mileage on the engine', () => {
                   customer_name: 'Maple Street Bakery',
                   billable: true,
                   deduction: 84.35,
+                  billing_status: 'billed',
+                  billable_charge_id: 31,
+                  billable_amount: 96.4,
+                  invoice_id: 77,
                 },
                 {
                   id: 6,
@@ -45,6 +49,21 @@ describe('mileage on the engine', () => {
                   customer_id: null,
                   billable: false,
                   deduction: null,
+                },
+                {
+                  id: 8,
+                  trip_date: '2024-01-02',
+                  vehicle_id: 2,
+                  vehicle_name: 'Van',
+                  miles: 20,
+                  purpose_type: 'business',
+                  customer_id: 9,
+                  billable: true,
+                  deduction: 14,
+                  billing_status: 'not_priced',
+                  billable_charge_id: null,
+                  billable_amount: null,
+                  invoice_id: null,
                 },
               ],
               pagination: { page: 2, page_size: 50, total: 52 },
@@ -79,8 +98,25 @@ describe('mileage on the engine', () => {
       customerName: 'Maple Street Bakery',
       billable: true,
       deduction: 8435,
+      billingStatus: 'billed',
+      billableAmount: 9640,
+      invoiceId: '77',
     });
-    expect(list.rows[1]).toMatchObject({ customerId: null, deduction: null, miles: 1000 });
+    // An engine without 3d-c fields: derived from the Billable flag.
+    expect(list.rows[1]).toMatchObject({
+      customerId: null,
+      deduction: null,
+      miles: 1000,
+      billingStatus: 'not_billable',
+      billableAmount: null,
+      invoiceId: null,
+    });
+    // A billable trip saved before billing existed has no charge yet (M7-3d-c).
+    expect(list.rows[2]).toMatchObject({
+      billingStatus: 'not_priced',
+      billableAmount: null,
+      invoiceId: null,
+    });
   });
 
   it('saves a trip with exact decimal miles and no customer on a personal trip', async () => {

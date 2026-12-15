@@ -90,9 +90,9 @@ File import is the supported migration path: the M1 CSV / QuickBooks export impo
   (`design/m7e-portal-finish.md`): invoice "Viewed" indicator, web fee void with reconciliation guard, portal and
   refund Playwright specs running in CI. Known limits stay in KNOWN_ISSUES (Stripe sandbox run, disputes, Q3 rule).
 - ☑ Projects, time tracking, labor cost (engine PR #45, web PR #49)
-- ◐ Purchase orders, 1099s, mileage, billable expenses with markup. Merged: 1099s (PR #44), billable expenses with
-  markup (PR #48), purchase orders (PR #51; fix: draft bills don't count as receipts until opened), mileage engine (PR #53), mileage screens (PR #56). In progress: billable
-  mileage trips.
+- ☑ Purchase orders, 1099s, mileage, billable expenses with markup. Merged: 1099s (PR #44), billable expenses with
+  markup (PR #48), purchase orders (PR #51; fix: draft bills don't count as receipts until opened), mileage engine (PR #53), mileage screens (PR #56),
+  billable mileage trips (this PR).
 - ☑ Custom fields, bill approvals, budgets UI, custom report builder and scheduled reports. Merged: custom fields
   (PR #40), budgets UI (PR #52), custom report builder (PR #55), scheduled reports (PR #57,
   `design/m7-scheduled-reports.md`), bill approvals (PR #54).

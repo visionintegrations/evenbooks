@@ -32,6 +32,7 @@ import { AbilitySubject } from '@/modules/Roles/Roles.types';
 import { PreferencesAction } from '@/modules/Settings/Settings.types';
 import { SaleInvoiceAction } from '@/modules/SaleInvoices/SaleInvoice.types';
 import { BillableChargesService } from './BillableCharges.service';
+import { ObMileageSubject } from '@/modules/ob/Mileage/mileage.abilities';
 
 type AbilityReq = { ability?: Ability };
 
@@ -44,7 +45,9 @@ export const sourceViewer =
         ? AbilitySubject.Expense
         : sourceType === 'bill'
           ? AbilitySubject.Bill
-          : null;
+          : sourceType === 'trip'
+            ? ObMileageSubject
+            : null;
     return subject ? Boolean(req?.ability?.can('View', subject)) : true;
   };
 

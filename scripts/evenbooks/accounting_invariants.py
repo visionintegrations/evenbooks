@@ -4883,6 +4883,9 @@ def m73b_link_checks(label, invoices=()):
             bad_links.append(c["id"])
     st, settings = a6_call("GET", "/ob/billable/settings")
     billable_accts = {settings.get("income_account_id"), settings.get("markup_account_id")} - {None}
+    # M7-3d-c: billed trips credit the mileage income account when one is set.
+    _, mileage = a6_call("GET", "/ob/mileage-settings")
+    billable_accts |= {(mileage or {}).get("billable_income_account_id")} - {None}
     bad_accts = []
     for inv_id in invoices:
         if inv_id and not m73b_is_voided(inv_id):
@@ -4901,6 +4904,8 @@ def m73b_link_checks(label, invoices=()):
         if not near(posted, linked):
             bad_accts.append((inv_id, posted, linked))
     for (stype, sid), cs in by_source.items():
+        if stype not in ("expense", "bill"):
+            continue  # trips (M7-3d-c) carry no invoiced_amount; their link is checked in M7-3d-c
         src = call("GET", f"/{'expenses' if stype == 'expense' else 'bills'}/{sid}", auth=auth)
         if not near(float(a4_get(src, "invoiced_amount") or 0), sum(float(c["cost_amount"]) for c in cs)):
             bad_src.append(sid)
@@ -5371,14 +5376,101 @@ def m73d_checks():
           st_p == 400 and err(r_p) == "TRIP_PERSONAL_NOT_BILLABLE"
           and st_c == 400 and err(r_c) == "TRIP_BILLABLE_NEEDS_CUSTOMER", f"{st_p}/{err(r_p)} {st_c}/{err(r_c)}")
 
-    # TODO(M7-3d-c): once billable trips become M7-3b charges, check that every billed trip links
-    # to exactly one non-void invoice and that voiding the invoice releases it.
     tbv = tb()
     check("M7-3d trial balance balances after the mileage flow", tbv[0] == tbv[1], f"{tbv}")
 
 
 m73d_checks()
 # ---- end M7-3d ----
+
+# ---- M7-3d-c billable trips (design/m7-po-1099-mileage.md, "3d-c design (built)") ----
+# Main company (M7-3b turned billable expenses on). A billable trip is an M7-3b charge priced at
+# miles x billable rate, with no markup; the invoice posts it, void releases it.
+
+
+def m73dc_trip_links(label):
+    """A billed trip links to exactly one non-void invoice; an unbilled trip charge to none; the trip
+    reports the same state as its charge."""
+    rows = [c for c in m73b_charges() if c["source_type"] == "trip"]
+    per_trip, bad = {}, []
+    for c in rows:
+        per_trip.setdefault(c["source_id"], []).append(c)
+        if c["status"] == "billed":
+            if not c.get("invoice_id") or m73b_is_voided(c["invoice_id"]):
+                bad.append(c["id"])
+        elif c.get("invoice_id"):
+            bad.append(c["id"])
+    many = [t for t, cs in per_trip.items() if len(cs) != 1]
+    mismatch = []
+    for tid, cs in per_trip.items():
+        st, t = a6_call("GET", f"/ob/trips/{tid}")
+        if st != 200 or t.get("billing_status") != cs[0]["status"] or (
+                cs[0]["status"] == "billed" and t.get("invoice_id") != cs[0].get("invoice_id")):
+            mismatch.append(tid)
+    check(f"M7-3d-c billed trip -> exactly one non-void invoice, unbilled -> none ({label})",
+          not bad and not many and not mismatch, f"n={len(rows)} bad={bad} many={many} mismatch={mismatch}")
+
+
+def m73dc_checks():
+    st, s = a6_call("GET", "/ob/billable/settings")
+    if st != 200 or not s.get("enabled"):
+        check("M7-3d-c billable expenses are on (set by M7-3b)", False, f"{st} {str(s)[:160]}")
+        return
+    income = s["income_account_id"]
+    ar_acct = next(a["id"] for a in accounts if a.get("account_type") == "accounts-receivable")
+    st, _ = a6_call("PUT", "/ob/mileage-settings", {"billableRatePerMile": "0.8000",
+                                                    "billableIncomeAccountId": None})
+    st_v, van = a6_call("POST", "/ob/vehicles", {"name": f"M73DC van {secrets.token_hex(3)}"})
+    if st != 200 or st_v >= 300:
+        check("M7-3d-c setup (billable rate, vehicle)", False, f"{st} {st_v} {str(van)[:160]}")
+        return
+    trip_body = {"tripDate": d, "vehicleId": van["id"], "miles": "120", "purposeType": "business",
+                 "purpose": "Invariant trip", "customerId": cust_id, "billable": True}
+    tb0 = m73b_tb()
+    st, trip = a6_call("POST", "/ob/trips", trip_body)
+    charge = next((c for c in m73b_charges(customerId=cust_id)
+                   if c["source_type"] == "trip" and c["source_id"] == trip.get("id")), None)
+    check("M7-3d-c a billable trip posts nothing and becomes one unbilled charge of 120 x 0.80 = 96.00",
+          st == 201 and m73b_tb() == tb0 and charge and Decimal(str(charge["cost_amount"])) == Decimal("96")
+          and trip.get("billing_status") == "unbilled", f"{st} {str(trip)[:160]} charge={charge}")
+    if not charge:
+        return
+    m73dc_trip_links("unbilled")
+
+    # Worked example: Dr A/R (C) 96.00 / Cr Billable Expense Income 96.00, no markup.
+    ar0, inc0 = a5_balance(ar_acct), a5_balance(income)
+    st, inv = m73b_invoice([{"id": charge["id"]}])
+    inv_id = inv.get("id")
+    ar1, inc1 = a5_balance(ar_acct), a5_balance(income)
+    check("M7-3d-c invoicing the trip posts Dr A/R 96.00 / Cr income 96.00 (no markup)",
+          st == 201 and near(ar1 - ar0, 96) and near(inc1 - inc0, 96), f"{st} ar={ar1 - ar0} income={inc1 - inc0}")
+    m73dc_trip_links("after invoice")
+    m73b_link_checks("M7-3d-c after invoice", [inv_id])
+    st_e, r_e = a6_call("PUT", f"/ob/trips/{trip['id']}", {**trip_body, "miles": "121"})
+    st_d, r_d = a6_call("DELETE", f"/ob/trips/{trip['id']}")
+    def err(r):
+        return (((r or {}).get("errors") or [{}])[0]).get("type")
+
+    check("M7-3d-c a billed trip refuses edit of miles and delete (TRIP_BILLED)",
+          st_e == 400 and err(r_e) == "TRIP_BILLED" and st_d == 400 and err(r_d) == "TRIP_BILLED",
+          f"{st_e}/{err(r_e)} {st_d}/{err(r_d)}")
+
+    call("POST", f"/sale-invoices/{inv_id}/void", {"reason": "M7-3d-c release"}, auth)
+    _, t2 = a6_call("GET", f"/ob/trips/{trip['id']}")
+    st_e2, _ = a6_call("PUT", f"/ob/trips/{trip['id']}", {**trip_body, "miles": "100"})
+    _, c3 = a6_call("GET", f"/ob/billable-charges/{charge['id']}")
+    check("M7-3d-c voiding the invoice reverses A/R and income and releases the trip (editable again)",
+          near(a5_balance(ar_acct), ar0) and near(a5_balance(income), inc0) and t2.get("billing_status") == "unbilled"
+          and st_e2 == 200 and Decimal(str(c3.get("cost_amount"))) == Decimal("80"),
+          f"status={t2.get('billing_status')} edit={st_e2} cost={c3.get('cost_amount')}")
+    m73dc_trip_links("after void")
+    a6_call("DELETE", f"/ob/trips/{trip['id']}")
+    tbv = m73b_tb()
+    check("M7-3d-c trial balance balances after the billable trip flow", near(tbv[0], tbv[1]), f"{tbv}")
+
+
+m73dc_checks()
+# ---- end M7-3d-c ----
 
 # ==== Ops M7.4e scheduled reports ====
 # docs/evenbooks/design/m7-scheduled-reports.md. AR1 non-posting, AR7 one email per schedule and date, Decision 2

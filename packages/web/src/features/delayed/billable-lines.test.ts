@@ -109,3 +109,14 @@ describe('picked charges', () => {
     ]);
   });
 });
+
+describe('mileage trip charges (M7-3d-c)', () => {
+  it('have no markup: rows say so and the save sends 0 %', () => {
+    const picked = [
+      { charge: charge({ id: 't1', sourceType: 'trip', sourceNumber: null, cost: 9600 }), markupMilli: 0 },
+    ];
+    expect(pickedChargesTotal(picked)).toBe(9600);
+    expect(pickedChargeRows(picked)[0]).toMatchObject({ label: 'Mileage', markup: null, amount: 9600 });
+    expect(toBillableChargeInputs(picked)).toEqual([{ id: 't1', markupPercent: 0 }]);
+  });
+});
