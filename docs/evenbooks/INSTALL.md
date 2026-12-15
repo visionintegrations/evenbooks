@@ -144,7 +144,8 @@ services:
       - "127.0.0.1:8080:8080"
 ```
 
-Add `-f docker-compose.override.yml` to your compose commands, run `up -d proxy`, then open `http://127.0.0.1:8080`.
+Add `-f docker-compose.override.yml` to your compose commands, run `up -d web proxy` (`proxy` does not start `web`
+for you), then open `http://127.0.0.1:8080`.
 Both apps use the same server and the same accounts. Emailed links to customer pages (`/invoice/...`,
 `/estimate/...`, `/portal/...`) only work on a host that serves the new app: set `OB_PORTAL_BASE_URL` to the preview
 URL until the new app moves to port 80.

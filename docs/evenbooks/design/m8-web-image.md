@@ -69,9 +69,11 @@ Google token survives the 302.
    operator's `EVENBOOKS_WEBAPP_IMAGE`. The OCI titles say "Evenbooks web" and "Evenbooks classic web".
 4. **Compose: the `web` service lives only in `docker-compose.evenbooks.yml`.** It is ours, so no upstream edit,
    and upstream has no web image to name in the prod file. It joins `bigcapital_network`, uses
-   `${EVENBOOKS_WEB_IMAGE:-evenbooks/web:dev}` and watchtower off. The overlay adds `web` to `proxy.depends_on`,
-   so an operator's existing `up -d ... proxy` also starts `web`. Checked in PR 1: `docker compose config` merges
-   the list (`server`, `webapp`, `web`) rather than replacing it. Container name `bigcapital-web`, like the others.
+   `${EVENBOOKS_WEB_IMAGE:-evenbooks/web:dev}` and watchtower off. Container name `bigcapital-web`, like the others.
+   - During PR 1 and 2 `proxy` does not depend on `web`: operators start the preview by name (`up -d web`). A
+     `depends_on` would make `up -d ... proxy` fail on installs with no web image yet, taking port 80 down with it.
+   - PR 3 adds `web` to `proxy.depends_on`, once port 80 needs it. `docker compose config` merges that list with
+     the prod file's (`server`, `webapp`, `web`) rather than replacing it.
 5. **Classic gets its base path at build time, default `/`.** `vite.config.ts` sets
    `base: env.VITE_BASE_PATH || '/'`. Both classic routers take `basename` from `import.meta.env.BASE_URL`. The few
    absolute URLs use `import.meta.env.BASE_URL`. With the default, dev, CI and Playwright are unchanged.
@@ -103,26 +105,26 @@ Google token survives the 302.
 
 ### PR 1: web image, compose service, GHCR, preview listener (no change on port 80)
 
-| File                                      | Owner     | Change                                                                                                              |
-| ----------------------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------- |
-| `packages/web/Dockerfile`                 | Evenbooks | New. Build stage copies root manifests, `shared/sdk-ts`, `packages/web`; nginx stage serves `dist`.                 |
-| `packages/web/nginx/default.conf`         | Evenbooks | New. SPA fallback, cache headers, gzip.                                                                             |
-| `docker-compose.evenbooks.yml`            | Evenbooks | New `web` service; `proxy.depends_on: [web]`; header comment gets the web build command and `web` in the `up` list. |
-| `docker/envoy/envoy.yaml`                 | upstream  | New `web` cluster; listener `web_preview` on 8080: `/api` to server, else to `web`. Port 80 untouched.              |
-| `.github/workflows/release-images.yml`    | Evenbooks | Matrix entry `evenbooks-web`; classic entry retitled.                                                               |
-| `.github/workflows/web-image.yml`         | Evenbooks | New PR check: build the web image (no push), run it, curl `/`, a deep route and an asset.                           |
-| `docs/evenbooks/INSTALL.md`, `UPGRADE.md` | Evenbooks | `EVENBOOKS_WEB_IMAGE`, `web` in the `up` and `pull` lists, how to try the preview listener.                         |
-| `packages/web/README.md`                  | Evenbooks | "Production image" section.                                                                                         |
-| `docs/evenbooks/UPSTREAM_DIFF.md`         | Evenbooks | Row for `envoy.yaml`.                                                                                               |
+| File                                      | Owner     | Change                                                                                                               |
+| ----------------------------------------- | --------- | -------------------------------------------------------------------------------------------------------------------- |
+| `packages/web/Dockerfile`                 | Evenbooks | New. Build stage copies root manifests, `shared/sdk-ts`, `packages/web`; nginx stage serves `dist`.                  |
+| `packages/web/nginx/default.conf`         | Evenbooks | New. SPA fallback, cache headers, gzip.                                                                              |
+| `docker-compose.evenbooks.yml`            | Evenbooks | New `web` service (no `proxy.depends_on` yet); header comment gets the web build command and `web` in the `up` list. |
+| `docker/envoy/envoy.yaml`                 | upstream  | New `web` cluster; listener `web_preview` on 8080: `/api` to server, else to `web`. Port 80 untouched.               |
+| `.github/workflows/release-images.yml`    | Evenbooks | Matrix entry `evenbooks-web`; classic entry retitled.                                                                |
+| `.github/workflows/web-image.yml`         | Evenbooks | New PR check: build the web image (no push), run it, curl `/`, a deep route and an asset.                            |
+| `docs/evenbooks/INSTALL.md`, `UPGRADE.md` | Evenbooks | `EVENBOOKS_WEB_IMAGE`, `web` in the `up` and `pull` lists, how to try the preview listener.                          |
+| `packages/web/README.md`                  | Evenbooks | "Production image" section.                                                                                          |
+| `docs/evenbooks/UPSTREAM_DIFF.md`         | Evenbooks | Row for `envoy.yaml`.                                                                                                |
 
 Test plan:
 
 - CI: `web-image.yml` green; `web-unit.yml`, `lint.yml`, `typecheck.yml`, `format-check.yml` unchanged and green.
-- `docker compose -f docker-compose.prod.yml -f docker-compose.evenbooks.yml config` shows `web` and the merged
-  `proxy.depends_on` (check that the list merges, not replaces).
+- `docker compose -f docker-compose.prod.yml -f docker-compose.evenbooks.yml config` shows `web`, and
+  `proxy.depends_on` is still only `server` and `webapp`.
 - Live slot (`slot.py acquire`, `up N` with a slot override that also publishes `127.0.0.1:<port+100>:8080`): port
   80 still serves classic; the preview port serves web; sign in on the preview, open an invoice, print its PDF,
-  upload and download an attachment, open a `/portal/...` link. Restart `proxy` alone and check it starts `web`.
+  upload and download an attachment, open a `/portal/...` link. With no web image, `up -d proxy` still starts.
 - `slot.py invariants N --worktree <this worktree>`: passes unchanged (no engine change).
 
 ### PR 2: classic base path and session handoff (still no change on port 80)
@@ -158,6 +160,7 @@ Test plan:
 | File                                                                                                               | Owner     | Change                                                                                            |
 | ------------------------------------------------------------------------------------------------------------------ | --------- | ------------------------------------------------------------------------------------------------- |
 | `docker/envoy/envoy.yaml`                                                                                          | upstream  | Port 80 routes below. Remove `web_preview`.                                                       |
+| `docker-compose.evenbooks.yml`                                                                                     | Evenbooks | Add `web` to `proxy.depends_on` (merges with the prod file's list).                               |
 | `packages/webapp/Dockerfile`                                                                                       | upstream  | `ARG VITE_BASE_PATH=/classic/`.                                                                   |
 | `packages/web/src/features/not-found/*` (+ router)                                                                 | Evenbooks | Not-found page with "Open this page in the classic app".                                          |
 | `packages/web/src/app/classic-paths.ts` (+ test)                                                                   | Evenbooks | Compat map for classic paths with a web twin.                                                     |
