@@ -39,6 +39,8 @@ export interface AdjustmentCostContext {
   /** accountId -> 'debit' | 'credit' (Account.accountNormal). */
   accountNormals: Map<number, string>;
   baseCurrency: string;
+  /** Called for a postable lot that cannot post (e.g. its item has no inventory account). */
+  onSkip?: (lot: AdjustmentCostLot, reason: string) => void;
 }
 
 export const ADJUSTMENT_TRANSACTION_TYPE = 'InventoryAdjustment';
@@ -75,7 +77,10 @@ export function buildAdjustmentCostEntries(
     const cost = toAmount(lot.cost);
     const costAccountId = lot.costAccountId || header.adjustmentAccountId;
     const inventoryAccountId = lot.item?.inventoryAccountId;
-    if (!inventoryAccountId) continue;
+    if (!inventoryAccountId) {
+      ctx.onSkip?.(lot, 'item has no inventory account');
+      continue;
+    }
 
     const common = {
       currencyCode: ctx.baseCurrency,

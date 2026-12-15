@@ -5,10 +5,14 @@ import { WarehousesModule } from '@/modules/Warehouses/Warehouses.module';
 import { LedgerModule } from '@/modules/Ledger/Ledger.module';
 import { InventoryCostModule } from '@/modules/InventoryCost/InventoryCost.module';
 import { InventoryAdjustmentsModule } from '@/modules/InventoryAdjutments/InventoryAdjustments.module';
+import { SettingsModule } from '@/modules/Settings/Settings.module';
+import { TransactionsLockingGuard } from '@/modules/TransactionsLocking/guards/TransactionsLockingGuard';
+import { TransactionsLockingRepository } from '@/modules/TransactionsLocking/TransactionsLockingRepository';
 import { CreateQuickInventoryAdjustmentService } from '@/modules/InventoryAdjutments/commands/CreateQuickInventoryAdjustment.service';
 import { ObInventoryAdjustmentsController } from './ObInventoryAdjustments.controller';
 import { ObInventoryAdjustmentsService } from './ObInventoryAdjustments.service';
 import { InventoryAdjustmentCostGLEntries } from './InventoryAdjustmentCostGLEntries.service';
+import { InventoryAdjustmentPublishedCostSubscriber } from './InventoryAdjustmentPublishedCost.subscriber';
 
 /**
  * Evenbooks M8 P8: inventory adjustment decreases post to the GL, and a multi-line create endpoint.
@@ -25,12 +29,16 @@ import { InventoryAdjustmentCostGLEntries } from './InventoryAdjustmentCostGLEnt
     LedgerModule,
     InventoryCostModule,
     InventoryAdjustmentsModule,
+    SettingsModule,
   ],
   controllers: [ObInventoryAdjustmentsController],
   providers: [
     CreateQuickInventoryAdjustmentService,
     ObInventoryAdjustmentsService,
     InventoryAdjustmentCostGLEntries,
+    InventoryAdjustmentPublishedCostSubscriber,
+    TransactionsLockingGuard,
+    TransactionsLockingRepository,
   ],
 })
 export class ObInventoryAdjustmentsModule {}

@@ -171,4 +171,37 @@ describe('FormStylePreviewService (P8)', () => {
     await service.preview({ resource, attributes: {} });
     expect((renderers as any)[resource]).toHaveBeenCalledTimes(1);
   });
+
+  it('rejects more than 64 attributes or a string longer than 500 characters with 400', async () => {
+    const { service } = setup();
+    const many = Object.fromEntries(
+      Array.from({ length: 65 }, (_, i) => [`showX${i}`, true]),
+    );
+    const tooMany = await service
+      .preview({ resource: 'SaleInvoice', attributes: many })
+      .catch((e) => e);
+    expect(tooMany).toBeInstanceOf(ServiceError);
+    expect(tooMany.errorType).toBe('FORM_STYLE_ATTRIBUTES_TOO_LARGE');
+    expect(tooMany.getStatus()).toBe(400);
+
+    const long = await service
+      .preview({
+        resource: 'SaleInvoice',
+        attributes: { dueDateLabel: 'x'.repeat(501) },
+      })
+      .catch((e) => e);
+    expect(long.errorType).toBe('FORM_STYLE_ATTRIBUTES_TOO_LARGE');
+    expect(renderers.SaleInvoice).not.toHaveBeenCalled();
+
+    await service.preview({
+      resource: 'SaleInvoice',
+      attributes: {
+        ...Object.fromEntries(
+          Array.from({ length: 63 }, (_, i) => [`showX${i}`, true]),
+        ),
+        dueDateLabel: 'x'.repeat(500),
+      },
+    });
+    expect(renderers.SaleInvoice).toHaveBeenCalledTimes(1);
+  });
 });

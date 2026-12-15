@@ -55,6 +55,30 @@ export function pickStyleAttributes(
   return sanitizePdfTemplateAttributes(picked);
 }
 
+/** Preview request bounds: style attributes are a few dozen short flags, labels and colours. */
+export const MAX_PREVIEW_ATTRIBUTES = 64;
+export const MAX_PREVIEW_STRING_LENGTH = 500;
+
+function assertPreviewAttributesBounded(attributes: unknown) {
+  if (!attributes || typeof attributes !== 'object') return;
+  const entries = Object.entries(attributes);
+  if (
+    entries.length > MAX_PREVIEW_ATTRIBUTES ||
+    entries.some(
+      ([k, v]) =>
+        k.length > MAX_PREVIEW_STRING_LENGTH ||
+        (typeof v === 'string' && v.length > MAX_PREVIEW_STRING_LENGTH),
+    )
+  ) {
+    throw new ServiceError(
+      'FORM_STYLE_ATTRIBUTES_TOO_LARGE',
+      `A style preview takes at most ${MAX_PREVIEW_ATTRIBUTES} attributes of at most ${MAX_PREVIEW_STRING_LENGTH} characters.`,
+      undefined,
+      HttpStatus.BAD_REQUEST,
+    );
+  }
+}
+
 export interface FormStylePreviewInput {
   resource: string;
   attributes?: Record<string, unknown>;
@@ -113,6 +137,7 @@ export class FormStylePreviewService {
         HttpStatus.BAD_REQUEST,
       );
     }
+    assertPreviewAttributesBounded(attributes);
     const style = pickStyleAttributes(defaults, attributes);
     const branding = await this.orgBranding.execute();
     const logoKey =

@@ -1,16 +1,56 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { Knex } from 'knex';
+import * as moment from 'moment';
 import { ServiceError } from '@/modules/Items/ServiceError';
 import { UnitOfWork } from '@/modules/Tenancy/TenancyDB/UnitOfWork.service';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
 import { Item } from '@/modules/Items/models/Item';
 import { Account } from '@/modules/Accounts/models/Account.model';
+import { InventoryTransaction } from '@/modules/InventoryCost/models/InventoryTransaction';
+import { TransactionsLockingGuard } from '@/modules/TransactionsLocking/guards/TransactionsLockingGuard';
+import { TransactionsLockingGroup } from '@/modules/TransactionsLocking/types/TransactionsLocking.types';
 import { CreateQuickInventoryAdjustmentService } from '@/modules/InventoryAdjutments/commands/CreateQuickInventoryAdjustment.service';
 import { CreateQuickInventoryAdjustmentDto } from '@/modules/InventoryAdjutments/dtos/CreateQuickInventoryAdjustment.dto';
 import { ObCreateInventoryAdjustmentDto } from './dtos/ObInventoryAdjustment.dto';
 
 export const MAX_ADJUSTMENT_LINES = 100;
 export const DEFAULT_ADJUSTMENT_REASON = 'Quantity adjustment';
+/** Largest |change in quantity| on one line. */
+export const MAX_QUANTITY_CHANGE = 1_000_000;
+
+interface StockMove {
+  itemId?: number;
+  date: string | Date;
+  direction: string;
+  quantity: number | string;
+}
+
+const day = (d: string | Date) => moment(d).format('YYYY-MM-DD');
+
+/**
+ * The quantity that can leave stock on `date` without any day from then on going below zero: the lowest
+ * end-of-day balance from `date` onwards (moves on `date` itself count before the adjustment). 0 when the
+ * item had no stock by `date`. A backdated decrease lowers every later balance, so this, not today's
+ * quantity on hand, is what it must fit in.
+ */
+export function availableFromDate(moves: StockMove[], date: string): number {
+  const byDay = new Map<string, number>();
+  for (const m of moves) {
+    const q = Number(m.quantity) || 0;
+    const signed = m.direction === 'IN' ? q : m.direction === 'OUT' ? -q : 0;
+    const d = day(m.date);
+    byDay.set(d, (byDay.get(d) ?? 0) + signed);
+  }
+  let running = 0;
+  let atDate = 0;
+  let laterMin = Infinity;
+  for (const d of [...byDay.keys()].sort()) {
+    running += byDay.get(d);
+    if (d <= date) atDate = running;
+    else laterMin = Math.min(laterMin, running);
+  }
+  return Math.min(atDate, laterMin);
+}
 
 /** Quantities are whole units (the engine's quantity columns are integers). */
 const INTEGER_RE = /^-?\d+$/;
@@ -41,6 +81,11 @@ export class ObInventoryAdjustmentsService {
     private readonly itemModel: TenantModelProxy<typeof Item>,
     @Inject(Account.name)
     private readonly accountModel: TenantModelProxy<typeof Account>,
+    private readonly lockingGuard: TransactionsLockingGuard,
+    @Inject(InventoryTransaction.name)
+    private readonly inventoryTransactionModel: TenantModelProxy<
+      typeof InventoryTransaction
+    >,
   ) {}
 
   public async create(
@@ -48,8 +93,15 @@ export class ObInventoryAdjustmentsService {
     outerTrx?: Knex.Transaction,
   ): Promise<{ ids: number[] }> {
     const lines = this.planLines(dto);
+    const date = day(dto.date);
 
     return this.uow.withTransaction(async (trx: Knex.Transaction) => {
+      // A1 closing date: same guard (and override headers) as the upstream adjustment void and other ob
+      // writes. The upstream quick-create guard is commented out, so it is enforced here. Throws; nothing posts.
+      await this.lockingGuard.transactionsLockingGuard(
+        date,
+        TransactionsLockingGroup.Financial,
+      );
       const account = await this.accountModel()
         .query(trx)
         .findById(dto.adjustmentAccountId);
@@ -69,6 +121,18 @@ export class ObInventoryAdjustmentsService {
         .forUpdate();
       const byId = new Map(items.map((i) => [Number(i.id), i]));
 
+      // Stock history of the decreased items (read after the row lock): a backdated decrease must fit in
+      // the stock of its date and of every later day.
+      const decreasedIds = lines
+        .filter((l) => l.change < 0)
+        .map((l) => l.itemId);
+      const moves = decreasedIds.length
+        ? await this.inventoryTransactionModel()
+            .query(trx)
+            .whereIn('itemId', decreasedIds)
+            .select('itemId', 'date', 'direction', 'quantity')
+        : [];
+
       const belowZero = [];
       for (const line of lines) {
         const item = byId.get(line.itemId);
@@ -85,12 +149,23 @@ export class ObInventoryAdjustmentsService {
           );
         }
         const onHand = Number(item.quantityOnHand) || 0;
-        if (onHand + line.change < 0) {
-          belowZero.push({
-            item_id: line.itemId,
-            quantity_on_hand: onHand,
-            quantity_change: line.change,
-          });
+        if (line.change < 0) {
+          const available = Math.min(
+            onHand,
+            availableFromDate(
+              moves.filter((m) => Number(m.itemId) === line.itemId),
+              date,
+            ),
+          );
+          if (available + line.change < 0) {
+            belowZero.push({
+              item_id: line.itemId,
+              quantity_on_hand: onHand,
+              quantity_change: line.change,
+              quantity_available: available,
+              date,
+            });
+          }
         }
         if (line.change > 0 && line.unitCost === null) {
           const cost = Number(item.costPrice) || 0;
@@ -166,10 +241,14 @@ export class ObInventoryAdjustmentsService {
       seen.add(itemId);
       const raw = String(line.quantityChange ?? '').trim();
       const change = INTEGER_RE.test(raw) ? Number(raw) : NaN;
-      if (!Number.isSafeInteger(change) || change === 0) {
+      if (
+        !Number.isSafeInteger(change) ||
+        change === 0 ||
+        Math.abs(change) > MAX_QUANTITY_CHANGE
+      ) {
         throw bad(
           'INVENTORY_ADJUSTMENT_QTY_INVALID',
-          'Change in quantity must be a whole number other than zero.',
+          'Change in quantity must be a whole number other than zero, at most 1,000,000 either way.',
           { index: i, item_id: itemId },
         );
       }

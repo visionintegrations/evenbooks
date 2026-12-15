@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
 import { Knex } from 'knex';
 import { uniq } from 'lodash';
@@ -28,6 +28,8 @@ const VOIDS_TABLE = 'obDocumentVoids'; // = VoidDocument.service VOIDS_TABLE
  */
 @Injectable()
 export class InventoryAdjustmentCostGLEntries {
+  private readonly logger = new Logger(InventoryAdjustmentCostGLEntries.name);
+
   constructor(
     private readonly ledgerStorage: LedgerStorageService,
     private readonly tenancyContext: TenancyContext,
@@ -93,6 +95,10 @@ export class InventoryAdjustmentCostGLEntries {
       voidedIds,
       accountNormals: new Map(accounts.map((a) => [a.id, a.accountNormal])),
       baseCurrency: meta?.baseCurrency,
+      onSkip: (lot, reason) =>
+        this.logger.warn(
+          `Inventory adjustment ${lot.transactionId} (item ${lot.itemId}, ${lot.date}): cost ${lot.cost} not posted, ${reason}.`,
+        ),
     });
     if (!entries.length) return;
 

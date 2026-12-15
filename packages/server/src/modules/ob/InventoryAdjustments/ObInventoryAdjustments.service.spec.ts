@@ -1,5 +1,8 @@
 import { ServiceError } from '@/modules/Items/ServiceError';
-import { ObInventoryAdjustmentsService } from './ObInventoryAdjustments.service';
+import {
+  ObInventoryAdjustmentsService,
+  availableFromDate,
+} from './ObInventoryAdjustments.service';
 
 const TRX = { id: 'trx' } as any;
 
@@ -12,9 +15,21 @@ const item = (over: Record<string, any> = {}) => ({
   ...over,
 });
 
+/** Stock history consistent with quantityOnHand: one stock-in on 2026-12-01. */
+const historyOf = (items: any[]) =>
+  items
+    .filter((i) => Number(i.quantityOnHand) > 0)
+    .map((i) => ({
+      itemId: i.id,
+      date: '2026-12-01',
+      direction: 'IN',
+      quantity: i.quantityOnHand,
+    }));
+
 function setup(
   items = [item()],
   account: any = { id: 50, accountType: 'cost-of-goods-sold' },
+  history: any[] = historyOf(items),
 ) {
   let nextId = 100;
   const quick = {
@@ -30,13 +45,34 @@ function setup(
   const itemModel = () => ({ query: jest.fn(() => ({ whereIn })) });
   const findById = jest.fn(async () => account);
   const accountModel = () => ({ query: jest.fn(() => ({ findById })) });
+  const lockingGuard = {
+    transactionsLockingGuard: jest.fn(async (..._args: any[]) => undefined),
+  };
+  const historyQuery = jest.fn((..._args: any[]) => ({
+    whereIn: jest.fn((_col: string, ids: number[]) => ({
+      select: jest.fn(async () =>
+        history.filter((h) => ids.includes(Number(h.itemId))),
+      ),
+    })),
+  }));
+  const inventoryTransactionModel = () => ({ query: historyQuery });
   const service = new ObInventoryAdjustmentsService(
     quick as any,
     uow as any,
     itemModel as any,
     accountModel as any,
+    lockingGuard as any,
+    inventoryTransactionModel as any,
   );
-  return { service, quick, uow, forUpdate, whereIn };
+  return {
+    service,
+    quick,
+    uow,
+    forUpdate,
+    whereIn,
+    lockingGuard,
+    historyQuery,
+  };
 }
 
 const dto = (lines: any[], over: Record<string, any> = {}) => ({
@@ -155,7 +191,13 @@ describe('ObInventoryAdjustmentsService (P8 multi-line adjustment)', () => {
     expect(err.errorType).toBe('INVENTORY_QTY_BELOW_ZERO');
     expect(err.getStatus()).toBe(422);
     expect(err.payload).toEqual([
-      { item_id: 7, quantity_on_hand: 2, quantity_change: -3 },
+      {
+        item_id: 7,
+        quantity_on_hand: 2,
+        quantity_change: -3,
+        quantity_available: 2,
+        date: '2026-12-10',
+      },
     ]);
     expect(quick.createQuickAdjustment).not.toHaveBeenCalled();
   });
@@ -183,6 +225,8 @@ describe('ObInventoryAdjustmentsService (P8 multi-line adjustment)', () => {
     ['zero change', [{ itemId: 7, quantityChange: 0 }]],
     ['fractional change', [{ itemId: 7, quantityChange: '1.5' }]],
     ['non-numeric change', [{ itemId: 7, quantityChange: 'abc' }]],
+    ['a change above 1,000,000', [{ itemId: 7, quantityChange: 1000001 }]],
+    ['a decrease above 1,000,000', [{ itemId: 7, quantityChange: '-1000001' }]],
     ['negative unit cost', [{ itemId: 7, quantityChange: 1, unitCost: -1 }]],
     [
       'unit cost with 3 decimals',
@@ -239,5 +283,154 @@ describe('ObInventoryAdjustmentsService (P8 multi-line adjustment)', () => {
       service.create(dto([{ itemId: 7, quantityChange: 1 }])),
     );
     expect(err.errorType).toBe('ADJUSTMENT_ACCOUNT_NOT_FOUND');
+  });
+});
+
+describe('ObInventoryAdjustmentsService closing date (A1)', () => {
+  it('checks the closing date for the adjustment date before posting, inside the transaction', async () => {
+    const { service, quick, lockingGuard } = setup();
+    await service.create(dto([{ itemId: 7, quantityChange: -1 }]));
+    expect(lockingGuard.transactionsLockingGuard).toHaveBeenCalledWith(
+      '2026-12-10',
+      'financial',
+    );
+    expect(
+      lockingGuard.transactionsLockingGuard.mock.invocationCallOrder[0],
+    ).toBeLessThan(quick.createQuickAdjustment.mock.invocationCallOrder[0]);
+  });
+
+  it('creates nothing when the date is locked (the guard error propagates)', async () => {
+    const { service, quick, lockingGuard } = setup();
+    lockingGuard.transactionsLockingGuard.mockRejectedValueOnce(
+      new ServiceError('CLOSING_DATE_WARNING', 'locked', undefined, 400),
+    );
+    const err = await errorOf(
+      service.create(dto([{ itemId: 7, quantityChange: 1 }])),
+    );
+    expect(err.errorType).toBe('CLOSING_DATE_WARNING');
+    expect(err.getStatus()).toBe(400);
+    expect(quick.createQuickAdjustment).not.toHaveBeenCalled();
+  });
+
+  it('checks the lock once for the whole form (lines share the date)', async () => {
+    const { service, lockingGuard } = setup([item(), item({ id: 8 })]);
+    await service.create(
+      dto([
+        { itemId: 7, quantityChange: 1 },
+        { itemId: 8, quantityChange: -1 },
+      ]),
+    );
+    expect(lockingGuard.transactionsLockingGuard).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('ObInventoryAdjustmentsService backdated decreases', () => {
+  it('rejects a decrease dated before the first stock-in', async () => {
+    const { service, quick } = setup(
+      [item({ quantityOnHand: 10 })],
+      undefined,
+      [{ itemId: 7, date: '2026-12-05', direction: 'IN', quantity: 10 }],
+    );
+    const err = await errorOf(
+      service.create(
+        dto([{ itemId: 7, quantityChange: -3 }], { date: '2026-12-01' }),
+      ),
+    );
+    expect(err.errorType).toBe('INVENTORY_QTY_BELOW_ZERO');
+    expect(err.getStatus()).toBe(422);
+    expect(err.payload).toEqual([
+      {
+        item_id: 7,
+        quantity_on_hand: 10,
+        quantity_change: -3,
+        quantity_available: 0,
+        date: '2026-12-01',
+      },
+    ]);
+    expect(quick.createQuickAdjustment).not.toHaveBeenCalled();
+  });
+
+  it('rejects a backdated decrease that would drive a later day below zero', async () => {
+    // 10 in on 12-01, 8 sold on 12-08: only 2 can leave on 12-05 even though 10 were on hand that day.
+    const { service } = setup([item({ quantityOnHand: 2 })], undefined, [
+      { itemId: 7, date: '2026-12-01', direction: 'IN', quantity: 10 },
+      { itemId: 7, date: '2026-12-08', direction: 'OUT', quantity: 8 },
+    ]);
+    const err = await errorOf(
+      service.create(
+        dto([{ itemId: 7, quantityChange: -3 }], { date: '2026-12-05' }),
+      ),
+    );
+    expect(err.errorType).toBe('INVENTORY_QTY_BELOW_ZERO');
+  });
+
+  it('allows a backdated decrease covered by stock on that date and after', async () => {
+    const { service, quick, historyQuery } = setup(
+      [item({ quantityOnHand: 10 })],
+      undefined,
+      [
+        { itemId: 7, date: '2026-12-01', direction: 'IN', quantity: 6 },
+        { itemId: 7, date: '2026-12-09', direction: 'IN', quantity: 4 },
+      ],
+    );
+    await service.create(
+      dto([{ itemId: 7, quantityChange: -6 }], { date: '2026-12-05' }),
+    );
+    expect(quick.createQuickAdjustment).toHaveBeenCalledTimes(1);
+    expect(historyQuery).toHaveBeenCalledWith(TRX);
+  });
+
+  it('does not read stock history for increases only', async () => {
+    const { service, historyQuery } = setup();
+    await service.create(dto([{ itemId: 7, quantityChange: 2 }]));
+    expect(historyQuery).not.toHaveBeenCalled();
+  });
+});
+
+describe('availableFromDate', () => {
+  const t = (date: string, direction: string, quantity: number) => ({
+    itemId: 7,
+    date,
+    direction,
+    quantity,
+  });
+
+  it('is 0 with no history and the balance at the end of the day otherwise', () => {
+    expect(availableFromDate([], '2026-12-10')).toBe(0);
+    expect(
+      availableFromDate(
+        [t('2026-12-01', 'IN', 5), t('2026-12-10', 'IN', 2)],
+        '2026-12-10',
+      ),
+    ).toBe(7);
+  });
+
+  it('is the lowest end-of-day balance from the date on', () => {
+    const h = [
+      t('2026-12-01', 'IN', 10),
+      t('2026-12-03', 'OUT', 4),
+      t('2026-12-06', 'OUT', 5),
+      t('2026-12-09', 'IN', 20),
+    ];
+    expect(availableFromDate(h, '2026-12-02')).toBe(1);
+    expect(availableFromDate(h, '2026-12-07')).toBe(1);
+    expect(availableFromDate(h, '2026-12-09')).toBe(21);
+    expect(availableFromDate(h, '2026-11-30')).toBe(0);
+  });
+
+  it('accepts Date objects', () => {
+    expect(
+      availableFromDate(
+        [
+          {
+            itemId: 7,
+            date: new Date(2026, 11, 1),
+            direction: 'IN',
+            quantity: 3,
+          },
+        ],
+        '2026-12-01',
+      ),
+    ).toBe(3);
   });
 });
