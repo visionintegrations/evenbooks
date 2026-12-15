@@ -27,11 +27,12 @@ import type { Customer } from '@/data/types';
 import { useIsSampleData } from '@/data/use-sample-data';
 import { errorMessage } from '@/lib/api/errors';
 import { cn } from '@/lib/cn';
-import { formatMoney } from '@/lib/money';
-import { addDays, todayIso } from '@/lib/dates';
+import { contactAmountText } from '@/features/transactions/txn-fx';
+import { todayIso } from '@/lib/dates';
 import { ExportMenu } from '@/features/export/ExportMenu';
 import { CustomerFormSheet } from './CustomerFormSheet';
 import { MoneyBar, type MoneyBarSegment } from './MoneyBar';
+import { customerMoneyBar, hasForeignCustomer } from './customer-money-bar';
 
 type Segment = 'estimates' | 'unbilled' | 'overdue' | 'open' | 'paid';
 
@@ -52,8 +53,6 @@ export function CustomersPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { data: payments = [] } = useQuery({ ...q.payments(), enabled: !sample });
-  const since = addDays(todayIso(), -30);
-  const recentlyPaidAmount = payments.filter((p) => p.paymentDate >= since).reduce((t, p) => t + p.amount, 0);
   const search0 = useSearch({ strict: false }) as { new?: '1' };
   const [formOpen, setFormOpen] = useState(search0.new === '1');
   const setActive = useMutation({
@@ -81,7 +80,8 @@ export function CustomersPage() {
     currency: false,
   });
   // M8-FX: with multi-currency on, the Currency column starts shown (once; the user can still hide it).
-  const fxOn = Boolean(useQuery(fxQ.settings()).data?.enabled);
+  const fxSettings = useQuery(fxQ.settings()).data;
+  const fxOn = Boolean(fxSettings?.enabled);
   const [currencyDefaulted, setCurrencyDefaulted] = useState(false);
   if (fxOn && !currencyDefaulted) {
     setCurrencyDefaulted(true);
@@ -102,8 +102,13 @@ export function CustomersPage() {
     );
   }, [customers, search, status, segment]);
 
-  const sum = (pred: (c: Customer) => boolean, f: (c: Customer) => number) =>
-    customers.filter(pred).reduce((s, c) => s + f(c), 0);
+  // M8-FX slice 4: foreign customers' open and overdue balances come from their invoices at the stored rates.
+  const foreignCustomers = hasForeignCustomer(customers, fxSettings);
+  const { data: invoices = [] } = useQuery({ ...q.invoices(), enabled: foreignCustomers });
+  const bar = useMemo(
+    () => customerMoneyBar(customers, foreignCustomers ? invoices : [], payments, fxSettings, todayIso()),
+    [customers, foreignCustomers, invoices, payments, fxSettings],
+  );
   const count = (pred: (c: Customer) => boolean) => customers.filter(pred).length;
 
   const allSegments: MoneyBarSegment<Segment>[] = [
@@ -127,7 +132,8 @@ export function CustomersPage() {
       id: 'overdue',
       group: 'Unpaid',
       label: 'Overdue invoices',
-      amount: sum(SEGMENT_FILTERS.overdue, (c) => c.overdueBalance),
+      amount: bar.overdue.amount,
+      unconverted: bar.overdue.unconverted,
       count: count(SEGMENT_FILTERS.overdue),
       tone: 'danger',
     },
@@ -135,7 +141,8 @@ export function CustomersPage() {
       id: 'open',
       group: 'Unpaid',
       label: 'Open invoices and credits',
-      amount: sum(SEGMENT_FILTERS.open, (c) => c.openBalance),
+      amount: bar.open.amount,
+      unconverted: bar.open.unconverted,
       count: count(SEGMENT_FILTERS.open),
       tone: 'warning',
     },
@@ -153,7 +160,9 @@ export function CustomersPage() {
     ? allSegments
     : allSegments
         .filter((sg) => sg.id !== 'estimates' && sg.id !== 'unbilled')
-        .map((sg) => (sg.id === 'paid' ? { ...sg, amount: recentlyPaidAmount } : sg));
+        .map((sg) =>
+          sg.id === 'paid' ? { ...sg, amount: bar.paid.amount, unconverted: bar.paid.unconverted } : sg,
+        );
 
   const selectedCount = Object.values(selection).filter(Boolean).length;
 
@@ -190,7 +199,7 @@ export function CustomersPage() {
         meta: { align: 'right', width: '150px' },
         cell: ({ row: { original: c } }) => (
           <Money className={cn(c.overdueBalance > 0 && 'text-danger')}>
-            {formatMoney(c.openBalance, { symbol: true })}
+            {contactAmountText(c.openBalance, c.currency, fxSettings)}
           </Money>
         ),
       },
@@ -205,7 +214,7 @@ export function CustomersPage() {
       },
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [],
+    [fxSettings],
   );
 
   return (

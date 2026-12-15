@@ -9,7 +9,7 @@ import type {
   PaymentSummary,
 } from '../types';
 import { LIST_LIMIT } from '../types';
-import { storedRateText } from '@/features/currencies/doc-fx';
+import { docFxFields, storedRateText } from '@/features/currencies/doc-fx';
 import { realizedGainLossFrom } from '@/lib/fx';
 import { request } from './http';
 import { centsToNumber } from '@/lib/api/normalize';
@@ -30,6 +30,7 @@ export interface RawInvoice {
   isDelivered?: boolean | number;
   isOverdue?: boolean | number;
   exchangeRate?: number | string | null;
+  currencyCode?: string | null;
   referenceNo?: string | null;
   invoiceMessage?: string | null;
   discount?: number | null;
@@ -65,6 +66,7 @@ export function mapInvoiceSummary(r: RawInvoice): InvoiceSummary {
     balance: r.dueAmount === null || r.dueAmount === undefined ? total : toCents(r.dueAmount),
     paid: toCents(r.paymentAmount),
     delivered: bool(r.isDelivered),
+    ...docFxFields(r),
   };
 }
 
@@ -219,6 +221,8 @@ interface RawPayment {
   customerId: number;
   paymentDate: string;
   amount: number;
+  currencyCode?: string | null;
+  exchangeRate?: number | string | null;
   /** Slice 3 engine PR (not on main yet): the realized gain or loss of a foreign payment. */
   realizedGainLoss?: unknown;
 }
@@ -239,6 +243,7 @@ export async function listPayments(opts: { customerId?: string } = {}): Promise<
       customerId: String(p.customerId),
       paymentDate: p.paymentDate,
       amount: toCents(p.amount),
+      ...docFxFields(p),
     }));
 }
 

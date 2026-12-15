@@ -35,6 +35,9 @@ export interface VendorCreditSummary {
   /** Credit not yet applied to bills or refunded. */
   remaining: Cents;
   voided: boolean;
+  /** M8-FX slice 4: currency and stored rate when the engine sent them. */
+  currency?: string;
+  exchangeRate?: string;
 }
 
 export interface VendorCredit extends VendorCreditSummary {

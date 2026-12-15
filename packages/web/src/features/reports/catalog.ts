@@ -506,6 +506,28 @@ REPORTS.push({
   saveable: false,
 });
 
+// M8-FX slice 4: exchange gain and loss (own screens in features/fx-revaluation, not engine saved-report types).
+REPORTS.push(
+  {
+    key: 'realized-gain-loss',
+    name: 'Realized Gain and Loss',
+    category: 'Ledgers and accountant tools',
+    aliases: ['exchange', 'currency', 'foreign', 'fx', 'multicurrency', 'gain', 'loss'],
+    options: [],
+    available: true,
+    saveable: false,
+  },
+  {
+    key: 'unrealized-gain-loss',
+    name: 'Unrealized Gain and Loss',
+    category: 'Ledgers and accountant tools',
+    aliases: ['exchange', 'currency', 'foreign', 'fx', 'multicurrency', 'revaluation', 'revalue'],
+    options: [],
+    available: true,
+    saveable: false,
+  },
+);
+
 const BY_KEY = new Map(REPORTS.map((r) => [r.key, r]));
 
 export function reportDef(key: string): ReportDef | undefined {

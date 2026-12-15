@@ -2,7 +2,15 @@
 import { z } from 'zod';
 import { parseMoney, type Cents } from '@/lib/money';
 import { addDays } from '@/lib/dates';
-import type { Address, BillPaymentSummary, BillSummary, VendorDetail, VendorInput } from '@/data/types';
+import type {
+  Address,
+  BillPaymentSummary,
+  BillSummary,
+  FxSettings,
+  VendorDetail,
+  VendorInput,
+} from '@/data/types';
+import { addHome, emptyHomeTotal, type HomeTotal } from '@/features/transactions/txn-fx';
 
 const addressSchema = z.object({
   line1: z.string(),
@@ -140,32 +148,56 @@ const blank = (): VendorActivity => ({
 /** A bill is overdue when it still has a balance and its due date has passed. */
 export const billOverdue = (b: BillSummary, today: string) => b.open && b.balance > 0 && b.dueDate < today;
 
+/** M8-FX: the money bar totals in home currency, with the foreign amounts left out for want of a stored rate. */
+export interface VendorHomeTotals {
+  overdue: HomeTotal;
+  open: HomeTotal;
+  paid: HomeTotal;
+}
+
 /**
  * Per-vendor and total money bar figures: Overdue and Open bills (unpaid balances of posted bills; open includes
  * overdue, as in QBO) and Paid (bill payments in the last 30 days).
+ *
+ * M8-FX slice 4: `byVendor` stays in each vendor's own currency (its page shows it so). `total` adds amounts as they
+ * are; `home` is the same total in home currency, each foreign bill or payment converted at its stored rate (the
+ * document's currency, else its vendor's); one without a rate is left out and counted as not converted. The money
+ * bar shows `home` when multi-currency is on.
  */
 export function vendorActivity(
   bills: BillSummary[],
   payments: BillPaymentSummary[],
   today: string,
-): { byVendor: Map<string, VendorActivity>; total: VendorActivity } {
+  fx?: FxSettings | null,
+  vendorCurrency: ReadonlyMap<string, string> = new Map(),
+): { byVendor: Map<string, VendorActivity>; total: VendorActivity; home: VendorHomeTotals } {
   const byVendor = new Map<string, VendorActivity>();
   const total = blank();
+  const home: VendorHomeTotals = {
+    overdue: emptyHomeTotal(),
+    open: emptyHomeTotal(),
+    paid: emptyHomeTotal(),
+  };
   const of = (id: string) => {
     let a = byVendor.get(id);
     if (!a) byVendor.set(id, (a = blank()));
     return a;
   };
+  const currencyOf = (d: { currency?: string; vendorId: string }) =>
+    d.currency ?? vendorCurrency.get(d.vendorId);
   for (const b of bills) {
     if (!b.open || b.balance <= 0) continue;
+    const overdue = billOverdue(b, today);
     for (const a of [of(b.vendorId), total]) {
       a.open += b.balance;
       a.openCount += 1;
-      if (billOverdue(b, today)) {
+      if (overdue) {
         a.overdue += b.balance;
         a.overdueCount += 1;
       }
     }
+    addHome(home.open, b.balance, currencyOf(b), b.exchangeRate, fx);
+    if (overdue) addHome(home.overdue, b.balance, currencyOf(b), b.exchangeRate, fx);
   }
   const since = addDays(today, -30);
   for (const p of payments) {
@@ -174,8 +206,9 @@ export function vendorActivity(
       a.paid += p.amount;
       a.paidCount += 1;
     }
+    addHome(home.paid, p.amount, currencyOf(p), p.exchangeRate, fx);
   }
-  return { byVendor, total };
+  return { byVendor, total, home };
 }
 
 export type VendorSegment = 'overdue' | 'open' | 'paid';

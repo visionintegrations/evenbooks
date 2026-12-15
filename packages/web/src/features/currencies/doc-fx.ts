@@ -127,3 +127,18 @@ export function linesWithRates<T extends { vendorId: string }>(
     return rate ? { ...l, exchangeRate: rate } : l;
   });
 }
+
+// --- Slice 4: lists ------------------------------------------------------------------------------------------
+
+/**
+ * A list row's `currency_code` and stored `exchange_rate` (camelised) → `{ currency, exchangeRate }`, only the keys
+ * the engine actually sent, so home rows and older builds map exactly as before.
+ */
+export function docFxFields(raw: { currencyCode?: unknown; exchangeRate?: unknown }): {
+  currency?: string;
+  exchangeRate?: string;
+} {
+  const code = typeof raw.currencyCode === 'string' ? raw.currencyCode.trim().toUpperCase() : '';
+  const rate = storedRateText(raw.exchangeRate);
+  return { ...(code ? { currency: code } : {}), ...(rate ? { exchangeRate: rate } : {}) };
+}

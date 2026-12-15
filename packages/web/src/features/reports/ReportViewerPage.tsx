@@ -470,6 +470,11 @@ function ReportGrid({
                   <a href={href} className="text-primary hover:underline">
                     {text}
                   </a>
+                ) : row.hints?.[col.key] ? (
+                  <span title={row.hints[col.key]}>
+                    <span aria-hidden>{text}</span>
+                    <span className="sr-only">{row.hints[col.key]}</span>
+                  </span>
                 ) : (
                   text
                 )}
@@ -484,7 +489,7 @@ function ReportGrid({
   const groups = headerGroups(table.columns);
   return (
     <div className="mt-6 overflow-x-auto">
-      <table className="w-full border-collapse">
+      <table className="w-full border-collapse" aria-label={table.title}>
         <thead>
           {groups ? (
             <tr>

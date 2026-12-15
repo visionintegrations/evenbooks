@@ -4,7 +4,7 @@
  * (`/api/credit-notes`). Responses arrive camelised; money goes through `toCents`. Posting calls send the Save
  * click's `Idempotency-Key`.
  */
-import { storedRateText } from '@/features/currencies/doc-fx';
+import { docFxFields, storedRateText } from '@/features/currencies/doc-fx';
 import { centsToNumber, str, toCents } from '@/lib/api/normalize';
 import { lineAmount } from '@/lib/money';
 import type {
@@ -71,6 +71,7 @@ export interface RawSaleReceipt extends RawDiscount {
   total?: number | string | null;
   amount?: number | string | null;
   exchangeRate?: number | string | null;
+  currencyCode?: string | null;
   entries?: RawEntry[];
 }
 
@@ -104,6 +105,7 @@ export interface RawCreditNote extends RawDiscount {
   note?: string | null;
   termsConditions?: string | null;
   exchangeRate?: number | string | null;
+  currencyCode?: string | null;
   entries?: RawEntry[];
 }
 
@@ -214,6 +216,7 @@ export function mapSalesReceiptSummary(r: RawSaleReceipt, voided: boolean): Sale
     customerName: str(r.customer?.displayName) ?? '',
     total: voided ? 0 : toCents(r.total ?? r.amount),
     voided,
+    ...docFxFields(r),
   };
 }
 
@@ -239,6 +242,7 @@ export function mapCreditMemoSummary(r: RawCreditNote, voided: boolean): CreditM
     total: voided ? 0 : toCents(r.total ?? r.amount),
     remaining: voided ? 0 : toCents(r.creditsRemaining ?? 0),
     voided,
+    ...docFxFields(r),
   };
 }
 

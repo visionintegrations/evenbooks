@@ -278,6 +278,54 @@ A/R to zero.
 - **Acceptance criteria:** ADR acceptance flow passes end to end on the live stack for sales and purchase sides; reports reconcile to the Exchange Gain or Loss account on P&L; aging totals equal A/R(all currencies) on the balance sheet.
 - **e2e:** `multi-currency.spec.ts` part 3 = full ADR flow (enable -> rate -> customer -> invoice -> partial payment at another rate -> realized report + P&L -> month-end revaluation -> unrealized report + reversing journal -> purchase side), then the invariant script.
 
+#### Slice 4 web: implementation notes (2026-12-15)
+
+- **Lists.** Sales and Expenses transactions and the customer and vendor pages: when multi-currency is on and a row's
+  currency (the document's `currency_code`, else its contact's) is not home, the row gets `fx` (`features/transactions/txn-fx.ts`):
+  a "Foreign amount" column ("€1,000.00") and the Amount/Total column in home currency, headed "Amount (USD)".
+  Expenses and purchase orders never take the contact's currency (a home bank pays a foreign vendor in home
+  currency): their own currency, else home. Home = amount × the document's stored `exchange_rate` with `homeCents`
+  (the engine's own rounding, so it equals `total_local`). Off, or no foreign row: the same rows and columns as before.
+- **Money bars** (Sales, Customers, Vendors) are in home currency: each foreign document or payment at its stored
+  rate. A foreign customer's balance has no rate, so its open and overdue parts come from its delivered invoices.
+  A foreign amount with no stored rate is left out and the segment says "N not converted".
+  Mapped from: `/api/sale-invoices`, `/api/payments-received`, `/api/sale-receipts`, `/api/credit-notes`,
+  `/api/bills`, `/api/bill-payments` (all send `currency_code` and `exchange_rate`).
+- **Contact balances.** `/api/customers` and `/api/vendors` send a foreign contact's `balance` in its own currency:
+  the lists and the contact page now format it in that currency (it was shown with the home symbol).
+- **Registers.** `/api/ob/reports/transactions` is home only (no currency, rate or foreign amount per line): the
+  register of a foreign bank, cash or card account says its amounts are in home currency. No foreign running balance.
+- **Aging summaries.** The engine's A/R and A/P aging summary is home only and its rows carry no contact id. When
+  multi-currency is on, the web adds a "Foreign balance" column: per contact (matched by display name), the sum of
+  the foreign `due_amount` of its delivered invoices (open bills) dated on or before the as-of date, the same rows
+  the engine ages. It reads every page of `/api/sale-invoices` (`/api/bills`), up to 50,000 documents (past that
+  the column is left off with a notice). A name used by more than one contact shows a dash with a hint, never a
+  guess. The invoice and bill lists can't filter by Class or Location, so with either filter on the column is
+  left off and the report says why. Home rows stay blank. Home totals are the engine's. Known limit: the foreign
+  balance is today's `due_amount` of documents dated by the as-of date (a payment after that date is not added back).
+- **Gain/loss reports** (`features/fx-revaluation/`, report keys `realized-gain-loss`, `unrealized-gain-loss`, own
+  screens in the report centre under Ledgers and accountant tools). Realized: `GET /api/ob/fx/reports/realized-gain-loss?from_date&to_date`,
+  a by-type summary and one line per transaction linked to its form. Unrealized: `GET
+/api/ob/fx/reports/unrealized-gain-loss?as_of_date&rates=EUR:1.25`, items (document or account, foreign open,
+  booked home, rate, revalued home, gain/loss), `not_revalued` with its reason, and the run already posted for that
+  date. Rates on the wire are a list `[{currency_code, rate}]` with 9 decimals, shown through `canonicalRate`.
+- **Revalue now.** A dialog with the date and one rate per currency, prefilled from the report's rates (the stored
+  rate on or before the date), editable, checked with `parseRate`. A currency can be left out (blank rate or "Leave
+  EUR out") as long as one remains. Cancel and Close are disabled while it posts; after posting or voiding, the FX,
+  report, register and account queries refresh. `POST /api/ob/fx/revaluations` takes
+  `{ date, rates: { EUR: "1.25" } }`: the create DTO's `rates` is a map (only the responses use the list).
+  History: `GET /api/ob/fx/revaluations` (newest first, voided included) with Void behind a confirm dialog
+  (`POST /api/ob/fx/revaluations/:id/void`). Re-running a date voids the earlier run (engine), so the dialog says so.
+- **Errors** in our words: `FX_REVALUATION_NOTHING_TO_POST`, `FX_REVALUATION_ALREADY_POSTED`,
+  `FX_REVALUATION_ALREADY_VOIDED`, `FX_REVALUATION_RATE_UNUSED`, `FX_REVALUATION_INVALID_DATE_RANGE`,
+  `EXCHANGE_RATE_REQUIRED`, `TRANSACTIONS_DATE_LOCKED`. Sample sessions: the reports say they need a company on the server.
+- **Engine gaps (Team Sales).** `GET /api/ob/reports/transactions`: no `currency_code`, rate or foreign amount per
+  line, so no foreign register balance. `GET /api/reports/receivable-aging-summary` / `payable-aging-summary`: no
+  contact id, currency or foreign balance per contact. `GET /api/ob/reports/open-documents`: no currency or foreign
+  amounts. `GET /api/ob/refund-receipts` (list): no `currency_code` / `exchange_rate`. `GET /api/customers`,
+  `/api/vendors`: no home balance. `GET /api/sale-invoices`, `/api/bills`: no `due_amount_local`. `GET
+/api/credit-notes`, `/api/vendor-credits`: no home value of `credits_remaining`.
+
 ## 4. Risks and open questions (recommended default; we decide)
 
 | #   | Risk / question                                                                                                                                                             | Default                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from '@tanstack/react-router';
 import type { ColumnDef } from '@tanstack/react-table';
@@ -35,6 +35,10 @@ import {
   type TxnRow as SalesTxnRow,
 } from '@/features/transactions/transaction-filters';
 import { CustomerDelayedTab, CustomerStatementsTab } from './CustomerSalesDocs';
+import { fxQ } from '@/data/fx-queries';
+import { isForeign } from '@/features/currencies/doc-fx';
+import { contactAmountText, homeAt } from '@/features/transactions/txn-fx';
+import { HomeMoney } from '@/features/transactions/fx-columns';
 import { ContactAttachments } from '@/features/attachments/ContactAttachments';
 import { ShareLinkDialog } from '@/features/portal/ShareLinkDialog';
 
@@ -49,6 +53,8 @@ interface TxnRow {
   to: { kind: 'invoice' | 'payment' | 'sales-receipt' | 'refund-receipt'; id: string } | null;
   /** The received payment's id (payments only), for the M7d Refund action. */
   paymentId: string | null;
+  /** M8-FX slice 4: the document's stored rate (foreign customers' pages show the home equivalent). */
+  rate?: string;
 }
 
 /** A P4c row from the shared Sales list mappers; a credit memo has no form yet (it links to this page). */
@@ -63,6 +69,7 @@ function fromTxn(r: SalesTxnRow): TxnRow {
     status: { label: r.status.label, tone: r.status.tone },
     to: r.kind === 'sales-receipt' || r.kind === 'refund-receipt' ? { kind: r.kind, id: r.id } : null,
     paymentId: null,
+    ...(r.doc?.exchangeRate ? { rate: r.doc.exchangeRate } : {}),
   };
 }
 
@@ -76,6 +83,7 @@ export function CustomerDetailPage() {
   const sample = useIsSampleData();
   const queryClient = useQueryClient();
   const modules = useQuery(sq.modules()).data;
+  const fx = useQuery(fxQ.settings()).data;
 
   if (customer.isError)
     return <LoadError className="mt-10" error={customer.error} onRetry={() => void customer.refetch()} />;
@@ -114,9 +122,9 @@ export function CustomerDetailPage() {
         <div className="flex items-start gap-6">
           <dl className="text-right">
             <dt className="text-xs font-semibold uppercase tracking-wide text-muted">Open balance</dt>
-            <dd className="num text-2xl font-semibold">{formatMoney(c.openBalance, { symbol: true })}</dd>
+            <dd className="num text-2xl font-semibold">{contactAmountText(c.openBalance, c.currency, fx)}</dd>
             <dt className="mt-1 text-xs font-semibold uppercase tracking-wide text-muted">Overdue</dt>
-            <dd className="num text-lg text-danger">{formatMoney(c.overdueBalance, { symbol: true })}</dd>
+            <dd className="num text-lg text-danger">{contactAmountText(c.overdueBalance, c.currency, fx)}</dd>
           </dl>
           <div className="flex gap-2">
             <Button onClick={() => setEditing(true)}>Edit</Button>
@@ -213,7 +221,11 @@ export function CustomerDetailPage() {
           </TabsContent>
         ) : null}
         <TabsContent value="transactions" className="mt-3">
-          <TransactionList customerId={c.id} />
+          <TransactionList
+            customerId={c.id}
+            foreignCurrency={isForeign(fx, c.currency) ? c.currency.toUpperCase() : null}
+            home={fx?.baseCurrency ?? ''}
+          />
         </TabsContent>
         <TabsContent value="details" className="mt-3">
           <Details
@@ -232,7 +244,16 @@ export function CustomerDetailPage() {
   );
 }
 
-function TransactionList({ customerId }: { customerId: string }) {
+function TransactionList({
+  customerId,
+  foreignCurrency,
+  home,
+}: {
+  customerId: string;
+  /** M8-FX slice 4: the customer's currency when it is not home (amounts are then in it); null at home. */
+  foreignCurrency: string | null;
+  home: string;
+}) {
   const invoices = useQuery(q.invoices(customerId));
   const payments = useQuery(q.payments(customerId));
   // P4c: receipts, refund receipts (one row each, D2) and credit memos; a failure shows a notice above the list.
@@ -259,6 +280,7 @@ function TransactionList({ customerId }: { customerId: string }) {
           status: invoiceStatus(i, today),
           to: { kind: 'invoice' as const, id: i.id },
           paymentId: null,
+          ...(i.exchangeRate ? { rate: i.exchangeRate } : {}),
         })),
         ...(payments.data ?? []).map((p) => ({
           key: `pay-${p.id}`,
@@ -270,12 +292,19 @@ function TransactionList({ customerId }: { customerId: string }) {
           status: { label: 'Closed', tone: 'neutral' as const },
           to: { kind: 'payment' as const, id: p.id },
           paymentId: p.id,
+          ...(p.exchangeRate ? { rate: p.exchangeRate } : {}),
         })),
         ...(receipts.data ?? []).map((r) => fromTxn(salesReceiptRow(r))),
         ...(refunds.data ?? []).map((r) => fromTxn(refundReceiptRow(r))),
         ...(memos.data ?? []).map((m) => fromTxn(creditMemoRow(m))),
       ].sort((a, b) => b.date.localeCompare(a.date)),
     [invoices.data, payments.data, receipts.data, refunds.data, memos.data, today],
+  );
+  // M8-FX slice 4: a foreign customer's documents are in its currency ("1,000.00 EUR"); home: as before.
+  const money = useCallback(
+    (cents: number) =>
+      foreignCurrency ? `${formatMoney(cents)} ${foreignCurrency}` : formatMoney(cents, { symbol: true }),
+    [foreignCurrency],
   );
   const columns = useMemo<ColumnDef<TxnRow, unknown>[]>(
     () => [
@@ -292,15 +321,28 @@ function TransactionList({ customerId }: { customerId: string }) {
         header: 'Balance',
         accessorFn: (r) => r.balance,
         meta: { align: 'right', width: '130px' },
-        cell: ({ row: { original: r } }) => <Money>{formatMoney(r.balance, { symbol: true })}</Money>,
+        cell: ({ row: { original: r } }) => <Money>{money(r.balance)}</Money>,
       },
       {
         id: 'amount',
         header: 'Total',
         accessorFn: (r) => r.amount,
         meta: { align: 'right', width: '130px' },
-        cell: ({ row: { original: r } }) => <Money>{formatMoney(r.amount, { symbol: true })}</Money>,
+        cell: ({ row: { original: r } }) => <Money>{money(r.amount)}</Money>,
       },
+      ...(foreignCurrency
+        ? [
+            {
+              id: 'homeAmount',
+              header: `Total (${home})`,
+              accessorFn: (r: TxnRow) => homeAt(r.amount, r.rate),
+              meta: { align: 'right' as const, width: '130px' },
+              cell: ({ row: { original: r } }: { row: { original: TxnRow } }) => (
+                <HomeMoney cents={homeAt(r.amount, r.rate)} />
+              ),
+            } satisfies ColumnDef<TxnRow, unknown>,
+          ]
+        : []),
       {
         id: 'status',
         header: 'Status',
@@ -321,7 +363,7 @@ function TransactionList({ customerId }: { customerId: string }) {
           ) : null,
       },
     ],
-    [onlineMap, feeMap],
+    [onlineMap, feeMap, foreignCurrency, home, money],
   );
   if (invoices.isError || payments.isError)
     return (

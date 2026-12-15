@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from '@tanstack/react-router';
 import type { ColumnDef } from '@tanstack/react-table';
@@ -23,6 +23,10 @@ import { vcq, type VendorCreditSummary } from '@/data/vendor-credits';
 import { formatDate, todayIso } from '@/lib/dates';
 import { formatMoney } from '@/lib/money';
 import { VendorFormSheet } from './VendorFormSheet';
+import { fxQ } from '@/data/fx-queries';
+import { isForeign } from '@/features/currencies/doc-fx';
+import { contactAmountText, homeAt } from '@/features/transactions/txn-fx';
+import { HomeMoney } from '@/features/transactions/fx-columns';
 import { billOverdue, vendorActivity } from './vendor-schema';
 
 type Tone = 'neutral' | 'danger' | 'warning' | 'positive';
@@ -36,6 +40,10 @@ export interface VendorTxnRow {
   balance: number;
   status: { label: string; tone: Tone };
   to: { kind: 'bill' | 'expense' | 'vendor-credit'; id: string } | null;
+  /** M8-FX slice 4: the document's stored rate (a foreign vendor's page shows the home equivalent). */
+  rate?: string;
+  /** M8-FX slice 4: always in home currency (expenses are home-only), even for a foreign vendor. */
+  home?: true;
 }
 
 /**
@@ -49,6 +57,8 @@ export function vendorTransactions(
   payments: BillPaymentSummary[],
   today: string,
   credits: VendorCreditSummary[] = [],
+  /** M8-FX slice 4: the vendor's currency is not home (its expenses are still in home currency). */
+  foreignVendor = false,
 ): VendorTxnRow[] {
   const billStatus = (b: BillSummary): VendorTxnRow['status'] =>
     b.balance <= 0
@@ -70,6 +80,7 @@ export function vendorTransactions(
         balance: b.balance,
         status: billStatus(b),
         to: { kind: 'bill' as const, id: b.id },
+        ...(b.exchangeRate ? { rate: b.exchangeRate } : {}),
       })),
     ...expenses
       .filter((e) => e.payeeId === vendorId)
@@ -82,6 +93,7 @@ export function vendorTransactions(
         balance: 0,
         status: { label: 'Paid', tone: 'positive' as const },
         to: { kind: 'expense' as const, id: e.id },
+        ...(foreignVendor ? { home: true as const } : {}),
       })),
     ...payments
       .filter((p) => p.vendorId === vendorId)
@@ -94,6 +106,7 @@ export function vendorTransactions(
         balance: 0,
         status: { label: 'Closed', tone: 'neutral' as const },
         to: null,
+        ...(p.exchangeRate ? { rate: p.exchangeRate } : {}),
       })),
     ...credits
       .filter((c) => c.vendorId === vendorId)
@@ -110,6 +123,7 @@ export function vendorTransactions(
             ? { label: 'Unapplied', tone: 'warning' as const }
             : { label: 'Closed', tone: 'neutral' as const },
         to: { kind: 'vendor-credit' as const, id: c.id },
+        ...(c.exchangeRate ? { rate: c.exchangeRate } : {}),
       })),
   ].sort((a, b) => b.date.localeCompare(a.date));
 }
@@ -122,6 +136,7 @@ export function VendorDetailPage() {
   const billPayments = useQuery(q.billPayments());
   const navigate = useNavigate();
   const [editing, setEditing] = useState(false);
+  const fx = useQuery(fxQ.settings()).data;
   const overdue = useMemo(
     () =>
       vendorActivity(bills.data ?? [], billPayments.data ?? [], todayIso()).byVendor.get(id)?.overdue ?? 0,
@@ -168,9 +183,9 @@ export function VendorDetailPage() {
         <div className="flex items-start gap-6">
           <dl className="text-right">
             <dt className="text-xs font-semibold uppercase tracking-wide text-muted">Open balance</dt>
-            <dd className="num text-2xl font-semibold">{formatMoney(v.openBalance, { symbol: true })}</dd>
+            <dd className="num text-2xl font-semibold">{contactAmountText(v.openBalance, v.currency, fx)}</dd>
             <dt className="mt-1 text-xs font-semibold uppercase tracking-wide text-muted">Overdue</dt>
-            <dd className="num text-lg text-danger">{formatMoney(overdue, { symbol: true })}</dd>
+            <dd className="num text-lg text-danger">{contactAmountText(overdue, v.currency, fx)}</dd>
           </dl>
           <div className="flex gap-2">
             <Button onClick={() => setEditing(true)}>Edit</Button>
@@ -201,7 +216,11 @@ export function VendorDetailPage() {
           <TabsTrigger value="attachments">Attachments</TabsTrigger>
         </TabsList>
         <TabsContent value="transactions" className="mt-3">
-          <TransactionList vendorId={v.id} />
+          <TransactionList
+            vendorId={v.id}
+            foreignCurrency={isForeign(fx, v.currency) ? v.currency.toUpperCase() : null}
+            home={fx?.baseCurrency ?? ''}
+          />
         </TabsContent>
         <TabsContent value="details" className="mt-3">
           <Details v={v} />
@@ -214,7 +233,19 @@ export function VendorDetailPage() {
   );
 }
 
-function TransactionList({ vendorId }: { vendorId: string }) {
+/** A row's total in home currency: expenses already are; others at their stored rate (null without one). */
+const homeOf = (r: VendorTxnRow) => (r.home ? r.amount : homeAt(r.amount, r.rate));
+
+function TransactionList({
+  vendorId,
+  foreignCurrency,
+  home,
+}: {
+  vendorId: string;
+  /** M8-FX slice 4: the vendor's currency when it is not home; null at home. */
+  foreignCurrency: string | null;
+  home: string;
+}) {
   const bills = useQuery(q.bills());
   const expenses = useQuery(q.expenses());
   const payments = useQuery(q.billPayments());
@@ -229,8 +260,17 @@ function TransactionList({ vendorId }: { vendorId: string }) {
         payments.data ?? [],
         todayIso(),
         credits.data ?? [],
+        Boolean(foreignCurrency),
       ),
-    [vendorId, bills.data, expenses.data, payments.data, credits.data],
+    [vendorId, bills.data, expenses.data, payments.data, credits.data, foreignCurrency],
+  );
+  // M8-FX slice 4: a foreign vendor's bills, payments and credits are in its currency; home: as before.
+  const money = useCallback(
+    (r: VendorTxnRow, cents: number) =>
+      foreignCurrency && !r.home
+        ? `${formatMoney(cents)} ${foreignCurrency}`
+        : formatMoney(cents, { symbol: true }),
+    [foreignCurrency],
   );
   const columns = useMemo<ColumnDef<VendorTxnRow, unknown>[]>(
     () => [
@@ -247,15 +287,28 @@ function TransactionList({ vendorId }: { vendorId: string }) {
         header: 'Open balance',
         accessorFn: (r) => r.balance,
         meta: { align: 'right', width: '130px' },
-        cell: ({ row: { original: r } }) => <Money>{formatMoney(r.balance, { symbol: true })}</Money>,
+        cell: ({ row: { original: r } }) => <Money>{money(r, r.balance)}</Money>,
       },
       {
         id: 'amount',
         header: 'Total',
         accessorFn: (r) => r.amount,
         meta: { align: 'right', width: '130px' },
-        cell: ({ row: { original: r } }) => <Money>{formatMoney(r.amount, { symbol: true })}</Money>,
+        cell: ({ row: { original: r } }) => <Money>{money(r, r.amount)}</Money>,
       },
+      ...(foreignCurrency
+        ? [
+            {
+              id: 'homeAmount',
+              header: `Total (${home})`,
+              accessorFn: homeOf,
+              meta: { align: 'right' as const, width: '130px' },
+              cell: ({ row: { original: r } }: { row: { original: VendorTxnRow } }) => (
+                <HomeMoney cents={homeOf(r)} />
+              ),
+            } satisfies ColumnDef<VendorTxnRow, unknown>,
+          ]
+        : []),
       {
         id: 'status',
         header: 'Status',
@@ -263,7 +316,7 @@ function TransactionList({ vendorId }: { vendorId: string }) {
         cell: ({ row: { original: r } }) => <Badge tone={r.status.tone}>{r.status.label}</Badge>,
       },
     ],
-    [],
+    [money, foreignCurrency, home],
   );
   const error = bills.error ?? expenses.error ?? payments.error ?? credits.error;
   if (error)

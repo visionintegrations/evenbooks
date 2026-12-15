@@ -11,8 +11,14 @@ export function DialogContent({
   children,
   title,
   description,
+  closeDisabled,
   ...props
-}: React.ComponentProps<typeof D.Content> & { title: string; description?: string }) {
+}: React.ComponentProps<typeof D.Content> & {
+  title: string;
+  description?: string;
+  /** Disable the close button (e.g. while the dialog is posting). */
+  closeDisabled?: boolean;
+}) {
   return (
     <D.Portal>
       <D.Overlay className="fixed inset-0 z-50 bg-black/40" />
@@ -32,7 +38,11 @@ export function DialogContent({
               <D.Description className="sr-only">{title}</D.Description>
             )}
           </div>
-          <D.Close aria-label="Close" className="rounded-sm p-1 text-muted hover:bg-surface-hover">
+          <D.Close
+            aria-label="Close"
+            disabled={closeDisabled}
+            className="rounded-sm p-1 text-muted hover:bg-surface-hover disabled:opacity-50"
+          >
             <X className="size-4" />
           </D.Close>
         </div>

@@ -24,6 +24,8 @@ export interface ReportRow {
   drill?: Record<string, DrillQuery>;
   link?: { referenceType: string; referenceId: string };
   children?: ReportRow[];
+  /** Column key → a short explanation of that cell (shown as its tooltip and read by screen readers). */
+  hints?: Record<string, string>;
 }
 
 export interface ReportTable {

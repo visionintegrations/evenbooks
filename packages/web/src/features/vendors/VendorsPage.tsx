@@ -23,7 +23,7 @@ import { useIsSampleData } from '@/data/use-sample-data';
 import { errorMessage } from '@/lib/api/errors';
 import { cn } from '@/lib/cn';
 import { todayIso } from '@/lib/dates';
-import { formatMoney } from '@/lib/money';
+import { contactAmountText, currencyByContact } from '@/features/transactions/txn-fx';
 import { MoneyBar, type MoneyBarSegment } from '@/features/customers/MoneyBar';
 import { ExportMenu } from '@/features/export/ExportMenu';
 import { VendorFormSheet } from './VendorFormSheet';
@@ -47,9 +47,18 @@ export function VendorsPage() {
   const [status, setStatus] = useState<'active' | 'inactive' | 'all'>('active');
   const [actionError, setActionError] = useState<string | null>(null);
 
+  const fxSettings = useQuery(fxQ.settings()).data;
+  // M8-FX slice 4: the money bar adds foreign bills and payments at their stored rates (`activity.home`).
   const activity = useMemo(
-    () => vendorActivity(bills.data ?? [], billPayments.data ?? [], todayIso()),
-    [bills.data, billPayments.data],
+    () =>
+      vendorActivity(
+        bills.data ?? [],
+        billPayments.data ?? [],
+        todayIso(),
+        fxSettings,
+        currencyByContact(vendorsQuery.data),
+      ),
+    [bills.data, billPayments.data, fxSettings, vendorsQuery.data],
   );
 
   const setActive = useMutation({
@@ -79,28 +88,39 @@ export function VendorsPage() {
   }, [vendors, search, status, segment, activity]);
 
   const t = activity.total;
+  const h = activity.home;
   const segments: MoneyBarSegment<VendorSegment>[] = [
     {
       id: 'overdue',
       group: 'Unpaid',
       label: 'Overdue',
-      amount: t.overdue,
+      amount: h.overdue.amount,
+      unconverted: h.overdue.unconverted,
       count: t.overdueCount,
       tone: 'danger',
     },
-    { id: 'open', group: 'Unpaid', label: 'Open bills', amount: t.open, count: t.openCount, tone: 'warning' },
+    {
+      id: 'open',
+      group: 'Unpaid',
+      label: 'Open bills',
+      amount: h.open.amount,
+      unconverted: h.open.unconverted,
+      count: t.openCount,
+      tone: 'warning',
+    },
     {
       id: 'paid',
       group: 'Paid',
       label: 'Paid last 30 days',
-      amount: t.paid,
+      amount: h.paid.amount,
+      unconverted: h.paid.unconverted,
       count: t.paidCount,
       tone: 'positive',
     },
   ];
 
   // M8-FX: a Currency column while multi-currency is on.
-  const showCurrency = showCurrencyPicker(useQuery(fxQ.settings()).data);
+  const showCurrency = showCurrencyPicker(fxSettings);
   const columns = useMemo<ColumnDef<Vendor, unknown>[]>(
     () => [
       {
@@ -139,7 +159,7 @@ export function VendorsPage() {
         meta: { align: 'right', width: '150px' },
         cell: ({ row: { original: v } }) => (
           <Money className={cn(inSegment(activity.byVendor.get(v.id), 'overdue') && 'text-danger')}>
-            {formatMoney(v.openBalance, { symbol: true })}
+            {contactAmountText(v.openBalance, v.currency, fxSettings)}
           </Money>
         ),
       },
@@ -154,7 +174,7 @@ export function VendorsPage() {
       },
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [activity, showCurrency],
+    [activity, showCurrency, fxSettings],
   );
 
   return (
