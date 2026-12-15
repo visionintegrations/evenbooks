@@ -4,7 +4,7 @@ import { Paperclip, X } from 'lucide-react';
 import { att, ATTACHMENT_KEYS, attachmentQueries, type AttachmentFile } from '@/data/attachments';
 import { errorMessage } from '@/lib/api/errors';
 import { cn } from '@/lib/cn';
-import { formatSize, uploadErrorMessage, uploadProblem } from './attachment-logic';
+import { ATTACHMENT_ACCEPT, formatSize, uploadErrorMessage, uploadProblem } from './attachment-logic';
 import { downloadAttachment } from './download';
 
 /**
@@ -85,6 +85,7 @@ export function AttachmentsBox({
           id={inputId}
           type="file"
           multiple
+          accept={ATTACHMENT_ACCEPT}
           className="sr-only"
           aria-label="Add attachment"
           disabled={disabled}

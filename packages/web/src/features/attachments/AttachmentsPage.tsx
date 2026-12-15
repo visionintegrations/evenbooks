@@ -11,6 +11,7 @@ import { useIsSampleData } from '@/data/use-sample-data';
 import { errorMessage } from '@/lib/api/errors';
 import { formatDate, localDateOf } from '@/lib/dates';
 import {
+  ATTACHMENT_ACCEPT,
   filterAttachments,
   formatSize,
   linkHref,
@@ -101,6 +102,7 @@ export function AttachmentsPage() {
           ref={input}
           type="file"
           multiple
+          accept={ATTACHMENT_ACCEPT}
           className="sr-only"
           aria-label="Upload files"
           onChange={(e) => {

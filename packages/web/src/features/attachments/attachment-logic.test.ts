@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ApiError } from '@/lib/api/errors';
 import type { AttachmentFile } from '@/data/attachment-wire';
 import {
+  ATTACHMENT_ACCEPT,
   attachmentKeys,
   filterAttachments,
   formatSize,
@@ -36,6 +37,28 @@ describe('attachment logic (M8 P7)', () => {
       'b.pdf is larger than 20 MB.',
     );
     expect(uploadProblem({ name: 'c.pdf', size: MAX_ATTACHMENT_BYTES })).toBeNull();
+  });
+
+  it('accepts the file types the server allows, and refuses others', () => {
+    expect(ATTACHMENT_ACCEPT).toBe(
+      '.pdf,.png,.jpg,.jpeg,.gif,.webp,.heic,.heif,.csv,.txt,.xlsx,.xls,.docx,.doc',
+    );
+    for (const name of [
+      'a.PDF',
+      'scan.jpeg',
+      'photo.heic',
+      'export.csv',
+      'notes.txt',
+      'book.xlsx',
+      'memo.doc',
+    ]) {
+      expect(uploadProblem({ name, size: 10 })).toBeNull();
+    }
+    for (const name of ['page.html', 'image.svg', 'archive.zip', 'noextension', 'file.constructor']) {
+      expect(uploadProblem({ name, size: 10 })).toBe(
+        `${name} cannot be attached. Attach a PDF, image, CSV, text, Excel or Word file.`,
+      );
+    }
   });
 
   it('names and opens the record a file is attached to', () => {
