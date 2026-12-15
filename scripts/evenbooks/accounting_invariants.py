@@ -8576,6 +8576,19 @@ def g38s2_checks():
     st, r = m1_req("POST", "/ob/migration/qbo/payments-received/commit", {"content": over}, a)
     check("G38 slice 2 over-payment commit writes nothing", st == 400 and m1_err_code(r) == "IMPORT_VALIDATION_FAILED",
           f"{st} {m1_err_code(r)}")
+    # Two payments in one file that each fit but together exceed the 30.00 still due: refused, nothing written.
+    pair = g38s2_file(["Payment no,Date,Customer,Deposit to,Invoice no,Amount",
+                       "S2-PAY-3,03/09/2025,Cove Studio,S2 Checking,S2-INV-1,20.00",
+                       "S2-PAY-4,03/10/2025,Cove Studio,S2 Checking,S2-INV-1,20.00"])
+    st, dr = m1_req("POST", "/ob/migration/qbo/payments-received/dry-run", {"content": pair}, a)
+    codes = [[e.get("code") for e in r.get("errors", [])] for r in dr.get("rows", [])]
+    check("G38 slice 2 refuses two payments that together exceed the invoice due",
+          st == 200 and codes == [[], ["PAYMENT_EXCEEDS_BALANCE"]], f"{st} {codes}")
+    st, r = m1_req("POST", "/ob/migration/qbo/payments-received/commit", {"content": pair}, a)
+    due_after = float(a4_get(call("GET", f"/sale-invoices/{inv}", auth=a), "due_amount") or 0)
+    check("G38 slice 2 refused over-payments write nothing and the invoice due stays 30.00 (never below zero)",
+          st == 400 and m1_err_code(r) == "IMPORT_VALIDATION_FAILED" and due_after >= 0 and near(due_after, 30.0),
+          f"{st} {m1_err_code(r)} due={due_after}")
 
     for resource, typ in ref_type.items():
         for ref_id in created.get(resource, []):
