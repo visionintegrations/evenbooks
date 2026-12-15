@@ -266,3 +266,155 @@ test('multi-currency part 2: EUR invoice and payment, EUR bill and pay bills', a
   expect(Number(billPayments[0]!.exchange_rate)).toBe(1.15);
   expect(Number(one(await get(`/api/bills/${bill.id}`)).due_amount)).toBe(0);
 });
+
+/**
+ * Part 3 (slice 4): the whole flow through the reports. Setup goes through the API (parts 1 and 2 cover the forms):
+ * a EUR invoice of 1,000.00 at 1.2 and a payment of 400.00 at 1.25 (relief 480.00, cash 500.00: a realized gain of
+ * 20.00). Then the lists, the aging foreign column, the realized report, a month-end revaluation at 1.3 (open 600.00
+ * EUR booked 720.00, revalued 780.00: +60.00), the unrealized report, and voiding the revaluation.
+ */
+test('multi-currency part 3: lists, aging, realized and unrealized gain/loss, revalue and void', async ({
+  page,
+  request,
+}) => {
+  const { headers } = await newCompany(request, page);
+  const post = async (url: string, data: object) => {
+    const res = await request.post(url, { headers, data });
+    expect(res.ok(), `${url}: ${await res.text()}`).toBeTruthy();
+    return res.json();
+  };
+  const get = async (path: string) => (await request.get(path, { headers })).json();
+  const one = (r: { data?: unknown } & Record<string, unknown>) => (r.data ?? r) as Record<string, unknown>;
+
+  await post('/api/ob/fx/settings/enable', {});
+  const currencies = (await get('/api/currencies')) as
+    { currency_code: string }[] | { data: { currency_code: string }[] };
+  const codes = (Array.isArray(currencies) ? currencies : currencies.data).map((c) => c.currency_code);
+  if (!codes.includes('EUR'))
+    await post('/api/currencies', { currency_code: 'EUR', currency_name: 'Euro', currency_sign: '€' });
+  await post('/api/ob/fx/rates', { currency_code: 'EUR', date: '2026-01-01', rate: '1.1' });
+
+  const accounts: { id: number; slug: string; account_type: string; currency_code?: string }[] = (
+    await get('/api/accounts?structure=flat')
+  ).accounts;
+  const income = accounts.find((a) => a.slug === 'sales-of-service-income')!;
+  const bank = accounts.find(
+    (a) => a.account_type === 'bank' && (!a.currency_code || a.currency_code === 'USD'),
+  )!;
+  const item = one(
+    await post('/api/items', {
+      name: 'Pastry consulting',
+      type: 'service',
+      sellable: true,
+      sell_price: 1000,
+      sell_account_id: income.id,
+    }),
+  );
+  const customer = one(
+    await post('/api/customers', {
+      customer_type: 'business',
+      display_name: 'Patisserie Morgenrot',
+      currency_code: 'EUR',
+    }),
+  );
+  const invoice = one(
+    await post('/api/sale-invoices', {
+      customer_id: customer.id,
+      invoice_date: '2026-11-02',
+      due_date: '2026-12-31',
+      invoice_no: 'EU-301',
+      delivered: true,
+      exchange_rate: '1.2',
+      entries: [{ index: 1, item_id: item.id, rate: 1000, quantity: 1 }],
+    }),
+  );
+  await post('/api/payments-received', {
+    customer_id: customer.id,
+    payment_date: '2026-11-10',
+    payment_receive_no: 'EU-P301',
+    deposit_account_id: bank.id,
+    amount: 400,
+    exchange_rate: 1.25,
+    entries: [{ invoice_id: invoice.id, payment_amount: 400 }],
+  });
+  expect(Number(one(await get(`/api/sale-invoices/${invoice.id}`)).due_amount)).toBe(600);
+
+  // Sales list: foreign amount and its home equivalent at the invoice's own rate.
+  await page.goto('/sales/all');
+  const sales = page.getByRole('table', { name: 'Sales transactions' });
+  await expect(sales.getByRole('columnheader', { name: /Foreign amount/ })).toBeVisible();
+  await expect(sales.getByRole('columnheader', { name: /Amount \(USD\)/ })).toBeVisible();
+  const invoiceRow = sales.getByRole('row').filter({ hasText: 'EU-301' });
+  await expect(invoiceRow).toContainText('1,000.00 EUR');
+  await expect(invoiceRow).toContainText('$1,200.00');
+
+  // Customer page: the customer's documents in EUR, with a home column.
+  await page.goto(`/customers/${customer.id}`);
+  const txns = page.getByRole('table', { name: 'Transactions' });
+  await expect(txns.getByRole('columnheader', { name: /Total \(USD\)/ })).toBeVisible();
+  const custInvoice = txns.getByRole('row').filter({ hasText: 'EU-301' });
+  await expect(custInvoice).toContainText('1,000.00 EUR');
+  await expect(custInvoice).toContainText('$1,200.00');
+
+  // A/R aging summary: home totals from the engine, the foreign balance per contact.
+  await page.goto('/reports/ar-aging-summary');
+  const aging = page.getByRole('table').first();
+  await expect(aging).toContainText('Foreign balance');
+  await expect(aging.getByRole('row').filter({ hasText: 'Patisserie Morgenrot' })).toContainText(
+    '600.00 EUR',
+  );
+
+  // Realized gain/loss: +20.00 on the payment, the same figure the engine reports.
+  const realized = await get('/api/ob/fx/reports/realized-gain-loss?from_date=2026-01-01&to_date=2026-12-31');
+  expect(Number(realized.total)).toBe(20);
+  await page.goto('/reports/realized-gain-loss');
+  await page.getByLabel('From', { exact: true }).fill('2026-01-01');
+  await page.getByLabel('To', { exact: true }).fill('2026-12-31');
+  await expect(page.getByTestId('fx-realized-total')).toHaveText('$20.00');
+
+  // Unrealized at month end, at the stored rate 1.1: 600.00 EUR booked 720.00, revalued 660.00 → −60.00.
+  await page.goto('/reports/unrealized-gain-loss');
+  await page.getByLabel('As of', { exact: true }).fill('2026-11-30');
+  await expect(page.getByTestId('fx-unrealized-rates')).toContainText('1 EUR = 1.1 USD');
+  await expect(page.getByTestId('fx-unrealized-total')).toHaveText('-$60.00');
+  await expect(page.getByText('No revaluations yet.')).toBeVisible();
+
+  // Revalue now at 1.3: +60.00 posted, with its reversal on 1 December.
+  await page.getByRole('button', { name: 'Revalue now' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Revalue foreign balances' });
+  const rate = dialog.getByLabel('1 EUR = ? USD', { exact: true });
+  await expect(rate).toHaveValue('1.1');
+  await rate.fill('1.3');
+  await dialog.getByRole('button', { name: 'Post revaluation' }).click();
+  await expect(dialog).toBeHidden();
+  const history = page.getByRole('table', { name: 'Revaluations' });
+  const runRow = history.getByRole('row').filter({ hasText: 'EUR 1.3' });
+  await expect(runRow).toContainText('$60.00');
+  await expect(runRow).toContainText('Posted');
+  const runs = (await get('/api/ob/fx/revaluations')).revaluations as {
+    id: number;
+    date: string;
+    reversal_date: string;
+    status: string;
+    gain_loss: string;
+    rates: { currency_code: string; rate: string }[];
+  }[];
+  expect(runs).toHaveLength(1);
+  expect(runs[0]).toMatchObject({ date: '2026-11-30', reversal_date: '2026-12-01', status: 'posted' });
+  expect(Number(runs[0]!.gain_loss)).toBe(60);
+  expect(runs[0]!.rates.map((r) => [r.currency_code, Number(r.rate)])).toEqual([['EUR', 1.3]]);
+  // The report for that date now names the posted run.
+  await expect(page.getByTestId('fx-posted-note')).toContainText('$60.00');
+
+  // Void it (asks first); the record stays as Voided.
+  await history.getByRole('button', { name: /^Void revaluation of / }).click();
+  const confirm = page.getByRole('dialog', { name: 'Void this revaluation?' });
+  await confirm.getByRole('button', { name: 'Void', exact: true }).click();
+  await expect(confirm).toBeHidden();
+  await expect(runRow).toContainText('Voided');
+  await expect(history.getByRole('button', { name: /^Void revaluation of / })).toHaveCount(0);
+  expect(((await get('/api/ob/fx/revaluations')).revaluations as { status: string }[])[0]!.status).toBe(
+    'voided',
+  );
+  await expect(page.getByTestId('fx-posted-note')).toHaveCount(0);
+});
