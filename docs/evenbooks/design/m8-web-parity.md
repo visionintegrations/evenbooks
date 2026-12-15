@@ -170,10 +170,13 @@ stack, the invariant script run, and copy written in our own words. Engine chang
    two companies switches between them; an admin adds, renames and deactivates classes and locations from the Gear
    menu; Gear links that point at existing reports work; Sales Overview, All lists, Feedback and Privacy are real
    pages; Receipts, My accountant, Bookmarks and All apps are gone from the menus.
-10. **P10 Decision: multi-currency and upstream-only features (G25, G30, G31, G32). Unassigned.**
-    An ADR decides, per feature, whether it is built in the new app before 1.0, built after 1.0, or dropped. For
-    anything dropped, the ADR states what happens to existing data in upstream companies (kept, read-only, or
-    migrated). Multi-currency is the likely "build" candidate and becomes its own L slice.
+10. **P10 Decision: multi-currency and upstream-only features (G25, G30, G31, G32). Decided in
+    [ADR-0003](../adr/0003-multi-currency-and-upstream-only-features.md).**
+    G25 multi-currency is built before 1.0 as its own L workstream (M8-FX, outline in the ADR). G32 API keys is built
+    before 1.0 by Team Sales (a small settings screen on the existing engine routes). G30 warehouses, transfers and
+    branches and G31 landed cost are dropped from the new app; their data is kept as is, and a small compatibility
+    task makes the web fill the primary branch and warehouse for companies that turned them on, and explains the
+    landed-cost delete error. "P10's decisions are implemented" below means those three pieces are merged.
 
 The M8 row in the roadmap is done when P1 to P9 are merged, P10's decisions are implemented, M8b is merged, and a
 grep of `packages/web/src` finds no reachable `PlaceholderPage` for an in-scope feature, where "in scope" means every
