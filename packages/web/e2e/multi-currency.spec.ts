@@ -29,13 +29,18 @@ test('multi-currency part 1: switch, rates, EUR customer, vendor and bank accoun
   // Settings → Advanced → Currency: turn it on (asks first; no way back in the app).
   await page.goto('/settings?tab=advanced');
   const section = page.getByRole('region', { name: 'Currency', exact: true });
-  await expect(section).toContainText('USD');
-  await expect(section).toContainText('Off');
-  await section.getByRole('button', { name: 'Turn on multi-currency' }).click();
-  const confirm = page.getByRole('dialog', { name: 'Turn on multi-currency?' });
-  await expect(confirm).toContainText('can’t be undone');
-  await confirm.getByRole('button', { name: 'Turn on', exact: true }).click();
-  await expect(section).toContainText('On');
+  // Rows: Home currency, then Multi-currency.
+  const multiCurrency = section.getByRole('definition').nth(1);
+  await expect(section.getByRole('definition').first()).toHaveText('USD');
+  await expect(multiCurrency).toHaveText(/^(On|Off)$/);
+  // Idempotent: a retried run on a company already switched on skips the click.
+  if ((await multiCurrency.textContent())?.trim() === 'Off') {
+    await section.getByRole('button', { name: 'Turn on multi-currency' }).click();
+    const confirm = page.getByRole('dialog', { name: 'Turn on multi-currency?' });
+    await expect(confirm).toContainText('can’t be undone');
+    await confirm.getByRole('button', { name: 'Turn on', exact: true }).click();
+  }
+  await expect(multiCurrency).toHaveText('On');
   await expect(section.getByRole('button', { name: 'Turn on multi-currency' })).toHaveCount(0);
   expect(await get('/api/ob/fx/settings')).toMatchObject({ enabled: true, base_currency: 'USD' });
 
@@ -101,6 +106,7 @@ test('multi-currency part 1: switch, rates, EUR customer, vendor and bank accoun
   await page.locator('#vend-currency').selectOption('EUR');
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByText(/^Vendor “Atelier Rivoli SARL” saved\.$/)).toBeVisible();
+  await expect(page).toHaveURL(/\/vendors\/\d+$/);
   const vendorId = page.url().split('/').pop()!;
   expect((await get(`/api/vendors/${vendorId}`)).currency_code).toBe('EUR');
   await expect(page.getByRole('button', { name: 'Edit' }).first()).toBeVisible();

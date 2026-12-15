@@ -77,6 +77,9 @@ describe('rates and currencies', () => {
     expect(canRemoveCurrency(cur('USD', true), new Set())).toBe(false);
     expect(canRemoveCurrency(cur('EUR'), used)).toBe(false);
     expect(canRemoveCurrency(cur('GBP'), used)).toBe(true);
+    // A currency with stored rates stays too.
+    const withRates = currenciesInUse([[], [{ currency: 'GBP' }]]);
+    expect(canRemoveCurrency(cur('GBP'), withRates)).toBe(false);
   });
 
   it('offers ISO currencies not yet in the list, with a name and symbol', () => {

@@ -85,11 +85,17 @@ function CurrencyList({ home, selected }: { home: string; selected?: string }) {
   const [adding, setAdding] = useState(false);
 
   const used = useMemo(
-    () => currenciesInUse([customers.data ?? [], vendors.data ?? [], accounts.data ?? []]),
-    [customers.data, vendors.data, accounts.data],
+    () =>
+      currenciesInUse([
+        customers.data ?? [],
+        vendors.data ?? [],
+        accounts.data ?? [],
+        (rates.data ?? []).map((r) => ({ currency: r.currencyCode })),
+      ]),
+    [customers.data, vendors.data, accounts.data, rates.data],
   );
-  // Until the contact and account lists load, nothing can be removed (the engine's delete does not check use).
-  const usageKnown = Boolean(customers.data && vendors.data && accounts.data);
+  // Until the contact, account and rate lists load, nothing can be removed (the engine's delete does not check use).
+  const usageKnown = Boolean(customers.data && vendors.data && accounts.data && rates.data);
   const latest = useMemo(() => latestRates(rates.data ?? []), [rates.data]);
   const list = useMemo(() => sortCurrencies(currencies.data ?? []), [currencies.data]);
   const current = selected && selected !== home ? list.find((c) => c.code === selected) : undefined;

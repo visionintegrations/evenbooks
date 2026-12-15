@@ -55,7 +55,10 @@ export const ratesFor = (rates: readonly ExchangeRate[], code: string) =>
 export const sortCurrencies = (list: readonly Currency[]) =>
   [...list].sort((a, b) => Number(b.isHome) - Number(a.isHome) || a.code.localeCompare(b.code));
 
-/** Codes used by a contact or an account: those can't be removed from the list. */
+/**
+ * Codes used by a contact, an account or a stored rate (pass rates as `{ currency: r.currencyCode }`): those can't
+ * be removed from the list, so a removal never leaves rows pointing at a missing currency.
+ */
 export function currenciesInUse(sources: readonly (readonly { currency?: string | null }[])[]): Set<string> {
   const used = new Set<string>();
   for (const list of sources) for (const x of list) if (x.currency) used.add(x.currency.toUpperCase());
