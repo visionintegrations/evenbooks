@@ -103,6 +103,22 @@ describe('FxRatesService.delete (delete-if-unused)', () => {
     });
   });
 
+  it('refuses when a purchase order in the window carries the rate', async () => {
+    const tables = {
+      ob_purchase_orders: [
+        {
+          id: 4,
+          currency_code: 'EUR',
+          po_date: '2026-12-03',
+          exchange_rate: '1.100000000',
+        },
+      ],
+    };
+    await expect(service(rates(), tables).delete(1)).rejects.toMatchObject({
+      errorType: 'EXCHANGE_RATE_IN_USE',
+    });
+  });
+
   it('allows the delete when the only use is on or after the next rate, at another rate or in another currency', async () => {
     const list = rates();
     const tables = {

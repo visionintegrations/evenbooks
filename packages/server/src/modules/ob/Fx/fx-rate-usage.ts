@@ -11,6 +11,7 @@ export const RATE_USERS: Array<{ table: string; dateColumn: string }> = [
   { table: 'sales_receipts', dateColumn: 'receipt_date' },
   { table: 'payment_receives', dateColumn: 'payment_date' },
   { table: 'credit_notes', dateColumn: 'credit_note_date' },
+  { table: 'ob_purchase_orders', dateColumn: 'po_date' },
   { table: 'bills', dateColumn: 'bill_date' },
   { table: 'bills_payments', dateColumn: 'payment_date' },
   { table: 'vendor_credits', dateColumn: 'vendor_credit_date' },
