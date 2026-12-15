@@ -88,6 +88,20 @@ describe('<ImportHubPage /> transactions (G38)', () => {
     );
   });
 
+  it('gives each card its own ids, so every card is named by its own title', async () => {
+    const { container } = renderHub();
+    const lists = await screen.findByRole('list', { name: 'Transaction import steps' });
+    expect(within(lists).getByRole('group', { name: 'Step 1: Journal entries' })).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('list', { name: 'Import steps' })).getByRole('group', {
+        name: 'Step 1: Chart of accounts',
+      }),
+    ).toBeInTheDocument();
+    const ids = [...container.querySelectorAll('[id]')].map((el) => el.id);
+    expect(ids.length).toBeGreaterThan(0);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
   it('checks and imports journal entries on sample data without a conversion date', async () => {
     const user = userEvent.setup();
     renderWizard('journal-entries');

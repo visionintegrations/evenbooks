@@ -74,10 +74,7 @@ test('import: hub, six data types in order, re-import, row errors and skip, A/R 
 
   // The hub remembers what was imported in this browser session.
   await page.goto('/migration');
-  // Transaction cards restart their numbering at 1, so scope the status badge to the list steps.
-  await expect(
-    page.getByRole('list', { name: 'Import steps', exact: true }).getByTestId('import-status-2'),
-  ).toHaveText(/^Imported \d+$/);
+  await expect(page.getByTestId('import-status-2')).toHaveText(/^Imported \d+$/);
 
   // Re-importing the same customers file adds nothing.
   await page.goto('/migration/customers');

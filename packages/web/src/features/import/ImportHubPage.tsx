@@ -82,6 +82,7 @@ export function ImportHubPage() {
               to={`/migration/${step.resource}`}
               disabledReason={abilityReason(step, abilities[step.resource], 'check')}
               status={statuses[step.resource] ?? null}
+              idPrefix="import-txn"
             />
           </li>
         ))}
