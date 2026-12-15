@@ -35,11 +35,7 @@ const modify = async (knex: Knex, precision: number) => {
       `SELECT IS_NULLABLE AS nullable, COLUMN_DEFAULT AS dflt,
               COLUMN_TYPE AS type, COLUMN_COMMENT AS comment
          FROM information_schema.COLUMNS
-        WHERE TABLE_SCHEMA = DATABASE()
-          AND UPPER(TABLE_NAME) = UPPER(?) AND UPPER(COLUMN_NAME) = UPPER(?)`,
-      // The engine maps identifiers to UPPER_SNAKE (SALES_INVOICES); bound
-      // values are not mapped, so compare case-insensitively. Otherwise no row
-      // matches and the column would lose NOT NULL, its default and comment.
+        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?`,
       [table, column],
     );
     const info = rows?.[0] ?? {};
