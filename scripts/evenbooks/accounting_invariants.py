@@ -8329,8 +8329,10 @@ def g38_id(resp):
 
 def g38_tb(a):
     tbd = call("GET", f"/reports/trial-balance-sheet?fromDate=2025-01-01&toDate={today}", auth=a)["data"]
-    by_name = {r.get("name"): r.get("balance") or 0 for r in tbd.get("accounts", [])}
-    return by_name, tbd["total"]
+    # Report cells may be plain numbers or {amount: ...} objects; m7_amt unwraps both.
+    by_name = {r.get("name"): m7_amt(r.get("balance")) for r in tbd.get("accounts", [])}
+    tot = tbd.get("total") or {}
+    return by_name, {"debit": m7_amt(tot.get("debit")), "credit": m7_amt(tot.get("credit"))}
 
 
 def g38_checks():
@@ -8371,7 +8373,8 @@ def g38_checks():
         for ref_id in created.get(resource, []):
             rows = call("GET", f"/reports/transactions-by-reference?referenceType={ref_type}&referenceId={ref_id}",
                         auth=a).get("transactions", [])
-            dr_, cr_ = sum(float(x.get("debit") or 0) for x in rows), sum(float(x.get("credit") or 0) for x in rows)
+            # debit/credit come back as {amount: ...} objects (see c1u_legs); m7_amt unwraps them.
+            dr_, cr_ = sum(m7_amt(x.get("debit")) for x in rows), sum(m7_amt(x.get("credit")) for x in rows)
             check(f"G38 imported {resource} #{ref_id} posts balanced entries", bool(rows) and near(dr_, cr_),
                   f"debit={dr_} credit={cr_} legs={len(rows)}")
 
