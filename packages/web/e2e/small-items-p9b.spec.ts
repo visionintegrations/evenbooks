@@ -63,7 +63,8 @@ test('switch company: both companies listed, switching shows the other companyâ€
   request,
 }) => {
   test.setTimeout(12 * 60_000);
-  const { headers } = await newCompany(request, page);
+  // `once`: the seeded session must not overwrite the company the app switched to on later page loads.
+  const { headers } = await newCompany(request, page, { once: true });
   const second = await secondCompany(request, headers, 'Juniper Hill Gardens');
   const customer = async (h: Record<string, string>, display_name: string) => {
     const res = await request.post('/api/customers', {
@@ -238,7 +239,7 @@ test('journal template: Make recurring saves an unscheduled template; Use create
   await pick(page, 'Account, line 1', 'Office expenses');
   await page.getByLabel('Debits, line 1').fill('300');
   await page.getByRole('button', { name: 'Make recurring' }).click();
-  await expect(page.getByText(/Debits and credits must be equal/)).toBeVisible();
+  await expect(page.getByText(/Add at least two lines: one debit and one credit/)).toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await pick(page, 'Account, line 2', 'Bank Account');
   await expect(page.getByLabel('Credits, line 2')).toHaveValue('300.00');
