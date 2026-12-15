@@ -224,6 +224,9 @@ quantity_change, unit_cost? }] }` → `{ ids: number[] }` (one engine adjustment
 script-src 'none'`). `resource` is one of `SaleInvoice`, `SaleEstimate`, `SaleReceipt`, `CreditNote`,
   `PaymentReceive`, else 400 `FORM_STYLE_RESOURCE_INVALID`. Only style keys are used: `primary_color`,
   `secondary_color`, `company_logo_key`, `show_*` (booleans) and `*_label` (strings) that the resource defaults
-  know; others are dropped, strings are HTML-sanitized.
+  know; others are dropped, strings are HTML-sanitized. Permission: view ability of the form type (e.g. SaleInvoice
+  View), else 403. `company_logo_key` is used only when it is the organization logo or the logo of a saved style
+  and its stored document is an image; otherwise it is ignored. So a freshly uploaded logo shows in the preview
+  once the style is saved (the web can show the uploaded file locally until then).
 - Read, list and void stay on the upstream/A1 endpoints (`GET /api/inventory-adjustments[/:id]`,
   `POST /api/inventory-adjustments/:id/void`).

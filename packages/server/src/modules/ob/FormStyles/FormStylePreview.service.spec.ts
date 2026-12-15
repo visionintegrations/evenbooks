@@ -21,10 +21,31 @@ function setup(branding: Record<string, any> = {}) {
   const presign = {
     getPresignedUrl: jest.fn(async (key: string) => `https://files/${key}?sig`),
   };
+  // Saved styles and stored documents of the tenant.
+  const templates = [
+    { attributes: { companyLogoKey: 'logo-1.png' } },
+    { attributes: { companyLogoKey: 'logo-2.png' } },
+    { attributes: { companyLogoKey: 'contract.pdf' } },
+  ];
+  const documents: Record<string, any> = {
+    'logo-1.png': { key: 'logo-1.png', mimeType: 'image/png' },
+    'logo-2.png': { key: 'logo-2.png', mimeType: 'image/png' },
+    'org-logo.jpg': { key: 'org-logo.jpg', mimeType: 'image/jpeg' },
+    'contract.pdf': { key: 'contract.pdf', mimeType: 'application/pdf' },
+    'receipt-9.png': { key: 'receipt-9.png', mimeType: 'image/png' },
+  };
+  const pdfTemplateModel = () => ({ query: jest.fn(async () => templates) });
+  const documentModel = () => ({
+    query: jest.fn(() => ({
+      findOne: jest.fn(async ({ key }: any) => documents[key]),
+    })),
+  });
   const service = new FormStylePreviewService(
     orgBranding as any,
     presign as any,
     renderers as any,
+    pdfTemplateModel as any,
+    documentModel as any,
   );
   return { service, presign };
 }
@@ -116,6 +137,28 @@ describe('FormStylePreviewService (P8)', () => {
       attributes: { companyLogoKey: 'logo-2.png' },
     });
     expect(lastProps().companyLogoUri).toBe('');
+  });
+
+  it('uses the organization logo key', async () => {
+    const { service, presign } = setup({ companyLogoKey: 'org-logo.jpg' });
+    await service.preview({
+      resource: 'SaleInvoice',
+      attributes: { companyLogoKey: 'org-logo.jpg' },
+    });
+    expect(presign.getPresignedUrl).toHaveBeenCalledWith('org-logo.jpg');
+  });
+
+  it('ignores a logo key that is not a saved logo of the tenant, or not an image', async () => {
+    const { service, presign } = setup({ companyLogoUri: 'https://files/org' });
+    for (const key of ['receipt-9.png', 'contract.pdf', 'missing.png']) {
+      await service.preview({
+        resource: 'SaleInvoice',
+        attributes: { companyLogoKey: key, showCompanyLogo: true },
+      });
+      expect(lastProps().companyLogoUri).toBe('https://files/org');
+      expect(lastProps().companyLogoKey).not.toBe(key);
+    }
+    expect(presign.getPresignedUrl).not.toHaveBeenCalled();
   });
 
   it.each([

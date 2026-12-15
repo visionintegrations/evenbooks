@@ -7522,10 +7522,15 @@ def p8_form_style_checks():
                         "1f15c4890000000d49444154789c6300010000050001a5f645400000000049454e44ae426082")
     st, up = p7_multipart("/attachments", f"p8-logo-{secrets.token_hex(2)}.png", png, "image/png")
     key = (up.get("data") or {}).get("key")
-    st2, _, html = p8_raw("POST", "/ob/form-styles/preview", {
-        "resource": "SaleInvoice", "attributes": {"show_company_logo": True, "company_logo_key": key}})
-    check("P8 form style preview shows an uploaded logo (presigned URL)",
-          st == 200 and key and st2 == 200 and key in html, f"upload={st} preview={st2}")
+    attrs = {"show_company_logo": True, "company_logo_key": key}
+    st2, _, html = p8_raw("POST", "/ob/form-styles/preview", {"resource": "SaleInvoice", "attributes": attrs})
+    check("P8 form style preview ignores a logo key that is not on a saved style",
+          st == 200 and key and st2 == 200 and key not in html, f"upload={st} preview={st2}")
+    st3, saved = a6_call("POST", "/pdf-templates", {"template_name": f"P8 style {secrets.token_hex(2)}",
+                                                    "resource": "SaleInvoice", "attributes": attrs})
+    st4, _, html = p8_raw("POST", "/ob/form-styles/preview", {"resource": "SaleInvoice", "attributes": attrs})
+    check("P8 form style preview shows the logo of a saved style (presigned URL)",
+          st3 in (200, 201) and st4 == 200 and key in html, f"save={st3} preview={st4} {str(saved)[:120]}")
 
 
 def p8_checks():

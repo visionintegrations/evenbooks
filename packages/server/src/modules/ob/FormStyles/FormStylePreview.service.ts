@@ -8,6 +8,9 @@ import { defaultEstimatePdfBrandingAttributes } from '@/modules/SaleEstimates/co
 import { defaultSaleReceiptBrandingAttributes } from '@/modules/SaleReceipts/constants';
 import { defaultCreditNoteBrandingAttributes } from '@/modules/CreditNotes/constants';
 import { defaultPaymentReceivedPdfTemplateAttributes } from '@/modules/PaymentReceived/constants';
+import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
+import { PdfTemplateModel } from '@/modules/PdfTemplate/models/PdfTemplate';
+import { DocumentModel } from '@/modules/Attachments/models/Document.model';
 import {
   FORM_STYLE_RENDERERS,
   FormStyleRenderer,
@@ -69,7 +72,32 @@ export class FormStylePreviewService {
     private readonly presignedUrl: GetAttachmentPresignedUrl,
     @Inject(FORM_STYLE_RENDERERS)
     private readonly renderers: Record<string, FormStyleRenderer>,
+    @Inject(PdfTemplateModel.name)
+    private readonly pdfTemplateModel: TenantModelProxy<
+      typeof PdfTemplateModel
+    >,
+    @Inject(DocumentModel.name)
+    private readonly documentModel: TenantModelProxy<typeof DocumentModel>,
   ) {}
+
+  /**
+   * A logo key is used only when it is already a logo of this tenant (the organization logo or the logo of a
+   * saved form style) and its stored document is an image. Anything else is ignored.
+   */
+  public async isKnownLogoKey(
+    key: string,
+    orgLogoKey?: string | null,
+  ): Promise<boolean> {
+    if (!key) return false;
+    let known = !!orgLogoKey && key === orgLogoKey;
+    if (!known) {
+      const templates = await this.pdfTemplateModel().query();
+      known = templates.some((t) => t.attributes?.companyLogoKey === key);
+    }
+    if (!known) return false;
+    const doc = await this.documentModel().query().findOne({ key });
+    return !!doc && /^image\//i.test(String(doc.mimeType || ''));
+  }
 
   public async preview({
     resource,
@@ -87,14 +115,21 @@ export class FormStylePreviewService {
     }
     const style = pickStyleAttributes(defaults, attributes);
     const branding = await this.orgBranding.execute();
+    const logoKey =
+      typeof style.companyLogoKey === 'string' ? style.companyLogoKey : '';
+    delete style.companyLogoKey;
     const props: Record<string, any> = {
       ...defaults,
       ...branding,
       ...style,
     };
-    if (typeof style.companyLogoKey === 'string' && style.companyLogoKey) {
+    if (
+      logoKey &&
+      (await this.isKnownLogoKey(logoKey, branding.companyLogoKey))
+    ) {
+      props.companyLogoKey = logoKey;
       props.companyLogoUri = await this.presignedUrl
-        .getPresignedUrl(style.companyLogoKey)
+        .getPresignedUrl(logoKey)
         .catch(() => '');
     }
     return render(props);
