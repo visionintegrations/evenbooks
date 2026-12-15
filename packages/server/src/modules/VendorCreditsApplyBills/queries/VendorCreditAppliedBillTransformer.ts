@@ -50,7 +50,7 @@ export class VendorCreditAppliedBillTransformer extends Transformer {
   };
 
   protected billNumber = (item) => {
-    return item.bill.billNo;
+    return item.bill.billNumber;
   };
 
   protected billReferenceNo = (item) => {

@@ -1,3 +1,8 @@
+import type { Knex } from 'knex';
+import {
+  Idempotent,
+  IdempotencyTransaction,
+} from '@/modules/Idempotency/Idempotency.decorator';
 import { Response } from 'express';
 import {
   ApiTags,
@@ -59,12 +64,16 @@ export class CreditNotesController {
   constructor(private creditNoteApplication: CreditNoteApplication) {}
 
   @Post()
+  @Idempotent()
   @RequirePermission(CreditNoteAction.Create, AbilitySubject.CreditNote)
   @ApiOperation({ summary: 'Create a new credit note' })
   @ApiResponse({ status: 201, description: 'Credit note successfully created' })
   @ApiResponse({ status: 400, description: 'Invalid input data' })
-  createCreditNote(@Body() creditNoteDTO: CreateCreditNoteDto) {
-    return this.creditNoteApplication.createCreditNote(creditNoteDTO);
+  createCreditNote(
+    @Body() creditNoteDTO: CreateCreditNoteDto,
+    @IdempotencyTransaction() trx?: Knex.Transaction,
+  ) {
+    return this.creditNoteApplication.createCreditNote(creditNoteDTO, trx);
   }
 
   @Get('state')
