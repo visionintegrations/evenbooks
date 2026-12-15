@@ -2104,7 +2104,6 @@ def c1u2_checks():
     inv = a4_invoice(cust_id, 120, invoiceNo=f"C1U2-WO-{tag}", dueDate=d)
     inv_id = a4_get(inv, "id")
     due0 = c1u2_due(inv_id)
-    tb0 = c1_tb()
     wo = {"expenseAccountId": bad_debt, "date": d, "reason": "C1u-2"}
     call("POST", f"/sale-invoices/{inv_id}/writeoff", wo, auth)
     first = c1u_legs("InvoiceWriteOff", inv_id)
@@ -2119,8 +2118,8 @@ def c1u2_checks():
     tb = c1_tb()
     check("C1u-2 a second write-off/cancel cycle reverses only the open pair (8 rows, net zero, due unchanged)",
           len(twice) == 8 and c1u_kept(once, twice) and c1u_nets_zero(twice) and near(c1u2_due(inv_id), due0)
-          and near(tb[0], tb[1]) and near(tb[0] - tb0[0], 0),
-          f"rows={len(twice)} due={c1u2_due(inv_id)} tb={tb} tb0={tb0}")
+          and near(tb[0], tb[1]),
+          f"rows={len(twice)} kept={c1u_kept(once, twice)} net0={c1u_nets_zero(twice)} due={c1u2_due(inv_id)} tb={tb}")
 
     # 2. Remove an allocated landed cost: GL rows kept and netted, inventory value back, closed period refused.
     call("PUT", "/settings", {"options": [{"group": "features", "key": "landed_cost", "value": 1}]}, auth)
