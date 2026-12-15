@@ -1040,11 +1040,10 @@ function planPayment(
   const accountField = received ? 'depositAccount' : 'paymentAccount';
   const accountName = h[accountField];
   const account = accountName ? ctx.account(accountName) : undefined;
-  const prefix = received ? 'DEPOSIT_ACCOUNT' : 'PAYMENT_ACCOUNT';
   if (!account) {
     errors.push(
       err(
-        `${prefix}_NOT_FOUND`,
+        received ? 'DEPOSIT_ACCOUNT_NOT_FOUND' : 'PAYMENT_ACCOUNT_NOT_FOUND',
         accountName
           ? `No account named "${accountName}".`
           : `${received ? 'Deposit to' : 'The payment account'} is empty.`,
@@ -1054,7 +1053,7 @@ function planPayment(
   } else if (!PAYMENT_ACCOUNT_TYPES.has(account.accountType)) {
     errors.push(
       err(
-        `${prefix}_INVALID`,
+        received ? 'DEPOSIT_ACCOUNT_INVALID' : 'PAYMENT_ACCOUNT_INVALID',
         `"${account.fullName}" (${account.accountType}) cannot ${received ? 'receive' : 'pay'} this payment; use a bank, cash or other current asset account.`,
         accountField,
       ),
