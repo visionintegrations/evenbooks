@@ -200,6 +200,8 @@ export interface OpenInvoice {
   dueDate: string;
   total: Cents;
   balance: Cents;
+  /** M8 P6: a saved payment's row the engine didn't return the invoice for; its Payment can't be changed here. */
+  locked?: boolean;
 }
 
 export interface DepositAccount {
@@ -1783,6 +1785,8 @@ export interface PaymentDetail {
   entries: { invoiceId: string; amount: Cents }[];
   invoices: OpenInvoice[];
   voided: boolean;
+  /** The void status couldn't be read (403, network): the form opens read-only rather than risk editing a void. */
+  voidUnknown?: boolean;
 }
 
 /** One bill row on a bill payment: `balance` includes what this payment pays on it. */
@@ -1807,6 +1811,8 @@ export interface BillPaymentDetail {
   entries: { billId: string; amount: Cents }[];
   bills: BillPaymentBillLine[];
   voided: boolean;
+  /** The void status couldn't be read (403, network): the form opens read-only rather than risk editing a void. */
+  voidUnknown?: boolean;
 }
 
 export interface BillPaymentInput {

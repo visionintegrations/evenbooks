@@ -53,15 +53,18 @@ export async function search(q: string, limit = 10): Promise<EngineSearchResult[
 
 // --- Void status -------------------------------------------------------------------------------------------------
 
-/** Whether A1 has a void record for the document; false when the void module can't be read. */
-async function isVoided(documentType: 'PaymentReceive' | 'BillPayment', id: string): Promise<boolean> {
+/**
+ * Whether A1 has a void record for the document; `null` when the void status can't be read (403, network). Callers
+ * fail closed on `null`: the form opens read-only, never editable.
+ */
+async function isVoided(documentType: 'PaymentReceive' | 'BillPayment', id: string): Promise<boolean | null> {
   try {
     const res = await request<{ data?: { documentId: number }[] }>('GET', '/api/voids', {
       query: { document_type: documentType, ids: id },
     });
     return (res.data ?? []).some((v) => String(v.documentId) === id);
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -88,9 +91,15 @@ export interface RawPaymentDetail {
 
 /**
  * Grid rows for an opened payment: applied invoices first (open balance = due + this payment's part), then the
- * customer's other open invoices.
+ * customer's other open invoices. An applied invoice the engine didn't return is a locked (read-only) row: its real
+ * balance is unknown. `voided` null = the void status couldn't be read (see `isVoided`).
  */
-export function mapPaymentDetail(r: RawPaymentDetail, open: OpenInvoice[], voided: boolean): PaymentDetail {
+export function mapPaymentDetail(
+  r: RawPaymentDetail,
+  open: OpenInvoice[],
+  voidedOrUnknown: boolean | null,
+): PaymentDetail {
+  const voided = voidedOrUnknown === true;
   const entries = (r.entries ?? []).map((e) => ({
     invoiceId: String(e.invoiceId),
     amount: toCents(e.paymentAmount),
@@ -106,6 +115,7 @@ export function mapPaymentDetail(r: RawPaymentDetail, open: OpenInvoice[], voide
       total: inv?.total ?? amount,
       // A voided payment no longer counts against the invoice, so its part is already in the balance.
       balance: (inv?.balance ?? 0) + (voided ? 0 : amount),
+      ...(inv ? {} : { locked: true }),
     };
   });
   const ids = new Set(applied.map((i) => i.id));
@@ -122,6 +132,7 @@ export function mapPaymentDetail(r: RawPaymentDetail, open: OpenInvoice[], voide
     entries,
     invoices: [...applied, ...open.filter((i) => !ids.has(i.id))],
     voided,
+    ...(voidedOrUnknown === null ? { voidUnknown: true } : {}),
   };
 }
 
@@ -184,8 +195,9 @@ export interface RawBillPaymentDetail {
 export function mapBillPaymentDetail(
   r: RawBillPaymentDetail,
   open: BillPaymentBillLine[],
-  voided: boolean,
+  voidedOrUnknown: boolean | null,
 ): BillPaymentDetail {
+  const voided = voidedOrUnknown === true;
   const applied: BillPaymentBillLine[] = (r.entries ?? []).map((e) => {
     const bill = e.bill ? mapBillSummary(e.bill) : null;
     const amount = toCents(e.paymentAmount);
@@ -211,6 +223,7 @@ export function mapBillPaymentDetail(
     entries: (r.entries ?? []).map((e) => ({ billId: String(e.billId), amount: toCents(e.paymentAmount) })),
     bills: [...applied, ...open.filter((b) => !ids.has(b.id))],
     voided,
+    ...(voidedOrUnknown === null ? { voidUnknown: true } : {}),
   };
 }
 

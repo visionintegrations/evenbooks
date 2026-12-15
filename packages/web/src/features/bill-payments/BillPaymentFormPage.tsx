@@ -67,7 +67,8 @@ function BillPaymentForm({ payment }: { payment: BillPaymentDetail }) {
   const [serverError, setServerError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [voiding, setVoiding] = useState(false);
-  const readOnly = payment.voided || !can('PaymentMade', 'Edit');
+  // Fail closed: when the void status couldn't be read, the payment may be voided, so it opens read-only.
+  const readOnly = payment.voided || Boolean(payment.voidUnknown) || !can('PaymentMade', 'Edit');
 
   const payAccounts = useMemo(
     () =>
@@ -159,6 +160,14 @@ function BillPaymentForm({ payment }: { payment: BillPaymentDetail }) {
       />
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto max-w-[1200px] px-6 py-5">
+          {payment.voidUnknown ? (
+            <div className="mb-4">
+              <FormAlert>
+                We couldn’t check whether this bill payment was voided, so it opens read-only. Reload to try
+                again.
+              </FormAlert>
+            </div>
+          ) : null}
           <div className="flex flex-wrap items-start justify-between gap-6">
             <div className="flex flex-wrap gap-4">
               <div className="w-64">
@@ -302,7 +311,7 @@ function BillPaymentForm({ payment }: { payment: BillPaymentDetail }) {
         <Button variant="footer" onClick={close}>
           Cancel
         </Button>
-        {!payment.voided && can('PaymentMade', 'Delete') ? (
+        {!payment.voided && !payment.voidUnknown && can('PaymentMade', 'Delete') ? (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="footer">
