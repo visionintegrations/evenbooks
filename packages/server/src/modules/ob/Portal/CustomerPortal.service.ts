@@ -26,6 +26,7 @@ import {
   portalInvoiceSummary,
   resolveStatementRange,
 } from './Portal.utils';
+import { organizationAddressText } from '../common/pdfAddress';
 
 const notFound = () =>
   new ServiceError(
@@ -154,7 +155,7 @@ export class CustomerPortalService {
       organization: {
         name: meta?.name ?? null,
         logoUri: meta?.logoUri ?? null,
-        address: meta?.addressTextFormatted ?? null,
+        address: organizationAddressText(meta),
       },
       customer: { name: customer.displayName ?? null },
       currencyCode: customer.currencyCode ?? meta?.baseCurrency ?? null,

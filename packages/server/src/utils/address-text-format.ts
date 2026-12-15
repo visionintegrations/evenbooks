@@ -1,4 +1,4 @@
-import * as sanitizeHtml from 'sanitize-html';
+import { formatAddressHtml } from '@/modules/ob/common/pdfAddress';
 
 interface OrganizationAddressFormatArgs {
   organizationName?: string;
@@ -11,10 +11,6 @@ interface OrganizationAddressFormatArgs {
   phone?: string;
 }
 
-const SANITIZE_OPTIONS: sanitizeHtml.IOptions = {
-  allowedTags: ['b', 'strong'],
-  allowedAttributes: { a: ['href'] },
-};
 export const defaultOrganizationAddressFormat = `
 <strong>{ORGANIZATION_NAME}</strong>
 {ADDRESS_1}
@@ -33,23 +29,9 @@ export const defaultOrganizationAddressFormat = `
  * @param {Record<string, string>} args - The arguments containing the values to replace in the message.
  * @returns {string} - The formatted address text.
  */
-const formatText = (message: string, replacements: Record<string, string>) => {
-  let formattedMessage = Object.entries(replacements).reduce(
-    (msg, [key, value]) => {
-      return msg
-        .split(`{${key}}`)
-        .join(sanitizeHtml(value || '', SANITIZE_OPTIONS));
-    },
-    message,
-  );
-  // Removes any empty lines.
-  formattedMessage = formattedMessage.replace(/^\s*[\r\n]/gm, '');
-  formattedMessage = formattedMessage.replace(/\n{2,}/g, '\n');
-  formattedMessage = formattedMessage.replace(/\n/g, '<br />');
-  formattedMessage = formattedMessage.trim();
-
-  return formattedMessage;
-};
+const formatText = (message: string, replacements: Record<string, string>) =>
+  // Evenbooks: values are HTML-escaped before line breaks become <br />.
+  formatAddressHtml(message, replacements);
 
 export const organizationAddressTextFormat = (
   message: string,

@@ -2,13 +2,15 @@ import { pickBy } from 'lodash';
 import { InvoicePdfTemplateAttributes } from './SaleInvoice.types';
 import { SaleInvoiceResponseDto } from './dtos/SaleInvoiceResponse.dto';
 import { contactAddressTextFormat } from '@/utils/address-text-format';
+import { withoutTenantOwnedAttributes } from '@/modules/ob/common/pdfAddress';
 
 export const mergePdfTemplateWithDefaultAttributes = (
   brandingTemplate?: Record<string, any>,
   defaultAttributes: Record<string, any> = {},
 ) => {
+  // Evenbooks: the company address always comes from the organization settings.
   const brandingAttributes = pickBy(
-    brandingTemplate,
+    withoutTenantOwnedAttributes(brandingTemplate),
     (val, key) => val !== null && Object.keys(defaultAttributes).includes(key),
   );
   return {
