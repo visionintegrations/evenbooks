@@ -90,6 +90,7 @@ describe('M8-FX foreign deposit journal', () => {
     depositDate: '2026-12-15',
     currencyCode: 'EUR',
     exchangeRate: '1.15',
+    foreign: true,
     total: 235,
     cashBackAccountId: 9,
     cashBackAmount: 15,
@@ -138,6 +139,7 @@ describe('M8-FX foreign deposit journal', () => {
         ...deposit,
         currencyCode: 'USD',
         exchangeRate: undefined,
+        foreign: false,
         total: 135,
         cashBackAmount: 15,
       } as any,
@@ -163,5 +165,27 @@ describe('M8-FX foreign deposit journal', () => {
     );
     expect(depositLineHome({ amount: 33.33 }, '1.234567891')).toBe(4115n);
     expect(depositLineHome({ amount: -10 }, '1.15')).toBe(-1150n);
+  });
+
+  it('a EUR deposit at rate 1.000000000 still uses the per-line home amounts', () => {
+    const entries = buildBankDepositEntries(
+      { ...deposit, exchangeRate: '1.000000000', cashBackAmount: 0 } as any,
+      lines as any,
+      {},
+    );
+    normalizeLedgerEntries(entries, { homeCurrency: 'USD' });
+    const net = (id: number) =>
+      entries
+        .filter((e) => e.accountId === id)
+        .reduce((s, e) => s + Math.round((e.debit - e.credit) * 100), 0) / 100;
+    expect(net(2)).toBe(-222); // items at their own rates (1.10, 1.12)
+    expect(net(4)).toBe(-50); // line at the deposit rate 1
+    expect(net(1)).toBe(272);
+    expect(
+      entries.reduce(
+        (s, e) => s + Math.round(e.debit * 100) - Math.round(e.credit * 100),
+        0,
+      ),
+    ).toBe(0);
   });
 });

@@ -279,7 +279,7 @@ export class BankDepositsService {
       homeAmount: foreign && i < items.length ? items[i].homeAmount : null,
     }));
     const entries = buildBankDepositEntries(
-      { ...(deposit as any), exchangeRate: rate ?? 1 },
+      { ...(deposit as any), exchangeRate: rate ?? 1, foreign },
       ledgerLines as any,
       normals,
     );

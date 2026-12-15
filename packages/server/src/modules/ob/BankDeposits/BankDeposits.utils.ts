@@ -8,7 +8,7 @@ import * as moment from 'moment';
 import { ServiceError } from '@/modules/Items/ServiceError';
 import type { ILedgerEntry } from '@/modules/Ledger/types/Ledger.types';
 import { Ledger } from '@/modules/Ledger/Ledger';
-import { centsToNumber, homeCents, isHomeRate } from '@/modules/ob/Fx/fx-money';
+import { centsToNumber, homeCents } from '@/modules/ob/Fx/fx-money';
 import { depositLineHome } from './BankDeposits.fx';
 
 export const BANK_DEPOSIT_REFERENCE = 'BankDeposit';
@@ -137,8 +137,13 @@ export interface DepositHeader {
   cashBackAmount?: number | string | null;
   userId?: number | null;
   branchId?: number | null;
-  /** M8-FX: deposit rate (home per deposit-currency unit); missing or 1 = home deposit. */
+  /** M8-FX: deposit rate (home per deposit-currency unit). */
   exchangeRate?: number | string | null;
+  /**
+   * M8-FX: the deposit account is in a foreign currency (set by the service
+   * from the currencies, never from the rate: a foreign rate can be 1).
+   */
+  foreign?: boolean;
 }
 
 export interface DepositLineRow {
@@ -163,7 +168,7 @@ export function buildBankDepositEntries(
   lines: DepositLineRow[],
   accountNormals: Record<number, string>,
 ): ILedgerEntry[] {
-  if (!isHomeRate(deposit.exchangeRate)) {
+  if (deposit.foreign) {
     return buildForeignDepositEntries(deposit, lines, accountNormals);
   }
   const common = {
