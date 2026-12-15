@@ -331,6 +331,19 @@ describe('ObInventoryAdjustmentsService closing date (A1)', () => {
     expect(quick.createQuickAdjustment).not.toHaveBeenCalled();
   });
 
+  it('refuses a YYYY-MM-DD string that is not a real day (400) before checking or posting anything', async () => {
+    for (const date of ['2026-02-31', '2026-13-01']) {
+      const { service, quick, lockingGuard } = setup();
+      const err = await errorOf(
+        service.create(dto([{ itemId: 7, quantityChange: 1 }], { date })),
+      );
+      expect(err.errorType).toBe('INVENTORY_ADJUSTMENT_DATE_INVALID');
+      expect(err.getStatus()).toBe(400);
+      expect(lockingGuard.transactionsLockingGuard).not.toHaveBeenCalled();
+      expect(quick.createQuickAdjustment).not.toHaveBeenCalled();
+    }
+  });
+
   it('the DTO accepts only a plain YYYY-MM-DD date', async () => {
     const make = (date: string) =>
       plainToInstance(ObCreateInventoryAdjustmentDto, {
@@ -341,6 +354,8 @@ describe('ObInventoryAdjustmentsService closing date (A1)', () => {
     expect(await validate(make('2026-12-01'))).toHaveLength(0);
     const errors = await validate(make('2026-12-01T23:00:00-05:00'));
     expect(errors.map((e) => e.property)).toContain('date');
+    const impossible = await validate(make('2026-02-31'));
+    expect(impossible.map((e) => e.property)).toContain('date');
   });
 
   it('marks each line so the upstream onQuickCreating guard does not check it again', async () => {

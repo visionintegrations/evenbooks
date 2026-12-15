@@ -100,7 +100,11 @@ export class ObInventoryAdjustmentsService {
   ): Promise<{ ids: number[] }> {
     const lines = this.planLines(dto);
     // A plain YYYY-MM-DD only (the DTO enforces it too): its stored day (upstream formatDateFields) is itself.
-    if (!PLAIN_DATE_RE.test(String(dto.date ?? ''))) {
+    // It must also be a real day: 2026-02-31 matches the pattern but moment reads it as 'Invalid date'.
+    if (
+      !PLAIN_DATE_RE.test(String(dto.date ?? '')) ||
+      !moment(dto.date, 'YYYY-MM-DD', true).isValid()
+    ) {
       throw bad(
         'INVENTORY_ADJUSTMENT_DATE_INVALID',
         'Enter the date as YYYY-MM-DD.',

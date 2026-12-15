@@ -98,6 +98,29 @@ describe('InventoryAdjustmentClosingDateSubscriber (A1 on upstream adjustment wr
     expect(adjustmentDay(date)).toBe(stored);
   });
 
+  it('fails closed on an adjustment date that is not a real day (400, guard never skipped)', async () => {
+    for (const date of ['2026-02-31', 'not a date', undefined]) {
+      const { subscriber, lockingGuard } = setup();
+      const err = await errorOf(
+        subscriber.onQuickCreating({
+          trx: {} as any,
+          quickAdjustmentDTO: { date } as any,
+        }),
+      );
+      expect(err.errorType).toBe('INVENTORY_ADJUSTMENT_DATE_INVALID');
+      expect(err.getStatus()).toBe(400);
+      expect(lockingGuard.transactionsLockingGuard).not.toHaveBeenCalled();
+    }
+    const { subscriber } = setup();
+    const err = await errorOf(
+      subscriber.onPublishing({
+        trx: {} as any,
+        oldInventoryAdjustment: { id: 3, date: 'Invalid date' } as any,
+      }),
+    );
+    expect(err.errorType).toBe('INVENTORY_ADJUSTMENT_DATE_INVALID');
+  });
+
   it('does not check again a line of the ob multi-line create (it checked once for the form)', async () => {
     const { subscriber, lockingGuard } = setup();
     const dto = markClosingDateChecked({ date: '2026-12-05' } as any);

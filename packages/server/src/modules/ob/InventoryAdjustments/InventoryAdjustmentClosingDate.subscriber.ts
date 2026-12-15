@@ -1,5 +1,7 @@
-import { Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
+import * as moment from 'moment';
+import { ServiceError } from '@/modules/Items/ServiceError';
 import { formatDateFields } from '@/utils/format-date-fields';
 import { events } from '@/common/events/events';
 import { TransactionsLockingGuard } from '@/modules/TransactionsLocking/guards/TransactionsLockingGuard';
@@ -21,9 +23,20 @@ export function markClosingDateChecked<T extends object>(dto: T): T {
 /**
  * The adjustment's day exactly as upstream stores it (CreateQuickInventoryAdjustmentService runs
  * `formatDateFields(dto, ['date'])`), so the guarded day and the stored day are always the same.
+ * Fails closed: a missing or unparseable date (moment's 'Invalid date') is refused (400) rather than letting
+ * the closing-date guard run on a day that is not a day.
  */
 export function adjustmentDay(date: unknown): string {
-  return formatDateFields({ date }, ['date']).date;
+  const day = formatDateFields({ date }, ['date']).date;
+  if (typeof day !== 'string' || !moment(day, 'YYYY-MM-DD', true).isValid()) {
+    throw new ServiceError(
+      'INVENTORY_ADJUSTMENT_DATE_INVALID',
+      'Enter the date as YYYY-MM-DD.',
+      undefined,
+      HttpStatus.BAD_REQUEST,
+    );
+  }
+  return day;
 }
 
 /**
