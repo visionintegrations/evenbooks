@@ -19,6 +19,7 @@ import { q } from '@/data/queries';
 import { ds } from '@/data/source';
 import type { BillPaymentSummary, BillSummary, ExpenseSummary, VendorDetail } from '@/data/types';
 import { formatAddress } from '@/data/engine/customers';
+import { vcq, type VendorCreditSummary } from '@/data/vendor-credits';
 import { formatDate, todayIso } from '@/lib/dates';
 import { formatMoney } from '@/lib/money';
 import { VendorFormSheet } from './VendorFormSheet';
@@ -29,21 +30,25 @@ type Tone = 'neutral' | 'danger' | 'warning' | 'positive';
 export interface VendorTxnRow {
   key: string;
   date: string;
-  type: 'Bill' | 'Expense' | 'Bill Payment';
+  type: 'Bill' | 'Expense' | 'Bill Payment' | 'Vendor Credit';
   no: string;
   amount: number;
   balance: number;
   status: { label: string; tone: Tone };
-  to: { kind: 'bill' | 'expense'; id: string } | null;
+  to: { kind: 'bill' | 'expense' | 'vendor-credit'; id: string } | null;
 }
 
-/** The vendor's bills, expenses and bill payments, newest first (Transaction list tab). */
+/**
+ * The vendor's bills, expenses, bill payments and vendor credits, newest first (Transaction list tab). A vendor
+ * credit lowers what is owed: negative total, its unused credit as a negative open balance.
+ */
 export function vendorTransactions(
   vendorId: string,
   bills: BillSummary[],
   expenses: ExpenseSummary[],
   payments: BillPaymentSummary[],
   today: string,
+  credits: VendorCreditSummary[] = [],
 ): VendorTxnRow[] {
   const billStatus = (b: BillSummary): VendorTxnRow['status'] =>
     b.balance <= 0
@@ -90,6 +95,22 @@ export function vendorTransactions(
         status: { label: 'Closed', tone: 'neutral' as const },
         to: null,
       })),
+    ...credits
+      .filter((c) => c.vendorId === vendorId)
+      .map((c) => ({
+        key: `vc-${c.id}`,
+        date: c.date,
+        type: 'Vendor Credit' as const,
+        no: c.refNo || c.number,
+        amount: c.voided ? 0 : -c.total,
+        balance: c.voided ? 0 : -c.remaining,
+        status: c.voided
+          ? { label: 'Voided', tone: 'neutral' as const }
+          : c.remaining > 0
+            ? { label: 'Unapplied', tone: 'warning' as const }
+            : { label: 'Closed', tone: 'neutral' as const },
+        to: { kind: 'vendor-credit' as const, id: c.id },
+      })),
   ].sort((a, b) => b.date.localeCompare(a.date));
 }
 
@@ -112,7 +133,7 @@ export function VendorDetailPage() {
   if (!vendor.data) return <Loading label="Loading vendor…" />;
   const v = vendor.data;
   const address = formatAddress(v.billing);
-  const go = (to: '/bills/new' | '/expenses/new' | '/checks/new' | '/pay-bills') =>
+  const go = (to: '/bills/new' | '/expenses/new' | '/checks/new' | '/pay-bills' | '/vendor-credits/new') =>
     void navigate({ to, search: { vendorId: v.id } });
 
   return (
@@ -164,6 +185,7 @@ export function VendorDetailPage() {
                 <DropdownMenuItem onSelect={() => go('/expenses/new')}>Expense</DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => go('/checks/new')}>Check</DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => go('/pay-bills')}>Pay bills</DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => go('/vendor-credits/new')}>Vendor credit</DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
@@ -196,11 +218,19 @@ function TransactionList({ vendorId }: { vendorId: string }) {
   const bills = useQuery(q.bills());
   const expenses = useQuery(q.expenses());
   const payments = useQuery(q.billPayments());
+  const credits = useQuery(vcq.list(vendorId));
   const navigate = useNavigate();
   const rows = useMemo(
     () =>
-      vendorTransactions(vendorId, bills.data ?? [], expenses.data ?? [], payments.data ?? [], todayIso()),
-    [vendorId, bills.data, expenses.data, payments.data],
+      vendorTransactions(
+        vendorId,
+        bills.data ?? [],
+        expenses.data ?? [],
+        payments.data ?? [],
+        todayIso(),
+        credits.data ?? [],
+      ),
+    [vendorId, bills.data, expenses.data, payments.data, credits.data],
   );
   const columns = useMemo<ColumnDef<VendorTxnRow, unknown>[]>(
     () => [
@@ -235,7 +265,7 @@ function TransactionList({ vendorId }: { vendorId: string }) {
     ],
     [],
   );
-  const error = bills.error ?? expenses.error ?? payments.error;
+  const error = bills.error ?? expenses.error ?? payments.error ?? credits.error;
   if (error)
     return (
       <LoadError
@@ -244,10 +274,11 @@ function TransactionList({ vendorId }: { vendorId: string }) {
           void bills.refetch();
           void expenses.refetch();
           void payments.refetch();
+          void credits.refetch();
         }}
       />
     );
-  if (bills.isPending || expenses.isPending || payments.isPending)
+  if (bills.isPending || expenses.isPending || payments.isPending || credits.isPending)
     return <Loading label="Loading transactions…" />;
   return (
     <DataTable
@@ -258,6 +289,8 @@ function TransactionList({ vendorId }: { vendorId: string }) {
       onRowClick={(r) => {
         if (r.to?.kind === 'bill') void navigate({ to: '/bills/$id', params: { id: r.to.id } });
         else if (r.to?.kind === 'expense') void navigate({ to: '/expenses/$id', params: { id: r.to.id } });
+        else if (r.to?.kind === 'vendor-credit')
+          void navigate({ to: '/vendor-credits/$id', params: { id: r.to.id } });
       }}
       emptyMessage="No transactions yet."
     />

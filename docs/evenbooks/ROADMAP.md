@@ -111,11 +111,14 @@ Each screen ships with Playwright e2e tests.
   `design/m8-p7-register-attachments.md`). ☑ P5 users, roles and profile (`design/m8-p5-users-profile.md`): P5a
   engine (admin guard, change password, owner protections; PR #83) and P5b web (Manage users with Users and Roles
   tabs, role editor, My profile with change password; PR #91). Core: P1b sign-in links (forgot password, create account).
-- ◐ **P4 Credits and paid-at-sale forms** (credit memo, sales receipt, refund receipt, vendor credit):
+- ☑ **P4 Credits and paid-at-sale forms** (credit memo, sales receipt, refund receipt, vendor credit):
   `design/p4-credits-paid-at-sale.md`. P4a engine fixes: sales tax on sales receipts and credit memos, remaining credit
   on the posted total, tax return lock for both (PR #75). P4b: refund receipts + credits applied with payments
   (engine: `ob/RefundReceipts`, `ob/CreditApplications`, refund account guard). P4c: sales/refund receipt screens +
-  void (web); a refund receipt is one line in statements and All sales. Next: P4d credit screens.
+  void (web); a refund receipt is one line in statements and All sales.
+  Merged: P4 credits (credit memo, vendor credit, credits in Receive payment and Pay bills). P4d: credit memo and
+  vendor credit forms (apply, refund, unapply, void), Credits grid in Receive payment, Credit applied in Pay bills.
+  Open follow-ups: the three deferred P4c items in the design note.
 - ☐ Design-partner parallel run, then make the repo public
 
 ## Needs a human (tracked, not blocking other work)

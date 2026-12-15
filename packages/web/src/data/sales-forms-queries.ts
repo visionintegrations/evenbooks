@@ -22,6 +22,19 @@ export const sfq = {
       queryKey: ['sales-forms', 'credit-memos', customerId ?? 'all'],
       queryFn: () => sfs().creditMemos({ customerId }),
     }),
+  creditMemo: (id: string) =>
+    queryOptions({ queryKey: ['sales-forms', 'credit-memo', id], queryFn: () => sfs().creditMemo(id) }),
+  creditMemoActivity: (id: string) =>
+    queryOptions({
+      queryKey: ['sales-forms', 'credit-memo-activity', id],
+      queryFn: () => sfs().creditMemoActivity(id),
+    }),
+  /** Open credit memos and unapplied payments for Receive payment's Credits grid. */
+  customerCredits: (customerId: string) =>
+    queryOptions({
+      queryKey: ['sales-forms', 'customer-credits', customerId],
+      queryFn: () => sfs().customerCredits(customerId),
+    }),
 };
 
 /** Keys a receipt save or void invalidates: these lists, balances, the deposit list, customer and list totals. */

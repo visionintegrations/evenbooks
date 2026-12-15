@@ -67,4 +67,33 @@ describe('VoidTxnDialog', () => {
     expect(await screen.findByText('The receipt is included in a bank deposit.')).toBeTruthy();
     expect(onVoided).not.toHaveBeenCalled();
   });
+
+  it('offers the unapply action next to a "remove those first" refusal only', async () => {
+    const unapply = vi.fn();
+    const onVoid = vi
+      .fn()
+      .mockRejectedValueOnce(new ApiError('x', 400, ['DOCUMENT_RECONCILED']))
+      .mockRejectedValueOnce(
+        new ApiError('The credit note is refunded or applied to invoices. Remove those first.', 400, [
+          'DOCUMENT_HAS_DEPENDANTS',
+        ]),
+      );
+    render(
+      <VoidTxnDialog
+        open
+        what="credit memo"
+        effect=""
+        onVoid={onVoid}
+        onClose={() => {}}
+        onVoided={() => {}}
+        unapply={{ label: 'Show where it’s applied', onClick: unapply }}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Void credit memo' }));
+    expect(await screen.findByText(/finished bank reconciliation/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Show where it’s applied' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Void credit memo' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Show where it’s applied' }));
+    expect(unapply).toHaveBeenCalled();
+  });
 });

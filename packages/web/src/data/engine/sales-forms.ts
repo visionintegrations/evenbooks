@@ -4,10 +4,17 @@
  * (`/api/credit-notes`). Responses arrive camelised; money goes through `toCents`. Posting calls send the Save
  * click's `Idempotency-Key`.
  */
-import { str, toCents } from '@/lib/api/normalize';
+import { centsToNumber, str, toCents } from '@/lib/api/normalize';
 import { lineAmount } from '@/lib/money';
 import type {
+  CreditApplication,
+  CreditMemo,
+  CreditMemoInput,
   CreditMemoSummary,
+  CreditRefund,
+  CreditRefundInput,
+  OpenCredit,
+  ReceivePaymentWithCreditsInput,
   PaymentMethod,
   RefundReceipt,
   RefundReceiptInput,
@@ -23,6 +30,7 @@ import type {
 import { LIST_LIMIT, type Dimensions } from '../types';
 import { dimensions, tagsFrom, trackingFor, type RawTag } from './dimensions';
 import { request } from './http';
+import { paymentBody } from './invoices';
 
 type Id = number | string;
 const day = (v: unknown) => String(v ?? '').slice(0, 10);
@@ -82,7 +90,7 @@ export interface RawRefundReceipt extends RawDiscount {
   entries?: RawEntry[];
 }
 
-export interface RawCreditNote {
+export interface RawCreditNote extends RawDiscount {
   id: Id;
   creditNoteNumber?: string | null;
   creditNoteDate: string;
@@ -91,6 +99,33 @@ export interface RawCreditNote {
   total?: number | string | null;
   amount?: number | string | null;
   creditsRemaining?: number | string | null;
+  note?: string | null;
+  termsConditions?: string | null;
+  entries?: RawEntry[];
+}
+
+export interface RawAppliedInvoice {
+  id: Id;
+  invoiceId: Id;
+  invoiceNumber?: string | null;
+  amount: number | string;
+}
+
+export interface RawCreditRefund {
+  id: Id;
+  date: string;
+  amount: number | string;
+  referenceNo?: string | null;
+  fromAccountId: Id;
+  fromAccount?: { name?: string | null } | null;
+}
+
+export interface RawCustomerCredit {
+  paymentReceivedId: Id;
+  paymentReceiveNo?: string | null;
+  paymentDate: string;
+  amount: number | string;
+  unapplied: number | string;
 }
 
 // --- Mappers -----------------------------------------------------------------------------------------------------
@@ -203,6 +238,70 @@ export function mapCreditMemoSummary(r: RawCreditNote, voided: boolean): CreditM
   };
 }
 
+export function mapCreditMemo(r: RawCreditNote, dims: Dimensions, voided: boolean): CreditMemo {
+  return {
+    id: String(r.id),
+    customerId: String(r.customerId),
+    customerName: str(r.customer?.displayName) ?? '',
+    date: day(r.creditNoteDate),
+    number: str(r.creditNoteNumber) ?? '',
+    ...linesOf(dims, r.entries),
+    discount: discountOf(r),
+    message: str(r.note) ?? '',
+    memo: str(r.termsConditions) ?? '',
+    paymentMethod: null,
+    total: toCents(r.total ?? r.amount),
+    remaining: voided ? 0 : toCents(r.creditsRemaining ?? 0),
+    voided,
+  };
+}
+
+export const mapCreditApplication = (r: RawAppliedInvoice): CreditApplication => ({
+  id: String(r.id),
+  invoiceId: String(r.invoiceId),
+  invoiceNo: str(r.invoiceNumber) ?? '',
+  amount: toCents(r.amount),
+});
+
+export const mapCreditRefund = (r: RawCreditRefund, voided: boolean): CreditRefund => ({
+  id: String(r.id),
+  date: day(r.date),
+  accountId: String(r.fromAccountId),
+  accountName: str(r.fromAccount?.name) ?? '',
+  referenceNo: str(r.referenceNo) ?? '',
+  amount: toCents(r.amount),
+  voided,
+});
+
+/** Open credits oldest first: credit memos with credit left, then by date (A5 payments carry their own). */
+export function openCredits(memos: CreditMemoSummary[], payments: RawCustomerCredit[]): OpenCredit[] {
+  const out: OpenCredit[] = [
+    ...memos
+      .filter((m) => !m.voided && m.remaining > 0)
+      .map((m) => ({
+        kind: 'credit-memo' as const,
+        id: m.id,
+        number: m.number,
+        date: m.date,
+        total: m.total,
+        remaining: m.remaining,
+      })),
+    ...payments
+      .filter((p) => toCents(p.unapplied) > 0)
+      .map((p) => ({
+        kind: 'payment' as const,
+        id: String(p.paymentReceivedId),
+        number: str(p.paymentReceiveNo) ?? '',
+        date: day(p.paymentDate),
+        total: toCents(p.amount),
+        remaining: toCents(p.unapplied),
+      })),
+  ];
+  return out.sort(
+    (a, b) => a.date.localeCompare(b.date) || a.kind.localeCompare(b.kind) || a.id.localeCompare(b.id),
+  );
+}
+
 // --- Bodies ------------------------------------------------------------------------------------------------------
 
 /** Lines, discount and Class/Location tags shared by both receipts (wire is camelCase-tolerant). */
@@ -253,6 +352,48 @@ export function refundReceiptBody(input: RefundReceiptInput, dims: Dimensions): 
     paymentMethod: input.paymentMethod ?? undefined,
     checkNumber: input.checkNumber.trim() || undefined,
     open: true,
+  };
+}
+
+export function creditMemoBody(input: CreditMemoInput, dims: Dimensions): Record<string, unknown> {
+  return {
+    ...docBody(input, dims),
+    creditNoteDate: input.date,
+    ...(input.number.trim() ? { creditNoteNumber: input.number.trim() } : {}),
+    note: input.message.trim() || undefined,
+    termsConditions: input.memo.trim() || undefined,
+    // D8: the web never saves a draft.
+    open: true,
+  };
+}
+
+export function creditRefundBody(input: CreditRefundInput): Record<string, unknown> {
+  return {
+    fromAccountId: Number(input.accountId),
+    date: input.date,
+    amount: centsToNumber(input.amount),
+    referenceNo: input.referenceNo.trim() || undefined,
+    description: input.description.trim() || undefined,
+  };
+}
+
+const invoiceEntries = (entries: { invoiceId: string; amount: number }[]) =>
+  entries
+    .filter((e) => e.amount > 0)
+    .map((e) => ({ invoiceId: Number(e.invoiceId), amount: centsToNumber(e.amount) }));
+
+/** Body of POST /api/ob/receive-payment (D5): credit memos and unapplied payments, then the payment. */
+export function receivePaymentBody(input: ReceivePaymentWithCreditsInput): Record<string, unknown> {
+  const used = input.credits.filter((c) => c.entries.some((e) => e.amount > 0));
+  return {
+    customerId: Number(input.customerId),
+    payment: input.payment ? paymentBody(input.payment) : null,
+    creditMemos: used
+      .filter((c) => c.kind === 'credit-memo')
+      .map((c) => ({ creditNoteId: Number(c.creditId), entries: invoiceEntries(c.entries) })),
+    unappliedPayments: used
+      .filter((c) => c.kind === 'payment')
+      .map((c) => ({ paymentReceivedId: Number(c.creditId), entries: invoiceEntries(c.entries) })),
   };
 }
 
@@ -339,11 +480,13 @@ export const engineSalesForms: SalesFormsSource = {
   salesReceipt: (id) => getSalesReceipt(id),
   async createSalesReceipt(input, idempotencyKey) {
     const dims = await dimensions();
-    const saved = await request<{ id?: Id; data?: { id?: Id } }>('POST', '/api/sale-receipts', {
-      body: salesReceiptBody(input, dims),
-      headers: idemHeaders(idempotencyKey),
-    });
-    const id = String(saved.id ?? saved.data?.id ?? '');
+    const saved = await request<Partial<RawSaleReceipt> & { data?: Partial<RawSaleReceipt> }>(
+      'POST',
+      '/api/sale-receipts',
+      { body: salesReceiptBody(input, dims), headers: idemHeaders(idempotencyKey) },
+    );
+    const posted = { ...saved.data, ...saved };
+    const id = String(posted.id ?? '');
     let paymentDetailsSaved = true;
     if (input.paymentMethod) {
       try {
@@ -355,7 +498,27 @@ export const engineSalesForms: SalesFormsSource = {
         paymentDetailsSaved = false;
       }
     }
-    return { receipt: await getSalesReceipt(id, true), paymentDetailsSaved };
+    let receipt: SalesReceipt;
+    try {
+      receipt = await getSalesReceipt(id, true);
+    } catch {
+      // The receipt posted: a failed read-back must not fail the save (a retry would post a duplicate).
+      receipt = mapSalesReceipt(
+        {
+          receiptDate: input.date,
+          customerId: input.customerId,
+          depositAccountId: input.depositAccountId,
+          receiptNumber: input.number.trim() || null,
+          referenceNo: input.referenceNo,
+          ...posted,
+          id,
+        },
+        dims,
+        { paymentMethod: paymentDetailsSaved ? input.paymentMethod : null },
+        false,
+      );
+    }
+    return { receipt, paymentDetailsSaved };
   },
   async voidSalesReceipt(id, reason) {
     await request('POST', '/api/sale-receipts/{id}/void', {
@@ -391,20 +554,136 @@ export const engineSalesForms: SalesFormsSource = {
       body: reason.trim() ? { reason: reason.trim() } : {},
     });
   },
-  async creditMemos(opts = {}) {
-    const [res, owned, voided] = await Promise.all([
-      request<{ creditNotes?: RawCreditNote[]; data?: RawCreditNote[] }>('GET', '/api/credit-notes', {
-        query: { page: 1, page_size: LIST_LIMIT, column_sort_by: 'credit_date', sort_order: 'desc' },
-      }),
-      // Every refund receipt, voided too: its credit memo is shown as the refund receipt (D2).
-      // A failure fails the list: otherwise each refund receipt's credit memo would show as a second row.
-      listRefundReceipts(opts.customerId),
-      voidedIds('CreditNote'),
+  creditMemos: (opts = {}) => listCreditMemos(opts.customerId),
+  async creditMemo(id) {
+    const [raw, dims, voided] = await Promise.all([
+      request<RawCreditNote & { data?: RawCreditNote }>('GET', '/api/credit-notes/{id}', { path: { id } }),
+      dimensions(),
+      voidedIds('CreditNote', [id]),
     ]);
-    const ownedIds = new Set(owned.map((r) => String(r.creditNoteId ?? '')));
-    return (res.creditNotes ?? res.data ?? [])
-      .filter((r) => !opts.customerId || String(r.customerId) === opts.customerId)
-      .filter((r) => !ownedIds.has(String(r.id)))
-      .map((r) => mapCreditMemoSummary(r, voided.has(String(r.id))));
+    return mapCreditMemo(raw.data ?? raw, dims, voided.has(id));
+  },
+  async createCreditMemo(input, idempotencyKey) {
+    const dims = await dimensions();
+    const saved = await request<Partial<RawCreditNote> & { data?: Partial<RawCreditNote> }>(
+      'POST',
+      '/api/credit-notes',
+      { body: creditMemoBody(input, dims), headers: idemHeaders(idempotencyKey) },
+    );
+    const posted = { ...saved.data, ...saved };
+    const id = String(posted.id ?? '');
+    // A just-created credit memo cannot be voided: no void lookup. The memo posted, so a failed read-back must
+    // not fail the save either (a retry would post a duplicate): fall back to what the POST returned.
+    try {
+      const raw = await request<RawCreditNote & { data?: RawCreditNote }>('GET', '/api/credit-notes/{id}', {
+        path: { id },
+      });
+      return mapCreditMemo(raw.data ?? raw, dims, false);
+    } catch {
+      return mapCreditMemo(
+        {
+          creditNoteDate: input.date,
+          customerId: input.customerId,
+          creditNoteNumber: input.number.trim() || null,
+          ...posted,
+          id,
+        },
+        dims,
+        false,
+      );
+    }
+  },
+  async voidCreditMemo(id, reason) {
+    await request('POST', '/api/credit-notes/{id}/void', {
+      path: { id },
+      body: reason.trim() ? { reason: reason.trim() } : {},
+    });
+  },
+  async creditMemoActivity(id) {
+    const [applied, refunds] = await Promise.all([
+      request<RawAppliedInvoice[] | { data?: RawAppliedInvoice[] }>(
+        'GET',
+        '/api/credit-notes/{creditNoteId}/applied-invoices',
+        { path: { creditNoteId: id } },
+      ),
+      request<RawCreditRefund[] | { data?: RawCreditRefund[] }>(
+        'GET',
+        '/api/credit-notes/{creditNoteId}/refunds',
+        {
+          path: { creditNoteId: id },
+        },
+      ),
+    ]);
+    const list = <T>(r: T[] | { data?: T[] }) => (Array.isArray(r) ? r : (r.data ?? []));
+    const refundRows = list(refunds);
+    const voided = refundRows.length
+      ? await voidedIds(
+          'RefundCreditNote',
+          refundRows.map((r) => String(r.id)),
+        )
+      : new Set<string>();
+    return {
+      applied: list(applied).map(mapCreditApplication),
+      refunds: refundRows.map((r) => mapCreditRefund(r, voided.has(String(r.id)))),
+    };
+  },
+  async applyCreditMemo(id, entries, idempotencyKey) {
+    await request('POST', '/api/credit-notes/{creditNoteId}/apply-invoices', {
+      path: { creditNoteId: id },
+      body: { entries: invoiceEntries(entries) },
+      headers: idemHeaders(idempotencyKey),
+    });
+  },
+  async removeCreditApplication(applicationId) {
+    await request('DELETE', '/api/credit-notes/applied-invoices/{applyCreditToInvoicesId}', {
+      path: { applyCreditToInvoicesId: applicationId },
+    });
+  },
+  async refundCreditMemo(id, input, idempotencyKey) {
+    await request('POST', '/api/credit-notes/{creditNoteId}/refunds', {
+      path: { creditNoteId: id },
+      body: creditRefundBody(input),
+      headers: idemHeaders(idempotencyKey),
+    });
+  },
+  async voidCreditRefund(refundId, reason) {
+    await request('POST', '/api/credit-notes/refunds/{id}/void', {
+      path: { id: refundId },
+      body: reason.trim() ? { reason: reason.trim() } : {},
+    });
+  },
+  async customerCredits(customerId) {
+    const [memos, payments] = await Promise.all([
+      listCreditMemos(customerId),
+      request<{ credits?: RawCustomerCredit[] }>('GET', '/api/ob/customers/{id}/credits', {
+        path: { id: customerId },
+      }),
+    ]);
+    return openCredits(memos, payments.credits ?? []);
+  },
+  async receivePaymentWithCredits(input, idempotencyKey) {
+    const res = await request<{ paymentReceivedId?: Id | null }>('POST', '/api/ob/receive-payment', {
+      body: receivePaymentBody(input),
+      headers: idemHeaders(idempotencyKey),
+    });
+    return { paymentId: idOrNull(res.paymentReceivedId) };
   },
 };
+
+async function listCreditMemos(customerId?: string): Promise<CreditMemoSummary[]> {
+  const opts = { customerId };
+  const [res, owned, voided] = await Promise.all([
+    request<{ creditNotes?: RawCreditNote[]; data?: RawCreditNote[] }>('GET', '/api/credit-notes', {
+      query: { page: 1, page_size: LIST_LIMIT, column_sort_by: 'credit_date', sort_order: 'desc' },
+    }),
+    // Every refund receipt, voided too: its credit memo is shown as the refund receipt (D2).
+    // A failure fails the list: otherwise each refund receipt's credit memo would show as a second row.
+    listRefundReceipts(opts.customerId),
+    voidedIds('CreditNote'),
+  ]);
+  const ownedIds = new Set(owned.map((r) => String(r.creditNoteId ?? '')));
+  return (res.creditNotes ?? res.data ?? [])
+    .filter((r) => !opts.customerId || String(r.customerId) === opts.customerId)
+    .filter((r) => !ownedIds.has(String(r.id)))
+    .map((r) => mapCreditMemoSummary(r, voided.has(String(r.id))));
+}

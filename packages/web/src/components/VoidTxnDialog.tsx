@@ -48,6 +48,7 @@ export function VoidTxnDialog({
   onVoid,
   onClose,
   onVoided,
+  unapply,
 }: {
   open: boolean;
   /** "sales receipt", "refund receipt", … */
@@ -57,14 +58,21 @@ export function VoidTxnDialog({
   onVoid: (reason: string) => Promise<void>;
   onClose: () => void;
   onVoided: () => void;
+  /**
+   * P4d: when the engine refuses because credits are applied or refunded ("remove those first"), this action is
+   * offered right next to the message (for example "Show applied credits").
+   */
+  unapply?: { label: string; onClick: () => void };
 }) {
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [blocked, setBlocked] = useState(false);
   const [busy, setBusy] = useState(false);
   const inFlight = useInFlight();
 
   const submit = inFlight(async () => {
     setError(null);
+    setBlocked(false);
     setBusy(true);
     try {
       await onVoid(reason);
@@ -72,6 +80,7 @@ export function VoidTxnDialog({
       onVoided();
     } catch (err) {
       setError(voidErrorText(err));
+      setBlocked(err instanceof ApiError && err.codes.includes('DOCUMENT_HAS_DEPENDANTS'));
     } finally {
       setBusy(false);
     }
@@ -83,6 +92,7 @@ export function VoidTxnDialog({
       onOpenChange={(o) => {
         if (!o) {
           setError(null);
+          setBlocked(false);
           onClose();
         }
       }}
@@ -103,6 +113,18 @@ export function VoidTxnDialog({
         </div>
         <div className="mt-3">
           <FormAlert>{error}</FormAlert>
+          {blocked && unapply ? (
+            <Button
+              className="mt-2"
+              onClick={() => {
+                setError(null);
+                setBlocked(false);
+                unapply.onClick();
+              }}
+            >
+              {unapply.label}
+            </Button>
+          ) : null}
         </div>
         <div className="mt-5 flex justify-end gap-2">
           <Button onClick={onClose}>Cancel</Button>

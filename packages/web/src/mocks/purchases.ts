@@ -18,6 +18,7 @@ import { groupByVendor } from '@/features/bills/pay-bills';
 import { lineAmount } from '@/lib/money';
 import { syncMockCharges } from './billable';
 import { receiveMockPoLines } from './purchase-orders';
+import { consumeMockVendorCredits } from './vendor-credits';
 import { CUSTOMERS } from './fixtures/customers';
 import { ACCOUNTS, PURCHASE_PRODUCTS, VENDORS } from './fixtures/purchases';
 
@@ -365,7 +366,19 @@ export const purchasesMock: PurchasesMock = {
   },
   openBills: () => latency(bills.filter((b) => b.open && b.balance > 0).map(billSummary)),
   payBills: (input) => {
-    const paid = groupByVendor(input.payments).map((g) => {
+    // P4d: vendor credits settle part of the bills first (no money moves; A/P drops by the credit).
+    for (const c of input.vendorCredits ?? [])
+      for (const e of c.entries) {
+        bills = bills.map((b) => (b.id === e.billId ? { ...b, balance: b.balance - e.amount } : b));
+        adjustBalance('ap', -e.amount);
+      }
+    consumeMockVendorCredits(
+      (input.vendorCredits ?? []).map((c) => ({
+        vendorCreditId: c.vendorCreditId,
+        amount: c.entries.reduce((s, e) => s + e.amount, 0),
+      })),
+    );
+    const paid = groupByVendor(input.payments.filter((l) => l.amount > 0)).map((g) => {
       for (const l of g.lines)
         bills = bills.map((b) =>
           b.id === l.billId ? { ...b, balance: b.balance - l.amount, paid: b.paid + l.amount } : b,

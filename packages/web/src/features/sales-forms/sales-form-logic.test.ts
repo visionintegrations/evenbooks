@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import type { Account } from '@/data/types';
 import { newLine } from '@/features/invoices/invoice-schema';
 import {
+  applyCreditProblems,
   checkNumberAllowed,
+  creditMemoSchema,
+  creditRefundProblems,
   defaultSalesForm,
   depositChoices,
   fromSalesDoc,
@@ -10,6 +13,8 @@ import {
   salesFormAbilities,
   salesFormSchema,
   salesFormTotals,
+  schemaFor,
+  toCreditMemoInput,
   toRefundReceiptEdit,
   toRefundReceiptInput,
   toSalesReceiptInput,
@@ -188,5 +193,82 @@ describe('abilities', () => {
       edit: false,
       void: true,
     });
+  });
+});
+
+describe('P4d credit memo', () => {
+  it('needs no account, but still a customer and a product line', () => {
+    expect(creditMemoSchema.safeParse(filled({ accountId: '' })).success).toBe(true);
+    expect(schemaFor('credit-memo')).toBe(creditMemoSchema);
+    expect(schemaFor('sales-receipt')).toBe(salesFormSchema);
+    const r = creditMemoSchema.safeParse({ ...defaultSalesForm(''), lines: [newLine()] });
+    const paths = r.success ? [] : r.error.issues.map((i) => i.path[0]);
+    expect(paths).toEqual(expect.arrayContaining(['customerId', 'lines']));
+    expect(paths).not.toContain('accountId');
+  });
+
+  it('maps to the credit memo input without a payment method', () => {
+    const input = toCreditMemoInput(filled({ paymentMethod: 'cash', message: ' Sorry ', memo: ' Damaged ' }));
+    expect(input).toMatchObject({
+      customerId: 'c1',
+      paymentMethod: null,
+      message: 'Sorry',
+      memo: 'Damaged',
+      lines: [
+        { productId: 'p1', qty: 2, rate: 50, taxRateId: 't8' },
+        { productId: 'p2', qty: 1, rate: 20, taxRateId: null },
+      ],
+    });
+    expect(input).not.toHaveProperty('depositAccountId');
+  });
+
+  it('reads a saved credit memo back without an account', () => {
+    const v = fromSalesDoc({
+      id: '30',
+      customerId: 'c1',
+      customerName: 'Harbor Kayaks',
+      date: '2026-12-14',
+      number: 'CN-30',
+      lines: [{ productId: 'p1', description: '', qty: 1, rate: 50, taxRateId: null, amount: 5_000 }],
+      discount: null,
+      message: '',
+      memo: '',
+      paymentMethod: null,
+      classId: null,
+      locationId: null,
+      total: 5_000,
+      remaining: 2_000,
+      voided: false,
+    });
+    expect(v.accountId).toBe('');
+    expect(v.lines[0]).toMatchObject({ productId: 'p1', amount: '50.00' });
+  });
+
+  it('refuses applying more than the credit left or an invoice’s balance', () => {
+    const invs = [
+      { id: 'i1', invoiceNo: '1001', balance: 4_000 },
+      { id: 'i2', invoiceNo: '1002', balance: 1_000 },
+    ];
+    expect(applyCreditProblems(3_000, { i1: 2_000, i2: 1_000 }, invs)).toEqual([]);
+    expect(applyCreditProblems(3_000, { i1: 2_500, i2: 1_000 }, invs)).toEqual([
+      'The amounts add up to more than the credit left on this memo.',
+    ]);
+    expect(applyCreditProblems(9_000, { i2: 1_500 }, invs)).toEqual([
+      'Invoice 1002: the amount is more than its open balance.',
+    ]);
+    expect(applyCreditProblems(3_000, {}, invs)).toEqual(['Enter an amount for at least one invoice.']);
+  });
+
+  it('refuses a refund above the credit left, without an account or amount', () => {
+    expect(creditRefundProblems(2_400, 2_400, 'a1', '2026-12-15')).toEqual([]);
+    expect(creditRefundProblems(2_400, 2_401, 'a1', '2026-12-15')).toEqual([
+      'The refund is more than the credit left on this memo.',
+    ]);
+    expect(creditRefundProblems(2_400, null, '', '')).toHaveLength(3);
+  });
+
+  it('maps credit memo abilities to the CreditNote subject', () => {
+    const can = (subject: string, action: string) => subject === 'CreditNote' && action !== 'Delete';
+    expect(salesFormAbilities(can, 'credit-memo')).toEqual({ create: true, edit: true, void: false });
   });
 });

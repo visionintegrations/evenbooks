@@ -5,6 +5,7 @@
  */
 import { mockSalesForms } from '@/mocks/sales-forms';
 import type { Cents } from '@/lib/money';
+import type { PaymentInput } from './types';
 import { isSampleData } from './source';
 import { engineSalesForms } from './engine/sales-forms';
 
@@ -112,6 +113,68 @@ export interface CreditMemoSummary extends SalesReceiptSummary {
   remaining: Cents;
 }
 
+/** P4d credit memo: the receipt's fields without payment details; it posts against the customer's A/R. */
+export type CreditMemoInput = SalesDocInput;
+
+export interface CreditMemo extends SavedDoc {
+  /** Credit not yet applied or refunded. */
+  remaining: Cents;
+}
+
+/** One invoice a credit memo is applied to (a non-posting link; Remove deletes it). */
+export interface CreditApplication {
+  id: string;
+  invoiceId: string;
+  invoiceNo: string;
+  amount: Cents;
+}
+
+/** A refund paid out of a credit memo (voided, never deleted). */
+export interface CreditRefund {
+  id: string;
+  date: string;
+  accountId: string;
+  accountName: string;
+  referenceNo: string;
+  amount: Cents;
+  voided: boolean;
+}
+
+export interface CreditRefundInput {
+  /** Bank, cash or credit card account the money leaves from (D6). */
+  accountId: string;
+  date: string;
+  amount: Cents;
+  referenceNo: string;
+  description: string;
+}
+
+/** A customer credit Receive payment can use: an open credit memo or an unapplied payment (A5). */
+export interface OpenCredit {
+  kind: 'credit-memo' | 'payment';
+  id: string;
+  number: string;
+  date: string;
+  /** The document's total (Original amount). */
+  total: Cents;
+  /** What is still free to use (Open balance). */
+  remaining: Cents;
+}
+
+/** Credits used by one Receive payment save: per credit, the amount per invoice. */
+export interface CreditUse {
+  kind: OpenCredit['kind'];
+  creditId: string;
+  entries: { invoiceId: string; amount: Cents }[];
+}
+
+export interface ReceivePaymentWithCreditsInput {
+  customerId: string;
+  /** Null when the credits alone settle the invoices. */
+  payment: PaymentInput | null;
+  credits: CreditUse[];
+}
+
 export interface SalesFormsSource {
   salesReceipts(opts?: { customerId?: string }): Promise<SalesReceiptSummary[]>;
   salesReceipt(id: string): Promise<SalesReceipt>;
@@ -133,6 +196,30 @@ export interface SalesFormsSource {
   voidRefundReceipt(id: string, reason: string): Promise<void>;
   /** Credit memos, without the ones a refund receipt owns (they show as the refund receipt). */
   creditMemos(opts?: { customerId?: string }): Promise<CreditMemoSummary[]>;
+  creditMemo(id: string): Promise<CreditMemo>;
+  /** Posts the credit memo (always open, D8). */
+  createCreditMemo(input: CreditMemoInput, idempotencyKey: string): Promise<CreditMemo>;
+  voidCreditMemo(id: string, reason: string): Promise<void>;
+  /** Where the credit went: invoices it is applied to and refunds paid out of it. */
+  creditMemoActivity(id: string): Promise<{ applied: CreditApplication[]; refunds: CreditRefund[] }>;
+  /** `idempotencyKey`: one per Apply click, so a retried request cannot apply the credit twice. */
+  applyCreditMemo(
+    id: string,
+    entries: { invoiceId: string; amount: Cents }[],
+    idempotencyKey: string,
+  ): Promise<void>;
+  /** Unapply: deletes the link row, the invoice is open again (no GL). */
+  removeCreditApplication(applicationId: string): Promise<void>;
+  /** `idempotencyKey`: one per Save click, so a retried request cannot pay the refund twice. */
+  refundCreditMemo(id: string, input: CreditRefundInput, idempotencyKey: string): Promise<void>;
+  voidCreditRefund(refundId: string, reason: string): Promise<void>;
+  /** Open credit memos and unapplied payments of a customer, oldest first. */
+  customerCredits(customerId: string): Promise<OpenCredit[]>;
+  /** One engine transaction: credits applied first, then the payment (D5). */
+  receivePaymentWithCredits(
+    input: ReceivePaymentWithCreditsInput,
+    idempotencyKey: string,
+  ): Promise<{ paymentId: string | null }>;
 }
 
 export function sfs(): SalesFormsSource {

@@ -210,7 +210,11 @@ export type ObPath =
   | '/api/ob/attachments/link'
   | '/api/ob/attachments/unlink'
   // M8 P5 change password (design/m8-p5-users-profile.md).
-  | '/api/ob/auth/password';
+  | '/api/ob/auth/password'
+  // P4d credits applied with the payment (ob/CreditApplications) and A5 customer credits.
+  | '/api/ob/receive-payment'
+  | '/api/ob/pay-bills'
+  | '/api/ob/customers/{id}/credits';
 
 export type EnginePath = keyof paths | ObPath;
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';

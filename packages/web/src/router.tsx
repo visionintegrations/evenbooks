@@ -669,11 +669,25 @@ const refundReceiptViewRoute = createRoute({
     'RefundReceiptViewPage',
   ),
 });
+/** P4d credit memos (same form as the receipts). */
+const creditMemoNewRoute = createRoute({
+  getParentRoute: () => formLayout,
+  path: '/credit-memos/new',
+  validateSearch: customerSearch,
+  component: lazyRouteComponent(() => import('@/features/sales-forms/SalesFormPage'), 'CreditMemoNewPage'),
+});
+const creditMemoViewRoute = createRoute({
+  getParentRoute: () => formLayout,
+  path: '/credit-memos/$id',
+  component: lazyRouteComponent(() => import('@/features/sales-forms/SalesFormPage'), 'CreditMemoViewPage'),
+});
 const salesFormRoutes = [
   salesReceiptNewRoute,
   salesReceiptViewRoute,
   refundReceiptNewRoute,
   refundReceiptViewRoute,
+  creditMemoNewRoute,
+  creditMemoViewRoute,
 ] as const;
 /** ?vendorId= pre-fills the vendor/payee (actions on the Vendors list and vendor page). */
 const vendorSearch = (s: Record<string, unknown>): { vendorId?: string } => {
@@ -703,6 +717,24 @@ const billNewRoute = createRoute({
   path: '/bills/new',
   validateSearch: vendorSearch,
   component: lazyRouteComponent(() => import('@/features/bills/BillFormPage'), 'BillFormPage'),
+});
+/** P4d vendor credits; `?vendorId=` pre-fills the vendor (Vendors row action). */
+const vendorCreditNewRoute = createRoute({
+  getParentRoute: () => formLayout,
+  path: '/vendor-credits/new',
+  validateSearch: vendorSearch,
+  component: lazyRouteComponent(
+    () => import('@/features/vendor-credits/VendorCreditFormPage'),
+    'VendorCreditNewPage',
+  ),
+});
+const vendorCreditViewRoute = createRoute({
+  getParentRoute: () => formLayout,
+  path: '/vendor-credits/$id',
+  component: lazyRouteComponent(
+    () => import('@/features/vendor-credits/VendorCreditFormPage'),
+    'VendorCreditViewPage',
+  ),
 });
 const billEditRoute = createRoute({
   getParentRoute: () => formLayout,
@@ -1026,6 +1058,8 @@ const routeTree = rootRoute.addChildren([
     expenseEditRoute,
     billNewRoute,
     billEditRoute,
+    vendorCreditNewRoute,
+    vendorCreditViewRoute,
     purchaseOrderNewRoute,
     purchaseOrderEditRoute,
     payBillsRoute,

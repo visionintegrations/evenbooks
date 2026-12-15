@@ -440,10 +440,20 @@ export interface BillPaymentLine {
   amount: Cents;
 }
 
+/** P4d: one vendor credit used in Pay bills, spread over the bills it settles. */
+export interface VendorCreditUse {
+  vendorCreditId: string;
+  entries: { billId: string; amount: Cents }[];
+}
+
 export interface PayBillsInput {
   paymentAccountId: string;
   paymentDate: string;
   payments: BillPaymentLine[];
+  /** P4d: vendor credits applied with the payments, in the same engine transaction. */
+  vendorCredits?: VendorCreditUse[];
+  /** One key per Save click, so a retry can't pay twice. */
+  idempotencyKey?: string;
 }
 
 /** Outcome per vendor: pay bills posts one bill payment per vendor. */
