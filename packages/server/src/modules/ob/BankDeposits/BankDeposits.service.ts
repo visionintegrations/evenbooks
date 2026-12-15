@@ -43,6 +43,13 @@ import {
   GetBankDepositsQueryDto,
   VoidBankDepositDto,
 } from './dtos/BankDeposit.dto';
+import { ExchangeRateResolver } from '@/modules/ob/Fx/ExchangeRateResolver.service';
+import { fxError } from '@/modules/ob/Fx/fx.errors';
+import { normalizeRateInput } from '@/modules/ob/Fx/fx-money';
+import {
+  assertDepositAccountCurrencies,
+  assertDepositItemCurrency,
+} from './BankDeposits.fx';
 
 const isDuplicateKey = (e: any) =>
   (e?.nativeError?.code || e?.code) === 'ER_DUP_ENTRY';
@@ -57,6 +64,7 @@ export class BankDepositsService {
     private readonly ledgerStorage: LedgerStorageService,
     private readonly lockingGuard: TransactionsLockingGuard,
     private readonly undepositedFunds: UndepositedFundsService,
+    private readonly rates: ExchangeRateResolver,
 
     @Inject(ObBankDeposit.name)
     private readonly depositModel: TenantModelProxy<typeof ObBankDeposit>,
@@ -153,15 +161,30 @@ export class BankDepositsService {
     ) {
       throw depositError(BankDepositError.DEPOSIT_ACCOUNT_INVALID);
     }
-    if (
-      depositAccount.currencyCode &&
-      baseCurrency &&
-      depositAccount.currencyCode !== baseCurrency
-    ) {
-      throw depositError(BankDepositError.DEPOSIT_ACCOUNT_CURRENCY_UNSUPPORTED);
+    // M8-FX slice 3: a foreign deposit account sets the deposit currency and rate.
+    const home = baseCurrency || depositAccount.currencyCode;
+    const depositCurrency = depositAccount.currencyCode || home;
+    const foreign = !!home && depositCurrency !== home;
+    let rate: string | null = null;
+    if (foreign) {
+      const given = dto.exchangeRate;
+      if (given !== undefined && given !== null && given !== '') {
+        rate = normalizeRateInput(given);
+        if (!rate) {
+          throw fxError(
+            'INVALID_EXCHANGE_RATE',
+            'The exchange rate must be greater than 0 with at most 9 decimals.',
+          );
+        }
+      } else {
+        rate = await this.rates.resolve(depositCurrency, depositDate, trx);
+      }
     }
 
-    const items = await this.loadItems(dto.items || [], uf.id, trx);
+    const items = await this.loadItems(dto.items || [], uf.id, trx, {
+      depositCurrency,
+      home,
+    });
     const early = items.find((i) => isAfterDay(i.date, depositDate));
     if (early) {
       throw depositError(BankDepositError.DEPOSIT_DATE_BEFORE_ITEM, {
@@ -187,6 +210,17 @@ export class BankDepositsService {
     );
     if (cashBackAmount > 0 && !dto.cashBackAccountId) {
       throw depositError(BankDepositError.CASH_BACK_INVALID);
+    }
+    if (home) {
+      assertDepositAccountCurrencies(
+        accounts,
+        lines.map((l) => l.accountId),
+        cashBackAmount > 0 || dto.cashBackAccountId
+          ? [dto.cashBackAccountId]
+          : [],
+        depositCurrency,
+        home,
+      );
     }
     await this.validateLineContacts(lines, trx);
     const totals = computeDepositTotals({
@@ -230,7 +264,7 @@ export class BankDepositsService {
         cashBackAmount: fromMilli(cashBackAmount),
         cashBackMemo: dto.cashBackMemo ?? null,
         total: totals.total,
-        currencyCode: baseCurrency || depositAccount.currencyCode,
+        currencyCode: depositCurrency,
         branchId: dto.branchId ?? null,
         userId: this.cls.get('userId') ?? null,
         lines: lineRows,
@@ -239,9 +273,14 @@ export class BankDepositsService {
     const normals = Object.fromEntries(
       [depositAccount, uf, ...accounts].map((a) => [a.id, a.accountNormal]),
     );
+    // Items keep their own home value in a foreign deposit (lines 1..n are items).
+    const ledgerLines = lineRows.map((row, i) => ({
+      ...row,
+      homeAmount: foreign && i < items.length ? items[i].homeAmount : null,
+    }));
     const entries = buildBankDepositEntries(
-      deposit as any,
-      lineRows as any,
+      { ...(deposit as any), exchangeRate: rate ?? 1 },
+      ledgerLines as any,
       normals,
     );
     await this.ledgerStorage.commit(new Ledger(entries), trx);
@@ -254,7 +293,23 @@ export class BankDepositsService {
     selected: Array<{ type: DepositLineType; id: number }>,
     ufAccountId: number,
     trx: Knex.Transaction,
+    fx: { depositCurrency: string | null; home: string | null } = {
+      depositCurrency: null,
+      home: null,
+    },
   ) {
+    // M8-FX: in a foreign deposit an item counts at its foreign amount and
+    // leaves Undeposited Funds at its home value (homeAmount).
+    const foreignDeposit =
+      !!fx.home && !!fx.depositCurrency && fx.depositCurrency !== fx.home;
+    const fit = (
+      s: { type: DepositLineType; id: number },
+      currency: string | null | undefined,
+    ) => {
+      if (fx.home && fx.depositCurrency) {
+        assertDepositItemCurrency(currency, fx.depositCurrency, fx.home, s);
+      }
+    };
     const keys = selected.map((s) => sourceKey(s.type, s.id));
     if (new Set(keys).size !== keys.length) {
       throw depositError(BankDepositError.UNDEPOSITED_ITEM_DUPLICATE);
@@ -297,13 +352,24 @@ export class BankDepositsService {
         if (net <= 0) {
           throw depositError(BankDepositError.UNDEPOSITED_ITEM_NOT_FOUND, s);
         }
+        fit(s, p.currencyCode);
+        if (foreignDeposit && refunded > 0) {
+          throw fxError(
+            'FOREIGN_CURRENCY_NOT_SUPPORTED',
+            'A foreign-currency payment with an online refund cannot be deposited into a foreign-currency account yet.',
+            s,
+          );
+        }
         items.push({
           ...s,
           date: ymd(p.paymentDate),
           customerId: p.customerId,
           referenceNo: p.referenceNo || p.paymentReceiveNo || null,
           description: `Payment ${p.paymentReceiveNo || p.id}`,
-          amount: fromMilli(net),
+          amount: foreignDeposit
+            ? fromMilli(toMilli(p.amount))
+            : fromMilli(net),
+          homeAmount: fromMilli(net),
         });
       } else if (s.type === 'sale_receipt') {
         const r = await this.receiptModel()
@@ -320,13 +386,17 @@ export class BankDepositsService {
             s,
           );
         }
+        fit(s, r.currencyCode);
         items.push({
           ...s,
           date: ymd(r.receiptDate),
           customerId: r.customerId,
           referenceNo: r.referenceNo || r.receiptNumber || null,
           description: `Sales receipt ${r.receiptNumber || r.id}`,
-          amount: fromMilli(toMilli(r.totalLocal)),
+          amount: foreignDeposit
+            ? fromMilli(toMilli(r.total))
+            : fromMilli(toMilli(r.totalLocal)),
+          homeAmount: fromMilli(toMilli(r.totalLocal)),
         });
       } else {
         // Registered sources (B1 customer deposits).
@@ -341,6 +411,15 @@ export class BankDepositsService {
             s,
           );
         }
+        fit(s, doc.currencyCode);
+        if (foreignDeposit) {
+          // Registered sources report home amounts only (customer deposits are home-only).
+          throw fxError(
+            'FOREIGN_CURRENCY_NOT_SUPPORTED',
+            `A ${s.type} cannot be deposited into a foreign-currency account yet.`,
+            s,
+          );
+        }
         items.push({
           ...s,
           date: doc.date,
@@ -348,6 +427,7 @@ export class BankDepositsService {
           referenceNo: doc.referenceNo || doc.number || null,
           description: doc.description || `${s.type} ${doc.number || doc.id}`,
           amount: fromMilli(toMilli(doc.amount)),
+          homeAmount: fromMilli(toMilli(doc.amount)),
         });
       }
     }

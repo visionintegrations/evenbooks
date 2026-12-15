@@ -19,6 +19,7 @@ import {
   ObCustomerCreditsController,
   ObUndepositedFundsController,
 } from './BankDeposits.controller';
+import { ObFxModule } from '../Fx/Fx.module';
 
 const models = [
   RegisterTenancyModel(ObBankDeposit),
@@ -37,6 +38,7 @@ const models = [
     LedgerModule,
     SettingsModule,
     PaymentsReceivedModule,
+    ObFxModule,
     ...models,
   ],
   controllers: [

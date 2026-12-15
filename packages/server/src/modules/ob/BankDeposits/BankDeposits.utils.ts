@@ -8,6 +8,8 @@ import * as moment from 'moment';
 import { ServiceError } from '@/modules/Items/ServiceError';
 import type { ILedgerEntry } from '@/modules/Ledger/types/Ledger.types';
 import { Ledger } from '@/modules/Ledger/Ledger';
+import { centsToNumber, homeCents, isHomeRate } from '@/modules/ob/Fx/fx-money';
+import { depositLineHome } from './BankDeposits.fx';
 
 export const BANK_DEPOSIT_REFERENCE = 'BankDeposit';
 export const VOID_NOTE = 'Voided';
@@ -135,6 +137,8 @@ export interface DepositHeader {
   cashBackAmount?: number | string | null;
   userId?: number | null;
   branchId?: number | null;
+  /** M8-FX: deposit rate (home per deposit-currency unit); missing or 1 = home deposit. */
+  exchangeRate?: number | string | null;
 }
 
 export interface DepositLineRow {
@@ -144,6 +148,8 @@ export interface DepositLineRow {
   amount: number | string;
   description?: string | null;
   receivedFromId?: number | null;
+  /** M8-FX: home value of a selected item in a foreign deposit (what it holds in UF). */
+  homeAmount?: number | string | null;
 }
 
 /**
@@ -157,6 +163,9 @@ export function buildBankDepositEntries(
   lines: DepositLineRow[],
   accountNormals: Record<number, string>,
 ): ILedgerEntry[] {
+  if (!isHomeRate(deposit.exchangeRate)) {
+    return buildForeignDepositEntries(deposit, lines, accountNormals);
+  }
   const common = {
     currencyCode: deposit.currencyCode,
     exchangeRate: 1,
@@ -206,6 +215,83 @@ export function buildBankDepositEntries(
       index: i + 3,
     } as ILedgerEntry);
   });
+  if (!isBalanced(entries)) {
+    throw depositError(BankDepositError.DEPOSIT_LEDGER_UNBALANCED);
+  }
+  return entries;
+}
+
+/**
+ * M8-FX slice 3: a deposit into a foreign account. Amounts are in the
+ * deposit currency; every row carries home values in exact cents: selected
+ * items at their own home value (`homeAmount`), added lines and cash back at
+ * the deposit rate, and the deposit account takes the balancing sum.
+ */
+function buildForeignDepositEntries(
+  deposit: DepositHeader,
+  lines: DepositLineRow[],
+  accountNormals: Record<number, string>,
+): ILedgerEntry[] {
+  const rate = Number(deposit.exchangeRate);
+  const common = {
+    currencyCode: deposit.currencyCode,
+    exchangeRate: rate,
+    date: deposit.depositDate,
+    transactionType: BANK_DEPOSIT_REFERENCE,
+    transactionId: deposit.id,
+    transactionNumber: deposit.referenceNo || undefined,
+    referenceNumber: deposit.referenceNo || undefined,
+    userId: deposit.userId ?? undefined,
+    branchId: deposit.branchId ?? undefined,
+  };
+  const normal = (id: number) => accountNormals[id] || 'debit';
+  const lineRows: ILedgerEntry[] = [];
+  let credits = 0n;
+  lines.forEach((line, i) => {
+    if (toMilli(line.amount) === 0) return;
+    const home = depositLineHome(line, rate);
+    credits += home;
+    lineRows.push({
+      ...common,
+      debit: home < 0n ? centsToNumber(-home) : 0,
+      credit: home > 0n ? centsToNumber(home) : 0,
+      accountId: line.accountId,
+      accountNormal: normal(line.accountId),
+      contactId: line.receivedFromId ?? undefined,
+      note: line.description || undefined,
+      index: i + 3,
+    } as ILedgerEntry);
+  });
+  const cashBackHome =
+    toMilli(deposit.cashBackAmount) > 0 && deposit.cashBackAccountId
+      ? homeCents(deposit.cashBackAmount, rate)
+      : 0n;
+  const bankHome = credits - cashBackHome;
+  if (bankHome <= 0n) {
+    throw depositError(BankDepositError.DEPOSIT_TOTAL_NOT_POSITIVE);
+  }
+  const entries: ILedgerEntry[] = [
+    {
+      ...common,
+      debit: centsToNumber(bankHome),
+      credit: 0,
+      accountId: deposit.depositAccountId,
+      accountNormal: normal(deposit.depositAccountId),
+      index: 1,
+    } as ILedgerEntry,
+  ];
+  if (cashBackHome > 0n) {
+    entries.push({
+      ...common,
+      debit: centsToNumber(cashBackHome),
+      credit: 0,
+      accountId: deposit.cashBackAccountId!,
+      accountNormal: normal(deposit.cashBackAccountId!),
+      note: 'Cash back',
+      index: 2,
+    } as ILedgerEntry);
+  }
+  entries.push(...lineRows);
   if (!isBalanced(entries)) {
     throw depositError(BankDepositError.DEPOSIT_LEDGER_UNBALANCED);
   }
