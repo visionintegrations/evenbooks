@@ -168,7 +168,7 @@ test('P9a: classes and locations, audit log, export, overview and the cleaned-up
 
     await page.keyboard.press('Control+Alt+l');
     await expect(page).toHaveURL(/\/lists$/);
-    await page.getByRole('link', { name: 'Vendors', exact: true }).click();
+    await page.getByRole('main').getByRole('link', { name: 'Vendors', exact: true }).click();
     await expect(page).toHaveURL(/\/vendors$/);
 
     await gear(page, 'Feedback');
