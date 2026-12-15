@@ -294,11 +294,22 @@ export class FxRequestCheckService {
     ]);
     const accountCcy = account?.currencyCode || base;
     const payeeCcy = payee?.currencyCode || base;
+    // An edit without currency_code keeps the stored currency while the
+    // payment account and payee still fit it (a memo edit keeps a EUR expense EUR).
+    const stored = await this.storedExpense(rule, params);
+    const storedCcy = stored
+      ? (readField(stored, 'currencyCode') as string | null)
+      : null;
+    const fits = (ccy: string) =>
+      (accountCcy === base || accountCcy === ccy) &&
+      (payeeCcy === base || payeeCcy === ccy);
     const currency = !blank(sent)
       ? String(sent).toUpperCase()
-      : accountCcy !== base
-        ? accountCcy
-        : payeeCcy;
+      : storedCcy && fits(storedCcy)
+        ? storedCcy
+        : accountCcy !== base
+          ? accountCcy
+          : payeeCcy;
     const allowed = [...new Set([base, currency])];
     if (account && accountCcy !== base && accountCcy !== currency) {
       throw fxError(
@@ -337,10 +348,13 @@ export class FxRequestCheckService {
       writeField(body, 'exchangeRate', Number(rate));
       return;
     }
-    const kept = await this.storedExpenseRate(rule, body, params, currency);
+    const kept = this.storedExpenseRate(stored, body, currency);
     const rate =
       kept ??
-      (await this.resolver.resolve(currency, readField(body, 'paymentDate')));
+      (await this.resolver.resolve(
+        currency,
+        readSingleField(body, 'paymentDate'),
+      ));
     writeField(body, 'exchangeRate', Number(rate));
   }
 
@@ -384,23 +398,27 @@ export class FxRequestCheckService {
     }
   }
 
-  /** The stored rate of an edited expense, unless its currency or payment date changes. */
-  private async storedExpenseRate(
-    rule: ExpenseRule,
-    body: any,
-    params: any,
-    currency: string,
-  ): Promise<string | null> {
+  /** The stored expense on an edit route (currency, payment date, rate), else null. */
+  private async storedExpense(rule: ExpenseRule, params: any) {
     if (!rule.idParam) return null;
     const id = Number(params?.[rule.idParam]);
     if (!Number.isInteger(id) || id <= 0) return null;
     const row = await this.tenantKnex()(EXPENSE_TABLE)
       .where('id', id)
       .first('currency_code', 'payment_date', 'exchange_rate');
+    return row ?? null;
+  }
+
+  /** The stored rate of an edited expense, unless its currency or payment date changes. */
+  private storedExpenseRate(
+    row: any,
+    body: any,
+    currency: string,
+  ): string | null {
     const storedRate = readField(row, 'exchangeRate');
     if (!row || blank(storedRate)) return null;
     if (readField(row, 'currencyCode') !== currency) return null;
-    const givenDate = readField(body, 'paymentDate');
+    const givenDate = readSingleField(body, 'paymentDate');
     if (
       !blank(givenDate) &&
       toIsoDate(givenDate) !== toIsoDate(readField(row, 'paymentDate'))
@@ -408,6 +426,72 @@ export class FxRequestCheckService {
       return null;
     }
     return normalizeRateInput(String(storedRate));
+  }
+
+  /**
+   * fx-3b: the expense DTO as the expense service saves it (any caller: the
+   * API after the request check, checks with purchase order lines appended,
+   * imports, migrations). Its payment account and every line account are
+   * home or the expense currency (currency_code, else home), and a
+   * foreign expense carries a rate. CURRENCY_MISMATCH / EXCHANGE_RATE_REQUIRED.
+   */
+  async checkExpenseDto(dto: any): Promise<void> {
+    if (!dto || typeof dto !== 'object') return;
+    const base = await this.resolver.baseCurrency();
+    if (!base) return;
+    const sent = readField(dto, 'currencyCode');
+    const currency = blank(sent) ? base : String(sent).toUpperCase();
+    const allowed = [...new Set([base, currency])];
+    const fits = (ccy?: string | null) => !ccy || allowed.includes(ccy);
+    const isId = (id: number) => Number.isInteger(id) && id > 0;
+    const paymentAccountId = Number(readField(dto, 'paymentAccountId'));
+    const categories = readField(dto, 'categories');
+    const lineIds = (Array.isArray(categories) ? categories : []).map((c) =>
+      Number(readField(c, 'expenseAccountId')),
+    );
+    const ids = [...new Set([paymentAccountId, ...lineIds].filter(isId))];
+    const rows: Array<{ id: number; currencyCode?: string | null }> = ids.length
+      ? await this.accountModel()
+          .query()
+          .whereIn('id', ids)
+          .select('id', 'currencyCode')
+      : [];
+    const ccyOf = (id: number) => rows.find((r) => r.id === id)?.currencyCode;
+    const paymentCcy = ccyOf(paymentAccountId);
+    if (!fits(paymentCcy)) {
+      throw fxError(
+        'CURRENCY_MISMATCH',
+        blank(sent)
+          ? `The payment account is in ${paymentCcy}. Send currency_code ${paymentCcy} and an exchange_rate for this expense.`
+          : `The payment account must be in ${allowed.join(' or ')}, not ${paymentCcy}.`,
+        {
+          field: 'payment_account_id',
+          accountId: paymentAccountId,
+          currencyCode: paymentCcy,
+          allowed,
+        },
+      );
+    }
+    const line = lineIds.find((id) => isId(id) && !fits(ccyOf(id)));
+    if (line !== undefined) {
+      throw fxError(
+        'CURRENCY_MISMATCH',
+        `Account ${line} is in ${ccyOf(line)}; the expense lines must use ${allowed.join(' or ')} accounts.`,
+        {
+          field: 'categories',
+          accountId: line,
+          currencyCode: ccyOf(line),
+          allowed,
+        },
+      );
+    }
+    if (currency !== base && blank(readField(dto, 'exchangeRate'))) {
+      throw fxError(
+        'EXCHANGE_RATE_REQUIRED',
+        `Send an exchange_rate for this ${currency} expense.`,
+        { currencyCode: currency },
+      );
+    }
   }
 
   private async currencyOwner(body: any) {

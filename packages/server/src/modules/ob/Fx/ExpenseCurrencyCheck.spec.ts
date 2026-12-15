@@ -1,5 +1,6 @@
 import { FxRequestCheckService } from './FxRequestCheck.service';
 import { FOREIGN_UNSUPPORTED_PREFIXES, matchFxRoute } from './fx-routes';
+import { FxExpenseDtoSubscriber } from './FxExpenseDto.subscriber';
 
 /**
  * Evenbooks M8-FX fx-3b: expenses and checks, and refund receipts.
@@ -48,6 +49,11 @@ const stored: Record<number, any> = {
     currencyCode: 'EUR',
     paymentDate: '2032-03-01',
     exchangeRate: '1.250000000',
+  },
+  501: {
+    currencyCode: 'USD',
+    paymentDate: '2032-03-01',
+    exchangeRate: '1.000000000',
   },
 };
 const knex = () => (table: string) => {
@@ -280,6 +286,196 @@ describe('M8-FX fx-3b: expense edits', () => {
     const body: any = { paymentAccountId: 30, paymentDate: '2032-03-01' };
     await check().apply(edit, body, { id: '500' });
     expect(body).toMatchObject({ currencyCode: 'GBP', exchangeRate: 1.12 });
+  });
+});
+
+describe('M8-FX fx-3b: an edit without currency_code', () => {
+  it('keeps the stored EUR currency and rate when only the memo changes (home account and payee)', async () => {
+    const body: any = {
+      paymentAccountId: 10,
+      payeeId: 1,
+      description: 'memo only',
+    };
+    await check().apply(edit, body, { id: '500' });
+    expect(body).toMatchObject({ currencyCode: 'EUR', exchangeRate: 1.25 });
+    expect(resolved).toEqual([]);
+  });
+
+  it('re-derives when the payee no longer fits the stored currency', async () => {
+    const body: any = { paymentAccountId: 10, payeeId: 3 };
+    await check().apply(edit, body, { id: '500' });
+    expect(body.currencyCode).toBe('GBP');
+  });
+
+  it('a stored home expense moved to a EUR account becomes EUR', async () => {
+    const body: any = { paymentAccountId: 20, paymentDate: '2032-03-01' };
+    await check().apply(edit, body, { id: '501' });
+    expect(body).toMatchObject({ currencyCode: 'EUR', exchangeRate: 1.12 });
+  });
+
+  it('a create never reads a stored expense', async () => {
+    const body: any = { paymentAccountId: 10 };
+    await check().apply(create, body, { id: '500' });
+    expect(body.currencyCode).toBe('USD');
+  });
+});
+
+describe('M8-FX fx-3b: request field shapes', () => {
+  it('payment_date sent twice is refused', async () => {
+    await expect(
+      check().apply(create, {
+        paymentAccountId: 20,
+        paymentDate: '2032-03-01',
+        payment_date: '2032-04-01',
+      }),
+    ).rejects.toMatchObject({ errorType: 'AMBIGUOUS_FIELD' });
+  });
+
+  it('an edit with payment_date sent twice is refused', async () => {
+    await expect(
+      check().apply(
+        edit,
+        {
+          paymentAccountId: 20,
+          exchangeRate: undefined,
+          paymentDate: '2032-03-01',
+          payment_date: '2032-03-01',
+        },
+        { id: '500' },
+      ),
+    ).rejects.toMatchObject({ errorType: 'AMBIGUOUS_FIELD' });
+  });
+
+  it.each([
+    ['a list', [30]],
+    ['a boolean', true],
+    ['an object', { id: 30 }],
+  ])('a line account id given as %s is refused', async (_l, value) => {
+    await expect(
+      check().apply(create, {
+        paymentAccountId: 20,
+        categories: [{ index: 1, expenseAccountId: value, amount: 5 }],
+      }),
+    ).rejects.toMatchObject({
+      errorType: 'INVALID_ID_FIELD',
+      payload: { field: 'expenseAccountId' },
+    });
+  });
+
+  it('a dashed key is read like its snake_case and camelCase forms', async () => {
+    await expect(
+      check().apply(create, {
+        paymentAccountId: 20,
+        categories: [{ index: 1, 'expense-account-id': 30, amount: 5 }],
+      }),
+    ).rejects.toMatchObject({
+      errorType: 'CURRENCY_MISMATCH',
+      payload: { field: 'categories', accountId: 30 },
+    });
+  });
+});
+
+describe('M8-FX fx-3b: the saved expense DTO (any caller)', () => {
+  const dto = (over: Record<string, unknown> = {}) => ({
+    paymentAccountId: 10,
+    paymentDate: '2032-03-01',
+    categories: [{ index: 1, expenseAccountId: 10, amount: 5 }],
+    ...over,
+  });
+
+  it('a home expense on home accounts passes', async () => {
+    await expect(check().checkExpenseDto(dto())).resolves.toBeUndefined();
+  });
+
+  it('a EUR expense with a rate on EUR and home accounts passes', async () => {
+    await expect(
+      check().checkExpenseDto(
+        dto({
+          paymentAccountId: 20,
+          currencyCode: 'EUR',
+          exchangeRate: 1.2,
+          categories: [
+            { index: 1, expenseAccountId: 10, amount: 5 },
+            { index: 2, expenseAccountId: 20, amount: 5 },
+          ],
+        }),
+      ),
+    ).resolves.toBeUndefined();
+  });
+
+  it('a line added after the request check (purchase order line) in another currency is refused', async () => {
+    await expect(
+      check().checkExpenseDto(
+        dto({
+          paymentAccountId: 20,
+          currencyCode: 'EUR',
+          exchangeRate: 1.2,
+          categories: [
+            { index: 1, expenseAccountId: 10, amount: 5 },
+            { index: 2, expenseAccountId: 30, amount: 5 },
+          ],
+        }),
+      ),
+    ).rejects.toMatchObject({
+      errorType: 'CURRENCY_MISMATCH',
+      payload: { field: 'categories', accountId: 30, currencyCode: 'GBP' },
+    });
+  });
+
+  it('a foreign line account on a home expense is refused', async () => {
+    await expect(
+      check().checkExpenseDto(
+        dto({ categories: [{ index: 1, expenseAccountId: 20, amount: 5 }] }),
+      ),
+    ).rejects.toMatchObject({
+      errorType: 'CURRENCY_MISMATCH',
+      payload: { field: 'categories', accountId: 20 },
+    });
+  });
+
+  it('an import with a foreign payment account and no currency is refused with a clear message', async () => {
+    await expect(
+      check().checkExpenseDto(dto({ paymentAccountId: 20 })),
+    ).rejects.toMatchObject({
+      errorType: 'CURRENCY_MISMATCH',
+      message: expect.stringContaining('Send currency_code EUR'),
+      payload: { field: 'payment_account_id', currencyCode: 'EUR' },
+    });
+  });
+
+  it('a foreign expense without a rate is refused (never posts at 1)', async () => {
+    await expect(
+      check().checkExpenseDto(
+        dto({ paymentAccountId: 20, currencyCode: 'EUR' }),
+      ),
+    ).rejects.toMatchObject({ errorType: 'EXCHANGE_RATE_REQUIRED' });
+  });
+
+  it('a payment account in another foreign currency is refused', async () => {
+    await expect(
+      check().checkExpenseDto(
+        dto({ paymentAccountId: 30, currencyCode: 'EUR', exchangeRate: 1.2 }),
+      ),
+    ).rejects.toMatchObject({
+      errorType: 'CURRENCY_MISMATCH',
+      payload: { field: 'payment_account_id', currencyCode: 'GBP' },
+    });
+  });
+});
+
+describe('M8-FX fx-3b: expense creating / editing subscriber', () => {
+  it('checks the DTO the expense service saves, on create and on edit (imports included)', async () => {
+    const sub = new FxExpenseDtoSubscriber(check());
+    const foreign = {
+      paymentAccountId: 20,
+      categories: [{ index: 1, expenseAccountId: 10, amount: 5 }],
+    };
+    await expect(sub.onCreating({ expenseDTO: foreign })).rejects.toMatchObject(
+      { errorType: 'CURRENCY_MISMATCH' },
+    );
+    await expect(sub.onEditing({ expenseDTO: foreign })).rejects.toMatchObject({
+      errorType: 'CURRENCY_MISMATCH',
+    });
   });
 });
 

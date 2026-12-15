@@ -263,7 +263,8 @@ export const matchFxRoute = (
   return null;
 };
 
-const squash = (key: string) => key.replace(/_/g, '').toLowerCase();
+/** `payment_account_id`, `payment-account-id` and `paymentAccountId` are one key. */
+const squash = (key: string) => key.replace(/[_-]/g, '').toLowerCase();
 
 /** Reads a body field in camelCase or snake_case. */
 export const readField = (body: any, camelKey: string): unknown => {
@@ -315,7 +316,18 @@ const CONTACT_KEYS = new Set([
   'payeeid',
 ]);
 
-/** Every account id and contact id referenced anywhere in a request body or params. */
+/** An id field holds a number, a string or nothing; never a list, object or boolean. */
+const isScalarId = (value: unknown) =>
+  value === undefined ||
+  value === null ||
+  typeof value === 'number' ||
+  typeof value === 'string';
+
+/**
+ * Every account id and contact id referenced anywhere in a request body or
+ * params. An id field holding a list, object or boolean is refused
+ * (INVALID_ID_FIELD, 400).
+ */
 export const collectReferencedIds = (
   ...sources: unknown[]
 ): { accountIds: number[]; contactIds: number[] } => {
@@ -329,6 +341,13 @@ export const collectReferencedIds = (
     }
     for (const [key, value] of Object.entries(node)) {
       const k = squash(key);
+      const idKey = k.endsWith('accountid') || CONTACT_KEYS.has(k);
+      if (idKey && !isScalarId(value)) {
+        // The DTO's @ToNumber() turns `[5]` or `true` into an id the check would not see.
+        throw fxError('INVALID_ID_FIELD', `${key} must be a single id.`, {
+          field: key,
+        });
+      }
       const id = Number(value);
       const isId =
         (typeof value === 'number' || typeof value === 'string') &&
@@ -336,7 +355,7 @@ export const collectReferencedIds = (
         id > 0;
       if (isId && k.endsWith('accountid')) accountIds.add(id);
       else if (isId && CONTACT_KEYS.has(k)) contactIds.add(id);
-      else visit(value, depth + 1);
+      else if (!idKey) visit(value, depth + 1);
     }
   };
   sources.forEach((s) => visit(s, 0));
