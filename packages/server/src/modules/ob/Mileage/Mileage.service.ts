@@ -41,6 +41,7 @@ import {
 } from './dtos/Mileage.dto';
 import {
   TRIP_SOURCE_TYPE,
+  assertMileageIncomeAccount,
   desiredTripCharge,
   tripBilledChanges,
   tripBillingStatus,
@@ -678,7 +679,7 @@ export class MileageService {
         const account = await this.accountModel()
           .query()
           .findById(dto.billableIncomeAccountId);
-        if (!account) throw mileageError(MileageError.MILEAGE_ACCOUNT_INVALID);
+        assertMileageIncomeAccount(account);
         set('billable_income_account_id', dto.billableIncomeAccountId);
       }
     }

@@ -469,7 +469,11 @@ _Expenses and purchases_. The invoice drawer's billable section shows trips.
   for trip charges and answers `BILLABLE_MARKUP_INVALID` (payload `reason: 'trip'`) if a non-zero markup is sent for
   one. No markup line is ever added for a trip.
 - **Income account.** A trip line credits `ob_mileage.billable_income_account_id`, or, when that is empty, the M7-3b
-  income account (`ob_billable.income_account_id`, "Billable Expense Income" by default). Invoicing needs billable
+  income account (`ob_billable.income_account_id`, "Billable Expense Income" by default). Saving a mileage income
+  account that is missing or not an income / other-income account answers `MILEAGE_ACCOUNT_INVALID` (same rule as
+  M7-3b's `BILLABLE_ACCOUNT_INVALID`). The type is checked again each time an invoice pulls a trip charge: if the
+  account is gone or no longer income / other-income, the line **falls back** to the billable expense income account
+  (rather than refusing the invoice), so a later account edit never blocks billing. Invoicing needs billable
   expenses turned on (`BILLABLE_DISABLED` otherwise), as for every M7-3b charge.
 - **Billing and release.** The invoice path is M7-3b's, unchanged: the B3 wrapper adds one line per charge,
   `onCreated` marks it billed, A1 void or deleting the invoice returns it to unbilled. Trips have no

@@ -5,8 +5,13 @@
  *
  * Exact integers: miles in hundredths, the rate in ten-thousandths, money in cents.
  */
-import type { DesiredCharge } from '@/modules/ob/Billables/Billables.utils';
 import {
+  DesiredCharge,
+  isIncomeAccountType,
+} from '@/modules/ob/Billables/Billables.utils';
+import {
+  MileageError,
+  mileageError,
   formatScaled,
   isoDate,
   parseScaled,
@@ -33,6 +38,15 @@ export interface TripForBilling {
   endPlace?: string | null;
   customerId?: number | null;
   billable: boolean | number;
+}
+
+/** The mileage billable income account must exist and be an income or other-income account. */
+export function assertMileageIncomeAccount(
+  account: { accountType?: string | null } | null | undefined,
+) {
+  if (!account || !isIncomeAccountType(account.accountType)) {
+    throw mileageError(MileageError.MILEAGE_ACCOUNT_INVALID);
+  }
 }
 
 /** Cost of a trip charge in cents: miles × rate, rounded half up (same rule as the deduction). */

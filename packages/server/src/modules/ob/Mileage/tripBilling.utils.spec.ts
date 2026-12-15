@@ -1,4 +1,5 @@
 import {
+  assertMileageIncomeAccount,
   desiredTripCharge,
   tripBilledChanges,
   tripBillingStatus,
@@ -121,5 +122,37 @@ describe('M7-3d-c billing status', () => {
     expect(
       tripBillingStatus(trip({ billable: false }), { status: 'billed' }, true),
     ).toBe('billed');
+  });
+});
+
+describe('M7-3d-c mileage income account setting', () => {
+  const errType = (fn: () => unknown) => {
+    try {
+      fn();
+    } catch (e: any) {
+      return e.errorType;
+    }
+    return null;
+  };
+  it('accepts an income or other-income account', () => {
+    expect(
+      errType(() => assertMileageIncomeAccount({ accountType: 'income' })),
+    ).toBe(null);
+    expect(
+      errType(() =>
+        assertMileageIncomeAccount({ accountType: 'other-income' }),
+      ),
+    ).toBe(null);
+  });
+  it('refuses a missing account or another type (MILEAGE_ACCOUNT_INVALID)', () => {
+    expect(errType(() => assertMileageIncomeAccount(null))).toBe(
+      'MILEAGE_ACCOUNT_INVALID',
+    );
+    expect(
+      errType(() => assertMileageIncomeAccount({ accountType: 'expense' })),
+    ).toBe('MILEAGE_ACCOUNT_INVALID');
+    expect(
+      errType(() => assertMileageIncomeAccount({ accountType: 'bank' })),
+    ).toBe('MILEAGE_ACCOUNT_INVALID');
   });
 });

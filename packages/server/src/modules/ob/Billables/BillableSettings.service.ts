@@ -12,7 +12,9 @@ import {
   BillableError,
   billableError,
   fromMilli,
+  isIncomeAccountType,
   parseMarkupPercent,
+  resolveTripIncomeAccountId,
 } from './Billables.utils';
 
 /** The M7-3d mileage settings group (kept here so Billables does not import Mileage). */
@@ -32,8 +34,6 @@ export interface EditBillableSettings {
   incomeAccountId?: number | null;
   markupAccountId?: number | null;
 }
-
-const INCOME_TYPES = ['income', 'other-income'];
 
 const asBool = (v: unknown) =>
   v === true || v === 1 || v === '1' || v === 'true';
@@ -71,8 +71,8 @@ export class BillableSettingsService {
   }
 
   /**
-   * M7-3d-c: the account a billed trip credits: `ob_mileage.billable_income_account_id`,
-   * else the billable expense income account.
+   * M7-3d-c: the account a billed trip credits: `ob_mileage.billable_income_account_id` while it
+   * is still an income or other-income account, else the billable expense income account.
    */
   public async tripIncomeAccountId(trx?: Knex.Transaction) {
     const store = await this.settingsStore(trx);
@@ -82,12 +82,18 @@ export class BillableSettingsService {
         key: 'billable_income_account_id',
       }),
     );
-    return own ?? (await this.getSettings(trx)).incomeAccountId;
+    const account = own
+      ? await this.accountModel().query(trx).findById(own)
+      : null;
+    return resolveTripIncomeAccountId(
+      account as any,
+      (await this.getSettings(trx)).incomeAccountId,
+    );
   }
 
   private async assertIncomeAccount(id: number) {
     const account = await this.accountModel().query().findById(id);
-    if (!account || !INCOME_TYPES.includes(account.accountType)) {
+    if (!account || !isIncomeAccountType(account.accountType)) {
       throw billableError(BillableError.BILLABLE_ACCOUNT_INVALID, { id });
     }
   }

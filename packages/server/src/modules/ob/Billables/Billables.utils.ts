@@ -57,6 +57,26 @@ export function billableError(type: BillableError, payload?: unknown) {
   return new ServiceError(type, MESSAGES[type], payload, status);
 }
 
+/** Account types an invoice line may credit for a billable charge. */
+export const BILLABLE_INCOME_ACCOUNT_TYPES = ['income', 'other-income'];
+
+export const isIncomeAccountType = (type: string | null | undefined) =>
+  BILLABLE_INCOME_ACCOUNT_TYPES.includes(String(type));
+
+/**
+ * M7-3d-c: the account a billed trip credits. The mileage account is used only while it is still an
+ * income or other-income account; otherwise (missing, or its type changed) the billable expense
+ * income account is used.
+ */
+export function resolveTripIncomeAccountId(
+  own: { id: number; accountType: string } | null | undefined,
+  fallbackId: number | null,
+): number | null {
+  return own && isIncomeAccountType(own.accountType)
+    ? Number(own.id)
+    : fallbackId;
+}
+
 export const toMilli = (v: unknown): number =>
   Math.round(Number(v || 0) * 1000);
 export const fromMilli = (m: number): number => m / 1000;

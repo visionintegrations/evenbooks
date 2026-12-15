@@ -273,9 +273,17 @@ describe('Evenbooks M7-3d-c billable trips (e2e)', () => {
     const own = list.find(
       (a) => a.account_type === 'income' && a.id !== incomeAccountId,
     );
-    await api().put('/ob/mileage-settings', {
+    // Only an income or other-income account can take billed mileage.
+    const expense = list.find((a) => a.account_type === 'expense');
+    const refused = await api().put('/ob/mileage-settings', {
+      billableIncomeAccountId: expense.id,
+    });
+    expect(refused.status).toBe(400);
+    expect(errorType(refused)).toBe('MILEAGE_ACCOUNT_INVALID');
+    const set = await api().put('/ob/mileage-settings', {
       billableIncomeAccountId: own.id,
     });
+    expect(set.status).toBe(200);
     try {
       const customerId = await createCustomer('M7-3d-c Account');
       const trip = await createTrip(customerId, { miles: 2.5 });

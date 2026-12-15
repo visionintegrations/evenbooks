@@ -1,7 +1,9 @@
 import {
   chargeInvoiceEntries,
   chargeMarkupPercent,
+  isIncomeAccountType,
   planRebuild,
+  resolveTripIncomeAccountId,
 } from './Billables.utils';
 import { sourceViewer } from './Billables.controller';
 
@@ -126,5 +128,28 @@ describe('Evenbooks M7-3d-c trip charges on invoices', () => {
     });
     expect(sourceViewer(can(['Mileage']))('trip')).toBe(true);
     expect(sourceViewer(can(['Expense']))('trip')).toBe(false);
+  });
+});
+
+describe('M7-3d-c trip income account', () => {
+  it('uses the mileage account only while it is an income or other-income account', () => {
+    expect(
+      resolveTripIncomeAccountId({ id: 77, accountType: 'income' }, 40),
+    ).toBe(77);
+    expect(
+      resolveTripIncomeAccountId({ id: 78, accountType: 'other-income' }, 40),
+    ).toBe(78);
+    // Anything else falls back to the billable expense income account.
+    expect(
+      resolveTripIncomeAccountId({ id: 79, accountType: 'expense' }, 40),
+    ).toBe(40);
+    expect(resolveTripIncomeAccountId(null, 40)).toBe(40);
+    expect(resolveTripIncomeAccountId(undefined, null)).toBe(null);
+  });
+  it('knows the income account types', () => {
+    expect(isIncomeAccountType('income')).toBe(true);
+    expect(isIncomeAccountType('other-income')).toBe(true);
+    expect(isIncomeAccountType('accounts-receivable')).toBe(false);
+    expect(isIncomeAccountType(undefined)).toBe(false);
   });
 });
