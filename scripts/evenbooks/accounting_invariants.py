@@ -8063,6 +8063,10 @@ def fx_r14_checks(ctx):
         "exchangeRate": 1.05, "entries": [{"index": 1, "itemId": item_id, "rate": 40, "quantity": 1}]}, auth))
     check("fx_r14_before_apply: A/R(foreign) = +110.00 - 66.00 - 42.00", fx_exact(fx_home(ar_fc), ar0 + 2.0),
           f"ar={fx_home(ar_fc)} ar0={ar0}")
+    st, res = a6_call("POST", f"/credit-notes/{cn}/refunds", {
+        "fromAccountId": bank["id"], "amount": 1, "date": d, "referenceNo": f"FX-RF-{tag}"})
+    check("fx_foreign_credit_refund_refused (R7, 1b): refund of a foreign credit note -> FOREIGN_CURRENCY_NOT_SUPPORTED",
+          st == 400 and m7e_err(res) == "FOREIGN_CURRENCY_NOT_SUPPORTED", f"{st} {res}")
     st, res = a6_call("POST", f"/credit-notes/{cn}/apply-invoices", {"entries": [{"invoiceId": inv, "amount": 40}]})
     check("fx_r14_credit_apply_settles_to_zero (R14): A/R(foreign) home back exactly to its prior balance",
           st in (200, 201) and fx_exact(fx_home(ar_fc), ar0), f"{st} {res} ar={fx_home(ar_fc)} ar0={ar0}")
@@ -8108,7 +8112,14 @@ def fx_reval_checks(ctx):
           st == 200 and fx_exact(float(a4_get(unr, "total") or 0), 15.5) and a4_get(unr, "posted") is None,
           f"{st} {str(unr)[:300]}")
 
-    st, run = a6_call("POST", "/ob/fx/revaluations", {"date": d, "rates": {fc: "1.25"}})
+    numbers = [a4_get(i, "number") for i in (a4_get(unr, "items") or [])]
+    check("fx_unrealized_settled_docs_excluded (R3): settled foreign documents are not revalued",
+          st == 200 and not any(n in (f"FX-R14-{tag}", f"FX-CN-{tag}") for n in numbers), f"{numbers}")
+    st, res = a6_call("POST", "/ob/fx/revaluations", {"date": d, "rates": {"GBX": "1.25"}})
+    check("fx_reval_rate_without_items_refused: a rate for a currency with nothing open -> 400",
+          st == 400 and m7e_err(res) == "FX_REVALUATION_RATE_UNUSED", f"{st} {res}")
+
+    st, run = a6_call("POST", "/ob/fx/revaluations", {"date": d, "rates": {fc.lower(): "1.25"}})
     run_id = a4_get(run, "id")
     check("fx_reval_posted (R8): gain 15.50", st in (200, 201) and fx_exact(float(a4_get(run, "gain_loss") or 0), 15.5),
           f"{st} {str(run)[:300]}")
@@ -8156,6 +8167,9 @@ def fx_reval_checks(ctx):
 
     # Realized report: equals the Exchange Gain or Loss activity in the range, revaluations excluded.
     frm = a4_add_days(d, -30)
+    st, res = a6_call("GET", f"/ob/fx/reports/realized-gain-loss?fromDate={d}&toDate={frm}")
+    check("fx_realized_report_bad_range_refused", st == 400 and m7e_err(res) == "FX_REVALUATION_INVALID_DATE_RANGE",
+          f"{st} {res}")
     st, rz = a6_call("GET", f"/ob/fx/reports/realized-gain-loss?fromDate={frm}&toDate={d}")
     types = [a4_get(t, "transaction_type") for t in (a4_get(rz, "by_type") or [])]
     gl_range = -(fx_tb_net_at(gl_acct, d)[1] - fx_tb_net_at(gl_acct, a4_add_days(frm, -1))[1])
