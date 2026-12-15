@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -14,6 +14,12 @@ import { ToastProvider } from '@/components/ui/toast';
 import { getSession, setSession } from '@/lib/auth/session';
 import { loadChallenge, NOTICES, saveChallenge, takeSigninNotice } from '@/lib/auth/two-step';
 import { SetupPage, VerifyPage } from './TwoStepSigninPages';
+
+const assertPasskey = vi.fn<(optionsJson: string) => Promise<string>>();
+vi.mock('@/lib/auth/webauthn', async (orig) => ({
+  ...(await orig<object>()),
+  assertPasskey: (o: string) => assertPasskey(o),
+}));
 
 globalThis.ResizeObserver ??= class {
   observe() {}
@@ -133,7 +139,7 @@ describe('sign-in second step (M8b)', () => {
     expect(takeSigninNotice()).toBe(NOTICES.expired);
   });
 
-  it('opens on the recovery code when the authenticator app is not offered (passkey-only)', async () => {
+  it('passkey-only without browser support: opens on the recovery code, no classic-app hint', async () => {
     saveChallenge({
       purpose: 'verify',
       token: 'ch-1',
@@ -145,7 +151,94 @@ describe('sign-in second step (M8b)', () => {
     expect(await screen.findByLabelText('Recovery code')).toBeInTheDocument();
     expect(screen.queryByLabelText('6-digit code')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /code from my app/ })).not.toBeInTheDocument();
-    expect(screen.getByTestId('passkey-hint')).toHaveTextContent('classic app');
+    expect(screen.queryByText(/classic app/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Use a passkey' })).not.toBeInTheDocument();
+  });
+
+  describe('with a passkey (G36)', () => {
+    beforeEach(() => {
+      vi.stubGlobal('PublicKeyCredential', function PublicKeyCredential() {});
+      Object.defineProperty(navigator, 'credentials', {
+        configurable: true,
+        value: { get: vi.fn(), create: vi.fn() },
+      });
+      saveChallenge({
+        purpose: 'verify',
+        token: 'ch-1',
+        expiresAt: Date.now() + 60_000,
+        methods: ['webauthn', 'totp', 'recovery_code'],
+        email: 'a@example.com',
+      });
+    });
+    afterEach(() => {
+      delete (navigator as { credentials?: unknown }).credentials;
+      assertPasskey.mockReset();
+    });
+
+    it('offers the passkey first and signs in with prepare + verify', async () => {
+      assertPasskey.mockResolvedValue('{"id":"cred"}');
+      const bodies: unknown[] = [];
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (req: Request) => {
+          const path = new URL(req.url).pathname;
+          bodies.push([path, await req.json()]);
+          if (path === '/api/auth/signin/mfa/prepare')
+            return json({ method: 'webauthn', ready: true, options_json: '{"challenge":"AQID"}' });
+          return json(session);
+        }),
+      );
+      const user = userEvent.setup();
+      renderAt('/login/verify?redirect=%2Fdashboard');
+      // The app code stays as a fallback.
+      expect(await screen.findByLabelText('6-digit code')).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Use a passkey' }));
+      expect(await screen.findByText('Dashboard page')).toBeInTheDocument();
+      expect(getSession()).toMatchObject({ token: 'tok', email: 'a@example.com' });
+      expect(loadChallenge()).toBeNull();
+      expect(assertPasskey).toHaveBeenCalledWith('{"challenge":"AQID"}');
+      expect(bodies).toEqual([
+        ['/api/auth/signin/mfa/prepare', { challenge_token: 'ch-1', method: 'webauthn' }],
+        [
+          '/api/auth/signin/mfa/verify',
+          { challenge_token: 'ch-1', method: 'webauthn', credential_json: '{"id":"cred"}' },
+        ],
+      ]);
+    });
+
+    it('closing the prompt keeps the page usable with no message', async () => {
+      assertPasskey.mockRejectedValue(new DOMException('closed', 'NotAllowedError'));
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => json({ method: 'webauthn', ready: true, options_json: '{}' })),
+      );
+      const user = userEvent.setup();
+      renderAt('/login/verify');
+      const button = await screen.findByRole('button', { name: 'Use a passkey' });
+      await user.click(button);
+      await waitFor(() => expect(button).toBeEnabled());
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(getSession()).toBeNull();
+      expect(loadChallenge()?.token).toBe('ch-1');
+    });
+
+    it('a refused passkey shows our message and the code still works', async () => {
+      assertPasskey.mockResolvedValue('{}');
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (req: Request) => {
+          const path = new URL(req.url).pathname;
+          if (path === '/api/auth/signin/mfa/prepare')
+            return json({ method: 'webauthn', options_json: '{}' });
+          return json({ errors: [{ type: 'WEBAUTHN_VERIFICATION_FAILED' }] }, 401);
+        }),
+      );
+      const user = userEvent.setup();
+      renderAt('/login/verify');
+      await user.click(await screen.findByRole('button', { name: 'Use a passkey' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent('That passkey didn’t work here.');
+      expect(screen.getByLabelText('6-digit code')).toBeEnabled();
+    });
   });
 
   it('goes back to sign in when there is no pending sign-in', async () => {

@@ -1,8 +1,8 @@
 /**
  * Engine calls for two-step sign-in (M8b). Routes and payloads are the engine's own (snake_case on the wire):
  * - sign-in second step: `Auth/Auth.controller.ts` (`/auth/signin/2fa`, `/auth/signin/2fa/setup[/confirm]`)
- * - self-service: `Auth/two-factor/TwoFactor.controller.ts` (`/auth/two-factor/*`), passkeys list from
- *   `WebAuthn.controller.ts`
+ * - self-service: `Auth/two-factor/TwoFactor.controller.ts` (`/auth/two-factor/*`); passkeys are in
+ *   `passkey-api.ts`
  * - company rule: `OrganizationTwoFactor.controller.ts` (`/organization/two-factor`)
  * - Evenbooks M8a: `ob/Security/Security.controller.ts` (members, admin reset, events, sign out everywhere)
  * `request()` camelises answers and throws `ApiError` (with the engine's `errors[].type` codes) on failure.
@@ -89,19 +89,6 @@ export async function disableTwoStep(password: string, factor: SecondFactor): Pr
 export function keepFreshToken(token: string | undefined): void {
   const session = getSession();
   if (token && session?.mode === 'api') setSession({ ...session, token });
-}
-
-export interface Passkey {
-  id: number;
-  name: string;
-  lastUsedAt: string | null;
-  createdAt?: string | null;
-  backedUp?: boolean;
-}
-
-export async function listPasskeys(): Promise<Passkey[]> {
-  const raw = await request<{ credentials?: Passkey[] }>('GET', '/api/auth/two-factor/webauthn');
-  return raw.credentials ?? [];
 }
 
 /** Ends every session of this person, this one included. */
