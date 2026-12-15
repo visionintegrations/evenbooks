@@ -12,6 +12,8 @@ interface State {
   table: boolean;
   column: boolean;
   index: boolean;
+  /** The plain index on `date` (1b table migration). */
+  dateIndex?: boolean;
   rows: Array<{
     id: number;
     date: string;
@@ -38,7 +40,12 @@ const fakeKnex = (state: State) => {
     integer: () => tableBuilder,
     datetime: () => tableBuilder,
     timestamps: () => tableBuilder,
-    index: () => tableBuilder,
+    index: () => {
+      if (state.dateIndex) throw new Error('Duplicate key name');
+      state.dateIndex = true;
+      calls.push('add date index');
+      return tableBuilder;
+    },
     unsigned: () => tableBuilder,
     notNullable: () => tableBuilder,
     nullable: () => tableBuilder,
@@ -114,13 +121,12 @@ const fakeKnex = (state: State) => {
   };
   knex.schema = schema;
   knex.ref = (c: string) => c;
-  knex.raw = async (sql: string) => {
+  knex.raw = async (sql: string, bindings: string[] = []) => {
     expect(sql).toMatch(/SHOW INDEX FROM/);
-    return [
-      state.index
-        ? [{ Key_name: 'ob_fx_revaluations_posted_date_unique' }]
-        : [],
-    ];
+    const name = bindings[0];
+    const present =
+      name === 'ob_fx_revaluations_date_index' ? state.dateIndex : state.index;
+    return [present ? [{ Key_name: name }] : []];
   };
   return { knex: knex as Knex, calls };
 };
@@ -138,7 +144,22 @@ describe('FX 1b migrations are re-run safe', () => {
     const { knex, calls } = fakeKnex(state);
     await revaluations.up(knex);
     await postedDate.up(knex);
-    expect(calls).toEqual(['create table', 'add posted_date', 'add unique']);
+    expect(calls).toEqual([
+      'create table',
+      'add date index',
+      'add posted_date',
+      'add unique',
+    ]);
+  });
+
+  it('table there but its date index missing: adds only the index', async () => {
+    const state: State = { ...fresh(), table: true, dateIndex: false };
+    const { knex, calls } = fakeKnex(state);
+    await revaluations.up(knex);
+    expect(calls).toEqual(['add date index']);
+    calls.length = 0;
+    await revaluations.up(knex);
+    expect(calls).toEqual([]);
   });
 
   it('running both twice succeeds and changes nothing the second time', async () => {
@@ -150,7 +171,12 @@ describe('FX 1b migrations are re-run safe', () => {
     await revaluations.up(knex);
     await postedDate.up(knex);
     expect(calls).toEqual([]);
-    expect(state).toMatchObject({ table: true, column: true, index: true });
+    expect(state).toMatchObject({
+      table: true,
+      column: true,
+      index: true,
+      dateIndex: true,
+    });
   });
 
   it('partially applied (column added, index missing): adds only the index', async () => {
