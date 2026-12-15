@@ -9,6 +9,7 @@ import {
 } from '@tanstack/react-router';
 import { getSession, useSession } from '@/lib/auth/session';
 import { accountStatus, requireReadyAccount } from '@/lib/auth/account-gate';
+import { safeGoogleErrorCode } from '@/lib/auth/google';
 import { safeRedirect } from '@/lib/safe-redirect';
 import { ShellStateProvider } from '@/app/shell-state';
 import { AppShell, FormLayout } from '@/app/AppShell';
@@ -42,12 +43,22 @@ const rootRoute = createRootRoute({
 const loginRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/login',
-  validateSearch: (s: Record<string, unknown>): { redirect?: string } =>
-    typeof s.redirect === 'string' ? { redirect: safeRedirect(s.redirect) } : {},
+  validateSearch: (s: Record<string, unknown>): { redirect?: string; error?: string } => ({
+    ...(typeof s.redirect === 'string' ? { redirect: safeRedirect(s.redirect) } : {}),
+    // G37: why a Google sign-in came back here; only a short code, shown as fixed text.
+    ...(safeGoogleErrorCode(s.error) ? { error: safeGoogleErrorCode(s.error) } : {}),
+  }),
   beforeLoad: () => {
     if (getSession()) throw redirect({ to: '/dashboard' });
   },
   component: LoginPage,
+});
+
+/** G37: the engine's Google sign-in lands here with a session or a second-step challenge in the URL fragment. */
+const googleCallbackRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/auth/google/callback',
+  component: lazyRouteComponent(() => import('@/features/auth/GoogleCallbackPage'), 'GoogleCallbackPage'),
 });
 
 /** M8b second sign-in step: a code (or recovery code), or the required two-step setup. */
@@ -362,6 +373,17 @@ const accountSecurityRoute = createRoute({
   getParentRoute: () => appLayout,
   path: '/account/security',
   component: lazyRouteComponent(() => import('@/features/security/SecurityPage'), 'SecurityPage'),
+});
+/**
+ * G37: the engine sends a Google re-confirmation back to the classic path `/preferences/security?webauthn_reauth=`
+ * (or `webauthn_reauth_error=`); open the web Security page with the same query.
+ */
+const preferencesSecurityRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/preferences/security',
+  beforeLoad: ({ location }) => {
+    throw redirect({ href: `/account/security${location.searchStr}`, replace: true });
+  },
 });
 /** M8 P5b: My profile (name, email, password) beside Sign-in & security. */
 const accountProfileRoute = createRoute({
@@ -1118,6 +1140,8 @@ const findFixFormRoutes = [paymentEditRoute, billPaymentEditRoute];
 
 const routeTree = rootRoute.addChildren([
   loginRoute,
+  googleCallbackRoute,
+  preferencesSecurityRoute,
   loginVerifyRoute,
   loginSetupRoute,
   signupRoute,

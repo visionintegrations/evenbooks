@@ -13,6 +13,7 @@ import { Input, Label } from '@/components/ui/input';
 import { Loading } from '@/components/ui/query-state';
 import { useToast } from '@/components/ui/toast';
 import { ApiError, errorMessage } from '@/lib/api/errors';
+import { withAccountEmail } from '@/lib/auth/google';
 import { setSession, type Session } from '@/lib/auth/session';
 import {
   challengeExpired,
@@ -99,7 +100,8 @@ export function VerifyPage() {
     setBusy(true);
     setError(null);
     try {
-      const session = await completeSignin(challenge, factor);
+      // A second step begun by Google has no email yet (G37): read it before storing the session.
+      const session = await withAccountEmail(await completeSignin(challenge, factor));
       clearChallenge();
       setSession(session);
       if ('recoveryCode' in factor) void warnIfFewCodesLeft(toast);
@@ -248,8 +250,10 @@ export function SetupPage() {
     if (state.step !== 'done' || !session) return;
     // Signed in only now, after the codes were saved: the session was held back until then.
     clearChallenge();
-    setSession(session);
-    void navigate({ to: safeRedirect(search.redirect) });
+    void withAccountEmail(session).then((full) => {
+      setSession(full);
+      void navigate({ to: safeRedirect(search.redirect) });
+    });
   }, [state.step, session, navigate, search.redirect]);
 
   useEffect(() => {

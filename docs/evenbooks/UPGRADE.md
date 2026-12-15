@@ -141,6 +141,18 @@ and excess. For each one:
 
 Do not recreate `mysql` or `redis` during an upgrade, and never start the `auto-update` service.
 
+**Google sign-in in the new web app (G37).** If you set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, point the
+redirects at the new web app (replace the host with yours):
+
+```bash
+GOOGLE_CALLBACK_URL=https://books.example.com/api/auth/google/callback       # unchanged; the Google console URI
+GOOGLE_AUTH_SUCCESS_REDIRECT_URL=https://books.example.com/auth/google/callback
+GOOGLE_AUTH_FAILURE_REDIRECT_URL=https://books.example.com/auth/login
+```
+
+The "Authorized redirect URI" in the Google console stays `<host>/api/auth/google/callback`. Run `$DC up -d server` after
+changing them. The sign-in page shows "Sign in with Google" only when both Google settings are set.
+
 ## Rolling back
 
 Database migrations change the schema of every company. Running an older server against a newer schema is not
