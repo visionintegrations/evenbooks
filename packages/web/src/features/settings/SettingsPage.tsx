@@ -19,6 +19,7 @@ import { PaymentsSettingsPanel } from './PaymentsSettingsSection';
 import { SecuritySettingsSections } from './SecuritySettingsSection';
 import { ClassicFeaturesNotice } from './ClassicFeaturesNotice';
 import { SalesMessagesSection, SalesNumberingSection } from './SalesNumberingSections';
+import { CurrencySettingsSection } from './CurrencySettingsSection';
 import { BillApprovalSettingsSection } from '@/features/bill-approvals/BillApprovalSettingsSection';
 import {
   accountingMethodLabel,
@@ -710,16 +711,8 @@ function AdvancedSections({ c, p }: { c: CompanySettings; p: Preferences }) {
           dims.isPending ? undefined : d ? undefined : 'Needs class and location tracking on the server.'
         }
       />
-      <SettingsSection
-        id="adv-currency"
-        title="Currency"
-        read={
-          <>
-            <SettingRow label="Home currency">{c.baseCurrency}</SettingRow>
-            <UnavailableRow label="Multicurrency" />
-          </>
-        }
-      />
+      {/* M8-FX slice 2: home currency (read-only) and the one-way multi-currency switch. */}
+      <CurrencySettingsSection homeCurrency={c.baseCurrency} />
       <SettingsSection
         id="adv-other"
         title="Other preferences"

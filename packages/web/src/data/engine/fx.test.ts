@@ -1,0 +1,140 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setSession } from '@/lib/auth/session';
+import { ApiError } from '@/lib/api/errors';
+import { stubEngine } from '@/test/stub-engine';
+import { accountBody } from './accounts';
+import { engineSource } from './index';
+
+const pathOf = (req: Request) => `${req.method} ${new URL(req.url).pathname}`;
+
+describe('multi-currency on the engine (M8-FX slice 2)', () => {
+  beforeEach(() => {
+    setSession({ mode: 'api', token: 'tok', organizationId: 'org1', email: 'a@example.com' });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('reads the switch and turns it on', async () => {
+    const calls = stubEngine((req) =>
+      pathOf(req) === 'GET /api/ob/fx/settings'
+        ? { body: { enabled: false, base_currency: 'USD', in_use: false } }
+        : pathOf(req) === 'POST /api/ob/fx/settings/enable'
+          ? { body: { enabled: true, base_currency: 'USD', in_use: false } }
+          : undefined,
+    );
+    expect(await engineSource.fxSettings()).toEqual({ enabled: false, baseCurrency: 'USD', inUse: false });
+    expect(await engineSource.enableMultiCurrency()).toEqual({
+      enabled: true,
+      baseCurrency: 'USD',
+      inUse: false,
+    });
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
+      'GET /api/ob/fx/settings',
+      'POST /api/ob/fx/settings/enable',
+    ]);
+  });
+
+  it('answers null when the engine has no multi-currency module', async () => {
+    stubEngine(() => undefined);
+    expect(await engineSource.fxSettings()).toBeNull();
+  });
+
+  it('lists, adds and removes currencies', async () => {
+    const calls = stubEngine((req) => {
+      const p = pathOf(req);
+      if (p === 'GET /api/currencies')
+        return {
+          body: [
+            {
+              id: 1,
+              currency_code: 'USD',
+              currency_name: 'US Dollar',
+              currency_sign: '$',
+              is_base_currency: true,
+            },
+            {
+              id: 2,
+              currency_code: 'EUR',
+              currency_name: 'Euro',
+              currency_sign: '€',
+              is_base_currency: false,
+            },
+          ],
+        };
+      if (p === 'POST /api/currencies' || p === 'DELETE /api/currencies/JPY') return { body: {} };
+      return undefined;
+    });
+    expect(await engineSource.currencies()).toEqual([
+      { code: 'USD', name: 'US Dollar', sign: '$', isHome: true },
+      { code: 'EUR', name: 'Euro', sign: '€', isHome: false },
+    ]);
+    await engineSource.addCurrency({ code: 'jpy', name: 'Japanese Yen', sign: '¥' });
+    await engineSource.removeCurrency('JPY');
+    expect(calls[1]!.body).toEqual({ currencyCode: 'JPY', currencyName: 'Japanese Yen', currencySign: '¥' });
+    expect(calls[2]!).toMatchObject({ method: 'DELETE', path: '/api/currencies/JPY' });
+  });
+
+  it('keeps rates as decimal strings both ways', async () => {
+    const calls = stubEngine((req) => {
+      const p = pathOf(req);
+      if (p === 'GET /api/ob/fx/rates')
+        return {
+          body: {
+            data: [
+              { id: 4, currency_code: 'EUR', date: '2026-01-10', rate: '1.123456789', source: 'manual' },
+            ],
+          },
+        };
+      if (p === 'POST /api/ob/fx/rates')
+        return { body: { id: 5, currency_code: 'EUR', date: '2026-02-01', rate: '1.1', source: 'manual' } };
+      if (p === 'PUT /api/ob/fx/rates/5')
+        return { body: { id: 5, currency_code: 'EUR', date: '2026-02-02', rate: '1.2', source: 'manual' } };
+      if (p === 'DELETE /api/ob/fx/rates/5') return { body: { id: 5 } };
+      return undefined;
+    });
+    expect(await engineSource.exchangeRates()).toEqual([
+      { id: '4', currencyCode: 'EUR', date: '2026-01-10', rate: '1.123456789', source: 'manual' },
+    ]);
+    const created = await engineSource.saveExchangeRate(null, {
+      currencyCode: 'eur',
+      date: '2026-02-01',
+      rate: '1.1',
+    });
+    expect(created.rate).toBe('1.1');
+    await engineSource.saveExchangeRate('5', { currencyCode: 'EUR', date: '2026-02-02', rate: '1.2' });
+    await engineSource.deleteExchangeRate('5');
+    expect(calls[1]!.body).toEqual({ currencyCode: 'EUR', date: '2026-02-01', rate: '1.1' });
+    expect(typeof (calls[1]!.body as { rate: unknown }).rate).toBe('string');
+    expect(calls[2]!.body).toEqual({ date: '2026-02-02', rate: '1.2' });
+    expect(calls[3]!).toMatchObject({ method: 'DELETE', path: '/api/ob/fx/rates/5' });
+  });
+
+  it('turns engine refusals into readable errors', async () => {
+    stubEngine(() => ({
+      status: 400,
+      body: { errors: [{ type: 'EXCHANGE_RATE_IN_USE', message: 'in use', payload: { usedBy: 'bills' } }] },
+    }));
+    const err = await engineSource.deleteExchangeRate('9').catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApiError);
+    expect((err as ApiError).codes).toContain('EXCHANGE_RATE_IN_USE');
+    expect((err as ApiError).message).toMatch(/can’t be deleted/);
+  });
+
+  it('sends an account currency on create only', () => {
+    const input = {
+      name: 'Euro checking',
+      code: '',
+      accountType: 'bank',
+      detailType: null,
+      parentId: null,
+      description: '',
+      currency: 'EUR',
+    };
+    expect(accountBody(input, { detailTypes: false }).currencyCode).toBe('EUR');
+    expect(accountBody(input, { detailTypes: false, editing: true })).not.toHaveProperty('currencyCode');
+    expect(accountBody({ ...input, currency: null }, { detailTypes: false })).not.toHaveProperty(
+      'currencyCode',
+    );
+  });
+});

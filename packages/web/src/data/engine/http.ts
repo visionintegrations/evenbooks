@@ -220,7 +220,12 @@ export type ObPath =
   | '/api/ob/customers/{id}/credits'
   // M8 P8 inventory qty adjustment and form style preview (design/m8-p8-inventory-styles.md).
   | '/api/ob/inventory-adjustments'
-  | '/api/ob/form-styles/preview';
+  | '/api/ob/form-styles/preview'
+  // M8-FX multi-currency (design/m8-fx-multi-currency.md).
+  | '/api/ob/fx/settings'
+  | '/api/ob/fx/settings/enable'
+  | '/api/ob/fx/rates'
+  | '/api/ob/fx/rates/{id}';
 
 export type EnginePath = keyof paths | ObPath;
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';

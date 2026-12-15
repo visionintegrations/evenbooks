@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Preferences } from '@/data/types';
 import {
+  multiCurrencyLabel,
   accountNumbersLabel,
   accountNumbersPatch,
   addressPatch,
@@ -163,5 +164,14 @@ describe('settings model', () => {
     expect(changedPreferences(PREFS, accountNumbersPatch(true))).toEqual({ accountNumbersRequired: true });
     expect(accountNumbersLabel(PREFS)).toBe('Off');
     expect(accountNumbersLabel({ ...PREFS, accountNumbersRequired: true })).toBe('On');
+  });
+});
+
+describe('multi-currency row (M8-FX)', () => {
+  it('reads On/Off, blank while loading and null without the engine module', () => {
+    expect(multiCurrencyLabel({ enabled: true })).toBe('On');
+    expect(multiCurrencyLabel({ enabled: false })).toBe('Off');
+    expect(multiCurrencyLabel(undefined)).toBe('');
+    expect(multiCurrencyLabel(null)).toBeNull();
   });
 });

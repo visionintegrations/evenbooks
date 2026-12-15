@@ -22,6 +22,8 @@ import {
   validateAccount,
   type AccountFormValues,
 } from './account-schema';
+import { CurrencyField } from '@/features/currencies/CurrencyField';
+import { accountTakesCurrency } from '@/features/currencies/fx-model';
 
 /** New / edit account (spec 4.4 account form). `account` null = new. */
 export function AccountFormDialog({
@@ -54,6 +56,7 @@ function AccountForm({ account, onDone }: { account: Account | null; onDone: () 
   // G27: Settings → Advanced → Enable account numbers makes the number required (the engine checks it too).
   const numbersRequired = useQuery(q.preferences()).data?.accountNumbersRequired ?? false;
   const catalogue = detailTypes.data ?? null;
+  const home = useQuery(q.baseCurrency()).data ?? '';
   const [v, setV] = useState<AccountFormValues>(() => {
     const base = account ? accountToForm(account) : emptyAccount();
     return catalogue && !base.detailType
@@ -89,7 +92,7 @@ function AccountForm({ account, onDone }: { account: Account | null; onDone: () 
     if (Object.keys(errs).length) return;
     setSaving(true);
     try {
-      await ds().saveAccount(account?.id ?? null, toAccountInput({ ...v, detailType }));
+      await ds().saveAccount(account?.id ?? null, toAccountInput({ ...v, detailType }, home));
       await Promise.all(PURCHASE_KEYS.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
       toast(
         `Account “${v.name.trim()}” saved.${sample ? ' Sample data: nothing was sent to the server.' : ''}`,
@@ -175,6 +178,17 @@ function AccountForm({ account, onDone }: { account: Account | null; onDone: () 
               </Select>
               {errors.detailType ? <p className="mt-1 text-xs text-danger">{errors.detailType}</p> : null}
             </div>
+          ) : null}
+          {/* M8-FX: cash, bank and credit card accounts can hold another currency; fixed once saved. */}
+          {accountTakesCurrency(v.accountType) ? (
+            <CurrencyField
+              id="acc-currency"
+              value={v.currency || home}
+              onChange={(code) => set({ currency: code })}
+              locked={Boolean(account)}
+              lockedNote="An account’s currency is fixed once the account is saved."
+              error={errors.currency}
+            />
           ) : null}
           <div>
             <label className="flex items-center gap-2 text-sm">

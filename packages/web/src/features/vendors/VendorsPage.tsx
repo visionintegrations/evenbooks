@@ -16,7 +16,7 @@ import { Select } from '@/components/ui/input';
 import { Badge, Money } from '@/components/ui/misc';
 import { FormAlert, Loading, LoadError } from '@/components/ui/query-state';
 import { useToast } from '@/components/ui/toast';
-import { PURCHASE_KEYS, q } from '@/data/queries';
+import { fxQ, PURCHASE_KEYS, q } from '@/data/queries';
 import { ds } from '@/data/source';
 import type { Vendor } from '@/data/types';
 import { useIsSampleData } from '@/data/use-sample-data';
@@ -27,6 +27,7 @@ import { formatMoney } from '@/lib/money';
 import { MoneyBar, type MoneyBarSegment } from '@/features/customers/MoneyBar';
 import { ExportMenu } from '@/features/export/ExportMenu';
 import { VendorFormSheet } from './VendorFormSheet';
+import { showCurrencyPicker } from '@/features/currencies/fx-model';
 import { inSegment, vendorActivity, type VendorSegment } from './vendor-schema';
 
 /** Vendors list (spec 4.0 + 4.2). */
@@ -98,6 +99,8 @@ export function VendorsPage() {
     },
   ];
 
+  // M8-FX: a Currency column while multi-currency is on.
+  const showCurrency = showCurrencyPicker(useQuery(fxQ.settings()).data);
   const columns = useMemo<ColumnDef<Vendor, unknown>[]>(
     () => [
       {
@@ -121,6 +124,14 @@ export function VendorsPage() {
         cell: (i) => <span className="num">{String(i.getValue())}</span>,
       },
       { id: 'email', header: 'Email', accessorFn: (v) => v.email ?? '' },
+      ...(showCurrency
+        ? [
+            { id: 'currency', header: 'Currency', accessorFn: (v: Vendor) => v.currency } as ColumnDef<
+              Vendor,
+              unknown
+            >,
+          ]
+        : []),
       {
         id: 'openBalance',
         header: 'Open balance',
@@ -143,7 +154,7 @@ export function VendorsPage() {
       },
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [activity],
+    [activity, showCurrency],
   );
 
   return (

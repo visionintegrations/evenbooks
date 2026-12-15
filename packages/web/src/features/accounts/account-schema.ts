@@ -3,6 +3,7 @@
  * number 3-6 characters when given.
  */
 import type { Account, AccountInput, DetailType } from '@/data/types';
+import { accountCurrency } from '@/features/currencies/fx-model';
 
 export interface AccountFormValues {
   name: string;
@@ -12,6 +13,8 @@ export interface AccountFormValues {
   isSub: boolean;
   parentId: string;
   description: string;
+  /** M8-FX: currency code for cash, bank and credit card accounts; '' = home. */
+  currency: string;
 }
 
 export const emptyAccount = (accountType = 'expense'): AccountFormValues => ({
@@ -22,6 +25,7 @@ export const emptyAccount = (accountType = 'expense'): AccountFormValues => ({
   isSub: false,
   parentId: '',
   description: '',
+  currency: '',
 });
 
 export const accountToForm = (a: Account): AccountFormValues => ({
@@ -32,6 +36,7 @@ export const accountToForm = (a: Account): AccountFormValues => ({
   isSub: Boolean(a.parentId),
   parentId: a.parentId ?? '',
   description: a.description,
+  currency: a.currency ?? '',
 });
 
 /** `numbersRequired`: the company turned on account numbers (Settings → Advanced, G27). */
@@ -53,7 +58,8 @@ export function validateAccount(
   return errs;
 }
 
-export function toAccountInput(v: AccountFormValues): AccountInput {
+/** `home`: the company's home currency (picking it is the same as leaving the currency blank). */
+export function toAccountInput(v: AccountFormValues, home = ''): AccountInput {
   return {
     name: v.name.trim(),
     code: v.code.trim(),
@@ -61,6 +67,7 @@ export function toAccountInput(v: AccountFormValues): AccountInput {
     detailType: v.detailType || null,
     parentId: v.isSub && v.parentId ? v.parentId : null,
     description: v.description.trim(),
+    currency: accountCurrency(v.accountType, v.currency, home),
   };
 }
 

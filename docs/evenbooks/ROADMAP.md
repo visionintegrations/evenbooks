@@ -145,8 +145,9 @@ File import is the supported migration path: the M1 CSV / QuickBooks export impo
   PR #107); 1b engine (revaluation of open foreign invoices, bills, credits and bank/card accounts with an
   auto-reversing journal, void and re-run; realized and unrealized gain/loss reports; credit apply/unapply re-posts
   payments; progress invoices re-resolve the rate; time refused on foreign invoices; closed-period re-post policy
-  isolated, default refuse). Next: 2 web settings, contacts and accounts, 3 forms and payments, 4 lists, aging,
-  reports and e2e.
+  isolated, default refuse); 2 web (Settings → Advanced → Currency switch, `/currencies` list and dated exchange
+  rates, currency on customer, vendor and cash/bank/card account forms, `e2e/multi-currency.spec.ts` part 1). Next:
+  3 forms and payments, 4 lists, aging, reports and e2e.
 - ☐ Design-partner parallel run, then make the repo public
 
 ## Needs a human (tracked, not blocking other work)

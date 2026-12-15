@@ -299,6 +299,8 @@ export interface Account {
   balanceSheet: boolean;
   /** Engine system account (type and some fields locked). */
   system: boolean;
+  /** M8-FX: the account's currency code; null when the engine reports none (home). */
+  currency?: string | null;
 }
 
 export interface AccountInput {
@@ -310,6 +312,8 @@ export interface AccountInput {
   detailType: string | null;
   parentId: string | null;
   description: string;
+  /** M8-FX, create only: a foreign currency for cash, bank and credit card accounts; null = home. */
+  currency?: string | null;
 }
 
 /** Engine account type (`/api/accounts/types`). */
@@ -1853,4 +1857,44 @@ export interface BillPaymentInput {
   paymentNo: string;
   memo: string;
   entries: { billId: string; amount: Cents }[];
+}
+
+// --- M8-FX multi-currency, slice 2 (design/m8-fx-multi-currency.md) -------------------------------------------
+
+/** The company multi-currency switch (`/api/ob/fx/settings`). */
+export interface FxSettings {
+  enabled: boolean;
+  baseCurrency: string;
+  /** Foreign contacts or accounts exist (the engine then refuses to turn it off). */
+  inUse: boolean;
+}
+
+/** A currency the company uses (`/api/currencies`). */
+export interface Currency {
+  code: string;
+  name: string;
+  sign: string;
+  isHome: boolean;
+}
+
+export interface CurrencyInput {
+  code: string;
+  name: string;
+  sign: string;
+}
+
+/** A stored exchange rate: home units per one foreign unit, as an exact decimal string. */
+export interface ExchangeRate {
+  id: string;
+  currencyCode: string;
+  date: string;
+  rate: string;
+  source: 'manual' | 'feed';
+}
+
+export interface ExchangeRateInput {
+  currencyCode: string;
+  date: string;
+  /** Decimal string, > 0, at most 9 decimals. */
+  rate: string;
 }

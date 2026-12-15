@@ -1,0 +1,111 @@
+/**
+ * M8-FX slice 2 on the engine (design/m8-fx-multi-currency.md, "Slice 2 web"): the multi-currency switch
+ * (`/api/ob/fx/settings`), the company's currencies (`/api/currencies`) and stored exchange rates
+ * (`/api/ob/fx/rates`). The wire is snake_case; `request` camelises responses. Rates travel as decimal strings
+ * both ways and are never turned into floats here.
+ */
+import { ApiError } from '@/lib/api/errors';
+import { bool } from '@/lib/api/normalize';
+import type { Currency, CurrencyInput, ExchangeRate, ExchangeRateInput, FxSettings } from '../types';
+import { request } from './http';
+
+interface RawSettings {
+  enabled?: boolean | number | string | null;
+  baseCurrency?: string | null;
+  inUse?: boolean | number | null;
+}
+
+/** The switch, or null when the engine has no FX module (404). */
+export async function getFxSettings(): Promise<FxSettings | null> {
+  try {
+    const s = await request<RawSettings>('GET', '/api/ob/fx/settings');
+    return mapSettings(s);
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) return null;
+    throw err;
+  }
+}
+
+const mapSettings = (s: RawSettings): FxSettings => ({
+  enabled: bool(s.enabled),
+  baseCurrency: s.baseCurrency ?? '',
+  inUse: bool(s.inUse ?? false),
+});
+
+export async function enableMultiCurrency(): Promise<FxSettings> {
+  return mapSettings(await request<RawSettings>('POST', '/api/ob/fx/settings/enable'));
+}
+
+interface RawCurrency {
+  id?: number;
+  currencyCode: string;
+  currencyName?: string | null;
+  currencySign?: string | null;
+  isBaseCurrency?: boolean | number | null;
+}
+
+const mapCurrency = (c: RawCurrency): Currency => ({
+  code: c.currencyCode,
+  name: c.currencyName ?? c.currencyCode,
+  sign: c.currencySign ?? '',
+  isHome: bool(c.isBaseCurrency ?? false),
+});
+
+export async function listCurrencies(): Promise<Currency[]> {
+  const res = await request<RawCurrency[] | { data?: RawCurrency[] }>('GET', '/api/currencies');
+  const rows = Array.isArray(res) ? res : (res.data ?? []);
+  return rows.map(mapCurrency);
+}
+
+export async function addCurrency(input: CurrencyInput): Promise<void> {
+  await request('POST', '/api/currencies', {
+    body: {
+      currencyCode: input.code.toUpperCase(),
+      currencyName: input.name.trim() || input.code.toUpperCase(),
+      currencySign: input.sign.trim() || input.code.toUpperCase(),
+    },
+  });
+}
+
+export async function removeCurrency(code: string): Promise<void> {
+  await request('DELETE', '/api/currencies/{code}', { path: { code } });
+}
+
+interface RawRate {
+  id: number;
+  currencyCode: string;
+  date: string;
+  rate: string | number;
+  source?: 'manual' | 'feed' | null;
+}
+
+const mapRate = (r: RawRate): ExchangeRate => ({
+  id: String(r.id),
+  currencyCode: r.currencyCode,
+  date: String(r.date).slice(0, 10),
+  // The engine answers with its normalised decimal string; a number would only come from an older build.
+  rate: String(r.rate),
+  source: r.source === 'feed' ? 'feed' : 'manual',
+});
+
+/** Every stored rate (the screens filter per currency). */
+export async function listExchangeRates(): Promise<ExchangeRate[]> {
+  const res = await request<{ data: RawRate[] }>('GET', '/api/ob/fx/rates');
+  return (res.data ?? []).map(mapRate);
+}
+
+export async function saveExchangeRate(id: string | null, input: ExchangeRateInput): Promise<ExchangeRate> {
+  const saved = id
+    ? await request<RawRate>('PUT', '/api/ob/fx/rates/{id}', {
+        path: { id },
+        body: { date: input.date, rate: input.rate },
+      })
+    : await request<RawRate>('POST', '/api/ob/fx/rates', {
+        body: { currencyCode: input.currencyCode.toUpperCase(), date: input.date, rate: input.rate },
+      });
+  return mapRate(saved);
+}
+
+export async function deleteExchangeRate(id: string): Promise<void> {
+  await request('DELETE', '/api/ob/fx/rates/{id}', { path: { id } });
+}

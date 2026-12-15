@@ -80,6 +80,11 @@ estimate footers) sets the logo, two colours and which fields print with their l
 `/api/ob/form-styles/preview` shown only in a sandboxed iframe (`src/data/form-styles.ts`)
 ([design note](../../docs/evenbooks/design/m8-p8-inventory-styles.md)).
 
+Multi-currency (M8-FX slice 2): Settings → Advanced → Currency turns it on (one way, after a confirmation); Gear →
+Currencies (`/currencies`) lists the company's currencies and keeps dated exchange rates as exact decimals; customer,
+vendor and cash/bank/credit card account forms then offer a currency, fixed once saved
+([design note](../../docs/evenbooks/design/m8-fx-multi-currency.md)). Transaction forms come in slice 3.
+
 The dashboard, bank transactions and reports still show **sample data**. "Explore with sample data" runs every
 screen on the in-repo fixtures.
 

@@ -1,12 +1,15 @@
 import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { Settings } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { fxQ } from '@/data/queries';
 import { useSession } from '@/lib/auth/session';
 import { useCan } from '@/lib/permissions';
 
 /** Gear (settings) mega-menu, four columns (spec 1.2). Items QBO has that Evenbooks skips are left out. */
-type Item = { label: string; to: string; adminOnly?: boolean };
+/** `fxOnly`: shown only while multi-currency is on (M8-FX). */
+type Item = { label: string; to: string; adminOnly?: boolean; fxOnly?: boolean };
 export const GEAR_COLUMNS: { heading: string; items: Item[] }[] = [
   {
     heading: 'Your company',
@@ -26,6 +29,7 @@ export const GEAR_COLUMNS: { heading: string; items: Item[] }[] = [
       { label: 'All lists', to: '/lists' },
       { label: 'Products and services', to: '/products' },
       { label: 'Recurring transactions', to: '/recurring' },
+      { label: 'Currencies', to: '/currencies', fxOnly: true },
       { label: 'Attachments', to: '/attachments' },
       { label: 'Custom fields', to: '/settings/custom-fields' },
       { label: 'Classes and locations', to: '/classes' },
@@ -59,6 +63,7 @@ export function GearMenu() {
   const can = useCan();
   const session = useSession();
   const admin = session?.mode === 'api' && can('all', 'manage');
+  const fxOn = Boolean(useQuery({ ...fxQ.settings(), enabled: open }).data?.enabled);
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
@@ -77,7 +82,7 @@ export function GearMenu() {
               </h3>
               <ul className="space-y-0.5">
                 {col.items
-                  .filter((i) => !i.adminOnly || admin)
+                  .filter((i) => (!i.adminOnly || admin) && (!i.fxOnly || fxOn))
                   .map((i) => (
                     <li key={i.label}>
                       <Link

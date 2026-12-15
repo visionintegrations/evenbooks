@@ -19,6 +19,7 @@ export interface RawAccount {
   isBalanceSheetAccount?: boolean;
   isSystemAccount?: boolean | number;
   predefined?: boolean | number;
+  currencyCode?: string | null;
 }
 
 const BALANCE_SHEET_ROOTS = ['asset', 'liability', 'equity'];
@@ -38,6 +39,7 @@ export function mapAccount(a: RawAccount & { accountRootType?: string }): Accoun
     balance: a.amount === null || a.amount === undefined ? null : toCents(a.amount),
     balanceSheet,
     system: bool(a.predefined),
+    currency: str(a.currencyCode) ?? null,
   };
 }
 
@@ -112,7 +114,8 @@ export function resetDetailTypes(): void {
 /**
  * Body for POST/PUT /api/accounts (`CreateAccountDTO` / `EditAccountDTO`). `detailType` only with A3 (the pipe
  * would drop it anyway on an older engine). A blank number is omitted on create (the DTO wants 3-6 characters
- * when present) and sent as null on edit: an omitted `code` keeps the old number, null clears it.
+ * when present) and sent as null on edit: an omitted `code` keeps the old number, null clears it. `currencyCode`
+ * (M8-FX) only on create.
  */
 export function accountBody(
   input: AccountInput,
@@ -127,6 +130,8 @@ export function accountBody(
   if (input.code.trim()) body.code = input.code.trim();
   else if (opts.editing) body.code = null;
   if (opts.detailTypes) body.detailType = input.detailType || null;
+  // M8-FX: a foreign currency is set on create only (the engine's edit DTO has none); omitted = home.
+  if (!opts.editing && input.currency) body.currencyCode = input.currency;
   return body;
 }
 

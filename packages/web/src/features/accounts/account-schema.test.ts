@@ -48,6 +48,7 @@ describe('account form', () => {
         isSub: false,
         parentId: '7',
         description: ' gas ',
+        currency: 'EUR',
       }),
     ).toEqual({
       name: 'Fuel',
@@ -56,6 +57,8 @@ describe('account form', () => {
       detailType: null,
       parentId: null,
       description: 'gas',
+      // Expense accounts always use the home currency.
+      currency: null,
     });
     expect(toAccountInput({ ...emptyAccount(), name: 'Fuel', isSub: true, parentId: '7' }).parentId).toBe(
       '7',
@@ -87,5 +90,20 @@ describe('changeAccountType', () => {
 
   it('keeps a parent that still matches', () => {
     expect(changeAccountType(sub, 'expense', ['utilities'], '').parentId).toBe('utilities');
+  });
+});
+
+describe('account currency (M8-FX)', () => {
+  it('keeps a foreign currency only on cash, bank and credit card accounts', () => {
+    const bank = { ...emptyAccount('bank'), name: 'Euro checking', currency: 'eur' };
+    expect(toAccountInput(bank, 'USD').currency).toBe('EUR');
+    expect(toAccountInput({ ...bank, accountType: 'credit-card' }, 'USD').currency).toBe('EUR');
+    expect(toAccountInput({ ...bank, accountType: 'other-current-asset' }, 'USD').currency).toBeNull();
+  });
+
+  it('treats the home currency and a blank pick as home (null)', () => {
+    const bank = { ...emptyAccount('bank'), name: 'Checking' };
+    expect(toAccountInput({ ...bank, currency: 'USD' }, 'USD').currency).toBeNull();
+    expect(toAccountInput(bank, 'USD').currency).toBeNull();
   });
 });
