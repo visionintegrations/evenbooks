@@ -31,6 +31,11 @@ const KEY = 'evenbooks.session';
  */
 export const SETUP_JOB_KEY = 'evenbooks.setup-job';
 /**
+ * The build of a company being added from Add a company (sessionStorage): its organization id, job id and form
+ * values, kept across a reload of `/companies/new`. It belongs to one user; cleared on sign-out.
+ */
+export const NEW_COMPANY_JOB_KEY = 'evenbooks.new-company-job';
+/**
  * When this session last changed its password (sessionStorage), so the profile page can say "Password changed"
  * after the token swap remounts it. Cleared on sign-out.
  */
@@ -67,6 +72,7 @@ export function setSession(session: Session | null): void {
   if (!session) {
     try {
       sessionStorage.removeItem(SETUP_JOB_KEY);
+      sessionStorage.removeItem(NEW_COMPANY_JOB_KEY);
       sessionStorage.removeItem(PASSWORD_CHANGED_KEY);
     } catch {
       /* ignore */

@@ -145,6 +145,9 @@ File import is the supported migration path: the M1 CSV / QuickBooks export impo
   ☑ Removal step 5 prep: classic-only e2e coverage ported (`design/m8-classic-e2e-port.md`): web e2e for chart of
   accounts search and the invite dialog, server e2e for branches, warehouses, item categories, account bulk-inactivate
   and bulk invites. The root `e2e/` specs can now be deleted with the package.
+  ◐ Add a company (`design/m8-create-company.md`, Team Core): switcher and Switch company page, build progress,
+  switch in, optional invite step; per-user limit `EVENBOOKS_MAX_COMPANIES_PER_USER`; workspace routes require a
+  signed-in session. PR open; live-stack check pending.
 - ☑ **P4 Credits and paid-at-sale forms** (credit memo, sales receipt, refund receipt, vendor credit):
   `design/p4-credits-paid-at-sale.md`. P4a engine fixes: sales tax on sales receipts and credit memos, remaining credit
   on the posted total, tax return lock for both (PR #75). P4b: refund receipts + credits applied with payments

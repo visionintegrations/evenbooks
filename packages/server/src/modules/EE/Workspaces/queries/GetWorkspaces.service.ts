@@ -6,7 +6,6 @@ import { UserTenant } from '@/modules/System/models/UserTenant.model';
 import { SystemUser } from '@/modules/System/models/SystemUser';
 import { WorkspaceDto } from '../dtos/WorkspaceResponse.dto';
 import { WorkspaceTransformer } from '../transformers/WorkspaceTransformer';
-import { TransformerInjectable } from '@/modules/Transformer/TransformerInjectable.service';
 import { S3_CLIENT } from '@/modules/S3/S3.module';
 import { WorkspacesFinancialsService } from './WorkspacesFinancials.service';
 import { OrgFinancialTotalsMap } from '@/modules/Analytics/Analytics.constants';
@@ -19,8 +18,6 @@ export class GetWorkspacesService {
 
     @Inject(SystemUser.name)
     private readonly systemUserModel: typeof SystemUser,
-
-    private readonly transformer: TransformerInjectable,
 
     @Inject(S3_CLIENT)
     private readonly s3Client: S3Client,
@@ -87,13 +84,18 @@ export class GetWorkspacesService {
     // Compute the financial totals (assets/liabilities) of the ready organizations.
     const financialTotals = await this.getFinancialTotals(memberships);
 
-    return this.transformer.transform(memberships, new WorkspaceTransformer(), {
+    // Evenbooks: listing a user's companies must work with no company selected
+    // (fresh sign-in, company switcher), so the transformer runs without the
+    // tenant context. It reads only the options and each membership's tenant.
+    const transformer = new WorkspaceTransformer();
+    transformer.setOptions({
       defaultTenantId,
       includeInactive,
       currentOrganizationId,
       logoUris,
       financialTotals,
     });
+    return transformer.work(memberships) as WorkspaceDto[];
   }
 
   /**

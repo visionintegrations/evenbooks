@@ -239,6 +239,8 @@ interface RequestOpts {
   query?: Record<string, string | number | boolean | undefined>;
   body?: unknown;
   headers?: Record<string, string>;
+  /** Send to this company of the signed-in user instead of the open one (the session's). */
+  organizationId?: string;
 }
 
 type UntypedCall = (
@@ -264,10 +266,13 @@ export async function request<T>(method: Method, url: EnginePath, opts: RequestO
           request('GET', u as EnginePath, path ? { path } : {}),
         )
       : undefined;
+  const headers = opts.organizationId
+    ? { ...opts.headers, 'organization-id': opts.organizationId }
+    : opts.headers;
   const { data, error, response } = await call(url, {
     params: { path: opts.path, query },
     ...(body !== undefined ? { body } : {}),
-    ...(opts.headers ? { headers: opts.headers } : {}),
+    ...(headers ? { headers } : {}),
   });
   if (!response.ok) throw parseApiError(response.status, error);
   return camelize<T>(data);

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api } from './client';
 import { getSession, setSession } from '@/lib/auth/session';
 import { NOTICES, takeSigninNotice } from '@/lib/auth/two-step';
+import { request } from '@/data/engine/http';
 
 // Paths whose generated types demand header params the middleware adds anyway.
 const untypedGet = api.GET as unknown as (url: string) => Promise<unknown>;
@@ -79,5 +80,39 @@ describe('api client sign-out rules (M8b)', () => {
     );
     await untypedGet('/api/ob/users/security');
     expect(getSession()?.token).toBe('newer-tok');
+  });
+});
+
+describe('api client organization header (M8 add a company)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    setSession(null);
+  });
+
+  const recordHeaders = () => {
+    const seen: (string | null)[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (req: Request) => {
+        seen.push(req.headers.get('organization-id'));
+        return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
+      }),
+    );
+    return seen;
+  };
+
+  it('sends the open company by default', async () => {
+    signedIn();
+    const seen = recordHeaders();
+    await untypedGet('/api/accounts');
+    expect(seen).toEqual(['org']);
+  });
+
+  it('keeps an organization id the call names itself', async () => {
+    signedIn();
+    const seen = recordHeaders();
+    await request('POST', '/api/organization/build', { body: {}, organizationId: 'org-new' });
+    expect(seen).toEqual(['org-new']);
+    expect(getSession()?.organizationId).toBe('org');
   });
 });

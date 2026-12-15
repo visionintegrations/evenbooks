@@ -24,7 +24,10 @@ const authMiddleware: Middleware = {
     const session = getSession();
     if (session?.mode === 'api') {
       request.headers.set('authorization', `Bearer ${session.token}`);
-      request.headers.set('organization-id', session.organizationId);
+      // A call for another of the user's companies (retrying a new company's build) names it itself; every other
+      // call goes to the open company.
+      if (!request.headers.get('organization-id'))
+        request.headers.set('organization-id', session.organizationId);
     }
     return request;
   },
