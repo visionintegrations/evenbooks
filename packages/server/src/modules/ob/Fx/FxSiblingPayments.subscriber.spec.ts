@@ -33,9 +33,20 @@ describe('FxSiblingPaymentsSubscriber listeners', () => {
     );
   });
 
+  it('R14: also listens to credit note and vendor credit apply/unapply', () => {
+    expect(listeners().map((l) => l.event)).toEqual(
+      expect.arrayContaining([
+        events.creditNote.onApplyToInvoicesCreated,
+        events.creditNote.onApplyToInvoicesDeleted,
+        events.vendorCredit.onApplyToInvoicesCreated,
+        events.vendorCredit.onApplyToInvoicesDeleted,
+      ]),
+    );
+  });
+
   it('every handler rethrows (suppressErrors: false)', () => {
     const all = listeners();
-    expect(all.length).toBeGreaterThanOrEqual(8);
+    expect(all.length).toBeGreaterThanOrEqual(12);
     for (const l of all) {
       expect({
         name: l.name,
@@ -238,5 +249,55 @@ describe('FxSiblingPaymentsSubscriber GL writer lookup', () => {
       { strict: false },
     );
     expect(rewriter.rewritePaymentGLEntries).toHaveBeenCalledWith(11, trx);
+  });
+});
+
+/**
+ * Evenbooks M8-FX R14: applying or unapplying a credit note / vendor credit
+ * changes what settles the document, so every payment on it is re-posted
+ * (paymentId 0 = none excluded).
+ */
+describe('FxSiblingPaymentsSubscriber credit apply/unapply (R14)', () => {
+  const make = () => {
+    const subscriber = new FxSiblingPaymentsSubscriber({} as any, {} as any);
+    const repost = jest
+      .spyOn(subscriber, 'repostSiblings')
+      .mockResolvedValue([]);
+    return { subscriber, repost };
+  };
+  const trx = {} as any;
+
+  it('credit note applied to invoices re-posts their payments', async () => {
+    const { subscriber, repost } = make();
+    await subscriber.onCreditNoteApplied({
+      creditNoteAppliedInvoices: [{ invoiceId: 5 }, { invoiceId: 6 }],
+      trx,
+    });
+    expect(repost).toHaveBeenCalledWith('receive', 0, [5, 6], trx);
+  });
+
+  it('credit note unapplied re-posts the invoice payments', async () => {
+    const { subscriber, repost } = make();
+    await subscriber.onCreditNoteUnapplied({
+      creditNoteAppliedToInvoice: { invoiceId: 5 },
+      trx,
+    });
+    expect(repost).toHaveBeenCalledWith('receive', 0, [5], trx);
+  });
+
+  it('vendor credit applied / unapplied re-posts the bill payments', async () => {
+    const { subscriber, repost } = make();
+    await subscriber.onVendorCreditApplied({
+      vendorCreditAppliedBills: [{ billId: 3 }],
+      trx,
+    });
+    await subscriber.onVendorCreditUnapplied({
+      oldCreditAppliedToBill: { billId: 3 },
+      trx,
+    });
+    expect(repost.mock.calls).toEqual([
+      ['pay', 0, [3], trx],
+      ['pay', 0, [3], trx],
+    ]);
   });
 });

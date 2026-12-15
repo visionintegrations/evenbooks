@@ -126,3 +126,65 @@ describe('ProgressInvoicingService document amounts under the estimate lock', ()
     ).resolves.toBe(true);
   });
 });
+
+/**
+ * Evenbooks M8-FX R15: a progress invoice from a foreign estimate takes the
+ * rate at the invoice date (R13), not the estimate's rate.
+ */
+describe('ProgressInvoicingService invoice rate (R15)', () => {
+  const make = () => {
+    const resolve = jest.fn(async (ccy: string, date: string) =>
+      ccy === 'USD'
+        ? '1.000000000'
+        : date >= '2026-12-01'
+          ? '1.250000000'
+          : '1.100000000',
+    );
+    const service = new ProgressInvoicingService(
+      {} as any,
+      {} as any,
+      (() => ({})) as any,
+      primaryDimensionsFor().service,
+      { resolve } as any,
+    );
+    return { service, resolve };
+  };
+  const estimate = { currencyCode: 'EUR', exchangeRate: 1.1 };
+
+  it('re-resolves at the invoice date', async () => {
+    const { service, resolve } = make();
+    await expect(
+      service.invoiceExchangeRate(
+        estimate as any,
+        {
+          invoiceDate: '2026-12-15',
+        } as any,
+      ),
+    ).resolves.toBe(1.25);
+    expect(resolve).toHaveBeenCalledWith('EUR', '2026-12-15');
+  });
+
+  it('an exchange rate in the request wins', async () => {
+    const { service, resolve } = make();
+    await expect(
+      service.invoiceExchangeRate(
+        estimate as any,
+        {
+          invoiceDate: '2026-12-15',
+          exchangeRate: 1.3,
+        } as any,
+      ),
+    ).resolves.toBe(1.3);
+    expect(resolve).not.toHaveBeenCalled();
+  });
+
+  it('a home-currency estimate stays at 1', async () => {
+    const { service } = make();
+    await expect(
+      service.invoiceExchangeRate(
+        { currencyCode: 'USD', exchangeRate: 1 } as any,
+        { invoiceDate: '2026-12-15' } as any,
+      ),
+    ).resolves.toBe(1);
+  });
+});
