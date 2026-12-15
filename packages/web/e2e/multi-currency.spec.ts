@@ -500,7 +500,7 @@ test('multi-currency part 4: payment gain/loss preview and saved, foreign transf
   );
 
   // Receive payment: the FX open-invoices list with the home balance, the resolved rate, then the live preview.
-  await page.goto(`/payments/new?customerId=${customer.id}&invoiceId=${invoice.id}`);
+  await page.goto(`/receive-payment?customerId=${customer.id}&invoiceId=${invoice.id}`);
   await expect(page.locator('#pay-amount')).toHaveValue('1,000.00');
   await expect(page.getByTestId('balance-home')).toHaveText('$1,200.00');
   // A fixed date inside this test's data (after the invoice, after the stored rate).
