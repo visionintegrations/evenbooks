@@ -127,7 +127,7 @@ test('multi-currency part 1: switch, rates, EUR customer, vendor and bank accoun
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByText('Account “Euro Checking” saved.')).toBeVisible();
   const table = page.getByRole('table', { name: 'Chart of accounts' });
-  await expect(page.getByRole('columnheader', { name: 'Currency' })).toBeVisible();
+  await expect(table.locator('thead').getByText('Currency', { exact: true })).toBeVisible();
   await expect(
     table.getByRole('row').filter({ has: page.getByRole('cell', { name: 'Euro Checking', exact: true }) }),
   ).toContainText('EUR');
