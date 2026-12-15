@@ -118,7 +118,7 @@ File import is the supported migration path: the M1 CSV / QuickBooks export impo
   tabs, role editor, My profile with change password; PR #91). Core: P1b sign-in links (forgot password, create account).
   ◐ P9 small items (`design/m8-p9-small-items.md`): P9a web merged (PR #95: Audit Log report, classes and locations
   from the Gear, CSV/Excel export of lists and transactions, Sales Overview, All lists, Feedback, Privacy, real
-  company name in the top bar, out-of-scope menu entries removed). P9b part 1 in progress: switch company (top bar
+  company name in the top bar, out-of-scope menu entries removed). P9b part 1 merged: switch company (top bar
   and Gear, from `GET /api/workspaces`), Enable account numbers in Settings → Advanced (engine refuses a missing or
   duplicate number), journal templates (Make recurring on the journal entry form, Use from Recurring transactions).
   Still to come: P9b bad-debt write-off.
