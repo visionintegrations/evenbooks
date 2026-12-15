@@ -481,6 +481,19 @@ function EstimateForm({
           >
             Print or Preview
           </Button>
+          <Button
+            variant="ghost"
+            className="text-footer-bar-fg hover:bg-white/10"
+            onClick={() =>
+              void navigate({
+                to: '/settings/forms/$id',
+                params: { id: 'default' },
+                search: { type: 'SaleEstimate' },
+              })
+            }
+          >
+            Customize
+          </Button>
         </div>
         <Button variant="footer" type="submit" disabled={formState.isSubmitting}>
           Save

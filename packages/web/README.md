@@ -71,6 +71,15 @@ what it is attached to, download and delete, through `/api/ob/attachments` (`src
 storage on the server the boxes say so and upload is off
 ([design note](../../docs/evenbooks/design/m8-p7-register-attachments.md)).
 
+Inventory and form styles (M8 P8): "+ New" Inventory qty adjustment and **Adjust quantity** on an inventory
+product's row open `/inventory-adjustments/new` (Qty on hand, New qty and Change in qty kept in sync; Unit cost on
+increases; every line posts in one transaction through `/api/ob/inventory-adjustments`); Products → Qty adjustments
+lists them and each opens read-only with Void (`src/data/inventory-adjustments.ts`). Gear → Custom form styles
+(`/settings/forms`) lists the styles per form type; the editor (`/settings/forms/$id`, Customize on the invoice and
+estimate footers) sets the logo, two colours and which fields print with their labels, beside a live preview from
+`/api/ob/form-styles/preview` shown only in a sandboxed iframe (`src/data/form-styles.ts`)
+([design note](../../docs/evenbooks/design/m8-p8-inventory-styles.md)).
+
 The dashboard, bank transactions and reports still show **sample data**. "Explore with sample data" runs every
 screen on the in-repo fixtures.
 

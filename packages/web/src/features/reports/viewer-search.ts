@@ -173,6 +173,9 @@ export function transactionHref(link: { referenceType: string; referenceId: stri
       return `/bank-deposits/${id}`;
     case 'CreditCardCredit':
       return `/credit-card-credits/${id}`;
+    // M8 P8.
+    case 'InventoryAdjustment':
+      return `/inventory-adjustments/${id}`;
     default:
       return null;
   }

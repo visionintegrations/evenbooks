@@ -118,12 +118,15 @@ export function NewFooter({
 export function ViewFooter({
   what,
   voided,
+  ability = ['Cashflow', 'Delete'],
   onClose,
   onVoid,
 }: {
   /** "deposit", "transfer", … for the dialog and toast. */
   what: string;
   voided: boolean;
+  /** Subject and action the engine checks for the void (M8 P8 inventory adjustments pass their own). */
+  ability?: [string, string];
   onClose: () => void;
   onVoid: () => Promise<unknown>;
 }) {
@@ -158,7 +161,7 @@ export function ViewFooter({
         </span>
       ) : null}
       <div className="ml-auto flex gap-2">
-        {!voided && can('Cashflow', 'Delete') ? (
+        {!voided && can(ability[0], ability[1]) ? (
           <Button variant="footer" onClick={() => setOpen(true)}>
             Void
           </Button>

@@ -217,7 +217,10 @@ export type ObPath =
   // P4d credits applied with the payment (ob/CreditApplications) and A5 customer credits.
   | '/api/ob/receive-payment'
   | '/api/ob/pay-bills'
-  | '/api/ob/customers/{id}/credits';
+  | '/api/ob/customers/{id}/credits'
+  // M8 P8 inventory qty adjustment and form style preview (design/m8-p8-inventory-styles.md).
+  | '/api/ob/inventory-adjustments'
+  | '/api/ob/form-styles/preview';
 
 export type EnginePath = keyof paths | ObPath;
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
@@ -235,7 +238,7 @@ type UntypedCall = (
     params?: { path?: unknown; query?: unknown };
     body?: unknown;
     headers?: Record<string, string>;
-    parseAs?: 'blob';
+    parseAs?: 'blob' | 'text';
   },
 ) => Promise<{ data?: unknown; error?: unknown; response: Response }>;
 
@@ -277,6 +280,22 @@ export async function requestBlob(url: EnginePath, opts: Omit<RequestOpts, 'body
     throw parseApiError(response.status, error);
   }
   return data as Blob;
+}
+
+/** POST and return the body as text (the form style preview answers `text/html`). */
+export async function requestText(url: EnginePath, body: unknown): Promise<string> {
+  const call = (api as unknown as Record<Method, UntypedCall>).POST;
+  const { data, error, response } = await call(url, { params: {}, body, parseAs: 'text' });
+  if (!response.ok) {
+    let parsed: unknown = error;
+    try {
+      if (typeof error === 'string') parsed = JSON.parse(error);
+    } catch {
+      parsed = undefined;
+    }
+    throw parseApiError(response.status, parsed);
+  }
+  return String(data ?? '');
 }
 
 /**
