@@ -1,3 +1,4 @@
+import { ExportMenu } from '@/features/export/ExportMenu';
 import { useMemo, useState } from 'react';
 import { sq } from '@/data/sales-docs-queries';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -206,6 +207,9 @@ export function CustomersPage() {
         <h1 className="text-2xl font-semibold tracking-tight">
           Customers {sample ? <Badge tone="warning">Sample data</Badge> : null}
         </h1>
+        <div className="ml-auto mr-2">
+          <ExportMenu resource="customers" />
+        </div>
         <div className="flex">
           <Button variant="primary" className="rounded-r-none" onClick={() => setFormOpen(true)}>
             New customer

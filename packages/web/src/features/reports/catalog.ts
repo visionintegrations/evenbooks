@@ -409,14 +409,18 @@ export const REPORTS: ReportDef[] = [
     saveable: false,
   },
 
-  // Listed so users see they are coming (QBO has them; Evenbooks does not yet).
+  // M8 P9a (G28): its own page (features/audit-log), not the report viewer.
   {
     key: 'audit-log',
     name: 'Audit Log',
     category: 'Ledgers and accountant tools',
+    aliases: ['audit trail', 'history', 'changes'],
     options: [],
-    available: false,
+    available: true,
+    saveable: false,
   },
+
+  // Listed so users see they are coming (QBO has them; Evenbooks does not yet).
   {
     key: 'reconciliation-reports',
     name: 'Reconciliation Reports',

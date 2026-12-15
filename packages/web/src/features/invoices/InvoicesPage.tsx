@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link, useNavigate } from '@tanstack/react-router';
+import { Link, getRouteApi, useNavigate } from '@tanstack/react-router';
 import type { ColumnDef } from '@tanstack/react-table';
 import { ChevronDown, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -19,20 +19,19 @@ import type { InvoiceSummary } from '@/data/types';
 import { useIsSampleData } from '@/data/use-sample-data';
 import { formatDate, todayIso } from '@/lib/dates';
 import { formatMoney } from '@/lib/money';
-import { MoneyBar, type MoneyBarSegment } from '@/features/customers/MoneyBar';
+import { MoneyBar } from '@/features/customers/MoneyBar';
+import { inSegment, invoiceSegments, type InvoiceSegment } from './invoice-segments';
 import { invoiceStatus, viewedLabel } from './invoice-schema';
 import { ShareLinkDialog, type ShareTarget } from '@/features/portal/ShareLinkDialog';
 import { sendQueries } from '@/data/send';
 import { sentLabel } from '@/features/send/use-send-print';
 
-type Segment = 'overdue' | 'notDue' | 'paid';
-
 /** Invoices list (spec 4.5 "Invoices"): Unpaid bar (Overdue / Not due yet), Paid, then the table. */
-export function InvoicesPage() {
+export function InvoicesPage({ initialSegment = null }: { initialSegment?: InvoiceSegment | null } = {}) {
   const invoices = useQuery(q.invoices());
   const navigate = useNavigate();
   const sample = useIsSampleData();
-  const [segment, setSegment] = useState<Segment | null>(null);
+  const [segment, setSegment] = useState<InvoiceSegment | null>(initialSegment);
   const [search, setSearch] = useState('');
   const [sharing, setSharing] = useState<ShareTarget | null>(null);
   const today = todayIso();
@@ -46,27 +45,13 @@ export function InvoicesPage() {
   const sentIds = useMemo(() => (sample ? [] : all.slice(0, 500).map((i) => i.id)), [all, sample]);
   const sentQuery = useQuery(sendQueries.sentMails('invoice', sentIds));
   const sentById = useMemo(() => new Map((sentQuery.data ?? []).map((m) => [m.docId, m])), [sentQuery.data]);
-  const is: Record<Segment, (i: InvoiceSummary) => boolean> = {
-    overdue: (i) => i.balance > 0 && i.dueDate < today,
-    notDue: (i) => i.balance > 0 && i.dueDate >= today,
-    paid: (i) => i.total > 0 && i.balance <= 0,
-  };
-  const seg = (id: Segment, group: string, label: string, tone: MoneyBarSegment<Segment>['tone']) => {
-    const rows = all.filter(is[id]);
-    const amount = rows.reduce((s, i) => s + (id === 'paid' ? i.total : i.balance), 0);
-    return { id, group, label, tone, amount, count: rows.length };
-  };
-  const segments: MoneyBarSegment<Segment>[] = [
-    seg('overdue', 'Unpaid', 'Overdue', 'danger'),
-    seg('notDue', 'Unpaid', 'Not due yet', 'warning'),
-    seg('paid', 'Paid', 'Paid', 'positive'),
-  ];
+  const segments = invoiceSegments(all, today);
 
   const rows = useMemo(() => {
     const s = search.trim().toLowerCase();
     return all.filter(
       (i) =>
-        (!segment || is[segment](i)) &&
+        (!segment || inSegment[segment](i, today)) &&
         (!s || i.invoiceNo.toLowerCase().includes(s) || i.customerName.toLowerCase().includes(s)),
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -244,4 +229,12 @@ export function InvoicesPage() {
       )}
     </div>
   );
+}
+
+const invoicesRouteApi = getRouteApi('/app/invoices');
+
+/** `/invoices?segment=overdue|notDue|paid` opens the list with that money-bar segment selected. */
+export function InvoicesRoute() {
+  const { segment } = invoicesRouteApi.useSearch();
+  return <InvoicesPage key={segment ?? ''} initialSegment={segment ?? null} />;
 }

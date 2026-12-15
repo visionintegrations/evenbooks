@@ -15,7 +15,7 @@ const linkBase =
   'flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-[13.5px] text-sidebar-fg hover:bg-sidebar-hover';
 
 /**
- * Left navigation (spec 0.1 + 1.3): fixed rail (+ New, Bookmarks, Home, Reports, All apps), then the
+ * Left navigation (spec 0.1 + 1.3): fixed rail (+ New, Home, Reports), then the
  * pinned hubs expanded with their sub-pages visible, then the remaining hubs under "More apps".
  */
 export function Sidebar() {

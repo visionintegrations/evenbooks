@@ -18,8 +18,8 @@ export function PlaceholderPage({ path }: { path: string }) {
       <Construction className="mx-auto size-10 text-subtle" />
       <h1 className="mt-4 text-2xl font-semibold">{label}</h1>
       <p className="mt-2 text-muted">
-        This screen is planned. Phase 1 builds the five mockup screens first: the dashboard, invoice form,
-        customers, bank transactions and the Profit and Loss report.
+        This screen isn’t built yet. It is on the roadmap; until then, use the menus to reach the screens that
+        are ready.
       </p>
       <Link to="/dashboard" className="mt-6 inline-block text-sm font-medium text-primary hover:underline">
         Back to Home

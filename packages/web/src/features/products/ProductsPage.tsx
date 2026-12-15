@@ -1,3 +1,4 @@
+import { ExportMenu } from '@/features/export/ExportMenu';
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router';
@@ -85,6 +86,9 @@ export function ProductsPage() {
         <h1 className="text-2xl font-semibold tracking-tight">
           Products and services {sample ? <Badge tone="warning">Sample data</Badge> : null}
         </h1>
+        <div className="ml-auto mr-2">
+          <ExportMenu resource="items" />
+        </div>
         <Button variant="primary" aria-label="New product or service" onClick={() => openForm(null)}>
           New
         </Button>

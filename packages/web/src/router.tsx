@@ -16,6 +16,7 @@ import { PlaceholderPage } from '@/features/placeholder/PlaceholderPage';
 import { parseReportSearch, type ReportSearch } from '@/features/reports/viewer-search';
 import { parseScheduleSearch, type ScheduleSearch } from '@/features/report-schedules/logic';
 import { timesheetSearch } from '@/features/time/timesheet-grid';
+import { isInvoiceSegment, type InvoiceSegment } from '@/features/invoices/invoice-segments';
 
 // Screens are code-split per route; the shell, login and placeholder load eagerly.
 const rootRoute = createRootRoute({
@@ -187,7 +188,10 @@ const customerDetailRoute = createRoute({
 const invoicesRoute = createRoute({
   getParentRoute: () => appLayout,
   path: '/invoices',
-  component: lazyRouteComponent(() => import('@/features/invoices/InvoicesPage'), 'InvoicesPage'),
+  // M8 P9a: Sales Overview opens the list with a money-bar segment selected.
+  validateSearch: (s: Record<string, unknown>): { segment?: InvoiceSegment } =>
+    isInvoiceSegment(s.segment) ? { segment: s.segment } : {},
+  component: lazyRouteComponent(() => import('@/features/invoices/InvoicesPage'), 'InvoicesRoute'),
 });
 const expensesRoute = createRoute({
   getParentRoute: () => appLayout,
@@ -525,6 +529,59 @@ const accountingSettingsRoute = createRoute({
     () => import('@/features/settings/AccountingSettingsSection'),
     'AccountingSettingsPage',
   ),
+});
+// M8 P9a (design/m8-p9-small-items.md): Gear and sidebar pages that were placeholders.
+const auditLogRedirectRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/audit-log',
+  beforeLoad: () => {
+    throw redirect({ to: '/reports/$key', params: { key: 'audit-log' } });
+  },
+});
+const tagsRedirectRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/tags',
+  beforeLoad: () => {
+    throw redirect({ to: '/classes' });
+  },
+});
+const classesRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/classes',
+  component: lazyRouteComponent(() => import('@/features/dimensions/DimensionRoutes'), 'ClassesPage'),
+});
+const locationsRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/locations',
+  component: lazyRouteComponent(() => import('@/features/dimensions/DimensionRoutes'), 'LocationsPage'),
+});
+const exportRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/export',
+  component: lazyRouteComponent(() => import('@/features/export/ExportPage'), 'ExportPage'),
+});
+const salesOverviewRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/sales',
+  component: lazyRouteComponent(
+    () => import('@/features/sales-overview/SalesOverviewPage'),
+    'SalesOverviewPage',
+  ),
+});
+const allListsRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/lists',
+  component: lazyRouteComponent(() => import('@/features/info/AllListsPage'), 'AllListsPage'),
+});
+const feedbackRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/feedback',
+  component: lazyRouteComponent(() => import('@/features/info/FeedbackPage'), 'FeedbackPage'),
+});
+const privacyRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/privacy',
+  component: lazyRouteComponent(() => import('@/features/info/PrivacyPage'), 'PrivacyPage'),
 });
 const newTypeRoute = createRoute({
   getParentRoute: () => appLayout,
@@ -1050,6 +1107,15 @@ const routeTree = rootRoute.addChildren([
     estimatesRoute,
     reportViewerRoute,
     reportBuilderRoute,
+    auditLogRedirectRoute,
+    tagsRedirectRoute,
+    classesRoute,
+    locationsRoute,
+    exportRoute,
+    salesOverviewRoute,
+    allListsRoute,
+    feedbackRoute,
+    privacyRoute,
     newTypeRoute,
     ...reportScheduleRoutes,
     ...findFixAppRoutes,

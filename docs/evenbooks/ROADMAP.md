@@ -113,6 +113,11 @@ Each screen ships with Playwright e2e tests.
   `design/m8-p7-register-attachments.md`). ☑ P5 users, roles and profile (`design/m8-p5-users-profile.md`): P5a
   engine (admin guard, change password, owner protections; PR #83) and P5b web (Manage users with Users and Roles
   tabs, role editor, My profile with change password; PR #91). Core: P1b sign-in links (forgot password, create account).
+  ◐ P9 small items (`design/m8-p9-small-items.md`): P9a web (Audit Log report, classes and locations from the Gear,
+  CSV/Excel export of lists and transactions, Sales Overview, All lists, Feedback, Privacy, real company name in
+  the top bar, out-of-scope menu entries removed). Next: P9b (bad-debt write-off, switch company, account
+  numbers, journal templates).
+- ◐ **P4 Credits and paid-at-sale forms** (credit memo, sales receipt, refund receipt, vendor credit):
 - ☑ **P4 Credits and paid-at-sale forms** (credit memo, sales receipt, refund receipt, vendor credit):
   `design/p4-credits-paid-at-sale.md`. P4a engine fixes: sales tax on sales receipts and credit memos, remaining credit
   on the posted total, tax return lock for both (PR #75). P4b: refund receipts + credits applied with payments

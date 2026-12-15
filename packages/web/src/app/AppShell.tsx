@@ -23,7 +23,7 @@ export function useGlobalShortcuts() {
     'chart-of-accounts',
     () => void navigate({ to: '/$', params: { _splat: 'chart-of-accounts' } }),
   );
-  useShortcutHandler('all-lists', () => void navigate({ to: '/$', params: { _splat: 'lists' } }));
+  useShortcutHandler('all-lists', () => void navigate({ to: '/lists' }));
 }
 
 /** Authenticated layout: sidebar + top bar + routed page. */

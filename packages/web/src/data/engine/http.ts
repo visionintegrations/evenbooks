@@ -22,6 +22,8 @@ export type ObPath =
   | '/api/ob/dimensions/settings'
   | '/api/ob/classes'
   | '/api/ob/locations'
+  | '/api/ob/classes/{id}'
+  | '/api/ob/locations/{id}'
   | '/api/ob/account-detail-types'
   | '/api/ob/bank-feed/providers'
   | '/api/ob/bank-feed/accounts'

@@ -1,3 +1,4 @@
+import { ExportMenu } from '@/features/export/ExportMenu';
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
@@ -151,6 +152,9 @@ export function VendorsPage() {
         <h1 className="text-2xl font-semibold tracking-tight">
           Vendors {sample ? <Badge tone="warning">Sample data</Badge> : null}
         </h1>
+        <div className="ml-auto mr-2">
+          <ExportMenu resource="vendors" />
+        </div>
         <Button variant="primary" onClick={() => setFormOpen(true)}>
           New vendor
         </Button>
