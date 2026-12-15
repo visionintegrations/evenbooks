@@ -2,6 +2,9 @@ import { Inject, Injectable } from '@nestjs/common';
 import { ApiKeyModel } from '../models/ApiKey.model';
 import { ClsService } from 'nestjs-cls';
 import { TenantModel } from '@/modules/System/models/TenantModel';
+import { SystemUser } from '@/modules/System/models/SystemUser';
+import { UserTenant } from '@/modules/System/models/UserTenant.model';
+import { apiKeyRefusal } from '@/modules/ob/Security/apiKeyAccess';
 import { AuthApiKeyPrefix } from '../Auth.constants';
 import { hashApiKey } from '../Auth.utils';
 
@@ -15,6 +18,12 @@ export class AuthApiKeyAuthorizeService {
 
     @Inject(TenantModel.name)
     private readonly tenantModel: typeof TenantModel,
+
+    @Inject(SystemUser.name)
+    private readonly systemUserModel: typeof SystemUser,
+
+    @Inject(UserTenant.name)
+    private readonly userTenantModel: typeof UserTenant,
   ) {}
 
   /**
@@ -45,6 +54,22 @@ export class AuthApiKeyAuthorizeService {
       .findById(apiKeyRecord.tenantId);
 
     if (!tenant) return false;
+
+    // Evenbooks M8c: the key acts as its user, so it follows the user's
+    // status and company membership. "Sign out everywhere" and a password
+    // reset revoke the user's keys outright (ob/Security/apiKeyAccess.ts).
+    const [user, membership] = await Promise.all([
+      this.systemUserModel
+        .query()
+        .findById(apiKeyRecord.userId)
+        .select('id', 'active'),
+      this.userTenantModel
+        .query()
+        .findOne({ userId: apiKeyRecord.userId, tenantId: tenant.id }),
+    ]);
+    if (apiKeyRefusal(user, !!membership)) {
+      return false;
+    }
 
     this.clsService.set('organizationId', tenant.organizationId);
     this.clsService.set('userId', apiKeyRecord.userId);

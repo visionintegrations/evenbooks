@@ -30,6 +30,8 @@ import {
   OB_SECURITY_ERRORS,
 } from '@/modules/ob/Security/Security.constants';
 import { revokeUserTokens } from '@/modules/ob/Security/tokenRevocation';
+import { revokeUserApiKeys } from '@/modules/ob/Security/apiKeyAccess';
+import { ApiKeyModel } from '../models/ApiKey.model';
 
 export interface TwoFactorSecondFactor {
   /** 6-digit code from the authenticator app. */
@@ -80,6 +82,10 @@ export class TwoFactorService {
 
     @Optional()
     private readonly eventEmitter?: EventEmitter2,
+
+    // Evenbooks M8c: always provided by the Auth module; unit tests may omit it.
+    @Inject(ApiKeyModel.name)
+    private readonly apiKeyModel?: typeof ApiKeyModel,
   ) {}
 
   /**
@@ -391,6 +397,10 @@ export class TwoFactorService {
       }
       // Evenbooks M8a: end the sessions issued before the change.
       await revokeUserTokens(this.systemUserModel, userId, trx);
+      // Evenbooks M8c: turning two-step off also revokes the user's API keys.
+      if (this.apiKeyModel) {
+        await revokeUserApiKeys(this.apiKeyModel, userId, trx);
+      }
     });
     await this.eventEmitter?.emitAsync(OB_AUTH_EVENTS.mfaDisabled, {
       userId,

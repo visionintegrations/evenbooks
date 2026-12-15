@@ -66,6 +66,11 @@ export class UsersTwoFactorDisableCommand extends BaseCommand {
           // Evenbooks M8a/M8c: end the sessions issued before the change and
           // the sign-in challenges still pending, through the shared helper.
           await revokeUserTokens(SystemUser, user.id, trx);
+          // Evenbooks M8c: and revoke the user's API keys.
+          await trx('api_keys')
+            .where('userId', user.id)
+            .whereNull('revokedAt')
+            .update({ revokedAt: new Date() });
         });
       }
       await knex.destroy();

@@ -8,7 +8,7 @@ import {
   Post,
   UseGuards,
 } from '@nestjs/common';
-import { Throttle } from '@nestjs/throttler';
+import { AuthThrottle } from '@/modules/App/AppThrottle.throttlers';
 import {
   ApiBody,
   ApiExtraModels,
@@ -49,7 +49,7 @@ import {
 @TenantAgnosticRoute()
 @AllowWithoutTwoFactor()
 @UseGuards(RejectApiKeyGuard)
-@Throttle({ auth: {} })
+@AuthThrottle()
 export class TwoFactorController {
   constructor(
     private readonly twoFactorService: TwoFactorService,

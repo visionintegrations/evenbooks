@@ -34,6 +34,8 @@ import {
 import { TwoFactorChallengeInvalidException } from './TwoFactor.exceptions';
 import { OB_AUTH_EVENTS } from '@/modules/ob/Security/Security.constants';
 import { revokeUserTokens } from '@/modules/ob/Security/tokenRevocation';
+import { revokeUserApiKeys } from '@/modules/ob/Security/apiKeyAccess';
+import { ApiKeyModel } from '../models/ApiKey.model';
 
 export interface WebAuthnCredentialView {
   id: number;
@@ -174,6 +176,10 @@ export class WebAuthnService {
 
     @Optional()
     private readonly eventEmitter?: EventEmitter2,
+
+    // Evenbooks M8c: always provided by the Auth module; unit tests may omit it.
+    @Inject(ApiKeyModel.name)
+    private readonly apiKeyModel?: typeof ApiKeyModel,
   ) {}
 
   /**
@@ -1138,6 +1144,10 @@ export class WebAuthnService {
           // Evenbooks M8a: two-step is now off, so end the older sessions, as
           // turning two-step off does.
           await revokeUserTokens(this.systemUserModel as any, userId, trx);
+          // Evenbooks M8c: and revoke the user's API keys.
+          if (this.apiKeyModel) {
+            await revokeUserApiKeys(this.apiKeyModel, userId, trx);
+          }
           return true;
         }
         return false;

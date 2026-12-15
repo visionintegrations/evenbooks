@@ -11,7 +11,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import { Throttle } from '@nestjs/throttler';
+import { AuthThrottle } from '@/modules/App/AppThrottle.throttlers';
 import { ClsService } from 'nestjs-cls';
 import { ApiCommonHeaders } from '@/common/decorators/ApiCommonHeaders';
 import { AuthorizationGuard } from '@/modules/Roles/Authorization.guard';
@@ -29,7 +29,9 @@ import {
   AdminTwoFactorResetDto,
   AuthEventsQueryDto,
 } from './dtos/Security.dto';
+import { ApiKeyModel } from '@/modules/Auth/models/ApiKey.model';
 import { revokeUserTokens } from './tokenRevocation';
+import { revokeUserApiKeys } from './apiKeyAccess';
 
 /**
  * Evenbooks M8a: administrator view of the members' two-step verification and
@@ -49,7 +51,7 @@ export class ObSecurityAdminController {
 
   @Post('users/:id/two-factor/reset')
   @HttpCode(200)
-  @Throttle({ auth: {} })
+  @AuthThrottle()
   @RequirePermission('manage', 'all')
   @ApiOperation({
     summary:
@@ -104,6 +106,8 @@ export class ObSessionsController {
   constructor(
     @Inject(SystemUser.name)
     private readonly systemUserModel: typeof SystemUser,
+    @Inject(ApiKeyModel.name)
+    private readonly apiKeyModel: typeof ApiKeyModel,
     private readonly authEvents: AuthEventsService,
     private readonly cls: ClsService,
   ) {}
@@ -113,7 +117,11 @@ export class ObSessionsController {
   @ApiOperation({ summary: 'Sign out of every session, this one included' })
   async revoke() {
     const userId = this.cls.get<number>('userId');
-    await revokeUserTokens(this.systemUserModel, userId);
+    // Evenbooks M8c: signing out everywhere also revokes the user's API keys.
+    await this.systemUserModel.transaction(async (trx) => {
+      await revokeUserTokens(this.systemUserModel, userId, trx);
+      await revokeUserApiKeys(this.apiKeyModel, userId, trx);
+    });
     await this.authEvents.record({
       event: 'sessions_revoked',
       userId,

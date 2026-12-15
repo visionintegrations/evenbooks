@@ -3,6 +3,7 @@ import {
   IsNumber,
   IsString,
   IsArray,
+  ArrayMaxSize,
   ValidateNested,
 } from 'class-validator';
 import { ApiProperty, ApiExtraModels } from '@nestjs/swagger';
@@ -59,10 +60,11 @@ export class BulkInviteItemDto extends SendInviteUserDto {}
 @ApiExtraModels()
 export class BulkSendInviteUserDto {
   @ApiProperty({
-    description: 'List of users to invite',
+    description: 'List of users to invite (at most 50)',
     type: [BulkInviteItemDto],
   })
   @IsArray()
+  @ArrayMaxSize(50)
   @ValidateNested({ each: true })
   @Type(() => BulkInviteItemDto)
   invites: BulkInviteItemDto[];

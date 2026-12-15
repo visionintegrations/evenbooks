@@ -957,10 +957,11 @@ describe('Change your own password (e2e)', () => {
   });
 
   it('ends old sessions and pending challenges, keeps API keys, and returns a working token', async () => {
-    const member = await inviteMember('p5a-pw-change');
+    const member = await inviteMember('p5a-pw-change', ADMIN_ROLE_ID);
     const newPassword = 'P5a-new-password-2';
 
-    // An API key the member created keeps working after the change.
+    // An API key the member created keeps working after the change. Only
+    // administrators create keys (M8c).
     const keyRes = await as(member.token)(http().post('/api-keys/generate'))
       .send({ name: 'p5a-integration' })
       .expect(201);
@@ -1030,7 +1031,7 @@ describe('Change your own password (e2e)', () => {
   });
 
   it('refuses an API key', async () => {
-    const member = await inviteMember('p5a-pw-apikey');
+    const member = await inviteMember('p5a-pw-apikey', ADMIN_ROLE_ID);
     const keyRes = await as(member.token)(http().post('/api-keys/generate'))
       .send({ name: 'p5a-key' })
       .expect(201);
