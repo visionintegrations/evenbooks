@@ -8399,23 +8399,37 @@ def fx3_checks(ctx):
     check("fx3_pay_bills_posted_loss -2.00", st == 200
           and (a4_get(saved, "realized_gain_loss") or {}).get("amount") == "-2.00", f"{st} {str(saved)[:200]}")
 
-    # Bank deposit of a foreign payment into the foreign bank: it leaves Undeposited Funds at its own home value.
+    # Bank deposit of a foreign payment into the foreign bank: it leaves Undeposited Funds at exactly the home
+    # amount the payment posted there (100.00 @1.1234471 -> 112.34; never the float product 112.34471).
     uf_id = a4_get(a5_unwrap(call("GET", "/ob/undeposited-funds", auth=auth)), "id")
     inv_d = a3_id(call("POST", "/sale-invoices", {
         "customerId": cust, "invoiceDate": d, "dueDate": d, "delivered": True, "invoiceNo": f"FX3-D-{tag}",
-        "exchangeRate": "1.10", "entries": [{"index": 1, "itemId": item_id, "rate": 50, "quantity": 1}]}, auth))
+        "exchangeRate": "1.10", "entries": [{"index": 1, "itemId": item_id, "rate": 100, "quantity": 1}]}, auth))
     pd = a3_id(call("POST", "/payments-received", {
-        "customerId": cust, "paymentDate": d, "depositAccountId": uf_id, "exchangeRate": "1.12",
-        "paymentReceiveNo": f"FX3-PD-{tag}", "entries": [{"invoiceId": inv_d, "paymentAmount": 50}]}, auth))
+        "customerId": cust, "paymentDate": d, "depositAccountId": uf_id, "exchangeRate": "1.1234471",
+        "paymentReceiveNo": f"FX3-PD-{tag}", "entries": [{"invoiceId": inv_d, "paymentAmount": 100}]}, auth))
+    pay_uf = [l for l in m7d_legs("PaymentReceive", pd) if l[0] == uf_id]
+    check("fx3_payment_into_uf: 100.00 @1.1234471 posts 112.34 to Undeposited Funds",
+          fx_exact(sum(l[1] - l[2] for l in pay_uf), 112.34), f"{pay_uf}")
     uf0, eur0 = fx_tb_net_at(uf_id)[1], fx_tb_net_at(eur_bank)[1]
     st, dep = a6_call("POST", "/ob/bank-deposits", {
         "depositAccountId": eur_bank, "depositDate": d, "exchangeRate": "1.15", "referenceNo": f"FX3-DEP-{tag}",
         "items": [{"type": "payment_received", "id": pd}]})
-    check("fx3_bank_deposit_foreign: foreign bank +56.00 home (50 @1.12), Undeposited Funds -56.00",
-          st in (200, 201) and fx_exact(fx_tb_net_at(eur_bank)[1] - eur0, 56.0)
-          and fx_exact(fx_tb_net_at(uf_id)[1] - uf0, -56.0), f"{st} {str(dep)[:200]}")
+    check("fx3_bank_deposit_foreign: foreign bank +112.34 home (100 @1.1234471), Undeposited Funds -112.34",
+          st in (200, 201) and fx_exact(fx_tb_net_at(eur_bank)[1] - eur0, 112.34)
+          and fx_exact(fx_tb_net_at(uf_id)[1] - uf0, -112.34), f"{st} {str(dep)[:200]}")
     dep_id = a4_get(a5_unwrap(dep), "id") if st in (200, 201) else None
-    check("fx3_bank_deposit_balanced (R1)", dep_id and m7d_balanced(m7d_legs("BankDeposit", dep_id)), f"{dep_id}")
+    dep_legs = m7d_legs("BankDeposit", dep_id) if dep_id else []
+    check("fx3_bank_deposit_balanced (R1)", dep_id and m7d_balanced(dep_legs), f"{dep_id}")
+    check("fx3_bank_deposit_uf_nets_to_zero: the payment's Undeposited Funds rows + the deposit's = 0.00 exactly",
+          bool(dep_legs) and fx_exact(sum(l[1] - l[2] for l in pay_uf + dep_legs if l[0] == uf_id), 0.0),
+          f"payment={pay_uf} deposit={[l for l in dep_legs if l[0] == uf_id]}")
+    # Revaluation after a foreign deposit: the bank row holds 112.34 home at the deposit rate 1.15, but its foreign
+    # amount is the deposit's 100.00 EUR, so the bank is still revalued (not listed as not revalued).
+    st, unr = a6_call("GET", f"/ob/fx/reports/unrealized-gain-loss?asOfDate={d}&rates={fc}:1.20")
+    skipped = [a4_get(i, "account_id") for i in (a4_get(unr, "not_revalued") or []) if isinstance(i, dict)]
+    check("fx3_revaluation_after_foreign_deposit: the foreign bank is revalued", st == 200 and eur_bank not in skipped,
+          f"{st} not_revalued={a4_get(unr, 'not_revalued')}")
 
     check("fx3_trial_balance_accrual_balances", fx_tb_balanced("accrual"))
     check("fx3_trial_balance_cash_balances", fx_tb_balanced("cash"))
