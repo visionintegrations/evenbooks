@@ -195,7 +195,7 @@ As built (PR 2):
 | `packages/webapp/Dockerfile`                                                                                       | upstream  | `ARG VITE_BASE_PATH=/classic/`.                                                                   |
 | `packages/web/src/features/not-found/*` (+ router)                                                                 | Evenbooks | Not-found page with "Open this page in the classic app".                                          |
 | `packages/web/src/app/classic-paths.ts` (+ test)                                                                   | Evenbooks | Compat map for classic paths with a web twin.                                                     |
-| `packages/web/src/features/security/SecurityPage.tsx`, `features/auth/TwoStepSigninPages.tsx`, `lib/api/errors.ts` | Evenbooks | "Use the classic app" texts link to `/classic/...`.                                               |
+| `packages/web/src/features/security/SecurityPage.tsx`, `features/auth/TwoStepSigninPages.tsx`, `lib/api/errors.ts` | Evenbooks | Not changed in PR 3: G36/G37 own these screens and texts.                                         |
 | `packages/web/e2e/classic-handoff.spec.ts`                                                                         | Evenbooks | Sign in on web, follow a classic link, land signed in; skips when `/classic/` is not served.      |
 | `scripts/evenbooks/smoke_routing.py`                                                                               | Evenbooks | Curl every row of the routing table below and the server link table; exit non-zero on a mismatch. |
 | `README.md`                                                                                                        | upstream  | Layout and the `up` list.                                                                         |
@@ -297,7 +297,7 @@ Answered by the owner for PR 3 (see "As built (PR 3)"):
 
 1. Is a 302 to `/classic/payment/...` right for upstream payment links, or should `PUBLIC_PAYMENT_LINK` point at the
    web `/invoice/...` page (a server change, upstream file)? **Keep the 302 for now; moving them is a follow-up.**
-2. Should the web sign-in page show the `?error=` from a failed Google sign-in, or wait for G37? **A plain message.**
+2. Should the web sign-in page show the `?error=` from a failed Google sign-in, or wait for G37? **G37 owns it; PR 3 leaves the sign-in page as it is on main.**
 3. Should `EVENBOOKS_WEB_IMAGE` (and the others) default to the GHCR `latest` tag instead of a local `:dev` name?
    **The release version tag, not `latest`.**
 4. Ship the switch in the next minor release, or wait until G36 and G37 close so no sign-in path ends in classic?
