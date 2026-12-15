@@ -42,6 +42,7 @@ import {
   validateStartDate,
   ymd,
 } from './SalesTax.utils';
+import { PrimaryDimensionsService } from '../PrimaryDimensions/PrimaryDimensions.service';
 import {
   AssignRateAgencyDto,
   CreateCombinedRateDto,
@@ -112,6 +113,8 @@ export class SalesTaxService {
     private readonly transactionModel: TenantModelProxy<
       typeof AccountTransaction
     >,
+
+    private readonly primaryDimensions: PrimaryDimensionsService,
   ) {}
 
   // ------------------------------------------------------------------ agencies
@@ -1028,8 +1031,13 @@ export class SalesTaxService {
       agency.liabilityAccountId,
       normals,
     );
+    // Branches on: the GL rows take the primary branch (a void mirrors what it reverses).
+    const branched = await this.primaryDimensions.fillLedgerEntries(
+      entries,
+      trx,
+    );
     await this.ledgerStorage.commit(
-      new Ledger(reverse ? reverseEntries(entries) : entries),
+      new Ledger(reverse ? reverseEntries(branched) : branched),
       trx,
     );
   }

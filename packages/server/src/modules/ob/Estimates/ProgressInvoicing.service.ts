@@ -10,6 +10,7 @@ import { ItemEntry } from '@/modules/TransactionItemEntry/models/ItemEntry';
 import { ServiceError } from '@/modules/Items/ServiceError';
 import { DiscountType } from '@/common/types/Discount';
 import { EstimateLinksService } from './EstimateLinks.service';
+import { PrimaryDimensionsService } from '../PrimaryDimensions/PrimaryDimensions.service';
 import { CreateProgressInvoiceDto } from './dtos/Estimates.dto';
 import {
   computeProgressAmounts,
@@ -59,6 +60,8 @@ export class ProgressInvoicingService {
 
     @Inject(SaleInvoice.name)
     private readonly saleInvoiceModel: TenantModelProxy<typeof SaleInvoice>,
+
+    private readonly primaryDimensions: PrimaryDimensionsService,
   ) {}
 
   async createProgressInvoice(
@@ -152,6 +155,8 @@ export class ProgressInvoicingService {
       entries,
       ...docAmounts,
     } as unknown as CreateSaleInvoiceDto;
+    // Branches/warehouses on: an estimate without them takes the primary ones (the engine requires them).
+    await this.primaryDimensions.fillDocument(invoiceDTO, { warehouse: true });
 
     const pending: PendingProgressInvoice = {
       estimateId,

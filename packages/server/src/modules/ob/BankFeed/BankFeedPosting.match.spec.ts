@@ -1,3 +1,4 @@
+import { primaryDimensionsFor } from '../PrimaryDimensions/PrimaryDimensions.testing';
 import { BankFeedPostingService } from './BankFeedPosting.service';
 
 /** A thenable query stub: every builder call returns itself, awaiting it resolves `result`. */
@@ -55,6 +56,7 @@ const build = (line: unknown) => {
     matcher as any,
     (() => ({})) as any,
     (() => ({})) as any,
+    primaryDimensionsFor().service,
   );
   return {
     s,

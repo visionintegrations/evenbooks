@@ -1,3 +1,4 @@
+import { primaryDimensionsFor } from '../PrimaryDimensions/PrimaryDimensions.testing';
 import { BankFeedPostingService } from './BankFeedPosting.service';
 
 /**
@@ -53,6 +54,7 @@ const build = (posting: unknown) => {
     {} as any,
     (() => ({})) as any,
     (() => ({})) as any,
+    primaryDimensionsFor().service,
   );
   return { s, guard, ledgerStorage, common, postingCalls };
 };

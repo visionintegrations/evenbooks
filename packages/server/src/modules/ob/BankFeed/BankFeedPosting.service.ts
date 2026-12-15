@@ -7,6 +7,7 @@ import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
 import { UnitOfWork } from '@/modules/Tenancy/TenancyDB/UnitOfWork.service';
 import { LedgerStorageService } from '@/modules/Ledger/LedgerStorage.service';
 import { Ledger } from '@/modules/Ledger/Ledger';
+import { ILedgerEntry } from '@/modules/Ledger/types/Ledger.types';
 import { Account } from '@/modules/Accounts/models/Account.model';
 import { TransactionsLockingGuard } from '@/modules/TransactionsLocking/guards/TransactionsLockingGuard';
 import { TransactionsLockingGroup } from '@/modules/TransactionsLocking/types/TransactionsLocking.types';
@@ -36,6 +37,7 @@ import {
 import { fromMilli, toMilli } from './money';
 import { draftTotalsAfter, untickReference } from './reconcile.utils';
 import { AddBankLineDto, TransferBankLineDto } from './dtos/BankFeed.dto';
+import { PrimaryDimensionsService } from '../PrimaryDimensions/PrimaryDimensions.service';
 
 const ymd = (d: any) =>
   d instanceof Date ? moment(d).format('YYYY-MM-DD') : String(d).slice(0, 10);
@@ -93,6 +95,8 @@ export class BankFeedPostingService {
     >,
     @Inject(AccountTransaction.name)
     private readonly ledgerModel: TenantModelProxy<typeof AccountTransaction>,
+
+    private readonly primaryDimensions: PrimaryDimensionsService,
   ) {}
 
   public async getPosting(id: number, trx?: Knex.Transaction) {
@@ -261,10 +265,20 @@ export class BankFeedPostingService {
         })),
       } as any);
     await this.ledgerStorage.commit(
-      new Ledger(await this.entriesFor(posting as ObBankFeedPosting, trx)),
+      new Ledger(
+        await this.withBranch(
+          await this.entriesFor(posting as ObBankFeedPosting, trx),
+          trx,
+        ),
+      ),
       trx,
     );
     return posting as ObBankFeedPosting;
+  }
+
+  /** Branches on: the GL rows take the primary branch (a void mirrors what it reverses). */
+  private withBranch(entries: ILedgerEntry[], trx: Knex.Transaction) {
+    return this.primaryDimensions.fillLedgerEntries(entries, trx);
   }
 
   private async entriesFor(
@@ -368,7 +382,10 @@ export class BankFeedPostingService {
       TransactionsLockingGroup.Financial,
     );
     await this.untickFromDrafts(posting, trx);
-    const entries = await this.entriesFor(posting, trx, false);
+    const entries = await this.withBranch(
+      await this.entriesFor(posting, trx, false),
+      trx,
+    );
     await this.ledgerStorage.commit(
       new Ledger(reversePostingEntries(entries)),
       trx,
