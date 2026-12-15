@@ -112,6 +112,9 @@ const PREFERENCES: Preferences = {
   billPaymentAccountId: null,
   accountNumbersRequired: false,
   accountNumbersUnique: true,
+  itemIncomeAccountId: null,
+  itemCostAccountId: null,
+  itemInventoryAccountId: null,
 };
 
 let items: Item[] = structuredClone(ITEMS);

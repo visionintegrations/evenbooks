@@ -51,6 +51,9 @@ const PREFS: Preferences = {
   billPaymentAccountId: null,
   accountNumbersRequired: false,
   accountNumbersUnique: true,
+  itemIncomeAccountId: null,
+  itemCostAccountId: null,
+  itemInventoryAccountId: null,
 };
 
 const ADDRESS = {

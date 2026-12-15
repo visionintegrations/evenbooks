@@ -6,11 +6,11 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Input, Label, Select, Textarea } from '@/components/ui/input';
-import { FormAlert } from '@/components/ui/query-state';
+import { FormAlert, Loading } from '@/components/ui/query-state';
 import { useToast } from '@/components/ui/toast';
 import { ITEM_KEYS, q } from '@/data/queries';
 import { ds } from '@/data/source';
-import type { Account, Item, ItemType } from '@/data/types';
+import type { Account, Item, ItemType, Preferences } from '@/data/types';
 import { useIsSampleData } from '@/data/use-sample-data';
 import { ApiError, errorMessage } from '@/lib/api/errors';
 import { accountTree } from '@/lib/accounts';
@@ -25,8 +25,16 @@ import {
   itemToForm,
   toItemInput,
   validateProduct,
+  type ItemAccountDefaults,
   type ProductFormValues,
 } from './product-schema';
+
+/** G39: the default accounts saved in Settings → Sales → Products and services. */
+const itemDefaults = (p: Preferences | undefined): ItemAccountDefaults => ({
+  incomeAccountId: p?.itemIncomeAccountId,
+  costAccountId: p?.itemCostAccountId,
+  inventoryAccountId: p?.itemInventoryAccountId,
+});
 
 /** New / edit product or service (spec 4.3 item form). `item` null = new (starts on the type chooser). */
 export function ProductFormDialog({
@@ -44,6 +52,9 @@ export function ProductFormDialog({
     onOpenChange(o);
   };
   const chosen = item ? item.type : type;
+  // A new item waits for the saved default accounts; a failed read falls back to the automatic ones.
+  const prefs = useQuery({ ...q.preferences(), enabled: open && !item });
+  const prefsReady = Boolean(item) || prefs.data !== undefined || prefs.isError;
   return (
     <Dialog open={open} onOpenChange={change}>
       {open ? (
@@ -57,11 +68,14 @@ export function ProductFormDialog({
           }
           className="w-[min(820px,94vw)]"
         >
-          {chosen ? (
+          {chosen && !prefsReady ? (
+            <Loading label="Loading item defaults…" />
+          ) : chosen ? (
             <ProductForm
               key={item?.id ?? `new-${chosen}`}
               item={item}
               initialType={chosen}
+              defaults={itemDefaults(prefs.data)}
               onDone={() => change(false)}
             />
           ) : (
@@ -149,10 +163,12 @@ function AccountSelect({
 function ProductForm({
   item,
   initialType,
+  defaults: saved,
   onDone,
 }: {
   item: Item | null;
   initialType: ItemType;
+  defaults: ItemAccountDefaults;
   onDone: () => void;
 }) {
   const toast = useToast();
@@ -162,7 +178,7 @@ function ProductForm({
   const { data: accounts = [] } = useQuery(q.accounts());
   const { data: taxRates = [] } = useQuery(q.taxRates());
   const [v, setV] = useState<ProductFormValues>(() =>
-    item ? itemToForm(item) : emptyProduct(initialType, accounts),
+    item ? itemToForm(item) : emptyProduct(initialType, accounts, saved),
   );
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [serverError, setServerError] = useState<string | null>(null);
@@ -172,7 +188,11 @@ function ProductForm({
   const set = (patch: Partial<ProductFormValues>) => setV((cur) => ({ ...cur, ...patch }));
 
   // Accounts can load after the dialog opened: fill the defaults then.
-  const defaults = useMemo(() => emptyProduct(v.type, accounts), [v.type, accounts]);
+  const { incomeAccountId: si, costAccountId: sc, inventoryAccountId: sv } = saved;
+  const defaults = useMemo(
+    () => emptyProduct(v.type, accounts, { incomeAccountId: si, costAccountId: sc, inventoryAccountId: sv }),
+    [v.type, accounts, si, sc, sv],
+  );
   const val = {
     ...v,
     incomeAccountId: v.incomeAccountId || (item ? '' : defaults.incomeAccountId),
@@ -232,7 +252,7 @@ function ProductForm({
             <Select
               id="item-type"
               value={val.type}
-              onChange={(e) => setV((cur) => changeType(cur, e.target.value as ItemType, accounts))}
+              onChange={(e) => setV((cur) => changeType(cur, e.target.value as ItemType, accounts, saved))}
             >
               {(['inventory', 'non-inventory', 'service'] as ItemType[]).map((t) => (
                 <option key={t} value={t}>
