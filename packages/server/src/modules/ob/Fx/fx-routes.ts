@@ -15,10 +15,34 @@ export interface CurrencyOwnerRule {
 export interface ForeignUnsupportedRule {
   kind: 'foreign-unsupported';
 }
+/** Refund of a credit note / vendor credit: refused while the credit is foreign (1b). */
+export interface ForeignCreditRefundRule {
+  kind: 'foreign-credit-refund';
+}
 export type FxRouteRule =
   | DocumentRule
   | CurrencyOwnerRule
-  | ForeignUnsupportedRule;
+  | ForeignUnsupportedRule
+  | ForeignCreditRefundRule;
+
+/**
+ * Credit refunds: upstream posts the refund amount unconverted (no exchange
+ * rate), so a foreign credit's refund would book foreign as home. Refused
+ * until refunds are converted (follow-up). Route -> credit table and id param.
+ */
+export const CREDIT_REFUND_ROUTES: Record<
+  string,
+  { table: string; param: string }
+> = {
+  'credit-notes/:creditNoteId/refunds': {
+    table: 'credit_notes',
+    param: 'creditNoteId',
+  },
+  'vendor-credits/:vendorCreditId/refund': {
+    table: 'vendor_credits',
+    param: 'vendorCreditId',
+  },
+};
 
 /** Foreign-capable sales/purchase documents and payments (R5). */
 export const DOCUMENT_ROUTES: Record<string, Omit<DocumentRule, 'kind'>> = {
@@ -133,6 +157,7 @@ export const matchFxRoute = (
       return { kind: 'document', ...rule };
     }
   }
+  if (CREDIT_REFUND_ROUTES[path]) return { kind: 'foreign-credit-refund' };
   for (const [prefix, kind] of Object.entries(CURRENCY_OWNER_ROUTES)) {
     if (path === prefix || path === `${prefix}/:id`) return { kind };
   }

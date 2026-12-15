@@ -230,3 +230,45 @@ describe('Recurring runs (R5)', () => {
     ).resolves.toBeUndefined();
   });
 });
+
+describe('Refunds of foreign credit notes and vendor credits (R7, 1b)', () => {
+  it.each([
+    [
+      '/api/credit-notes/:creditNoteId/refunds',
+      { creditNoteId: '5' },
+      'credit_notes:5',
+    ],
+    [
+      '/api/vendor-credits/:vendorCreditId/refund',
+      { vendorCreditId: '6' },
+      'vendor_credits:6',
+    ],
+  ])(
+    '%s is refused for a foreign credit (the refund would post unconverted)',
+    async (path, params, key) => {
+      const rule = matchFxRoute('POST', path);
+      expect(rule).toEqual({ kind: 'foreign-credit-refund' });
+      await expect(
+        check('1.1', { [key]: { currency_code: 'EUR' } }).apply(
+          rule!,
+          { fromAccountId: 10, depositAccountId: 10, amount: 5 },
+          params,
+        ),
+      ).rejects.toMatchObject({ errorType: 'FOREIGN_CURRENCY_NOT_SUPPORTED' });
+    },
+  );
+
+  it('a home-currency credit can still be refunded', async () => {
+    const rule = matchFxRoute(
+      'POST',
+      '/api/credit-notes/:creditNoteId/refunds',
+    )!;
+    await expect(
+      check('1.1', { 'credit_notes:5': { currency_code: 'USD' } }).apply(
+        rule,
+        { fromAccountId: 10, amount: 5 },
+        { creditNoteId: '5' },
+      ),
+    ).resolves.toBeUndefined();
+  });
+});

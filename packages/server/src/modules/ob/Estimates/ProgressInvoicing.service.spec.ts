@@ -25,6 +25,7 @@ describe('ProgressInvoicingService.lockPendingEstimate', () => {
       {} as any,
       (() => ({})) as any,
       primaryDimensionsFor().service,
+      { resolve: async () => '1.000000000' } as any,
     );
     return { links, service };
   };
@@ -93,6 +94,7 @@ describe('ProgressInvoicingService document amounts under the estimate lock', ()
       {} as any,
       saleInvoiceModel as any,
       primaryDimensionsFor().service,
+      { resolve: async () => '1.000000000' } as any,
     );
     return { service, whereIn };
   };

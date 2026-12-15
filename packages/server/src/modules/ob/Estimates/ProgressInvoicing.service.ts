@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { HttpStatus, Inject, Injectable, Optional } from '@nestjs/common';
+import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { Knex } from 'knex';
 import { sumBy } from 'lodash';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
@@ -64,8 +64,7 @@ export class ProgressInvoicingService {
 
     private readonly primaryDimensions: PrimaryDimensionsService,
 
-    @Optional()
-    private readonly rates?: ExchangeRateResolver,
+    private readonly rates: ExchangeRateResolver,
   ) {}
 
   /**
@@ -77,7 +76,7 @@ export class ProgressInvoicingService {
     dto: { invoiceDate: string; exchangeRate?: number },
   ): Promise<number> {
     if (dto.exchangeRate) return Number(dto.exchangeRate);
-    if (!this.rates || !estimate.currencyCode) {
+    if (!estimate.currencyCode) {
       return Number(estimate.exchangeRate) || 1;
     }
     return Number(
