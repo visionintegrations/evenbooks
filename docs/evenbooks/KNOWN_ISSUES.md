@@ -103,6 +103,11 @@ the failed address beside the sent one); see `design/m8-classic-e2e-port.md`. Th
 - Invoice item cost scheduling (`SaleInvoices/SalesInvoicesCost.ts`, `getMaxDateInventoryTransactions`) passes the
   latest transaction date per item in a batch, so a batch with older and newer dates for one item starts the
   cost recompute from the newer date. Follow-up: pass the earliest date per item.
+- **Foreign invoice A/R can keep one minor unit after a write-off (P9b, Team Sales).** The invoice's own GL lines
+  are float products (`totalLocal`). An unpaid invoice whose total x rate falls on a rounding edge used to clear to
+  zero on write-off (two float errors cancelled) and now leaves one minor unit on A/R (foreign); a paid one already
+  left it. Fix: post the invoice's A/R line as `homeCents(total, rate)` and split the income lines with
+  `homeCentsAllocation`. See `design/m8-p9-small-items.md`.
 
 ## B4 year-end close (B4b)
 

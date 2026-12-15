@@ -61,9 +61,11 @@ small gaps G21 to G29 that are not covered by another slice.
    `homeCents`/`homeCentsAllocation` work in cents. There the GL keeps the float product (the guard rounds it to
    3 decimals) and the audit log keeps 2 decimals, so the two can differ by under half a fils; the API field
    `writtenoff_amount_local` also reads 2 decimals there. Needs an exact home-units product helper in `fx-money`
-   (Team Sales). (2) The invoice's own GL lines are still float products (`totalLocal`), so an invoice whose
-   total x rate sits on the same double-rounding edge posts one cent more than `homeCents(total, rate)`; a full
-   write-off of such an invoice then leaves that cent on A/R(foreign), as a final payment already does.
+   (Team Sales). (2) The invoice's own GL lines are still float products (`totalLocal`). An unpaid invoice whose
+   total x rate falls on a rounding edge used to clear to zero on write-off (two float errors cancelled); it now
+   leaves one minor unit on A/R (foreign). A paid one already left it before. Root fix: post the invoice's own A/R
+   line as `homeCents(total, rate)`, with the income lines split by `homeCentsAllocation`. Team Sales owns it
+   (invoice/bill GL).
 5. **Switch company (G24, P9b):** `GET /api/workspaces` lists the user's companies (tenant-agnostic route). The
    tenancy guard accepts any `organization-id` the user is a member of (`TenancyGlobal.guard.ts`, `user_tenants`
    lookup), so switching is only a session change in the web app. No engine change. The top-bar company switcher
