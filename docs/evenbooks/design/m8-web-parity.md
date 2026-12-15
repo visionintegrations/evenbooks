@@ -197,5 +197,5 @@ gap row G1 to G24 and G26 to G29 plus the four in-scope entries in the placehold
 - Hosted-service-only items: subscription billing (`subscription`, `Subscriptions/`), SMS notifications
   (`sms-message`, `NotifyViaSMS`) and the AI assistant (`ai`). They are not part of the self-hosted product a switcher
   needs; they can be revisited separately.
-- The QuickBooks Online API importer (Milestone 6, needs an Intuit developer app).
+- The QuickBooks Online API importer (Milestone 6; dropped, file import is the supported migration path).
 - The four out-of-scope menu entries in the placeholder table above.
