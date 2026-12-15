@@ -4,10 +4,12 @@ import { ILedgerEntry } from '@/modules/Ledger/types/Ledger.types';
 import { AccountNormal } from '@/interfaces/Account';
 import { Ledger } from '@/modules/Ledger/Ledger';
 import { AccountingBasis } from '@/common/types/AccountingBasis';
+import { writeoffHomeAmount } from '@/modules/ob/Fx/fx-writeoff';
 
 export class SaleInvoiceWriteoffGL {
   private saleInvoiceModel: SaleInvoice;
   private ARAccountId: number;
+  private homeCurrency: string | null = null;
 
   /**
    * Sets the sale invoice model.
@@ -24,6 +26,30 @@ export class SaleInvoiceWriteoffGL {
   setARAccountId(ARAccountId: number) {
     this.ARAccountId = ARAccountId;
     return this;
+  }
+
+  /**
+   * Sets the home (base) currency the write-off is posted in.
+   * @param {string | null} homeCurrency -
+   */
+  setHomeCurrency(homeCurrency: string | null) {
+    this.homeCurrency = homeCurrency;
+    return this;
+  }
+
+  /**
+   * Evenbooks P9b: the written-off amount in home currency, exact (the same
+   * amount the `writtenoff` audit entry records). A foreign rate on a
+   * 3-decimal home currency keeps the float product, which the ledger
+   * balance guard rounds per entry to 3 decimals.
+   * @returns {number}
+   */
+  private get writtenoffAmountHome(): number {
+    const { writtenoffAmount, exchangeRate } = this.saleInvoiceModel;
+    return (
+      writeoffHomeAmount(writtenoffAmount, exchangeRate, this.homeCurrency) ??
+      writtenoffAmount * exchangeRate
+    );
   }
 
   /**
@@ -65,7 +91,7 @@ export class SaleInvoiceWriteoffGL {
 
     return {
       ...commontEntry,
-      credit: this.saleInvoiceModel.writtenoffAmountLocal,
+      credit: this.writtenoffAmountHome,
       accountId: this.ARAccountId,
       contactId: this.saleInvoiceModel.customerId,
       debit: 0,
@@ -86,7 +112,7 @@ export class SaleInvoiceWriteoffGL {
 
     return {
       ...commontEntry,
-      debit: this.saleInvoiceModel.writtenoffAmountLocal,
+      debit: this.writtenoffAmountHome,
       accountId: this.saleInvoiceModel.writtenoffExpenseAccountId,
       credit: 0,
       index: 2,
