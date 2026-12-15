@@ -12,6 +12,7 @@ import { LIST_LIMIT } from '../types';
 import { docFxFields, storedRateText } from '@/features/currencies/doc-fx';
 import { realizedGainLossFrom } from '@/lib/fx';
 import { request } from './http';
+import { allPages } from './paging';
 import { centsToNumber } from '@/lib/api/normalize';
 import { attachmentsBody, mapAttachments, type RawAttachment } from '../attachment-wire';
 
@@ -157,16 +158,26 @@ export async function pageTotal(
   return res.pagination?.total ?? 0;
 }
 
-export async function fetchInvoiceRows(customerId?: string): Promise<RawInvoice[]> {
-  const res = await request<{ data: RawInvoice[] }>('GET', '/api/sale-invoices', {
-    query: { page: 1, page_size: LIST_LIMIT, column_sort_by: 'invoice_date', sort_order: 'desc' },
-  });
-  const rows = res.data ?? [];
+/**
+ * Invoice rows, newest first. By default the first `LIST_LIMIT` (the list screens show a "first N" notice); with
+ * `all`, every invoice, page by page (figures such as the Customers money bar must count them all).
+ */
+export async function fetchInvoiceRows(customerId?: string, all = false): Promise<RawInvoice[]> {
+  const query = { column_sort_by: 'invoice_date', sort_order: 'desc' };
+  const rows = all
+    ? (await allPages<RawInvoice>('/api/sale-invoices', query)).rows
+    : ((
+        await request<{ data: RawInvoice[] }>('GET', '/api/sale-invoices', {
+          query: { page: 1, page_size: LIST_LIMIT, ...query },
+        })
+      ).data ?? []);
   return customerId ? rows.filter((r) => String(r.customerId) === customerId) : rows;
 }
 
-export async function listInvoices(opts: { customerId?: string } = {}): Promise<InvoiceSummary[]> {
-  return (await fetchInvoiceRows(opts.customerId)).map(mapInvoiceSummary);
+export async function listInvoices(
+  opts: { customerId?: string; all?: boolean } = {},
+): Promise<InvoiceSummary[]> {
+  return (await fetchInvoiceRows(opts.customerId, opts.all)).map(mapInvoiceSummary);
 }
 
 export async function getInvoice(id: string): Promise<InvoiceDetail> {

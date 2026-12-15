@@ -7,18 +7,19 @@ import { DataTable } from '@/components/ui/data-table';
 import { Badge, Money } from '@/components/ui/misc';
 import { Loading, LoadError } from '@/components/ui/query-state';
 import { Button } from '@/components/ui/button';
-import { q } from '@/data/queries';
+import { fxQ, q } from '@/data/queries';
 import type { BillSummary } from '@/data/types';
 import { useIsSampleData } from '@/data/use-sample-data';
 import { formatDate, todayIso } from '@/lib/dates';
 import { formatMoney } from '@/lib/money';
-import { MoneyBar, type MoneyBarSegment } from '@/features/customers/MoneyBar';
+import { MoneyBar } from '@/features/customers/MoneyBar';
+import { billSegments, inBillSegment, type BillSegment } from './bill-segments';
 import { NewPurchaseMenu } from '@/features/expenses/ExpensesPage';
 import { billStatus } from './pay-bills';
 import { ApprovalChip } from '@/features/bill-approvals/ApprovalChip';
 import { useApprovalStatuses } from '@/features/bill-approvals/hooks';
 
-type Segment = 'overdue' | 'open' | 'paid';
+type Segment = BillSegment;
 
 /** Bills (spec 4.6): Unpaid (Overdue / Due later) and Paid, then Payee, Due date, Bill amount, Open balance, Status. */
 export function BillsPage() {
@@ -40,28 +41,14 @@ export function BillsPage() {
 
   const is = useMemo<Record<Segment, (b: BillSummary) => boolean>>(
     () => ({
-      overdue: (b) => b.balance > 0 && b.dueDate < today,
-      open: (b) => b.balance > 0 && b.dueDate >= today,
-      paid: (b) => b.total > 0 && b.balance <= 0,
+      overdue: (b) => inBillSegment.overdue(b, today),
+      open: (b) => inBillSegment.open(b, today),
+      paid: (b) => inBillSegment.paid(b, today),
     }),
     [today],
   );
-  const seg = (id: Segment, group: string, label: string, tone: MoneyBarSegment<Segment>['tone']) => {
-    const rows = all.filter(is[id]);
-    return {
-      id,
-      group,
-      label,
-      tone,
-      amount: rows.reduce((s, b) => s + (id === 'paid' ? b.total : b.balance), 0),
-      count: rows.length,
-    };
-  };
-  const segments: MoneyBarSegment<Segment>[] = [
-    seg('overdue', 'Unpaid', 'Overdue', 'danger'),
-    seg('open', 'Unpaid', 'Due later', 'warning'),
-    seg('paid', 'Paid', 'Paid', 'positive'),
-  ];
+  const fxSettings = useQuery(fxQ.settings()).data;
+  const segments = billSegments(all, today, fxSettings);
   const rows = useMemo(() => {
     const s = search.trim().toLowerCase();
     return all.filter(

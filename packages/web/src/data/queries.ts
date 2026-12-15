@@ -36,6 +36,9 @@ export const q = {
       queryKey: ['invoices', 'list', customerId ?? 'all'],
       queryFn: () => ds().invoices({ customerId }),
     }),
+  /** Every invoice (all pages), for figures that must count them all. */
+  allInvoices: () =>
+    queryOptions({ queryKey: ['invoices', 'list', 'every'], queryFn: () => ds().invoices({ all: true }) }),
   invoice: (id: string) =>
     queryOptions({ queryKey: ['invoices', 'one', id], queryFn: () => ds().invoice(id) }),
   openInvoices: (customerId: string) =>

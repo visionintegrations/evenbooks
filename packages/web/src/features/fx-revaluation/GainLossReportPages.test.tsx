@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { setSession } from '@/lib/auth/session';
 import { renderRoute } from '@/test/render-route';
 import { stubEngine } from '@/test/stub-engine';
-import { UnrealizedGainLossReportPage } from './GainLossReportPages';
+import { REVALUATION_KEYS, UnrealizedGainLossReportPage } from './GainLossReportPages';
 
 const WAIT = { timeout: 5000 };
 const pathOf = (req: Request) => `${req.method} ${new URL(req.url).pathname}`;
@@ -69,7 +69,13 @@ describe('Unrealized Gain and Loss: Revalue now and Void (M8-FX slice 4)', () =>
       }
     });
     const user = userEvent.setup();
-    renderRoute(() => <UnrealizedGainLossReportPage />);
+    const { client } = renderRoute(() => <UnrealizedGainLossReportPage />);
+    const invalidate = vi.spyOn(client, 'invalidateQueries');
+    const invalidated = () => invalidate.mock.calls.map(([f]) => JSON.stringify(f?.queryKey));
+    const postingKeys = ['fx', 'reports', 'register', 'accounts', 'journals', 'dashboard'].map((k) =>
+      JSON.stringify([k]),
+    );
+    expect(REVALUATION_KEYS.map((k) => JSON.stringify(k))).toEqual(postingKeys);
     expect(await screen.findByTestId('fx-unrealized-rates', {}, WAIT)).toHaveTextContent('1 EUR = 1.25 USD');
     expect(screen.getByTestId('fx-unrealized-total')).toHaveTextContent('$22.50');
     expect(await screen.findByText('No revaluations yet.', {}, WAIT)).toBeInTheDocument();
@@ -84,12 +90,17 @@ describe('Unrealized Gain and Loss: Revalue now and Void (M8-FX slice 4)', () =>
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), WAIT);
     const post = calls.find((c) => c.method === 'POST' && c.path === '/api/ob/fx/revaluations');
     expect(post?.body).toEqual({ date: '2026-11-30', rates: { EUR: '1.3' } });
+    // Posting refreshes every screen that shows the new journals.
+    expect(invalidated()).toEqual(postingKeys);
+    invalidate.mockClear();
 
     await user.click(await screen.findByRole('button', { name: /^Void revaluation of / }, WAIT));
     const confirm = await screen.findByRole('dialog', { name: 'Void this revaluation?' });
     await user.click(within(confirm).getByRole('button', { name: 'Void' }));
     await waitFor(() => expect(voided).toBe(true), WAIT);
     expect(await screen.findByText('Voided', {}, WAIT)).toBeInTheDocument();
+    // Voiding refreshes the same screens.
+    expect(invalidated()).toEqual(postingKeys);
   }, 20_000);
 
   it('leaves a removed currency out, and keeps the dialog open with Cancel and Close disabled while posting', async () => {

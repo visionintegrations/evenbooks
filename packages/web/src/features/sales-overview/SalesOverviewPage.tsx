@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { Button } from '@/components/ui/button';
 import { LoadError, Loading } from '@/components/ui/query-state';
-import { q } from '@/data/queries';
+import { fxQ, q } from '@/data/queries';
 import { MoneyBar } from '@/features/customers/MoneyBar';
 import { invoiceSegments } from '@/features/invoices/invoice-segments';
 import { todayIso } from '@/lib/dates';
@@ -23,7 +23,8 @@ const LINKS: { label: string; to: string; note: string }[] = [
 export function SalesOverviewPage() {
   const invoices = useQuery(q.invoices());
   const navigate = useNavigate();
-  const segments = invoiceSegments(invoices.data ?? [], todayIso());
+  const fxSettings = useQuery(fxQ.settings()).data;
+  const segments = invoiceSegments(invoices.data ?? [], todayIso(), fxSettings);
   return (
     <div className="mx-auto max-w-[1180px] px-6 py-5">
       <h1 className="text-2xl font-semibold tracking-tight">Sales overview</h1>
