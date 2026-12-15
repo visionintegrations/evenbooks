@@ -201,6 +201,10 @@ describe('Evenbooks C1u undo as reversal, part 2 (e2e)', () => {
     const allocate = async (date: string, cost = 40) => {
       const source = await bill(date, true);
       const target = await bill(date);
+      // Read after both bills post their own inventory debit.
+      const inventoryBefore = cents(
+        body(await api().get('/accounts/1007')).amount,
+      );
       const res = await api().post(`/landed-cost/bills/${target.id}/allocate`, {
         transactionId: source.id,
         transactionType: 'Bill',
@@ -210,7 +214,12 @@ describe('Evenbooks C1u undo as reversal, part 2 (e2e)', () => {
         items: [{ entryId: target.entryId, cost }],
       });
       expect(res.status).toBe(201);
-      return { source, target, landedCostId: Number(res.body.id) };
+      return {
+        source,
+        target,
+        landedCostId: Number(res.body.id),
+        inventoryBefore,
+      };
     };
 
     beforeAll(async () => {
@@ -235,10 +244,8 @@ describe('Evenbooks C1u undo as reversal, part 2 (e2e)', () => {
     });
 
     it('keeps the LandedCost rows plus a reversal and returns the allocation', async () => {
-      const inventoryBefore = cents(
-        body(await api().get('/accounts/1007')).amount,
-      );
-      const { source, target, landedCostId } = await allocate('2023-05-01');
+      const { source, target, landedCostId, inventoryBefore } =
+        await allocate('2023-05-01');
       const before = await legs('LandedCost', landedCostId);
       expect(before).toHaveLength(2);
       expect(cents(body(await api().get('/accounts/1007')).amount)).toBe(
@@ -269,12 +276,19 @@ describe('Evenbooks C1u undo as reversal, part 2 (e2e)', () => {
     });
 
     it('refuses a removal dated in a closed period unless acknowledged', async () => {
-      const { landedCostId } = await allocate('2002-03-01', 20);
+      const { source, target, landedCostId } = await allocate('2002-03-01', 20);
       await withClosingDate('2002-03-31', async () => {
         const refused = await api().delete(`/landed-cost/${landedCostId}`);
         expect(refused.status).toBe(400);
         expect(JSON.stringify(refused.body)).toContain('CLOSING_DATE_WARNING');
         expect(await legs('LandedCost', landedCostId)).toHaveLength(2);
+        // The refusal rolls back the whole removal: the allocation stays.
+        const stillAllocated = await api().get(
+          `/landed-cost/bills/${target.id}/transactions`,
+        );
+        expect(stillAllocated.body.data).toHaveLength(1);
+        const src = body(await api().get(`/bills/${source.id}`));
+        expect(Number(src.allocated_cost_amount)).toBe(20);
 
         const ok = await api()
           .delete(`/landed-cost/${landedCostId}`)
