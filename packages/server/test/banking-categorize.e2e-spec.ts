@@ -23,7 +23,13 @@ describe('Banking Categorize (e2e)', () => {
       .set('organization-id', orgainzationId)
       .set('Authorization', AuthorizationHeader);
 
-    expect([200, 404]).toContain(response.status);
+    // The suite shares one company: another spec may have left line 1 in For review (not categorized).
+    expect([200, 400, 404]).toContain(response.status);
+    if (response.status === 400) {
+      expect(response.body?.errors?.[0]?.type).toBe(
+        'TRANSACTION_NOT_CATEGORIZED',
+      );
+    }
   });
 
   it('/banking/categorize/bulk (DELETE)', async () => {

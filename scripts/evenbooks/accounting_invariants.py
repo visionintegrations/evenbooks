@@ -1946,6 +1946,146 @@ except RuntimeError as e:
 # ---- end C1 bank feed & reconcile (Team Banking) ----
 
 
+# --- C1u --- undo as reversal: uncategorize and unmatch void, never delete (docs/evenbooks/design/c1-undo-as-reversal.md)
+# Self-contained: c1u_* helpers only; reads the shared seed (auth, d, q, cust_id, item_id) and the a4_get / a5_balance /
+# c1_* helpers. Keep edits inside this section.
+def c1u_legs(ref_type, ref_id):
+    res = call("GET", f"/reports/transactions-by-reference?referenceType={ref_type}&referenceId={ref_id}", auth=auth)
+    amt = lambda v: round(float((v or {}).get("amount", 0) if isinstance(v, dict) else (v or 0)), 2)
+    return [(r.get("account_id"), amt(r.get("debit")), amt(r.get("credit"))) for r in res.get("transactions") or []]
+
+
+def c1u_nets_zero(legs):
+    nets = {}
+    for acc, dr, cr in legs:
+        nets[acc] = round(nets.get(acc, 0) + dr - cr, 2)
+    return all(near(v, 0) for v in nets.values())
+
+
+def c1u_kept(before, after):
+    """Every ledger row from before the undo is still there (nothing vanished)."""
+    left = list(after)
+    for row in before:
+        if row not in left:
+            return False
+        left.remove(row)
+    return True
+
+
+def c1u_result(account_id, line_id):
+    line = next((ln for ln in c1_lines(account_id, "categorized") if a4_get(ln, "id") == line_id), None)
+    return a4_get(line, "result") if line else None
+
+
+def c1u_in_review(account_id, line_id):
+    return any(a4_get(ln, "id") == line_id for ln in c1_lines(account_id, "review"))
+
+
+def c1u_checks():
+    tag = secrets.token_hex(3)
+    new_acct = lambda name, kind: a4_get(call("POST", "/accounts", {"name": f"{name} {tag}", "accountType": kind,
+                                                                    "currencyCode": "USD"}, auth), "id")
+    bank_id = new_acct("C1U Checking", "bank")
+    inc_id = new_acct("C1U Other Income", "other-income")
+    call("POST", "/ob/bank-feed/imports", {"accountId": bank_id, "content": c1_ofx([
+        (d, "250.00", f"C1U-A-{tag}", f"C1U DEPOSIT {tag}"), (d, "90.00", f"C1U-B-{tag}", f"C1U INVOICE {tag}")])},
+         auth)
+
+    # 1. Uncategorize voids the cashflow transaction: rows kept, reversal nets to zero, line back in For review.
+    line = c1_line(bank_id, "review", f"C1U DEPOSIT {tag}")
+    line_id = a4_get(line, "id")
+    cat = {"uncategorizedTransactionIds": [line_id], "date": d, "creditAccountId": inc_id,
+           "transactionType": "OtherIncome"}
+    call("POST", "/banking/categorize", cat, auth)
+    cf_id = a4_get(c1u_result(bank_id, line_id), "reference_id")
+    before = c1u_legs("CashflowTransaction", cf_id)
+    call("DELETE", f"/banking/categorize/{line_id}", None, auth)
+    after = c1u_legs("CashflowTransaction", cf_id)
+    tb = c1_tb()
+    check("C1u uncategorize keeps the cashflow transaction's GL rows and adds a reversal that nets to zero",
+          len(before) == 2 and len(after) == 4 and c1u_kept(before, after) and c1u_nets_zero(after),
+          f"before={before} after={after}")
+    check("C1u uncategorize returns the line to For review, bank back to 0, trial balance balances",
+          c1u_in_review(bank_id, line_id) and near(a5_balance(bank_id), 0) and near(tb[0], tb[1]),
+          f"bank={a5_balance(bank_id)} tb={tb}")
+    void = call("GET", f"/banking/transactions/{cf_id}/void", auth=auth)
+    check("C1u the uncategorized cashflow transaction reads Voided", a4_get(void, "reversed_entries") == 2,
+          str(void)[:160])
+    call("POST", "/banking/categorize", cat, auth)
+    cf2 = a4_get(c1u_result(bank_id, line_id), "reference_id")
+    check("C1u re-categorize after an undo posts a new transaction and moves the bank once",
+          cf2 and cf2 != cf_id and near(a5_balance(bank_id), 250), f"cf={cf_id}->{cf2} bank={a5_balance(bank_id)}")
+
+    # 2. Unmatch voids the payment an invoice match created: invoice open again, bank and A/R restored.
+    inv = call("POST", "/sale-invoices", {"customerId": cust_id, "invoiceDate": d, "dueDate": d, "delivered": True,
+                                          "invoiceNo": f"C1U-{tag}",
+                                          "entries": [{"index": 1, "itemId": item_id, "rate": 90, "quantity": 1}]},
+               auth)
+    inv_id = inv.get("id") or inv.get("data", {}).get("id")
+    pline_id = a4_get(c1_line(bank_id, "review", f"C1U INVOICE {tag}"), "id")
+    bank0 = a5_balance(bank_id)
+    call("POST", "/banking/matching/match", {"uncategorizedTransactions": [pline_id],
+                                             "matchedTransactions": [{"referenceType": "SaleInvoice",
+                                                                      "referenceId": inv_id}]}, auth)
+    matches = a4_get(c1u_result(bank_id, pline_id), "matches") or []
+    pay_id = next((a4_get(m, "reference_id") for m in matches if a4_get(m, "reference_type") == "PaymentReceive"),
+                  None)
+    pay_before = c1u_legs("PaymentReceive", pay_id) if pay_id else []
+    paid_due = float(a4_get(call("GET", f"/sale-invoices/{inv_id}", auth=auth), "due_amount"))
+    call("PATCH", f"/banking/matching/unmatch/{pline_id}", None, auth)
+    pay_after = c1u_legs("PaymentReceive", pay_id) if pay_id else []
+    due = float(a4_get(call("GET", f"/sale-invoices/{inv_id}", auth=auth), "due_amount"))
+    tb = c1_tb()
+    check("C1u unmatch voids the match-created payment: its GL rows kept and netted to zero",
+          pay_id and pay_before and c1u_kept(pay_before, pay_after) and len(pay_after) == 2 * len(pay_before)
+          and c1u_nets_zero(pay_after), f"pay={pay_id} before={pay_before} after={pay_after}")
+    check("C1u unmatch re-opens the invoice, restores the bank, line back in For review, trial balance balances",
+          near(paid_due, 0) and near(due, 90) and near(a5_balance(bank_id), bank0)
+          and c1u_in_review(bank_id, pline_id) and near(tb[0], tb[1]),
+          f"due {paid_due}->{due} bank={a5_balance(bank_id)} bank0={bank0} tb={tb}")
+    call("POST", "/banking/matching/match", {"uncategorizedTransactions": [pline_id],
+                                             "matchedTransactions": [{"referenceType": "SaleInvoice",
+                                                                      "referenceId": inv_id}]}, auth)
+    due2 = float(a4_get(call("GET", f"/sale-invoices/{inv_id}", auth=auth), "due_amount"))
+    check("C1u re-matching after an unmatch pays the invoice once and moves the bank once",
+          near(due2, 0) and near(a5_balance(bank_id), bank0 + 90), f"due={due2} bank={a5_balance(bank_id)}")
+
+    # 3. A multi-line match shares one created payment: unmatching one line unmatches the group, voids it once.
+    call("POST", "/ob/bank-feed/imports", {"accountId": bank_id, "content": c1_ofx([
+        (d, "45.00", f"C1U-C-{tag}", f"C1U GROUP A {tag}"), (d, "45.00", f"C1U-D-{tag}", f"C1U GROUP B {tag}")])},
+         auth)
+    ginv = call("POST", "/sale-invoices", {"customerId": cust_id, "invoiceDate": d, "dueDate": d, "delivered": True,
+                                           "invoiceNo": f"C1U-G-{tag}",
+                                           "entries": [{"index": 1, "itemId": item_id, "rate": 90, "quantity": 1}]},
+                auth)
+    ginv_id = ginv.get("id") or ginv.get("data", {}).get("id")
+    ga = a4_get(c1_line(bank_id, "review", f"C1U GROUP A {tag}"), "id")
+    gb = a4_get(c1_line(bank_id, "review", f"C1U GROUP B {tag}"), "id")
+    bank1 = a5_balance(bank_id)
+    call("POST", "/banking/matching/match", {"uncategorizedTransactions": [ga, gb],
+                                             "matchedTransactions": [{"referenceType": "SaleInvoice",
+                                                                      "referenceId": ginv_id}]}, auth)
+    gmatches = a4_get(c1u_result(bank_id, ga), "matches") or []
+    gpay = next((a4_get(m, "reference_id") for m in gmatches if a4_get(m, "reference_type") == "PaymentReceive"),
+                None)
+    call("PATCH", f"/banking/matching/unmatch/{ga}", None, auth)
+    gdue = float(a4_get(call("GET", f"/sale-invoices/{ginv_id}", auth=auth), "due_amount"))
+    gvoid = call("GET", f"/payments-received/{gpay}/void", auth=auth) if gpay else {}
+    tb = c1_tb()
+    check("C1u unmatching one line of a multi-line match returns every line to For review and voids the payment once",
+          gpay and c1u_in_review(bank_id, ga) and c1u_in_review(bank_id, gb) and near(gdue, 90)
+          and near(a5_balance(bank_id), bank1) and a4_get(gvoid, "reason") == "Unmatch"
+          and c1u_nets_zero(c1u_legs("PaymentReceive", gpay)) and near(tb[0], tb[1]),
+          f"pay={gpay} due={gdue} bank={a5_balance(bank_id)} bank1={bank1} tb={tb}")
+
+
+try:
+    c1u_checks()
+except RuntimeError as e:
+    check("C1u undo-as-reversal checks ran without an API error", False, str(e)[:300])
+# --- end C1u ---
+
+
 # --- M1/M2 migration checks --- QuickBooks Online CSV import + opening balances (docs/evenbooks/design/m1-csv-import.md)
 # Runs in its own freshly built company so the imported books can be tied out exactly.
 M1_FIXTURES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "qbo")

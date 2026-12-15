@@ -65,8 +65,9 @@ Each screen ships with Playwright e2e tests.
 
 ## Milestone 5: banking, tax, reports (Phase 3)
 
-- ☑ **C1 Bank feed**: For review / Categorized / Excluded with match, add, transfer and split [B2]; reconcile screen
-  (PR #19).
+- ◐ **C1 Bank feed**: For review / Categorized / Excluded with match, add, transfer and split [B2]; reconcile screen
+  (PR #19). Undo as reversal (`design/c1-undo-as-reversal.md`): uncategorize and unmatch void instead of deleting
+  (PR 1); cancel write-off and landed-cost removal are next (PR 2).
 - ☑ **C2 Sales tax**: agencies, combined rates, liability report, filing periods, tax payments [T1, T2]. Engine merged; web UI is a follow-up.
 - ☑ **C3 Reports**: the QuickBooks standard report set and report centre [R1]; drill-down everywhere [R3];
   customise panel; saved reports (PR #22, design note `design/c3-reports.md`).

@@ -6,7 +6,6 @@ import { BankTransaction } from './models/BankTransaction';
 import { BankTransactionAutoIncrement } from './commands/BankTransactionAutoIncrement.service';
 import { BankingTransactionGLEntriesSubscriber } from './subscribers/CashflowTransactionSubscriber';
 import { DecrementUncategorizedTransactionOnCategorizeSubscriber } from './subscribers/DecrementUncategorizedTransactionOnCategorize';
-import { DeleteCashflowTransactionOnUncategorizeSubscriber } from './subscribers/DeleteCashflowTransactionOnUncategorize';
 import { PreventDeleteTransactionOnDeleteSubscriber } from './subscribers/PreventDeleteTransactionsOnDelete';
 import { ValidateDeleteBankAccountTransactions } from './commands/ValidateDeleteBankAccountTransactions.service';
 import { BankTransactionGLEntriesService } from './commands/BankTransactionGLEntries';
@@ -61,7 +60,8 @@ const models = [
     ValidateDeleteBankAccountTransactions,
     BankingTransactionGLEntriesSubscriber,
     DecrementUncategorizedTransactionOnCategorizeSubscriber,
-    DeleteCashflowTransactionOnUncategorizeSubscriber,
+    // Evenbooks C1u: uncategorize voids the cashflow transaction (ob/BankFeed/UndoReversal.subscriber)
+    // instead of deleting it, so the engine's delete-on-uncategorize subscriber is not registered.
     PreventDeleteTransactionOnDeleteSubscriber,
     BankingTransactionsApplication,
     DeleteCashflowTransaction,
