@@ -161,7 +161,7 @@ stack, the invariant script run, and copy written in our own words. Engine chang
    Acceptance: from Chart of accounts and Banking the user opens an account register with running balance, filters
    it and opens any line in its form; files attach to expenses, bills, invoices and contacts, upload to the engine and
    list on the Attachments page.
-8. **P8 Inventory adjustment and custom form styles (G19, G18). Team Ops; engine and web built, pending merge
+8. **P8 Inventory adjustment and custom form styles (G19, G18). Team Ops; engine and web merged (#100)
    (`design/m8-p8-inventory-styles.md`).**
    Acceptance: a quantity adjustment changes on-hand and posts to the adjustment account; an admin uploads a logo,
    picks colours and fields, and the PDF from P3 reflects them.
