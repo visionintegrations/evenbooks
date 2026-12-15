@@ -124,7 +124,15 @@ const roundForeignSubgroup = (
   });
   // byAmount[0] is the control line. Every line moves by -diff in signed
   // terms; it may grow or shrink, but must stay on its side (never 0 or past it).
-  const target = byAmount.slice(1).find((e) => {
+  // R10 (slice 3): tax lines (taxRateId set) keep round(tax x rate), so they
+  // take the residual only when no other line can.
+  const isTax = (e: ILedgerEntry) =>
+    (e as { taxRateId?: number | null }).taxRateId != null;
+  const candidates = [
+    ...byAmount.slice(1).filter((e) => !isTax(e)),
+    ...byAmount.slice(1).filter(isTax),
+  ];
+  const target = candidates.find((e) => {
     const s = signed(e);
     const next = s - diff;
     return s > 0n ? next > 0n : s < 0n ? next < 0n : false;
