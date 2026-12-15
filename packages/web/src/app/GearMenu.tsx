@@ -2,15 +2,20 @@ import { useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { Settings } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { useSession } from '@/lib/auth/session';
+import { useCan } from '@/lib/permissions';
 
 /** Gear (settings) mega-menu, four columns (spec 1.2). Items QBO has that Evenbooks skips are left out. */
-const COLUMNS: { heading: string; items: { label: string; to: string }[] }[] = [
+type Item = { label: string; to: string; adminOnly?: boolean };
+const COLUMNS: { heading: string; items: Item[] }[] = [
   {
     heading: 'Your company',
     items: [
       { label: 'Account and settings', to: '/settings' },
       { label: 'Payments', to: '/settings/payments' },
       { label: 'Manage users', to: '/settings/users' },
+      // P10a: administrators of a signed-in company only (the engine checks `manage all`).
+      { label: 'API keys', to: '/settings/api-keys', adminOnly: true },
       { label: 'Custom form styles', to: '/settings/forms' },
       { label: 'Chart of accounts', to: '/chart-of-accounts' },
     ],
@@ -51,6 +56,9 @@ const COLUMNS: { heading: string; items: { label: string; to: string }[] }[] = [
 
 export function GearMenu() {
   const [open, setOpen] = useState(false);
+  const can = useCan();
+  const session = useSession();
+  const admin = session?.mode === 'api' && can('all', 'manage');
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
@@ -68,17 +76,19 @@ export function GearMenu() {
                 {col.heading}
               </h3>
               <ul className="space-y-0.5">
-                {col.items.map((i) => (
-                  <li key={i.label}>
-                    <Link
-                      to={i.to}
-                      onClick={() => setOpen(false)}
-                      className="block rounded-sm px-2 py-1.5 text-sm hover:bg-primary-soft"
-                    >
-                      {i.label}
-                    </Link>
-                  </li>
-                ))}
+                {col.items
+                  .filter((i) => !i.adminOnly || admin)
+                  .map((i) => (
+                    <li key={i.label}>
+                      <Link
+                        to={i.to}
+                        onClick={() => setOpen(false)}
+                        className="block rounded-sm px-2 py-1.5 text-sm hover:bg-primary-soft"
+                      >
+                        {i.label}
+                      </Link>
+                    </li>
+                  ))}
               </ul>
             </section>
           ))}

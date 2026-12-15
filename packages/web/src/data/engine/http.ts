@@ -12,6 +12,7 @@ import type { paths } from '@bigcapital/sdk-ts/schema';
 import { api } from '@/lib/api/client';
 import { ApiError, parseApiError } from '@/lib/api/errors';
 import { camelize } from '@/lib/api/normalize';
+import { withClassicDefaults } from './classic-features';
 
 export type ObPath =
   | '/api/ob/payment-terms'
@@ -242,9 +243,16 @@ export async function request<T>(method: Method, url: EnginePath, opts: RequestO
   const query = opts.query
     ? Object.fromEntries(Object.entries(opts.query).filter(([, v]) => v !== undefined))
     : undefined;
+  // P10a: companies with the classic branches / warehouses feature on get the primary ones filled in.
+  const body =
+    opts.body !== undefined
+      ? await withClassicDefaults(method, url, opts.body, opts.path, (u, path) =>
+          request('GET', u as EnginePath, path ? { path } : {}),
+        )
+      : undefined;
   const { data, error, response } = await call(url, {
     params: { path: opts.path, query },
-    ...(opts.body !== undefined ? { body: opts.body } : {}),
+    ...(body !== undefined ? { body } : {}),
     ...(opts.headers ? { headers: opts.headers } : {}),
   });
   if (!response.ok) throw parseApiError(response.status, error);

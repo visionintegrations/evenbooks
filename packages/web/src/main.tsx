@@ -7,6 +7,7 @@ import { ToastProvider } from '@/components/ui/toast';
 import { subscribeSession } from '@/lib/auth/session';
 import { resetCapabilities } from '@/data/engine/capabilities';
 import { resetAbilities } from '@/data/engine/abilities';
+import { resetClassicFeatures } from '@/data/engine/classic-features';
 import { resetDetailTypes } from '@/data/engine/accounts';
 import { resetDimensions } from '@/data/engine/dimensions';
 import { router } from './router';
@@ -20,6 +21,7 @@ const queryClient = new QueryClient({
 subscribeSession(() => {
   resetCapabilities();
   resetAbilities();
+  resetClassicFeatures();
   resetDetailTypes();
   resetDimensions();
   queryClient.clear();
