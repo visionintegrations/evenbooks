@@ -95,6 +95,11 @@ vendor and cash/bank/credit card account forms then offer a currency, fixed once
 credit memo, bill, vendor credit, Receive payment and Pay bills forms for a foreign customer or vendor show the
 currency, a "1 EUR = x USD" rate (latest stored rate on or before the date, editable) and the total in both
 currencies (`components/ForeignCurrencyFields.tsx`, exact math in `lib/fx.ts`); home documents are unchanged.
+Slice 4: the Sales and Expenses lists and the customer and vendor pages show a foreign document's amount in its
+currency and its home equivalent at the stored rate (`features/transactions/txn-fx.ts`); the A/R and A/P aging
+summaries add a Foreign balance column (`features/reports/aging-fx.ts`); Reports → Realized Gain and Loss and
+Unrealized Gain and Loss (`features/fx-revaluation/`) run the engine's reports, and the unrealized one posts a
+month-end revaluation (Revalue now) and lists past revaluations with Void. Lists of home-only companies are unchanged.
 
 The dashboard, bank transactions and reports still show **sample data**. "Explore with sample data" runs every
 screen on the in-repo fixtures.
