@@ -101,8 +101,10 @@ summaries add a Foreign balance column (`features/reports/aging-fx.ts`); Reports
 Unrealized Gain and Loss (`features/fx-revaluation/`) run the engine's reports, and the unrealized one posts a
 month-end revaluation (Revalue now) and lists past revaluations with Void. Lists of home-only companies are unchanged.
 
-The dashboard, bank transactions and reports still show **sample data**. "Explore with sample data" runs every
-screen on the in-repo fixtures.
+Home (`data/home.ts`) reads the open company: the P&L report (this month, and 12 months for Sales), bank-feed
+accounts, invoices, payments and bills (A/R and A/P are bucketed by due date from the open documents). A card the role
+cannot see is hidden; one that fails to load says so on its own. The bell shows no notifications for a real company
+(the engine has no feed). "Explore with sample data" runs every screen on the in-repo fixtures.
 
 - Spec: [`docs/evenbooks/UX_PARITY_SPEC.md`](../../docs/evenbooks/UX_PARITY_SPEC.md)
 - Stack decision: [`docs/evenbooks/adr/0002-web-app-stack.md`](../../docs/evenbooks/adr/0002-web-app-stack.md)
@@ -273,7 +275,7 @@ reports; there is no Interval / Subdivide by change after creation in the UI.
 
 ## Known gaps (Phase 1)
 
-- Dashboard, bank transactions and reports still use sample data.
+- Home has no "paid and deposited" split (the engine has no deposit link on payments); it shows paid in the last 30 days.
 - Invoices: Tags, Sales rep, Cc/Bcc, Message on statement and attachments are hidden for signed-in users (no
   engine field yet); sending email and share links are not wired; Void waits for A1, Class/Location for A2.
 - Editing an invoice whose lines carry different tax rates collapses them to the single invoice-level rate.

@@ -17,7 +17,10 @@ import { Card, CardHeader } from '@/components/ui/misc';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Checkbox } from '@/components/ui/checkbox';
 import { q } from '@/data/queries';
-import { formatMoney } from '@/lib/money';
+import { membersQ } from '@/data/members/queries';
+import { useIsSampleData } from '@/data/use-sample-data';
+import type { AgingRow, Section } from '@/data/home';
+import { formatMoney, type Cents } from '@/lib/money';
 import { cn } from '@/lib/cn';
 import { useLocalStorage } from '@/lib/use-local-storage';
 import { CURRENT_USER } from '@/mocks/fixtures/company';
@@ -42,7 +45,10 @@ const SHORTCUTS = [
 
 /** Home dashboard (spec 1.4): shortcuts strip + widget grid, privacy toggle, customise. */
 export function DashboardPage() {
-  const { data, isLoading } = useQuery(q.dashboard());
+  const { data, isLoading, isError, refetch } = useQuery(q.dashboard());
+  const me = useQuery(membersQ.me());
+  const sample = useIsSampleData();
+  const firstName = me.data?.firstName || (sample ? CURRENT_USER.firstName : '');
   const [privacy, setPrivacy] = useLocalStorage('evenbooks.dashboard.privacy', false);
   const [hidden, setHidden] = useLocalStorage<WidgetId[]>('evenbooks.dashboard.hidden', []);
   const m = (cents: number, opts?: Parameters<typeof formatMoney>[1]) =>
@@ -55,9 +61,7 @@ export function DashboardPage() {
     <div className="mx-auto max-w-[1280px] px-6 py-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="text-sm text-muted">
-            {greeting}, {CURRENT_USER.firstName}
-          </p>
+          <p className="text-sm text-muted">{firstName ? `${greeting}, ${firstName}` : greeting}</p>
           <h1 className="text-2xl font-semibold tracking-tight">Home</h1>
         </div>
         <div className="flex items-center gap-2">
@@ -108,141 +112,193 @@ export function DashboardPage() {
         })}
       </div>
 
-      {isLoading || !data ? (
+      {isLoading ? (
         <p className="mt-10 text-muted">Loading…</p>
+      ) : isError || !data ? (
+        <div role="alert" className="mt-10 rounded-md border border-border bg-surface p-4 text-sm">
+          <p className="font-medium">Home could not be loaded.</p>
+          <Button className="mt-2" onClick={() => void refetch()}>
+            Try again
+          </Button>
+        </div>
       ) : (
         <div className="mt-5 grid grid-cols-1 gap-4 lg:grid-cols-3">
           {show('pnl') ? (
-            <Card className="pb-4">
-              <CardHeader
-                title="Profit & loss"
-                action={<span className="text-xs text-muted">{data.pnl.period}</span>}
-              />
-              <div className="px-4 pt-2">
-                <p className="text-xs text-muted">Net profit</p>
-                <p className="num text-[28px] font-semibold tracking-tight">{m(data.pnl.netIncome)}</p>
-                <p className="mt-0.5 flex items-center gap-1 text-xs text-positive">
-                  <ArrowUpRight className="size-3.5" />
-                  {privacy
-                    ? '••'
-                    : `${Math.round(((data.pnl.netIncome - data.pnl.priorNetIncome) / data.pnl.priorNetIncome) * 100)}%`}{' '}
-                  from last month
-                </p>
-                <div className="mt-4 space-y-2.5">
-                  <BarRow label="Income" value={m(data.pnl.income)} pct={100} color="bg-chart-1" />
-                  <BarRow
-                    label="Expenses"
-                    value={m(data.pnl.expenses)}
-                    pct={(data.pnl.expenses / data.pnl.income) * 100}
-                    color="bg-chart-3"
+            <Slot title="Profit & loss" section={data.pnl}>
+              {(pnl) => (
+                <Card className="pb-4">
+                  <CardHeader
+                    title="Profit & loss"
+                    action={<span className="text-xs text-muted">{pnl.period}</span>}
                   />
-                </div>
-                <Link
-                  to="/banking"
-                  className="mt-4 inline-block text-xs font-medium text-primary hover:underline"
-                >
-                  {data.pnl.toReview} transactions to review
-                </Link>
-              </div>
-            </Card>
+                  <div className="px-4 pt-2">
+                    <p className="text-xs text-muted">Net profit</p>
+                    <p className="num text-[28px] font-semibold tracking-tight">{m(pnl.netIncome)}</p>
+                    <p className="mt-0.5 flex items-center gap-1 text-xs text-muted">
+                      {changeText(pnl.netIncome, pnl.priorNetIncome, privacy)}
+                    </p>
+                    <div className="mt-4 space-y-2.5">
+                      <BarRow label="Income" value={m(pnl.income)} pct={100} color="bg-chart-1" />
+                      <BarRow
+                        label="Expenses"
+                        value={m(pnl.expenses)}
+                        pct={pnl.income > 0 ? (pnl.expenses / pnl.income) * 100 : 0}
+                        color="bg-chart-3"
+                      />
+                    </div>
+                    {data.toReview ? (
+                      <Link
+                        to="/banking"
+                        className="mt-4 inline-block text-xs font-medium text-primary hover:underline"
+                      >
+                        {data.toReview} transactions to review
+                      </Link>
+                    ) : null}
+                  </div>
+                </Card>
+              )}
+            </Slot>
           ) : null}
 
           {show('expenses') ? (
-            <Card className="pb-4">
-              <CardHeader title="Expenses" action={<span className="text-xs text-muted">This month</span>} />
-              <ExpensesDonut items={data.expenses} total={data.pnl.expenses} privacy={privacy} />
-            </Card>
+            <Slot title="Expenses" section={data.expenses}>
+              {(items) => (
+                <Card className="pb-4">
+                  <CardHeader
+                    title="Expenses"
+                    action={<span className="text-xs text-muted">This month</span>}
+                  />
+                  {items.length ? (
+                    <ExpensesDonut
+                      items={items}
+                      total={items.reduce((t, i) => t + i.amount, 0)}
+                      privacy={privacy}
+                    />
+                  ) : (
+                    <Empty text="No expenses this month." to="/new/expense" cta="Record an expense" />
+                  )}
+                </Card>
+              )}
+            </Slot>
           ) : null}
 
           {show('bank') ? (
-            <Card className="pb-2 lg:row-span-2">
-              <CardHeader
-                title="Bank accounts"
-                action={
-                  <Link to="/banking" className="text-xs font-medium text-primary hover:underline">
-                    Go to registers
-                  </Link>
-                }
-              />
-              <ul className="mt-2">
-                {data.bankAccounts.map((a) => (
-                  <li key={a.id} className="border-t border-border first:border-t-0">
-                    <Link to="/banking" className="block px-4 py-3 hover:bg-surface-hover">
-                      <div className="flex items-center justify-between">
-                        <span className="font-medium">{a.name}</span>
-                        {a.toReview ? (
-                          <span className="rounded-full bg-primary-soft px-2 py-0.5 text-xs font-medium text-primary">
-                            {a.toReview} to review
-                          </span>
-                        ) : null}
-                      </div>
-                      <dl className="mt-1.5 grid grid-cols-2 gap-x-2 text-xs">
-                        <dt className="text-muted">Bank balance</dt>
-                        <dd className="num text-right">{m(a.bankBalance)}</dd>
-                        <dt className="text-muted">In Evenbooks</dt>
-                        <dd className="num text-right">{m(a.booksBalance)}</dd>
-                      </dl>
-                      <p className="mt-1 text-[11px] text-subtle">Updated {a.updated}</p>
+            <Slot title="Bank accounts" section={data.bank} className="lg:row-span-2">
+              {(accounts) => (
+                <Card className="pb-2 lg:row-span-2">
+                  <CardHeader
+                    title="Bank accounts"
+                    action={
+                      <Link to="/banking" className="text-xs font-medium text-primary hover:underline">
+                        Go to registers
+                      </Link>
+                    }
+                  />
+                  {accounts.length ? (
+                    <ul className="mt-2">
+                      {accounts.map((a) => (
+                        <li key={a.id} className="border-t border-border first:border-t-0">
+                          <Link to="/banking" className="block px-4 py-3 hover:bg-surface-hover">
+                            <div className="flex items-center justify-between">
+                              <span className="font-medium">{a.name}</span>
+                              {a.toReview ? (
+                                <span className="rounded-full bg-primary-soft px-2 py-0.5 text-xs font-medium text-primary">
+                                  {a.toReview} to review
+                                </span>
+                              ) : null}
+                            </div>
+                            <dl className="mt-1.5 grid grid-cols-2 gap-x-2 text-xs">
+                              <dt className="text-muted">Bank balance</dt>
+                              <dd className="num text-right">
+                                {a.bankBalance === null ? '—' : m(a.bankBalance)}
+                              </dd>
+                              <dt className="text-muted">In Evenbooks</dt>
+                              <dd className="num text-right">{m(a.booksBalance)}</dd>
+                            </dl>
+                            {a.updated ? (
+                              <p className="mt-1 text-[11px] text-subtle">Updated {a.updated}</p>
+                            ) : null}
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <Empty text="No bank accounts yet." to="/banking" cta="Add a bank account" />
+                  )}
+                  <div className="border-t border-border px-4 py-2.5">
+                    <Link to="/banking" className="text-xs font-medium text-primary hover:underline">
+                      Connect accounts
                     </Link>
-                  </li>
-                ))}
-              </ul>
-              <div className="border-t border-border px-4 py-2.5">
-                <button type="button" className="text-xs font-medium text-primary hover:underline">
-                  Connect accounts
-                </button>
-              </div>
-            </Card>
+                  </div>
+                </Card>
+              )}
+            </Slot>
           ) : null}
 
           {show('invoices') ? (
-            <Card className="pb-4">
-              <CardHeader title="Invoices" />
-              <div className="space-y-4 px-4 pt-2">
-                <SplitBar
-                  heading="Unpaid"
-                  sub="Last 365 days"
-                  a={{ label: 'Overdue', value: data.invoices.unpaidOverdue, color: 'bg-danger' }}
-                  b={{ label: 'Not due yet', value: data.invoices.unpaidNotDue, color: 'bg-chart-5' }}
-                  fmt={m}
-                />
-                <SplitBar
-                  heading="Paid"
-                  sub="Last 30 days"
-                  a={{ label: 'Not deposited', value: data.invoices.paidNotDeposited, color: 'bg-chart-3' }}
-                  b={{ label: 'Deposited', value: data.invoices.paidDeposited, color: 'bg-chart-2' }}
-                  fmt={m}
-                />
-              </div>
-            </Card>
+            <Slot title="Invoices" section={data.invoices}>
+              {(inv) => (
+                <Card className="pb-4">
+                  <CardHeader title="Invoices" />
+                  <div className="space-y-4 px-4 pt-2">
+                    <SplitBar
+                      heading="Unpaid"
+                      sub={`${inv.openCount} open`}
+                      a={{ label: 'Overdue', value: inv.unpaidOverdue, color: 'bg-danger' }}
+                      b={{ label: 'Not due yet', value: inv.unpaidNotDue, color: 'bg-chart-5' }}
+                      fmt={m}
+                    />
+                    <div>
+                      <p className="text-xs">
+                        <span className="font-semibold">Paid</span>{' '}
+                        <span className="text-muted">· Last 30 days</span>
+                      </p>
+                      {inv.paidLast30 === null ? (
+                        <p className="mt-1 text-sm text-muted">Payments could not be loaded.</p>
+                      ) : (
+                        <p className="num mt-1 text-lg font-semibold">{m(inv.paidLast30)}</p>
+                      )}
+                    </div>
+                    {inv.openCount === 0 && inv.paidLast30 === 0 ? (
+                      <Empty text="No invoices yet." to="/invoices/new" cta="Create an invoice" />
+                    ) : null}
+                  </div>
+                </Card>
+              )}
+            </Slot>
           ) : null}
 
           {show('sales') ? (
-            <Card className="pb-4">
-              <CardHeader title="Sales" action={<span className="text-xs text-muted">Last 12 months</span>} />
-              <div className="px-4 pt-2">
-                <p className="text-xs text-muted">This month</p>
-                <p className="num text-xl font-semibold">
-                  {m(data.sales[data.sales.length - 1]?.amount ?? 0)}
-                </p>
-                <SalesTrend points={data.sales} />
-              </div>
-            </Card>
+            <Slot title="Sales" section={data.sales}>
+              {(sales) => (
+                <Card className="pb-4">
+                  <CardHeader
+                    title="Sales"
+                    action={<span className="text-xs text-muted">Last 12 months</span>}
+                  />
+                  <div className="px-4 pt-2">
+                    <p className="text-xs text-muted">This month</p>
+                    <p className="num text-xl font-semibold">{m(sales[sales.length - 1]?.amount ?? 0)}</p>
+                    {sales.length > 1 ? <SalesTrend points={sales} /> : null}
+                  </div>
+                </Card>
+              )}
+            </Slot>
           ) : null}
 
-          {show('aging') ? (
+          {show('aging') && !(data.ar.status === 'denied' && data.ap.status === 'denied') ? (
             <Card className="pb-4 lg:col-span-2">
               <CardHeader title="Accounts receivable and payable" />
               <div className="grid gap-6 px-4 pt-3 sm:grid-cols-2">
-                <Aging
+                <AgingSlot
                   title="Receivable (A/R)"
-                  rows={data.arAging}
+                  section={data.ar}
                   fmt={m}
                   icon={<ArrowDownRight className="size-3.5 text-positive" />}
                 />
-                <Aging
+                <AgingSlot
                   title="Payable (A/P)"
-                  rows={data.apAging}
+                  section={data.ap}
                   fmt={m}
                   icon={<ArrowUpRight className="size-3.5 text-warning" />}
                 />
@@ -253,6 +309,74 @@ export function DashboardPage() {
       )}
     </div>
   );
+}
+
+/** One card's data: hidden when the role cannot see it, a plain message when it could not be read. */
+function Slot<T>({
+  title,
+  section,
+  className,
+  children,
+}: {
+  title: string;
+  section: Section<T>;
+  className?: string;
+  children: (data: T) => React.ReactNode;
+}) {
+  if (section.status === 'denied') return null;
+  if (section.status === 'error')
+    return (
+      <Card className={cn('pb-4', className)}>
+        <CardHeader title={title} />
+        <p role="alert" className="px-4 pt-2 text-sm text-muted">
+          This could not be loaded right now. Try again in a moment.
+        </p>
+      </Card>
+    );
+  return <>{children(section.data)}</>;
+}
+
+function AgingSlot({
+  title,
+  section,
+  fmt,
+  icon,
+}: {
+  title: string;
+  section: Section<AgingRow[]>;
+  fmt: (c: number) => string;
+  icon: React.ReactNode;
+}) {
+  if (section.status === 'denied') return null;
+  if (section.status === 'error')
+    return (
+      <div>
+        <p className="text-xs font-semibold">{title}</p>
+        <p role="alert" className="mt-1 text-xs text-muted">
+          This could not be loaded right now.
+        </p>
+      </div>
+    );
+  return <Aging title={title} rows={section.data} fmt={fmt} icon={icon} />;
+}
+
+function Empty({ text, to, cta }: { text: string; to: string; cta: string }) {
+  return (
+    <div className="px-4 pt-3 text-sm">
+      <p className="text-muted">{text}</p>
+      <Link to={to} className="mt-1 inline-block text-xs font-medium text-primary hover:underline">
+        {cta}
+      </Link>
+    </div>
+  );
+}
+
+/** "12% from last month", or nothing claimed when last month had no profit to compare with. */
+export function changeText(now: Cents, prior: Cents | null, privacy: boolean): string {
+  if (prior === null || prior <= 0) return '';
+  if (privacy) return '•• from last month';
+  const pct = Math.round(((now - prior) / prior) * 100);
+  return `${pct > 0 ? '+' : ''}${pct}% from last month`;
 }
 
 function BarRow({ label, value, pct, color }: { label: string; value: string; pct: number; color: string }) {

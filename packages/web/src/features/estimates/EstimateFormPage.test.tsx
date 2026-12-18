@@ -55,6 +55,7 @@ vi.mock('@/data/queries', () => ({
   q: {
     customers: () => ({ queryKey: ['customers'], queryFn: async () => [] }),
     products: () => ({ queryKey: ['products'], queryFn: async () => [] }),
+    abilities: () => ({ queryKey: ['abilities'], queryFn: async () => null }),
     taxRates: () => ({ queryKey: ['taxRates'], queryFn: async () => [] }),
     preferences: () => ({
       queryKey: ['settings', 'preferences'],
