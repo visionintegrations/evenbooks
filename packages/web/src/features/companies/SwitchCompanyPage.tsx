@@ -1,4 +1,4 @@
-import { Building2, Check } from 'lucide-react';
+import { Building2, Check, Plus } from 'lucide-react';
 import { useCompanies } from '@/app/CompanySwitcher';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/misc';
@@ -8,7 +8,7 @@ import { useIsSampleData } from '@/data/use-sample-data';
 /** Gear → Switch company (M8 P9b, G24): every company the user belongs to, with Open on the others. */
 export function SwitchCompanyPage() {
   const sample = useIsSampleData();
-  const { list, companies, currentId, open } = useCompanies();
+  const { list, companies, currentId, open, addCompany } = useCompanies();
   return (
     <div className="mx-auto max-w-2xl px-6 py-5">
       <h1 className="text-2xl font-semibold tracking-tight">
@@ -53,6 +53,12 @@ export function SwitchCompanyPage() {
           })}
         </ul>
       )}
+      <div className="mt-4">
+        <Button onClick={addCompany ?? undefined} disabled={!addCompany}>
+          <Plus className="size-4" /> Add a company
+        </Button>
+        {!addCompany ? <p className="mt-1 text-xs text-subtle">Not available with sample data.</p> : null}
+      </div>
     </div>
   );
 }

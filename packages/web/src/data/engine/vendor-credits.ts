@@ -3,6 +3,7 @@
  * A1 void), applications to bills, refunds (A1 void) and the list rows. Responses arrive camelised; money goes
  * through `toCents` / `centsToNumber`. Lines use the bill's wire shape (category lines carry `costAccountId`).
  */
+import { docFxFields, storedRateText } from '@/features/currencies/doc-fx';
 import { centsToNumber, str, toCents } from '@/lib/api/normalize';
 import type {
   VendorCredit,
@@ -32,6 +33,8 @@ export interface RawVendorCredit {
   total?: number | string | null;
   amount?: number | string | null;
   creditsRemaining?: number | string | null;
+  exchangeRate?: number | string | null;
+  currencyCode?: string | null;
   entries?: RawBill['entries'];
 }
 
@@ -61,6 +64,7 @@ export function mapVendorCreditSummary(r: RawVendorCredit, voided: boolean): Ven
     total: voided ? 0 : toCents(r.total ?? r.amount),
     remaining: voided ? 0 : toCents(r.creditsRemaining ?? 0),
     voided,
+    ...docFxFields(r),
   };
 }
 
@@ -81,6 +85,7 @@ export function mapVendorCredit(r: RawVendorCredit, dims: Dimensions, voided: bo
     locationId: asBill.locationId ?? null,
     categoryLines: asBill.categoryLines,
     itemLines: asBill.itemLines,
+    exchangeRate: storedRateText(r.exchangeRate),
   };
 }
 
@@ -127,6 +132,8 @@ export function vendorCreditBody(input: VendorCreditInput, dims: Dimensions): Re
     entries,
     // D8: the web never saves a draft.
     open: true,
+    // M8-FX slice 3: only a foreign credit carries a rate (decimal string; the FX request check converts it).
+    ...(input.exchangeRate ? { exchangeRate: input.exchangeRate } : {}),
   };
 }
 

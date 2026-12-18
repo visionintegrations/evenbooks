@@ -94,6 +94,8 @@ export interface ImportOptions {
   source?: string;
   conversionDate?: string;
   skipInvalid?: boolean;
+  /** Evenbooks G38 slice 2: transaction commits continue from this transaction index. */
+  batchStart?: number;
 }
 
 const lower = (s: string) => s.trim().toLowerCase();

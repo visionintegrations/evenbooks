@@ -106,32 +106,49 @@ export async function currentOrganization(): Promise<OrganizationStatus> {
   };
 }
 
-/** Starts the company build; returns the job id to poll. */
-export async function buildOrganization(input: BuildOrganizationInput): Promise<string> {
+/**
+ * The build request body, shared by first-time setup (`POST /api/organization/build`) and adding another company
+ * (`POST /api/workspaces`), so both send the same fields.
+ */
+export function toBuildBody(input: BuildOrganizationInput) {
   const industry = input.industry?.trim();
+  return {
+    name: input.name.trim(),
+    ...(industry ? { industry } : {}),
+    location: input.country,
+    baseCurrency: input.baseCurrency,
+    timezone: input.timezone,
+    fiscalYear: input.fiscalYearStart,
+    language: 'en',
+  };
+}
+
+/**
+ * Starts the company build; returns the job id to poll. `organizationId` builds another of the user's companies
+ * (retrying a new company whose build failed) instead of the open one.
+ */
+export async function buildOrganization(
+  input: BuildOrganizationInput,
+  organizationId?: string,
+): Promise<string> {
   const raw = await request<{ data?: { jobId?: string | number } }>('POST', '/api/organization/build', {
-    body: {
-      name: input.name.trim(),
-      ...(industry ? { industry } : {}),
-      location: input.country,
-      baseCurrency: input.baseCurrency,
-      timezone: input.timezone,
-      fiscalYear: input.fiscalYearStart,
-      language: 'en',
-    },
+    body: toBuildBody(input),
+    ...(organizationId ? { organizationId } : {}),
   });
   return String(raw?.data?.jobId ?? '');
 }
 
-export async function buildJobStatus(jobId: string): Promise<BuildJobStatus> {
-  const raw = await request<{
-    id?: string | number;
-    progress?: number;
-    isCompleted?: boolean;
-    isRunning?: boolean;
-    isWaiting?: boolean;
-    isFailed?: boolean;
-  }>('GET', '/api/organization/build/{buildJobId}', { path: { buildJobId: jobId } });
+/** A build job answer (`/organization/build/:id` or `/workspaces/build/:id`), after camelising. */
+export interface RawBuildJob {
+  id?: string | number;
+  progress?: number;
+  isCompleted?: boolean;
+  isRunning?: boolean;
+  isWaiting?: boolean;
+  isFailed?: boolean;
+}
+
+export function mapBuildJob(raw: RawBuildJob, jobId: string): BuildJobStatus {
   const state: BuildJobState = raw.isFailed
     ? 'failed'
     : raw.isCompleted
@@ -140,4 +157,11 @@ export async function buildJobStatus(jobId: string): Promise<BuildJobStatus> {
         ? 'running'
         : 'waiting';
   return { id: String(raw.id ?? jobId), state, progress: Number(raw.progress ?? 0) };
+}
+
+export async function buildJobStatus(jobId: string): Promise<BuildJobStatus> {
+  const raw = await request<RawBuildJob>('GET', '/api/organization/build/{buildJobId}', {
+    path: { buildJobId: jobId },
+  });
+  return mapBuildJob(raw, jobId);
 }

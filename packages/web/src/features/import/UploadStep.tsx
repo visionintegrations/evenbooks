@@ -90,7 +90,7 @@ export function UploadStep({ step, draft, onChange, onSubmit, pending, error }: 
         </p>
       </fieldset>
 
-      {step.transactions ? null : (
+      {step.transactions || step.plainList ? null : (
         <div>
           <Label htmlFor="import-conversion-date">
             Conversion date{step.conversionDateRequired ? '' : ' (optional)'}

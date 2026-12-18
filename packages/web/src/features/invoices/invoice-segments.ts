@@ -1,5 +1,6 @@
-import type { InvoiceSummary } from '@/data/types';
+import type { FxSettings, InvoiceSummary } from '@/data/types';
 import type { MoneyBarSegment } from '@/features/customers/MoneyBar';
+import { addHome, emptyHomeTotal } from '@/features/transactions/txn-fx';
 
 export type InvoiceSegment = 'overdue' | 'notDue' | 'paid';
 
@@ -17,9 +18,14 @@ export const inSegment: Record<InvoiceSegment, (i: InvoiceSummary, today: string
 
 /**
  * The Invoices money bar (spec 4.5): Unpaid (Overdue, Not due yet) by open balance, Paid by total. Shared by the
- * Invoices list and Sales Overview so both always show the same figures.
+ * Invoices list and Sales Overview so both always show the same figures. Amounts are in home currency: a foreign
+ * invoice counts at its stored rate (`addHome`); one with no rate is left out and counted in `unconverted`.
  */
-export function invoiceSegments(all: InvoiceSummary[], today: string): MoneyBarSegment<InvoiceSegment>[] {
+export function invoiceSegments(
+  all: InvoiceSummary[],
+  today: string,
+  fx?: FxSettings | null,
+): MoneyBarSegment<InvoiceSegment>[] {
   const seg = (
     id: InvoiceSegment,
     group: string,
@@ -27,8 +33,9 @@ export function invoiceSegments(all: InvoiceSummary[], today: string): MoneyBarS
     tone: MoneyBarSegment<InvoiceSegment>['tone'],
   ) => {
     const rows = all.filter((i) => inSegment[id](i, today));
-    const amount = rows.reduce((s, i) => s + (id === 'paid' ? i.total : i.balance), 0);
-    return { id, group, label, tone, amount, count: rows.length };
+    const home = emptyHomeTotal();
+    for (const i of rows) addHome(home, id === 'paid' ? i.total : i.balance, i.currency, i.exchangeRate, fx);
+    return { id, group, label, tone, amount: home.amount, count: rows.length, unconverted: home.unconverted };
   };
   return [
     seg('overdue', 'Unpaid', 'Overdue', 'danger'),

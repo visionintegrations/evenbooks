@@ -1,3 +1,4 @@
+import { ForeignCurrencyFields, useDocumentFx } from '@/components/ForeignCurrencyFields';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CustomFieldsBlock, useCustomFieldValues } from '@/features/custom-fields';
 import { Link, useNavigate, useParams, useRouter, useSearch } from '@tanstack/react-router';
@@ -257,6 +258,13 @@ function InvoiceForm({
     taxRate,
   );
   const customer = customers.find((c) => c.id === watched.customerId);
+  // M8-FX slice 3: a foreign customer's invoice shows and sends its exchange rate.
+  const fx = useDocumentFx({
+    currency: customer?.currency,
+    date: watched.invoiceDate,
+    savedRate: saved?.exchangeRate,
+  });
+  const [fxShown, setFxShown] = useState(false);
   const paid = saved?.paid ?? 0;
   // M8 P9b: a written-off amount is no longer due, but it is not a payment: TotalsBlock shows it on its own row.
   const writtenOff = saved?.writtenOff?.amount ?? 0;
@@ -350,6 +358,11 @@ function InvoiceForm({
         setServerError(WRITTEN_OFF_EDIT_MESSAGE);
         return;
       }
+      if (fx.problem) {
+        setFxShown(true);
+        setServerError(fx.problem);
+        return;
+      }
       const depositTo = depositAccountId || depositAccounts[0]?.id || '';
       const depositProblem = invoiceDepositProblems(totals.total, depositCents, depositTo) ?? cf.check();
       if (depositProblem) {
@@ -364,6 +377,7 @@ function InvoiceForm({
           ...(picked.length ? { delayedTransactionIds: picked.map((t) => t.id) } : {}),
           ...(pickedCharges.length ? { billableCharges: toBillableChargeInputs(pickedCharges) } : {}),
           attachments: files.keys(),
+          ...fx.input,
         });
       } catch (err) {
         if (err instanceof ApiError) {
@@ -388,6 +402,7 @@ function InvoiceForm({
             depositAccountId: depositTo,
             memo: `Deposit on invoice ${result.invoiceNo}`,
             entries: [{ invoiceId: result.id, amount: depositCents }],
+            ...fx.input,
           });
         } catch (err) {
           depositFailed = errorMessage(err);
@@ -819,6 +834,12 @@ function InvoiceForm({
             <CustomFieldsBlock state={cf} />
           </div>
 
+          <ForeignCurrencyFields
+            fx={fx}
+            total={totals.total + extrasTotal}
+            showError={fxShown}
+            className="mb-4"
+          />
           <LineGrid form={form} lines={lines} products={products} cols={cols} />
           {linesError ? <p className="mt-1 text-xs text-danger">{linesError}</p> : null}
           <PickedDelayedRows

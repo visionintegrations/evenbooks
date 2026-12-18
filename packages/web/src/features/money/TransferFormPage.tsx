@@ -2,7 +2,10 @@ import { useMemo, useState } from 'react';
 import { useNavigate, useParams } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeftRight, CreditCard } from 'lucide-react';
+import { ForeignCurrencyFields, useDocumentFx } from '@/components/ForeignCurrencyFields';
 import { Combobox, type ComboOption } from '@/components/ui/combobox';
+import { fxQ } from '@/data/fx-queries';
+import { moneyIn } from '@/lib/fx';
 import { Input, Label, Textarea } from '@/components/ui/input';
 import { Loading, LoadError } from '@/components/ui/query-state';
 import { useToast } from '@/components/ui/toast';
@@ -27,7 +30,7 @@ import {
   useClose,
   ViewFooter,
 } from './MoneyFormShell';
-import { toTransferInput, transferAccounts, transferProblems } from './transfer-logic';
+import { toTransferInput, transferAccounts, transferCurrency, transferProblems } from './transfer-logic';
 
 const COPY: Record<TransferKind, { title: string; what: string; base: string; icon: React.ReactNode }> = {
   transfer: {
@@ -94,6 +97,16 @@ function TransferForm({ kind }: { kind: TransferKind }) {
     [all, kind, undepositedId, fromAccountId],
   );
   const amount = parseMoney(amountText) ?? 0;
+  // fx-3b: a foreign account on either side makes the amount that currency's and asks for a rate.
+  const fxSettings = useQuery(fxQ.settings());
+  const ccy = transferCurrency(
+    all.find((a) => a.id === fromAccountId),
+    all.find((a) => a.id === toAccountId),
+    fxSettings.data?.enabled ? fxSettings.data.baseCurrency : '',
+  );
+  const fx = useDocumentFx({ currency: ccy.currency, date });
+  const [fxShown, setFxShown] = useState(false);
+  const shown = (c: number) => (fx.foreign ? moneyIn(c, fx.currency) : formatMoney(c, { symbol: true }));
 
   const clear = () => {
     setFrom('');
@@ -102,6 +115,7 @@ function TransferForm({ kind }: { kind: TransferKind }) {
     setMemo('');
     setErrors({});
     setServerError(null);
+    fx.reset();
   };
 
   const inFlight = useInFlight();
@@ -109,14 +123,20 @@ function TransferForm({ kind }: { kind: TransferKind }) {
     setServerError(null);
     const draft = { kind, date, fromAccountId, toAccountId, amountText, memo };
     const errs = transferProblems(draft);
+    if (ccy.problem) errs.toAccountId = ccy.problem;
     setErrors(errs);
     if (Object.keys(errs).length) return;
+    if (fx.problem) {
+      setFxShown(true);
+      setServerError(fx.problem);
+      return;
+    }
     setSaving(true);
     try {
-      const t = await moneyDs().saveTransfer(toTransferInput(draft));
+      const t = await moneyDs().saveTransfer({ ...toTransferInput(draft), ...fx.input });
       await Promise.all(MONEY_KEYS.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
       toast(
-        `${card ? 'Credit card payment' : 'Transfer'} of ${formatMoney(t.amount, { symbol: true })} saved.${sample ? ' Sample data: nothing was sent to the server.' : ''}`,
+        `${card ? 'Credit card payment' : 'Transfer'} of ${shown(t.amount)} saved.${sample ? ' Sample data: nothing was sent to the server.' : ''}`,
       );
       // Save and close opens the saved document read-only (P2 has no list of these yet).
       if (action === 'close') void navigate({ to: `${copy.base}/${t.id}`, replace: true });
@@ -237,10 +257,9 @@ function TransferForm({ kind }: { kind: TransferKind }) {
             </>
           )}
         </div>
-        <BigAmount label={card ? 'Payment amount' : 'Amount'}>
-          {formatMoney(Math.max(amount, 0), { symbol: true })}
-        </BigAmount>
+        <BigAmount label={card ? 'Payment amount' : 'Amount'}>{shown(Math.max(amount, 0))}</BigAmount>
       </div>
+      <ForeignCurrencyFields fx={fx} total={Math.max(amount, 0)} showError={fxShown} className="mt-4" />
       <div className="mt-6 grid gap-8 pb-8 md:grid-cols-[1fr_340px]">
         <div>
           <Label htmlFor="tr-memo">Memo</Label>

@@ -1,6 +1,8 @@
 import { vi } from 'vitest';
 
-export type Route = (req: Request, body: unknown) => { status?: number; body: unknown } | undefined;
+type Reply = { status?: number; body: unknown } | undefined;
+/** A route answers at once, or later (a promise) to test what a screen shows while a request is in flight. */
+export type Route = (req: Request, body: unknown) => Reply | Promise<Reply>;
 
 /** Stub fetch with a router; records every request. */
 export function stubEngine(route: Route) {
@@ -12,7 +14,7 @@ export function stubEngine(route: Route) {
       const text = req.method === 'GET' ? '' : await req.text();
       const body = text ? JSON.parse(text) : undefined;
       calls.push({ method: req.method, path: url.pathname, search: url.search, body });
-      const r = route(req, body) ?? {
+      const r = (await route(req, body)) ?? {
         status: 404,
         body: { message: `Cannot ${req.method} ${url.pathname}` },
       };

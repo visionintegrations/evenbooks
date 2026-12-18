@@ -228,7 +228,16 @@ describe('StatementsPdfService.pdf', () => {
       currencyCode: 'USD',
       openingBalance: 0,
       lines: [],
-      openItems: [],
+      openItems: [
+        {
+          date: '2026-12-01',
+          type: 'Invoice',
+          number: 'A&B <1>',
+          dueDate: '2026-12-31',
+          originalAmount: 10,
+          openBalance: 10,
+        },
+      ],
       totalCharges: 0,
       totalCredits: 0,
       endingBalance: 0,
@@ -244,6 +253,8 @@ describe('StatementsPdfService.pdf', () => {
       reconciliation: { ledgerBalance: 0, openItemTotal: 0, difference: 0 },
     } as any);
     expect(html).toContain('Smith &amp; Co &lt;West&gt;');
+    // Line descriptions are printed as text, escaped once.
+    expect(html).toContain('<span>Invoice #A&amp;B &lt;1&gt;</span>');
     expect(html).not.toContain('&amp;amp;');
     expect(html).not.toContain('&amp;lt;');
   });

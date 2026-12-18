@@ -28,6 +28,7 @@ vi.mock('@/data/sales-forms', async (importOriginal) => ({
 vi.mock('@/data/queries', () => ({
   SALES_KEYS: [['invoices']],
   q: {
+    baseCurrency: () => ({ queryKey: ['base-currency'], queryFn: async () => 'USD' }),
     // Settings → Sales (G39).
     preferences: () => ({
       queryKey: ['settings', 'preferences'],

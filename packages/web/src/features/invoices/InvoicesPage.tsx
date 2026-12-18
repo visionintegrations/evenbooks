@@ -14,7 +14,7 @@ import {
 import { Badge, Money } from '@/components/ui/misc';
 import { Loading, LoadError } from '@/components/ui/query-state';
 import { ListLimitNotice } from '@/components/ui/list-limit-notice';
-import { q } from '@/data/queries';
+import { fxQ, q } from '@/data/queries';
 import type { InvoiceSummary } from '@/data/types';
 import { useIsSampleData } from '@/data/use-sample-data';
 import { formatDate, todayIso } from '@/lib/dates';
@@ -45,7 +45,8 @@ export function InvoicesPage({ initialSegment = null }: { initialSegment?: Invoi
   const sentIds = useMemo(() => (sample ? [] : all.slice(0, 500).map((i) => i.id)), [all, sample]);
   const sentQuery = useQuery(sendQueries.sentMails('invoice', sentIds));
   const sentById = useMemo(() => new Map((sentQuery.data ?? []).map((m) => [m.docId, m])), [sentQuery.data]);
-  const segments = invoiceSegments(all, today);
+  const fxSettings = useQuery(fxQ.settings()).data;
+  const segments = invoiceSegments(all, today, fxSettings);
 
   const rows = useMemo(() => {
     const s = search.trim().toLowerCase();

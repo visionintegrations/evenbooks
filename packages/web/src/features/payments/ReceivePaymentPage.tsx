@@ -1,3 +1,11 @@
+import { moneyIn, type RealizedGainLoss } from '@/lib/fx';
+import {
+  ForeignCurrencyFields,
+  GainLossHint,
+  useDocumentFx,
+  usePaymentFxPreview,
+} from '@/components/ForeignCurrencyFields';
+import { fxQ } from '@/data/fx-queries';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useRouter, useSearch } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -19,7 +27,7 @@ import { q, SALES_KEYS } from '@/data/queries';
 import { ds } from '@/data/source';
 import { newIdempotencyKey, sfs, type OpenCredit } from '@/data/sales-forms';
 import { SALES_FORM_KEYS, sfq } from '@/data/sales-forms-queries';
-import type { OpenInvoice, PaymentDetail } from '@/data/types';
+import type { FxOpenDocument, FxPaymentPreviewRequest, OpenInvoice, PaymentDetail } from '@/data/types';
 import { useIsSampleData } from '@/data/use-sample-data';
 import { errorMessage } from '@/lib/api/errors';
 import { applyDateKey, todayIso } from '@/lib/dates';
@@ -69,6 +77,17 @@ export const paymentDetailQuery = (id: string) => ({
   queryFn: () => ds().payment(id),
 });
 
+/** fx-3b: an open invoice from `/api/ob/fx/payments/received/open-invoices` as a grid row (with its home balance). */
+export const openInvoiceFromFx = (d: FxOpenDocument): OpenInvoice => ({
+  id: d.id,
+  invoiceNo: d.number,
+  invoiceDate: d.date,
+  dueDate: d.dueDate,
+  total: d.total,
+  balance: d.due,
+  balanceHome: d.dueHome,
+});
+
 const entryTexts = (p: PaymentDetail) =>
   Object.fromEntries(p.entries.filter((e) => e.amount > 0).map((e) => [e.invoiceId, money(e.amount)]));
 
@@ -100,8 +119,38 @@ function ReceivePaymentForm({ editing }: { editing?: PaymentDetail }) {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [preselectInvoice, setPreselectInvoice] = useState(editing ? undefined : search.invoiceId);
+  const customer = customers.data?.find((c) => c.id === customerId);
+  // fx-3b: with multi-currency on, the open invoices come from the engine's FX list for the customer's currency
+  // (with each one's home balance); off (or when the setting can't be read), the upstream list as before.
+  const fxSettings = useQuery(fxQ.settings());
+  const fxOn = Boolean(fxSettings.data?.enabled);
+  // The home path waits only for the first answer: a failed settings call (even one still being retried) means
+  // "off", so the upstream list loads at once; a later success with multi-currency on switches to the FX list.
+  const fxSettled = fxSettings.isFetched || fxSettings.isError || fxSettings.failureCount > 0;
+  const customerCurrency = (customer?.currency || fxSettings.data?.baseCurrency || '').toUpperCase();
+  const fxOpen = useQuery({
+    ...fxQ.openDocuments('receive', { contactId: customerId, currency: customerCurrency }),
+    // Wait for the customer list: its currency picks the list (never the home one by default for a foreign customer).
+    enabled: fxOn && !editing && Boolean(customerId && customers.data && customerCurrency),
+  });
+  const upstreamOpen = useQuery({
+    ...q.openInvoices(customerId),
+    enabled: !editing && Boolean(customerId) && fxSettled && !fxOn,
+  });
+  const fxRows = useMemo(
+    () => (fxOpen.data ? fxOpen.data.filter((d) => d.due > 0).map(openInvoiceFromFx) : undefined),
+    [fxOpen.data],
+  );
+  const open = fxOn
+    ? {
+        data: fxRows,
+        isError: fxOpen.isError,
+        error: fxOpen.error,
+        isPending: fxOpen.isPending,
+        refetch: fxOpen.refetch,
+      }
+    : upstreamOpen;
   // A saved payment brings its own grid (applied invoices with this payment's part, then the other open ones).
-  const open = useQuery({ ...q.openInvoices(customerId), enabled: !editing && Boolean(customerId) });
   const invoices = useMemo(() => editing?.invoices ?? open.data ?? [], [editing, open.data]);
   // A saved payment can't take credits here (they are applied from the credit memo instead).
   const creditsQuery = useQuery({
@@ -149,7 +198,45 @@ function ReceivePaymentForm({ editing }: { editing?: PaymentDetail }) {
     Object.values(u).reduce((s, v) => s + (Number.isNaN(v) || v < 0 ? 0 : v), 0);
   const creditsUsed = sumUsed(used);
   const totals = paymentTotals(amountReceived, alloc, creditsUsed);
-  const customer = customers.data?.find((c) => c.id === customerId);
+  // M8-FX slice 3: a payment is in its customer's currency (so are the invoices listed); a foreign one sends a rate.
+  const fx = useDocumentFx({
+    currency: editing?.currency || customer?.currency,
+    date: paymentDate,
+    savedRate: editing?.exchangeRate,
+  });
+  const [fxShown, setFxShown] = useState(false);
+  // fx-3b: the engine's gain/loss preview for what is on the form (payment_id on edit). Payments that use credits
+  // save through another call, so they get no preview.
+  const previewEntries = invoices
+    .map((i) => ({ invoiceId: i.id, amount: alloc[i.id] ?? 0 }))
+    .filter((e) => e.amount > 0);
+  const previewReq: FxPaymentPreviewRequest | null =
+    fx.foreign &&
+    fx.input.exchangeRate &&
+    !readOnly &&
+    creditsUsed === 0 &&
+    customerId &&
+    depositAccountId &&
+    paymentDate &&
+    (previewEntries.length || amountReceived > 0)
+      ? {
+          kind: 'receive',
+          input: {
+            customerId,
+            paymentDate,
+            amount: amountReceived,
+            referenceNo: '',
+            depositAccountId,
+            memo: '',
+            entries: previewEntries,
+            exchangeRate: fx.input.exchangeRate,
+          },
+          ...(editing ? { paymentId: editing.id } : {}),
+        }
+      : null;
+  const preview = usePaymentFxPreview(previewReq);
+  // Amounts show in the payment's currency: a foreign customer's own, else the default (home) formatting.
+  const shown = (c: number) => moneyIn(c, fx.foreign ? fx.currency : '');
 
   const setAlloc = (a: Allocation) =>
     setTexts(Object.fromEntries(Object.entries(a).map(([id, v]) => [id, v ? money(v) : ''])));
@@ -221,6 +308,8 @@ function ReceivePaymentForm({ editing }: { editing?: PaymentDetail }) {
     setMemo('');
     setErrors({});
     setServerError(null);
+    // Like Save and new: forget a typed rate and follow the stored rates again (the saved rate when editing).
+    fx.reset();
   };
 
   const close = () => {
@@ -242,6 +331,11 @@ function ReceivePaymentForm({ editing }: { editing?: PaymentDetail }) {
     if (cp.length) errs.credits = cp.join(' ');
     setErrors(errs);
     if (Object.keys(errs).length) return;
+    if (fx.problem) {
+      setFxShown(true);
+      setServerError(fx.problem);
+      return;
+    }
     setSaving(true);
     try {
       if (!editing && creditsUsed > 0) {
@@ -256,20 +350,24 @@ function ReceivePaymentForm({ editing }: { editing?: PaymentDetail }) {
         depositAccountId,
         memo: memo.trim(),
         entries: invoices.map((i) => ({ invoiceId: i.id, amount: alloc[i.id] ?? 0 })),
+        ...fx.input,
       };
       const r = editing ? await ds().updatePayment(editing.id, input) : await ds().savePayment(input);
       await Promise.all(SALES_KEYS.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
-      const credit =
-        totals.amountToCredit > 0
-          ? ` ${formatMoney(totals.amountToCredit, { symbol: true })} kept as credit.`
-          : '';
+      const credit = totals.amountToCredit > 0 ? ` ${shown(totals.amountToCredit)} kept as credit.` : '';
+      // M8-FX slice 3: only when the engine reports it (never computed here).
+      const gl = (r as { gainLoss?: RealizedGainLoss }).gainLoss;
+      const fxNote = gl?.amount
+        ? ` Exchange ${gl.amount > 0 ? 'gain' : 'loss'}: ${formatMoney(Math.abs(gl.amount), { symbol: true, currency: gl.currency })}.`
+        : '';
       toast(
-        `Payment ${r.paymentNo || editing?.paymentNo || ''} of ${formatMoney(amountReceived, { symbol: true })} saved.${credit}${sample ? ' Sample data: nothing was sent to the server.' : ''}`,
+        `Payment ${r.paymentNo || editing?.paymentNo || ''} of ${shown(amountReceived)} saved.${credit}${fxNote}${sample ? ' Sample data: nothing was sent to the server.' : ''}`,
       );
       if (action === 'close') close();
       else {
         pickCustomer('');
         clear();
+        fx.reset();
       }
     } catch (err) {
       setServerError(errorMessage(err));
@@ -296,25 +394,24 @@ function ReceivePaymentForm({ editing }: { editing?: PaymentDetail }) {
             depositAccountId,
             memo: memo.trim(),
             entries: invoices.map((i) => ({ invoiceId: i.id, amount: cash[i.id] ?? 0 })),
+            ...fx.input,
           }
         : null;
     await sfs().receivePaymentWithCredits({ customerId, payment, credits: uses }, newIdempotencyKey());
     await Promise.all(
       [...SALES_KEYS, ...SALES_FORM_KEYS].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
     );
-    const extra =
-      totals.amountToCredit > 0
-        ? ` ${formatMoney(totals.amountToCredit, { symbol: true })} kept as credit.`
-        : '';
+    const extra = totals.amountToCredit > 0 ? ` ${shown(totals.amountToCredit)} kept as credit.` : '';
     toast(
       payment
-        ? `Payment of ${formatMoney(amountReceived, { symbol: true })} saved with ${formatMoney(creditsUsed, { symbol: true })} of credits applied.${extra}`
-        : `${formatMoney(creditsUsed, { symbol: true })} of credits applied.`,
+        ? `Payment of ${shown(amountReceived)} saved with ${shown(creditsUsed)} of credits applied.${extra}`
+        : `${shown(creditsUsed)} of credits applied.`,
     );
     if (action === 'close') close();
     else {
       pickCustomer('');
       clear();
+      fx.reset();
     }
   };
 
@@ -412,7 +509,7 @@ function ReceivePaymentForm({ editing }: { editing?: PaymentDetail }) {
             <div className="text-right">
               <p className="text-xs font-semibold uppercase tracking-wide text-muted">Amount received</p>
               <p className="num text-[34px] font-semibold leading-tight tracking-tight" aria-live="polite">
-                {formatMoney(amountReceived, { symbol: true })}
+                {shown(amountReceived)}
               </p>
             </div>
           </div>
@@ -483,6 +580,21 @@ function ReceivePaymentForm({ editing }: { editing?: PaymentDetail }) {
             </div>
           </div>
 
+          <ForeignCurrencyFields
+            fx={fx}
+            total={amountReceived}
+            showError={fxShown}
+            readOnly={readOnly}
+            className="mb-4"
+          >
+            {editing && editing.gainLoss !== undefined ? (
+              <GainLossHint saved gainLoss={editing.gainLoss} />
+            ) : null}
+            {previewReq && preview.preview ? <GainLossHint gainLoss={preview.preview.gainLoss} /> : null}
+            {previewReq && !preview.preview && preview.pending ? (
+              <p className="text-sm text-muted">Checking the exchange gain or loss…</p>
+            ) : null}
+          </ForeignCurrencyFields>
           <OutstandingInvoicesGrid
             state={gridState}
             invoices={invoices}
@@ -491,6 +603,9 @@ function ReceivePaymentForm({ editing }: { editing?: PaymentDetail }) {
             onTextsChange={setTexts}
             onToggle={onToggle}
             readOnly={readOnly}
+            homeCurrency={
+              fx.foreign && invoices.some((i) => i.balanceHome !== undefined) ? fx.home : undefined
+            }
           />
           {errors.entries ? <p className="mt-1 text-xs text-danger">{errors.entries}</p> : null}
 
@@ -565,7 +680,7 @@ function ReceivePaymentForm({ editing }: { editing?: PaymentDetail }) {
           {voiding ? (
             <VoidPaymentDialog
               title={`Void payment ${editing.paymentNo}?`.replace(' ?', '?')}
-              description={`${formatMoney(editing.amount, { symbol: true })} from ${editing.customerName}`}
+              description={`${shown(editing.amount)} from ${editing.customerName}`}
               appliesTo="invoices"
               onVoid={voidPayment}
               onDone={() => setVoiding(false)}

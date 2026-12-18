@@ -12,13 +12,20 @@ import {
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ApiCommonHeaders } from '@/common/decorators/ApiCommonHeaders';
-import { RequirePermission } from '@/modules/Roles/RequirePermission.decorator';
+import {
+  RequirePermission,
+  RequirePermissions,
+} from '@/modules/Roles/RequirePermission.decorator';
 import { PermissionGuard } from '@/modules/Roles/Permission.guard';
 import { AuthorizationGuard } from '@/modules/Roles/Authorization.guard';
 import { AbilitySubject } from '@/modules/Roles/Roles.types';
 import { PreferencesAction } from '@/modules/Settings/Settings.types';
+import { ManualJournalAction } from '@/modules/ManualJournals/types/ManualJournals.types';
 import { ReportsAction } from '@/modules/FinancialStatements/types/Report.types';
 import { FxRatesService } from './FxRates.service';
+import { ExchangeRateResolver } from './ExchangeRateResolver.service';
+import { fxError } from './fx.errors';
+import { toIsoDate } from './fx-dates';
 import { FxSettingsService } from './FxSettings.service';
 import { FxRevaluationService } from './FxRevaluation.service';
 import {
@@ -38,7 +45,30 @@ import {
 @ApiCommonHeaders()
 @UseGuards(AuthorizationGuard, PermissionGuard)
 export class ObFxRatesController {
-  constructor(private readonly rates: FxRatesService) {}
+  constructor(
+    private readonly rates: FxRatesService,
+    private readonly resolver: ExchangeRateResolver,
+  ) {}
+
+  /** Slice 3: the rate a form pre-fills (same access as the list). */
+  @Get('resolve')
+  @ApiOperation({
+    summary:
+      'The latest stored rate on or before a date: ?currency_code=EUR&date=YYYY-MM-DD -> {currency_code, date, rate, rate_date}. None: 400 EXCHANGE_RATE_REQUIRED.',
+  })
+  async resolve(@Query() query: Record<string, any>) {
+    const code = String(query?.currencyCode ?? query?.currency_code ?? '')
+      .trim()
+      .toUpperCase();
+    if (!/^[A-Z]{3}$/.test(code)) {
+      throw fxError('CURRENCY_NOT_FOUND', 'Send currency_code (3 letters).', {
+        currencyCode: code || null,
+      });
+    }
+    const date = toIsoDate(query?.date);
+    const { rate, rateDate } = await this.resolver.resolveDetail(code, date);
+    return { currency_code: code, date, rate, rate_date: rateDate };
+  }
 
   @Get()
   @ApiOperation({
@@ -127,8 +157,15 @@ export class ObFxRevaluationsController {
     return this.revaluations.get(id);
   }
 
+  /** A revaluation posts journals: it needs the journal create permission too. */
   @Post()
-  @RequirePermission(PreferencesAction.Mutate, AbilitySubject.Preferences)
+  @RequirePermissions(
+    { ability: PreferencesAction.Mutate, subject: AbilitySubject.Preferences },
+    {
+      ability: ManualJournalAction.Create,
+      subject: AbilitySubject.ManualJournal,
+    },
+  )
   @ApiOperation({
     summary:
       'Revalue open foreign balances at a date; reverses the next day. Re-running a date voids the earlier run.',
@@ -140,8 +177,15 @@ export class ObFxRevaluationsController {
     });
   }
 
+  /** Voiding reverses posted journals: it needs the journal delete permission too. */
   @Post(':id/void')
-  @RequirePermission(PreferencesAction.Mutate, AbilitySubject.Preferences)
+  @RequirePermissions(
+    { ability: PreferencesAction.Mutate, subject: AbilitySubject.Preferences },
+    {
+      ability: ManualJournalAction.Delete,
+      subject: AbilitySubject.ManualJournal,
+    },
+  )
   @ApiOperation({ summary: 'Void a revaluation (reversing entries, kept).' })
   void(@Param('id', ParseIntPipe) id: number) {
     return this.revaluations.void(id);

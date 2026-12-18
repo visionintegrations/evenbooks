@@ -5,10 +5,13 @@ import { app, AuthorizationHeader, orgainzationId } from './init-app-test';
 import { SystemKnexConnection } from '../src/modules/System/SystemDB/SystemDB.constants';
 import {
   api,
+  cancelLock,
   createCustomer,
   errorType,
-  trialBalance,
+  journalDocs,
+  postAnchorExpense,
   uniq,
+  yearJournal,
 } from './_utils/ob-projects-helpers';
 
 /**
@@ -17,7 +20,10 @@ import {
  *
  * Mileage rates are company-wide and the e2e tenant is shared, so every test uses its
  * own far-past year (and its own vehicle) to stay independent of other tests' rates.
+ * The ledger check uses POST_YEAR instead: no other spec posts in it, so comparing only that
+ * year's journal can't pick up postings from other specs or their leftover background jobs.
  */
+const POST_YEAR = 2038;
 let customerId: number;
 
 const createVehicle = async (name = 'M7 Car', active?: boolean) => {
@@ -68,22 +74,27 @@ const deduction = (from: string, to: string, vehicleId: number) =>
 
 describe('Evenbooks M7-3d mileage (e2e)', () => {
   beforeAll(async () => {
+    await cancelLock();
     customerId = await createCustomer('M7 Mileage Customer');
   });
 
-  it('posts nothing: vehicles, trips and rates leave the trial balance unchanged', async () => {
-    const before = await trialBalance();
+  it('posts nothing: vehicles, trips and rates leave the ledger unchanged', async () => {
+    const anchorId = await postAnchorExpense(`${POST_YEAR}-01-10`);
+    const before = await yearJournal(POST_YEAR);
+    expect(journalDocs(before)).toEqual(
+      expect.arrayContaining([`Expense:${anchorId}`]),
+    );
     const vehicleId = await createVehicle();
-    await createRate('1981-01-01', 0.2);
+    await createRate(`${POST_YEAR}-01-01`, 0.2);
     const trip = await createTrip({
-      tripDate: '1981-03-01',
+      tripDate: `${POST_YEAR}-03-01`,
       vehicleId,
       miles: 55.5,
       customerId,
       billable: true,
     });
     const edit = await api().put(`/ob/trips/${trip.id}`, {
-      tripDate: '1981-03-02',
+      tripDate: `${POST_YEAR}-03-02`,
       vehicleId,
       miles: 60,
       purposeType: 'business',
@@ -94,8 +105,7 @@ describe('Evenbooks M7-3d mileage (e2e)', () => {
     expect(edit.body.billable).toBe(false);
     const del = await api().delete(`/ob/trips/${trip.id}`);
     expect(del.status).toBe(200);
-    const after = await trialBalance();
-    expect(after).toEqual(before);
+    expect(await yearJournal(POST_YEAR)).toEqual(before);
     const gone = await api().get(`/ob/trips/${trip.id}`);
     expect(gone.status).toBe(404);
     expect(errorType(gone)).toBe('TRIP_NOT_FOUND');

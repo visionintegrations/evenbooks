@@ -81,6 +81,64 @@ describe('product form', () => {
     expect(changeType(v, 'service', ACCOUNTS).purchasable).toBe(false);
   });
 
+  describe('G39 saved default accounts', () => {
+    const MORE = [
+      ...ACCOUNTS,
+      acc('inc3', 'Retail sales', 'income'),
+      acc('cogs2', 'Purchases for resale', 'cost-of-goods-sold'),
+      acc('inv2', 'Warehouse stock', 'inventory'),
+      acc('inv0', 'Closed stock', 'inventory', false),
+    ];
+    const saved = { incomeAccountId: 'inc3', costAccountId: 'cogs2', inventoryAccountId: 'inv2' };
+
+    it('a new inventory item takes all three saved accounts', () => {
+      expect(emptyProduct('inventory', MORE, saved)).toMatchObject({
+        incomeAccountId: 'inc3',
+        expenseAccountId: 'cogs2',
+        inventoryAccountId: 'inv2',
+      });
+    });
+
+    it('non-inventory takes the saved income account only; services keep the service income rule', () => {
+      expect(emptyProduct('non-inventory', MORE, saved)).toMatchObject({
+        incomeAccountId: 'inc3',
+        expenseAccountId: 'exp1',
+        inventoryAccountId: '',
+      });
+      expect(emptyProduct('service', MORE, saved)).toMatchObject({
+        incomeAccountId: 'inc2',
+        expenseAccountId: 'exp1',
+      });
+    });
+
+    it('falls back to the usual defaults when a saved account is unset, missing, inactive or the wrong type', () => {
+      const fallback = { incomeAccountId: 'inc1', expenseAccountId: 'cogs', inventoryAccountId: 'inv' };
+      expect(emptyProduct('inventory', MORE, {})).toMatchObject(fallback);
+      expect(
+        emptyProduct('inventory', MORE, {
+          incomeAccountId: 'gone',
+          costAccountId: 'bank',
+          inventoryAccountId: 'inv0',
+        }),
+      ).toMatchObject(fallback);
+      expect(
+        emptyProduct('inventory', MORE, {
+          incomeAccountId: 'inc0',
+          costAccountId: null,
+          inventoryAccountId: null,
+        }),
+      ).toMatchObject(fallback);
+    });
+
+    it('switching to inventory takes the saved cost and inventory accounts', () => {
+      const v = emptyProduct('non-inventory', MORE, saved);
+      expect(changeType(v, 'inventory', MORE, saved)).toMatchObject({
+        expenseAccountId: 'cogs2',
+        inventoryAccountId: 'inv2',
+      });
+    });
+  });
+
   it('validates name, money, accounts and at least one side', () => {
     const v = { ...emptyProduct('service', ACCOUNTS), salesPrice: '-1', incomeAccountId: '' };
     expect(validateProduct(v)).toEqual({

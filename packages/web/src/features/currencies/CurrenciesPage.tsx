@@ -27,6 +27,7 @@ import {
   parseRate,
   rateLabel,
   ratesFor,
+  removeCurrencyMessage,
   sortCurrencies,
 } from './fx-model';
 
@@ -78,6 +79,7 @@ function CurrencyList({ home, selected }: { home: string; selected?: string }) {
   const canEdit = useCan()('Preferences', 'Mutate');
   const currencies = useQuery(fxQ.currencies());
   const rates = useQuery(fxQ.rates());
+  const fx = useQuery(fxQ.settings());
   const customers = useQuery(q.customers());
   const vendors = useQuery(q.vendors());
   const accounts = useQuery(q.accounts());
@@ -112,7 +114,7 @@ function CurrencyList({ home, selected }: { home: string; selected?: string }) {
       toast(`${c.code} removed.${sampleNote(sample)}`);
       if (selected === c.code) void navigate({ to: '/currencies', search: {} });
     } catch (err) {
-      setError(errorMessage(err));
+      setError(removeCurrencyMessage(err, c.code));
     }
   };
 
@@ -180,6 +182,7 @@ function CurrencyList({ home, selected }: { home: string; selected?: string }) {
       </div>
       {current ? (
         <RatesPanel
+          feed={Boolean(fx.data?.feedConfigured)}
           key={current.code}
           currency={current}
           home={home}
@@ -274,11 +277,14 @@ function RatesPanel({
   home,
   rates,
   canEdit,
+  feed = false,
 }: {
   currency: Currency;
   home: string;
   rates: ExchangeRate[];
   canEdit: boolean;
+  /** Slice 3: the engine has a rate feed, so "Get latest rate" fills the rate field. */
+  feed?: boolean;
 }) {
   const queryClient = useQueryClient();
   const toast = useToast();
@@ -289,6 +295,20 @@ function RatesPanel({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [fetching, setFetching] = useState(false);
+
+  const fetchLatest = async () => {
+    setError(null);
+    setFetching(true);
+    try {
+      setRate(await ds().latestFeedRate(currency.code, home));
+      setDate(todayIso());
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setFetching(false);
+    }
+  };
 
   const reset = () => {
     setEditingId(null);
@@ -382,6 +402,11 @@ function RatesPanel({
             {errors.rate ? <p className="mt-1 text-xs text-danger">{errors.rate}</p> : null}
           </div>
           <div className="flex gap-2">
+            {feed && !editingId ? (
+              <Button onClick={() => void fetchLatest()} disabled={fetching}>
+                {fetching ? 'Getting rate…' : 'Get latest rate'}
+              </Button>
+            ) : null}
             {editingId ? <Button onClick={reset}>Cancel</Button> : null}
             <Button variant="primary" type="submit" disabled={saving}>
               {saving ? 'Saving…' : editingId ? 'Save rate' : 'Add rate'}

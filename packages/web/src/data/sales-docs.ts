@@ -47,6 +47,8 @@ export interface EstimateDetail {
   lines: (InvoiceLineInput & { amount: Cents })[];
   subtotal: Cents;
   total: Cents;
+  /** M8-FX slice 3: the stored rate as text ('' when none). */
+  exchangeRate?: string;
 }
 
 export interface EstimateInput {
@@ -59,6 +61,8 @@ export interface EstimateInput {
   memo: string;
   discount: { kind: 'percent' | 'value'; value: number } | null;
   lines: InvoiceLineInput[];
+  /** M8-FX slice 3: home units per 1 foreign unit (decimal string); only on a foreign document. */
+  exchangeRate?: string;
 }
 
 export interface EstimateProgressLine {

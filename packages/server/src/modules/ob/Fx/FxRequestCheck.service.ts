@@ -12,9 +12,12 @@ import { toIsoDate } from './fx-dates';
 import {
   collectReferencedIds,
   CREDIT_REFUND_ROUTES,
+  DOCUMENT_ROUTES,
   DocumentRule,
   FxRouteRule,
+  PaymentCurrencyRule,
   readField,
+  readSingleField,
   RECURRING_DOCUMENT_TYPES,
   writeField,
 } from './fx-routes';
@@ -54,6 +57,21 @@ export class FxRequestCheckService {
         return this.foreignUnsupported(body, params);
       case 'foreign-credit-refund':
         return this.foreignCreditRefund(rule, params);
+      case 'payment-bundle': {
+        // Each payment gets the same checks and rate default as on its own route.
+        const docRule: DocumentRule = {
+          kind: 'document',
+          ...DOCUMENT_ROUTES[rule.documentRoute],
+        };
+        const value = readSingleField(body, rule.bodyKey);
+        const payments = Array.isArray(value) ? value : value ? [value] : [];
+        for (const payment of payments) {
+          if (payment && typeof payment === 'object') {
+            await this.document(docRule, payment);
+          }
+        }
+        return;
+      }
     }
   }
 
@@ -93,7 +111,9 @@ export class FxRequestCheckService {
 
   private async document(rule: DocumentRule, body: any, params?: any) {
     const { contactKey, dateKey } = rule;
-    const contactId = Number(readField(body, contactKey));
+    // Checked keys must be unambiguous (one alias each).
+    readSingleField(body, 'exchangeRate');
+    const contactId = Number(readSingleField(body, contactKey));
     if (!Number.isInteger(contactId) || contactId <= 0) return;
     const contact = await this.contactModel()
       .query()
@@ -101,6 +121,14 @@ export class FxRequestCheckService {
       .select('id', 'currencyCode');
     if (!contact) return; // the upstream validator reports the missing contact
     const base = await this.resolver.baseCurrency();
+    if (rule.payment) {
+      await this.paymentCurrencies(
+        rule.payment,
+        body,
+        base,
+        contact.currencyCode || base,
+      );
+    }
     if (!contact.currencyCode || contact.currencyCode === base) {
       writeField(body, 'exchangeRate', 1);
       return;
@@ -139,7 +167,7 @@ export class FxRequestCheckService {
     params: any,
     contactId: number,
   ): Promise<string | null> {
-    const id = Number(params?.id);
+    const id = Number(params?.[rule.idParam ?? 'id']);
     if (!Number.isInteger(id) || id <= 0) return null;
     const snake = (k: string) =>
       k.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
@@ -148,16 +176,85 @@ export class FxRequestCheckService {
     const row = await this.tenantKnex()(rule.table)
       .where('id', id)
       .first(contactColumn, dateColumn, 'exchange_rate');
-    if (!row || blank(row.exchange_rate)) return null;
-    if (Number(row[contactColumn]) !== contactId) return null;
+    // The tenant knex returns camelCased keys (exchangeRate); readField takes either.
+    const storedRate = readField(row, 'exchangeRate');
+    if (!row || blank(storedRate)) return null;
+    if (Number(readField(row, rule.contactKey)) !== contactId) return null;
     const givenDate = readField(body, rule.dateKey);
     if (
       !blank(givenDate) &&
-      toIsoDate(givenDate) !== toIsoDate(row[dateColumn])
+      toIsoDate(givenDate) !== toIsoDate(readField(row, rule.dateKey))
     ) {
       return null;
     }
-    return normalizeRateInput(String(row.exchange_rate));
+    return normalizeRateInput(String(storedRate));
+  }
+
+  /**
+   * Slice 3: a payment's deposit / payment account is home or the contact's
+   * currency, and every settled invoice / bill is in the contact's currency.
+   * Otherwise CURRENCY_MISMATCH (fields named snake_case, as the API sends them).
+   */
+  private async paymentCurrencies(
+    rule: PaymentCurrencyRule,
+    body: any,
+    base: string | null,
+    contactCurrency: string | null,
+  ) {
+    const snake = (k: string) =>
+      k.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
+    const accountId = Number(readSingleField(body, rule.accountKey));
+    const entries = readSingleField(body, 'entries');
+    const docIds = Array.isArray(entries)
+      ? entries.map((e) => Number(readSingleField(e, rule.docKey)))
+      : [];
+    if (!base || !contactCurrency) return;
+    if (Number.isInteger(accountId) && accountId > 0) {
+      const account = await this.accountModel()
+        .query()
+        .findById(accountId)
+        .select('id', 'currencyCode');
+      const ccy = account?.currencyCode || base;
+      if (account && ccy !== base && ccy !== contactCurrency) {
+        throw fxError(
+          'CURRENCY_MISMATCH',
+          `The account must be in ${base} or ${contactCurrency}, not ${ccy}.`,
+          {
+            field: snake(rule.accountKey),
+            accountId,
+            currencyCode: ccy,
+            allowed: [...new Set([base, contactCurrency])],
+          },
+        );
+      }
+    }
+    const ids = [
+      ...new Set(docIds.filter((id) => Number.isInteger(id) && id > 0)),
+    ];
+    if (!ids.length) return;
+    // camelCased by the tenant knex mapper (currencyCode); readField takes either.
+    const rows: Array<{ id: number; ccy: string | null }> = (
+      await this.tenantKnex()(rule.docTable)
+        .whereIn('id', ids)
+        .select('id', 'currency_code')
+    ).map((r: any) => ({
+      id: r.id,
+      ccy: (readField(r, 'currencyCode') as string | null) ?? null,
+    }));
+    const other = rows.find((r) => (r.ccy || base) !== contactCurrency);
+    if (other) {
+      const ccy = other.ccy || base;
+      throw fxError(
+        'CURRENCY_MISMATCH',
+        `Only ${contactCurrency} documents can be paid here; document ${other.id} is in ${ccy}.`,
+        {
+          field: 'entries',
+          documentId: other.id,
+          currencyCode: ccy,
+          allowed: [contactCurrency],
+        },
+      );
+    }
   }
 
   private async currencyOwner(body: any) {

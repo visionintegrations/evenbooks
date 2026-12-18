@@ -40,6 +40,7 @@ import {
   type TxnRow,
 } from './transaction-filters';
 import { contactsOf, TxnToolbar } from './TxnToolbar';
+import { foreignAmountColumn, HomeMoney, homeHeader, txnForeign, useTxnFx } from './fx-columns';
 import { useOpenTxn } from './use-open-txn';
 
 const TYPES: { value: string; label: string; kinds: TxnKind[] }[] = [
@@ -86,7 +87,7 @@ export function AllSalesPage() {
   const [segment, setSegment] = useState<SalesSegment | null>(null);
   const today = todayIso();
 
-  const all = useMemo<TxnRow[]>(() => {
+  const base = useMemo<TxnRow[]>(() => {
     const names = new Map((customers.data ?? []).map((c) => [c.id, c.displayName]));
     return [
       ...(invoices.data ?? []).map((i) => invoiceRow(i, today)),
@@ -98,6 +99,8 @@ export function AllSalesPage() {
       ...(memos.data ?? []).map(creditMemoRow),
     ];
   }, [invoices.data, payments.data, customers.data, receipts.data, refunds.data, memos.data, today]);
+  // M8-FX slice 4: foreign rows carry their home equivalent; with multi-currency off `all` is `base` itself.
+  const { rows: all, fx, show: showForeign } = useTxnFx(base, customers.data);
   const rows = useMemo(() => {
     const filtered = filterTransactions(all, filter, today);
     return segment ? filtered.filter((r) => inSalesSegment(r, segment, today)) : filtered;
@@ -136,12 +139,14 @@ export function AllSalesPage() {
       },
       { id: 'no', header: 'No.', accessorFn: (r) => r.no },
       { id: 'customer', header: 'Customer', accessorFn: (r) => r.contactName },
+      ...(showForeign ? [foreignAmountColumn(txnForeign)] : []),
       {
         id: 'amount',
-        header: 'Amount',
-        accessorFn: (r) => r.amount,
+        header: homeHeader('Amount', fx, showForeign),
+        accessorFn: (r) => (r.fx ? r.fx.home : r.amount),
         meta: { align: 'right', width: '140px' },
-        cell: ({ row: { original: r } }) => <Money>{formatMoney(r.amount, { symbol: true })}</Money>,
+        cell: ({ row: { original: r } }) =>
+          r.fx ? <HomeMoney cents={r.fx.home} /> : <Money>{formatMoney(r.amount, { symbol: true })}</Money>,
       },
       {
         id: 'status',
@@ -182,7 +187,7 @@ export function AllSalesPage() {
           ),
       },
     ],
-    [open, onlineRefs, onlineMap, feeMap],
+    [open, onlineRefs, onlineMap, feeMap, showForeign, fx],
   );
 
   const error = invoices.error ?? payments.error ?? customers.error;

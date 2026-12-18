@@ -55,6 +55,29 @@ export function transferProblems(d: TransferDraft): Record<string, string> {
   return errs;
 }
 
+/**
+ * fx-3b: the transfer's foreign currency (one side foreign, or both in the same one), null between home accounts.
+ * Two different foreign currencies can't be moved between yet (the engine refuses them too).
+ */
+export function transferCurrency(
+  from: Pick<Account, 'currency'> | undefined,
+  to: Pick<Account, 'currency'> | undefined,
+  home: string,
+): { currency: string | null; problem: string | null } {
+  const foreign = (a?: Pick<Account, 'currency'>) => {
+    const c = (a?.currency ?? '').toUpperCase();
+    return c && home && c !== home.toUpperCase() ? c : null;
+  };
+  const f = foreign(from);
+  const t = foreign(to);
+  if (f && t && f !== t)
+    return {
+      currency: null,
+      problem: `Money can’t move between two other currencies (${f} and ${t}) yet. Transfer through a ${home} account.`,
+    };
+  return { currency: f ?? t, problem: null };
+}
+
 export function toTransferInput(d: TransferDraft): TransferInput {
   return {
     kind: d.kind,

@@ -137,7 +137,21 @@ File import is the supported migration path: the M1 CSV / QuickBooks export impo
   `E2E_REQUIRE_CLASSIC=1`).
   ◐ G38 file import for more transaction types (`design/m8-g38-import.md`): journal entries, expenses, estimates,
   sales receipts and credit memos from CSV/Excel (engine `ob/migration/qbo/:resource` + Import data hub
-  "Transactions" group). Still to come: payments received, bill payments, vendor credits, item categories, tax rates.
+  "Transactions" group). Slice 2: payments received and bill payments (applied to named invoices/bills, never over the
+  open balance), vendor credits (new `vendor_credit` external-id type), item categories and tax rates ("More lists"),
+  journals without a number, time-boxed batched commits (`next_batch_start`), tax codes and classes on lines (other
+  tax and discount columns reported per row). Slices 1 (#126) and 2 (#137) merged; slice 2 verified live on the test
+  stack. Slice 3: unapplied payments (customer credit) and bill payments (vendor prepayment) from a `Total amount` or
+  rows without a document, credit memos and vendor credits applied to named invoices/bills (never over the balance or
+  the credit), transaction discounts on estimates, sales receipts and credit memos (as an exact amount), auto-number
+  reservation in the dry run, `IMP-` collision check at commit, stable open-balance preview. Still to come: live
+  verification of slice 3 on the test stack, vendor credit discounts, foreign-currency payments.
+  ☑ Removal step 5 prep: classic-only e2e coverage ported (`design/m8-classic-e2e-port.md`): web e2e for chart of
+  accounts search and the invite dialog, server e2e for branches, warehouses, item categories, account bulk-inactivate
+  and bulk invites. The root `e2e/` specs can now be deleted with the package.
+  ◐ Add a company (`design/m8-create-company.md`, Team Core): switcher and Switch company page, build progress,
+  switch in, optional invite step; per-user limit `EVENBOOKS_MAX_COMPANIES_PER_USER`; workspace routes require a
+  signed-in session. PR open; live-stack check pending.
 - ☑ **P4 Credits and paid-at-sale forms** (credit memo, sales receipt, refund receipt, vendor credit):
   `design/p4-credits-paid-at-sale.md`. P4a engine fixes: sales tax on sales receipts and credit memos, remaining credit
   on the posted total, tax return lock for both (PR #75). P4b: refund receipts + credits applied with payments
@@ -153,8 +167,18 @@ File import is the supported migration path: the M1 CSV / QuickBooks export impo
   auto-reversing journal, void and re-run; realized and unrealized gain/loss reports; credit apply/unapply re-posts
   payments; progress invoices re-resolve the rate; time refused on foreign invoices; closed-period re-post policy
   isolated, default refuse); 2 web (Settings → Advanced → Currency switch, `/currencies` list and dated exchange
-  rates, currency on customer, vendor and cash/bank/card account forms, `e2e/multi-currency.spec.ts` part 1). Next:
-  3 forms and payments, 4 lists, aging, reports and e2e.
+  rates, currency on customer, vendor and cash/bank/card account forms, `e2e/multi-currency.spec.ts` part 1); 3 web
+  (exchange rate and home total on invoice, estimate, sales receipt, credit memo, bill, vendor credit, Receive payment
+  and Pay bills forms; "Get latest rate" when a feed is configured; e2e part 2; PR #133); 4 web (foreign
+  amount and home equivalent on the Sales and Expenses lists and customer and vendor pages, foreign balance column on
+  the A/R and A/P aging summaries, Realized and Unrealized Gain and Loss reports with Revalue now and a revaluation
+  history with Void; e2e part 3; PR #140); 3 engine (PR #135: foreign transfers and bank deposits, sales tax on foreign
+  invoices at round(tax x rate), receive payment / pay bills currency checks with rate default, gain/loss preview and
+  posted gain/loss, open documents per currency, `GET /ob/fx/rates/resolve`, journal permission on revaluations, re-run
+  safe 1b migrations). In review: fx-3b web (rate defaults from the resolve endpoint, live gain/loss preview on Receive
+  payment, Pay bills and bill payment edit, open documents per currency with home due amounts, posted gain/loss on
+  saved payments, rate on bill payment edit, foreign transfers and bank deposits, e2e part 4). Next: fx-3b engine (expenses/checks, refund receipts) and engine read-model gaps for foreign
+  register balances and aging (see the design note's slice 4 notes).
 - ☐ Design-partner parallel run, then make the repo public
 
 ## Needs a human (tracked, not blocking other work)

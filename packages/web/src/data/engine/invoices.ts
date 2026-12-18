@@ -9,7 +9,10 @@ import type {
   PaymentSummary,
 } from '../types';
 import { LIST_LIMIT } from '../types';
+import { docFxFields, storedRateText } from '@/features/currencies/doc-fx';
+import { realizedGainLossFrom } from '@/lib/fx';
 import { request } from './http';
+import { allPages } from './paging';
 import { centsToNumber } from '@/lib/api/normalize';
 import { attachmentsBody, mapAttachments, type RawAttachment } from '../attachment-wire';
 
@@ -27,6 +30,8 @@ export interface RawInvoice {
   taxAmountWithheld?: number | null;
   isDelivered?: boolean | number;
   isOverdue?: boolean | number;
+  exchangeRate?: number | string | null;
+  currencyCode?: string | null;
   referenceNo?: string | null;
   invoiceMessage?: string | null;
   discount?: number | null;
@@ -62,6 +67,7 @@ export function mapInvoiceSummary(r: RawInvoice): InvoiceSummary {
     balance: r.dueAmount === null || r.dueAmount === undefined ? total : toCents(r.dueAmount),
     paid: toCents(r.paymentAmount),
     delivered: bool(r.isDelivered),
+    ...docFxFields(r),
   };
 }
 
@@ -95,6 +101,7 @@ export function mapInvoiceDetail(r: RawInvoice): InvoiceDetail {
           expenseAccountId: r.writtenoffExpenseAccountId ? String(r.writtenoffExpenseAccountId) : null,
         }
       : null,
+    exchangeRate: storedRateText(r.exchangeRate),
   };
 }
 
@@ -121,6 +128,8 @@ export function invoiceBody(input: InvoiceInput): Record<string, unknown> {
   };
   if (input.invoiceNo.trim()) body.invoiceNo = input.invoiceNo.trim();
   if (input.fromEstimateId) body.fromEstimateId = Number(input.fromEstimateId);
+  // M8-FX slice 3: only a foreign invoice carries a rate; home invoices keep their old body.
+  if (input.exchangeRate) body.exchangeRate = input.exchangeRate;
   if (input.delayedTransactionIds?.length)
     body.delayedTransactionIds = input.delayedTransactionIds.map(Number);
   if (input.billableCharges?.length)
@@ -149,16 +158,26 @@ export async function pageTotal(
   return res.pagination?.total ?? 0;
 }
 
-export async function fetchInvoiceRows(customerId?: string): Promise<RawInvoice[]> {
-  const res = await request<{ data: RawInvoice[] }>('GET', '/api/sale-invoices', {
-    query: { page: 1, page_size: LIST_LIMIT, column_sort_by: 'invoice_date', sort_order: 'desc' },
-  });
-  const rows = res.data ?? [];
+/**
+ * Invoice rows, newest first. By default the first `LIST_LIMIT` (the list screens show a "first N" notice); with
+ * `all`, every invoice, page by page (figures such as the Customers money bar must count them all).
+ */
+export async function fetchInvoiceRows(customerId?: string, all = false): Promise<RawInvoice[]> {
+  const query = { column_sort_by: 'invoice_date', sort_order: 'desc' };
+  const rows = all
+    ? (await allPages<RawInvoice>('/api/sale-invoices', query)).rows
+    : ((
+        await request<{ data: RawInvoice[] }>('GET', '/api/sale-invoices', {
+          query: { page: 1, page_size: LIST_LIMIT, ...query },
+        })
+      ).data ?? []);
   return customerId ? rows.filter((r) => String(r.customerId) === customerId) : rows;
 }
 
-export async function listInvoices(opts: { customerId?: string } = {}): Promise<InvoiceSummary[]> {
-  return (await fetchInvoiceRows(opts.customerId)).map(mapInvoiceSummary);
+export async function listInvoices(
+  opts: { customerId?: string; all?: boolean } = {},
+): Promise<InvoiceSummary[]> {
+  return (await fetchInvoiceRows(opts.customerId, opts.all)).map(mapInvoiceSummary);
 }
 
 export async function getInvoice(id: string): Promise<InvoiceDetail> {
@@ -213,6 +232,10 @@ interface RawPayment {
   customerId: number;
   paymentDate: string;
   amount: number;
+  currencyCode?: string | null;
+  exchangeRate?: number | string | null;
+  /** Slice 3 engine PR (not on main yet): the realized gain or loss of a foreign payment. */
+  realizedGainLoss?: unknown;
 }
 
 export async function fetchPaymentRows(): Promise<RawPayment[]> {
@@ -231,6 +254,7 @@ export async function listPayments(opts: { customerId?: string } = {}): Promise<
       customerId: String(p.customerId),
       paymentDate: p.paymentDate,
       amount: toCents(p.amount),
+      ...docFxFields(p),
     }));
 }
 
@@ -246,10 +270,15 @@ export function paymentBody(input: PaymentInput): Record<string, unknown> {
     entries: input.entries
       .filter((e) => e.amount > 0)
       .map((e) => ({ invoiceId: Number(e.invoiceId), paymentAmount: centsToNumber(e.amount) })),
+    // M8-FX: the decimal string, as on transfers. Every route this body goes to (payments-received, its edit,
+    // ob/receive-payment and the gain/loss preview) runs the engine's FX request check, which turns it into a
+    // number before the DTO. Only a foreign payment has one.
+    ...(input.exchangeRate ? { exchangeRate: input.exchangeRate } : {}),
   };
 }
 
 export async function savePayment(input: PaymentInput): Promise<{ id: string; paymentNo: string }> {
   const saved = await request<RawPayment>('POST', '/api/payments-received', { body: paymentBody(input) });
-  return { id: String(saved.id), paymentNo: saved.paymentReceiveNo ?? '' };
+  const gainLoss = realizedGainLossFrom(saved.realizedGainLoss);
+  return { id: String(saved.id), paymentNo: saved.paymentReceiveNo ?? '', ...(gainLoss ? { gainLoss } : {}) };
 }

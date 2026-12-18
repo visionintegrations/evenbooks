@@ -21,6 +21,12 @@ the ROADMAP entry, the matching `GAP_ANALYSIS.md` rows, and the relevant parts o
 
 3. **Test-first:**
    - Write failing server tests (Jest, colocated `*.spec.ts` or the server's e2e tests) for every accounting rule, then implement.
+   - Server e2e specs share one organization and one Redis, and background jobs an earlier spec queued can post
+     while a later spec runs. So a before/after ledger check must never compare an org-wide report for "today"
+     (or any range other specs post into). Date the spec's own documents in a year no other spec posts in, and
+     compare only that year's journal (`yearJournal()` in `packages/server/test/_utils/ob-projects-helpers.ts`).
+     Also check that the snapshot holds the spec's own documents, so it can't pass on an empty report. Grep
+     `packages/server/test` for a free year first; specs' own years are noted at the top of each spec.
    - Add checks for the new rules to `scripts/evenbooks/accounting_invariants.py`. Extend its seed if needed and keep every existing check passing.
 4. **Where code goes:**
    - New modules go under `packages/server/src/modules/ob/<Name>/` (NestJS module registered in `App.module.ts`).

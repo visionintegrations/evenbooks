@@ -1,3 +1,4 @@
+import { OB_ENTITY_TYPES } from './ObEntityTypes';
 import {
   ObSearchService,
   SEARCH_CONCURRENCY,
@@ -52,7 +53,7 @@ describe('ObSearchService.search', () => {
     const res = await service.search({ q: 'smith' }, () => false);
     expect(searched).toEqual([]);
     expect(res.results).toEqual([]);
-    expect(res.skippedTypes.length).toBe(14);
+    expect(res.skippedTypes.length).toBe(OB_ENTITY_TYPES.length);
   });
 
   it('merges, ranks and caps to the limit', async () => {

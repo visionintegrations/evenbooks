@@ -4,6 +4,7 @@
  * (`/api/credit-notes`). Responses arrive camelised; money goes through `toCents`. Posting calls send the Save
  * click's `Idempotency-Key`.
  */
+import { docFxFields, storedRateText } from '@/features/currencies/doc-fx';
 import { centsToNumber, str, toCents } from '@/lib/api/normalize';
 import { lineAmount } from '@/lib/money';
 import type {
@@ -29,6 +30,7 @@ import type {
 } from '../sales-forms';
 import { LIST_LIMIT, type Dimensions } from '../types';
 import { dimensions, tagsFrom, trackingFor, type RawTag } from './dimensions';
+import { allPages } from './paging';
 import { request } from './http';
 import { paymentBody } from './invoices';
 
@@ -69,6 +71,8 @@ export interface RawSaleReceipt extends RawDiscount {
   statement?: string | null;
   total?: number | string | null;
   amount?: number | string | null;
+  exchangeRate?: number | string | null;
+  currencyCode?: string | null;
   entries?: RawEntry[];
 }
 
@@ -101,6 +105,8 @@ export interface RawCreditNote extends RawDiscount {
   creditsRemaining?: number | string | null;
   note?: string | null;
   termsConditions?: string | null;
+  exchangeRate?: number | string | null;
+  currencyCode?: string | null;
   entries?: RawEntry[];
 }
 
@@ -179,6 +185,7 @@ export function mapSalesReceipt(
     voided,
     depositAccountId: String(r.depositAccountId),
     referenceNo: str(r.referenceNo) ?? '',
+    exchangeRate: storedRateText(r.exchangeRate),
   };
 }
 
@@ -210,6 +217,7 @@ export function mapSalesReceiptSummary(r: RawSaleReceipt, voided: boolean): Sale
     customerName: str(r.customer?.displayName) ?? '',
     total: voided ? 0 : toCents(r.total ?? r.amount),
     voided,
+    ...docFxFields(r),
   };
 }
 
@@ -235,6 +243,7 @@ export function mapCreditMemoSummary(r: RawCreditNote, voided: boolean): CreditM
     total: voided ? 0 : toCents(r.total ?? r.amount),
     remaining: voided ? 0 : toCents(r.creditsRemaining ?? 0),
     voided,
+    ...docFxFields(r),
   };
 }
 
@@ -253,6 +262,7 @@ export function mapCreditMemo(r: RawCreditNote, dims: Dimensions, voided: boolea
     total: toCents(r.total ?? r.amount),
     remaining: voided ? 0 : toCents(r.creditsRemaining ?? 0),
     voided,
+    exchangeRate: storedRateText(r.exchangeRate),
   };
 }
 
@@ -338,6 +348,8 @@ export function salesReceiptBody(input: SalesReceiptInput, dims: Dimensions): Re
     statement: input.memo.trim() || undefined,
     // D8: the web never saves a draft.
     closed: true,
+    // M8-FX slice 3: only a foreign document carries a rate (decimal string; the FX request check converts it).
+    ...(input.exchangeRate ? { exchangeRate: input.exchangeRate } : {}),
   };
 }
 
@@ -364,6 +376,8 @@ export function creditMemoBody(input: CreditMemoInput, dims: Dimensions): Record
     termsConditions: input.memo.trim() || undefined,
     // D8: the web never saves a draft.
     open: true,
+    // M8-FX slice 3: only a foreign document carries a rate (decimal string; the FX request check converts it).
+    ...(input.exchangeRate ? { exchangeRate: input.exchangeRate } : {}),
   };
 }
 
@@ -554,7 +568,7 @@ export const engineSalesForms: SalesFormsSource = {
       body: reason.trim() ? { reason: reason.trim() } : {},
     });
   },
-  creditMemos: (opts = {}) => listCreditMemos(opts.customerId),
+  creditMemos: (opts = {}) => listCreditMemos(opts.customerId, opts.all),
   async creditMemo(id) {
     const [raw, dims, voided] = await Promise.all([
       request<RawCreditNote & { data?: RawCreditNote }>('GET', '/api/credit-notes/{id}', { path: { id } }),
@@ -670,12 +684,18 @@ export const engineSalesForms: SalesFormsSource = {
   },
 };
 
-async function listCreditMemos(customerId?: string): Promise<CreditMemoSummary[]> {
+async function listCreditMemos(customerId?: string, all = false): Promise<CreditMemoSummary[]> {
   const opts = { customerId };
+  const query = { column_sort_by: 'credit_date', sort_order: 'desc' };
   const [res, owned, voided] = await Promise.all([
-    request<{ creditNotes?: RawCreditNote[]; data?: RawCreditNote[] }>('GET', '/api/credit-notes', {
-      query: { page: 1, page_size: LIST_LIMIT, column_sort_by: 'credit_date', sort_order: 'desc' },
-    }),
+    all
+      ? allPages<RawCreditNote>('/api/credit-notes', query, { rowsKey: 'creditNotes' }).then((r) => ({
+          creditNotes: r.rows,
+          data: undefined,
+        }))
+      : request<{ creditNotes?: RawCreditNote[]; data?: RawCreditNote[] }>('GET', '/api/credit-notes', {
+          query: { page: 1, page_size: LIST_LIMIT, ...query },
+        }),
     // Every refund receipt, voided too: its credit memo is shown as the refund receipt (D2).
     // A failure fails the list: otherwise each refund receipt's credit memo would show as a second row.
     listRefundReceipts(opts.customerId),

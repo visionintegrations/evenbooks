@@ -7856,9 +7856,10 @@ def fx_exact(a, b):
     return a is not None and round(a * 1000) == round(b * 1000)
 
 
-def fx_tb_net_at(account_id, to_date=P7_OPEN_END):
-    """(present, debit - credit) of an account in the trial balance up to to_date (all bases: accrual)."""
-    tb = call("GET", f"/reports/trial-balance-sheet?fromDate=1900-01-01&toDate={to_date}", auth=auth)["data"]
+def fx_tb_net_at(account_id, to_date=P7_OPEN_END, basis=None):
+    """(present, debit - credit) of an account in the trial balance up to to_date (default basis: accrual)."""
+    extra = f"&basis={basis}" if basis else ""
+    tb = call("GET", f"/reports/trial-balance-sheet?fromDate=1900-01-01&toDate={to_date}{extra}", auth=auth)["data"]
 
     def find(nodes):
         for n in nodes or []:
@@ -8049,12 +8050,11 @@ def fx_checks():
     check("fx_trial_balance_accrual_balances", fx_tb_balanced("accrual"))
     check("fx_trial_balance_cash_balances (foreign payments at a different rate)", fx_tb_balanced("cash"))
 
-    # R7: an Evenbooks flow that posts at rate 1 refuses a foreign account.
+    # R7: an Evenbooks flow that posts at rate 1 refuses a foreign account (transfers convert since slice 3).
     eur_bank = a3_id(call("POST", "/accounts", {"name": f"FX Bank {tag}", "accountType": "bank", "currencyCode": fc},
                           auth))
-    st, res = a6_call("POST", "/ob/transfers", {"date": d, "fromAccountId": bank["id"], "toAccountId": eur_bank,
-                                                "amount": 10})
-    check("fx_foreign_not_supported: ob/transfers to a foreign bank -> FOREIGN_CURRENCY_NOT_SUPPORTED",
+    st, res = a6_call("POST", "/ob/credit-card-credits", {"date": d, "accountId": eur_bank, "amount": 10})
+    check("fx_foreign_not_supported: ob/credit-card-credits on a foreign account -> FOREIGN_CURRENCY_NOT_SUPPORTED",
           st == 400 and m7e_err(res) == "FOREIGN_CURRENCY_NOT_SUPPORTED", f"{st} {res}")
     return {"tag": tag, "fc": fc, "cust": cust, "vend": vend, "ar_fc": ar_fc, "ap_fc": ap_fc,
             "eur_bank": eur_bank, "gl_acct": gl_acct}
@@ -8202,9 +8202,317 @@ def fx_reval_checks(ctx):
     check("fx_reval_trial_balance_cash_balances", fx_tb_balanced("cash"))
 
 
+def fx_rate_is_one(value):
+    """Exact decimal comparison: the API returns rates as strings or numbers, never compare them as floats."""
+    try:
+        return value is not None and Decimal(str(value)) == 1
+    except ArithmeticError:
+        return False
+
+
+def fx_rate_list_all(path):
+    """Every row of a paginated list endpoint, page by page (page_size 200, the purchase-order cap).
+    Returns (rows, error): error is set when a page fails or the paging never ends."""
+    rows, seen = [], set()
+    for page in range(1, 1001):
+        st, resp = a6_call("GET", f"{path}?page={page}&page_size=200")
+        if st != 200:
+            return rows, f"GET {path} page {page} -> {st} {str(resp)[:200]}"
+        batch = a6_list(resp, "data")
+        fresh = [r for r in batch if a4_get(r, "id") not in seen]
+        seen.update(a4_get(r, "id") for r in batch)
+        rows.extend(fresh)
+        total = (resp.get("pagination") or {}).get("total") if isinstance(resp, dict) else None
+        if len(batch) < 200 or not fresh or (total is not None and len(rows) >= int(total)):
+            return rows, None
+    return rows, f"GET {path}: more than 1000 pages"
+
+
+def fx_rate_default_checks():
+    """Exchange rate columns that must never hold NULL (migration 20261231120100 restores NOT NULL / DEFAULT 1).
+
+    1. Tenant-wide: every purchase order, recurring invoice and recurring journal listed through the API has a rate.
+       Generating from a recurring template copies its rate into the new invoice or journal, so one NULL template
+       rate spreads into posted documents. The purchase-order serializer turns NULL into 0, so a rate that is
+       missing, NULL or not positive fails.
+    2. API path: a home-currency document created without a rate is saved with 1. The create paths fill 1 in
+       themselves, so this guards them, not the column default (FxRateColumnDefaults.spec.ts covers the migration)."""
+    start = a4_add_days(d, 60)
+    st, po = a6_call("POST", "/ob/purchase-orders", {"vendorId": vend_id, "poDate": d, "lines": [
+        {"lineType": "category", "accountId": acct("Rent"), "amount": 10, "description": "FX default"}]})
+    po_id = a4_get(po, "id")
+    got = a4_get(a5_unwrap(call("GET", f"/ob/purchase-orders/{po_id}", auth=auth)), "exchange_rate") if po_id else None
+    check("fx_rate_api_purchase_order: home PO created through the API without a rate stores 1",
+          st in (200, 201) and fx_rate_is_one(got), f"{st} rate={got} {str(po)[:200]}")
+    st, ri = a6_call("POST", "/recurring-invoices", {
+        "customerId": cust_id, "profileName": f"FX default {secrets.token_hex(3)}", "startDate": start,
+        "frequency": "month", "entries": [{"index": 1, "itemId": item_id, "rate": 10, "quantity": 1}]})
+    ri_id = a4_get(ri, "id")
+    got = a4_get(a5_unwrap(call("GET", f"/recurring-invoices/{ri_id}", auth=auth)), "exchange_rate") if ri_id else None
+    check("fx_rate_api_recurring_invoice: home template created through the API without a rate stores 1",
+          st in (200, 201) and fx_rate_is_one(got), f"{st} rate={got} {str(ri)[:200]}")
+    rj_body = {
+        "profileName": f"FX default {secrets.token_hex(3)}", "startDate": start, "frequency": "month",
+        "entries": [{"index": 1, "accountId": acct("Rent"), "debit": 5},
+                    {"index": 2, "accountId": bank["id"], "credit": 5}]}
+    rj_feature_turned_on = False
+    try:
+        st, rj = a6_call("POST", "/recurring-journals", rj_body)
+        if st == 400 and "RECURRING_JOURNAL_FEATURE_NOT_ENABLED" in str(rj):
+            # The feature is off by default; turn it on for this check and back off at the end.
+            call("PUT", "/settings", {"options": [{"group": "features", "key": "recurring_journals", "value": 1}]}, auth)
+            rj_feature_turned_on = True
+            st, rj = a6_call("POST", "/recurring-journals", rj_body)
+        rj_id = a4_get(rj, "id")
+        got = a4_get(a5_unwrap(call("GET", f"/recurring-journals/{rj_id}", auth=auth)), "exchange_rate") if rj_id else None
+        check("fx_rate_api_recurring_journal: home template created through the API without a rate stores 1",
+              st in (200, 201) and fx_rate_is_one(got), f"{st} rate={got} {str(rj)[:200]}")
+
+        # Tenant-wide scan, while the rows created above exist (so each list is known to be non-empty).
+        for name, path, created in (("purchase_orders", "/ob/purchase-orders", po_id),
+                                    ("recurring_invoices", "/recurring-invoices", ri_id),
+                                    ("recurring_journals", "/recurring-journals", rj_id)):
+            rows, err = fx_rate_list_all(path)
+            bad = []
+            for r in rows:
+                rate = a4_get(r, "exchange_rate") if isinstance(r, dict) else None
+                try:
+                    ok = rate is not None and Decimal(str(rate)) > 0
+                except ArithmeticError:
+                    ok = False
+                if not ok:
+                    bad.append((a4_get(r, "id"), rate))
+            listed = any(a4_get(r, "id") == created for r in rows) if created else True
+            check(f"fx_rate_tenant_{name}: every listed row has an exchange rate (none NULL, missing or <= 0)",
+                  err is None and listed and not bad,
+                  f"rows={len(rows)} listed_new={listed} bad={bad[:20]} err={err}")
+
+        for path, obj_id in (("/ob/purchase-orders", po_id), ("/recurring-invoices", ri_id),
+                             ("/recurring-journals", rj_id)):
+            if obj_id:
+                a6_call("DELETE", f"{path}/{obj_id}")
+    finally:
+        if rj_feature_turned_on:
+            call("PUT", "/settings", {"options": [{"group": "features", "key": "recurring_journals", "value": 0}]}, auth)
+
+
+# --- FX 3 --- slice 3 engine: transfers (R9), sales tax (R10), receive payment / pay bills, bank deposits.
+def fx3_checks(ctx):
+    tag, fc, cust, vend, eur_bank = ctx["tag"], ctx["fc"], ctx["cust"], ctx["vend"], ctx["eur_bank"]
+    st, base = a6_call("GET", "/ob/fx/settings")
+    home = a4_get(base, "base_currency")
+
+    # Rate pre-fill: the latest stored rate on or before the date.
+    st, rz = a6_call("GET", f"/ob/fx/rates/resolve?currency_code={fc}&date={d}")
+    check("fx3_rate_resolve", st == 200 and a4_get(rz, "currency_code") == fc and a4_get(rz, "rate")
+          and a4_get(rz, "rate_date"), f"{st} {rz}")
+    st, rz = a6_call("GET", f"/ob/fx/rates/resolve?currency_code={fc}&date=1990-01-01")
+    check("fx3_rate_resolve_none -> EXCHANGE_RATE_REQUIRED",
+          st == 400 and m7e_err(rz) == "EXCHANGE_RATE_REQUIRED", f"{st} {rz}")
+
+    # R9: 1,000 foreign @1.10 from the foreign bank to the home bank: both home balances move by 1,100.00.
+    def transfer(body):
+        st, res = a6_call("POST", "/ob/transfers", {"date": d, "fromAccountId": eur_bank, "toAccountId": bank["id"],
+                                                    "amount": 1000, **body})
+        return st, res
+    eur0, home0 = fx_tb_net_at(eur_bank)[1], fx_tb_net_at(bank["id"])[1]
+    st, res = transfer({"exchangeRate": "1.10"})
+    eur1, home1 = fx_tb_net_at(eur_bank)[1], fx_tb_net_at(bank["id"])[1]
+    check("fx3_transfer_R9: foreign bank home -1,100.00, home bank +1,100.00",
+          st in (200, 201) and fx_exact(eur1 - eur0, -1100.0) and fx_exact(home1 - home0, 1100.0),
+          f"{st} {str(res)[:200]} eur={eur1 - eur0} home={home1 - home0}")
+    tid = a3_id(res) if isinstance(res, dict) else None
+    check("fx3_transfer_balanced (R1)", tid and m7d_balanced(m7d_legs("CashflowTransaction", tid)), f"{tid}")
+    st, res = transfer({"homeAmount": 1105})
+    eur2, home2 = fx_tb_net_at(eur_bank)[1], fx_tb_net_at(bank["id"])[1]
+    check("fx3_transfer_home_amount_R9: entered 1,105.00 -> both sides move 1,105.00 (rate derived)",
+          st in (200, 201) and fx_exact(eur2 - eur1, -1105.0) and fx_exact(home2 - home1, 1105.0),
+          f"{st} {str(res)[:200]} eur={eur2 - eur1} home={home2 - home1}")
+    st, res = a6_call("POST", "/ob/transfers", {"date": d, "fromAccountId": bank["id"], "toAccountId": eur_bank,
+                                                "amount": 100, "exchangeRate": "1.234567891"})
+    check("fx3_transfer_home_to_foreign_R9: both sides 123.46",
+          st in (200, 201) and fx_exact(fx_tb_net_at(eur_bank)[1] - eur2, 123.46)
+          and fx_exact(fx_tb_net_at(bank["id"])[1] - home2, -123.46), f"{st} {str(res)[:200]}")
+
+    # R10: foreign invoice 100 + 8% tax @1.234567891 -> tax liability home = round(8 x rate) = 9.88 exactly.
+    tax_r = c2_id(call("POST", "/tax-rates", {"name": f"FX Tax {tag}", "code": f"FX-T-{tag}", "rate": 8,
+                                              "active": True}, auth))
+    rep0 = c2_liability()
+    inv_tax = a3_id(call("POST", "/sale-invoices", {
+        "customerId": cust, "invoiceDate": d, "dueDate": d, "delivered": True, "invoiceNo": f"FX3-TAX-{tag}",
+        "exchangeRate": "1.234567891",
+        "entries": [{"index": 1, "itemId": item_id, "rate": 100, "quantity": 1, "taxRateId": tax_r}]}, auth))
+    legs = m7d_legs("SaleInvoice", inv_tax)
+    tax_acct = c2_account_of_type("tax-payable")
+    tax_home = sum(l[2] - l[1] for l in legs if l[0] == tax_acct)
+    check("fx3_sales_tax_R10: tax liability = round(8 x 1.234567891) = 9.88 exactly",
+          fx_exact(tax_home, 9.88), f"tax={tax_home} legs={legs}")
+    check("fx3_sales_tax_invoice_balanced (R1)", m7d_balanced(legs))
+    rep1 = c2_liability()
+    check("fx3_sales_tax_report_R10: liability report includes the converted tax",
+          fx_exact(float(rep1["totals"]["collected"]) - float(rep0["totals"]["collected"]), 9.88)
+          and c2_reconciles(rep1), f"before={rep0['totals']} after={rep1['totals']}")
+
+    # Receive payment: only the customer's currency documents; account home or customer currency.
+    home_cust = a3_id(call("POST", "/customers", {"customerType": "business", "displayName": f"FX3 Home {tag}", "currencyCode": home}, auth))
+    home_inv = a3_id(call("POST", "/sale-invoices", {
+        "customerId": home_cust, "invoiceDate": d, "dueDate": d, "delivered": True, "invoiceNo": f"FX3-H-{tag}",
+        "entries": [{"index": 1, "itemId": item_id, "rate": 10, "quantity": 1}]}, auth))
+    st, res = a6_call("POST", "/payments-received", {
+        "customerId": cust, "paymentDate": d, "depositAccountId": bank["id"], "exchangeRate": "1.12",
+        "entries": [{"invoiceId": home_inv, "paymentAmount": 10}]})
+    check("fx3_receive_payment_other_currency_invoice_refused -> CURRENCY_MISMATCH",
+          st == 400 and m7e_err(res) == "CURRENCY_MISMATCH", f"{st} {res}")
+    st, opn = a6_call("GET", f"/ob/fx/payments/received/open-invoices?customer_id={cust}&currency_code={fc}")
+    rows = opn if isinstance(opn, list) else a5_unwrap(opn)
+    check("fx3_open_invoices_filtered_by_currency", st == 200 and rows and all(
+        a4_get(r, "currency_code") == fc for r in rows), f"{st} {str(opn)[:200]}")
+
+    # Pay a 1.10 invoice at 1.12: preview and posted gain = 100 x 0.02 = 2.00.
+    inv_g = a3_id(call("POST", "/sale-invoices", {
+        "customerId": cust, "invoiceDate": d, "dueDate": d, "delivered": True, "invoiceNo": f"FX3-G-{tag}",
+        "exchangeRate": "1.10", "entries": [{"index": 1, "itemId": item_id, "rate": 100, "quantity": 1}]}, auth))
+    pay_body = {"customerId": cust, "paymentDate": d, "depositAccountId": bank["id"], "exchangeRate": "1.12",
+                "paymentReceiveNo": f"FX3-PR-{tag}", "entries": [{"invoiceId": inv_g, "paymentAmount": 100}]}
+    st, pv = a6_call("POST", "/ob/fx/payments/received/preview", pay_body)
+    gl = a4_get(pv, "realized_gain_loss") or {}
+    check("fx3_receive_payment_preview_gain 2.00", st in (200, 201) and gl.get("amount") == "2.00"
+          and gl.get("currency_code") == home, f"{st} {pv}")
+    pid = a3_id(call("POST", "/payments-received", pay_body, auth))
+    st, saved = a6_call("GET", f"/payments-received/{pid}")
+    gl = a4_get(saved, "realized_gain_loss") or {}
+    check("fx3_receive_payment_posted_gain 2.00 (matches preview)", st == 200 and gl.get("amount") == "2.00"
+          and a4_get(saved, "currency_code") == fc, f"{st} gl={gl}")
+    check("fx3_receive_payment_balanced (R1)", m7d_balanced(m7d_legs("PaymentReceive", pid)))
+
+    # Pay bills mirror: a 1.10 bill paid at 1.12 is a loss of 2.00.
+    bill_g = a3_id(call("POST", "/bills", {"vendorId": vend, "billDate": d, "dueDate": d, "billNumber": f"FX3-B-{tag}",
+                                           "open": True, "exchangeRate": "1.10",
+                                           "entries": [{"index": 1, "itemId": item_id, "rate": 100, "quantity": 1}]},
+                        auth))
+    bp_body = {"vendorId": vend, "paymentAccountId": bank["id"], "paymentDate": d, "exchangeRate": "1.12",
+               "paymentNumber": f"FX3-BP-{tag}", "entries": [{"billId": bill_g, "paymentAmount": 100}]}
+    st, pv = a6_call("POST", "/ob/fx/payments/paid/preview", bp_body)
+    check("fx3_pay_bills_preview_loss -2.00", st in (200, 201)
+          and (a4_get(pv, "realized_gain_loss") or {}).get("amount") == "-2.00", f"{st} {pv}")
+    bpid = a3_id(call("POST", "/bill-payments", bp_body, auth))
+    st, saved = a6_call("GET", f"/bill-payments/{bpid}")
+    check("fx3_pay_bills_posted_loss -2.00", st == 200
+          and (a4_get(saved, "realized_gain_loss") or {}).get("amount") == "-2.00", f"{st} {str(saved)[:200]}")
+
+    # Bank deposit of a foreign payment into the foreign bank: it leaves Undeposited Funds at exactly the home
+    # amount the payment posted there (100.00 @1.1234471 -> 112.34; never the float product 112.34471).
+    uf_id = a4_get(a5_unwrap(call("GET", "/ob/undeposited-funds", auth=auth)), "id")
+    inv_d = a3_id(call("POST", "/sale-invoices", {
+        "customerId": cust, "invoiceDate": d, "dueDate": d, "delivered": True, "invoiceNo": f"FX3-D-{tag}",
+        "exchangeRate": "1.10", "entries": [{"index": 1, "itemId": item_id, "rate": 100, "quantity": 1}]}, auth))
+    pd = a3_id(call("POST", "/payments-received", {
+        "customerId": cust, "paymentDate": d, "depositAccountId": uf_id, "exchangeRate": "1.1234471",
+        "paymentReceiveNo": f"FX3-PD-{tag}", "entries": [{"invoiceId": inv_d, "paymentAmount": 100}]}, auth))
+    pay_uf = [l for l in m7d_legs("PaymentReceive", pd) if l[0] == uf_id]
+    check("fx3_payment_into_uf: 100.00 @1.1234471 posts 112.34 to Undeposited Funds",
+          fx_exact(sum(l[1] - l[2] for l in pay_uf), 112.34), f"{pay_uf}")
+    uf0, eur0 = fx_tb_net_at(uf_id)[1], fx_tb_net_at(eur_bank)[1]
+    st, unr0 = a6_call("GET", f"/ob/fx/reports/unrealized-gain-loss?asOfDate={d}&rates={fc}:1.20")
+    st, dep = a6_call("POST", "/ob/bank-deposits", {
+        "depositAccountId": eur_bank, "depositDate": d, "exchangeRate": "1.15", "referenceNo": f"FX3-DEP-{tag}",
+        "items": [{"type": "payment_received", "id": pd}]})
+    check("fx3_bank_deposit_foreign: foreign bank +112.34 home (100 @1.1234471), Undeposited Funds -112.34",
+          st in (200, 201) and fx_exact(fx_tb_net_at(eur_bank)[1] - eur0, 112.34)
+          and fx_exact(fx_tb_net_at(uf_id)[1] - uf0, -112.34), f"{st} {str(dep)[:200]}")
+    dep_id = a4_get(a5_unwrap(dep), "id") if st in (200, 201) else None
+    dep_legs = m7d_legs("BankDeposit", dep_id) if dep_id else []
+    check("fx3_bank_deposit_balanced (R1)", dep_id and m7d_balanced(dep_legs), f"{dep_id}")
+    check("fx3_bank_deposit_uf_nets_to_zero: the payment's Undeposited Funds rows + the deposit's = 0.00 exactly",
+          bool(dep_legs) and fx_exact(sum(l[1] - l[2] for l in pay_uf + dep_legs if l[0] == uf_id), 0.0),
+          f"payment={pay_uf} deposit={[l for l in dep_legs if l[0] == uf_id]}")
+    # Revaluation after a foreign deposit: the bank row holds 112.34 home at the deposit rate 1.15, but its foreign
+    # amount is the deposit's 100.00 EUR, so the bank is still revalued (not listed as not revalued).
+    st, unr = a6_call("GET", f"/ob/fx/reports/unrealized-gain-loss?asOfDate={d}&rates={fc}:1.20")
+    skipped = [a4_get(i, "account_id") for i in (a4_get(unr, "not_revalued") or []) if isinstance(i, dict)]
+    check("fx3_revaluation_after_foreign_deposit: the foreign bank is revalued", st == 200 and eur_bank not in skipped,
+          f"{st} not_revalued={a4_get(unr, 'not_revalued')}")
+
+    def bank_foreign(report):
+        line = next((i for i in (a4_get(report, "items") or []) if isinstance(i, dict)
+                     and a4_get(i, "account_id") == eur_bank), None)
+        return float(a4_get(line, "foreign_open") or 0) if line else 0.0
+    f0, f1 = bank_foreign(unr0), bank_foreign(unr)
+    check("fx3_revaluation_after_foreign_deposit_amount: the bank's revalued foreign amount grew by exactly the "
+          "deposit's 100.00 EUR", st == 200 and fx_exact(f1 - f0, 100.0), f"before={f0} after={f1}")
+
+    # Cash basis: two payments of 0.50 EUR at 1.005 into Undeposited Funds, deposited together. The accrual posting
+    # (and so the deposit) moves round(1.00 x 1.005) = 1.01 per payment of two entries; the cash-basis rows of a
+    # payment must add up to the same, so Undeposited Funds ends at 0.00 on both bases.
+    halves = [a3_id(call("POST", "/sale-invoices", {
+        "customerId": cust, "invoiceDate": d, "dueDate": d, "delivered": True, "invoiceNo": f"FX3-HC{n}-{tag}",
+        "exchangeRate": "1.005", "entries": [{"index": 1, "itemId": item_id, "rate": 0.5, "quantity": 1}]}, auth))
+        for n in (1, 2)]
+    uf_before = {b: fx_tb_net_at(uf_id, basis=b)[1] for b in ("accrual", "cash")}
+    st, ph = a6_call("POST", "/payments-received", {
+        "customerId": cust, "paymentDate": d, "depositAccountId": uf_id, "exchangeRate": "1.005",
+        "paymentReceiveNo": f"FX3-PH-{tag}",
+        "entries": [{"invoiceId": i, "paymentAmount": 0.5} for i in halves]})
+    ph_id = a3_id(ph) if st in (200, 201) else None
+    uf_paid = {b: fx_tb_net_at(uf_id, basis=b)[1] - uf_before[b] for b in ("accrual", "cash")}
+    check("fx3_cash_basis_uf_rows_sum_to_accrual: 2 x 0.50 EUR @1.005 puts 1.01 in Undeposited Funds on both bases",
+          ph_id and fx_exact(uf_paid["accrual"], 1.01) and fx_exact(uf_paid["cash"], 1.01), f"{st} {uf_paid}")
+    st, dep2 = a6_call("POST", "/ob/bank-deposits", {
+        "depositAccountId": eur_bank, "depositDate": d, "exchangeRate": "1.005", "referenceNo": f"FX3-DEPH-{tag}",
+        "items": [{"type": "payment_received", "id": ph_id}]})
+    uf_after = {b: fx_tb_net_at(uf_id, basis=b)[1] - uf_before[b] for b in ("accrual", "cash")}
+    check("fx3_cash_basis_uf_zero_after_deposit: Undeposited Funds back to 0.00 on accrual and cash",
+          st in (200, 201) and fx_exact(uf_after["accrual"], 0.0) and fx_exact(uf_after["cash"], 0.0),
+          f"{st} {uf_after} {str(dep2)[:200]}")
+
+    check("fx3_trial_balance_accrual_balances", fx_tb_balanced("accrual"))
+    check("fx3_trial_balance_cash_balances", fx_tb_balanced("cash"))
+
+
+def fx_p9b_writeoff_exact_check(ctx):
+    """P9b follow-up: a foreign write-off at a 9-decimal rate posts the exact home amount, and the audit log's
+    amountLocal is that same amount. Invoice 200 @1.234449995 (246.889999 -> 246.89), paid 100 at the same rate,
+    the other 100 written off: 100 x 1.234449995 = 123.4449995 -> 123.44 exactly (a float product read to 6 decimals
+    first gave 123.45). Scoped to this invoice's own transactions: the A/R legs of the invoice, the payment and the
+    write-off net to within 0.01 home (known gap: the invoice's A/R line is still a float product)."""
+    tag, cust, ar_fc = ctx["tag"], ctx["cust"], ctx["ar_fc"]
+    rate = 1.234449995
+    p9b_d = "2031-03-20"
+    bad_debt = a3_id(call("POST", "/accounts", {"name": f"FX P9b Bad Debt {tag}", "accountType": "expense"}, auth))
+    inv = a3_id(call("POST", "/sale-invoices", {
+        "customerId": cust, "invoiceDate": p9b_d, "dueDate": p9b_d, "delivered": True, "invoiceNo": f"FX-P9B-{tag}",
+        "exchangeRate": rate, "entries": [{"index": 1, "itemId": item_id, "rate": 200, "quantity": 1}]}, auth))
+    pay = a3_id(call("POST", "/payments-received", {
+        "customerId": cust, "paymentDate": p9b_d, "depositAccountId": bank["id"], "exchangeRate": rate,
+        "paymentReceiveNo": f"FX-PR-P9B-{tag}", "entries": [{"invoiceId": inv, "paymentAmount": 100}]}, auth))
+    st, res = a6_call("POST", f"/sale-invoices/{inv}/writeoff",
+                      {"expenseAccountId": bad_debt, "date": p9b_d, "reason": "P9b exact"})
+    legs = m7d_legs("InvoiceWriteOff", inv)
+    ast, rows = a1_audit_rows("SaleInvoice")
+    meta = next((r.get("metadata") or {} for r in rows
+                 if r.get("subject_id") == inv and (r.get("metadata") or {}).get("reason") == "P9b exact"), {})
+    local = meta.get("amount_local", meta.get("amountLocal"))
+    wo_dr = sum(dr for _, dr, _ in legs)
+    wo_cr = sum(cr for _, _, cr in legs)
+    check("P9b foreign write-off at a 9-decimal rate posts a balanced entry of exactly 123.44 home, equal to the "
+          "audit log amountLocal",
+          st in (200, 201) and len(legs) == 2 and fx_exact(wo_dr, 123.44) and fx_exact(wo_cr, 123.44)
+          and local is not None and fx_exact(float(local), wo_cr),
+          f"{st} {str(res)[:160]} legs={legs} audit={ast} amountLocal={local}")
+    ar_net = sum(dr - cr for ref, rid in (("SaleInvoice", inv), ("PaymentReceive", pay), ("InvoiceWriteOff", inv))
+                 for acc, dr, cr in m7d_legs(ref, rid) if acc == ar_fc)
+    # Known gap (docs/evenbooks/KNOWN_ISSUES.md, P9b): the invoice's own A/R line is still a float product while the
+    # payment and the write-off settle against homeCents(total, rate), so the three can leave one cent on A/R.
+    check("P9b foreign write-off after a payment: A/R(foreign) legs of the invoice, payment and write-off net to "
+          "within 0.01 home (known invoice-rounding gap)", abs(round(ar_net * 1000)) <= 10, f"ar_net={ar_net}")
+
+
 fx_ctx = fx_checks()
 fx_r14_checks(fx_ctx)
 fx_reval_checks(fx_ctx)
+fx_rate_default_checks()
+fx3_checks(fx_ctx)
+fx_p9b_writeoff_exact_check(fx_ctx)
 # --- end FX ---
 
 # ==== P9b G22 bad-debt write-off (docs/evenbooks/design/m8-p9-small-items.md, P9b item 1) ====
@@ -8247,15 +8555,27 @@ def p9b_checks():
           and near(float(a4_get(after, "due_amount") or 0), 0), f"legs={legs} due={a4_get(after, 'due_amount')}")
 
     # Editing a written-off invoice is refused (its write-off entry would go stale); nothing changes.
-    st, r = a1_call("PUT", f"/sale-invoices/{inv_id}", {
-        "customerId": cust_id, "invoiceDate": d, "dueDate": d, "invoiceNo": f"P9B-WO-{tag}", "delivered": True,
-        "entries": [{"index": 1, "itemId": item_id, "rate": 200, "quantity": 1}]})
+    edit = {"customerId": cust_id, "invoiceDate": d, "dueDate": d, "invoiceNo": f"P9B-WO-{tag}", "delivered": True,
+            "entries": [{"index": 1, "itemId": item_id, "rate": 200, "quantity": 1}]}
+    st, r = a1_call("PUT", f"/sale-invoices/{inv_id}", edit)
     still = call("GET", f"/sale-invoices/{inv_id}", auth=auth)
-    check("P9b editing a written-off invoice is refused until the write-off is cancelled; the entry is unchanged",
-          st == 400 and "WRITEOFF_INVOICE_EDIT_REFUSED" in json.dumps(r)
-          and c1u_legs("InvoiceWriteOff", inv_id) == legs
-          and near(float(a4_get(still, "writtenoff_amount") or 0), 120),
-          f"status={st} body={json.dumps(r)[:160]}")
+    refused = (st == 400 and "WRITEOFF_INVOICE_EDIT_REFUSED" in json.dumps(r)
+               and c1u_legs("InvoiceWriteOff", inv_id) == legs
+               and near(float(a4_get(still, "writtenoff_amount") or 0), 120))
+    refused_msg = f"status={st} body={json.dumps(r)[:160]}"
+    # ... until the write-off is cancelled: then the same edit goes through, and the write-off rows (kept, plus
+    # their reversal) net to zero while the invoice carries its new total as due.
+    cst, cr = a1_call("POST", f"/sale-invoices/{inv_id}/cancel-writeoff", {})
+    est, er = a1_call("PUT", f"/sale-invoices/{inv_id}", edit)
+    edited = call("GET", f"/sale-invoices/{inv_id}", auth=auth)
+    wo_ok, wo_msg = p9b_writeoff_ok(edited)
+    check("P9b editing a written-off invoice is refused (the entry is unchanged) until the write-off is cancelled; "
+          "then the edit goes through and the write-off nets to zero",
+          refused and 200 <= cst < 300 and 200 <= est < 300 and not a4_get(edited, "is_writtenoff")
+          and near(float(a4_get(edited, "total") or 0), 200) and near(float(a4_get(edited, "due_amount") or 0), 200)
+          and len(c1u_legs("InvoiceWriteOff", inv_id)) > len(legs) and wo_ok,
+          f"refused={refused} ({refused_msg}) cancel={cst} {json.dumps(cr)[:120]} edit={est} {json.dumps(er)[:120]} "
+          f"total={a4_get(edited, 'total')} due={a4_get(edited, 'due_amount')} {wo_msg}")
 
     # A write-off dated on or before the closing date is refused and posts nothing.
     old = a4_invoice(cust_id, 75, invoiceNo=f"P9B-OLD-{tag}", invoiceDate="2001-01-10", dueDate="2001-01-10")
@@ -8281,6 +8601,7 @@ def p9b_checks():
     invoices = res.get("sales_invoices") or res.get("data") or []
     written = [i for i in invoices if a4_get(i, "is_writtenoff") or a4_get(i, "writtenoff_at")]
     written.append(call("GET", f"/sale-invoices/{can_id}", auth=auth))
+    written.append(call("GET", f"/sale-invoices/{inv_id}", auth=auth))
     bad = [msg for ok, msg in (p9b_writeoff_ok(i) for i in written) if not ok]
     tb = c1_tb()
     check("P9b every written-off invoice has a balanced write-off entry equal to its written-off amount; "
@@ -8402,6 +8723,283 @@ def g38_checks():
 
 g38_checks()
 # ---- end Ops M8 G38 ----
+
+# ---- Ops M8 G38 slice 2 (design/m8-g38-import.md, "Slice 2") ----
+# Fresh company: payments received and bill payments applied to open invoices and bills (never more than is due),
+# vendor credits, a journal without a number, item categories and tax rates, each committed twice (idempotent).
+def g38s2_file(lines):
+    return "\n".join(lines)
+
+
+def g38s2_checks():
+    a = m1_new_company()
+    for name, typ in (("S2 Checking", "bank"), ("S2 Supplies", "expense"), ("S2 Sales", "income")):
+        call("POST", "/accounts", {"name": name, "accountType": typ}, a)
+    acc = {n: (m1_account(a, name=n) or {}).get("id") for n in ("S2 Checking", "S2 Supplies", "S2 Sales")}
+    cust = g38_id(call("POST", "/customers", {"customerType": "business", "displayName": "Cove Studio",
+                                              "currencyCode": "USD"}, a))
+    vend = g38_id(call("POST", "/vendors", {"displayName": "Slate Paper", "currencyCode": "USD"}, a))
+    sell = g38_id(call("POST", "/items", {"name": "S2 Design", "type": "service", "sellable": True,
+                                          "purchasable": False, "sellPrice": 100, "sellAccountId": acc["S2 Sales"]}, a))
+    buy = g38_id(call("POST", "/items", {"name": "S2 Paper", "type": "service", "sellable": False,
+                                         "purchasable": True, "costPrice": 12, "costAccountId": acc["S2 Supplies"]}, a))
+    day = "2025-03-01"
+    inv = g38_id(call("POST", "/sale-invoices", {"customerId": cust, "invoiceDate": day, "dueDate": day,
+                                                  "delivered": True, "invoiceNo": "S2-INV-1",
+                                                  "entries": [{"index": 1, "itemId": sell, "rate": 100,
+                                                               "quantity": 1}]}, a))
+    bill = g38_id(call("POST", "/bills", {"vendorId": vend, "billDate": day, "dueDate": day, "billNumber": "S2-BILL-1",
+                                          "open": True, "entries": [{"index": 1, "itemId": buy, "rate": 60,
+                                                                     "quantity": 1}]}, a))
+
+    files = {
+        "payments-received": g38s2_file([
+            "Payment no,Date,Customer,Deposit to,Invoice no,Amount",
+            "S2-PAY-1,03/05/2025,Cove Studio,S2 Checking,S2-INV-1,70.00"]),
+        "bill-payments": g38s2_file([
+            "Check no,Date,Vendor,Payment account,Bill no,Amount",
+            "S2-BP-1,03/06/2025,Slate Paper,S2 Checking,S2-BILL-1,60.00"]),
+        "vendor-credits": g38s2_file([
+            "Vendor credit no,Vendor,Date,Product/Service,Qty,Rate",
+            "S2-VC-1,Slate Paper,03/07/2025,S2 Paper,1,12.00"]),
+        "journal-entries": g38s2_file([
+            "Date,Account,Debit,Credit",
+            "03/08/2025,S2 Supplies,5.00,",
+            "03/08/2025,S2 Checking,,5.00"]),
+    }
+    ref_type = {"payments-received": "PaymentReceive", "bill-payments": "BillPayment",
+                "vendor-credits": "VendorCredit", "journal-entries": "Journal"}
+    created = {}
+    for resource, content in files.items():
+        st, dr = m1_req("POST", f"/ob/migration/qbo/{resource}/dry-run", {"content": content}, a)
+        check(f"G38 slice 2 {resource} dry run is clean", st == 200 and dr.get("error_rows") == 0,
+              f"{st} {[r.get('errors') for r in dr.get('rows', []) if r.get('errors')]}"[:300])
+        st, cm = m1_req("POST", f"/ob/migration/qbo/{resource}/commit", {"content": content}, a)
+        created[resource] = [r.get("id") for r in cm.get("rows", [])]
+        check(f"G38 slice 2 {resource} commit creates every transaction",
+              st == 200 and cm.get("failed") == 0 and cm.get("created") == 1 and cm.get("next_batch_start") is None,
+              f"{st} {cm.get('created')} {[r.get('error') for r in cm.get('rows', []) if r.get('error')]}"[:300])
+
+    # A payment never exceeds the open balance: 30.00 is left on the invoice, so 40.00 more is refused.
+    over = g38s2_file(["Payment no,Date,Customer,Deposit to,Invoice no,Amount",
+                       "S2-PAY-2,03/09/2025,Cove Studio,S2 Checking,S2-INV-1,40.00"])
+    st, dr = m1_req("POST", "/ob/migration/qbo/payments-received/dry-run", {"content": over}, a)
+    codes = [e.get("code") for r in dr.get("rows", []) for e in r.get("errors", [])]
+    check("G38 slice 2 refuses a payment over the open balance (PAYMENT_EXCEEDS_BALANCE)",
+          st == 200 and codes == ["PAYMENT_EXCEEDS_BALANCE"], f"{st} {codes}")
+    st, r = m1_req("POST", "/ob/migration/qbo/payments-received/commit", {"content": over}, a)
+    check("G38 slice 2 over-payment commit writes nothing", st == 400 and m1_err_code(r) == "IMPORT_VALIDATION_FAILED",
+          f"{st} {m1_err_code(r)}")
+    # Two payments in one file that each fit but together exceed the 30.00 still due: refused, nothing written.
+    pair = g38s2_file(["Payment no,Date,Customer,Deposit to,Invoice no,Amount",
+                       "S2-PAY-3,03/09/2025,Cove Studio,S2 Checking,S2-INV-1,20.00",
+                       "S2-PAY-4,03/10/2025,Cove Studio,S2 Checking,S2-INV-1,20.00"])
+    st, dr = m1_req("POST", "/ob/migration/qbo/payments-received/dry-run", {"content": pair}, a)
+    codes = [[e.get("code") for e in r.get("errors", [])] for r in dr.get("rows", [])]
+    check("G38 slice 2 refuses two payments that together exceed the invoice due",
+          st == 200 and codes == [[], ["PAYMENT_EXCEEDS_BALANCE"]], f"{st} {codes}")
+    st, r = m1_req("POST", "/ob/migration/qbo/payments-received/commit", {"content": pair}, a)
+    due_after = float(a4_get(call("GET", f"/sale-invoices/{inv}", auth=a), "due_amount") or 0)
+    check("G38 slice 2 refused over-payments write nothing and the invoice due stays 30.00 (never below zero)",
+          st == 400 and m1_err_code(r) == "IMPORT_VALIDATION_FAILED" and due_after >= 0 and near(due_after, 30.0),
+          f"{st} {m1_err_code(r)} due={due_after}")
+
+    for resource, typ in ref_type.items():
+        for ref_id in created.get(resource, []):
+            rows = call("GET", f"/reports/transactions-by-reference?referenceType={typ}&referenceId={ref_id}",
+                        auth=a).get("transactions", [])
+            dr_, cr_ = sum(m7_amt(x.get("debit")) for x in rows), sum(m7_amt(x.get("credit")) for x in rows)
+            check(f"G38 slice 2 imported {resource} #{ref_id} posts balanced entries", bool(rows) and near(dr_, cr_),
+                  f"debit={dr_} credit={cr_} legs={len(rows)}")
+
+    inv_due = float(a4_get(call("GET", f"/sale-invoices/{inv}", auth=a), "due_amount") or 0)
+    bill_due = float(a4_get(call("GET", f"/bills/{bill}", auth=a), "due_amount") or 0)
+    check("G38 slice 2 payments reduce the open balances (invoice 30.00 due, bill paid)",
+          near(inv_due, 30.0) and near(bill_due, 0.0), f"invoice={inv_due} bill={bill_due}")
+    bal, total = g38_tb(a)
+    want = {"S2 Checking": 70 - 60 - 5, "S2 Supplies": 60 - 12 + 5, "S2 Sales": -100}
+    got = {k: bal.get(k) for k in want}
+    check("G38 slice 2 ledger matches the worked example (Checking 5.00, Supplies 53.00, Sales 100.00 Cr)",
+          all(near(got[k] or 0, v) for k, v in want.items()), f"{got}")
+    check("G38 slice 2 trial balance balances", near(total["debit"], total["credit"]),
+          f"debit={total['debit']} credit={total['credit']}")
+
+    # A journal without a number gets one (the engine's next journal number, or IMP-<hash of its key> when
+    # auto-numbering is off): the engine refuses a journal with none (MANUAL_JOURNAL_NO_REQUIRED).
+    je_ids = [i for i in created.get("journal-entries", []) if i]
+    je_no = a4_get(call("GET", f"/manual-journals/{je_ids[0]}", auth=a), "journal_number") if je_ids else None
+    check("G38 slice 2 a journal imported without a number gets a journal number", bool(je_no), f"{je_ids} {je_no!r}")
+
+    again, recommit = 0, {}
+    for resource, content in files.items():
+        st, cm = m1_req("POST", f"/ob/migration/qbo/{resource}/commit", {"content": content}, a)
+        ok = st == 200 and cm.get("failed") == 0
+        again += cm.get("created", 0) if ok else 0
+        recommit[resource] = (st, cm.get("created"), cm.get("updated"), cm.get("failed"))
+    bal2, _ = g38_tb(a)
+    inv_due2 = float(a4_get(call("GET", f"/sale-invoices/{inv}", auth=a), "due_amount") or 0)
+    je_no2 = a4_get(call("GET", f"/manual-journals/{je_ids[0]}", auth=a), "journal_number") if je_ids else None
+    check("G38 slice 2 re-committing creates nothing, edits each record once, and leaves the ledger and open balances unchanged",
+          again == 0 and all(v == (200, 0, 1, 0) for v in recommit.values())
+          and all(near(bal2.get(k) or 0, bal.get(k) or 0) for k in want) and near(inv_due2, 30.0),
+          f"(status, created, updated, failed)={recommit} due={inv_due2} {[(k, bal2.get(k)) for k in want]}")
+    check("G38 slice 2 re-committing keeps the imported journal's number", bool(je_no) and je_no2 == je_no,
+          f"{je_no!r} -> {je_no2!r}")
+
+    cats = g38s2_file(["Category,Description", "S2 Stationery,Paper goods"])
+    first = m1_req("POST", "/ob/migration/qbo/item-categories/commit", {"content": cats}, a)[1]
+    second = m1_req("POST", "/ob/migration/qbo/item-categories/commit", {"content": cats}, a)[1]
+    check("G38 slice 2 item categories import once and match on re-import",
+          first.get("created") == 1 and second.get("created") == 0 and second.get("matched") == 1,
+          f"{first.get('created')} {second.get('created')}/{second.get('matched')}")
+
+    rates = g38s2_file(["Tax rate name,Code,Rate", "S2 City,S2-CITY,2.5"])
+    st, first = m1_req("POST", "/ob/migration/qbo/tax-rates/commit", {"content": rates}, a)
+    if st == 400 and m1_err_code(first) == "SALES_TAX_FEATURE_NOT_ENABLED":
+        check("G38 slice 2 tax rates are refused while sales tax is off", True)
+    else:
+        second = m1_req("POST", "/ob/migration/qbo/tax-rates/commit", {"content": rates}, a)[1]
+        changed = g38s2_file(["Tax rate name,Code,Rate", "S2 City,S2-CITY,3"])
+        st3, dr3 = m1_req("POST", "/ob/migration/qbo/tax-rates/dry-run", {"content": changed}, a)
+        codes3 = [e.get("code") for r in dr3.get("rows", []) for e in r.get("errors", [])]
+        check("G38 slice 2 tax rates import once, match on re-import and never change an existing rate",
+              st == 200 and first.get("created") == 1 and second.get("matched") == 1 and codes3 == ["TAX_RATE_DIFFERS"],
+              f"{st} {first.get('created')} {second.get('matched')} {codes3}")
+
+
+g38s2_checks()
+# ---- end Ops M8 G38 slice 2 ----
+
+# ---- Ops M8 G38 slice 3 (design/m8-g38-import.md, "Slice 3") ----
+# Fresh company: a payment and a bill payment larger than what they apply (customer credit, vendor prepayment),
+# a discounted credit memo and a vendor credit applied in the file, a discounted sales receipt. Amounts balance,
+# unapplied amounts show on the contact, nothing is ever over-applied, and re-committing changes nothing.
+def g38s3_checks():
+    a = m1_new_company()
+    for name, typ in (("S3 Checking", "bank"), ("S3 Supplies", "expense"), ("S3 Sales", "income")):
+        call("POST", "/accounts", {"name": name, "accountType": typ}, a)
+    acc = {n: (m1_account(a, name=n) or {}).get("id") for n in ("S3 Checking", "S3 Supplies", "S3 Sales")}
+    cust = g38_id(call("POST", "/customers", {"customerType": "business", "displayName": "Birch Pottery",
+                                              "currencyCode": "USD"}, a))
+    vend = g38_id(call("POST", "/vendors", {"displayName": "Fern Linens", "currencyCode": "USD"}, a))
+    sell = g38_id(call("POST", "/items", {"name": "S3 Glaze", "type": "service", "sellable": True,
+                                          "purchasable": False, "sellPrice": 25, "sellAccountId": acc["S3 Sales"]}, a))
+    buy = g38_id(call("POST", "/items", {"name": "S3 Cloth", "type": "service", "sellable": False,
+                                         "purchasable": True, "costPrice": 12, "costAccountId": acc["S3 Supplies"]}, a))
+    day = "2025-04-01"
+
+    def invoice(no, rate):
+        return g38_id(call("POST", "/sale-invoices", {"customerId": cust, "invoiceDate": day, "dueDate": day,
+                                                       "delivered": True, "invoiceNo": no,
+                                                       "entries": [{"index": 1, "itemId": sell, "rate": rate,
+                                                                    "quantity": 1}]}, a))
+
+    def bill(no, rate):
+        return g38_id(call("POST", "/bills", {"vendorId": vend, "billDate": day, "dueDate": day, "billNumber": no,
+                                              "open": True, "entries": [{"index": 1, "itemId": buy, "rate": rate,
+                                                                         "quantity": 1}]}, a))
+
+    inv1, inv2 = invoice("S3-INV-1", 100), invoice("S3-INV-2", 50)
+    bill1, bill2 = bill("S3-BILL-1", 80), bill("S3-BILL-2", 30)
+
+    files = {
+        "payments-received": g38s2_file([
+            "Payment no,Date,Customer,Deposit to,Invoice no,Amount,Total amount",
+            "S3-PAY-1,04/05/2025,Birch Pottery,S3 Checking,S3-INV-1,100.00,130.00"]),
+        "credit-memos": g38s2_file([
+            "Credit memo no,Customer,Date,Product/Service,Qty,Rate,Discount %,Apply to invoice,Amount applied",
+            "S3-CM-1,Birch Pottery,04/06/2025,S3 Glaze,1,40.00,10,S3-INV-2,20.00"]),
+        "sales-receipts": g38s2_file([
+            "Sales receipt no,Customer,Date,Deposit to,Product/Service,Qty,Rate,Discount",
+            "S3-SR-1,Birch Pottery,04/07/2025,S3 Checking,S3 Glaze,2,25.00,5.00"]),
+        "bill-payments": g38s2_file([
+            "Check no,Date,Vendor,Payment account,Bill no,Amount,Total amount",
+            "S3-BP-1,04/08/2025,Fern Linens,S3 Checking,S3-BILL-1,80.00,100.00"]),
+        "vendor-credits": g38s2_file([
+            "Vendor credit no,Vendor,Date,Product/Service,Qty,Rate,Apply to bill,Amount applied",
+            "S3-VC-1,Fern Linens,04/09/2025,S3 Cloth,1,12.00,S3-BILL-2,12.00"]),
+    }
+    ref_type = {"payments-received": "PaymentReceive", "credit-memos": "CreditNote", "sales-receipts": "SaleReceipt",
+                "bill-payments": "BillPayment", "vendor-credits": "VendorCredit"}
+    created = {}
+    for resource, content in files.items():
+        st, dr = m1_req("POST", f"/ob/migration/qbo/{resource}/dry-run", {"content": content}, a)
+        check(f"G38 slice 3 {resource} dry run is clean", st == 200 and dr.get("error_rows") == 0,
+              f"{st} {[r.get('errors') for r in dr.get('rows', []) if r.get('errors')]}"[:300])
+        st, cm = m1_req("POST", f"/ob/migration/qbo/{resource}/commit", {"content": content}, a)
+        created[resource] = [r.get("id") for r in cm.get("rows", [])]
+        check(f"G38 slice 3 {resource} commit creates and applies every transaction",
+              st == 200 and cm.get("failed") == 0 and cm.get("created") == 1,
+              f"{st} {cm.get('created')} {[r.get('error') for r in cm.get('rows', []) if r.get('error')]}"[:300])
+
+    # Amounts balance: every imported posting has Dr = Cr (discount lines included).
+    for resource, typ in ref_type.items():
+        for ref_id in created.get(resource, []):
+            rows = call("GET", f"/reports/transactions-by-reference?referenceType={typ}&referenceId={ref_id}",
+                        auth=a).get("transactions", [])
+            dr_, cr_ = sum(m7_amt(x.get("debit")) for x in rows), sum(m7_amt(x.get("credit")) for x in rows)
+            check(f"G38 slice 3 imported {resource} #{ref_id} posts balanced entries", bool(rows) and near(dr_, cr_),
+                  f"debit={dr_} credit={cr_} legs={len(rows)}")
+
+    def due(path, i):
+        return float(a4_get(call("GET", f"/{path}/{i}", auth=a), "due_amount") or 0)
+
+    def state():
+        cm_id = (created.get("credit-memos") or [None])[0]
+        return {
+            "inv1": due("sale-invoices", inv1), "inv2": due("sale-invoices", inv2),
+            "bill1": due("bills", bill1), "bill2": due("bills", bill2),
+            "credit_left": float(a4_get(call("GET", f"/credit-notes/{cm_id}", auth=a), "credits_remaining") or 0)
+            if cm_id else None,
+            "customer_credit": float(a4_get(call("GET", f"/ob/customers/{cust}/credits", auth=a), "total") or 0),
+            "customer_balance": float(a4_get(call("GET", f"/customers/{cust}", auth=a), "balance") or 0),
+            "vendor_balance": float(a4_get(call("GET", f"/vendors/{vend}", auth=a), "balance") or 0),
+        }
+
+    s1 = state()
+    want = {"inv1": 0, "inv2": 30, "bill1": 0, "bill2": 18, "credit_left": 16, "customer_credit": 30,
+            # A/R: invoices 150 - payment 130 - credit memo 36; A/P: bills 110 - payment 100 - vendor credit 12.
+            "customer_balance": -16, "vendor_balance": -2}
+    check("G38 slice 3 unapplied amounts show on the contact (customer credit 30.00, balances -16.00 and -2.00)",
+          all(near(s1[k] or 0, want[k]) for k in ("customer_credit", "customer_balance", "vendor_balance")), f"{s1}")
+    check("G38 slice 3 credits apply only what the file names (S3-INV-2 30.00 due, S3-BILL-2 18.00 due, "
+          "16.00 left on the credit memo)",
+          all(near(s1[k] or 0, want[k]) for k in ("inv1", "inv2", "bill1", "bill2", "credit_left")), f"{s1}")
+
+    # No over-application: a second credit memo applying more than S3-INV-2 still owes is refused, nothing written.
+    over = g38s2_file(["Credit memo no,Customer,Date,Product/Service,Amount,Apply to invoice,Amount applied",
+                       "S3-CM-2,Birch Pottery,04/10/2025,S3 Glaze,40.00,S3-INV-2,30.01"])
+    st, dr = m1_req("POST", "/ob/migration/qbo/credit-memos/dry-run", {"content": over}, a)
+    codes = [e.get("code") for r in dr.get("rows", []) for e in r.get("errors", [])]
+    check("G38 slice 3 refuses a credit applied over the invoice balance (CREDIT_EXCEEDS_BALANCE)",
+          st == 200 and codes == ["CREDIT_EXCEEDS_BALANCE"], f"{st} {codes}")
+    st, r = m1_req("POST", "/ob/migration/qbo/credit-memos/commit", {"content": over}, a)
+    check("G38 slice 3 over-applied credit commit writes nothing (invoice due stays 30.00)",
+          st == 400 and m1_err_code(r) == "IMPORT_VALIDATION_FAILED" and near(due("sale-invoices", inv2), 30),
+          f"{st} {m1_err_code(r)}")
+
+    bal, total = g38_tb(a)
+    ledger = {"S3 Checking": 130 + 45 - 100, "S3 Sales": -(100 + 50) + 40 - 50}
+    check("G38 slice 3 ledger matches the worked example (Checking 75.00, Sales 160.00 Cr)",
+          all(near(bal.get(k) or 0, v) for k, v in ledger.items()), f"{[(k, bal.get(k)) for k in ledger]}")
+    check("G38 slice 3 trial balance balances", near(total["debit"], total["credit"]),
+          f"debit={total['debit']} credit={total['credit']}")
+
+    recommit = {}
+    for resource, content in files.items():
+        st, cm = m1_req("POST", f"/ob/migration/qbo/{resource}/commit", {"content": content}, a)
+        recommit[resource] = (st, cm.get("created"), cm.get("updated"), cm.get("failed"))
+    s2 = state()
+    bal2, _ = g38_tb(a)
+    check("G38 slice 3 re-committing creates and applies nothing, and leaves balances and credits unchanged",
+          all(v == (200, 0, 1, 0) for v in recommit.values())
+          and all(near(s2[k] or 0, s1[k] or 0) for k in s1)
+          and all(near(bal2.get(k) or 0, bal.get(k) or 0) for k in ledger),
+          f"{recommit} {s1} -> {s2}"[:400])
+
+
+g38s3_checks()
+# ---- end Ops M8 G38 slice 3 ----
 
 if os.environ.get("EVENBOOKS_SHOW_CREDENTIALS"):
     print("\ncredentials for UI login:", email, pw)

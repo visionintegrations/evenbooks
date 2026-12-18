@@ -18,6 +18,12 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
 | `e2e/dashboard-bank-accounts.spec.ts` | loads selected bank account details and saves widget changes                             | 60 s timeout                                                                  |
 | `e2e/workspace-invites.spec.ts`       | invites teammates and retries failed invitations; requires a role when no default exists | timeout / text mismatch                                                       |
 
+The behaviour of the two `workspace-invites` cases is covered for the web app by
+`packages/web/e2e/classic-port-invites.spec.ts` (invalid email, Staff preselected, failed send keeps the entry and the
+retry sends once) and by `packages/server/test/ob-classic-port-accounts-invites.e2e-spec.ts` (bulk invite reports
+the failed address beside the sent one); see `design/m8-classic-e2e-port.md`. The classic rows stay until the root
+`e2e/` specs are deleted.
+
 ## CI workflows
 
 - "Generate OpenAPI SDK Types" fails on `main` at its "Create Pull Request" step. The repository does not allow
@@ -103,6 +109,18 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
 - Invoice item cost scheduling (`SaleInvoices/SalesInvoicesCost.ts`, `getMaxDateInventoryTransactions`) passes the
   latest transaction date per item in a batch, so a batch with older and newer dates for one item starts the
   cost recompute from the newer date. Follow-up: pass the earliest date per item.
+- **Foreign invoice A/R can keep one minor unit after a write-off (P9b, Team Sales).** The invoice's own GL lines
+  are float products (`totalLocal`). An unpaid invoice whose total x rate falls on a rounding edge used to clear to
+  zero on write-off (two float errors cancelled) and now leaves one minor unit on A/R (foreign); a paid one already
+  left it. Fix: post the invoice's A/R line as `homeCents(total, rate)` and split the income lines with
+  `homeCentsAllocation`. See `design/m8-p9-small-items.md`.
+  The same minor unit can remain after a partial payment and a foreign write-off: the write-off posts
+  `homeCents(remaining due, rate)` and the re-posted final payment takes `homeCents(total, rate)` minus that, so
+  both settle against the exact total while the invoice's A/R line is the float product. The write-off does not
+  absorb the difference itself, because the final-payment rule (`ob/Fx/fx-settlement.ts`, re-posted by
+  `FxSiblingPayments`) already adjusts after a write-off and the cent would be moved twice. The e2e test
+  (`gl-sales.e2e-spec.ts`, 9-decimal rate write-off) and `fx_p9b_writeoff_exact_check` allow 0.01 home on A/R until
+  the invoice fix lands; tighten both back to 0.00 then.
 
 ## B4 year-end close (B4b)
 
@@ -241,6 +259,14 @@ new failures". Fix these when we rebuild the affected screens, or pick up upstre
   not turn it off afterwards, so later specs on the same tenant run with it on.
 
 ## Ops
+
+- **G38 file import, out of scope (slice 3, 2026-12-15):** two imports (or an import and the journal form) creating
+  journals without a number at the same moment can both read the same next auto-number; the second create then
+  fails or falls back to its `IMP-` number. The engine's own journal form has the same race. Foreign-currency
+  payments, bill payments and credits are not handled by the importer (no exchange rate column; amounts are taken
+  as the contact's currency). Applying a vendor prepayment (a bill payment's unapplied part) to a later bill has no
+  dedicated screen: edit the bill payment and add the bill. On the cash basis a bill payment's unapplied part, like
+  a payment received's, is not posted until applied.
 
 - **Mail server down crashed the API** (fixed 2026-12-14): the user-invite mail was sent without `await`, so an SMTP
   error (`ECONNREFUSED 127.0.0.1:587`) was an unhandled rejection that restarted the server. It now fails the

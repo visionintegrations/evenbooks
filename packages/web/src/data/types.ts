@@ -6,6 +6,7 @@ import type { Cents } from '@/lib/money';
 import type { Mills } from '@/lib/rate';
 import type { PaymentTerm } from '@/lib/terms';
 import type { AttachmentFile } from './attachment-wire';
+import type { RealizedGainLoss } from '@/lib/fx';
 
 export type { PaymentTerm };
 
@@ -137,7 +138,18 @@ export interface TaxRate {
   rate: number;
 }
 
-export interface InvoiceSummary {
+/**
+ * M8-FX slice 4: a document's currency and stored rate as list endpoints send them (both optional: older builds and
+ * home documents may send neither). The lists show the home equivalent only for a foreign document.
+ */
+export interface DocFxFields {
+  /** The document's currency code, upper case. */
+  currency?: string;
+  /** Stored rate as canonical decimal text ("1.1"). */
+  exchangeRate?: string;
+}
+
+export interface InvoiceSummary extends DocFxFields {
   id: string;
   invoiceNo: string;
   customerId: string;
@@ -180,6 +192,8 @@ export interface InvoiceInput {
   billableCharges?: { id: string; markupPercent?: number }[];
   /** M8 P7: attachment keys; always sent by the form (on edit the engine unlinks files left out). */
   attachments?: string[];
+  /** M8-FX slice 3: home units per 1 foreign unit (decimal string); only on a foreign document. */
+  exchangeRate?: string;
 }
 
 export interface InvoiceDetail extends InvoiceSummary {
@@ -193,6 +207,8 @@ export interface InvoiceDetail extends InvoiceSummary {
   attachments?: AttachmentFile[];
   /** M8 P9b (G22): the bad-debt write-off on this invoice; null or absent when none. */
   writtenOff?: InvoiceWriteOff | null;
+  /** M8-FX slice 3: the stored rate as text ('' when none). */
+  exchangeRate?: string;
 }
 
 /** M8 P9b (G22): an invoice's open balance written off to an expense account. */
@@ -217,6 +233,8 @@ export interface OpenInvoice {
   balance: Cents;
   /** M8 P6: a saved payment's row the engine didn't return the invoice for; its Payment can't be changed here. */
   locked?: boolean;
+  /** fx-3b: the open balance in home currency at the invoice's rate (engine `due_amount_home`), foreign rows only. */
+  balanceHome?: Cents;
 }
 
 export interface DepositAccount {
@@ -233,9 +251,11 @@ export interface PaymentInput {
   depositAccountId: string;
   memo: string;
   entries: { invoiceId: string; amount: Cents }[];
+  /** M8-FX slice 3: home units per 1 foreign unit (decimal string); only on a foreign document. */
+  exchangeRate?: string;
 }
 
-export interface PaymentSummary {
+export interface PaymentSummary extends DocFxFields {
   id: string;
   paymentNo: string;
   customerId: string;
@@ -431,9 +451,11 @@ export interface BillInput {
   purchaseOrderLines?: PurchaseOrderReceipt[];
   /** M8 P7: attachment keys; always sent by the form (on edit the engine unlinks files left out). */
   attachments?: string[];
+  /** M8-FX slice 3: home units per 1 foreign unit (decimal string); only on a foreign document. */
+  exchangeRate?: string;
 }
 
-export interface BillSummary {
+export interface BillSummary extends DocFxFields {
   id: string;
   billNo: string;
   vendorId: string;
@@ -453,12 +475,16 @@ export interface BillDetail extends BillSummary {
   itemLines: (ItemLineInput & { amount: Cents })[];
   /** M8 P7: files attached to the bill. */
   attachments?: AttachmentFile[];
+  /** M8-FX slice 3: the stored rate as text ('' when none). */
+  exchangeRate?: string;
 }
 
 export interface BillPaymentLine {
   billId: string;
   vendorId: string;
   amount: Cents;
+  /** M8-FX slice 3: the rate for a foreign vendor's bill (decimal string); absent at home. */
+  exchangeRate?: string;
 }
 
 /** P4d: one vendor credit used in Pay bills, spread over the bills it settles. */
@@ -733,7 +759,7 @@ export interface VendorInput {
   openingBalanceAt: string;
 }
 
-export interface BillPaymentSummary {
+export interface BillPaymentSummary extends DocFxFields {
   id: string;
   paymentNo: string;
   vendorId: string;
@@ -842,6 +868,12 @@ export interface Preferences {
   accountNumbersRequired: boolean;
   /** No two accounts share a number (engine `account_code_unique`, on by default). */
   accountNumbersUnique: boolean;
+  /** G39 default accounts for new items (engine `items` group); null = chosen automatically. Income: products. */
+  itemIncomeAccountId: string | null;
+  /** Cost account for new inventory items. */
+  itemCostAccountId: string | null;
+  /** Inventory asset account for new inventory items. */
+  itemInventoryAccountId: string | null;
 }
 
 /** A2 settings as stored (Settings → Advanced → Categories). */
@@ -1788,7 +1820,8 @@ export type EngineSearchType =
   | 'expense'
   | 'credit_note'
   | 'manual_journal'
-  | 'bank_deposit';
+  | 'bank_deposit'
+  | 'vendor_credit';
 
 /** One hit from `GET /api/search`, best match first. */
 export interface EngineSearchResult {
@@ -1822,6 +1855,12 @@ export interface PaymentDetail {
   voided: boolean;
   /** The void status couldn't be read (403, network): the form opens read-only rather than risk editing a void. */
   voidUnknown?: boolean;
+  /** M8-FX slice 3: the stored rate as text ('' when none). */
+  exchangeRate?: string;
+  /** fx-3b: the payment's currency (engine `currency_code`), when the engine sends it. */
+  currency?: string;
+  /** fx-3b: the realized exchange gain (+) or loss (−) the payment posted, home currency; null = none. */
+  gainLoss?: RealizedGainLoss | null;
 }
 
 /** One bill row on a bill payment: `balance` includes what this payment pays on it. */
@@ -1848,6 +1887,10 @@ export interface BillPaymentDetail {
   voided: boolean;
   /** The void status couldn't be read (403, network): the form opens read-only rather than risk editing a void. */
   voidUnknown?: boolean;
+  /** fx-3b: the stored rate as text ('' when none), currency and posted gain/loss, as on a received payment. */
+  exchangeRate?: string;
+  currency?: string;
+  gainLoss?: RealizedGainLoss | null;
 }
 
 export interface BillPaymentInput {
@@ -1857,7 +1900,42 @@ export interface BillPaymentInput {
   paymentNo: string;
   memo: string;
   entries: { billId: string; amount: Cents }[];
+  /** fx-3b: home units per 1 foreign unit (decimal string); only on a foreign vendor's payment. */
+  exchangeRate?: string;
 }
+
+// --- M8-FX fx-3b: payments in another currency ---------------------------------------------------------------
+
+export type FxPaymentKind = 'receive' | 'pay';
+
+/** One open invoice or bill from `/api/ob/fx/payments/received/open-invoices` or `/paid/open-bills`. */
+export interface FxOpenDocument {
+  id: string;
+  number: string;
+  date: string;
+  dueDate: string;
+  total: Cents;
+  /** Open balance in the document's currency. */
+  due: Cents;
+  currency: string;
+  /** Stored rate, canonical text. */
+  exchangeRate: string;
+  /** Open balance in home currency at the document's rate. */
+  dueHome: Cents;
+}
+
+/** What a payment would post (`/api/ob/fx/payments/.../preview`); nothing is written. */
+export interface FxPaymentPreview {
+  exchangeRate: string | null;
+  currency: string | null;
+  /** Gain (+) or loss (−) in home currency; null = none. */
+  gainLoss: RealizedGainLoss | null;
+}
+
+/** The payment a preview is asked for: the save input, plus the saved payment's id when editing. */
+export type FxPaymentPreviewRequest =
+  | { kind: 'receive'; input: PaymentInput; paymentId?: string }
+  | { kind: 'pay'; input: BillPaymentInput; paymentId?: string };
 
 // --- M8-FX multi-currency, slice 2 (design/m8-fx-multi-currency.md) -------------------------------------------
 
@@ -1867,6 +1945,8 @@ export interface FxSettings {
   baseCurrency: string;
   /** Foreign contacts or accounts exist (the engine then refuses to turn it off). */
   inUse: boolean;
+  /** Slice 3: an exchange-rate feed is configured, so "Get latest rate" is offered. */
+  feedConfigured?: boolean;
 }
 
 /** A currency the company uses (`/api/currencies`). */

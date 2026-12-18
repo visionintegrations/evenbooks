@@ -45,28 +45,63 @@ const firstOf = (accounts: Account[], types: string[], prefer?: (a: Account) => 
   return ((prefer && usable.find(prefer)) ?? usable[0])?.id ?? '';
 };
 
-/** A new item of the chosen type, with QBO-like default accounts. */
-export function emptyProduct(type: ItemType, accounts: Account[]): ProductFormValues {
+/** Default accounts saved in Settings → Sales → Products and services (G39); null or missing = automatic. */
+export interface ItemAccountDefaults {
+  incomeAccountId?: string | null;
+  costAccountId?: string | null;
+  inventoryAccountId?: string | null;
+}
+
+/** The saved account when it is an active account of the field's types, else the automatic choice. */
+const savedOr = (
+  accounts: Account[],
+  types: string[],
+  id: string | null | undefined,
+  fallback: () => string,
+) => (id && accounts.find((a) => a.id === id && a.active && types.includes(a.accountType))?.id) || fallback();
+
+const defaultCost = (accounts: Account[], d: ItemAccountDefaults) =>
+  savedOr(accounts, EXPENSE_TYPES, d.costAccountId, () =>
+    firstOf(accounts, EXPENSE_TYPES, (a) => a.accountType === 'cost-of-goods-sold'),
+  );
+
+const defaultInventory = (accounts: Account[], d: ItemAccountDefaults) =>
+  savedOr(accounts, INVENTORY_TYPES, d.inventoryAccountId, () => firstOf(accounts, INVENTORY_TYPES));
+
+/**
+ * A new item of the chosen type. Saved defaults apply to products (income), inventory items (cost and inventory
+ * asset); otherwise service or product income, expense or cost of goods sold, and the first inventory account.
+ */
+export function emptyProduct(
+  type: ItemType,
+  accounts: Account[],
+  defaults: ItemAccountDefaults = {},
+): ProductFormValues {
   const inventory = type === 'inventory';
+  const autoIncome = () =>
+    firstOf(accounts, INCOME_TYPES, (a) =>
+      type === 'service' ? /service/i.test(a.name) : /product/i.test(a.name),
+    );
   return {
     type,
     name: '',
     sku: '',
     reorderPoint: '',
-    inventoryAccountId: inventory ? firstOf(accounts, INVENTORY_TYPES) : '',
+    inventoryAccountId: inventory ? defaultInventory(accounts, defaults) : '',
     sellable: true,
     salesDescription: '',
     salesPrice: '',
-    incomeAccountId: firstOf(accounts, INCOME_TYPES, (a) =>
-      type === 'service' ? /service/i.test(a.name) : /product/i.test(a.name),
-    ),
+    incomeAccountId:
+      type === 'service'
+        ? autoIncome()
+        : savedOr(accounts, INCOME_TYPES, defaults.incomeAccountId, autoIncome),
     salesTaxRateId: '',
     purchasable: inventory,
     purchaseDescription: '',
     cost: '',
-    expenseAccountId: firstOf(accounts, EXPENSE_TYPES, (a) =>
-      inventory ? a.accountType === 'cost-of-goods-sold' : a.accountType === 'expense',
-    ),
+    expenseAccountId: inventory
+      ? defaultCost(accounts, defaults)
+      : firstOf(accounts, EXPENSE_TYPES, (a) => a.accountType === 'expense'),
   };
 }
 
@@ -90,7 +125,12 @@ export function itemToForm(i: Item): ProductFormValues {
 }
 
 /** Changing the type keeps what was typed; inventory turns both sides on and fills the inventory account. */
-export function changeType(v: ProductFormValues, type: ItemType, accounts: Account[]): ProductFormValues {
+export function changeType(
+  v: ProductFormValues,
+  type: ItemType,
+  accounts: Account[],
+  defaults: ItemAccountDefaults = {},
+): ProductFormValues {
   if (type !== 'inventory') return { ...v, type };
   const cogs = accounts.find((a) => a.id === v.expenseAccountId)?.accountType === 'cost-of-goods-sold';
   return {
@@ -98,10 +138,8 @@ export function changeType(v: ProductFormValues, type: ItemType, accounts: Accou
     type,
     sellable: true,
     purchasable: true,
-    inventoryAccountId: v.inventoryAccountId || firstOf(accounts, INVENTORY_TYPES),
-    expenseAccountId: cogs
-      ? v.expenseAccountId
-      : firstOf(accounts, EXPENSE_TYPES, (a) => a.accountType === 'cost-of-goods-sold'),
+    inventoryAccountId: v.inventoryAccountId || defaultInventory(accounts, defaults),
+    expenseAccountId: cogs ? v.expenseAccountId : defaultCost(accounts, defaults),
   };
 }
 

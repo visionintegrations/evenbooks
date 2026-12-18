@@ -8,10 +8,11 @@ import { AuthorizationGuard } from '@/modules/Roles/Authorization.guard';
 import { PermissionGuard } from '@/modules/Roles/Permission.guard';
 import { RegisterTenancyModel } from '@/modules/Tenancy/TenancyModels/Tenancy.module';
 import { AuditLog } from './models/AuditLog.model';
+import { TenancyModule } from '@/modules/Tenancy/Tenancy.module';
 
 const models = [RegisterTenancyModel(AuditLog)];
 @Module({
-  imports: [...models],
+  imports: [TenancyModule, ...models],
   controllers: [AuditLogsController],
   providers: [
     AuditLogService,

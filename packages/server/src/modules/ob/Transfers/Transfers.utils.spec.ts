@@ -67,13 +67,9 @@ describe('M8 P2 transfer guard', () => {
     );
   });
 
-  it('refuses a foreign-currency account', () => {
-    expect(run({ to: { ...savings, currencyCode: 'EUR' } })).toBe(
-      TransferError.TRANSFER_CURRENCY_UNSUPPORTED,
-    );
-    expect(run({ from: { ...bank, currencyCode: 'CAD' } })).toBe(
-      TransferError.TRANSFER_CURRENCY_UNSUPPORTED,
-    );
+  it('leaves foreign-currency accounts to the M8-FX R9 rules (Transfers.fx)', () => {
+    expect(run({ to: { ...savings, currencyCode: 'EUR' } })).toBeNull();
+    expect(run({ from: { ...bank, currencyCode: 'CAD' } })).toBeNull();
   });
 
   it('pay down: to must be a credit card, from must be bank or cash', () => {

@@ -22,6 +22,19 @@ import type { SavedReport, SavedReportInput } from '../types';
 import { listAccounts } from './accounts';
 import { ApiError } from '@/lib/api/errors';
 import { request, type EnginePath } from './http';
+import { allPages } from './paging';
+import {
+  AGING_FX_FILTER_NOTICE,
+  AGING_FX_TOO_MANY_NOTICE,
+  foreignBalances,
+  withForeignBalanceColumn,
+  withNotice,
+} from '@/features/reports/aging-fx';
+import { getFxSettings } from './fx';
+import { listCustomers } from './customers';
+import { mapInvoiceSummary, type RawInvoice } from './invoices';
+import { mapBillSummary, listVendors, type RawBill } from './purchases';
+import { todayIso } from '@/lib/dates';
 
 export interface ReportParams {
   /** ISO dates; '' or missing = open-ended. */
@@ -603,6 +616,64 @@ export function mapOpenPurchaseOrders(
 
 const ACCEPT_TABLE = { accept: 'application/json+table' };
 
+/** Every row of a document list, page by page (`allPages`); null when it has more than 50,000 rows. */
+async function allListRows<T>(
+  path: '/api/sale-invoices' | '/api/bills',
+  sortBy: string,
+): Promise<T[] | null> {
+  const { rows, complete } = await allPages<T>(path, { column_sort_by: sortBy, sort_order: 'asc' });
+  return complete ? rows : null;
+}
+
+/**
+ * M8-FX slice 4: adds the "Foreign balance" column to an aging summary when multi-currency is on (`aging-fx.ts`).
+ * It reads every invoice (bill), page by page. The lists can't filter by Class or Location, so with either filter
+ * on the column is left off and the report says why. Any failure reading the extra data leaves the engine's table
+ * as it is.
+ */
+export async function withAgingForeign(
+  key: 'ar-aging-summary' | 'ap-aging-summary',
+  table: ReportTable,
+  query: Query,
+): Promise<ReportTable> {
+  try {
+    const fx = await getFxSettings();
+    if (!fx?.enabled) return table;
+    if (query.classIds || query.locationIds) return withNotice(table, AGING_FX_FILTER_NOTICE);
+    const asOf = String(query.asDate ?? '') || todayIso();
+    if (key === 'ar-aging-summary') {
+      const [contacts, raw] = await Promise.all([
+        listCustomers(),
+        allListRows<RawInvoice>('/api/sale-invoices', 'invoice_date'),
+      ]);
+      if (!raw) return withNotice(table, AGING_FX_TOO_MANY_NOTICE);
+      const docs = raw.map(mapInvoiceSummary).map((i) => ({
+        contactId: i.customerId,
+        date: i.invoiceDate,
+        open: i.balance,
+        posted: i.delivered,
+        ...(i.currency ? { currency: i.currency } : {}),
+      }));
+      return withForeignBalanceColumn(table, contacts, foreignBalances(docs, contacts, asOf, fx));
+    }
+    const [contacts, raw] = await Promise.all([
+      listVendors(),
+      allListRows<RawBill>('/api/bills', 'bill_date'),
+    ]);
+    if (!raw) return withNotice(table, AGING_FX_TOO_MANY_NOTICE);
+    const docs = raw.map(mapBillSummary).map((b) => ({
+      contactId: b.vendorId,
+      date: b.billDate,
+      open: b.balance,
+      posted: b.open,
+      ...(b.currency ? { currency: b.currency } : {}),
+    }));
+    return withForeignBalanceColumn(table, contacts, foreignBalances(docs, contacts, asOf, fx));
+  } catch {
+    return table;
+  }
+}
+
 /** Runs a report for an API session. */
 export async function runReport(key: string, title: string, p: ReportParams): Promise<ReportTable> {
   const plan = reportPlan(key, p);
@@ -615,6 +686,8 @@ export async function runReport(key: string, title: string, p: ReportParams): Pr
       });
       const drill = accountDrillFor(plan);
       const table = mapEngineTable(raw, title);
+      if (key === 'ar-aging-summary' || key === 'ap-aging-summary')
+        return withAgingForeign(key, table, plan.query);
       if (!drill) return table;
       const moneyKeys = table.columns.filter((c) => c.type === 'money').map((c) => c.key);
       return mapEngineTable(raw, title, { accountDrill: (id) => drill(id, moneyKeys) });

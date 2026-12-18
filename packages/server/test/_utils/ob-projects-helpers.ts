@@ -96,6 +96,55 @@ export async function createEmployee(costRate?: number, from = '2000-01-01') {
   return res.body.id as number;
 }
 
+/**
+ * One year of the general ledger (the journal report), for before/after ledger checks.
+ *
+ * Every e2e spec shares one organization, and background jobs an earlier spec queued (recurring
+ * transactions, inventory cost) can post while a later spec runs. So an org-wide report for today can move
+ * between two reads. A spec that dates its own documents in a year no other spec posts in, and compares only
+ * that year, sees only its own changes. Row ids and created-at times are left out and the order is fixed,
+ * because an edit may rewrite a document's GL rows with the same content; accounts, contacts, numbers,
+ * notes and amounts are all compared.
+ */
+export async function yearJournal(year: number) {
+  const res = await api().get(
+    `/reports/journal?fromDate=${year}-01-01&toDate=${year}-12-31`,
+  );
+  expect(res.status).toBe(200);
+  const key = (x: object) => JSON.stringify(x);
+  return (res.body.data as any[])
+    .map((g) => ({
+      ...g,
+      entries: (g.entries as any[])
+        .map(({ entry_id: _id, created_at: _at, ...line }) => line)
+        .sort((x, y) => key(x).localeCompare(key(y))),
+    }))
+    .sort((x, y) => key(x).localeCompare(key(y)));
+}
+
+/** `Type:id` of each document in a yearJournal() snapshot, to prove it holds a spec's own postings. */
+export const journalDocs = (journal: any[]) =>
+  journal.map((g) => `${g.transaction_type}:${g.reference_id}`);
+
+/**
+ * Posts a small published expense dated `date`, so a yearJournal() snapshot of a non-posting action is
+ * never an empty report that would pass trivially.
+ */
+export async function postAnchorExpense(date: string) {
+  const res = await api().post('/expenses', {
+    exchangeRate: 1,
+    paymentAccountId: 1000,
+    referenceNo: `anchor-${uniq()}`,
+    publish: true,
+    paymentDate: date,
+    categories: [
+      { index: 1, expenseAccountId: 1021, amount: 1.25, description: 'Anchor' },
+    ],
+  });
+  expect(res.status).toBe(201);
+  return res.body.id as number;
+}
+
 /** Trial balance totals for today (non-posting checks). */
 export async function trialBalance() {
   const res = await api().get(

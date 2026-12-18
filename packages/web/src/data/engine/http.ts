@@ -225,7 +225,16 @@ export type ObPath =
   | '/api/ob/fx/settings'
   | '/api/ob/fx/settings/enable'
   | '/api/ob/fx/rates'
-  | '/api/ob/fx/rates/{id}';
+  | '/api/ob/fx/rates/{id}'
+  | '/api/ob/fx/rates/resolve'
+  | '/api/ob/fx/payments/received/open-invoices'
+  | '/api/ob/fx/payments/paid/open-bills'
+  | '/api/ob/fx/payments/received/preview'
+  | '/api/ob/fx/payments/paid/preview'
+  | '/api/ob/fx/reports/realized-gain-loss'
+  | '/api/ob/fx/reports/unrealized-gain-loss'
+  | '/api/ob/fx/revaluations'
+  | '/api/ob/fx/revaluations/{id}/void';
 
 export type EnginePath = keyof paths | ObPath;
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
@@ -235,6 +244,8 @@ interface RequestOpts {
   query?: Record<string, string | number | boolean | undefined>;
   body?: unknown;
   headers?: Record<string, string>;
+  /** Send to this company of the signed-in user instead of the open one (the session's). */
+  organizationId?: string;
 }
 
 type UntypedCall = (
@@ -260,10 +271,13 @@ export async function request<T>(method: Method, url: EnginePath, opts: RequestO
           request('GET', u as EnginePath, path ? { path } : {}),
         )
       : undefined;
+  const headers = opts.organizationId
+    ? { ...opts.headers, 'organization-id': opts.organizationId }
+    : opts.headers;
   const { data, error, response } = await call(url, {
     params: { path: opts.path, query },
     ...(body !== undefined ? { body } : {}),
-    ...(opts.headers ? { headers: opts.headers } : {}),
+    ...(headers ? { headers } : {}),
   });
   if (!response.ok) throw parseApiError(response.status, error);
   return camelize<T>(data);

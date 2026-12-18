@@ -1,3 +1,5 @@
+import { fxError } from './fx.errors';
+
 /**
  * Evenbooks M8-FX: which API requests the FX request check looks at.
  * Paths are Nest route patterns without the global `/api` prefix.
@@ -8,6 +10,20 @@ export interface DocumentRule {
   dateKey: string;
   /** Tenant table of the document (edits keep its stored rate, R5). */
   table: string;
+  /**
+   * Route param holding the document id on an edit route, as the upstream
+   * controller names it (`PUT bill-payments/:billPaymentId`). Default `id`.
+   */
+  idParam?: string;
+  /** Payments (slice 3): the account and the settled documents must fit the contact's currency. */
+  payment?: PaymentCurrencyRule;
+}
+export interface PaymentCurrencyRule {
+  /** Deposit / payment account: home or the contact's currency. */
+  accountKey: 'depositAccountId' | 'paymentAccountId';
+  /** Entry key of the settled document, and its table: the contact's currency only. */
+  docKey: 'invoiceId' | 'billId';
+  docTable: 'sales_invoices' | 'bills';
 }
 export interface CurrencyOwnerRule {
   kind: 'contact' | 'account';
@@ -19,7 +35,16 @@ export interface ForeignUnsupportedRule {
 export interface ForeignCreditRefundRule {
   kind: 'foreign-credit-refund';
 }
+/** Evenbooks receive payment / pay bills with credits: the payment(s) inside get the document rules. */
+export interface PaymentBundleRule {
+  kind: 'payment-bundle';
+  /** Body key holding one payment (object) or several (array). */
+  bodyKey: 'payment' | 'payments';
+  /** DOCUMENT_ROUTES key whose rule each payment gets. */
+  documentRoute: 'payments-received' | 'bill-payments';
+}
 export type FxRouteRule =
+  | PaymentBundleRule
   | DocumentRule
   | CurrencyOwnerRule
   | ForeignUnsupportedRule
@@ -70,12 +95,22 @@ export const DOCUMENT_ROUTES: Record<string, Omit<DocumentRule, 'kind'>> = {
     contactKey: 'customerId',
     dateKey: 'paymentDate',
     table: 'payment_receives',
+    payment: {
+      accountKey: 'depositAccountId',
+      docKey: 'invoiceId',
+      docTable: 'sales_invoices',
+    },
   },
   bills: { contactKey: 'vendorId', dateKey: 'billDate', table: 'bills' },
   'bill-payments': {
     contactKey: 'vendorId',
     dateKey: 'paymentDate',
     table: 'bills_payments',
+    payment: {
+      accountKey: 'paymentAccountId',
+      docKey: 'billId',
+      docTable: 'bills',
+    },
   },
   'vendor-credits': {
     contactKey: 'vendorId',
@@ -96,6 +131,18 @@ export const DOCUMENT_ROUTES: Record<string, Omit<DocumentRule, 'kind'>> = {
   },
 };
 
+/** Slice 3: Evenbooks receive payment / pay bills (with credits). */
+export const PAYMENT_BUNDLE_ROUTES: Record<
+  string,
+  Omit<PaymentBundleRule, 'kind'>
+> = {
+  'ob/receive-payment': {
+    bodyKey: 'payment',
+    documentRoute: 'payments-received',
+  },
+  'ob/pay-bills': { bodyKey: 'payments', documentRoute: 'bill-payments' },
+};
+
 /** Contacts and accounts that may carry a currency (R6: rejected while multi-currency is off). */
 export const CURRENCY_OWNER_ROUTES: Record<string, 'contact' | 'account'> = {
   customers: 'contact',
@@ -105,16 +152,18 @@ export const CURRENCY_OWNER_ROUTES: Record<string, 'contact' | 'account'> = {
   accounts: 'account',
 };
 
-/** Evenbooks flows that post at rate 1 and cannot convert yet (R7). */
+/**
+ * Evenbooks flows that post at rate 1 and cannot convert yet (R7). Slice 3
+ * converted transfers (R9) and bank deposits; sales tax filing stays in the
+ * home currency, so its payments and adjustments keep refusing foreign accounts.
+ */
 export const FOREIGN_UNSUPPORTED_PREFIXES = [
-  'ob/bank-deposits',
   'ob/undeposited-funds',
   'ob/bank-feed',
   'ob/credit-card-credits',
   'ob/customer-deposits',
   'ob/customer-deposit-allocations',
   'ob/sales-tax',
-  'ob/transfers',
   'ob/expenses',
 ];
 
@@ -144,6 +193,16 @@ export const normalizeRoutePath = (path: string): string =>
     .replace(/^api\//, '')
     .replace(/\/+$/, '');
 
+/**
+ * The id param name when `path` is `<prefix>/:<param>` (an edit route),
+ * whatever the upstream controller calls it (`:id`, `:billPaymentId`).
+ */
+const editParam = (path: string, prefix: string): string | null => {
+  if (!path.startsWith(`${prefix}/:`)) return null;
+  const param = path.slice(prefix.length + 2);
+  return /^\w+$/.test(param) ? param : null;
+};
+
 /** The rule for a request, or null when the FX check does not apply. */
 export const matchFxRoute = (
   method: string,
@@ -153,13 +212,16 @@ export const matchFxRoute = (
   const path = normalizeRoutePath(routePath);
 
   for (const [prefix, rule] of Object.entries(DOCUMENT_ROUTES)) {
-    if (path === prefix || path === `${prefix}/:id`) {
-      return { kind: 'document', ...rule };
-    }
+    if (path === prefix) return { kind: 'document', ...rule };
+    const idParam = editParam(path, prefix);
+    if (idParam) return { kind: 'document', ...rule, idParam };
+  }
+  if (PAYMENT_BUNDLE_ROUTES[path]) {
+    return { kind: 'payment-bundle', ...PAYMENT_BUNDLE_ROUTES[path] };
   }
   if (CREDIT_REFUND_ROUTES[path]) return { kind: 'foreign-credit-refund' };
   for (const [prefix, kind] of Object.entries(CURRENCY_OWNER_ROUTES)) {
-    if (path === prefix || path === `${prefix}/:id`) return { kind };
+    if (path === prefix || editParam(path, prefix)) return { kind };
   }
   if (
     FOREIGN_UNSUPPORTED_PREFIXES.some(
@@ -179,6 +241,25 @@ export const readField = (body: any, camelKey: string): unknown => {
   const target = squash(camelKey);
   const key = Object.keys(body).find((k) => squash(k) === target);
   return key === undefined ? undefined : body[key];
+};
+
+/**
+ * Reads a checked field and refuses a body that carries it under more than
+ * one alias (e.g. `depositAccountId` and `deposit_account_id`): the check
+ * and the posting service must read the same value. AMBIGUOUS_FIELD (400).
+ */
+export const readSingleField = (body: any, camelKey: string): unknown => {
+  if (!body || typeof body !== 'object') return undefined;
+  const target = squash(camelKey);
+  const keys = Object.keys(body).filter((k) => squash(k) === target);
+  if (keys.length > 1) {
+    throw fxError(
+      'AMBIGUOUS_FIELD',
+      `Send ${camelKey.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`)} once.`,
+      { fields: keys },
+    );
+  }
+  return keys.length ? body[keys[0]] : undefined;
 };
 
 /** Writes a body field in the style (camel or snake) the body already uses. */

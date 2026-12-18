@@ -4,7 +4,6 @@ import {
   ITableData,
   ITableRow,
 } from '../types/Table.types';
-import { FinancialTableStructure } from './FinancialTableStructure';
 import { tableClassNames } from '../utils';
 import { Injectable } from '@nestjs/common';
 import { ChromiumlyTenancy } from '../../ChromiumlyTenancy/ChromiumlyTenancy.service';
@@ -13,7 +12,6 @@ import {
   TableColumn,
 } from '@bigcapital/pdf-templates';
 import { isNegativeAmount } from '@bigcapital/utils';
-import { escapeHtml } from '@/modules/ob/common/outputEscape';
 
 /**
  * Colours the cells marked as negative amounts when a report is printed with
@@ -153,27 +151,31 @@ export class TableSheetPdf {
 
   /**
    * Converts the table rows to pdf rows.
+   *
+   * Nested rows are flattened in order. The first cell of a nested row gets
+   * an `indent` the template draws as spacing, matching the depth-based
+   * spacing reports have always printed with; cell values stay plain text.
    * @param {ITableRow[]} rows - The table rows to be converted.
    * @returns {Array<ITableRow & { classNames: string[] }>} - The converted table rows.
    */
   private tablePdfRows = (
     rows: ITableRow[],
   ): Array<ITableRow & { classNames: string[] }> => {
-    const flatNestedTreeRows = (rows: ITableRow[]): ITableRow[] =>
-      FinancialTableStructure.flatNestedTree(rows, {
-        nestedPrefix: '<span style="padding-left: 15px;"></span>',
+    const flatRows: ITableRow[] = [];
+    const walk = (nodes: ITableRow[], depth: number): void => {
+      nodes.forEach(({ children, ...row }) => {
+        flatRows.push({
+          ...row,
+          cells: row.cells.map((cell, index) => ({
+            ...cell,
+            value: String(cell.value ?? ''),
+            ...(depth > 1 && index === 0 ? { indent: depth } : {}),
+          })),
+        });
+        if (children?.length) walk(children, depth + 1);
       });
-    // Evenbooks: the template inserts cell values as HTML (for the indent prefix), so every
-    // value is HTML-escaped before the prefix is added.
-    const escapeRows = (rows: ITableRow[]): ITableRow[] =>
-      rows.map((row) => ({
-        ...row,
-        cells: row.cells.map((cell) => ({
-          ...cell,
-          value: escapeHtml(cell.value),
-        })),
-        ...(row.children ? { children: escapeRows(row.children) } : {}),
-      }));
-    return tableClassNames(flatNestedTreeRows(escapeRows(rows)));
+    };
+    walk(rows, 1);
+    return tableClassNames(flatRows);
   };
 }

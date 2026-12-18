@@ -6,6 +6,7 @@
  * against the customer's balance, and once saved More offers Apply to invoices, Give a refund and Void, with the
  * "Applied to" history (Remove, void a refund) under the lines.
  */
+import { ForeignCurrencyFields, useDocumentFx } from '@/components/ForeignCurrencyFields';
 import { useMemo, useRef, useState } from 'react';
 import { useParams, useSearch } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -24,6 +25,7 @@ import { Input, Label, Select, Textarea } from '@/components/ui/input';
 import { Loading, LoadError } from '@/components/ui/query-state';
 import { useToast } from '@/components/ui/toast';
 import { VoidTxnDialog } from '@/components/VoidTxnDialog';
+import { fxQ } from '@/data/fx-queries';
 import { q } from '@/data/queries';
 import {
   newIdempotencyKey,
@@ -47,6 +49,7 @@ import {
   useClose,
 } from '@/features/money/MoneyFormShell';
 import { DimensionSelect } from '@/features/expenses/purchase-form';
+import { isForeign } from '@/features/currencies/doc-fx';
 import { errorMessage } from '@/lib/api/errors';
 import { formatDate } from '@/lib/dates';
 import { cn } from '@/lib/cn';
@@ -78,6 +81,14 @@ import {
   type SalesFormValues,
 } from './sales-form-logic';
 import { ApplyCreditDialog, CreditActivity, CreditRefundDialog } from './CreditMemoActions';
+
+/** M8-FX slice 3: refund receipts stay in the home currency until the engine converts them. */
+const REFUND_HOME_ONLY =
+  'Refund receipts are home-currency only for now. This customer uses another currency, so this refund receipt can’t be saved.';
+const REFUND_FX_LOADING =
+  'Checking the currency settings. This refund receipt can be saved once they have loaded.';
+const REFUND_FX_FAILED =
+  'The currency settings couldn’t be loaded, so we can’t tell whether this customer uses the home currency. This refund receipt can’t be saved yet: reload the page to try again.';
 
 const ICONS: Record<SalesFormKind, React.ReactNode> = {
   'sales-receipt': <ReceiptText className="size-5 text-primary" />,
@@ -116,7 +127,7 @@ export function RefundReceiptViewPage() {
 }
 
 interface Refs {
-  customers: { id: string; displayName: string; email?: string; billingAddress: string }[];
+  customers: { id: string; displayName: string; email?: string; billingAddress: string; currency?: string }[];
   products: Product[];
   taxRates: TaxRate[];
   deposit: DepositAccount[];
@@ -216,6 +227,33 @@ function SalesForm({
   const taxRate = refs.taxRates.find((t) => t.id === v.taxRateId)?.rate ?? 0;
   const totals = salesFormTotals(v, taxRate);
   const customer = refs.customers.find((c) => c.id === v.customerId);
+  // M8-FX slice 3: sales receipts and credit memos for a foreign customer show and send the rate. Refund
+  // receipts stay home-only until the engine converts them.
+  const fx = useDocumentFx({
+    currency: kind === 'refund-receipt' ? null : customer?.currency,
+    date: v.date,
+    savedRate: doc && 'exchangeRate' in doc ? doc.exchangeRate : undefined,
+  });
+  const [fxShown, setFxShown] = useState(false);
+  // The engine doesn't convert refund receipts yet: one for a foreign customer would post at rate 1, so it can't
+  // be saved.
+  const fxSettings = useQuery({ ...fxQ.settings(), enabled: kind === 'refund-receipt' });
+  const refundForeign = kind === 'refund-receipt' && isForeign(fxSettings.data, customer?.currency);
+  // While the setting loads, or when it failed, "not foreign" is unknown: a customer whose currency isn't the
+  // company's home currency (or with home unknown too) can't get a refund receipt until it's known.
+  const fxUnknown =
+    kind === 'refund-receipt' && !fxSettings.data && (fxSettings.isPending || fxSettings.isError);
+  const homeCurrency = useQuery({ ...q.baseCurrency(), enabled: fxUnknown });
+  const customerCurrency = (customer?.currency ?? '').toUpperCase();
+  const refundCurrencyUnknown =
+    fxUnknown && customerCurrency !== '' && customerCurrency !== (homeCurrency.data ?? '').toUpperCase();
+  const refundBlocked = refundForeign
+    ? REFUND_HOME_ONLY
+    : refundCurrencyUnknown
+      ? fxSettings.isError
+        ? REFUND_FX_FAILED
+        : REFUND_FX_LOADING
+      : null;
   const refundAccount = refs.accounts.find((a) => a.id === v.accountId);
   const checkAllowed = kind === 'refund-receipt' && checkNumberAllowed(refundAccount);
   const [serverError, setServerError] = useState<string | null>(null);
@@ -235,18 +273,27 @@ function SalesForm({
 
   const create = inFlight(async (values: SalesFormValues) => {
     setServerError(null);
+    if (refundBlocked) {
+      setServerError(refundBlocked);
+      return;
+    }
+    if (fx.problem) {
+      setFxShown(true);
+      setServerError(fx.problem);
+      return;
+    }
     setSaving(true);
     // One key per Save click: a retry of this click cannot post twice.
     const key = newIdempotencyKey();
     try {
       let number = '';
       if (kind === 'sales-receipt') {
-        const res = await sfs().createSalesReceipt(toSalesReceiptInput(values), key);
+        const res = await sfs().createSalesReceipt({ ...toSalesReceiptInput(values), ...fx.input }, key);
         number = res.receipt.number;
         if (!res.paymentDetailsSaved)
           toast(`Sales receipt ${number} saved, but its payment method wasn’t stored. Try again later.`);
       } else if (kind === 'credit-memo') {
-        number = (await sfs().createCreditMemo(toCreditMemoInput(values), key)).number;
+        number = (await sfs().createCreditMemo({ ...toCreditMemoInput(values), ...fx.input }, key)).number;
       } else {
         const res = await sfs().createRefundReceipt(toRefundReceiptInput(values, checkAllowed), key);
         number = res.number;
@@ -263,6 +310,7 @@ function SalesForm({
           : undefined;
         latestPrefs.current = next;
         reset(blank(next));
+        fx.reset();
       } else close();
     } catch (err) {
       setServerError(errorMessage(err));
@@ -350,7 +398,10 @@ function SalesForm({
   ) : (
     <NewFooter
       onCancel={close}
-      onClear={() => reset(blank())}
+      onClear={() => {
+        reset(blank());
+        fx.reset();
+      }}
       onSaveNew={() => submitNew('new')}
       saving={saving || !abilities.create}
     />
@@ -509,6 +560,21 @@ function SalesForm({
         </p>
       ) : null}
 
+      {refundBlocked && !saved ? (
+        <p
+          className="mt-4 rounded-md border border-border bg-surface px-3 py-2 text-sm text-danger"
+          role="status"
+        >
+          {refundBlocked}
+        </p>
+      ) : null}
+      <ForeignCurrencyFields
+        fx={fx}
+        total={totals.total}
+        showError={fxShown}
+        readOnly={readOnly}
+        className="mt-4"
+      />
       <div className="mt-5">
         {readOnly ? (
           <ReadOnlyLines values={v} products={refs.products} />

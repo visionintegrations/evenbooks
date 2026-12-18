@@ -376,6 +376,14 @@ const KNOWN: Record<string, { field?: string; message: string }> = {
   },
   TENANT_ALREADY_BUILT: { message: 'Your company is already set up.' },
   TENANT_IS_BUILDING: { message: 'Your company is being set up.' },
+  // M8 add a company (design/m8-create-company.md, ob/Companies).
+  EMAIL_NOT_CONFIRMED: { message: 'Confirm your email before adding a company.' },
+  COMPANY_LIMIT_REACHED: {
+    message: 'You’ve reached the most companies one sign-in can own here. Ask your administrator.',
+  },
+  COMPANY_BUILD_IN_PROGRESS: { message: 'Another company is still being set up. Wait for it to finish.' },
+  COMPANY_CREATE_BUSY: { message: 'A company is already being added for you. Try again in a moment.' },
+  SIGNED_IN_SESSION_REQUIRED: { message: 'Sign in to add or change companies.' },
   // M8 P2 bank deposits (ob/bank-deposits).
   DEPOSIT_EMPTY: { field: 'items', message: 'Tick a payment or add funds to deposit.' },
   DEPOSIT_TOTAL_NOT_POSITIVE: { field: 'total', message: 'The deposit total must be more than zero.' },
@@ -513,6 +521,29 @@ const KNOWN: Record<string, { field?: string; message: string }> = {
   EXCHANGE_RATE_HOME_CURRENCY: { message: 'The home currency doesn’t need a rate: it is always 1.' },
   CURRENCY_CODE_EXISTS: { field: 'code', message: 'That currency is already in your list.' },
   CANNOT_DELETE_BASE_CURRENCY: { message: 'The home currency can’t be removed.' },
+  // M8-FX slice 3.
+  CURRENCY_IN_USE: { message: 'This currency is still in use, so it can’t be removed.' },
+  EXCHANGE_RATE_REQUIRED: {
+    field: 'exchangeRate',
+    message: 'There is no stored rate for this currency on this date. Enter the exchange rate.',
+  },
+  FOREIGN_CURRENCY_NOT_SUPPORTED: {
+    message: 'This kind of transaction can only use your home currency for now.',
+  },
+  WITHDRAWAL_ACCOUNT_CURRENCY_INVALID: {
+    message: 'Pay from an account in your home currency or in the vendor’s currency.',
+  },
+  CURRENCY_MISMATCH: {
+    message:
+      'The documents and accounts in one transaction must share its currency (or use your home currency).',
+  },
+  // fx-3b.
+  AMBIGUOUS_FIELD: {
+    message: 'The app sent the same field twice, so nothing was saved. Reload the page and try again.',
+  },
+  TIME_FOREIGN_CURRENCY_UNSUPPORTED: {
+    message: 'Billable time can’t be added to an invoice in another currency yet.',
+  },
   ACCOUNT_TYPE_NOT_SUPPORTS_MULTI_CURRENCY: {
     field: 'currency',
     message: 'Only cash, bank and credit card accounts can use another currency.',
@@ -520,6 +551,21 @@ const KNOWN: Record<string, { field?: string; message: string }> = {
   ACCOUNT_CURRENCY_NOT_SAME_PARENT_ACCOUNT: {
     field: 'currency',
     message: 'A sub-account must use the same currency as its parent account.',
+  }, // M8-FX slice 4: revaluation and gain/loss reports.
+  FX_REVALUATION_NOTHING_TO_POST: {
+    message: 'Nothing changes at these rates on this date, so there is nothing to post.',
+  },
+  FX_REVALUATION_ALREADY_POSTED: {
+    message: 'A revaluation for this date was just posted by someone else. Refresh to see it.',
+  },
+  FX_REVALUATION_ALREADY_VOIDED: { message: 'This revaluation is already voided.' },
+  FX_REVALUATION_NOT_FOUND: { message: 'That revaluation no longer exists.' },
+  FX_REVALUATION_RATE_UNUSED: { message: 'Nothing is open in one of these currencies on this date.' },
+  FX_REVALUATION_INVALID_CURRENCY_CODE: { message: 'A currency code must be three letters.' },
+  FX_REVALUATION_INVALID_DATE: { message: 'Enter a valid date.' },
+  FX_REVALUATION_INVALID_DATE_RANGE: { message: 'The start date is after the end date.' },
+  FX_REVALUATION_UNBALANCED: {
+    message: 'The revaluation entry would not balance, so nothing was posted. Contact support.',
   },
 };
 
@@ -586,6 +632,45 @@ function flattenValidation(items: ValidationItem[], prefix = ''): { property: st
   });
 }
 
+const pick = (p: Record<string, unknown>, camel: string, snake: string): unknown => p[camel] ?? p[snake];
+const codeList = (v: unknown): string[] =>
+  Array.isArray(v)
+    ? v.filter((x): x is string => typeof x === 'string' && Boolean(x)).map((x) => x.toUpperCase())
+    : [];
+const orList = (codes: string[]) =>
+  codes.length <= 1 ? (codes[0] ?? '') : `${codes.slice(0, -1).join(', ')} or ${codes[codes.length - 1]}`;
+
+/**
+ * fx-3b: a sharper message from an error's payload, in our words, or null to use the plain one. CURRENCY_MISMATCH
+ * `{ field, currency_code, allowed }` (documents vs an account), EXCHANGE_RATE_REQUIRED `{ currency_code, date }`,
+ * FOREIGN_CURRENCY_NOT_SUPPORTED `{ currency_code, from_currency_code }` (a transfer between two foreign currencies).
+ */
+export function payloadMessage(code: string, payload: unknown): string | null {
+  if (!payload || typeof payload !== 'object') return null;
+  const p = payload as Record<string, unknown>;
+  const ccy = String(pick(p, 'currencyCode', 'currency_code') ?? '').toUpperCase();
+  if (code === 'CURRENCY_MISMATCH') {
+    const allowed = codeList(p.allowed);
+    if (!ccy || !allowed.length) return null;
+    const field = String(p.field ?? '');
+    if (field === 'entries' || field === 'items')
+      return `This includes a ${ccy} ${field === 'items' ? 'payment' : 'document'}; only ${orList(allowed)} ones can go on this transaction.`;
+    return `That account is in ${ccy}. Choose an account in ${orList(allowed)}.`;
+  }
+  if (code === 'EXCHANGE_RATE_REQUIRED') {
+    const date = String(p.date ?? '');
+    if (!ccy) return null;
+    return `There is no stored ${ccy} rate${date ? ` on or before ${date}` : ''}. Enter the exchange rate.`;
+  }
+  if (code === 'FOREIGN_CURRENCY_NOT_SUPPORTED') {
+    const from = String(pick(p, 'fromCurrencyCode', 'from_currency_code') ?? '').toUpperCase();
+    if (from && ccy && from !== ccy)
+      return `Money can’t move between two other currencies (${from} and ${ccy}) yet. Use a home-currency account for one side.`;
+    return null;
+  }
+  return null;
+}
+
 export const TOO_MANY_ATTEMPTS = 'Too many attempts. Wait a minute and try again.';
 
 export function parseApiError(status: number, body: unknown): ApiError {
@@ -598,7 +683,11 @@ export function parseApiError(status: number, body: unknown): ApiError {
     const codes = b.errors.map((e) => e.type ?? '').filter(Boolean);
     const messages = b.errors.map((e) => {
       const known = e.type ? KNOWN[e.type] : undefined;
-      const text = known?.message ?? e.message ?? (e.type ? humanise(e.type) : 'Something went wrong.');
+      const text =
+        (e.type ? payloadMessage(e.type, e.payload) : null) ??
+        known?.message ??
+        e.message ??
+        (e.type ? humanise(e.type) : 'Something went wrong.');
       if (known?.field && !fieldErrors[known.field]) fieldErrors[known.field] = text;
       return text;
     });

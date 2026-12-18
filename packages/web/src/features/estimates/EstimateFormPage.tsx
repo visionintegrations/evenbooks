@@ -1,3 +1,4 @@
+import { ForeignCurrencyFields, useDocumentFx } from '@/components/ForeignCurrencyFields';
 import { useEffect, useRef, useState } from 'react';
 import { CustomFieldsBlock, useCustomFieldValues } from '@/features/custom-fields';
 import { useNavigate, useParams, useRouter, useSearch } from '@tanstack/react-router';
@@ -131,6 +132,13 @@ function EstimateForm({
     },
     taxRate,
   );
+  // M8-FX slice 3: a foreign customer's estimate shows and sends its exchange rate.
+  const fx = useDocumentFx({
+    currency: customers.find((c) => c.id === watched.customerId)?.currency,
+    date: watched.invoiceDate,
+    savedRate: saved?.exchangeRate,
+  });
+  const [fxShown, setFxShown] = useState(false);
   const status = progress ? estimateStatus(progress) : null;
   const locked = progress?.status === 'converted';
 
@@ -168,14 +176,15 @@ function EstimateForm({
   const save = inFlight((action: SaveAction | 'save') =>
     handleSubmit(async (values) => {
       setServerError(null);
-      const cfProblem = cf.check();
+      const cfProblem = cf.check() ?? fx.problem;
       if (cfProblem) {
+        if (fx.problem) setFxShown(true);
         setServerError(cfProblem);
         return;
       }
       let result: SavedEstimate;
       try {
-        result = await sds().saveEstimate(estimateId, toEstimateInput(values, memo));
+        result = await sds().saveEstimate(estimateId, { ...toEstimateInput(values, memo), ...fx.input });
       } catch (err) {
         if (err instanceof ApiError) {
           for (const [field, message] of Object.entries(err.fieldErrors)) {
@@ -438,6 +447,7 @@ function EstimateForm({
             <CustomFieldsBlock state={cf} />
           </div>
 
+          <ForeignCurrencyFields fx={fx} total={totals.total} showError={fxShown} className="mb-4" />
           {locked ? (
             <p className="mt-4 text-sm text-muted" role="status">
               This estimate is converted, so its lines can no longer change.

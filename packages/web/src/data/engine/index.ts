@@ -19,11 +19,13 @@ import {
   deleteExchangeRate,
   enableMultiCurrency,
   getFxSettings,
+  latestFeedRate,
   listCurrencies,
   listExchangeRates,
   removeCurrency,
   saveExchangeRate,
 } from './fx';
+import { fxOpenDocuments, previewPaymentFx, resolveExchangeRate } from './fx-payments';
 import {
   closePurchaseOrder,
   deletePurchaseOrder,
@@ -337,6 +339,11 @@ export const engineSource: DataSource = {
   exchangeRates: listExchangeRates,
   saveExchangeRate,
   deleteExchangeRate,
+  latestFeedRate,
+  // M8-FX fx-3b.
+  resolveExchangeRate,
+  fxOpenDocuments,
+  paymentFxPreview: previewPaymentFx,
   // M8 P6 find and fix transactions.
   ...findFixEngine,
 };

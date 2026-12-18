@@ -5,7 +5,7 @@
  */
 import { mockSalesForms } from '@/mocks/sales-forms';
 import type { Cents } from '@/lib/money';
-import type { PaymentInput } from './types';
+import type { DocFxFields, PaymentInput } from './types';
 import { isSampleData } from './source';
 import { engineSalesForms } from './engine/sales-forms';
 
@@ -48,6 +48,8 @@ export interface SalesDocInput {
   paymentMethod: PaymentMethod | null;
   classId: string | null;
   locationId: string | null;
+  /** M8-FX slice 3: home units per 1 foreign unit (decimal string); only on a foreign document. */
+  exchangeRate?: string;
 }
 
 export interface SalesReceiptInput extends SalesDocInput {
@@ -76,6 +78,8 @@ interface SavedDoc {
   locationId: string | null;
   total: Cents;
   voided: boolean;
+  /** M8-FX slice 3: the stored rate as text ('' when none). */
+  exchangeRate?: string;
 }
 
 export interface SalesReceipt extends SavedDoc {
@@ -96,7 +100,7 @@ export interface RefundReceiptTextEdit {
   checkNumber: string;
 }
 
-export interface SalesReceiptSummary {
+export interface SalesReceiptSummary extends DocFxFields {
   id: string;
   number: string;
   date: string;
@@ -195,7 +199,8 @@ export interface SalesFormsSource {
   /** Voids both halves in one engine transaction. */
   voidRefundReceipt(id: string, reason: string): Promise<void>;
   /** Credit memos, without the ones a refund receipt owns (they show as the refund receipt). */
-  creditMemos(opts?: { customerId?: string }): Promise<CreditMemoSummary[]>;
+  /** `all`: every credit memo, not only the first page. */
+  creditMemos(opts?: { customerId?: string; all?: boolean }): Promise<CreditMemoSummary[]>;
   creditMemo(id: string): Promise<CreditMemo>;
   /** Posts the credit memo (always open, D8). */
   createCreditMemo(input: CreditMemoInput, idempotencyKey: string): Promise<CreditMemo>;
