@@ -7,7 +7,7 @@ const pick = async (page: Page, label: string, text: string) => {
   await box.click();
   await box.fill(text);
   await page
-    .getByRole('option', { name: new RegExp(text) })
+    .getByRole('option', { name: new RegExp(`^${text}`) })
     .first()
     .click();
 };
