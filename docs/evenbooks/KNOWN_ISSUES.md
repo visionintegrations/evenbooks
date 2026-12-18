@@ -188,12 +188,13 @@ the failed address beside the sent one); see `design/m8-classic-e2e-port.md`. Th
     a test at the exact limit.
   - On files without a header block, the report-type sniff can read data rows. Limit it to the rows above the first
     row that holds a number.
-- **Aging summaries ignore the as-of date for buckets (engine, open; found by M3).** A/R and A/P aging summaries
-  bucket open items by days overdue as of today (`SaleInvoice.overdueDays`, `Bill.overdueDays` use `moment()`), and
-  the A/P "current" query (`dueBillsFromDate`) calls `notOverdue` without the as-of date. For a past as-of date the
-  Current/1-30/.../91+ split is wrong (totals per contact are right). Live example: an invoice due 2025-12-15 shows
-  in 91+ on an aging "as of 2025-12-31" instead of 1-30. A tie-out of a past-dated QuickBooks aging export therefore
-  shows bucket differences. Fix upstream (compute overdue days from `query.asDate`, update `AgingSummary.spec.ts`).
+- **Aging ignored the as-of date (fixed).** A/R and A/P aging, Open Invoices / Unpaid Bills and customer statements
+  now show balances and buckets as of the chosen date (`modules/ob/Aging/openDocumentsAsOf.ts`). Limits:
+  - Aging lists documents only. The A/R or A/P ledger balance is the aging total less open credits on that date.
+  - A credit application has no date of its own, so it counts from the credit's date.
+  - Invoices and bills whose remaining balance is only tax (or adjustment) are now listed; they were missing before,
+    also as of today, because the old filter compared settlements with the pre-tax subtotal.
+  - A statement still shows a payment's unapplied credit after it was returned by an online refund (open).
 
 ## B4 recurring transactions
 
