@@ -29,6 +29,7 @@ import {
   type GridState,
 } from './role-grid';
 import { useViewer } from './use-viewer';
+import { useSettingsDirty } from '@/features/settings/SettingsChrome';
 
 const BACK = { to: '/settings/users', search: { tab: 'roles' } } as const;
 
@@ -97,6 +98,15 @@ function RoleForm({ schema, role }: { schema: PermissionSubject[]; role: TeamRol
       void navigate(BACK);
     },
   });
+  const [initialGrid] = useState(() => JSON.stringify(grid));
+  // Unsaved edits warn before Close, a nav link or the browser back button; a saved role leaves without a prompt.
+  useSettingsDirty(
+    !readOnly &&
+      !save.isSuccess &&
+      (name !== (role?.name ?? '') ||
+        description !== (role?.description ?? '') ||
+        JSON.stringify(grid) !== initialGrid),
+  );
   const nameError =
     (touched ? validateRole(name).name : undefined) ??
     (save.error instanceof ApiError

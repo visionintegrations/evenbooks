@@ -158,3 +158,36 @@ test('settings: company, sales, expenses and advanced save to the engine', async
   await page.getByRole('button', { name: 'Done' }).click();
   await expect(page.getByRole('heading', { name: 'Account and settings' })).toHaveCount(0);
 });
+
+test('settings: Close warns about unsaved edits, discard returns to the page you came from', async ({
+  page,
+  request,
+}) => {
+  await newCompany(request, page);
+  await page.goto('/customers');
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('link', { name: 'Account and settings' }).click();
+  await expect(page.getByRole('heading', { name: 'Account and settings' })).toBeVisible();
+
+  // Switching tabs must not make Close step back through them.
+  await page.getByRole('tab', { name: 'Sales' }).click();
+  await page.getByRole('tab', { name: 'Company' }).click();
+
+  await page.getByRole('button', { name: 'Edit Company name' }).click();
+  await page.locator('#set-company-name').fill('Unsaved Name Co');
+  const prompts: string[] = [];
+  let accept = false;
+  page.on('dialog', (d) => {
+    prompts.push(d.message());
+    return accept ? d.accept() : d.dismiss();
+  });
+  await page.getByRole('button', { name: 'Close settings' }).click();
+  await expect.poll(() => prompts.length).toBe(1);
+  expect(prompts[0]).toMatch(/unsaved changes/i);
+  await expect(page.locator('#set-company-name')).toHaveValue('Unsaved Name Co');
+  expect(new URL(page.url()).pathname).toBe('/settings');
+
+  accept = true;
+  await page.getByRole('button', { name: 'Done' }).click();
+  await expect(page).toHaveURL(/\/customers$/);
+});

@@ -10,6 +10,7 @@ import { useToast } from '@/components/ui/toast';
 import { useIsSampleData } from '@/data/use-sample-data';
 import { ApiError, errorMessage } from '@/lib/api/errors';
 import { cn } from '@/lib/cn';
+import { useSettingsDirty } from './SettingsChrome';
 
 interface EditState {
   editing: string | null;
@@ -127,10 +128,15 @@ export function SectionEditor({
   const sample = useIsSampleData();
   const [saving, setSaving] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
+  // Any edit inside the form counts as unsaved until it is saved or cancelled (leaving then warns first).
+  const [touched, setTouched] = useState(false);
+  useSettingsDirty(touched);
   return (
     <form
       aria-label={label}
       noValidate
+      onInput={() => setTouched(true)}
+      onChange={() => setTouched(true)}
       className="space-y-3"
       onSubmit={async (e) => {
         e.preventDefault();
@@ -142,6 +148,7 @@ export function SectionEditor({
             setErrors(errs);
             return;
           }
+          setTouched(false);
           toast(`Settings saved.${sample ? ' Sample data: nothing was sent to the server.' : ''}`);
           close();
         } catch (err) {

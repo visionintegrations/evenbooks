@@ -12,6 +12,7 @@ import { useIsSampleData } from '@/data/use-sample-data';
 import { errorMessage } from '@/lib/api/errors';
 import { formatDate } from '@/lib/dates';
 import { MONTHS } from '@/lib/fiscal-year';
+import { useSettingsDirty } from './SettingsChrome';
 
 const SAMPLE_NOTE = ' Sample data: nothing was sent to the server.';
 
@@ -64,6 +65,7 @@ function FiscalYearRow({ fy, closingDate }: { fy: FiscalYearSettings; closingDat
   const [month, setMonth] = useState(fy.startMonth);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  useSettingsDirty(editing && month !== fy.startMonth);
 
   const save = async () => {
     setBusy(true);

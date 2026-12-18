@@ -1,7 +1,6 @@
-import { useMemo, useState, type ReactNode } from 'react';
-import { Link, useNavigate, useRouter, useSearch } from '@tanstack/react-router';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input, Label, Select } from '@/components/ui/input';
 import { Badge } from '@/components/ui/misc';
@@ -53,17 +52,12 @@ import {
 export function SettingsPage() {
   const search = useSearch({ strict: false }) as { tab?: string };
   const navigate = useNavigate();
-  const router = useRouter();
   const sample = useIsSampleData();
   const tab = tabFrom(search.tab);
 
-  const done = () => {
-    if (router.history.canGoBack()) router.history.back();
-    else void navigate({ to: '/dashboard' });
-  };
-
   return (
     <SettingsEditProvider>
+      <ResetEditOnTab tab={tab} />
       <div className="mx-auto max-w-[1180px] px-6 py-5">
         <h1 className="text-2xl font-semibold tracking-tight">
           Account and settings {sample ? <Badge tone="warning">Sample data</Badge> : null}
@@ -72,11 +66,6 @@ export function SettingsPage() {
           <TabRail tab={tab} onTab={(t) => void navigate({ to: '/settings', search: { tab: t } })} />
           <div className="min-w-0 flex-1">
             <TabBody tab={tab} />
-            <div className="mt-6 flex justify-end">
-              <Button variant="primary" onClick={done}>
-                Done
-              </Button>
-            </div>
           </div>
         </div>
       </div>
@@ -84,8 +73,14 @@ export function SettingsPage() {
   );
 }
 
-function TabRail({ tab, onTab }: { tab: SettingsTab; onTab: (t: SettingsTab) => void }) {
+/** A tab switch that went through (the unsaved-changes guard allowed it) closes any open editor. */
+function ResetEditOnTab({ tab }: { tab: SettingsTab }) {
   const { setEditing } = useSettingsEdit();
+  useEffect(() => setEditing(null), [tab, setEditing]);
+  return null;
+}
+
+function TabRail({ tab, onTab }: { tab: SettingsTab; onTab: (t: SettingsTab) => void }) {
   return (
     <nav aria-label="Settings" className="w-44 shrink-0">
       <ul role="tablist" aria-orientation="vertical" className="flex flex-col gap-0.5">
@@ -100,10 +95,7 @@ function TabRail({ tab, onTab }: { tab: SettingsTab; onTab: (t: SettingsTab) => 
                 tab === t.id && 'border-primary bg-surface-2',
                 !t.available && 'text-subtle',
               )}
-              onClick={() => {
-                setEditing(null);
-                onTab(t.id);
-              }}
+              onClick={() => onTab(t.id)}
             >
               {t.label}
             </button>
