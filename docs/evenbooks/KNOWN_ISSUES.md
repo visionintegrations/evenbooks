@@ -254,13 +254,18 @@ the failed address beside the sent one); see `design/m8-classic-e2e-port.md`. Th
 
 ## Ops
 
-- **G38 file import, out of scope (slice 3, 2026-12-15):** two imports (or an import and the journal form) creating
+- **G38 file import, out of scope (slices 3-4, 2026-12-15):** two imports (or an import and the journal form) creating
   journals without a number at the same moment can both read the same next auto-number; the second create then
   fails or falls back to its `IMP-` number. The engine's own journal form has the same race. Foreign-currency
-  payments, bill payments and credits are not handled by the importer (no exchange rate column; amounts are taken
-  as the contact's currency). Applying a vendor prepayment (a bill payment's unapplied part) to a later bill has no
-  dedicated screen: edit the bill payment and add the bill. On the cash basis a bill payment's unapplied part, like
-  a payment received's, is not posted until applied.
+  payments received and bill payments are imported (slice 4); foreign-currency journals, estimates, sales receipts,
+  credit memos and vendor credits are refused (`CURRENCY_NOT_SUPPORTED`), and foreign expenses are guarded by the
+  expense import itself (#148). A home-currency amount column on a payment file is not read (amounts are taken in the
+  payment currency and converted at the rate). The open-balance check runs before the FX check, so a payment refused
+  only for its currency or rate still counts against its invoice for later rows of the same file (it can refuse,
+  never over-apply). A commit still runs in time-boxed request batches, not a background job with progress. Applying a
+  vendor prepayment (a bill payment's unapplied part) to a later bill has no dedicated screen: edit the bill payment
+  and add the bill. On the cash basis a bill payment's unapplied part, like a payment received's, is not posted until
+  applied.
 
 - **Mail server down crashed the API** (fixed 2026-12-14): the user-invite mail was sent without `await`, so an SMTP
   error (`ECONNREFUSED 127.0.0.1:587`) was an unhandled rejection that restarted the server. It now fails the

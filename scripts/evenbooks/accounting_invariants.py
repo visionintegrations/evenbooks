@@ -9001,6 +9001,137 @@ def g38s3_checks():
 g38s3_checks()
 # ---- end Ops M8 G38 slice 3 ----
 
+# ---- Ops M8 G38 slice 4 (design/m8-g38-import.md, "Slice 4") ----
+# Fresh company, home USD, multi-currency on, EUR rates 1.10 (2030-01-01) and 1.00 (2030-02-01). A EUR payment at
+# the file's rate 1.20 and a EUR bill payment at the stored rate post in home currency with the exchange gain
+# (10.00 + 5.00); the foreign documents end fully paid; wrong currencies, missing or bad rates and foreign rows on
+# other types are refused; a home vendor credit imports its discount. Re-committing changes nothing.
+def g38s4_checks():
+    a = m1_new_company()
+    for name, typ in (("S4 Checking", "bank"), ("S4 Supplies", "expense"), ("S4 Sales", "income")):
+        call("POST", "/accounts", {"name": name, "accountType": typ}, a)
+    acc = {n: (m1_account(a, name=n) or {}).get("id") for n in ("S4 Checking", "S4 Supplies", "S4 Sales")}
+    st, res = m1_req("POST", "/ob/fx/settings/enable", {}, a)
+    check("G38 slice 4 multi-currency turned on", st in (200, 201), f"{st} {res}"[:200])
+    m1_req("POST", "/currencies", {"currencyName": "Euro", "currencyCode": "EUR", "currencySign": "EUR"}, a)
+    for d, r in (("2030-01-01", "1.10"), ("2030-02-01", "1.00")):
+        st, res = m1_req("POST", "/ob/fx/rates", {"currencyCode": "EUR", "date": d, "rate": r}, a)
+        check(f"G38 slice 4 EUR rate {r} stored on {d}", st in (200, 201), f"{st} {res}"[:200])
+    cust = g38_id(call("POST", "/customers", {"customerType": "business", "displayName": "Linden Atelier",
+                                              "currencyCode": "EUR"}, a))
+    vend = g38_id(call("POST", "/vendors", {"displayName": "Polder Tools", "currencyCode": "EUR"}, a))
+    home_vend = g38_id(call("POST", "/vendors", {"displayName": "Quarry Twine", "currencyCode": "USD"}, a))
+    sell = g38_id(call("POST", "/items", {"name": "S4 Survey", "type": "service", "sellable": True,
+                                          "purchasable": False, "sellPrice": 100, "sellAccountId": acc["S4 Sales"]}, a))
+    buy = g38_id(call("POST", "/items", {"name": "S4 Rope", "type": "service", "sellable": False,
+                                         "purchasable": True, "costPrice": 50, "costAccountId": acc["S4 Supplies"]}, a))
+    day = "2030-01-10"
+    inv = g38_id(call("POST", "/sale-invoices", {"customerId": cust, "invoiceDate": day, "dueDate": day,
+                                                  "delivered": True, "invoiceNo": "S4-INV-1", "exchangeRate": 1.1,
+                                                  "entries": [{"index": 1, "itemId": sell, "rate": 100,
+                                                               "quantity": 1}]}, a))
+    bill = g38_id(call("POST", "/bills", {"vendorId": vend, "billDate": day, "dueDate": day, "exchangeRate": 1.1,
+                                          "billNumber": "S4-BILL-1", "open": True,
+                                          "entries": [{"index": 1, "itemId": buy, "rate": 50, "quantity": 1}]}, a))
+
+    files = {
+        "payments-received": g38s2_file([
+            "Payment no,Date,Customer,Deposit to,Invoice no,Amount,Currency,Exchange rate",
+            "S4-PAY-1,01/20/2030,Linden Atelier,S4 Checking,S4-INV-1,100.00,EUR,1.20"]),
+        "bill-payments": g38s2_file([
+            "Check no,Date,Vendor,Payment account,Bill no,Amount",
+            "S4-BP-1,02/15/2030,Polder Tools,S4 Checking,S4-BILL-1,50.00"]),
+        "vendor-credits": g38s2_file([
+            "Vendor credit no,Vendor,Date,Product/Service,Qty,Rate,Discount amount",
+            "S4-VC-1,Quarry Twine,01/12/2030,S4 Rope,1,50.00,5.00"]),
+    }
+    want_preview = {"payments-received": {"currency_code": "EUR", "rate_source": "file", "home_total_cents": 12000},
+                    "bill-payments": {"currency_code": "EUR", "rate_source": "resolved",
+                                      "exchange_rate": "1.000000000", "home_total_cents": 5000}}
+    ref_type = {"payments-received": "PaymentReceive", "bill-payments": "BillPayment",
+                "vendor-credits": "VendorCredit"}
+    created = {}
+    for resource, content in files.items():
+        st, dr = m1_req("POST", f"/ob/migration/qbo/{resource}/dry-run", {"content": content}, a)
+        check(f"G38 slice 4 {resource} dry run is clean", st == 200 and dr.get("error_rows") == 0,
+              f"{st} {[r.get('errors') for r in dr.get('rows', []) if r.get('errors')]}"[:300])
+        if resource in want_preview:
+            data = (dr.get("rows") or [{}])[0].get("data") or {}
+            check(f"G38 slice 4 {resource} preview shows currency, rate source and home total",
+                  all(data.get(k) == v for k, v in want_preview[resource].items()), f"{data}"[:300])
+        st, cm = m1_req("POST", f"/ob/migration/qbo/{resource}/commit", {"content": content}, a)
+        created[resource] = [r.get("id") for r in cm.get("rows", [])]
+        check(f"G38 slice 4 {resource} commit creates the transaction",
+              st == 200 and cm.get("failed") == 0 and cm.get("created") == 1,
+              f"{st} {cm.get('created')} {[r.get('error') for r in cm.get('rows', []) if r.get('error')]}"[:300])
+
+    # Each imported posting balances in home currency (gain/loss and discount lines included).
+    for resource, typ in ref_type.items():
+        for ref_id in created.get(resource, []):
+            rows = call("GET", f"/reports/transactions-by-reference?referenceType={typ}&referenceId={ref_id}",
+                        auth=a).get("transactions", [])
+            dr_, cr_ = sum(m7_amt(x.get("debit")) for x in rows), sum(m7_amt(x.get("credit")) for x in rows)
+            check(f"G38 slice 4 imported {resource} #{ref_id} balances in home currency",
+                  bool(rows) and near(dr_, cr_), f"debit={dr_} credit={cr_} legs={len(rows)}")
+
+    def due(path, i):
+        return float(a4_get(call("GET", f"/{path}/{i}", auth=a), "due_amount") or 0)
+
+    def state():
+        return {"inv": due("sale-invoices", inv), "bill": due("bills", bill),
+                "home_vendor": float(a4_get(call("GET", f"/vendors/{home_vend}", auth=a), "balance") or 0)}
+
+    s1 = state()
+    check("G38 slice 4 the EUR invoice and bill are fully paid (due 0.00 in EUR)",
+          near(s1["inv"], 0) and near(s1["bill"], 0), f"{s1}")
+    check("G38 slice 4 the vendor credit posts its discount (vendor balance -45.00)",
+          near(s1["home_vendor"], -45), f"{s1}")
+
+    gl_acc = m1_account(a, slug="exchange-grain-loss") or {}
+    bal, total = g38_tb(a)
+    # Checking: +120.00 (100 EUR x 1.20) - 50.00 (50 EUR x 1.00). Gain: 120 - 110 and 55 - 50, credit side.
+    check("G38 slice 4 checking moved by the home amounts (120.00 in, 50.00 out)",
+          near(bal.get("S4 Checking") or 0, 70), f"{bal.get('S4 Checking')}")
+    check("G38 slice 4 realized exchange gain of 15.00 posts to Exchange Gain or Loss",
+          gl_acc.get("name") in bal and near(abs(bal.get(gl_acc.get("name")) or 0), 15),
+          f"{gl_acc.get('name')} {bal.get(gl_acc.get('name'))}")
+    check("G38 slice 4 trial balance balances", near(total["debit"], total["credit"]),
+          f"debit={total['debit']} credit={total['credit']}")
+
+    refusals = [
+        ("payments-received", "S4-PAY-2,01/21/2030,Linden Atelier,S4 Checking,,5.00,GBP,", "CURRENCY_MISMATCH"),
+        ("payments-received", "S4-PAY-3,12/31/2029,Linden Atelier,S4 Checking,,5.00,EUR,", "EXCHANGE_RATE_REQUIRED"),
+        ("payments-received", "S4-PAY-4,01/21/2030,Linden Atelier,S4 Checking,,5.00,EUR,abc", "INVALID_EXCHANGE_RATE"),
+    ]
+    head = "Payment no,Date,Customer,Deposit to,Invoice no,Amount,Currency,Exchange rate"
+    for resource, line, code in refusals:
+        st, dr = m1_req("POST", f"/ob/migration/qbo/{resource}/dry-run", {"content": g38s2_file([head, line])}, a)
+        codes = [e.get("code") for r in dr.get("rows", []) for e in r.get("errors", [])]
+        check(f"G38 slice 4 refuses {code}", st == 200 and codes == [code], f"{st} {codes}")
+    st, dr = m1_req("POST", "/ob/migration/qbo/credit-memos/dry-run", {"content": g38s2_file([
+        "Credit memo no,Customer,Date,Product/Service,Amount",
+        "S4-CM-1,Linden Atelier,01/12/2030,S4 Survey,10.00"])}, a)
+    codes = [e.get("code") for r in dr.get("rows", []) for e in r.get("errors", [])]
+    check("G38 slice 4 refuses a credit memo for a foreign customer (CURRENCY_NOT_SUPPORTED)",
+          st == 200 and codes == ["CURRENCY_NOT_SUPPORTED"], f"{st} {codes}")
+
+    recommit = {}
+    for resource, content in files.items():
+        st, cm = m1_req("POST", f"/ob/migration/qbo/{resource}/commit", {"content": content}, a)
+        recommit[resource] = (st, cm.get("created"), cm.get("updated"), cm.get("failed"))
+    s2 = state()
+    bal2, _ = g38_tb(a)
+    keys = ["S4 Checking", gl_acc.get("name")]
+    check("G38 slice 4 re-committing creates nothing and leaves balances unchanged (stored rate kept)",
+          all(v == (200, 0, 1, 0) for v in recommit.values())
+          and all(near(s2[k], s1[k]) for k in s1)
+          and all(near(bal2.get(k) or 0, bal.get(k) or 0) for k in keys),
+          f"{recommit} {s1} -> {s2}"[:400])
+
+
+g38s4_checks()
+# ---- end Ops M8 G38 slice 4 ----
+
 if os.environ.get("EVENBOOKS_SHOW_CREDENTIALS"):
     print("\ncredentials for UI login:", email, pw)
 passed = sum(ok for _, ok, _ in results)

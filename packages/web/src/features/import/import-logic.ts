@@ -173,7 +173,21 @@ const TXN_PREVIEW = [
 ];
 
 /** G38 slice 3: payments and credits also show what they leave unapplied or apply. */
-const PAYMENT_PREVIEW = [...TXN_PREVIEW, { label: 'Unapplied', keys: ['unappliedCents'], money: true }];
+/** G38 slice 4: foreign-currency payments show their currency, the rate used and where it came from. */
+export const RATE_SOURCE_LABELS: Record<string, string> = {
+  file: 'From file',
+  resolved: 'Stored rate',
+  kept: 'Kept from import',
+  home: 'Home currency',
+};
+const PAYMENT_PREVIEW: PreviewColumn[] = [
+  ...TXN_PREVIEW,
+  { label: 'Unapplied', keys: ['unappliedCents'], money: true },
+  { label: 'Currency', keys: ['currencyCode'], foreignOnly: true },
+  { label: 'Exchange rate', keys: ['exchangeRate'], foreignOnly: true },
+  { label: 'Rate from', keys: ['rateSource'], labels: RATE_SOURCE_LABELS, foreignOnly: true },
+  { label: 'Home total', keys: ['homeTotalCents'], money: true, foreignOnly: true },
+];
 const CREDIT_PREVIEW = [...TXN_PREVIEW, { label: 'Applied', keys: ['appliedCents'], money: true }];
 
 const salesTxnFields = (
@@ -216,6 +230,9 @@ const paymentFields = (
   { field: 'amount', label: 'Amount applied', required: true },
   // G38 slice 3: a total above the applied lines is kept unapplied.
   { field: 'total', label: 'Total amount' },
+  // G38 slice 4: in the contact's currency; the rate defaults to the stored rate for the date.
+  { field: 'currency', label: 'Currency' },
+  { field: 'exchangeRate', label: 'Exchange rate' },
 ];
 
 const txnStep = (
@@ -345,7 +362,7 @@ export const TRANSACTION_STEPS: ImportStep[] = [
       { field: 'date', label: 'Date', required: true },
       { field: 'refNo', label: 'Ref no.' },
       { field: 'memo', label: 'Memo' },
-      ...salesTxnFields('', [], 'Discount (not imported)', [
+      ...salesTxnFields('', [], 'Discount', [
         { field: 'applyDoc', label: 'Apply to bill' },
         { field: 'applyAmount', label: 'Amount applied' },
       ]).slice(4),

@@ -78,7 +78,7 @@ export const ROW_MESSAGES: Record<string, string | ((e: QboRowError) => string)>
   DUPLICATE_ACCOUNT: 'Another account already uses this name or number',
   TERMS_NOT_FOUND: 'Terms not recognised',
   EMAIL_INVALID: "Email isn't valid",
-  CURRENCY_NOT_SUPPORTED: 'Only the home currency can be imported',
+  CURRENCY_NOT_SUPPORTED: (e) => e.message || 'Only the home currency can be imported',
   ITEM_TYPE_UNSUPPORTED: "Item type can't be imported",
   INCOME_ACCOUNT_REQUIRED: 'Needs an income account',
   EXPENSE_ACCOUNT_REQUIRED: 'Needs an expense account',
@@ -165,6 +165,20 @@ export const ROW_MESSAGES: Record<string, string | ((e: QboRowError) => string)>
   DISCOUNT_INVALID: 'Discount must be an amount, or a percentage from 0 to 100',
   DISCOUNT_EXCEEDS_SUBTOTAL: 'Discount is more than the subtotal',
   DISCOUNT_WITH_TAX: "A discount can't be imported on a taxed document yet; import it without one of them",
+  // G38 slice 4 (design m8-g38-import.md, "Slice 4")
+  CURRENCY_MISMATCH: (e) => {
+    const given = e.details?.currencyCode;
+    const allowed = Array.isArray(e.details?.allowed) ? (e.details?.allowed as string[]).join(' or ') : '';
+    return given && allowed
+      ? `${String(given)} doesn't match; use ${allowed}`
+      : e.message || "The currency doesn't match the customer or vendor";
+  },
+  EXCHANGE_RATE_REQUIRED: (e) =>
+    e.message ||
+    'No exchange rate is stored for this date; add an Exchange rate column or store a rate first',
+  INVALID_EXCHANGE_RATE: 'Exchange rate must be a number greater than 0 with at most 9 decimals',
+  EXCHANGE_GAIN_LOSS_ACCOUNT_MISSING:
+    'The Exchange Gain or Loss account is missing; restore it in the chart of accounts first',
 };
 
 /** A row error in our words, with the column name when the engine gives one. */

@@ -56,12 +56,22 @@ import { ExternalIdsService } from '../Integrations/ExternalIds.service';
 import { toEditDto as validateDto } from '../Integrations/IntegrationsUpsert.service';
 import { runGated } from '../Integrations/UpsertGate';
 import { OPENING_JOURNAL_NUMBER } from './Migration.constants';
+// Slice 4: the FX module's own request check and rate lookup (resolved with ModuleRef, never copied).
+import { FxRequestCheckService } from '../Fx/FxRequestCheck.service';
+import { ExchangeRateResolver } from '../Fx/ExchangeRateResolver.service';
+import { DOCUMENT_ROUTES, DocumentRule, readField } from '../Fx/fx-routes';
+import {
+  EXCHANGE_GAIN_LOSS_ACCOUNT_MISSING,
+  findGainLossAccount,
+} from '../Fx/fx-gain-loss-account';
+import { homeCents, normalizeRateInput } from '../Fx/fx-money';
 import {
   ImportOptions,
   QboImportService,
   migrationSource,
 } from './QboImport.service';
 import { readSheetWithSpec } from './qbo/QboSheet';
+import { RowError } from './qbo/QboRows';
 import {
   TXN_COLUMNS,
   TxnResource,
@@ -154,6 +164,13 @@ const errorOf = (e: any) => ({
       : String(e)),
 });
 
+/** Slice 4: how far a credit's applications got (CREDIT_APPLY_FAILED reports a partial count). */
+interface ApplyProgress {
+  applied: number[];
+  total: number;
+  failedRow?: number;
+}
+
 interface Ops {
   create: () => Promise<number>;
   edit: (id: number) => Promise<unknown>;
@@ -164,6 +181,28 @@ interface Ops {
  * file through the engine's own create/edit commands (resolved like TxnEngineBindings, so no engine module
  * exports change), idempotent by A6 external id. See docs/evenbooks/design/m8-g38-import.md.
  */
+/** A rate read back from a checked body: a decimal string as is, a number at 9 dp (never `String(5e-7)`). */
+const rateText = (value: unknown): string | null =>
+  typeof value === 'number'
+    ? Number.isFinite(value)
+      ? normalizeRateInput(value.toFixed(9))
+      : null
+    : normalizeRateInput(value);
+
+/** The file column of a CURRENCY_MISMATCH from the FX check (it names the API field). */
+const mismatchColumn = (apiField: unknown): string => {
+  switch (apiField) {
+    case 'deposit_account_id':
+      return 'depositAccount';
+    case 'payment_account_id':
+      return 'paymentAccount';
+    case 'entries':
+      return 'doc';
+    default:
+      return 'currency';
+  }
+};
+
 @Injectable()
 export class QboTxnImportService {
   constructor(
@@ -274,8 +313,17 @@ export class QboTxnImportService {
             ).autoIncrementEnabled(),
           )
         : undefined;
+    // Slice 4: currencies (expenses are left to their own guard) and refunds of linked credits.
+    const currencies =
+      resource === 'expenses' ? {} : await this.currencyIndex();
+    const refundedByLinked =
+      resource === 'credit-memos' || resource === 'vendor-credits'
+        ? await this.refunds(resource, links)
+        : undefined;
     return {
       links,
+      ...currencies,
+      ...(refundedByLinked ? { refundedByLinked } : {}),
       ...(side ? await this.paymentIndex(resource, side, links) : {}),
       ...(sales ? await this.taxIndex() : {}),
       ...(isPaymentTxn(resource) ? {} : { tracking: await this.tracking() }),
@@ -314,6 +362,173 @@ export class QboTxnImportService {
       ),
       openingBalanceDate: opening?.date ? toYmd(opening.date) : null,
     };
+  }
+
+  /** Slice 4: the home currency and the contacts / accounts that have a currency set. */
+  private async currencyIndex(): Promise<
+    Pick<TxnIndex, 'baseCurrency' | 'contactCurrencies' | 'accountCurrencies'>
+  > {
+    const resolver = await this.engine(ExchangeRateResolver);
+    const base = (await resolver.baseCurrency()) || undefined;
+    const byId = (rows: any[]) =>
+      new Map<number, string>(
+        rows
+          .filter((r) => r.currencyCode)
+          .map((r) => [r.id, String(r.currencyCode).toUpperCase()]),
+      );
+    return {
+      baseCurrency: base,
+      contactCurrencies: byId(
+        await this.db()('contacts')
+          .whereNotNull('currencyCode')
+          .select('id', 'currencyCode'),
+      ),
+      accountCurrencies: byId(
+        await this.db()('accounts')
+          .whereNotNull('currencyCode')
+          .select('id', 'currencyCode'),
+      ),
+    };
+  }
+
+  /** Slice 4: cents refunded from each linked credit memo / vendor credit. */
+  private async refunds(
+    resource: 'credit-memos' | 'vendor-credits',
+    links: Map<string, number>,
+  ): Promise<Map<number, number>> {
+    const ids = [...new Set(links.values())];
+    if (!ids.length) return new Map();
+    const rows = await this.db()(
+      resource === 'credit-memos' ? 'creditNotes' : 'vendorCredits',
+    )
+      .whereIn('id', ids)
+      .select('id', 'refundedAmount');
+    return new Map(
+      (rows as any[]).map((r) => [r.id, toCents(r.refundedAmount)]),
+    );
+  }
+
+  /**
+   * Slice 4: foreign-currency payments. Each valid payment's engine body goes through the FX module's request
+   * check, exactly as on the public payments-received / bill-payments routes: currency mismatches, rate
+   * validation, and the rate default (the file's rate, the stored rate on an unchanged re-import, else the
+   * stored rate for the date). The rate it settles on is what the commit sends.
+   */
+  async checkPaymentCurrencies(
+    resource: TxnResource,
+    rows: TxnPlannedRow[],
+  ): Promise<void> {
+    if (!isPaymentTxn(resource)) return;
+    const valid = rows.filter((r) => !r.errors.length && r.doc);
+    if (!valid.length) return;
+    const fx = await this.engine(FxRequestCheckService);
+    const resolver = await this.engine(ExchangeRateResolver);
+    const base = ((await resolver.baseCurrency()) || '').toUpperCase();
+    const rule: DocumentRule = {
+      kind: 'document',
+      ...DOCUMENT_ROUTES[resource],
+      idParam: 'id',
+    };
+    let gainLossAccount: boolean | undefined;
+    for (const r of valid) {
+      const d = r.doc as TxnDoc;
+      const body: Record<string, any> = this.paymentBody(resource, {
+        ...d,
+        exchangeRate: 1,
+      });
+      if (d.fileExchangeRate) body.exchangeRate = d.fileExchangeRate;
+      else delete body.exchangeRate;
+      const fail = (error: RowError) => {
+        r.errors.push(error);
+        r.action = null;
+        r.doc = undefined;
+      };
+      try {
+        await fx.apply(
+          rule,
+          body,
+          r.entityId !== undefined ? { id: r.entityId } : {},
+        );
+      } catch (e: any) {
+        // Only the check's own refusals become row errors; anything else (a DB error) is not a rate problem.
+        if (!(e instanceof ServiceError)) throw e;
+        const payload: any = e.payload || {};
+        const mismatch = e.errorType === 'CURRENCY_MISMATCH';
+        fail({
+          code: e.errorType || 'INVALID_EXCHANGE_RATE',
+          message: e.message || String(e),
+          ...(mismatch
+            ? {
+                // The file column the preview highlights, not the API field name.
+                field: mismatchColumn(payload.field),
+                details: {
+                  field: payload.field,
+                  currency_code: payload.currencyCode,
+                  allowed: payload.allowed,
+                },
+              }
+            : {}),
+        });
+        continue;
+      }
+      const ccy = d.currencyCode || base;
+      const foreign = !!base && ccy !== base;
+      // Never default a foreign payment to rate 1: take the rate text from the file, else from what the
+      // check settled on (written back as a number, so read it at 9 dp: String(5e-7) is not a decimal).
+      const rate = foreign
+        ? d.fileExchangeRate
+          ? normalizeRateInput(d.fileExchangeRate)
+          : rateText(readField(body, 'exchangeRate'))
+        : '1';
+      if (!rate) {
+        fail(
+          d.fileExchangeRate
+            ? {
+                code: 'INVALID_EXCHANGE_RATE',
+                message:
+                  'The exchange rate must be greater than 0 with at most 9 decimals.',
+                field: 'exchangeRate',
+              }
+            : {
+                code: 'EXCHANGE_RATE_REQUIRED',
+                message: `No ${ccy} exchange rate for this payment. Add an Exchange rate column or store a rate for the date.`,
+                field: 'exchangeRate',
+              },
+        );
+        continue;
+      }
+      if (foreign) {
+        if (gainLossAccount === undefined) {
+          gainLossAccount = Boolean(await findGainLossAccount(this.db()));
+        }
+        if (!gainLossAccount) {
+          fail({
+            code: EXCHANGE_GAIN_LOSS_ACCOUNT_MISSING,
+            message:
+              'The Exchange Gain or Loss account is missing. Restore it in the chart of accounts before importing foreign-currency payments.',
+          });
+          continue;
+        }
+      }
+      d.exchangeRate = Number(rate);
+      let rateSource: string = foreign ? 'resolved' : 'home';
+      let rateDate: string | null = null;
+      if (foreign && d.fileExchangeRate) rateSource = 'file';
+      else if (foreign) {
+        const detail = await resolver
+          .resolveDetail(ccy, d.date)
+          .catch(() => null);
+        if (detail && detail.rate === rate) rateDate = detail.rateDate;
+        else if (r.entityId !== undefined) rateSource = 'kept';
+      }
+      Object.assign(r.data, {
+        currencyCode: ccy,
+        exchangeRate: rate,
+        rateSource,
+        ...(rateDate ? { rateDate } : {}),
+        homeTotalCents: Number(homeCents(amount(d.totalCents), rate)),
+      });
+    }
   }
 
   /**
@@ -483,11 +698,9 @@ export class QboTxnImportService {
       );
     }
     const index = await this.buildIndex(resource, source);
-    return {
-      source,
-      sheet,
-      rows: planTxnRows(resource, sheet.rows, index, sheet.columns),
-    };
+    const rows = planTxnRows(resource, sheet.rows, index, sheet.columns);
+    await this.checkPaymentCurrencies(resource, rows);
+    return { source, sheet, rows };
   }
 
   private summary(
@@ -531,7 +744,14 @@ export class QboTxnImportService {
         HttpStatus.BAD_REQUEST,
       );
     }
-    const counts = { created: 0, updated: 0, matched: 0, failed: 0 };
+    // Slice 4: applyFailed = credits posted whose applications did not all go through (not in `failed`).
+    const counts = {
+      created: 0,
+      updated: 0,
+      matched: 0,
+      failed: 0,
+      applyFailed: 0,
+    };
     const results: any[] = [];
     // Slice 2: large files are committed in time-boxed batches; the caller resumes at next_batch_start.
     const batchStart = Math.max(0, Math.floor(Number(options.batchStart) || 0));
@@ -553,13 +773,28 @@ export class QboTxnImportService {
         );
         counts[result.created ? 'created' : 'updated']++;
         // Slice 3: credits are applied after the credit is posted; a failure leaves the credit posted.
-        const applyError = await this.applyCredits(resource, result.id, r.doc)
+        const progress: ApplyProgress = { applied: [], total: 0 };
+        const applyError = await this.applyCredits(
+          resource,
+          result.id,
+          r.doc,
+          progress,
+        )
           .then(() => null)
           .catch((e) => ({
             code: 'CREDIT_APPLY_FAILED',
-            message: `The credit was imported but not applied: ${errorOf(e).message}`,
+            message: `The credit was imported but applied ${progress.applied.length} of ${progress.total}${
+              progress.applied.length
+                ? ` (row${progress.applied.length > 1 ? 's' : ''} ${progress.applied.join(', ')})`
+                : ''
+            }; row ${progress.failedRow ?? '?'}: ${errorOf(e).message}`,
+            details: {
+              applied: progress.applied.length,
+              total: progress.total,
+              failed_row: progress.failedRow ?? null,
+            },
           }));
-        if (applyError) counts.failed++;
+        if (applyError) counts.applyFailed++;
         results.push({
           row: r.row,
           key: r.key,
@@ -595,14 +830,24 @@ export class QboTxnImportService {
    * engine's apply commands, one document per call. Re-reads what the credit applies now: an equal amount is
    * left alone, a missing one is applied, a different one is refused (the dry run reports it first).
    */
-  async applyCredits(resource: TxnResource, creditId: number, d: TxnDoc) {
+  async applyCredits(
+    resource: TxnResource,
+    creditId: number,
+    d: TxnDoc,
+    progress: ApplyProgress = { applied: [], total: 0 },
+  ) {
     const apps = d.applications || [];
+    progress.total = apps.length;
     if (!apps.length) return;
     const memo = resource === 'credit-memos';
     const applied = await this.creditApplied(memo, creditId);
     for (const a of apps) {
+      progress.failedRow = a.row;
       const already = applied.get(a.docId) || 0;
-      if (already === a.amountCents) continue;
+      if (already === a.amountCents) {
+        progress.applied.push(a.row);
+        continue;
+      }
       if (already) {
         throw new ServiceError(
           'CREDIT_APPLICATION_CHANGED',
@@ -624,7 +869,9 @@ export class QboTxnImportService {
           }),
         );
       }
+      progress.applied.push(a.row);
     }
+    progress.failedRow = undefined;
   }
 
   /** What a credit memo (vendor credit) applies today: invoice (bill) id -> cents. */
@@ -644,6 +891,52 @@ export class QboTxnImportService {
       applied.set(c.docId, (applied.get(c.docId) || 0) + toCents(c.amount));
     }
     return applied;
+  }
+
+  /**
+   * The engine body of a payment received / bill payment. Slice 4: always with an explicit exchange rate (the
+   * one the FX check settled on in the plan), so the engine DTO's default of 1 never applies.
+   */
+  paymentBody(resource: 'payments-received' | 'bill-payments', d: TxnDoc) {
+    if (d.exchangeRate === undefined) {
+      throw new ServiceError(
+        'EXCHANGE_RATE_REQUIRED',
+        'The payment has no exchange rate; run it through the import plan first.',
+      );
+    }
+    // Bill payment entries have no index column; payment received entries do. Slice 3: lines without an
+    // invoice (bill) are the unapplied part, carried by the payment amount only.
+    const received = resource === 'payments-received';
+    const entries = d.lines
+      .filter((l) => l.docId !== undefined)
+      .map((l, i) => ({
+        ...(received
+          ? { index: i + 1, invoiceId: l.docId }
+          : { billId: l.docId }),
+        paymentAmount: amount(l.amountCents),
+      }));
+    return received
+      ? {
+          customerId: d.customerId,
+          paymentDate: d.date,
+          depositAccountId: d.depositAccountId,
+          amount: amount(d.totalCents),
+          exchangeRate: d.exchangeRate,
+          ...(d.number ? { paymentReceiveNo: d.number } : {}),
+          ...(d.referenceNo ? { referenceNo: d.referenceNo } : {}),
+          ...(d.memo ? { statement: d.memo } : {}),
+          entries,
+        }
+      : {
+          vendorId: d.vendorId,
+          paymentDate: d.date,
+          paymentAccountId: d.paymentAccountId,
+          amount: amount(d.totalCents),
+          exchangeRate: d.exchangeRate,
+          ...(d.number ? { paymentNumber: d.number } : {}),
+          ...(d.memo ? { statement: d.memo } : {}),
+          entries,
+        };
   }
 
   /** The engine create/edit pair for one planned transaction. */
@@ -682,16 +975,6 @@ export class QboTxnImportService {
       d.discountCents
         ? { discount: amount(d.discountCents), discountType: 'amount' }
         : {};
-    const applied = (key: 'invoiceId' | 'billId') =>
-      // Bill payment entries have no index column; payment received entries do. Slice 3: lines without an
-      // invoice (bill) are the unapplied part, carried by the payment amount only.
-      d.lines
-        .filter((l) => l.docId !== undefined)
-        .map((l, i) => ({
-          ...(key === 'invoiceId' ? { index: i + 1 } : {}),
-          [key]: l.docId,
-          paymentAmount: amount(l.amountCents),
-        }));
     switch (resource) {
       case 'journal-entries':
         return pair(
@@ -806,16 +1089,7 @@ export class QboTxnImportService {
           PaymentReceivesApplication,
           CreatePaymentReceivedDto,
           EditPaymentReceivedDto,
-          {
-            customerId: d.customerId,
-            paymentDate: d.date,
-            depositAccountId: d.depositAccountId,
-            amount: amount(d.totalCents),
-            ...(d.number ? { paymentReceiveNo: d.number } : {}),
-            ...(d.referenceNo ? { referenceNo: d.referenceNo } : {}),
-            ...(d.memo ? { statement: d.memo } : {}),
-            entries: applied('invoiceId'),
-          },
+          this.paymentBody(resource, d),
           (a, dto) => a.createPaymentReceived(dto),
           (a, id, dto) => a.editPaymentReceive(id, dto),
         );
@@ -824,15 +1098,7 @@ export class QboTxnImportService {
           BillPaymentsApplication,
           CreateBillPaymentDto,
           EditBillPaymentDto,
-          {
-            vendorId: d.vendorId,
-            paymentDate: d.date,
-            paymentAccountId: d.paymentAccountId,
-            amount: amount(d.totalCents),
-            ...(d.number ? { paymentNumber: d.number } : {}),
-            ...(d.memo ? { statement: d.memo } : {}),
-            entries: applied('billId'),
-          },
+          this.paymentBody(resource, d),
           (a, dto) => a.createBillPayment(dto),
           (a, id, dto) => a.editBillPayment(id, dto),
         );
@@ -847,6 +1113,8 @@ export class QboTxnImportService {
             vendorCreditNumber: d.number,
             ...(d.referenceNo ? { referenceNo: d.referenceNo } : {}),
             open: true,
+            // Slice 4: vendor credits take a transaction discount (an amount), like credit memos.
+            ...discount(),
             ...(d.memo ? { note: d.memo } : {}),
             entries: itemEntries(),
           },

@@ -67,6 +67,12 @@ export interface TxnIndex {
   journalAutoNumber?: boolean;
   /** Slice 3: the engine's next journal number (prefix included) when auto-numbering is on. */
   journalNextNumber?: string;
+  /** Slice 4: the home currency, and contact / account currencies (only those that are set). */
+  baseCurrency?: string;
+  contactCurrencies?: Map<number, string>;
+  accountCurrencies?: Map<number, string>;
+  /** Slice 4: linked credit memo / vendor credit id -> cents refunded from it. */
+  refundedByLinked?: Map<number, number>;
 }
 
 export interface OpenDoc {
@@ -124,6 +130,12 @@ export interface TxnDoc {
   unappliedCents?: number;
   /** Slice 3: credit memos and vendor credits, the invoices or bills the file applies the credit to. */
   applications?: TxnApplication[];
+  /** Slice 4, payments: the contact's currency (the payment's currency). */
+  currencyCode?: string;
+  /** Slice 4, payments: the exchange rate given in the file (foreign contacts only), as written. */
+  fileExchangeRate?: string;
+  /** Slice 4, payments: the rate sent to the engine (set by the service's FX check). */
+  exchangeRate?: number;
 }
 
 export interface TxnApplication {
@@ -1238,6 +1250,12 @@ function planDiscount(
     return;
   }
   let cents = value;
+  // Slice 4 (c): a bare number under a header with no unit is an amount; say so, since it could be meant as %.
+  if (!percent && /^(discount|discount value)?$/i.test(header.trim())) {
+    warnings.push(
+      `Discount ${trimmed} is read as an amount; write ${trimmed}% or name the column "Discount %" for a percentage.`,
+    );
+  }
   if (percent) {
     // subtotal × percent / 100, with the percent scaled by 10^4: divide by 10^6, half up.
     const product = subtotal * value;
@@ -1250,7 +1268,7 @@ function planDiscount(
     cents = rest * 2 >= 1_000_000 ? whole + 1 : whole;
     if (rest !== 0) {
       warnings.push(
-        `Discount ${trimmed} of ${(subtotal / 100).toFixed(2)} is imported as ${(cents / 100).toFixed(2)} (rounded to the cent).`,
+        `Discount ${trimmed} of ${(subtotal / 100).toFixed(2)} is imported as the amount ${(cents / 100).toFixed(2)} (rounded to the cent; the document shows an amount, not a percentage).`,
       );
     }
   }
@@ -1416,6 +1434,105 @@ function planPayment(
   }
 }
 
+/**
+ * Slice 4: currencies. Payments take their contact's currency: a `Currency` column naming another one is
+ * CURRENCY_MISMATCH, and the exchange rate is checked and defaulted by the FX module (in the service). Other
+ * types (expenses excepted: the expense import guards itself) are home-currency only: a foreign contact,
+ * account or `Currency` is CURRENCY_NOT_SUPPORTED, since the engine would post them at rate 1.
+ */
+function checkCurrency(
+  resource: TxnResource,
+  g: Group,
+  h: Record<string, string>,
+  ctx: Ctx,
+  doc: TxnDoc,
+  warnings: string[],
+) {
+  if (resource === 'expenses') return;
+  const { index } = ctx;
+  const base = (index.baseCurrency || '').toUpperCase();
+  if (!base) return;
+  const given = (h.currency || '').trim().toUpperCase();
+  const contactCcy = (id?: number) =>
+    (id !== undefined && index.contactCurrencies?.get(id)?.toUpperCase()) ||
+    base;
+  if (isPaymentTxn(resource)) {
+    const contactId = doc.customerId ?? doc.vendorId;
+    if (contactId === undefined) return;
+    const ccy = contactCcy(contactId);
+    doc.currencyCode = ccy;
+    if (given && given !== ccy) {
+      g.errors.push({
+        ...err(
+          'CURRENCY_MISMATCH',
+          `Currency ${given} is not the ${resource === 'payments-received' ? 'customer' : 'vendor'}'s currency (${ccy}).`,
+          'currency',
+        ),
+        details: {
+          field: 'currency_code',
+          currency_code: given,
+          allowed: [ccy],
+        },
+      });
+    }
+    const rate = (h.exchangeRate || '').trim();
+    if (rate && ccy === base) {
+      if (Number(rate) !== 1) {
+        warnings.push(
+          `Exchange rate ${rate} is ignored: this payment is in the home currency (${base}).`,
+        );
+      }
+    } else if (rate) {
+      if (!(Number(rate) > 0)) {
+        g.errors.push(
+          err(
+            'INVALID_EXCHANGE_RATE',
+            `Exchange rate "${rate}" must be a number greater than 0 (home currency per 1 ${ccy}).`,
+            'exchangeRate',
+          ),
+        );
+      } else doc.fileExchangeRate = rate;
+    }
+    if (g.rows.some((r) => cellText(r.cells.homeAmount))) {
+      warnings.push(
+        'The home currency amount column is not read; amounts are taken in the payment currency and converted at the exchange rate.',
+      );
+    }
+    return;
+  }
+  const foreign: string[] = [];
+  if (given && given !== base) foreign.push(`currency ${given}`);
+  const contacts = [
+    doc.customerId,
+    doc.vendorId,
+    ...doc.lines.map((l) => l.contactId),
+  ];
+  for (const id of contacts) {
+    const ccy = contactCcy(id);
+    if (id !== undefined && ccy !== base) {
+      const c = [...index.customers, ...index.vendors].find((x) => x.id === id);
+      foreign.push(`${c?.displayName ?? `contact #${id}`} (${ccy})`);
+    }
+  }
+  const accounts = [doc.depositAccountId, ...doc.lines.map((l) => l.accountId)];
+  for (const id of accounts) {
+    const ccy = id !== undefined && index.accountCurrencies?.get(id);
+    if (ccy && ccy.toUpperCase() !== base) {
+      const a = index.accounts.find((x) => x.id === id);
+      foreign.push(`${a?.fullName ?? `account #${id}`} (${ccy.toUpperCase()})`);
+    }
+  }
+  if (foreign.length) {
+    g.errors.push(
+      err(
+        'CURRENCY_NOT_SUPPORTED',
+        `Only home-currency (${base}) ${LABEL[resource]}s can be imported; this one uses ${[...new Set(foreign)].join(', ')}.`,
+        'currency',
+      ),
+    );
+  }
+}
+
 const LABEL: Record<TxnResource, string> = {
   'journal-entries': 'journal entry',
   expenses: 'expense',
@@ -1528,6 +1645,7 @@ export function planTxnRows(
       planPayment(resource, g, h, ctx, doc, warnings);
     else planSales(resource, g, h, ctx, doc, warnings);
     checkDoc(doc, ctx, g.errors);
+    checkCurrency(resource, g, h, ctx, doc, warnings);
     if (
       resource === 'journal-entries' &&
       g.num &&
@@ -1604,7 +1722,8 @@ export function planTxnRows(
         `Dated on or before the opening balance date (${index.openingBalanceDate}); balances may be counted twice.`,
       );
     }
-    if (isPaymentTxn(resource) && entityId !== undefined) {
+    // Slice 4 (e): only on payments without errors (an unresolved document would look unnamed).
+    if (isPaymentTxn(resource) && entityId !== undefined && !g.errors.length) {
       checkAppliedSinceImport(resource, g, doc, entityId, index);
     }
     return { g, h, doc, warnings, key, entityId };
@@ -1639,6 +1758,7 @@ export function planTxnRows(
         ...(doc.memo ? { memo: doc.memo } : {}),
         ...(doc.discountCents ? { discountCents: doc.discountCents } : {}),
         ...(doc.unappliedCents ? { unappliedCents: doc.unappliedCents } : {}),
+        ...(doc.currencyCode ? { currencyCode: doc.currencyCode } : {}),
         ...(doc.applications?.length
           ? {
               appliedCents: doc.applications.reduce(
@@ -1780,7 +1900,12 @@ export function checkCreditApplications(
         : new Map<number, number>();
     const errors: RowError[] = [];
     const named = new Set(apps.map((a) => a.docId));
-    let total = 0;
+    // Slice 4 (d): what was refunded from a re-imported credit is no longer available to apply.
+    const refunded =
+      p.entityId !== undefined
+        ? (index.refundedByLinked?.get(p.entityId) ?? 0)
+        : 0;
+    let total = refunded;
     for (const [docId, c] of existing) if (!named.has(docId)) total += c;
     for (const a of apps) {
       total += a.amountCents;
@@ -1811,7 +1936,7 @@ export function checkCreditApplications(
       errors.push(
         err(
           'CREDIT_EXCEEDS_TOTAL',
-          `The credit applies ${(total / 100).toFixed(2)}, more than its total of ${(p.doc.totalCents / 100).toFixed(2)}.`,
+          `The credit applies ${((total - refunded) / 100).toFixed(2)}${refunded ? ` and ${(refunded / 100).toFixed(2)} was refunded from it` : ''}, more than its total of ${(p.doc.totalCents / 100).toFixed(2)}.`,
           'applyAmount',
         ),
       );

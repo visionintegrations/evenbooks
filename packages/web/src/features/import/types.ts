@@ -35,6 +35,10 @@ export interface PreviewColumn {
   /** keys tried in order on `data` */
   keys: string[];
   money?: boolean;
+  /** G38 slice 4: display text for coded values (e.g. the rate source). */
+  labels?: Record<string, string>;
+  /** G38 slice 4: shown only when some row is in a foreign currency (`data.rateSource` other than home). */
+  foreignOnly?: boolean;
 }
 
 export interface FieldSpec {

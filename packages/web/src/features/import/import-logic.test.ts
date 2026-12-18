@@ -295,7 +295,7 @@ describe('G38 slice 3 steps', () => {
     expect(fields('vendor-credits')).toEqual(
       expect.arrayContaining([
         ['applyDoc', 'Apply to bill'],
-        ['discount', 'Discount (not imported)'],
+        ['discount', 'Discount'],
       ]),
     );
     expect(fields('sales-receipts')).toContainEqual(['discount', 'Discount']);

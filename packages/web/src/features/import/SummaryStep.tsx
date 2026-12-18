@@ -42,6 +42,8 @@ export function SummaryStep({
         <Count label="Linked" value={result.matched} />
         <Count label="Skipped" value={result.skipped} />
         <Count label="Failed" value={result.failed} />
+        {/* G38 slice 4: credits imported whose applications did not all go through. */}
+        {result.applyFailed ? <Count label="Not fully applied" value={result.applyFailed} /> : null}
       </dl>
 
       {failed.length ? (

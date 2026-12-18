@@ -7,6 +7,8 @@ import { PaymentReceivesApplication } from '@/modules/PaymentReceived/PaymentRec
 import { BillPaymentsApplication } from '@/modules/BillPayments/BillPaymentsApplication.service';
 import { VendorCreditsApplicationService } from '@/modules/VendorCredit/VendorCreditsApplication.service';
 import { AutoIncrementManualJournal } from '@/modules/ManualJournals/commands/AutoIncrementManualJournal.service';
+import { FxRequestCheckService } from '../Fx/FxRequestCheck.service';
+import { ExchangeRateResolver } from '../Fx/ExchangeRateResolver.service';
 import { QboTxnImportService, dueCentsOf } from './QboTxnImport.service';
 import { importJournalNumber } from './qbo/QboTxnPlanner';
 import { TxnIndex } from './qbo/QboTxnPlanner';
@@ -42,6 +44,25 @@ const index = (over: Partial<TxnIndex> = {}): TxnIndex => ({
 
 function make(idx: TxnIndex, existing = new Map<string, number>()) {
   const engines = new Map<any, any>([
+    // Slice 4: the FX check / rate lookup the import resolves; home currency here (rate 1).
+    [
+      FxRequestCheckService,
+      {
+        apply: jest.fn(async (_rule, body) => {
+          body.exchangeRate = body.exchangeRate ?? 1;
+        }),
+      },
+    ],
+    [
+      ExchangeRateResolver,
+      {
+        baseCurrency: jest.fn(async () => 'USD'),
+        resolveDetail: jest.fn(async () => ({
+          rate: '1.000000000',
+          rateDate: null,
+        })),
+      },
+    ],
     [
       AutoIncrementManualJournal,
       { getNextJournalNumber: jest.fn(async () => 'J-00007') },

@@ -41,12 +41,27 @@ export const isPaymentTxn = (r: TxnResource): r is PaymentTxnResource =>
 
 /** Fields read from a transaction's first row; later rows may repeat them but not change them. */
 export const TXN_HEADER_FIELDS: Record<TxnResource, string[]> = {
-  'journal-entries': ['date', 'memo', 'txnType'],
+  // Slice 4: `currency` on every type but expenses (foreign rows are refused or, on payments, converted).
+  'journal-entries': ['date', 'memo', 'txnType', 'currency'],
   expenses: ['date', 'paymentAccount', 'payee', 'memo'],
   // Slice 3: the discount is a transaction field on sales documents (lines may repeat it).
-  estimates: ['date', 'customer', 'expirationDate', 'memo', 'discount'],
-  'sales-receipts': ['date', 'customer', 'depositAccount', 'memo', 'discount'],
-  'credit-memos': ['date', 'customer', 'memo', 'discount'],
+  estimates: [
+    'date',
+    'customer',
+    'expirationDate',
+    'memo',
+    'discount',
+    'currency',
+  ],
+  'sales-receipts': [
+    'date',
+    'customer',
+    'depositAccount',
+    'memo',
+    'discount',
+    'currency',
+  ],
+  'credit-memos': ['date', 'customer', 'memo', 'discount', 'currency'],
   'payments-received': [
     'date',
     'customer',
@@ -54,9 +69,28 @@ export const TXN_HEADER_FIELDS: Record<TxnResource, string[]> = {
     'refNo',
     'memo',
     'total',
+    'currency',
+    'exchangeRate',
   ],
-  'bill-payments': ['date', 'vendor', 'paymentAccount', 'memo', 'total'],
-  'vendor-credits': ['date', 'vendor', 'refNo', 'memo'],
+  'bill-payments': [
+    'date',
+    'vendor',
+    'paymentAccount',
+    'memo',
+    'total',
+    'currency',
+    'exchangeRate',
+  ],
+  // Slice 4: vendor credits take a transaction discount like credit memos.
+  'vendor-credits': ['date', 'vendor', 'refNo', 'memo', 'discount', 'currency'],
+};
+
+/** Slice 4: the transaction currency, and a payment's exchange rate (home units per 1 foreign unit). */
+const currencyField = { currency: ['Currency', 'Currency code'] };
+const paymentFx = {
+  ...currencyField,
+  exchangeRate: ['Exchange rate', 'FX rate', 'Currency rate'],
+  homeAmount: ['Home amount', 'Amount (home)', 'Home currency amount'],
 };
 
 /** Slice 2: tax, discount and class/location columns read per line (see the design note). */
@@ -129,6 +163,7 @@ const salesSpec = (
     memo: ['Memo', 'Message', 'Note', 'Message on statement'],
     ...extra,
     ...salesLine,
+    ...currencyField,
   },
   required: ['num', 'customer', 'date', 'item', ...extraRequired],
   contentFields: ['item', 'description', 'customer', 'memo'],
@@ -147,6 +182,7 @@ export const TXN_COLUMNS: Record<TxnResource, QboColumnSpec> = {
       name: ['Name', 'Customer/Vendor'],
       memo: ['Memo', 'Journal memo'],
       ...lineExtras,
+      ...currencyField,
     },
     // Slice 2: the number is optional (journals without one are grouped by date and balance).
     required: ['date', 'account'],
@@ -224,6 +260,7 @@ export const TXN_COLUMNS: Record<TxnResource, QboColumnSpec> = {
         'Total payment',
         'Amount received',
       ],
+      ...paymentFx,
     },
     // Slice 3: the invoice is optional; an amount without one is kept as customer credit.
     required: ['date', 'customer', 'depositAccount', 'amount'],
@@ -253,6 +290,7 @@ export const TXN_COLUMNS: Record<TxnResource, QboColumnSpec> = {
       doc: ['Bill no', 'Bill number', 'Bill no.', 'Applied to', 'Bill'],
       amount: ['Amount', 'Amount applied', 'Applied amount', 'Payment amount'],
       total: ['Total amount', 'Payment total', 'Total payment', 'Amount paid'],
+      ...paymentFx,
     },
     // Slice 3: the bill is optional; an amount without one is a prepayment to the vendor.
     required: ['date', 'vendor', 'paymentAccount', 'amount'],
@@ -274,6 +312,7 @@ export const TXN_COLUMNS: Record<TxnResource, QboColumnSpec> = {
       memo: ['Memo', 'Note'],
       ...salesLine,
       ...vendorCreditApply,
+      ...currencyField,
     },
     required: ['num', 'vendor', 'date', 'item'],
     contentFields: ['item', 'description', 'vendor', 'memo'],

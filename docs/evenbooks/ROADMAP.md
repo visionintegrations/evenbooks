@@ -77,7 +77,7 @@ Each screen ships with Playwright e2e tests.
 
 File import is the supported migration path: the M1 CSV / QuickBooks export import plus the M2 opening-balance wizard.
 
-- ◐ **M1 Importer** [M1]: CSV / QuickBooks export import, engine and web (Import data hub at `/migration` and a per-type import wizard). ~~QuickBooks Online API importer (OAuth)~~: dropped (2026-12-14).
+- ☑ **M1 Importer** [M1]: CSV / QuickBooks export import, engine and web (Import data hub at `/migration` and a per-type import wizard), closed with G38 slice 4 (2026-12-15). Open follow-ups (projects mapping, tie-out link) are in `KNOWN_ISSUES.md`. ~~QuickBooks Online API importer (OAuth)~~: dropped (2026-12-14).
 - ☑ **M2 Opening-balance wizard** [M2]. Engine (PR #16) and web wizard at `/migration/opening-balances` (PR #36).
 - ☑ **M3 Tie-out report** comparing TB, P&L, BS, A/R and A/P against QuickBooks [M3] ([design note](design/m3-tie-out.md))
 
@@ -131,7 +131,7 @@ File import is the supported migration path: the M1 CSV / QuickBooks export impo
   ◐ Web production image and classic move to `/classic` (`design/m8-web-image.md`): PR 1 merged (nginx image for
   `packages/web`, compose `web` service, `evenbooks-web` release image, preview listener on proxy port 8080; port 80
   unchanged). Still to come: PR 2 (classic under `/classic`, sign-in handoff), PR 3 (the switch).
-  ◐ G38 file import for more transaction types (`design/m8-g38-import.md`): journal entries, expenses, estimates,
+  ☑ G38 file import for more transaction types (`design/m8-g38-import.md`): journal entries, expenses, estimates,
   sales receipts and credit memos from CSV/Excel (engine `ob/migration/qbo/:resource` + Import data hub
   "Transactions" group). Slice 2: payments received and bill payments (applied to named invoices/bills, never over the
   open balance), vendor credits (new `vendor_credit` external-id type), item categories and tax rates ("More lists"),
@@ -140,8 +140,13 @@ File import is the supported migration path: the M1 CSV / QuickBooks export impo
   stack. Slice 3: unapplied payments (customer credit) and bill payments (vendor prepayment) from a `Total amount` or
   rows without a document, credit memos and vendor credits applied to named invoices/bills (never over the balance or
   the credit), transaction discounts on estimates, sales receipts and credit memos (as an exact amount), auto-number
-  reservation in the dry run, `IMP-` collision check at commit, stable open-balance preview. Still to come: live
-  verification of slice 3 on the test stack, vendor credit discounts, foreign-currency payments.
+  reservation in the dry run, `IMP-` collision check at commit, stable open-balance preview. Slice 3 (#145) merged and
+  verified live (invariants 1013/1013). Slice 4: foreign-currency payments received and bill payments (Currency and
+  Exchange rate columns; each payment goes through the FX module's own request check, so the rate default and
+  `CURRENCY_MISMATCH` / `EXCHANGE_RATE_REQUIRED` / `INVALID_EXCHANGE_RATE` match the public routes, and the realized
+  gain or loss posts), foreign rows on other types refused (`CURRENCY_NOT_SUPPORTED`, expenses excepted), vendor
+  credit discounts, partial counts for credits not fully applied, refunds counted in the dry run, and a preview of
+  currency, rate source and home total. What stays open is in `KNOWN_ISSUES.md` (Ops).
   ☑ Removal step 5 prep: classic-only e2e coverage ported (`design/m8-classic-e2e-port.md`): web e2e for chart of
   accounts search and the invite dialog, server e2e for branches, warehouses, item categories, account bulk-inactivate
   and bulk invites. The root `e2e/` specs can now be deleted with the package.

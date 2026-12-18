@@ -332,3 +332,147 @@ applications (ownership, over-application per credit and per document across the
 check. Service spec: engine bodies (amount vs entries, discount fields), applications after upsert, `IMP-` taken at
 commit. e2e `test/ob-migration-slice3.e2e-spec.ts`. Invariants: `# ---- Ops M8 G38 slice 3 ----`. Upstream files
 touched: none.
+
+## Slice 4: foreign-currency payments, vendor credit discounts, slice-3 follow-ups (closes G38)
+
+Same routes, resources and response shapes. No engine or `ob/Fx/` edits (not even its `exports`): the import reuses
+the FX module's own `FxRequestCheckService` (the check behind the public payment routes) and `ExchangeRateResolver`
+(the service behind `GET ob/fx/rates/resolve`), resolved with `ModuleRef` `strict: false` like the engine services,
+so the rules can't drift from the public routes (decision 2026-12-15: reuse, never copy). The payment GL writers are
+not touched; they post the home amounts and the realized gain or loss from the rate the import sends.
+
+### Why the import must check currency itself
+
+The import calls the engine's payment commands in-process, so the FX request check that guards the public routes
+(rate default, `CURRENCY_MISMATCH`) does not run, and the engine DTO defaults a missing rate to 1. Today a payment for
+a foreign-currency customer would post its foreign amount as home money. Slice 4 runs every valid payment's engine
+body through `FxRequestCheckService.apply` with the payment route's rule (`DOCUMENT_ROUTES`, `id` on a re-import, so
+an edit keeps its stored rate) during planning, so the dry run and the commit see the same refusals and rate, and the
+commit always sends that explicit `exchangeRate`, so the rate-1 default never applies. The planner adds only what the
+public route has no field for: the `Currency` column check, the home-payment rate warning, and refusing a rate of 0
+(which the FX check would read as "no rate" and default).
+
+### Foreign-currency payments received and bill payments
+
+- New transaction columns: `Currency` (`Currency code`) and `Exchange rate` (`Exchange rate`, `FX rate`, `Currency
+rate`). Transaction fields: lines may repeat them; a different value is `HEADER_CONFLICT`.
+- The payment's currency is its contact's currency. Amounts in the file (lines, `Total amount`) are in that currency.
+  A home-amount column (`Home amount`, `Amount (home)`) is not read; a row that has one gets a warning.
+- Refusals, with the engine's codes and detail fields (`RowError` gets an optional `details`):
+  - `Currency` given and not the contact's: `CURRENCY_MISMATCH` `{field: 'currency_code', currency_code, allowed:
+[contact currency]}`.
+  - An invoice/bill not in the contact's currency: `CURRENCY_MISMATCH` `{field: 'entries', currency_code, allowed}`.
+  - Deposit/payment account neither home nor the contact's currency: `CURRENCY_MISMATCH` `{field:
+'deposit_account_id' | 'payment_account_id', currency_code, allowed: [home, contact]}`.
+  - `Exchange rate` not > 0 (planner), more than 9 decimals or ≥ 10^10 (the FX check): `INVALID_EXCHANGE_RATE`.
+  - Foreign, no rate in the file, no stored rate on or before the payment date: `EXCHANGE_RATE_REQUIRED` (the
+    resolver's own error, reported on the row).
+- Rate used (the public route's order): the file's rate; else, on a re-import whose contact and date are unchanged,
+  the linked payment's stored rate (so re-committing is a no-op even if newer rates were stored); else the resolver's
+  rate for the payment date. A home-currency payment always gets 1; a rate other than 1 in the file is ignored with a
+  warning (decision 2026-12-15). The rate means home units per 1 foreign unit (1 EUR = 1.10 home → `1.10`), as in the app.
+- The open-balance, unapplied and applied-since-import rules are unchanged: due amounts and payment amounts are both
+  in the document currency, so the comparisons stay in integer cents of one currency.
+- The Exchange Gain or Loss account (upstream slug `exchange-grain-loss`) must exist for any foreign payment (the GL
+  writer's rule); otherwise the row is refused in the dry run with the engine's `EXCHANGE_GAIN_LOSS_ACCOUNT_MISSING` instead of failing at
+  commit.
+- Index additions: the home currency and each contact's and account's `currencyCode` (documents' currencies and the
+  stored rates are read by the FX check itself).
+- Other types (journals, estimates, sales receipts, credit memos, vendor credits) whose contact or account is in a
+  foreign currency, or with a non-home `Currency`, are refused (`CURRENCY_NOT_SUPPORTED`, M1's code): the import
+  would otherwise post them at rate 1. Foreign documents and credits stay a follow-up (KNOWN_ISSUES). **Expenses are
+  left out entirely** (decision 2026-12-15): the expense import gets its own foreign-currency guard in #148.
+- Preview data per payment: `currencyCode`, `exchangeRate`, `rateSource` (`file` | `resolved` with its `rateDate` |
+  `kept` (a re-import keeping its stored rate) | `home`), and `homeTotalCents` = `homeCents(total, rate)` (indicative;
+  the invoice/bill side is converted by the GL writers, whose rounding can differ by 1 cent at edge rates).
+- Known limit: the open-balance check runs before the FX check, so a payment refused only by the FX check still
+  counts against the invoice's open balance for later rows of the same file (conservative: it can refuse, never
+  over-apply).
+
+Worked example (invariant fixture): home USD, EUR rates 1.10 on 2030-01-01 and 1.00 on 2030-02-01. EUR invoice
+S4-INV-1 100.00 dated 2030-01-10 (home 110.00); EUR bill S4-BILL-1 50.00 dated 2030-01-10 (home 55.00).
+
+- Payment S4-PAY-1, 2030-01-20, 100.00 EUR, `Exchange rate` 1.20 in the file: Dr Checking 120.00 / Cr A/R 110.00 /
+  Cr Exchange gain or loss 10.00.
+- Bill payment S4-BP-1, 2030-02-15, 50.00 EUR, no rate (resolves 1.00): Dr A/P 55.00 / Cr Checking 50.00 /
+  Cr Exchange gain or loss 5.00.
+- Refused in the same company: a `Currency` of GBP on the EUR customer (`CURRENCY_MISMATCH`), a payment dated
+  2029-12-31 without a rate (`EXCHANGE_RATE_REQUIRED`), rate `abc` (`INVALID_EXCHANGE_RATE`), a credit memo for the EUR
+  customer (`CURRENCY_NOT_SUPPORTED`).
+
+Rates and amounts are chosen so every product is exact; tests at rounding-edge rates assert only that each set
+balances in home currency and that the foreign due amounts are right, never exact home cents.
+
+### Vendor credit discounts
+
+Vendor credits read the same transaction `Discount` columns as credit memos, with the same parsing, refusals
+(`DISCOUNT_INVALID`, `DISCOUNT_EXCEEDS_SUBTOTAL`, `DISCOUNT_WITH_TAX`) and exact-amount mapping (`discount`,
+`discountType: 'amount'`). The slice-2 "not imported" warning goes. Posting (engine): Dr A/P (net) + Dr the purchase
+discount account (discount) / Cr each item's cost or inventory account (lines). Example: S4-VC-1 1 × 50.00, discount
+5.00: Dr A/P 45 + Dr Purchase discount 5 / Cr Cost 50. Applications fit in the total after discount (slice 3 rule).
+
+### Slice-3 follow-ups
+
+- (a) `CREDIT_APPLY_FAILED` says how far it got: the result row carries `details: {applied, total, failed_row}` and
+  the message names the applied rows ("applied 1 of 3 (row 5); row 7: ..."). A row whose credit posted but whose
+  applications failed counts in `created`/`updated` and in a new `apply_failed` count, no longer in `failed` (which
+  stays "not posted"), so the counts add up to the rows processed.
+- (b) Percentage discounts keep the slice-3 rounding (half up to the cent, integer arithmetic) and its warning. The
+  document stores an amount, so the app shows the discount as an amount, not a percentage: the warning says so, and
+  the design keeps it deliberate (the engine's percentage path rounds in floating point).
+- (c) A bare number under a plain `Discount` header stays an amount (QuickBooks exports the discount amount there;
+  decision 2026-12-15).
+  Because the header gives no unit, the transaction gets a warning "read as an amount; write `10%` or name the column `Discount %` for a percentage", once per
+  transaction. Headers with `%`, percent or rate are unchanged.
+- (d) The dry run counts refunds on re-imported credits: the index carries each linked credit's `refundedAmount`, and
+  `CREDIT_EXCEEDS_TOTAL` compares refunds + applications elsewhere + the file's applications with the total after
+  discount (the engine's `creditsRemaining`). The message names the refunded amount.
+- (e) `checkAppliedSinceImport` runs only on payments without errors: an unresolved invoice/bill made its line look
+  unnamed and added a second, misleading error.
+
+### Web
+
+- Payment field lists gain `Currency` and `Exchange rate`; vendor credits gain `Discount`.
+- Payment preview columns: Currency, Exchange rate (with "from file / stored / rate of <date>"), Home total
+  (indicative), after Unapplied. Columns stay hidden when every payment is home currency.
+- Summary step: a row with `CREDIT_APPLY_FAILED` shows "applied k of n" and the new `apply_failed` count.
+- `messages.ts`: `CURRENCY_MISMATCH`, `EXCHANGE_RATE_REQUIRED`, `INVALID_EXCHANGE_RATE`, `CURRENCY_NOT_SUPPORTED`,
+  `EXCHANGE_GAIN_LOSS_ACCOUNT_MISSING`.
+- `e2e/import.spec.ts`: new test on a fresh company (multi-currency on, EUR rate and EUR customer/invoice made through
+  the public API): upload a foreign payment file, the preview shows currency, rate source and home total; a GBP row is
+  refused; import with skip; the invoice is paid in EUR.
+
+### Refusals added (slice 4)
+
+`CURRENCY_MISMATCH`, `EXCHANGE_RATE_REQUIRED`, `INVALID_EXCHANGE_RATE`, `EXCHANGE_GAIN_LOSS_ACCOUNT_MISSING`;
+`CURRENCY_NOT_SUPPORTED` now also on transaction types.
+
+### Tests (slice 4)
+
+Jest planner (`QboTxnPlanner.slice4.spec.ts`): currency/rate columns and header conflicts, each `CURRENCY_MISMATCH`
+case, rate validation, rate order (file, stored on re-import, resolved, home = 1), `EXCHANGE_RATE_REQUIRED`,
+gain/loss account check, `CURRENCY_NOT_SUPPORTED` on other types, vendor credit discounts, follow-ups (a)-(e).
+Service spec: payment bodies carry `exchangeRate` (never omitted), rate resolution with a mocked resolver, partial
+application reporting and counts. Server e2e `test/ob-migration-slice4.e2e-spec.ts` (fixed dates ≤ 2035, asserts only
+its own contacts and documents). Web vitest for preview columns and messages; Playwright as above. Invariants:
+`# ---- Ops M8 G38 slice 4 ----` (the worked examples: each imported FX payment's journal balances in home currency, the
+gain/loss lines post to Exchange Gain or Loss with the expected sign, foreign due amounts are zero, re-commit is a
+no-op, refusals as listed, vendor credit discount entry, trial balance balances).
+
+### Closing G38
+
+After slice 4, ROADMAP G38 and M1 Importer are marked done. What stays open goes to KNOWN_ISSUES (Ops): foreign
+journals, expenses, sales documents and credits; home-amount columns; the journal auto-number race; background jobs
+for very large files.
+
+### Upstream files touched
+
+None, and nothing under `ob/Fx/` (no `exports` change was needed: `ModuleRef` `strict: false` finds the FX services).
+
+### Decisions (2026-12-15)
+
+1. Reuse the FX module's check and rate services; never copy their rules.
+2. Foreign rows on other types are refused (`CURRENCY_NOT_SUPPORTED`), except expenses (guarded by #148).
+3. A rate on a home-currency payment is ignored with a warning.
+4. A bare number under "Discount" is an amount, with a warning.
+5. M1 Importer is ticked; the projects mapping and the tie-out link stay in KNOWN_ISSUES.

@@ -15,6 +15,8 @@ export interface RowError {
   code: string;
   message: string;
   field?: string;
+  /** G38 slice 4: machine-readable detail (e.g. CURRENCY_MISMATCH `{field, currency_code, allowed}`). */
+  details?: Record<string, unknown>;
 }
 
 export interface ParsedAccount {
