@@ -3,6 +3,8 @@ import {
   buildTitle,
   cleanMessage,
   cleanVersion,
+  decodeStored,
+  encodeForStorage,
   fenceText,
   parseRepo,
   readFeedbackConfig,
@@ -120,5 +122,65 @@ describe('issue content', () => {
     expect(cleanMessage('x'.repeat(5000)).length).toBe(2000);
     expect(cleanVersion('1.0.0-beta.1')).toBe('1.0.0-beta.1');
     expect(cleanVersion('`x` @y')).toBe('unknown');
+  });
+});
+
+describe('4-byte characters and short ids', () => {
+  const emoji = '\u{1F600}';
+  it('round-trips awkward text through the storage encoding', () => {
+    const samples = [
+      `Love it ${emoji}`,
+      '\\u{1f600} literal',
+      `\\${emoji}`,
+      '\\\\u{41}',
+      'trailing \\',
+      `${emoji}${emoji}\\\\${emoji}`,
+      'plain',
+    ];
+    for (const s of samples) {
+      const stored = encodeForStorage(s);
+      expect(/[\ud800-\udfff]/.test(stored)).toBe(false);
+      expect(decodeStored(stored)).toBe(s);
+    }
+    const alphabet = ['a', '\\', 'u', '{', '}', '1', emoji, ' '];
+    for (let i = 0; i < 300; i++) {
+      let s = '';
+      for (let j = 0; j < 12; j++)
+        s += alphabet[(i * 7 + j * j * 3 + (i >> j)) % alphabet.length];
+      expect(decodeStored(encodeForStorage(s))).toBe(s);
+    }
+  });
+
+  it('never splits a surrogate pair in a title or a long message', () => {
+    const title = buildTitle('idea', emoji.repeat(100));
+    expect(/[\ud800-\udbff](?![\udc00-\udfff])/.test(title)).toBe(false);
+    expect(/(?<![\ud800-\udbff])[\udc00-\udfff]/.test(title)).toBe(false);
+    expect(Array.from(title).length).toBeLessThanOrEqual(80);
+    const msg = cleanMessage(`${'a'.repeat(1999)}${emoji}`);
+    expect(Array.from(msg)).toHaveLength(2000);
+    expect(cleanMessage('x\ud800y')).toBe('x\uFFFDy');
+  });
+
+  it('scrubs short document numbers in a path', () => {
+    expect(scrubPagePath('/invoices/INV-001/edit')).toBe('/invoices/:id/edit');
+    expect(scrubPagePath('/bills/bill2')).toBe('/bills/:id');
+    expect(scrubPagePath('/reports/profit-and-loss')).toBe(
+      '/reports/profit-and-loss',
+    );
+  });
+
+  it('puts the random reference in the issue body only when well formed', () => {
+    const base = {
+      kind: 'idea' as const,
+      message: 'hello there',
+      page: '/',
+      appVersion: '1',
+    };
+    expect(
+      buildIssue({ ...base, reference: 'abcdef0123456789' }).body,
+    ).toContain('_Reference: abcdef0123456789_');
+    expect(
+      buildIssue({ ...base, reference: 'oops [x](y)' }).body,
+    ).not.toContain('oops');
   });
 });

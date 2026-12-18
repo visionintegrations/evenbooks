@@ -35,7 +35,7 @@ export function FeedbackButton() {
         onClick={() => setOpen(true)}
         title="Send feedback"
         aria-label="Send feedback"
-        className="inline-flex h-9 items-center gap-1.5 rounded-full px-2.5 text-sm text-muted hover:bg-surface-hover hover:text-fg sm:px-3"
+        className="inline-flex size-9 items-center justify-center gap-1.5 rounded-full text-sm text-muted hover:bg-surface-hover hover:text-fg sm:w-auto sm:px-3"
       >
         <MessageSquarePlus className="size-5" aria-hidden />
         <span className="hidden sm:inline">Feedback</span>
@@ -94,7 +94,9 @@ export function FeedbackDialog({ open, onClose }: { open: boolean; onClose: () =
       <DialogContent
         title={done ? 'Thank you' : 'Send feedback'}
         description={
-          done ? undefined : 'Evenbooks is in beta. Tell us what went wrong or what you would like.'
+          done
+            ? undefined
+            : "Evenbooks is in beta. Tell us what went wrong or what you would like. Your message goes to the Evenbooks team's issue tracker."
         }
         className="w-[min(480px,94vw)]"
         closeDisabled={busy}

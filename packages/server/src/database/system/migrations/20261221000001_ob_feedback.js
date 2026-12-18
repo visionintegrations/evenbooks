@@ -4,7 +4,14 @@
  * kept only here. Idempotent.
  */
 exports.up = async (knex) => {
-  if (await knex.schema.hasTable('ob_feedback')) return;
+  if (await knex.schema.hasTable('ob_feedback')) {
+    if (!(await knex.schema.hasColumn('ob_feedback', 'reference'))) {
+      await knex.schema.alterTable('ob_feedback', (table) => {
+        table.string('reference', 32).nullable();
+      });
+    }
+    return;
+  }
   await knex.schema.createTable('ob_feedback', (table) => {
     table.bigIncrements();
     table.bigInteger('tenant_id').unsigned().nullable();
@@ -13,6 +20,7 @@ exports.up = async (knex) => {
     table.text('message').notNullable();
     table.string('page', 200).notNullable();
     table.string('app_version', 40).notNullable();
+    table.string('reference', 32).nullable();
     table.string('status', 10).notNullable().defaultTo('pending');
     table.integer('attempts').unsigned().notNullable().defaultTo(0);
     table.integer('issue_number').unsigned().nullable();

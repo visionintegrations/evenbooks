@@ -16,6 +16,13 @@ export class GithubIssueError extends Error {
   constructor(
     public readonly code: string,
     public readonly retryable: boolean,
+    /**
+     * GitHub may already have created the issue (the request went out but the
+     * outcome is unknown). Such a send is never retried blindly.
+     */
+    public readonly maybeAccepted = false,
+    /** Server-suggested wait, already capped. */
+    public readonly retryAfterMs?: number,
   ) {
     super(code);
     this.name = 'GithubIssueError';
@@ -24,12 +31,48 @@ export class GithubIssueError extends Error {
 
 export const GITHUB_API_HOST = 'https://api.github.com';
 export const GITHUB_TIMEOUT_MS = 10_000;
+/** The longest Retry-After wait that is honoured. */
+export const MAX_RETRY_AFTER_MS = 10 * 60 * 1000;
+
+/** Errors that prove the request never reached GitHub. */
+const NEVER_SENT = new Set([
+  'ECONNREFUSED',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'ENETUNREACH',
+  'EHOSTUNREACH',
+]);
+
+function neverSent(error: unknown): boolean {
+  const e = error as { code?: unknown; cause?: { code?: unknown } } | null;
+  const code = e?.cause?.code ?? e?.code;
+  return typeof code === 'string' && NEVER_SENT.has(code);
+}
+
+/** Retry-After as seconds or an HTTP date, capped; undefined when unusable. */
+export function parseRetryAfter(
+  value: unknown,
+  now = Date.now(),
+): number | undefined {
+  if (typeof value !== 'string' || !value.trim()) return undefined;
+  const v = value.trim();
+  let ms: number;
+  if (/^\d{1,9}$/.test(v)) ms = Number(v) * 1000;
+  else {
+    const at = Date.parse(v);
+    if (Number.isNaN(at)) return undefined;
+    ms = at - now;
+  }
+  if (!(ms > 0)) return undefined;
+  return Math.min(ms, MAX_RETRY_AFTER_MS);
+}
 
 type FetchLike = (
   url: string,
   init: any,
 ) => Promise<{
   status: number;
+  headers?: { get(name: string): string | null };
   json(): Promise<any>;
 }>;
 
@@ -66,9 +109,12 @@ export class GithubIssueClient implements IssueClient {
           body: JSON.stringify(issue),
         },
       );
-    } catch {
-      // Never keep the error: it could carry request details.
-      throw new GithubIssueError('network', true);
+    } catch (error) {
+      // Never keep the error: it could carry request details. Refused
+      // connections and DNS failures prove nothing was sent; a timeout or a
+      // reset may have come after GitHub accepted the request.
+      if (neverSent(error)) throw new GithubIssueError('network', true);
+      throw new GithubIssueError('network_unknown', false, true);
     }
     if (res.status === 201) {
       let number: unknown;
@@ -78,11 +124,28 @@ export class GithubIssueClient implements IssueClient {
         number = undefined;
       }
       if (!Number.isInteger(number) || (number as number) < 1) {
-        throw new GithubIssueError('bad_response', false);
+        // GitHub answered 201: the issue exists, only its number is unknown.
+        throw new GithubIssueError('bad_response', false, true);
       }
       return { number: number as number };
     }
-    const retryable = res.status === 429 || res.status >= 500;
-    throw new GithubIssueError(`github_${res.status}`, retryable);
+    // 403 can be a secondary rate limit, so it is retried (a bad token keeps
+    // failing and ends as "failed" after the last attempt).
+    const retryable =
+      res.status === 429 || res.status === 403 || res.status >= 500;
+    let retryAfterMs: number | undefined;
+    if (retryable) {
+      try {
+        retryAfterMs = parseRetryAfter(res.headers?.get('retry-after'));
+      } catch {
+        retryAfterMs = undefined;
+      }
+    }
+    throw new GithubIssueError(
+      `github_${res.status}`,
+      retryable,
+      false,
+      retryAfterMs,
+    );
   }
 }

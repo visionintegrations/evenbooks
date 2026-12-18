@@ -6,7 +6,18 @@ export const OB_FEEDBACK_ATTEMPTS = 5;
 export const FEEDBACK_KINDS = ['problem', 'idea'] as const;
 export type FeedbackKind = (typeof FEEDBACK_KINDS)[number];
 
-export type FeedbackStatus = 'pending' | 'sending' | 'sent' | 'failed';
+/**
+ * pending -> sending (claimed) -> posting (request may be on the wire) ->
+ * sent. `unknown` is terminal for the sweep: GitHub may have created the issue,
+ * so only a person resends it, by id.
+ */
+export type FeedbackStatus =
+  | 'pending'
+  | 'sending'
+  | 'posting'
+  | 'sent'
+  | 'failed'
+  | 'unknown';
 
 /** Server-side limits on every field. */
 export const FEEDBACK_LIMITS = {
@@ -33,3 +44,5 @@ export const FEEDBACK_MESSAGES = {
   unavailable: 'Feedback is not available right now.',
   tooShort: 'Please write a little more.',
 } as const;
+
+export const OB_FEEDBACK_BACKOFF_BASE_MS = 30_000;

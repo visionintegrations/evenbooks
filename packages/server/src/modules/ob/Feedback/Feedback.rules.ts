@@ -57,10 +57,8 @@ export function scrubPagePath(input: unknown): string {
     .map((segment) => {
       if (UUID.test(segment) || /^\d+$/.test(segment)) return ':id';
       if (!SAFE_SEGMENT.test(segment) || segment.length > 40) return ':id';
-      // Mixed letters and digits are usually generated ids.
-      if (/\d/.test(segment) && /[a-z]/i.test(segment) && segment.length >= 8) {
-        return ':id';
-      }
+      // Short document numbers such as INV-001 or bill2: no route name has a digit.
+      if (/\d/.test(segment)) return ':id';
       if (/^[0-9a-f]{8,}$/i.test(segment)) return ':id';
       return segment;
     });
@@ -74,18 +72,50 @@ export function cleanVersion(input: unknown): string {
   return /^[0-9A-Za-z][0-9A-Za-z._+-]{0,39}$/.test(v) ? v : 'unknown';
 }
 
+const LONE_SURROGATE =
+  /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g;
+
+/** At most `max` code points, never cutting a surrogate pair in half. */
+export function truncateChars(text: string, max: number): string {
+  const chars = Array.from(text);
+  return chars.length <= max ? text : chars.slice(0, max).join('');
+}
+
 /** Normalises line endings and drops control characters (except newline/tab). */
 export function cleanMessage(input: unknown): string {
   if (typeof input !== 'string') return '';
-  return input
+  const cleaned = input
     .replace(/\r\n?/g, '\n')
-
     .replace(
       /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g,
       '',
     )
-    .trim()
-    .slice(0, FEEDBACK_LIMITS.messageMax);
+    .replace(LONE_SURROGATE, '\uFFFD');
+  return truncateChars(cleaned, FEEDBACK_LIMITS.messageMax).trim();
+}
+
+/**
+ * The system database connection is utf8 (3 bytes per character), so a
+ * character outside the Basic Multilingual Plane (an emoji) would fail the
+ * insert. Such characters are stored as `\u{1f600}`; a backslash that could be
+ * mistaken for the start of an escape is doubled. `decodeStored` reverses it
+ * exactly.
+ */
+export function encodeForStorage(text: string): string {
+  return text
+    .replace(/\\(?=\\|u\{|[\ud800-\udbff])/g, '\\\\')
+    .replace(
+      /[\ud800-\udbff][\udc00-\udfff]/g,
+      (pair) => `\\u{${pair.codePointAt(0)!.toString(16)}}`,
+    );
+}
+
+export function decodeStored(text: string): string {
+  return text.replace(
+    /\\(?:(\\)|u\{([0-9a-f]{1,6})\})/g,
+    (_m, slash: string | undefined, hex: string | undefined) =>
+      slash ? '\\' : String.fromCodePoint(parseInt(hex!, 16)),
+  );
 }
 
 const KIND_LABEL: Record<FeedbackKind, string> = {
@@ -107,7 +137,9 @@ export function buildTitle(kind: FeedbackKind, message: string): string {
     .trim();
   const prefix = `[${KIND_LABEL[kind]}] `;
   const room = FEEDBACK_LIMITS.titleMax - prefix.length;
-  if (text.length > room) text = `${text.slice(0, room - 1).trimEnd()}…`;
+  if (Array.from(text).length > room) {
+    text = `${truncateChars(text, room - 1).trimEnd()}…`;
+  }
   return `${prefix}${text || 'Feedback'}`;
 }
 
@@ -126,6 +158,8 @@ export function fenceText(message: string): string {
 }
 
 export interface IssueInput {
+  /** Random opaque reference, so a duplicate issue can be recognised. */
+  reference?: string | null;
   kind: FeedbackKind;
   message: string;
   page: string;
@@ -147,6 +181,9 @@ export function buildIssue(input: IssueInput): {
     fenceText(cleanMessage(input.message)),
     '',
     '_Sent from the in-app beta feedback button._',
+    ...(input.reference && /^[0-9a-f]{16,32}$/.test(input.reference)
+      ? [`_Reference: ${input.reference}_`]
+      : []),
   ].join('\n');
   return {
     title: buildTitle(input.kind, cleanMessage(input.message)),

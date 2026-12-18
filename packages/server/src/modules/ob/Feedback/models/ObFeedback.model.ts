@@ -13,6 +13,8 @@ export class ObFeedback extends SystemModel {
   message!: string;
   page!: string;
   appVersion!: string;
+  /** Random opaque reference placed in the issue body. */
+  reference!: string | null;
   status!: FeedbackStatus;
   attempts!: number;
   issueNumber!: number | null;

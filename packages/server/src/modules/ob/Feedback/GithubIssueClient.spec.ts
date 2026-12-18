@@ -1,4 +1,9 @@
-import { GithubIssueClient, GithubIssueError } from './GithubIssueClient';
+import {
+  GithubIssueClient,
+  GithubIssueError,
+  MAX_RETRY_AFTER_MS,
+  parseRetryAfter,
+} from './GithubIssueClient';
 
 const TOKEN = 'ghp_SECRET_TOKEN_VALUE';
 const config = () => ({ token: TOKEN, repo: 'acme/feedback' });
@@ -31,6 +36,7 @@ describe('GithubIssueClient', () => {
   it.each([
     [500, true],
     [429, true],
+    [403, true],
     [401, false],
     [404, false],
     [422, false],
@@ -53,13 +59,63 @@ describe('GithubIssueClient', () => {
     },
   );
 
-  it('treats a network failure as retryable and hides its detail', async () => {
-    const fetchImpl = jest.fn().mockRejectedValue(new Error(`boom ${TOKEN}`));
-    const err = await new GithubIssueClient(config, fetchImpl)
+  it('retries a refused connection or DNS failure: nothing was sent', async () => {
+    for (const code of ['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN']) {
+      const fetchImpl = jest.fn().mockRejectedValue(
+        Object.assign(new TypeError(`fetch failed ${TOKEN}`), {
+          cause: { code },
+        }),
+      );
+      const err = await new GithubIssueClient(config, fetchImpl)
+        .createIssue(issue)
+        .catch((e) => e);
+      expect(err.retryable).toBe(true);
+      expect(err.maybeAccepted).toBe(false);
+      expect(err.message + err.stack).not.toContain(TOKEN);
+    }
+  });
+
+  it('a timeout or reset may have reached GitHub: not retried, flagged unknown', async () => {
+    for (const e of [
+      Object.assign(new Error('timeout'), { name: 'TimeoutError' }),
+      Object.assign(new TypeError('fetch failed'), {
+        cause: { code: 'ECONNRESET' },
+      }),
+    ]) {
+      const err = await new GithubIssueClient(
+        config,
+        jest.fn().mockRejectedValue(e),
+      )
+        .createIssue(issue)
+        .catch((x) => x);
+      expect(err.retryable).toBe(false);
+      expect(err.maybeAccepted).toBe(true);
+    }
+  });
+
+  it('retries 403 and reads Retry-After within a cap', async () => {
+    const mk = (status: number, ra: string | null) =>
+      jest.fn().mockResolvedValue({
+        status,
+        headers: { get: () => ra },
+        json: async () => ({}),
+      });
+    const e403 = await new GithubIssueClient(config, mk(403, '30'))
       .createIssue(issue)
       .catch((e) => e);
-    expect(err.retryable).toBe(true);
-    expect(err.message + err.stack).not.toContain(TOKEN);
+    expect(e403).toMatchObject({ retryable: true, retryAfterMs: 30_000 });
+    const big = await new GithubIssueClient(config, mk(429, '999999'))
+      .createIssue(issue)
+      .catch((e) => e);
+    expect(big.retryAfterMs).toBe(MAX_RETRY_AFTER_MS);
+    const none = await new GithubIssueClient(config, mk(503, 'soon'))
+      .createIssue(issue)
+      .catch((e) => e);
+    expect(none.retryAfterMs).toBeUndefined();
+    expect(
+      parseRetryAfter(new Date(Date.now() + 5000).toUTCString()),
+    ).toBeGreaterThan(0);
+    expect(parseRetryAfter('-5')).toBeUndefined();
   });
 
   it('does not retry a 201 it cannot read, so no duplicate issue', async () => {
@@ -73,5 +129,6 @@ describe('GithubIssueClient', () => {
       .createIssue(issue)
       .catch((e) => e);
     expect(err.retryable).toBe(false);
+    expect(err.maybeAccepted).toBe(true);
   });
 });

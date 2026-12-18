@@ -41,7 +41,7 @@ export class FeedbackQueue implements OnApplicationBootstrap {
         removeOnComplete: true,
         removeOnFail: true,
         attempts: OB_FEEDBACK_ATTEMPTS,
-        backoff: { type: 'exponential', delay: 30_000 },
+        backoff: { type: 'custom' },
       },
     );
   }

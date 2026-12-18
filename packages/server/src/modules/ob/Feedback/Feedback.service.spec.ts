@@ -59,6 +59,7 @@ function fakeModel(rows: Row[]) {
         pred = (r) => old(r) && vs.includes(r[c]);
         return b;
       },
+      orderBy: () => b,
       limit: (n: number) => {
         limit = n;
         return b;
@@ -86,7 +87,12 @@ function fakeModel(rows: Row[]) {
         let out: any = hit.map((r) => ({ ...r }));
         if (patch) {
           hit.forEach((r) => {
-            Object.assign(r, patch);
+            for (const [k, v] of Object.entries(patch as Row)) {
+              r[k] =
+                v && typeof v === 'object' && !(v instanceof Date)
+                  ? (r[k] ?? 0) + 1
+                  : v;
+            }
             if (inc) r[inc[0]] = (r[inc[0]] ?? 0) + inc[1];
           });
           out = hit.length;
