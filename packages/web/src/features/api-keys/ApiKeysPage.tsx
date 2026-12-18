@@ -6,6 +6,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Info } from 'lucide-react';
+import { confirmDiscard, useSettingsDirty } from '@/features/settings/SettingsChrome';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Input, Label } from '@/components/ui/input';
@@ -128,6 +129,10 @@ function CreateKey() {
       void queryClient.invalidateQueries({ queryKey: KEYS });
     },
   });
+  useSettingsDirty(open && !secret && name.trim() !== '');
+  const dismiss = () => {
+    if (confirmDiscard(open && !secret && name.trim() !== '')) close();
+  };
   const close = () => {
     setOpen(false);
     setName('');
@@ -149,7 +154,7 @@ function CreateKey() {
       <Button variant="cta" onClick={() => setOpen(true)}>
         Create API key
       </Button>
-      <Dialog open={open} onOpenChange={(o) => (o ? setOpen(true) : close())}>
+      <Dialog open={open} onOpenChange={(o) => (o ? setOpen(true) : dismiss())}>
         <DialogContent
           title={secret ? 'Copy your API key' : 'Create API key'}
           description={
@@ -200,7 +205,7 @@ function CreateKey() {
               </div>
               {create.error ? <FormAlert>{errorMessage(create.error)}</FormAlert> : null}
               <div className="flex justify-end gap-2">
-                <Button type="button" onClick={close}>
+                <Button type="button" onClick={dismiss}>
                   Cancel
                 </Button>
                 <Button type="submit" variant="primary" disabled={create.isPending}>

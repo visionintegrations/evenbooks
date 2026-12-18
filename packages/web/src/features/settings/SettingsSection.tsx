@@ -2,7 +2,7 @@
  * Settings section (spec §7): values read-only with a pencil; clicking it turns the section into an inline editor
  * with Save/Cancel. Only one section edits at a time (`SettingsEditProvider`).
  */
-import { createContext, useContext, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Pencil } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { FormAlert } from '@/components/ui/query-state';
@@ -130,13 +130,22 @@ export function SectionEditor({
   const [serverError, setServerError] = useState<string | null>(null);
   // Any edit inside the form counts as unsaved until it is saved or cancelled (leaving then warns first).
   const [touched, setTouched] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  const baseline = useRef<string | null>(null);
+  useEffect(() => {
+    baseline.current = formState(formRef.current);
+  }, []);
+  // Typing and then putting the value back is not an unsaved change.
+  const check = () =>
+    setTouched(baseline.current === null || formState(formRef.current) !== baseline.current);
   useSettingsDirty(touched);
   return (
     <form
+      ref={formRef}
       aria-label={label}
       noValidate
-      onInput={() => setTouched(true)}
-      onChange={() => setTouched(true)}
+      onInput={check}
+      onChange={check}
       className="space-y-3"
       onSubmit={async (e) => {
         e.preventDefault();
@@ -173,5 +182,20 @@ export function SectionEditor({
         </Button>
       </div>
     </form>
+  );
+}
+
+/** What the user can see in a form: every control's value or checked state, in order. */
+function formState(form: HTMLFormElement | null): string | null {
+  if (!form) return null;
+  return JSON.stringify(
+    Array.from(form.elements)
+      .filter((el) => el.getAttribute('aria-hidden') !== 'true')
+      .map((el) => {
+        const c = el as HTMLInputElement;
+        const aria = el.getAttribute('aria-checked');
+        if (aria !== null) return aria;
+        return c.type === 'checkbox' || c.type === 'radio' ? c.checked : c.value;
+      }),
   );
 }

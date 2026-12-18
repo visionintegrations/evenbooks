@@ -10,6 +10,7 @@ import { memberKeys } from '@/data/members/queries';
 import { membersDs } from '@/data/members/source';
 import type { TeamRole, TeamUser } from '@/data/members/types';
 import { ApiError, errorMessage } from '@/lib/api/errors';
+import { confirmDiscard, useSettingsDirty } from '@/features/settings/SettingsChrome';
 import { FieldError } from './parts';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -42,6 +43,11 @@ export function InviteUserDialog({
       close();
     },
   });
+  const dirty = open && (email.trim() !== '' || (roleId ?? staff?.id) !== staff?.id);
+  useSettingsDirty(dirty);
+  const dismiss = () => {
+    if (confirmDiscard(dirty)) close();
+  };
   const close = () => {
     setEmail('');
     setRoleId(staff?.id);
@@ -54,7 +60,7 @@ export function InviteUserDialog({
   const other = save.error && !fieldErrors(save.error).email ? errorMessage(save.error) : null;
 
   return (
-    <Dialog open={open} onOpenChange={(o) => (o ? null : close())}>
+    <Dialog open={open} onOpenChange={(o) => (o ? null : dismiss())}>
       <DialogContent
         title="Invite a user"
         description="They get an email with a link to join this company and choose their own name and password."
@@ -105,7 +111,7 @@ export function InviteUserDialog({
           </p>
           {other ? <FormAlert>{other}</FormAlert> : null}
           <div className="flex justify-end gap-2">
-            <Button type="button" variant="ghost" onClick={close}>
+            <Button type="button" variant="ghost" onClick={dismiss}>
               Cancel
             </Button>
             <Button type="submit" variant="primary" disabled={save.isPending || !chosenRole}>

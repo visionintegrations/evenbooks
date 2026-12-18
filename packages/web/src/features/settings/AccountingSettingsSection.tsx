@@ -159,6 +159,16 @@ function CloseBooksRow({ closing }: { closing: ClosingDateSettings }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  useSettingsDirty(
+    editing &&
+      (on !== Boolean(closing.closingDate) ||
+        (on &&
+          (date !== (closing.closingDate ?? '') ||
+            mode !== closing.mode ||
+            password !== '' ||
+            confirm !== ''))),
+  );
+
   const start = () => {
     setOn(Boolean(closing.closingDate));
     setDate(closing.closingDate ?? '');

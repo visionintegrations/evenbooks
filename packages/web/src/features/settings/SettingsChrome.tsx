@@ -11,6 +11,11 @@ import { getReturnTo, settingsSaveNote } from './settings-exit';
 
 export const UNSAVED_MESSAGE = 'You have unsaved changes. Leave without saving?';
 
+/** Ask before discarding edits (closing a drawer or dialog by hand). True when it is fine to go on. */
+export function confirmDiscard(dirty: boolean): boolean {
+  return !dirty || window.confirm(UNSAVED_MESSAGE);
+}
+
 interface DirtyApi {
   report: (key: string, dirty: boolean) => void;
 }
@@ -59,12 +64,18 @@ export function SettingsChrome({ children }: { children?: React.ReactNode }) {
     <DirtyContext.Provider value={api}>
       <div className="relative">
         <div className="mx-auto flex max-w-[1180px] justify-end px-6 pt-3">
-          <Button variant="ghost" size="icon-sm" aria-label="Close settings" onClick={close}>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Close settings"
+            className="max-sm:size-11"
+            onClick={close}
+          >
             <X />
           </Button>
         </div>
         {children ?? <Outlet />}
-        <div className="sticky bottom-0 border-t border-border bg-surface/95 backdrop-blur">
+        <div className="sticky bottom-0 z-10 border-t border-border bg-surface/95 backdrop-blur">
           <div className="mx-auto flex max-w-[1180px] flex-wrap items-center justify-between gap-3 px-6 py-3">
             <p className="min-w-0 flex-1 text-xs text-muted">{settingsSaveNote(pathname)}</p>
             <Button variant="primary" onClick={close}>
