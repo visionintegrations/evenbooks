@@ -15,7 +15,14 @@ describe('StatementsService open credits (P4a)', () => {
     };
     return q;
   };
-  const service = (notes: CreditNote[]) =>
+  const laterUses = (rows: any[]) => {
+    const q: any = {
+      then: (ok: any, no: any) => Promise.resolve(rows.splice(0)).then(ok, no),
+    };
+    ['join', 'whereIn', 'where', 'select'].forEach((m) => (q[m] = () => q));
+    return q;
+  };
+  const service = (notes: CreditNote[], uses: any[] = []) =>
     new StatementsService(
       null,
       null,
@@ -26,7 +33,7 @@ describe('StatementsService open credits (P4a)', () => {
       (() => ({ query: () => chain([]) })) as any,
       (() => ({ query: () => chain(notes) })) as any,
       null,
-      null,
+      (() => () => laterUses(uses)) as any,
     );
 
   const note = (attrs: Record<string, any>) =>
@@ -58,6 +65,16 @@ describe('StatementsService open credits (P4a)', () => {
     // 100 - 10 discount + 7.20 tax = 97.20 credited to A/R.
     expect(credits[0].originalLocal).toBe(97.2);
     expect(credits[0].openLocal).toBe(67.2);
+  });
+
+  it('credit used after the statement date was still open on it', async () => {
+    const credits = await (
+      service(
+        [note({ invoicesAmount: 97.2 })],
+        [{ docId: 1, amount: '50.000' }],
+      ) as any
+    ).openCredits(5, '2026-12-31');
+    expect(credits[0].openLocal).toBe(50);
   });
 
   it('a credit memo used up to its total is not open', async () => {

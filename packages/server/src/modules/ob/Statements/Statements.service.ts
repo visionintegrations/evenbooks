@@ -15,6 +15,11 @@ import { PaymentReceived } from '@/modules/PaymentReceived/models/PaymentReceive
 import { CreditNote } from '@/modules/CreditNotes/models/CreditNote';
 import { ObStatement } from './models/ObStatement.model';
 import {
+  creditUsesAfter,
+  openDocumentsAsOf,
+  overdueDaysAsOf,
+} from '../Aging/openDocumentsAsOf';
+import {
   agingBuckets,
   buildActivity,
   buildOpenItems,
@@ -109,23 +114,23 @@ export class StatementsService {
     return customer;
   }
 
-  /** Open invoices dated on or before `asOf`, in base currency. */
+  /** Invoices open on `asOf`, with their balance on that date, in base currency. */
   private async openInvoices(
     customerIds: number[] | null,
     asOf: string,
   ): Promise<Array<OpenInvoiceLike & { customerId: number }>> {
-    const invoices = await this.invoiceModel()
-      .query()
-      .onBuild((q) => {
+    const invoices = await openDocumentsAsOf<SaleInvoice>(
+      this.invoiceModel(),
+      'invoice',
+      asOf,
+      (q) => {
         if (customerIds) q.whereIn('customer_id', customerIds);
-      })
-      .modify('delivered')
-      .modify('dueInvoices')
-      .where('invoice_date', '<=', asOf)
-      .orderBy([
-        { column: 'invoice_date', order: 'asc' },
-        { column: 'id', order: 'asc' },
-      ]);
+        q.orderBy([
+          { column: 'invoice_date', order: 'asc' },
+          { column: 'id', order: 'asc' },
+        ]);
+      },
+    );
     return invoices.map((inv) => ({
       id: inv.id,
       customerId: inv.customerId,
@@ -137,7 +142,10 @@ export class StatementsService {
     }));
   }
 
-  /** A5 unapplied payments and open credit memos dated on or before `asOf`. */
+  /**
+   * A5 unapplied payments and open credit memos dated on or before `asOf`. Credit used after that
+   * date (applied to a later invoice, or refunded later) was still open on it.
+   */
   private async openCredits(
     customerId: number,
     asOf: string,
@@ -147,13 +155,20 @@ export class StatementsService {
       .where('customer_id', customerId)
       .where('payment_date', '<=', asOf)
       .withGraphFetched('entries');
+    const paymentUses = await creditUsesAfter(
+      this.tenantKnex(),
+      'payment',
+      payments.map((p) => p.id),
+      asOf,
+    );
     const credits: OpenCreditLike[] = [];
     for (const p of payments) {
       const applied = (p.entries || []).reduce(
         (a, e) => a + toMilli(e.paymentAmount),
         0,
       );
-      const unapplied = toMilli(p.amount) - applied;
+      const unapplied =
+        toMilli(p.amount) - applied + Number(paymentUses.get(p.id) ?? 0);
       if (unapplied > 0) {
         const rate = Number(p.exchangeRate) || 1;
         credits.push({
@@ -171,9 +186,16 @@ export class StatementsService {
       .where('customer_id', customerId)
       .whereNotNull('opened_at')
       .where('credit_note_date', '<=', asOf);
+    const noteUses = await creditUsesAfter(
+      this.tenantKnex(),
+      'credit_note',
+      notes.map((n) => n.id),
+      asOf,
+    );
     for (const n of notes) {
-      const remaining = n.creditsRemaining;
-      if (toMilli(remaining) > 0) {
+      const remaining =
+        toMilli(n.creditsRemaining) + Number(noteUses.get(n.id) ?? 0);
+      if (remaining > 0) {
         const rate = Number(n.exchangeRate) || 1;
         credits.push({
           id: n.id,
@@ -182,7 +204,7 @@ export class StatementsService {
           date: n.creditNoteDate,
           // Evenbooks P4a (D9): the posted total (after discount, adjustment and tax).
           originalLocal: fromMilli(Math.round(toMilli(n.total) * rate)),
-          openLocal: fromMilli(Math.round(toMilli(remaining) * rate)),
+          openLocal: fromMilli(Math.round(remaining * rate)),
         });
       }
     }
@@ -280,14 +302,12 @@ export class StatementsService {
   public async recipients(query: StatementRecipientsQueryDto) {
     const params = resolveStatementParams(query);
     const balances = await this.balancesByCustomer(params.endDate);
-    const overdueRows = await this.invoiceModel()
-      .query()
-      .modify('delivered')
-      .modify('dueInvoices')
-      .where('due_date', '<', params.endDate)
-      .where('invoice_date', '<=', params.endDate)
-      .distinct('customer_id');
-    const overdue = new Set(overdueRows.map((r: any) => Number(r.customerId)));
+    const open = await this.openInvoices(null, params.endDate);
+    const overdue = new Set(
+      open
+        .filter((inv) => overdueDaysAsOf(inv.dueDate, params.endDate) > 0)
+        .map((inv) => Number(inv.customerId)),
+    );
     const customers = await this.customerModel()
       .query()
       .onBuild((q) => {

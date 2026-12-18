@@ -6,6 +6,11 @@ import { Vendor } from '@/modules/Vendors/models/Vendor';
 import { TenancyContext } from '@/modules/Tenancy/TenancyContext.service';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
 import { APAgingSummaryQueryDto } from './APAgingSummaryQuery.dto';
+import {
+  asOfDate,
+  openDocumentsAsOf,
+  splitByDueDate,
+} from '@/modules/ob/Aging/openDocumentsAsOf';
 
 @Injectable({ scope: Scope.REQUEST })
 export class APAgingSummaryRepository {
@@ -74,8 +79,7 @@ export class APAgingSummaryRepository {
   async load() {
     await this.asyncBaseCurrency();
     await this.asyncVendors();
-    await this.asyncDueBills();
-    await this.asyncOverdueBills();
+    await this.asyncOpenBills();
   }
 
   /**
@@ -102,39 +106,25 @@ export class APAgingSummaryRepository {
   }
 
   /**
-   * Retrieve all overdue bills from the storage.
+   * Retrieve the bills open on the report date (Evenbooks: balances as of that date).
    */
-  async asyncOverdueBills() {
-    const commonQuery = (query) => {
-      if (!isEmpty(this.filter.branchesIds)) {
-        query.modify('filterByBranches', this.filter.branchesIds);
-      }
-    };
-    const overdueBills = await this.billModel()
-      .query()
-      .modify('overdueBillsFromDate', this.filter.asDate)
-      .onBuild(commonQuery);
+  async asyncOpenBills() {
+    const asDate = asOfDate(this.filter.asDate);
+    const bills = await openDocumentsAsOf<Bill>(
+      this.billModel(),
+      'bill',
+      asDate,
+      (query) => {
+        if (!isEmpty(this.filter.branchesIds)) {
+          query.modify('filterByBranches', this.filter.branchesIds);
+        }
+      },
+    );
+    const { current, overdue } = splitByDueDate(bills, asDate);
 
-    this.overdueBills = overdueBills;
-    this.overdueBillsByVendorId = groupBy(overdueBills, 'vendorId');
-  }
-
-  /**
-   * Retrieve all due bills from the storage.
-   */
-  async asyncDueBills() {
-    const commonQuery = (query) => {
-      if (!isEmpty(this.filter.branchesIds)) {
-        query.modify('filterByBranches', this.filter.branchesIds);
-      }
-    };
-    // Retrieve all due vendors bills.
-    const dueBills = await this.billModel()
-      .query()
-      .modify('dueBillsFromDate', this.filter.asDate)
-      .onBuild(commonQuery);
-
-    this.dueBills = dueBills;
-    this.dueBillsByVendorId = groupBy(dueBills, 'vendorId');
+    this.dueBills = current;
+    this.dueBillsByVendorId = groupBy(current, 'vendorId');
+    this.overdueBills = overdue;
+    this.overdueBillsByVendorId = groupBy(overdue, 'vendorId');
   }
 }
