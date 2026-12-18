@@ -234,7 +234,9 @@ export type ObPath =
   | '/api/ob/fx/reports/realized-gain-loss'
   | '/api/ob/fx/reports/unrealized-gain-loss'
   | '/api/ob/fx/revaluations'
-  | '/api/ob/fx/revaluations/{id}/void';
+  | '/api/ob/fx/revaluations/{id}/void'
+  | '/api/ob/feedback'
+  | '/api/ob/feedback/status';
 
 export type EnginePath = keyof paths | ObPath;
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
