@@ -253,7 +253,11 @@ export function DashboardPage() {
                         <span className="font-semibold">Paid</span>{' '}
                         <span className="text-muted">· Last 30 days</span>
                       </p>
-                      <p className="num mt-1 text-lg font-semibold">{m(inv.paidLast30)}</p>
+                      {inv.paidLast30 === null ? (
+                        <p className="mt-1 text-sm text-muted">Payments could not be loaded.</p>
+                      ) : (
+                        <p className="num mt-1 text-lg font-semibold">{m(inv.paidLast30)}</p>
+                      )}
                     </div>
                     {inv.openCount === 0 && inv.paidLast30 === 0 ? (
                       <Empty text="No invoices yet." to="/invoices/new" cta="Create an invoice" />

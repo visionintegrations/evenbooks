@@ -25,6 +25,7 @@ import { dimensions, tagsFrom, trackingFor, type RawTag } from './dimensions';
 import { docFxFields, storedRateText } from '@/features/currencies/doc-fx';
 import { baseCurrency } from './catalog';
 import { request } from './http';
+import { allPages } from './paging';
 import { receiptBody } from './purchase-orders';
 
 // --- Vendors -----------------------------------------------------------------------------------------------------
@@ -429,15 +430,20 @@ export function billBody(input: BillInput, dims: Dimensions, editing = false): R
   };
 }
 
-export async function fetchBillRows(): Promise<RawBill[]> {
+/** Bill rows, newest first: the first `LIST_LIMIT`, or every bill with `all` (for figures that must count them all). */
+export async function fetchBillRows(all = false): Promise<RawBill[]> {
+  if (all) {
+    const query = { column_sort_by: 'bill_date', sort_order: 'desc' };
+    return (await allPages<RawBill>('/api/bills', query)).rows;
+  }
   const res = await request<{ data: RawBill[] }>('GET', '/api/bills', {
     query: { page: 1, page_size: LIST_LIMIT, column_sort_by: 'bill_date', sort_order: 'desc' },
   });
   return res.data ?? [];
 }
 
-export async function listBills(): Promise<BillSummary[]> {
-  return (await fetchBillRows()).map(mapBillSummary);
+export async function listBills(opts: { all?: boolean } = {}): Promise<BillSummary[]> {
+  return (await fetchBillRows(opts.all)).map(mapBillSummary);
 }
 
 export async function getBill(id: string): Promise<BillDetail> {

@@ -238,15 +238,19 @@ interface RawPayment {
   realizedGainLoss?: unknown;
 }
 
-export async function fetchPaymentRows(): Promise<RawPayment[]> {
+/** The first `LIST_LIMIT` payments, or every payment with `all`. */
+export async function fetchPaymentRows(all = false): Promise<RawPayment[]> {
+  if (all) return (await allPages<RawPayment>('/api/payments-received')).rows;
   const res = await request<{ data: RawPayment[] }>('GET', '/api/payments-received', {
     query: { page: 1, page_size: LIST_LIMIT },
   });
   return res.data ?? [];
 }
 
-export async function listPayments(opts: { customerId?: string } = {}): Promise<PaymentSummary[]> {
-  return (await fetchPaymentRows())
+export async function listPayments(
+  opts: { customerId?: string; all?: boolean } = {},
+): Promise<PaymentSummary[]> {
+  return (await fetchPaymentRows(opts.all))
     .filter((p) => !opts.customerId || String(p.customerId) === opts.customerId)
     .map((p) => ({
       id: String(p.id),

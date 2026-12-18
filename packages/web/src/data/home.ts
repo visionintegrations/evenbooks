@@ -42,7 +42,8 @@ export interface HomeInvoices {
   unpaidNotDue: Cents;
   overdueCount: number;
   openCount: number;
-  paidLast30: Cents;
+  /** Null when the payments could not be read. */
+  paidLast30: Cents | null;
 }
 export interface AgingRow {
   bucket: string;
@@ -152,7 +153,7 @@ export function agingBuckets(items: { due: string; amount: Cents }[], today: str
 
 export function invoiceFigures(
   invoices: InvoiceSummary[],
-  payments: PaymentSummary[],
+  payments: PaymentSummary[] | null,
   today: string,
 ): { widget: HomeInvoices; ar: AgingRow[] } {
   const open = invoices
@@ -164,8 +165,10 @@ export function invoiceFigures(
   const overdue = open.filter((i) => daysBetween(i.due, today) > 0);
   const since = addDays(today, -30);
   const paid = payments
-    .filter((p) => p.paymentDate >= since && p.paymentDate <= today)
-    .reduce((s, p) => s + toHome(p.amount, p.currency, p.exchangeRate), 0);
+    ? payments
+        .filter((p) => p.paymentDate >= since && p.paymentDate <= today)
+        .reduce((s, p) => s + toHome(p.amount, p.currency, p.exchangeRate), 0)
+    : null;
   const sum = (l: { amount: Cents }[]) => l.reduce((s, i) => s + i.amount, 0);
   return {
     widget: {
@@ -226,8 +229,8 @@ export async function engineHome(): Promise<HomeData> {
     ),
     section(() => engineBanking.accounts()),
     section(() => listInvoices({ all: true })),
-    section(() => listPayments()),
-    section(() => listBills()),
+    section(() => listPayments({ all: true })),
+    section(() => listBills({ all: true })),
   ]);
 
   const pnl: HomePnl | null =
@@ -248,9 +251,9 @@ export async function engineHome(): Promise<HomeData> {
 
   let inv: Section<HomeInvoices> = fail(invoices);
   let ar: Section<AgingRow[]> = fail(invoices);
-  // Payments only feed "paid in the last 30 days"; if they cannot be read that figure is left at zero.
+  // Payments only feed "paid in the last 30 days"; if they cannot be read that figure is null, never a false zero.
   if (invoices.status === 'ok') {
-    const f = invoiceFigures(invoices.data, payments.status === 'ok' ? payments.data : [], today);
+    const f = invoiceFigures(invoices.data, payments.status === 'ok' ? payments.data : null, today);
     inv = { status: 'ok', data: f.widget };
     ar = { status: 'ok', data: f.ar };
   }

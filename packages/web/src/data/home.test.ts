@@ -133,6 +133,10 @@ describe('invoices and aging from documents', () => {
     expect(f.ar.map((r) => r.amount)).toEqual([100, 200, 0, 400, 800]);
     expect(f.widget).toMatchObject({ unpaidOverdue: 1400, unpaidNotDue: 100, overdueCount: 3, openCount: 4 });
   });
+  it('does not show unread payments as zero', () => {
+    expect(invoiceFigures([], null, '2026-12-18').widget.paidLast30).toBeNull();
+  });
+
   it('converts a foreign balance at its rate and counts payments of the last 30 days', () => {
     const pay = (paymentDate: string, amount: number): PaymentSummary =>
       ({ id: paymentDate, paymentNo: '', customerId: '1', paymentDate, amount }) as PaymentSummary;
