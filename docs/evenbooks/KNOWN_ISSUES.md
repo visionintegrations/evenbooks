@@ -165,14 +165,13 @@ the failed address beside the sent one); see `design/m8-classic-e2e-port.md`. Th
   multi-currency are not imported. See `docs/evenbooks/design/m1-csv-import.md`, "Known gaps".
 - Account names must be unique in the engine, so QuickBooks sub-accounts that share a leaf name under different
   parents (for example `Utilities:Gas` and `Vehicle:Gas`) are rejected (`ACCOUNT_NAME_EXISTS`) and need renaming.
-- **Cached account balance drift (engine): posting fixed, existing balances not yet corrected.** `accounts.amount` was
-  signed by the normal side hard-coded on each GL line (a bill line is always debit), while the revert on edit uses
-  the account's own side. A bill line on Opening Balance Equity was therefore added instead of subtracted, and each
-  edit drifted the balance by twice the line amount. `LedgetAccountStorage` now uses the account's side.
-  `contacts.balance` drifted the same way when an invoice written off to a credit-normal account was reinstated;
-  `LedgerContactStorage` now uses the A/R or A/P account's side. Still open, for accounts and contacts:
-  a re-runnable tenant migration that recomputes drifted balances from the ledger (accrual rows only, foreign accounts
-  in their own currency), and an invariant comparing `GET /accounts` `amount` with the ledger. Reports are not affected.
+- **Cached account and contact balance drift (engine): fixed.** `accounts.amount` and `contacts.balance` were signed by
+  the normal side hard-coded on each GL line, while the revert on edit uses the account's own side. A bill line on
+  Opening Balance Equity was therefore added instead of subtracted, and each edit drifted the balance by twice the line
+  amount. Both caches now use the account's side and round as the ledger stores amounts (`ob/CachedBalances`). Tenant
+  migration `20261231120200_ob_recompute_cached_balances` corrects existing balances from the ledger. When it can't
+  tell the base currency, it leaves a balance it can't decide as it is and logs its id. The invariants compare both
+  caches with the trial balance and the contact summaries (checks `CB` and `M1/M2 cached`). Reports were never affected.
 - **M3 tie-out follow-ups.** (1) No link from the end of the import flow to `/tie-out` yet, because the web app has
   no `/import` route; add it when the import screens land. (2) The XLSX parser reads nesting from leading spaces
   only; QuickBooks cell indent styles are ignored (follow M1's `QboSheet`). (3) Trial balance and balance sheet drill-down
