@@ -41,10 +41,13 @@ export function ProductFormDialog({
   open,
   onOpenChange,
   item,
+  onSaved,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   item: Item | null;
+  /** Called with the id of the saved item (a form that opened this to add one can then use it). */
+  onSaved?: (id: string) => void;
 }) {
   const [type, setType] = useState<ItemType | null>(null);
   const change = (o: boolean) => {
@@ -76,6 +79,7 @@ export function ProductFormDialog({
               item={item}
               initialType={chosen}
               defaults={itemDefaults(prefs.data)}
+              onSaved={onSaved}
               onDone={() => change(false)}
             />
           ) : (
@@ -165,11 +169,13 @@ function ProductForm({
   initialType,
   defaults: saved,
   onDone,
+  onSaved,
 }: {
   item: Item | null;
   initialType: ItemType;
   defaults: ItemAccountDefaults;
   onDone: () => void;
+  onSaved?: (id: string) => void;
 }) {
   const toast = useToast();
   const cf = useCustomFieldValues('Item', item?.id ?? undefined);
@@ -227,6 +233,7 @@ function ProductForm({
         toast(cfError, 'error');
         return;
       }
+      onSaved?.(savedItem.id);
       onDone();
     } catch (err) {
       if (err instanceof ApiError) setErrors(err.fieldErrors);
@@ -242,6 +249,7 @@ function ProductForm({
       aria-label={item ? 'Edit product/service' : 'New product/service'}
       onSubmit={(e) => {
         e.preventDefault();
+        e.stopPropagation(); // the dialog opens over document forms; its submit must not reach them
         void save();
       }}
     >

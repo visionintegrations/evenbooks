@@ -69,6 +69,7 @@ import { OnlinePaymentsSection, useOnlinePayments } from '@/features/portal/Onli
 import { ShareLinkDialog } from '@/features/portal/ShareLinkDialog';
 import { Dialog } from '@/components/ui/dialog';
 import { useCan } from '@/lib/permissions';
+import { useAddProduct } from '@/features/products/useAddProduct';
 import { canWriteOff, useCancelWriteOff, WriteOffDialog } from './WriteOffDialog';
 import { markPendingSend, sentLabel, useSendPrint } from '@/features/send/use-send-print';
 
@@ -1154,6 +1155,8 @@ export function LineGrid({
     recalc(index, 'rate');
     touchRow(index);
   };
+  // "+ Add new" in the picker: make the item in a dialog over this form, then put it on the line.
+  const { addNew, dialog: addProductDialog } = useAddProduct(products, pickProduct);
 
   const cellInput =
     'h-8 w-full rounded-sm border border-transparent bg-transparent px-1.5 text-sm outline-none hover:border-border-strong focus:border-primary focus:bg-surface';
@@ -1161,6 +1164,7 @@ export function LineGrid({
 
   return (
     <div className="mt-6 overflow-x-auto rounded-md border border-border bg-surface">
+      {addProductDialog}
       <table className="w-full min-w-[960px] border-collapse text-sm" aria-label="Product or service lines">
         <thead>
           <tr className="border-b border-border bg-surface-2">
@@ -1239,6 +1243,7 @@ export function LineGrid({
                     options={productOptions}
                     value={l?.productId ?? ''}
                     onChange={(id) => pickProduct(index, id)}
+                    onAddNew={addNew ? () => addNew(index) : undefined}
                     inputClassName="border-transparent bg-transparent shadow-none hover:border-border-strong"
                   />
                 </td>
