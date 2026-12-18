@@ -142,11 +142,13 @@ gzip). Build from the repo root:
 git archive HEAD | docker build -f packages/web/Dockerfile -t evenbooks/web:dev -
 ```
 
-Build arguments: `VITE_SHOW_PLANNED` (default `false`), `VITE_FEEDBACK_URL`, `VITE_DOCS_URL`. Releases publish it as
-`ghcr.io/<owner>/evenbooks-web` (`.github/workflows/release-images.yml`); `web-image.yml` builds and smoke-tests it
-on PRs. In the stack it is the `web` service of `docker-compose.evenbooks.yml`, served by Envoy's preview listener
-on port 8080 for now ([design note](../../docs/evenbooks/design/m8-web-image.md),
-[`INSTALL.md`](../../docs/evenbooks/INSTALL.md)).
+Build arguments: `VITE_SHOW_PLANNED` (default `false`), `VITE_FEEDBACK_URL`, `VITE_DOCS_URL`, `VITE_CLASSIC_HANDOFF`
+(default `true` in the image: signing in also signs in to the classic app at `/classic`, see
+`src/lib/auth/classic-cookies.ts`). Releases publish it as `ghcr.io/<owner>/evenbooks-web`
+(`.github/workflows/release-images.yml`); `web-image.yml` builds and smoke-tests it on PRs. In the stack it is the
+`web` service of `docker-compose.evenbooks.yml`, served by Envoy at `/`; the classic app (`packages/webapp`) is at
+`/classic` ([design note](../../docs/evenbooks/design/m8-web-image.md), [`INSTALL.md`](../../docs/evenbooks/INSTALL.md)).
+`e2e/classic-handoff.spec.ts` checks the handoff against a stack (it skips on the dev server).
 
 ## Architecture
 

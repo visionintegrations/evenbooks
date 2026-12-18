@@ -130,7 +130,11 @@ File import is the supported migration path: the M1 CSV / QuickBooks export impo
   Remaining gaps and removal steps: `design/m8-classic-readiness.md`.
   ◐ Web production image and classic move to `/classic` (`design/m8-web-image.md`): PR 1 merged (nginx image for
   `packages/web`, compose `web` service, `evenbooks-web` release image, preview listener on proxy port 8080; port 80
-  unchanged). Still to come: PR 2 (classic under `/classic`, sign-in handoff), PR 3 (the switch).
+  unchanged). PR 2 (classic base path, sign-in handoff) and PR 3 (the switch: port 80 serves web at `/` and classic
+  at `/classic`, redirects for classic-only links, handoff on in the image, compose images pinned to the release
+  version) built. Still to come: the web not-found page with a classic link, the classic path compat map,
+  `smoke_routing.py`, and a CI job running `classic-handoff.spec.ts` behind Envoy (today it runs on a live slot with
+  `E2E_REQUIRE_CLASSIC=1`).
   ◐ G38 file import for more transaction types (`design/m8-g38-import.md`): journal entries, expenses, estimates,
   sales receipts and credit memos from CSV/Excel (engine `ob/migration/qbo/:resource` + Import data hub
   "Transactions" group). Slice 2: payments received and bill payments (applied to named invoices/bills, never over the

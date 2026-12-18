@@ -1,5 +1,11 @@
 # Known issues
 
+## Classic Playwright runs at `/` in CI only
+
+Since the switch (design `m8-web-image.md`, PR 3) the stack serves the classic app at `/classic`, but the classic
+Playwright suite (`e2e.yml`, `screenshots.yml`) still runs on `vite preview` at `/` (the build default). No suite
+runs classic under `/classic` behind Envoy; `packages/web/e2e/classic-handoff.spec.ts` covers the sign-in handoff there.
+
 ## Upstream e2e failures (inherited)
 
 These Playwright tests also fail on upstream `bigcapitalhq/bigcapital` `develop`. That was checked on 2026-12-12

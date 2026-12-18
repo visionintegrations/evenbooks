@@ -40,11 +40,15 @@ On top of that engine we are building:
 cp .env.example .env          # then fill in APP_JWT_SECRET, CLICKHOUSE_PASSWORD, GARAGE_* (see comments)
 # build from git (not the working tree): upstream has paths differing only by case, which Windows/macOS checkouts merge
 git archive HEAD | docker build -f packages/server/Dockerfile -t evenbooks/server:dev -
+git archive HEAD | docker build -f packages/web/Dockerfile -t evenbooks/web:dev -
 git archive HEAD | docker build -f packages/webapp/Dockerfile -t evenbooks/webapp:dev -
+export EVENBOOKS_SERVER_IMAGE=evenbooks/server:dev EVENBOOKS_WEB_IMAGE=evenbooks/web:dev EVENBOOKS_WEBAPP_IMAGE=evenbooks/webapp:dev
 docker compose -f docker-compose.prod.yml -f docker-compose.evenbooks.yml up -d \
-  redis mysql garage clickhouse gotenberg database_migration server webapp proxy
+  redis mysql garage clickhouse gotenberg database_migration server webapp web proxy
 python scripts/evenbooks/accounting_invariants.py http://localhost   # seeds a demo company and checks the books
 ```
+
+`http://localhost` opens the new web app; the classic app is at `http://localhost/classic` until it is removed.
 
 Bind `PUBLIC_PROXY_PORT` to `127.0.0.1:<port>` in `.env` if you do not want the app reachable from your network.
 Never start the `auto-update` service in the compose file: it would replace the Evenbooks images with upstream Bigcapital ones.
