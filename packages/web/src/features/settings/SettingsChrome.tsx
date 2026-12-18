@@ -3,7 +3,7 @@
  * bottom, a plain line saying where changes save, and a warning before leaving with unsaved edits (Close, nav
  * link, tab switch, browser back, page unload). Pages report unsaved edits with `useSettingsDirty`.
  */
-import { createContext, useCallback, useContext, useEffect, useId, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Outlet, useBlocker, useNavigate, useRouterState } from '@tanstack/react-router';
 import { X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -18,8 +18,19 @@ export function confirmDiscard(dirty: boolean): boolean {
 
 interface DirtyApi {
   report: (key: string, dirty: boolean) => void;
+  /** Let the next navigation through without asking: call it right before navigating after a successful save. */
+  allowLeave: () => void;
 }
-const DirtyContext = createContext<DirtyApi>({ report: () => {} });
+const DirtyContext = createContext<DirtyApi>({ report: () => {}, allowLeave: () => {} });
+
+/**
+ * After a successful save, call the returned function just before navigating. The blocker reads the dirty flag
+ * from the last render, and a save callback runs before React re-renders, so without this the guard would still
+ * see the saved form as unsaved and ask a false "Leave without saving?".
+ */
+export function useAllowLeave() {
+  return useContext(DirtyContext).allowLeave;
+}
 
 /** Report whether this component holds unsaved edits. Safe outside the chrome (does nothing). */
 export function useSettingsDirty(dirty: boolean) {
@@ -50,12 +61,27 @@ export function SettingsChrome({ children }: { children?: React.ReactNode }) {
     });
   }, []);
   const dirty = dirtyKeys.size > 0;
-  const api = useMemo(() => ({ report }), [report]);
+  const leaveAllowed = useRef(false);
+  const allowLeave = useCallback(() => {
+    leaveAllowed.current = true;
+  }, []);
+  const api = useMemo(() => ({ report, allowLeave }), [report, allowLeave]);
   const close = useCloseSettings();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
 
+  // A stale allowance must not outlive the navigation it was meant for.
+  useEffect(() => {
+    leaveAllowed.current = false;
+  }, [pathname]);
+
   useBlocker({
-    shouldBlockFn: () => dirty && !window.confirm(UNSAVED_MESSAGE),
+    shouldBlockFn: () => {
+      if (leaveAllowed.current) {
+        leaveAllowed.current = false;
+        return false;
+      }
+      return dirty && !window.confirm(UNSAVED_MESSAGE);
+    },
     enableBeforeUnload: () => dirty,
     disabled: !dirty,
   });

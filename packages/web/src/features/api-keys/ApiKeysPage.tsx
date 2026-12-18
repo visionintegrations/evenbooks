@@ -205,7 +205,7 @@ function CreateKey() {
               </div>
               {create.error ? <FormAlert>{errorMessage(create.error)}</FormAlert> : null}
               <div className="flex justify-end gap-2">
-                <Button type="button" onClick={dismiss}>
+                <Button type="button" onClick={close}>
                   Cancel
                 </Button>
                 <Button type="submit" variant="primary" disabled={create.isPending}>

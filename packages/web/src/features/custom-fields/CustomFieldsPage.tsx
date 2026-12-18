@@ -283,7 +283,7 @@ function FieldDrawer({
             </p>
           </fieldset>
           <div className="mt-auto flex justify-end gap-2 border-t border-border pt-3">
-            <Button type="button" variant="ghost" onClick={cancel}>
+            <Button type="button" variant="ghost" onClick={onDone}>
               Cancel
             </Button>
             <Button type="submit" variant="primary" disabled={save.isPending}>

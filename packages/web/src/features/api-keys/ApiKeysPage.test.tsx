@@ -107,8 +107,9 @@ describe('API keys page', () => {
     await user.keyboard('{Escape}');
     expect(confirm).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('dialog', { name: 'Create API key' })).toBeInTheDocument();
-    confirm.mockReturnValue(true);
+    // The Cancel button is an explicit discard and does not ask again.
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(confirm).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('dialog')).toBeNull();
     confirm.mockClear();
     await user.click(screen.getByRole('button', { name: 'Create API key' }));

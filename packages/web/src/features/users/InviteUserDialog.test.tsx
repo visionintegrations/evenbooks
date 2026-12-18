@@ -11,7 +11,7 @@ const roles = [{ id: 2, name: 'Staff', slug: 'staff', description: '' }] as unkn
 describe('Invite a user: unsaved edits', () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it('asks before Cancel or Escape discards a typed email, not when empty', async () => {
+  it('asks before Escape discards a typed email, not when empty', async () => {
     const user = userEvent.setup();
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     const onClose = vi.fn();
@@ -29,8 +29,9 @@ describe('Invite a user: unsaved edits', () => {
     await user.keyboard('{Escape}');
     expect(confirm).toHaveBeenCalledTimes(1);
     expect(onClose).toHaveBeenCalledTimes(1);
-    confirm.mockReturnValue(true);
+    // The Cancel button is an explicit discard and does not ask again.
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(confirm).toHaveBeenCalledTimes(1);
     expect(onClose).toHaveBeenCalledTimes(2);
   });
 });

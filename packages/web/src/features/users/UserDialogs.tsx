@@ -111,7 +111,7 @@ export function InviteUserDialog({
           </p>
           {other ? <FormAlert>{other}</FormAlert> : null}
           <div className="flex justify-end gap-2">
-            <Button type="button" variant="ghost" onClick={dismiss}>
+            <Button type="button" variant="ghost" onClick={close}>
               Cancel
             </Button>
             <Button type="submit" variant="primary" disabled={save.isPending || !chosenRole}>

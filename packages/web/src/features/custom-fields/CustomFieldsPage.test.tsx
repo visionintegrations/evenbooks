@@ -37,10 +37,9 @@ describe('Custom fields drawer unsaved edits', () => {
     await user.keyboard('{Escape}');
     expect(confirm).toHaveBeenCalledTimes(1);
     expect(screen.getByLabelText('Name')).toHaveValue('Zone');
+    // The Cancel button is an explicit discard and does not ask again.
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(confirm).toHaveBeenCalledTimes(2);
-    confirm.mockReturnValue(true);
-    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(confirm).toHaveBeenCalledTimes(1);
     expect(screen.queryByLabelText('Name')).toBeNull();
     confirm.mockClear();
     await user.click(screen.getByRole('button', { name: 'Add field' }));

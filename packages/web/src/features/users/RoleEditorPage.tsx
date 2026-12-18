@@ -29,7 +29,7 @@ import {
   type GridState,
 } from './role-grid';
 import { useViewer } from './use-viewer';
-import { useSettingsDirty } from '@/features/settings/SettingsChrome';
+import { useAllowLeave, useSettingsDirty } from '@/features/settings/SettingsChrome';
 
 const BACK = { to: '/settings/users', search: { tab: 'roles' } } as const;
 
@@ -75,6 +75,7 @@ export function RoleEditorPage() {
 
 function RoleForm({ schema, role }: { schema: PermissionSubject[]; role: TeamRole | null }) {
   const navigate = useNavigate();
+  const allowLeave = useAllowLeave();
   const queryClient = useQueryClient();
   const toast = useToast();
   const viewer = useViewer();
@@ -95,6 +96,7 @@ function RoleForm({ schema, role }: { schema: PermissionSubject[]; role: TeamRol
     onSuccess: () => {
       toast(`Role “${name.trim()}” saved`);
       void queryClient.invalidateQueries({ queryKey: memberKeys.roles });
+      allowLeave();
       void navigate(BACK);
     },
   });
