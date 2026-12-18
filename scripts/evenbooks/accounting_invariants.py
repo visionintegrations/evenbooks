@@ -9115,6 +9115,84 @@ def g38s3_checks():
 g38s3_checks()
 # ---- end Ops M8 G38 slice 3 ----
 
+# ---- Aging as of a past date ----
+# Documents dated 40 days ago and settled 5 days ago are open in a report dated 20 days ago. Compares the change in
+# every report with the change in the balance sheet, so documents posted by earlier checks do not matter.
+def aging_asof_state(as_of, cust, vend):
+    bs = call("GET", f"/reports/balance-sheet?fromDate={as_of[:4]}-01-01&toDate={as_of}&basis=accrual", auth=auth)["data"]
+    accounts_ = call("GET", "/accounts?structure=flat", auth=auth).get("accounts", [])
+    ids = {t: {a["id"] for a in accounts_ if c3_g(a, "account_type") == t}
+           for t in ("accounts-receivable", "accounts-payable")}
+    cells = {n.get("id"): float((n.get("total") or {}).get("amount") or 0) for n in c3_account_nodes(bs)}
+    total = lambda path: call("GET", f"/reports/{path}?asDate={as_of}", auth=auth)["data"]["total"]
+    ar, ap = total("receivable-aging-summary"), total("payable-aging-summary")
+    st = call("GET", f"/ob/customers/{cust}/statement?statementType=open_item&statementDate={as_of}&endDate={as_of}",
+              auth=auth)
+    return {
+        "bs_ar": sum(cells.get(i, 0) for i in ids["accounts-receivable"]),
+        "bs_ap": sum(cells.get(i, 0) for i in ids["accounts-payable"]),
+        "ar": float(ar["total"]["amount"]), "ap": float(ap["total"]["amount"]),
+        "ar_1_30": float(ar["aging"][0]["total"]["amount"]), "ap_1_30": float(ap["aging"][0]["total"]["amount"]),
+        "open_ar": float(c3_g(c3_ob("open-documents", f"type=invoice&asDate={as_of}").get("totals"), "open_balance") or 0),
+        "open_ap": float(c3_g(c3_ob("open-documents", f"type=bill&asDate={as_of}").get("totals"), "open_balance") or 0),
+        "statement": float(c3_g(c3_g(st, "reconciliation"), "open_item_total") or 0),
+    }
+
+
+def aging_asof_checks():
+    doc_day, as_of, paid_day = a4_add_days(d, -40), a4_add_days(d, -20), a4_add_days(d, -5)
+    tag = secrets.token_hex(2)
+    new_id = lambda r: r.get("id") or (r.get("data") or {}).get("id")
+    cust = new_id(call("POST", "/customers", {"customerType": "business", "displayName": f"Asof Customer {tag}",
+                                              "currencyCode": "USD"}, auth))
+    vend = new_id(call("POST", "/vendors", {"displayName": f"Asof Vendor {tag}", "currencyCode": "USD"}, auth))
+    days = (as_of, d)
+    before = {day: aging_asof_state(day, cust, vend) for day in days}
+
+    due = a4_add_days(doc_day, 10)  # 10 days past due on as_of, 30 on d
+    paid, credited, written = [a4_get(a4_invoice(cust, amt, invoiceDate=doc_day, dueDate=due,
+                                                 invoiceNo=f"ASOF-{tag}-{amt}"), "id") for amt in (300, 200, 70)]
+    a4_invoice(cust, 999, invoiceDate=paid_day, dueDate=paid_day, invoiceNo=f"ASOF-{tag}-LATE")
+    call("POST", "/bills", {"vendorId": vend, "billDate": doc_day, "dueDate": due, "billNumber": f"ASOF-B-{tag}",
+                            "exchangeRate": 1, "open": True,
+                            "entries": [{"index": 1, "itemId": item_id, "rate": 110, "quantity": 1}]}, auth)
+    # The unpaid document is read first: settling it later must not change the report for as_of.
+    unpaid = aging_asof_state(as_of, cust, vend)
+    uf_id = a4_get(a5_unwrap(call("GET", "/ob/undeposited-funds", auth=auth)), "id")
+    call("POST", "/payments-received", {"customerId": cust, "paymentDate": paid_day, "depositAccountId": uf_id,
+                                        "paymentReceiveNo": f"ASOF-P-{tag}", "amount": 350,
+                                        "entries": [{"invoiceId": paid, "paymentAmount": 300},
+                                                    {"invoiceId": credited, "paymentAmount": 50}]}, auth)
+    bad_debt = next(a["id"] for a in call("GET", "/accounts?structure=flat", auth=auth).get("accounts", [])
+                    if c3_g(a, "account_type") == "expense")
+    call("POST", f"/sale-invoices/{written}/writeoff", {"expenseAccountId": bad_debt, "date": paid_day,
+                                                        "reason": "as-of check"}, auth)
+    bills = c3_ob("open-documents", f"type=bill&asDate={d}&contactIds={vend}")
+    bill_id = next(r["link"] for s_ in bills["rows"] for r in (s_.get("children") or []) if r.get("link"))
+    bill_id = c3_g(bill_id, "reference_id")
+    call("POST", "/bill-payments", {"vendorId": vend, "paymentAccountId": bank["id"], "paymentDate": paid_day,
+                                    "paymentNumber": f"ASOF-BP-{tag}",
+                                    "entries": [{"billId": bill_id, "paymentAmount": 110}]}, auth)
+    after = {day: aging_asof_state(day, cust, vend) for day in days}
+    delta = {day: {k: after[day][k] - before[day][k] for k in after[day]} for day in days}
+    check("aging as of: settling documents later does not change the back-dated reports",
+          all(near(after[as_of][k], unpaid[k]) for k in unpaid), f"{unpaid} -> {after[as_of]}"[:400])
+    for day, want_ar, want_ap in ((as_of, 570, 110), (d, 1149, 0)):
+        x = delta[day]
+        check(f"aging as of: A/R aging == open invoices == statement == balance sheet A/R ({want_ar})",
+              all(near(x[k], want_ar) for k in ("ar", "open_ar", "statement", "bs_ar")), f"{day} {x}")
+        check(f"aging as of: A/P aging == unpaid bills == balance sheet A/P ({want_ap})",
+              all(near(x[k], want_ap) for k in ("ap", "open_ap", "bs_ap")), f"{day} {x}")
+    check("aging as of: buckets count days from the report date (10 days past due)",
+          near(delta[as_of]["ar_1_30"], 570) and near(delta[as_of]["ap_1_30"], 110), f"{delta[as_of]}")
+
+
+try:
+    aging_asof_checks()
+except Exception as e:  # reported as a failed check
+    check("aging as of: checks ran without an error", False, f"{type(e).__name__}: {e}"[:300])
+# ---- end aging as of a past date ----
+
 if os.environ.get("EVENBOOKS_SHOW_CREDENTIALS"):
     print("\ncredentials for UI login:", email, pw)
 passed = sum(ok for _, ok, _ in results)
