@@ -3551,11 +3551,11 @@ def c3_checks():
         check(f"C3 P&L by Customer: Total == engine P&L net income ({basis})", near(got, engine_ni),
               f"by-customer={got} engine={engine_ni}")
     pbc = c3_ob("profit-loss-by-contact", f"{yq}&basis=accrual&contactKind=customer")
-    col = next(c["key"] for c in pbc["columns"] if c["key"].startswith("contact_"))
+    # The first customer with income: one whose invoices were all voided has a column of zeros.
     inc_row = c3_find(pbc["rows"], "INCOME")
     drill = (c3_g(inc_row, "drill") or {})
-    acct_row = next(r for r in c3_walk(c3_find(pbc["rows"], "INCOME").get("children"))
-                    if float(c3_cell(r, col) or 0) != 0)
+    col, acct_row = next((c["key"], r) for c in pbc["columns"] if c["key"].startswith("contact_")
+                         for r in c3_walk(inc_row.get("children")) if float(c3_cell(r, c["key"]) or 0) != 0)
     dq = (c3_g(acct_row, "drill") or {}).get(col) or {}
     params = "&".join(f"{k}={','.join(map(str, v)) if isinstance(v, list) else v}" for k, v in dq.items())
     res = c3_ob("transactions", params)
