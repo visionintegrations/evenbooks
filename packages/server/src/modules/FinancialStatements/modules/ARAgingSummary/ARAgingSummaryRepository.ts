@@ -6,6 +6,11 @@ import { ModelObject } from 'objection';
 import { TenancyContext } from '@/modules/Tenancy/TenancyContext.service';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
 import { ARAgingSummaryQueryDto } from './ARAgingSummaryQuery.dto';
+import {
+  asOfDate,
+  openDocumentsAsOf,
+  splitByDueDate,
+} from '@/modules/ob/Aging/openDocumentsAsOf';
 
 @Injectable({ scope: Scope.REQUEST })
 export class ARAgingSummaryRepository {
@@ -74,8 +79,7 @@ export class ARAgingSummaryRepository {
   async load() {
     await this.initBaseCurrency();
     await this.initCustomers();
-    await this.initOverdueSaleInvoices();
-    await this.initCurrentInvoices();
+    await this.initOpenInvoices();
   }
 
   /**
@@ -103,43 +107,25 @@ export class ARAgingSummaryRepository {
   }
 
   /**
-   * Initialize the overdue sale invoices.
+   * Initialize the invoices open on the report date (Evenbooks: balances as of that date).
    */
-  async initOverdueSaleInvoices() {
-    const commonQuery = (query) => {
-      if (!isEmpty(this.filter.branchesIds)) {
-        query.modify('filterByBranches', this.filter.branchesIds);
-      }
-    };
-    // Retrieve all overdue sale invoices.
-    const overdueSaleInvoices = await this.saleInvoiceModel()
-      .query()
-      .modify('overdueInvoicesFromDate', this.filter.asDate)
-      .onBuild(commonQuery);
-
-    this.overdueSaleInvoices = overdueSaleInvoices;
-    this.overdueInvoicesByContactId = groupBy(
-      overdueSaleInvoices,
-      'customerId',
+  async initOpenInvoices() {
+    const asDate = asOfDate(this.filter.asDate);
+    const invoices = await openDocumentsAsOf<ModelObject<SaleInvoice>>(
+      this.saleInvoiceModel(),
+      'invoice',
+      asDate,
+      (query) => {
+        if (!isEmpty(this.filter.branchesIds)) {
+          query.modify('filterByBranches', this.filter.branchesIds);
+        }
+      },
     );
-  }
+    const { current, overdue } = splitByDueDate(invoices, asDate);
 
-  /**
-   * Initialize the current sale invoices.
-   */
-  async initCurrentInvoices() {
-    const commonQuery = (query) => {
-      if (!isEmpty(this.filter.branchesIds)) {
-        query.modify('filterByBranches', this.filter.branchesIds);
-      }
-    };
-    // Retrieve all due sale invoices.
-    const currentInvoices = await this.saleInvoiceModel()
-      .query()
-      .modify('dueInvoicesFromDate', this.filter.asDate)
-      .onBuild(commonQuery);
-
-    this.currentInvoices = currentInvoices;
-    this.currentInvoicesByContactId = groupBy(currentInvoices, 'customerId');
+    this.overdueSaleInvoices = overdue;
+    this.overdueInvoicesByContactId = groupBy(overdue, 'customerId');
+    this.currentInvoices = current;
+    this.currentInvoicesByContactId = groupBy(current, 'customerId');
   }
 }

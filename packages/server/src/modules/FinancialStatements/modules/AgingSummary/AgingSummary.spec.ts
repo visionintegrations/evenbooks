@@ -59,14 +59,14 @@ describe('AgingSummary', () => {
           saleInvoice({
             balance: 100,
             exchangeRate: 1.5,
-            dueDate: moment().subtract(10, 'days').toDate(),
+            dueDate: moment(baseQuery.asDate).subtract(10, 'days').toDate(),
           }),
         ],
         2: [
           saleInvoice({
             balance: 70,
             exchangeRate: 1,
-            dueDate: moment().subtract(5, 'days').toDate(),
+            dueDate: moment(baseQuery.asDate).subtract(5, 'days').toDate(),
           }),
         ],
       },
@@ -118,16 +118,8 @@ describe('AgingSummary', () => {
   });
 
   describe('aging period boundaries', () => {
-    const currentMoment = moment('2026-06-15T12:00:00');
-
-    beforeAll(() => {
-      jest.useFakeTimers();
-      jest.setSystemTime(currentMoment.toDate());
-    });
-
-    afterAll(() => {
-      jest.useRealTimers();
-    });
+    // Evenbooks: buckets follow the report date, whatever today is.
+    const currentMoment = moment(baseQuery.asDate);
 
     const invoiceAt = (overdueDays: number, balance = 100) =>
       saleInvoice({
@@ -254,7 +246,7 @@ describe('AgingSummary', () => {
           bill({
             amount: 200,
             exchangeRate: 0.8,
-            dueDate: moment().subtract(45, 'days').toDate(),
+            dueDate: moment(baseQuery.asDate).subtract(45, 'days').toDate(),
           }),
         ],
       },

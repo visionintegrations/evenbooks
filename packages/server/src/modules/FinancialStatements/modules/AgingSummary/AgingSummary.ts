@@ -14,6 +14,10 @@ import { Bill } from '@/modules/Bills/models/Bill';
 import { SaleInvoice } from '@/modules/SaleInvoices/models/SaleInvoice';
 import { IARAgingSummaryCustomer } from '../ARAgingSummary/ARAgingSummary.types';
 import { IFormatNumberSettings } from '../../types/Report.types';
+import {
+  asOfDate,
+  overdueDaysAsOf,
+} from '@/modules/ob/Aging/openDocumentsAsOf';
 
 export abstract class AgingSummaryReport extends AgingReport {
   readonly contacts: ModelObject<Customer | Vendor>[];
@@ -54,7 +58,8 @@ export abstract class AgingSummaryReport extends AgingReport {
         const newAgingPeriods = this.getContactAgingDueAmount(
           agingPeriods,
           unpaidInvoice.dueAmountLocal,
-          unpaidInvoice.overdueDays,
+          // Evenbooks: days overdue on the report date, not today.
+          overdueDaysAsOf(unpaidInvoice.dueDate, asOfDate(this.query.asDate)),
         );
         return newAgingPeriods;
       },

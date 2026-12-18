@@ -34,6 +34,7 @@ import {
   toMilli,
 } from './money';
 import { OpenDocument, buildOpenDocuments } from './openDocuments';
+import { openDocumentsAsOf } from '../Aging/openDocumentsAsOf';
 import {
   ColumnDef,
   PNL_ACCOUNT_TYPES,
@@ -423,24 +424,18 @@ export class ObReportsService {
       : moment().format('YYYY-MM-DD');
     const invoice = q.type === 'invoice';
 
-    const docs = await withReportDimensionFilter(c.dimension, async () => {
-      const seen = new Map<number, any>();
-      const model: any = invoice ? this.saleInvoiceModel() : this.billModel();
-      const modifiers = invoice
-        ? ['dueInvoicesFromDate', 'overdueInvoicesFromDate']
-        : ['dueBillsFromDate', 'overdueBillsFromDate'];
-      for (const modifier of modifiers) {
-        const list = await model
-          .query()
-          .modify(modifier, asDate)
-          .onBuild((b: any) => {
-            if (q.contactIds?.length)
-              b.whereIn(invoice ? 'customerId' : 'vendorId', q.contactIds);
-          });
-        list.forEach((d: any) => seen.set(d.id, d));
-      }
-      return [...seen.values()];
-    });
+    // Balances as of the report date, like the aging summaries.
+    const docs: any[] = await withReportDimensionFilter(c.dimension, () =>
+      openDocumentsAsOf(
+        invoice ? this.saleInvoiceModel() : this.billModel(),
+        invoice ? 'invoice' : 'bill',
+        asDate,
+        (b) => {
+          if (q.contactIds?.length)
+            b.whereIn(invoice ? 'customerId' : 'vendorId', q.contactIds);
+        },
+      ),
+    );
     const contacts = await this.reader.contacts(
       docs.map((d) => (invoice ? d.customerId : d.vendorId)),
     );
