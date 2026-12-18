@@ -1,6 +1,7 @@
 import { queryOptions } from '@tanstack/react-query';
 import { mockApi } from '@/mocks/api';
-import { ds } from './source';
+import { ds, isSampleData } from './source';
+import { loadHome } from './home';
 import { tieOutApi } from './engine/tieOut';
 import type { LiabilityQuery, TimeActivityQuery, TripQuery, WorkerType } from './types';
 import type { ReportParams } from './engine/reports';
@@ -13,7 +14,12 @@ import type { ReportParams } from './engine/reports';
 export const q = {
   organizations: () =>
     queryOptions({ queryKey: ['organizations'], queryFn: mockApi.organizations, staleTime: Infinity }),
-  notifications: () => queryOptions({ queryKey: ['notifications'], queryFn: mockApi.notifications }),
+  notifications: () =>
+    queryOptions({
+      queryKey: ['notifications'],
+      // The engine has no notification feed yet: a signed-in company shows none, never the sample ones.
+      queryFn: () => (isSampleData() ? mockApi.notifications() : Promise.resolve([])),
+    }),
   // Short stale time: a server-error answer ("unavailable") must not stick for the session.
   /** The role (lib/permissions.ts `useCan`); cleared with the rest of the cache when the session changes. */
   abilities: () =>
@@ -126,7 +132,7 @@ export const q = {
     queryOptions({ queryKey: ['settings', 'preferences'], queryFn: () => ds().preferences() }),
   dimensionSettings: () =>
     queryOptions({ queryKey: ['settings', 'dimensions'], queryFn: () => ds().dimensionSettings() }),
-  dashboard: () => queryOptions({ queryKey: ['dashboard'], queryFn: mockApi.dashboard }),
+  dashboard: () => queryOptions({ queryKey: ['dashboard'], queryFn: loadHome }),
   bankAccounts: () => queryOptions({ queryKey: ['bank-accounts'], queryFn: mockApi.bankAccounts }),
   feed: (accountId: string) =>
     queryOptions({ queryKey: ['bank-feed', accountId], queryFn: () => mockApi.feed(accountId) }),

@@ -1,0 +1,166 @@
+import { describe, expect, it } from 'vitest';
+import type { ReportTable } from '@/features/reports/report-model';
+import type { BillSummary, InvoiceSummary, PaymentSummary } from './types';
+import { agingBuckets, billAging, invoiceFigures, monthLabels, parsePnl, topExpenses } from './home';
+import { changeText } from '@/features/dashboard/DashboardPage';
+
+const table = (rows: ReportTable['rows'], cols = ['Total']): ReportTable => ({
+  title: 'P&L',
+  columns: [
+    { key: 'c0', label: 'Account', type: 'text' },
+    ...cols.map((label, i) => ({ key: `c${i + 1}`, label, type: 'money' as const })),
+  ],
+  rows,
+});
+const row = (id: string, name: string, vals: (string | null)[], children?: ReportTable['rows']) => ({
+  id,
+  kind: children?.length ? ('section' as const) : ('data' as const),
+  cells: Object.fromEntries([['c0', name], ...vals.map((v, i) => [`c${i + 1}`, v])]),
+  ...(children ? { children } : {}),
+});
+
+describe('parsePnl', () => {
+  it('reads income, expenses and net income as exact cents', () => {
+    const f = parsePnl(
+      table([
+        row('INCOME', 'Income', ['$1,200.10']),
+        row(
+          'EXPENSES',
+          'Expenses',
+          ['$300.05'],
+          [row('5', 'Rent', ['$200.00']), row('6', 'Fuel', ['$100.05'])],
+        ),
+        row('NET_INCOME', 'Net Income', ['$900.05']),
+      ]),
+    );
+    expect(f.income).toEqual([120010]);
+    expect(f.expenses).toEqual([30005]);
+    expect(f.net).toEqual([90005]);
+    expect(f.expenseLines).toEqual([
+      { name: 'Rent', amount: 20000 },
+      { name: 'Fuel', amount: 10005 },
+    ]);
+  });
+
+  it('an empty company is all zeros', () => {
+    const f = parsePnl(
+      table([
+        row('INCOME', 'Income', ['$0.00']),
+        row('EXPENSES', 'Expenses', ['$0.00']),
+        row('NET_INCOME', 'Net Income', ['$0.00']),
+      ]),
+    );
+    expect(f).toEqual({ income: [0], expenses: [0], net: [0], expenseLines: [] });
+  });
+
+  it('reads the Total child when the section row itself is blank, and negative nets in brackets', () => {
+    const f = parsePnl(
+      table([
+        {
+          ...row('INCOME', 'Income', [''], [row('1', 'Sales', ['$50.00'])]),
+          children: [
+            row('1', 'Sales', ['$50.00']),
+            { id: 't', kind: 'total' as const, cells: { c0: 'Total Income', c1: '$50.00' } },
+          ],
+        },
+        row('NET_INCOME', 'Net Income', ['($20.00)']),
+      ]),
+    );
+    expect(f.income).toEqual([5000]);
+    expect(f.net).toEqual([-2000]);
+  });
+
+  it('keeps one value per month column and drops the Total column', () => {
+    const f = parsePnl(
+      table(
+        [
+          row('INCOME', 'Income', ['$1.00', '$2.00', '$3.00']),
+          row('NET_INCOME', 'Net', ['$1.00', '$2.00', '$3.00']),
+        ],
+        ['Oct', 'Nov', 'Total'],
+      ),
+    );
+    expect(f.income).toEqual([100, 200]);
+  });
+});
+
+describe('expenses and labels', () => {
+  it('rolls everything past the top five into Other', () => {
+    const lines = [90, 80, 70, 60, 50, 40, 30].map((amount, i) => ({ name: `A${i}`, amount }));
+    const top = topExpenses(lines);
+    expect(top).toHaveLength(6);
+    expect(top[5]).toEqual({ name: 'Other', amount: 70 });
+  });
+  it('labels the last months ending now', () => {
+    expect(monthLabels('2026-02-10', 3)).toEqual(['Dec', 'Jan', 'Feb']);
+  });
+  it('claims no change when last month had no profit', () => {
+    expect(changeText(500, null, false)).toBe('');
+    expect(changeText(500, 0, false)).toBe('');
+    expect(changeText(150, 100, false)).toBe('+50% from last month');
+    expect(changeText(150, 100, true)).not.toMatch(/50/);
+  });
+});
+
+describe('invoices and aging from documents', () => {
+  const today = '2026-12-18';
+  const inv = (o: Partial<InvoiceSummary>): InvoiceSummary => ({
+    id: '1',
+    invoiceNo: 'I1',
+    customerId: '1',
+    customerName: 'C',
+    invoiceDate: '2026-11-01',
+    dueDate: '2026-12-01',
+    total: 10000,
+    balance: 10000,
+    paid: 0,
+    delivered: true,
+    ...o,
+  });
+  it('buckets by days past due and skips drafts and settled invoices', () => {
+    const f = invoiceFigures(
+      [
+        inv({ id: 'a', dueDate: '2026-12-25', balance: 100 }),
+        inv({ id: 'b', dueDate: '2026-12-10', balance: 200 }),
+        inv({ id: 'c', dueDate: '2026-10-01', balance: 400 }),
+        inv({ id: 'd', dueDate: '2026-01-01', balance: 800 }),
+        inv({ id: 'e', delivered: false, balance: 999 }),
+        inv({ id: 'f', balance: 0 }),
+      ],
+      [],
+      today,
+    );
+    expect(f.ar.map((r) => r.amount)).toEqual([100, 200, 0, 400, 800]);
+    expect(f.widget).toMatchObject({ unpaidOverdue: 1400, unpaidNotDue: 100, overdueCount: 3, openCount: 4 });
+  });
+  it('converts a foreign balance at its rate and counts payments of the last 30 days', () => {
+    const pay = (paymentDate: string, amount: number): PaymentSummary =>
+      ({ id: paymentDate, paymentNo: '', customerId: '1', paymentDate, amount }) as PaymentSummary;
+    const f = invoiceFigures(
+      [inv({ dueDate: '2026-12-25', balance: 10000, currency: 'EUR', exchangeRate: '1.1' })],
+      [pay('2026-12-10', 500), pay('2026-10-10', 900)],
+      today,
+    );
+    expect(f.ar[0]!.amount).toBe(11000);
+    expect(f.widget.paidLast30).toBe(500);
+  });
+  it('an empty company has all zero buckets', () => {
+    expect(invoiceFigures([], [], today).ar.every((r) => r.amount === 0)).toBe(true);
+    expect(agingBuckets([], today)).toHaveLength(5);
+    expect(billAging([], today).every((r) => r.amount === 0)).toBe(true);
+  });
+  it('ages open bills only', () => {
+    const bill = (o: Partial<BillSummary>) =>
+      ({
+        id: '1',
+        billDate: '2026-11-01',
+        dueDate: '2026-12-01',
+        balance: 300,
+        open: true,
+        ...o,
+      }) as BillSummary;
+    expect(billAging([bill({}), bill({ open: false })], today).map((r) => r.amount)).toEqual([
+      0, 300, 0, 0, 0,
+    ]);
+  });
+});
