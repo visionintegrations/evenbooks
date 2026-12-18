@@ -9,7 +9,7 @@ import { Account } from '../Accounts/models/Account.model';
 import { AccountRepository } from '../Accounts/repositories/Account.repository';
 import { TenancyContext } from '../Tenancy/TenancyContext.service';
 import { TenantModelProxy } from '../System/models/TenantBaseModel';
-import { isEntryAffectingBalance } from './Ledger';
+import { isEntryAffectingBalance, Ledger } from './Ledger';
 
 @Injectable()
 export class LedegrAccountsStorage {
@@ -117,7 +117,18 @@ export class LedegrAccountsStorage {
     const account = await this.accountModel().query(trx).findById(accountId);
 
     // Filters the ledger entries by the current account.
-    const accountLedger = ledger.whereAccountId(accountId);
+    // Evenbooks: sign by the account's own normal side, as the revert does. The
+    // GL builders hard-code it per line (bill lines 'debit', invoice lines
+    // 'credit'), which drifted the balance of accounts of the other side.
+    const accountLedger = new Ledger(
+      ledger
+        .whereAccountId(accountId)
+        .getEntries()
+        .map((entry) => ({
+          ...entry,
+          accountNormal: account.accountNormal ?? entry.accountNormal,
+        })),
+    );
 
     // Retrieves the given tenant metadata.
     const tenant = await this.tenancyContext.getTenant(true);

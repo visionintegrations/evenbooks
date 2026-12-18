@@ -165,13 +165,12 @@ the failed address beside the sent one); see `design/m8-classic-e2e-port.md`. Th
   multi-currency are not imported. See `docs/evenbooks/design/m1-csv-import.md`, "Known gaps".
 - Account names must be unique in the engine, so QuickBooks sub-accounts that share a leaf name under different
   parents (for example `Utilities:Gas` and `Vehicle:Gas`) are rejected (`ACCOUNT_NAME_EXISTS`) and need renaming.
-- **Cached account balance drifts after edits (engine, open).** In the live M1/M2 run, the trial balance (ledger)
-  showed Opening Balance Equity at 7,750.00 (debit 450, credit 8,200), but `GET /accounts` returned `amount` 9,550.00
-  after the open invoices/bill were re-committed (engine edits) and the opening journal was re-posted. A/R's cached
-  amount stayed correct (1,500.00). `accounts.amount` is a running total kept by `LedgetAccountStorage`. Some edit
-  path, likely description-only lines whose account is not reverted on edit, changes it without the matching
-  reversal. Reports use the ledger and are right. The invariants read OBE from the trial balance. Investigate
-  before the chart of accounts screen shows `amount`.
+- **Cached account balance drift (engine): posting fixed, existing balances not yet corrected.** `accounts.amount` was
+  signed by the normal side hard-coded on each GL line (a bill line is always debit), while the revert on edit uses
+  the account's own side. A bill line on Opening Balance Equity was therefore added instead of subtracted, and each
+  edit drifted the balance by twice the line amount. `LedgetAccountStorage` now uses the account's side. Still open:
+  a re-runnable tenant migration that recomputes drifted balances from the ledger (accrual rows only, foreign accounts
+  in their own currency), and an invariant comparing `GET /accounts` `amount` with the ledger. Reports are not affected.
 - **M3 tie-out follow-ups.** (1) No link from the end of the import flow to `/tie-out` yet, because the web app has
   no `/import` route; add it when the import screens land. (2) The XLSX parser reads nesting from leading spaces
   only; QuickBooks cell indent styles are ignored (follow M1's `QboSheet`). (3) Trial balance and balance sheet drill-down
