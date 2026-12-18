@@ -91,6 +91,37 @@ describe('API keys page', () => {
     expect(screen.queryByDisplayValue('bc_cd34fullsecret')).toBeNull();
   });
 
+  it('asks before discarding a typed key name, and never after the key is created', async () => {
+    const user = userEvent.setup();
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: vi.fn() }, configurable: true });
+    engine({ admin: true });
+    renderRoute(ApiKeysPage, { routePath: '/settings/api-keys' });
+    await user.click(await screen.findByRole('button', { name: 'Create API key' }));
+    let dialog = screen.getByRole('dialog', { name: 'Create API key' });
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(confirm).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Create API key' }));
+    dialog = screen.getByRole('dialog', { name: 'Create API key' });
+    await user.type(within(dialog).getByLabelText('Name'), 'Reports');
+    await user.keyboard('{Escape}');
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('dialog', { name: 'Create API key' })).toBeInTheDocument();
+    // The Cancel button is an explicit discard and does not ask again.
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    confirm.mockClear();
+    await user.click(screen.getByRole('button', { name: 'Create API key' }));
+    dialog = screen.getByRole('dialog', { name: 'Create API key' });
+    await user.type(within(dialog).getByLabelText('Name'), 'Reports');
+    await user.click(within(dialog).getByRole('button', { name: 'Create' }));
+    dialog = await screen.findByRole('dialog', { name: 'Copy your API key' });
+    await user.click(within(dialog).getByRole('button', { name: 'Done' }));
+    expect(confirm).not.toHaveBeenCalled();
+    confirm.mockRestore();
+  });
+
   it('revokes a key after confirmation', async () => {
     const user = userEvent.setup();
     const calls = engine({ admin: true });

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/misc';
 import { FormAlert, LoadError, Loading } from '@/components/ui/query-state';
 import { useToast } from '@/components/ui/toast';
 import { errorMessage } from '@/lib/api/errors';
+import { confirmDiscard, useSettingsDirty } from '@/features/settings/SettingsChrome';
 import { useCan } from '@/lib/permissions';
 import {
   DATA_TYPE_LABELS,
@@ -132,16 +133,14 @@ export function CustomFieldsPage() {
           </table>
         </>
       )}
-      <Dialog open={editing !== null} onOpenChange={(open) => !open && setEditing(null)}>
-        {editing !== null ? (
-          <FieldDrawer
-            key={editing === 'new' ? 'new' : editing.id}
-            field={editing === 'new' ? null : editing}
-            existing={fields}
-            onDone={() => setEditing(null)}
-          />
-        ) : null}
-      </Dialog>
+      {editing !== null ? (
+        <FieldDrawer
+          key={editing === 'new' ? 'new' : editing.id}
+          field={editing === 'new' ? null : editing}
+          existing={fields}
+          onDone={() => setEditing(null)}
+        />
+      ) : null}
     </div>
   );
 }
@@ -160,6 +159,13 @@ function FieldDrawer({
   const [draft, setDraft] = useState<FieldDraft>(() => (field ? draftFromField(field) : emptyDraft()));
   const [errors, setErrors] = useState<DraftErrors>({});
   const [serverError, setServerError] = useState<string | null>(null);
+  const initial = useRef(JSON.stringify(draft));
+  const [saved, setSaved] = useState(false);
+  const dirty = !saved && JSON.stringify(draft) !== initial.current;
+  useSettingsDirty(dirty);
+  const cancel = () => {
+    if (confirmDiscard(dirty)) onDone();
+  };
 
   const save = useMutation({
     mutationFn: async () => {
@@ -171,9 +177,10 @@ function FieldDrawer({
       setErrors({});
       return field ? cfs().edit(field.id, res.input) : cfs().create(res.input);
     },
-    onSuccess: async (saved) => {
-      if (!saved) return;
-      toast(`${saved.name} saved.`);
+    onSuccess: async (result) => {
+      if (!result) return;
+      setSaved(true);
+      toast(`${result.name} saved.`);
       await queryClient.invalidateQueries({ queryKey: CF_KEY });
       onDone();
     },
@@ -187,102 +194,104 @@ function FieldDrawer({
     });
 
   return (
-    <SheetContent title={field ? 'Edit custom field' : 'Add custom field'} className="w-[min(460px,94vw)]">
-      <form
-        className="flex flex-1 flex-col gap-4 overflow-y-auto p-4"
-        onSubmit={(e) => {
-          e.preventDefault();
-          setServerError(null);
-          save.mutate();
-        }}
-      >
-        {serverError ? <FormAlert>{serverError}</FormAlert> : null}
-        <div>
-          <Label htmlFor="cf-name">Name</Label>
-          <Input
-            id="cf-name"
-            maxLength={60}
-            value={draft.name}
-            aria-invalid={Boolean(errors.name)}
-            onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-          />
-          {errors.name ? <p className="mt-1 text-xs text-danger">{errors.name}</p> : null}
-        </div>
-        <div>
-          <Label htmlFor="cf-type">Data type</Label>
-          <Select
-            id="cf-type"
-            value={draft.dataType}
-            disabled={field?.typeLocked}
-            onChange={(e) => setDraft({ ...draft, dataType: e.target.value as CustomFieldDataType })}
-          >
-            {Object.entries(DATA_TYPE_LABELS).map(([k, label]) => (
-              <option key={k} value={k}>
-                {label}
-              </option>
-            ))}
-          </Select>
-          {field?.typeLocked ? (
-            <p className="mt-1 text-xs text-muted">Records already use this field, so its type is fixed.</p>
-          ) : null}
-        </div>
-        {draft.dataType === 'dropdown' ? (
+    <Dialog open onOpenChange={(open) => !open && cancel()}>
+      <SheetContent title={field ? 'Edit custom field' : 'Add custom field'} className="w-[min(460px,94vw)]">
+        <form
+          className="flex flex-1 flex-col gap-4 overflow-y-auto p-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            setServerError(null);
+            save.mutate();
+          }}
+        >
+          {serverError ? <FormAlert>{serverError}</FormAlert> : null}
           <div>
-            <Label htmlFor="cf-options">Choices (one per line)</Label>
-            <Textarea
-              id="cf-options"
-              rows={5}
-              value={draft.optionsText}
-              aria-invalid={Boolean(errors.options)}
-              onChange={(e) => setDraft({ ...draft, optionsText: e.target.value })}
+            <Label htmlFor="cf-name">Name</Label>
+            <Input
+              id="cf-name"
+              maxLength={60}
+              value={draft.name}
+              aria-invalid={Boolean(errors.name)}
+              onChange={(e) => setDraft({ ...draft, name: e.target.value })}
             />
-            {errors.options ? <p className="mt-1 text-xs text-danger">{errors.options}</p> : null}
+            {errors.name ? <p className="mt-1 text-xs text-danger">{errors.name}</p> : null}
           </div>
-        ) : null}
-        <fieldset>
-          <legend className="text-sm font-semibold">Used for</legend>
-          {errors.targets ? <p className="mt-1 text-xs text-danger">{errors.targets}</p> : null}
-          {TARGET_GROUPS.map((g) => (
-            <div key={g.label} className="mt-3">
-              <p className="text-xs font-medium uppercase tracking-wide text-muted">{g.label}</p>
-              {g.items.map((i) => {
-                const t = draft.targets[i.type];
-                return (
-                  <div key={i.type} className="mt-1.5 flex items-center gap-2 text-sm">
-                    <label className="flex flex-1 items-center gap-2">
-                      <Checkbox
-                        checked={Boolean(t?.on)}
-                        onCheckedChange={(v) => setTarget(i.type, { on: v === true })}
-                      />
-                      {i.label}
-                    </label>
-                    {i.form && t?.on ? (
-                      <label className="flex items-center gap-2 text-xs text-muted">
-                        <Checkbox
-                          checked={Boolean(t?.print)}
-                          onCheckedChange={(v) => setTarget(i.type, { print: v === true })}
-                        />
-                        Print on form
-                      </label>
-                    ) : null}
-                  </div>
-                );
-              })}
+          <div>
+            <Label htmlFor="cf-type">Data type</Label>
+            <Select
+              id="cf-type"
+              value={draft.dataType}
+              disabled={field?.typeLocked}
+              onChange={(e) => setDraft({ ...draft, dataType: e.target.value as CustomFieldDataType })}
+            >
+              {Object.entries(DATA_TYPE_LABELS).map(([k, label]) => (
+                <option key={k} value={k}>
+                  {label}
+                </option>
+              ))}
+            </Select>
+            {field?.typeLocked ? (
+              <p className="mt-1 text-xs text-muted">Records already use this field, so its type is fixed.</p>
+            ) : null}
+          </div>
+          {draft.dataType === 'dropdown' ? (
+            <div>
+              <Label htmlFor="cf-options">Choices (one per line)</Label>
+              <Textarea
+                id="cf-options"
+                rows={5}
+                value={draft.optionsText}
+                aria-invalid={Boolean(errors.options)}
+                onChange={(e) => setDraft({ ...draft, optionsText: e.target.value })}
+              />
+              {errors.options ? <p className="mt-1 text-xs text-danger">{errors.options}</p> : null}
             </div>
-          ))}
-          <p className="mt-3 text-xs text-muted">
-            Printing on PDFs is not available yet; the choice is kept for when it is.
-          </p>
-        </fieldset>
-        <div className="mt-auto flex justify-end gap-2 border-t border-border pt-3">
-          <Button type="button" variant="ghost" onClick={onDone}>
-            Cancel
-          </Button>
-          <Button type="submit" variant="primary" disabled={save.isPending}>
-            Save
-          </Button>
-        </div>
-      </form>
-    </SheetContent>
+          ) : null}
+          <fieldset>
+            <legend className="text-sm font-semibold">Used for</legend>
+            {errors.targets ? <p className="mt-1 text-xs text-danger">{errors.targets}</p> : null}
+            {TARGET_GROUPS.map((g) => (
+              <div key={g.label} className="mt-3">
+                <p className="text-xs font-medium uppercase tracking-wide text-muted">{g.label}</p>
+                {g.items.map((i) => {
+                  const t = draft.targets[i.type];
+                  return (
+                    <div key={i.type} className="mt-1.5 flex items-center gap-2 text-sm">
+                      <label className="flex flex-1 items-center gap-2">
+                        <Checkbox
+                          checked={Boolean(t?.on)}
+                          onCheckedChange={(v) => setTarget(i.type, { on: v === true })}
+                        />
+                        {i.label}
+                      </label>
+                      {i.form && t?.on ? (
+                        <label className="flex items-center gap-2 text-xs text-muted">
+                          <Checkbox
+                            checked={Boolean(t?.print)}
+                            onCheckedChange={(v) => setTarget(i.type, { print: v === true })}
+                          />
+                          Print on form
+                        </label>
+                      ) : null}
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
+            <p className="mt-3 text-xs text-muted">
+              Printing on PDFs is not available yet; the choice is kept for when it is.
+            </p>
+          </fieldset>
+          <div className="mt-auto flex justify-end gap-2 border-t border-border pt-3">
+            <Button type="button" variant="ghost" onClick={onDone}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" disabled={save.isPending}>
+              Save
+            </Button>
+          </div>
+        </form>
+      </SheetContent>
+    </Dialog>
   );
 }

@@ -9,6 +9,7 @@ import { useToast } from '@/components/ui/toast';
 import { useCan } from '@/lib/permissions';
 import { LIMITS, normalizeDomain, saveErrorOf, scheduleAbilities, splitAddresses } from './logic';
 import { RS_KEY, rsq, rss } from './queries';
+import { useSettingsDirty } from '@/features/settings/SettingsChrome';
 
 /**
  * Settings → Recipient domains (M7.4e, Decision 2): the domains outside the company that scheduled report
@@ -49,6 +50,7 @@ function DomainEditor({ initial, readOnly }: { initial: string[]; readOnly: bool
   const qc = useQueryClient();
   const toast = useToast();
   const dirty = domains.join(',') !== initial.join(',');
+  useSettingsDirty(dirty);
 
   const save = useMutation({
     mutationFn: () => rss().saveAllowedDomains(domains),

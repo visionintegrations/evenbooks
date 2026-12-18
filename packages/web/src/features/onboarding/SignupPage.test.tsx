@@ -7,6 +7,7 @@ import { clearChallenge, loadChallenge } from '@/lib/auth/two-step';
 import { renderRoute } from '@/test/render-route';
 import { stubEngine, type Route } from '@/test/stub-engine';
 import { SignupPage } from './SignupPage';
+import { readPendingCompanyName } from './pending-company';
 
 // These pages chain several requests (and a router navigation); give slow CI machines room.
 configure({ asyncUtilTimeout: 5000 });
@@ -37,7 +38,7 @@ describe('<SignupPage />', () => {
     }) as Route);
     const { router } = renderPage();
     await fill(user);
-    await user.click(screen.getByRole('button', { name: 'Create account' }));
+    await user.click(screen.getByRole('button', { name: 'Create company' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/dashboard'));
     expect(getSession()).toMatchObject({ mode: 'api', token: 'tok-new', organizationId: 'org-new' });
     expect(calls.find((c) => c.path === '/api/auth/signup')?.body).toEqual({
@@ -48,12 +49,35 @@ describe('<SignupPage />', () => {
     });
   });
 
+  it('says it creates a company and its first admin, joins are by invitation, and carries the business name on', async () => {
+    const user = userEvent.setup();
+    sessionStorage.clear();
+    const calls = stubEngine(((req) => {
+      if (path(req) === '/api/auth/meta') return { body: M.meta };
+      if (path(req) === '/api/auth/signup') return { status: 201, body: M.signupCreated };
+      if (path(req) === '/api/auth/signin') return { body: M.signin };
+      return undefined;
+    }) as Route);
+    renderPage();
+    await screen.findByLabelText('Business name');
+    expect(screen.getByRole('heading', { name: 'Create your company' })).toBeInTheDocument();
+    expect(screen.getByText(/first admin user/)).toBeInTheDocument();
+    expect(screen.getByText(/Everyone else joins a company by invitation only/)).toBeInTheDocument();
+    await user.type(screen.getByLabelText('Business name'), 'Willow Creek Pottery');
+    await fill(user);
+    await user.click(screen.getByRole('button', { name: 'Create company' }));
+    await waitFor(() => expect(calls.some((c) => c.path === '/api/auth/signup')).toBe(true));
+    // The sign-up request has no company, so the name is not sent; setup picks it up.
+    expect(calls.find((c) => c.path === '/api/auth/signup')?.body).not.toHaveProperty('businessName');
+    expect(readPendingCompanyName()).toBe('Willow Creek Pottery');
+  });
+
   it('checks the fields before sending', async () => {
     const user = userEvent.setup();
     const calls = stubEngine((req) => (path(req) === '/api/auth/meta' ? { body: M.meta } : undefined));
     renderPage();
     await fill(user, 'short');
-    await user.click(screen.getByRole('button', { name: 'Create account' }));
+    await user.click(screen.getByRole('button', { name: 'Create company' }));
     expect(await screen.findByText('Use at least 10 characters')).toBeInTheDocument();
     expect(calls.map((c) => c.path)).toEqual(['/api/auth/meta']);
   });
@@ -76,7 +100,7 @@ describe('<SignupPage />', () => {
         'New accounts are turned off on this server. Ask your administrator for an invitation.',
       ),
     ).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Create account' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Create company' })).not.toBeInTheDocument();
   });
 
   it('EMAIL_EXISTS lands on the email field with sign-in and reset links', async () => {
@@ -86,7 +110,7 @@ describe('<SignupPage />', () => {
     );
     renderPage();
     await fill(user);
-    await user.click(screen.getByRole('button', { name: 'Create account' }));
+    await user.click(screen.getByRole('button', { name: 'Create company' }));
     expect(
       await screen.findByText('An account already uses this email. Sign in or reset your password.'),
     ).toBeInTheDocument();
@@ -106,7 +130,7 @@ describe('<SignupPage />', () => {
     );
     renderPage();
     await fill(user);
-    await user.click(screen.getByRole('button', { name: 'Create account' }));
+    await user.click(screen.getByRole('button', { name: 'Create company' }));
     expect(
       await screen.findByText('This server doesn’t accept sign-ups from that email.'),
     ).toBeInTheDocument();
@@ -122,12 +146,12 @@ describe('<SignupPage />', () => {
     );
     renderPage();
     await fill(user);
-    await user.click(screen.getByRole('button', { name: 'Create account' }));
+    await user.click(screen.getByRole('button', { name: 'Create company' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Too many attempts. Wait a minute and try again.',
     );
     status = 400;
-    await user.click(screen.getByRole('button', { name: 'Create account' }));
+    await user.click(screen.getByRole('button', { name: 'Create company' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Something new.');
   });
 
@@ -140,7 +164,7 @@ describe('<SignupPage />', () => {
     });
     const { router } = renderPage();
     await fill(user);
-    await user.click(screen.getByRole('button', { name: 'Create account' }));
+    await user.click(screen.getByRole('button', { name: 'Create company' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/login/verify'));
     expect(getSession()).toBeNull();
     expect(loadChallenge()).toMatchObject({ purpose: 'verify', token: 'ch-1' });
@@ -156,7 +180,7 @@ describe('<SignupPage />', () => {
     });
     const { router } = renderPage();
     await fill(user);
-    await user.click(screen.getByRole('button', { name: 'Create account' }));
+    await user.click(screen.getByRole('button', { name: 'Create company' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/login'));
     expect(getSession()).toBeNull();
   });

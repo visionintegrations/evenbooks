@@ -13,6 +13,8 @@ import { safeGoogleErrorCode } from '@/lib/auth/google';
 import { safeRedirect } from '@/lib/safe-redirect';
 import { ShellStateProvider } from '@/app/shell-state';
 import { AppShell, FormLayout } from '@/app/AppShell';
+import { SettingsChrome } from '@/features/settings/SettingsChrome';
+import { trackReturnLocation } from '@/features/settings/settings-exit';
 import { LoginPage } from '@/features/auth/LoginPage';
 import { PlaceholderPage } from '@/features/placeholder/PlaceholderPage';
 import { parseReportSearch, type ReportSearch } from '@/features/reports/viewer-search';
@@ -104,6 +106,13 @@ const appLayout = createRoute({
   id: 'app',
   beforeLoad: requireReadySession,
   component: AppShell,
+});
+
+/** Every settings page shares one way out (Close, Done, unsaved-changes warning). */
+const settingsLayout = createRoute({
+  getParentRoute: () => appLayout,
+  id: 'settings-layout',
+  component: SettingsChrome,
 });
 
 const formLayout = createRoute({
@@ -399,7 +408,7 @@ const accountProfileRoute = createRoute({
 });
 /** M8 P5b: Manage users (Users and Roles tabs) and the role editor. */
 const manageUsersRoute = createRoute({
-  getParentRoute: () => appLayout,
+  getParentRoute: () => settingsLayout,
   path: '/settings/users',
   validateSearch: (s: Record<string, unknown>): { tab?: 'roles' } =>
     s.tab === 'roles' ? { tab: 'roles' } : {},
@@ -415,22 +424,22 @@ const currenciesRoute = createRoute({
 });
 /** P10a: API keys (administrators; ADR-0003 G32). */
 const apiKeysRoute = createRoute({
-  getParentRoute: () => appLayout,
+  getParentRoute: () => settingsLayout,
   path: '/settings/api-keys',
   component: lazyRouteComponent(() => import('@/features/api-keys/ApiKeysPage'), 'ApiKeysPage'),
 });
 const newRoleRoute = createRoute({
-  getParentRoute: () => appLayout,
+  getParentRoute: () => settingsLayout,
   path: '/settings/users/roles/new',
   component: lazyRouteComponent(() => import('@/features/users/RoleEditorPage'), 'RoleEditorPage'),
 });
 const editRoleRoute = createRoute({
-  getParentRoute: () => appLayout,
+  getParentRoute: () => settingsLayout,
   path: '/settings/users/roles/$roleId',
   component: lazyRouteComponent(() => import('@/features/users/RoleEditorPage'), 'RoleEditorPage'),
 });
 const settingsRoute = createRoute({
-  getParentRoute: () => appLayout,
+  getParentRoute: () => settingsLayout,
   path: '/settings',
   validateSearch: (s: Record<string, unknown>): { tab?: string } =>
     typeof s.tab === 'string' ? { tab: s.tab } : {},
@@ -561,7 +570,7 @@ const openingBalancesRoute = createRoute({
   ),
 });
 const customFieldsRoute = createRoute({
-  getParentRoute: () => appLayout,
+  getParentRoute: () => settingsLayout,
   path: '/settings/custom-fields',
   component: lazyRouteComponent(
     () => import('@/features/custom-fields/CustomFieldsPage'),
@@ -577,7 +586,7 @@ const paymentsSettingsRoute = createRoute({
   },
 });
 const accountingSettingsRoute = createRoute({
-  getParentRoute: () => appLayout,
+  getParentRoute: () => settingsLayout,
   path: '/settings/accounting',
   component: lazyRouteComponent(
     () => import('@/features/settings/AccountingSettingsSection'),
@@ -1032,19 +1041,14 @@ const reportScheduleEditRoute = createRoute({
   ),
 });
 const recipientDomainsRoute = createRoute({
-  getParentRoute: () => appLayout,
+  getParentRoute: () => settingsLayout,
   path: '/settings/report-email',
   component: lazyRouteComponent(
     () => import('@/features/report-schedules/RecipientDomainsPage'),
     'RecipientDomainsPage',
   ),
 });
-const reportScheduleRoutes = [
-  reportSchedulesRoute,
-  reportScheduleNewRoute,
-  reportScheduleEditRoute,
-  recipientDomainsRoute,
-];
+const reportScheduleRoutes = [reportSchedulesRoute, reportScheduleNewRoute, reportScheduleEditRoute];
 
 // M8 P6 find and fix transactions (design/m8-p6-find-fix.md): Bill payments list, saved received and bill payment
 // forms, and product / account edit forms opened by id (from the top-bar search).
@@ -1115,7 +1119,7 @@ const adjustmentViewRoute = createRoute({
   ),
 });
 const formStylesRoute = createRoute({
-  getParentRoute: () => appLayout,
+  getParentRoute: () => settingsLayout,
   path: '/settings/forms',
   component: lazyRouteComponent(() => import('@/features/form-styles/FormStylesPage'), 'FormStylesPage'),
 });
@@ -1139,7 +1143,7 @@ const formStyleEditRoute = createRoute({
     'FormStyleEditorPage',
   ),
 });
-const p8AppRoutes = [adjustmentsListRoute, formStylesRoute];
+const p8AppRoutes = [adjustmentsListRoute];
 const p8FormRoutes = [adjustmentNewRoute, adjustmentViewRoute, formStyleNewRoute, formStyleEditRoute];
 
 const findFixFormRoutes = [paymentEditRoute, billPaymentEditRoute];
@@ -1165,17 +1169,24 @@ const routeTree = rootRoute.addChildren([
   portalInvoiceRoute,
   portalEstimateRoute,
   appLayout.addChildren([
+    settingsLayout.addChildren([
+      manageUsersRoute,
+      apiKeysRoute,
+      newRoleRoute,
+      editRoleRoute,
+      settingsRoute,
+      customFieldsRoute,
+      accountingSettingsRoute,
+      recipientDomainsRoute,
+      formStylesRoute,
+    ]),
     migrationRoute,
     migrationResourceRoute,
     indexRoute,
     dashboardRoute,
     accountSecurityRoute,
     accountProfileRoute,
-    manageUsersRoute,
-    apiKeysRoute,
     currenciesRoute,
-    newRoleRoute,
-    editRoleRoute,
     customersRoute,
     customerDetailRoute,
     invoicesRoute,
@@ -1199,7 +1210,6 @@ const routeTree = rootRoute.addChildren([
     mileageRoute,
     teamRoute,
     allSalesRoute,
-    settingsRoute,
     salesTaxRoute,
     salesTaxAgencyRoute,
     salesTaxPaymentsRoute,
@@ -1215,8 +1225,6 @@ const routeTree = rootRoute.addChildren([
     vendor1099Route,
     tieOutRunRoute,
     openingBalancesRoute,
-    customFieldsRoute,
-    accountingSettingsRoute,
     paymentsSettingsRoute,
     estimatesRoute,
     reportViewerRoute,
@@ -1272,6 +1280,7 @@ const routeTree = rootRoute.addChildren([
 ]);
 
 export const router = createRouter({ routeTree, defaultPreload: 'intent' });
+trackReturnLocation(router);
 
 declare module '@tanstack/react-router' {
   interface Register {

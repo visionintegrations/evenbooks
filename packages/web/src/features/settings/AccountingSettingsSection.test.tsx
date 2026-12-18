@@ -1,9 +1,18 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ToastProvider } from '@/components/ui/toast';
 import { mockSource, resetMockState } from '@/mocks/api';
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from '@tanstack/react-router';
+import { SettingsChrome } from './SettingsChrome';
 import { AccountingSettingsSection } from './AccountingSettingsSection';
 
 function renderSection() {
@@ -70,5 +79,62 @@ describe('<AccountingSettingsSection /> on sample data', () => {
       mode: 'password',
       hasPassword: true,
     });
+  });
+});
+
+describe('unsaved edits in the Close-the-books editor', () => {
+  beforeEach(() => resetMockState());
+  afterEach(() => vi.restoreAllMocks());
+
+  async function renderInChrome() {
+    const root = createRootRoute({ component: () => <Outlet /> });
+    const layout = createRoute({ getParentRoute: () => root, id: 'sl', component: SettingsChrome });
+    const page = createRoute({
+      getParentRoute: () => layout,
+      path: '/settings',
+      component: AccountingSettingsSection,
+    });
+    const home = createRoute({
+      getParentRoute: () => root,
+      path: '/dashboard',
+      component: () => <p>Home</p>,
+    });
+    const router = createRouter({
+      routeTree: root.addChildren([layout.addChildren([page]), home]),
+      history: createMemoryHistory({ initialEntries: ['/settings'] }),
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <ToastProvider>
+          <RouterProvider router={router} />
+        </ToastProvider>
+      </QueryClientProvider>,
+    );
+    await screen.findByRole('button', { name: 'Edit Close the books' });
+  }
+
+  it('warns on Close after an edit, not after it is put back, and not after saving', async () => {
+    const user = userEvent.setup();
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    await renderInChrome();
+    await user.click(screen.getByRole('button', { name: 'Edit Close the books' }));
+    const box = screen.getByRole('checkbox', { name: 'Close the books' });
+    await user.click(box);
+    await user.click(box);
+    await user.click(screen.getByRole('button', { name: 'Close settings' }));
+    await screen.findByText('Home');
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it('asks before Close when the closing date was changed', async () => {
+    const user = userEvent.setup();
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    await renderInChrome();
+    await user.click(screen.getByRole('button', { name: 'Edit Close the books' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Close the books' }));
+    await user.click(screen.getByRole('button', { name: 'Close settings' }));
+    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText('Home')).toBeNull();
   });
 });

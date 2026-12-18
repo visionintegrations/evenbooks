@@ -40,6 +40,8 @@ export const NEW_COMPANY_JOB_KEY = 'evenbooks.new-company-job';
  * after the token swap remounts it. Cleared on sign-out.
  */
 export const PASSWORD_CHANGED_KEY = 'evenbooks.password-changed';
+/** The business name typed at sign-up (sessionStorage), waiting for company setup. Cleared on sign-out. */
+export const PENDING_COMPANY_KEY = 'evenbooks.pendingCompanyName';
 const listeners = new Set<() => void>();
 let cached: Session | null | undefined;
 
@@ -60,6 +62,7 @@ export function getSession(): Session | null {
 }
 
 export function setSession(session: Session | null): void {
+  const previous = read();
   cached = session;
   try {
     if (session) localStorage.setItem(KEY, JSON.stringify(session));
@@ -69,11 +72,24 @@ export function setSession(session: Session | null): void {
   }
   if (session) writeClassicCookies(session);
   else clearClassicCookies();
+  // Sign-out, or signing in as someone else, must not leave the last person's pending company name behind.
+  const otherUser =
+    session !== null &&
+    previous !== null &&
+    (previous.userId !== session.userId || previous.email.toLowerCase() !== session.email.toLowerCase());
+  if (otherUser) {
+    try {
+      sessionStorage.removeItem(PENDING_COMPANY_KEY);
+    } catch {
+      /* ignore */
+    }
+  }
   if (!session) {
     try {
       sessionStorage.removeItem(SETUP_JOB_KEY);
       sessionStorage.removeItem(NEW_COMPANY_JOB_KEY);
       sessionStorage.removeItem(PASSWORD_CHANGED_KEY);
+      sessionStorage.removeItem(PENDING_COMPANY_KEY);
     } catch {
       /* ignore */
     }
