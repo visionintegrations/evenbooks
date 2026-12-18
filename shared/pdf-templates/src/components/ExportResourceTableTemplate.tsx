@@ -1,6 +1,7 @@
-import React from 'react';
-import { x } from '@xstyled/emotion';
-import { Box } from '../lib/layout/Box';
+import React from "react";
+import { x } from "@xstyled/emotion";
+import { Box } from "../lib/layout/Box";
+import { toStyleElementText } from "../lib/style-text";
 
 export interface ExportResourceTableColumn {
   accessor: string;
@@ -11,6 +12,7 @@ export interface ExportResourceTableColumn {
 
 export interface ExportResourceTableCell {
   key: string;
+  /** Rendered as text. */
   value: string;
 }
 
@@ -36,12 +38,22 @@ export function ExportResourceTableTemplate({
   customCSS,
 }: ExportResourceTableTemplateProps) {
   return (
-    <Box fontSize="12px" lineHeight="1.4" fontFamily='system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue","Noto Sans","Liberation Sans",Arial,sans-serif,"Apple Color Emoji","Segoe UI Emoji","Segoe UI Symbol","Noto Color Emoji"'>
+    <Box
+      fontSize="12px"
+      lineHeight="1.4"
+      fontFamily='system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue","Noto Sans","Liberation Sans",Arial,sans-serif,"Apple Color Emoji","Segoe UI Emoji","Segoe UI Symbol","Noto Color Emoji"'
+    >
       <Box p="20px">
         {(sheetTitle || sheetDescription) && (
           <Box mb="18px" className="sheet__title">
             {sheetTitle && (
-              <x.h2 m={0} mb="10px" fontSize="16px" lineHeight="1" className="sheetTitle">
+              <x.h2
+                m={0}
+                mb="10px"
+                fontSize="16px"
+                lineHeight="1"
+                className="sheetTitle"
+              >
                 {sheetTitle}
               </x.h2>
             )}
@@ -101,7 +113,7 @@ export function ExportResourceTableTemplate({
                     borderBottom="1px solid #CCC"
                     className={`cell--${cell.key}`}
                   >
-                    <span dangerouslySetInnerHTML={{ __html: cell.value }} />
+                    <span>{cell.value}</span>
                   </x.td>
                 ))}
               </x.tr>
@@ -110,10 +122,11 @@ export function ExportResourceTableTemplate({
         </x.table>
 
         {customCSS && (
-          <x.style dangerouslySetInnerHTML={{ __html: customCSS }} />
+          <x.style
+            dangerouslySetInnerHTML={{ __html: toStyleElementText(customCSS) }}
+          />
         )}
       </Box>
     </Box>
   );
 }
-
