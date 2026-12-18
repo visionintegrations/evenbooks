@@ -143,6 +143,27 @@ describe('AcceptInviteUserService', () => {
       expect(eventEmitter.emitAsync).toHaveBeenCalledTimes(1);
     });
 
+    it('still accepts an invitation when sign-up is turned off (SIGNUP_DISABLED=true)', async () => {
+      // Invitations never go through the sign-up restriction check (AuthSignupService.validateSignupRestrictions);
+      // this pins that: the invite service has no sign-up config and the invitee is linked to the inviting tenant.
+      const previous = process.env.SIGNUP_DISABLED;
+      process.env.SIGNUP_DISABLED = 'true';
+      try {
+        const { service, userTenantQuery } = buildService();
+        await expect(
+          service.acceptInvite('invite-token', inviteUserDTO),
+        ).resolves.toBeUndefined();
+        expect(userTenantQuery.insert).toHaveBeenCalledWith({
+          userId: 10,
+          tenantId: 20,
+          role: 'member',
+        });
+      } finally {
+        if (previous === undefined) delete process.env.SIGNUP_DISABLED;
+        else process.env.SIGNUP_DISABLED = previous;
+      }
+    });
+
     it('rejects when the system user no longer exists', async () => {
       const { service, userTenantQuery } = buildService({ systemUser: null });
 

@@ -1,6 +1,6 @@
 # Set up security keys and passkeys
 
-Bigcapital uses WebAuthn to verify sign-ins with a hardware security key or a
+Evenbooks uses WebAuthn to verify sign-ins with a hardware security key or a
 passkey stored on your device or in a password manager. You can use either as a
 second factor. A discoverable credential that supports user verification can
 also sign you in without entering your email or password.
@@ -10,7 +10,7 @@ also sign you in without entering your email or password.
 Use a WebAuthn-capable browser and serve the web app over HTTPS in production.
 For local development, use `http://localhost:4000`.
 
-Set `BASE_URL` in the server's `.env` to the public web app URL. Bigcapital uses
+Set `BASE_URL` in the server's `.env` to the public web app URL. Evenbooks uses
 its hostname as the default relying party (RP) ID and its origin as the default
 allowed origin. For a local checkout, set `BASE_URL=http://localhost:4000` to
 replace the example value in `.env.example`. When `BASE_URL` is empty, the
@@ -22,7 +22,7 @@ Use these optional variables to override the defaults.
 | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | `WEBAUTHN_RP_ID`   | Web app hostname or a valid parent domain shared by the allowed origins. Use a bare hostname.                                            |
 | `WEBAUTHN_ORIGIN`  | Exact web app origin, including scheme and any non-default port. Omit paths and trailing slashes. Separate multiple origins with commas. |
-| `WEBAUTHN_RP_NAME` | Name shown in WebAuthn prompts. Defaults to `TWO_FACTOR_ISSUER` or `Bigcapital`.                                                         |
+| `WEBAUTHN_RP_NAME` | Name shown in WebAuthn prompts. Defaults to `TWO_FACTOR_ISSUER` or `Evenbooks`.                                                          |
 
 For a web app at `https://app.example.com` with a separate API hostname, use
 the web app hostname and origin in the WebAuthn settings.
@@ -31,7 +31,7 @@ the web app hostname and origin in the WebAuthn settings.
 BASE_URL=https://app.example.com
 WEBAUTHN_RP_ID=app.example.com
 WEBAUTHN_ORIGIN=https://app.example.com
-WEBAUTHN_RP_NAME=Bigcapital
+WEBAUTHN_RP_NAME=Evenbooks
 ```
 
 Choose the RP ID before users enroll. Changing it requires users to register
