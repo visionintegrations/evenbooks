@@ -168,7 +168,9 @@ the failed address beside the sent one); see `design/m8-classic-e2e-port.md`. Th
 - **Cached account balance drift (engine): posting fixed, existing balances not yet corrected.** `accounts.amount` was
   signed by the normal side hard-coded on each GL line (a bill line is always debit), while the revert on edit uses
   the account's own side. A bill line on Opening Balance Equity was therefore added instead of subtracted, and each
-  edit drifted the balance by twice the line amount. `LedgetAccountStorage` now uses the account's side. Still open:
+  edit drifted the balance by twice the line amount. `LedgetAccountStorage` now uses the account's side.
+  `contacts.balance` drifted the same way when an invoice written off to a credit-normal account was reinstated;
+  `LedgerContactStorage` now uses the A/R or A/P account's side. Still open, for accounts and contacts:
   a re-runnable tenant migration that recomputes drifted balances from the ledger (accrual rows only, foreign accounts
   in their own currency), and an invariant comparing `GET /accounts` `amount` with the ledger. Reports are not affected.
 - **M3 tie-out follow-ups.** (1) No link from the end of the import flow to `/tie-out` yet, because the web app has

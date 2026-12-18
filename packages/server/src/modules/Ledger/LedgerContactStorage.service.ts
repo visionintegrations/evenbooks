@@ -10,7 +10,7 @@ import { Contact } from '../Contacts/models/Contact';
 import { Account } from '../Accounts/models/Account.model';
 import { TenancyContext } from '../Tenancy/TenancyContext.service';
 import { TenantModelProxy } from '../System/models/TenantBaseModel';
-import { isEntryAffectingBalance } from './Ledger';
+import { isEntryAffectingBalance, Ledger } from './Ledger';
 
 @Injectable()
 export class LedgerContactsBalanceStorage {
@@ -61,25 +61,34 @@ export class LedgerContactsBalanceStorage {
   };
 
   /**
-   * Filters AP/AR ledger entries.
-   * @param {number} tenantId
+   * Keeps the AP/AR ledger entries only.
+   * Evenbooks: signed by the A/R or A/P account's own normal side, as the revert
+   * does, not by the side the GL builder put on the line.
+   * @param {ILedger} ledger
    * @param {Knex.Transaction} trx
-   * @returns {Promise<(entry: ILedgerEntry) => boolean>}
+   * @returns {Promise<ILedger>}
    */
-  private filterARAPLedgerEntris = async (
+  private getARAPLedger = async (
+    ledger: ILedger,
     trx?: Knex.Transaction,
-  ): Promise<(entry: ILedgerEntry) => boolean> => {
+  ): Promise<ILedger> => {
     const ARAPAccounts = await this.accountModel()
       .query(trx)
       .whereIn('accountType', [
         ACCOUNT_TYPE.ACCOUNTS_RECEIVABLE,
         ACCOUNT_TYPE.ACCOUNTS_PAYABLE,
       ]);
-    const ARAPAccountsIds = ARAPAccounts.map((a) => a.id);
+    const normals = new Map(ARAPAccounts.map((a) => [a.id, a.accountNormal]));
 
-    return (entry: ILedgerEntry) => {
-      return ARAPAccountsIds.indexOf(entry.accountId) !== -1;
-    };
+    return new Ledger(
+      ledger
+        .getEntries()
+        .filter((entry: ILedgerEntry) => normals.has(entry.accountId))
+        .map((entry: ILedgerEntry) => ({
+          ...entry,
+          accountNormal: normals.get(entry.accountId) ?? entry.accountNormal,
+        })),
+    );
   };
 
   /**
@@ -101,12 +110,10 @@ export class LedgerContactsBalanceStorage {
       contact.currencyCode !== tenant?.metadata.baseCurrency;
 
     // Filters the ledger base on the given contact id.
-    const filterARAPLedgerEntris = await this.filterARAPLedgerEntris(trx);
-    const contactLedger = ledger
-      // Filter entries only that have contact id.
-      .whereContactId(contactId)
-      // Filter entries on AR/AP accounts.
-      .filter(filterARAPLedgerEntris);
+    const contactLedger = await this.getARAPLedger(
+      ledger.whereContactId(contactId),
+      trx,
+    );
 
     const closingBalance = isForeignContact
       ? contactLedger
