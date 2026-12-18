@@ -45,7 +45,7 @@ test('sign up → set up company → Home', async ({ page }) => {
   await page.getByLabel('Last name').fill('Ash');
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Password', { exact: true }).fill(`Pw-${t}-signup`);
-  await page.getByRole('button', { name: 'Create account' }).click();
+  await page.getByRole('button', { name: 'Create company' }).click();
 
   // The account gate sends a new account to company setup.
   await expect(page).toHaveURL(/\/setup$/, { timeout: 60_000 });
@@ -164,7 +164,7 @@ test('sign up with email confirmation → /verify-email → mailed link → setu
   await page.getByLabel('Last name').fill('Ash');
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Password', { exact: true }).fill(`Pw-${t}-confirm`);
-  await page.getByRole('button', { name: 'Create account' }).click();
+  await page.getByRole('button', { name: 'Create company' }).click();
   await expect(page).toHaveURL(/\/verify-email$/, { timeout: 60_000 });
   await expect(page.getByText(email)).toBeVisible();
 

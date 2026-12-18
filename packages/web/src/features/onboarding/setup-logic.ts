@@ -21,6 +21,8 @@ const newPassword = z
 const name = (what: string) => z.string().trim().min(1, `Enter your ${what}`).max(255, 'That is too long');
 
 export const signupSchema = z.object({
+  /** Carried to the company setup step; the sign-up request itself has no company. */
+  businessName: z.string().trim().max(255, 'That is too long').optional(),
   firstName: name('first name'),
   lastName: name('last name'),
   email,

@@ -11,6 +11,7 @@ import { ApiError, errorMessage } from '@/lib/api/errors';
 import { signin } from '@/lib/auth/signin';
 import { continueAfterSignin } from './after-signin';
 import { AuthCard, describedBy, ErrorBanner, FormField, Spinner } from './auth-layout';
+import { savePendingCompanyName } from './pending-company';
 import { PASSWORD_MIN, signupSchema, type SignupValues } from './setup-logic';
 
 const FIELDS = ['firstName', 'lastName', 'email', 'password'] as const;
@@ -28,7 +29,7 @@ export function SignupPage() {
     formState: { errors, isSubmitting },
   } = useForm<SignupValues>({
     resolver: zodResolver(signupSchema),
-    defaultValues: { firstName: '', lastName: '', email: '', password: '' },
+    defaultValues: { businessName: '', firstName: '', lastName: '', email: '', password: '' },
   });
 
   const onSubmit = handleSubmit(async (values) => {
@@ -36,6 +37,7 @@ export function SignupPage() {
     setEmailTaken(false);
     try {
       await signup(values);
+      savePendingCompanyName(values.businessName ?? '');
     } catch (e) {
       if (e instanceof ApiError) {
         let onField = false;
@@ -73,7 +75,7 @@ export function SignupPage() {
 
   if (meta.isPending) {
     return (
-      <AuthCard title="Create your account" footer={footer}>
+      <AuthCard title="Create your company" footer={footer}>
         <Spinner label="Loading…" />
       </AuthCard>
     );
@@ -81,7 +83,7 @@ export function SignupPage() {
 
   if (meta.data?.signupDisabled) {
     return (
-      <AuthCard title="Create your account" footer={footer}>
+      <AuthCard title="Create your company" footer={footer}>
         <p className="text-sm">
           New accounts are turned off on this server. Ask your administrator for an invitation.
         </p>
@@ -90,8 +92,20 @@ export function SignupPage() {
   }
 
   return (
-    <AuthCard title="Create your account" intro="Start keeping your books in a few minutes." footer={footer}>
+    <AuthCard
+      title="Create your company"
+      intro="This creates your company and its first admin user, you, in two short steps: your sign-in details now, then your business details. Everyone else joins a company by invitation only."
+      footer={footer}
+    >
       <form className="space-y-4" onSubmit={onSubmit} noValidate>
+        <FormField id="businessName" label="Business name" error={errors.businessName?.message}>
+          <Input
+            id="businessName"
+            autoComplete="organization"
+            {...describedBy('businessName', errors.businessName?.message)}
+            {...register('businessName')}
+          />
+        </FormField>
         <div className="grid grid-cols-2 gap-3">
           <FormField id="firstName" label="First name" error={errors.firstName?.message}>
             <Input
@@ -160,7 +174,7 @@ export function SignupPage() {
         </FormField>
         {serverError ? <ErrorBanner>{serverError}</ErrorBanner> : null}
         <Button type="submit" variant="primary" size="lg" className="w-full" disabled={isSubmitting}>
-          {isSubmitting ? 'Creating account…' : 'Create account'}
+          {isSubmitting ? 'Creating…' : 'Create company'}
         </Button>
       </form>
     </AuthCard>

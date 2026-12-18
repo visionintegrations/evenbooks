@@ -19,7 +19,7 @@ describe('<LoginPage /> links (M8 P1b)', () => {
       'href',
       '/forgot-password',
     );
-    expect(await screen.findByRole('link', { name: 'Create an account' })).toHaveAttribute('href', '/signup');
+    expect(await screen.findByRole('link', { name: 'Create company' })).toHaveAttribute('href', '/signup');
     expect(calls.some((c) => c.path === '/api/auth/meta')).toBe(true);
   });
 
@@ -31,7 +31,7 @@ describe('<LoginPage /> links (M8 P1b)', () => {
     // Wait until the auth/meta query has resolved, so the absence below is the settled state.
     await waitFor(() => expect(client.getQueryState(['auth-meta'])?.status).toBe('success'));
     expect(calls.some((c) => c.path === '/api/auth/meta')).toBe(true);
-    expect(screen.queryByRole('link', { name: 'Create an account' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Create company' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Forgot password?' })).toBeInTheDocument();
   });
 
@@ -40,6 +40,6 @@ describe('<LoginPage /> links (M8 P1b)', () => {
     const { client } = renderPage();
     await screen.findByRole('link', { name: 'Forgot password?' });
     await waitFor(() => expect(client.getQueryState(['auth-meta'])?.status).toBe('error'));
-    expect(screen.queryByRole('link', { name: 'Create an account' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Create company' })).not.toBeInTheDocument();
   });
 });
