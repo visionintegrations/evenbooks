@@ -2097,6 +2097,90 @@ def c1u2_valuation(item):
     return float(row.get("valuation") or 0) if row else 0.0
 
 
+# --- Cached balances --- accounts.amount and contacts.balance must equal the ledger after every step.
+CB_ALL_DATES = "2100-01-01"  # the cached balances have no date limit, so the reports must not have one either
+
+
+def cb_ledger_accounts(a):
+    """Each account's own accrual ledger balance on its normal side, from the trial balance (home currency)."""
+    data = call("GET", f"/reports/trial-balance-sheet?fromDate=2000-01-01&toDate={CB_ALL_DATES}&basis=accrual",
+                auth=a)["data"]
+    own, stack = {}, list(data.get("accounts") or [])
+    while stack:
+        node = stack.pop()
+        kids = node.get("children") or []
+        stack.extend(kids)
+        # A parent's row includes its sub-accounts; its cached amount does not.
+        net = float(node.get("balance") or 0) - sum(float(k.get("balance") or 0) for k in kids)
+        own[node["id"]] = -net if a4_get(node, "account_normal") == "credit" else net
+    return own
+
+
+def cb_ledger_contacts(a, kind):
+    rep = call("GET", f"/reports/{kind}-balance-summary?asDate={CB_ALL_DATES}", auth=a)["data"]
+    return {r["id"]: float(r["total"]["amount"]) for r in rep.get(f"{kind}s") or []}
+
+
+def cb_drift(a, cached_accounts, cached_customers=(), cached_vendors=()):
+    """Lists every cached balance that differs from the ledger (home-currency accounts and contacts only)."""
+    groups = [("account", cached_accounts, "amount", cb_ledger_accounts(a))]
+    if cached_customers:
+        groups.append(("customer", cached_customers, "balance", cb_ledger_contacts(a, "customer")))
+    if cached_vendors:
+        groups.append(("vendor", cached_vendors, "balance", cb_ledger_contacts(a, "vendor")))
+    drift = []
+    for kind, rows, column, ledger in groups:
+        for row in rows:
+            cached, want = float(a4_get(row, column) or 0), ledger.get(a4_get(row, "id"), 0.0)
+            if not near(cached, want):
+                drift.append(f"{kind} {a4_get(row, 'id')}: cached={cached} ledger={want}")
+    return drift
+
+
+def cb_writeoff_checks(tag):
+    """Cached A/R, expense and customer balances through a write-off and its reinstatement."""
+    new_id = lambda path, body: a4_get(call("POST", path, body, auth), "id")
+    customer = new_id("/customers", {"customerType": "business", "displayName": f"CB Customer {tag}",
+                                     "currencyCode": "USD"})
+    expense = new_id("/accounts", {"name": f"CB Bad debt {tag}", "accountType": "expense"})
+    income = new_id("/accounts", {"name": f"CB Recoveries {tag}", "accountType": "other-income"})
+    ar = next(x["id"] for x in call("GET", "/accounts?structure=flat", auth=auth)["accounts"]
+              if a4_get(x, "slug") == "accounts-receivable")
+
+    def state():
+        accs = [call("GET", f"/accounts/{i}", auth=auth) for i in (ar, expense, income)]
+        cust = call("GET", f"/customers/{customer}", auth=auth)
+        return cb_drift(auth, accs, [cust]), [float(a4_get(x, "amount") or 0) for x in accs[1:]], \
+            float(a4_get(cust, "balance") or 0)
+
+    inv_id = a4_get(a4_invoice(customer, 450, invoiceNo=f"CB-WO-{tag}", dueDate=d), "id")
+    drift, amounts, bal = state()
+    check("CB cached A/R and customer balance equal the ledger after an invoice",
+          not drift and amounts == [0, 0] and near(bal, 450), f"drift={drift} amounts={amounts} customer={bal}")
+    # A credit-normal write-off account (the case that used to drift) is refused, so nothing may move. The
+    # sign rule itself is covered by LedgerContactStorage.service.spec.ts.
+    st, r = a1_call("POST", f"/sale-invoices/{inv_id}/writeoff", {"expenseAccountId": income, "date": d})
+    drift, amounts, bal = state()
+    check("CB write-off to a credit-normal account is refused and moves no cached balance",
+          st == 400 and "WRITEOFF_ACCOUNT_NOT_EXPENSE" in json.dumps(r) and not drift and amounts == [0, 0]
+          and near(bal, 450), f"status={st} drift={drift} amounts={amounts} customer={bal}")
+    for step in ("first", "second"):
+        call("POST", f"/sale-invoices/{inv_id}/writeoff", {"expenseAccountId": expense, "date": d}, auth)
+        drift, amounts, bal = state()
+        check(f"CB cached balances equal the ledger after the {step} write-off",
+              not drift and near(amounts[0], 450) and near(bal, 0),
+              f"drift={drift} amounts={amounts} customer={bal}")
+        call("POST", f"/sale-invoices/{inv_id}/cancel-writeoff", {}, auth)
+        drift, amounts, bal = state()
+        check(f"CB cached balances equal the ledger after the {step} reinstatement",
+              not drift and near(amounts[0], 0) and near(bal, 450),
+              f"drift={drift} amounts={amounts} customer={bal}")
+    call("POST", f"/sale-invoices/{inv_id}/void", {"reason": "invariants"}, auth)
+    drift, amounts, bal = state()
+    check("CB cached balances equal the ledger after voiding the invoice",
+          not drift and near(amounts[0], 0) and near(bal, 0), f"drift={drift} amounts={amounts} customer={bal}")
+
+
 def c1u2_checks():
     tag = secrets.token_hex(3)
     # 1. Write-off -> cancel -> write-off -> cancel: every row kept, nets to zero, invoice due back.
@@ -2200,6 +2284,10 @@ try:
     c1u2_checks()
 except RuntimeError as e:
     check("C1u-2 write-off/landed-cost reversal checks ran without an API error", False, str(e)[:300])
+try:
+    cb_writeoff_checks(secrets.token_hex(3))
+except RuntimeError as e:
+    check("CB write-off cached balance checks ran without an API error", False, str(e)[:300])
 # --- end C1u ---
 
 
@@ -2418,7 +2506,7 @@ def m1m2_checks():
     q2 = f"?fromDate=2025-01-01&toDate={today}"
     tbd = call("GET", "/reports/trial-balance-sheet" + q2, auth=a)["data"]
     # Ledger balance from the trial balance (credit-normal: balance is negative). The cached
-    # accounts.amount column drifts after engine edits (see KNOWN_ISSUES.md, M1/M2), so it is not used.
+    # accounts.amount is compared with it at the end of this section.
     obe_row = next((r for r in tbd.get("accounts", []) if r.get("name") == "Opening Balance Equity"), {})
     obe_bal = -(obe_row.get("balance") or 0)
     check("M2 Opening Balance Equity equals the expected 7,750.00 (ledger)", near(obe_bal, 7750.00),
@@ -2431,6 +2519,32 @@ def m1m2_checks():
     # 9,900 + 2,500 + 1,500 = 13,900 assets; 800 + 5,000 + 450 liabilities; OBE 7,750 - 100 expense.
     check("M1/M2 balance sheet: assets 13,900.00 == liabilities + equity", near(assets_, 13900) and near(le_, 13900),
           f"assets={assets_} L+E={le_}")
+
+    # Cached balances after engine edits and a void. Only this import posts bill lines to equity (the API
+    # refuses them), and those lines used to be added to Opening Balance Equity's cached amount.
+    def cached(label, ap_want, obe_want):
+        accs = m1_list(a, "/accounts?structure=flat", "accounts")
+        vends = m1_list(a, "/vendors?page_size=200", "vendors")
+        drift = cb_drift(a, accs, m1_list(a, "/customers?page_size=200", "customers"), vends)
+        amount = lambda slug: float(next((x.get("amount") for x in accs if x.get("slug") == slug), None) or 0)
+        vendor = float(next((v.get("balance") for v in vends if v.get("display_name") == "Paper Trail Supply"),
+                            None) or 0)
+        got = (amount("accounts-payable"), amount("opening-balance-equity"), vendor)
+        check(f"M1/M2 cached account and contact balances equal the ledger ({label})",
+              bool(accs and vends) and not drift and near(got[0], ap_want) and near(got[1], obe_want)
+              and near(got[2], ap_want), f"A/P, OBE, vendor={got} drift={drift}"[:400])
+
+    cached("after the import and opening journal", 450, 7750)
+    changed = m1_fixture("unpaid_bills.csv").replace("450.00", "525.00")
+    st, cm = m1_req("POST", "/ob/migration/qbo/bills/commit",
+                    {"content": changed, "conversion_date": M1_CONVERSION}, a)
+    bill_id = next((r.get("id") for r in cm.get("rows") or []), None)
+    check("M1 re-importing a bill with a changed amount updates it", st == 200 and cm.get("updated") == 1
+          and cm.get("created") == 0 and cm.get("failed") == 0 and bool(bill_id), f"{st} {json.dumps(cm)[:200]}")
+    cached("after re-importing the bill at 525.00", 525, 7675)
+    st, r = m1_req("POST", f"/bills/{bill_id}/void", {"reason": "invariants"}, a)
+    check("M1 the imported bill can be voided", st == 200, f"{st} {m1_err_code(r)}")
+    cached("after voiding the bill", 0, 8200)
 
 
 m1m2_checks()
