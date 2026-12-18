@@ -10,6 +10,11 @@ import { AccountRepository } from '../Accounts/repositories/Account.repository';
 import { TenancyContext } from '../Tenancy/TenancyContext.service';
 import { TenantModelProxy } from '../System/models/TenantBaseModel';
 import { isEntryAffectingBalance, Ledger } from './Ledger';
+import { unitsToNumber } from '../ob/Fx/fx-money';
+import {
+  ACCOUNT_BALANCE_SCALE,
+  cachedBalanceChange,
+} from '../ob/CachedBalances/cachedBalance';
 
 @Injectable()
 export class LedegrAccountsStorage {
@@ -139,11 +144,15 @@ export class LedegrAccountsStorage {
 
     // Calculates the closing foreign balance by the given currency if account was has
     // foreign currency otherwise get closing balance.
-    const closingBalance = isAccountForeign
-      ? accountLedger
-          .whereCurrencyCode(account.currencyCode)
-          .getForeignClosingBalance()
-      : accountLedger.getClosingBalance();
+    // Evenbooks: from the amounts as the ledger stores them, in fixed decimals.
+    const closingBalance = unitsToNumber(
+      cachedBalanceChange(
+        accountLedger.getEntries(),
+        ACCOUNT_BALANCE_SCALE,
+        isAccountForeign ? (account.currencyCode ?? null) : undefined,
+      ),
+      ACCOUNT_BALANCE_SCALE,
+    );
 
     await this.saveAccountBalance(accountId, closingBalance, trx);
   };

@@ -11,6 +11,11 @@ import { Account } from '../Accounts/models/Account.model';
 import { TenancyContext } from '../Tenancy/TenancyContext.service';
 import { TenantModelProxy } from '../System/models/TenantBaseModel';
 import { isEntryAffectingBalance, Ledger } from './Ledger';
+import { unitsToNumber } from '../ob/Fx/fx-money';
+import {
+  CONTACT_BALANCE_SCALE,
+  cachedBalanceChange,
+} from '../ob/CachedBalances/cachedBalance';
 
 @Injectable()
 export class LedgerContactsBalanceStorage {
@@ -115,11 +120,15 @@ export class LedgerContactsBalanceStorage {
       trx,
     );
 
-    const closingBalance = isForeignContact
-      ? contactLedger
-          .whereCurrencyCode(contact.currencyCode)
-          .getForeignClosingBalance()
-      : contactLedger.getClosingBalance();
+    // Evenbooks: from the amounts as the ledger stores them, in fixed decimals.
+    const closingBalance = unitsToNumber(
+      cachedBalanceChange(
+        contactLedger.getEntries(),
+        CONTACT_BALANCE_SCALE,
+        isForeignContact ? (contact.currencyCode ?? null) : undefined,
+      ),
+      CONTACT_BALANCE_SCALE,
+    );
 
     await this.changeContactBalance(contactId, closingBalance, trx);
   };
