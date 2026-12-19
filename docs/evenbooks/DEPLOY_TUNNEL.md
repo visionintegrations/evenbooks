@@ -179,6 +179,15 @@ sudo systemctl start evenbooks-backup.service && journalctl -u evenbooks-backup 
 and file storage for a few seconds while it copies the files, uploads the encrypted archive and an encrypted copy of
 `.env`, then prunes (every object from the last 14 days, plus the first of each month for six months).
 
+**Backup status file.** Each run ends by writing `backup-status.json` (result `success` or `failed`, UTC finish time,
+archive size; nothing else) for the admin page. `offsite_backup.py run` writes the final result, so a failed upload after
+a good local backup is `failed`; a plain `backup.py` run writes its own (`--no-status` skips it). The directory is
+`BACKUP_STATUS_DIR` (in `backup.env` and in `.env` for compose), default `/var/lib/evenbooks/backup-status`, or
+`--status-dir` for `backup.py`. The file is replaced atomically and is world-readable. The compose file mounts that
+directory read-only into the server and sets `SYSTEM_BACKUP_STATUS_FILE`. The file says `failed` while a backup is running and `success` only after everything has finished, so a crash,
+kill or timeout never leaves an old `success` behind. If the status cannot be written you get a
+warning and the backup's own exit code is unchanged.
+
 **Test a restore every month, from your own computer's key** (copy the key to the server for the test, delete it
 after):
 
