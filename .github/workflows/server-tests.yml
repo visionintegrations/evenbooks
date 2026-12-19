@@ -7,6 +7,7 @@ on:
       - main
       - develop
     paths:
+      - 'packages/server/**'
       - '**.ts'
       - '**.tsx'
       - '**/tsconfig.json'
@@ -15,12 +16,16 @@ on:
       - '.github/workflows/server-tests.yml'
   pull_request:
     paths:
+      - 'packages/server/**'
       - '**.ts'
       - '**.tsx'
       - '**/tsconfig.json'
       - '.nvmrc'
       - 'pnpm-lock.yaml'
       - '.github/workflows/server-tests.yml'
+
+permissions:
+  contents: read
 
 defaults:
   run:
