@@ -29,7 +29,7 @@ export function resultToCsv(
     ...cols.map((c) => `${appName} ${c}`),
     ...cols.map((c) => `Difference ${c}`),
   ];
-  const rows: string[][] = [header];
+  const rows: string[][] = [header.map((h) => csvText(h))];
   for (const l of [...result.lines, ...result.unmatched_qbo]) {
     rows.push([
       csvText(l.section),

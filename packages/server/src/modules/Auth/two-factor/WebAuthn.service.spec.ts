@@ -376,7 +376,7 @@ describe('WebAuthnService', () => {
       );
 
       // The admin changes the name: the next registration carries it, with the same rp ID.
-      name.current = 'Acme Books';
+      name.current = 'Admin Name & Co';
       await service.startRegistration(7, {
         reauth: { password: 'valid-pass' },
       });
@@ -384,7 +384,7 @@ describe('WebAuthnService', () => {
         mockedWebAuthn.generateRegistrationOptions,
       ).toHaveBeenLastCalledWith(
         expect.objectContaining({
-          rpName: 'Acme Books',
+          rpName: 'Admin Name & Co',
           rpID: 'books.example.com',
         }),
       );

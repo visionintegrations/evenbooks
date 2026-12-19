@@ -479,4 +479,17 @@ describe('M3 engine flattening and CSV export', () => {
     expect(text).toContain(',-5.00,');
     expect(text.split('\r\n')[0]).toMatch(/^Section,QuickBooks line/);
   });
+
+  it('escapes the program name in the header cells', () => {
+    const r = compareReport(
+      input('trial-balance', 'trial_balance.csv', tbEngine()),
+    );
+    const formula = resultToCsv(r, '=1+1').split('\r\n')[0];
+    expect(formula).toContain("'=1+1 account or contact");
+    expect(formula).not.toMatch(/(^|,)=1\+1/);
+    const quoted = resultToCsv(r, 'A, "B"').split('\r\n')[0];
+    expect(quoted).toContain('"A, ""B"" account or contact"');
+    const cells = resultToCsv(r, 'A, "B"').split('\r\n')[0];
+    expect(cells.startsWith('Section,QuickBooks line,"A, ""B""')).toBe(true);
+  });
 });
