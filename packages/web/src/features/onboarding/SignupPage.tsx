@@ -81,7 +81,9 @@ export function SignupPage() {
     );
   }
 
-  if (meta.data?.signupDisabled) {
+  const limited = Boolean(meta.data?.signupDisabled && meta.data.signupHasExceptions);
+
+  if (meta.data?.signupDisabled && !limited) {
     return (
       <AuthCard title="Create your company" footer={footer}>
         <p className="text-sm">
@@ -98,6 +100,12 @@ export function SignupPage() {
       footer={footer}
     >
       <form className="space-y-4" onSubmit={onSubmit} noValidate>
+        {limited ? (
+          <p className="text-sm text-muted">
+            New accounts are limited to approved email addresses on this server. If yours is not approved, ask
+            your administrator for an invitation.
+          </p>
+        ) : null}
         <FormField id="businessName" label="Business name" error={errors.businessName?.message}>
           <Input
             id="businessName"

@@ -361,7 +361,9 @@ const KNOWN: Record<string, { field?: string; message: string }> = {
     field: 'email',
     message: 'An account already uses this email. Sign in or reset your password.',
   },
-  SIGNUP_RESTRICTED: { field: 'email', message: 'This server doesn’t accept sign-ups from that email.' },
+  SIGNUP_RESTRICTED: {
+    message: 'New accounts are turned off on this server. Ask your administrator for an invitation.',
+  },
   SIGNUP_RESTRICTED_NOT_ALLOWED: {
     field: 'email',
     message: 'This server doesn’t accept sign-ups from that email.',
