@@ -581,3 +581,67 @@ describe('Evenbooks C1 an expense matches on its own account (e2e)', () => {
     expect(await linesIn(bankId, 'review')).toEqual([lines[0]]);
   });
 });
+
+describe('Evenbooks C1 match types are stored in one spelling (e2e)', () => {
+  it.each([
+    ['sale_invoice', 'SaleInvoice', 'PaymentReceive', '500.00', 50000],
+    ['bill', 'Bill', 'BillPayment', '-500.00', -50000],
+  ] as const)(
+    'unmatching a line matched as %s voids the payment the match created',
+    async (spelled, type, paymentType, amount, bankCents) => {
+      const bankId = await bankAccount('C1M Spelling');
+      const invoice = type === 'SaleInvoice';
+      const res = await api().post(invoice ? '/sale-invoices' : '/bills', {
+        ...(invoice
+          ? {
+              customerId: await createCustomer('C1 Match Customer'),
+              invoiceDate: today,
+              invoiceNo: `C1M-${uniq()}`,
+              delivered: true,
+            }
+          : {
+              vendorId: await createVendor('C1 Match Vendor'),
+              billDate: today,
+              billNumber: `C1M-${uniq()}`,
+              open: true,
+            }),
+        dueDate: today,
+        branchId: 1,
+        warehouseId: 1,
+        entries: [
+          {
+            index: 1,
+            itemId: await createServiceItem(500),
+            quantity: 1,
+            rate: 500,
+          },
+        ],
+      });
+      expect(res.status).toBe(201);
+      const id = Number(body(res).id);
+      const lineId = await importLine(bankId, amount);
+
+      expect(OK).toContain(
+        (await match(lineId, { id, type: spelled } as any)).status,
+      );
+      expect(await balance(bankId)).toBe(bankCents);
+      const listed = await api().get(
+        `/ob/bank-feed/transactions?account_id=${bankId}&status=categorized`,
+      );
+      const { result } = body(listed).transactions[0];
+      expect(
+        result.matches.map((m: any) => pick(m, 'referenceType')).sort(),
+      ).toEqual([type, paymentType].sort());
+
+      const undo = await api().post(
+        `/ob/bank-feed/transactions/${lineId}/undo`,
+        {},
+      );
+      expect(OK).toContain(undo.status);
+      expect(await balance(bankId)).toBe(0);
+      // The void posts a reversal, so both totals grow by the same amount.
+      const tb = await trialBalance();
+      expect(tb.debit).toBe(tb.credit);
+    },
+  );
+});

@@ -9,6 +9,7 @@ import {
   IMatchTransactionDTO,
 } from '../types';
 import { MatchTransactionsTypes } from './MatchTransactionsTypes';
+import { canonicalMatchType } from './MatchTransactionsTypesRegistry';
 import {
   validateUncategorizedTransactionsExcluded,
   validateUncategorizedTransactionsNotMatched,
@@ -123,7 +124,12 @@ export class MatchBankTransactions {
     trx?: Knex.Transaction,
   ): Promise<void> {
     const uncategorizedTransactionIds = castArray(uncategorizedTransactionId);
-    const matchedTransactions = castArray(matchedTransactionsDto);
+    const matchedTransactions = castArray(matchedTransactionsDto).map(
+      (matched) => ({
+        ...matched,
+        referenceType: canonicalMatchType(matched.referenceType),
+      }),
+    );
 
     return this.uow.withTransaction(async (trx: Knex.Transaction) => {
       // Validates the given matching transactions DTO against locked
