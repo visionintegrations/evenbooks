@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import * as moment from 'moment';
+import { ServiceError } from '@/modules/Items/ServiceError';
 import { PlaidApplication } from '@/modules/BankingPlaid/PlaidApplication';
 import { SetupPlaidItemTenantService } from '@/modules/BankingPlaid/command/SetupPlaidItemTenant.service';
 import {
@@ -25,9 +26,18 @@ import {
 } from '@/modules/ob/Payments/PaymentSettlement.service';
 import { ObHeldWebhook } from '@/modules/ob/TenantSuspension/models/ObHeldWebhook.model';
 
+/** Stored as the reason of the failure, see `HeldWebhooksService.recordFailure`. */
+export const BOOKS_CLOSED_THROUGH_TODAY = 'BOOKS_CLOSED_THROUGH_TODAY';
+
+/** The payment events that post, on a date that the closing date can move. */
+const POSTING_EVENTS = ['payment.succeeded', 'refund.succeeded'];
+
 /**
  * Applies one held event the way its webhook does. Applying a payment event
  * twice is safe: the company's own database records it with its posting.
+ *
+ * Nothing is posted on a future date. While the closing date or a lock leaves no
+ * open day up to today, applying fails, and the retries apply it once one comes.
  */
 @Injectable()
 export class HeldWebhookApplyService {
@@ -49,6 +59,9 @@ export class HeldWebhookApplyService {
       const { intentId, event, payloadSha256 } = payload as HeldPaymentEvent;
       const provider = held.source.slice(HELD_PAYMENT_SOURCE.length);
       await this.settlement.actAsOrganizationOwner(tenant);
+      if (POSTING_EVENTS.includes(event.type)) {
+        await this.openDay(event.paidAt);
+      }
       await this.settlement.settleEvent(
         provider,
         intentId,
@@ -73,11 +86,31 @@ export class HeldWebhookApplyService {
 
   /** The day it was paid, or the first open day after it. */
   private async paymentDate(occurredAt: Date): Promise<string> {
+    const day = await this.openDay(new Date(occurredAt).toISOString());
+    const open = await this.firstUnlockedDay(day);
+    await this.assertNotInFuture(open);
+    return open;
+  }
+
+  /** The day it was paid, or the first day after the closing date. */
+  private async openDay(paidAt: string): Promise<string> {
     const meta = await this.tenancyContext.getTenantMetadata();
     const { closingDate } = await this.closingDate.getClosingDate();
-    const paidAt = new Date(occurredAt).toISOString();
     const { date } = postingDate(paidAt, meta?.timezone, closingDate);
-    return this.firstUnlockedDay(date);
+    await this.assertNotInFuture(date);
+    return date;
+  }
+
+  private async assertNotInFuture(day: string): Promise<void> {
+    const meta = await this.tenancyContext.getTenantMetadata();
+    const now = new Date().toISOString();
+    const { date: today } = postingDate(now, meta?.timezone, null);
+    if (day > today) {
+      throw new ServiceError(
+        BOOKS_CLOSED_THROUGH_TODAY,
+        `The books have no open day before ${day}.`,
+      );
+    }
   }
 
   /**

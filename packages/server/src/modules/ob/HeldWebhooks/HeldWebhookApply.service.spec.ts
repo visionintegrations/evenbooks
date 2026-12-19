@@ -168,6 +168,70 @@ describe('applying a held provider event', () => {
     },
   );
 
+  describe('while the books are closed through today', () => {
+    const CLOSED = { errorType: 'BOOKS_CLOSED_THROUGH_TODAY' };
+    // Still 2026-03-31 in the company's time zone, and 2026-04-01 in UTC.
+    const LAST_CLOSED = new Date('2026-04-01T03:59:00Z');
+    const FIRST_OPEN = new Date('2026-04-01T04:00:00Z');
+    const paymentEvent = (type: string) =>
+      apply('payments:stripe', {
+        intentId: 7,
+        event: { eventId: 'evt_1', type, paidAt: '2026-03-02T03:00:00Z' },
+        payloadSha256: 'sha',
+      });
+
+    beforeEach(() => jest.useFakeTimers({ now: LAST_CLOSED }));
+    afterEach(() => jest.useRealTimers());
+
+    it.each(['payment.succeeded', 'refund.succeeded'])(
+      'keeps a %s until the first open day',
+      async (type) => {
+        closingDate = '2026-03-31';
+        await expect(paymentEvent(type)).rejects.toMatchObject(CLOSED);
+        expect(settlement.settleEvent).not.toHaveBeenCalled();
+        jest.setSystemTime(FIRST_OPEN);
+        await paymentEvent(type);
+        expect(settlement.settleEvent).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it('still applies an event that posts nothing', async () => {
+      closingDate = '2026-12-31';
+      await paymentEvent('payment.failed');
+      expect(settlement.settleEvent).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['the closing date', () => (closingDate = '2026-03-31')],
+      ['a sales lock', () => (locks = { sales: lock('2026-03-31') })],
+      [
+        'a lock whose open period starts later',
+        () =>
+          (locks = {
+            sales: lock('2026-12-31', {
+              unlockFromDate: '2026-04-01',
+              unlockToDate: '2026-04-30',
+            }),
+          }),
+      ],
+    ])(
+      'keeps a checkout until the first open day: %s',
+      async (_name, close) => {
+        close();
+        await expect(apply('stripe_checkout', {})).rejects.toMatchObject(
+          CLOSED,
+        );
+        expect(stripe.postCheckoutPayment).not.toHaveBeenCalled();
+        jest.setSystemTime(FIRST_OPEN);
+        await apply('stripe_checkout', {});
+        expect(stripe.postCheckoutPayment).toHaveBeenLastCalledWith(
+          {},
+          '2026-04-01',
+        );
+      },
+    );
+  });
+
   it('fetches what is new for a bank connection', async () => {
     await apply('plaid', {
       itemId: 'item',

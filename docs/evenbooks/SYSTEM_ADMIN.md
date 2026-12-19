@@ -94,6 +94,8 @@ after the reactivation:
   they happened, also those that arrive while older ones still wait.
 - A payment gets the date it was made, or the first day after the closing date if the books are closed for that date.
   A payment from the older Stripe invoice checkout also moves to the first day that a lock on sales allows.
+  It never gets a future date: while the books are closed through today, the notice stays `failed` with the reason
+  `BOOKS_CLOSED_THROUGH_TODAY`, and is applied by a retry within 6 hours after the first open day starts.
 - A notice that can't be applied is kept and tried again: after a minute at first, then less often, at least every
   6 hours. Reactivating again tries at once. The server log has the provider's event id and a short error code.
 - If the server cannot read whether the company is suspended, or cannot store the notice, it answers 503, so the
