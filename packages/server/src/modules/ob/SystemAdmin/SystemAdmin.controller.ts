@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   Header,
+  Param,
   Put,
   Req,
   UseGuards,
@@ -18,6 +19,7 @@ import {
 import { SystemAdminAccessService } from './SystemAdminAccess.service';
 import { SystemCompaniesService } from './SystemCompanies.service';
 import { SystemCompanyCreationService } from './SystemCompanyCreation.service';
+import { SystemCompanySuspensionService } from './SystemCompanySuspension.service';
 import { SystemStatusService } from './SystemStatus.service';
 
 /**
@@ -34,6 +36,7 @@ export class SystemAdminController {
     private readonly companies: SystemCompaniesService,
     private readonly status: SystemStatusService,
     private readonly companyCreation: SystemCompanyCreationService,
+    private readonly companySuspension: SystemCompanySuspensionService,
     private readonly access: SystemAdminAccessService,
   ) {}
 
@@ -65,5 +68,37 @@ export class SystemAdminController {
   @SystemAdminWriteRoute()
   setCompanyCreation(@Req() req: Request, @Body() body: unknown) {
     return this.companyCreation.set(this.access.getActor(req)!, body);
+  }
+
+  @Put('companies/:id/suspend')
+  @Header('Cache-Control', 'no-store')
+  @SystemAdminWriteRoute()
+  suspendCompany(
+    @Req() req: Request,
+    @Param('id') companyId: string,
+    @Body() body: unknown,
+  ) {
+    const organizationId = req.headers['organization-id'];
+    return this.companySuspension.suspend(this.access.getActor(req)!, {
+      companyId,
+      organizationId,
+      body,
+    });
+  }
+
+  @Put('companies/:id/reactivate')
+  @Header('Cache-Control', 'no-store')
+  @SystemAdminWriteRoute()
+  reactivateCompany(
+    @Req() req: Request,
+    @Param('id') companyId: string,
+    @Body() body: unknown,
+  ) {
+    const organizationId = req.headers['organization-id'];
+    return this.companySuspension.reactivate(this.access.getActor(req)!, {
+      companyId,
+      organizationId,
+      body,
+    });
   }
 }

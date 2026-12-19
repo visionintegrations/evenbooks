@@ -18,6 +18,7 @@ import { ERRORS } from '../Users.constants';
 import { UserInvite } from '../models/InviteUser.model';
 import { ModelObject } from 'objection';
 import { InviteUserDto } from '../dtos/InviteUser.dto';
+import { TenantSuspensionService } from '@/modules/ob/TenantSuspension/TenantSuspension.service';
 
 interface InviteAcceptResponseDto {
   inviteToken: { email: string; token: string; createdAt: Date };
@@ -43,6 +44,7 @@ export class AcceptInviteUserService {
     private readonly cls: ClsService,
     @Inject(SystemKnexConnection)
     private readonly systemKnex: Knex,
+    private readonly suspensions: TenantSuspensionService,
   ) {}
 
   /**
@@ -168,6 +170,8 @@ export class AcceptInviteUserService {
     if (!inviteToken) {
       throw new ServiceError(ERRORS.INVITE_TOKEN_INVALID);
     }
+    // Evenbooks: nobody joins a suspended company. The invite stays valid.
+    await this.suspensions.assertTenantNotSuspended(inviteToken.tenantId);
     return inviteToken;
   };
 

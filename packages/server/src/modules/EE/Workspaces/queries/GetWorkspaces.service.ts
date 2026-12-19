@@ -9,6 +9,7 @@ import { WorkspaceTransformer } from '../transformers/WorkspaceTransformer';
 import { S3_CLIENT } from '@/modules/S3/S3.module';
 import { WorkspacesFinancialsService } from './WorkspacesFinancials.service';
 import { OrgFinancialTotalsMap } from '@/modules/Analytics/Analytics.constants';
+import { TenantSuspensionService } from '@/modules/ob/TenantSuspension/TenantSuspension.service';
 
 @Injectable()
 export class GetWorkspacesService {
@@ -25,6 +26,8 @@ export class GetWorkspacesService {
     private readonly configService: ConfigService,
 
     private readonly workspacesFinancials: WorkspacesFinancialsService,
+
+    private readonly suspensions: TenantSuspensionService,
   ) {}
 
   /**
@@ -64,9 +67,17 @@ export class GetWorkspacesService {
 
     const defaultTenantId = user?.defaultTenantId;
 
+    // Evenbooks: a suspended company is listed, but nothing of it is read.
+    const suspended = await this.suspensions.findSuspendedIds(
+      memberships.map((membership) => Number(membership.tenantId)),
+    );
+    const readable = memberships.filter(
+      (membership) => !suspended.has(Number(membership.tenantId)),
+    );
+
     // Generate presigned URLs for workspace logos
     const logoUris: Record<string, string> = {};
-    const logoPromises = memberships
+    const logoPromises = readable
       .filter((m) => m.tenant?.metadata?.logoKey)
       .map(async (membership) => {
         const logoKey = membership.tenant.metadata.logoKey;
@@ -82,7 +93,7 @@ export class GetWorkspacesService {
     await Promise.all(logoPromises);
 
     // Compute the financial totals (assets/liabilities) of the ready organizations.
-    const financialTotals = await this.getFinancialTotals(memberships);
+    const financialTotals = await this.getFinancialTotals(readable);
 
     // Evenbooks: listing a user's companies must work with no company selected
     // (fresh sign-in, company switcher), so the transformer runs without the

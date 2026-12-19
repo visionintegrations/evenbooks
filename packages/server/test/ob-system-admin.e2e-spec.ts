@@ -8,9 +8,13 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { Knex } from 'knex';
 import { ClsService } from 'nestjs-cls';
 import { AppModule } from '../src/modules/App/App.module';
+import { createHash, randomBytes } from 'crypto';
+import { AuthSigninService } from '../src/modules/Auth/commands/AuthSignin.service';
+import { AuthSocketAuthorizationService } from '../src/modules/Auth/commands/AuthSocketAuthorization.service';
 import { AuthSignupService } from '../src/modules/Auth/commands/AuthSignup.service';
 import { TwoFactorService } from '../src/modules/Auth/two-factor/TwoFactor.service';
 import { generateTotpCode } from '../src/modules/Auth/two-factor/totp';
+import { SocketGateway } from '../src/modules/Socket/Socket.gateway';
 import { SystemKnexConnection } from '../src/modules/System/SystemDB/SystemDB.constants';
 import { tenancyDatabaseConnectionFactory } from '../src/modules/Tenancy/TenancyDB/TenancyDB.module';
 import { SystemAdminAuditService } from '../src/modules/ob/SystemAdmin/SystemAdminAudit.service';
@@ -18,8 +22,8 @@ import { SystemAdminAuditService } from '../src/modules/ob/SystemAdmin/SystemAdm
 /**
  * Evenbooks system admin (docs/evenbooks/SYSTEM_ADMIN.md), in the whole app
  * against a real database: the allowed and refused answers, the audit table
- * and the migrations, that no company database is opened, and the company
- * creation switch on every way to create a company.
+ * and the migrations, that no company database is opened, the company
+ * creation switch on every way to create a company, and suspending a company.
  */
 let app: NestExpressApplication;
 let knex: Knex;
@@ -29,6 +33,7 @@ let statusDir: string;
 
 const migration = require('../src/database/system/migrations/20261222000001_ob_system_audit.js');
 const settingsMigration = require('../src/database/system/migrations/20261223000001_ob_system_settings.js');
+const suspensionMigration = require('../src/database/system/migrations/20261224000002_ob_tenant_suspensions.js');
 
 const PASSWORD = 'System-admin-test-1';
 const HOST = 'admin.example.com';
@@ -38,6 +43,7 @@ const VARIABLES = [
   'SYSTEM_ADMIN_HOST',
   'SYSTEM_ADMIN_ALLOWED_IPS',
   'SYSTEM_BACKUP_STATUS_FILE',
+  'SYSTEM_ADMIN_SUSPEND_ENABLED',
   'EVENBOOKS_VERSION',
 ];
 const savedEnv = VARIABLES.map((name) => [name, process.env[name]] as const);
@@ -172,6 +178,7 @@ afterAll(async () => {
   }
   // The other suites share this database: company creation must be open.
   await knex?.('ob_system_settings').del();
+  await knex?.('ob_tenant_suspensions').del();
   spies.forEach((spy) => spy.mockRestore());
   if (statusDir) rmSync(statusDir, { recursive: true, force: true });
   await app?.close();
@@ -189,6 +196,7 @@ describe('System admin API (e2e)', () => {
       member_count: 1,
       last_sign_in_at: expect.any(String),
       state: 'not_set_up',
+      suspension: null,
     });
     // A company made by sign-up has no date of its own: one is taken from the
     // membership or user rows.
@@ -204,6 +212,7 @@ describe('System admin API (e2e)', () => {
       'member_count',
       'last_sign_in_at',
       'state',
+      'suspension',
     ];
     for (const row of res.body.companies) {
       expect(allowed).toEqual(expect.arrayContaining(Object.keys(row)));
@@ -519,6 +528,215 @@ describe('System admin API (e2e)', () => {
       await settingsMigration.up(knex);
       await put(PATH, { state: 'open', reason: 'Back' }).expect(200);
       await signUp().expect(201);
+    });
+  });
+
+  describe('suspending a company', () => {
+    let member: User;
+    let other: User;
+    const errorType = (res: request.Response) => res.body?.errors?.[0]?.type;
+    const result = (res: request.Response) => [res.status, errorType(res)];
+    const SUSPENDED = [403, 'COMPANY_SUSPENDED'];
+
+    const change = (action: string, company: User, body: object = {}) =>
+      put(`/api/ob/system/companies/${company.tenantId}/${action}`, {
+        reason: 'Unpaid',
+        // Neither company is set up, so neither has a name.
+        confirm: String(company.tenantId),
+        ...body,
+      }).set('organization-id', admin.organizationId);
+    const suspend = (company: User, body?: object) =>
+      change('suspend', company, body);
+    const reactivate = (company: User, body?: object) =>
+      change('reactivate', company, body);
+
+    const as = (
+      user: User,
+      method: 'get' | 'put' | 'delete',
+      path: string,
+      organizationId?: string,
+    ) => {
+      const req = http()
+        [method](path)
+        .set('Authorization', `Bearer ${user.token}`);
+      return organizationId ? req.set('organization-id', organizationId) : req;
+    };
+
+    beforeAll(async () => {
+      member = await signup();
+      other = await signup();
+      // `member` also belongs to the company of `other`.
+      await knex('user_tenants').insert({
+        userId: member.id,
+        tenantId: other.tenantId,
+        role: 'owner',
+      });
+    });
+    beforeEach(async () => {
+      process.env.SYSTEM_ADMIN_SUSPEND_ENABLED = 'true';
+      await knex('ob_tenant_suspensions').del();
+    });
+    afterAll(() => suspensionMigration.up(knex));
+
+    it('refuses the next request, and allows it again', async () => {
+      const open = () =>
+        as(member, 'get', '/api/accounts', member.organizationId);
+      const before = result(await open());
+      expect(before).not.toEqual(SUSPENDED);
+
+      const res = await suspend(member);
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({
+        id: member.tenantId,
+        suspension: { suspended_at: expect.any(String), reason: 'Unpaid' },
+      });
+      // Before the checks for a company that is not set up.
+      expect(result(await open())).toEqual(SUSPENDED);
+      // Only a member is told.
+      const stranger = await as(
+        admin,
+        'get',
+        '/api/accounts',
+        member.organizationId,
+      );
+      expect(stranger.status).toBe(401);
+      expect(stranger.text).not.toMatch(/suspend/i);
+
+      const list = await get('/api/ob/system/companies').expect(200);
+      expect(
+        list.body.companies.find((row: any) => row.id === member.tenantId),
+      ).toMatchObject({
+        state: 'not_set_up',
+        suspension: { reason: 'Unpaid' },
+      });
+
+      await suspend(member, { reason: 'Again' }).expect(200);
+      expect(await knex('ob_tenant_suspensions')).toMatchObject([
+        { tenantId: member.tenantId, suspendedBy: admin.id, reason: 'Unpaid' },
+      ]);
+
+      await reactivate(member).expect(200);
+      await reactivate(member).expect(200);
+      expect(result(await open())).toEqual(before);
+      const rows = await auditRows({ target: String(member.tenantId) });
+      expect(rows.map((row) => row.action)).toEqual([
+        'companies.suspend',
+        'companies.suspend',
+        'companies.reactivate',
+        'companies.reactivate',
+      ]);
+    });
+
+    it('refuses an API key of the company', async () => {
+      const key = `bc_${randomBytes(16).toString('hex')}`;
+      await knex('api_keys').insert({
+        keyHash: createHash('sha256').update(key).digest('hex'),
+        keyPrefix: key.slice(0, 8),
+        name: 'Test',
+        userId: member.id,
+        tenantId: member.tenantId,
+        createdAt: new Date(),
+      });
+      const use = (path: string) =>
+        http().get(path).set('Authorization', `Bearer ${key}`);
+      // Accepted: the answer is about a company that is not set up yet.
+      expect(errorType(await use('/api/accounts'))).toBe(
+        'TENANT.DATABASE.NOT.INITALIZED',
+      );
+
+      await suspend(member).expect(200);
+      expect(result(await use('/api/accounts'))).toEqual(SUSPENDED);
+      // Outside any company too, whichever guard answers first.
+      await use('/api/workspaces').expect(403);
+    });
+
+    it('refuses the own company, and any when it is turned off', async () => {
+      expect(result(await suspend(admin))).toEqual([409, 'OWN_COMPANY']);
+      delete process.env.SYSTEM_ADMIN_SUSPEND_ENABLED;
+      expect(result(await suspend(member))).toEqual([409, 'SUSPEND_DISABLED']);
+      expect(await knex('ob_tenant_suspensions')).toEqual([]);
+    });
+
+    it('signs a user in to a company that is not suspended', async () => {
+      const pick = async () => {
+        const signin = app.get(AuthSigninService, { strict: false });
+        const user = await signin.getUserForToken(member.id);
+        const tenant = await signin.resolveSigninTenant(user!);
+        return Number(tenant?.id);
+      };
+      expect(await pick()).toBe(member.tenantId);
+      await suspend(member).expect(200);
+      expect(await pick()).toBe(other.tenantId);
+      await suspend(other).expect(200);
+      expect(await pick()).toBe(member.tenantId);
+    });
+
+    it('cannot be changed or deleted from another company', async () => {
+      await suspend(other).expect(200);
+      const path = `/api/workspaces/${other.organizationId}`;
+      for (const [method, url] of [
+        ['put', `${path}/inactivate`],
+        ['put', `${path}/activate`],
+        ['delete', path],
+      ] as const) {
+        const res = await as(member, method, url, member.organizationId);
+        expect(result(res)).toEqual(SUSPENDED);
+      }
+      expect(
+        await knex('tenants').where({ id: other.tenantId }).first(),
+      ).toMatchObject({ isDeleting: 0, isInactive: 0 });
+      await as(member, 'get', '/api/workspaces').expect(200);
+    });
+
+    it('lets nobody join, and keeps the invite', async () => {
+      const token = randomBytes(16).toString('hex');
+      await knex('user_invites').insert({
+        email: `invited-${Date.now()}@example.com`,
+        token,
+        tenantId: other.tenantId,
+        userId: member.id,
+        createdAt: new Date(),
+      });
+      await suspend(other).expect(200);
+      const res = await http()
+        .post(`/api/invite/accept/${token}`)
+        .send({ firstName: 'Test', lastName: 'Member', password: PASSWORD });
+      expect(result(res)).toEqual(SUSPENDED);
+      expect(await knex('user_invites').where({ token })).toHaveLength(1);
+    });
+
+    it('drops live dashboards and refuses new ones', async () => {
+      const authorize = () =>
+        app
+          .get(AuthSocketAuthorizationService, { strict: false })
+          .authorize(member.token, member.organizationId);
+      await expect(authorize()).resolves.toMatchObject({ userId: member.id });
+
+      const gateway = app.get(SocketGateway, { strict: false });
+      const room = jest.spyOn(gateway.server, 'in');
+      try {
+        await suspend(member).expect(200);
+        expect(room).toHaveBeenCalledWith(`tenant:${member.tenantId}`);
+      } finally {
+        room.mockRestore();
+      }
+      await expect(authorize()).rejects.toMatchObject({ status: 401 });
+    });
+
+    it('refuses when it cannot be read; the migration is repeatable', async () => {
+      const open = () =>
+        as(member, 'get', '/api/accounts', member.organizationId);
+      await suspensionMigration.down(knex);
+      try {
+        expect(result(await open())).toEqual([
+          503,
+          'COMPANY_STATUS_UNAVAILABLE',
+        ]);
+      } finally {
+        await suspensionMigration.up(knex);
+        await suspensionMigration.up(knex);
+      }
+      expect((await open()).status).not.toBe(503);
     });
   });
 

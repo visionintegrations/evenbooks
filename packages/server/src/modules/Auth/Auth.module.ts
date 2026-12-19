@@ -81,6 +81,7 @@ const models = [
   InjectSystemModel(UserWebAuthnCredential),
   InjectSystemModel(WebAuthnChallenge),
 ];
+import { ObTenantSuspensionModule } from '@/modules/ob/TenantSuspension/TenantSuspension.module';
 
 @Module({
   controllers: [
@@ -92,6 +93,7 @@ const models = [
     OrganizationTwoFactorController,
   ],
   imports: [
+    ObTenantSuspensionModule,
     MailModule,
     PassportModule.register({ defaultStrategy: 'jwt' }),
     JwtModule.registerAsync({

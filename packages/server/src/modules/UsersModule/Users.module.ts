@@ -14,6 +14,7 @@ import { SyncSystemSendInviteSubscriber } from './subscribers/SyncSystemSendInvi
 import { SyncTenantAcceptInviteSubscriber } from './subscribers/SyncTenantAcceptInvite.subscriber';
 import { UsersController } from './Users.controller';
 import { UserInvite } from './models/InviteUser.model';
+import { ObTenantSuspensionModule } from '@/modules/ob/TenantSuspension/TenantSuspension.module';
 import { TenancyModule } from '../Tenancy/Tenancy.module';
 import { UsersApplication } from './Users.application';
 import { GetUsersService } from './queries/GetUsers.service';
@@ -35,6 +36,7 @@ const models = [InjectSystemModel(UserInvite), InjectSystemModel(UserTenant)];
 
 @Module({
   imports: [
+    ObTenantSuspensionModule,
     TenancyModule,
     MailModule,
     BullModule.registerQueue({ name: SendInviteUserMailQueue }),
