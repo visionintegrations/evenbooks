@@ -40,7 +40,7 @@ export class ObSystemAdminModule implements NestModule {
       .apply(SystemAdminMiddleware)
       .forRoutes(
         { path: 'ob/system', method: RequestMethod.ALL },
-        { path: 'ob/system/(.*)', method: RequestMethod.ALL },
+        { path: 'ob/system/*', method: RequestMethod.ALL },
       );
   }
 }

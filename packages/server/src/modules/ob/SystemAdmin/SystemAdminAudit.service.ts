@@ -31,6 +31,8 @@ export class SystemAdminAuditService {
   private hour = -1;
   private capped = false;
   private readonly seen = new Set<string>();
+  /** Refusals are written one at a time, so the hourly total holds. */
+  private writing: Promise<void> = Promise.resolve();
 
   constructor(
     @Inject(ObSystemAudit.name)
@@ -71,6 +73,22 @@ export class SystemAdminAuditService {
       return;
     }
     this.seen.add(throttleKey);
+    this.writing = this.writing.then(() =>
+      this.writeRefusal(actor, reason, throttleKey, now, hour),
+    );
+    await this.writing;
+  }
+
+  private async writeRefusal(
+    actor: SystemAdminActor,
+    reason: SystemAdminRefusal,
+    throttleKey: string,
+    now: Date,
+    hour: number,
+  ): Promise<void> {
+    if (this.capped && this.hour === hour) {
+      return;
+    }
     try {
       const written = await this.auditModel
         .query()
