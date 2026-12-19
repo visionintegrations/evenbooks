@@ -94,6 +94,15 @@ describe('Reconcile', () => {
   describe('account picker', () => {
     afterEach(() => vi.restoreAllMocks());
 
+    it('shows an error with Retry, not a spinner, when the chart of accounts fails to load', async () => {
+      const spy = vi.spyOn(mockSource, 'accounts').mockRejectedValueOnce(new Error('Chart down'));
+      renderAt('/reconcile', pages);
+      expect(await screen.findByText(/Chart down/)).toBeInTheDocument();
+      await userEvent.setup().click(screen.getByRole('button', { name: /retry|try again/i }));
+      await waitFor(() => expect(spy.mock.calls.length).toBeGreaterThan(1));
+      expect(await screen.findByLabelText('Account')).toBeInTheDocument();
+    });
+
     it('does not offer Undeposited Funds (identified by slug) to reconcile', async () => {
       const chart = await mockSource.accounts();
       vi.spyOn(mockSource, 'accounts').mockResolvedValue([

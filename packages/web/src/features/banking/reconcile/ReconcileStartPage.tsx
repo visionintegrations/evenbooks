@@ -24,7 +24,7 @@ export function ReconcileStartPage() {
   const hidden = new Set((chart.data ?? []).filter(isUndepositedFunds).map((a) => a.id));
   const accounts = {
     data: feedAccounts.data && chart.data ? feedAccounts.data.filter((a) => !hidden.has(a.id)) : undefined,
-    isError: feedAccounts.isError,
+    isError: feedAccounts.isError || chart.isError,
   };
   const [picked, setPicked] = useState<string>(search.accountId ?? '');
   const accountId = picked || accounts.data?.[0]?.id || '';
@@ -53,7 +53,14 @@ export function ReconcileStartPage() {
       </p>
 
       {accounts.isError ? (
-        <LoadError error={feedAccounts.error} onRetry={() => void feedAccounts.refetch()} className="mt-4" />
+        <LoadError
+          error={feedAccounts.error ?? chart.error}
+          onRetry={() => {
+            if (feedAccounts.isError) void feedAccounts.refetch();
+            if (chart.isError) void chart.refetch();
+          }}
+          className="mt-4"
+        />
       ) : !accounts.data ? (
         <Loading />
       ) : (

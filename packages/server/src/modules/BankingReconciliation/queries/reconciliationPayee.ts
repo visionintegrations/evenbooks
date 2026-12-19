@@ -13,18 +13,28 @@ export interface PayeeLine {
 
 const refKey = (l: PayeeLine) => `${l.referenceType}:${l.referenceId}`;
 
-/** Distinct contact ids worth loading (one batched query). */
-export const payeeContactIds = (lines: PayeeLine[]): number[] =>
-  Array.from(
-    new Set(
-      lines.map((l) => l.contactId).filter((id): id is number => Boolean(id)),
-    ),
-  );
+/** Contacts named by source documents, keyed by `referenceType:referenceId`. */
+export type DocumentContacts = Map<string, Set<number>>;
 
-/** Maps `referenceType:referenceId` to the single payee name, or null when none or several. */
+/** Distinct contact ids worth loading (one batched query), from lines and source documents. */
+export const payeeContactIds = (
+  lines: PayeeLine[],
+  docs: DocumentContacts = new Map(),
+): number[] => {
+  const ids = new Set<number>();
+  for (const l of lines) if (l.contactId) ids.add(l.contactId);
+  for (const set of docs.values()) for (const id of set) ids.add(id);
+  return Array.from(ids);
+};
+
+/**
+ * Maps `referenceType:referenceId` to the single payee name, or null when none or several. The source document's
+ * contact wins (bank-side ledger lines usually carry none); the lines' own contact is the fallback.
+ */
 export const buildPayeeByReference = (
   lines: PayeeLine[],
   namesById: Map<number, string>,
+  docs: DocumentContacts = new Map(),
 ): Map<string, string | null> => {
   const contactsByRef = new Map<string, Set<number>>();
   for (const l of lines) {
@@ -33,6 +43,7 @@ export const buildPayeeByReference = (
     set.add(l.contactId);
     contactsByRef.set(refKey(l), set);
   }
+  for (const [ref, set] of docs) if (set.size) contactsByRef.set(ref, set);
   const out = new Map<string, string | null>();
   for (const [ref, ids] of contactsByRef) {
     out.set(ref, ids.size === 1 ? (namesById.get([...ids][0]!) ?? null) : null);

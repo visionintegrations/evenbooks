@@ -41,3 +41,27 @@ describe('reconciliation payee', () => {
     expect(payeeContactIds(lines)).toEqual([2]);
   });
 });
+
+describe('reconciliation payee from the source document', () => {
+  const bankLine = {
+    referenceType: 'PaymentReceive',
+    referenceId: 5,
+    contactId: null,
+  };
+
+  it('uses the document contact when the bank-side line has none', () => {
+    const docs = new Map([['PaymentReceive:5', new Set([1])]]);
+    expect(
+      buildPayeeByReference([bankLine], names, docs).get('PaymentReceive:5'),
+    ).toBe('Harbor Light Bakery');
+    expect(payeeContactIds([bankLine], docs)).toEqual([1]);
+  });
+
+  it('returns null when the document names several contacts, even if a line has one', () => {
+    const docs = new Map([['PaymentReceive:5', new Set([1, 2])]]);
+    const lines = [{ ...bankLine, contactId: 1 }];
+    expect(
+      buildPayeeByReference(lines, names, docs).get('PaymentReceive:5'),
+    ).toBeNull();
+  });
+});

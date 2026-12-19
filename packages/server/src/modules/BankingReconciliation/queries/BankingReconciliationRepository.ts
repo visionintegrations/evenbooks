@@ -4,7 +4,18 @@ import { Knex } from 'knex';
 import { AccountTransaction } from '@/modules/Accounts/models/AccountTransaction.model';
 import { Account } from '@/modules/Accounts/models/Account.model';
 import { Contact } from '@/modules/Contacts/models/Contact';
-import { buildPayeeByReference, payeeContactIds } from './reconciliationPayee';
+import {
+  buildPayeeByReference,
+  payeeContactIds,
+  type DocumentContacts,
+} from './reconciliationPayee';
+import { PaymentReceived } from '@/modules/PaymentReceived/models/PaymentReceived';
+import { BillPayment } from '@/modules/BillPayments/models/BillPayment';
+import { Expense } from '@/modules/Expenses/models/Expense.model';
+import { SaleReceipt } from '@/modules/SaleReceipts/models/SaleReceipt';
+import { RefundCreditNote } from '@/modules/CreditNoteRefunds/models/RefundCreditNote';
+import { RefundVendorCredit } from '@/modules/VendorCreditsRefund/models/RefundVendorCredit';
+import { ObBankDepositLine } from '@/modules/ob/BankDeposits/models/ObBankDepositLine.model';
 import { UncategorizedBankTransaction } from '@/modules/BankingTransactions/models/UncategorizedBankTransaction';
 import { MatchedBankTransaction } from '@/modules/BankingMatching/models/MatchedBankTransaction';
 import { BankReconciliation } from '../models/BankReconciliation';
@@ -35,6 +46,35 @@ export class BankingReconciliationRepository {
 
     @Inject(Contact.name)
     private readonly contactModel: TenantModelProxy<typeof Contact>,
+
+    @Inject(PaymentReceived.name)
+    private readonly paymentReceivedModel: TenantModelProxy<
+      typeof PaymentReceived
+    >,
+
+    @Inject(BillPayment.name)
+    private readonly billPaymentModel: TenantModelProxy<typeof BillPayment>,
+
+    @Inject(Expense.name)
+    private readonly expenseModel: TenantModelProxy<typeof Expense>,
+
+    @Inject(SaleReceipt.name)
+    private readonly saleReceiptModel: TenantModelProxy<typeof SaleReceipt>,
+
+    @Inject(RefundCreditNote.name)
+    private readonly refundCreditNoteModel: TenantModelProxy<
+      typeof RefundCreditNote
+    >,
+
+    @Inject(RefundVendorCredit.name)
+    private readonly refundVendorCreditModel: TenantModelProxy<
+      typeof RefundVendorCredit
+    >,
+
+    @Inject(ObBankDepositLine.name)
+    private readonly bankDepositLineModel: TenantModelProxy<
+      typeof ObBankDepositLine
+    >,
 
     @Inject(AccountTransaction.name)
     private readonly accountTransactionModel: TenantModelProxy<
@@ -278,12 +318,93 @@ export class BankingReconciliationRepository {
   };
 
   /**
-   * Payee names for the given ledger rows: one batched contact query, never one per row.
+   * The contacts named by the source documents of the ledger rows, keyed by `referenceType:referenceId`.
+   * One query per document kind present. The ledger's bank-side line has no contact for most kinds, so the
+   * document (payment, bill payment, expense, receipt, refund, bank deposit) is the source of truth.
+   */
+  private getDocumentContacts = async (
+    transactions: AccountTransaction[],
+  ): Promise<DocumentContacts> => {
+    const idsOf = (type: string) =>
+      Array.from(
+        new Set(
+          transactions
+            .filter((t) => t.referenceType === type && t.referenceId)
+            .map((t) => t.referenceId),
+        ),
+      );
+    const out: DocumentContacts = new Map();
+    const add = (type: string, id: number, contactId?: number | null) => {
+      const key = `${type}:${id}`;
+      const set = out.get(key) ?? new Set<number>();
+      if (contactId) set.add(contactId);
+      out.set(key, set);
+    };
+    const run = async (
+      type: string,
+      load: (ids: number[]) => Promise<void>,
+    ) => {
+      const ids = idsOf(type);
+      if (ids.length) await load(ids);
+    };
+
+    await Promise.all([
+      run('PaymentReceive', async (ids) => {
+        const rows = await this.paymentReceivedModel()
+          .query()
+          .whereIn('id', ids);
+        rows.forEach((r) => add('PaymentReceive', r.id, r.customerId));
+      }),
+      run('BillPayment', async (ids) => {
+        const rows = await this.billPaymentModel().query().whereIn('id', ids);
+        rows.forEach((r) => add('BillPayment', r.id, r.vendorId));
+      }),
+      run('Expense', async (ids) => {
+        const rows = await this.expenseModel().query().whereIn('id', ids);
+        rows.forEach((r) => add('Expense', r.id, r.payeeId));
+      }),
+      run('SaleReceipt', async (ids) => {
+        const rows = await this.saleReceiptModel().query().whereIn('id', ids);
+        rows.forEach((r) => add('SaleReceipt', r.id, r.customerId));
+      }),
+      run('RefundCreditNote', async (ids) => {
+        const rows = await this.refundCreditNoteModel()
+          .query()
+          .whereIn('id', ids)
+          .withGraphFetched('creditNote');
+        rows.forEach((r: any) =>
+          add('RefundCreditNote', r.id, r.creditNote?.customerId),
+        );
+      }),
+      run('RefundVendorCredit', async (ids) => {
+        const rows = await this.refundVendorCreditModel()
+          .query()
+          .whereIn('id', ids)
+          .withGraphFetched('vendorCredit');
+        rows.forEach((r: any) =>
+          add('RefundVendorCredit', r.id, r.vendorCredit?.vendorId),
+        );
+      }),
+      // A bank deposit's lines name who each amount was received from; several customers give null.
+      run('BankDeposit', async (ids) => {
+        const rows = await this.bankDepositLineModel()
+          .query()
+          .whereIn('depositId', ids);
+        ids.forEach((id) => add('BankDeposit', id));
+        rows.forEach((r) => add('BankDeposit', r.depositId, r.receivedFromId));
+      }),
+    ]);
+    return out;
+  };
+
+  /**
+   * Payee names for the given ledger rows: the document queries above plus one batched contact query.
    */
   private getPayeeMap = async (
     transactions: AccountTransaction[],
   ): Promise<Map<string, string | null>> => {
-    const ids = payeeContactIds(transactions);
+    const docs = await this.getDocumentContacts(transactions);
+    const ids = payeeContactIds(transactions, docs);
     if (isEmpty(ids)) {
       return new Map();
     }
@@ -291,6 +412,7 @@ export class BankingReconciliationRepository {
     return buildPayeeByReference(
       transactions,
       new Map(contacts.map((c) => [c.id, c.displayName])),
+      docs,
     );
   };
 
