@@ -40,6 +40,7 @@ import {
   PlannedRow,
   Ref,
   commitOrder,
+  documentNumberKey,
   planQboRows,
 } from './qbo/QboPlanner';
 import { centsToAmount, parseConversionDate } from './qbo/QboValues';
@@ -310,15 +311,18 @@ export class QboImportService {
         .whereNotNull('invoiceNo')
         .select('id', 'invoiceNo');
       index.documentNumbers = new Map(
-        rows.map((r: any) => [String(r.invoiceNo), r.id]),
+        rows.map((r: any) => [documentNumberKey(r.invoiceNo), r.id]),
       );
     }
     if (resource === 'bills') {
       const rows = await this.db()('bills')
         .whereNotNull('billNumber')
-        .select('id', 'billNumber');
+        .select('id', 'billNumber', 'vendorId');
       index.documentNumbers = new Map(
-        rows.map((r: any) => [String(r.billNumber), r.id]),
+        rows.map((r: any) => [
+          documentNumberKey(r.billNumber, r.vendorId),
+          r.id,
+        ]),
       );
     }
     return index;

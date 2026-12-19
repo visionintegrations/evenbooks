@@ -50,14 +50,24 @@ export class BillsValidators {
   }
 
   /**
-   * Validates the bill number existance.
+   * Validates the vendor has no other bill with the given number. Two vendors
+   * may use the same number, and a bill without a number never clashes.
+   * @param {number} vendorId - Vendor id.
+   * @param {string} billNumber - Bill number.
+   * @param {number} notBillId - The bill that is edited.
+   * @param {Knex.Transaction} trx
    */
   public async validateBillNumberExists(
-    billNumber: string,
+    vendorId: number,
+    billNumber?: string,
     notBillId?: number,
+    trx?: Knex.Transaction,
   ) {
+    if (!billNumber) return;
+
     const foundBills = await this.billModel()
-      .query()
+      .query(trx)
+      .where('vendor_id', vendorId)
       .where('bill_number', billNumber)
       .onBuild((builder) => {
         if (notBillId) {

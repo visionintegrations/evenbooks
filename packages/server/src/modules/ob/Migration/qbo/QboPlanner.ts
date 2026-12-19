@@ -49,9 +49,21 @@ export interface MigrationIndex {
   contactLinks: Map<string, number>;
   terms: Array<{ id: number; name: string }>;
   items: Array<{ id: number; name: string }>;
-  /** invoice number or bill number -> document id */
+  /** `documentNumberKey` of the invoice or bill -> document id */
   documentNumbers: Map<string, number>;
 }
+
+/**
+ * The key a document number is unique under: invoice numbers in the whole
+ * company, bill numbers per vendor. Case is ignored, as the database does.
+ */
+export const documentNumberKey = (
+  number: string,
+  vendor?: number | string,
+): string => {
+  const key = lower(String(number).trim());
+  return vendor === undefined ? key : `${vendor}:${key}`;
+};
 
 /** A reference to a record that exists (`id`) or is created by an earlier row of the same file (`key`). */
 export type Ref = { id: number } | { key: string };
@@ -477,7 +489,11 @@ function planOpenItems(
       d.number = d.number || `QB-${d.date.replace(/-/g, '')}-${d.openCents}`;
     }
     const linked = index.links.get(r.key);
-    const existingDoc = index.documentNumbers.get(d.number);
+    const numberKey =
+      kind === 'bill'
+        ? documentNumberKey(d.number, contactId ?? lower(d.contactName))
+        : documentNumberKey(d.number);
+    const existingDoc = index.documentNumbers.get(numberKey);
     decideAction(
       r,
       index,
@@ -496,7 +512,7 @@ function planOpenItems(
         ),
       );
     }
-    const first = numbers.get(d.number);
+    const first = numbers.get(numberKey);
     if (first !== undefined) {
       r.errors.push(
         err(
@@ -505,7 +521,7 @@ function planOpenItems(
           'num',
         ),
       );
-    } else numbers.set(d.number, r.row);
+    } else numbers.set(numberKey, r.row);
     if (kind === 'invoice' && d.terms) {
       const term = index.terms.find((t) => lower(t.name) === lower(d.terms));
       if (term) r.refs.term = { id: term.id };

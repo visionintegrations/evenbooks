@@ -13,6 +13,7 @@ import { authHeaders, cancelTransactionsLock } from './_utils/gl';
 describe('Import bills and receipts (e2e)', () => {
   const staticDirname = global.__static_dirname;
   let uploadsDirname: string;
+  let itemId: number;
   const suffix = faker.string.alphanumeric(8);
   const vendorName = `Import Vendor ${suffix}`;
   const customerName = `Import Customer ${suffix}`;
@@ -38,7 +39,7 @@ describe('Import bills and receipts (e2e)', () => {
         displayName: customerName,
       })
       .expect(201);
-    await request(app.getHttpServer())
+    const item = await request(app.getHttpServer())
       .post('/items')
       .set(authHeaders())
       .send({
@@ -52,6 +53,7 @@ describe('Import bills and receipts (e2e)', () => {
         sellAccountId: 1026,
       })
       .expect(201);
+    itemId = item.body.id;
   });
 
   afterAll(() => {
@@ -403,8 +405,8 @@ describe('Import bills and receipts (e2e)', () => {
     await createVendor(v2);
     await createCustomer(c2);
 
-    // Bill numbers are unique in the books, so the clash is an error. The bill
-    // whose second line leaves the header cells blank still gets both lines.
+    // Two vendors may use the same bill number: two bills. The bill whose second
+    // line leaves the header cells blank still gets both lines.
     const bills = await previewAndImport(
       'Bill',
       billsCsv([
@@ -417,14 +419,26 @@ describe('Import bills and receipts (e2e)', () => {
     );
     const clash = (column: string, no: string, party: string) =>
       `Column "${column}": "${no}" is used for more than one ${party} in this file.`;
-    expect(bills).toEqual({
-      created: 1,
-      messages: Array(2).fill(clash('Bill No.', `M-${id}`, 'vendor')),
-    });
-    expect(await documents('BILLS', 'BILL_NUMBER', `M-${id}`)).toEqual([]);
+    expect(bills).toEqual({ created: 3, messages: [] });
+    expect(await documents('BILLS', 'BILL_NUMBER', `M-${id}`)).toEqual([
+      { amount: 10, name: vendorName, service: 'vendor' },
+      { amount: 20, name: v2, service: 'vendor' },
+    ]);
     expect(await documents('BILLS', 'BILL_NUMBER', `K-${id}`)).toEqual([
       { amount: 15, name: v2, service: 'vendor' },
     ]);
+    // The same vendor can not use the number again.
+    const again = await previewAndImport(
+      'Bill',
+      billsCsv([
+        `M-${id},2012-06-01,2012-07-01,${v2},T,${itemName},,1,20,text`,
+      ]),
+      billMapping,
+    );
+    expect(again).toEqual({
+      created: 0,
+      messages: ['The bill number is not unique.'],
+    });
 
     const receipts = await previewAndImport(
       'SaleReceipt',
@@ -464,6 +478,37 @@ describe('Import bills and receipts (e2e)', () => {
       { amount: 10, name: vendorName, service: 'vendor' },
       { amount: 20, name: v2, service: 'vendor' },
     ]);
+  });
+
+  it('keeps bill numbers unique per vendor on create and edit', async () => {
+    const id = faker.string.alphanumeric(8);
+    const v1 = await createVendor(`Number A ${id}`);
+    const v2 = await createVendor(`Number B ${id}`);
+    const body = (vendorId: number, billNumber?: string) => ({
+      vendorId,
+      billNumber,
+      billDate: '2012-06-01',
+      dueDate: '2012-07-01',
+      entries: [{ index: 1, itemId, quantity: 1, rate: 10 }],
+    });
+    const send = (method: 'post' | 'put', path: string, data: object) =>
+      request(app.getHttpServer())[method](path).set(authHeaders()).send(data);
+
+    const first = await post('/bills', body(v1.id, `U1-${id}`));
+    const second = await post('/bills', body(v2.id, `U1-${id}`));
+    const refused = [
+      await send('post', '/bills', body(v1.id, `U1-${id}`)),
+      // The edit moves the bill to the vendor that already has the number.
+      await send('put', `/bills/${second.id}`, body(v1.id, `U1-${id}`)),
+      await send('put', `/bills/${second.id}`, body(v1.id)),
+    ];
+    refused.forEach((res) => {
+      expect(res.status).toBe(400);
+      expect(res.body.errors[0].type).toBe('BILL_NUMBER_EXISTS');
+    });
+    await send('put', `/bills/${first.id}`, body(v1.id, `U1-${id}`)).expect(
+      200,
+    );
   });
 
   it('creates accounts under parents of the same file, in any order', async () => {

@@ -13,7 +13,6 @@ export const BillMeta = {
   importAggregateOn: 'entries',
   importAggregateBy: 'billNumber',
   importAggregateParty: 'vendorId',
-  importAggregateUnique: true,
   print: {
     pageTitle: 'Bills',
   },
