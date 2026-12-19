@@ -103,8 +103,11 @@ describe('My profile', () => {
     expect(calls.some((c) => c.path === '/api/ob/auth/password')).toBe(false);
   });
 
-  it('falls back to sign-in when no new token comes back', async () => {
-    engine(() => ({ body: { changed: true } }));
+  it.each([
+    ['two-step is on', { changed: true, sign_in_required: true }],
+    ['no new token comes back', { changed: true }],
+  ])('clears the session and goes to sign-in when %s', async (_when, body) => {
+    engine(() => ({ body }));
     const { router } = renderRoute(ProfilePage, { routePath: '/account/profile' });
     fireEvent.click(await screen.findByRole('button', { name: 'Change password' }));
     fill('Current password', 'old-password-1');
@@ -113,7 +116,9 @@ describe('My profile', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save password' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/login'));
     expect(getSession()).toBeNull();
-    expect(sessionStorage.getItem('evenbooks.signin-notice')).toMatch(/Password changed/);
+    expect(localStorage.getItem('evenbooks.session')).toBeNull();
+    expect(sessionStorage.getItem('evenbooks.password-changed')).toBeNull();
+    expect(sessionStorage.getItem('evenbooks.signin-notice')).toBe('Password changed. Sign in again.');
   });
 
   it('forgets the "Password changed" note when the session ends', async () => {

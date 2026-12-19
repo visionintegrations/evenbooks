@@ -227,9 +227,11 @@ export const engineMembers: MembersSource = {
     await request('DELETE', '/api/roles/{id}', { path: { id } });
   },
   async changePassword(currentPassword, newPassword) {
-    const raw = await request<{ changed?: boolean; token?: string | null }>('POST', '/api/ob/auth/password', {
-      body: { currentPassword, newPassword },
-    });
-    return { token: raw.token || null };
+    const raw = await request<{ changed?: boolean; token?: string | null; signInRequired?: boolean }>(
+      'POST',
+      '/api/ob/auth/password',
+      { body: { currentPassword, newPassword } },
+    );
+    return { token: raw.token || null, signInRequired: raw.signInRequired === true };
   },
 };

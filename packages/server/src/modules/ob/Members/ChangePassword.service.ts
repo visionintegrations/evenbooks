@@ -5,6 +5,7 @@ import { SystemUser } from '@/modules/System/models/SystemUser';
 import { PasswordReset } from '@/modules/Auth/models/PasswordReset';
 import { hashPassword } from '@/modules/Auth/Auth.utils';
 import { AuthSigninService } from '@/modules/Auth/commands/AuthSignin.service';
+import { MfaMethodRegistry } from '@/modules/Auth/two-factor/methods/MfaMethodRegistry.service';
 import { AuthEventsService } from '../Security/AuthEvents.service';
 import { revokeUserTokens } from '../Security/tokenRevocation';
 import { OB_MEMBERS_ERRORS } from './Members.rules';
@@ -15,6 +16,13 @@ export interface ChangePasswordInput {
   newPassword: string;
   /** Issue the new token with the long (30 day) lifetime. */
   rememberMe: boolean;
+}
+
+export interface ChangePasswordResult {
+  changed: true;
+  /** True when the person must sign in again; no token is returned then. */
+  signInRequired: boolean;
+  token?: string;
 }
 
 /** A token lives longer than two days only when "remember me" was chosen. */
@@ -32,7 +40,8 @@ export function isLongLivedToken(payload: { iat?: number; exp?: number }) {
  * reset links, and the `password_changed` event. API keys are left alone:
  * they belong to integrations, which would otherwise break silently. Then a
  * token issued after the revocation is returned so the calling tab keeps
- * working.
+ * working. When two-step is on, no token is returned and `signInRequired` is
+ * true: the person signs in again with the new password and second step.
  */
 @Injectable()
 export class ChangePasswordService {
@@ -47,7 +56,7 @@ export class ChangePasswordService {
 
   public async change(
     input: ChangePasswordInput,
-  ): Promise<{ changed: true; token: string }> {
+  ): Promise<ChangePasswordResult> {
     const { userId, currentPassword, newPassword } = input;
     // Hashing doesn't depend on the stored row, so it runs before the lock.
     const hashed = await hashPassword(newPassword);
@@ -100,8 +109,16 @@ export class ChangePasswordService {
       );
     });
 
+    const mfaMethods = this.moduleRef.get(MfaMethodRegistry, { strict: false });
+    if (await mfaMethods.hasAnyEnrolled(userId)) {
+      return { changed: true, signInRequired: true };
+    }
     const signin = this.moduleRef.get(AuthSigninService, { strict: false });
     const fresh = await this.systemUserModel.query().findById(userId);
-    return { changed: true, token: signin.signToken(fresh, input.rememberMe) };
+    return {
+      changed: true,
+      signInRequired: false,
+      token: signin.signToken(fresh, input.rememberMe),
+    };
   }
 }

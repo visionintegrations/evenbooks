@@ -1,3 +1,6 @@
+import { AuthSigninService } from '@/modules/Auth/commands/AuthSignin.service';
+import { MfaMethodRegistry } from '@/modules/Auth/two-factor/methods/MfaMethodRegistry.service';
+import { revokeUserTokens } from '../Security/tokenRevocation';
 import { ChangePasswordService } from './ChangePassword.service';
 
 jest.mock('@/modules/Auth/Auth.utils', () => ({
@@ -14,7 +17,12 @@ jest.mock('../Security/tokenRevocation', () => ({
 describe('ChangePasswordService', () => {
   const trx = { id: 'trx' };
 
-  const build = (checkPassword: (p: string) => Promise<boolean>) => {
+  beforeEach(() => jest.clearAllMocks());
+
+  const build = (
+    checkPassword: (p: string) => Promise<boolean>,
+    hasTwoStep = false,
+  ) => {
     const calls: string[] = [];
     const user = {
       id: 7,
@@ -51,16 +59,20 @@ describe('ChangePasswordService', () => {
       signinTenantId: async () => 3,
       recordInTransaction: jest.fn(async () => undefined),
     };
-    const moduleRef: any = {
-      get: () => ({ signToken: () => 'fresh-token' }),
-    };
+    const signToken = jest.fn(() => 'fresh-token');
+    const hasAnyEnrolled = jest.fn(async () => hasTwoStep);
+    const providers = new Map<unknown, unknown>([
+      [AuthSigninService, { signToken }],
+      [MfaMethodRegistry, { hasAnyEnrolled }],
+    ]);
+    const moduleRef: any = { get: (token: unknown) => providers.get(token) };
     const service = new ChangePasswordService(
       systemUserModel,
       passwordResetModel,
       authEvents,
       moduleRef,
     );
-    return { service, calls, user, authEvents };
+    return { service, calls, user, authEvents, signToken, hasAnyEnrolled };
   };
 
   const input = {
@@ -75,6 +87,7 @@ describe('ChangePasswordService', () => {
 
     await expect(service.change(input)).resolves.toEqual({
       changed: true,
+      signInRequired: false,
       token: 'fresh-token',
     });
     // The locked read happens in the transaction, before the patch.
@@ -84,6 +97,27 @@ describe('ChangePasswordService', () => {
     );
     expect(calls).not.toContain('forUpdate:none');
     expect(user.checkPassword).toHaveBeenCalledWith('old-password');
+  });
+
+  it('asks for sign-in again, without a token, when two-step is on', async () => {
+    const { service, calls, authEvents, signToken, hasAnyEnrolled } = build(
+      async (p) => p === 'old-password',
+      true,
+    );
+
+    const result = await service.change(input);
+
+    expect(result).toEqual({ changed: true, signInRequired: true });
+    expect(result).not.toHaveProperty('token');
+    expect(hasAnyEnrolled).toHaveBeenCalledWith(7);
+    expect(signToken).not.toHaveBeenCalled();
+    // The password is still changed, the sessions ended and the event written.
+    expect(calls).toContain('patch:trx');
+    expect(revokeUserTokens).toHaveBeenCalledWith(expect.anything(), 7, trx);
+    expect(authEvents.recordInTransaction).toHaveBeenCalledWith(
+      expect.objectContaining({ event: 'password_changed', userId: 7 }),
+      trx,
+    );
   });
 
   it('refuses a wrong current password without writing', async () => {
