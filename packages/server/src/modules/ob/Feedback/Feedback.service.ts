@@ -14,6 +14,7 @@ import {
   FeedbackKind,
 } from './Feedback.constants';
 import { randomBytes } from 'crypto';
+import { Knex } from 'knex';
 import { raw } from 'objection';
 import {
   buildIssue,
@@ -36,7 +37,29 @@ const STALE_SENDING_MS = 10 * 60 * 1000;
 const SWEEP_PENDING_AFTER_MS = 5 * 60 * 1000;
 const SWEEP_FAILED_AFTER_MS = 60 * 60 * 1000;
 const SWEEP_MAX_ATTEMPTS = 15;
+/** Set when a person released a row; the sweep then ignores the attempt cap. */
+const RESEND_RELEASED = 'resend_released';
 const SWEEP_BATCH = 50;
+
+/** Why a row is not sent again by hand. */
+export type ResendRefusal =
+  | 'not_found'
+  | 'already_sent'
+  | 'in_progress'
+  | 'changed'
+  | 'check_required';
+
+/**
+ * Whether a person can send the row again: it failed, its outcome is unknown,
+ * or it waits without a job and the sweep has given up on it.
+ */
+export const canResend = (row: ObFeedback, now = new Date()): boolean =>
+  !row.issueNumber &&
+  (row.status === 'failed' ||
+    row.status === 'unknown' ||
+    (row.status === 'pending' &&
+      row.attempts >= SWEEP_MAX_ATTEMPTS &&
+      new Date(row.updatedAt).getTime() < now.getTime() - STALE_SENDING_MS));
 
 @Injectable()
 export class FeedbackService {
@@ -57,6 +80,66 @@ export class FeedbackService {
   /** Exposes on/off only. */
   isEnabled(): boolean {
     return readFeedbackConfig(this.env()) !== null;
+  }
+
+  /** One page of the stored messages, newest first, and how many there are. */
+  async findPage(
+    page: number,
+    pageSize: number,
+  ): Promise<{ rows: ObFeedback[]; total: number }> {
+    const { results, total } = await this.feedbackModel
+      .query()
+      .orderBy('id', 'desc')
+      .page(page - 1, pageSize);
+    return { rows: results, total };
+  }
+
+  /**
+   * Releases one row for another send, in the caller's transaction; after the
+   * commit the caller queues it with `queueResend`. `attempts` is the count
+   * the person saw: it goes up with every send, so a repeated request is
+   * refused also when the send it started is already over. An `unknown` row
+   * needs `checked`: the person found no issue with its reference on GitHub.
+   */
+  async releaseForResend(
+    feedbackId: number,
+    seen: { attempts: unknown; checked: unknown },
+    trx: Knex.Transaction,
+  ): Promise<ResendRefusal | null> {
+    const now = new Date();
+    // Locked, so a second request or a running job waits for this one.
+    const row = await this.feedbackModel
+      .query(trx)
+      .findById(feedbackId)
+      .forUpdate();
+
+    if (!row) return 'not_found';
+    if (row.issueNumber) return 'already_sent';
+    if (!canResend(row, now)) return 'in_progress';
+    if (seen.attempts !== row.attempts) return 'changed';
+    if (row.status === 'unknown' && seen.checked !== true) {
+      return 'check_required';
+    }
+    await this.feedbackModel
+      .query(trx)
+      .findById(feedbackId)
+      .patch({
+        status: 'pending',
+        lastError: RESEND_RELEASED,
+        updatedAt: now,
+      } as any);
+    return null;
+  }
+
+  /** False when it could not be queued: the sweep sends the row later. */
+  async queueResend(feedbackId: number): Promise<boolean> {
+    try {
+      await this.queue.enqueue(feedbackId);
+      return true;
+    } catch {
+      this.logger.warn(`Feedback ${feedbackId} released but not queued yet`);
+      return false;
+    }
   }
 
   /**
@@ -303,29 +386,40 @@ export class FeedbackService {
         .patch({ status: 'pending', updatedAt: now } as any);
       query.whereIn('id', ids).whereIn('status', ['pending', 'failed']);
     } else {
-      query
-        .where('attempts', '<', SWEEP_MAX_ATTEMPTS)
-        .where((q) =>
-          q
-            .where((p) =>
-              p
-                .where('status', 'pending')
-                .where(
-                  'updatedAt',
-                  '<',
-                  new Date(now.getTime() - SWEEP_PENDING_AFTER_MS),
-                ),
-            )
-            .orWhere((f) =>
-              f
-                .where('status', 'failed')
-                .where(
-                  'updatedAt',
-                  '<',
-                  new Date(now.getTime() - SWEEP_FAILED_AFTER_MS),
-                ),
-            ),
-        );
+      query.where((q) =>
+        q
+          .where((p) =>
+            p
+              .where('status', 'pending')
+              .where('attempts', '<', SWEEP_MAX_ATTEMPTS)
+              .where(
+                'updatedAt',
+                '<',
+                new Date(now.getTime() - SWEEP_PENDING_AFTER_MS),
+              ),
+          )
+          // Released by a person: sent even after the automatic tries ended.
+          .orWhere((r) =>
+            r
+              .where('status', 'pending')
+              .where('lastError', RESEND_RELEASED)
+              .where(
+                'updatedAt',
+                '<',
+                new Date(now.getTime() - SWEEP_PENDING_AFTER_MS),
+              ),
+          )
+          .orWhere((f) =>
+            f
+              .where('status', 'failed')
+              .where('attempts', '<', SWEEP_MAX_ATTEMPTS)
+              .where(
+                'updatedAt',
+                '<',
+                new Date(now.getTime() - SWEEP_FAILED_AFTER_MS),
+              ),
+          ),
+      );
     }
     const rows = await query;
     let queued = 0;
