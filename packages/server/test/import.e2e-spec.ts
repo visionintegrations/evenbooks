@@ -118,6 +118,54 @@ describe('Import (e2e)', () => {
         });
     };
 
+    const withTenantKnex = <T>(
+      work: (knex: Knex) => Promise<T>,
+    ): Promise<T> => {
+      const cls = app.get(ClsService);
+      const tenantKnex = app.get<() => Knex>(TENANCY_DB_CONNECTION);
+      return cls.run(async () => {
+        cls.set('organizationId', orgainzationId);
+        await cls.resolveProxyProviders();
+        return work(tenantKnex());
+      });
+    };
+
+    /**
+     * Makes a real deadlock that the given transaction loses: the server ends the
+     * one that changed the fewest rows.
+     */
+    const forceDeadlock = (trx: Knex.Transaction): Promise<void> =>
+      withTenantKnex(async (knex) => {
+        await knex.raw('DROP TABLE IF EXISTS E2E_DEADLOCK');
+        await knex.raw(
+          'CREATE TABLE E2E_DEADLOCK (ID INT PRIMARY KEY, V INT) ENGINE=InnoDB',
+        );
+        await knex.raw(
+          `INSERT INTO E2E_DEADLOCK VALUES ${Array.from({ length: 500 }, (_, i) => `(${i + 1}, 0)`).join(', ')}`,
+        );
+        const other = await knex.transaction();
+        try {
+          await other.raw('UPDATE E2E_DEADLOCK SET V = 1 WHERE ID > 1');
+          await trx.raw('UPDATE E2E_DEADLOCK SET V = 2 WHERE ID = 1');
+          const waiting = other
+            .raw('UPDATE E2E_DEADLOCK SET V = 1 WHERE ID = 1')
+            .then(() => {});
+          await new Promise((resolve) => setTimeout(resolve, 200));
+          const failed = await trx
+            .raw('UPDATE E2E_DEADLOCK SET V = 2 WHERE ID = 2')
+            .then(
+              () => new Error('No deadlock'),
+              (error) => error,
+            );
+          await waiting;
+          expect(failed).toMatchObject({ errno: 1213 });
+          throw failed;
+        } finally {
+          await other.rollback();
+          await knex.raw('DROP TABLE E2E_DEADLOCK');
+        }
+      });
+
     /** The hooks that run once the ledger entries are committed. */
     const spyOnCommittedLedgers = () =>
       jest
@@ -248,6 +296,75 @@ describe('Import (e2e)', () => {
       expect(retry.status).toBe(201);
       expect(retry.body).toMatchObject({ created_count: 3, skipped_count: 0 });
       expect((await readState()).expenses).toHaveLength(3);
+    });
+
+    it.each<[string, (trx: Knex.Transaction) => Promise<void>]>([
+      [
+        'a lost connection',
+        async (trx) => {
+          const [[{ id }]] = await trx.raw('SELECT CONNECTION_ID() AS id');
+          await withTenantKnex((knex) => knex.raw(`KILL CONNECTION ${id}`));
+          await trx.raw('SELECT 1');
+        },
+      ],
+      ['a deadlock', (trx) => forceDeadlock(trx)],
+    ])('%s on one row aborts the whole import', async (_name, fail) => {
+      const importId = await uploadExpenses();
+      const before = await readState();
+      const failing = failSecondEntryOfFailedRow(fail);
+      const committed = spyOnCommittedLedgers();
+
+      const res = await runImport(importId);
+
+      expect(res.status).toBe(500);
+      expect(failing).toHaveBeenCalledTimes(4);
+      expect(await readState()).toEqual(before);
+      await hooksSettled();
+      expect(committed).not.toHaveBeenCalled();
+    });
+
+    it('a connection lost at the commit fails the import', async () => {
+      const importId = await uploadExpenses();
+      const before = await readState();
+      const storage = app.get(LedgerEntriesStorageService, {
+        strict: false,
+      }) as any;
+      let connectionId: number;
+      const saveEntry = storage.saveEntry;
+      jest
+        .spyOn(storage, 'saveEntry')
+        .mockImplementation(async (entry: any, trx: any) => {
+          [[{ id: connectionId }]] = await trx.raw(
+            'SELECT CONNECTION_ID() AS id',
+          );
+          return saveEntry(entry, trx);
+        });
+      const committed = spyOnCommittedLedgers();
+
+      // The connection goes away right before the COMMIT is sent.
+      const knex = await withTenantKnex(async (k) => k);
+      const clientPrototype = Object.getPrototypeOf(knex.client);
+      const send = clientPrototype._query;
+      jest.spyOn(clientPrototype, '_query').mockImplementation(async function (
+        this: any,
+        ...args: any[]
+      ) {
+        const [, query] = args as any;
+        if (connectionId && (query?.sql ?? query) === 'COMMIT;') {
+          const id = connectionId;
+          connectionId = undefined;
+          await knex.raw(`KILL CONNECTION ${id}`);
+        }
+        return send.apply(this, args);
+      });
+
+      const res = await runImport(importId);
+
+      expect(res.status).toBe(500);
+      jest.restoreAllMocks();
+      await hooksSettled();
+      expect(await readState()).toEqual(before);
+      expect(committed).not.toHaveBeenCalled();
     });
 
     it('a preview saves nothing and runs no after-commit hooks', async () => {
