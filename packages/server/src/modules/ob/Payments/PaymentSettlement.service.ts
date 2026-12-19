@@ -184,10 +184,7 @@ export class PaymentSettlementService {
     const route = await this.routeModel
       .query()
       .findOne({ provider: provider.id, providerRef: event.providerRef });
-    const tenant = route
-      ? await this.tenantModel.query().findById(route.tenantId)
-      : null;
-    if (!route || !tenant) {
+    if (!route) {
       // Non-2xx so the provider retries: the route row may not be written yet, and a paid
       // checkout must never be acknowledged and lost.
       this.logger.error(
@@ -199,6 +196,14 @@ export class PaymentSettlementService {
         null,
         HttpStatus.CONFLICT,
       );
+    }
+    const tenant = await this.tenantModel.query().findById(route.tenantId);
+    if (!tenant) {
+      // The company was deleted, and its books with it: no retry can ever post this.
+      this.logger.error(
+        `${provider.id} event ${event.eventId} is for the deleted company ${route.tenantId}. Nothing was posted; check it at the provider.`,
+      );
+      return { received: true, result: 'ignored' };
     }
     const sha = createHash('sha256').update(rawBody).digest('hex');
     const payload: HeldPaymentEvent = {
