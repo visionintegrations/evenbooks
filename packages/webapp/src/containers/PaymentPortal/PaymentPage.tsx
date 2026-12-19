@@ -114,10 +114,10 @@ export function InvoicePaymentPage({
   payInvoiceButtonProps,
 
   // # Buy note
-  buyNote = 'By confirming your payment, you allow Bigcapital Technology, Inc. to charge you for this payment and save your payment information in accordance with their terms.',
+  buyNote = 'By confirming your payment, you allow Maple Street Supply, Inc. to charge you for this payment and save your payment information in accordance with their terms.',
 
   // # Copyright
-  copyrightText = `© 2024 Bigcapital Technology, Inc. <br /> All rights reserved.`,
+  copyrightText = `© 2024 Maple Street Supply, Inc. <br /> All rights reserved.`,
   classNames,
 }: PaymentPageProps) {
   return (

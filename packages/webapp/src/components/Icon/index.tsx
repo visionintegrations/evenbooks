@@ -22,7 +22,7 @@ import * as React from 'react';
 import { EvenbooksWordmark } from '@/components/Icons/EvenbooksWordmark';
 import IconSvgPaths from '@/static/json/icons';
 
-// Evenbooks: upstream brand icons are rendered as the Evenbooks wordmark (see docs/evenbooks/UPSTREAM_DIFF.md).
+// Evenbooks: upstream brand icons are rendered as the Evenbooks wordmark (see the git history).
 const EVENBOOKS_BRAND_ICONS = {
   bigcapital: false,
   'bigcapital-alt': false,

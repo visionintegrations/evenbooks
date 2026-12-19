@@ -34,7 +34,7 @@ function BillingPageRoot({
     return <Spinner size={30} />;
   }
 
-  // Billing is only available on Bigcapital Cloud. Self-hosted installations
+  // Billing is only available on hosted deployments. Self-hosted installations
   // are free and never require a subscription.
   if (!dashboardMeta?.isBigcapitalCloud) {
     return <Redirect to={{ pathname: '/' }} />;

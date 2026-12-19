@@ -1,1 +1,1 @@
-# @bigcapital/webapp
+# Classic web app (`@bigcapital/webapp`)
