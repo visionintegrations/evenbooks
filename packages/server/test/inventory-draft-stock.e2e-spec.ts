@@ -16,6 +16,7 @@ import {
 } from './_utils/gl';
 
 const DAY = '2023-01-01';
+const LATER = '2023-02-01';
 
 /** Runs work against the tenant database of the e2e company. */
 const withTenant = <T>(work: (knex: Knex) => Promise<T>): Promise<T> => {
@@ -299,10 +300,12 @@ describe('Draft stock and used credits (e2e)', () => {
   const credits = {
     'credit note': {
       path: '/credit-notes',
+      type: 'CreditNote',
       refundType: 'RefundCreditNote',
       code: 'CREDIT_NOTE_CUSTOMER_CHANGE_NOT_ALLOWED',
       body: creditNote,
       changed: () => ({ customerId: otherCustomerId }),
+      dated: (date: string) => ({ creditNoteDate: date }),
       account: () => ({ fromAccountId: 1000 }),
       refundPath: (id: number) => `/credit-notes/${id}/refunds`,
       apply: async (id: number) => {
@@ -322,10 +325,12 @@ describe('Draft stock and used credits (e2e)', () => {
     },
     'vendor credit': {
       path: '/vendor-credits',
+      type: 'VendorCredit',
       refundType: 'RefundVendorCredit',
       code: 'VENDOR_CREDIT_VENDOR_CHANGE_NOT_ALLOWED',
       body: vendorCredit,
       changed: () => ({ vendorId: otherVendorId }),
+      dated: (date: string) => ({ vendorCreditDate: date }),
       account: () => ({ depositAccountId: 1000 }),
       refundPath: (id: number) => `/vendor-credits/${id}/refund`,
       apply: async (id: number) => {
@@ -345,6 +350,16 @@ describe('Draft stock and used credits (e2e)', () => {
     },
   };
 
+  /** The contacts on the ledger entries of a document. */
+  const ledgerContacts = (type: string, id: number) =>
+    withTenant(async (knex) => {
+      const [rows] = await knex.raw(
+        'SELECT DISTINCT CONTACT_ID AS C FROM ACCOUNTS_TRANSACTIONS WHERE REFERENCE_TYPE = ? AND REFERENCE_ID = ? AND CONTACT_ID IS NOT NULL',
+        [type, id],
+      );
+      return rows.map((row: any) => Number(Object.values(row)[0]));
+    });
+
   describe.each(Object.keys(credits) as (keyof typeof credits)[])(
     'used %s',
     (name) => {
@@ -358,6 +373,14 @@ describe('Draft stock and used credits (e2e)', () => {
           referenceNo: no(),
           description: 'Used credit test',
         }).expect(201);
+      const lastRefundId = () =>
+        withTenant(async (knex) => {
+          const [rows] = await knex.raw(
+            'SELECT MAX(REFERENCE_ID) AS ID FROM ACCOUNTS_TRANSACTIONS WHERE REFERENCE_TYPE = ?',
+            [credit.refundType],
+          );
+          return Number(Object.values(rows[0])[0]);
+        });
       const open = () =>
         create(credit.path, credit.body([line(100)], { open: true }));
 
@@ -373,8 +396,14 @@ describe('Draft stock and used credits (e2e)', () => {
             );
 
           // Unused: the contact can change, and back.
+          // The ledger entries follow it.
+          const [other] = Object.values(credit.changed());
+          const [contact] = await ledgerContacts(credit.type, id);
+          expect(contact).not.toEqual(other);
           await edit(credit.changed()).expect(200);
+          expect(await ledgerContacts(credit.type, id)).toEqual([other]);
           await edit({}).expect(200);
+          expect(await ledgerContacts(credit.type, id)).toEqual([contact]);
 
           if (use === 'applied') await credit.apply(id);
           else await refund(id, 10);
@@ -389,13 +418,7 @@ describe('Draft stock and used credits (e2e)', () => {
       it('rewrites the cash basis entries of its refunds when edited', async () => {
         const id = await open();
         await refund(id, 40);
-        const refundId = await withTenant(async (knex) => {
-          const [rows] = await knex.raw(
-            'SELECT MAX(REFERENCE_ID) AS ID FROM ACCOUNTS_TRANSACTIONS WHERE REFERENCE_TYPE = ?',
-            [credit.refundType],
-          );
-          return Number(Object.values(rows[0])[0]);
-        });
+        const refundId = await lastRefundId();
         const legs = async (basis: 'cash' | 'accrual') =>
           (await fetchLegs(credit.refundType, refundId, basis)).map((leg) => ({
             accountId: leg.accountId,
@@ -424,6 +447,47 @@ describe('Draft stock and used credits (e2e)', () => {
           -40, 20, 20,
         ]);
         expect(await legs('accrual')).toEqual(accrual);
+      });
+
+      it('refuses an edit that would rewrite a refund in a closed period', async () => {
+        const id = await create(
+          credit.path,
+          credit.body([line(100)], { open: true, ...credit.dated(LATER) }),
+        );
+        await refund(id, 40);
+        const refundId = await lastRefundId();
+        const entryIds = () =>
+          withTenant(async (knex) => {
+            const [rows] = await knex.raw(
+              'SELECT ID FROM ACCOUNTS_TRANSACTIONS WHERE REFERENCE_TYPE = ? AND REFERENCE_ID = ? ORDER BY ID',
+              [credit.refundType, refundId],
+            );
+            return rows.map((row: any) => Number(Object.values(row)[0]));
+          });
+        const before = await entryIds();
+        const edit = () =>
+          send(
+            'put',
+            `${credit.path}/${id}`,
+            credit.body([line(100, otherAccountItemId)], credit.dated(LATER)),
+          );
+
+        // Only the refund is in the closed period, not the credit.
+        await send('put', '/closing-date', {
+          closingDate: DAY,
+          mode: 'warn',
+        }).expect(200);
+        try {
+          const res = await edit().expect(400);
+          expect(JSON.stringify(res.body)).toContain('CLOSING_DATE_WARNING');
+          expect(await entryIds()).toEqual(before);
+
+          // Confirmed, as for any other change in a closed period.
+          await edit().set('x-closing-date-acknowledge', 'true').expect(200);
+          expect(await entryIds()).not.toEqual(before);
+        } finally {
+          await send('delete', '/closing-date').expect(200);
+        }
       });
     },
   );
