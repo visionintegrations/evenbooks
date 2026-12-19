@@ -118,6 +118,8 @@ function CompanyTable({ rows }: { rows: SystemCompany[] }) {
   const [action, setAction] = useState<{ company: SystemCompany; mode: 'suspend' | 'reactivate' } | null>(
     null,
   );
+  // The dialog follows the company by id, so a reload shows its current name.
+  const actionCompany = action ? (rows.find((r) => r.id === action.company.id) ?? action.company) : null;
   // Nothing tells us up front whether the server allows suspending; its first refusal does.
   const [suspendOff, setSuspendOff] = useState(false);
   const shown = useMemo(() => filterAndSort(rows, search, sort), [rows, search, sort]);
@@ -228,9 +230,9 @@ function CompanyTable({ rows }: { rows: SystemCompany[] }) {
           </tbody>
         </table>
       </div>
-      {action ? (
+      {action && actionCompany ? (
         <SuspendDialog
-          company={action.company}
+          company={actionCompany}
           mode={action.mode}
           onClose={() => setAction(null)}
           onSuspendOff={() => setSuspendOff(true)}

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Badge } from '@/components/ui/misc';
 import { Button } from '@/components/ui/button';
@@ -49,7 +49,9 @@ function FeedbackList({
   onPage: (p: number) => void;
   onReload: () => void;
 }) {
-  const [resending, setResending] = useState<SystemFeedback | null>(null);
+  const [resendingId, setResendingId] = useState<number | null>(null);
+  // The dialog follows the message by id, so a reload after a refusal shows its current state and tries.
+  const resending = resendingId === null ? null : (data.feedback.find((f) => f.id === resendingId) ?? null);
   const pages = Math.max(1, Math.ceil(data.total / data.pageSize));
   return (
     <>
@@ -111,7 +113,7 @@ function FeedbackList({
                         size="sm"
                         disabled={!data.sendingConfigured}
                         aria-label={`Resend feedback ${f.id}`}
-                        onClick={() => setResending(f)}
+                        onClick={() => setResendingId(f.id)}
                       >
                         Resend
                       </Button>
@@ -136,8 +138,8 @@ function FeedbackList({
           </Button>
         </nav>
       ) : null}
-      {resending ? (
-        <ResendDialog feedback={resending} onClose={() => setResending(null)} onChanged={onReload} />
+      {resendingId !== null ? (
+        <ResendDialog feedback={resending} onClose={() => setResendingId(null)} onChanged={onReload} />
       ) : null}
     </>
   );
@@ -148,15 +150,17 @@ function ResendDialog({
   onClose,
   onChanged,
 }: {
-  feedback: SystemFeedback;
+  feedback: SystemFeedback | null;
   onClose: () => void;
   onChanged: () => void;
 }) {
   const client = useQueryClient();
-  const unsure = feedback.state === 'unknown';
+  const unsure = feedback?.state === 'unknown';
   const [checked, setChecked] = useState(false);
+  // A changed message needs a fresh look: the tick does not carry over.
+  useEffect(() => setChecked(false), [feedback?.attempts, feedback?.state]);
   const m = useMutation({
-    mutationFn: () => resendFeedback(feedback.id, feedback.attempts, unsure && checked),
+    mutationFn: () => resendFeedback(feedback!.id, feedback!.attempts, unsure && checked),
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: ['system', 'feedback'] });
       onClose();
@@ -171,7 +175,7 @@ function ResendDialog({
       error={m.isError ? adminErrorMessage(m.error) : null}
       confirmLabel="Resend"
       pending={m.isPending}
-      canSubmit={!unsure || checked}
+      canSubmit={feedback !== null && feedback.canResend && (!unsure || checked)}
       onSubmit={() => m.mutate()}
       onClose={onClose}
     >
@@ -182,7 +186,7 @@ function ResendDialog({
         <div className="space-y-2 text-sm">
           <p>
             Look for this reference in the GitHub issues first:{' '}
-            <strong>{feedback.reference ?? 'none recorded'}</strong>
+            <strong>{feedback?.reference ?? 'none recorded'}</strong>
           </p>
           <label className="flex items-start gap-2">
             <Checkbox checked={checked} onCheckedChange={(v) => setChecked(v === true)} />

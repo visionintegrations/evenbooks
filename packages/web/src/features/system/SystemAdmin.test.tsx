@@ -270,6 +270,33 @@ describe('System page: suspend and reactivate', () => {
     });
   });
 
+  it('after a rename shows the new name, clears the typed name and stays on the same company', async () => {
+    const user = userEvent.setup();
+    let name = 'Birch Cafe';
+    const calls = engine({
+      'GET /api/ob/system/companies': () => ({ body: { companies: [company(1, name), company(2, null)] } }),
+      'PUT /api/ob/system/companies/1/suspend': (_req, body) =>
+        (body as { confirm: string }).confirm === name
+          ? { body: { id: 1, suspension: { suspended_at: '2026-12-02T00:00:00Z', reason: 'x' } } }
+          : err(400, 'CONFIRMATION_MISMATCH'),
+    });
+    open();
+    await user.click(await screen.findByRole('button', { name: 'Suspend Birch Cafe' }));
+    const dialog = screen.getByRole('dialog');
+    await user.type(within(dialog).getByLabelText(/Reason/), 'x');
+    await user.type(within(dialog).getByLabelText(/company name/), 'Birch Cafe');
+    name = 'Birch Bakery';
+    await user.click(within(dialog).getByRole('button', { name: 'Suspend company' }));
+    expect(await within(dialog).findByText(/doesn’t match/)).toBeInTheDocument();
+    await waitFor(() => expect(within(dialog).getByText('Birch Bakery')).toBeInTheDocument());
+    expect(within(dialog).getByLabelText(/company name/)).toHaveValue('');
+    await user.type(within(dialog).getByLabelText(/company name/), 'Birch Bakery');
+    await user.click(within(dialog).getByRole('button', { name: 'Suspend company' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const puts = calls.filter((c) => c.method === 'PUT');
+    expect(puts.map((c) => c.path)).toEqual(Array(2).fill('/api/ob/system/companies/1/suspend'));
+  });
+
   it('words held counts and refusal codes', () => {
     expect(heldSentence({ waiting: 0, failed: 0 })).toBeNull();
     expect(heldSentence({ waiting: 1, failed: 0 })).toMatch(/1 payment or bank notice waiting\./);
@@ -351,6 +378,35 @@ describe('System page: feedback', () => {
     expect(
       await within(screen.getByRole('dialog')).findByText(/sent again since you loaded/),
     ).toBeInTheDocument();
+  });
+
+  it('uses the refreshed row after a changed refusal: new attempts, and the tick is asked for again', async () => {
+    const user = userEvent.setup();
+    let row = fb(9, { state: 'unknown', attempts: 5 });
+    const calls = engine({
+      'GET /api/ob/system/feedback': () => page([row]),
+      'POST /api/ob/system/feedback/9/resend': (_req, body) =>
+        (body as { attempts: number }).attempts === row.attempts
+          ? { body: { id: 9, state: 'pending', queued: true } }
+          : err(409, 'FEEDBACK_CHANGED'),
+    });
+    open();
+    await user.click(await screen.findByRole('button', { name: 'Resend feedback 9' }));
+    const dialog = screen.getByRole('dialog');
+    await user.click(within(dialog).getByRole('checkbox'));
+    row = { ...row, attempts: 6 };
+    await user.click(within(dialog).getByRole('button', { name: 'Resend' }));
+    expect(await within(dialog).findByText(/sent again since you loaded/)).toBeInTheDocument();
+    await waitFor(() => expect(within(dialog).getByRole('checkbox')).not.toBeChecked());
+    expect(within(dialog).getByRole('button', { name: 'Resend' })).toBeDisabled();
+    await user.click(within(dialog).getByRole('checkbox'));
+    await user.click(within(dialog).getByRole('button', { name: 'Resend' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const posts = calls.filter((c) => c.method === 'POST').map((c) => c.body);
+    expect(posts).toEqual([
+      { attempts: 5, checked: true },
+      { attempts: 6, checked: true },
+    ]);
   });
 
   it('turns resend off while GitHub sending is not set up', async () => {

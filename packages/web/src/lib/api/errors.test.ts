@@ -19,6 +19,14 @@ describe('engine error parsing', () => {
     expect(b.codes).toEqual(['COMPANY_SUSPENDED']);
   });
 
+  it('keeps the code of a 429 that carries service errors, and words a bare throttler 429', () => {
+    const coded = parseApiError(429, { errors: [{ statusCode: 429, type: 'TOO_MANY_TESTS', message: 'x' }] });
+    expect(coded.codes).toEqual(['TOO_MANY_TESTS']);
+    const bare = parseApiError(429, { statusCode: 429, message: 'ThrottlerException: Too Many Requests' });
+    expect(bare.codes).toEqual([]);
+    expect(bare.message).toMatch(/Too many attempts/);
+  });
+
   it('humanises unknown codes', () => {
     expect(parseApiError(400, { errors: [{ type: 'SOMETHING_ODD' }] }).message).toBe('Something odd.');
   });

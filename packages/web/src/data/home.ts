@@ -63,7 +63,7 @@ export interface HomeData {
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-async function section<T>(read: () => Promise<T>): Promise<Section<T>> {
+export async function section<T>(read: () => Promise<T>): Promise<Section<T>> {
   try {
     return { status: 'ok', data: await read() };
   } catch (e) {

@@ -38,6 +38,11 @@ export function SuspendDialog({
     },
     onError: (e) => {
       if (hasCode(e, 'SUSPEND_DISABLED')) onSuspendOff();
+      // The company was renamed since the list loaded: reload it, show the new name and ask again.
+      if (hasCode(e, 'CONFIRMATION_MISMATCH')) {
+        setConfirm('');
+        void client.invalidateQueries({ queryKey: ['system', 'companies'] });
+      }
     },
   });
   const held = heldSentence(company.heldEvents);
