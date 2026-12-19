@@ -179,9 +179,17 @@ function ResendDialog({
       onSubmit={() => m.mutate()}
       onClose={onClose}
     >
-      <p className="whitespace-pre-wrap break-words rounded-md bg-surface-2 p-2 text-sm">
-        {feedback.message}
-      </p>
+      {feedback === null || !feedback.canResend ? (
+        <p role="status" className="text-sm">
+          This message changed since you loaded the list and can’t be sent again now. Close this and look at
+          the list.
+        </p>
+      ) : null}
+      {feedback ? (
+        <p className="whitespace-pre-wrap break-words rounded-md bg-surface-2 p-2 text-sm">
+          {feedback.message}
+        </p>
+      ) : null}
       {unsure ? (
         <div className="space-y-2 text-sm">
           <p>
