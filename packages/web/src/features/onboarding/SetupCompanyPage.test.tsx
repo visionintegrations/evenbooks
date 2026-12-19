@@ -43,6 +43,18 @@ async function fillForm(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe('<SetupCompanyPage />', () => {
+  it('starts with the business name from the sign-up page', async () => {
+    setSession(API);
+    sessionStorage.setItem('evenbooks.pendingCompanyName', 'Willow Creek Pottery');
+    engine({ orgs: [M.organizationNotReady] });
+    renderPage();
+    expect(await screen.findByLabelText('Business name')).toHaveValue('Willow Creek Pottery');
+    expect(
+      screen.getByText(/this creates your company, with you as its first admin user/),
+    ).toBeInTheDocument();
+    setSession(null);
+  });
+
   const saved = { ...SETUP_TIMING };
   beforeAll(() => {
     SETUP_TIMING.pollMs = 0;

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -21,6 +21,35 @@ const wrap = (ui: React.ReactNode) =>
       <ToastProvider>{ui}</ToastProvider>
     </QueryClientProvider>,
   );
+
+describe('Custom fields drawer unsaved edits', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('asks before the drawer closes with edits, and not when untouched or after saving', async () => {
+    const user = userEvent.setup();
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    wrap(<CustomFieldsPage />);
+    await user.click(await screen.findByRole('button', { name: 'Add field' }));
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(confirm).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Add field' }));
+    await user.type(screen.getByLabelText('Name'), 'Zone');
+    await user.keyboard('{Escape}');
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(screen.getByLabelText('Name')).toHaveValue('Zone');
+    // The Cancel button is an explicit discard and does not ask again.
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(screen.queryByLabelText('Name')).toBeNull();
+    confirm.mockClear();
+    await user.click(screen.getByRole('button', { name: 'Add field' }));
+    await user.type(screen.getByLabelText('Name'), 'Zone code');
+    await user.click(screen.getByRole('checkbox', { name: 'Bills' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByRole('cell', { name: 'Zone code' })).toBeInTheDocument();
+    expect(confirm).not.toHaveBeenCalled();
+  });
+});
 
 describe('Custom fields page (sample data)', () => {
   it('lists fields and adds a text field used on bills', async () => {

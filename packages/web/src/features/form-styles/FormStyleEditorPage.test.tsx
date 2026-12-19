@@ -62,4 +62,22 @@ describe('<FormStyleEditorPage /> (M8 P8)', () => {
     });
     await waitFor(() => expect(router.state.location.pathname).toBe('/settings/forms'));
   });
+
+  it('has a visible Close and Cancel that ask before discarding edits', async () => {
+    const user = userEvent.setup();
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const { router } = renderRoute(() => <FormStyleEditorPage />, {
+      routePath: '/settings/forms/new',
+      url: '/settings/forms/new?type=SaleInvoice',
+    });
+    await screen.findByTitle('Form preview');
+    await user.click(screen.getByRole('tab', { name: 'Content' }));
+    fireEvent.change(screen.getByLabelText('Label for Due date'), { target: { value: 'Pay by' } });
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    expect(confirm).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(router.state.location.pathname).toBe('/settings/forms/new');
+    confirm.mockRestore();
+  });
 });

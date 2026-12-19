@@ -6,6 +6,7 @@ import { ApiError, errorMessage } from '@/lib/api/errors';
 import { resetAccountGate } from '@/lib/auth/account-gate';
 import { getSession } from '@/lib/auth/session';
 import { AuthCard, ErrorBanner, Spinner } from './auth-layout';
+import { clearPendingCompanyName, readPendingCompanyName } from './pending-company';
 import { BuildProgress } from './BuildProgress';
 import { CompanyDetailsForm } from './CompanyDetailsForm';
 import {
@@ -15,6 +16,7 @@ import {
   setupJobOwner,
   type BuildStep,
   type SetupValues,
+  setupDefaults,
   writeSetupJob,
 } from './setup-logic';
 
@@ -37,6 +39,11 @@ export function SetupCompanyPage() {
   const [companyName, setCompanyName] = useState('');
   // Try again shows the form with what was entered.
   const [lastValues, setLastValues] = useState<SetupValues | undefined>(undefined);
+  // The business name asked for on the sign-up page.
+  const [initialValues] = useState<SetupValues>(() => ({
+    ...setupDefaults(),
+    name: readPendingCompanyName(),
+  }));
 
   // First visit or a reload: decide between the form and a build already under way.
   useEffect(() => {
@@ -117,6 +124,7 @@ export function SetupCompanyPage() {
     setLastValues(values);
     try {
       const jobId = await buildOrganization({ ...values, industry: values.industry || undefined });
+      clearPendingCompanyName();
       storeJob(jobId || null);
       setPhase({ kind: 'building', jobId: jobId || null });
     } catch (e) {
@@ -169,10 +177,14 @@ export function SetupCompanyPage() {
   return (
     <AuthCard
       title="Set up your company"
-      intro="Tell us a little about your business. You can change most of this later in Settings."
+      intro="Last step: this creates your company, with you as its first admin user. You can change most of this later in Settings."
       wide
     >
-      <CompanyDetailsForm onSubmit={onSubmit} submitLabel="Set up company" defaultValues={lastValues} />
+      <CompanyDetailsForm
+        onSubmit={onSubmit}
+        submitLabel="Set up company"
+        defaultValues={lastValues ?? initialValues}
+      />
     </AuthCard>
   );
 }
