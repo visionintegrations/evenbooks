@@ -18,6 +18,7 @@ import { SystemKnexConnection } from '@/modules/System/SystemDB/SystemDB.constan
 import { SystemUser } from '@/modules/System/models/SystemUser';
 import { TenantMetadata } from '@/modules/System/models/TenantMetadataModel';
 import { TenantModel } from '@/modules/System/models/TenantModel';
+import { PlanSubscription } from '@/modules/Subscription/models/PlanSubscription';
 import { UserTenant } from '@/modules/System/models/UserTenant.model';
 import { ObSystemAdminModule } from './SystemAdmin.module';
 
@@ -57,6 +58,12 @@ const migrateList = jest.fn();
 function answer({ sql }: Stmt): any {
   if (failOn?.test(sql)) throw new Error('database gone');
   if (/^insert/i.test(sql)) return { insertId: 1, affectedRows: 1 };
+  if (
+    /group by/i.test(sql) &&
+    /from `(users|subscription_plan_subscriptions)`/i.test(sql)
+  ) {
+    return [];
+  }
   if (/from `users`/i.test(sql)) return user ? [user] : [];
   if (/count\(.*ob_system_audit/i.test(sql)) return [{ count: 0 }];
   if (/from `tenants`/i.test(sql)) {
@@ -104,7 +111,13 @@ function recordingKnex() {
   return knex;
 }
 
-const systemModels = [SystemUser, TenantModel, TenantMetadata, UserTenant];
+const systemModels = [
+  SystemUser,
+  TenantModel,
+  TenantMetadata,
+  UserTenant,
+  PlanSubscription,
+];
 
 @Global()
 @Module({
