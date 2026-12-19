@@ -4,6 +4,7 @@ import {
   IRefundCreditNoteCreatedPayload,
   IRefundCreditNoteDeletedPayload,
 } from '@/modules/CreditNoteRefunds/types/CreditNoteRefunds.types';
+import { ICreditNoteEditedPayload } from '../types/CreditNotes.types';
 import { Injectable } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
 
@@ -17,7 +18,7 @@ export class RefundCreditNoteGLEntriesSubscriber {
    * Writes refund credit note GL entries once the transaction created.
    * @param {IRefundCreditNoteCreatedPayload} payload -
    */
-  @OnEvent(events.creditNote.onRefundCreated)
+  @OnEvent(events.creditNote.onRefundCreated, { suppressErrors: false })
   async writeRefundCreditGLEntriesOnceCreated({
     trx,
     refundCreditNote,
@@ -33,7 +34,7 @@ export class RefundCreditNoteGLEntriesSubscriber {
    * Reverts refund credit note GL entries once the transaction deleted.
    * @param {IRefundCreditNoteDeletedPayload} payload -
    */
-  @OnEvent(events.creditNote.onRefundDeleted)
+  @OnEvent(events.creditNote.onRefundDeleted, { suppressErrors: false })
   async revertRefundCreditGLEntriesOnceDeleted({
     trx,
     refundCreditId,
@@ -41,6 +42,22 @@ export class RefundCreditNoteGLEntriesSubscriber {
   }: IRefundCreditNoteDeletedPayload) {
     await this.refundCreditGLEntries.revertRefundCreditGLEntries(
       refundCreditId,
+      trx,
+    );
+  }
+
+  /**
+   * Evenbooks: rewrites the cash basis entries of the refunds once the refunded
+   * credit note edited.
+   * @param {ICreditNoteEditedPayload} payload -
+   */
+  @OnEvent(events.creditNote.onEdited, { suppressErrors: false })
+  async rewriteRefundsCashGLEntriesOnceEdited({
+    creditNote,
+    trx,
+  }: ICreditNoteEditedPayload) {
+    await this.refundCreditGLEntries.rewriteRefundsCashGLEntries(
+      creditNote.id,
       trx,
     );
   }

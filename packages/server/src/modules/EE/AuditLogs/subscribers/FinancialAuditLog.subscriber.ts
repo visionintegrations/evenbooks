@@ -1310,8 +1310,9 @@ export class FinancialAuditLogSubscriber {
   async onItemCategoryDeleted({
     itemCategoryId,
     oldItemCategory,
+    trx,
   }: IItemCategoryDeletedPayload) {
-    await this.write(undefined, 'deleted', 'ItemCategory', itemCategoryId, {
+    await this.write(trx, 'deleted', 'ItemCategory', itemCategoryId, {
       name: oldItemCategory.name,
     });
   }

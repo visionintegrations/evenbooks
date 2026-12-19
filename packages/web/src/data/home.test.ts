@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { ReportTable } from '@/features/reports/report-model';
 import type { BillSummary, InvoiceSummary, PaymentSummary } from './types';
-import { agingBuckets, billAging, invoiceFigures, monthLabels, parsePnl, topExpenses } from './home';
+import { ApiError } from '@/lib/api/errors';
+import { agingBuckets, billAging, section, invoiceFigures, monthLabels, parsePnl, topExpenses } from './home';
 import { changeText } from '@/features/dashboard/DashboardPage';
 
 const table = (rows: ReportTable['rows'], cols = ['Total']): ReportTable => ({
@@ -166,5 +167,15 @@ describe('invoices and aging from documents', () => {
     expect(billAging([bill({}), bill({ open: false })], today).map((r) => r.amount)).toEqual([
       0, 300, 0, 0, 0,
     ]);
+  });
+});
+
+describe('section', () => {
+  it('maps a plain 403 to denied but a suspended company to an error with its message', async () => {
+    expect(await section(() => Promise.reject(new ApiError('no', 403)))).toEqual({ status: 'denied' });
+    const r = await section(() =>
+      Promise.reject(new ApiError('This company is suspended.', 403, ['COMPANY_SUSPENDED'])),
+    );
+    expect(r).toEqual({ status: 'error', message: 'This company is suspended.' });
   });
 });

@@ -66,6 +66,10 @@ export const ROUTE_PERMISSION_ALLOW_LIST: RoutePermissionAllowListEntry[] = [
       'PUT /ob/system/company-creation',
       'PUT /ob/system/companies/:id/suspend',
       'PUT /ob/system/companies/:id/reactivate',
+      'GET /ob/system/feedback',
+      'POST /ob/system/feedback/:id/resend',
+      'GET /ob/system/mail',
+      'POST /ob/system/mail/test',
     ],
   ),
   // Company configuration that every member's screens read (no amounts).

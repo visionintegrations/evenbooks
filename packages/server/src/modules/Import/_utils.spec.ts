@@ -1,4 +1,5 @@
 import { aggregate, parseDate, valueParser } from './_utils';
+import { addRowErrors, getRowErrors } from '../ob/common/importRowErrors';
 
 describe('aggregate', () => {
   describe('basic aggregation', () => {
@@ -285,6 +286,53 @@ describe('aggregate', () => {
   });
 });
 
+describe('aggregate with a vendor or customer attribute', () => {
+  const row = (no: any, vendorId: any, entry: string) => ({
+    no,
+    vendorId,
+    entries: [entry],
+  });
+  const run = (rows: any[]) =>
+    aggregate(rows, 'no', 'entries', 'vendorId').map((bill) => [
+      bill.vendorId,
+      bill.entries,
+    ]);
+
+  it('should not merge rows of different vendors', () => {
+    expect(
+      run([row('1', 10, 'a'), row('1', 20, 'b'), row('1', 10, 'c')]),
+    ).toEqual([
+      [10, ['a', 'c']],
+      [20, ['b']],
+    ]);
+  });
+
+  it('should add a row with a blank vendor to the last bill of the number', () => {
+    expect(
+      run([row('1', 10, 'a'), row('1', 20, 'b'), row('1', undefined, 'c')]),
+    ).toEqual([
+      [10, ['a']],
+      [20, ['b', 'c']],
+    ]);
+  });
+
+  it('should not merge rows with a blank number', () => {
+    expect(run([row('', 10, 'a'), row('', 10, 'b')])).toHaveLength(2);
+  });
+
+  it('should keep the errors of a merged row', () => {
+    const second = row('1', undefined, 'b');
+    addRowErrors(second, [{ errorCode: 'ValidationError', errorMessage: 'x' }]);
+    const [bill] = aggregate(
+      [row('1', 10, 'a'), second],
+      'no',
+      'entries',
+      'vendorId',
+    );
+    expect(getRowErrors(bill)).toHaveLength(1);
+  });
+});
+
 describe('parseDate', () => {
   it('should format an Excel date serial number as YYYY-MM-DD', () => {
     expect(parseDate(46030)).toBe('2026-01-08');
@@ -364,10 +412,97 @@ describe('valueParser', () => {
       await expect(parser('KG', 'unit')).resolves.toBe('kg');
     });
 
-    it('should leave an unknown value unmapped', async () => {
+    it('should refuse an unknown value', async () => {
       const parser = valueParser(enumFields, () => null);
 
-      await expect(parser('stone', 'unit')).resolves.toBeUndefined();
+      await expect(parser('stone', 'unit')).rejects.toThrow(
+        '"stone" is not one of the choices.',
+      );
+      await expect(parser(5, 'unit')).rejects.toThrow('"5" is not one of');
     });
+
+    it.each(['', ' ', null, undefined])(
+      'should leave a blank value (%p) empty',
+      async (value) => {
+        const parser = valueParser(enumFields, () => null);
+
+        await expect(parser(value, 'unit')).resolves.toBeUndefined();
+      },
+    );
+  });
+
+  describe('boolean field', () => {
+    const parser = valueParser(
+      { open: { fieldType: 'boolean', name: 'Open' } } as any,
+      () => null,
+    );
+
+    it.each(['yes', 'TRUE', ' Y ', 't', '1', 1, true])(
+      'should read %p as yes',
+      async (value) => {
+        await expect(parser(value, 'open')).resolves.toBe(true);
+      },
+    );
+
+    it.each(['No', 'false', 'N', 'f', '0', 0, false])(
+      'should read %p as no',
+      async (value) => {
+        await expect(parser(value, 'open')).resolves.toBe(false);
+      },
+    );
+
+    it('should refuse any other value and leave a blank one empty', async () => {
+      await expect(parser('Delivered', 'open')).rejects.toThrow(
+        '"Delivered" is not yes or no.',
+      );
+      await expect(parser(' ', 'open')).resolves.toBeUndefined();
+    });
+  });
+
+  describe('relation field', () => {
+    const relationFields: any = {
+      itemId: {
+        fieldType: 'relation',
+        name: 'Item',
+        relationModel: 'Item',
+        relationImportMatch: ['name', 'code'],
+      },
+    };
+    const parserOf = (matches: { id: number }[]) => {
+      const query = {
+        whereRaw: jest.fn(),
+        limit: jest.fn().mockResolvedValue(matches),
+      };
+      const model = { query: jest.fn(() => query) };
+      return { model, parser: valueParser(relationFields, () => model) };
+    };
+
+    it('should return the id of the one match', async () => {
+      await expect(parserOf([{ id: 7 }]).parser('A', 'itemId')).resolves.toBe(
+        7,
+      );
+    });
+
+    it('should refuse a value that matches nothing', async () => {
+      await expect(parserOf([]).parser(' A ', 'itemId')).rejects.toThrow(
+        'nothing matches "A".',
+      );
+    });
+
+    it('should refuse a value that matches more than one record', async () => {
+      await expect(
+        parserOf([{ id: 7 }, { id: 8 }]).parser('A', 'itemId'),
+      ).rejects.toThrow('"A" matches more than one record.');
+    });
+
+    it.each(['', '  ', null, undefined])(
+      'should leave a blank value (%p) empty without a search',
+      async (value) => {
+        const { model, parser } = parserOf([{ id: 7 }]);
+
+        await expect(parser(value, 'itemId')).resolves.toBeUndefined();
+        expect(model.query).not.toHaveBeenCalled();
+      },
+    );
   });
 });

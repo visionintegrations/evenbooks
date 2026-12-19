@@ -316,6 +316,14 @@ const KNOWN: Record<string, { field?: string; message: string }> = {
   PAYMENT_REFUND_IN_PROGRESS: {
     message: 'A refund for this payment is already on its way. Wait for it to finish.',
   },
+  CREDIT_NOTE_CUSTOMER_CHANGE_NOT_ALLOWED: {
+    field: 'customerId',
+    message: 'This credit has already been applied or refunded, so you can’t change its customer.',
+  },
+  VENDOR_CREDIT_VENDOR_CHANGE_NOT_ALLOWED: {
+    field: 'vendorId',
+    message: 'This credit has already been applied or refunded, so you can’t change its vendor.',
+  },
   PAYMENT_ALREADY_REFUNDED: { message: 'This payment has already been refunded in full.' },
   PAYMENT_NOT_REFUNDABLE: { message: 'This payment can’t be refunded from here.' },
   PAYMENT_PROVIDER_UNAVAILABLE: {
@@ -382,6 +390,13 @@ const KNOWN: Record<string, { field?: string; message: string }> = {
   EMAIL_NOT_CONFIRMED: { message: 'Confirm your email before adding a company.' },
   COMPANY_LIMIT_REACHED: {
     message: 'You’ve reached the most companies one sign-in can own here. Ask your administrator.',
+  },
+  COMPANY_CREATION_UNAVAILABLE: {
+    message: 'Adding companies can’t be checked right now. Try again in a few minutes.',
+  },
+  COMPANY_SUSPENDED: {
+    message:
+      'This company is suspended by the person who runs this server. Choose another company, or ask them to restore it.',
   },
   COMPANY_BUILD_IN_PROGRESS: { message: 'Another company is still being set up. Wait for it to finish.' },
   COMPANY_CREATE_BUSY: { message: 'A company is already being added for you. Try again in a moment.' },
@@ -679,7 +694,9 @@ export function parseApiError(status: number, body: unknown): ApiError {
   const b = (body ?? {}) as { errors?: ServiceErrorItem[]; message?: unknown };
   const fieldErrors: FieldErrors = {};
   // The throttler answers `{ statusCode: 429, message: 'ThrottlerException: ...' }`; say it in our words.
-  if (status === 429) return new ApiError(TOO_MANY_ATTEMPTS, status);
+  // A 429 that carries service errors (the system test mail limit) keeps its code.
+  if (status === 429 && !(Array.isArray(b.errors) && b.errors.length))
+    return new ApiError(TOO_MANY_ATTEMPTS, status);
 
   if (Array.isArray(b.errors) && b.errors.length) {
     const codes = b.errors.map((e) => e.type ?? '').filter(Boolean);

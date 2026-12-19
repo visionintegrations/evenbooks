@@ -1,7 +1,9 @@
 import { Injectable, Inject } from '@nestjs/common';
 import { Knex } from 'knex';
 import { TENANCY_DB_CONNECTION } from '../Tenancy/TenancyDB/TenancyDB.constants';
+import { rollbackTrialRun } from '../Tenancy/TenancyDB/TransactionsHooks';
 import { DeleteBillPayment } from './commands/DeleteBillPayment.service';
+import { rethrowLostTransaction } from '@/modules/ob/LostTransaction/lostTransaction';
 
 @Injectable()
 export class ValidateBulkDeleteBillPaymentsService {
@@ -34,12 +36,13 @@ export class ValidateBulkDeleteBillPaymentsService {
             trx,
           );
           deletableIds.push(billPaymentId);
-        } catch (_error) {
+        } catch (error) {
+          rethrowLostTransaction(error);
           nonDeletableIds.push(billPaymentId);
         }
       }
 
-      await trx.rollback();
+      await rollbackTrialRun(trx);
 
       return {
         deletableCount: deletableIds.length,
@@ -48,7 +51,7 @@ export class ValidateBulkDeleteBillPaymentsService {
         nonDeletableIds,
       };
     } catch (error) {
-      await trx.rollback();
+      await rollbackTrialRun(trx);
       throw error;
     }
   }

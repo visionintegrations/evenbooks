@@ -11,6 +11,22 @@ describe('engine error parsing', () => {
     expect(e.fieldErrors).toEqual({ invoiceNo: 'This invoice number is already used.' });
   });
 
+  it('says in plain words that company creation is unavailable or a company is suspended', () => {
+    const a = parseApiError(503, { errors: [{ type: 'COMPANY_CREATION_UNAVAILABLE' }] });
+    expect(a.message).toMatch(/can’t be checked right now/);
+    const b = parseApiError(403, { errors: [{ type: 'COMPANY_SUSPENDED', message: 'x' }] });
+    expect(b.message).toMatch(/suspended by the person who runs this server/);
+    expect(b.codes).toEqual(['COMPANY_SUSPENDED']);
+  });
+
+  it('keeps the code of a 429 that carries service errors, and words a bare throttler 429', () => {
+    const coded = parseApiError(429, { errors: [{ statusCode: 429, type: 'TOO_MANY_TESTS', message: 'x' }] });
+    expect(coded.codes).toEqual(['TOO_MANY_TESTS']);
+    const bare = parseApiError(429, { statusCode: 429, message: 'ThrottlerException: Too Many Requests' });
+    expect(bare.codes).toEqual([]);
+    expect(bare.message).toMatch(/Too many attempts/);
+  });
+
   it('humanises unknown codes', () => {
     expect(parseApiError(400, { errors: [{ type: 'SOMETHING_ODD' }] }).message).toBe('Something odd.');
   });

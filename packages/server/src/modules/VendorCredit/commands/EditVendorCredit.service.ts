@@ -13,6 +13,8 @@ import { events } from '@/common/events/events';
 import { VendorCreditDTOTransformService } from './VendorCreditDTOTransform.service';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
 import { EditVendorCreditDto } from '../dtos/VendorCredit.dto';
+import { ServiceError } from '@/modules/Items/ServiceError';
+import { ERRORS } from '../constants';
 
 @Injectable()
 export class EditVendorCreditService {
@@ -104,7 +106,18 @@ export class EditVendorCreditService {
       .forUpdate()
       .throwIfNotFound();
 
-    // Validate customer existance.
+    // Evenbooks: the bills and refunds that used the credit are the vendor's.
+    if (
+      (Number(oldVendorCredit.refundedAmount) > 0 ||
+        Number(oldVendorCredit.invoicedAmount) > 0) &&
+      Number(vendorCreditDTO.vendorId) !== Number(oldVendorCredit.vendorId)
+    ) {
+      throw new ServiceError(
+        ERRORS.VENDOR_CREDIT_VENDOR_CHANGE_NOT_ALLOWED,
+        'The vendor of a vendor credit that was applied or refunded cannot be changed.',
+      );
+    }
+    // Validate vendor existance.
     const vendor = await this.contactModel()
       .query(trx)
       .modify('vendor')

@@ -71,6 +71,10 @@ export class ComputeItemCostProcessor extends WorkerHost {
         'Error stack:',
         error instanceof Error ? error.stack : 'No stack trace',
       );
+      // BullMQ runs the job again, so the cost is still being computed.
+      const isLastAttempt = job.attemptsMade + 1 >= (job.opts.attempts ?? 1);
+      if (!isLastAttempt) throw error;
+
       // Reset cost_compute_running when job fails so it does not stay true indefinitely
       try {
         await this.inventoryComputeCostService.markItemsCostComputeRunning(
@@ -82,6 +86,10 @@ export class ComputeItemCostProcessor extends WorkerHost {
           markError,
         );
       }
+      await this.eventEmitter.emitAsync(
+        events.inventory.onComputeItemCostJobFailed,
+        { startingDate: startingDateObj, itemId, organizationId, userId },
+      );
       throw error;
     }
   }

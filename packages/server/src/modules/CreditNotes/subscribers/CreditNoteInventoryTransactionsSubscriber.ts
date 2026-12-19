@@ -25,8 +25,9 @@ export class CreditNoteInventoryTransactionsSubscriber {
     creditNote,
     trx,
   }: ICreditNoteCreatedPayload) {
-    // Can't continue if the credit note is open yet.
-    if (!creditNote.isOpen) return;
+    // Can't continue if the credit note is still a draft. Evenbooks: not `isOpen`,
+    // which is false for a posted credit note with a zero total.
+    if (!creditNote.isPublished) return;
 
     await this.inventoryTransactions.createInventoryTransactions(
       creditNote,
@@ -44,8 +45,9 @@ export class CreditNoteInventoryTransactionsSubscriber {
     creditNote,
     trx,
   }: ICreditNoteEditedPayload) {
-    // Can't continue if the credit note is open yet.
-    if (!creditNote.isOpen) return;
+    // Can't continue if the credit note is still a draft. Evenbooks: not `isOpen`,
+    // a fully used credit note keeps its stock movements and can be edited.
+    if (!creditNote.isPublished) return;
 
     await this.inventoryTransactions.editInventoryTransactions(
       creditNote.id,
@@ -63,8 +65,8 @@ export class CreditNoteInventoryTransactionsSubscriber {
     oldCreditNote,
     trx,
   }: ICreditNoteDeletedPayload) {
-    // Can't continue if the credit note is open yet.
-    if (!oldCreditNote.isOpen) return;
+    // Can't continue if the credit note is still a draft.
+    if (!oldCreditNote.isPublished) return;
 
     await this.inventoryTransactions.deleteInventoryTransactions(
       oldCreditNote.id,

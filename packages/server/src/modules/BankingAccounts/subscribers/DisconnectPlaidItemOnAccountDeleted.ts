@@ -7,6 +7,7 @@ import { Account } from '@/modules/Accounts/models/Account.model';
 import { PlaidApi } from 'plaid';
 import { PLAID_CLIENT } from '@/modules/Plaid/Plaid.module';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
+import { runAfterTransaction } from '@/modules/Tenancy/TenancyDB/TransactionsHooks';
 
 @Injectable()
 export class DisconnectPlaidItemOnAccountDeleted {
@@ -51,12 +52,22 @@ export class DisconnectPlaidItemOnAccountDeleted {
       .findOne('plaidItemId', oldAccount.plaidItemId)
       .delete();
 
-    // Remove Plaid item once the transaction resolve.
-    if (oldPlaidItem) {
-      // Remove the Plaid item.
-      await this.plaidClient.itemRemove({
-        access_token: oldPlaidItem.plaidAccessToken,
-      });
-    }
+    if (!oldPlaidItem) return;
+
+    // Remove the Plaid item once the account deletion is committed.
+    runAfterTransaction(trx, async () => {
+      try {
+        await this.plaidClient.itemRemove({
+          access_token: oldPlaidItem.plaidAccessToken,
+        });
+      } catch (error) {
+        // The request of the error holds the access token, so only its
+        // message is logged.
+        console.error(
+          '[DisconnectPlaidItemOnAccountDeleted] Failed to remove the Plaid item:',
+          error instanceof Error ? error.message : 'Unknown error',
+        );
+      }
+    });
   }
 }

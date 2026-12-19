@@ -5,6 +5,7 @@ import { Ledger } from '@/modules/Ledger/Ledger';
 import { Knex } from 'knex';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
 import { Account } from '@/modules/Accounts/models/Account.model';
+import { AccountTransaction } from '@/modules/Accounts/models/AccountTransaction.model';
 import { ILedgerEntry } from '@/modules/Ledger/types/Ledger.types';
 import { AccountNormal } from '@/interfaces/Account';
 import { AccountingBasis } from '@/common/types/AccountingBasis';
@@ -23,6 +24,11 @@ export class RefundCreditNoteGLEntries {
     @Inject(RefundCreditNote.name)
     private readonly refundCreditNoteModel: TenantModelProxy<
       typeof RefundCreditNote
+    >,
+
+    @Inject(AccountTransaction.name)
+    private readonly accountTransactionModel: TenantModelProxy<
+      typeof AccountTransaction
     >,
   ) {}
 
@@ -120,6 +126,35 @@ export class RefundCreditNoteGLEntries {
   }
 
   /**
+   * Retrieves the cash basis ledger of the refund.
+   * @param {RefundCreditNote} refundCreditNote
+   * @param {Knex.Transaction} trx
+   * @returns {Promise<Ledger>}
+   */
+  private getRefundCreditNoteCashLedger = async (
+    refundCreditNote: RefundCreditNote,
+    trx?: Knex.Transaction,
+  ): Promise<Ledger> => {
+    // Find or create the discount account.
+    const discountAccount =
+      await this.accountRepository.findOrCreateDiscountAccount({}, trx);
+    // Find or create the other charges (adjustment) account.
+    const adjustmentAccount =
+      await this.accountRepository.findOrCreateOtherChargesAccount({}, trx);
+
+    // Evenbooks P4a (D1): the tax payable account for the refunded tax share.
+    const taxPayableAccount =
+      await this.accountRepository.findOrCreateTaxPayable({}, trx);
+
+    const refundCreditNoteCashGL = new RefundCreditNoteCashGL(refundCreditNote)
+      .setDiscountAccountId(discountAccount.id)
+      .setAdjustmentAccountId(adjustmentAccount.id)
+      .setTaxPayableAccountId(taxPayableAccount.id);
+
+    return refundCreditNoteCashGL.getLedger();
+  };
+
+  /**
    * Retrieves the refund credit note general ledger.
    * The ledger contains both the accrual basis entries (A/R/payment) and
    * the cash basis entries (withdrawal/income) flagged by the basis.
@@ -138,24 +173,11 @@ export class RefundCreditNoteGLEntries {
       this.getRefundCreditGLEntries(refundCreditNote, ARAccountId),
     );
 
-    // Find or create the discount account.
-    const discountAccount =
-      await this.accountRepository.findOrCreateDiscountAccount({}, trx);
-    // Find or create the other charges (adjustment) account.
-    const adjustmentAccount =
-      await this.accountRepository.findOrCreateOtherChargesAccount({}, trx);
-
-    // Evenbooks P4a (D1): the tax payable account for the refunded tax share.
-    const taxPayableAccount =
-      await this.accountRepository.findOrCreateTaxPayable({}, trx);
-
-    const refundCreditNoteCashGL = new RefundCreditNoteCashGL(refundCreditNote)
-      .setDiscountAccountId(discountAccount.id)
-      .setAdjustmentAccountId(adjustmentAccount.id)
-      .setTaxPayableAccountId(taxPayableAccount.id);
-
     // Cash basis ledger entries.
-    const cashLedger = refundCreditNoteCashGL.getLedger();
+    const cashLedger = await this.getRefundCreditNoteCashLedger(
+      refundCreditNote,
+      trx,
+    );
 
     return new Ledger([
       ...accrualLedger.getEntries(),
@@ -192,6 +214,41 @@ export class RefundCreditNoteGLEntries {
 
     // Saves refund ledger entries.
     await this.ledgerStorage.commit(ledger, trx);
+  };
+
+  /**
+   * Evenbooks: rewrites the cash basis entries of the refunds of the given
+   * credit note, they mirror its lines. The accrual entries do not depend on the
+   * lines and stay, as their bank row may be reconciled.
+   * @param {number} creditNoteId
+   * @param {Knex.Transaction} trx
+   */
+  public rewriteRefundsCashGLEntries = async (
+    creditNoteId: number,
+    trx?: Knex.Transaction,
+  ) => {
+    // A voided refund has no amount, its entries and their reversal stay.
+    const refunds = await this.refundCreditNoteModel()
+      .query(trx)
+      .where('creditNoteId', creditNoteId)
+      .where('amount', '>', 0)
+      .withGraphFetched('creditNote.entries.item');
+
+    for (const refund of refunds) {
+      const staleEntries = await this.accountTransactionModel()
+        .query(trx)
+        .modify('filterByReference', refund.id, 'RefundCreditNote')
+        .where('basis', AccountingBasis.Cash)
+        .forUpdate()
+        .withGraphFetched('account');
+
+      await this.ledgerStorage.delete(
+        Ledger.fromTransactions(staleEntries).reverse(),
+        trx,
+      );
+      const cashLedger = await this.getRefundCreditNoteCashLedger(refund, trx);
+      await this.ledgerStorage.commit(cashLedger, trx);
+    }
   };
 
   /**

@@ -8,6 +8,9 @@ import {
   OB_FEEDBACK_SWEEP_JOB,
 } from './Feedback.constants';
 
+/** BullMQ waits for Redis without end; a caller must not. */
+export const ENQUEUE_TIMEOUT_MS = 5_000;
+
 /** Sends go through the queue with retries; a repeatable sweep resends leftovers. */
 @Injectable()
 export class FeedbackQueue implements OnApplicationBootstrap {
@@ -33,7 +36,22 @@ export class FeedbackQueue implements OnApplicationBootstrap {
 
   /** One job per row: the job id stops a second copy while one is waiting. */
   async enqueue(feedbackId: number): Promise<void> {
-    await this.queue.add(
+    let timer: NodeJS.Timeout | undefined;
+    const timeout = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(
+        () => reject(new Error('Queueing timed out')),
+        ENQUEUE_TIMEOUT_MS,
+      );
+    });
+    try {
+      await Promise.race([this.add(feedbackId), timeout]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private add(feedbackId: number) {
+    return this.queue.add(
       OB_FEEDBACK_SEND_JOB,
       { feedbackId },
       {

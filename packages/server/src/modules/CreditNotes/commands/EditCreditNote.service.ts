@@ -13,6 +13,8 @@ import { events } from '@/common/events/events';
 import { CommandCreditNoteDTOTransform } from './CommandCreditNoteDTOTransform.service';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
 import { EditCreditNoteDto } from '../dtos/CreditNote.dto';
+import { ServiceError } from '@/modules/Items/ServiceError';
+import { ERRORS } from '../constants';
 
 @Injectable()
 export class EditCreditNoteService {
@@ -61,9 +63,11 @@ export class EditCreditNoteService {
       } as ICreditNoteEditingPayload);
 
       // Saves the credit note graph to the storage.
+      // Evenbooks: fetch the stored row, the DTO has no `openedAt` when the
+      // note is already open and the edited handlers would take it for a draft.
       const creditNote = await this.creditNoteModel()
         .query(trx)
-        .upsertGraph({
+        .upsertGraphAndFetch({
           id: creditNoteId,
           ...creditNoteModel,
         });
@@ -101,6 +105,16 @@ export class EditCreditNoteService {
       .forUpdate()
       .throwIfNotFound();
 
+    // Evenbooks: the invoices and refunds that used the credit are the customer's.
+    if (
+      oldCreditNote.creditsUsed > 0 &&
+      Number(creditNoteEditDTO.customerId) !== Number(oldCreditNote.customerId)
+    ) {
+      throw new ServiceError(
+        ERRORS.CREDIT_NOTE_CUSTOMER_CHANGE_NOT_ALLOWED,
+        'The customer of a credit note that was applied or refunded cannot be changed.',
+      );
+    }
     // Validate customer existance.
     const customer = await this.contactModel()
       .query(trx)

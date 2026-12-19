@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
 import { ClsService } from 'nestjs-cls';
 import { CreatePaymentReceiveStripePayment } from '../CreatePaymentReceivedStripePayment';
@@ -27,6 +27,8 @@ export interface StripeCheckoutPayment {
 
 @Injectable()
 export class StripeWebhooksSubscriber {
+  private readonly logger = new Logger(StripeWebhooksSubscriber.name);
+
   constructor(
     private readonly createPaymentReceiveStripePayment: CreatePaymentReceiveStripePayment,
     private readonly clsService: ClsService,
@@ -69,10 +71,15 @@ export class StripeWebhooksSubscriber {
     const tenantId = parseInt(metadata.tenantId, 10);
     const saleInvoiceId = parseInt(metadata.saleInvoiceId, 10);
 
-    const tenant = await this.tenantModel
-      .query()
-      .findOne({ id: tenantId })
-      .throwIfNotFound();
+    const tenant = await this.tenantModel.query().findOne({ id: tenantId });
+    if (!tenant) {
+      // Evenbooks: the company was deleted, and its books with it. An error
+      // would only make Stripe send the event again.
+      this.logger.error(
+        `Stripe event ${event.id} is for the deleted company ${tenantId}. Nothing was posted; check it in Stripe.`,
+      );
+      return;
+    }
 
     const payment: StripeCheckoutPayment = {
       saleInvoiceId,

@@ -13,6 +13,8 @@ export const SaleReceiptMeta = {
   importAggregator: 'group',
   importAggregateOn: 'entries',
   importAggregateBy: 'receiptNumber',
+  importAggregateParty: 'customerId',
+  importAggregateUnique: true,
 
   print: {
     pageTitle: 'Sale Receipts',
@@ -193,7 +195,7 @@ export const SaleReceiptMeta = {
     customerId: {
       name: 'receipt.field.customer',
       fieldType: 'relation',
-      relationModel: 'Contact',
+      relationModel: 'Customer',
       relationImportMatch: 'displayName',
       required: true,
     },

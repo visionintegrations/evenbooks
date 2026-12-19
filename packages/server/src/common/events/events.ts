@@ -441,6 +441,7 @@ export const events = {
     onComputeItemCostJobScheduled: 'onComputeItemCostJobScheduled',
     onComputeItemCostJobStarted: 'onComputeItemCostJobStarted',
     onComputeItemCostJobCompleted: 'onComputeItemCostJobCompleted',
+    onComputeItemCostJobFailed: 'onComputeItemCostJobFailed',
 
     onInventoryCostEntriesWritten: 'onInventoryCostEntriesWritten',
 

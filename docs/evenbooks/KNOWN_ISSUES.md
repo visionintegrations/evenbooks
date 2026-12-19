@@ -332,6 +332,11 @@ the failed address beside the sent one); see `design/m8-classic-e2e-port.md`. Th
 - The Settings -> Payments page should show Stripe as "not configured" when its keys are missing (the settings API
   already lists it with `enabled: false`).
 
+## Deleting a company
+
+- Deleting a company removes its bank connections here, but does not disconnect them at Plaid. Remove each bank
+  connection before deleting the company; otherwise the item stays active at Plaid until it is removed there.
+
 ## Suspending a company
 
 - **Before `SYSTEM_ADMIN_SUSPEND_ENABLED` is turned on:** run `scripts/evenbooks/accounting_invariants.py` against that

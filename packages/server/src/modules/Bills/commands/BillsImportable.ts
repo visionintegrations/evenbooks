@@ -1,3 +1,5 @@
+import { ImportableService } from '@/modules/Import/decorators/Import.decorator';
+import { Bill } from '../models/Bill';
 import { Knex } from 'knex';
 import { CreateBill } from './CreateBill.service';
 import { BillsSampleData } from '../Bills.constants';
@@ -6,6 +8,7 @@ import { Importable } from '@/modules/Import/Importable';
 import { CreateBillDto } from '../dtos/Bill.dto';
 
 @Injectable()
+@ImportableService({ name: Bill.name })
 export class BillsImportable extends Importable {
   constructor(private readonly createBillService: CreateBill) {
     super();

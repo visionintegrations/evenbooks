@@ -9474,10 +9474,197 @@ def aging_asof_followup_checks(fc):
 try:
     aging_asof_checks()
     aging_asof_followup_checks(fx_ctx["fc"])
-    cb_fx_checks(fx_ctx["fc"])
 except Exception as e:  # reported as a failed check
     check("aging as of: checks ran without an error", False, f"{type(e).__name__}: {e}"[:300])
+try:  # its own try: a failure here must not hide, or be hidden by, the checks above
+    cb_fx_checks(fx_ctx["fc"])
+except Exception as e:  # reported as a failed check
+    check("foreign-currency checks ran without an error", False, f"{type(e).__name__}: {e}"[:300])
 # ---- end aging as of a past date ----
+
+# ---- Edited documents keep their ledger in step ----
+# Each posted document type that can be edited: the ledger entries balance and equal the document, when it is created and
+# again after an edit of the open document. The edit changes the amount, the lines and the date and leaves the post flag
+# out, as a client may. A journal that was not rewritten still balances, so the total and the date are compared too.
+def edit_gl_state(ref_type, ref_id):
+    """(debits, credits, dates) of the accrual entries posted for one document."""
+    rows = call("GET", f"/reports/transactions-by-reference?referenceType={ref_type}&referenceId={ref_id}"
+                       "&basis=accrual", auth=auth).get("transactions") or []
+    day = lambda v: str((v or {}).get("date") if isinstance(v, dict) else v)[:10]
+    return (round(sum(m7_amt(r.get("debit")) for r in rows), 2), round(sum(m7_amt(r.get("credit")) for r in rows), 2),
+            sorted({day(r.get("date")) for r in rows}))
+
+
+def edit_gl_checks():
+    tag = secrets.token_hex(3)
+    d0, d1 = a4_add_days(d, -1), d
+    new_id = lambda path, body: a4_get(call("POST", path, body, auth), "id")
+    cust = new_id("/customers", {"customerType": "business", "displayName": f"Edit GL Customer {tag}",
+                                 "currencyCode": "USD"})
+    vend = new_id("/vendors", {"displayName": f"Edit GL Vendor {tag}", "currencyCode": "USD"})
+    stock = new_id("/items", {"name": f"Edit GL Stock {tag}", "type": "inventory", "sellable": True,
+                              "purchasable": True, "sellPrice": 20, "costPrice": 10,
+                              "sellAccountId": acct("Sales of Product Income"),
+                              "costAccountId": acct("Cost of Goods Sold"),
+                              "inventoryAccountId": acct("Inventory Asset")})
+    rent, supplies = acct("Rent"), acct("Office expenses")
+    # Created: 1 x 100.00. Edited: 2 x 125.50 + 1 x 30.00 = 281.00.
+    old, new = [(1, 100)], [(2, 125.5), (1, 30)]
+    items = lambda rows: [{"index": i, "itemId": item_id, "quantity": n, "rate": r}
+                          for i, (n, r) in enumerate(rows, 1)]
+    inv = new_id("/sale-invoices", {"customerId": cust, "invoiceDate": d0, "dueDate": d, "delivered": True,
+                                    "invoiceNo": f"EGL-PI-{tag}", "entries": items(new)})
+    bill = new_id("/bills", {"vendorId": vend, "billDate": d0, "dueDate": d, "open": True, "exchangeRate": 1,
+                             "billNumber": f"EGL-PB-{tag}", "entries": items(new)})
+    total = lambda rows: round(sum(n * r for n, r in rows), 2)
+    # name, path, edit path, ledger reference type, post flag, body(date, rows)
+    cases = [
+        ("invoice", "/sale-invoices", "/sale-invoices", "SaleInvoice", "delivered", lambda day, rows: {
+            "customerId": cust, "invoiceDate": day, "dueDate": d, "invoiceNo": f"EGL-I-{tag}", "entries": items(rows)}),
+        ("sales receipt", "/sale-receipts", "/sale-receipts", "SaleReceipt", "closed", lambda day, rows: {
+            "customerId": cust, "receiptDate": day, "depositAccountId": bank["id"], "receiptNumber": f"EGL-R-{tag}",
+            "entries": items(rows)}),
+        ("credit note", "/credit-notes", "/credit-notes", "CreditNote", "open", lambda day, rows: {
+            "customerId": cust, "creditNoteDate": day, "creditNoteNumber": f"EGL-C-{tag}", "entries": items(rows)}),
+        ("bill", "/bills", "/bills", "Bill", "open", lambda day, rows: {
+            "vendorId": vend, "billDate": day, "dueDate": d, "billNumber": f"EGL-B-{tag}", "exchangeRate": 1,
+            "entries": items(rows)}),
+        ("vendor credit", "/vendor-credits", "/vendor-credits", "VendorCredit", "open", lambda day, rows: {
+            "vendorId": vend, "vendorCreditDate": day, "vendorCreditNumber": f"EGL-V-{tag}", "exchangeRate": 1,
+            "entries": items(rows)}),
+        ("expense", "/expenses", "/expenses", "Expense", "publish", lambda day, rows: {
+            "referenceNo": f"EGL-E-{tag}", "paymentDate": day, "paymentAccountId": bank["id"], "exchangeRate": 1,
+            "categories": [{"index": i, "expenseAccountId": rent, "amount": n * r}
+                           for i, (n, r) in enumerate(rows, 1)]}),
+        ("journal entry", "/manual-journals", "/manual-journals", "Journal", "publish", lambda day, rows: {
+            "date": day, "journalNumber": f"EGL-J-{tag}",
+            "entries": [{"index": 1, "accountId": rent, "debit": total(rows), "credit": 0},
+                        {"index": 2, "accountId": supplies, "debit": 0, "credit": total(rows)}]}),
+        ("payment received", "/payments-received", "/payments-received", "PaymentReceive", None, lambda day, rows: {
+            "customerId": cust, "paymentDate": day, "depositAccountId": bank["id"], "exchangeRate": 1,
+            "paymentReceiveNo": f"EGL-P-{tag}", "entries": [{"invoiceId": inv, "paymentAmount": total(rows)}]}),
+        ("bill payment", "/bill-payments", "/bill-payments", "BillPayment", None, lambda day, rows: {
+            "vendorId": vend, "paymentDate": day, "paymentAccountId": bank["id"], "exchangeRate": 1,
+            "paymentNumber": f"EGL-BP-{tag}", "entries": [{"billId": bill, "paymentAmount": total(rows)}]}),
+        # An edit without the flag keeps a published adjustment published.
+        ("inventory adjustment", "/inventory-adjustments/quick", "/inventory-adjustments", "InventoryAdjustment",
+         "publish", lambda day, rows: {
+            "date": day, "type": "increment", "adjustmentAccountId": rent, "reason": "Edit GL",
+            "referenceNo": f"EGL-A-{tag}", "itemId": stock, "quantity": 1, "cost": total(rows), "publish": False}),
+    ]
+    for name, path, edit_path, ref_type, flag, body in cases:
+        try:
+            doc = new_id(path, {**body(d0, old), **({flag: True} if flag else {})})
+            got = edit_gl_state(ref_type, doc)
+            check(f"edit GL: a new {name} posts balanced entries equal to the document",
+                  near(got[0], 100) and near(got[1], 100) and got[2] == [d0], f"#{doc} {got} want 100.00 on {d0}")
+            call("PUT", f"{edit_path}/{doc}", body(d1, new), auth)
+            got = edit_gl_state(ref_type, doc)
+            check(f"edit GL: an edited open {name} has balanced entries equal to the new document",
+                  near(got[0], 281) and near(got[1], 281) and got[2] == [d1], f"#{doc} {got} want 281.00 on {d1}")
+        except Exception as e:  # one type must not hide the others
+            check(f"edit GL: {name} checks ran without an error", False, f"{type(e).__name__}: {e}"[:300])
+
+
+def draft_stock_checks():
+    """Drafts have no stock; a used credit keeps its contact; refunds follow an edited credit in cash basis."""
+    tag = secrets.token_hex(3)
+    new_id = lambda path, body: a4_get(call("POST", path, body, auth), "id")
+    stock = new_id("/items", {"name": f"Draft Stock {tag}", "type": "inventory", "sellable": True,
+                              "purchasable": True, "sellPrice": 20, "costPrice": 10,
+                              "sellAccountId": acct("Sales of Product Income"),
+                              "costAccountId": acct("Cost of Goods Sold"),
+                              "inventoryAccountId": acct("Inventory Asset")})
+
+    def on_hand():
+        item = call("GET", f"/items/{stock}", auth=auth)
+        return float(a4_get(item.get("data") or item, "quantity_on_hand") or 0)
+
+    body = lambda qty, publish: {
+        "date": d, "type": "increment", "adjustmentAccountId": acct("Office expenses"), "reason": "Count",
+        "referenceNo": f"DS-{tag}", "itemId": stock, "quantity": qty, "cost": 10, "publish": publish}
+    path = "/inventory-adjustments"
+    adj = new_id(f"{path}/quick", body(4, False))
+    got = [on_hand()]
+    call("PUT", f"{path}/{adj}", body(6, False), auth)
+    got.append(on_hand())
+    check("draft stock: a draft adjustment, new or edited, has no stock and no ledger entries",
+          got == [0, 0] and edit_gl_state("InventoryAdjustment", adj)[0] == 0, f"on hand {got}")
+    call("PUT", f"{path}/{adj}/publish", auth=auth)
+    got = edit_gl_state("InventoryAdjustment", adj)
+    check("draft stock: publishing writes the stock and the ledger once",
+          near(on_hand(), 6) and near(got[0], 60) and near(got[1], 60), f"on hand {on_hand()} {got}")
+    call("POST", f"{path}/{adj}/void", {"reason": "invariants"}, auth)
+    got = edit_gl_state("InventoryAdjustment", adj)
+    check("draft stock: voiding a published adjustment removes its stock and its ledger still balances",
+          near(on_hand(), 0) and near(got[0], got[1]), f"on hand {on_hand()} {got}")
+    draft = new_id(f"{path}/quick", body(4, False))
+    call("DELETE", f"{path}/{draft}", auth=auth)
+    check("draft stock: deleting a draft adjustment leaves no stock", near(on_hand(), 0), f"on hand {on_hand()}")
+
+    cust, other = (new_id("/customers", {"customerType": "business", "displayName": f"Draft Stock {n} {tag}",
+                                         "currencyCode": "USD"}) for n in ("A", "B"))
+    note = lambda who, rows, n: {"customerId": who, "creditNoteDate": d, "creditNoteNumber": f"DS-{n}-{tag}",
+                                 "open": True, "entries": [{"index": i, "itemId": it, "quantity": q, "rate": r}
+                                                           for i, (it, q, r) in enumerate(rows, 1)]}
+    free = new_id("/credit-notes", note(cust, [(stock, 3, 0)], "Z"))
+    got = [on_hand()]
+    call("POST", f"/credit-notes/{free}/void", {"reason": "invariants"}, auth)
+    got.append(on_hand())
+    check("draft stock: an open credit note with a zero total returns its stock, voiding it takes it back",
+          got == [3, 0], f"on hand {got}")
+
+    cn = new_id("/credit-notes", note(cust, [(item_id, 1, 100)], "C"))
+    call("POST", f"/credit-notes/{cn}/refunds", {"fromAccountId": bank["id"], "amount": 40, "date": d,
+                                                "exchangeRate": 1, "referenceNo": f"DS-R-{tag}",
+                                                "description": "Refund"}, auth)
+    a4_expect_error("used credit: the customer of a refunded credit note cannot change",
+                    "CREDIT_NOTE_CUSTOMER_CHANGE_NOT_ALLOWED", "PUT", f"/credit-notes/{cn}",
+                    note(other, [(item_id, 1, 100)], "C"))
+    call("PUT", f"/credit-notes/{cn}", note(cust, [(item_id, 1, 100), (stock, 1, 100)], "C"), auth)
+    refunds = call("GET", f"/credit-notes/{cn}/refunds", auth=auth)
+    refunds = refunds.get("data", refunds) if isinstance(refunds, dict) else refunds
+    ref = a4_get(refunds[0], "id")
+    rows = call("GET", f"/reports/transactions-by-reference?referenceType=RefundCreditNote&referenceId={ref}"
+                       "&basis=cash", auth=auth).get("transactions") or []
+    got = sorted(round(m7_amt(r.get("debit")) - m7_amt(r.get("credit")), 2) for r in rows)
+    check("used credit: the cash basis entries of a refund follow the edited credit note",
+          got == [-40, 20, 20], f"{got}")
+
+
+try:
+    draft_stock_checks()
+except Exception as e:  # reported as a failed check
+    check("draft stock: checks ran without an error", False, f"{type(e).__name__}: {e}"[:300])
+
+try:
+    edit_gl_checks()
+except Exception as e:  # reported as a failed check
+    check("edit GL: checks ran without an error", False, f"{type(e).__name__}: {e}"[:300])
+# ---- end edited documents keep their ledger in step ----
+
+
+# ---- bill numbers are unique per vendor ----
+def bill_number_checks():
+    tag = secrets.token_hex(3)
+    vendors = [a4_get(call("POST", "/vendors", {"displayName": f"Bill number {n} {tag}", "currencyCode": "USD"}, auth), "id")
+               for n in ("A", "B")]
+    body = lambda vendor: {"vendorId": vendor, "billDate": d, "dueDate": d, "billNumber": f"BN-{tag}", "exchangeRate": 1,
+                           "entries": [{"index": 1, "itemId": item_id, "rate": 10, "quantity": 1}]}
+    call("POST", "/bills", body(vendors[0]), auth)
+    second = a4_get(call("POST", "/bills", body(vendors[1]), auth), "id")
+    check("bill numbers: two vendors may use the same number", second, f"#{second}")
+    a4_expect_error("bill numbers: one vendor cannot use a number twice", "BILL_NUMBER_EXISTS", "POST", "/bills",
+                    body(vendors[0]))
+    a4_expect_error("bill numbers: a bill cannot move to a vendor that has its number", "BILL_NUMBER_EXISTS", "PUT",
+                    f"/bills/{second}", body(vendors[0]))
+
+
+try:
+    bill_number_checks()
+except Exception as e:  # reported as a failed check
+    check("bill numbers: checks ran without an error", False, f"{type(e).__name__}: {e}"[:300])
+# ---- end bill numbers are unique per vendor ----
 
 if os.environ.get("EVENBOOKS_SHOW_CREDENTIALS"):
     print("\ncredentials for UI login:", email, pw)

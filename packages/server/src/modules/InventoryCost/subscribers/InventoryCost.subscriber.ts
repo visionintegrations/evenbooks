@@ -26,7 +26,9 @@ export class InventoryCostSubscriber {
    * Sync inventory items quantity once inventory transactions created.
    * @param {IInventoryTransactionsCreatedPayload} payload -
    */
-  @OnEvent(events.inventory.onInventoryTransactionsCreated)
+  @OnEvent(events.inventory.onInventoryTransactionsCreated, {
+    suppressErrors: false,
+  })
   async syncItemsQuantityOnceInventoryTransactionsCreated({
     inventoryTransactions,
     trx,
@@ -60,6 +62,9 @@ export class InventoryCostSubscriber {
    */
   @OnEvent(events.inventory.onInventoryTransactionsCreated)
   async markGlobalSettingsComputeItems({}) {
+    // A preview schedules no cost job, so nothing would reset the state.
+    if (this.importAls.isImportPreview) return;
+
     await this.inventoryService.markItemsCostComputeRunning(true);
   }
 
@@ -74,22 +79,31 @@ export class InventoryCostSubscriber {
   /**
    * Handle run writing the journal entries once the compute items jobs completed.
    */
-  @OnEvent(events.inventory.onComputeItemCostJobCompleted)
-  async onComputeItemCostJobFinished({
-    startingDate,
-  }: IComputeItemCostJobCompletedPayload) {
+  @OnEvent(events.inventory.onComputeItemCostJobCompleted, {
+    suppressErrors: false,
+  })
+  async onComputeItemCostJobFinished(
+    payload: IComputeItemCostJobCompletedPayload,
+  ) {
+    const { startingDate } = payload;
+
     // Convert startingDate to Date if it's a string
     const startingDateObj =
       startingDate instanceof Date ? startingDate : new Date(startingDate);
 
     // Write GL entries for inventory cost lots after cost computation completes
-    await this.saleInvoicesCost.writeCostLotsGLEntries(startingDateObj);
+    await this.saleInvoicesCost.writeCostLotsGLEntries(
+      startingDateObj,
+      payload,
+    );
   }
 
   /**
    * Sync inventory items quantity once inventory transactions deleted.
    */
-  @OnEvent(events.inventory.onInventoryTransactionsDeleted)
+  @OnEvent(events.inventory.onInventoryTransactionsDeleted, {
+    suppressErrors: false,
+  })
   async syncItemsQuantityOnceInventoryTransactionsDeleted({
     oldInventoryTransactions,
     trx,

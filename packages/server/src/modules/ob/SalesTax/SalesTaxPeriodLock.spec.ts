@@ -457,6 +457,7 @@ describe('C2 tax return lock: assertOpen serializes with filing', () => {
       null as any,
       null as any,
       null as any,
+      (() => ({})) as any, // refunds
     );
     return { lock, log };
   };

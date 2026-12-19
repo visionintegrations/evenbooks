@@ -1,4 +1,9 @@
-import { commitOrder, MigrationIndex, planQboRows } from './QboPlanner';
+import {
+  commitOrder,
+  documentNumberKey,
+  MigrationIndex,
+  planQboRows,
+} from './QboPlanner';
 
 const index = (over: Partial<MigrationIndex> = {}): MigrationIndex => ({
   baseCurrency: 'USD',
@@ -221,6 +226,39 @@ describe('planQboRows: open items', () => {
       ['DUPLICATE_ROW'],
     ]);
     expect(plan[0].refs).toEqual({ contact: { id: 50 }, term: { id: 9 } });
+  });
+
+  it('lets two vendors use one bill number, but not one vendor twice', () => {
+    const bill = (num: string, vendor: string, date: string) => ({
+      num,
+      vendor,
+      date,
+      openBalance: '100',
+    });
+    const plan = planQboRows(
+      'bills',
+      rows([
+        bill('7', 'Vendor A', '2025-12-01'),
+        bill('7', 'Vendor B', '2025-12-01'),
+        bill('7', 'Vendor A', '2025-12-02'),
+        bill('900', 'Vendor A', '2025-12-01'),
+        bill('900', 'Vendor B', '2025-12-01'),
+      ]),
+      index({
+        contacts: [
+          { id: 60, fullName: 'Vendor A' },
+          { id: 61, fullName: 'Vendor B' },
+        ] as any,
+        documentNumbers: new Map([[documentNumberKey('900', 60), 77]]),
+      }),
+    );
+    expect(plan.map((r) => r.errors.map((e) => e.code))).toEqual([
+      [],
+      [],
+      ['DUPLICATE_NUMBER'],
+      ['BILL_NUMBER_EXISTS'],
+      [],
+    ]);
   });
 
   it('updates an invoice already linked to the same number', () => {

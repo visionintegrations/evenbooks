@@ -32,6 +32,11 @@ export async function signin(email: string, password: string): Promise<SigninOut
   const status = result.response.status;
   if (!result.response.ok || !data) {
     if (status === 429) throw new SigninError('Too many attempts. Wait a few minutes, then try again.');
+    // Only sent after the password was right, so it tells nobody else about the account.
+    const { errors } = (result.error ?? {}) as { errors?: { type?: string }[] };
+    if (status === 401 && errors?.[0]?.type === 'ORGANIZATION.INACTIVE') {
+      throw new SigninError('Your account has no active company. Ask your administrator for help.');
+    }
     if (status === 400 || status === 401 || status === 403) {
       throw new SigninError('The email or password is not correct.');
     }

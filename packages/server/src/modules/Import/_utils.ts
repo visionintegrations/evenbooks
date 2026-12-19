@@ -18,12 +18,21 @@ import {
   head,
   split,
   last,
+  findLast,
+  isNil,
 } from 'lodash';
 import * as pluralize from 'pluralize';
 import { ResourceMetaFieldsMap } from './interfaces';
 import { multiNumberParse } from '@/utils/multi-number-parse';
 import { ServiceError } from '../Items/ServiceError';
 import { IModelMetaField, IModelMetaField2 } from '@/interfaces/Model';
+import {
+  addRowErrors,
+  getRowErrors,
+  ImportCellError,
+  ImportMatchError,
+  partyName,
+} from '../ob/common/importRowErrors';
 
 export const ERRORS = {
   RESOURCE_NOT_IMPORTABLE: 'RESOURCE_NOT_IMPORTABLE',
@@ -303,7 +312,8 @@ export const getResourceColumns = (resourceColumns: {
 
 export type ModelResolver = (modelName: string) => any;
 
-// Prases the given object value based on the field key type.
+// Prases the given object value based on the field key type. `row` has the
+// values of the row that are parsed already.
 export const valueParser =
   (
     fields: ResourceMetaFieldsMap,
@@ -311,7 +321,12 @@ export const valueParser =
     trx?: Knex.Transaction,
     date1904 = false,
   ) =>
-  async (value: any, key: string, group = '') => {
+  async (
+    value: any,
+    key: string,
+    group = '',
+    row: Record<string, any> = {},
+  ) => {
     let _value = value;
 
     const fieldKey = key.includes('.') ? key.split('.')[0] : key;
@@ -319,18 +334,30 @@ export const valueParser =
 
     // Parses the boolean value.
     if (field.fieldType === 'boolean') {
-      _value = parseBoolean(value);
+      const text = String(value ?? '').trim();
+      if (!text) return undefined;
+
+      _value = parseBoolean(text);
+      if (_value === null) {
+        throw new ImportCellError(`"${text}" is not yes or no.`);
+      }
 
       // Parses the enumeration value.
     } else if (field.fieldType === 'enumeration') {
       const options = get(field, 'options', []);
-      const lowered = value?.toLowerCase();
+      const text = String(value ?? '').trim();
+      if (!text) return undefined;
+
+      const lowered = text.toLowerCase();
       // Matches the localized label first, then the raw key (what an export
       // writes for enumerations without a formatted accessor).
       const option =
         options.find((option) => option.label?.toLowerCase() === lowered) ??
         options.find((option) => option.key?.toLowerCase() === lowered);
-      _value = get(option, 'key');
+      if (!option) {
+        throw new ImportCellError(`"${text}" is not one of the choices.`);
+      }
+      _value = option.key;
       // Parses the numeric value.
     } else if (field.fieldType === 'number') {
       _value = multiNumberParse(value);
@@ -344,20 +371,39 @@ export const valueParser =
       if (!RelationModel) {
         throw new Error(`The relation model of ${key} field is not exist.`);
       }
+      // A blank cell is not a name; it never matches a record with a blank code.
+      const name = String(value ?? '').trim();
+      if (!name) return undefined;
+
+      // The bill or invoice of a payment belongs to the vendor or customer of
+      // the row. Without one the row is refused for that already.
+      const partyKey = field.relationImportParty;
+      if (partyKey && isNil(row[partyKey])) return undefined;
+
       const relationQuery = RelationModel.query(trx);
+      if (partyKey) relationQuery.where(partyKey, row[partyKey]);
+
       const relationKeys = castArray(field?.relationImportMatch);
 
-      relationQuery.where(function () {
-        relationKeys.forEach((relationKey: string) => {
-          this.orWhereRaw('LOWER(??) = LOWER(?)', [relationKey, value]);
-        });
-      });
-      const result = await relationQuery.first();
-      _value = get(result, 'id');
+      // One raw condition: a nested `where` callback would apply the own scope of
+      // the vendor and customer models inside the OR, and match all of them.
+      relationQuery.whereRaw(
+        `(${relationKeys.map(() => 'LOWER(TRIM(??)) = LOWER(?)').join(' OR ')})`,
+        relationKeys.flatMap((relationKey: string) => [relationKey, name]),
+      );
+      const matches = await relationQuery.limit(2);
+      if (matches.length !== 1) {
+        throw new ImportMatchError(
+          name,
+          matches.length > 1,
+          partyKey && partyName(partyKey),
+        );
+      }
+      _value = matches[0].id;
     } else if (field.fieldType === 'collection') {
       const ObjectFieldKey = key.includes('.') ? key.split('.')[1] : key;
       const _valueParser = valueParser(fields, modelResolver, trx, date1904);
-      _value = await _valueParser(value, ObjectFieldKey, fieldKey);
+      _value = await _valueParser(value, ObjectFieldKey, fieldKey, row);
     }
     return _value;
   };
@@ -409,6 +455,8 @@ export const getFieldKey = (input: string) => {
  * @param {Array} input - The array of objects to be aggregated.
  * @param {string} comparatorAttr - The attribute of the objects used for comparison to aggregate.
  * @param {string} groupOn - The attribute of the objects where the grouped entries will be pushed.
+ * @param {string} partyAttr - The vendor or customer attribute. Rows of different parties are not
+ * merged; a row with a blank party belongs to the last object with the same comparator attribute.
  * @returns {Array} - The aggregated array of objects.
  *
  * @example
@@ -431,19 +479,27 @@ export function aggregate(
   input: Array<any>,
   comparatorAttr: string,
   groupOn: string,
+  partyAttr?: string,
 ): Array<Record<string, any>> {
   return input.reduce((acc, curr) => {
     // Skip aggregation if the current item doesn't have the comparator attribute
-    if (curr[comparatorAttr] === undefined || curr[comparatorAttr] === null) {
+    if (isNil(curr[comparatorAttr]) || curr[comparatorAttr] === '') {
       acc.push({ ...curr });
       return acc;
     }
-    const existingEntry = acc.find(
-      (entry) => entry[comparatorAttr] === curr[comparatorAttr],
+    const existingEntry = findLast(
+      acc,
+      (entry) =>
+        entry[comparatorAttr] === curr[comparatorAttr] &&
+        (!partyAttr ||
+          isNil(entry[partyAttr]) ||
+          isNil(curr[partyAttr]) ||
+          entry[partyAttr] === curr[partyAttr]),
     );
 
     if (existingEntry) {
       existingEntry[groupOn].push(...curr[groupOn]);
+      addRowErrors(existingEntry, getRowErrors(curr));
     } else {
       acc.push({ ...curr });
     }

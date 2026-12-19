@@ -13,6 +13,8 @@ export const SaleInvoiceMeta = {
   importAggregator: 'group',
   importAggregateOn: 'entries',
   importAggregateBy: 'invoiceNo',
+  importAggregateParty: 'customerId',
+  importAggregateUnique: true,
 
   print: {
     pageTitle: 'Sale invoices',
@@ -222,7 +224,7 @@ export const SaleInvoiceMeta = {
     customerId: {
       name: 'invoice.field.customer',
       fieldType: 'relation',
-      relationModel: 'Contact',
+      relationModel: 'Customer',
       relationImportMatch: 'displayName',
       required: true,
     },

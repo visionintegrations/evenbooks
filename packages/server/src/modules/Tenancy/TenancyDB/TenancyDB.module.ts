@@ -8,6 +8,7 @@ import { ConfigService } from '@nestjs/config';
 import { DATE_ONLY_COLUMNS_OPTIONS } from '@/common/constants/database.constants';
 import { TENANCY_DB_CONNECTION } from './TenancyDB.constants';
 import { UnitOfWork } from './UnitOfWork.service';
+import { LostTransactionGuardClient } from '@/modules/ob/LostTransaction/LostTransactionGuardClient';
 
 const lruCache = new LRUCache();
 
@@ -16,8 +17,17 @@ const lruCache = new LRUCache();
  * @param {ConfigService} configService
  * @param {ClsService} cls
  */
-export const tenancyDatabaseConnectionFactory =
-  async (configService: ConfigService, cls: ClsService) => () => {
+export const tenancyDatabaseConnectionFactory = async (
+  configService: ConfigService,
+  cls: ClsService,
+) => {
+  // Evenbooks: nothing is saved on its own once a transaction is lost. The guard
+  // extends the `mysql` client, so another one must not connect without it.
+  const client = configService.get('tenantDatabase.client');
+  if (client !== 'mysql') {
+    throw new Error(`Unsupported tenant database client: ${client}`);
+  }
+  return () => {
     const organizationId = cls.get('organizationId');
     const database = `${configService.get('tenantDatabase.dbNamePrefix')}${organizationId}`;
     const cachedInstance = lruCache.get(database);
@@ -26,7 +36,7 @@ export const tenancyDatabaseConnectionFactory =
       return cachedInstance;
     }
     const knexInstance = knex({
-      client: configService.get('tenantDatabase.client'),
+      client: LostTransactionGuardClient as any,
       connection: {
         host: configService.get('tenantDatabase.host'),
         port: configService.get('tenantDatabase.port'),
@@ -52,6 +62,7 @@ export const tenancyDatabaseConnectionFactory =
 
     return knexInstance;
   };
+};
 
 export const TenancyDatabaseProxyProvider = ClsModule.forFeatureAsync({
   provide: TENANCY_DB_CONNECTION,

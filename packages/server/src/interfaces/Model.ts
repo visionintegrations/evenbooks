@@ -140,6 +140,10 @@ export interface IModelMeta {
   importAggregator?: string;
   importAggregateOn?: string;
   importAggregateBy?: string;
+  /** The vendor or customer field: rows of different ones are never merged. */
+  importAggregateParty?: string;
+  /** The books allow each `importAggregateBy` number only once. */
+  importAggregateUnique?: boolean;
 
   print?: IModelPrintMeta;
 
@@ -162,6 +166,8 @@ export interface IModelMetaRelationField2 {
   fieldType: 'relation';
   relationModel: string;
   importableRelationLabel: string | string[];
+  /** The vendor or customer field of the row the record has to belong to. */
+  relationImportParty?: string;
 }
 
 export type IModelMetaField2 = IModelMetaFieldCommon2 &

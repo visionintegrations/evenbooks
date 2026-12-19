@@ -36,5 +36,6 @@ import { FeedbackController } from './Feedback.controller';
     FeedbackService,
     FeedbackProcessor,
   ],
+  exports: [FeedbackService],
 })
 export class ObFeedbackModule {}

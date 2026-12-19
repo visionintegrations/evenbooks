@@ -1,7 +1,7 @@
 import { Transaction } from 'objection';
 import { Knex } from 'knex';
 import { Inject, Injectable } from '@nestjs/common';
-import { IsolationLevel } from './TransactionsHooks';
+import { commitTransaction, IsolationLevel } from './TransactionsHooks';
 import { TENANCY_DB_CONNECTION } from '@/modules/Tenancy/TenancyDB/TenancyDB.constants';
 
 @Injectable()
@@ -31,7 +31,7 @@ export class UnitOfWork {
       const result = await work(_trx);
 
       if (!trx) {
-        await _trx.commit();
+        await commitTransaction(_trx);
       }
       return result;
     } catch (error) {

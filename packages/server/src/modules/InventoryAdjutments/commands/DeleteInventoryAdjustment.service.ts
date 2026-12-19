@@ -35,15 +35,17 @@ export class DeleteInventoryAdjustmentService {
   public async deleteInventoryAdjustment(
     inventoryAdjustmentId: number,
   ): Promise<void> {
-    // Retrieve the inventory adjustment or throw not found service error.
-    const oldInventoryAdjustment = await this.inventoryAdjustmentModel()
-      .query()
-      .findById(inventoryAdjustmentId)
-      .throwIfNotFound();
-
     // Deletes the inventory adjustment transaction and associated transactions
     // under unit-of-work env.
     return this.uow.withTransaction(async (trx: Knex.Transaction) => {
+      // Retrieve the inventory adjustment or throw not found service error.
+      // Evenbooks: locked, so a concurrent publish can't leave its entries behind.
+      const oldInventoryAdjustment = await this.inventoryAdjustmentModel()
+        .query(trx)
+        .findById(inventoryAdjustmentId)
+        .forUpdate()
+        .throwIfNotFound();
+
       // Triggers `onInventoryAdjustmentDeleting` event.
       await this.eventEmitter.emitAsync(events.inventoryAdjustment.onDeleting, {
         inventoryAdjustment: oldInventoryAdjustment,

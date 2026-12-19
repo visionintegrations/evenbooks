@@ -26,6 +26,11 @@ import { S3Module } from '@/modules/S3/S3.module';
 import { WorkspaceDeletedSubscriber } from './subscribers/WorkspaceDeleted.subscriber';
 import { WorkspacesFinancialsService } from './queries/WorkspacesFinancials.service';
 import { AnalyticsCoreModule } from '@/modules/Analytics/AnalyticsCore.module';
+import { CompanyDeletionService } from '@/modules/ob/CompanyDeletion/CompanyDeletion.service';
+import { CompanyDeletionSweep } from '@/modules/ob/CompanyDeletion/CompanyDeletionSweep.service';
+import { ApiKeyModel } from '@/modules/Auth/models/ApiKey.model';
+import { PlanSubscription } from '@/modules/Subscription/models/PlanSubscription';
+import { ObTenantSuspensionModule } from '@/modules/ob/TenantSuspension/TenantSuspension.module';
 
 @Module({
   imports: [
@@ -38,14 +43,19 @@ import { AnalyticsCoreModule } from '@/modules/Analytics/AnalyticsCore.module';
     SocketModule,
     S3Module,
     AnalyticsCoreModule,
+    ObTenantSuspensionModule,
   ],
   controllers: [WorkspacesController],
   providers: [
     InjectSystemModel(UserTenant),
     InjectSystemModel(SystemUser),
     InjectSystemModel(TenantModel),
+    InjectSystemModel(PlanSubscription),
+    InjectSystemModel(ApiKeyModel),
     TenantRepository,
     CreateWorkspaceService,
+    CompanyDeletionService,
+    CompanyDeletionSweep,
     DeleteWorkspaceService,
     DeleteWorkspaceJobService,
     InactivateWorkspaceService,

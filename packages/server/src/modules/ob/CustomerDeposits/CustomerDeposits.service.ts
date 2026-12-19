@@ -15,6 +15,7 @@ import { LedgerStorageService } from '@/modules/Ledger/LedgerStorage.service';
 import { Ledger } from '@/modules/Ledger/Ledger';
 import { TransactionsLockingGuard } from '@/modules/TransactionsLocking/guards/TransactionsLockingGuard';
 import { TransactionsLockingGroup } from '@/modules/TransactionsLocking/types/TransactionsLocking.types';
+import { commitTransaction } from '@/modules/Tenancy/TenancyDB/TransactionsHooks';
 import { UndepositedFundsService } from '../BankDeposits/UndepositedFunds.service';
 import { DepositedTransactionGuardSubscriber } from '../BankDeposits/DepositedTransactionGuard.subscriber';
 import {
@@ -347,7 +348,7 @@ export class CustomerDepositsService {
       const trx = await knex.transaction({ connection } as any);
       try {
         const result = await work(trx);
-        await trx.commit();
+        await commitTransaction(trx);
         return result;
       } catch (error) {
         await trx.rollback();

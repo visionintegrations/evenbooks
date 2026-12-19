@@ -21,6 +21,7 @@ export const VendorCreditMeta = {
   importAggregator: 'group',
   importAggregateOn: 'entries',
   importAggregateBy: 'vendorCreditNumber',
+  importAggregateParty: 'vendorId',
 
   print: {
     pageTitle: 'Vendor Credits',
@@ -179,7 +180,7 @@ export const VendorCreditMeta = {
     vendorId: {
       name: 'vendor_credit.field.vendor',
       fieldType: 'relation',
-      relationModel: 'Contact',
+      relationModel: 'Vendor',
       relationImportMatch: 'displayName',
       required: true,
     },

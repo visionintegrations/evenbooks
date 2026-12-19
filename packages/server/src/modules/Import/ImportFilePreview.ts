@@ -4,6 +4,7 @@ import { ImportFilePreviewPOJO } from './interfaces';
 import { ImportFileProcess } from './ImportFileProcess';
 import { ImportAls } from './ImportALS';
 import { TENANCY_DB_CONNECTION } from '../Tenancy/TenancyDB/TenancyDB.constants';
+import { rollbackTrialRun } from '../Tenancy/TenancyDB/TransactionsHooks';
 
 @Injectable()
 export class ImportFilePreview {
@@ -36,11 +37,10 @@ export class ImportFilePreview {
       isolationLevel: 'read uncommitted',
     });
 
-    const meta = await this.importFile.import(importId, trx);
-
-    // Rollback the successed transaction.
-    await trx.rollback();
-
-    return meta;
+    try {
+      return await this.importFile.import(importId, trx);
+    } finally {
+      await rollbackTrialRun(trx);
+    }
   }
 }

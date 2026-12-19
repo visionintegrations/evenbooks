@@ -86,17 +86,16 @@ export class LedgerStorageService {
     const taxAccountIds = foreign ? await this.taxPayableAccountIds(trx) : [];
     normalizeLedgerEntries(entries, { homeCurrency, taxAccountIds });
 
-    const tasks = [
-      // Saves the ledger entries.
-      this.ledgerEntriesService.saveEntries(ledger, trx),
+    // Evenbooks: one after another. After a deadlock, writes that were already
+    // queued on the connection would save outside of the transaction.
+    // Saves the ledger entries.
+    await this.ledgerEntriesService.saveEntries(ledger, trx);
 
-      // Mutates the associated accounts balances.
-      this.ledgerAccountsBalance.saveAccountsBalance(ledger, trx),
+    // Mutates the associated accounts balances.
+    await this.ledgerAccountsBalance.saveAccountsBalance(ledger, trx);
 
-      // Mutates the associated contacts balances.
-      this.ledgerContactsBalance.saveContactsBalance(ledger, trx),
-    ];
-    await Promise.all(tasks);
+    // Mutates the associated contacts balances.
+    await this.ledgerContactsBalance.saveContactsBalance(ledger, trx);
 
     runAfterTransaction(trx, () =>
       this.ledgerClickHouseSink.onLedgerCommitted(ledger),
@@ -146,20 +145,20 @@ export class LedgerStorageService {
       }
     }
 
-    const tasks = [
-      // Deletes the ledger entries.
-      this.ledgerEntriesService.deleteEntries(ledger, trx),
+    // Evenbooks: one after another, as in `commit`.
+    // Deletes the ledger entries.
+    await this.ledgerEntriesService.deleteEntries(ledger, trx);
 
-      // Mutates the associated accounts balances.
-      this.ledgerAccountsBalance.saveAccountsBalance(ledger, trx),
+    // Mutates the associated accounts balances.
+    await this.ledgerAccountsBalance.saveAccountsBalance(ledger, trx);
 
-      // Mutates the associated contacts balances.
-      this.ledgerContactsBalance.saveContactsBalance(ledger, trx),
-    ];
-    await Promise.all(tasks);
+    // Mutates the associated contacts balances.
+    await this.ledgerContactsBalance.saveContactsBalance(ledger, trx);
 
     // Queues the negated ledger deltas to the ClickHouse analytics store.
-    this.ledgerClickHouseSink.onLedgerDeleted(deletedRows);
+    runAfterTransaction(trx, () =>
+      this.ledgerClickHouseSink.onLedgerDeleted(deletedRows),
+    );
     this.notifyLedgerChanged(trx);
   };
 
