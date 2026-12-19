@@ -8,7 +8,10 @@ export class ObSystemAudit extends SystemModel {
   ip!: string | null;
   outcome!: 'allowed' | 'refused';
   action!: string;
+  target!: string | null;
   reason!: string | null;
+  /** Why a change was refused. Refused access has its cause in `reason`. */
+  refusalCode!: string | null;
   throttleKey!: string | null;
   createdAt!: Date;
 

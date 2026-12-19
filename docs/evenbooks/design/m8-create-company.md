@@ -174,7 +174,8 @@ Acceptance criteria:
 
 - **Limit:** `EVENBOOKS_MAX_COMPANIES_PER_USER`, default 25, configurable by env (`0` = no limit, `1` = no second
   company). Only creation is limited; a user at or over it keeps full access to every existing company.
-- **Closed sign-up:** `SIGNUP_DISABLED` does not restrict existing users from adding companies.
+- **Closed sign-up:** `SIGNUP_DISABLED` does not restrict existing users from adding companies. _Changed 2026-12-18:_
+  it does, as does the system admin's switch (see [SYSTEM_ADMIN.md](../SYSTEM_ADMIN.md)).
 - **Abandoned failed builds:** out of scope (follow-up below); the failed company is hidden from the switcher.
 - **Retry header:** confirmed that the web auth middleware overwrote a passed `organization-id`. It now keeps an
   `organization-id` the call sets itself, and `request()` has an explicit `organizationId` option, used only by the

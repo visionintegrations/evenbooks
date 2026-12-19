@@ -8,6 +8,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { Knex } from 'knex';
 import { ClsService } from 'nestjs-cls';
 import { AppModule } from '../src/modules/App/App.module';
+import { AuthSignupService } from '../src/modules/Auth/commands/AuthSignup.service';
 import { TwoFactorService } from '../src/modules/Auth/two-factor/TwoFactor.service';
 import { generateTotpCode } from '../src/modules/Auth/two-factor/totp';
 import { SystemKnexConnection } from '../src/modules/System/SystemDB/SystemDB.constants';
@@ -15,9 +16,10 @@ import { tenancyDatabaseConnectionFactory } from '../src/modules/Tenancy/Tenancy
 import { SystemAdminAuditService } from '../src/modules/ob/SystemAdmin/SystemAdminAudit.service';
 
 /**
- * Evenbooks system admin, slice 1 (docs/evenbooks/SYSTEM_ADMIN.md), in the
- * whole app against a real database: the allowed and refused answers, the
- * audit table and its migration, and that no company database is opened.
+ * Evenbooks system admin (docs/evenbooks/SYSTEM_ADMIN.md), in the whole app
+ * against a real database: the allowed and refused answers, the audit table
+ * and the migrations, that no company database is opened, and the company
+ * creation switch on every way to create a company.
  */
 let app: NestExpressApplication;
 let knex: Knex;
@@ -26,6 +28,7 @@ const spies: jest.SpyInstance[] = [];
 let statusDir: string;
 
 const migration = require('../src/database/system/migrations/20261222000001_ob_system_audit.js');
+const settingsMigration = require('../src/database/system/migrations/20261223000001_ob_system_settings.js');
 
 const PASSWORD = 'System-admin-test-1';
 const HOST = 'admin.example.com';
@@ -102,6 +105,16 @@ const get = (path: string, headers: Record<string, string> = {}) =>
       ...headers,
     });
 
+const put = (path: string, body: object) =>
+  http()
+    .put(path)
+    .set({
+      Host: HOST,
+      'X-Forwarded-For': IP,
+      Authorization: `Bearer ${admin.token}`,
+    })
+    .send(body);
+
 const auditRows = (where: object = {}) =>
   knex('ob_system_audit')
     .where({ userId: admin.id, ...where })
@@ -157,6 +170,8 @@ afterAll(async () => {
     if (value === undefined) delete process.env[name];
     else process.env[name] = value;
   }
+  // The other suites share this database: company creation must be open.
+  await knex?.('ob_system_settings').del();
   spies.forEach((spy) => spy.mockRestore());
   if (statusDir) rmSync(statusDir, { recursive: true, force: true });
   await app?.close();
@@ -341,6 +356,172 @@ describe('System admin API (e2e)', () => {
     expect(rows.length).toBeLessThanOrEqual(2);
   });
 
+  describe('the company creation switch', () => {
+    const PATH = '/api/ob/system/company-creation';
+    const errorType = (res: request.Response) => res.body?.errors?.[0]?.type;
+    const newEmail = () =>
+      `creation-${Date.now()}-${Math.floor(Math.random() * 1e6)}@example.com`;
+    const person = (email = newEmail()) => ({
+      firstName: 'Test',
+      lastName: 'Person',
+      email,
+    });
+    const tenantCount = async () =>
+      Number((await knex('tenants').count({ n: '*' }))[0].n);
+
+    const signUp = () =>
+      http()
+        .post('/api/auth/signup')
+        .send({ ...person(), password: PASSWORD });
+    const googleSignUp = () => {
+      const cls = app.get(ClsService);
+      return cls.run(() =>
+        app
+          .get(AuthSignupService, { strict: false })
+          .signUpWithGoogle({ ...person(), googleId: newEmail() }),
+      );
+    };
+    const addCompany = () =>
+      http()
+        .post('/api/workspaces')
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({
+          name: 'Second company',
+          baseCurrency: 'USD',
+          location: 'US',
+          language: 'en',
+          fiscalYear: 'january',
+          timezone: 'America/New_York',
+        });
+    const signupDisabled = async () =>
+      (await http().get('/api/auth/meta').expect(200)).body.signup_disabled;
+
+    const expectAllRefused = async (
+      signup: [number, string],
+      company: [number, string],
+    ) => {
+      const before = await tenantCount();
+      const signedUp = await signUp();
+      expect([signedUp.status, errorType(signedUp)]).toEqual(signup);
+      await expect(googleSignUp()).rejects.toMatchObject({
+        errorType: signup[1],
+      });
+      const added = await addCompany();
+      expect([added.status, errorType(added)]).toEqual(company);
+      expect(await tenantCount()).toBe(before);
+      expect(await signupDisabled()).toBe(true);
+    };
+    const CLOSED: [[number, string], [number, string]] = [
+      [400, 'SIGNUP_RESTRICTED_NOT_ALLOWED'],
+      [403, 'COMPANY_CREATION_CLOSED'],
+    ];
+    const UNAVAILABLE: [number, string] = [503, 'COMPANY_CREATION_UNAVAILABLE'];
+
+    beforeEach(() => knex('ob_system_settings').del());
+    afterEach(() => settingsMigration.up(knex));
+
+    it('is open until it is set', async () => {
+      const res = await get(PATH).expect(200);
+      expect(res.body).toEqual({
+        state: 'open',
+        setting: 'open',
+        forced_by_env: false,
+        has_exceptions: false,
+      });
+      expect(await signupDisabled()).toBe(false);
+      await signUp().expect(201);
+      expect((await googleSignUp()).id).toBeTruthy();
+    });
+
+    it('closes every way to create a company, and opens them again', async () => {
+      const closed = await put(PATH, { state: 'closed', reason: 'Full' });
+      expect(closed.status).toBe(200);
+      expect(closed.body).toMatchObject({ state: 'closed', setting: 'closed' });
+      await expectAllRefused(...CLOSED);
+
+      await put(PATH, { state: 'open', reason: 'Room again' }).expect(200);
+      expect(await signupDisabled()).toBe(false);
+      await signUp().expect(201);
+
+      const rows = await auditRows({ action: 'company_creation.set' });
+      expect(rows.slice(-2)).toMatchObject([
+        { outcome: 'allowed', target: 'closed', reason: 'Full' },
+        { outcome: 'allowed', target: 'open', reason: 'Room again' },
+      ]);
+    });
+
+    it('records a refused change', async () => {
+      const res = await put(PATH, { state: 'closed' }).expect(400);
+      expect(errorType(res)).toBe('REASON_REQUIRED');
+
+      const rows = await auditRows({ refusalCode: 'REASON_REQUIRED' });
+      expect(rows).toMatchObject([
+        { outcome: 'refused', target: 'closed', reason: null },
+      ]);
+      expect(await signupDisabled()).toBe(false);
+    });
+
+    it('still lets an invited user into an existing company', async () => {
+      // The shared e2e user (see init-app-test.ts): owner of a built company.
+      const owner = await http()
+        .post('/api/auth/signin')
+        .send({ email: 'kk@kk.com', password: '1231231230' })
+        .expect(201);
+      await put(PATH, { state: 'closed', reason: 'Full' }).expect(200);
+
+      const email = newEmail();
+      await http()
+        .patch('/api/invite')
+        .set('Authorization', `Bearer ${owner.body.access_token}`)
+        .set('organization-id', owner.body.organization_id)
+        .send({ email, roleId: 1 })
+        .expect(200);
+      const invite = await knex('user_invites').where({ email }).first();
+      const before = await tenantCount();
+
+      const accepted = await http()
+        .post(`/api/invite/accept/${invite.token}`)
+        .send({ firstName: 'Test', lastName: 'Member', password: PASSWORD });
+      expect(accepted.status).toBeLessThan(300);
+      const signedIn = await http()
+        .post('/api/auth/signin')
+        .send({ email, password: PASSWORD })
+        .expect(201);
+      expect(signedIn.body.organization_id).toBe(owner.body.organization_id);
+      expect(await tenantCount()).toBe(before);
+    });
+
+    it('stays closed when the environment says so', async () => {
+      await put(PATH, { state: 'open', reason: 'Room' }).expect(200);
+      // What SIGNUP_DISABLED=true sets at start-up.
+      const restrictions = app.get(ConfigService).get('signupRestrictions');
+      restrictions.disabled = true;
+      try {
+        expect((await get(PATH).expect(200)).body).toMatchObject({
+          state: 'closed',
+          setting: 'open',
+          forced_by_env: true,
+        });
+        const res = await put(PATH, { state: 'open', reason: 'Room' });
+        expect([res.status, errorType(res)]).toEqual([409, 'FORCED_BY_ENV']);
+        await expectAllRefused(...CLOSED);
+      } finally {
+        restrictions.disabled = false;
+      }
+      expect(await signupDisabled()).toBe(false);
+    });
+
+    it('refuses when the setting cannot be read; the migration is repeatable', async () => {
+      await settingsMigration.down(knex);
+      await expectAllRefused(UNAVAILABLE, UNAVAILABLE);
+
+      await settingsMigration.up(knex);
+      await settingsMigration.up(knex);
+      await put(PATH, { state: 'open', reason: 'Back' }).expect(200);
+      await signUp().expect(201);
+    });
+  });
+
   // Last: it replaces the audit table.
   it('runs the migration down and up, and up again without harm', async () => {
     const exists = () =>
@@ -355,6 +536,7 @@ describe('System admin API (e2e)', () => {
       await get('/api/ob/system/status').expect(404);
     } finally {
       await migration.up(knex);
+      await settingsMigration.up(knex);
     }
     expect(await exists()).toBe(true);
     await get('/api/ob/system/status').expect(200);

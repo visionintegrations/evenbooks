@@ -1,12 +1,13 @@
 # System admin
 
-A small, read-only API for the person who runs an Evenbooks installation (the operator). It is not for company users.
-This first slice has two calls:
+A small API for the person who runs an Evenbooks installation (the operator). It is not for company users.
+It has these calls:
 
 - `GET /api/ob/system/companies`: every company on this installation, with its name, creation date, number of members,
   last sign-in and state. It reads the system database only and never opens a company's books.
 - `GET /api/ob/system/status`: the Evenbooks version, whether database migrations are up to date, and the result of the
   last backup.
+- `GET` and `PUT /api/ob/system/company-creation`: whether new companies can be created (see below).
 
 **The web page for it is not built yet.** For now you reach it with an API client.
 
@@ -23,6 +24,33 @@ Set these in `.env`. The first three are all required; while any is empty or mal
 | `SYSTEM_ADMIN_ALLOWED_IPS`  | Addresses allowed in, as comma-separated IPv4 or IPv6 ranges, such as `203.0.113.7/32`. A range of all addresses is not accepted. |
 | `SYSTEM_BACKUP_STATUS_FILE` | Optional. Path, inside the server container, of the status file the backup job writes. Empty shows backup status as unknown.      |
 | `EVENBOOKS_VERSION`         | Optional. The release version to show. The compose file passes it on. Empty shows the version as unknown.                         |
+
+## Closing company creation
+
+`PUT /api/ob/system/company-creation` with `{ "state": "closed", "reason": "..." }` stops new companies on the whole
+installation, at once and without a restart. `"open"` allows them again. A reason of up to 255 characters is required.
+Until you set it, company creation is open.
+
+While it is closed:
+
+- sign-up, Google sign-up and "Add a company" are refused, and the sign-up page is hidden;
+- existing companies and users are not affected, and a company that was already created can still be set up;
+- invitations to an existing company can still be accepted;
+- emails and domains in `SIGNUP_ALLOWED_EMAILS` and `SIGNUP_ALLOWED_DOMAINS` are still let in.
+
+`SIGNUP_DISABLED=true` in `.env` always wins: company creation is closed, and `"open"` is refused with
+`FORCED_BY_ENV` until you change `.env` and restart the server. It also stops existing users from adding a company.
+
+Both calls answer with:
+
+| Field            | Meaning                                                                             |
+| ---------------- | ----------------------------------------------------------------------------------- |
+| `state`          | What applies now: `open` or `closed`.                                               |
+| `setting`        | What was chosen here: `open` or `closed`, or `unknown` when it cannot be read.      |
+| `forced_by_env`  | `true` when `SIGNUP_DISABLED=true` keeps it closed.                                 |
+| `has_exceptions` | `true` when `SIGNUP_ALLOWED_EMAILS` or `SIGNUP_ALLOWED_DOMAINS` let some emails in. |
+
+If the server cannot read the setting, it refuses new companies until it can.
 
 ## Finding your user id
 
@@ -92,7 +120,9 @@ Table `ob_system_audit` in the system database, one row per use or refusal:
 
 - the user id, email and the address the request came from,
 - whether it was allowed or refused, and the time,
-- for an allowed call, what was done (`companies.list` or `status.view`),
+- for an allowed call, what was done (such as `companies.list` or `company_creation.set`),
+- for a change, what it was set to and the reason given. The change and its row are saved together or not at all. A
+  change that is refused or fails is recorded too, with a code for the cause,
 - for a refusal by a signed-in user, the reason. The same refusal from the same address is recorded once an hour at
   most, and the number of refusals recorded per hour is limited. Users who are not listed share one limit; each listed
   admin has their own.
