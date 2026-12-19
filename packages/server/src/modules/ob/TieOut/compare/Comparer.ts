@@ -66,6 +66,8 @@ export interface CompareInput {
   /** qbo_key -> account/contact id picked by the user (null = leave unmatched). */
   manual: Record<string, number | null>;
   warnings?: string[];
+  /** The program's display name; the default when missing. */
+  appName?: string;
 }
 
 const key = (s: string) =>
@@ -84,11 +86,12 @@ const tbPresent = (cents: bigint[]): bigint[] => {
   return [net > 0n ? net : 0n, net < 0n ? -net : 0n];
 };
 
-const SUB_CENT_NOTE =
-  'The Evenbooks amount has a fraction of a cent; it was rounded to the nearest cent (half to even) before comparing.';
+const subCentNote = (appName: string) =>
+  `The ${appName} amount has a fraction of a cent; it was rounded to the nearest cent (half to even) before comparing.`;
 
 export function compareReport(input: CompareInput): TieOutResult {
   const { parsed, engine } = input;
+  const SUB_CENT_NOTE = subCentNote(input.appName ?? 'Evenbooks');
   const report = parsed.report;
   const aging = isAgingReport(report);
   const width = aging ? 6 : report === 'trial-balance' ? 2 : 1;

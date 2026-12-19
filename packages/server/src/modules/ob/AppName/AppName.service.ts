@@ -24,6 +24,15 @@ export const normalizeAppName = (value: unknown): string | null => {
   if (/[\u0000-\u001f\u007f-\u009f\u2028\u2029<>]/.test(name)) {
     return null;
   }
+  // Outside the basic plane (emoji: the system database stores 3 bytes per
+  // character) and invisible or direction-changing characters (a name could
+  // be made to read as another).
+  if (
+    /[\u{10000}-\u{10FFFF}]/u.test(name) ||
+    /[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/.test(name)
+  ) {
+    return null;
+  }
   return name;
 };
 

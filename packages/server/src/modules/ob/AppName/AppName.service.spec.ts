@@ -43,6 +43,32 @@ describe('normalizeAppName', () => {
   });
 });
 
+describe('normalizeAppName: characters', () => {
+  it('refuses emoji and other characters outside the basic plane', () => {
+    expect(normalizeAppName('Books \u{1F4D8}')).toBeNull();
+    expect(normalizeAppName('\u{20BB7} Books')).toBeNull();
+  });
+
+  it('refuses zero-width and direction-changing characters', () => {
+    for (const c of [
+      '\u200b',
+      '\u200d',
+      '\u200e',
+      '\u202e',
+      '\u2066',
+      '\ufeff',
+    ]) {
+      expect(normalizeAppName(`Bo${c}oks`)).toBeNull();
+    }
+  });
+
+  it('still accepts accents and other scripts', () => {
+    expect(normalizeAppName('Caf\u00e9 \u8cb8\u65b9')).toBe(
+      'Caf\u00e9 \u8cb8\u65b9',
+    );
+  });
+});
+
 describe('AppNameService', () => {
   it('is the default when nothing was set', async () => {
     const service = new AppNameService(modelReturning(undefined));

@@ -85,8 +85,13 @@ function transformMomentLocale(currentLocale) {
 function useAppLoadLocales(currentLocale, appName) {
   const [startLoading, stopLoading] = useSplashLoading();
   const [isLoading, setIsLoading] = React.useState(true);
+  // The name the strings were last built with; it changes only once the new
+  // strings are in place, so nothing is shown (or remounted) half-updated.
+  const [loadedName, setLoadedName] = React.useState(appName);
 
   React.useEffect(() => {
+    let cancelled = false;
+
     // Lodas the locales data file.
     loadLocales(currentLocale)
       .then((results) => {
@@ -104,9 +109,14 @@ function useAppLoadLocales(currentLocale, appName) {
       })
       .then(() => loadMomentLocale(currentLocale))
       .then(() => {
+        if (cancelled) return;
         moment.locale(transformMomentLocale(currentLocale));
+        setLoadedName(appName);
         setIsLoading(false);
       });
+    return () => {
+      cancelled = true;
+    };
   }, [currentLocale, appName, stopLoading]);
 
   // Watches the value to start/stop splash screen.
@@ -114,7 +124,7 @@ function useAppLoadLocales(currentLocale, appName) {
     (value) => (value ? startLoading() : stopLoading()),
     isLoading,
   );
-  return { isLoading };
+  return { isLoading, loadedName };
 }
 
 /**
@@ -162,7 +172,7 @@ function AppIntlLoader({ children }) {
     useAppYupLoadLocales(currentLocale);
 
   // Loads application locales of the given locale.
-  const { isLoading: isAppLocalesLoading } = useAppLoadLocales(
+  const { isLoading: isAppLocalesLoading, loadedName } = useAppLoadLocales(
     currentLocale,
     appName,
   );
@@ -171,7 +181,11 @@ function AppIntlLoader({ children }) {
   const isLoading = isAppYupLocalesLoading || isAppLocalesLoading;
 
   return (
-    <AppIntlProvider key={appName} currentLocale={currentLocale} isRTL={isRTL}>
+    <AppIntlProvider
+      currentLocale={currentLocale}
+      isRTL={isRTL}
+      appName={loadedName}
+    >
       {isLoading ? null : children}
     </AppIntlProvider>
   );

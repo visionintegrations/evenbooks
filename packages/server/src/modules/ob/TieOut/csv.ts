@@ -14,16 +14,19 @@ export function csvText(value: unknown): string {
 const csvAmount = (value: string | undefined | null) =>
   value && /^-?\d+\.\d{2}$/.test(value) ? value : '';
 
-export function resultToCsv(result: TieOutResult): string {
+export function resultToCsv(
+  result: TieOutResult,
+  appName = 'Evenbooks',
+): string {
   const cols = result.columns;
   const header = [
     'Section',
     'QuickBooks line',
-    'Evenbooks account or contact',
+    `${appName} account or contact`,
     'Match rule',
     'Status',
     ...cols.map((c) => `QuickBooks ${c}`),
-    ...cols.map((c) => `Evenbooks ${c}`),
+    ...cols.map((c) => `${appName} ${c}`),
     ...cols.map((c) => `Difference ${c}`),
   ];
   const rows: string[][] = [header];

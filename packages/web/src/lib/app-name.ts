@@ -20,6 +20,11 @@ export function setAppName(name: string | null | undefined): void {
   listeners.forEach((l) => l());
 }
 
+/** Replaces the default name in a fixed text with the current one. */
+export function withAppName(text: string): string {
+  return current === DEFAULT_APP_NAME ? text : text.split(DEFAULT_APP_NAME).join(current);
+}
+
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);

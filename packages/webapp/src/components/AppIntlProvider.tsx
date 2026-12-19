@@ -6,6 +6,7 @@ interface AppIntlContextValue {
   direction: 'rtl' | 'ltr';
   isRTL: boolean;
   isLTR: boolean;
+  appName?: string;
 }
 
 const AppIntlContext = createContext<AppIntlContextValue>(
@@ -15,6 +16,8 @@ const AppIntlContext = createContext<AppIntlContextValue>(
 interface AppIntlProviderProps {
   currentLocale: string;
   isRTL: boolean;
+  /** Only to re-render consumers once strings for a new name are loaded. */
+  appName?: string;
   children: React.ReactNode;
 }
 
@@ -24,12 +27,14 @@ interface AppIntlProviderProps {
 function AppIntlProvider({
   currentLocale,
   isRTL,
+  appName,
   children,
 }: AppIntlProviderProps) {
   const provider = {
     currentLocale,
     isRTL,
     isLTR: !isRTL,
+    appName,
     direction: isRTL ? 'rtl' : 'ltr',
   };
 

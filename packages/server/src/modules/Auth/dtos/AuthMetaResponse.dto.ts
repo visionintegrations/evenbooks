@@ -11,4 +11,10 @@ export class AuthMetaResponseDto {
 
   @ApiProperty({ description: 'Whether sign-in with Google is enabled' })
   googleEnabled: boolean;
+
+  @ApiProperty({
+    description: 'The program display name set by the system admin',
+    example: 'Evenbooks',
+  })
+  appName: string;
 }

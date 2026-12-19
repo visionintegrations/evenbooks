@@ -1,10 +1,10 @@
-import { recoveryCodesFileName } from '@/utils/appName';
 import { Button, Callout, Intent } from '@blueprintjs/core';
 import React from 'react';
 import intl from 'react-intl-universal';
 import styled from 'styled-components';
 import { AppToaster } from '@/components';
 import { useClipboard } from '@/hooks/utils/useClipboard';
+import { recoveryCodesFileName } from '@/utils/appName';
 
 interface TwoFactorRecoveryCodesProps {
   codes: string[];

@@ -318,7 +318,7 @@ function Results({ run }: { run: TieOutRun }) {
             {contactReport ? info.subject.toLowerCase() : 'account'}.
           </p>
           <div className="mt-2 relative overflow-x-auto rounded-md border border-border bg-surface">
-            <table className="w-full border-collapse text-sm" aria-label="Unmatched Evenbooks lines">
+            <table className="w-full border-collapse text-sm" aria-label={`Unmatched ${appName} lines`}>
               <thead>
                 <tr className="border-b border-border bg-surface-2 text-xs font-semibold uppercase tracking-wide text-muted">
                   <th scope="col" className="px-3 py-2 text-left">
@@ -326,7 +326,7 @@ function Results({ run }: { run: TieOutRun }) {
                   </th>
                   {run.columns.map((c) => (
                     <th key={c} scope="col" className="px-3 py-2 text-right">
-                      {run.columns.length > 1 ? c : 'Evenbooks'}
+                      {run.columns.length > 1 ? c : appName}
                     </th>
                   ))}
                 </tr>
@@ -500,6 +500,7 @@ function LinesTable({
   mapping: Record<string, string>;
   onMap: (qboKey: string, value: string) => void;
 }) {
+  const appName = useAppName();
   const span = 3 + run.columns.length * 3;
   return (
     <table className="w-full border-collapse text-sm" aria-label="Line-by-line comparison">
@@ -507,7 +508,7 @@ function LinesTable({
         <AmountHeader
           columns={run.columns}
           first="QuickBooks line"
-          second={`Evenbooks ${subject.toLowerCase()}`}
+          second={`${appName} ${subject.toLowerCase()}`}
           last="Match rule"
         />
       </thead>
@@ -561,6 +562,7 @@ function LineRow({
   value: string;
   onMap: (qboKey: string, value: string) => void;
 }) {
+  const appName = useAppName();
   const href = line.status === 'unmatched' ? null : tieOutDrillDown(run, line);
   const strong = line.kind !== 'line';
   return (
@@ -585,7 +587,7 @@ function LineRow({
             value={value}
             onChange={(v) => onMap(line.qboKey, v)}
             placeholder="Choose a match…"
-            ariaLabel={`Evenbooks match for ${line.qboLabel}`}
+            ariaLabel={`${appName} match for ${line.qboLabel}`}
           />
         ) : href && line.evenbooksLabel ? (
           <DrillLink href={href}>{line.evenbooksLabel}</DrillLink>

@@ -21,6 +21,10 @@ export function checkAppName(value: string): string | null {
   if (/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(name))
     return 'Use no line breaks or control characters.';
   if (/[<>]/.test(name)) return 'Use no < or > characters.';
+  // Emoji and other characters outside the basic plane, and invisible or direction-changing characters.
+  if (/[\u{10000}-\u{10FFFF}]/u.test(name)) return 'Use letters, numbers and common symbols only (no emoji).';
+  if (/[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/.test(name))
+    return 'Use no invisible or direction-changing characters.';
   return null;
 }
 

@@ -47,9 +47,9 @@ import {
   UseQueryOptions,
 } from '@tanstack/react-query';
 import { useCallback, useEffect } from 'react';
-import { setAppName } from '../../../utils/appName';
 import { batch } from 'react-redux';
 import { setCookie } from '../../../utils';
+import { setAppName } from '../../../utils/appName';
 import {
   useSetAuthToken,
   useSetAuthUserId,

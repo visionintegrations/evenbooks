@@ -47911,12 +47911,18 @@
           "googleEnabled": {
             "type": "boolean",
             "description": "Whether sign-in with Google is enabled"
+          },
+          "appName": {
+            "type": "string",
+            "description": "The program display name set by the system admin",
+            "example": "Evenbooks"
           }
         },
         "required": [
           "signupDisabled",
           "signupHasExceptions",
-          "googleEnabled"
+          "googleEnabled",
+          "appName"
         ]
       },
       "TwoFactorSetupResponseDto": {

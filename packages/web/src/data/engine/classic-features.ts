@@ -8,6 +8,7 @@
  * - Edits keep the document's own branch and warehouse (read first), so a save never moves a document.
  * - Engine-built documents (recurring runs, progress invoices, bank-feed adds, ...) don't pass through here.
  */
+import { withAppName } from '@/lib/app-name';
 
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 type Body = Record<string, unknown>;
@@ -217,13 +218,19 @@ export async function withClassicDefaults(
 /** The one-line Settings notice (Advanced), or null when neither classic feature is on. */
 export function classicNotice(s: Pick<ClassicState, 'branches' | 'warehouses'>): string | null {
   if (s.branches && s.warehouses) {
-    return 'This company has the classic branches and warehouses features on. Evenbooks records new transactions in the primary branch and warehouse.';
+    return withAppName(
+      'This company has the classic branches and warehouses features on. Evenbooks records new transactions in the primary branch and warehouse.',
+    );
   }
   if (s.branches) {
-    return 'This company has the classic branches feature on. Evenbooks records new transactions in the primary branch.';
+    return withAppName(
+      'This company has the classic branches feature on. Evenbooks records new transactions in the primary branch.',
+    );
   }
   if (s.warehouses) {
-    return 'This company has the classic warehouses feature on. Evenbooks records new transactions in the primary warehouse.';
+    return withAppName(
+      'This company has the classic warehouses feature on. Evenbooks records new transactions in the primary warehouse.',
+    );
   }
   return null;
 }

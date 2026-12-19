@@ -37,6 +37,7 @@ describe('engine onboarding calls (M8 P1)', () => {
       signupDisabled: true,
       signupHasExceptions: false,
       googleEnabled: false,
+      appName: 'Evenbooks',
     });
     expect(auth).toBeNull();
   });

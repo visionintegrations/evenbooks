@@ -3,6 +3,7 @@
  * codes fall back to the engine's message, then a generic line.
  */
 import { ApiError } from '@/lib/api/errors';
+import { withAppName } from '@/lib/app-name';
 import { QboImportError } from '@/data/engine/qboImport';
 import type { ImportStep, QboRowError } from './types';
 
@@ -171,9 +172,9 @@ export const ROW_MESSAGES: Record<string, string | ((e: QboRowError) => string)>
 export function rowErrorText(e: QboRowError, fieldLabel?: (field: string) => string | undefined): string {
   const entry = ROW_MESSAGES[e.code];
   const text = typeof entry === 'function' ? entry(e) : (entry ?? (e.message || 'This row has a problem'));
-  if (!e.field) return text;
+  if (!e.field) return withAppName(text);
   const label = fieldLabel?.(e.field) ?? e.field;
-  return `${label}: ${text}`;
+  return withAppName(`${label}: ${text}`);
 }
 
 function payloadOf(err: QboImportError): Record<string, unknown> {
