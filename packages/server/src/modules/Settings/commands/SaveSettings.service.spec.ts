@@ -3,11 +3,16 @@ import { SaveSettingsService } from './SaveSettings.service';
 
 const build = (opts: { saveFails?: boolean } = {}) => {
   const log: string[] = [];
+  const saveArgs: unknown[] = [];
+  const trx = { id: 'trx' };
+  let inTx = false;
   const store: any = {
     config: { getMetaConfig: () => ({}) },
     set: jest.fn(),
-    save: jest.fn(async () => {
+    save: jest.fn(async (trx: unknown) => {
       log.push('save');
+      saveArgs.push(trx);
+      if (!inTx) throw new Error('save ran outside the transaction');
       if (opts.saveFails) throw new Error('write failed');
     }),
   };
@@ -19,12 +24,17 @@ const build = (opts: { saveFails?: boolean } = {}) => {
   // Commit is logged only when the work resolves; a throw is a rollback.
   const uow: any = {
     withTransaction: jest.fn(async (work: any) => {
-      await work({});
+      inTx = true;
+      try {
+        await work(trx);
+      } finally {
+        inTx = false;
+      }
       log.push('commit');
     }),
   };
   const service = new SaveSettingsService(() => store, emitter, uow);
-  return { service, emitter, log };
+  return { service, emitter, log, store, trx, saveArgs };
 };
 
 const dto: any = {
@@ -33,8 +43,9 @@ const dto: any = {
 
 describe('SaveSettingsService', () => {
   it('fires the changed event only after the commit', async () => {
-    const { service, log } = build();
+    const { service, log, store, trx } = build();
     await service.saveSettings(dto);
+    expect(store.save).toHaveBeenCalledWith(trx);
     expect(log).toEqual([
       'save',
       'commit',

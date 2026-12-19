@@ -191,6 +191,32 @@ describe('ClosingDateService.tryOverride password hardening (A1)', () => {
     expect(next.limiter.recordFailure).toHaveBeenCalledTimes(1);
   });
 
+  it('runs bcrypt once for several checks in a request, refuses all, counts one failure', async () => {
+    const compare = jest.spyOn(bcrypt, 'compare');
+    compare.mockClear();
+    const { service, limiter } = build({
+      mode: 'password',
+      headers: { 'x-closing-date-password': 'nope-nope' },
+      canMutatePreferences: true,
+    });
+    for (const transactionDate of ['2026-03-01', '2026-02-01', '2026-01-01']) {
+      await expect(
+        service.tryOverride({ ...args, transactionDate }),
+      ).rejects.toMatchObject({ errorType: 'CLOSING_DATE_PASSWORD_INVALID' });
+    }
+    expect(compare).toHaveBeenCalledTimes(1);
+    expect(limiter.recordFailure).toHaveBeenCalledTimes(1);
+    // A new request checks again.
+    const next = build({
+      mode: 'password',
+      headers: { 'x-closing-date-password': 'nope-nope' },
+      canMutatePreferences: true,
+    });
+    await expect(next.service.tryOverride(args)).rejects.toBeDefined();
+    expect(compare).toHaveBeenCalledTimes(2);
+    compare.mockRestore();
+  });
+
   it('refuses (429) and audits while locked out, even with the right password', async () => {
     const compare = jest.spyOn(bcrypt, 'compare');
     compare.mockClear();

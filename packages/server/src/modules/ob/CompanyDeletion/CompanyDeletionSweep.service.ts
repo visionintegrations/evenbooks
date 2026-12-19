@@ -40,6 +40,8 @@ export const REQUEUED_JOB_OPTIONS: JobsOptions = {
 export class CompanyDeletionSweep implements OnApplicationBootstrap {
   private readonly logger = new Logger(CompanyDeletionSweep.name);
   private running: Promise<void> | null = null;
+  /** Failed jobs already warned about, once per server process. */
+  private readonly warnedFailed = new Set<string>();
 
   constructor(
     @Inject(TenantModel.name)
@@ -107,6 +109,8 @@ export class CompanyDeletionSweep implements OnApplicationBootstrap {
           'Reading the deletion job state',
         )
       ) {
+        if (this.warnedFailed.has(jobId)) return;
+        this.warnedFailed.add(jobId);
         this.logger.warn(
           `The deletion of company ${job.tenantId} has failed (job ${jobId}) and needs an operator.`,
         );
