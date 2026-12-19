@@ -53,6 +53,8 @@ export interface ImportPreview extends ImportPreviewResponse {
   errors: ImportPreviewError[];
   unmappedColumns?: string[];
   unmappedColumnsCount: number;
+  draftCount?: number;
+  draftNotice?: string;
 }
 
 export interface ImportFileMetaMap {
