@@ -35,6 +35,7 @@ out until you update the setting.
 
 - A verified, active account.
 - Two-factor sign-in turned on. A user without it is refused.
+- A session from after two-factor sign-in was turned on. Sign out and in again once after you turn it on.
 - A normal signed-in session. API keys are not accepted.
 
 ## When you get a 404
@@ -47,23 +48,41 @@ To find the cause, check from the operator side:
 1. The server log at start-up. If the settings are partly set, it names which are empty or malformed.
 2. That all three required settings are set and that the server was restarted after the change.
 3. That you call the admin host name, and that your public address is in the allowed list.
-4. That the user id and email match your account, and that two-factor sign-in is on.
+4. That the user id and email match your account, and that two-factor sign-in is on. If you just turned it on, sign
+   out and in again.
 5. The audit table (below): refused attempts by signed-in users are recorded with a reason.
 
 ## Cloudflare
 
-Put the admin host name behind your Cloudflare Tunnel (see `DEPLOY_TUNNEL.md`) as its own hostname, and add a rule on
-that hostname so only your own address can reach it. Set `SYSTEM_ADMIN_ALLOWED_IPS` to the same address, so the server
-checks it too. `TRUST_PROXY` must match the number of proxies in front of the server so the server sees the real client
-address. Keep the allowed list as short as you can.
+Put the admin host name behind your Cloudflare Tunnel (see [DEPLOY_TUNNEL.md](DEPLOY_TUNNEL.md)) as its own hostname,
+with its own Access application. In the Access policy, require both your email address (an Include rule) and your own
+IP address (a Require rule). Set `SYSTEM_ADMIN_ALLOWED_IPS` to the same address, so the server checks it too. Keep the
+allowed list as short as you can.
+
+The server must see the real client address:
+
+- `TRUST_PROXY` must match the number of proxies in front of the server. `TRUST_PROXY=2` is only for the tunnel setup
+  in `DEPLOY_TUNNEL.md`; do not copy it to another setup.
+- Before you fill in the allowed list, do the phone test in
+  [DEPLOY_TUNNEL.md, step 8](DEPLOY_TUNNEL.md#8-check-the-client-address-once).
+- If the audit table shows a `172.x` address, or any other address of a proxy or of Docker, **never add it to the
+  allowed list**. It stands for every visitor, not for you. Correct the proxy setup first, then repeat the phone test.
 
 ## When your home address changes
 
 If your allowed address is a home connection, it will change from time to time. Over SSH to the server:
 
 1. Edit `.env` and replace the address in `SYSTEM_ADMIN_ALLOWED_IPS`.
-2. Restart the server container so it reads the change, for example `docker compose -f docker-compose.evenbooks.yml up -d server`.
-3. Update the same address in the Cloudflare rule.
+2. Recreate the server container so it reads the change. In the tunnel setup, run this in the `/srv/evenbooks` folder;
+   `.env` there already names the compose files, so do not add `-f`:
+
+   ```bash
+   docker compose up -d server
+   ```
+
+   In another setup, use the same compose files you started the stack with.
+
+3. Update the same address in the Cloudflare Access policy.
 
 Until you do, you get a 404.
 
@@ -74,6 +93,8 @@ Table `ob_system_audit` in the system database, one row per use or refusal:
 - the user id, email and the address the request came from,
 - whether it was allowed or refused, and the time,
 - for an allowed call, what was done (`companies.list` or `status.view`),
-- for a refusal by a signed-in user, the reason. Repeats of the same refusal are recorded once an hour at most.
+- for a refusal by a signed-in user, the reason. The same refusal from the same address is recorded once an hour at
+  most, and the number of refusals recorded per hour is limited. Users who are not listed share one limit; each listed
+  admin has their own.
 
 A call that cannot be recorded is not answered. The table holds no company data.
