@@ -9,12 +9,13 @@ export const ERROR_PAYMENT_LINK_EXPIRED = 'PAYMENT_LINK_EXPIRED';
  * Payment links are looked up across tenants by their link id, and the request
  * is then switched to the tenant that owns the link. Decide here whether the
  * caller may follow that switch: a link that was shared is readable by anyone,
- * any other link only by the organization it belongs to.
+ * any other link only by the organization it belongs to. The caller's
+ * organization must be a checked one (PaymentLinkAccessService), not a header.
  */
 export function assertPaymentLinkAccessible(
   paymentLink: Pick<PaymentLink, 'publicity' | 'expiryAt'>,
   linkOrganizationId: string,
-  callerOrganizationId: string | undefined,
+  verifiedOrganizationId: string | undefined,
 ): void {
   if (paymentLink.expiryAt && moment(paymentLink.expiryAt).isBefore(moment())) {
     throw new ServiceError(ERROR_PAYMENT_LINK_EXPIRED);
@@ -22,7 +23,7 @@ export function assertPaymentLinkAccessible(
   if (paymentLink.publicity === 'public') {
     return;
   }
-  if (callerOrganizationId && callerOrganizationId === linkOrganizationId) {
+  if (verifiedOrganizationId && verifiedOrganizationId === linkOrganizationId) {
     return;
   }
   throw new ServiceError(ERROR_PAYMENT_LINK_NOT_SHARED);

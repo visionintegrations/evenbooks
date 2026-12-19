@@ -1,15 +1,14 @@
-import { ClsService } from 'nestjs-cls';
 import { Inject, Injectable } from '@nestjs/common';
 import { TenantModelProxy } from '../System/models/TenantBaseModel';
 import { SaleInvoice } from '../SaleInvoices/models/SaleInvoice';
 import { TransformerInjectable } from '../Transformer/TransformerInjectable.service';
 import { PaymentLink } from './models/PaymentLink';
-import { assertPaymentLinkAccessible } from './payment-link.utils';
 // Evenbooks M7e (B1)
 import {
   assertInvoicePublic,
   paymentLinkNotFound,
 } from '../ob/Portal/InvoiceShareGuard';
+import { PaymentLinkAccessService } from '../ob/Portal/PaymentLinkAccess.service';
 import { PublicCompanyService } from '../ob/TenantSuspension/PublicCompany.service';
 import { GetInvoicePaymentLinkMetaTransformer } from '../SaleInvoices/queries/GetInvoicePaymentLink.transformer';
 import { TenantModel } from '../System/models/TenantModel';
@@ -18,7 +17,7 @@ import { TenantModel } from '../System/models/TenantModel';
 export class GetInvoicePaymentLinkMetadata {
   constructor(
     private readonly transformer: TransformerInjectable,
-    private readonly clsService: ClsService,
+    private readonly access: PaymentLinkAccessService,
     private readonly company: PublicCompanyService,
 
     @Inject(SaleInvoice.name)
@@ -42,17 +41,13 @@ export class GetInvoicePaymentLinkMetadata {
       .where('resourceType', 'SaleInvoice')
       .throwIfNotFound();
 
-    const callerOrganizationId = this.clsService.get<string>('organizationId');
-
     const tenant = await this.systemTenantModel
       .query()
-      .findById(paymentLink.tenantId);
+      .findById(paymentLink.tenantId)
+      .throwIfNotFound();
 
-    assertPaymentLinkAccessible(
-      paymentLink,
-      tenant.organizationId,
-      callerOrganizationId,
-    );
+    // Evenbooks: a link that is not shared is for members of its company.
+    await this.access.assertAccessible(paymentLink, tenant.organizationId);
     // Evenbooks: switches to the company, unless it is suspended.
     await this.company.enter(tenant, paymentLinkNotFound);
     // this.clsService.set('userId', paymentLink.userId);

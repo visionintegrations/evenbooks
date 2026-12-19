@@ -1,6 +1,5 @@
 import { StripePaymentService } from '../StripePayment/StripePaymentService';
 import { Inject, Injectable } from '@nestjs/common';
-import { ClsService } from 'nestjs-cls';
 import { TenantModelProxy } from '../System/models/TenantBaseModel';
 import { SaleInvoice } from '../SaleInvoices/models/SaleInvoice';
 import { PaymentLink } from './models/PaymentLink';
@@ -8,12 +7,12 @@ import { TenantModel } from '../System/models/TenantModel';
 import { StripeInvoiceCheckoutSessionPOJO } from '../StripePayment/StripePayment.types';
 import { ModelObject } from 'objection';
 import { ConfigService } from '@nestjs/config';
-import { assertPaymentLinkAccessible } from './payment-link.utils';
 // Evenbooks M7e (B1)
 import {
   assertInvoicePublic,
   paymentLinkNotFound,
 } from '../ob/Portal/InvoiceShareGuard';
+import { PaymentLinkAccessService } from '../ob/Portal/PaymentLinkAccess.service';
 import { PublicCompanyService } from '../ob/TenantSuspension/PublicCompany.service';
 
 const origin = 'http://localhost';
@@ -23,7 +22,7 @@ export class CreateInvoiceCheckoutSession {
   constructor(
     private readonly stripePaymentService: StripePaymentService,
     private readonly configService: ConfigService,
-    private readonly clsService: ClsService,
+    private readonly access: PaymentLinkAccessService,
     private readonly company: PublicCompanyService,
 
     @Inject(SaleInvoice.name)
@@ -51,18 +50,13 @@ export class CreateInvoiceCheckoutSession {
       .where('resourceType', 'SaleInvoice')
       .throwIfNotFound();
 
-    const callerOrganizationId = this.clsService.get<string>('organizationId');
-
     const tenant = await this.systemTenantModel
       .query()
       .findById(paymentLink.tenantId)
       .throwIfNotFound();
 
-    assertPaymentLinkAccessible(
-      paymentLink,
-      tenant.organizationId,
-      callerOrganizationId,
-    );
+    // Evenbooks: a link that is not shared is for members of its company.
+    await this.access.assertAccessible(paymentLink, tenant.organizationId);
 
     // Evenbooks: switches to the company, unless it is suspended.
     await this.company.enter(tenant, paymentLinkNotFound);
