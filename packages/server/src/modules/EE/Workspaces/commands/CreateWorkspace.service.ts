@@ -3,7 +3,6 @@ import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import { Knex } from 'knex';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import { SystemUser } from '@/modules/System/models/SystemUser';
 import { UserTenant } from '@/modules/System/models/UserTenant.model';
 import { TenantRepository } from '@/modules/System/repositories/Tenant.repository';
 import { transformBuildDto } from '@/modules/Organization/Organization.utils';
@@ -14,7 +13,6 @@ import {
 } from '@/modules/Organization/Organization.types';
 import { SystemKnexConnection } from '@/modules/System/SystemDB/SystemDB.constants';
 import { events } from '@/common/events/events';
-import { CompanyCreationService } from '@/modules/ob/CompanyCreation/CompanyCreation.service';
 import { CreateWorkspaceDto } from '../dtos/CreateWorkspace.dto';
 import { CreateWorkspaceResponseDto } from '../dtos/WorkspaceResponse.dto';
 import { IWorkspaceCreatedEventPayload } from '../Workspaces.types';
@@ -30,9 +28,6 @@ export class CreateWorkspaceService {
     private readonly eventEmitter: EventEmitter2,
     @InjectQueue(OrganizationBuildQueue)
     private readonly organizationBuildQueue: Queue,
-    @Inject(SystemUser.name)
-    private readonly systemUserModel: typeof SystemUser,
-    private readonly companyCreation: CompanyCreationService,
   ) {}
 
   /**
@@ -46,13 +41,6 @@ export class CreateWorkspaceService {
     userId: number,
     dto: CreateWorkspaceDto,
   ): Promise<CreateWorkspaceResponseDto> {
-    // Evenbooks: refused while company creation is closed.
-    const user = await this.systemUserModel
-      .query()
-      .findById(userId)
-      .throwIfNotFound();
-    await this.companyCreation.assertCompanyAllowed(user.email);
-
     const transformedDto = transformBuildDto(dto);
 
     // Wrap tenant creation, user linking, and metadata save in a transaction.
