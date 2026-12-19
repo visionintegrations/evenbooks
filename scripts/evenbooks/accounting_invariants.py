@@ -2270,7 +2270,8 @@ def c1m_checks():
             auth), "id")
 
     cf = "CashflowTransaction"
-    equity = next(a["id"] for a in accounts if a4_get(a, "account_type") == "equity")
+    # Not Retained Earnings: a direct posting there breaks the C3 net income == change in earnings check.
+    equity = next(a["id"] for a in accounts if a.get("name") == "Owner's Equity")
     owner = cashflow("owner_contribution", bank_id, equity, 35, "1")
     cf1, cf2 = c1m_line(bank_id, "35.00", tag, "CF1"), c1m_line(bank_id, "35.00", tag, "CF2")
     cf_else = c1m_line(other_id, "35.00", tag, "CFE")
