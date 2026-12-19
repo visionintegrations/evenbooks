@@ -60,6 +60,9 @@ export class InventoryCostSubscriber {
    */
   @OnEvent(events.inventory.onInventoryTransactionsCreated)
   async markGlobalSettingsComputeItems({}) {
+    // A preview schedules no cost job, so nothing would reset the state.
+    if (this.importAls.isImportPreview) return;
+
     await this.inventoryService.markItemsCostComputeRunning(true);
   }
 
