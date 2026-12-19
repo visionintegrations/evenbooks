@@ -4,7 +4,7 @@ import { expect, test, type Page } from '@playwright/test';
  * Phone layout (390px): the sidebar becomes a drawer and no page scrolls sideways. Runs on the sample-data
  * session, so it needs only the dev server (no engine). Set PHONE_SHOTS=<dir> to also save screenshots.
  */
-test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+test.use({ viewport: { width: Number(process.env.PHONE_W ?? 390), height: 844 }, hasTouch: true });
 
 const demo = JSON.stringify({
   mode: 'demo',
@@ -58,7 +58,7 @@ test('the sidebar is a drawer on a phone', async ({ page }) => {
   // A tap on the backdrop closes it.
   await menu.click();
   await expect(drawer).toBeVisible();
-  await page.mouse.click(385, 400);
+  await page.mouse.click((page.viewportSize()?.width ?? 390) - 5, 400);
   await expect(drawer).toHaveCount(0);
   await expect(menu).toBeFocused();
 
