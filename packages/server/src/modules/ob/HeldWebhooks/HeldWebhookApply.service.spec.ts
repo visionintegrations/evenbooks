@@ -18,7 +18,9 @@ describe('applying a held provider event', () => {
   let locks: Record<string, object>;
   const lockingRepo = {
     getTransactionsLockingType: async () => lockingType,
-    getTransactionsLocking: async (group: string) => locks[group] ?? {},
+    // Setting the closing date stores a lock of everything through that day.
+    getTransactionsLocking: async (group: string) =>
+      locks[group] ?? (group === 'all' && closingDate ? lock(closingDate) : {}),
   } as any;
   const service = new HeldWebhookApplyService(
     settlement as any,
@@ -59,6 +61,7 @@ describe('applying a held provider event', () => {
       7,
       event,
       'sha',
+      expect.any(Function),
     );
   });
 
@@ -122,6 +125,29 @@ describe('applying a held provider event', () => {
       'the closing date when the sales lock ends first',
       { sales: lock('2026-03-15') },
       { closing: '2026-03-31' },
+      '2026-04-01',
+    ],
+    [
+      'the closing date when the sales lock ends between its open period and its end',
+      {
+        all: lock('2026-03-31', {
+          unlockFromDate: '2026-03-10',
+          unlockToDate: '2026-03-12',
+        }),
+        sales: lock('2026-03-20'),
+      },
+      { closing: '2026-03-31' },
+      '2026-04-01',
+    ],
+    [
+      'an open period that starts after the lock ends',
+      {
+        sales: lock('2026-03-31', {
+          unlockFromDate: '2026-05-01',
+          unlockToDate: '2026-05-31',
+        }),
+      },
+      {},
       '2026-04-01',
     ],
     [
@@ -194,6 +220,52 @@ describe('applying a held provider event', () => {
         expect(settlement.settleEvent).toHaveBeenCalledTimes(1);
       },
     );
+
+    // What the settlement asks for while it posts the event.
+    const heldDate = () => settlement.settleEvent.mock.lastCall[4];
+
+    it('keeps a refund until the day of its payment, also when the books are open', async () => {
+      await paymentEvent('refund.succeeded');
+      const ask = () => heldDate()('2026-03-02T03:00:00Z', '2026-04-01');
+      await expect(ask()).rejects.toMatchObject({
+        errorType: 'PAYMENT_DATED_IN_FUTURE',
+      });
+      jest.setSystemTime(FIRST_OPEN);
+      await expect(ask()).resolves.toMatchObject({ date: '2026-04-01' });
+    });
+
+    it.each([
+      ['that starts today', '2026-03-31', '2026-03-31', '2026-03-31'],
+      ['that has the day it was paid', '2026-02-20', '2026-03-05', null],
+    ])(
+      'uses an open period of the closing date %s',
+      async (_name, unlockFromDate, unlockToDate, moved) => {
+        closingDate = '2026-12-31';
+        lockingType = 'all';
+        locks = { all: lock(closingDate, { unlockFromDate, unlockToDate }) };
+        const day = moved ?? '2026-03-01';
+        await paymentEvent('payment.succeeded');
+        await expect(heldDate()('2026-03-02T03:00:00Z')).resolves.toEqual({
+          date: day,
+          originalDate: moved && '2026-03-01',
+        });
+        await apply('stripe_checkout', {});
+        expect(stripe.postCheckoutPayment).toHaveBeenLastCalledWith({}, day);
+      },
+    );
+
+    it('keeps a payment while the open period of the closing date is over or yet to start', async () => {
+      closingDate = '2026-12-31';
+      for (const [unlockFromDate, unlockToDate] of [
+        ['2026-02-01', '2026-02-12'],
+        ['2026-04-01', '2026-04-30'],
+      ]) {
+        locks = { all: lock(closingDate, { unlockFromDate, unlockToDate }) };
+        await expect(paymentEvent('payment.succeeded')).rejects.toMatchObject(
+          CLOSED,
+        );
+      }
+    });
 
     it('still applies an event that posts nothing', async () => {
       closingDate = '2026-12-31';

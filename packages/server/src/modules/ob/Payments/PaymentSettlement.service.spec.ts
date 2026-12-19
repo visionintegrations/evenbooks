@@ -528,6 +528,40 @@ describe('PaymentSettlementService M7c refunds', () => {
     });
   });
 
+  it.each([
+    ['part of it', 2500],
+    ['all of it', 10000],
+  ])(
+    'a held refund of %s waits while the day it would post on is refused',
+    async (_name, amountMinor) => {
+      const { s, voids, ledger } = build({ intent: refunding });
+      const waits = new ServiceError('PAYMENT_DATED_IN_FUTURE', 'Waits.');
+      const heldDate = jest.fn(() => Promise.reject(waits));
+      const refund = { ...refundEvent, amountMinor } as any;
+      await expect(
+        s.settleEvent('test', 7, refund, 'sha', heldDate),
+      ).rejects.toBe(waits);
+      // Asked with the day of the payment, which a refund never goes before.
+      expect(heldDate).toHaveBeenCalledWith(refund.paidAt, '2026-01-10');
+      expect(voids.voidDocument).not.toHaveBeenCalled();
+      expect(ledger.commit).not.toHaveBeenCalled();
+    },
+  );
+
+  it('a held payment is posted on the day it is given', async () => {
+    const { s, createPaymentReceived } = build({});
+    await s.settleEvent('test', 7, event as any, 'sha', () =>
+      Promise.resolve({ date: '2026-02-03', originalDate: '2026-01-10' }),
+    );
+    expect(createPaymentReceived.createPaymentReceived).toHaveBeenCalledWith(
+      expect.objectContaining({
+        paymentDate: '2026-02-03',
+        statement: expect.stringContaining('Paid on 2026-01-10; posted on'),
+      }),
+      expect.anything(),
+    );
+  });
+
   it('M7d: a second partial refund that reaches the received amount marks the intent refunded, never voids', async () => {
     const { s, voids, intentCalls } = build({
       event: { ...refundEvent, amountMinor: 6000 },

@@ -28,6 +28,8 @@ import { ObHeldWebhook } from '@/modules/ob/TenantSuspension/models/ObHeldWebhoo
 
 /** Stored as the reason of the failure, see `HeldWebhooksService.recordFailure`. */
 export const BOOKS_CLOSED_THROUGH_TODAY = 'BOOKS_CLOSED_THROUGH_TODAY';
+/** The refund of a payment that was posted on a day that has not come. */
+export const PAYMENT_DATED_IN_FUTURE = 'PAYMENT_DATED_IN_FUTURE';
 
 /** The payment events that post, on a date that the closing date can move. */
 const POSTING_EVENTS = ['payment.succeeded', 'refund.succeeded'];
@@ -37,7 +39,8 @@ const POSTING_EVENTS = ['payment.succeeded', 'refund.succeeded'];
  * twice is safe: the company's own database records it with its posting.
  *
  * Nothing is posted on a future date. While the closing date or a lock leaves no
- * open day up to today, applying fails, and the retries apply it once one comes.
+ * open day up to today, or the payment of a refund is dated later than today,
+ * applying fails, and the retries apply it once that day comes.
  */
 @Injectable()
 export class HeldWebhookApplyService {
@@ -60,19 +63,22 @@ export class HeldWebhookApplyService {
       const provider = held.source.slice(HELD_PAYMENT_SOURCE.length);
       await this.settlement.actAsOrganizationOwner(tenant);
       if (POSTING_EVENTS.includes(event.type)) {
-        await this.openDay(event.paidAt);
+        await this.postingDay(event.paidAt);
       }
       await this.settlement.settleEvent(
         provider,
         intentId,
         event,
         payloadSha256,
+        (paidAt, notBefore) => this.postingDay(paidAt, { notBefore }),
       );
     } else if (held.source === HELD_STRIPE_CHECKOUT_SOURCE) {
       await this.stripeWebhooks.actAsActiveUser(tenant);
+      const paidAt = new Date(held.occurredAt).toISOString();
+      const { date } = await this.postingDay(paidAt, { sales: true });
       await this.stripeWebhooks.postCheckoutPayment(
         payload as StripeCheckoutPayment,
-        await this.paymentDate(held.occurredAt),
+        date,
       );
     } else if (held.source === HELD_PLAID_SOURCE) {
       const { itemId, webhookType, webhookCode } = payload as HeldPlaidWebhook;
@@ -84,57 +90,81 @@ export class HeldWebhookApplyService {
     }
   }
 
-  /** The day it was paid, or the first open day after it. */
-  private async paymentDate(occurredAt: Date): Promise<string> {
-    const day = await this.openDay(new Date(occurredAt).toISOString());
-    const open = await this.firstUnlockedDay(day);
-    await this.assertNotInFuture(open);
+  /**
+   * The day it was paid, or `notBefore` if that is later, or the first open day
+   * after it. Throws while that day has not come in the company's time zone.
+   */
+  private async postingDay(
+    paidAt: string,
+    { notBefore = '', sales = false } = {},
+  ): Promise<{ date: string; originalDate: string | null }> {
+    const meta = await this.tenancyContext.getTenantMetadata();
+    const dayOf = (at: string) => postingDate(at, meta?.timezone, null).date;
+    const paidDay = dayOf(paidAt);
+    const today = dayOf(new Date().toISOString());
+    if (notBefore > today) {
+      throw new ServiceError(
+        PAYMENT_DATED_IN_FUTURE,
+        `The payment is dated ${notBefore}.`,
+      );
+    }
+    const from = notBefore > paidDay ? notBefore : paidDay;
+    const date = await this.firstOpenDay(from, sales);
+    if (date > today) {
+      throw new ServiceError(
+        BOOKS_CLOSED_THROUGH_TODAY,
+        `The books have no open day before ${date}.`,
+      );
+    }
+    return { date, originalDate: date === paidDay ? null : paidDay };
+  }
+
+  /** The first day from `day` on that the closing date, and the lock on sales, allow. */
+  private async firstOpenDay(day: string, sales: boolean): Promise<string> {
+    const { All, Sales } = TransactionsLockingGroup;
+    const groups: TransactionsLockingGroup[] = [];
+    // The closing date is the engine's lock of everything, with its open period.
+    const { closingDate } = await this.closingDate.getClosingDate();
+    if (closingDate) groups.push(All);
+    if (sales) {
+      const type = await this.lockingRepo.getTransactionsLockingType();
+      groups.push(type === All ? All : Sales);
+    }
+    let open = day;
+    let from: string;
+    do {
+      from = open;
+      for (const group of groups) {
+        open = await this.firstUnlockedDay(open, group);
+      }
+    } while (open !== from);
     return open;
   }
 
-  /** The day it was paid, or the first day after the closing date. */
-  private async openDay(paidAt: string): Promise<string> {
-    const meta = await this.tenancyContext.getTenantMetadata();
-    const { closingDate } = await this.closingDate.getClosingDate();
-    const { date } = postingDate(paidAt, meta?.timezone, closingDate);
-    await this.assertNotInFuture(date);
-    return date;
-  }
-
-  private async assertNotInFuture(day: string): Promise<void> {
-    const meta = await this.tenancyContext.getTenantMetadata();
-    const now = new Date().toISOString();
-    const { date: today } = postingDate(now, meta?.timezone, null);
-    if (day > today) {
-      throw new ServiceError(
-        BOOKS_CLOSED_THROUGH_TODAY,
-        `The books have no open day before ${day}.`,
-      );
-    }
-  }
-
   /**
-   * The first day from `day` on that the engine's lock on sales allows. A lock
-   * can only end at the start of its open period or after its last day.
+   * The first day from `day` on that one engine lock allows. A lock can only end
+   * at the start of its open period or after its last day.
    */
-  private async firstUnlockedDay(day: string): Promise<string> {
-    const { All, Sales } = TransactionsLockingGroup;
-    const type = await this.lockingRepo.getTransactionsLockingType();
-    const group = type === All ? All : Sales;
+  private async firstUnlockedDay(
+    day: string,
+    group: TransactionsLockingGroup,
+  ): Promise<string> {
     if (!(await this.lockingGuard.isTransactionsLocking(day, group))) {
       return day;
     }
     const { lockToDate, unlockFromDate } =
       await this.lockingRepo.getTransactionsLocking(group);
+    const lockEnds = moment(lockToDate).add(1, 'day').format('YYYY-MM-DD');
     const opensAt =
       unlockFromDate && moment(unlockFromDate).format('YYYY-MM-DD');
     if (
       opensAt &&
       opensAt > day &&
+      opensAt < lockEnds &&
       !(await this.lockingGuard.isTransactionsLocking(opensAt, group))
     ) {
       return opensAt;
     }
-    return moment(lockToDate).add(1, 'day').format('YYYY-MM-DD');
+    return lockEnds;
   }
 }

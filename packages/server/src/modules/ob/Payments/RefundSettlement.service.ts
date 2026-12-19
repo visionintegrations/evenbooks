@@ -27,7 +27,7 @@ import {
   minorToMilli,
   toMilli,
 } from './Payments.money';
-import { postingDate } from './Payments.rules';
+import { HeldPostingDate, postingDate } from './Payments.rules';
 import {
   decideRefundEvent,
   RefundKind,
@@ -154,12 +154,16 @@ export class RefundSettlementService {
       } as any);
   }
 
-  /** `refund.succeeded`: decide the outcome (D6) and apply it. */
+  /**
+   * `refund.succeeded`: decide the outcome (D6) and apply it. A held refund (`heldDate`) waits
+   * while the day it would post on is in the future, also when that is the payment's own day.
+   */
   async applySucceeded(
     trx: Knex.Transaction,
     intent: ObPaymentIntent,
     event: ProviderEvent,
     markEvent: MarkEvent,
+    heldDate?: HeldPostingDate,
   ): Promise<RefundOutcome> {
     const paymentId = intent.paymentReceivedId ?? null;
     const currencyMatches =
@@ -201,6 +205,13 @@ export class RefundSettlementService {
     let parts: Partial<ObPaymentRefund> = {};
 
     if (kind === 'void') {
+      if (heldDate) {
+        // The void reverses on the payment's day.
+        const payment = await this.paymentModel()
+          .query(trx)
+          .findById(paymentId!);
+        await heldDate(event.paidAt, ymd(payment!.paymentDate));
+      }
       try {
         await this.voids.voidDocument(
           PAYMENT_VOID,
@@ -234,6 +245,7 @@ export class RefundSettlementService {
         row,
         eventMilli,
         event,
+        heldDate,
       );
       if ('reason' in posted) {
         kind = 'none';
@@ -314,6 +326,7 @@ export class RefundSettlementService {
     row: ObPaymentRefund,
     amountMilli: number,
     event: ProviderEvent,
+    heldDate?: HeldPostingDate,
   ): Promise<
     | {
         creditPart: string;
@@ -377,12 +390,10 @@ export class RefundSettlementService {
     const receivable = await this.receivableRow(trx, payment);
     const meta = await this.tenancyContext.getTenantMetadata();
     const closing = await this.closingDate.getClosingDate();
-    let { date } = postingDate(
-      event.paidAt,
-      meta?.timezone,
-      closing.closingDate,
-    );
     const paymentDate = ymd(payment.paymentDate);
+    let { date } = heldDate
+      ? await heldDate(event.paidAt, paymentDate)
+      : postingDate(event.paidAt, meta?.timezone, closing.closingDate);
     if (date < paymentDate) date = paymentDate;
     const common = {
       currencyCode: payment.currencyCode || intent.currencyCode,
