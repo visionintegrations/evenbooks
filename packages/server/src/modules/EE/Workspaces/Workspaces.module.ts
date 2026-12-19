@@ -43,6 +43,7 @@ import { ObTenantSuspensionModule } from '@/modules/ob/TenantSuspension/TenantSu
     SocketModule,
     S3Module,
     AnalyticsCoreModule,
+    ObTenantSuspensionModule,
   ],
   controllers: [WorkspacesController],
   providers: [
