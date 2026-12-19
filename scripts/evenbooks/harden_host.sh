@@ -147,7 +147,8 @@ else
         ufw allow "${SSH_PORT}/tcp" >/dev/null 2>&1 || true
         systemctl disable --now ssh.socket && systemctl enable --now ssh
       fi
-      systemctl reload ssh 2>/dev/null || systemctl reload sshd
+      # `reload` fails when ssh.service is idle behind ssh.socket, which would stop this script before the firewall.
+      systemctl reload-or-restart ssh 2>/dev/null || systemctl reload-or-restart sshd
     fi
     [ "$SKIP_SYSTEM" = 0 ] && say "sshd reloaded. KEEP THIS SESSION OPEN and test a new one: ssh ${USER_NAME}@<host>"
   fi
