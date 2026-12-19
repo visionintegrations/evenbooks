@@ -14,6 +14,8 @@ import { knexSnakeCaseMappers, Model } from 'objection';
 import request = require('supertest');
 import { AuthModule } from '@/modules/Auth/Auth.module';
 import { MfaMethodRegistry } from '@/modules/Auth/two-factor/methods/MfaMethodRegistry.service';
+import { UserTwoFactor } from '@/modules/Auth/two-factor/models/UserTwoFactor.model';
+import { UserWebAuthnCredential } from '@/modules/Auth/two-factor/models/UserWebAuthnCredential.model';
 import { SystemKnexConnection } from '@/modules/System/SystemDB/SystemDB.constants';
 import { SystemUser } from '@/modules/System/models/SystemUser';
 import { TenantMetadata } from '@/modules/System/models/TenantMetadataModel';
@@ -48,6 +50,9 @@ const USER = {
 let settings: Record<string, any>;
 let user: Record<string, any> | null;
 let twoFactor: jest.Mock;
+/** When the authenticator app and the security keys were set up. */
+let appSince: Date | string | null;
+let keysSince: (Date | null)[];
 let log: Stmt[];
 let failOn: RegExp | null;
 let app: NestExpressApplication;
@@ -65,6 +70,12 @@ function answer({ sql }: Stmt): any {
     return [];
   }
   if (/from `users`/i.test(sql)) return user ? [user] : [];
+  if (/from `users_two_factor`/i.test(sql)) {
+    return [{ user_id: 12, secret: 'x', enabled_at: appSince }];
+  }
+  if (/from `users_webauthn_credentials`/i.test(sql)) {
+    return keysSince.map((created_at, id) => ({ id, created_at }));
+  }
   if (/count\(.*ob_system_audit/i.test(sql)) return [{ count: 0 }];
   if (/from `tenants`/i.test(sql)) {
     const row = {
@@ -119,6 +130,8 @@ const systemModels = [
   PlanSubscription,
 ];
 
+const twoFactorModels = [UserTwoFactor, UserWebAuthnCredential];
+
 @Global()
 @Module({
   providers: [
@@ -147,8 +160,16 @@ class FakeSystemModule {}
       provide: MfaMethodRegistry,
       useValue: { hasAnyEnrolled: (id: number) => twoFactor(id) },
     },
+    ...twoFactorModels.map((model) => ({
+      provide: model.name,
+      useValue: model,
+    })),
   ],
-  exports: [JwtModule, MfaMethodRegistry],
+  exports: [
+    JwtModule,
+    MfaMethodRegistry,
+    ...twoFactorModels.map((model) => model.name),
+  ],
 })
 class FakeAuthModule {}
 
@@ -196,6 +217,8 @@ beforeEach(() => {
   settings = { ...SETTINGS };
   user = { ...USER };
   twoFactor = jest.fn().mockResolvedValue(true);
+  appSince = new Date('2026-01-01T00:00:00Z');
+  keysSince = [];
   log = [];
   failOn = null;
   migrateList
@@ -350,6 +373,20 @@ const REFUSALS: [string, string | null, () => Call | void][] = [
       twoFactor.mockResolvedValue(false);
     },
   ],
+  [
+    'a session from before two-factor was set up',
+    'old_session',
+    () => {
+      appSince = new Date(Date.now() + 5000);
+    },
+  ],
+  [
+    'a failing lookup of the two-factor set-up time',
+    null,
+    () => {
+      failOn = /from `users_two_factor`/i;
+    },
+  ],
   ...Object.keys(SETTINGS)
     .filter((name) => name.startsWith('SYSTEM_ADMIN'))
     .flatMap((name): [string, null, () => void][] => [
@@ -452,6 +489,49 @@ describe('a refused request gets the answer of an unknown route', () => {
   });
 });
 
+describe('the session must be newer than two-factor sign-in', () => {
+  const SINCE = new Date('2026-12-01T10:00:00Z');
+  const at = (offset: number) => SINCE.getTime() / 1000 + offset;
+  const status = async (claims: object) => {
+    const Authorization = session(claims, { expiresIn: '3650d' });
+    return (await call('/ob/system/status', { headers: { Authorization } }))
+      .status;
+  };
+
+  it('compares whole seconds and refuses the second of the set-up', async () => {
+    appSince = SINCE;
+    expect(await status({ iat: at(-1) })).toBe(404);
+    expect(await status({ iat: at(0) })).toBe(404);
+    // Signing in again is enough.
+    expect(await status({ iat: at(1) })).toBe(200);
+  });
+
+  it('counts from the first method still in use', async () => {
+    appSince = null;
+    keysSince = [new Date(SINCE.getTime() + 60_000), SINCE];
+    expect(await status({ iat: at(0) })).toBe(404);
+    expect(await status({ iat: at(1) })).toBe(200);
+
+    appSince = new Date(SINCE.getTime() - 60_000);
+    expect(await status({ iat: at(-1) })).toBe(200);
+  });
+
+  it('refuses when either time is missing', async () => {
+    const noIssueTime = `Bearer ${jwt.sign(
+      { sub: 12, exp: Math.floor(Date.now() / 1000) + 60 },
+      { noTimestamp: true },
+    )}`;
+    await expectUnknown('/ob/system/status', {
+      headers: { Authorization: noIssueTime },
+    });
+    keysSince = [null];
+    for (const missing of [null, 'not a date']) {
+      appSince = missing;
+      await expectUnknown('/ob/system/status');
+    }
+  });
+});
+
 describe('an allowed request', () => {
   it('lists the companies with the listed fields only', async () => {
     const res = await call('/ob/system/companies').expect(200);
@@ -517,7 +597,12 @@ describe('an allowed request', () => {
   it('is recorded once, before anything is read', async () => {
     await call('/ob/system/companies').expect(200);
     const tables = log.map((s) => /(?:from|into) `(\w+)`/i.exec(s.sql)?.[1]);
-    expect(tables.slice(0, 2)).toEqual(['USERS', 'OB_SYSTEM_AUDIT']);
+    expect(tables.slice(0, 4)).toEqual([
+      'USERS',
+      'USERS_TWO_FACTOR',
+      'USERS_WEBAUTHN_CREDENTIALS',
+      'OB_SYSTEM_AUDIT',
+    ]);
     expect(inserts()).toHaveLength(1);
     expect(inserts()[0].bindings).toEqual(
       expect.arrayContaining([

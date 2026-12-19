@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { createHash } from 'crypto';
 import { ObSystemAudit } from './models/ObSystemAudit.model';
 
 export type SystemAdminRefusal =
@@ -8,7 +9,8 @@ export type SystemAdminRefusal =
   | 'email_mismatch'
   | 'inactive'
   | 'unverified'
-  | 'no_two_factor';
+  | 'no_two_factor'
+  | 'old_session';
 
 export interface SystemAdminActor {
   userId: number;
@@ -18,18 +20,37 @@ export interface SystemAdminActor {
 
 const HOUR_MS = 60 * 60 * 1000;
 
-/** Refusal rows written per hour over all users. */
+/** Refusal rows written per hour over all users who are not listed admins. */
 export const MAX_REFUSALS_PER_HOUR = 200;
 
+/** Refusal rows written per hour for one user and reason, listed or not. */
+export const MAX_REFUSALS_PER_USER_AND_REASON = 20;
+
+/** User ids that have an entry in the admin setting. */
+type ListedAdmins = Pick<ReadonlyMap<number, unknown>, 'has' | 'keys'>;
+
+/** A limit on refusal rows per hour. */
+interface Limit {
+  key: string;
+  max: number;
+  /** The log line when it is reached; none for ordinary accounts. */
+  warning?: string;
+  /** The rows of this hour that count toward it. */
+  written: () => Promise<number>;
+}
+
 /**
- * Writes `ob_system_audit`. Uses are always recorded; refusals are limited to
- * one row per user and reason per clock hour, and to a total per hour.
+ * Writes `ob_system_audit`. Uses are always recorded. Refusals are limited to
+ * one row per user, reason and address per clock hour, and to a number of rows
+ * per user and reason. Ordinary accounts also share a total per hour; listed
+ * admin ids are outside that total, so there is always room for them.
  */
 @Injectable()
 export class SystemAdminAuditService {
   private readonly logger = new Logger(SystemAdminAuditService.name);
   private hour = -1;
-  private capped = false;
+  /** Rows accepted this hour, by limit key. */
+  private readonly accepted = new Map<string, number>();
   private readonly seen = new Set<string>();
   /** Refusals are written one at a time, so the hourly total holds. */
   private writing: Promise<void> = Promise.resolve();
@@ -58,50 +79,101 @@ export class SystemAdminAuditService {
   async recordRefusal(
     actor: SystemAdminActor,
     reason: SystemAdminRefusal,
+    listed: ListedAdmins,
   ): Promise<void> {
     const now = new Date();
     const hour = Math.floor(now.getTime() / HOUR_MS);
 
     if (hour !== this.hour) {
       this.hour = hour;
-      this.capped = false;
+      this.accepted.clear();
       this.seen.clear();
     }
-    const throttleKey = `${actor.userId}:${reason}:${hour}`;
+    const throttleKey = `${actor.userId}:${reason}:${hashIp(actor.ip)}:${hour}`;
+    const limits = this.limitsFor(actor, reason, listed, hour);
 
-    if (this.capped || this.seen.has(throttleKey)) {
+    // Checked and counted before the write waits its turn, so refusals that
+    // arrive together are bounded in memory too.
+    if (
+      this.seen.has(throttleKey) ||
+      limits.some((limit) => this.count(limit) >= limit.max)
+    ) {
       return;
     }
     this.seen.add(throttleKey);
+    for (const limit of limits) {
+      this.accepted.set(limit.key, this.count(limit) + 1);
+      // Reached here, or in the database (see writeRefusal): said once.
+      if (this.count(limit) === limit.max) this.warnReached(limit);
+    }
     this.writing = this.writing.then(() =>
-      this.writeRefusal(actor, reason, throttleKey, now, hour),
+      this.writeRefusal(actor, reason, throttleKey, limits, now, hour),
     );
     await this.writing;
+  }
+
+  private count({ key }: Limit): number {
+    return this.accepted.get(key) ?? 0;
+  }
+
+  private warnReached({ warning }: Limit): void {
+    if (warning) this.logger.warn(warning);
+  }
+
+  private limitsFor(
+    { userId }: SystemAdminActor,
+    reason: SystemAdminRefusal,
+    listed: ListedAdmins,
+    hour: number,
+  ): Limit[] {
+    const refusals = () =>
+      this.auditModel
+        .query()
+        .where('outcome', 'refused')
+        .where('createdAt', '>=', new Date(hour * HOUR_MS));
+    const isListed = listed.has(userId);
+    const perUser: Limit = {
+      key: `${userId}:${reason}`,
+      max: MAX_REFUSALS_PER_USER_AND_REASON,
+      warning: isListed
+        ? `System admin refusals of user ${userId} (${reason}) reached the hourly limit.`
+        : undefined,
+      written: () => refusals().where({ userId, reason }).resultSize(),
+    };
+    if (isListed) {
+      return [perUser];
+    }
+    const total: Limit = {
+      key: 'total',
+      max: MAX_REFUSALS_PER_HOUR,
+      warning: 'System admin refusals reached the hourly limit.',
+      written: () =>
+        refusals()
+          .whereNotIn('userId', [...listed.keys()])
+          .resultSize(),
+    };
+    return [perUser, total];
   }
 
   private async writeRefusal(
     actor: SystemAdminActor,
     reason: SystemAdminRefusal,
     throttleKey: string,
+    limits: Limit[],
     now: Date,
     hour: number,
   ): Promise<void> {
-    if (this.capped && this.hour === hour) {
-      return;
-    }
     try {
-      const written = await this.auditModel
-        .query()
-        .where('outcome', 'refused')
-        .where('createdAt', '>=', new Date(hour * HOUR_MS))
-        .resultSize();
-
-      if (written >= MAX_REFUSALS_PER_HOUR) {
-        if (this.hour === hour && !this.capped) {
-          this.capped = true;
-          this.logger.warn('System admin refusals reached the hourly limit.');
+      // The database also counts what was written before a restart and by
+      // other server instances.
+      for (const limit of limits) {
+        if ((await limit.written()) >= limit.max) {
+          if (this.hour === hour && this.count(limit) < limit.max) {
+            this.accepted.set(limit.key, limit.max);
+            this.warnReached(limit);
+          }
+          return;
         }
-        return;
       }
       await this.auditModel
         .query()
@@ -116,10 +188,19 @@ export class SystemAdminAuditService {
         .onConflict('throttleKey')
         .ignore();
     } catch (error) {
-      this.seen.delete(throttleKey);
+      // Give the room back, unless the hour (and with it the counts) is over.
+      if (this.seen.delete(throttleKey)) {
+        for (const limit of limits) {
+          this.accepted.set(limit.key, this.count(limit) - 1);
+        }
+      }
       this.logger.error(
         `Could not record a system admin refusal: ${(error as Error)?.message}`,
       );
     }
   }
 }
+
+/** A fixed length, so the throttle key fits its column for any address. */
+const hashIp = (ip: string): string =>
+  createHash('sha256').update(ip).digest('hex').slice(0, 16);

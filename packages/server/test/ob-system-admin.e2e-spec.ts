@@ -50,6 +50,11 @@ let admin: User;
 
 const http = () => request(app.getHttpServer());
 
+const setTwoFactorSince = (userId: number, ms: number) =>
+  knex('users_two_factor')
+    .where({ userId })
+    .update({ enabledAt: new Date(ms) });
+
 const signup = async (): Promise<User> => {
   const email = `system-admin-${Date.now()}-${Math.floor(Math.random() * 1e6)}@example.com`;
   const res = await http()
@@ -62,6 +67,8 @@ const signup = async (): Promise<User> => {
   const twoFactor = app.get(TwoFactorService);
   const { secret } = await twoFactor.startSetup(id);
   await twoFactor.confirmSetup(id, generateTotpCode(secret));
+  // The session must be from a later second than the set-up.
+  await setTwoFactorSince(id, Date.now() - 60 * 1000);
 
   const first = await http()
     .post('/api/auth/signin')
@@ -294,6 +301,17 @@ describe('System admin API (e2e)', () => {
     }
   });
 
+  it('refuses a session from before two-factor was set up', async () => {
+    await get('/api/ob/system/status').expect(200);
+    try {
+      await setTwoFactorSince(admin.id, Date.now() + 60 * 1000);
+      await get('/api/ob/system/status').expect(404);
+    } finally {
+      await setTwoFactorSince(admin.id, Date.now() - 60 * 60 * 1000);
+    }
+    await get('/api/ob/system/status').expect(200);
+  });
+
   it('records uses, and a repeated refusal once', async () => {
     const uses = await auditRows({ outcome: 'allowed' });
     expect(uses.map((row) => row.action)).toEqual(
@@ -308,8 +326,9 @@ describe('System admin API (e2e)', () => {
       new SystemAdminAuditService(
         app.get('ObSystemAudit', { strict: false }) as any,
       );
-    await other().recordRefusal(actor, 'no_two_factor');
-    await other().recordRefusal(actor, 'no_two_factor');
+    const admins = new Set([admin.id]);
+    await other().recordRefusal(actor, 'no_two_factor', admins);
+    await other().recordRefusal(actor, 'no_two_factor', admins);
 
     const rows = await auditRows({
       outcome: 'refused',

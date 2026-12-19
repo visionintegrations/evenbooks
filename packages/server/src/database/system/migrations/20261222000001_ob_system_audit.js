@@ -3,7 +3,7 @@
  *
  * `ob_system_audit`: who used the system admin API, when, from which address, what they did and
  * why, plus refused attempts by signed-in users. `throttle_key` is set on refusals only; its
- * unique index keeps them at one row per user and reason per hour, on every server instance.
+ * unique index keeps them at one row per user, reason and address per hour, on every server instance.
  *
  * Idempotent: a re-run on a DB where it already ran is a no-op.
  */

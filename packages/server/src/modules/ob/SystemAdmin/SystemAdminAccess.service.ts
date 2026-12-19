@@ -5,6 +5,8 @@ import type { Request } from 'express';
 import type { JwtPayload } from '@/modules/Auth/Auth.interfaces';
 import { getAuthApiKey } from '@/modules/Auth/Auth.utils';
 import { MfaMethodRegistry } from '@/modules/Auth/two-factor/methods/MfaMethodRegistry.service';
+import { UserTwoFactor } from '@/modules/Auth/two-factor/models/UserTwoFactor.model';
+import { UserWebAuthnCredential } from '@/modules/Auth/two-factor/models/UserWebAuthnCredential.model';
 import { isTokenRevoked } from '@/modules/ob/Security/tokenRevocation';
 import { SystemUser } from '@/modules/System/models/SystemUser';
 import {
@@ -36,6 +38,10 @@ export class SystemAdminAccessService implements OnModuleInit {
     private readonly audit: SystemAdminAuditService,
     @Inject(SystemUser.name)
     private readonly systemUserModel: typeof SystemUser,
+    @Inject(UserTwoFactor.name)
+    private readonly userTwoFactorModel: typeof UserTwoFactor,
+    @Inject(UserWebAuthnCredential.name)
+    private readonly webAuthnCredentialModel: typeof UserWebAuthnCredential,
   ) {}
 
   /** Tells the operator in the log why a partly configured API stays off. */
@@ -56,20 +62,21 @@ export class SystemAdminAccessService implements OnModuleInit {
     if (!settings) {
       return false;
     }
-    const user = await this.getSessionUser(req.headers.authorization);
-    if (!user) {
+    const session = await this.getSession(req.headers.authorization);
+    if (!session) {
       return false;
     }
+    const { user, issuedAt } = session;
     const actor: SystemAdminActor = {
       userId: Number(user.id),
       email: user.email,
       ip: String(req.ip ?? ''),
     };
-    const refusal = await this.findRefusal(req, settings, user);
+    const refusal = await this.findRefusal(req, settings, user, issuedAt);
 
     if (refusal) {
       // Not awaited: the answer does not depend on it, and it never throws.
-      void this.audit.recordRefusal(actor, refusal);
+      void this.audit.recordRefusal(actor, refusal, settings.admins);
       return false;
     }
     this.admitted.set(req, actor);
@@ -89,6 +96,7 @@ export class SystemAdminAccessService implements OnModuleInit {
     req: Request,
     settings: SystemAdminSettings,
     user: SystemUser,
+    issuedAt: number | undefined,
   ): Promise<SystemAdminRefusal | null> {
     if (req.headers.host?.toLowerCase() !== settings.host) {
       return 'host';
@@ -112,13 +120,42 @@ export class SystemAdminAccessService implements OnModuleInit {
     if (!(await this.mfaMethods.hasAnyEnrolled(Number(user.id)))) {
       return 'no_two_factor';
     }
+    if (!(await this.isNewerThanTwoFactor(Number(user.id), issuedAt))) {
+      return 'old_session';
+    }
     return null;
   }
 
-  /** The user of a valid, unrevoked session token; never an API key's. */
-  private async getSessionUser(
+  /**
+   * Whether a token issued at `issuedAt` (seconds) is from after the user's
+   * first two-factor method still in use was set up. Both times are kept in
+   * whole seconds, so the second of the set-up itself does not count as after:
+   * signing in again gives a token that does. False when a time is missing.
+   */
+  private async isNewerThanTwoFactor(
+    userId: number,
+    issuedAt: number | undefined,
+  ): Promise<boolean> {
+    const app = await this.userTwoFactorModel.query().findOne({ userId });
+    const keys = await this.webAuthnCredentialModel.query().where({ userId });
+    const setUpAt = [
+      app?.isEnabled ? app.enabledAt : null,
+      ...keys.map((key) => key.createdAt),
+    ]
+      .map((time) => (time ? new Date(time).getTime() : NaN))
+      .filter(Number.isFinite);
+
+    return (
+      setUpAt.length > 0 &&
+      Number.isFinite(issuedAt) &&
+      issuedAt > Math.floor(Math.min(...setUpAt) / 1000)
+    );
+  }
+
+  /** A valid, unrevoked session token's user; never an API key's. */
+  private async getSession(
     authorization: string | undefined,
-  ): Promise<SystemUser | null> {
+  ): Promise<{ user: SystemUser; issuedAt: number | undefined } | null> {
     const token = /^Bearer (\S+)$/i.exec(authorization ?? '')?.[1];
     if (!token || getAuthApiKey(authorization ?? '')) {
       return null;
@@ -141,7 +178,7 @@ export class SystemAdminAccessService implements OnModuleInit {
 
     return user &&
       !isTokenRevoked(payload.iat, user.tokensValidAfter, payload.iat_ms)
-      ? user
+      ? { user, issuedAt: payload.iat }
       : null;
   }
 }
