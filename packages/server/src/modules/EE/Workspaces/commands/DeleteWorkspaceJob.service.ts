@@ -75,8 +75,17 @@ export class DeleteWorkspaceJobService {
     });
 
     // Mark the tenant as being deleted.
-    await this.tenantModel.query().findById(tenant.id).patch({
-      isDeleting: true,
+    await this.tenantModel.transaction(async (trx) => {
+      // Evenbooks: suspending locks the row too, so it is checked again here.
+      await this.tenantModel
+        .query(trx)
+        .select('id')
+        .findById(tenant.id)
+        .forUpdate();
+      await this.suspensions.assertTenantNotSuspended(tenant.id, trx);
+      await this.tenantModel.query(trx).findById(tenant.id).patch({
+        isDeleting: true,
+      });
     });
 
     // Enqueue the deletion job.

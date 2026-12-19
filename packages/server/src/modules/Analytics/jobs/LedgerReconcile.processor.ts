@@ -1,5 +1,5 @@
 import { Processor, WorkerHost } from '@nestjs/bullmq';
-import { Logger } from '@nestjs/common';
+import { Inject, Logger } from '@nestjs/common';
 import { Job } from 'bullmq';
 import knex, { Knex } from 'knex';
 import { ConfigService } from '@nestjs/config';
@@ -10,6 +10,8 @@ import {
 import { LedgerAnalyticsSyncService } from '../services/LedgerAnalyticsSync.service';
 import { LedgerAnalyticsDirtySet } from '../services/LedgerAnalyticsDirtySet.service';
 import { ClickHouseSchemaService } from '../services/ClickHouseSchema.service';
+import { TenantModel } from '@/modules/System/models/TenantModel';
+import { TenantSuspensionService } from '@/modules/ob/TenantSuspension/TenantSuspension.service';
 import { DATE_ONLY_COLUMNS_OPTIONS } from '@/common/constants/database.constants';
 
 @Processor({ name: LedgerAnalyticsReconcileQueue })
@@ -21,6 +23,9 @@ export class LedgerReconcileProcessor extends WorkerHost {
     private readonly configService: ConfigService,
     private readonly dirtySet: LedgerAnalyticsDirtySet,
     private readonly schemaService: ClickHouseSchemaService,
+    private readonly suspensions: TenantSuspensionService,
+    @Inject(TenantModel.name)
+    private readonly tenantModel: typeof TenantModel,
   ) {
     super();
   }
@@ -58,9 +63,18 @@ export class LedgerReconcileProcessor extends WorkerHost {
       `Reconciling ${dirtyOrganizations.length} dirty organizations.`,
     );
 
-    for (const organizationId of dirtyOrganizations) {
-      await this.reconcileOrganization(organizationId);
-      await this.dirtySet.unmark(organizationId);
+    for (const [organizationId, token] of dirtyOrganizations) {
+      // Evenbooks: a deleted company has no books to rebuild from.
+      if (await this.isDeleted(organizationId)) {
+        await this.dirtySet.unmark(organizationId, token);
+        continue;
+      }
+      // Evenbooks: stays marked until it is reactivated.
+      if (!(await this.mayOpen(organizationId))) continue;
+      const rebuilt = await this.reconcileOrganization(organizationId);
+      // Evenbooks: stays marked when it failed, or when a sync job was dropped
+      // or failed meanwhile: that marked it with another token.
+      if (rebuilt) await this.dirtySet.unmark(organizationId, token);
     }
   }
 
@@ -76,6 +90,11 @@ export class LedgerReconcileProcessor extends WorkerHost {
         .select('organizationId as organizationId');
 
       for (const tenant of tenants) {
+        // Evenbooks: marked, so it is rebuilt soon after it is reactivated.
+        if (!(await this.mayOpen(tenant.organizationId))) {
+          await this.dirtySet.mark(tenant.organizationId);
+          continue;
+        }
         await this.reconcileOrganization(tenant.organizationId);
       }
     } finally {
@@ -84,16 +103,46 @@ export class LedgerReconcileProcessor extends WorkerHost {
   }
 
   /**
+   * Evenbooks: whether the books of the organization may be opened: not while
+   * it is suspended, or when that can't be read.
+   */
+  private async mayOpen(organizationId: string): Promise<boolean> {
+    try {
+      return !(await this.suspensions.isOrganizationSuspended(organizationId));
+    } catch {
+      return false;
+    }
+  }
+
+  /** Evenbooks: false when that can't be read, so the mark is kept. */
+  private async isDeleted(organizationId: string): Promise<boolean> {
+    try {
+      const tenant = await this.tenantModel
+        .query()
+        .select('id')
+        .findOne({ organizationId });
+      return !tenant;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
    * Rebuilds the given organization data in ClickHouse.
    * @param {string} organizationId
+   * @returns {Promise<boolean>} - Evenbooks: whether it was rebuilt.
    */
-  private async reconcileOrganization(organizationId: string): Promise<void> {
+  private async reconcileOrganization(
+    organizationId: string,
+  ): Promise<boolean> {
     try {
       await this.syncService.rebuildOrganization(organizationId);
+      return true;
     } catch (error) {
       this.logger.warn(
         `Failed to reconcile org ${organizationId}: ${error.message}`,
       );
+      return false;
     }
   }
 

@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { TenantModel } from '@/modules/System/models/TenantModel';
 import { SystemUser } from '@/modules/System/models/SystemUser';
 import { UserTenant } from '@/modules/System/models/UserTenant.model';
+import { TenantSuspensionService } from '@/modules/ob/TenantSuspension/TenantSuspension.service';
 import { ReportScheduleQueue } from './ReportScheduleQueue.service';
 
 /**
@@ -20,6 +21,7 @@ export class ReportScheduleScan {
     private readonly systemUserModel: typeof SystemUser,
     @Inject(UserTenant.name)
     private readonly userTenantModel: typeof UserTenant,
+    private readonly suspensions: TenantSuspensionService,
   ) {}
 
   async scan(): Promise<void> {
@@ -29,7 +31,8 @@ export class ReportScheduleScan {
       .whereNotNull('seededAt')
       .where((b) => b.where('isInactive', false).orWhereNull('isInactive'))
       .where((b) => b.where('isDeleting', false).orWhereNull('isDeleting'));
-    for (const tenant of tenants) {
+    // Evenbooks: a suspended company catches up after it is reactivated.
+    for (const tenant of await this.suspensions.withoutSuspended(tenants)) {
       await this.queue.enqueueTenant({ organizationId: tenant.organizationId });
     }
   }

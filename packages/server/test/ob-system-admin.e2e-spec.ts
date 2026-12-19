@@ -17,6 +17,7 @@ import { generateTotpCode } from '../src/modules/Auth/two-factor/totp';
 import { SocketGateway } from '../src/modules/Socket/Socket.gateway';
 import { SystemKnexConnection } from '../src/modules/System/SystemDB/SystemDB.constants';
 import { tenancyDatabaseConnectionFactory } from '../src/modules/Tenancy/TenancyDB/TenancyDB.module';
+import { DeleteWorkspaceService } from '../src/modules/EE/Workspaces/commands/DeleteWorkspace.service';
 import { SystemAdminAuditService } from '../src/modules/ob/SystemAdmin/SystemAdminAudit.service';
 
 /**
@@ -635,8 +636,9 @@ describe('System admin API (e2e)', () => {
 
     /** Holds the company's row until both changes wait for it, in this order. */
     const overlap = async (
-      first: () => request.Test,
-      second: () => request.Test,
+      first: () => PromiseLike<any>,
+      second: () => PromiseLike<any>,
+      company = member,
     ) => {
       const waiting = async (count: number) => {
         for (let i = 0; i < 200; i++) {
@@ -650,10 +652,10 @@ describe('System admin API (e2e)', () => {
         throw new Error(`${count} changes did not wait for the company`);
       };
       const holder = await knex.transaction();
-      const sent: Promise<request.Response>[] = [];
+      const sent: Promise<any>[] = [];
       try {
         await holder('tenants')
-          .where({ id: member.tenantId })
+          .where({ id: company.tenantId })
           .forUpdate()
           .first();
         for (const start of [first, second]) {
@@ -697,6 +699,78 @@ describe('System admin API (e2e)', () => {
         [200, 'First'],
       ]);
       expect(await knex('ob_tenant_suspensions')).toHaveLength(1);
+    });
+
+    describe('that is being deleted', () => {
+      let company: User;
+      /** What the delete job does. */
+      const runDeletion = () => {
+        const cls = app.get(ClsService, { strict: false });
+        return cls.run(async () => {
+          cls.set('organizationId', company.organizationId);
+          cls.set('userId', company.id);
+          const service = await app.resolve(DeleteWorkspaceService, undefined, {
+            strict: false,
+          });
+          await service.deleteWorkspace(company.id, company.organizationId);
+        });
+      };
+      const row = () => knex('tenants').where({ id: company.tenantId }).first();
+      const askToDelete = () =>
+        knex('tenants')
+          .where({ id: company.tenantId })
+          .update({ isDeleting: true });
+
+      beforeEach(async () => {
+        company = await signup();
+        // The account outlives its company.
+        await knex('subscription_plan_subscriptions')
+          .where({ tenantId: company.tenantId })
+          .del();
+        await knex('users')
+          .where({ id: company.id })
+          .update({ tenantId: null });
+        await askToDelete();
+      });
+
+      it('cancels the deletion, so the owner has to ask again', async () => {
+        await suspend(company).expect(200);
+        await runDeletion();
+        expect(await row()).toMatchObject({ isDeleting: 0 });
+        await reactivate(company).expect(200);
+        await runDeletion();
+        expect(await row()).toMatchObject({ isDeleting: 0 });
+        const rows = await auditRows({ target: String(company.tenantId) });
+        expect(rows.map(({ action }) => action)).toEqual([
+          'companies.cancel_delete',
+          'companies.suspend',
+          'companies.reactivate',
+        ]);
+
+        await askToDelete();
+        await runDeletion();
+        expect(await row()).toBeUndefined();
+      });
+
+      it('cancels a deletion that starts during the suspend', async () => {
+        const [suspended] = await overlap(
+          () => suspend(company),
+          runDeletion,
+          company,
+        );
+        expect(suspended.status).toBe(200);
+        expect(await row()).toMatchObject({ isDeleting: 0 });
+      });
+
+      it('finds no company when the deletion came first', async () => {
+        const [, suspended] = await overlap(
+          runDeletion,
+          () => suspend(company),
+          company,
+        );
+        expect(result(suspended)).toEqual([404, 'COMPANY_NOT_FOUND']);
+        expect(await row()).toBeUndefined();
+      });
     });
 
     it('refuses an API key of the company', async () => {

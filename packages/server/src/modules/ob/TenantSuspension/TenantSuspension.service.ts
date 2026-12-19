@@ -63,17 +63,26 @@ export class TenantSuspensionService {
 
   /**
    * Suspends a company. One that is suspended already keeps its first date and
-   * reason. The caller holds a lock on the company's row.
+   * reason. A deletion that waits or is about to start is cancelled: after a
+   * reactivation the owner has to ask again. The caller holds a lock on the
+   * company's row, as `DeleteWorkspaceService` does while it deletes.
+   * @returns whether a deletion was cancelled.
    */
   async suspend(
     tenantId: number,
     { by, reason }: { by: number; reason: string },
     trx: Knex.Transaction,
-  ): Promise<void> {
-    if (await this.find(tenantId, trx)) return;
-    await this.suspensionModel
+  ): Promise<{ deletionCancelled: boolean }> {
+    if (!(await this.find(tenantId, trx))) {
+      await this.suspensionModel
+        .query(trx)
+        .insert({ tenantId, suspendedBy: by, suspendedAt: new Date(), reason });
+    }
+    const cancelled = await this.tenantModel
       .query(trx)
-      .insert({ tenantId, suspendedBy: by, suspendedAt: new Date(), reason });
+      .where({ id: tenantId, isDeleting: true })
+      .patch({ isDeleting: false });
+    return { deletionCancelled: cancelled > 0 };
   }
 
   async reactivate(tenantId: number, trx: Knex.Transaction): Promise<void> {
@@ -95,6 +104,11 @@ export class TenantSuspensionService {
   }
 
   async assertOrganizationNotSuspended(organizationId: string): Promise<void> {
+    if (await this.isOrganizationSuspended(organizationId)) throw suspended();
+  }
+
+  /** Throws when it can't be read, so a caller never takes that for "no". */
+  async isOrganizationSuspended(organizationId: string): Promise<boolean> {
     // The database compares the id, the same way as the membership check.
     const suspension = await this.read(() =>
       this.suspensionModel
@@ -106,20 +120,33 @@ export class TenantSuspensionService {
         )
         .first(),
     );
-    if (suspension) throw suspended();
+    return !!suspension;
   }
 
-  async assertTenantNotSuspended(tenantId: number): Promise<void> {
-    const ids = await this.findSuspendedIds([tenantId]);
+  /** The companies a scheduled scan may work on. Throws when it can't be read. */
+  async withoutSuspended<T extends { id: number }>(tenants: T[]): Promise<T[]> {
+    const ids = await this.findSuspendedIds(tenants.map(({ id }) => id));
+    return tenants.filter(({ id }) => !ids.has(Number(id)));
+  }
+
+  /** With `trx` when the caller is in a transaction: it needs no second connection. */
+  async assertTenantNotSuspended(
+    tenantId: number,
+    trx?: Knex.Transaction,
+  ): Promise<void> {
+    const ids = await this.findSuspendedIds([tenantId], trx);
     if (ids.size) throw suspended();
   }
 
   /** Which of these companies are suspended. */
-  async findSuspendedIds(tenantIds: number[]): Promise<Set<number>> {
+  async findSuspendedIds(
+    tenantIds: number[],
+    trx?: Knex.Transaction,
+  ): Promise<Set<number>> {
     if (!tenantIds.length) return new Set();
     const rows = await this.read(() =>
       this.suspensionModel
-        .query()
+        .query(trx)
         .select('tenantId')
         .whereIn('tenantId', tenantIds),
     );

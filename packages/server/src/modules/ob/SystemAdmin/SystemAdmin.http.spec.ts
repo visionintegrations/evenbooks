@@ -91,6 +91,8 @@ function answer({ sql, bindings }: Stmt): any {
       ? suspended.filter((row) => bindings.includes(row.tenant_id))
       : suspended;
   }
+  // No company here is being deleted.
+  if (/^update `tenants` set/i.test(sql)) return { affectedRows: 0 };
   if (/^update `ob_held_webhooks`/i.test(sql)) return { affectedRows: 0 };
   if (/from `ob_held_webhooks`.*group by/i.test(sql)) {
     return [

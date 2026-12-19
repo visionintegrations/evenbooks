@@ -150,6 +150,10 @@ the failed address beside the sent one); see `design/m8-classic-e2e-port.md`. Th
   in each server process, so with N replicas the real cap is 3 x N against each tenant's 7-connection pool. Size the
   pool, or move the gate to Redis, before running more than two server replicas. Requests queued longer than 30 s get
   a retryable `503 UPSERT_BUSY`.
+- **Workspace totals can count a ledger change twice (ClickHouse only, off by default).** A sync job that was queued
+  before a rebuild of the company's ledger analytics, but runs after it, adds amounts that the rebuild already read
+  from the books. The totals in the workspace list are then too high or too low until the next nightly rebuild
+  (03:00). The books are not affected.
 - **CI runs only in UTC.** Add an optional CI job with a non-UTC `TZ`, or pin `timezoneId` in
   `packages/web/playwright.config.ts`, so date-boundary bugs show up.
 

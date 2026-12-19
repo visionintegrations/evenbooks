@@ -273,9 +273,12 @@ describe('Evenbooks public links of a suspended company (e2e)', () => {
   it('closes the three payment link routes', async () => {
     const token = await paymentLink('public');
     await suspended(async () => {
-      for (const call of paymentLinkCalls(token)) {
+      const unknown = paymentLinkCalls(UNKNOWN);
+      for (const [i, call] of paymentLinkCalls(token).entries()) {
         const res = await send(call);
+        const same = await send(unknown[i]);
         expect([call.path, res.status]).toEqual([call.path, 404]);
+        expect([same.status, same.body]).toEqual([res.status, res.body]);
         expect(res.text).not.toMatch(/suspend/i);
       }
     });

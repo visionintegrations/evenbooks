@@ -41,14 +41,14 @@ export class GetPaymentLinkInvoicePdf {
     const paymentLink = await this.paymentLinkModel
       .query()
       .findOne('linkId', paymentLinkId)
-      .where('resourceType', 'SaleInvoice')
-      .throwIfNotFound();
+      .where('resourceType', 'SaleInvoice');
+    if (!paymentLink) throw paymentLinkNotFound();
 
     const saleInvoiceId = paymentLink.resourceId;
     const tenant = await this.systemTenantModel
       .query()
-      .findById(paymentLink.tenantId)
-      .throwIfNotFound();
+      .findById(paymentLink.tenantId);
+    if (!tenant) throw paymentLinkNotFound();
 
     // Evenbooks: a link that is not shared is for members of its company.
     await this.access.assertAccessible(paymentLink, tenant.organizationId);

@@ -6,7 +6,8 @@ export const ACCOUNTS_DIM_TABLE = 'accounts_dim';
 export const LedgerAnalyticsSyncQueue = 'ledger-analytics-sync';
 export const LedgerAnalyticsReconcileQueue = 'ledger-analytics-reconcile';
 
-export const LEDGER_ANALYTICS_DIRTY_SET_KEY = 'analytics:ledger:dirty-orgs';
+// Evenbooks: a hash now, so not the key of the set that upstream keeps.
+export const LEDGER_ANALYTICS_DIRTY_SET_KEY = 'analytics:ledger:dirty-marks';
 
 /**
  * Signed delta of ledger entries of a single account.
