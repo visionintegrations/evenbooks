@@ -162,6 +162,30 @@ describe('UndoReversalSubscriber (C1u)', () => {
     expect(tables.matchedBankTransactions.map((r) => r.id)).toEqual([7]);
   });
 
+  it('releases the lines of one side of a transfer and leaves the other side matched', async () => {
+    const link = (id: number, line: number) => ({
+      id,
+      uncategorizedTransactionId: line,
+      referenceType: 'CashflowTransaction',
+      referenceId: 4,
+    });
+    const tables: Record<string, any[]> = {
+      matchedBankTransactions: [link(1, 7), link(2, 9), link(3, 30)],
+      uncategorizedCashflowTransactions: [
+        { id: 7, accountId: 1 },
+        { id: 9, accountId: 1 },
+        { id: 30, accountId: 2 },
+      ],
+      obDocumentVoids: [],
+    };
+    await sub.voidCreatedPaymentOnUnmatch({
+      uncategorizedTransactionId: 7,
+      trx: fakeTrx(tables),
+    } as any);
+    expect(unmatchMatchedTransaction.mock.calls.map((c) => c[0])).toEqual([9]);
+    expect(voidDocument).not.toHaveBeenCalled();
+  });
+
   it('does not void again when a nested group unmatch already voided the payment', async () => {
     const tables: Record<string, any[]> = {
       matchedBankTransactions: [
@@ -211,6 +235,60 @@ describe('UndoReversalSubscriber (C1u)', () => {
     expect(unmatchMatchedTransaction).toHaveBeenCalledTimes(1);
     expect(voidDocument).not.toHaveBeenCalled();
     expect(tables.matchedBankTransactions).toEqual([]);
+  });
+
+  it.each(['PaymentReceive', 'BillPayment', 'Expense'])(
+    'unmatches every line matched together to a recorded %s and voids nothing',
+    async (type) => {
+      const link = (id: number, line: number, ref: number) => ({
+        id,
+        uncategorizedTransactionId: line,
+        referenceType: type,
+        referenceId: ref,
+      });
+      const tables: Record<string, any[]> = {
+        matchedBankTransactions: [link(1, 7, 3), link(2, 9, 3), link(3, 20, 4)],
+        paymentReceivesEntries: [{ paymentReceiveId: 3, invoiceId: 10 }],
+        billsPaymentsEntries: [{ billPaymentId: 3, billId: 10 }],
+      };
+      await sub.voidCreatedPaymentOnUnmatch({
+        uncategorizedTransactionId: 7,
+        trx: fakeTrx(tables),
+      } as any);
+      expect(unmatchMatchedTransaction.mock.calls.map((c) => c[0])).toEqual([
+        9,
+      ]);
+      expect(voidDocument).not.toHaveBeenCalled();
+    },
+  );
+
+  it('keeps a separate match of the same invoice', async () => {
+    const link = (id: number, line: number, type: string, ref: number) => ({
+      id,
+      uncategorizedTransactionId: line,
+      referenceType: type,
+      referenceId: ref,
+    });
+    const tables: Record<string, any[]> = {
+      matchedBankTransactions: [
+        link(1, 7, 'SaleInvoice', 10),
+        link(2, 7, 'PaymentReceive', 55),
+        link(3, 9, 'SaleInvoice', 10),
+        link(4, 9, 'PaymentReceive', 56),
+      ],
+      paymentReceivesEntries: [
+        { paymentReceiveId: 55, invoiceId: 10 },
+        { paymentReceiveId: 56, invoiceId: 10 },
+      ],
+      obDocumentVoids: [],
+    };
+    await sub.voidCreatedPaymentOnUnmatch({
+      uncategorizedTransactionId: 7,
+      trx: fakeTrx(tables),
+    } as any);
+    expect(unmatchMatchedTransaction).not.toHaveBeenCalled();
+    expect(voidDocument.mock.calls.map((c) => c[1])).toEqual([55]);
+    expect(tables.matchedBankTransactions.map((r) => r.id)).toEqual([3, 4]);
   });
 
   it('leaves a directly matched document and its link rows to the engine', async () => {

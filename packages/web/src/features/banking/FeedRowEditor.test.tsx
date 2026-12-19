@@ -25,6 +25,14 @@ vi.mock('@/data/engine/http', () => ({
         date: '2026-03-01',
         amount: 120,
       },
+      {
+        referenceType: 'CashflowTransaction',
+        transactionType: 'OwnerContribution',
+        transactionId: 63,
+        transactionNo: 'TR-4',
+        date: '2026-03-01',
+        amount: 35,
+      },
     ],
   })),
 }));
@@ -87,6 +95,22 @@ describe('<FeedRowEditor /> Find match with recorded payments', () => {
       expect.objectContaining({
         kind: 'match',
         matches: [{ referenceType: 'PaymentReceive', referenceId: '52' }],
+      }),
+    );
+  });
+
+  it('matches a bank transaction by its match type, not its subtype', async () => {
+    const onDone = vi.fn();
+    const user = userEvent.setup();
+    renderEditor(3500, onDone);
+    await user.click(screen.getByRole('radio', { name: 'Find match' }));
+    await user.click(await screen.findByRole('checkbox', { name: /Bill payment BP-7/ }));
+    await user.click(screen.getByRole('checkbox', { name: /Owner Contribution TR-4/ }));
+    await user.click(screen.getByRole('button', { name: 'Match' }));
+    expect(onDone).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: 'match',
+        matches: [{ referenceType: 'CashflowTransaction', referenceId: '63' }],
       }),
     );
   });

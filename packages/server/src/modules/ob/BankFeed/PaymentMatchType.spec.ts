@@ -102,6 +102,8 @@ describe('C1 payment match rules', () => {
     expect(paymentBankAmount(eur, 'EUR', 'USD')).toBe(100);
     expect(paymentBankAmount(eur, 'USD', 'USD')).toBe(108.77);
     expect(paymentBankAmount(eur, 'GBP', 'USD')).toBeNull();
+    const kwd = { amount: 8.105, currencyCode: 'KWD', exchangeRate: 1 };
+    expect(paymentBankAmount(kwd, 'KWD', 'KWD')).toBe(8.105);
   });
 });
 

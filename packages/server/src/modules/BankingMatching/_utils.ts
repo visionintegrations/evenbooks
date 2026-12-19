@@ -1,6 +1,6 @@
 import * as moment from 'moment';
 import * as R from 'ramda';
-import { isEmpty, round, sumBy } from 'lodash';
+import { isEmpty } from 'lodash';
 import { ERRORS, MatchedTransactionPOJO } from './types';
 import { ServiceError } from '../Items/ServiceError';
 
@@ -19,24 +19,6 @@ export const sortClosestMatchTransactions = (
       Math.abs(moment(match.date).diff(moment(date), 'days')),
     ),
   ])(matches);
-};
-
-export const sumMatchTranasctions = (transactions: Array<any>) => {
-  const total = transactions.reduce((sum, item) => {
-    const amount = parseFloat(item.amount) || 0;
-    const multiplier = item.transactionNormal === 'debit' ? 1 : -1;
-    return sum + multiplier * amount;
-  }, 0);
-  // Round to 2 decimal places to avoid floating-point precision issues
-  return round(total, 2);
-};
-
-export const sumUncategorizedTransactions = (
-  uncategorizedTransactions: Array<any>,
-) => {
-  const total = sumBy(uncategorizedTransactions, 'amount');
-  // Round to 2 decimal places to avoid floating-point precision issues
-  return round(total, 2);
 };
 
 export const validateUncategorizedTransactionsNotMatched = (

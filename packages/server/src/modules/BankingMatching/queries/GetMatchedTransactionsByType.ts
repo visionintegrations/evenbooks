@@ -32,11 +32,13 @@ export abstract class GetMatchedTransactionsByType {
    * Retrieves the matched transaction details.
    * @param {number} tenantId -
    * @param {number} transactionId -
+   * @param {Array<number>} lineAccountIds - Bank accounts of the lines being matched.
    * @returns {Promise<MatchedTransactionPOJO>}
    */
   public async getMatchedTransaction(
     _transactionId: number,
     _trx?: Knex.Transaction,
+    _lineAccountIds?: number[],
   ): Promise<MatchedTransactionPOJO> {
     throw new Error(
       'The `getMatchedTransaction` method is not defined for the transaction type.',

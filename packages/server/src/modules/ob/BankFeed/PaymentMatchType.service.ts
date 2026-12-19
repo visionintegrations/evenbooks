@@ -16,6 +16,7 @@ import type {
 } from '@/modules/BankingMatching/types';
 import { BankFeedError, bankFeedError } from './BankFeed.errors';
 import { BankFeedCommonService } from './BankFeedCommon.service';
+import { isRecordMatched } from './matchedRecord';
 import {
   BILL_PAYMENT_MATCH_TYPE,
   PAYMENT_RECEIVED_MATCH_TYPE,
@@ -231,12 +232,7 @@ abstract class PaymentMatchType
   }
 
   private async isMatched(id: number, trx?: Knex.Transaction) {
-    const row = await this.matchedModel()
-      .query(trx)
-      .where('referenceType', this.config.type)
-      .where('referenceId', id)
-      .first();
-    return !!row;
+    return isRecordMatched(this.matchedModel, this.config.type, id, trx);
   }
 
   private numberOf = (p: MatchablePayment) =>

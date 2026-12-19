@@ -1,6 +1,13 @@
 import { camelCase, upperFirst } from 'lodash';
 import { GetMatchedTransactionsByType } from '../queries/GetMatchedTransactionsByType';
 
+/**
+ * The registered spelling of a match type, whatever spelling a request used (`sale_invoice` is
+ * `SaleInvoice`). The links store this one, which the guards and the unmatch look up.
+ */
+export const canonicalMatchType = (type: string): string =>
+  upperFirst(camelCase(type));
+
 export class MatchTransactionsTypesRegistry {
   private static instance: MatchTransactionsTypesRegistry;
   private importables: Record<string, GetMatchedTransactionsByType>;
@@ -45,6 +52,6 @@ export class MatchTransactionsTypesRegistry {
   }
 
   private sanitizeResourceName(resource: string) {
-    return upperFirst(camelCase(resource));
+    return canonicalMatchType(resource);
   }
 }
