@@ -11540,6 +11540,17 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Reuse this key when retrying the same operation within 24 hours.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            }
           }
         ],
         "requestBody": {
@@ -11553,8 +11564,8 @@
           }
         },
         "responses": {
-          "201": {
-            "description": ""
+          "409": {
+            "description": "The idempotency key was already used with different request parameters."
           }
         },
         "tags": [
@@ -13816,6 +13827,17 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Reuse this key when retrying the same operation within 24 hours.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            }
           }
         ],
         "requestBody": {
@@ -13834,6 +13856,9 @@
           },
           "400": {
             "description": "Invalid input data"
+          },
+          "409": {
+            "description": "The idempotency key was already used with different request parameters."
           }
         },
         "tags": [
@@ -14992,6 +15017,17 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Reuse this key when retrying the same operation within 24 hours.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            }
           }
         ],
         "requestBody": {
@@ -15005,8 +15041,8 @@
           }
         },
         "responses": {
-          "201": {
-            "description": ""
+          "409": {
+            "description": "The idempotency key was already used with different request parameters."
           }
         },
         "tags": [
@@ -28520,7 +28556,7 @@
             "name": "limit",
             "required": false,
             "in": "query",
-            "description": "Maximum number of contacts to return.",
+            "description": "Maximum number of contacts to return (at most 50).",
             "schema": {
               "example": 10,
               "type": "number"
@@ -32144,6 +32180,728 @@
         ]
       }
     },
+    "/api/ob/fx/rates/resolve": {
+      "get": {
+        "operationId": "ObFxRatesController_resolve",
+        "summary": "The latest stored rate on or before a date: ?currency_code=EUR&date=YYYY-MM-DD -> {currency_code, date, rate, rate_date}. None: 400 EXCHANGE_RATE_REQUIRED.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Multi-currency"
+        ]
+      }
+    },
+    "/api/ob/fx/rates": {
+      "get": {
+        "operationId": "ObFxRatesController_list",
+        "summary": "List stored exchange rates (newest first per currency).",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "currencyCode",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "EUR",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Multi-currency"
+        ]
+      },
+      "post": {
+        "operationId": "ObFxRatesController_create",
+        "summary": "Store a rate for a currency on a date.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateExchangeRateDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Multi-currency"
+        ]
+      }
+    },
+    "/api/ob/fx/rates/{id}": {
+      "put": {
+        "operationId": "ObFxRatesController_edit",
+        "summary": "Edit a stored rate.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditExchangeRateDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Multi-currency"
+        ]
+      },
+      "delete": {
+        "operationId": "ObFxRatesController_delete",
+        "summary": "Delete a stored rate no transaction uses.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Multi-currency"
+        ]
+      }
+    },
+    "/api/ob/fx/settings": {
+      "get": {
+        "operationId": "ObFxSettingsController_get",
+        "summary": "Multi-currency switch and home currency.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Multi-currency"
+        ]
+      }
+    },
+    "/api/ob/fx/settings/enable": {
+      "post": {
+        "operationId": "ObFxSettingsController_enable",
+        "summary": "Turn multi-currency on.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Multi-currency"
+        ]
+      }
+    },
+    "/api/ob/fx/settings/disable": {
+      "post": {
+        "operationId": "ObFxSettingsController_disable",
+        "summary": "Turn multi-currency off (refused once foreign contacts or accounts exist).",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Multi-currency"
+        ]
+      }
+    },
+    "/api/ob/fx/revaluations": {
+      "get": {
+        "operationId": "ObFxRevaluationsController_list",
+        "summary": "List revaluation runs (newest first).",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Multi-currency"
+        ]
+      },
+      "post": {
+        "operationId": "ObFxRevaluationsController_create",
+        "summary": "Revalue open foreign balances at a date; reverses the next day. Re-running a date voids the earlier run.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateFxRevaluationDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Multi-currency"
+        ]
+      }
+    },
+    "/api/ob/fx/revaluations/{id}": {
+      "get": {
+        "operationId": "ObFxRevaluationsController_get",
+        "summary": "One revaluation run with its lines.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Multi-currency"
+        ]
+      }
+    },
+    "/api/ob/fx/revaluations/{id}/void": {
+      "post": {
+        "operationId": "ObFxRevaluationsController_void",
+        "summary": "Void a revaluation (reversing entries, kept).",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Multi-currency"
+        ]
+      }
+    },
+    "/api/ob/fx/reports/realized-gain-loss": {
+      "get": {
+        "operationId": "ObFxReportsController_realized",
+        "summary": "Realized exchange gain/loss in a date range, by transaction type (revaluations excluded).",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fromDate",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "2026-01-01",
+              "type": "string"
+            }
+          },
+          {
+            "name": "toDate",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "2026-12-31",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Multi-currency"
+        ]
+      }
+    },
+    "/api/ob/fx/reports/unrealized-gain-loss": {
+      "get": {
+        "operationId": "ObFxReportsController_unrealized",
+        "summary": "Unrealized exchange gain/loss of open foreign balances at a date (not posted), with the posted run of that date.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "asOfDate",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "2026-12-31",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Multi-currency"
+        ]
+      }
+    },
+    "/api/ob/fx/payments/received/open-invoices": {
+      "get": {
+        "operationId": "ObFxPaymentsController_openInvoices",
+        "summary": "Open invoices of a customer (customer_id), optionally one currency (currency_code); each row has currency_code.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Multi-currency"
+        ]
+      }
+    },
+    "/api/ob/fx/payments/paid/open-bills": {
+      "get": {
+        "operationId": "ObFxPaymentsController_openBills",
+        "summary": "Open bills of a vendor (vendor_id), optionally one currency (currency_code); each row has currency_code.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Multi-currency"
+        ]
+      }
+    },
+    "/api/ob/fx/payments/received/preview": {
+      "post": {
+        "operationId": "ObFxPaymentsController_previewReceived",
+        "summary": "Realized exchange gain/loss a customer payment would post (no writes). Optional payment_id when editing.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Multi-currency"
+        ]
+      }
+    },
+    "/api/ob/fx/payments/paid/preview": {
+      "post": {
+        "operationId": "ObFxPaymentsController_previewPaid",
+        "summary": "Realized exchange gain/loss a vendor payment would post (no writes). Optional payment_id when editing.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Multi-currency"
+        ]
+      }
+    },
     "/api/ob/customer-deposits/settings": {
       "get": {
         "operationId": "getCustomerDepositSettings",
@@ -33166,7 +33924,7 @@
             "name": "types",
             "required": false,
             "in": "query",
-            "description": "Comma-separated types to search. Default: all. One or more of: customer, vendor, item, account, invoice, bill, estimate, receipt, payment_received, bill_payment, expense, credit_note, manual_journal, bank_deposit.",
+            "description": "Comma-separated types to search. Default: all. One or more of: customer, vendor, item, account, invoice, bill, estimate, receipt, payment_received, bill_payment, expense, credit_note, manual_journal, bank_deposit, vendor_credit.",
             "schema": {
               "example": "customer,invoice",
               "type": "string"
@@ -33279,7 +34037,8 @@
                 "expense",
                 "credit_note",
                 "manual_journal",
-                "bank_deposit"
+                "bank_deposit",
+                "vendor_credit"
               ],
               "type": "string"
             }
@@ -33366,7 +34125,8 @@
                 "expense",
                 "credit_note",
                 "manual_journal",
-                "bank_deposit"
+                "bank_deposit",
+                "vendor_credit"
               ],
               "type": "string"
             }
@@ -40546,7 +41306,17 @@
                 "vendors",
                 "items",
                 "invoices",
-                "bills"
+                "bills",
+                "journal-entries",
+                "expenses",
+                "estimates",
+                "sales-receipts",
+                "credit-memos",
+                "payments-received",
+                "bill-payments",
+                "vendor-credits",
+                "item-categories",
+                "tax-rates"
               ],
               "type": "string"
             }
@@ -40572,6 +41342,10 @@
                   },
                   "skip_invalid": {
                     "type": "boolean"
+                  },
+                  "batch_start": {
+                    "type": "integer",
+                    "description": "Transaction imports: continue a commit at this transaction (the previous response's next_batch_start)."
                   },
                   "content": {
                     "type": "string",
@@ -40604,6 +41378,10 @@
                   },
                   "skip_invalid": {
                     "type": "boolean"
+                  },
+                  "batch_start": {
+                    "type": "integer",
+                    "description": "Transaction imports: continue a commit at this transaction (the previous response's next_batch_start)."
                   },
                   "content": {
                     "type": "string",
@@ -40666,7 +41444,17 @@
                 "vendors",
                 "items",
                 "invoices",
-                "bills"
+                "bills",
+                "journal-entries",
+                "expenses",
+                "estimates",
+                "sales-receipts",
+                "credit-memos",
+                "payments-received",
+                "bill-payments",
+                "vendor-credits",
+                "item-categories",
+                "tax-rates"
               ],
               "type": "string"
             }
@@ -40692,6 +41480,10 @@
                   },
                   "skip_invalid": {
                     "type": "boolean"
+                  },
+                  "batch_start": {
+                    "type": "integer",
+                    "description": "Transaction imports: continue a commit at this transaction (the previous response's next_batch_start)."
                   },
                   "content": {
                     "type": "string",
@@ -40724,6 +41516,10 @@
                   },
                   "skip_invalid": {
                     "type": "boolean"
+                  },
+                  "batch_start": {
+                    "type": "integer",
+                    "description": "Transaction imports: continue a commit at this transaction (the previous response's next_batch_start)."
                   },
                   "content": {
                     "type": "string",
@@ -40838,6 +41634,369 @@
         },
         "tags": [
           "Evenbooks - Migration"
+        ]
+      }
+    },
+    "/api/ob/bill-approvals/settings": {
+      "get": {
+        "operationId": "obBillApprovalsGetSettings",
+        "summary": "Bill approval settings (on/off, threshold, self-approval).",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Bill approvals"
+        ]
+      },
+      "put": {
+        "operationId": "obBillApprovalsUpdateSettings",
+        "summary": "Update bill approval settings.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateBillApprovalSettingsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Bill approvals"
+        ]
+      }
+    },
+    "/api/ob/bill-approvals": {
+      "get": {
+        "operationId": "obBillApprovalsList",
+        "summary": "The current approval state of each bill that has one.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "pending",
+                "approved",
+                "rejected",
+                "withdrawn",
+                "bypassed"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Bill approvals"
+        ]
+      }
+    },
+    "/api/ob/bills/{id}/approvals": {
+      "get": {
+        "operationId": "obBillApprovalsHistory",
+        "summary": "Approval state and history of a bill.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Bill approvals"
+        ]
+      }
+    },
+    "/api/ob/bills/{id}/submit-for-approval": {
+      "post": {
+        "operationId": "obBillApprovalsSubmit",
+        "summary": "Submit a draft bill for approval.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Bill approvals"
+        ]
+      }
+    },
+    "/api/ob/bills/{id}/approve": {
+      "post": {
+        "operationId": "obBillApprovalsApprove",
+        "summary": "Approve a pending bill and post it.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BillApprovalNoteDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Bill approvals"
+        ]
+      }
+    },
+    "/api/ob/bills/{id}/reject": {
+      "post": {
+        "operationId": "obBillApprovalsReject",
+        "summary": "Reject a pending bill (it stays an editable draft).",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RejectBillDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Bill approvals"
+        ]
+      }
+    },
+    "/api/ob/bills/{id}/withdraw": {
+      "post": {
+        "operationId": "obBillApprovalsWithdraw",
+        "summary": "Withdraw a bill from approval.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Bill approvals"
         ]
       }
     },
@@ -43729,6 +44888,135 @@
         ]
       }
     },
+    "/api/ob/feedback/status": {
+      "get": {
+        "operationId": "FeedbackController_status",
+        "summary": "Whether the feedback button is on",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks feedback"
+        ]
+      }
+    },
+    "/api/ob/feedback": {
+      "post": {
+        "operationId": "FeedbackController_create",
+        "summary": "Send feedback; it becomes a GitHub issue",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateFeedbackDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks feedback"
+        ]
+      }
+    },
+    "/api/ob/auth/password": {
+      "post": {
+        "operationId": "ObChangePasswordController_changePassword",
+        "summary": "Change your own password; ends your sessions and returns a new token, or signInRequired when two-step is on",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangePasswordDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks security"
+        ]
+      }
+    },
+    "/api/ob/public/invoices/{token}/viewed": {
+      "post": {
+        "operationId": "obPublicInvoiceViewed",
+        "summary": "Beacon from the public invoice page after it rendered: records a customer view. Posts nothing.",
+        "parameters": [
+          {
+            "name": "token",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Public invoices"
+        ]
+      }
+    },
     "/api/ob/public/invoices/{token}": {
       "get": {
         "operationId": "obPublicInvoiceView",
@@ -43921,6 +45209,38 @@
         ],
         "responses": {
           "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Customer portal"
+        ]
+      }
+    },
+    "/api/ob/public/portal/{token}/invoices/{invoiceId}/viewed": {
+      "post": {
+        "operationId": "obPublicPortalInvoiceViewed",
+        "summary": "Customer portal: beacon after one invoice rendered; records a customer view. Posts nothing.",
+        "parameters": [
+          {
+            "name": "token",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "invoiceId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
             "description": ""
           }
         },
@@ -44205,6 +45525,50 @@
             }
           }
         },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Customer portal"
+        ]
+      }
+    },
+    "/api/ob/invoices/views": {
+      "get": {
+        "operationId": "obInvoiceViews",
+        "summary": "First and last customer view and view count per invoice.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ids",
+            "required": true,
+            "in": "query",
+            "description": "Comma-separated invoice ids (max 200).",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": ""
@@ -47695,6 +49059,1300 @@
           "Evenbooks - Purchase orders"
         ]
       }
+    },
+    "/api/ob/mail/status": {
+      "get": {
+        "operationId": "getObMailStatus",
+        "summary": "Whether outgoing email (SMTP) is configured on this server.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Send and print"
+        ]
+      }
+    },
+    "/api/ob/sent-mails": {
+      "get": {
+        "operationId": "listObSentMails",
+        "summary": "Latest email sent for each of the given documents.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "docType",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "invoice",
+                "estimate",
+                "receipt",
+                "payment",
+                "credit_note",
+                "statement"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "docIds",
+            "required": false,
+            "in": "query",
+            "description": "Comma-separated document ids",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Send and print"
+        ]
+      }
+    },
+    "/api/ob/customers/{id}/statement/mail": {
+      "post": {
+        "operationId": "sendObCustomerStatementMail",
+        "summary": "Email a customer statement, with its PDF attached.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendStatementMailDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Send and print"
+        ]
+      }
+    },
+    "/api/ob/credit-card-credits": {
+      "get": {
+        "operationId": "ObCreditCardCreditsController_getCredits",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "includeVoided",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": true,
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "cardAccountId",
+            "required": false,
+            "in": "query",
+            "description": "Only credits on this card account",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "pageSize",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "maximum": 200,
+              "default": 50,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Credit card credits"
+        ]
+      },
+      "post": {
+        "operationId": "ObCreditCardCreditsController_createCredit",
+        "summary": "Create and post a credit card credit.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCreditCardCreditDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Credit card credits"
+        ]
+      }
+    },
+    "/api/ob/credit-card-credits/{id}": {
+      "get": {
+        "operationId": "ObCreditCardCreditsController_getCredit",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Credit card credits"
+        ]
+      },
+      "delete": {
+        "operationId": "ObCreditCardCreditsController_deleteCredit",
+        "summary": "Delete (void and hide) a credit card credit.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Credit card credits"
+        ]
+      }
+    },
+    "/api/ob/credit-card-credits/{id}/void": {
+      "post": {
+        "operationId": "ObCreditCardCreditsController_voidCredit",
+        "summary": "Void a credit card credit (reversing entries).",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoidCreditCardCreditDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Credit card credits"
+        ]
+      }
+    },
+    "/api/ob/transfers": {
+      "post": {
+        "operationId": "ObTransfersController_createTransfer",
+        "summary": "Transfer between bank, cash and credit card accounts, or pay down a credit card.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateTransferDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Transfers"
+        ]
+      }
+    },
+    "/api/ob/refund-receipts": {
+      "post": {
+        "operationId": "ObRefundReceiptsController_create",
+        "summary": "Create a refund receipt (credit and refund, both or neither).",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Reuse this key when retrying the same operation within 24 hours.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRefundReceiptDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "409": {
+            "description": "The idempotency key was already used with different request parameters."
+          }
+        },
+        "tags": [
+          "Evenbooks - Refund receipts"
+        ]
+      },
+      "get": {
+        "operationId": "ObRefundReceiptsController_list",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "customerId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "fromDate",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "toDate",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "includeVoided",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Refund receipts"
+        ]
+      }
+    },
+    "/api/ob/refund-receipts/{id}": {
+      "get": {
+        "operationId": "ObRefundReceiptsController_get",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Refund receipts"
+        ]
+      },
+      "patch": {
+        "operationId": "ObRefundReceiptsController_edit",
+        "summary": "Change the text fields of a refund receipt (never amounts).",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditRefundReceiptDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Refund receipts"
+        ]
+      }
+    },
+    "/api/ob/refund-receipts/{id}/void": {
+      "post": {
+        "operationId": "ObRefundReceiptsController_void",
+        "summary": "Void both halves of a refund receipt.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoidRefundReceiptDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Refund receipts"
+        ]
+      }
+    },
+    "/api/ob/payment-details/{type}/{id}": {
+      "get": {
+        "operationId": "ObPaymentDetailsController_get",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "type",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Refund receipts"
+        ]
+      },
+      "put": {
+        "operationId": "ObPaymentDetailsController_put",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "type",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaymentDetailsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Refund receipts"
+        ]
+      }
+    },
+    "/api/ob/receive-payment": {
+      "post": {
+        "operationId": "ObCreditApplicationsController_receivePayment",
+        "summary": "Receive a payment and apply credit memos / unapplied payments atomically.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Reuse this key when retrying the same operation within 24 hours.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReceivePaymentWithCreditsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "409": {
+            "description": "The idempotency key was already used with different request parameters."
+          }
+        },
+        "tags": [
+          "Evenbooks - Credit applications"
+        ]
+      }
+    },
+    "/api/ob/pay-bills": {
+      "post": {
+        "operationId": "ObCreditApplicationsController_payBills",
+        "summary": "Pay bills and apply vendor credits atomically.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Reuse this key when retrying the same operation within 24 hours.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PayBillsWithCreditsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "409": {
+            "description": "The idempotency key was already used with different request parameters."
+          }
+        },
+        "tags": [
+          "Evenbooks - Credit applications"
+        ]
+      }
+    },
+    "/api/ob/attachments/status": {
+      "get": {
+        "operationId": "getObAttachmentsStatus",
+        "summary": "Whether file storage for attachments is configured.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Attachments"
+        ]
+      }
+    },
+    "/api/ob/attachments": {
+      "get": {
+        "operationId": "listObAttachments",
+        "summary": "Every attachment (or one record’s) with the records it is attached to.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "modelRef",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "Expense",
+              "type": "string"
+            }
+          },
+          {
+            "name": "modelId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Attachments"
+        ]
+      },
+      "delete": {
+        "operationId": "deleteObAttachment",
+        "summary": "Deletes a file and removes it from every record.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "key",
+            "required": true,
+            "in": "query",
+            "description": "Attachment key, as the upload returned it",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Attachments"
+        ]
+      }
+    },
+    "/api/ob/attachments/file": {
+      "get": {
+        "operationId": "downloadObAttachment",
+        "summary": "Downloads an attachment under its original file name.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "key",
+            "required": true,
+            "in": "query",
+            "description": "Attachment key, as the upload returned it",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Attachments"
+        ]
+      }
+    },
+    "/api/ob/attachments/link": {
+      "post": {
+        "operationId": "linkObAttachment",
+        "summary": "Attaches an uploaded file to a transaction, customer or vendor.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AttachmentLinkBodyDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Attachments"
+        ]
+      }
+    },
+    "/api/ob/attachments/unlink": {
+      "post": {
+        "operationId": "unlinkObAttachment",
+        "summary": "Removes a file from a record; the file stays in the attachments list.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AttachmentLinkBodyDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Attachments"
+        ]
+      }
+    },
+    "/api/ob/inventory-adjustments": {
+      "post": {
+        "operationId": "ObInventoryAdjustmentsController_create",
+        "summary": "Adjust quantity on hand of several inventory products in one transaction (one posted engine adjustment per line).",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Reuse this key when retrying the same operation within 24 hours.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ObCreateInventoryAdjustmentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "409": {
+            "description": "The idempotency key was already used with different request parameters."
+          }
+        },
+        "tags": [
+          "Evenbooks - Inventory adjustments"
+        ]
+      }
+    },
+    "/api/ob/form-styles/preview": {
+      "post": {
+        "operationId": "ObFormStylesController_preview",
+        "summary": "Render an unsaved form style on sample data (HTML). Read-only; show it in a sandboxed iframe.",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Value must be 'Bearer <token>' where <token> is an API key prefixed with 'bc_' or a JWT token.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "Bearer bc_1234567890abcdef"
+            }
+          },
+          {
+            "name": "organization-id",
+            "in": "header",
+            "description": "Required if Authorization is a JWT token. The organization ID to operate within.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FormStylePreviewDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Evenbooks - Custom form styles"
+        ]
+      }
     }
   },
   "info": {
@@ -47930,7 +50588,7 @@
           "otpauthUrl": {
             "type": "string",
             "description": "otpauth:// URI to show as a QR code.",
-            "example": "otpauth://totp/Bigcapital:user%40example.com?secret=JBSWY3DPEHPK3PXP&issuer=Bigcapital&algorithm=SHA1&digits=6&period=30"
+            "example": "otpauth://totp/Evenbooks:user%40example.com?secret=JBSWY3DPEHPK3PXP&issuer=Evenbooks&algorithm=SHA1&digits=6&period=30"
           }
         },
         "required": [
@@ -52529,8 +55187,7 @@
           }
         },
         "required": [
-          "expenseAccountId",
-          "reason"
+          "expenseAccountId"
         ]
       },
       "NotifySaleInvoiceBySmsDto": {
@@ -58598,6 +61255,11 @@
             "type": "number",
             "description": "The adjustment of the sale receipt",
             "example": 1
+          },
+          "isInclusiveTax": {
+            "type": "boolean",
+            "description": "Whether the line rates include tax",
+            "example": false
           }
         },
         "required": [
@@ -58726,6 +61388,11 @@
             "type": "number",
             "description": "The adjustment of the sale receipt",
             "example": 1
+          },
+          "isInclusiveTax": {
+            "type": "boolean",
+            "description": "Whether the line rates include tax",
+            "example": false
           }
         },
         "required": [
@@ -61183,6 +63850,11 @@
               "percentage",
               "amount"
             ]
+          },
+          "isInclusiveTax": {
+            "type": "boolean",
+            "description": "Whether the line rates include tax",
+            "example": false
           }
         },
         "required": [
@@ -61302,6 +63974,11 @@
               "percentage",
               "amount"
             ]
+          },
+          "isInclusiveTax": {
+            "type": "boolean",
+            "description": "Whether the line rates include tax",
+            "example": false
           }
         },
         "required": [
@@ -73637,7 +76314,7 @@
         "type": "object",
         "properties": {
           "invites": {
-            "description": "List of users to invite",
+            "description": "List of users to invite (at most 50)",
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/BulkInviteItemDto"
@@ -73767,12 +76444,30 @@
               "vendor"
             ],
             "example": "vendor"
+          },
+          "contactType": {
+            "type": "string",
+            "description": "Contact type (individual or business).",
+            "example": "business"
+          },
+          "formattedContactService": {
+            "type": "string",
+            "description": "Formatted contact service.",
+            "example": "Vendor"
+          },
+          "currencyCode": {
+            "type": "string",
+            "description": "Currency code of the contact.",
+            "example": "USD"
           }
         },
         "required": [
           "id",
           "displayName",
-          "contactService"
+          "contactService",
+          "contactType",
+          "formattedContactService",
+          "currencyCode"
         ]
       },
       "ContactResponseDto": {
@@ -75681,6 +78376,11 @@
           },
           "cashBackMemo": {
             "type": "string"
+          },
+          "exchangeRate": {
+            "type": "object",
+            "description": "M8-FX: rate of a deposit into a foreign-currency account (home per one unit, at most 9 decimals). Omitted: the stored rate on or before the deposit date. Selected payments keep their own rate; lines and cash back use this one.",
+            "example": "1.100000000"
           }
         },
         "required": [
@@ -75728,6 +78428,69 @@
         "required": [
           "paymentReceivedId",
           "entries"
+        ]
+      },
+      "CreateExchangeRateDto": {
+        "type": "object",
+        "properties": {
+          "currencyCode": {
+            "type": "string",
+            "example": "EUR"
+          },
+          "date": {
+            "type": "string",
+            "example": "2026-01-10"
+          },
+          "rate": {
+            "type": "object",
+            "example": "1.10",
+            "description": "Home units per one foreign unit, > 0, at most 9 decimals."
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "manual",
+              "feed"
+            ]
+          }
+        },
+        "required": [
+          "currencyCode",
+          "date",
+          "rate"
+        ]
+      },
+      "EditExchangeRateDto": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "example": "2026-01-10"
+          },
+          "rate": {
+            "type": "object",
+            "example": "1.10"
+          }
+        }
+      },
+      "CreateFxRevaluationDto": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "example": "2026-12-31",
+            "description": "Revaluation date D."
+          },
+          "rates": {
+            "type": "object",
+            "example": {
+              "EUR": "1.25"
+            },
+            "description": "Rate per currency (home per foreign). A currency left out takes the stored rate on or before D."
+          }
+        },
+        "required": [
+          "date"
         ]
       },
       "CreateCustomerDepositDto": {
@@ -75925,7 +78688,8 @@
               "expense",
               "credit_note",
               "manual_journal",
-              "bank_deposit"
+              "bank_deposit",
+              "vendor_credit"
             ]
           },
           "entityId": {
@@ -77256,6 +80020,10 @@
           },
           "invoiceMessage": {
             "type": "string"
+          },
+          "exchangeRate": {
+            "type": "number",
+            "description": "Exchange rate of a foreign-currency invoice (home per foreign). Default: the stored rate on or before the invoice date."
           }
         },
         "required": [
@@ -77339,6 +80107,45 @@
         "required": [
           "conversionDate",
           "lines"
+        ]
+      },
+      "UpdateBillApprovalSettingsDto": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Hold bills for approval."
+          },
+          "threshold": {
+            "type": "string",
+            "description": "Bills of this base-currency amount or more need approval (decimal string).",
+            "example": "1000.00"
+          },
+          "allowSelfApproval": {
+            "type": "boolean",
+            "description": "Let the person who entered a bill approve it."
+          }
+        }
+      },
+      "BillApprovalNoteDto": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": "string",
+            "maxLength": 500
+          }
+        }
+      },
+      "RejectBillDto": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": "string",
+            "description": "Reason for rejecting the bill."
+          }
+        },
+        "required": [
+          "note"
         ]
       },
       "SetFiscalYearDto": {
@@ -77817,6 +80624,51 @@
         },
         "required": [
           "password"
+        ]
+      },
+      "CreateFeedbackDto": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "problem",
+              "idea"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "description": "What went wrong, or the idea."
+          },
+          "page": {
+            "type": "string",
+            "description": "The page route. Query, hash and record ids are removed."
+          },
+          "appVersion": {
+            "type": "string",
+            "description": "The web app version."
+          }
+        },
+        "required": [
+          "kind",
+          "message"
+        ]
+      },
+      "ChangePasswordDto": {
+        "type": "object",
+        "properties": {
+          "currentPassword": {
+            "type": "string",
+            "description": "The current password of the signed-in user."
+          },
+          "newPassword": {
+            "type": "string",
+            "description": "The new password (10 to 128 characters)."
+          }
+        },
+        "required": [
+          "currentPassword",
+          "newPassword"
         ]
       },
       "PublicPayInvoiceDto": {
@@ -79041,6 +81893,611 @@
           "branchId",
           "categories",
           "attachments"
+        ]
+      },
+      "SendStatementMailDto": {
+        "type": "object",
+        "properties": {
+          "statementType": {
+            "type": "string",
+            "enum": [
+              "balance_forward",
+              "open_item",
+              "transaction"
+            ],
+            "default": "balance_forward"
+          },
+          "statementDate": {
+            "type": "string",
+            "example": "2026-12-31",
+            "description": "Defaults to today"
+          },
+          "startDate": {
+            "type": "string",
+            "description": "Balance forward / transaction only"
+          },
+          "endDate": {
+            "type": "string",
+            "description": "Defaults to the statement date"
+          },
+          "to": {
+            "example": [
+              "ar@customer.example"
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "cc": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "subject": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "attachPdf": {
+            "type": "boolean",
+            "default": true
+          }
+        },
+        "required": [
+          "to",
+          "subject"
+        ]
+      },
+      "CreditCardCreditLineDto": {
+        "type": "object",
+        "properties": {
+          "accountId": {
+            "type": "number",
+            "description": "Category account credited (e.g. an expense)"
+          },
+          "amount": {
+            "type": "number",
+            "description": "Amount; a negative amount debits the account"
+          },
+          "description": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "accountId",
+          "amount"
+        ]
+      },
+      "CreateCreditCardCreditDto": {
+        "type": "object",
+        "properties": {
+          "cardAccountId": {
+            "type": "number",
+            "description": "Credit card account the credit goes onto"
+          },
+          "payeeId": {
+            "type": "number",
+            "description": "Payee (vendor id)"
+          },
+          "creditDate": {
+            "type": "string",
+            "example": "2026-12-10"
+          },
+          "referenceNo": {
+            "type": "string"
+          },
+          "memo": {
+            "type": "string"
+          },
+          "branchId": {
+            "type": "number"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CreditCardCreditLineDto"
+            }
+          }
+        },
+        "required": [
+          "cardAccountId",
+          "creditDate",
+          "lines"
+        ]
+      },
+      "VoidCreditCardCreditDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
+      "CreateTransferDto": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "example": "2026-12-10"
+          },
+          "fromAccountId": {
+            "type": "number",
+            "description": "Transfer funds from (bank, cash or credit card)"
+          },
+          "toAccountId": {
+            "type": "number",
+            "description": "Transfer funds to (bank, cash or credit card)"
+          },
+          "amount": {
+            "type": "number",
+            "description": "Amount, more than zero, at most two decimals. When one side is a foreign-currency account, in that currency."
+          },
+          "exchangeRate": {
+            "type": "object",
+            "description": "M8-FX: home units per one foreign unit (decimal string or number, at most 9 decimals). Omitted: derived from home_amount, else the stored rate on or before the date.",
+            "example": "1.100000000"
+          },
+          "homeAmount": {
+            "type": "object",
+            "description": "M8-FX: the home-currency amount both sides move by; the rate is derived from it (9 decimals).",
+            "example": 1105
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "transfer",
+              "pay_down_credit_card"
+            ],
+            "default": "transfer",
+            "description": "pay_down_credit_card: to must be a credit card, from a bank or cash account"
+          },
+          "memo": {
+            "type": "string"
+          },
+          "referenceNo": {
+            "type": "string"
+          },
+          "transactionNumber": {
+            "type": "string"
+          },
+          "branchId": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "date",
+          "fromAccountId",
+          "toAccountId",
+          "amount"
+        ]
+      },
+      "CreateRefundReceiptDto": {
+        "type": "object",
+        "properties": {
+          "customerId": {
+            "type": "number",
+            "example": 1,
+            "description": "The customer ID"
+          },
+          "exchangeRate": {
+            "type": "number",
+            "example": 3.43,
+            "description": "The exchange rate"
+          },
+          "creditNoteDate": {
+            "format": "date-time",
+            "type": "string",
+            "example": "2021-09-01",
+            "description": "The credit note date"
+          },
+          "referenceNo": {
+            "type": "string",
+            "example": "123",
+            "description": "The reference number"
+          },
+          "creditNoteNumber": {
+            "type": "string",
+            "example": "123",
+            "description": "The credit note number"
+          },
+          "note": {
+            "type": "string",
+            "example": "123",
+            "description": "The note"
+          },
+          "termsConditions": {
+            "type": "string",
+            "example": "123",
+            "description": "The terms and conditions"
+          },
+          "open": {
+            "type": "boolean",
+            "example": false,
+            "description": "The credit note is open"
+          },
+          "warehouseId": {
+            "type": "number",
+            "example": 1,
+            "description": "The warehouse ID"
+          },
+          "branchId": {
+            "type": "number",
+            "example": 1,
+            "description": "The branch ID"
+          },
+          "entries": {
+            "example": [
+              {
+                "itemId": 1,
+                "quantity": 1,
+                "rate": 10,
+                "taxRateId": 1
+              }
+            ],
+            "description": "The credit note entries",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ItemEntryDto"
+            }
+          },
+          "pdfTemplateId": {
+            "type": "number",
+            "example": 1,
+            "description": "The pdf template ID"
+          },
+          "discount": {
+            "type": "number",
+            "example": 10,
+            "description": "The discount amount"
+          },
+          "discountType": {
+            "type": "string",
+            "example": "percentage",
+            "description": "The discount type",
+            "enum": [
+              "percentage",
+              "amount"
+            ]
+          },
+          "isInclusiveTax": {
+            "type": "boolean",
+            "description": "Whether the line rates include tax",
+            "example": false
+          },
+          "refundAccountId": {
+            "type": "number",
+            "description": "Refund from: a bank, cash or credit card account"
+          },
+          "paymentMethod": {
+            "type": "string",
+            "enum": [
+              "cash",
+              "check",
+              "credit_card",
+              "debit_card",
+              "bank_transfer",
+              "other"
+            ]
+          },
+          "checkNumber": {
+            "type": "string",
+            "maxLength": 20
+          }
+        },
+        "required": [
+          "customerId",
+          "exchangeRate",
+          "creditNoteDate",
+          "referenceNo",
+          "creditNoteNumber",
+          "note",
+          "termsConditions",
+          "open",
+          "warehouseId",
+          "branchId",
+          "entries",
+          "pdfTemplateId",
+          "discount",
+          "discountType",
+          "refundAccountId"
+        ]
+      },
+      "EditRefundReceiptDto": {
+        "type": "object",
+        "properties": {
+          "paymentMethod": {
+            "type": "string",
+            "enum": [
+              "cash",
+              "check",
+              "credit_card",
+              "debit_card",
+              "bank_transfer",
+              "other"
+            ]
+          },
+          "checkNumber": {
+            "type": "string",
+            "maxLength": 20
+          },
+          "note": {
+            "type": "string",
+            "description": "Message on the refund receipt"
+          },
+          "termsConditions": {
+            "type": "string",
+            "description": "Memo / note for statements"
+          },
+          "referenceNo": {
+            "type": "string",
+            "description": "The refund's reference no."
+          }
+        }
+      },
+      "VoidRefundReceiptDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
+      "PaymentDetailsDto": {
+        "type": "object",
+        "properties": {
+          "paymentMethod": {
+            "type": "string",
+            "enum": [
+              "cash",
+              "check",
+              "credit_card",
+              "debit_card",
+              "bank_transfer",
+              "other"
+            ]
+          },
+          "checkNumber": {
+            "type": "string",
+            "maxLength": 20
+          }
+        }
+      },
+      "InvoiceAmountDto": {
+        "type": "object",
+        "properties": {
+          "invoiceId": {
+            "type": "number"
+          },
+          "amount": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "invoiceId",
+          "amount"
+        ]
+      },
+      "CreditMemoApplicationDto": {
+        "type": "object",
+        "properties": {
+          "creditNoteId": {
+            "type": "number"
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InvoiceAmountDto"
+            }
+          }
+        },
+        "required": [
+          "creditNoteId",
+          "entries"
+        ]
+      },
+      "UnappliedPaymentApplicationDto": {
+        "type": "object",
+        "properties": {
+          "paymentReceivedId": {
+            "type": "number"
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InvoiceAmountDto"
+            }
+          }
+        },
+        "required": [
+          "paymentReceivedId",
+          "entries"
+        ]
+      },
+      "ReceivePaymentWithCreditsDto": {
+        "type": "object",
+        "properties": {
+          "customerId": {
+            "type": "number"
+          },
+          "payment": {
+            "nullable": true,
+            "description": "Null when credits alone settle the invoices.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CreatePaymentReceivedDto"
+              }
+            ]
+          },
+          "creditMemos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CreditMemoApplicationDto"
+            }
+          },
+          "unappliedPayments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UnappliedPaymentApplicationDto"
+            }
+          }
+        },
+        "required": [
+          "customerId"
+        ]
+      },
+      "BillAmountDto": {
+        "type": "object",
+        "properties": {
+          "billId": {
+            "type": "number"
+          },
+          "amount": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "billId",
+          "amount"
+        ]
+      },
+      "VendorCreditApplicationDto": {
+        "type": "object",
+        "properties": {
+          "vendorCreditId": {
+            "type": "number"
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BillAmountDto"
+            }
+          }
+        },
+        "required": [
+          "vendorCreditId",
+          "entries"
+        ]
+      },
+      "PayBillsWithCreditsDto": {
+        "type": "object",
+        "properties": {
+          "payments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CreateBillPaymentDto"
+            }
+          },
+          "vendorCredits": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VendorCreditApplicationDto"
+            }
+          }
+        }
+      },
+      "AttachmentLinkBodyDto": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "modelRef": {
+            "type": "string",
+            "example": "Customer"
+          },
+          "modelId": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "key",
+          "modelRef",
+          "modelId"
+        ]
+      },
+      "ObInventoryAdjustmentLineDto": {
+        "type": "object",
+        "properties": {
+          "itemId": {
+            "type": "number",
+            "description": "Inventory product id"
+          },
+          "quantityChange": {
+            "type": "object",
+            "description": "Change in quantity on hand: a whole number, negative for a decrease. String or number.",
+            "example": "-3"
+          },
+          "unitCost": {
+            "type": "object",
+            "description": "Unit cost of an increase (at most two decimals). Defaults to the product purchase cost. Ignored for decreases, which post at average cost.",
+            "example": "5.00"
+          }
+        },
+        "required": [
+          "itemId",
+          "quantityChange"
+        ]
+      },
+      "ObCreateInventoryAdjustmentDto": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "example": "2026-12-10"
+          },
+          "referenceNo": {
+            "type": "string"
+          },
+          "adjustmentAccountId": {
+            "type": "number",
+            "description": "Inventory adjustment account (e.g. Inventory Shrinkage)"
+          },
+          "memo": {
+            "type": "string",
+            "description": "Memo; also the engine reason"
+          },
+          "branchId": {
+            "type": "number"
+          },
+          "warehouseId": {
+            "type": "number"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ObInventoryAdjustmentLineDto"
+            }
+          }
+        },
+        "required": [
+          "date",
+          "adjustmentAccountId",
+          "lines"
+        ]
+      },
+      "FormStylePreviewDto": {
+        "type": "object",
+        "properties": {
+          "resource": {
+            "type": "string",
+            "enum": [
+              "SaleInvoice",
+              "SaleEstimate",
+              "SaleReceipt",
+              "CreditNote",
+              "PaymentReceive"
+            ]
+          },
+          "attributes": {
+            "type": "object",
+            "description": "Style attributes as stored on a pdf template (primaryColor, secondaryColor, companyLogoKey, show*, *Label)."
+          }
+        },
+        "required": [
+          "resource"
         ]
       }
     }
