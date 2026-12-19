@@ -5,6 +5,7 @@ import { Ledger } from '@/modules/Ledger/Ledger';
 import { Knex } from 'knex';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
 import { Account } from '@/modules/Accounts/models/Account.model';
+import { AccountTransaction } from '@/modules/Accounts/models/AccountTransaction.model';
 import { ILedgerEntry } from '@/modules/Ledger/types/Ledger.types';
 import { AccountNormal } from '@/interfaces/Account';
 import { AccountRepository } from '@/modules/Accounts/repositories/Account.repository';
@@ -23,6 +24,11 @@ export class RefundVendorCreditGLEntries {
     @Inject(RefundVendorCredit.name)
     private readonly refundVendorCreditModel: TenantModelProxy<
       typeof RefundVendorCredit
+    >,
+
+    @Inject(AccountTransaction.name)
+    private readonly accountTransactionModel: TenantModelProxy<
+      typeof AccountTransaction
     >,
   ) {}
 
@@ -123,6 +129,32 @@ export class RefundVendorCreditGLEntries {
   }
 
   /**
+   * Retrieves the cash basis ledger of the refund.
+   * @param {RefundVendorCredit} refundVendorCredit
+   * @param {Knex.Transaction} trx
+   * @returns {Promise<Ledger>}
+   */
+  private getRefundVendorCreditCashLedger = async (
+    refundVendorCredit: RefundVendorCredit,
+    trx?: Knex.Transaction,
+  ): Promise<Ledger> => {
+    // Find or create the purchase discount account.
+    const purchaseDiscountAccount =
+      await this.accountRepository.findOrCreatePurchaseDiscountAccount({}, trx);
+    // Find or create the other expenses (adjustment) account.
+    const otherExpensesAccount =
+      await this.accountRepository.findOrCreateOtherExpensesAccount({}, trx);
+
+    const refundVendorCreditCashGL = new RefundVendorCreditCashGL(
+      refundVendorCredit,
+    )
+      .setPurchaseDiscountAccountId(purchaseDiscountAccount.id)
+      .setOtherExpensesAccountId(otherExpensesAccount.id);
+
+    return refundVendorCreditCashGL.getLedger();
+  };
+
+  /**
    * Retrieves the refund vendor credit general ledger.
    * The ledger contains both the accrual basis entries (A/P/deposit) and the
    * cash basis entries (deposit/expense) flagged by the basis.
@@ -141,21 +173,11 @@ export class RefundVendorCreditGLEntries {
       this.getRefundVendorCreditGLEntries(refundVendorCredit, APAccountId),
     );
 
-    // Find or create the purchase discount account.
-    const purchaseDiscountAccount =
-      await this.accountRepository.findOrCreatePurchaseDiscountAccount({}, trx);
-    // Find or create the other expenses (adjustment) account.
-    const otherExpensesAccount =
-      await this.accountRepository.findOrCreateOtherExpensesAccount({}, trx);
-
-    const refundVendorCreditCashGL = new RefundVendorCreditCashGL(
-      refundVendorCredit,
-    )
-      .setPurchaseDiscountAccountId(purchaseDiscountAccount.id)
-      .setOtherExpensesAccountId(otherExpensesAccount.id);
-
     // Cash basis ledger entries.
-    const cashLedger = refundVendorCreditCashGL.getLedger();
+    const cashLedger = await this.getRefundVendorCreditCashLedger(
+      refundVendorCredit,
+      trx,
+    );
 
     return new Ledger([
       ...accrualLedger.getEntries(),
@@ -194,6 +216,44 @@ export class RefundVendorCreditGLEntries {
 
     // Saves refund ledger entries.
     await this.ledgerStorage.commit(ledger, trx);
+  };
+
+  /**
+   * Evenbooks: rewrites the cash basis entries of the refunds of the given
+   * vendor credit, they mirror its lines. The accrual entries do not depend on the
+   * lines and stay, as their bank row may be reconciled.
+   * @param {number} vendorCreditId
+   * @param {Knex.Transaction} trx
+   */
+  public rewriteRefundsCashGLEntries = async (
+    vendorCreditId: number,
+    trx?: Knex.Transaction,
+  ) => {
+    // A voided refund has no amount, its entries and their reversal stay.
+    const refunds = await this.refundVendorCreditModel()
+      .query(trx)
+      .where('vendorCreditId', vendorCreditId)
+      .where('amount', '>', 0)
+      .withGraphFetched('vendorCredit.entries.item');
+
+    for (const refund of refunds) {
+      const staleEntries = await this.accountTransactionModel()
+        .query(trx)
+        .modify('filterByReference', refund.id, 'RefundVendorCredit')
+        .where('basis', AccountingBasis.Cash)
+        .forUpdate()
+        .withGraphFetched('account');
+
+      await this.ledgerStorage.delete(
+        Ledger.fromTransactions(staleEntries).reverse(),
+        trx,
+      );
+      const cashLedger = await this.getRefundVendorCreditCashLedger(
+        refund,
+        trx,
+      );
+      await this.ledgerStorage.commit(cashLedger, trx);
+    }
   };
 
   /**

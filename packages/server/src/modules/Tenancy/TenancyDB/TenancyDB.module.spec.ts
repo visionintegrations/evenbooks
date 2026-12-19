@@ -1,3 +1,4 @@
+import { LostTransactionGuardClient } from '@/modules/ob/LostTransaction/LostTransactionGuardClient';
 import { tenancyDatabaseConnectionFactory } from './TenancyDB.module';
 
 describe('tenancyDatabaseConnectionFactory', () => {
@@ -46,4 +47,26 @@ describe('tenancyDatabaseConnectionFactory', () => {
     );
     await connection.destroy();
   });
+
+  it('guards the tenant connection against lost transactions', async () => {
+    const connection = await createConnection(
+      'bigcapital_tenant_',
+      'org-guard',
+    );
+
+    expect(connection.client).toBeInstanceOf(LostTransactionGuardClient);
+    await connection.destroy();
+  });
+
+  it.each(['mysql2', 'pg', undefined])(
+    'refuses the client %s, which the guard does not cover',
+    async (client) => {
+      const config = { get: () => client } as any;
+      const cls = { get: () => 'org-other-client' } as any;
+
+      await expect(
+        tenancyDatabaseConnectionFactory(config, cls),
+      ).rejects.toThrow(/Unsupported tenant database client/);
+    },
+  );
 });

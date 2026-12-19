@@ -1,3 +1,5 @@
+import { ImportableService } from '@/modules/Import/decorators/Import.decorator';
+import { SaleReceipt } from '../models/SaleReceipt';
 import { Injectable } from '@nestjs/common';
 import { Knex } from 'knex';
 import { CreateSaleReceipt } from './CreateSaleReceipt.service';
@@ -6,6 +8,7 @@ import { CreateSaleReceiptDto } from '../dtos/SaleReceipt.dto';
 import { SaleReceiptsSampleData } from '../constants';
 
 @Injectable()
+@ImportableService({ name: SaleReceipt.name })
 export class SaleReceiptsImportable extends Importable {
   constructor(private readonly createReceiptService: CreateSaleReceipt) {
     super();

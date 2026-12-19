@@ -14,6 +14,7 @@ import { Injectable } from '@nestjs/common';
 import { ServiceError } from '../Items/ServiceError';
 import { ImportModelShape } from './models/Import';
 import { ImportableRegistry } from './ImportableRegistry';
+import { isTransactionLostError } from '../ob/LostTransaction/lostTransaction';
 
 // MySQL `ER_SP_DOES_NOT_EXIST`.
 const SAVEPOINT_DOES_NOT_EXIST = 1305;
@@ -89,9 +90,13 @@ export class ImportFileCommon {
           const data = await importRow(transformedDTO);
           success.push({ index, data });
         } catch (err) {
-          // The database dropped the whole transaction (a deadlock does), and
-          // with it the rows that were already imported.
-          if (err?.errno === SAVEPOINT_DOES_NOT_EXIST) {
+          // The database dropped the whole transaction (a deadlock or a lost
+          // connection does), and with it the rows that were already imported.
+          if (
+            trx &&
+            (err?.errno === SAVEPOINT_DOES_NOT_EXIST ||
+              isTransactionLostError(err))
+          ) {
             transactionLost = err;
             return;
           }

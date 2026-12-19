@@ -8,11 +8,9 @@ import { InventoryComputeCostService } from '@/modules/InventoryCost/commands/In
 import { IInventoryAdjustmentEventPublishedPayload } from '@/modules/InventoryAdjutments/types/InventoryAdjustments.types';
 
 /**
- * Evenbooks M8 P8: a draft adjustment's inventory transactions (and cost lots) are written when the draft is
- * created, and the cost job runs then; the decrease cost GL (InventoryAdjustmentCostGLEntries) skips drafts.
- * Publishing later (upstream `PUT /inventory-adjustments/:id/publish`) writes no inventory transaction, so no
- * cost job would run and the decrease would stay off the GL. This reschedules the item cost job from the
- * adjustment date (the same call upstream makes after a create) once the publish commits.
+ * Evenbooks M8 P8: publishing a draft adjustment writes its inventory transactions, and the decrease cost GL
+ * (InventoryAdjustmentCostGLEntries) follows from the item cost job. This schedules that job from the
+ * adjustment date once the publish commits, so it never runs before the published state is visible.
  */
 @Injectable()
 export class InventoryAdjustmentPublishedCostSubscriber {

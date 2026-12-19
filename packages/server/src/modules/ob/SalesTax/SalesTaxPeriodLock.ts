@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { RefundCreditNote } from '@/modules/CreditNoteRefunds/models/RefundCreditNote';
 import { Knex } from 'knex';
 import * as moment from 'moment';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
@@ -182,6 +183,8 @@ export class SalesTaxPeriodLock {
     private readonly paymentModel: TenantModelProxy<typeof PaymentReceived>,
     @Inject(TaxRateModel.name)
     private readonly taxRateModel: TenantModelProxy<typeof TaxRateModel>,
+    @Inject(RefundCreditNote.name)
+    private readonly refundModel: TenantModelProxy<typeof RefundCreditNote>,
   ) {}
 
   /**
@@ -323,6 +326,19 @@ export class SalesTaxPeriodLock {
       .whereIn('id', ids)
       .select('payment_date');
     return [...new Set((rows as any[]).map((r) => ymd(r.paymentDate)))];
+  }
+
+  /** The live refunds of a credit note: their cash rows mirror its lines. */
+  public async creditNoteRefunds(creditNoteId: number, trx?: Knex.Transaction) {
+    const rows = await this.refundModel()
+      .query(trx)
+      .where('credit_note_id', creditNoteId)
+      .where('amount', '>', 0)
+      .select('id', 'date');
+    return (rows as any[]).map((r) => ({
+      id: Number(r.id),
+      date: ymd(r.date),
+    }));
   }
 
   /** The tax rates on the given invoices' lines. */

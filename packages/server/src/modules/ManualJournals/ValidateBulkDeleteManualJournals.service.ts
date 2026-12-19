@@ -3,6 +3,7 @@ import { Knex } from 'knex';
 import { TENANCY_DB_CONNECTION } from '../Tenancy/TenancyDB/TenancyDB.constants';
 import { rollbackTrialRun } from '../Tenancy/TenancyDB/TransactionsHooks';
 import { DeleteManualJournalService } from './commands/DeleteManualJournal.service';
+import { rethrowLostTransaction } from '@/modules/ob/LostTransaction/lostTransaction';
 
 @Injectable()
 export class ValidateBulkDeleteManualJournalsService {
@@ -35,7 +36,8 @@ export class ValidateBulkDeleteManualJournalsService {
             trx,
           );
           deletableIds.push(manualJournalId);
-        } catch (_error) {
+        } catch (error) {
+          rethrowLostTransaction(error);
           nonDeletableIds.push(manualJournalId);
         }
       }

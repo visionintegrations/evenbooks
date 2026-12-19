@@ -9566,6 +9566,77 @@ def edit_gl_checks():
             check(f"edit GL: {name} checks ran without an error", False, f"{type(e).__name__}: {e}"[:300])
 
 
+def draft_stock_checks():
+    """Drafts have no stock; a used credit keeps its contact; refunds follow an edited credit in cash basis."""
+    tag = secrets.token_hex(3)
+    new_id = lambda path, body: a4_get(call("POST", path, body, auth), "id")
+    stock = new_id("/items", {"name": f"Draft Stock {tag}", "type": "inventory", "sellable": True,
+                              "purchasable": True, "sellPrice": 20, "costPrice": 10,
+                              "sellAccountId": acct("Sales of Product Income"),
+                              "costAccountId": acct("Cost of Goods Sold"),
+                              "inventoryAccountId": acct("Inventory Asset")})
+
+    def on_hand():
+        item = call("GET", f"/items/{stock}", auth=auth)
+        return float(a4_get(item.get("data") or item, "quantity_on_hand") or 0)
+
+    body = lambda qty, publish: {
+        "date": d, "type": "increment", "adjustmentAccountId": acct("Office expenses"), "reason": "Count",
+        "referenceNo": f"DS-{tag}", "itemId": stock, "quantity": qty, "cost": 10, "publish": publish}
+    path = "/inventory-adjustments"
+    adj = new_id(f"{path}/quick", body(4, False))
+    got = [on_hand()]
+    call("PUT", f"{path}/{adj}", body(6, False), auth)
+    got.append(on_hand())
+    check("draft stock: a draft adjustment, new or edited, has no stock and no ledger entries",
+          got == [0, 0] and edit_gl_state("InventoryAdjustment", adj)[0] == 0, f"on hand {got}")
+    call("PUT", f"{path}/{adj}/publish", auth=auth)
+    got = edit_gl_state("InventoryAdjustment", adj)
+    check("draft stock: publishing writes the stock and the ledger once",
+          near(on_hand(), 6) and near(got[0], 60) and near(got[1], 60), f"on hand {on_hand()} {got}")
+    call("POST", f"{path}/{adj}/void", {"reason": "invariants"}, auth)
+    got = edit_gl_state("InventoryAdjustment", adj)
+    check("draft stock: voiding a published adjustment removes its stock and its ledger still balances",
+          near(on_hand(), 0) and near(got[0], got[1]), f"on hand {on_hand()} {got}")
+    draft = new_id(f"{path}/quick", body(4, False))
+    call("DELETE", f"{path}/{draft}", auth=auth)
+    check("draft stock: deleting a draft adjustment leaves no stock", near(on_hand(), 0), f"on hand {on_hand()}")
+
+    cust, other = (new_id("/customers", {"customerType": "business", "displayName": f"Draft Stock {n} {tag}",
+                                         "currencyCode": "USD"}) for n in ("A", "B"))
+    note = lambda who, rows, n: {"customerId": who, "creditNoteDate": d, "creditNoteNumber": f"DS-{n}-{tag}",
+                                 "open": True, "entries": [{"index": i, "itemId": it, "quantity": q, "rate": r}
+                                                           for i, (it, q, r) in enumerate(rows, 1)]}
+    free = new_id("/credit-notes", note(cust, [(stock, 3, 0)], "Z"))
+    got = [on_hand()]
+    call("POST", f"/credit-notes/{free}/void", {"reason": "invariants"}, auth)
+    got.append(on_hand())
+    check("draft stock: an open credit note with a zero total returns its stock, voiding it takes it back",
+          got == [3, 0], f"on hand {got}")
+
+    cn = new_id("/credit-notes", note(cust, [(item_id, 1, 100)], "C"))
+    call("POST", f"/credit-notes/{cn}/refunds", {"fromAccountId": bank["id"], "amount": 40, "date": d,
+                                                "exchangeRate": 1, "referenceNo": f"DS-R-{tag}",
+                                                "description": "Refund"}, auth)
+    a4_expect_error("used credit: the customer of a refunded credit note cannot change",
+                    "CREDIT_NOTE_CUSTOMER_CHANGE_NOT_ALLOWED", "PUT", f"/credit-notes/{cn}",
+                    note(other, [(item_id, 1, 100)], "C"))
+    call("PUT", f"/credit-notes/{cn}", note(cust, [(item_id, 1, 100), (stock, 1, 100)], "C"), auth)
+    refunds = call("GET", f"/credit-notes/{cn}/refunds", auth=auth)
+    refunds = refunds.get("data", refunds) if isinstance(refunds, dict) else refunds
+    ref = a4_get(refunds[0], "id")
+    rows = call("GET", f"/reports/transactions-by-reference?referenceType=RefundCreditNote&referenceId={ref}"
+                       "&basis=cash", auth=auth).get("transactions") or []
+    got = sorted(round(m7_amt(r.get("debit")) - m7_amt(r.get("credit")), 2) for r in rows)
+    check("used credit: the cash basis entries of a refund follow the edited credit note",
+          got == [-40, 20, 20], f"{got}")
+
+
+try:
+    draft_stock_checks()
+except Exception as e:  # reported as a failed check
+    check("draft stock: checks ran without an error", False, f"{type(e).__name__}: {e}"[:300])
+
 try:
     edit_gl_checks()
 except Exception as e:  # reported as a failed check

@@ -227,6 +227,19 @@ describe('LedgerStorageService', () => {
       );
     });
 
+    it('writes nothing after a failed entry', async () => {
+      const { service, accountSpy, contactSpy } = build();
+      (service as any).ledgerEntriesService.saveEntries.mockRejectedValue(
+        deadlock,
+      );
+      await expect(service.commit(new Ledger([entry, offset]))).rejects.toBe(
+        deadlock,
+      );
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(accountSpy).not.toHaveBeenCalled();
+      expect(contactSpy).not.toHaveBeenCalled();
+    });
+
     it('rejects when saveContactBalance rejects', async () => {
       const { service, contactSpy } = build();
       contactSpy.mockRejectedValue(deadlock);

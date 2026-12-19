@@ -8,6 +8,7 @@ import request = require('supertest');
 import { LedgerClickHouseSink } from '@/modules/Analytics/services/LedgerClickHouseSink.service';
 import { InventoryComputeCostService } from '@/modules/InventoryCost/commands/InventoryComputeCost.service';
 import { LedgerEntriesStorageService } from '@/modules/Ledger/LedgerEntriesStorage.service';
+import { SystemKnexConnection } from '@/modules/System/SystemDB/SystemDB.constants';
 import { TENANCY_DB_CONNECTION } from '@/modules/Tenancy/TenancyDB/TenancyDB.constants';
 import { app, orgainzationId } from './init-app-test';
 import {
@@ -123,6 +124,116 @@ describe('Trial runs of documents with stock items (e2e)', () => {
     expect(schedule).not.toHaveBeenCalled();
     expect(deletedFromAnalytics).not.toHaveBeenCalled();
     await http().get(`/bills/${billId}`).set(authHeaders()).expect(200);
+  });
+
+  describe('what a delete removes or logs elsewhere', () => {
+    // Some of these routes answer 200, others 201.
+    const validate = (path: string, id: number) =>
+      http()
+        .post(`/${path}/validate-bulk-delete`)
+        .set(authHeaders())
+        .send({ ids: [id] })
+        .expect((res) => expect(res.ok).toBe(true));
+
+    /** Adds a public link, as sharing the record does, and returns its id. */
+    const addLink = async (
+      resourceType: string,
+      resourceId: number,
+    ): Promise<string> => {
+      const system = app.get<Knex>(SystemKnexConnection, { strict: false });
+      const tenant = await system('tenants')
+        .where({ organizationId: orgainzationId })
+        .first();
+      const linkId = faker.string.alphanumeric(40);
+      await system('payment_links').insert({
+        tenantId: tenant.id,
+        resourceType,
+        resourceId,
+        linkId,
+        publicity: 'public',
+      });
+      return linkId;
+    };
+
+    const linkExists = async (linkId: string): Promise<boolean> => {
+      const system = app.get<Knex>(SystemKnexConnection, { strict: false });
+      return !!(await system('payment_links').where({ linkId }).first());
+    };
+
+    it('keeps the share link of an invoice until it is really deleted', async () => {
+      const invoice = await http()
+        .post('/sale-invoices')
+        .set(authHeaders())
+        .send({
+          customerId,
+          invoiceDate: '2023-01-01',
+          dueDate: '2023-02-01',
+          invoiceNo: faker.string.alphanumeric(12),
+          delivered: false,
+          entries: [{ index: 1, itemId, quantity: 1, rate: 10 }],
+          branchId: 1,
+          warehouseId: 1,
+        })
+        .expect(201);
+      const id = invoice.body.id;
+      const link = await addLink('SaleInvoice', id);
+
+      const check = await validate('sale-invoices', id);
+      expect(check.body).toMatchObject({ deletable_ids: [id] });
+      await hooksSettled();
+      expect(await linkExists(link)).toBe(true);
+
+      await http()
+        .delete(`/sale-invoices/${id}`)
+        .set(authHeaders())
+        .expect(200);
+      await hooksSettled();
+      expect(await linkExists(link)).toBe(false);
+    });
+
+    it('keeps the portal link of a customer until it is really deleted', async () => {
+      const id = await createCustomer(await getBaseCurrency());
+      const link = await addLink('ObCustomerPortal', id);
+
+      const check = await validate('customers', id);
+      expect(check.body).toMatchObject({ deletable_ids: [id] });
+      await hooksSettled();
+      expect(await linkExists(link)).toBe(true);
+
+      await http().delete(`/customers/${id}`).set(authHeaders()).expect(200);
+      await hooksSettled();
+      expect(await linkExists(link)).toBe(false);
+    });
+
+    it('logs a deleted item category only when it is really deleted', async () => {
+      const category = await http()
+        .post('/item-categories')
+        .set(authHeaders())
+        .send({ name: `Trial run ${faker.string.alphanumeric(12)}` })
+        .expect(201);
+      const id = category.body.id;
+      const logged = async () =>
+        Number(
+          (
+            await query(
+              "SELECT COUNT(*) AS count FROM AUDIT_LOGS WHERE SUBJECT = 'ItemCategory' AND ACTION = 'deleted' AND SUBJECT_ID = ?",
+              [id],
+            )
+          )[0].count,
+        );
+
+      const check = await validate('item-categories', id);
+      expect(check.body).toMatchObject({ deletable_ids: [id] });
+      await hooksSettled();
+      expect(await logged()).toBe(0);
+
+      await http()
+        .delete(`/item-categories/${id}`)
+        .set(authHeaders())
+        .expect(200);
+      await hooksSettled();
+      expect(await logged()).toBe(1);
+    });
   });
 
   describe('import preview', () => {

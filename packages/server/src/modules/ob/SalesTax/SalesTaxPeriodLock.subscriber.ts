@@ -336,12 +336,21 @@ export class SalesTaxPeriodLockSubscriber {
     trx: Trx;
   }) {
     if (!oldCreditNote) return;
+    // The cash rows of its refunds are rewritten with the credit note.
+    const refunds = await this.lock.creditNoteRefunds(oldCreditNote.id, trx);
     await this.lock.assertOpen(
-      await this.lock.postedHits(
-        CREDIT_NOTE_REFERENCE,
-        [oldCreditNote.id],
-        trx,
-      ),
+      [
+        ...(await this.lock.postedHits(
+          CREDIT_NOTE_REFERENCE,
+          [oldCreditNote.id],
+          trx,
+        )),
+        ...(await this.lock.postedHits(
+          REFUND_CREDIT_NOTE_REFERENCE,
+          refunds.map((r) => r.id),
+          trx,
+        )),
+      ],
       trx,
     );
   }
@@ -355,8 +364,25 @@ export class SalesTaxPeriodLockSubscriber {
     trx: Trx;
   }) {
     if (!creditNote?.openedAt) return;
+    const refunds = await this.lock.creditNoteRefunds(creditNote.id, trx);
+    const rates = refunds.length
+      ? await this.lock.entryRateIds(
+          CREDIT_NOTE_REFERENCE,
+          [creditNote.id],
+          trx,
+        )
+      : [];
     await this.lock.assertOpen(
-      await this.savedCreditNoteHits(creditNote, trx),
+      [
+        ...(await this.savedCreditNoteHits(creditNote, trx)),
+        ...refunds.flatMap(({ date }) =>
+          rates.map((taxRateId) => ({
+            taxRateId,
+            date,
+            basis: 'cash' as const,
+          })),
+        ),
+      ],
       trx,
     );
   }

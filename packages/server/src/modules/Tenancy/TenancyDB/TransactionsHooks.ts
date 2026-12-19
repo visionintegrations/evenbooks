@@ -65,6 +65,18 @@ export function runAfterTransaction(trx, callback) {
 }
 
 /**
+ * Commit a transaction, and reject when the commit fails. Knex resolves
+ * `commit()` either way: only `executionPromise` tells a failed commit, e.g.
+ * because the connection is lost.
+ * @param {import('knex').Knex.Transaction} trx
+ * @returns {Promise<void>}
+ */
+export async function commitTransaction(trx) {
+  await trx.commit();
+  await trx.executionPromise;
+}
+
+/**
  * Roll back a transaction whose work was only a trial run. Rolling back with an
  * error makes the transaction reject; without one it counts as complete and the
  * `runAfterTransaction` callbacks of the discarded work would run.
