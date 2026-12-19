@@ -64,6 +64,8 @@ export const ROUTE_PERMISSION_ALLOW_LIST: RoutePermissionAllowListEntry[] = [
       'GET /ob/system/status',
       'GET /ob/system/company-creation',
       'PUT /ob/system/company-creation',
+      'GET /ob/system/app-name',
+      'PUT /ob/system/app-name',
       'PUT /ob/system/companies/:id/suspend',
       'PUT /ob/system/companies/:id/reactivate',
       'GET /ob/system/feedback',
