@@ -417,22 +417,28 @@ describe('Evenbooks provider events of a suspended company (e2e)', () => {
       ).expect(200);
     }
   };
-  /** The ledger rows of a transaction: their days, and what they add up to. */
+  /** A transaction in the ledger: its days and totals, the same on both bases. */
   const ledger = async (referenceType: string, referenceId: number) => {
     const prefix = process.env.TENANT_DB_NAME_PERFIX ?? 'bigcapital_tenant_';
     const [rows] = await knex.raw(
-      `SELECT DATE_FORMAT(DATE, '%Y-%m-%d') AS day, CREDIT AS credit, DEBIT AS debit
+      `SELECT DATE_FORMAT(DATE, '%Y-%m-%d') AS day, CREDIT AS credit, DEBIT AS debit, BASIS AS basis
         FROM \`${prefix}${orgainzationId}\`.ACCOUNTS_TRANSACTIONS
         WHERE REFERENCE_TYPE = ? AND REFERENCE_ID = ?`,
       [referenceType, referenceId],
     );
-    const sum = (key: string) =>
-      rows.reduce((total: number, row: any) => total + Number(row[key]), 0);
-    return {
-      days: [...new Set(rows.map((row: any) => row.day))],
-      debit: sum('debit'),
-      credit: sum('credit'),
+    const on = (basis: string) => {
+      // A row without a basis counts on both.
+      const own = rows.filter((row: any) => (row.basis ?? basis) === basis);
+      const sum = (key: string) =>
+        own.reduce((total: number, row: any) => total + Number(row[key]), 0);
+      return {
+        days: [...new Set(own.map((row: any) => row.day))],
+        debit: sum('debit'),
+        credit: sum('credit'),
+      };
     };
+    expect(on('cash')).toEqual(on('accrual'));
+    return on('accrual');
   };
   const PAID_AT = '2026-03-30T16:00:00.000Z';
   const REFUNDED_AT = '2026-04-03T16:00:00.000Z';
