@@ -9643,6 +9643,29 @@ except Exception as e:  # reported as a failed check
     check("edit GL: checks ran without an error", False, f"{type(e).__name__}: {e}"[:300])
 # ---- end edited documents keep their ledger in step ----
 
+
+# ---- bill numbers are unique per vendor ----
+def bill_number_checks():
+    tag = secrets.token_hex(3)
+    vendors = [a4_get(call("POST", "/vendors", {"displayName": f"Bill number {n} {tag}", "currencyCode": "USD"}, auth), "id")
+               for n in ("A", "B")]
+    body = lambda vendor: {"vendorId": vendor, "billDate": d, "dueDate": d, "billNumber": f"BN-{tag}", "exchangeRate": 1,
+                           "entries": [{"index": 1, "itemId": item_id, "rate": 10, "quantity": 1}]}
+    call("POST", "/bills", body(vendors[0]), auth)
+    second = a4_get(call("POST", "/bills", body(vendors[1]), auth), "id")
+    check("bill numbers: two vendors may use the same number", second, f"#{second}")
+    a4_expect_error("bill numbers: one vendor cannot use a number twice", "BILL_NUMBER_EXISTS", "POST", "/bills",
+                    body(vendors[0]))
+    a4_expect_error("bill numbers: a bill cannot move to a vendor that has its number", "BILL_NUMBER_EXISTS", "PUT",
+                    f"/bills/{second}", body(vendors[0]))
+
+
+try:
+    bill_number_checks()
+except Exception as e:  # reported as a failed check
+    check("bill numbers: checks ran without an error", False, f"{type(e).__name__}: {e}"[:300])
+# ---- end bill numbers are unique per vendor ----
+
 if os.environ.get("EVENBOOKS_SHOW_CREDENTIALS"):
     print("\ncredentials for UI login:", email, pw)
 passed = sum(ok for _, ok, _ in results)
