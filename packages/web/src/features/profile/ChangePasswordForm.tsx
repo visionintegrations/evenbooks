@@ -3,7 +3,7 @@
  * token for this tab, which is swapped into the session so the page keeps working. When two-step is on there is
  * no new token (`signInRequired`), and the person signs in again; the same happens if the swap fails.
  */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useMutation } from '@tanstack/react-query';
 import { Eye, EyeOff } from 'lucide-react';
@@ -40,15 +40,18 @@ function markChanged(on: boolean) {
   }
 }
 
-function recentlyChanged(): boolean {
+/** How long the "Password changed" confirmation stays on the page. */
+const CHANGED_NOTE_MS = 60_000;
+
+/** Milliseconds the confirmation still has to show; 0 when there is none for this person. */
+function changedNoteLeft(): number {
   try {
     const raw = sessionStorage.getItem(PASSWORD_CHANGED_KEY);
     const mark = raw ? (JSON.parse(raw) as { at?: unknown; email?: unknown }) : null;
-    return (
-      typeof mark?.at === 'number' && mark.email === getSession()?.email && Date.now() - mark.at < 60_000
-    );
+    if (typeof mark?.at !== 'number' || mark.email !== getSession()?.email) return 0;
+    return Math.max(0, mark.at + CHANGED_NOTE_MS - Date.now());
   } catch {
-    return false;
+    return 0;
   }
 }
 
@@ -67,10 +70,20 @@ export function swapToken(token: string | null): boolean {
 export function ChangePasswordForm() {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
-  const [done, setDone] = useState(recentlyChanged);
+  const [done, setDone] = useState(() => changedNoteLeft() > 0);
   const [form, setForm] = useState<PasswordForm>(EMPTY);
   const [errors, setErrors] = useState<PasswordErrors>({});
   const [show, setShow] = useState(false);
+
+  // The confirmation goes away by itself, also when the page stays open.
+  useEffect(() => {
+    if (!done) return;
+    const timer = setTimeout(() => {
+      markChanged(false);
+      setDone(false);
+    }, changedNoteLeft() || CHANGED_NOTE_MS);
+    return () => clearTimeout(timer);
+  }, [done]);
 
   const save = useMutation({
     mutationFn: () => membersDs().changePassword(form.currentPassword, form.newPassword),
