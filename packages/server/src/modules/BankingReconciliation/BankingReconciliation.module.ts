@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { RegisterTenancyModel } from '../Tenancy/TenancyModels/Tenancy.module';
 import { TenancyModule } from '../Tenancy/Tenancy.module';
+import { Contact } from '../Contacts/models/Contact';
 import { BankReconciliation } from './models/BankReconciliation';
 import { BankReconciliationTransaction } from './models/BankReconciliationTransaction';
 import { BankingReconciliationController } from './BankingReconciliation.controller';
@@ -19,6 +20,7 @@ import { BankReconciliationValidator } from './commands/BankReconciliationValida
 const models = [
   RegisterTenancyModel(BankReconciliation),
   RegisterTenancyModel(BankReconciliationTransaction),
+  RegisterTenancyModel(Contact),
 ];
 
 @Module({

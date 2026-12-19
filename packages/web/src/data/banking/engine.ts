@@ -411,6 +411,7 @@ export const engineBanking: BankingSource = {
         type: t.transactionTypeLabel ?? t.transactionType ?? t.referenceType,
         refNo: t.referenceNumber ?? t.transactionNumber ?? '',
         memo: t.note ?? '',
+        payee: t.payeeName ?? null,
         payment: toCents(t.credit),
         deposit: toCents(t.debit),
         checked: Boolean(t.isChecked || t.isReconciled),

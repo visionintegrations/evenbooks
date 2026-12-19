@@ -71,7 +71,14 @@ export function ReconcileTable({
                   <td className="px-3 py-2">{r.type}</td>
                   <td className="px-3 py-2">{r.refNo}</td>
                   <td className="px-3 py-2">
-                    {r.memo}
+                    {r.payee ? (
+                      <>
+                        <span className="font-medium">{r.payee}</span>
+                        {r.memo ? <span className="text-muted"> · {r.memo}</span> : null}
+                      </>
+                    ) : (
+                      r.memo
+                    )}
                     {r.fromFeed ? (
                       <span
                         className="ml-2 rounded bg-surface-hover px-1 text-[11px] text-muted"

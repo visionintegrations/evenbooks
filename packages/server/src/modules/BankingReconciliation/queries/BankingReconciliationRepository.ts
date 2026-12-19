@@ -3,6 +3,8 @@ import { Inject, Injectable } from '@nestjs/common';
 import { Knex } from 'knex';
 import { AccountTransaction } from '@/modules/Accounts/models/AccountTransaction.model';
 import { Account } from '@/modules/Accounts/models/Account.model';
+import { Contact } from '@/modules/Contacts/models/Contact';
+import { buildPayeeByReference, payeeContactIds } from './reconciliationPayee';
 import { UncategorizedBankTransaction } from '@/modules/BankingTransactions/models/UncategorizedBankTransaction';
 import { MatchedBankTransaction } from '@/modules/BankingMatching/models/MatchedBankTransaction';
 import { BankReconciliation } from '../models/BankReconciliation';
@@ -30,6 +32,9 @@ export class BankingReconciliationRepository {
   constructor(
     @Inject(Account.name)
     private readonly accountModel: TenantModelProxy<typeof Account>,
+
+    @Inject(Contact.name)
+    private readonly contactModel: TenantModelProxy<typeof Contact>,
 
     @Inject(AccountTransaction.name)
     private readonly accountTransactionModel: TenantModelProxy<
@@ -233,6 +238,7 @@ export class BankingReconciliationRepository {
     uncategorizedTransactionIds: number[],
     selectedKeys: Set<string>,
     startDate: Date | string,
+    payeeByRef: Map<string, string | null> = new Map(),
   ): IBankReconciliationTransactionRow => {
     const index = Number(transaction.index ?? 0);
     const key = this.buildTransactionKey(
@@ -252,6 +258,10 @@ export class BankingReconciliationRepository {
       transactionNumber: transaction.transactionNumber ?? null,
       referenceNumber: transaction.referenceNumber ?? null,
       note: transaction.note ?? null,
+      payeeName:
+        payeeByRef.get(
+          `${transaction.referenceType}:${transaction.referenceId}`,
+        ) ?? null,
       credit: Number(transaction.credit ?? 0),
       debit: Number(transaction.debit ?? 0),
       currencyCode: transaction.currencyCode ?? null,
@@ -265,6 +275,23 @@ export class BankingReconciliationRepository {
       isReconciled: false,
       uncategorizedTransactionIds,
     };
+  };
+
+  /**
+   * Payee names for the given ledger rows: one batched contact query, never one per row.
+   */
+  private getPayeeMap = async (
+    transactions: AccountTransaction[],
+  ): Promise<Map<string, string | null>> => {
+    const ids = payeeContactIds(transactions);
+    if (isEmpty(ids)) {
+      return new Map();
+    }
+    const contacts = await this.contactModel().query().whereIn('id', ids);
+    return buildPayeeByReference(
+      transactions,
+      new Map(contacts.map((c) => [c.id, c.displayName])),
+    );
   };
 
   /**
@@ -373,6 +400,7 @@ export class BankingReconciliationRepository {
     );
 
     const bankFeedMaps = await this.getBankFeedMaps(filteredTransactions);
+    const payeeByRef = await this.getPayeeMap(filteredTransactions);
 
     const rows = filteredTransactions.map((transaction) => {
       const ref = `${transaction.referenceType}:${transaction.referenceId}`;
@@ -399,6 +427,7 @@ export class BankingReconciliationRepository {
         Array.from(new Set(uncategorizedTransactionIds)),
         selectedKeysSet,
         startDate,
+        payeeByRef,
       );
     });
 
@@ -419,6 +448,7 @@ export class BankingReconciliationRepository {
       .filter(Boolean) as AccountTransaction[];
 
     const bankFeedMaps = await this.getBankFeedMaps(transactions);
+    const payeeByRef = await this.getPayeeMap(transactions);
     const noSelectedKeys = new Set<string>();
 
     const rows = links
@@ -450,6 +480,7 @@ export class BankingReconciliationRepository {
           Array.from(new Set(uncategorizedTransactionIds)),
           noSelectedKeys,
           reconciliation.startDate,
+          payeeByRef,
         );
 
         return {
