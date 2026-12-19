@@ -70,7 +70,7 @@ export class DeleteWorkspaceService {
         throw new ServiceError(WorkspacesError.NOT_WORKSPACE_OWNER);
       }
       await this.companyDeletion.assertNoPaidSubscription(tenant.id, trx);
-      await this.companyDeletion.moveUsers(tenant.id, trx);
+      await this.companyDeletion.releaseUsers(tenant.id, trx);
 
       // Delete the tenant row — cascades via FK. The metadata has no FK.
       await locked.$relatedQuery('metadata', trx).delete();

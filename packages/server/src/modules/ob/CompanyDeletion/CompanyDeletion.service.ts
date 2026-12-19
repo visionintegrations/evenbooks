@@ -1,5 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Knex } from 'knex';
+import { ApiKeyModel } from '@/modules/Auth/models/ApiKey.model';
 import { WorkspacesError } from '@/modules/EE/Workspaces/Workspaces.constants';
 import { DeleteWorkspaceQueueJobPayload } from '@/modules/EE/Workspaces/Workspaces.types';
 import { ServiceError } from '@/modules/Items/ServiceError';
@@ -25,6 +26,8 @@ export class CompanyDeletionService {
     private readonly userTenantModel: typeof UserTenant,
     @Inject(PlanSubscription.name)
     private readonly subscriptionModel: typeof PlanSubscription,
+    @Inject(ApiKeyModel.name)
+    private readonly apiKeyModel: typeof ApiKeyModel,
     private readonly tenantDBManager: TenantDBManager,
     private readonly suspensions: TenantSuspensionService,
   ) {}
@@ -51,19 +54,40 @@ export class CompanyDeletionService {
   }
 
   /**
-   * Points the users whose first or default company this is to another company
-   * they are a member of, or to none.
+   * Lets go of the users of a company that is deleted in this transaction. One
+   * who is a member of another company keeps their account, and starts there if
+   * this was their first or default company. One who is not is deleted, as when
+   * they are removed from their last company: their email could otherwise never
+   * sign up or be invited again.
    */
-  async moveUsers(tenantId: number, trx: Knex.Transaction): Promise<void> {
-    // Read without a lock, and changed by id: `default_tenant_id` has no index,
-    // so an update by it would lock every user.
+  async releaseUsers(tenantId: number, trx: Knex.Transaction): Promise<void> {
+    // Read without a lock, and locked by id: `default_tenant_id` has no index,
+    // so a lock by it would hold every user. Nobody can join the company
+    // meanwhile, because the caller holds the lock on its row.
+    const members = this.userTenantModel
+      .query(trx)
+      .select('userId')
+      .where({ tenantId });
+    const found = await this.systemUserModel
+      .query(trx)
+      .select('id')
+      .where({ tenantId })
+      .orWhere({ defaultTenantId: tenantId })
+      .orWhereIn('id', members);
+    if (!found.length) return;
+
+    // Always in this order, so that two deletions wait for each other. The
+    // memberships are read with a lock too: without it, the second deletion
+    // would still see the ones that the first has deleted.
     const users = await this.systemUserModel
       .query(trx)
       .select('id', 'tenantId', 'defaultTenantId')
-      .where({ tenantId })
-      .orWhere({ defaultTenantId: tenantId });
-    if (!users.length) return;
-
+      .whereIn(
+        'id',
+        found.map(({ id }) => id),
+      )
+      .orderBy('id', 'asc')
+      .forUpdate();
     const memberships = await this.userTenantModel
       .query(trx)
       .whereIn(
@@ -72,12 +96,40 @@ export class CompanyDeletionService {
       )
       .whereNot({ tenantId })
       .withGraphFetched('tenant')
-      .orderBy('id', 'asc');
+      .orderBy('id', 'asc')
+      .forUpdate();
+
+    const staying = new Set(memberships.map(({ userId }) => Number(userId)));
+    await this.moveUsers(
+      tenantId,
+      users.filter(({ id }) => staying.has(Number(id))),
+      memberships,
+      trx,
+    );
+    await this.deleteUsers(
+      tenantId,
+      users.map(({ id }) => Number(id)).filter((id) => !staying.has(id)),
+      trx,
+    );
+  }
+
+  /** Points users away from the company, to another one of theirs or to none. */
+  private async moveUsers(
+    tenantId: number,
+    users: SystemUser[],
+    memberships: UserTenant[],
+    trx: Knex.Transaction,
+  ): Promise<void> {
+    const isCompany = (id: unknown) => Number(id) === Number(tenantId);
+    const moving = users.filter(
+      (user) => isCompany(user.tenantId) || isCompany(user.defaultTenantId),
+    );
+    if (!moving.length) return;
     const suspended = await this.suspensions.findSuspendedIds(
       [...new Set(memberships.map((row) => Number(row.tenantId)))],
       trx,
     );
-    for (const user of users) {
+    for (const user of moving) {
       const companies = memberships
         .filter(({ userId }) => Number(userId) === Number(user.id))
         .map(({ tenant }) => tenant);
@@ -85,14 +137,26 @@ export class CompanyDeletionService {
         .query(trx)
         .findById(user.id)
         .patch({
-          ...(Number(user.tenantId) === Number(tenantId) && {
+          ...(isCompany(user.tenantId) && {
             tenantId: pickNextCompany(companies, suspended),
           }),
-          ...(Number(user.defaultTenantId) === Number(tenantId) && {
-            defaultTenantId: null,
-          }),
+          ...(isCompany(user.defaultTenantId) && { defaultTenantId: null }),
         });
     }
+  }
+
+  /** Their invites, memberships, two-step and passkeys go with them. */
+  private async deleteUsers(
+    tenantId: number,
+    userIds: number[],
+    trx: Knex.Transaction,
+  ): Promise<void> {
+    if (!userIds.length) return;
+    await this.apiKeyModel.query(trx).whereIn('userId', userIds).delete();
+    await this.systemUserModel.query(trx).whereIn('id', userIds).delete();
+    this.logger.log(
+      `Deleting company ${tenantId}, and the users who are in no other company: ${userIds.join(', ')}.`,
+    );
   }
 
   /**

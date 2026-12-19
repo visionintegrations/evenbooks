@@ -57,9 +57,13 @@ If the server cannot read the setting, it refuses new companies until it can.
 
 ## When an owner deletes a company
 
-The company, its database, subscriptions, API keys, invitations, imports and bank connections are deleted. Its users stay.
-Users who started in it start in another company they are a member of. Without one they can't sign in until they are
-added to a company.
+The company, its database, subscriptions, API keys, invitations, imports and bank connections are deleted.
+
+- Users who are members of another company stay. Those who started in the deleted one start in another company of theirs.
+- Users who are in no other company are deleted too, with people who were invited to it and have not accepted. They are
+  signed out, and can sign up or be invited again with the same email.
+- A system admin whose user is deleted this way gets a new user id when they sign up again. Change the id in
+  `SYSTEM_ADMIN_EMAILS` and restart the server, or they have no access.
 
 - A company with a subscription that a payment provider still bills for is refused with
   `WORKSPACE_HAS_ACTIVE_SUBSCRIPTION`. A cancelled subscription counts until its paid period ends. A trial at the
