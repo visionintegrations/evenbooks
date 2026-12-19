@@ -6,6 +6,7 @@ import {
   DeleteWorkspaceQueue,
   DeleteWorkspaceQueueJobPayload,
 } from '../Workspaces.types';
+import { ServiceError } from '@/modules/Items/ServiceError';
 import { CompanyDeletionService } from '@/modules/ob/CompanyDeletion/CompanyDeletion.service';
 import { DeleteWorkspaceService } from '../commands/DeleteWorkspace.service';
 
@@ -30,17 +31,21 @@ export class DeleteWorkspaceProcessor extends WorkerHost {
     this.clsService.set('userId', job.data.userId);
 
     try {
-      await this.deleteWorkspaceService.deleteWorkspace(
-        job.data.userId,
-        job.data.organizationId,
-      );
+      await this.deleteWorkspaceService.deleteWorkspace(job.data);
       console.log('Workspace deletion completed successfully:', job.id);
     } catch (error) {
       console.error('Error processing workspace deletion job:', error);
-      // Evenbooks: no attempt is left, so the company can be used again.
+      // Evenbooks: a refusal stays one, so it is not tried again. With no
+      // attempt left the company can be used again.
+      const isRefused =
+        error instanceof ServiceError || error instanceof UnrecoverableError;
       const isLastAttempt = job.attemptsMade + 1 >= (job.opts?.attempts ?? 1);
-      if (isLastAttempt || error instanceof UnrecoverableError) {
+      if (isRefused || isLastAttempt) {
         await this.companyDeletion.release(job.data.organizationId);
+        await this.companyDeletion.reportLeftDatabase(job.data);
+      }
+      if (error instanceof ServiceError) {
+        throw new UnrecoverableError(error.message || error.errorType);
       }
       throw error; // Re-throw to mark job as failed
     }

@@ -27,7 +27,7 @@ export class TenantDBManager {
    * Retrieves the tenant database name.
    * @return {string}
    */
-  public getDatabaseName(tenant: TenantModel) {
+  public getDatabaseName(tenant: Pick<TenantModel, 'organizationId'>) {
     return sanitizeDatabaseName(
       `${this.configService.get('tenantDatabase.dbNamePrefix')}${tenant.organizationId}`,
     );
@@ -38,7 +38,7 @@ export class TenantDBManager {
    * @param {TenantModel} of - Evenbooks: another tenant than the current one.
    * @return {Promise<boolean>}
    */
-  public async databaseExists(of?: TenantModel) {
+  public async databaseExists(of?: Pick<TenantModel, 'organizationId'>) {
     const tenant = of ?? (await this.tenancyContext.getTenant());
     const databaseName = this.getDatabaseName(tenant);
 
@@ -94,7 +94,7 @@ export class TenantDBManager {
    * Evenbooks: drops the database of a tenant whose row is gone already, so it
    * can't be looked up any more.
    */
-  public async dropDatabaseOf(tenant: TenantModel) {
+  public async dropDatabaseOf(tenant: Pick<TenantModel, 'organizationId'>) {
     await this.systemKnex.raw(
       `DROP DATABASE IF EXISTS ${this.getDatabaseName(tenant)}`,
     );

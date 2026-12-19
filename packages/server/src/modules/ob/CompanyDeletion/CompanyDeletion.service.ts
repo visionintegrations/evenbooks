@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Knex } from 'knex';
 import { WorkspacesError } from '@/modules/EE/Workspaces/Workspaces.constants';
+import { DeleteWorkspaceQueueJobPayload } from '@/modules/EE/Workspaces/Workspaces.types';
 import { ServiceError } from '@/modules/Items/ServiceError';
 import { TenantSuspensionService } from '@/modules/ob/TenantSuspension/TenantSuspension.service';
 import { PlanSubscription } from '@/modules/Subscription/models/PlanSubscription';
@@ -98,13 +99,19 @@ export class CompanyDeletionService {
    * Gives the company back to its members after a deletion that failed for
    * good. Not when its books are gone. Never throws: the caller reports why the
    * deletion failed.
+   * @param isAbandoned - asked while the company's row is locked. The company
+   * stays marked when it answers no, or throws.
    */
-  async release(organizationId: string): Promise<void> {
+  async release(
+    organizationId: string,
+    isAbandoned: () => Promise<boolean> = async () => true,
+  ): Promise<void> {
     try {
       const tenant = await this.tenantModel.query().findOne({ organizationId });
       if (!tenant?.isDeleting) return;
 
-      // A company that was never set up has no database to lose.
+      // A company that was never set up has no database to lose. Checked before
+      // the lock, because it needs a connection of its own.
       if (
         tenant.initializedAt &&
         !(await this.tenantDBManager.databaseExists(tenant))
@@ -114,17 +121,83 @@ export class CompanyDeletionService {
         );
         return;
       }
-      await this.tenantModel
-        .query()
-        .where({ id: tenant.id, isDeleting: true })
-        .patch({ isDeleting: false });
-      this.logger.warn(
-        `The deletion of company ${tenant.id} failed. It can be used again.`,
-      );
+      const released = await this.tenantModel.transaction(async (trx) => {
+        const locked = await this.tenantModel
+          .query(trx)
+          .select('id', 'isDeleting')
+          .findById(tenant.id)
+          .forUpdate();
+        if (!locked?.isDeleting || !(await isAbandoned())) return false;
+        await this.tenantModel
+          .query(trx)
+          .findById(tenant.id)
+          .patch({ isDeleting: false });
+        return true;
+      });
+      if (released) {
+        this.logger.warn(
+          `The deletion of company ${tenant.id} failed. It can be used again.`,
+        );
+      }
     } catch (error) {
       this.logger.error(
         `Could not restore the company ${organizationId} after its deletion failed: ${(error as Error)?.message}`,
       );
     }
+  }
+
+  /**
+   * Drops the database of a company whose row is gone. Does nothing when it is
+   * gone already. Throws when it can't be dropped now, to be tried again.
+   */
+  async dropDatabase(job: DeleteWorkspaceQueueJobPayload): Promise<void> {
+    const { tenantId, organizationId, databaseName } = job;
+    const name = this.tenantDBManager.getDatabaseName({ organizationId });
+    if (!(await this.tenantDBManager.databaseExists({ organizationId }))) {
+      if (databaseName && databaseName !== name) this.logKept(job, 'renamed');
+      return;
+    }
+    // Two ids can give one name: characters that can't be in it are left out.
+    const companies = await this.tenantModel
+      .query()
+      .select('id', 'organizationId');
+    const isInUse = companies.some(
+      (company) =>
+        Number(company.id) === Number(tenantId) ||
+        this.tenantDBManager.getDatabaseName(company).toLowerCase() ===
+          name.toLowerCase(),
+    );
+    if (!tenantId || databaseName !== name || isInUse) {
+      this.logKept(job, isInUse ? 'in use' : 'not certain to be its own');
+      return;
+    }
+    await this.tenantDBManager.dropDatabaseOf({ organizationId });
+  }
+
+  /** Names the database that a deletion which failed for good leaves behind. */
+  async reportLeftDatabase(job: DeleteWorkspaceQueueJobPayload): Promise<void> {
+    const { organizationId } = job;
+    try {
+      const tenant = await this.tenantModel.query().findOne({ organizationId });
+      if (tenant) return;
+      if (!(await this.tenantDBManager.databaseExists({ organizationId }))) {
+        return;
+      }
+    } catch (error) {
+      const name = this.tenantDBManager.getDatabaseName(job);
+      this.logger.error(
+        `The deletion of company ${organizationId} failed, and it can't be read whether the company and its database ${name} still exist: ${(error as Error)?.message}`,
+      );
+      return;
+    }
+    this.logKept(job, 'could not be dropped');
+  }
+
+  private logKept(job: DeleteWorkspaceQueueJobPayload, why: string): void {
+    const name = this.tenantDBManager.getDatabaseName(job);
+    const names = [...new Set([name, job.databaseName ?? name])].join(' or ');
+    this.logger.error(
+      `The database ${names} of the deleted company ${job.tenantId ?? job.organizationId} was not dropped (${why}). Check it, and drop it by hand if nothing uses it.`,
+    );
   }
 }

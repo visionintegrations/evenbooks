@@ -17,6 +17,11 @@ import { generateTotpCode } from '../src/modules/Auth/two-factor/totp';
 import { SocketGateway } from '../src/modules/Socket/Socket.gateway';
 import { SystemKnexConnection } from '../src/modules/System/SystemDB/SystemDB.constants';
 import { tenancyDatabaseConnectionFactory } from '../src/modules/Tenancy/TenancyDB/TenancyDB.module';
+import {
+  COMPANY_DELETION_SWEEP,
+  CompanyDeletionSweep,
+} from '@/modules/ob/CompanyDeletion/CompanyDeletionSweep.service';
+import { SchedulerRegistry } from '@nestjs/schedule';
 import { DeleteWorkspaceService } from '../src/modules/EE/Workspaces/commands/DeleteWorkspace.service';
 import { SystemAdminAuditService } from '../src/modules/ob/SystemAdmin/SystemAdminAudit.service';
 
@@ -712,7 +717,11 @@ describe('System admin API (e2e)', () => {
           const service = await app.resolve(DeleteWorkspaceService, undefined, {
             strict: false,
           });
-          await service.deleteWorkspace(company.id, company.organizationId);
+          await service.deleteWorkspace({
+            userId: company.id,
+            organizationId: company.organizationId,
+            tenantId: company.tenantId,
+          });
         });
       };
       const row = () => knex('tenants').where({ id: company.tenantId }).first();
@@ -721,6 +730,13 @@ describe('System admin API (e2e)', () => {
           .where({ id: company.tenantId })
           .update({ isDeleting: true });
 
+      beforeAll(async () => {
+        // These companies are marked without a job, so it would release them.
+        app
+          .get(SchedulerRegistry, { strict: false })
+          .deleteCronJob(COMPANY_DELETION_SWEEP);
+        await app.get(CompanyDeletionSweep, { strict: false }).sweep();
+      });
       beforeEach(async () => {
         company = await signup();
         // The account outlives its company.

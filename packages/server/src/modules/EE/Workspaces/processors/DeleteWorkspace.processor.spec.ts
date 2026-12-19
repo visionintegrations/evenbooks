@@ -1,4 +1,5 @@
 import { UnrecoverableError } from 'bullmq';
+import { ServiceError } from '@/modules/Items/ServiceError';
 import { DeleteWorkspaceProcessor } from './DeleteWorkspace.processor';
 
 describe('a deletion job that fails', () => {
@@ -7,6 +8,7 @@ describe('a deletion job that fails', () => {
     job: { attemptsMade: number; opts: { attempts?: number } },
   ) => {
     const release = jest.fn();
+    const reportLeftDatabase = jest.fn();
     const processor = new DeleteWorkspaceProcessor(
       {
         deleteWorkspace: async () => {
@@ -14,7 +16,7 @@ describe('a deletion job that fails', () => {
         },
       } as any,
       { set: jest.fn() } as any,
-      { release } as any,
+      { release, reportLeftDatabase } as any,
     );
     // Without the decorator, which needs an app.
     const process = processor.process.bind(processor);
@@ -23,8 +25,11 @@ describe('a deletion job that fails', () => {
       () => null,
       (thrown: Error) => thrown,
     );
-    expect(failure).toBe(error);
-    return release.mock.calls;
+    // Both or neither.
+    expect(reportLeftDatabase.mock.calls).toEqual(
+      release.mock.calls.length ? [[data]] : [],
+    );
+    return { failure, released: release.mock.calls };
   };
 
   beforeEach(() => {
@@ -42,15 +47,28 @@ describe('a deletion job that fails', () => {
       { attemptsMade: 0, opts: { attempts: 3 } },
     ],
   ])('gives the company back after %s', async (_name, error, job) => {
-    expect(await run(error, job)).toEqual([['org']]);
+    expect(await run(error, job)).toEqual({
+      failure: error,
+      released: [['org']],
+    });
   });
 
   it('keeps it while another attempt follows', async () => {
     const job = { attemptsMade: 0, opts: { attempts: 3 } };
-    expect(await run(new Error('x'), job)).toEqual([]);
+    const error = new Error('x');
+    expect(await run(error, job)).toEqual({ failure: error, released: [] });
+  });
+
+  it('does not try again after a refusal, and gives it back at once', async () => {
+    const job = { attemptsMade: 0, opts: { attempts: 5 } };
+    const { failure, released } = await run(new ServiceError('REFUSED'), job);
+    expect(failure).toBeInstanceOf(UnrecoverableError);
+    expect(failure?.message).toBe('REFUSED');
+    expect(released).toEqual([['org']]);
   });
 
   it('has nothing to give back after a deletion', async () => {
-    expect(await run(null, { attemptsMade: 0, opts: {} })).toEqual([]);
+    const job = { attemptsMade: 0, opts: {} };
+    expect(await run(null, job)).toEqual({ failure: null, released: [] });
   });
 });

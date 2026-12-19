@@ -1,12 +1,17 @@
 // Evenbooks: deleting a company, from the request to its database.
 import { Logger } from '@nestjs/common';
 import { getQueueToken } from '@nestjs/bullmq';
+import { SchedulerRegistry } from '@nestjs/schedule';
 import { Queue } from 'bullmq';
 import { Knex } from 'knex';
 import { ClsService } from 'nestjs-cls';
 import * as request from 'supertest';
 import { DeleteWorkspaceService } from '@/modules/EE/Workspaces/commands/DeleteWorkspace.service';
 import { DeleteWorkspaceProcessor } from '@/modules/EE/Workspaces/processors/DeleteWorkspace.processor';
+import {
+  COMPANY_DELETION_SWEEP,
+  CompanyDeletionSweep,
+} from '@/modules/ob/CompanyDeletion/CompanyDeletionSweep.service';
 import { DeleteWorkspaceQueue } from '@/modules/EE/Workspaces/Workspaces.types';
 import { SystemKnexConnection } from '@/modules/System/SystemDB/SystemDB.constants';
 import { TenantDBManager } from '@/modules/TenantDBManager/TenantDBManager';
@@ -36,6 +41,8 @@ interface Owner extends Company {
 
 describe('Deleting a company (e2e)', () => {
   let knex: Knex;
+  let queue: Queue;
+  let sweep: CompanyDeletionSweep;
   let n = 0;
   /** What was put on the queue. Not run by the app's own worker. */
   let add: jest.SpyInstance;
@@ -103,32 +110,42 @@ describe('Deleting a company (e2e)', () => {
       .set('Authorization', `Bearer ${owner.token}`)
       .set('organization-id', owner.organizationId);
   /** Runs the job as the worker does. Resolves to the error it fails with. */
-  const runJob = async (owner: Owner, company: Company) => {
+  const runJob = async (
+    owner: Owner,
+    company: Company,
+    attempt = { attemptsMade: 0, opts: {} },
+    names: object = { tenantId: company.id, databaseName: databaseOf(company) },
+  ) => {
     const cls = app.get(ClsService, { strict: false });
     const data = {
       organizationId: company.organizationId,
       userId: owner.userId,
+      ...names,
     };
     return cls.run(async () => {
       const processor = await app.resolve(DeleteWorkspaceProcessor, undefined, {
         strict: false,
       });
-      return processor
-        .process({ id: '1', data, attemptsMade: 0, opts: {} } as any)
-        .then(
-          () => null,
-          (error) => error,
-        );
+      return processor.process({ id: '1', data, ...attempt } as any).then(
+        () => null,
+        (error) => error,
+      );
     });
   };
 
-  beforeAll(() => {
+  beforeAll(async () => {
     knex = app.get<Knex>(SystemKnexConnection, { strict: false });
-  });
-  beforeEach(() => {
-    const queue = app.get<Queue>(getQueueToken(DeleteWorkspaceQueue), {
+    queue = app.get<Queue>(getQueueToken(DeleteWorkspaceQueue), {
       strict: false,
     });
+    sweep = app.get(CompanyDeletionSweep, { strict: false });
+    // With `add` mocked no company has a job, so it would release them all.
+    app
+      .get(SchedulerRegistry, { strict: false })
+      .deleteCronJob(COMPANY_DELETION_SWEEP);
+    await sweep.sweep();
+  });
+  beforeEach(() => {
     add = jest.spyOn(queue, 'add').mockResolvedValue({ id: '1' } as any);
   });
   afterEach(() => jest.restoreAllMocks());
@@ -151,6 +168,16 @@ describe('Deleting a company (e2e)', () => {
     }
     await ask(owner, company).expect(200);
     expect(await companyRow(company)).toMatchObject({ isDeleting: 1 });
+    expect(add).toHaveBeenCalledWith(
+      'delete-workspace',
+      {
+        organizationId: company.organizationId,
+        userId: owner.userId,
+        tenantId: company.id,
+        databaseName: databaseOf(company),
+      },
+      { attempts: 5, backoff: { type: 'exponential', delay: 10000 } },
+    );
 
     expect(await runJob(owner, company)).toBeNull();
     expect(await companyRow(company)).toBeUndefined();
@@ -256,7 +283,8 @@ describe('Deleting a company (e2e)', () => {
       await ask(owner, company).expect(200);
       await subscribe(company.id, PAID);
       expect(await runJob(owner, company)).toMatchObject({
-        errorType: 'WORKSPACE_HAS_ACTIVE_SUBSCRIPTION',
+        name: 'UnrecoverableError',
+        message: expect.stringMatching(/Cancel the subscription/),
       });
       expect(await companyRow(company)).toMatchObject({ isDeleting: 0 });
       expect(await databaseExists(company)).toBe(true);
@@ -279,7 +307,32 @@ describe('Deleting a company (e2e)', () => {
       add.mockRejectedValueOnce(new Error('no queue'));
       expect((await ask(owner, company)).status).toBe(500);
       expect(await companyRow(company)).toMatchObject({ isDeleting: 0 });
+      // It was added after all: it does nothing, and the next request works.
+      expect(await runJob(owner, company)).toBeNull();
+      expect(await databaseExists(company)).toBe(true);
       await ask(owner, company).expect(200);
+    });
+
+    it('gives the company back if adding the job takes too long', async () => {
+      const owner = await signup();
+      const company = await addCompany(owner.userId);
+      add.mockImplementationOnce(() => new Promise(() => {}));
+      expect((await ask(owner, company)).status).toBe(500);
+      expect(await companyRow(company)).toMatchObject({ isDeleting: 0 });
+      await ask(owner, company).expect(200);
+    }, 30000);
+
+    it('marks the company only once its job is added', async () => {
+      const owner = await signup();
+      const company = await addCompany(owner.userId);
+      let atAdd: unknown;
+      add.mockImplementationOnce(async () => {
+        atAdd = await companyRow(company);
+        return { id: '1' };
+      });
+      await ask(owner, company).expect(200);
+      expect(atAdd).toMatchObject({ isDeleting: 0 });
+      expect(await companyRow(company)).toMatchObject({ isDeleting: 1 });
     });
 
     it('keeps the row and the books if the row cannot be deleted', async () => {
@@ -320,7 +373,7 @@ describe('Deleting a company (e2e)', () => {
       expect(await companyRow(company)).toMatchObject({ isDeleting: 1 });
     });
 
-    it('names the database in the log if it cannot be dropped', async () => {
+    it('tries the drop again, and names the database after the last failure', async () => {
       const owner = await signup();
       const company = await addCompany(owner.userId);
       await ask(owner, company).expect(200);
@@ -332,14 +385,166 @@ describe('Deleting a company (e2e)', () => {
           rowAtDrop = await companyRow(company);
           throw new Error('no drop');
         });
-      expect(await runJob(owner, company)).toBeNull();
+      const left = () =>
+        error.mock.calls.filter(([text]) =>
+          String(text).includes(`${databaseOf(company)} of the deleted`),
+        );
+      const opts = { attempts: 5 };
+      expect(
+        await runJob(owner, company, { attemptsMade: 0, opts }),
+      ).toMatchObject({ message: 'no drop' });
+      expect(left()).toEqual([]);
       // The deletion is committed before anything is dropped.
       expect(rowAtDrop).toBeUndefined();
+      expect(
+        await runJob(owner, company, { attemptsMade: 4, opts }),
+      ).toMatchObject({ message: 'no drop' });
+      expect(left()).toHaveLength(1);
+      drop.mockRestore();
+      expect(await databaseExists(company)).toBe(true);
+      expect(
+        await runJob(owner, company, { attemptsMade: 1, opts }),
+      ).toBeNull();
+      expect(await databaseExists(company)).toBe(false);
+      // Nothing is left to do.
+      expect(await runJob(owner, company)).toBeNull();
+      expect(left()).toHaveLength(1);
+    });
+  });
+
+  describe('a job whose company is gone', () => {
+    /** Only the database is left, as after a crash before the drop. */
+    const leaveDatabase = async (owner: Owner) => {
+      const company = await addCompany(owner.userId);
+      await knex('tenants_metadata').where({ tenantId: company.id }).del();
+      await knex('tenants').where({ id: company.id }).del();
+      return company;
+    };
+    const names = (company: Company, fields = {}) => ({
+      tenantId: company.id,
+      databaseName: databaseOf(company),
+      ...fields,
+    });
+    const first = { attemptsMade: 0, opts: {} };
+    let error: jest.SpyInstance;
+    beforeEach(() => {
+      error = jest.spyOn(Logger.prototype, 'error');
+    });
+    const expectKept = async (company: Company) => {
+      expect(await databaseExists(company)).toBe(true);
       expect(error).toHaveBeenCalledWith(
         expect.stringContaining(databaseOf(company)),
       );
-      drop.mockRestore();
       await knex.raw(`DROP DATABASE ${databaseOf(company)}`);
+    };
+
+    it('drops its database', async () => {
+      const owner = await signup();
+      const company = await leaveDatabase(owner);
+      expect(await runJob(owner, company)).toBeNull();
+      expect(await databaseExists(company)).toBe(false);
+    });
+
+    it('keeps a database that another company uses', async () => {
+      const owner = await signup();
+      const company = await leaveDatabase(owner);
+      // A dash can't be in the name, so it is the same.
+      const organizationId = `${company.organizationId}-`;
+      const [id] = await knex('tenants').insert({ organizationId });
+      expect(databaseOf({ id, organizationId })).toBe(databaseOf(company));
+      expect(await runJob(owner, company)).toBeNull();
+      await expectKept(company);
+    });
+
+    it('keeps it when the id is of another company', async () => {
+      const owner = await signup();
+      const company = await leaveDatabase(owner);
+      const job = names(company, { tenantId: owner.id });
+      expect(await runJob(owner, company, first, job)).toBeNull();
+      await expectKept(company);
+    });
+
+    it('keeps it when the name in the job is not the one it has', async () => {
+      const owner = await signup();
+      const company = await leaveDatabase(owner);
+      const job = names(company, { databaseName: databaseOf(owner) });
+      expect(await runJob(owner, company, first, job)).toBeNull();
+      await expectKept(company);
+    });
+
+    it('keeps it when the job is from before it named the database', async () => {
+      const owner = await signup();
+      const company = await leaveDatabase(owner);
+      expect(await runJob(owner, company, first, {})).toMatchObject({
+        name: 'UnrecoverableError',
+      });
+      await expectKept(company);
+    });
+  });
+
+  it('runs a job from before it named the database', async () => {
+    const owner = await signup();
+    const company = await addCompany(owner.userId);
+    await ask(owner, company).expect(200);
+    const first = { attemptsMade: 0, opts: {} };
+    expect(await runJob(owner, company, first, {})).toBeNull();
+    expect(await companyRow(company)).toBeUndefined();
+    expect(await databaseExists(company)).toBe(false);
+  });
+
+  describe('the sweep', () => {
+    const marked = async () => {
+      const owner = await signup();
+      const company = await addCompany(owner.userId, { isDeleting: true });
+      return { owner, company };
+    };
+
+    it('gives back a company without a job, and works again after that', async () => {
+      const { owner, company } = await marked();
+      await sweep.sweep();
+      expect(await companyRow(company)).toMatchObject({ isDeleting: 0 });
+      await ask(owner, company).expect(200);
+    });
+
+    it('keeps one whose job waits in the real queue', async () => {
+      const { owner, company } = await marked();
+      add.mockRestore();
+      // Delayed, as for a suspended company or the next attempt. The worker of
+      // the app does not take it.
+      const job = await queue.add(
+        'delete-workspace',
+        { organizationId: company.organizationId, userId: owner.userId },
+        { delay: 60 * 60 * 1000 },
+      );
+      try {
+        await sweep.sweep();
+        expect(await companyRow(company)).toMatchObject({ isDeleting: 1 });
+      } finally {
+        await job.remove();
+      }
+      await sweep.sweep();
+      expect(await companyRow(company)).toMatchObject({ isDeleting: 0 });
+    });
+
+    it('keeps it when the queue cannot be read', async () => {
+      const { company } = await marked();
+      jest.spyOn(queue, 'getJobs').mockRejectedValue(new Error('no redis'));
+      await sweep.sweep();
+      expect(await companyRow(company)).toMatchObject({ isDeleting: 1 });
+      jest.restoreAllMocks();
+      await sweep.sweep();
+    });
+
+    it('keeps one whose job was added while it looked', async () => {
+      const { company } = await marked();
+      jest
+        .spyOn(queue, 'getJobs')
+        .mockResolvedValueOnce([])
+        .mockResolvedValue([{ data: company } as any]);
+      await sweep.sweep();
+      expect(await companyRow(company)).toMatchObject({ isDeleting: 1 });
+      jest.restoreAllMocks();
+      await sweep.sweep();
     });
   });
 

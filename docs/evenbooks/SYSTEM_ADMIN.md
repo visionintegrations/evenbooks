@@ -64,8 +64,13 @@ added to a company.
 - A company with a subscription that a payment provider still bills for is refused with
   `WORKSPACE_HAS_ACTIVE_SUBSCRIPTION`. A cancelled subscription counts until its paid period ends. A trial at the
   provider counts too, because it is billed when it ends. A trial that only exists in Evenbooks does not count.
-- If the deletion fails, nothing is deleted, and the company can be used again.
-- If only its database can't be dropped, the server log has an error with the name of the database. Drop it by hand.
+- The deletion is tried up to 5 times, over about 2.5 minutes. If it still fails, nothing is deleted, and the company
+  can be used again. A refusal, such as a paid subscription, is not tried again.
+- A company that is marked as being deleted while nothing deletes it any more, for example after Redis lost its data, can
+  be used again within about 5 minutes. The server checks this at startup and every 5 minutes, and changes nothing while
+  it can't read the queue.
+- If only its database can't be dropped, that is tried again too. After the last failure the server log has an error with
+  the name of the database. Check that no company uses it, and drop it by hand.
 
 ## Suspending a company
 

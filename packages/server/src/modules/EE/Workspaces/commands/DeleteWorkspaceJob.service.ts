@@ -1,10 +1,11 @@
-import { Job, Queue } from 'bullmq';
+import { JobsOptions, Queue } from 'bullmq';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Inject, Injectable } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { ServiceError } from '@/modules/Items/ServiceError';
 import { UserTenant } from '@/modules/System/models/UserTenant.model';
 import { TenantModel } from '@/modules/System/models/TenantModel';
+import { TenantDBManager } from '@/modules/TenantDBManager/TenantDBManager';
 import {
   DeleteWorkspaceQueue,
   DeleteWorkspaceQueueJobPayload,
@@ -12,7 +13,15 @@ import {
 import { events } from '@/common/events/events';
 import { WorkspacesError } from '../Workspaces.constants';
 import { CompanyDeletionService } from '@/modules/ob/CompanyDeletion/CompanyDeletion.service';
+import { withTimeout } from '@/modules/ob/CompanyDeletion/withTimeout';
 import { TenantSuspensionService } from '@/modules/ob/TenantSuspension/TenantSuspension.service';
+
+/** Evenbooks: the last attempt is about 2.5 minutes after the first. */
+export const DELETE_WORKSPACE_JOB_OPTIONS: JobsOptions = {
+  attempts: 5,
+  backoff: { type: 'exponential', delay: 10 * 1000 },
+};
+export const ADD_JOB_TIMEOUT_MS = 10 * 1000;
 
 interface DeleteWorkspaceResult {
   jobId: string | number;
@@ -36,6 +45,8 @@ export class DeleteWorkspaceJobService {
     private readonly suspensions: TenantSuspensionService,
 
     private readonly companyDeletion: CompanyDeletionService,
+
+    private readonly tenantDBManager: TenantDBManager,
   ) {}
 
   /**
@@ -77,8 +88,8 @@ export class DeleteWorkspaceJobService {
       tenantId: tenant.id,
     });
 
-    // Mark the tenant as being deleted.
-    await this.tenantModel.transaction(async (trx) => {
+    // Mark the tenant as being deleted, and enqueue the deletion job.
+    const job = await this.tenantModel.transaction(async (trx) => {
       // Evenbooks: suspending locks the row too, so it is checked again here.
       const locked = await this.tenantModel
         .query(trx)
@@ -88,8 +99,7 @@ export class DeleteWorkspaceJobService {
       if (!locked) {
         throw new ServiceError(WorkspacesError.WORKSPACE_NOT_FOUND);
       }
-      // Of two requests at once only one gets the job, so that only its
-      // failure gives the company back.
+      // Of two requests at once only one gets the job.
       if (locked.isDeleting) {
         throw new ServiceError(WorkspacesError.WORKSPACE_DELETING);
       }
@@ -98,21 +108,25 @@ export class DeleteWorkspaceJobService {
       await this.tenantModel.query(trx).findById(tenant.id).patch({
         isDeleting: true,
       });
+      // Evenbooks: before the commit, so a marked company always has a job. The
+      // job waits for this lock, and does nothing if the company is not marked:
+      // it can be there after a rollback, when adding it took too long. It has
+      // no id of its own, so such a job doesn't stop the next request.
+      return withTimeout(
+        this.deleteWorkspaceQueue.add(
+          'delete-workspace',
+          {
+            organizationId,
+            userId,
+            tenantId: tenant.id,
+            databaseName: this.tenantDBManager.getDatabaseName(tenant),
+          } as DeleteWorkspaceQueueJobPayload,
+          DELETE_WORKSPACE_JOB_OPTIONS,
+        ),
+        ADD_JOB_TIMEOUT_MS,
+        'Adding the deletion job',
+      );
     });
-
-    // Enqueue the deletion job.
-    let job: Job;
-    try {
-      job = await this.deleteWorkspaceQueue.add('delete-workspace', {
-        organizationId,
-        userId,
-      } as DeleteWorkspaceQueueJobPayload);
-    } catch (error) {
-      // Evenbooks: if the job was added after all, it finds the deletion
-      // cancelled.
-      await this.companyDeletion.release(organizationId);
-      throw error;
-    }
 
     return {
       jobId: job.id!,
