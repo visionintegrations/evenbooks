@@ -10,11 +10,12 @@ import { TENANCY_DB_CONNECTION } from '@/modules/Tenancy/TenancyDB/TenancyDB.con
 import { app, orgainzationId } from './init-app-test';
 import { authHeaders, cancelTransactionsLock } from './_utils/gl';
 
-describe('Import bills (e2e)', () => {
+describe('Import bills and receipts (e2e)', () => {
   const staticDirname = global.__static_dirname;
   let uploadsDirname: string;
   const suffix = faker.string.alphanumeric(8);
   const vendorName = `Import Vendor ${suffix}`;
+  const customerName = `Import Customer ${suffix}`;
   const itemName = `Import Item ${suffix}`;
   const nos = [`IB-${suffix}-1`, `IB-${suffix}-2`];
 
@@ -29,14 +30,26 @@ describe('Import bills (e2e)', () => {
       .send({ displayName: vendorName })
       .expect(201);
     await request(app.getHttpServer())
+      .post('/customers')
+      .set(authHeaders())
+      .send({
+        customerType: 'business',
+        currencyCode: 'USD',
+        displayName: customerName,
+      })
+      .expect(201);
+    await request(app.getHttpServer())
       .post('/items')
       .set(authHeaders())
       .send({
         name: itemName,
         type: 'service',
         purchasable: true,
+        sellable: true,
         costPrice: 10,
+        sellPrice: 10,
         costAccountId: 1019,
+        sellAccountId: 1026,
       })
       .expect(201);
   });
@@ -163,5 +176,53 @@ describe('Import bills (e2e)', () => {
         payable: 60,
       },
     ]);
+  });
+
+  it('imports a sale receipt with 2 lines and a balanced ledger', async () => {
+    const no = `IR-${suffix}`;
+    const csv = [
+      'Receipt No.,Date,Customer,Deposit To,Closed,Item,Quantity,Rate',
+      `${no},2012-05-01,${customerName},Petty Cash,T,${itemName},2,100`,
+      `${no},2012-05-01,${customerName},Petty Cash,T,${itemName},1,50`,
+    ].join('\n');
+    const importId = await upload('SaleReceipt', csv, [
+      { from: 'Receipt No.', to: 'receiptNumber' },
+      { from: 'Date', to: 'receiptDate', dateFormat: 'YYYY-MM-DD' },
+      { from: 'Customer', to: 'customerId' },
+      { from: 'Deposit To', to: 'depositAccountId' },
+      { from: 'Closed', to: 'closed' },
+      { group: 'entries', from: 'Item', to: 'itemId' },
+      { group: 'entries', from: 'Quantity', to: 'quantity' },
+      { group: 'entries', from: 'Rate', to: 'rate' },
+    ]);
+    const res = await request(app.getHttpServer())
+      .post(`/import/${importId}/import`)
+      .set(authHeaders());
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ created_count: 1, errors_count: 0 });
+
+    const state = await withKnex(async (knex) => {
+      const rows = async (sql: string, b: any[] = []) =>
+        (await knex.raw(sql, b as any))[0];
+      const [receipt] = await rows(
+        'SELECT ID AS id, AMOUNT AS amount FROM SALES_RECEIPTS WHERE RECEIPT_NUMBER = ?',
+        [no],
+      );
+      const [lines] = await rows(
+        "SELECT COUNT(*) AS n FROM ITEMS_ENTRIES WHERE REFERENCE_TYPE = 'SaleReceipt' AND REFERENCE_ID = ?",
+        [receipt.id],
+      );
+      const [ledger] = await rows(
+        "SELECT SUM(DEBIT) AS debit, SUM(CREDIT) AS credit FROM ACCOUNTS_TRANSACTIONS WHERE REFERENCE_TYPE = 'SaleReceipt' AND REFERENCE_ID = ?",
+        [receipt.id],
+      );
+      return {
+        amount: Number(receipt.amount),
+        lines: Number(lines.n),
+        debit: Number(ledger.debit),
+        credit: Number(ledger.credit),
+      };
+    });
+    expect(state).toEqual({ amount: 250, lines: 2, debit: 250, credit: 250 });
   });
 });
