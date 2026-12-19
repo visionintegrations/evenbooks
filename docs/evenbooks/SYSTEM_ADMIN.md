@@ -87,7 +87,7 @@ answer 404, the same as a link that is not available, and change nothing. The an
 after reactivation. If the server cannot read whether a company is suspended, they answer 503.
 
 Background jobs of a suspended company wait, and run after reactivation; a waiting job looks again every 5 minutes.
-Recurring transactions catch up on the dates they missed. Three things differ:
+Three things differ:
 
 - A deletion of the company that has not started is cancelled, and recorded as `companies.cancel_delete`. After
   reactivation the owner has to ask again. If the deletion is already running, the suspend waits for it and answers
