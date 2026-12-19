@@ -412,7 +412,7 @@ describe('System admin API (e2e)', () => {
       expect(await signupDisabled()).toBe(true);
     };
     const CLOSED: [[number, string], [number, string]] = [
-      [400, 'SIGNUP_RESTRICTED_NOT_ALLOWED'],
+      [400, 'SIGNUP_RESTRICTED'],
       [403, 'COMPANY_CREATION_CLOSED'],
     ];
     const UNAVAILABLE: [number, string] = [503, 'COMPANY_CREATION_UNAVAILABLE'];

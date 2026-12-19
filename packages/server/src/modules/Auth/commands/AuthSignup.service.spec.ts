@@ -58,7 +58,7 @@ describe('AuthSignupService', () => {
     });
 
     it('refuses everyone when sign-up is disabled with no exceptions', async () => {
-      // The env-driven config yields empty lists, which take the allow-list branch and refuse everyone.
+      // The env-driven config yields empty lists, not missing ones.
       const { service } = build({
         disabled: true,
         allowedEmails: [],
@@ -66,9 +66,7 @@ describe('AuthSignupService', () => {
       });
       await expect(
         service.validateSignupRestrictions(dto.email),
-      ).rejects.toMatchObject({
-        errorType: ERRORS.SIGNUP_RESTRICTED_NOT_ALLOWED,
-      });
+      ).rejects.toMatchObject({ errorType: ERRORS.SIGNUP_RESTRICTED });
       const bare = build({ disabled: true });
       await expect(
         bare.service.validateSignupRestrictions(dto.email),
@@ -103,7 +101,7 @@ describe('AuthSignupService', () => {
         allowedDomains: [],
       });
       await expect(service.signUp(dto as any)).rejects.toMatchObject({
-        errorType: ERRORS.SIGNUP_RESTRICTED_NOT_ALLOWED,
+        errorType: ERRORS.SIGNUP_RESTRICTED,
       });
       expect(tenantsManager.createTenant).not.toHaveBeenCalled();
       expect(insert).not.toHaveBeenCalled();

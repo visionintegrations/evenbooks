@@ -84,12 +84,12 @@ password, so they must continue using Google until a password is set.
 Add the following to the root `.env` (see `.env.example`). Restart the server
 after changing any of them.
 
-| Variable | Required | Description |
-| --- | --- | --- |
-| `GOOGLE_CLIENT_ID` | Yes | OAuth 2.0 client ID from Google Cloud Console. |
-| `GOOGLE_CLIENT_SECRET` | Yes | OAuth 2.0 client secret from Google Cloud Console. |
-| `GOOGLE_CALLBACK_URL` | Yes | Callback handled by the API. Must be registered as an authorized redirect URI. |
-| `GOOGLE_AUTH_SUCCESS_REDIRECT_URL` | Recommended | Web-app page that receives the issued JWT. Defaults to `http://localhost:4000/auth/google/callback`. |
+| Variable                           | Required    | Description                                                                                                  |
+| ---------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------ |
+| `GOOGLE_CLIENT_ID`                 | Yes         | OAuth 2.0 client ID from Google Cloud Console.                                                               |
+| `GOOGLE_CLIENT_SECRET`             | Yes         | OAuth 2.0 client secret from Google Cloud Console.                                                           |
+| `GOOGLE_CALLBACK_URL`              | Yes         | Callback handled by the API. Must be registered as an authorized redirect URI.                               |
+| `GOOGLE_AUTH_SUCCESS_REDIRECT_URL` | Recommended | Web-app page that receives the issued JWT. Defaults to `http://localhost:4000/auth/google/callback`.         |
 | `GOOGLE_AUTH_FAILURE_REDIRECT_URL` | Recommended | Web-app page used when authentication fails or is cancelled. Defaults to `http://localhost:4000/auth/login`. |
 
 Google sign-in is considered **enabled** only when both `GOOGLE_CLIENT_ID` and
@@ -148,7 +148,11 @@ the column from the standard migration run.
    Expected response (the API wire format is snake_case):
 
    ```json
-   { "signup_disabled": false, "google_enabled": true }
+   {
+     "signup_disabled": false,
+     "signup_has_exceptions": false,
+     "google_enabled": true
+   }
    ```
 
 3. Open `/auth/login` and confirm the **Continue with Google** button is shown.
@@ -180,17 +184,17 @@ they set one; otherwise they must wait until Google sign-in is re-enabled.
 
 ## Troubleshooting
 
-| Symptom | Likely cause / fix |
-| --- | --- |
-| `redirect_uri_mismatch` from Google | `GOOGLE_CALLBACK_URL` does not exactly match an authorized redirect URI in Google Cloud Console. |
-| Button not visible | Credentials missing, server not restarted, or `/api/auth/meta` reports `google_enabled: false`. |
-| `503 Google sign-in is not configured on this instance.` | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` are empty. |
-| Redirected to login with `error=google_auth_failed` | Consent cancelled, state expired (10-minute limit), cookies blocked, or the code exchange failed. Check the API logs. |
-| Redirected with `error=no_active_workspace` | The account has no active workspace membership. Invited users must accept their invite first. |
+| Symptom                                                                                    | Likely cause / fix                                                                                                                                                                                      |
+| ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `redirect_uri_mismatch` from Google                                                        | `GOOGLE_CALLBACK_URL` does not exactly match an authorized redirect URI in Google Cloud Console.                                                                                                        |
+| Button not visible                                                                         | Credentials missing, server not restarted, or `/api/auth/meta` reports `google_enabled: false`.                                                                                                         |
+| `503 Google sign-in is not configured on this instance.`                                   | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` are empty.                                                                                                                                                  |
+| Redirected to login with `error=google_auth_failed`                                        | Consent cancelled, state expired (10-minute limit), cookies blocked, or the code exchange failed. Check the API logs.                                                                                   |
+| Redirected with `error=no_active_workspace`                                                | The account has no active workspace membership. Invited users must accept their invite first.                                                                                                           |
 | Redirected to login and the API logs show `ER_BAD_FIELD_ERROR: Unknown column 'GOOGLE_ID'` | The system migration has not been applied to the instance's system database. Run `pnpm run build:server && pnpm run system:migrate:latest` (or the `database_migration` service in Docker), then retry. |
-| `The given email address format is not allowed to signup.` | Sign-up restrictions block the Google email. Adjust `SIGNUP_ALLOWED_DOMAINS` / `SIGNUP_ALLOWED_EMAILS` or the account. |
-| `This email address is linked to a different Google account.` | The email is already linked to another Google id. Sign in with the original Google account. |
-| Accounts are created but land on an empty app | Ensure the tenant build/seed process is running; Google sign-up uses the same flow as email sign-up. |
+| `The given email address format is not allowed to signup.`                                 | Sign-up restrictions block the Google email. Adjust `SIGNUP_ALLOWED_DOMAINS` / `SIGNUP_ALLOWED_EMAILS` or the account.                                                                                  |
+| `This email address is linked to a different Google account.`                              | The email is already linked to another Google id. Sign in with the original Google account.                                                                                                             |
+| Accounts are created but land on an empty app                                              | Ensure the tenant build/seed process is running; Google sign-up uses the same flow as email sign-up.                                                                                                    |
 
 ## Security notes
 
