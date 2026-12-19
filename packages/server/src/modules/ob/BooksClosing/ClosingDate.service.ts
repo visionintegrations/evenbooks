@@ -325,7 +325,12 @@ export class ClosingDateService implements ClosingDateOverrideHook {
       return true;
     }
     if (decision.error === 'CLOSING_DATE_PASSWORD_INVALID') {
-      await this.passwordLimiter.recordFailure(limiterKey);
+      // One wrong password counts once per request, however many dates the
+      // request checks; every check still refuses.
+      if (!this.cls.get('obClosingFailureCounted')) {
+        this.cls.set('obClosingFailureCounted', true);
+        await this.passwordLimiter.recordFailure(limiterKey);
+      }
       await this.recordQuietly('closing_date_override_failed', metadata);
     }
     throw new ServiceError(

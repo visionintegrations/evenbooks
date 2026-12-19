@@ -180,6 +180,10 @@ Install the official build (1.76.1 is known to work) from [rclone.org/downloads]
 check it with `sudo rclone version`. For R2, set `RCLONE_CONFIG_OFFSITE_PROVIDER=Cloudflare`, and add
 `RCLONE_CONFIG_OFFSITE_NO_CHECK_BUCKET=true` when the key is limited to one bucket.
 
+The backup runs under systemd, whose `PATH` may find a different `rclone` than your shell does. In
+`/etc/evenbooks/backup.env`, set `RCLONE_CMD=<full path>` (for example the output of `command -v rclone`) and, likewise,
+`AGE_CMD=<full path>`.
+
 **Make the key pair with a classic `age` key** (`age1...`, as above). Ubuntu 24.04 packages `age` 1.1.1, which cannot
 use newer key types.
 
