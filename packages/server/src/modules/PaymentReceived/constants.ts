@@ -58,7 +58,7 @@ export const defaultPaymentReceivedPdfTemplateAttributes = {
   companyLogoUri: '',
 
   // # Company name
-  companyName: 'Bigcapital Technology, Inc.',
+  companyName: 'Maple Street Supply, Inc.',
 
   // # Customer address
   showCustomerAddress: true,

@@ -16,7 +16,7 @@ export class StripeBillingService {
   constructor(private readonly configService: ConfigService) {}
 
   /**
-   * Whether the current deployment is Bigcapital Cloud.
+   * Whether the current deployment is a hosted cloud deployment.
    */
   public get isCloud(): boolean {
     return this.configService.get<boolean>('cloud.hostedOnCloud') === true;
@@ -29,7 +29,7 @@ export class StripeBillingService {
     if (!this.isCloud) {
       throw new ServiceError(
         ERRORS.BILLING_NOT_AVAILABLE,
-        'Billing is only available on Bigcapital Cloud.',
+        'Billing is only available on hosted deployments.',
       );
     }
   }

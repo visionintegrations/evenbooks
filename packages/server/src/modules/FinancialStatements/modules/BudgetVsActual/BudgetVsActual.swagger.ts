@@ -68,7 +68,7 @@ export const BudgetVsActualResponseExample = {
     showDifferencePercentage: true,
   },
   meta: {
-    organizationName: 'Bigcapital, Inc.',
+    organizationName: 'Maple Street Supply, Inc.',
     baseCurrency: 'USD',
     dateFormat: 'YYYY MMM DD',
     sheetName: 'Budget vs actual',

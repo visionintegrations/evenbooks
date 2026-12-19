@@ -1,1 +1,1 @@
-## @bigcapitalhq/server
+## Evenbooks server (`@bigcapital/server`)

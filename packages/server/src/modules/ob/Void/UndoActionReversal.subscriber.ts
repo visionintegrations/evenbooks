@@ -13,7 +13,7 @@
  * the transaction). The second one finds the rows already reversed by the first and is refused, so
  * the whole second removal rolls back (no second audit entry, no second allocated-amount decrement).
  *
- * The engine's GL delete handlers for both are removed upstream (see UPSTREAM_DIFF).
+ * The engine's GL delete handlers for both are removed upstream (see the git history).
  * See docs/evenbooks/design/c1-undo-as-reversal.md.
  */
 import { Injectable } from '@nestjs/common';

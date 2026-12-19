@@ -57,7 +57,7 @@ export class GetDashboardBootMetaResponseDto {
   features: DashboardFeatureResponseDto[];
 
   @ApiProperty({
-    description: 'Whether the app is running on Bigcapital Cloud',
+    description: 'Whether the app is running as a hosted cloud deployment',
     example: true,
   })
   isBigcapitalCloud: boolean;
