@@ -37,11 +37,12 @@ export function isLongLivedToken(payload: { iat?: number; exp?: number }) {
  *
  * In one transaction: the new hash, the end of every older session and
  * pending two-step challenge (PR #67's `revokeUserTokens`), the user's open
- * reset links, and the `password_changed` event. API keys are left alone:
- * they belong to integrations, which would otherwise break silently. Then a
- * token issued after the revocation is returned so the calling tab keeps
- * working. When two-step is on, no token is returned and `signInRequired` is
- * true: the person signs in again with the new password and second step.
+ * reset links, the `password_changed` event, and the two-step lookup. API keys
+ * are left alone: they belong to integrations, which would otherwise break
+ * silently. Then a token issued after the revocation is returned so the
+ * calling tab keeps working. When two-step is on, no token is returned and
+ * `signInRequired` is true: the person signs in again with the new password
+ * and second step.
  */
 @Injectable()
 export class ChangePasswordService {
@@ -62,55 +63,59 @@ export class ChangePasswordService {
     const hashed = await hashPassword(newPassword);
     const tenantId = await this.authEvents.signinTenantId(userId);
 
+    const mfaMethods = this.moduleRef.get(MfaMethodRegistry, { strict: false });
+
     // The current-password check and the write are one atomic step: the user
     // row is locked (SELECT ... FOR UPDATE) before it is read, so a parallel
     // change or reset can't slip in between the check and the patch.
-    await this.systemUserModel.transaction(async (trx) => {
-      const user = await this.systemUserModel
-        .query(trx)
-        .findById(userId)
-        .forUpdate();
+    const signInRequired = await this.systemUserModel.transaction(
+      async (trx) => {
+        const user = await this.systemUserModel
+          .query(trx)
+          .findById(userId)
+          .forUpdate();
 
-      // Accounts without a password (e.g. Google sign-in only) set one
-      // through "Forgot password?".
-      const currentValid =
-        !!user?.password &&
-        !!currentPassword &&
-        (await user.checkPassword(currentPassword));
-      if (!currentValid) {
-        throw new ServiceError(
-          OB_MEMBERS_ERRORS.CURRENT_PASSWORD_INVALID,
-          'The current password is not correct.',
+        // Accounts without a password (e.g. Google sign-in only) set one
+        // through "Forgot password?".
+        const currentValid =
+          !!user?.password &&
+          !!currentPassword &&
+          (await user.checkPassword(currentPassword));
+        if (!currentValid) {
+          throw new ServiceError(
+            OB_MEMBERS_ERRORS.CURRENT_PASSWORD_INVALID,
+            'The current password is not correct.',
+          );
+        }
+        if (await user.checkPassword(newPassword)) {
+          throw new ServiceError(
+            OB_MEMBERS_ERRORS.PASSWORD_UNCHANGED,
+            'The new password must be different from the current one.',
+          );
+        }
+        await this.systemUserModel
+          .query(trx)
+          .findById(userId)
+          .patch({ password: hashed } as Partial<SystemUser>);
+        await revokeUserTokens(this.systemUserModel, userId, trx);
+        await this.passwordResetModel
+          .query(trx)
+          .where('email', user.email)
+          .delete();
+        await this.authEvents.recordInTransaction(
+          {
+            event: 'password_changed',
+            userId,
+            actorUserId: userId,
+            tenantId,
+          },
+          trx,
         );
-      }
-      if (await user.checkPassword(newPassword)) {
-        throw new ServiceError(
-          OB_MEMBERS_ERRORS.PASSWORD_UNCHANGED,
-          'The new password must be different from the current one.',
-        );
-      }
-      await this.systemUserModel
-        .query(trx)
-        .findById(userId)
-        .patch({ password: hashed } as Partial<SystemUser>);
-      await revokeUserTokens(this.systemUserModel, userId, trx);
-      await this.passwordResetModel
-        .query(trx)
-        .where('email', user.email)
-        .delete();
-      await this.authEvents.recordInTransaction(
-        {
-          event: 'password_changed',
-          userId,
-          actorUserId: userId,
-          tenantId,
-        },
-        trx,
-      );
-    });
+        return mfaMethods.hasAnyEnrolled(userId, trx);
+      },
+    );
 
-    const mfaMethods = this.moduleRef.get(MfaMethodRegistry, { strict: false });
-    if (await mfaMethods.hasAnyEnrolled(userId)) {
+    if (signInRequired) {
       return { changed: true, signInRequired: true };
     }
     const signin = this.moduleRef.get(AuthSigninService, { strict: false });
