@@ -31,6 +31,49 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  test_server_unit:
+    runs-on: ubuntu-latest
+    name: Jest unit tests
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+
+      - uses: pnpm/action-setup@v2
+        with:
+          version: 9
+
+      - name: Get pnpm store directory
+        shell: bash
+        run: |
+          echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_OUTPUT
+        id: pnpm-cache
+
+      - name: Setup pnpm cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.pnpm-cache.outputs.STORE_PATH }}
+          key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-pnpm-store-
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # The specs import the built shared packages, including the SDK.
+      - name: Build shared packages
+        run: pnpm build:shared
+
+      # `run` is needed: `pnpm test --maxWorkers` is read as a pnpm option.
+      - name: Run server unit tests
+        run: pnpm --filter @bigcapital/server run test --maxWorkers=2
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+
   test_server:
     runs-on: ubuntu-latest
     name: Jest e2e tests
