@@ -337,6 +337,31 @@ describe('FeedbackService', () => {
     expect(queue.enqueue.mock.calls.map((c) => c[0]).sort()).toEqual([1, 2]);
   });
 
+  it('sweep takes a released row whose enqueue failed, even past the attempt cap', async () => {
+    const { service, rows, queue } = setup();
+    const old = new Date(Date.now() - 20 * 60 * 1000);
+    rows.push(
+      {
+        id: 1,
+        status: 'pending',
+        attempts: 15,
+        lastError: 'resend_released',
+        issueNumber: null,
+        updatedAt: old,
+      },
+      {
+        id: 2,
+        status: 'pending',
+        attempts: 15,
+        lastError: 'github_500',
+        issueNumber: null,
+        updatedAt: old,
+      },
+    );
+    expect(await service.resendUnsent()).toBe(1);
+    expect(queue.enqueue.mock.calls.map((c) => c[0])).toEqual([1]);
+  });
+
   it('sweep leaves fresh sending/posting rows and moves stale ones', async () => {
     const { service, rows } = setup();
     const stale = new Date(Date.now() - 11 * 60 * 1000);
