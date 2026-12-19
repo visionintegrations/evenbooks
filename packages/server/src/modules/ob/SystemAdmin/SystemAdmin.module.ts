@@ -23,7 +23,11 @@ import { SystemCompaniesService } from './SystemCompanies.service';
 import { SystemCompanyCreationService } from './SystemCompanyCreation.service';
 import { SystemCompanySuspensionService } from './SystemCompanySuspension.service';
 import { SystemFeedbackService } from './SystemFeedback.service';
-import { SystemMailService } from './SystemMail.service';
+import { createTransport } from 'nodemailer';
+import {
+  MAIL_TEST_TRANSPORT_FACTORY,
+  SystemMailService,
+} from './SystemMail.service';
 import { SystemMailTestLimiter } from './SystemMailTestLimiter.service';
 import { SystemStatusService } from './SystemStatus.service';
 
@@ -55,6 +59,7 @@ import { SystemStatusService } from './SystemStatus.service';
     SystemCompanySuspensionService,
     SystemFeedbackService,
     SystemMailService,
+    { provide: MAIL_TEST_TRANSPORT_FACTORY, useValue: createTransport },
     SystemMailTestLimiter,
     SystemStatusService,
   ],

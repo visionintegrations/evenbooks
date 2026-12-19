@@ -1,7 +1,6 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Mail } from '@/modules/Mail/Mail';
-import { MailTransporter } from '@/modules/Mail/MailTransporter.service';
 import {
   addressDomain,
   describeMailError,
@@ -19,6 +18,21 @@ import {
 import { SystemMailTestLimiter } from './SystemMailTestLimiter.service';
 
 const SHOWN_FAILURES = 50;
+
+/** Makes the transport a test message goes through. Replaced in tests. */
+export const MAIL_TEST_TRANSPORT_FACTORY = 'OB_MAIL_TEST_TRANSPORT_FACTORY';
+
+export interface MailTestTransport {
+  sendMail(options: unknown): Promise<unknown>;
+  close(): void;
+}
+
+export type MailTestTransportFactory = (
+  options: Record<string, unknown>,
+) => MailTestTransport;
+
+/** Each step of the SMTP conversation, in ms. The whole test has its own cap. */
+export const MAIL_TEST_STEP_TIMEOUT_MS = 8_000;
 
 /** How long the admin waits; the mail server's own limits are minutes. */
 export const MAIL_TEST_TIMEOUT_MS = 20_000;
@@ -54,7 +68,8 @@ const FAILURE_MESSAGES: Record<MailFailureCode, string> = {
 export class SystemMailService {
   constructor(
     private readonly config: ConfigService,
-    private readonly transporter: MailTransporter,
+    @Inject(MAIL_TEST_TRANSPORT_FACTORY)
+    private readonly createTransport: MailTestTransportFactory,
     private readonly failures: MailFailuresService,
     private readonly limiter: SystemMailTestLimiter,
     private readonly writes: SystemAdminWriteService,
@@ -100,9 +115,16 @@ export class SystemMailService {
       .setContent(
         '<p>This is a test message from your Evenbooks server. Email works.</p>',
       );
+    // Its own transport: short timeouts, and closed when the test is over, so
+    // a silent mail server does not hold a connection of the shared one.
+    const transport = this.createTransport(this.transportOptions());
     try {
-      await withTimeout(this.transporter.send(mail), MAIL_TEST_TIMEOUT_MS);
+      await withTimeout(
+        transport.sendMail(mail.mailOptions),
+        MAIL_TEST_TIMEOUT_MS,
+      );
     } catch (error) {
+      void this.failures.record(error, actor.email);
       const { errorCode } = describeMailError(error);
       await this.audit.recordRefusedWrite(actor, entry, errorCode);
       // Not 502 or 504: proxies replace those answers with their own page.
@@ -111,8 +133,25 @@ export class SystemMailService {
         FAILURE_MESSAGES[errorCode],
         HttpStatus.UNPROCESSABLE_ENTITY,
       );
+    } finally {
+      transport.close();
     }
     return { sent: true };
+  }
+
+  private transportOptions(): Record<string, unknown> {
+    const username = this.config.get('mail.username');
+    return {
+      host: this.config.get('mail.host'),
+      port: this.config.get('mail.port'),
+      secure: this.config.get('mail.secure'),
+      connectionTimeout: MAIL_TEST_STEP_TIMEOUT_MS,
+      greetingTimeout: MAIL_TEST_STEP_TIMEOUT_MS,
+      socketTimeout: MAIL_TEST_STEP_TIMEOUT_MS,
+      ...(username
+        ? { auth: { user: username, pass: this.config.get('mail.password') } }
+        : {}),
+    };
   }
 
   private isConfigured(): boolean {

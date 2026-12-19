@@ -32,19 +32,51 @@ const CODES: ReadonlyMap<unknown, MailFailureCode> = new Map<
   ['EMESSAGE', 'MAIL_MESSAGE_REFUSED'],
 ]);
 
+/** Certificate failures that reach the caller with their own code. */
+const CERTIFICATE_CODES = new Set([
+  'DEPTH_ZERO_SELF_SIGNED_CERT',
+  'SELF_SIGNED_CERT_IN_CHAIN',
+  'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
+  'UNABLE_TO_GET_ISSUER_CERT_LOCALLY',
+  'CERT_HAS_EXPIRED',
+  'CERT_NOT_YET_VALID',
+]);
+
+/**
+ * Whether a socket-level failure came from the TLS handshake. Nodemailer
+ * reports `MAIL_SECURE=true` on a plaintext port as ESOCKET, with OpenSSL's
+ * "wrong version number". Only used to choose the code; the text is not kept.
+ */
+function isTlsFailure(error: Record<string, unknown>): boolean {
+  const { code, library, message } = error;
+  if (typeof code === 'string') {
+    if (/^ERR_(SSL|TLS)_/.test(code) || CERTIFICATE_CODES.has(code)) {
+      return true;
+    }
+  }
+  if (typeof library === 'string' && /ssl|tls/i.test(library)) return true;
+  return (
+    typeof message === 'string' &&
+    /\b(ssl|tls)\b|wrong version number|certificate/i.test(message)
+  );
+}
+
 /**
  * The failure as a short code. The text of the error is never used: mail
  * servers put addresses and other details in it.
  */
 export function describeMailError(error: unknown): MailFailure {
-  const { code, responseCode } = (error ?? {}) as Record<string, unknown>;
+  const fields = (error ?? {}) as Record<string, unknown>;
+  const { code, responseCode } = fields;
   const isSmtpStatus =
     Number.isInteger(responseCode) &&
     (responseCode as number) >= 200 &&
     (responseCode as number) <= 599;
 
   return {
-    errorCode: CODES.get(code) ?? 'MAIL_FAILED',
+    errorCode: isTlsFailure(fields)
+      ? 'MAIL_TLS_FAILED'
+      : (CODES.get(code) ?? 'MAIL_FAILED'),
     smtpStatus: isSmtpStatus ? (responseCode as number) : null,
   };
 }

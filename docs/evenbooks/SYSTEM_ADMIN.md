@@ -161,20 +161,21 @@ tried three times can have three rows. The address, subject, text and the mail s
 burst of failures some are left out. Recording never changes whether an email is sent or tried again.
 
 `POST /api/ob/system/mail/test` sends a short message to your own address; there is no way to choose another. You can send
-three in 10 minutes. It answers `{ "sent": true }`, or one of these codes:
+three per fixed 10-minute window. The count starts again at each clock boundary, not 10 minutes after your first test,
+so you may be refused soon after a window opens, and allowed right after it ends. It answers `{ "sent": true }`, or one of these codes:
 
-| Code                     | Meaning                                                    |
-| ------------------------ | ---------------------------------------------------------- |
-| `MAIL_NOT_CONFIGURED`    | `MAIL_HOST` is empty.                                      |
-| `TOO_MANY_TESTS`         | Wait up to 10 minutes.                                     |
-| `LIMIT_UNAVAILABLE`      | Redis can't be reached, so the limit can't be checked.     |
-| `MAIL_LOGIN_FAILED`      | The mail server refused the user name or password.         |
-| `MAIL_CONNECTION_FAILED` | The mail server can't be reached. Check the host and port. |
-| `MAIL_TIMED_OUT`         | No answer within 20 seconds. The message may still arrive. |
-| `MAIL_TLS_FAILED`        | No secure connection. Check `MAIL_SECURE` and the port.    |
-| `MAIL_ADDRESS_REFUSED`   | The mail server refused the sender or the recipient.       |
-| `MAIL_MESSAGE_REFUSED`   | The mail server refused the message.                       |
-| `MAIL_FAILED`            | Another cause.                                             |
+| Code                     | Meaning                                                                                           |
+| ------------------------ | ------------------------------------------------------------------------------------------------- |
+| `MAIL_NOT_CONFIGURED`    | `MAIL_HOST` is empty.                                                                             |
+| `TOO_MANY_TESTS`         | Wait for the next 10-minute window (up to 10 minutes).                                            |
+| `LIMIT_UNAVAILABLE`      | Redis can't be reached, so the limit can't be checked.                                            |
+| `MAIL_LOGIN_FAILED`      | The mail server refused the user name or password.                                                |
+| `MAIL_CONNECTION_FAILED` | The mail server can't be reached. Check the host and port.                                        |
+| `MAIL_TIMED_OUT`         | No answer within 20 seconds. The message may still arrive.                                        |
+| `MAIL_TLS_FAILED`        | No secure connection (also `MAIL_SECURE=true` on a plain port). Check `MAIL_SECURE` and the port. |
+| `MAIL_ADDRESS_REFUSED`   | The mail server refused the sender or the recipient.                                              |
+| `MAIL_MESSAGE_REFUSED`   | The mail server refused the message.                                                              |
+| `MAIL_FAILED`            | Another cause.                                                                                    |
 
 The last seven are also the values of `error_code`. A test that fails has two rows in the audit: the request, and the
 failure with its code.

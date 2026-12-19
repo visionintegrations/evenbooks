@@ -33,7 +33,10 @@ import { TenantModel } from '@/modules/System/models/TenantModel';
 import { PlanSubscription } from '@/modules/Subscription/models/PlanSubscription';
 import { UserTenant } from '@/modules/System/models/UserTenant.model';
 import { ObSystemAdminModule } from './SystemAdmin.module';
-import { MAIL_TEST_TIMEOUT_MS } from './SystemMail.service';
+import {
+  MAIL_TEST_TIMEOUT_MS,
+  MAIL_TEST_TRANSPORT_FACTORY,
+} from './SystemMail.service';
 
 /**
  * The module over HTTP with the real models and query builder. Only the
@@ -82,6 +85,11 @@ let feedbackEnv: Record<string, string>;
 let incr: jest.Mock;
 const enqueue = jest.fn();
 const sendMail = jest.fn();
+const closeTransport = jest.fn();
+const transportFactory = jest.fn((_options: Record<string, unknown>) => ({
+  sendMail,
+  close: closeTransport,
+}));
 const migrateList = jest.fn();
 const emit = jest.fn();
 
@@ -323,6 +331,8 @@ async function createApp(prefix?: string) {
     .useModule(FakeFeedbackModule)
     .overrideProvider(MAIL_TRANSPORTER_PROVIDER)
     .useValue({ sendMail })
+    .overrideProvider(MAIL_TEST_TRANSPORT_FACTORY)
+    .useValue(transportFactory)
     .compile();
   const created = fixture.createNestApplication<NestExpressApplication>({
     logger: false,
@@ -365,6 +375,8 @@ beforeEach(() => {
   incr = jest.fn().mockResolvedValue(1);
   enqueue.mockReset().mockResolvedValue(undefined);
   sendMail.mockReset().mockResolvedValue({ rejected: [] });
+  closeTransport.mockClear();
+  transportFactory.mockClear();
   emit.mockReset();
   migrateList
     .mockReset()
@@ -1357,6 +1369,34 @@ describe('mail', () => {
     expect(JSON.stringify(log)).not.toContain('mail-user-secret');
   });
 
+  it('uses its own transport with short timeouts and closes it', async () => {
+    await sendTest().expect(200);
+    expect(transportFactory).toHaveBeenCalledTimes(1);
+    const options = transportFactory.mock.calls[0][0] as any;
+    expect(options).toMatchObject({
+      host: 'smtp.example.com',
+      port: 587,
+      auth: { user: 'mail-user-secret' },
+    });
+    for (const key of [
+      'connectionTimeout',
+      'greetingTimeout',
+      'socketTimeout',
+    ]) {
+      expect(options[key]).toBeGreaterThan(0);
+      expect(options[key]).toBeLessThan(MAIL_TEST_TIMEOUT_MS);
+    }
+    expect(closeTransport).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes the transport also when the send fails', async () => {
+    sendMail.mockRejectedValue(
+      Object.assign(new Error('x'), { code: 'EAUTH' }),
+    );
+    await sendTest().expect(422);
+    expect(closeTransport).toHaveBeenCalledTimes(1);
+  });
+
   it('does not wait for minutes for a silent mail server', async () => {
     sendMail.mockReturnValue(new Promise(() => undefined));
     const realSetTimeout = global.setTimeout;
@@ -1371,6 +1411,7 @@ describe('mail', () => {
     try {
       const res = await sendTest().expect(422);
       expect(res.body.errors[0].type).toBe('MAIL_TIMED_OUT');
+      expect(closeTransport).toHaveBeenCalledTimes(1);
     } finally {
       spy.mockRestore();
     }

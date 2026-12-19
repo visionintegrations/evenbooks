@@ -47,6 +47,28 @@ describe('the failure code', () => {
     [{ code: 'EAUTH', responseCode: 535 }, 'MAIL_LOGIN_FAILED', 535],
     [{ code: 'EDNS' }, 'MAIL_CONNECTION_FAILED', null],
     [{ code: 'ETIMEDOUT' }, 'MAIL_TIMED_OUT', null],
+    [{ code: 'ETLS' }, 'MAIL_TLS_FAILED', null],
+    // MAIL_SECURE=true on a plaintext port: nodemailer says ESOCKET.
+    [
+      {
+        code: 'ESOCKET',
+        library: 'SSL routines',
+        message: 'error:0A00010B:SSL routines:wrong version number',
+      },
+      'MAIL_TLS_FAILED',
+      null,
+    ],
+    [
+      { code: 'ESOCKET', message: 'self-signed certificate (TLS)' },
+      'MAIL_TLS_FAILED',
+      null,
+    ],
+    [{ code: 'DEPTH_ZERO_SELF_SIGNED_CERT' }, 'MAIL_TLS_FAILED', null],
+    [
+      { code: 'ESOCKET', message: 'read ECONNRESET' },
+      'MAIL_CONNECTION_FAILED',
+      null,
+    ],
     [{ code: 'EENVELOPE', responseCode: 550 }, 'MAIL_ADDRESS_REFUSED', 550],
     [{ code: 'secret', responseCode: 'secret' }, 'MAIL_FAILED', null],
     [{ code: 'EMESSAGE', responseCode: 9999 }, 'MAIL_MESSAGE_REFUSED', null],

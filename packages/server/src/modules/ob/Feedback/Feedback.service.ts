@@ -37,6 +37,8 @@ const STALE_SENDING_MS = 10 * 60 * 1000;
 const SWEEP_PENDING_AFTER_MS = 5 * 60 * 1000;
 const SWEEP_FAILED_AFTER_MS = 60 * 60 * 1000;
 const SWEEP_MAX_ATTEMPTS = 15;
+/** Set when a person released a row; the sweep then ignores the attempt cap. */
+const RESEND_RELEASED = 'resend_released';
 const SWEEP_BATCH = 50;
 
 /** Why a row is not sent again by hand. */
@@ -121,7 +123,11 @@ export class FeedbackService {
     await this.feedbackModel
       .query(trx)
       .findById(feedbackId)
-      .patch({ status: 'pending', updatedAt: now });
+      .patch({
+        status: 'pending',
+        lastError: RESEND_RELEASED,
+        updatedAt: now,
+      } as any);
     return null;
   }
 
@@ -380,29 +386,40 @@ export class FeedbackService {
         .patch({ status: 'pending', updatedAt: now } as any);
       query.whereIn('id', ids).whereIn('status', ['pending', 'failed']);
     } else {
-      query
-        .where('attempts', '<', SWEEP_MAX_ATTEMPTS)
-        .where((q) =>
-          q
-            .where((p) =>
-              p
-                .where('status', 'pending')
-                .where(
-                  'updatedAt',
-                  '<',
-                  new Date(now.getTime() - SWEEP_PENDING_AFTER_MS),
-                ),
-            )
-            .orWhere((f) =>
-              f
-                .where('status', 'failed')
-                .where(
-                  'updatedAt',
-                  '<',
-                  new Date(now.getTime() - SWEEP_FAILED_AFTER_MS),
-                ),
-            ),
-        );
+      query.where((q) =>
+        q
+          .where((p) =>
+            p
+              .where('status', 'pending')
+              .where('attempts', '<', SWEEP_MAX_ATTEMPTS)
+              .where(
+                'updatedAt',
+                '<',
+                new Date(now.getTime() - SWEEP_PENDING_AFTER_MS),
+              ),
+          )
+          // Released by a person: sent even after the automatic tries ended.
+          .orWhere((r) =>
+            r
+              .where('status', 'pending')
+              .where('lastError', RESEND_RELEASED)
+              .where(
+                'updatedAt',
+                '<',
+                new Date(now.getTime() - SWEEP_PENDING_AFTER_MS),
+              ),
+          )
+          .orWhere((f) =>
+            f
+              .where('status', 'failed')
+              .where('attempts', '<', SWEEP_MAX_ATTEMPTS)
+              .where(
+                'updatedAt',
+                '<',
+                new Date(now.getTime() - SWEEP_FAILED_AFTER_MS),
+              ),
+          ),
+      );
     }
     const rows = await query;
     let queued = 0;
