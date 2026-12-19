@@ -334,10 +334,30 @@ the failed address beside the sent one); see `design/m8-classic-e2e-port.md`. Th
 
 ## Suspending a company
 
-- **Required before `SYSTEM_ADMIN_SUSPEND_ENABLED` is turned on:** a check in
-  `scripts/evenbooks/accounting_invariants.py` that suspends a company, sends a payment notice, reactivates the company
-  and finds one balanced payment. The script works over the API, where suspending is off by default, so the check
-  can't run there yet. Until then `packages/server/test/ob-held-webhooks.e2e-spec.ts` covers it.
+- **Before `SYSTEM_ADMIN_SUSPEND_ENABLED` is turned on:** run `scripts/evenbooks/accounting_invariants.py` against that
+  server with the settings below, and see `m7_suspended_company_holds_then_posts_once` pass, not `[SKIP]`. The check
+  suspends the company, sends a signed test-provider payment notice twice (both answer `held`), reactivates, and finds
+  one balanced payment, the invoice paid, and a replay answering `duplicate`. It also proves the right company is
+  suspended: the script's own calls must answer 403 first. It needs the test payment provider and
+  `EVENBOOKS_TEST_WEBHOOK_SECRET` (the server's `OB_PAYMENTS_TEST_WEBHOOK_SECRET`), plus one way to suspend:
+  `EVENBOOKS_DB_EXEC` (a command that reads SQL on stdin against the system database; it inserts and deletes the
+  `ob_tenant_suspensions` row, works with the flag off, and waits for the one-minute scan to replay), or
+  `EVENBOOKS_ADMIN_EMAIL`, `EVENBOOKS_ADMIN_PASSWORD` and `EVENBOOKS_ADMIN_HOST` (a system admin, with this machine in
+  `SYSTEM_ADMIN_ALLOWED_IPS` and the flag on). Without them it prints `[SKIP]`, and CI does not set them.
+- **Not covered by the script:** the admin path (suspend over the API) has not been run here, only the direct-row path.
+  Refunds, the older Stripe checkout, closing dates and locks are covered by tests only:
+  - `packages/server/test/ob-held-webhooks.e2e-spec.ts`: a held payment, a held refund (part and all of the payment)
+    and a held older Stripe checkout each wait while the books are closed through today
+    (`BOOKS_CLOSED_THROUGH_TODAY`), and post once, today, when the closing date is removed. The older checkout also
+    waits for a lock on sales through today. All three post today when an open period (partial unlock) of the closing
+    date has today; there the refund is of a part only. A held refund of a payment dated tomorrow, part or all,
+    waits (`PAYMENT_DATED_IN_FUTURE`).
+  - Unit tests with a set clock only (`HeldWebhookApply.service.spec.ts`): a wait that ends because the next day
+    starts, the company's time zone at midnight, and an open period that is over or yet to start.
+- **Live and held notices can get different days:** a live payment or refund ignores an open period of the closing date
+  and is dated the first day after the closing date, also when that day is in the future. A held one uses the open period.
+- **A lock on sales only moves the older Stripe checkout.** A payment from the current checkout that falls in such a lock
+  is refused by the engine and flagged for review, held or live.
 
 ## M7b customer portal
 

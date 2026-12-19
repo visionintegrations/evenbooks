@@ -120,6 +120,8 @@ const build = (opts: {
   /** M7d: the refund row the event matches, and earlier confirmed refunds. */
   refundRow?: unknown;
   confirmed?: unknown[];
+  /** The customer payment was deleted. */
+  paymentGone?: boolean;
 }) => {
   const refundCalls: Call[] = [];
   const invoiceCalls: Call[] = [];
@@ -173,16 +175,18 @@ const build = (opts: {
     (() => ({
       query: () => {
         const b: any = chain(
-          {
-            id: 99,
-            amount: 100,
-            customerId: 4,
-            depositAccountId: 5,
-            paymentDate: '2026-01-10',
-            currencyCode: 'USD',
-            paymentReceiveNo: 'PR-1',
-            entries: [{ invoiceId: 3, paymentAmount: 100 }],
-          },
+          opts.paymentGone
+            ? undefined
+            : {
+                id: 99,
+                amount: 100,
+                customerId: 4,
+                depositAccountId: 5,
+                paymentDate: '2026-01-10',
+                currencyCode: 'USD',
+                paymentReceiveNo: 'PR-1',
+                entries: [{ invoiceId: 3, paymentAmount: 100 }],
+              },
           [],
         );
         b.withGraphFetched = () => b;
@@ -526,6 +530,60 @@ describe('PaymentSettlementService M7c refunds', () => {
       refundedAmount: '40.000',
       status: 'succeeded',
     });
+  });
+
+  it.each([
+    ['part of it', 2500],
+    ['all of it', 10000],
+  ])(
+    'a held refund of %s waits while the day it would post on is refused',
+    async (_name, amountMinor) => {
+      const { s, voids, ledger } = build({ intent: refunding });
+      const waits = new ServiceError('PAYMENT_DATED_IN_FUTURE', 'Waits.');
+      const heldDate = jest.fn(() => Promise.reject(waits));
+      const refund = { ...refundEvent, amountMinor } as any;
+      await expect(
+        s.settleEvent('test', 7, refund, 'sha', heldDate),
+      ).rejects.toBe(waits);
+      // Asked with the day of the payment, which a refund never goes before.
+      expect(heldDate).toHaveBeenCalledWith(refund.paidAt, '2026-01-10');
+      expect(voids.voidDocument).not.toHaveBeenCalled();
+      expect(ledger.commit).not.toHaveBeenCalled();
+    },
+  );
+
+  it('a held refund of a deleted payment is flagged, not tried forever', async () => {
+    const { s } = build({
+      intent: refunding,
+      paymentGone: true,
+      voidDocument: () =>
+        Promise.reject(new ServiceError('DOCUMENT_NOT_FOUND', 'Not found.')),
+    });
+    const heldDate = jest.fn(() =>
+      Promise.resolve({ date: '2026-02-03', originalDate: '2026-02-03' }),
+    );
+    const out = await s.settleEvent(
+      'test',
+      7,
+      refundEvent as any,
+      'sha',
+      heldDate,
+    );
+    expect(out.result).toBe('flagged');
+  });
+
+  it('a held payment is posted on the day it is given', async () => {
+    const { s, createPaymentReceived } = build({});
+    await s.settleEvent('test', 7, event as any, 'sha', () =>
+      Promise.resolve({ date: '2026-02-03', originalDate: '2026-01-10' }),
+    );
+    expect(createPaymentReceived.createPaymentReceived).toHaveBeenCalledWith(
+      expect.objectContaining({
+        paymentDate: '2026-02-03',
+        statement: expect.stringContaining('Paid on 2026-01-10; posted on'),
+      }),
+      expect.anything(),
+    );
   });
 
   it('M7d: a second partial refund that reaches the received amount marks the intent refunded, never voids', async () => {

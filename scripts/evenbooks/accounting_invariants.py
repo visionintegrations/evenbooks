@@ -6122,6 +6122,156 @@ def m7d_checks():
 m7d_checks()
 # --- end M7d ---
 
+# --- M7 suspended company: hold, reactivate, post once ---
+# A payment notice that arrives while the company is suspended is stored, and posted once after the reactivation.
+# Needs EVENBOOKS_TEST_WEBHOOK_SECRET (the server's OB_PAYMENTS_TEST_WEBHOOK_SECRET, to sign the notice) and one way to
+# suspend: EVENBOOKS_DB_EXEC (a command that reads SQL on stdin against the system database, such as
+# "docker exec -i <mysql> mysql -N -uroot -p... bigcapital_system"; works with SYSTEM_ADMIN_SUSPEND_ENABLED off), or
+# EVENBOOKS_ADMIN_EMAIL + EVENBOOKS_ADMIN_PASSWORD + EVENBOOKS_ADMIN_HOST (a system admin account of the server, with
+# SYSTEM_ADMIN_SUSPEND_ENABLED=true and this machine in SYSTEM_ADMIN_ALLOWED_IPS). Without them the check is skipped.
+def m7s_sql(sql):
+    import shlex
+    import subprocess
+    r = subprocess.run(shlex.split(os.environ["EVENBOOKS_DB_EXEC"]), input=sql, text=True, capture_output=True,
+                       timeout=60)
+    if r.returncode != 0:
+        raise RuntimeError(f"EVENBOOKS_DB_EXEC failed: {r.stderr.strip()[:200]}")
+    return [line.split("\t") for line in r.stdout.strip().splitlines() if line.strip()]
+
+
+def m7s_sign(secret, event):
+    import hashlib
+    import hmac
+    body = json.dumps(event, separators=(",", ":"))
+    t = int(time.time())
+    v1 = hmac.new(secret.encode(), f"{t}.{body}".encode(), hashlib.sha256).hexdigest()
+    return {"body": body, "signature": f"t={t},v1={v1}"}
+
+
+def m7s_checks():
+    name = "m7_suspended_company_holds_then_posts_once"
+    secret = os.environ.get("EVENBOOKS_TEST_WEBHOOK_SECRET")
+    admin = [os.environ.get(k) for k in ("EVENBOOKS_ADMIN_EMAIL", "EVENBOOKS_ADMIN_PASSWORD", "EVENBOOKS_ADMIN_HOST")]
+    use_sql = bool(os.environ.get("EVENBOOKS_DB_EXEC"))
+    use_admin = all(admin)
+    if not secret or not (use_sql or use_admin):
+        print(f"[SKIP] {name} (needs EVENBOOKS_TEST_WEBHOOK_SECRET and EVENBOOKS_DB_EXEC, or an admin account "
+              f"(EVENBOOKS_ADMIN_EMAIL, EVENBOOKS_ADMIN_PASSWORD, EVENBOOKS_ADMIN_HOST) with "
+              f"SYSTEM_ADMIN_SUSPEND_ENABLED on; neither is set)")
+        return
+    st, settings = a6_call("GET", "/ob/payments/settings")
+    if st != 200 or not settings.get("enabled") or settings.get("provider") != "test":
+        print(f"[SKIP] {name} (test payment provider not enabled on this stack: {st})")
+        return
+
+    tenant_id = user_id = None
+    admin_headers = None
+    if use_sql:
+        rows = m7s_sql(f"SELECT t.id, u.id FROM TENANTS t, USERS u WHERE t.organization_id = '{auth['org']}' "
+                       f"AND u.email = '{email}';")
+        tenant_id, user_id = rows[0]
+    else:
+        sa = call("POST", "/auth/signin", {"email": admin[0], "password": admin[1]})
+        admin_headers = {"authorization": f"Bearer {sa['access_token']}",
+                         "organization-id": str(sa["organization_id"]), "Host": admin[2]}
+        st, lst = m7_public("GET", "/ob/system/companies", None, admin_headers)
+        mine = [c for c in (lst.get("companies") or []) if c.get("name") == "Demo Event Services"]
+        if st != 200 or not mine:
+            check(name, False, f"could not list the companies as the system admin: {st}")
+            return
+        tenant_id = str(max(int(c["id"]) for c in mine))
+
+    def admin_put(action):
+        body = {"reason": "invariant check", "confirm": "Demo Event Services"}
+        return m7_public("PUT", f"/ob/system/companies/{tenant_id}/{action}", body, admin_headers)
+
+    def suspend():
+        if use_sql:
+            m7s_sql(f"INSERT INTO OB_TENANT_SUSPENSIONS (tenant_id, suspended_by, suspended_at, reason) "
+                    f"VALUES ({tenant_id}, {user_id}, NOW(), 'invariant check');")
+            return 200, {}
+        return admin_put("suspend")
+
+    def reactivate():
+        if use_sql:
+            m7s_sql(f"DELETE FROM OB_TENANT_SUSPENSIONS WHERE tenant_id = {tenant_id};")
+            return 200, {}
+        return admin_put("reactivate")
+
+    inv = m7_invoice(70)
+    ref = m7_pay(m7_link(inv), "70")
+    cur = (a6_call("GET", "/organization/current")[1].get("metadata") or {}).get("base_currency") or "USD"
+    paid_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    event = {"id": f"evt_{secrets.token_hex(8)}", "type": "payment.succeeded", "providerRef": ref,
+             "amountMinor": 7000, "currency": cur, "paidAt": paid_at, "method": "card"}
+    delivery = m7s_sign(secret, event)
+    held = []
+
+    def payment_count():
+        # Every customer payment, so a second posting that became customer credit is seen too.
+        st, res = a6_call("GET", "/payments-received?page=1&page_size=1")
+        total = (res.get("pagination") or {}).get("total") if st == 200 else None
+        if total is None:
+            raise RuntimeError(f"could not count the payments: {st} {str(res)[:120]}")
+        return int(total)
+
+    before = payment_count()
+    rst = None
+    try:
+        sst, sres = suspend()
+        # Whatever the way of suspending, our own calls must now be refused: proves the right company is suspended.
+        probe, pbody = a6_call("GET", "/customers")
+        if sst != 200 or probe != 403:
+            check(name, False, f"suspend answered {sst} {str(sres)[:120]}; company calls answer {probe}")
+            return
+        held = [m7_deliver(delivery) for _ in range(2)]
+    finally:
+        # Also when the suspend call failed: it may have taken effect.
+        rst, _ = reactivate()
+    payment_id = None
+    for _ in range(60 if use_admin else 80):  # a minute's scan runs the replay when the row was removed directly
+        try:
+            intent = next(iter(m7_intents(inv)), {})
+        except RuntimeError:
+            intent = {}
+        payment_id = intent.get("payment_received_id")
+        if payment_id:
+            break
+        time.sleep(2)
+    # The held notice is deleted just after the payment commits; until then a redelivery is held again. An admin run
+    # can't see the row, so there a `held` answer is sent again. Both wait at most 30 seconds.
+    waiting = None
+    gone_by = time.time() + 30
+    while use_sql:
+        waiting = m7s_sql(f"SELECT COUNT(*) FROM OB_HELD_WEBHOOKS WHERE tenant_id = {tenant_id};")[0][0]
+        if waiting == "0" or not payment_id or time.time() > gone_by:
+            break
+        time.sleep(1)
+    again = m7_deliver(delivery)
+    while use_admin and not use_sql and again[1].get("result") == "held" and time.time() < gone_by:
+        time.sleep(1)
+        again = m7_deliver(delivery)
+    paid = [i for i in m7_intents(inv) if i.get("payment_received_id")] if payment_id else []
+    payments = a6_call("GET", f"/sale-invoices/{inv}/payments")[1]
+    payments = payments.get("data", payments) if isinstance(payments, dict) else payments
+    balanced, dr, cr = m7_gl_balanced(payment_id) if payment_id else (False, 0, 0)
+    waiting = None
+    if use_sql:
+        waiting = m7s_sql(f"SELECT COUNT(*) FROM OB_HELD_WEBHOOKS WHERE tenant_id = {tenant_id};")[0][0]
+    added = payment_count() - before
+    check(f"{name}: held while suspended, one balanced payment after the reactivation, replay is a duplicate",
+          all(c == 200 and r.get("result") == "held" for c, r in held) and payment_id is not None
+          and balanced and near(dr, 70) and near(m7_due(inv), 0) and len(paid) == 1
+          and isinstance(payments, list) and len(payments) == 1 and added == 1 and rst == 200
+          and again[0] == 200 and again[1].get("result") == "duplicate" and waiting in (None, "0"),
+          f"held={[(c, r.get('result')) for c, r in held]} payment={payment_id} dr={dr} cr={cr} "
+          f"payments={len(payments) if isinstance(payments, list) else payments} again={again[1].get('result')} "
+          f"left={waiting} added={added} reactivate={rst}")
+
+
+m7s_checks()
+# --- end M7 suspended company ---
+
 # ==== M7-3c purchase orders (Team Core) ====
 # Non-posting purchase orders received onto bills and expenses (docs/evenbooks/design/m7-po-1099-mileage.md).
 

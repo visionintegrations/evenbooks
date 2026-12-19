@@ -110,6 +110,15 @@ export function allocateSettlement(input: {
 }
 
 /**
+ * Dates a held event (one that waited for a suspended company) instead of `postingDate`: never on a
+ * future day. Throws while the day it would post on, from `notBefore` on, has not come.
+ */
+export type HeldPostingDate = (
+  paidAtIso: string,
+  notBefore?: string,
+) => Promise<{ date: string; originalDate: string | null }>;
+
+/**
  * R8: the payment date is the provider's paid-at day in the organization's timezone. A day on or
  * before the closing date moves to the first open day, and the original day is returned for the note.
  */

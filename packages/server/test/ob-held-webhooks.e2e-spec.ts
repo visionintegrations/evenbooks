@@ -11,6 +11,7 @@ import { getQueueToken } from '@nestjs/bullmq';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Queue } from 'bullmq';
 import knexFactory, { Knex } from 'knex';
+import * as moment from 'moment-timezone';
 import { ClsService } from 'nestjs-cls';
 import { events } from '@/common/events/events';
 import {
@@ -475,10 +476,14 @@ describe('Evenbooks provider events of a suspended company (e2e)', () => {
     const { id, status, payment_received_id } = await checkout.intent();
     const payment = await ledger('PaymentReceive', payment_received_id);
     if (back === 200) {
-      // The payment is voided: its rows and their reversal.
+      // The payment is voided: its rows and their reversal. The void reverses on
+      // the payment's own day (03-30 in the company's time zone), not the refund's.
       expect(status).toBe('refunded');
-      expect(payment).toMatchObject({ debit: 400, credit: 400 });
-      expect(payment.days).toContain('2026-03-30');
+      expect(payment).toEqual({
+        days: ['2026-03-30'],
+        debit: 400,
+        credit: 400,
+      });
     } else {
       expect(payment).toEqual({
         days: ['2026-03-30'],
@@ -526,6 +531,256 @@ describe('Evenbooks provider events of a suspended company (e2e)', () => {
       debit: 210,
       credit: 210,
     });
+  });
+
+  it('keeps a held payment failed while the books are closed through today, then posts it once', async () => {
+    const checkout = await openCheckout(230);
+    const paid = checkout.event('payment.succeeded');
+    const { timezone } = await knex('tenants_metadata')
+      .where({ tenantId })
+      .first();
+    const today = moment.tz(new Date(), timezone).format('YYYY-MM-DD');
+    const tomorrow = moment(today).add(1, 'day').format('YYYY-MM-DD');
+    await queue.pause();
+    await suspend();
+    expect(await deliver(paid)).toBe('held');
+    await reactivate();
+
+    // Closed through today, and then through a later day: no open day yet.
+    for (const [closingDate, attempts] of [
+      [today, 1],
+      [tomorrow, 2],
+    ] as const) {
+      await withLock(
+        ['/closing-date', { closingDate, mode: 'warn' }],
+        ['/closing-date'],
+        async () => {
+          await held().retryNow(tenantId);
+          await replay();
+        },
+      );
+      const [failed] = await heldRows();
+      expect(failed).toMatchObject({
+        eventId: paid.id,
+        status: 'failed',
+        attempts,
+        lastError: 'BOOKS_CLOSED_THROUGH_TODAY',
+      });
+      // Nothing is posted, not even on a later day.
+      expect(await recorded(paid.id)).toEqual([]);
+      expect(await dueAmount(checkout.invoiceId)).toBe(230);
+      expect((await checkout.intent()).payment_received_id).toBeFalsy();
+    }
+
+    // The day is open now: the retry posts it, once, on the day it was paid.
+    await held().retryNow(tenantId);
+    await replay();
+    await replay();
+    expect(await heldRows()).toEqual([]);
+    expect(await recorded(paid.id)).toEqual([[paid.id, 'posted']]);
+    await expectOnePayment(checkout, 230);
+    const { payment_received_id } = await checkout.intent();
+    expect(await ledger('PaymentReceive', payment_received_id)).toEqual({
+      days: [today],
+      debit: 230,
+      credit: 230,
+    });
+    expect(await deliver(paid)).toBe('duplicate');
+    expect(await dueAmount(checkout.invoiceId)).toBe(0);
+  });
+
+  /** Today and the days around it, in the company's time zone. */
+  const dayFromToday = async (days: number) => {
+    const { timezone } = await knex('tenants_metadata')
+      .where({ tenantId })
+      .first();
+    const today = moment.tz(new Date(), timezone).format('YYYY-MM-DD');
+    return moment(today).add(days, 'day').format('YYYY-MM-DD');
+  };
+  const closedThrough = (closingDate: string, run: () => Promise<void>) =>
+    withLock(
+      ['/closing-date', { closingDate, mode: 'warn' }],
+      ['/closing-date'],
+      run,
+    );
+  /** Retries now, and expects that the only held event still waits. */
+  const expectWaits = async (lastError: string, attempts: number) => {
+    await held().retryNow(tenantId);
+    await replay();
+    expect(await heldRows()).toMatchObject([
+      { status: 'failed', attempts, lastError },
+    ]);
+  };
+  const retry = async () => {
+    await held().retryNow(tenantId);
+    await replay();
+    await replay();
+    expect(await heldRows()).toEqual([]);
+  };
+  const refundsOf = async (intentId: number): Promise<any[]> => {
+    const prefix = process.env.TENANT_DB_NAME_PERFIX ?? 'bigcapital_tenant_';
+    const [rows] = await knex.raw(
+      `SELECT ID AS id FROM \`${prefix}${orgainzationId}\`.OB_PAYMENT_REFUNDS
+        WHERE INTENT_ID = ?`,
+      [intentId],
+    );
+    return rows;
+  };
+  const refundOf = (
+    checkout: Awaited<ReturnType<typeof openCheckout>>,
+    amount: number,
+  ) => ({
+    ...checkout.event('refund.succeeded'),
+    amountMinor: amount * 100,
+    refundId: `tr_${faker.string.alphanumeric(16)}`,
+  });
+
+  it.each([
+    ['part of it', 90],
+    ['all of it', 250],
+  ])(
+    'keeps a held refund of %s failed while the books are closed through today, then posts it once',
+    async (_name, back) => {
+      const today = await dayFromToday(0);
+      const checkout = await openCheckout(250);
+      expect(await deliver(checkout.event('payment.succeeded'))).toBe('posted');
+      const refunded = refundOf(checkout, back);
+      await queue.pause();
+      await suspend();
+      expect(await deliver(refunded)).toBe('held');
+      await reactivate();
+
+      await closedThrough(today, () =>
+        expectWaits('BOOKS_CLOSED_THROUGH_TODAY', 1),
+      );
+      const { id, payment_received_id } = await checkout.intent();
+      expect(await recorded(refunded.id)).toEqual([]);
+      expect(await refundsOf(id)).toEqual([]);
+      expect(await dueAmount(checkout.invoiceId)).toBe(0);
+
+      await retry();
+      expect(await recorded(refunded.id)).toEqual([[refunded.id, 'posted']]);
+      expect(await dueAmount(checkout.invoiceId)).toBe(back);
+      const [refund, ...more] = await refundsOf(id);
+      expect(more).toEqual([]);
+      const total = back === 250 ? 500 : back;
+      expect(
+        back === 250
+          ? await ledger('PaymentReceive', payment_received_id)
+          : await ledger('ObPaymentRefund', refund.id),
+      ).toEqual({ days: [today], debit: total, credit: total });
+    },
+  );
+
+  it.each([
+    ['part of it', 90],
+    ['all of it', 260],
+  ])(
+    'keeps a held refund of %s until the day its payment is dated',
+    async (_name, back) => {
+      const today = await dayFromToday(0);
+      const tomorrow = await dayFromToday(1);
+      const checkout = await openCheckout(260);
+      // A live payment moves to the first day after the closing date.
+      await closedThrough(today, async () => {
+        expect(await deliver(checkout.event('payment.succeeded'))).toBe(
+          'posted',
+        );
+      });
+      const { id, payment_received_id } = await checkout.intent();
+      const paid = { days: [tomorrow], debit: 260, credit: 260 };
+      expect(await ledger('PaymentReceive', payment_received_id)).toEqual(paid);
+
+      const refunded = refundOf(checkout, back);
+      await queue.pause();
+      await suspend();
+      expect(await deliver(refunded)).toBe('held');
+      await reactivate();
+      // The books are open now, but the refund can't go before its payment.
+      await expectWaits('PAYMENT_DATED_IN_FUTURE', 1);
+      expect(await recorded(refunded.id)).toEqual([]);
+      expect(await refundsOf(id)).toEqual([]);
+      expect(await ledger('PaymentReceive', payment_received_id)).toEqual(paid);
+      expect(await dueAmount(checkout.invoiceId)).toBe(0);
+    },
+  );
+
+  it('keeps a held invoice checkout failed while the books are closed through today, then posts it once', async () => {
+    const today = await dayFromToday(0);
+    const invoiceId = await createInvoice(270);
+    await queue.pause();
+    await suspend();
+    await emitCheckout(invoiceId, 270, new Date().toISOString());
+    await reactivate();
+    await closedThrough(today, () =>
+      expectWaits('BOOKS_CLOSED_THROUGH_TODAY', 1),
+    );
+    await withLock(
+      [
+        '/transactions-locking/lock',
+        { module: 'sales', lockToDate: today, reason: 'Test' },
+      ],
+      [
+        '/transactions-locking/cancel-lock',
+        { module: 'sales', reason: 'Test' },
+      ],
+      () => expectWaits('BOOKS_CLOSED_THROUGH_TODAY', 2),
+    );
+    expect(await dueAmount(invoiceId)).toBe(270);
+
+    await retry();
+    expect(await dueAmount(invoiceId)).toBe(0);
+    const { body } = await authed(
+      api().get(`/sale-invoices/${invoiceId}/payments`),
+    ).expect(200);
+    const payments = body.data ?? body;
+    expect(payments).toHaveLength(1);
+    const paymentId = payments[0].payment_receive_id ?? payments[0].id;
+    expect(await ledger('PaymentReceive', paymentId)).toEqual({
+      days: [today],
+      debit: 270,
+      credit: 270,
+    });
+  });
+
+  it('posts held notices today when an open period of the closing date has today', async () => {
+    const today = await dayFromToday(0);
+    const checkout = await openCheckout(280);
+    const invoiceId = await createInvoice(290);
+    const paid = checkout.event('payment.succeeded', 1);
+    const refunded = refundOf(checkout, 100);
+    await queue.pause();
+    await suspend();
+    expect(await deliver(paid)).toBe('held');
+    expect(await deliver(refunded)).toBe('held');
+    await emitCheckout(invoiceId, 290, new Date().toISOString());
+    await reactivate();
+    await closedThrough(await dayFromToday(10), async () => {
+      await authed(api().put('/transactions-locking/unlock-partial'))
+        .send({
+          module: 'all',
+          unlockFromDate: today,
+          unlockToDate: today,
+          reason: 'Test',
+        })
+        .expect(200);
+      await retry();
+    });
+    expect(await recorded(paid.id, refunded.id)).toEqual([
+      [paid.id, 'posted'],
+      [refunded.id, 'posted'],
+    ]);
+    const { id, payment_received_id } = await checkout.intent();
+    expect((await ledger('PaymentReceive', payment_received_id)).days).toEqual([
+      today,
+    ]);
+    const [refund] = await refundsOf(id);
+    expect(await ledger('ObPaymentRefund', refund.id)).toEqual({
+      days: [today],
+      debit: 100,
+      credit: 100,
+    });
+    expect(await dueAmount(invoiceId)).toBe(0);
   });
 
   it('posts a held invoice checkout after a lock on sales', async () => {

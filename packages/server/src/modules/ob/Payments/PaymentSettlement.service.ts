@@ -41,6 +41,7 @@ import {
 import {
   allocateSettlement,
   PAYMENT_ERRORS,
+  HeldPostingDate,
   postingDate,
 } from './Payments.rules';
 import {
@@ -227,12 +228,14 @@ export class PaymentSettlementService {
   /**
    * Settles an already verified event in the current tenant (M7c: a refund the provider confirmed
    * synchronously is settled this way, under a synthetic event id). Same lock and claim as a webhook.
+   * `heldDate` is only given for a held event, which must not post on a future day.
    */
   settleEvent(
     providerId: string,
     intentId: number,
     event: ProviderEvent,
     payloadSha256: string,
+    heldDate?: HeldPostingDate,
   ): Promise<WebhookOutcome> {
     // M7d: keyed by intent, since one payment can now arrive under two references (altRefs).
     return this.lock.run(`${providerId}:intent:${intentId}`, async () => {
@@ -241,6 +244,7 @@ export class PaymentSettlementService {
         intentId,
         event,
         payloadSha256,
+        heldDate,
       );
       if (event.type === 'payment.succeeded') {
         // After the payment commits (and on a duplicate delivery, which heals a crash in between):
@@ -312,6 +316,7 @@ export class PaymentSettlementService {
     intentId: number,
     event: ProviderEvent,
     payloadSha256: string,
+    heldDate?: HeldPostingDate,
   ): Promise<WebhookOutcome> {
     try {
       return await this.settleInTransaction(
@@ -319,6 +324,7 @@ export class PaymentSettlementService {
         intentId,
         event,
         payloadSha256,
+        heldDate,
       );
     } catch (e) {
       if (e instanceof RefundVoidError) {
@@ -408,6 +414,7 @@ export class PaymentSettlementService {
     intentId: number,
     event: ProviderEvent,
     payloadSha256: string,
+    heldDate?: HeldPostingDate,
   ): Promise<WebhookOutcome> {
     return this.uow.withTransaction(async (trx) => {
       // (1) The claim: a duplicate event id posts nothing.
@@ -462,7 +469,13 @@ export class PaymentSettlementService {
         return { received: true as const, result: 'ignored' as const };
       }
       if (event.type === 'refund.succeeded') {
-        return this.refunds.applySucceeded(trx, intent, event, markEvent);
+        return this.refunds.applySucceeded(
+          trx,
+          intent,
+          event,
+          markEvent,
+          heldDate,
+        );
       }
       if (event.type === 'refund.failed') {
         return this.refunds.applyFailed(trx, intent, event, markEvent);
@@ -476,7 +489,7 @@ export class PaymentSettlementService {
         await markEvent('ignored', 'intent already settled');
         return { received: true as const, result: 'ignored' as const };
       }
-      return this.postPayment(trx, intent, event, markEvent);
+      return this.postPayment(trx, intent, event, markEvent, heldDate);
     });
   }
 
@@ -534,6 +547,7 @@ export class PaymentSettlementService {
     intent: ObPaymentIntent,
     event: ProviderEvent,
     markEvent: (r: PaymentEventResult, error?: string) => Promise<unknown>,
+    heldDate?: HeldPostingDate,
   ): Promise<WebhookOutcome> {
     const invoice = await this.invoiceModel()
       .query(trx)
@@ -569,17 +583,17 @@ export class PaymentSettlementService {
     const received = settlement.appliedMilli + settlement.creditMilli;
     const meta = await this.tenancyContext.getTenantMetadata();
     const closing = await this.closingDate.getClosingDate();
-    const { date, originalDate } = postingDate(
-      event.paidAt,
-      meta?.timezone,
-      closing.closingDate,
-    );
+    const { date, originalDate } = heldDate
+      ? await heldDate(event.paidAt)
+      : postingDate(event.paidAt, meta?.timezone, closing.closingDate);
     const methodLabel =
       (event.method ?? intent.method) === 'bank' ? 'bank transfer' : 'card';
     const notes = [`Paid online by ${methodLabel} (${intent.provider}).`];
     if (originalDate) {
       notes.push(
-        `Paid on ${originalDate}; posted on the first day after the closing date.`,
+        `Paid on ${originalDate}; posted on the first ${
+          heldDate ? 'open day' : 'day after the closing date'
+        }.`,
       );
     }
     if (settlement.creditMilli > 0) {
