@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import type { TransactionOrKnex } from 'objection';
 import { TwoFactorService } from '../TwoFactor.service';
 import type {
   MfaCredential,
@@ -17,8 +18,8 @@ export class TotpMfaMethod implements MfaMethodProvider {
 
   constructor(private readonly twoFactorService: TwoFactorService) {}
 
-  isEnrolled(userId: number): Promise<boolean> {
-    return this.twoFactorService.isEnabled(userId);
+  isEnrolled(userId: number, trx?: TransactionOrKnex): Promise<boolean> {
+    return this.twoFactorService.isEnabled(userId, trx);
   }
 
   verify(userId: number, credential: MfaCredential): Promise<boolean> {
