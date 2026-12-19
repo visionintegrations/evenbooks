@@ -316,6 +316,14 @@ const KNOWN: Record<string, { field?: string; message: string }> = {
   PAYMENT_REFUND_IN_PROGRESS: {
     message: 'A refund for this payment is already on its way. Wait for it to finish.',
   },
+  CREDIT_NOTE_CUSTOMER_CHANGE_NOT_ALLOWED: {
+    field: 'customerId',
+    message: 'This credit has already been applied or refunded, so you can’t change its customer.',
+  },
+  VENDOR_CREDIT_VENDOR_CHANGE_NOT_ALLOWED: {
+    field: 'vendorId',
+    message: 'This credit has already been applied or refunded, so you can’t change its vendor.',
+  },
   PAYMENT_ALREADY_REFUNDED: { message: 'This payment has already been refunded in full.' },
   PAYMENT_NOT_REFUNDABLE: { message: 'This payment can’t be refunded from here.' },
   PAYMENT_PROVIDER_UNAVAILABLE: {
