@@ -19,7 +19,7 @@ export function ReconcileTable({
   const n = rows.filter((r) => checked.has(r.key)).length;
   const all = rows.length > 0 && n === rows.length;
   return (
-    <div className="overflow-x-auto rounded-md border border-border bg-surface">
+    <div className="relative overflow-x-auto rounded-md border border-border bg-surface">
       <table className="w-full border-collapse text-sm" aria-label="Transactions to reconcile">
         <thead>
           <tr className="border-b border-border bg-surface-2 text-xs font-semibold uppercase tracking-wide text-muted">

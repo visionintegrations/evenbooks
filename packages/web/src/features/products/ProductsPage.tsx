@@ -142,7 +142,7 @@ export function ProductsPage() {
           <div className="mt-3 max-w-xl">
             <FormAlert>{actionError}</FormAlert>
           </div>
-          <div className="mt-3 overflow-x-auto rounded-md border border-border bg-surface">
+          <div className="mt-3 relative overflow-x-auto rounded-md border border-border bg-surface">
             <table
               className="w-full min-w-[1100px] border-collapse text-sm"
               aria-label="Products and services"

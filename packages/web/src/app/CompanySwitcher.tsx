@@ -66,7 +66,7 @@ export function CompanySwitcher() {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        className="flex max-w-[260px] items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-surface-hover"
+        className="flex min-w-0 max-w-[260px] items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-surface-hover"
         aria-label={`Company: ${currentName}. Switch company`}
       >
         <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-primary-soft text-primary">

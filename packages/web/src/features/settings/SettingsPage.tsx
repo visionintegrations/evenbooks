@@ -355,7 +355,7 @@ function AddressEditor({ c, close }: { c: CompanySettings; close: () => void }) 
       setErrors={setErrors}
       onSave={() => save(addressPatch(c.address, a))}
     >
-      <div className="grid max-w-xl gap-3">
+      <div className="grid grid-cols-1 max-w-xl gap-3">
         {input('address1', 'Street address')}
         {input('address2', 'Street address 2')}
         <div className="grid grid-cols-3 gap-3">

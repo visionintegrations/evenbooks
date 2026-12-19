@@ -250,7 +250,7 @@ function NewVendorCredit({ vendorId }: { vendorId: string }) {
       />
       <FieldError>{errors.lines}</FieldError>
 
-      <div className="mt-6 grid gap-8 pb-8 md:grid-cols-[1fr_340px]">
+      <div className="mt-6 grid grid-cols-1 gap-8 pb-8 md:grid-cols-[1fr_340px]">
         <div>
           <Label htmlFor="vc-memo">Memo</Label>
           <Textarea id="vc-memo" rows={3} value={v.memo} onChange={(e) => set({ memo: e.target.value })} />
@@ -731,7 +731,7 @@ function RecordRefundDialog({
       <p className="text-sm text-muted">
         Use this when the vendor pays the credit back instead of taking it off a bill.
       </p>
-      <div className="mt-3 grid gap-3">
+      <div className="mt-3 grid grid-cols-1 gap-3">
         <div>
           <Label htmlFor="vcr-account">Deposit to</Label>
           <Select

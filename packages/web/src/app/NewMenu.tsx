@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router';
 import { Plus, Search } from 'lucide-react';
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover';
 import { Kbd, Badge } from '@/components/ui/misc';
+import { useIsDesktop } from '@/lib/use-media-query';
 import { cn } from '@/lib/cn';
 import { useLocalStorage } from '@/lib/use-local-storage';
 import { SHORTCUTS } from '@/lib/shortcuts/registry';
@@ -15,7 +16,8 @@ import { q } from '@/data/queries';
 const shortcutKeys = (id?: string) => SHORTCUTS.find((s) => s.id === id)?.keys;
 
 /** "+ New" button and its four-column menu (Customers / Vendors / Employees / Other). */
-export function NewMenu({ collapsed }: { collapsed?: boolean }) {
+export function NewMenu({ collapsed, className }: { collapsed?: boolean; className?: string }) {
+  const desktop = useIsDesktop();
   const { newMenuOpen, setNewMenuOpen } = useShell();
   const [full, setFull] = useLocalStorage('evenbooks.newMenu.full', false);
   const [search, setSearch] = useState('');
@@ -48,6 +50,7 @@ export function NewMenu({ collapsed }: { collapsed?: boolean }) {
           className={cn(
             'flex h-9 items-center justify-center gap-2 rounded-full bg-cta font-semibold text-cta-fg shadow-sm hover:bg-cta-hover',
             collapsed ? 'mx-auto w-9' : 'w-full px-4',
+            className,
           )}
         >
           <Plus className="size-4" strokeWidth={2.5} />
@@ -55,11 +58,12 @@ export function NewMenu({ collapsed }: { collapsed?: boolean }) {
         </button>
       </PopoverAnchor>
       <PopoverContent
-        side="right"
-        align="start"
-        sideOffset={14}
+        side={desktop ? 'right' : 'bottom'}
+        align={desktop ? 'start' : 'end'}
+        sideOffset={desktop ? 14 : 6}
+        collisionPadding={desktop ? 8 : 4}
         aria-label="Create new"
-        className="w-[min(880px,calc(100vw-260px))] p-0"
+        className="max-h-[var(--radix-popover-content-available-height)] w-[calc(100vw-0.5rem)] overflow-y-auto p-0 md:w-[min(880px,calc(100vw-260px))]"
         onOpenAutoFocus={(e) => {
           e.preventDefault();
           (document.getElementById('new-menu-search') as HTMLInputElement | null)?.focus();
@@ -78,7 +82,7 @@ export function NewMenu({ collapsed }: { collapsed?: boolean }) {
             />
           </label>
         </div>
-        <div className="grid grid-cols-4 gap-6 px-5 py-4">
+        <div className="grid grid-cols-1 gap-4 px-4 py-3 sm:grid-cols-2 md:grid-cols-4 md:gap-6 md:px-5 md:py-4">
           {columns.map((col) => (
             <section key={col.heading} aria-labelledby={`new-col-${col.heading}`}>
               <h3
@@ -95,7 +99,7 @@ export function NewMenu({ collapsed }: { collapsed?: boolean }) {
                       <Link
                         to={item.to}
                         onClick={() => setNewMenuOpen(false)}
-                        className="group flex items-center justify-between gap-2 whitespace-nowrap rounded-sm px-2 py-1.5 text-sm text-fg hover:bg-primary-soft"
+                        className="group flex items-center justify-between gap-2 whitespace-nowrap rounded-sm px-2 py-1.5 text-sm text-fg hover:bg-primary-soft max-md:min-h-10"
                       >
                         <span className="flex items-center gap-1.5">
                           {item.label}

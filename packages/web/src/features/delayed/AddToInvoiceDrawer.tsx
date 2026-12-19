@@ -105,7 +105,7 @@ function BillableChargesSection({
   return (
     <section className="border-b border-border p-4">
       <h3 className="mb-2 text-sm font-semibold">Billable expenses</h3>
-      <div className="overflow-x-auto">
+      <div className="relative overflow-x-auto">
         <table className="w-full text-sm" aria-label="Billable expenses">
           <thead>
             <tr className="border-b border-border">

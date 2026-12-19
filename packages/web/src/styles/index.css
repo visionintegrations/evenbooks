@@ -95,3 +95,28 @@
     scrollbar-width: thin;
   }
 }
+
+/*
+ * Sticky save bar of the full-page forms (Cancel, Clear, extras, Save). Desktop keeps one 56px row; on a
+ * phone it wraps so nothing is clipped: the extras group drops to its own row and scrolls inside itself.
+ * Unlayered so it beats the utility classes on the element.
+ */
+@media (max-width: 767px) {
+  .form-footer {
+    height: auto;
+    min-height: 3.5rem;
+    flex-wrap: wrap;
+    padding: 0.5rem 0.75rem;
+    row-gap: 0.5rem;
+  }
+  .form-footer > .mx-auto {
+    order: 10;
+    flex-basis: 100%;
+    margin: 0;
+    overflow-x: auto;
+  }
+  .form-footer > .ml-auto {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+}

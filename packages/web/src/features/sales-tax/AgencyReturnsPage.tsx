@@ -82,7 +82,7 @@ export function AgencyReturnsPage() {
       ) : !agency ? (
         <p className="mt-6 text-sm text-muted">That agency no longer exists.</p>
       ) : (
-        <div className="mt-4 grid gap-5 lg:grid-cols-[minmax(0,1fr)_380px]">
+        <div className="mt-4 grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_380px]">
           <div>
             {list.length === 0 ? (
               <p className="rounded-md border border-border px-4 py-8 text-center text-sm text-muted">

@@ -155,7 +155,7 @@ export function CategoryGrid({
     );
   return (
     <Section title="Category details">
-      <div className="mt-2 overflow-x-auto rounded-md border border-border bg-surface">
+      <div className="mt-2 relative overflow-x-auto rounded-md border border-border bg-surface">
         <table className="w-full min-w-[760px] border-collapse text-sm" aria-label="Category details">
           <thead>
             <tr className="border-b border-border bg-surface-2">
@@ -286,7 +286,7 @@ export function ItemGrid({
   const options = products.map((p) => ({ value: p.id, label: p.name, sub: p.sku || undefined }));
   return (
     <Section title="Item details">
-      <div className="mt-2 overflow-x-auto rounded-md border border-border bg-surface">
+      <div className="mt-2 relative overflow-x-auto rounded-md border border-border bg-surface">
         <table className="w-full min-w-[860px] border-collapse text-sm" aria-label="Item details">
           <thead>
             <tr className="border-b border-border bg-surface-2">

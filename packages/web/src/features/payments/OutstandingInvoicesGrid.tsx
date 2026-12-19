@@ -46,7 +46,7 @@ export function OutstandingInvoicesGrid({
   return (
     <>
       <h2 className="mt-6 text-base font-semibold">Outstanding transactions</h2>
-      <div className="mt-2 overflow-x-auto rounded-md border border-border bg-surface">
+      <div className="mt-2 relative overflow-x-auto rounded-md border border-border bg-surface">
         <table className="w-full min-w-[760px] border-collapse text-sm" aria-label="Outstanding transactions">
           <thead>
             <tr className="border-b border-border bg-surface-2 text-left text-xs font-semibold uppercase tracking-wide text-muted">

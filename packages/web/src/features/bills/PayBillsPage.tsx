@@ -423,7 +423,7 @@ export function PayBillsPage() {
               ))}
             </div>
           ) : null}
-          <div className="mt-6 overflow-x-auto rounded-md border border-border bg-surface">
+          <div className="mt-6 relative overflow-x-auto rounded-md border border-border bg-surface">
             <table className="w-full min-w-[820px] border-collapse text-sm" aria-label="Open bills">
               <thead>
                 <tr className="border-b border-border bg-surface-2 text-left text-xs font-semibold uppercase tracking-wide text-muted">
@@ -546,7 +546,7 @@ export function PayBillsPage() {
           </div>
         </div>
       </div>
-      <div className="flex h-14 shrink-0 items-center gap-2 bg-footer-bar px-5 text-footer-bar-fg">
+      <div className="form-footer flex h-14 shrink-0 items-center gap-2 bg-footer-bar px-5 text-footer-bar-fg">
         <Button variant="footer" onClick={close}>
           Cancel
         </Button>

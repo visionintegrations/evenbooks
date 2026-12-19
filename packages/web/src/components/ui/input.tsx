@@ -11,7 +11,7 @@ export const fieldClass =
 
 export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(
   ({ className, ...props }, ref) => (
-    <input ref={ref} className={cn(fieldClass, 'h-8', className)} {...props} />
+    <input ref={ref} className={cn(fieldClass, 'h-8 max-md:h-10', className)} {...props} />
   ),
 );
 Input.displayName = 'Input';
@@ -26,7 +26,7 @@ Textarea.displayName = 'Textarea';
 /** Native select: fully accessible, keyboard type-ahead for free, matches QBO's dropdown keys. */
 export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSelectElement>>(
   ({ className, ...props }, ref) => (
-    <select ref={ref} className={cn(fieldClass, 'h-8 pr-7', className)} {...props} />
+    <select ref={ref} className={cn(fieldClass, 'h-8 pr-7 max-md:h-10', className)} {...props} />
   ),
 );
 Select.displayName = 'Select';

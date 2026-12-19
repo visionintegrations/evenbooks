@@ -80,7 +80,7 @@ function MailPanel({ mail }: { mail: SystemMail }) {
       {mail.failures.length === 0 ? (
         <p className="text-sm text-muted">No failed emails recorded.</p>
       ) : (
-        <div className="overflow-x-auto">
+        <div className="relative overflow-x-auto">
           <table className="w-full min-w-[560px] text-sm" aria-label="Recent mail failures">
             <thead className="text-left text-xs text-muted">
               <tr>

@@ -42,7 +42,7 @@ export function InventoryAdjustmentsPage() {
       ) : list.isPending ? (
         <Loading label="Loading adjustments…" />
       ) : (
-        <div className="mt-4 overflow-x-auto rounded-md border border-border bg-surface">
+        <div className="mt-4 relative overflow-x-auto rounded-md border border-border bg-surface">
           <table
             className="w-full min-w-[900px] border-collapse text-sm"
             aria-label="Inventory qty adjustments"

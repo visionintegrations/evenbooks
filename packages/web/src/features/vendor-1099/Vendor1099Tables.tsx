@@ -28,7 +28,7 @@ export function SummaryTable({
     );
   }
   return (
-    <div className="overflow-x-auto rounded-md border border-border bg-surface">
+    <div className="relative overflow-x-auto rounded-md border border-border bg-surface">
       <table className="w-full text-sm" aria-label={label}>
         <thead className="border-b border-border text-left text-xs text-muted">
           <tr>
@@ -89,7 +89,7 @@ export function DetailTable({
 }) {
   if (!rows.length) return <p className="text-sm text-muted">Nothing to show.</p>;
   return (
-    <div className="overflow-x-auto rounded-md border border-border bg-surface">
+    <div className="relative overflow-x-auto rounded-md border border-border bg-surface">
       <table className="w-full text-sm" aria-label={label}>
         <thead className="border-b border-border text-left text-xs text-muted">
           <tr>

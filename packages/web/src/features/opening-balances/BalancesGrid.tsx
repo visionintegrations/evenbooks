@@ -60,7 +60,7 @@ export function BalancesGrid({
 
   return (
     <div>
-      <div className="overflow-x-auto rounded-md border border-border bg-surface">
+      <div className="relative overflow-x-auto rounded-md border border-border bg-surface">
         <table className="w-full min-w-[820px] border-collapse text-sm" aria-label="Opening balances">
           <thead>
             <tr className="border-b border-border bg-surface-2">

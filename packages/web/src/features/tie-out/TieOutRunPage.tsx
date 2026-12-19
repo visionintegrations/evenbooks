@@ -165,7 +165,7 @@ function Results({ run }: { run: TieOutRun }) {
         </div>
       </div>
 
-      <div className="mt-4 grid gap-4 md:grid-cols-2">
+      <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
         <Card>
           <CardHeader title="QuickBooks export" />
           <dl className="grid grid-cols-[8rem_1fr] gap-x-3 gap-y-1 px-4 pb-3 pt-2 text-sm">
@@ -238,7 +238,7 @@ function Results({ run }: { run: TieOutRun }) {
         </TabsList>
       </Tabs>
 
-      <div className="mt-3 overflow-x-auto rounded-md border border-border bg-surface">
+      <div className="mt-3 relative overflow-x-auto rounded-md border border-border bg-surface">
         <LinesTable
           run={run}
           groups={groups}
@@ -270,7 +270,7 @@ function Results({ run }: { run: TieOutRun }) {
       ) : null}
 
       <h2 className="mt-6 text-lg font-semibold">Report totals</h2>
-      <div className="mt-2 overflow-x-auto rounded-md border border-border bg-surface">
+      <div className="mt-2 relative overflow-x-auto rounded-md border border-border bg-surface">
         <table className="w-full border-collapse text-sm" aria-label="Report totals">
           <thead>
             <AmountHeader columns={run.columns} first="Total" second={null} last="Result" />
@@ -312,7 +312,7 @@ function Results({ run }: { run: TieOutRun }) {
             them above, or look for a missing or renamed{' '}
             {contactReport ? info.subject.toLowerCase() : 'account'}.
           </p>
-          <div className="mt-2 overflow-x-auto rounded-md border border-border bg-surface">
+          <div className="mt-2 relative overflow-x-auto rounded-md border border-border bg-surface">
             <table className="w-full border-collapse text-sm" aria-label="Unmatched Evenbooks lines">
               <thead>
                 <tr className="border-b border-border bg-surface-2 text-xs font-semibold uppercase tracking-wide text-muted">

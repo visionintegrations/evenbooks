@@ -260,7 +260,7 @@ function TransferForm({ kind }: { kind: TransferKind }) {
         <BigAmount label={card ? 'Payment amount' : 'Amount'}>{shown(Math.max(amount, 0))}</BigAmount>
       </div>
       <ForeignCurrencyFields fx={fx} total={Math.max(amount, 0)} showError={fxShown} className="mt-4" />
-      <div className="mt-6 grid gap-8 pb-8 md:grid-cols-[1fr_340px]">
+      <div className="mt-6 grid grid-cols-1 gap-8 pb-8 md:grid-cols-[1fr_340px]">
         <div>
           <Label htmlFor="tr-memo">Memo</Label>
           <Textarea id="tr-memo" rows={3} value={memo} onChange={(e) => setMemo(e.target.value)} />

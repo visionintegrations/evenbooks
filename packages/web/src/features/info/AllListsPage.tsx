@@ -21,7 +21,7 @@ export function AllListsPage() {
   return (
     <div className="mx-auto max-w-3xl px-6 py-5">
       <h1 className="text-2xl font-semibold tracking-tight">Lists</h1>
-      <ul className="mt-4 grid gap-x-8 gap-y-3 sm:grid-cols-2" aria-label="Lists">
+      <ul className="mt-4 grid grid-cols-1 gap-x-8 gap-y-3 sm:grid-cols-2" aria-label="Lists">
         {ALL_LISTS.map((l) => (
           <li key={l.to}>
             <Link to={l.to} className="font-medium text-primary hover:underline">

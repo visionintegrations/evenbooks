@@ -622,7 +622,7 @@ function ReceivePaymentForm({ editing }: { editing?: PaymentDetail }) {
           )}
           {errors.credits ? <p className="mt-1 text-xs text-danger">{errors.credits}</p> : null}
 
-          <div className="mt-6 grid gap-8 pb-8 md:grid-cols-[1fr_340px]">
+          <div className="mt-6 grid grid-cols-1 gap-8 pb-8 md:grid-cols-[1fr_340px]">
             <div>
               <Label htmlFor="pay-memo">Memo</Label>
               <Textarea
@@ -641,7 +641,7 @@ function ReceivePaymentForm({ editing }: { editing?: PaymentDetail }) {
         </div>
       </div>
 
-      <div className="flex h-14 shrink-0 items-center gap-2 bg-footer-bar px-5 text-footer-bar-fg">
+      <div className="form-footer flex h-14 shrink-0 items-center gap-2 bg-footer-bar px-5 text-footer-bar-fg">
         <Button variant="footer" onClick={close}>
           Cancel
         </Button>

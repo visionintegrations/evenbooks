@@ -428,7 +428,7 @@ function Details({ c, onRetry }: { c: CustomerDetail; onRetry: () => void }) {
   const name = (id: string) => customers.find((x) => x.id === id)?.displayName ?? `#${id}`;
   const reason = TAX_EXEMPT_REASONS.find(([v]) => v === p?.taxExemptReason)?.[1] ?? p?.taxExemptReason;
   return (
-    <div className="grid gap-8 rounded-md border border-border bg-surface p-5 md:grid-cols-2">
+    <div className="grid grid-cols-1 gap-8 rounded-md border border-border bg-surface p-5 md:grid-cols-2">
       <dl>
         <Row label="Customer">{c.displayName}</Row>
         <Row label="Name">{[c.salutation, c.firstName, c.lastName].filter(Boolean).join(' ')}</Row>

@@ -254,7 +254,7 @@ function ProductForm({
       }}
     >
       <div className="max-h-[70vh] space-y-5 overflow-y-auto pr-1">
-        <div className="grid gap-3 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
           <div>
             <Label htmlFor="item-type">Type</Label>
             <Select
@@ -299,7 +299,7 @@ function ProductForm({
         </div>
 
         {inventory ? (
-          <div className="grid gap-3 md:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
             <div>
               <Label htmlFor="item-qoh">Initial quantity on hand</Label>
               <Input id="item-qoh" disabled value={item?.qtyOnHand ?? ''} placeholder="0" />
@@ -345,7 +345,7 @@ function ProductForm({
           </label>
           <Err>{errors.sellable}</Err>
           {val.sellable ? (
-            <div className="mt-3 grid gap-3 md:grid-cols-2">
+            <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
               <div className="md:col-span-2">
                 <Label htmlFor="item-sales-desc">Sales description</Label>
                 <Textarea
@@ -409,7 +409,7 @@ function ProductForm({
             Bought from vendors
           </label>
           {val.purchasable ? (
-            <div className="mt-3 grid gap-3 md:grid-cols-2">
+            <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
               <div className="md:col-span-2">
                 <Label htmlFor="item-purchase-desc">Purchase description</Label>
                 <Textarea

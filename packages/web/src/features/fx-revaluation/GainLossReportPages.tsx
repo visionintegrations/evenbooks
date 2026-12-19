@@ -113,7 +113,7 @@ function RealizedBody({ from, to }: { from: string; to: string }) {
     return <p className="text-sm text-muted">No exchange gains or losses in this period.</p>;
   return (
     <div className="space-y-6">
-      <div className="overflow-x-auto rounded-md border border-border bg-surface">
+      <div className="relative overflow-x-auto rounded-md border border-border bg-surface">
         <table className="w-full border-collapse text-sm" aria-label="Realized gain and loss by type">
           <thead>
             <tr className="border-b border-border bg-surface-2">
@@ -137,7 +137,7 @@ function RealizedBody({ from, to }: { from: string; to: string }) {
           </tbody>
         </table>
       </div>
-      <div className="overflow-x-auto rounded-md border border-border bg-surface">
+      <div className="relative overflow-x-auto rounded-md border border-border bg-surface">
         <table className="w-full border-collapse text-sm" aria-label="Realized gain and loss">
           <thead>
             <tr className="border-b border-border bg-surface-2">
@@ -270,7 +270,7 @@ function UnrealizedBody({ asOf }: { asOf: string }) {
 
 function ItemsTable({ report: r }: { report: UnrealizedReport }) {
   return (
-    <div className="overflow-x-auto rounded-md border border-border bg-surface">
+    <div className="relative overflow-x-auto rounded-md border border-border bg-surface">
       <table className="w-full border-collapse text-sm" aria-label="Unrealized gain and loss">
         <thead>
           <tr className="border-b border-border bg-surface-2">
@@ -487,7 +487,7 @@ function RevaluationHistory() {
         ) : !list.data.length ? (
           <p className="text-sm text-muted">No revaluations yet.</p>
         ) : (
-          <div className="overflow-x-auto rounded-md border border-border bg-surface">
+          <div className="relative overflow-x-auto rounded-md border border-border bg-surface">
             <table className="w-full border-collapse text-sm" aria-label="Revaluations">
               <thead>
                 <tr className="border-b border-border bg-surface-2">

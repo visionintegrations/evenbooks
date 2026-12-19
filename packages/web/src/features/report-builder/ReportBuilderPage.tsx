@@ -616,7 +616,7 @@ function PreviewTable({ table }: { table: ReportTable }) {
   const navigate = useNavigate();
   const rows = flattenRows(table.rows);
   return (
-    <div className="overflow-x-auto">
+    <div className="relative overflow-x-auto">
       {table.notice ? <p className="mb-2 text-sm text-muted">{table.notice}</p> : null}
       <table className="w-full text-sm" data-testid="rb-preview">
         <thead>

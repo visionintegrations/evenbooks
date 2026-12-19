@@ -256,7 +256,7 @@ export function ReportTableView({ table, empty }: { table: ReportTable; empty: s
   const rows = flattenRows(table.rows).filter(({ row }) => row.kind === 'data' || row.kind === 'total');
   if (!rows.length) return <p className="py-6 text-sm text-muted">{empty}</p>;
   return (
-    <div className="overflow-x-auto">
+    <div className="relative overflow-x-auto">
       {table.notice ? <p className="mb-2 text-sm text-muted">{table.notice}</p> : null}
       <table className="w-full text-sm" aria-label={table.title}>
         <thead>
@@ -316,7 +316,7 @@ function Reports({ projectId, can }: { projectId: string; can: ProjectAbilities 
   const summary = useQuery(q.projectSummary(projectId));
   const time = useQuery(q.projectTimeReport(projectId));
   return (
-    <div className="grid gap-6 lg:grid-cols-2">
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
       <section aria-labelledby="pr-profit">
         <h2 id="pr-profit" className="text-base font-semibold">
           Project profitability

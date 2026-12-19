@@ -113,7 +113,7 @@ function ReportTable({ report }: { report: MileageDeductionReport }) {
   if (!report.vehicles.length) return <p className="text-sm text-muted">No trips in this period.</p>;
   const th = 'px-3 py-2 text-xs font-semibold uppercase tracking-wide text-muted';
   return (
-    <div className="overflow-x-auto rounded-md border border-border bg-surface">
+    <div className="relative overflow-x-auto rounded-md border border-border bg-surface">
       <table className="w-full border-collapse text-sm" aria-label="Mileage Deduction">
         <thead>
           <tr className="border-b border-border bg-surface-2">

@@ -20,10 +20,10 @@ export const buttonVariants = cva(
         cta: 'bg-cta text-cta-fg hover:bg-cta-hover shadow-sm',
       },
       size: {
-        sm: 'h-7 px-2.5 text-[13px]',
-        md: 'h-8 px-3 text-sm',
+        sm: 'h-7 px-2.5 text-[13px] max-md:h-10',
+        md: 'h-8 px-3 text-sm max-md:h-10',
         lg: 'h-10 px-4 text-sm',
-        icon: 'size-8',
+        icon: 'size-8 max-md:size-10',
         'icon-sm': 'size-7',
       },
     },

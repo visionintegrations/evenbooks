@@ -876,7 +876,7 @@ function InvoiceForm({
           </div>
 
           {/* Footer: messages + attachments left, totals right */}
-          <div className="mt-6 grid gap-8 pb-8 md:grid-cols-[1fr_380px]">
+          <div className="mt-6 grid grid-cols-1 gap-8 pb-8 md:grid-cols-[1fr_380px]">
             <div className="space-y-4">
               <div>
                 <Label htmlFor="msgInvoice">Message on invoice</Label>
@@ -963,7 +963,7 @@ function InvoiceForm({
       ) : null}
 
       {/* Sticky dark footer bar */}
-      <div className="flex h-14 shrink-0 items-center gap-2 bg-footer-bar px-5 text-footer-bar-fg">
+      <div className="form-footer flex h-14 shrink-0 items-center gap-2 bg-footer-bar px-5 text-footer-bar-fg">
         <Button variant="footer" onClick={close}>
           Cancel
         </Button>
@@ -1163,7 +1163,7 @@ export function LineGrid({
   const th = 'h-9 px-1.5 text-left text-xs font-semibold uppercase tracking-wide text-muted';
 
   return (
-    <div className="mt-6 overflow-x-auto rounded-md border border-border bg-surface">
+    <div className="mt-6 relative overflow-x-auto rounded-md border border-border bg-surface">
       {addProductDialog}
       <table className="w-full min-w-[960px] border-collapse text-sm" aria-label="Product or service lines">
         <thead>

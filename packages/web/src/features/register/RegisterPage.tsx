@@ -181,7 +181,7 @@ export function RegisterPage() {
                   {register.data.notice}
                 </p>
               ) : null}
-              <div className="mt-3 overflow-x-auto rounded-md border border-border bg-surface">
+              <div className="mt-3 relative overflow-x-auto rounded-md border border-border bg-surface">
                 <table className="w-full min-w-[1100px] border-collapse text-sm" aria-label="Register">
                   <thead>
                     <tr className="border-b border-border bg-surface-2 text-left text-xs font-semibold uppercase tracking-wide text-muted">

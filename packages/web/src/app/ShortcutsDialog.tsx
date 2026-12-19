@@ -14,7 +14,7 @@ export function ShortcutsDialog() {
         description="Ctrl+Alt on Windows and Linux; Ctrl+Option on a Mac."
         className="w-[min(760px,94vw)]"
       >
-        <div className="grid gap-x-8 gap-y-5 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-x-8 gap-y-5 sm:grid-cols-2">
           {scopes.map((scope) => (
             <section key={scope}>
               <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-subtle">
