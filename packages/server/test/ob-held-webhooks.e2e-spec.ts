@@ -475,10 +475,14 @@ describe('Evenbooks provider events of a suspended company (e2e)', () => {
     const { id, status, payment_received_id } = await checkout.intent();
     const payment = await ledger('PaymentReceive', payment_received_id);
     if (back === 200) {
-      // The payment is voided: its rows and their reversal.
+      // The payment is voided: its rows and their reversal. The void reverses on
+      // the payment's own day (03-30 in the company's time zone), not the refund's.
       expect(status).toBe('refunded');
-      expect(payment).toMatchObject({ debit: 400, credit: 400 });
-      expect(payment.days).toContain('2026-03-30');
+      expect(payment).toEqual({
+        days: ['2026-03-30'],
+        debit: 400,
+        credit: 400,
+      });
     } else {
       expect(payment).toEqual({
         days: ['2026-03-30'],
