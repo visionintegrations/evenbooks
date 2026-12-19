@@ -107,8 +107,8 @@ Set after first run or when you need them:
 - `SIGNUP_DISABLED`, `SIGNUP_ALLOWED_DOMAINS`, `SIGNUP_ALLOWED_EMAILS`, `SIGNUP_EMAIL_CONFIRMATION`: who may create an
   account. Once your own account exists, consider `SIGNUP_DISABLED=true` and invite users from inside the app.
 - `EVENBOOKS_MAX_COMPANIES_PER_USER` (default 25, `0` = no limit): how many companies one user may own. Only adding a
-  company is limited; a user at the limit keeps full use of their companies. `SIGNUP_DISABLED` does not stop existing
-  users from adding companies: set `1` to allow no second company.
+  company is limited; a user at the limit keeps full use of their companies. Set `1` to allow no second company.
+  `SIGNUP_DISABLED=true` also stops existing users from adding companies, except the allowed emails and domains.
 - `TWO_FACTOR_ENCRYPTION_KEY` (`openssl rand -base64 32`): encrypts users' TOTP secrets. Without it a key derived
   from `APP_JWT_SECRET` is used, so rotating the JWT secret would lock out users with 2FA. Set it before users
   enable two-factor sign-in. **Required in production:** with `NODE_ENV=production` and any two-step data stored, the
