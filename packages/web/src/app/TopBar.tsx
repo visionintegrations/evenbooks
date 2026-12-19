@@ -25,6 +25,7 @@ import { HUBS } from './nav';
 import { useShell } from './shell-state';
 import { CompanySwitcher } from './CompanySwitcher';
 import { GearMenu } from './GearMenu';
+import { FeedbackButton } from './FeedbackButton';
 import { useIsSampleData } from '@/data/use-sample-data';
 
 const iconBtn =
@@ -42,6 +43,7 @@ export function TopBar() {
             Sample data
           </Badge>
         ) : null}
+        <FeedbackButton />
         <GearMenu />
         <HelpButton />
         <Notifications />
