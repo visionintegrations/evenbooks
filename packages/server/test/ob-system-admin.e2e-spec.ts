@@ -168,6 +168,13 @@ describe('System admin API (e2e)', () => {
       last_sign_in_at: expect.any(String),
       state: 'not_set_up',
     });
+    // A company made by sign-up has no date of its own: one is taken from the
+    // membership or user rows.
+    const tenantRow = await knex('tenants')
+      .where({ id: admin.tenantId })
+      .first();
+    expect(tenantRow.created_at ?? null).toBeNull();
+    expect(Number.isNaN(Date.parse(company.created_at))).toBe(false);
     const allowed = [
       'id',
       'name',
@@ -178,6 +185,47 @@ describe('System admin API (e2e)', () => {
     ];
     for (const row of res.body.companies) {
       expect(allowed).toEqual(expect.arrayContaining(Object.keys(row)));
+    }
+  });
+
+  it('leaves the creation date empty when the system database has none', async () => {
+    const memberships = await knex('user_tenants')
+      .where({ tenant_id: admin.tenantId })
+      .select('id', 'created_at');
+    const users = await knex('users')
+      .where({ tenant_id: admin.tenantId })
+      .select('id', 'created_at');
+    const plans = await knex('subscription_plan_subscriptions')
+      .where({ tenant_id: admin.tenantId })
+      .select('id', 'created_at');
+    await knex('user_tenants')
+      .where({ tenant_id: admin.tenantId })
+      .update({ created_at: null });
+    await knex('users')
+      .where({ tenant_id: admin.tenantId })
+      .update({ created_at: null });
+    await knex('subscription_plan_subscriptions')
+      .where({ tenant_id: admin.tenantId })
+      .update({ created_at: null });
+    try {
+      const res = await get('/api/ob/system/companies').expect(200);
+      const company = res.body.companies.find(
+        (row: any) => row.id === admin.tenantId,
+      );
+      expect(company.created_at).toBeNull();
+    } finally {
+      for (const row of memberships)
+        await knex('user_tenants')
+          .where({ id: row.id })
+          .update({ created_at: row.created_at ?? knex.raw('NULL') });
+      for (const row of plans)
+        await knex('subscription_plan_subscriptions')
+          .where({ id: row.id })
+          .update({ created_at: row.created_at ?? knex.raw('NULL') });
+      for (const row of users)
+        await knex('users')
+          .where({ id: row.id })
+          .update({ created_at: row.created_at ?? knex.raw('NULL') });
     }
   });
 
