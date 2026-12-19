@@ -120,7 +120,7 @@ function YearStep({
       </div>
       <div>
         <h2 className="text-sm font-semibold">Reporting thresholds for {year}</h2>
-        <ul className="mt-2 grid gap-1 text-sm sm:grid-cols-2" aria-label="Thresholds">
+        <ul className="mt-2 grid grid-cols-1 gap-1 text-sm sm:grid-cols-2" aria-label="Thresholds">
           {boxes.map((b) => (
             <li key={b.code}>
               <span className="font-medium">{b.code}</span> {b.name.replace(/^.*?: /, '')}:{' '}
@@ -180,7 +180,7 @@ function AccountsStep({ boxes, onNext }: { boxes: TaxFormBox[]; onNext: () => vo
         Choose the form box for each expense account you use to pay contractors and landlords. Payments from
         accounts left as “Not reported” never count.
       </p>
-      <div className="overflow-x-auto rounded-md border border-border bg-surface">
+      <div className="relative overflow-x-auto rounded-md border border-border bg-surface">
         <table className="w-full text-sm" aria-label="Expense accounts">
           <thead className="border-b border-border text-left text-xs text-muted">
             <tr>

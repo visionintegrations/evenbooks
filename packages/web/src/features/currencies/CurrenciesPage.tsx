@@ -128,7 +128,7 @@ function CurrencyList({ home, selected }: { home: string; selected?: string }) {
         ) : null}
       </div>
       <FormAlert>{error}</FormAlert>
-      <div className="overflow-x-auto rounded-md border border-border bg-surface">
+      <div className="relative overflow-x-auto rounded-md border border-border bg-surface">
         <table className="w-full text-sm" aria-label="Currencies">
           <thead className="bg-surface-2 text-left text-xs uppercase tracking-wide text-muted">
             <tr>

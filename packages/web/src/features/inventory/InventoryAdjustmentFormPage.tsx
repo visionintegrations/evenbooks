@@ -247,7 +247,7 @@ export function InventoryAdjustmentFormPage() {
         </BigAmount>
       </div>
 
-      <div className="mt-6 overflow-x-auto">
+      <div className="mt-6 relative overflow-x-auto">
         <table className="w-full min-w-[760px] border-collapse text-sm" aria-label="Adjustment lines">
           <thead>
             <tr className="border-b border-border bg-surface-2 text-left">
@@ -352,7 +352,7 @@ export function InventoryAdjustmentFormPage() {
         ) : null}
       </div>
 
-      <div className="mt-6 grid gap-8 pb-8 md:grid-cols-[1fr_340px]">
+      <div className="mt-6 grid grid-cols-1 gap-8 pb-8 md:grid-cols-[1fr_340px]">
         <div>
           <Label htmlFor="ia-memo">Memo</Label>
           <Textarea id="ia-memo" rows={3} value={memo} onChange={(e) => setMemo(e.target.value)} />

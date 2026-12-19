@@ -64,7 +64,7 @@ function FeedbackList({
       {data.feedback.length === 0 ? (
         <p className="text-sm text-muted">No feedback yet.</p>
       ) : (
-        <div className="overflow-x-auto">
+        <div className="relative overflow-x-auto">
           <table className="w-full min-w-[720px] text-sm" aria-label="Feedback">
             <thead className="text-left text-xs text-muted">
               <tr>

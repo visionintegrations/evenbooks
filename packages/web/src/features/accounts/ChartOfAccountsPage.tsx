@@ -128,7 +128,7 @@ export function ChartOfAccountsPage() {
           <div className="mt-3 max-w-xl">
             <FormAlert>{actionError}</FormAlert>
           </div>
-          <div className="mt-3 overflow-x-auto rounded-md border border-border bg-surface">
+          <div className="mt-3 relative overflow-x-auto rounded-md border border-border bg-surface">
             <table className="w-full min-w-[900px] border-collapse text-sm" aria-label="Chart of accounts">
               <thead>
                 <tr className="border-b border-border bg-surface-2 text-left text-xs font-semibold uppercase tracking-wide text-muted">

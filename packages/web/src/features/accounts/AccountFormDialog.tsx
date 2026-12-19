@@ -115,7 +115,7 @@ function AccountForm({ account, onDone }: { account: Account | null; onDone: () 
         void save();
       }}
     >
-      <div className="grid gap-5 md:grid-cols-[1fr_240px]">
+      <div className="grid grid-cols-1 gap-5 md:grid-cols-[1fr_240px]">
         <div className="space-y-3">
           <div>
             <Label htmlFor="acc-name">Account name</Label>

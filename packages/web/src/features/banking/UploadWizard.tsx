@@ -134,7 +134,7 @@ export function UploadWizard({
     >
       <DialogContent title="Upload transactions from a file" className="max-w-3xl">
         {step === 'file' ? (
-          <div className="grid gap-4">
+          <div className="grid grid-cols-1 gap-4">
             <div>
               <Label htmlFor="upload-account">Bank account</Label>
               <Select id="upload-account" value={accountId} onChange={(e) => setAccountId(e.target.value)}>
@@ -171,9 +171,9 @@ export function UploadWizard({
         ) : null}
 
         {step === 'map' && m ? (
-          <div className="grid gap-4">
+          <div className="grid grid-cols-1 gap-4">
             <p className="text-sm text-muted">Tell us which columns hold the date, description and amount.</p>
-            <div className="grid gap-4 md:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               {columnSelect('map-date', 'Date', m.dateColumn, (v) => setM({ dateColumn: v }))}
               <div>
                 <Label htmlFor="map-date-format">Date format</Label>
@@ -234,7 +234,7 @@ export function UploadWizard({
         ) : null}
 
         {step === 'review' && preview ? (
-          <div className="grid gap-3">
+          <div className="grid grid-cols-1 gap-3">
             <p className="text-sm">
               {preview.total} transaction{preview.total === 1 ? '' : 's'} found
               {preview.duplicates ? ` · ${preview.duplicates} already in Evenbooks (skipped)` : ''}

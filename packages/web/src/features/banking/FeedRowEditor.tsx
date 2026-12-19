@@ -153,7 +153,7 @@ export function FeedRowEditor({
       </fieldset>
 
       {mode === 'categorize' ? (
-        <div className="mt-4 grid gap-4 md:grid-cols-3">
+        <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-3">
           <div>
             <Label htmlFor={`payee-${txn.id}`}>{txn.amount < 0 ? 'Vendor' : 'Payee'}</Label>
             <Select id={`payee-${txn.id}`} value={payeeId} onChange={(e) => setPayeeId(e.target.value)}>
@@ -302,7 +302,7 @@ export function FeedRowEditor({
       ) : null}
 
       {mode === 'transfer' ? (
-        <div className="mt-4 grid gap-4 md:grid-cols-[1fr_1.4fr_auto] md:items-end">
+        <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-[1fr_1.4fr_auto] md:items-end">
           <div>
             <Label htmlFor={`tr-${txn.id}`}>{txn.amount < 0 ? 'Transferred to' : 'Transferred from'}</Label>
             <Select id={`tr-${txn.id}`} value={transferId} onChange={(e) => setTransferId(e.target.value)}>

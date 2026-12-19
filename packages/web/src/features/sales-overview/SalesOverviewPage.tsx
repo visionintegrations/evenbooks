@@ -52,7 +52,7 @@ export function SalesOverviewPage() {
         />
       )}
       <h2 className="mt-6 text-base font-semibold">Go to</h2>
-      <ul className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+      <ul className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
         {LINKS.map((l) => (
           <li key={l.to} className="rounded-lg border border-border bg-surface p-3">
             <Link to={l.to} className="font-medium text-primary hover:underline">

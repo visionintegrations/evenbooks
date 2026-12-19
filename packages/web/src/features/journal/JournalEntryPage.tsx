@@ -364,7 +364,7 @@ function JournalForm({ journalId, initial }: { journalId: string | null; initial
             ) : null}
           </div>
 
-          <div className="mt-5 overflow-x-auto rounded-md border border-border bg-surface">
+          <div className="mt-5 relative overflow-x-auto rounded-md border border-border bg-surface">
             <table className="w-full min-w-[980px] border-collapse text-sm" aria-label="Journal lines">
               <thead>
                 <tr className="border-b border-border bg-surface-2">
@@ -475,7 +475,7 @@ function JournalForm({ journalId, initial }: { journalId: string | null; initial
           </div>
           <FieldError>{errors.lines}</FieldError>
 
-          <div className="mt-6 grid gap-8 pb-8 md:grid-cols-[1fr_340px]">
+          <div className="mt-6 grid grid-cols-1 gap-8 pb-8 md:grid-cols-[1fr_340px]">
             <div>
               <Label htmlFor="je-memo">Memo</Label>
               <Textarea
@@ -492,7 +492,7 @@ function JournalForm({ journalId, initial }: { journalId: string | null; initial
           </div>
         </div>
       </div>
-      <div className="flex h-14 shrink-0 items-center gap-2 bg-footer-bar px-5 text-footer-bar-fg">
+      <div className="form-footer flex h-14 shrink-0 items-center gap-2 bg-footer-bar px-5 text-footer-bar-fg">
         <Button variant="footer" onClick={close}>
           Cancel
         </Button>

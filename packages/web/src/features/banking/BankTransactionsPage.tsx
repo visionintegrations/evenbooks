@@ -277,7 +277,11 @@ export function BankTransactionsPage() {
       ) : null}
 
       {/* Account cards */}
-      <div className="mt-4 flex gap-3 overflow-x-auto pb-1" role="tablist" aria-label="Bank accounts">
+      <div
+        className="mt-4 flex gap-3 relative overflow-x-auto pb-1"
+        role="tablist"
+        aria-label="Bank accounts"
+      >
         {accounts.map((a) => {
           const active = a.id === accountId;
           return (
@@ -453,7 +457,7 @@ function LinkAccountDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent title="Connect your bank">
-        <ul className="grid gap-2">
+        <ul className="grid grid-cols-1 gap-2">
           {providers.map((p) => (
             <li
               key={p.id}

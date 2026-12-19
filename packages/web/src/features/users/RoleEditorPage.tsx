@@ -142,7 +142,7 @@ function RoleForm({ schema, role }: { schema: PermissionSubject[]; role: TeamRol
           save.mutate();
         }}
       >
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
             <Label htmlFor="role-name">Role name</Label>
             <Input
@@ -191,7 +191,7 @@ function RoleForm({ schema, role }: { schema: PermissionSubject[]; role: TeamRol
                       key={row.subject}
                       role="group"
                       aria-label={row.label}
-                      className="grid gap-2 px-4 py-3 sm:grid-cols-[200px_130px_1fr]"
+                      className="grid grid-cols-1 gap-2 px-4 py-3 sm:grid-cols-[200px_130px_1fr]"
                     >
                       <span className="text-sm font-medium">{row.label}</span>
                       <label className="flex items-center gap-2 text-sm">

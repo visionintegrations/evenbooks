@@ -299,7 +299,7 @@ function GridEditor({ grid }: { grid: BudgetGrid }) {
         ) : null}
       </div>
 
-      <div className="mt-2 overflow-x-auto rounded-md border border-border bg-surface">
+      <div className="mt-2 relative overflow-x-auto rounded-md border border-border bg-surface">
         <table className="w-full border-collapse text-sm" aria-label={`Budget ${budget.name}`}>
           <thead>
             <tr className="border-b border-border-strong bg-surface-hover">

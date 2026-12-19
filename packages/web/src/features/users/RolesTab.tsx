@@ -40,7 +40,7 @@ export function RolesTab({ viewer }: { viewer: Viewer }) {
 
   return (
     <>
-      <div className="overflow-x-auto rounded-lg border border-border bg-surface">
+      <div className="relative overflow-x-auto rounded-lg border border-border bg-surface">
         <table className="w-full text-sm" aria-label="Roles">
           <thead className="border-b border-border bg-surface-2 text-left text-xs uppercase tracking-wide text-subtle">
             <tr>

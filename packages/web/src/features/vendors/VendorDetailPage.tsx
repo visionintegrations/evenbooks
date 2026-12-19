@@ -361,7 +361,7 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 
 function Details({ v }: { v: VendorDetail }) {
   return (
-    <div className="grid gap-8 rounded-md border border-border bg-surface p-5 md:grid-cols-2">
+    <div className="grid grid-cols-1 gap-8 rounded-md border border-border bg-surface p-5 md:grid-cols-2">
       <dl>
         <Row label="Vendor">{v.displayName}</Row>
         <Row label="Name">{[v.salutation, v.firstName, v.lastName].filter(Boolean).join(' ')}</Row>

@@ -167,7 +167,7 @@ export function DataTable<T>({
 
   return (
     <div>
-      <div className="overflow-x-auto rounded-md border border-border bg-surface">
+      <div className="relative overflow-x-auto rounded-md border border-border bg-surface">
         <table className="w-full border-collapse text-sm" aria-label={ariaLabel}>
           <thead>
             {table.getHeaderGroups().map((hg) => (

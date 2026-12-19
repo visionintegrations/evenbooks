@@ -101,7 +101,7 @@ export function WriteOffDialog({ invoice, onDone }: { invoice: InvoiceDetail; on
         </span>
         . The customer no longer owes it, and you can cancel the write-off later.
       </p>
-      <div className="mt-3 grid gap-3">
+      <div className="mt-3 grid grid-cols-1 gap-3">
         <div>
           <Label htmlFor="writeoff-date">Write-off date</Label>
           <Input id="writeoff-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />

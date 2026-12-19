@@ -12,15 +12,17 @@ function isActive(pathname: string, to: string) {
 }
 
 const linkBase =
-  'flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-[13.5px] text-sidebar-fg hover:bg-sidebar-hover';
+  'flex min-h-10 items-center gap-2.5 rounded-md px-2.5 py-1.5 text-[13.5px] md:min-h-0 text-sidebar-fg hover:bg-sidebar-hover';
 
 /**
  * Left navigation (spec 0.1 + 1.3): fixed rail (+ New, Home, Reports), then the
  * pinned hubs expanded with their sub-pages visible, then the remaining hubs under "More apps".
  */
-export function Sidebar() {
+export function Sidebar({ variant = 'rail' }: { variant?: 'rail' | 'drawer' }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const [collapsed, setCollapsed] = useLocalStorage('evenbooks.nav.collapsed', false);
+  const [storedCollapsed, setCollapsed] = useLocalStorage('evenbooks.nav.collapsed', false);
+  const drawer = variant === 'drawer';
+  const collapsed = !drawer && storedCollapsed;
   const [closedHubs, setClosedHubs] = useLocalStorage<string[]>('evenbooks.nav.closedHubs', []);
   const [moreOpen, setMoreOpen] = useState(false);
   const pinned = HUBS.filter((h) => h.pinned);
@@ -54,7 +56,7 @@ export function Sidebar() {
           type="button"
           aria-expanded={open}
           onClick={() => toggleHub(h.id)}
-          className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-[13.5px] font-semibold text-white hover:bg-sidebar-hover"
+          className="flex min-h-10 md:min-h-0 w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-[13.5px] font-semibold text-white hover:bg-sidebar-hover"
         >
           <Icon className="size-[18px] text-sidebar-muted" />
           <span className="flex-1">{h.label}</span>
@@ -74,7 +76,7 @@ export function Sidebar() {
                     to={l.to}
                     aria-current={active ? 'page' : undefined}
                     className={cn(
-                      'block rounded-md py-1 pl-[38px] pr-2 text-[13px] text-sidebar-muted hover:bg-sidebar-hover hover:text-sidebar-fg',
+                      'flex min-h-10 items-center md:block md:min-h-0 rounded-md py-1 pl-[38px] pr-2 text-[13px] text-sidebar-muted hover:bg-sidebar-hover hover:text-sidebar-fg',
                       active && 'bg-sidebar-active font-medium text-white',
                     )}
                   >
@@ -95,11 +97,18 @@ export function Sidebar() {
     <nav
       aria-label="Main"
       className={cn(
-        'flex h-full shrink-0 flex-col bg-sidebar text-sidebar-fg transition-[width]',
-        collapsed ? 'w-[60px]' : 'w-[232px]',
+        'flex h-full flex-col bg-sidebar text-sidebar-fg',
+        drawer ? 'min-h-0 flex-1' : 'shrink-0 transition-[width]',
+        !drawer && (collapsed ? 'w-[60px]' : 'w-[232px]'),
       )}
     >
-      <div className={cn('flex h-14 items-center gap-2 px-4', collapsed && 'justify-center px-0')}>
+      <div
+        className={cn(
+          'flex h-14 items-center gap-2 px-4',
+          collapsed && 'justify-center px-0',
+          drawer && 'hidden',
+        )}
+      >
         <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-white text-[#3730a3]">
           <LogoMark className="size-6" title="Evenbooks" />
         </span>
@@ -107,9 +116,11 @@ export function Sidebar() {
           <span className="text-[17px] font-bold tracking-tight text-white">Evenbooks</span>
         ) : null}
       </div>
-      <div className={cn('px-3 pb-2', collapsed && 'px-2')}>
-        <NewMenu collapsed={collapsed} />
-      </div>
+      {drawer ? null : (
+        <div className={cn('px-3 pb-2', collapsed && 'px-2')}>
+          <NewMenu collapsed={collapsed} />
+        </div>
+      )}
       <div className="scrollbar-thin flex-1 overflow-y-auto px-2 pb-3">
         <ul className="space-y-px border-b border-white/10 pb-2">
           {RAIL.map((r) => {
@@ -149,7 +160,7 @@ export function Sidebar() {
                 type="button"
                 aria-expanded={moreOpen}
                 onClick={() => setMoreOpen(!moreOpen)}
-                className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-[13.5px] text-sidebar-fg hover:bg-sidebar-hover"
+                className="flex min-h-10 md:min-h-0 w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-[13.5px] text-sidebar-fg hover:bg-sidebar-hover"
               >
                 <MoreIcon className="size-[18px] text-sidebar-muted" />
                 <span className="flex-1">More apps</span>
@@ -160,15 +171,17 @@ export function Sidebar() {
           )}
         </div>
       </div>
-      <button
-        type="button"
-        onClick={() => setCollapsed(!collapsed)}
-        className="flex h-10 items-center gap-2 border-t border-white/10 px-4 text-[13px] text-sidebar-muted hover:text-white"
-        aria-label={collapsed ? 'Expand menu' : 'Collapse menu'}
-      >
-        {collapsed ? <PanelLeftOpen className="mx-auto size-4" /> : <PanelLeftClose className="size-4" />}
-        {!collapsed ? 'Collapse menu' : null}
-      </button>
+      {drawer ? null : (
+        <button
+          type="button"
+          onClick={() => setCollapsed(!collapsed)}
+          className="flex h-10 items-center gap-2 border-t border-white/10 px-4 text-[13px] text-sidebar-muted hover:text-white"
+          aria-label={collapsed ? 'Expand menu' : 'Collapse menu'}
+        >
+          {collapsed ? <PanelLeftOpen className="mx-auto size-4" /> : <PanelLeftClose className="size-4" />}
+          {!collapsed ? 'Collapse menu' : null}
+        </button>
+      )}
     </nav>
   );
 }

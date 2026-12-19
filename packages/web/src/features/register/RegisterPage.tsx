@@ -181,16 +181,19 @@ export function RegisterPage() {
                   {register.data.notice}
                 </p>
               ) : null}
-              <div className="mt-3 overflow-x-auto rounded-md border border-border bg-surface">
-                <table className="w-full min-w-[1100px] border-collapse text-sm" aria-label="Register">
+              <div className="mt-3 relative overflow-x-auto rounded-md border border-border bg-surface">
+                <table
+                  className="w-full border-collapse text-sm max-md:text-xs max-md:[&_td]:px-1.5 max-md:[&_th]:px-1.5 md:min-w-[1100px]"
+                  aria-label="Register"
+                >
                   <thead>
                     <tr className="border-b border-border bg-surface-2 text-left text-xs font-semibold uppercase tracking-wide text-muted">
-                      <th className="h-9 w-28 px-3">Date</th>
-                      <th className="px-3">Ref no.</th>
-                      <th className="px-3">Type</th>
-                      <th className="px-3">Payee</th>
-                      <th className="px-3">Account</th>
-                      <th className="px-3">Memo</th>
+                      <th className="h-9 px-3 md:w-28">Date</th>
+                      <th className="px-3 max-md:hidden">Ref no.</th>
+                      <th className="px-3 max-md:hidden">Type</th>
+                      <th className="px-3 max-md:hidden">Payee</th>
+                      <th className="px-3 max-md:hidden">Account</th>
+                      <th className="px-3 max-md:hidden">Memo</th>
                       <th className="px-3 text-right">{cols[money1]}</th>
                       <th className="px-3 text-right">{cols[money2]}</th>
                       <th className="px-3 text-right">Balance</th>
@@ -210,12 +213,17 @@ export function RegisterPage() {
                           className={cn('border-b border-border last:border-b-0', r.opening && 'text-muted')}
                           data-testid="register-row"
                         >
-                          <td className="px-3 py-2">{r.date ? cell(r, formatDate(r.date)) : ''}</td>
-                          <td className="px-3">{r.refNo}</td>
-                          <td className="px-3">{r.opening ? '' : cell(r, r.type)}</td>
-                          <td className="px-3">{r.payee}</td>
-                          <td className="px-3">{r.account}</td>
-                          <td className="px-3">{r.memo}</td>
+                          <td className="px-3 py-2">
+                            {r.date ? cell(r, formatDate(r.date)) : ''}
+                            <span className="block max-w-32 truncate text-xs text-muted md:hidden">
+                              {r.opening ? r.memo : [r.type, r.payee].filter(Boolean).join(', ')}
+                            </span>
+                          </td>
+                          <td className="px-3 max-md:hidden">{r.refNo}</td>
+                          <td className="px-3 max-md:hidden">{r.opening ? '' : cell(r, r.type)}</td>
+                          <td className="px-3 max-md:hidden">{r.payee}</td>
+                          <td className="px-3 max-md:hidden">{r.account}</td>
+                          <td className="px-3 max-md:hidden">{r.memo}</td>
                           <td className="num px-3 text-right">{money(r[money1])}</td>
                           <td className="num px-3 text-right">{money(r[money2])}</td>
                           <td className="num px-3 text-right">{money(r.balance)}</td>

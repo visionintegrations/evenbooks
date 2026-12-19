@@ -24,7 +24,7 @@ export function DialogContent({
       <D.Overlay className="fixed inset-0 z-50 bg-black/40" />
       <D.Content
         className={cn(
-          'fixed left-1/2 top-1/2 z-50 max-h-[85vh] w-[min(640px,92vw)] -translate-x-1/2 -translate-y-1/2 overflow-auto rounded-lg border border-border bg-surface p-5 text-fg shadow-lg',
+          'fixed left-1/2 top-1/2 z-50 max-h-[85dvh] w-[min(640px,calc(100vw-1rem))] -translate-x-1/2 -translate-y-1/2 overflow-auto rounded-lg border border-border bg-surface p-5 text-fg shadow-lg',
           className,
         )}
         {...props}
@@ -57,14 +57,16 @@ export function SheetContent({
   className,
   children,
   title,
+  side = 'right',
   ...props
-}: React.ComponentProps<typeof D.Content> & { title: string }) {
+}: React.ComponentProps<typeof D.Content> & { title: string; side?: 'right' | 'left' }) {
   return (
     <D.Portal>
       <D.Overlay className="fixed inset-0 z-50 bg-black/25" />
       <D.Content
         className={cn(
-          'fixed inset-y-0 right-0 z-50 flex w-[min(400px,94vw)] flex-col border-l border-border bg-surface text-fg shadow-lg',
+          'fixed inset-y-0 z-50 flex w-[min(400px,94vw)] flex-col border-border bg-surface text-fg shadow-lg',
+          side === 'right' ? 'right-0 border-l' : 'left-0 border-r',
           className,
         )}
         {...props}

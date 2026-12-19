@@ -423,7 +423,7 @@ function PurchaseOrderForm({ initial, saved }: { initial?: Values; saved?: Purch
           />
           <FieldError>{errors.lines}</FieldError>
 
-          <div className="mt-6 grid gap-8 pb-8 md:grid-cols-[1fr_1fr_340px]">
+          <div className="mt-6 grid grid-cols-1 gap-8 pb-8 md:grid-cols-[1fr_1fr_340px]">
             <div>
               <Label htmlFor="po-message">Your message to vendor</Label>
               <Textarea

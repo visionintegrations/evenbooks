@@ -438,7 +438,7 @@ function TimeActivityForm({ saved, initialProjectId }: { saved?: TimeActivity; i
           </div>
         </div>
       </div>
-      <div className="flex h-14 shrink-0 items-center gap-2 bg-footer-bar px-5 text-footer-bar-fg">
+      <div className="form-footer flex h-14 shrink-0 items-center gap-2 bg-footer-bar px-5 text-footer-bar-fg">
         <Button variant="footer" onClick={close}>
           Cancel
         </Button>

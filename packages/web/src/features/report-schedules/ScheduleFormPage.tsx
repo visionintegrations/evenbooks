@@ -262,7 +262,7 @@ function ScheduleForm({
           Report
         </h2>
         {fromViewer ? (
-          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
             <p className="text-sm sm:col-span-2">
               {viewerDef?.name ?? fromViewer}, with the customizations you had on screen. Saving the schedule
               also saves it under Custom reports.
@@ -297,7 +297,7 @@ function ScheduleForm({
             ) : null}
           </div>
         ) : (
-          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <Label htmlFor="rs-saved">Custom report</Label>
               <Select
@@ -358,7 +358,7 @@ function ScheduleForm({
         <h2 id="rs-when" className="font-semibold">
           When to send
         </h2>
-        <div className="mt-3 grid gap-3 sm:grid-cols-3">
+        <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div>
             <Label htmlFor="rs-repeat">Repeat</Label>
             <Select

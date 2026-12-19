@@ -151,7 +151,7 @@ function CompanyTable({ rows }: { rows: SystemCompany[] }) {
           still works.
         </p>
       ) : null}
-      <div className="overflow-x-auto">
+      <div className="relative overflow-x-auto">
         <table className="w-full min-w-[720px] text-sm" aria-label="Companies">
           <thead className="text-left text-xs text-muted">
             <tr>

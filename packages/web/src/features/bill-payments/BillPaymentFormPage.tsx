@@ -277,7 +277,7 @@ function BillPaymentForm({ payment }: { payment: BillPaymentDetail }) {
             ) : null}
           </ForeignCurrencyFields>
           <h2 className="mt-6 text-base font-semibold">Bills</h2>
-          <div className="mt-2 overflow-x-auto rounded-md border border-border bg-surface">
+          <div className="mt-2 relative overflow-x-auto rounded-md border border-border bg-surface">
             <table className="w-full min-w-[760px] border-collapse text-sm" aria-label="Bills">
               <thead>
                 <tr className="border-b border-border bg-surface-2 text-left text-xs font-semibold uppercase tracking-wide text-muted">
@@ -339,7 +339,7 @@ function BillPaymentForm({ payment }: { payment: BillPaymentDetail }) {
           </div>
           <FieldError>{errors.entries}</FieldError>
 
-          <div className="mt-6 grid gap-8 pb-8 md:grid-cols-[1fr_340px]">
+          <div className="mt-6 grid grid-cols-1 gap-8 pb-8 md:grid-cols-[1fr_340px]">
             <div>
               <Label htmlFor="bp-memo">Memo</Label>
               <Textarea
@@ -363,7 +363,7 @@ function BillPaymentForm({ payment }: { payment: BillPaymentDetail }) {
         </div>
       </div>
 
-      <div className="flex h-14 shrink-0 items-center gap-2 bg-footer-bar px-5 text-footer-bar-fg">
+      <div className="form-footer flex h-14 shrink-0 items-center gap-2 bg-footer-bar px-5 text-footer-bar-fg">
         <Button variant="footer" onClick={close}>
           Cancel
         </Button>

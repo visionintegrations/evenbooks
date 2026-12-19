@@ -289,7 +289,7 @@ export function DashboardPage() {
           {show('aging') && !(data.ar.status === 'denied' && data.ap.status === 'denied') ? (
             <Card className="pb-4 lg:col-span-2">
               <CardHeader title="Accounts receivable and payable" />
-              <div className="grid gap-6 px-4 pt-3 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-6 px-4 pt-3 sm:grid-cols-2">
                 <AgingSlot
                   title="Receivable (A/R)"
                   section={data.ar}

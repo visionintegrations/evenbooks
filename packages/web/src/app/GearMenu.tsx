@@ -73,8 +73,13 @@ export function GearMenu() {
       >
         <Settings className="size-5" />
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-[680px] p-0" aria-label="Settings menu">
-        <div className="grid grid-cols-4 gap-4 p-5">
+      <PopoverContent
+        align="end"
+        collisionPadding={4}
+        aria-label="Settings menu"
+        className="max-h-[var(--radix-popover-content-available-height)] w-[calc(100vw-0.5rem)] overflow-y-auto p-0 md:w-[680px]"
+      >
+        <div className="grid grid-cols-2 gap-x-4 gap-y-3 p-4 md:grid-cols-4 md:gap-4 md:p-5">
           {GEAR_COLUMNS.map((col) => (
             <section key={col.heading}>
               <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-subtle">
@@ -88,7 +93,7 @@ export function GearMenu() {
                       <Link
                         to={i.to}
                         onClick={() => setOpen(false)}
-                        className="block rounded-sm px-2 py-1.5 text-sm hover:bg-primary-soft"
+                        className="flex items-center rounded-sm px-2 py-1.5 text-sm hover:bg-primary-soft max-md:min-h-10"
                       >
                         {i.label}
                       </Link>

@@ -129,7 +129,7 @@ function HistoryTable({
   onUndo: (r: ReconciliationSummary) => void;
 }) {
   return (
-    <div className="overflow-x-auto rounded-md border border-border bg-surface">
+    <div className="relative overflow-x-auto rounded-md border border-border bg-surface">
       <table className="w-full border-collapse text-sm" aria-label="Reconciliations">
         <thead>
           <tr className="border-b border-border bg-surface-2 text-xs font-semibold uppercase tracking-wide text-muted">

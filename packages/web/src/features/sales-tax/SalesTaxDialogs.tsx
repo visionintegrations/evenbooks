@@ -166,7 +166,7 @@ export function AgencyDialog({ agency, onDone }: { agency: TaxAgency | null; onD
       description="Who you pay sales tax to, and how often you file with them."
     >
       <form
-        className="grid gap-3"
+        className="grid grid-cols-1 gap-3"
         onSubmit={(e) => {
           e.preventDefault();
           void submit();
@@ -308,7 +308,7 @@ export function TaxPaymentDialog({
   return (
     <DialogContent title="Record tax payment" description={agency.name}>
       <form
-        className="grid gap-3"
+        className="grid grid-cols-1 gap-3"
         onSubmit={(e) => {
           e.preventDefault();
           void submit();
@@ -448,7 +448,7 @@ export function TaxAdjustmentDialog({
       description={`${agency.name} · changes what you owe without a payment`}
     >
       <form
-        className="grid gap-3"
+        className="grid grid-cols-1 gap-3"
         onSubmit={(e) => {
           e.preventDefault();
           void submit();
@@ -726,7 +726,7 @@ export function CombinedRateDialog({
       description="One rate on the invoice, split between the agencies of its parts."
     >
       <form
-        className="grid gap-3"
+        className="grid grid-cols-1 gap-3"
         onSubmit={(e) => {
           e.preventDefault();
           void submit();

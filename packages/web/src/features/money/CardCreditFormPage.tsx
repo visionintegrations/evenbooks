@@ -195,7 +195,7 @@ export function CardCreditFormPage() {
         <FieldError>{errors.lines}</FieldError>
       </div>
 
-      <div className="mt-6 grid gap-8 pb-8 md:grid-cols-[1fr_340px]">
+      <div className="mt-6 grid grid-cols-1 gap-8 pb-8 md:grid-cols-[1fr_340px]">
         <div>
           <Label htmlFor="cc-memo">Memo</Label>
           <Textarea id="cc-memo" rows={3} value={memo} onChange={(e) => setMemo(e.target.value)} />

@@ -5,6 +5,8 @@ interface ShellState {
   setNewMenuOpen: (v: boolean) => void;
   shortcutsOpen: boolean;
   setShortcutsOpen: (v: boolean) => void;
+  navOpen: boolean;
+  setNavOpen: (v: boolean) => void;
   helpOpen: boolean;
   setHelpOpen: (v: boolean) => void;
 }
@@ -15,9 +17,19 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
   const [newMenuOpen, setNewMenuOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [navOpen, setNavOpen] = useState(false);
   const value = useMemo(
-    () => ({ newMenuOpen, setNewMenuOpen, shortcutsOpen, setShortcutsOpen, helpOpen, setHelpOpen }),
-    [newMenuOpen, shortcutsOpen, helpOpen],
+    () => ({
+      newMenuOpen,
+      setNewMenuOpen,
+      shortcutsOpen,
+      setShortcutsOpen,
+      helpOpen,
+      setHelpOpen,
+      navOpen,
+      setNavOpen,
+    }),
+    [newMenuOpen, shortcutsOpen, helpOpen, navOpen],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

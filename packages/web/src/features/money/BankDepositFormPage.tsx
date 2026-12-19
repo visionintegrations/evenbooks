@@ -311,7 +311,7 @@ export function BankDepositFormPage() {
         <p className="mt-0.5 text-sm text-muted">
           Money you received but have not taken to the bank yet. Tick what goes in this deposit.
         </p>
-        <div className="mt-2 overflow-x-auto rounded-md border border-border bg-surface">
+        <div className="mt-2 relative overflow-x-auto rounded-md border border-border bg-surface">
           <table
             className="w-full min-w-[720px] border-collapse text-sm"
             aria-label="Payments waiting to be deposited"
@@ -374,7 +374,7 @@ export function BankDepositFormPage() {
         <h2 id="bd-funds" className="text-base font-semibold">
           Add funds to this deposit
         </h2>
-        <div className="mt-2 overflow-x-auto rounded-md border border-border bg-surface">
+        <div className="mt-2 relative overflow-x-auto rounded-md border border-border bg-surface">
           <table
             className="w-full min-w-[980px] border-collapse text-sm"
             aria-label="Add funds to this deposit"
@@ -489,13 +489,13 @@ export function BankDepositFormPage() {
         <FieldError>{errors.lines}</FieldError>
       </section>
 
-      <div className="mt-6 grid gap-8 pb-8 md:grid-cols-[1fr_380px]">
+      <div className="mt-6 grid grid-cols-1 gap-8 pb-8 md:grid-cols-[1fr_380px]">
         <div className="flex flex-col gap-4">
           <div>
             <Label htmlFor="bd-memo">Memo</Label>
             <Textarea id="bd-memo" rows={3} value={memo} onChange={(e) => setMemo(e.target.value)} />
           </div>
-          <div className="grid gap-4 md:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
             <div>
               <Label htmlFor="bd-cb-account">Cash back goes to</Label>
               <Combobox

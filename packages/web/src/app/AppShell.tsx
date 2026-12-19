@@ -1,4 +1,7 @@
-import { Outlet, useNavigate } from '@tanstack/react-router';
+import { useEffect } from 'react';
+import { Outlet, useNavigate, useRouterState } from '@tanstack/react-router';
+import { Dialog, SheetContent } from '@/components/ui/dialog';
+import { useIsDesktop } from '@/lib/use-media-query';
 import { useShortcutHandler } from '@/lib/shortcuts/provider';
 import { Sidebar } from './Sidebar';
 import { TopBar } from './TopBar';
@@ -29,9 +32,30 @@ export function useGlobalShortcuts() {
 /** Authenticated layout: sidebar + top bar + routed page. */
 export function AppShell() {
   useGlobalShortcuts();
+  const desktop = useIsDesktop();
+  const { navOpen, setNavOpen } = useShell();
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  // The drawer closes on navigation, and when the window grows to a size that shows the rail.
+  useEffect(() => setNavOpen(false), [pathname, desktop, setNavOpen]);
   return (
     <div className="flex h-full">
-      <Sidebar />
+      {desktop ? (
+        <Sidebar />
+      ) : (
+        <Dialog open={navOpen} onOpenChange={setNavOpen}>
+          <SheetContent
+            side="left"
+            title="Menu"
+            className="w-[min(300px,88vw)]"
+            onCloseAutoFocus={(e) => {
+              e.preventDefault();
+              document.getElementById('open-menu-button')?.focus();
+            }}
+          >
+            <Sidebar variant="drawer" />
+          </SheetContent>
+        </Dialog>
+      )}
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar />
         <main id="main" className="min-h-0 flex-1 overflow-y-auto">

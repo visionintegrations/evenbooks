@@ -109,7 +109,7 @@ export function ReviewStep({
         <p className="text-sm text-muted">
           Journal no. OPENING-BALANCE, dated {formatDate(p.conversionDate)}.
         </p>
-        <div className="mt-2 overflow-x-auto rounded-md border border-border bg-surface">
+        <div className="mt-2 relative overflow-x-auto rounded-md border border-border bg-surface">
           <table className="w-full border-collapse text-sm" aria-label="Journal lines to post">
             <thead>
               <tr className="border-b border-border bg-surface-2">
@@ -171,7 +171,7 @@ export function ReviewStep({
             These balances come from the open invoices and bills you imported. What you entered is only
             compared with them.
           </p>
-          <div className="mt-2 overflow-x-auto rounded-md border border-border bg-surface">
+          <div className="mt-2 relative overflow-x-auto rounded-md border border-border bg-surface">
             <table className="w-full border-collapse text-sm" aria-label="A/R and A/P check">
               <thead>
                 <tr className="border-b border-border bg-surface-2">

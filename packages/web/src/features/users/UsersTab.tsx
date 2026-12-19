@@ -117,7 +117,7 @@ export function UsersTab({ viewer }: { viewer: Viewer }) {
 
   return (
     <>
-      <div className="overflow-x-auto rounded-lg border border-border bg-surface">
+      <div className="relative overflow-x-auto rounded-lg border border-border bg-surface">
         <table className="w-full text-sm" aria-label="Users">
           <thead className="border-b border-border bg-surface-2 text-left text-xs uppercase tracking-wide text-subtle">
             <tr>
