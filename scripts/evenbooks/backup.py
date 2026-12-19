@@ -36,6 +36,10 @@ import sys
 import tarfile
 import tempfile
 
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import backup_status  # noqa: E402
+
 FORMAT = "evenbooks-backup"
 FORMAT_VERSION = 1
 CHUNK = 1024 * 1024
@@ -514,8 +518,24 @@ def main(argv=None):
     p.add_argument("--no-stop", action="store_true",
                    help="keep server and garage running while the storage volume is copied (Garage's SQLite "
                         "metadata may then be copied mid-write)")
+    p.add_argument("--status-dir", help="where to write backup-status.json (default: $BACKUP_STATUS_DIR, else "
+                                        "/var/lib/evenbooks/backup-status)")
+    p.add_argument("--no-status", action="store_true", help="do not write the status file (offsite_backup.py does)")
     p.add_argument("--helper-image", help="image used to tar volumes (default: the mysql container's image)")
     a = p.parse_args(argv)
+    if not a.no_status:  # "failed" until this run has fully succeeded (also covers crashes and kills)
+        backup_status.write_status(False, None, a.status_dir)
+    code = _main(a)
+    if not a.no_status and code == 0:
+        backup_status.write_status(True, _LAST.get("size"), a.status_dir)
+    return code
+
+
+_LAST = {}
+
+
+def _main(a):
+    _LAST.clear()
     try:
         mysql = a.mysql_container or find_container(a.project, "mysql")
         mysql_info = inspect(mysql)
@@ -552,6 +572,7 @@ def main(argv=None):
         return 1
     with tarfile.open(archive) as tf:
         manifest = json.load(tf.extractfile("manifest.json"))
+    _LAST["size"] = os.path.getsize(archive)
     rows = sum(sum(d["row_counts"].values()) for d in manifest["databases"])
     print(f"{archive}: {len(manifest['databases'])} databases, {rows} rows, "
           f"{len(manifest['storage'])} storage volume(s), {os.path.getsize(archive)} bytes")

@@ -25,6 +25,7 @@ Settings (environment, or KEY=VALUE lines in --config; the environment wins):
   BACKUP_KEEP_DAYS       keep every object newer than this (default 14)
   BACKUP_KEEP_MONTHS     also keep the first backup of each month for this many months (default 6)
   BACKUP_PING_URL        optional monitor URL
+  BACKUP_STATUS_DIR      where `run` writes backup-status.json (default /var/lib/evenbooks/backup-status)
   AGE_CMD, RCLONE_CMD    commands to run (default `age`, `rclone`)
 Stdlib only.
 """
@@ -40,6 +41,8 @@ import threading
 import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import backup_status  # noqa: E402
 NAME_RE = re.compile(r"^evenbooks-(backup|env)-(\d{8}T\d{6}Z)(?:-\d+)?\.(tar|env)\.age$")
 CHUNK = 1024 * 1024
 
@@ -199,7 +202,8 @@ def prune(cfg, now=None, log=print):
     return doomed
 
 
-def run_backup(cfg, log=print):
+def run_backup(cfg, log=print, info=None):
+    info = info if info is not None else {}
     for k in ("BACKUP_AGE_RECIPIENT", "BACKUP_REMOTE"):
         if not cfg.get(k):
             raise OffsiteError(f"{k} is not set")
@@ -210,12 +214,13 @@ def run_backup(cfg, log=print):
     os.makedirs(out_dir, mode=0o700, exist_ok=True)
     started = dt.datetime.now().timestamp() - 1
     proc = subprocess.run([sys.executable, os.path.join(HERE, "backup.py"), "--project",
-                           cfg.get("BACKUP_PROJECT", "evenbooks"), "--output-dir", out_dir],
+                           cfg.get("BACKUP_PROJECT", "evenbooks"), "--output-dir", out_dir, "--no-status"],
                           capture_output=True, text=True)
     if proc.returncode != 0:
         raise OffsiteError("backup.py failed: " + (proc.stderr.strip().splitlines() or ["?"])[-1])
     archive = newest_archive(out_dir, started)
     base = os.path.basename(archive)[: -len(".tar")]
+    info["size"] = os.path.getsize(archive)
     try:
         size = upload_encrypted(cfg, archive, base + ".tar.age")
         log(f"uploaded {base}.tar.age ({size} bytes)")
@@ -294,13 +299,18 @@ def main(argv=None):
     p.add_argument("--identity", help="age private key file (restore-test only; keep it off the host)")
     p.add_argument("--object", help="archive name to test (default: newest)")
     a = p.parse_args(argv)
+    if a.command == "run":  # "failed" until this run has fully succeeded (also covers crashes and kills)
+        backup_status.write_status(False, None, os.environ.get("BACKUP_STATUS_DIR"))
     cfg = load_config(a.config)
+    if a.command == "run" and cfg.get("BACKUP_STATUS_DIR") != os.environ.get("BACKUP_STATUS_DIR"):
+        backup_status.write_status(False, None, cfg.get("BACKUP_STATUS_DIR"))
     cfg.setdefault("BACKUP_REMOTE", "")
+    info = {}
     try:
         if not cfg["BACKUP_REMOTE"]:
             raise OffsiteError("BACKUP_REMOTE is not set")
         if a.command == "run":
-            run_backup(cfg)
+            run_backup(cfg, info=info)
             ping(cfg)
         elif a.command == "prune":
             prune(cfg)
@@ -313,6 +323,8 @@ def main(argv=None):
         if a.command == "run":
             ping(cfg, "/fail", str(e))
         return 1
+    if a.command == "run":
+        backup_status.write_status(True, info.get("size"), cfg.get("BACKUP_STATUS_DIR"))
     return 0
 
 
