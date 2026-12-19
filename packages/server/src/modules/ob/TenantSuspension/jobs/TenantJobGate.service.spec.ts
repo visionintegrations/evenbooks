@@ -159,11 +159,21 @@ describe('scheduled work over all companies', () => {
     },
   };
   const ORGS = ['org-1', 'org-2', 'org-3'];
+  const tenants = (exists: (id: string) => Promise<boolean>) =>
+    ({
+      query: () => ({
+        select: () => ({
+          findOne: async ({ organizationId }: { organizationId: string }) =>
+            (await exists(organizationId)) ? { id: 1 } : undefined,
+        }),
+      }),
+    }) as any;
+  const allExist = tenants(async () => true);
 
   it('rebuilds the ledger of open companies and keeps the others marked', async () => {
     const sync = { rebuildOrganization: jest.fn() };
     const dirty = {
-      list: async () => ORGS,
+      list: async () => ORGS.map((id) => [id, `token-${id}`]),
       unmark: jest.fn(),
       mark: jest.fn(),
     };
@@ -173,10 +183,11 @@ describe('scheduled work over all companies', () => {
       dirty as any,
       { isEnabled: () => true } as any,
       suspensions as any,
+      allExist,
     );
     await processor.process({ data: {} } as any);
     expect(sync.rebuildOrganization.mock.calls).toEqual([['org-1']]);
-    expect(dirty.unmark.mock.calls).toEqual([['org-1']]);
+    expect(dirty.unmark.mock.calls).toEqual([['org-1', 'token-org-1']]);
 
     // Not rebuilt after all: it stays marked.
     (processor as any).logger = { log: jest.fn(), warn: jest.fn() };
@@ -196,17 +207,86 @@ describe('scheduled work over all companies', () => {
     expect(dirty.mark.mock.calls).toEqual([['org-2'], ['org-3']]);
   });
 
+  /** The marks as Redis keeps them: every mark has a new token. */
+  const marks = () => {
+    const marked = new Map<string, string>();
+    let tokens = 0;
+    const mark = async (id: string) => void marked.set(id, `${++tokens}`);
+    const dirty = {
+      list: async () => [...marked],
+      mark,
+      markOrThrow: jest.fn(mark),
+      unmark: async (id: string, token: string) => {
+        if (marked.get(id) === token) marked.delete(id);
+      },
+    };
+    return { marked, dirty };
+  };
+
+  it('rebuilds again when a sync job was dropped during the rebuild', async () => {
+    const { marked, dirty } = marks();
+    let suspended = false;
+    const schema = { isEnabled: () => true } as any;
+    const status = { isOrganizationSuspended: async () => suspended } as any;
+    const syncJob = new LedgerSyncProcessor(
+      {} as any,
+      {} as any,
+      dirty as any,
+      schema,
+      status,
+    );
+    // Suspended and reactivated while the first rebuild reads the books.
+    const rebuildOrganization = jest.fn().mockImplementationOnce(async () => {
+      suspended = true;
+      await syncJob.process({
+        data: { organizationId: 'org', deltas: [], accountIds: [] },
+      } as any);
+      suspended = false;
+    });
+    const reconcileJob = new LedgerReconcileProcessor(
+      { rebuildOrganization } as any,
+      {} as any,
+      dirty as any,
+      schema,
+      status,
+      allExist,
+    );
+    await dirty.mark('org');
+    await reconcileJob.process({ data: {} } as any);
+    expect([...marked.keys()]).toEqual(['org']);
+    await reconcileJob.process({ data: {} } as any);
+    expect([...marked.keys()]).toEqual([]);
+    expect(rebuildOrganization).toHaveBeenCalledTimes(2);
+  });
+
+  it('forgets the mark of a deleted company, but not when that is unknown', async () => {
+    const { marked, dirty } = marks();
+    for (const id of ['deleted', 'unreadable']) await dirty.mark(id);
+    const sync = {
+      rebuildOrganization: jest.fn().mockRejectedValue(new Error('no books')),
+    };
+    const processor = new LedgerReconcileProcessor(
+      sync as any,
+      {} as any,
+      dirty as any,
+      { isEnabled: () => true } as any,
+      { isOrganizationSuspended: async () => false } as any,
+      tenants(async (id) => {
+        if (id === 'unreadable') throw new Error('down');
+        return false;
+      }),
+    );
+    (processor as any).logger = { log: jest.fn(), warn: jest.fn() };
+    await processor.process({ data: {} } as any);
+    expect([...marked.keys()]).toEqual(['unreadable']);
+    expect(sync.rebuildOrganization.mock.calls).toEqual([['unreadable']]);
+  });
+
   it('counts the ledger of a suspended company once: by the rebuild', async () => {
     const BOOKS = 100;
     const ledger = new Map<string, number>();
-    const marked = new Set<string>();
+    const { marked, dirty } = marks();
     let suspended = true;
-    const dirty = {
-      list: async () => [...marked],
-      mark: async (id: string) => void marked.add(id),
-      markOrThrow: jest.fn(async (id: string) => void marked.add(id)),
-      unmark: async (id: string) => void marked.delete(id),
-    };
     const add = async (id: string, deltas: { debit: number }[]) => {
       const sum = deltas.reduce((total, { debit }) => total + debit, 0);
       ledger.set(id, (ledger.get(id) ?? 0) + sum);
@@ -230,6 +310,7 @@ describe('scheduled work over all companies', () => {
       dirty as any,
       schema,
       status,
+      allExist,
     );
     const post = (debit: number) =>
       syncJob.process({
@@ -240,12 +321,12 @@ describe('scheduled work over all companies', () => {
     await post(BOOKS);
     expect(sync.insertLedgerDeltas).not.toHaveBeenCalled();
     await reconcileJob.process({ data: {} } as any);
-    expect([ledger.size, [...marked]]).toEqual([0, ['org']]);
+    expect([ledger.size, [...marked.keys()]]).toEqual([0, ['org']]);
 
     // A new amount after the reactivation does not take the mark away.
     suspended = false;
     await post(0);
-    expect([...marked]).toEqual(['org']);
+    expect([...marked.keys()]).toEqual(['org']);
     await reconcileJob.process({ data: {} } as any);
     expect([ledger.get('org'), marked.size]).toEqual([BOOKS, 0]);
 

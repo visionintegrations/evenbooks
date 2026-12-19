@@ -2,6 +2,8 @@
 import { getQueueToken } from '@nestjs/bullmq';
 import { Job, Queue } from 'bullmq';
 import { Knex } from 'knex';
+import { LedgerAnalyticsDirtySet } from '@/modules/Analytics/services/LedgerAnalyticsDirtySet.service';
+import { DeleteWorkspaceJobService } from '@/modules/EE/Workspaces/commands/DeleteWorkspaceJob.service';
 import { DeleteWorkspaceQueue } from '@/modules/EE/Workspaces/Workspaces.types';
 import { TenantAwareWorker } from '@/modules/ob/TenantSuspension/jobs/TenantAwareWorker';
 import { UNNAMED_FAILS_AFTER_MS } from '@/modules/ob/TenantSuspension/jobs/TenantJobGate.service';
@@ -108,5 +110,54 @@ describe('Evenbooks jobs of a suspended company (e2e)', () => {
     expect(failed.attemptsStarted).toBe(1);
     expect(failed.failedReason).toMatch(/which company/);
     expect(run).not.toHaveBeenCalled();
+  });
+
+  it('keeps a ledger mark that was set again since it was read', async () => {
+    const dirty = app.get(LedgerAnalyticsDirtySet, { strict: false });
+    const token = async () =>
+      (await dirty.list()).find(([id]) => id === organizationId)?.[1];
+
+    await dirty.mark(organizationId);
+    const first = await token();
+    await dirty.markOrThrow(organizationId);
+    const second = await token();
+    expect(second).not.toBe(first);
+
+    await dirty.unmark(organizationId, first!);
+    expect(await token()).toBe(second);
+    await dirty.unmark(organizationId, second!);
+    expect(await token()).toBeUndefined();
+  });
+
+  it('can be asked to delete one company many times at once', async () => {
+    // More than the connections in the system pool.
+    const REQUESTS = 12;
+    await knex('user_tenants').insert({
+      userId: authenticatedUserId,
+      tenantId,
+      role: 'owner',
+    });
+    // All of them are past the checks before any of them takes the lock.
+    let waiting = 0;
+    let open = () => {};
+    const allWait = new Promise<void>((resolve) => (open = resolve));
+    const emitAsync = async () => {
+      if (++waiting === REQUESTS) open();
+      await allWait;
+    };
+    // Not the queue of the app: its worker would delete the company.
+    const add = jest.fn(async () => ({ id: '1' }));
+    const service = app.get(DeleteWorkspaceJobService, { strict: false });
+    const asked = Object.assign(Object.create(service), {
+      deleteWorkspaceQueue: { add },
+      eventEmitter: { emitAsync },
+    }) as DeleteWorkspaceJobService;
+
+    await Promise.all(
+      Array.from({ length: REQUESTS }, () =>
+        asked.initiateDelete(authenticatedUserId!, organizationId),
+      ),
+    );
+    expect(add).toHaveBeenCalledTimes(REQUESTS);
   });
 });
