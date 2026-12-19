@@ -130,6 +130,7 @@ export class StatementsService {
           { column: 'id', order: 'asc' },
         ]);
       },
+      customerIds,
     );
     return invoices.map((inv) => ({
       id: inv.id,
