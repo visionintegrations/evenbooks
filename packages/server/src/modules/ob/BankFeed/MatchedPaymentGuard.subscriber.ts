@@ -1,8 +1,8 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
 import { Knex } from 'knex';
-import { camelCase, upperFirst } from 'lodash';
 import { events } from '@/common/events/events';
+import { canonicalMatchType } from '@/modules/BankingMatching/commands/MatchTransactionsTypesRegistry';
 import { MatchedBankTransaction } from '@/modules/BankingMatching/models/MatchedBankTransaction';
 import type { IBankTransactionMatchingEventPayload } from '@/modules/BankingMatching/types';
 import type { IBillPaymentEventEditedPayload } from '@/modules/BillPayments/types/BillPayments.types';
@@ -110,9 +110,8 @@ export class MatchedPaymentGuardSubscriber {
     matchedTransactions,
     trx,
   }: IBankTransactionMatchingEventPayload) {
-    // The same spelling rule as the engine's match-type registry.
     const rows = matchedTransactions.map((m) => ({
-      referenceType: upperFirst(camelCase(m.referenceType)),
+      referenceType: canonicalMatchType(m.referenceType),
       referenceId: Number(m.referenceId),
     }));
     const keys = rows.map((r) => `${r.referenceType}:${r.referenceId}`);

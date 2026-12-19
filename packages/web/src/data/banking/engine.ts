@@ -89,7 +89,8 @@ export function mapFeedLine(r: any, status: FeedStatus): FeedLine {
 const mapCandidate =
   (perfect: boolean) =>
   (m: any): MatchCandidate => ({
-    referenceType: m.transactionType,
+    // The type the match takes; `transactionType` of a bank transaction is its subtype.
+    referenceType: m.referenceType ?? m.transactionType,
     referenceId: String(m.transactionId),
     label: [referenceTypeLabel(m.transactionType), m.transactionNo || m.referenceNo]
       .filter(Boolean)

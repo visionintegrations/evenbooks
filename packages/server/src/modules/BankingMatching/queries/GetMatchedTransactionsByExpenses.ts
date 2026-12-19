@@ -49,6 +49,9 @@ export class GetMatchedTransactionsByExpenses extends GetMatchedTransactionsByTy
         // Filter the published onyl
         query.modify('filterByPublished');
 
+        if (filter.accountIds) {
+          query.whereIn('paymentAccountId', filter.accountIds);
+        }
         if (filter.fromDate) {
           query.where('paymentDate', '>=', filter.fromDate);
         }

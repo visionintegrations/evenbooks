@@ -42,6 +42,8 @@ export interface GetMatchedTransactionsFilter {
   minAmount: number;
   maxAmount: number;
   transactionType: string;
+  /** Bank accounts of the lines to match, set by the server. */
+  accountIds?: number[];
 }
 
 export interface MatchedTransactionPOJO {

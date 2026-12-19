@@ -78,6 +78,29 @@ describe('MatchBankTransactions', () => {
     );
   });
 
+  it('stores and announces the registered spelling of the type', async () => {
+    await service.matchTransaction(
+      [1],
+      [{ referenceType: 'sale_invoice', referenceId: 5 }],
+    );
+    const canonical = { referenceType: 'SaleInvoice', referenceId: 5 };
+
+    expect(matchedService.createMatchedTransaction).toHaveBeenCalledWith(
+      [1],
+      canonical,
+      trx,
+    );
+    for (const event of [
+      events.bankMatch.onMatching,
+      events.bankMatch.onMatched,
+    ]) {
+      expect(eventPublisher.emitAsync).toHaveBeenCalledWith(
+        event,
+        expect.objectContaining({ matchedTransactions: [canonical] }),
+      );
+    }
+  });
+
   it('rejects and skips the matched event when a matched transaction fails', async () => {
     const rawError = new Error('payment received creation failed');
     matchedService.createMatchedTransaction.mockRejectedValue(rawError);

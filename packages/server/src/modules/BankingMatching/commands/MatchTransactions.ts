@@ -9,9 +9,8 @@ import {
   IMatchTransactionDTO,
 } from '../types';
 import { MatchTransactionsTypes } from './MatchTransactionsTypes';
+import { canonicalMatchType } from './MatchTransactionsTypesRegistry';
 import {
-  sumMatchTranasctions,
-  sumUncategorizedTransactions,
   validateUncategorizedTransactionsExcluded,
   validateUncategorizedTransactionsNotMatched,
 } from '../_utils';
@@ -22,6 +21,7 @@ import { UncategorizedBankTransaction } from '@/modules/BankingTransactions/mode
 import { events } from '@/common/events/events';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
 import { MatchTransactionEntryDto } from '../dtos/MatchBankTransaction.dto';
+import { matchTotalsEqual } from '@/modules/ob/BankFeed/matchTotals';
 
 @Injectable()
 export class MatchBankTransactions {
@@ -86,6 +86,7 @@ export class MatchBankTransactions {
         await getMatchedTransactionsService.getMatchedTransaction(
           matchedTransaction.referenceId,
           trx,
+          uncategorizedTransactions.map((t) => t.accountId),
         );
       if (!foundMatchedTransaction) {
         throw new ServiceError(ERRORS.RESOURCE_ID_MATCHING_TRANSACTION_INVALID);
@@ -101,21 +102,11 @@ export class MatchBankTransactions {
       const error = validatationResult.errors.map((er) => er.raw)[0];
       throw error instanceof ServiceError ? error : new ServiceError(error);
     }
-    // Calculate the total given matching transactions.
-    const totalMatchedTranasctions = sumMatchTranasctions(
-      validatationResult.results,
-    );
-    const totalUncategorizedTransactions = sumUncategorizedTransactions(
-      uncategorizedTransactions,
-    );
-    // Validates the total given matching transcations whether is not equal
-    // uncategorized transaction amount.
-    // Use tolerance-based comparison to handle floating-point precision issues
-    const tolerance = 0.01; // Allow 0.01 difference for floating-point precision
-    const difference = Math.abs(
-      totalUncategorizedTransactions - totalMatchedTranasctions,
-    );
-    if (difference > tolerance) {
+    // Validates the total of the given matching transactions equals the total
+    // of the uncategorized transactions, exactly at the currency's precision.
+    if (
+      !matchTotalsEqual(validatationResult.results, uncategorizedTransactions)
+    ) {
       throw new ServiceError(ERRORS.TOTAL_MATCHING_TRANSACTIONS_INVALID);
     }
   }
@@ -134,7 +125,12 @@ export class MatchBankTransactions {
     trx?: Knex.Transaction,
   ): Promise<void> {
     const uncategorizedTransactionIds = castArray(uncategorizedTransactionId);
-    const matchedTransactions = castArray(matchedTransactionsDto);
+    const matchedTransactions = castArray(matchedTransactionsDto).map(
+      (matched) => ({
+        ...matched,
+        referenceType: canonicalMatchType(matched.referenceType),
+      }),
+    );
 
     return this.uow.withTransaction(async (trx: Knex.Transaction) => {
       // Validates the given matching transactions DTO against locked
