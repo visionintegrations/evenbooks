@@ -9,6 +9,8 @@ export const PaymentReceivedMeta = {
   importAggregator: 'group',
   importAggregateOn: 'entries',
   importAggregateBy: 'paymentReceiveNo',
+  importAggregateParty: 'customerId',
+  importAggregateUnique: true,
 
   fields: {
     customer: {
@@ -142,7 +144,7 @@ export const PaymentReceivedMeta = {
     customerId: {
       name: 'payment_receive.field.customer',
       fieldType: 'relation',
-      relationModel: 'Contact',
+      relationModel: 'Customer',
       relationImportMatch: ['displayName'],
       required: true,
     },
@@ -188,6 +190,7 @@ export const PaymentReceivedMeta = {
           fieldType: 'relation',
           relationModel: 'SaleInvoice',
           relationImportMatch: 'invoiceNo',
+          relationImportParty: 'customerId',
           required: true,
           importHint: 'payment_receive.field.invoice_hint',
         },

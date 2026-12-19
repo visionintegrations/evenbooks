@@ -13,6 +13,8 @@ export const BillPaymentMeta = {
   importAggregator: 'group',
   importAggregateOn: 'entries',
   importAggregateBy: 'paymentNumber',
+  importAggregateParty: 'vendorId',
+  importAggregateUnique: true,
   fields: {
     vendor: {
       name: 'bill_payment.field.vendor',
@@ -154,7 +156,7 @@ export const BillPaymentMeta = {
     vendorId: {
       name: 'bill_payment.field.vendor',
       fieldType: 'relation',
-      relationModel: 'Contact',
+      relationModel: 'Vendor',
       relationImportMatch: ['displayName'],
       required: true,
     },
@@ -202,6 +204,7 @@ export const BillPaymentMeta = {
           fieldType: 'relation',
           relationModel: 'Bill',
           relationImportMatch: 'billNumber',
+          relationImportParty: 'vendorId',
           required: true,
           importHint: 'bill_payment.field.bill_hint',
         },

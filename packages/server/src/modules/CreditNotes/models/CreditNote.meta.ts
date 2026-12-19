@@ -21,6 +21,7 @@ export const CreditNoteMeta = {
   importAggregator: 'group',
   importAggregateOn: 'entries',
   importAggregateBy: 'creditNoteNumber',
+  importAggregateParty: 'customerId',
 
   print: {
     pageTitle: 'Credit Notes',
@@ -166,7 +167,7 @@ export const CreditNoteMeta = {
     customerId: {
       name: 'credit_note.field.customer',
       fieldType: 'relation',
-      relationModel: 'Contact',
+      relationModel: 'Customer',
       relationImportMatch: 'displayName',
       required: true,
     },

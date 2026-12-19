@@ -113,13 +113,14 @@ export class EditBillService {
       .findById(billDTO.vendorId)
       .throwIfNotFound();
 
-    // Validate bill number uniqiness on the storage.
-    if (billDTO.billNumber) {
-      await this.validators.validateBillNumberExists(
-        billDTO.billNumber,
-        billId,
-      );
-    }
+    // Validate bill number uniqiness on the storage. The bill keeps its number
+    // when none is sent, and the edit may move it to another vendor.
+    await this.validators.validateBillNumberExists(
+      billDTO.vendorId,
+      billDTO.billNumber || oldBill.billNumber,
+      billId,
+      trx,
+    );
     // Validate the entries ids existance.
     await this.itemsEntriesService.validateEntriesIdsExistance(
       billId,

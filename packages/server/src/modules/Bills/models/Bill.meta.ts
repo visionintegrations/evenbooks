@@ -12,6 +12,7 @@ export const BillMeta = {
   importAggregator: 'group',
   importAggregateOn: 'entries',
   importAggregateBy: 'billNumber',
+  importAggregateParty: 'vendorId',
   print: {
     pageTitle: 'Bills',
   },
@@ -205,7 +206,7 @@ export const BillMeta = {
     vendorId: {
       name: 'bill.field.vendor',
       fieldType: 'relation',
-      relationModel: 'Contact',
+      relationModel: 'Vendor',
       relationImportMatch: 'displayName',
       required: true,
     },

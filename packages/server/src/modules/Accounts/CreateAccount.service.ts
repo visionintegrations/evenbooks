@@ -44,6 +44,7 @@ export class CreateAccountService {
     accountDTO: CreateAccountDTO,
     baseCurrency: string,
     params?: CreateAccountParams,
+    trx?: Knex.Transaction,
   ) => {
     const { accountCodeRequired, accountCodeUnique } =
       await this.accountsSettings.getAccountsSettings();
@@ -54,11 +55,19 @@ export class CreateAccountService {
     }
     // Validate the account code uniquiness when setting is enabled.
     if (accountCodeUnique && accountDTO.code?.trim()) {
-      await this.validator.isAccountCodeUniqueOrThrowError(accountDTO.code);
+      await this.validator.isAccountCodeUniqueOrThrowError(
+        accountDTO.code,
+        undefined,
+        trx,
+      );
     }
     // Validate account name uniquiness.
     if (!params.ignoreUniqueName) {
-      await this.validator.validateAccountNameUniquiness(accountDTO.name);
+      await this.validator.validateAccountNameUniquiness(
+        accountDTO.name,
+        undefined,
+        trx,
+      );
     }
     // Retrieve the account type meta or throw service error if not found.
     this.validator.getAccountTypeOrThrowError(accountDTO.accountType);
@@ -67,6 +76,8 @@ export class CreateAccountService {
     if (accountDTO.parentAccountId) {
       const parentAccount = await this.validator.getParentAccountOrThrowError(
         accountDTO.parentAccountId,
+        undefined,
+        trx,
       );
       this.validator.throwErrorIfParentHasDiffType(accountDTO, parentAccount);
 
@@ -82,6 +93,7 @@ export class CreateAccountService {
       // Validates the max depth level of accounts chart.
       await this.validator.validateMaxParentAccountDepthLevels(
         accountDTO.parentAccountId,
+        trx,
       );
     }
     // Validates the given account type supports the multi-currency.
@@ -122,7 +134,7 @@ export class CreateAccountService {
     const tenant = await this.tenancyContext.getTenant(true);
 
     // Authorize the account creation.
-    await this.authorize(accountDTO, tenant.metadata.baseCurrency, params);
+    await this.authorize(accountDTO, tenant.metadata.baseCurrency, params, trx);
 
     // Transformes the DTO to model.
     const accountInputModel = this.transformDTOToModel(
@@ -139,7 +151,7 @@ export class CreateAccountService {
 
       // Inserts account to the storage.
       const account = await this.accountModel()
-        .query()
+        .query(trx)
         .insert({
           ...accountInputModel,
         });
