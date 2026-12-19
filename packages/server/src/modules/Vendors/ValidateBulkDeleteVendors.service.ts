@@ -5,6 +5,7 @@ import { rollbackTrialRun } from '../Tenancy/TenancyDB/TransactionsHooks';
 import { DeleteVendorService } from './commands/DeleteVendor.service';
 import { ModelHasRelationsError } from '@/common/exceptions/ModelHasRelations.exception';
 import { ServiceError } from '@/modules/Items/ServiceError';
+import { rethrowLostTransaction } from '@/modules/ob/LostTransaction/lostTransaction';
 
 @Injectable()
 export class ValidateBulkDeleteVendorsService {
@@ -33,6 +34,7 @@ export class ValidateBulkDeleteVendorsService {
           await this.deleteVendorService.deleteVendor(vendorId, trx);
           deletableIds.push(vendorId);
         } catch (error) {
+          rethrowLostTransaction(error);
           if (
             error instanceof ModelHasRelationsError ||
             (error instanceof ServiceError &&

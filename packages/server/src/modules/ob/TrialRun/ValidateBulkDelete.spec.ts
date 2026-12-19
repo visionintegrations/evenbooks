@@ -45,4 +45,29 @@ describe('checking documents for a bulk delete', () => {
     expect(statements[statements.length - 1]).toBe('ROLLBACK');
     await db.destroy();
   });
+
+  it.each(files)('%s fails once the transaction is lost', async (_n, path) => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const Service = Object.values(require(path))[0] as any;
+    const { db, statements } = createOfflineKnex();
+    const deadlock = Object.assign(new Error('Deadlock found'), {
+      code: 'ER_LOCK_DEADLOCK',
+      errno: 1213,
+    });
+    const deleteOne = jest.fn(async (id: number) => {
+      if (id === 2) throw deadlock;
+    });
+    const service = new Service(
+      new Proxy({}, { get: () => deleteOne }),
+      () => db,
+    );
+    const validate = Object.getOwnPropertyNames(Service.prototype).find(
+      (name) => name.startsWith('validateBulkDelete'),
+    );
+
+    await expect(service[validate]([1, 2, 3])).rejects.toBe(deadlock);
+    expect(deleteOne).toHaveBeenCalledTimes(2);
+    expect(statements[statements.length - 1]).toBe('ROLLBACK');
+    await db.destroy();
+  });
 });

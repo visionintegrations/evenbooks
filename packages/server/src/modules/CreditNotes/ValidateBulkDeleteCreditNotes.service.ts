@@ -3,6 +3,7 @@ import { Knex } from 'knex';
 import { TENANCY_DB_CONNECTION } from '../Tenancy/TenancyDB/TenancyDB.constants';
 import { rollbackTrialRun } from '../Tenancy/TenancyDB/TransactionsHooks';
 import { DeleteCreditNoteService } from './commands/DeleteCreditNote.service';
+import { rethrowLostTransaction } from '@/modules/ob/LostTransaction/lostTransaction';
 
 @Injectable()
 export class ValidateBulkDeleteCreditNotesService {
@@ -33,7 +34,8 @@ export class ValidateBulkDeleteCreditNotesService {
             trx,
           );
           deletableIds.push(creditNoteId);
-        } catch (_error) {
+        } catch (error) {
+          rethrowLostTransaction(error);
           nonDeletableIds.push(creditNoteId);
         }
       }

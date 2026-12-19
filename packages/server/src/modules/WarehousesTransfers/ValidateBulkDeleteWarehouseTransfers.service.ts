@@ -3,6 +3,7 @@ import { Knex } from 'knex';
 import { TENANCY_DB_CONNECTION } from '../Tenancy/TenancyDB/TenancyDB.constants';
 import { rollbackTrialRun } from '../Tenancy/TenancyDB/TransactionsHooks';
 import { DeleteWarehouseTransfer } from './commands/DeleteWarehouseTransfer';
+import { rethrowLostTransaction } from '@/modules/ob/LostTransaction/lostTransaction';
 
 @Injectable()
 export class ValidateBulkDeleteWarehouseTransfersService {
@@ -35,7 +36,8 @@ export class ValidateBulkDeleteWarehouseTransfersService {
             trx,
           );
           deletableIds.push(warehouseTransferId);
-        } catch (_error) {
+        } catch (error) {
+          rethrowLostTransaction(error);
           nonDeletableIds.push(warehouseTransferId);
         }
       }

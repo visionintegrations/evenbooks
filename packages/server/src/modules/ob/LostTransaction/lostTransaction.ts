@@ -21,3 +21,11 @@ export const isTransactionLostError = (error: any): boolean =>
         // The driver refuses statements on a connection that already failed.
         /^PROTOCOL_/.test(String(e.code ?? ''))),
   );
+
+/**
+ * Rethrows the error when the transaction is gone after it. For loops that take
+ * any other error as the answer for one document and go on with the next.
+ */
+export const rethrowLostTransaction = (error: any): void => {
+  if (isTransactionLostError(error)) throw error;
+};

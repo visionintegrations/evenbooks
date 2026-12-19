@@ -3,6 +3,7 @@ import { Knex } from 'knex';
 import { TENANCY_DB_CONNECTION } from '../Tenancy/TenancyDB/TenancyDB.constants';
 import { rollbackTrialRun } from '../Tenancy/TenancyDB/TransactionsHooks';
 import { DeleteExpense } from './commands/DeleteExpense.service';
+import { rethrowLostTransaction } from '@/modules/ob/LostTransaction/lostTransaction';
 
 @Injectable()
 export class ValidateBulkDeleteExpensesService {
@@ -30,7 +31,8 @@ export class ValidateBulkDeleteExpensesService {
         try {
           await this.deleteExpenseService.deleteExpense(expenseId, trx);
           deletableIds.push(expenseId);
-        } catch (_error) {
+        } catch (error) {
+          rethrowLostTransaction(error);
           nonDeletableIds.push(expenseId);
         }
       }
