@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { pick } from 'lodash';
 import { events } from '@/common/events/events';
+import { UnitOfWork } from '../../Tenancy/TenancyDB/UnitOfWork.service';
 import { SettingsStore } from '../SettingsStore';
 import { IOptionDTO, ISettingsDTO, SETTINGS_PROVIDER } from '../Settings.types';
 
@@ -11,6 +12,7 @@ export class SaveSettingsService {
     @Inject(SETTINGS_PROVIDER)
     private readonly settingsStore: () => SettingsStore,
     private readonly eventEmitter: EventEmitter2,
+    private readonly uow: UnitOfWork,
   ) {}
 
   /**
@@ -36,7 +38,11 @@ export class SaveSettingsService {
     settingsDTO.options.forEach((option: IOptionDTO) => {
       settingsStore.set({ ...option });
     });
-    await settingsStore.save();
+    // All or nothing. The store is built per call, so a rollback leaves no
+    // cached state behind.
+    await this.uow.withTransaction(async (trx) => {
+      await settingsStore.save(trx);
+    });
     if (
       settingsDTO.options.some(
         ({ group, key }) =>
