@@ -91,6 +91,7 @@ function answer({ sql, bindings }: Stmt): any {
       ? suspended.filter((row) => bindings.includes(row.tenant_id))
       : suspended;
   }
+  if (/^update `ob_held_webhooks`/i.test(sql)) return { affectedRows: 0 };
   if (/from `tenants` where/i.test(sql)) {
     return [1, 2]
       .filter((id) => bindings.includes(id) || bindings.includes(`org-${id}`))
@@ -867,8 +868,17 @@ describe('suspending a company', () => {
     expect(back.body).toEqual({ id: 1, suspension: null });
     expect(suspended).toEqual([]);
     expect(audited().bindings).toContain('companies.reactivate');
-    // Only suspending drops the live dashboards.
-    expect(emit.mock.calls).toEqual([['ob.tenant.suspended', { tenantId: 1 }]]);
+    // Failed events of the company are due again, in the same transaction.
+    const due = log.findIndex((s) => /^update `ob_held_webhooks`/i.test(s.sql));
+    const commits = log.flatMap((s, i) => (/^commit/i.test(s.sql) ? [i] : []));
+    expect(log[due].bindings).toEqual([null, 1]);
+    expect(due).toBeGreaterThan(commits.at(-2)!);
+    expect(due).toBeLessThan(commits.at(-1)!);
+    // Only suspending drops the live dashboards; only reactivating replays.
+    expect(emit.mock.calls).toEqual([
+      ['ob.tenant.suspended', { tenantId: 1 }],
+      ['ob.held-webhooks.ready', { tenantId: 1 }],
+    ]);
   });
 
   it('is safe to repeat and keeps the first reason', async () => {
