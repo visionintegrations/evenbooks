@@ -34,6 +34,7 @@ import {
   totalOwed,
   type PeriodStatus,
 } from './sales-tax-logic';
+import { AppName } from '@/components/brand/AppName';
 
 interface Row {
   agency: TaxAgency;
@@ -238,7 +239,7 @@ export function SalesTaxOverviewPage() {
         <div className="mt-6 rounded-md border border-border bg-surface px-6 py-12 text-center">
           <p className="font-medium">No tax agencies yet</p>
           <p className="mt-1 text-sm text-muted">
-            Add each agency you collect sales tax for. Evenbooks then works out what you owe each period.
+            Add each agency you collect sales tax for. <AppName /> then works out what you owe each period.
           </p>
           {addAgency ? <div className="mt-4">{addAgency}</div> : null}
         </div>

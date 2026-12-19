@@ -1,11 +1,14 @@
-import * as path from 'path';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ModelObject } from 'objection';
 import { Mail } from '@/modules/Mail/Mail';
 import { MailTransporter } from '@/modules/Mail/MailTransporter.service';
 import { TenancyContext } from '@/modules/Tenancy/TenancyContext.service';
 import { UserInvite } from '../models/InviteUser.model';
+import {
+  AppNameService,
+  DEFAULT_APP_NAME,
+} from '@/modules/ob/AppName/AppName.service';
 import { TenantUser } from '@/modules/Tenancy/TenancyModels/models/TenantUser.model';
 
 @Injectable()
@@ -14,6 +17,7 @@ export class SendInviteUsersMailMessage {
     private readonly mailTransporter: MailTransporter,
     private readonly tenancyContext: TenancyContext,
     private readonly configService: ConfigService,
+    @Optional() private readonly appNameService?: AppNameService,
   ) {}
 
   /**
@@ -26,22 +30,15 @@ export class SendInviteUsersMailMessage {
     invite: ModelObject<UserInvite>,
   ) {
     const tenant = await this.tenancyContext.getTenant(true);
-    const root = path.join(global.__images_dirname, '/bigcapital.png');
+    const appName = (await this.appNameService?.get()) ?? DEFAULT_APP_NAME;
     const baseURL = this.configService.get('app.baseUrl');
 
     const mail = new Mail()
-      .setSubject(`${fromUser.firstName} has invited you to join Evenbooks`)
+      .setSubject(`${fromUser.firstName} has invited you to join ${appName}`)
       .setView('mail/UserInvite.html')
       .setTo(invite.email)
-      .setAttachments([
-        {
-          filename: 'evenbooks-logo.png',
-          path: root,
-          cid: 'evenbooks_logo',
-        },
-      ])
       .setData({
-        root,
+        appName,
         acceptUrl: `${baseURL}/auth/invite/${invite.token}/accept`,
         fullName: `${fromUser.firstName} ${fromUser.lastName}`,
         firstName: fromUser.firstName,

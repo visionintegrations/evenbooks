@@ -1,3 +1,4 @@
+import { useAppName } from '@/lib/app-name';
 /**
  * Beta "Feedback" button: a small dialog (Problem or Idea, one text box, Send, thank-you). The server turns it into
  * a GitHub issue. Hidden when the server has the feature off, and in sample-data mode (no server to send to).
@@ -58,6 +59,7 @@ export function feedbackErrorText(err: unknown): string {
 }
 
 export function FeedbackDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const appName = useAppName();
   const id = useId();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const [kind, setKind] = useState<FeedbackKind>('problem');
@@ -102,7 +104,7 @@ export function FeedbackDialog({ open, onClose }: { open: boolean; onClose: () =
         description={
           done
             ? undefined
-            : "Evenbooks is in beta. Tell us what went wrong or what you would like. Your message goes to the Evenbooks team's issue tracker."
+            : `${appName} is in beta. Tell us what went wrong or what you would like. Your message goes to the ${appName} team's issue tracker.`
         }
         className="w-[min(480px,94vw)]"
         closeDisabled={busy}

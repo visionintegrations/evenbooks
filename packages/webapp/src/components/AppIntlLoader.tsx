@@ -10,6 +10,7 @@ import { useWatchImmediate } from '../hooks';
 import { AppIntlProvider } from './AppIntlProvider';
 import { withDashboardActions } from '@/containers/Dashboard/withDashboardActions';
 import { useSplashLoading } from '@/hooks/state';
+import { useAppName, withAppName } from '@/utils/appName';
 
 const SUPPORTED_LOCALES = [
   { name: 'English', value: 'en' },
@@ -81,34 +82,49 @@ function transformMomentLocale(currentLocale) {
  * @param {string} currentLocale
  * @returns {{ isLoading: boolean }}
  */
-function useAppLoadLocales(currentLocale) {
+function useAppLoadLocales(currentLocale, appName) {
   const [startLoading, stopLoading] = useSplashLoading();
   const [isLoading, setIsLoading] = React.useState(true);
+  // The name the strings were last built with; it changes only once the new
+  // strings are in place, so nothing is shown (or remounted) half-updated.
+  const [loadedName, setLoadedName] = React.useState(appName);
 
   React.useEffect(() => {
+    let cancelled = false;
+
     // Lodas the locales data file.
     loadLocales(currentLocale)
       .then((results) => {
         return intl.init({
           currentLocale,
           locales: {
-            [currentLocale]: results,
+            [currentLocale]: Object.fromEntries(
+              Object.entries(results).map(([key, value]) => [
+                key,
+                typeof value === 'string' ? withAppName(value, appName) : value,
+              ]),
+            ),
           },
         });
       })
       .then(() => loadMomentLocale(currentLocale))
       .then(() => {
+        if (cancelled) return;
         moment.locale(transformMomentLocale(currentLocale));
+        setLoadedName(appName);
         setIsLoading(false);
       });
-  }, [currentLocale, stopLoading]);
+    return () => {
+      cancelled = true;
+    };
+  }, [currentLocale, appName, stopLoading]);
 
   // Watches the value to start/stop splash screen.
   useWatchImmediate(
     (value) => (value ? startLoading() : stopLoading()),
     isLoading,
   );
-  return { isLoading };
+  return { isLoading, loadedName };
 }
 
 /**
@@ -143,6 +159,7 @@ function useAppYupLoadLocales(currentLocale) {
 function AppIntlLoader({ children }) {
   // Retrieve the current locale.
   const currentLocale = getCurrentLocal();
+  const appName = useAppName();
 
   // Detarmines the document direction based on the given locale.
   const isRTL = rtlDetect.isRtlLang(currentLocale);
@@ -155,13 +172,20 @@ function AppIntlLoader({ children }) {
     useAppYupLoadLocales(currentLocale);
 
   // Loads application locales of the given locale.
-  const { isLoading: isAppLocalesLoading } = useAppLoadLocales(currentLocale);
+  const { isLoading: isAppLocalesLoading, loadedName } = useAppLoadLocales(
+    currentLocale,
+    appName,
+  );
 
   // Detarmines whether the app locales loading.
   const isLoading = isAppYupLocalesLoading || isAppLocalesLoading;
 
   return (
-    <AppIntlProvider currentLocale={currentLocale} isRTL={isRTL}>
+    <AppIntlProvider
+      currentLocale={currentLocale}
+      isRTL={isRTL}
+      appName={loadedName}
+    >
       {isLoading ? null : children}
     </AppIntlProvider>
   );

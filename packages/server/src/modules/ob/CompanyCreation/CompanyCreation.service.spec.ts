@@ -7,6 +7,8 @@ import { CreateWorkspaceService } from '@/modules/EE/Workspaces/commands/CreateW
 import { CompanyCreationService } from './CompanyCreation.service';
 import { ObSystemSetting } from './models/ObSystemSetting.model';
 
+const appNames = { get: async () => 'Evenbooks' } as any;
+
 /** The real model and query builder; only the database driver is replaced. */
 function build(value: string | null | Error, restrictions: object = {}) {
   const knex = knexFactory({
@@ -97,7 +99,11 @@ describe('the state shown', () => {
       forcedByEnv,
       hasExceptions: false,
     });
-    const meta = await new GetAuthMetaService(config, service).getAuthMeta();
+    const meta = await new GetAuthMetaService(
+      config,
+      service,
+      appNames,
+    ).getAuthMeta();
     expect(meta.signupDisabled).toBe(state === 'closed');
   });
 });
@@ -118,12 +124,17 @@ describe('whether the sign-up page says some emails are let in', () => {
     ['nonsense', LISTS, false],
   ] as const)('%s with %j: %s', async (value, env, expected) => {
     const { config, service } = build(value as any, env);
-    const meta = await new GetAuthMetaService(config, service).getAuthMeta();
+    const meta = await new GetAuthMetaService(
+      config,
+      service,
+      appNames,
+    ).getAuthMeta();
 
     // The whole answer: never the emails or domains themselves.
     expect(meta).toEqual({
       signupDisabled: value !== 'open' || 'disabled' in env,
       signupHasExceptions: expected,
+      appName: 'Evenbooks',
       googleEnabled: false,
     });
   });

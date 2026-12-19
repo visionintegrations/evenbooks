@@ -3,6 +3,7 @@
  * report, compares to the cent and saves the run. The Evenbooks side is recomputed on every read.
  * See docs/evenbooks/design/m3-tie-out.md.
  */
+import { AppNameService } from '@/modules/ob/AppName/AppName.service';
 import { createHash } from 'node:crypto';
 import { HttpStatus, Inject, Injectable, Optional } from '@nestjs/common';
 import { Knex } from 'knex';
@@ -148,6 +149,7 @@ export class TieOutService {
     private readonly reports: TieOutReportsService,
     private readonly externalIds: ExternalIdsService,
     @Optional() private readonly cls?: ClsService,
+    @Optional() private readonly appNames?: AppNameService,
   ) {}
 
   private db() {
@@ -257,6 +259,7 @@ export class TieOutService {
       this.loadLinks(run.report, run.source),
       this.conversionDate(),
     ]);
+    const appName = (await this.appNames?.get()) ?? 'Evenbooks';
     const notes = [...warnings];
     if (
       run.report === 'profit-loss' &&
@@ -265,10 +268,11 @@ export class TieOutService {
       run.fromDate <= conversion
     ) {
       notes.push(
-        `This period starts on or before the conversion date (${conversion}). Opening balances carry balance-sheet amounts only, so income and expenses before that date are not in Evenbooks.`,
+        `This period starts on or before the conversion date (${conversion}). Opening balances carry balance-sheet amounts only, so income and expenses before that date are not in ${appName}.`,
       );
     }
     const result = compareReport({
+      appName,
       parsed: { ...parsed, report: run.report },
       engine,
       accounts,
@@ -351,7 +355,7 @@ export class TieOutService {
     if (input.basis === 'cash' || input.basis === 'accrual') {
       if (input.basis !== parsed.basis) {
         warnings.push(
-          `The file says ${parsed.basis} basis; Evenbooks was run on ${input.basis} basis as you picked.`,
+          `The file says ${parsed.basis} basis; ${(await this.appNames?.get()) ?? 'Evenbooks'} was run on ${input.basis} basis as you picked.`,
         );
       }
       basis = input.basis;

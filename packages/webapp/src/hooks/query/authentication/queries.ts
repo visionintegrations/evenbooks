@@ -46,9 +46,10 @@ import {
   UseMutationOptions,
   UseQueryOptions,
 } from '@tanstack/react-query';
-import { useCallback } from 'react';
+import { useCallback, useEffect } from 'react';
 import { batch } from 'react-redux';
 import { setCookie } from '../../../utils';
+import { setAppName } from '../../../utils/appName';
 import {
   useSetAuthToken,
   useSetAuthUserId,
@@ -359,11 +360,20 @@ export function useAuthMetadata(
 ) {
   const fetcher = useAuthApiFetcher();
 
-  return useQuery({
+  const query = useQuery({
     ...props,
     queryKey: authenticationKeys.metadata(),
     queryFn: () => fetchAuthMeta(fetcher),
   });
+  // The program's display name comes with the auth meta (also before sign-in).
+  const meta = query.data as
+    | { appName?: string; app_name?: string }
+    | undefined;
+  useEffect(() => {
+    if (meta) setAppName(meta.appName ?? meta.app_name);
+  }, [meta]);
+
+  return query;
 }
 
 export function useAuthSignUpVerifyResendMail(

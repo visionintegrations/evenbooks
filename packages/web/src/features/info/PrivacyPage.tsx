@@ -1,4 +1,5 @@
 import { DOCS_URL } from './links';
+import { AppName } from '@/components/brand/AppName';
 
 /** Gear → Privacy: what this install keeps, who sees it and what leaves it. */
 export function PrivacyPage() {
@@ -6,8 +7,8 @@ export function PrivacyPage() {
     <div className="mx-auto max-w-2xl px-6 py-5 text-sm">
       <h1 className="text-2xl font-semibold tracking-tight">Privacy</h1>
       <p className="mt-3">
-        Evenbooks runs on servers chosen by whoever installed it (the operator), not by the Evenbooks project.
-        The project never receives your books.
+        <AppName /> runs on servers chosen by whoever installed it (the operator), not by the <AppName />{' '}
+        project. The project never receives your books.
       </p>
       <h2 className="mt-5 text-base font-semibold">What is stored</h2>
       <ul className="mt-2 list-disc space-y-1 pl-5">

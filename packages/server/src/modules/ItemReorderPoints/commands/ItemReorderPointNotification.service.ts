@@ -1,4 +1,5 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
+import { AppNameService } from '@/modules/ob/AppName/AppName.service';
 import { ConfigService } from '@nestjs/config';
 import { isEmail } from 'class-validator';
 import { chunk } from 'lodash';
@@ -29,6 +30,7 @@ export class ItemReorderPointNotificationService {
     private readonly tenancyContext: TenancyContext,
     private readonly mailTransporter: MailTransporter,
     private readonly configService: ConfigService,
+    @Optional() private readonly appNames?: AppNameService,
   ) {}
 
   /**
@@ -182,6 +184,7 @@ export class ItemReorderPointNotificationService {
       .setView('mail/ItemReorderPoint.html')
       .setTo(recipient)
       .setData({
+        appName: (await this.appNames?.get()) ?? 'Evenbooks',
         companyName: tenant?.metadata?.name ?? '',
         itemName: item.name ?? '',
         itemCode: item.code ?? '',

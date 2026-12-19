@@ -240,6 +240,7 @@ export type ObPath =
   | '/api/ob/system/companies'
   | '/api/ob/system/status'
   | '/api/ob/system/company-creation'
+  | '/api/ob/system/app-name'
   | '/api/ob/system/companies/{id}/suspend'
   | '/api/ob/system/companies/{id}/reactivate'
   | '/api/ob/system/feedback'

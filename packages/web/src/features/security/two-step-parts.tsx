@@ -10,7 +10,14 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input, Label } from '@/components/ui/input';
 import { FormAlert } from '@/components/ui/query-state';
-import { formatSecret, isCompleteCode, normalizeCode, recoveryCodesText } from '@/lib/auth/two-step';
+import {
+  formatSecret,
+  isCompleteCode,
+  normalizeCode,
+  recoveryCodesText,
+  recoveryCodesFileName,
+} from '@/lib/auth/two-step';
+import { useAppName } from '@/lib/app-name';
 
 /**
  * Six-digit code input: numeric keypad on phones, one-time-code autofill, digits only. Calls `onComplete` once
@@ -170,7 +177,8 @@ export function RecoveryCodesPanel({
 }) {
   const [copied, setCopied] = useState(false);
   const id = useId();
-  const text = recoveryCodesText(codes, email);
+  const appName = useAppName();
+  const text = recoveryCodesText(codes, email, new Date(), appName);
 
   const copy = async () => {
     try {
@@ -184,7 +192,7 @@ export function RecoveryCodesPanel({
     const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'evenbooks-recovery-codes.txt';
+    a.download = recoveryCodesFileName(appName);
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };

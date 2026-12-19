@@ -24,6 +24,7 @@ import { formatMoney } from '@/lib/money';
 import { AccountFormDialog } from './AccountFormDialog';
 import { hasRegister } from '@/features/register/register-logic';
 import { accountCurrencyLabel, showCurrencyPicker } from '@/features/currencies/fx-model';
+import { AppName } from '@/components/brand/AppName';
 
 /** Chart of accounts (spec 4.4): Number, Name (sub-accounts indented), Account type, Detail type, Balance, Action. */
 export function ChartOfAccountsPage() {
@@ -137,7 +138,9 @@ export function ChartOfAccountsPage() {
                   <th className="px-3">Account type</th>
                   {showDetail ? <th className="px-3">Detail type</th> : null}
                   {showCurrency ? <th className="px-3">Currency</th> : null}
-                  <th className="px-3 text-right">Evenbooks balance</th>
+                  <th className="px-3 text-right">
+                    <AppName /> balance
+                  </th>
                   <th className="w-40 px-3 text-right">Action</th>
                 </tr>
               </thead>

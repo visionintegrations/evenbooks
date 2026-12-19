@@ -5,6 +5,7 @@ import {
   ForbiddenException,
   Get,
   HttpCode,
+  Optional,
   Param,
   ParseIntPipe,
   Post,
@@ -16,6 +17,7 @@ import {
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
+import { AppNameService } from '@/modules/ob/AppName/AppName.service';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { memoryStorage } from 'multer';
 import {
@@ -107,7 +109,10 @@ const RUN_BODY = {
 @ApiCommonHeaders()
 @UseGuards(AuthorizationGuard, PermissionGuard)
 export class ObTieOutController {
-  constructor(private readonly tieOut: TieOutService) {}
+  constructor(
+    private readonly tieOut: TieOutService,
+    @Optional() private readonly appNames?: AppNameService,
+  ) {}
 
   @Get('context')
   @ApiOperation({
@@ -279,7 +284,7 @@ export class ObTieOutController {
   ) {
     assertView(req, await this.tieOut.reportOf(id));
     const run = await this.tieOut.getRun(id);
-    const csv = resultToCsv(run);
+    const csv = resultToCsv(run, (await this.appNames?.get()) ?? 'Evenbooks');
     res.set({
       'Content-Type': 'text/csv; charset=utf-8',
       'Content-Disposition': `attachment; filename="tie-out-${run.report}-${run.to_date}.csv"`,

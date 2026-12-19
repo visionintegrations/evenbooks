@@ -5,6 +5,7 @@ import {
   RequestMethod,
 } from '@nestjs/common';
 import { AuthModule } from '@/modules/Auth/Auth.module';
+import { ObAppNameModule } from '@/modules/ob/AppName/AppName.module';
 import { ObCompanyCreationModule } from '@/modules/ob/CompanyCreation/CompanyCreation.module';
 import { ObFeedbackModule } from '@/modules/ob/Feedback/Feedback.module';
 import { ObMailFailuresModule } from '@/modules/ob/MailFailures/MailFailures.module';
@@ -20,6 +21,7 @@ import { SystemAdminAccessService } from './SystemAdminAccess.service';
 import { SystemAdminAuditService } from './SystemAdminAudit.service';
 import { SystemAdminWriteService } from './SystemAdminWrite.service';
 import { SystemCompaniesService } from './SystemCompanies.service';
+import { SystemAppNameService } from './SystemAppName.service';
 import { SystemCompanyCreationService } from './SystemCompanyCreation.service';
 import { SystemCompanySuspensionService } from './SystemCompanySuspension.service';
 import { SystemFeedbackService } from './SystemFeedback.service';
@@ -41,6 +43,7 @@ import { SystemStatusService } from './SystemStatus.service';
   imports: [
     AuthModule,
     MailModule,
+    ObAppNameModule,
     ObCompanyCreationModule,
     ObFeedbackModule,
     ObMailFailuresModule,
@@ -55,6 +58,7 @@ import { SystemStatusService } from './SystemStatus.service';
     SystemAdminGuard,
     SystemAdminWriteService,
     SystemCompaniesService,
+    SystemAppNameService,
     SystemCompanyCreationService,
     SystemCompanySuspensionService,
     SystemFeedbackService,

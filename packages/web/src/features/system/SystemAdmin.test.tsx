@@ -500,3 +500,82 @@ describe('System page: mail', () => {
     expect(await within(section).findByRole('button', { name: 'Try again' })).toBeInTheDocument();
   });
 });
+
+describe('System page: program name', () => {
+  beforeEach(() =>
+    setSession({ mode: 'api', token: 'tok', organizationId: 'org1', email: 'op@example.test' }),
+  );
+  afterEach(() => {
+    setSession(null);
+    vi.unstubAllGlobals();
+  });
+
+  const setting = (name: string, isDefault: boolean) => ({
+    name,
+    is_default: isDefault,
+    default_name: 'Evenbooks',
+  });
+
+  it('saves the new name with a reason', async () => {
+    const user = userEvent.setup();
+    const calls = engine({
+      'GET /api/ob/system/app-name': () => ({ body: setting('Evenbooks', true) }),
+      'PUT /api/ob/system/app-name': () => ({ body: setting('Acme Books & Co', false) }),
+    });
+    open();
+    const section = (await screen.findByRole('heading', { name: 'Program name' })).closest('section')!;
+    const input = await within(section).findByLabelText('Name');
+    await user.clear(input);
+    await user.type(input, 'Acme Books & Co');
+    await user.click(within(section).getByRole('button', { name: 'Save name' }));
+    const dialog = screen.getByRole('dialog');
+    await user.type(within(dialog).getByLabelText(/Reason/), 'Rebrand');
+    await user.click(within(dialog).getByRole('button', { name: 'Save name' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({
+      name: 'Acme Books & Co',
+      reason: 'Rebrand',
+    });
+    expect(within(section).getByRole('button', { name: 'Use the default' })).toBeEnabled();
+  });
+
+  it('goes back to the default with a null name', async () => {
+    const user = userEvent.setup();
+    const calls = engine({
+      'GET /api/ob/system/app-name': () => ({ body: setting('Acme Books', false) }),
+      'PUT /api/ob/system/app-name': () => ({ body: setting('Evenbooks', true) }),
+    });
+    open();
+    const section = (await screen.findByRole('heading', { name: 'Program name' })).closest('section')!;
+    await user.click(await within(section).findByRole('button', { name: 'Use the default' }));
+    const dialog = screen.getByRole('dialog');
+    await user.type(within(dialog).getByLabelText(/Reason/), 'Back to default');
+    await user.click(within(dialog).getByRole('button', { name: 'Use the default' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ name: null, reason: 'Back to default' });
+    expect(within(section).getByRole('button', { name: 'Use the default' })).toBeDisabled();
+    expect(within(section).getByLabelText('Name')).toHaveValue('Evenbooks');
+  });
+
+  it('shows an error for an invalid name and does not allow saving it', async () => {
+    const user = userEvent.setup();
+    engine({ 'GET /api/ob/system/app-name': () => ({ body: setting('Evenbooks', true) }) });
+    open();
+    const section = (await screen.findByRole('heading', { name: 'Program name' })).closest('section')!;
+    const input = await within(section).findByLabelText('Name');
+    await user.clear(input);
+    await user.type(input, 'Bad <Name>');
+    expect(within(section).getByText(/Use no < or >/)).toBeInTheDocument();
+    expect(within(section).getByRole('button', { name: 'Save name' })).toBeDisabled();
+    await user.clear(input);
+    expect(within(section).getByText('Enter a name.')).toBeInTheDocument();
+  });
+
+  it('refuses emoji and invisible characters', async () => {
+    const { checkAppName } = await import('./AppNameSection');
+    expect(checkAppName('Books \u{1F4D8}')).toMatch(/emoji/);
+    expect(checkAppName('Bo\u200boks')).toMatch(/invisible/);
+    expect(checkAppName('Bo\u202eoks')).toMatch(/invisible/);
+    expect(checkAppName('Caf\u00e9 Books')).toBeNull();
+  });
+});

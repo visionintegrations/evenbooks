@@ -34,6 +34,7 @@ import {
 import { OB_KEY, obq, obs } from './queries';
 import type { ClosingOverride, OpeningPostResult, OpeningPreview } from './types';
 import { useOpeningBalanceAccess } from './use-opening-balance-access';
+import { AppName } from '@/components/brand/AppName';
 
 const STEPS = ['Date', 'Balances', 'Review', 'Done'] as const;
 type Step = 1 | 2 | 3 | 4;
@@ -328,7 +329,7 @@ function Wizard({
             <FieldError>{dateError ?? undefined}</FieldError>
             <p className="mt-2 text-sm text-muted">
               Use the last day of your books in QuickBooks. The balances you enter are what each account held
-              at the end of that day; anything that happens after it you record here in Evenbooks.
+              at the end of that day; anything that happens after it you record here in <AppName />.
             </p>
             {closingWarn ? (
               <p role="alert" className="mt-3 flex gap-2 rounded-md bg-warning-soft p-3 text-sm">

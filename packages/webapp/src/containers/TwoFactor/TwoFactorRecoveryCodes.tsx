@@ -4,6 +4,7 @@ import intl from 'react-intl-universal';
 import styled from 'styled-components';
 import { AppToaster } from '@/components';
 import { useClipboard } from '@/hooks/utils/useClipboard';
+import { recoveryCodesFileName } from '@/utils/appName';
 
 interface TwoFactorRecoveryCodesProps {
   codes: string[];
@@ -41,7 +42,7 @@ export function TwoFactorRecoveryCodes({
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'evenbooks-recovery-codes.txt';
+    link.download = recoveryCodesFileName();
     document.body.appendChild(link);
     link.click();
     link.remove();

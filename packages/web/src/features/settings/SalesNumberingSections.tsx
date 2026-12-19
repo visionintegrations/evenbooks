@@ -22,6 +22,7 @@ import {
   type SalesDocKind,
 } from './settings-model';
 import { SectionEditor, SettingRow, SettingsSection } from './SettingsSection';
+import { AppName } from '@/components/brand/AppName';
 
 function useSavePreferences(current: Preferences) {
   const queryClient = useQueryClient();
@@ -108,7 +109,7 @@ function NumberingEditor({ p, close }: { p: Preferences; close: () => void }) {
       }}
     >
       <p className="text-sm text-muted">
-        Leave a box clear and Evenbooks numbers that form for you, starting from the next number. Tick it to
+        Leave a box clear and <AppName /> numbers that form for you, starting from the next number. Tick it to
         type each number yourself.
       </p>
       {SALES_DOC_KINDS.map((kind) => {

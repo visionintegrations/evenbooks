@@ -40,6 +40,7 @@ import {
   type Problems,
 } from './sales-tax-logic';
 import { useSalesTaxAbilities } from './use-sales-tax-abilities';
+import { AppName } from '@/components/brand/AppName';
 
 const money = (c: number) => formatMoney(c, { symbol: true });
 
@@ -588,8 +589,8 @@ export function FileReturnDialog({
       ) : (
         <>
           <p className="text-sm">
-            Send the return to the agency yourself, then mark it filed here. Evenbooks saves these amounts and
-            stops changes to transactions in the period.
+            Send the return to the agency yourself, then mark it filed here. <AppName /> saves these amounts
+            and stops changes to transactions in the period.
           </p>
           <dl className="mt-3 grid grid-cols-2 gap-y-1 text-sm">
             <dt>Tax collected</dt>

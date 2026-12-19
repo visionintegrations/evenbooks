@@ -1,3 +1,4 @@
+import { useAppName } from '@/lib/app-name';
 import { useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, FileUp, Info } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -19,6 +20,7 @@ export interface UploadStepProps {
 
 /** Step 1: choose the export, the conversion date and (advanced) the import source, then check the file. */
 export function UploadStep({ step, draft, onChange, onSubmit, pending, error }: UploadStepProps) {
+  const appName = useAppName();
   const [showProblems, setShowProblems] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [advanced, setAdvanced] = useState(draft.source.trim() !== '' && draft.source !== 'qbo-csv');
@@ -106,8 +108,8 @@ export function UploadStep({ step, draft, onChange, onSubmit, pending, error }: 
           />
           <p id="import-conversion-date-help" className="mt-1 text-xs text-muted">
             {step.conversionDateRequired
-              ? 'The day your books in Evenbooks start. Open items must be dated on or before it.'
-              : 'The day your books in Evenbooks start. Not needed for lists.'}
+              ? `The day your books in ${appName} start. Open items must be dated on or before it.`
+              : `The day your books in ${appName} start. Not needed for lists.`}
           </p>
         </div>
       )}

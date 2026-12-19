@@ -1,7 +1,9 @@
+import { useAppName } from '@/lib/app-name';
 import { Dialog, SheetContent } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { useRouterState } from '@tanstack/react-router';
 import { useShell } from './shell-state';
+import { AppName } from '@/components/brand/AppName';
 
 const ARTICLES: Record<string, string[]> = {
   '/banking': [
@@ -16,9 +18,10 @@ const ARTICLES: Record<string, string[]> = {
 
 /** Help panel: contextual articles for the current route + the "Coming from QuickBooks" guide. */
 export function HelpPanel() {
+  const appName = useAppName();
   const { helpOpen, setHelpOpen } = useShell();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const articles = ARTICLES[pathname] ?? ['Getting started with Evenbooks'];
+  const articles = ARTICLES[pathname] ?? [`Getting started with ${appName}`];
   return (
     <Dialog open={helpOpen} onOpenChange={setHelpOpen}>
       <SheetContent title="Help">
@@ -37,7 +40,8 @@ export function HelpPanel() {
           <section className="rounded-md border border-border bg-surface-2 p-3 text-sm">
             <p className="font-semibold">Coming from QuickBooks?</p>
             <p className="mt-1 text-muted">
-              Evenbooks keeps the menus, forms and report names you already know. The guide maps every screen.
+              <AppName /> keeps the menus, forms and report names you already know. The guide maps every
+              screen.
             </p>
           </section>
           <p className="text-xs text-subtle">Help articles are placeholders in this preview.</p>

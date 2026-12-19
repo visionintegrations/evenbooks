@@ -25,6 +25,7 @@ import { useCan } from '@/lib/permissions';
 import { ReauthDialog } from '@/features/security/ReauthDialog';
 import { SectionEditor, SettingRow, SettingsSection } from './SettingsSection';
 import { securityEventLabel } from '@/features/users/member-events';
+import { AppName } from '@/components/brand/AppName';
 
 const keys = {
   required: ['security', 'company-required'] as const,
@@ -152,7 +153,7 @@ function RequireEditor({
         Require two-step verification for everyone in this company
       </label>
       <p className="ml-6 text-xs text-muted">
-        People without it are asked to set it up the next time they use Evenbooks. Turn it on for your own
+        People without it are asked to set it up the next time they use <AppName />. Turn it on for your own
         account first.
         {on && missing ? ` ${missing} member${missing === 1 ? '' : 's'} will be asked to set it up.` : ''}
       </p>

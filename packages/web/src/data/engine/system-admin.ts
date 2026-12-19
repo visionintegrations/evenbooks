@@ -184,3 +184,22 @@ export async function getSystemMail(): Promise<SystemMail> {
 export function sendTestMail(): Promise<{ sent: boolean }> {
   return request('POST', '/api/ob/system/mail/test');
 }
+
+// ---- Program name -----------------------------------------------------------------------------------------------
+
+export interface AppNameSetting {
+  /** What users see now. */
+  name: string;
+  /** No custom name is set (or it cannot be read). */
+  isDefault: boolean;
+  defaultName: string;
+}
+
+export function getAppNameSetting(): Promise<AppNameSetting> {
+  return request<AppNameSetting>('GET', '/api/ob/system/app-name');
+}
+
+/** `name: null` goes back to the default. */
+export function setAppNameSetting(name: string | null, reason: string): Promise<AppNameSetting> {
+  return request<AppNameSetting>('PUT', '/api/ob/system/app-name', { body: { name, reason } });
+}

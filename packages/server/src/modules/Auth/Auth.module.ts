@@ -69,6 +69,7 @@ import { TwoFactorEnforcementGuard } from './two-factor/TwoFactorEnforcement.gua
 import { TwoFactorController } from './two-factor/TwoFactor.controller';
 import { WebAuthnController } from './two-factor/WebAuthn.controller';
 import { OrganizationTwoFactorController } from './two-factor/OrganizationTwoFactor.controller';
+import { ObAppNameModule } from '../ob/AppName/AppName.module';
 import { ObCompanyCreationModule } from '../ob/CompanyCreation/CompanyCreation.module';
 
 const models = [
@@ -124,6 +125,7 @@ import { ObTenantSuspensionModule } from '@/modules/ob/TenantSuspension/TenantSu
     TenantDBManagerModule,
     TenancyModule,
     ObCompanyCreationModule,
+    ObAppNameModule,
     BullModule.registerQueue({ name: SendResetPasswordMailQueue }),
     BullModule.registerQueue({ name: SendSignupVerificationMailQueue }),
     BullBoardModule.forFeature({

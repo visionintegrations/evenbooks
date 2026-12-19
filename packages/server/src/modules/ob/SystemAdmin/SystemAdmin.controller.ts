@@ -21,6 +21,7 @@ import {
 } from './SystemAdmin.guard';
 import { SystemAdminAccessService } from './SystemAdminAccess.service';
 import { SystemCompaniesService } from './SystemCompanies.service';
+import { SystemAppNameService } from './SystemAppName.service';
 import { SystemCompanyCreationService } from './SystemCompanyCreation.service';
 import { SystemCompanySuspensionService } from './SystemCompanySuspension.service';
 import { SystemFeedbackService } from './SystemFeedback.service';
@@ -41,6 +42,7 @@ export class SystemAdminController {
     private readonly companies: SystemCompaniesService,
     private readonly status: SystemStatusService,
     private readonly companyCreation: SystemCompanyCreationService,
+    private readonly appName: SystemAppNameService,
     private readonly companySuspension: SystemCompanySuspensionService,
     private readonly feedback: SystemFeedbackService,
     private readonly mail: SystemMailService,
@@ -75,6 +77,21 @@ export class SystemAdminController {
   @SystemAdminWriteRoute()
   setCompanyCreation(@Req() req: Request, @Body() body: unknown) {
     return this.companyCreation.set(this.access.getActor(req)!, body);
+  }
+
+  @Get('app-name')
+  @Header('Cache-Control', 'no-store')
+  @SystemAdminAction('app_name.view')
+  getAppName() {
+    return this.appName.get();
+  }
+
+  // Checked by the service, like the company creation switch.
+  @Put('app-name')
+  @Header('Cache-Control', 'no-store')
+  @SystemAdminWriteRoute()
+  setAppName(@Req() req: Request, @Body() body: unknown) {
+    return this.appName.set(this.access.getActor(req)!, body);
   }
 
   @Put('companies/:id/suspend')

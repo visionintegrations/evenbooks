@@ -36,6 +36,7 @@ import { TwoFactorChallengeInvalidException } from './TwoFactor.exceptions';
 import { OB_AUTH_EVENTS } from '@/modules/ob/Security/Security.constants';
 import { revokeUserTokens } from '@/modules/ob/Security/tokenRevocation';
 import { revokeUserApiKeys } from '@/modules/ob/Security/apiKeyAccess';
+import { AppNameService } from '@/modules/ob/AppName/AppName.service';
 import { ApiKeyModel } from '../models/ApiKey.model';
 
 export interface WebAuthnCredentialView {
@@ -181,6 +182,9 @@ export class WebAuthnService {
     // Evenbooks M8c: always provided by the Auth module; unit tests may omit it.
     @Inject(ApiKeyModel.name)
     private readonly apiKeyModel?: typeof ApiKeyModel,
+
+    @Optional()
+    private readonly appNameService?: AppNameService,
   ) {}
 
   /**
@@ -635,7 +639,9 @@ export class WebAuthnService {
       }
     }
 
-    const { rpID, rpName } = this.resolveRpConfig();
+    // The display name may follow the admin's program name; the rp ID never does.
+    const { rpID, rpName: configuredRpName } = this.resolveRpConfig();
+    const rpName = (await this.appNameService?.getCustom()) ?? configuredRpName;
 
     const displayName =
       [user.firstName, user.lastName].filter(Boolean).join(' ').trim() ||

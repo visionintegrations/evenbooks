@@ -25,6 +25,7 @@ export async function authMeta(): Promise<AuthMeta> {
     signupDisabled: Boolean(raw?.signupDisabled),
     signupHasExceptions: Boolean(raw?.signupHasExceptions),
     googleEnabled: Boolean(raw?.googleEnabled),
+    appName: typeof raw?.appName === 'string' && raw.appName.trim() ? raw.appName : 'Evenbooks',
   };
 }
 

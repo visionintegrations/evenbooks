@@ -25,6 +25,7 @@ import { formatMoney } from '@/lib/money';
 import { FeedRowEditor, type FeedAction } from './FeedRowEditor';
 import { UploadWizard } from './UploadWizard';
 import { matchLabel } from '@/data/banking/labels';
+import { AppName } from '@/components/brand/AppName';
 
 /** Bank transactions (spec 5.1): account cards, For review / Categorized / Excluded, inline row editor. */
 export function BankTransactionsPage() {
@@ -314,7 +315,9 @@ export function BankTransactionsPage() {
                 <dd className="num text-right font-medium">
                   {a.bankBalance === null ? '—' : formatMoney(a.bankBalance, { symbol: true })}
                 </dd>
-                <dt className="text-muted">In Evenbooks</dt>
+                <dt className="text-muted">
+                  In <AppName />
+                </dt>
                 <dd className="num text-right font-medium">
                   {formatMoney(a.booksBalance, { symbol: true })}
                 </dd>

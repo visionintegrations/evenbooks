@@ -25,6 +25,7 @@ import {
   suggestDisplayName,
   type CustomerFormValues,
 } from './customer-schema';
+import { AppName } from '@/components/brand/AppName';
 
 /**
  * Customer form (spec 4.1 "Add customer"), as a side sheet over the list or detail page. Sections in QBO order:
@@ -439,7 +440,7 @@ function CustomerForm({
                   {...register('creditLimit')}
                 />
                 <p id="cust-credit-hint" className="mt-1 text-xs text-muted">
-                  Evenbooks warns when an invoice goes over it; it never blocks the sale.
+                  <AppName /> warns when an invoice goes over it; it never blocks the sale.
                 </p>
               </Field>
             </div>

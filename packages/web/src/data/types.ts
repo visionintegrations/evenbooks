@@ -1748,6 +1748,8 @@ export interface AuthMeta {
   /** Sign-up is disabled, but some emails are still let in. The server never says which. */
   signupHasExceptions: boolean;
   googleEnabled: boolean;
+  /** The program's display name set by the system admin. */
+  appName: string;
 }
 
 export interface SignupInput {

@@ -71,6 +71,8 @@ let log: Stmt[];
 let failOn: RegExp | null;
 /** The stored company creation setting; null when it was never set. */
 let stored: string | null;
+/** The stored program name; null when it was never set. */
+let storedName: string | null;
 /** The suspended companies, and the companies the admin belongs to. */
 let suspended: Record<string, any>[];
 let memberOf: number[];
@@ -97,6 +99,9 @@ function answer({ sql, bindings }: Stmt): any {
   if (failOn?.test(sql)) throw new Error('database gone');
   if (/^(begin|commit|rollback)/i.test(sql)) return {};
   if (/from `ob_system_settings`/i.test(sql)) {
+    if (bindings.includes('app_name')) {
+      return storedName === null ? [] : [{ value: storedName }];
+    }
     return stored === null ? [] : [{ value: stored }];
   }
   if (/^insert into `ob_tenant_suspensions`/i.test(sql)) {
@@ -364,6 +369,7 @@ beforeEach(() => {
   log = [];
   failOn = null;
   stored = null;
+  storedName = null;
   suspended = [];
   memberOf = [2];
   feedback = [];
@@ -436,6 +442,7 @@ const PATHS = [
   '/ob/system/companies',
   '/ob/system/status',
   '/ob/system/company-creation',
+  '/ob/system/app-name',
   '/ob/system/feedback',
   '/ob/system/mail',
 ];
@@ -633,6 +640,7 @@ describe('a refused request gets the answer of an unknown route', () => {
     ['POST', '/ob/system/companies', 'post'],
     ['PUT', '/ob/system/status', 'put'],
     ['the switch', '/ob/system/company-creation', 'put'],
+    ['the program name', '/ob/system/app-name', 'put'],
     ['POST to the switch', '/ob/system/company-creation', 'post'],
     ['suspend', '/ob/system/companies/1/suspend', 'put'],
     ['reactivate', '/ob/system/companies/1/reactivate', 'put'],
@@ -918,6 +926,86 @@ describe('the company creation switch', () => {
   it('stores a reason the column can hold', async () => {
     await put({ state: 'closed', reason: 'Busy \u{1F600}' }).expect(200);
     expect(inserts()[1].bindings).toContain('Busy \uFFFD');
+  });
+});
+
+describe('the program name', () => {
+  const PATH = '/ob/system/app-name';
+  const put = (body: any) => call(PATH, { method: 'put' }).send(body);
+
+  it('is the default when never set', async () => {
+    const res = await call(PATH).expect(200);
+    expect(res.body).toEqual({
+      name: 'Evenbooks',
+      isDefault: true,
+      defaultName: 'Evenbooks',
+    });
+    expect(inserts()[0].bindings).toContain('app_name.view');
+  });
+
+  it('writes the name and its audit row in one transaction', async () => {
+    const res = await put({ name: '  Acme Books ', reason: 'Rebrand' }).expect(
+      200,
+    );
+    expect(res.body).toEqual({
+      name: 'Acme Books',
+      isDefault: false,
+      defaultName: 'Evenbooks',
+    });
+    const sql = log
+      .map((s) =>
+        /^(begin|commit|insert into `\w+`)/i.exec(s.sql)?.[0]?.toLowerCase(),
+      )
+      .filter(Boolean);
+    expect(sql).toEqual([
+      expect.stringMatching(/^begin/),
+      'insert into `ob_system_settings`',
+      'insert into `ob_system_audit`',
+      expect.stringMatching(/^commit/),
+    ]);
+    expect(inserts()[0].bindings).toEqual(
+      expect.arrayContaining(['app_name', 'Acme Books']),
+    );
+    expect(inserts()[1].bindings).toEqual(
+      expect.arrayContaining([12, 'allowed', 'app_name.set', 'Rebrand']),
+    );
+  });
+
+  it('goes back to the default with null', async () => {
+    const res = await put({ name: null, reason: 'Back' }).expect(200);
+    expect(res.body.isDefault).toBe(true);
+    expect(
+      log.some((s) => /^delete from `ob_system_settings`/i.test(s.sql)),
+    ).toBe(true);
+  });
+
+  it.each([
+    ['no name', {}],
+    ['a blank name', { name: '   ' }],
+    ['a long name', { name: 'x'.repeat(41) }],
+    ['a line break', { name: 'A\nBcc: x@example.test' }],
+    ['angle brackets', { name: '<script>' }],
+    ['a number', { name: 5 }],
+  ])('refuses and records %s', async (_label, body) => {
+    const res = await put({ ...body, reason: 'Why' }).expect(400);
+    expect(res.body.errors[0].type).toBe('NAME_INVALID');
+    expect(
+      log.some((s) => /^insert into `ob_system_settings`/i.test(s.sql)),
+    ).toBe(false);
+    expect(inserts()[0].bindings).toEqual(
+      expect.arrayContaining(['refused', 'app_name.set', 'NAME_INVALID']),
+    );
+  });
+
+  it('needs a reason', async () => {
+    const res = await put({ name: 'Acme' }).expect(400);
+    expect(res.body.errors[0].type).toBe('REASON_REQUIRED');
+  });
+
+  it('changes nothing when the audit row cannot be written', async () => {
+    failOn = /^insert into `ob_system_audit`/i;
+    await put({ name: 'Acme', reason: 'Why' }).expect(500);
+    expect(log.some((s) => /^commit/i.test(s.sql))).toBe(false);
   });
 });
 

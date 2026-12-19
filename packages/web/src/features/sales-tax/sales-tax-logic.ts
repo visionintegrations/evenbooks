@@ -7,6 +7,7 @@ import type {
   TaxDocType,
   TaxPeriod,
 } from '@/data/types';
+import { withAppName } from '@/lib/app-name';
 import { ApiError, errorMessage } from '@/lib/api/errors';
 import type { Can } from '@/lib/permissions';
 import { formatDate, fromIso, toIso } from '@/lib/dates';
@@ -255,7 +256,7 @@ export function salesTaxErrorMessage(err: unknown): string {
   if (err instanceof ApiError) {
     if (err.status === 403) return NO_PERMISSION;
     const known = err.codes.map((c) => FRIENDLY[c]).filter(Boolean);
-    if (known.length) return known.join(' ');
+    if (known.length) return withAppName(known.join(' '));
   }
   return errorMessage(err);
 }

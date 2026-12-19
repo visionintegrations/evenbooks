@@ -10705,6 +10705,11 @@ export interface components {
             signupHasExceptions: boolean;
             /** @description Whether sign-in with Google is enabled */
             googleEnabled: boolean;
+            /**
+             * @description The program display name set by the system admin
+             * @example Evenbooks
+             */
+            appName: string;
         };
         TwoFactorSetupResponseDto: {
             /**

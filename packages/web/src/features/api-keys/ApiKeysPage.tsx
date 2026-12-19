@@ -18,6 +18,7 @@ import { errorMessage } from '@/lib/api/errors';
 import { useSession } from '@/lib/auth/session';
 import { canWith } from '@/lib/permissions';
 import { ADMIN_ONLY_KEYS, HOW_KEYS_WORK, keyDate, keyLabel } from './api-keys-logic';
+import { AppName } from '@/components/brand/AppName';
 
 const KEYS = ['api-keys'] as const;
 
@@ -44,7 +45,7 @@ export function ApiKeysPage() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">API keys</h1>
           <p className="mt-0.5 text-sm text-muted">
-            A key lets another program read and change this company’s books through the Evenbooks API.
+            A key lets another program read and change this company’s books through the <AppName /> API.
           </p>
         </div>
         {api && isAdmin ? <CreateKey /> : null}
