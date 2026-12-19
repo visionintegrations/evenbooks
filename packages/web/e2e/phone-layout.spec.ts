@@ -300,6 +300,16 @@ test('bank feed: the opened row editor is fully visible, Categorize, Find match 
   await page.getByRole('button', { name: 'View' }).first().click();
   const editor = page.getByRole('group', { name: 'How to record this bank line' });
   await expect(editor).toBeVisible();
+  // Scroll the table sideways first: the editor must stay pinned to the screen, not move with the columns.
+  const scrolled = await editor.evaluate((node) => {
+    const box = node.closest('table')!.parentElement!;
+    box.scrollLeft = box.scrollWidth;
+    return box.scrollLeft;
+  });
+  expect(scrolled).toBeGreaterThan(0);
+  const pinned = (await editor.boundingBox())!;
+  expect(pinned.x).toBeGreaterThanOrEqual(-0.5);
+  expect(pinned.x + pinned.width).toBeLessThanOrEqual(page.viewportSize()!.width + 0.5);
   const vp = page.viewportSize()!;
   const inside = async (loc: ReturnType<Page['locator']>) => {
     await loc.scrollIntoViewIfNeeded();

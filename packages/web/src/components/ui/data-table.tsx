@@ -1,4 +1,12 @@
-import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import {
+  Fragment,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
 import {
   flexRender,
   getCoreRowModel,
@@ -166,7 +174,7 @@ export function DataTable<T>({
   // it is pinned to the left edge at the width of the visible box (--dt-view), so every label and field shows.
   const scrollRef = useRef<HTMLDivElement>(null);
   const [viewWidth, setViewWidth] = useState(0);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!el || !renderExpanded) return;
     const measure = () => setViewWidth(el.clientWidth);
