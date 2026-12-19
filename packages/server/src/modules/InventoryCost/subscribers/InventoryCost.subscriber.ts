@@ -77,15 +77,20 @@ export class InventoryCostSubscriber {
   @OnEvent(events.inventory.onComputeItemCostJobCompleted, {
     suppressErrors: false,
   })
-  async onComputeItemCostJobFinished({
-    startingDate,
-  }: IComputeItemCostJobCompletedPayload) {
+  async onComputeItemCostJobFinished(
+    payload: IComputeItemCostJobCompletedPayload,
+  ) {
+    const { startingDate } = payload;
+
     // Convert startingDate to Date if it's a string
     const startingDateObj =
       startingDate instanceof Date ? startingDate : new Date(startingDate);
 
     // Write GL entries for inventory cost lots after cost computation completes
-    await this.saleInvoicesCost.writeCostLotsGLEntries(startingDateObj);
+    await this.saleInvoicesCost.writeCostLotsGLEntries(
+      startingDateObj,
+      payload,
+    );
   }
 
   /**

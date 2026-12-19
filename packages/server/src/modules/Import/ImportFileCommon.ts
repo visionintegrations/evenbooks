@@ -1,4 +1,3 @@
-import * as bluebird from 'bluebird';
 import * as R from 'ramda';
 import { first } from 'lodash';
 import { ImportFileDataValidator } from './ImportFileDataValidator';
@@ -15,6 +14,9 @@ import { Injectable } from '@nestjs/common';
 import { ServiceError } from '../Items/ServiceError';
 import { ImportModelShape } from './models/Import';
 import { ImportableRegistry } from './ImportableRegistry';
+
+// MySQL `ER_SP_DOES_NOT_EXIST`.
+const SAVEPOINT_DOES_NOT_EXIST = 1305;
 
 @Injectable()
 export class ImportFileCommon {
@@ -42,10 +44,19 @@ export class ImportFileCommon {
     const importable = await this.importableRegistry.getImportable(
       importFile.resource,
     );
-    const concurrency = importable.concurrency || 10;
 
     const success: ImportOperSuccess[] = [];
     const failed: ImportOperError[] = [];
+    let transactionLost: Error | null = null;
+
+    // Every row runs in its own savepoint, so a failed row leaves nothing behind
+    // in the transaction that all the rows share.
+    const importRow = async (rowDTO) =>
+      trx
+        ? trx.transaction(async (rowTrx) =>
+            importable.importable(rowDTO, rowTrx),
+          )
+        : importable.importable(rowDTO);
 
     const importAsync = async (objectDTO, index: number): Promise<void> => {
       const context: ImportableContext = {
@@ -67,9 +78,15 @@ export class ImportFileCommon {
         );
         try {
           // Run the importable function and listen to the errors.
-          const data = await importable.importable(transformedDTO, trx);
+          const data = await importRow(transformedDTO);
           success.push({ index, data });
         } catch (err) {
+          // The database dropped the whole transaction (a deadlock does), and
+          // with it the rows that were already imported.
+          if (err?.errno === SAVEPOINT_DOES_NOT_EXIST) {
+            transactionLost = err;
+            return;
+          }
           if (err instanceof ServiceError) {
             const error: ImportInsertError[] = [
               {
@@ -95,7 +112,11 @@ export class ImportFileCommon {
         failed.push({ index, error });
       }
     };
-    await bluebird.map(parsedData, importAsync, { concurrency });
+    // One row at a time: savepoints of one transaction can not overlap.
+    for (const [index, objectDTO] of parsedData.entries()) {
+      await importAsync(objectDTO, index);
+      if (transactionLost) throw transactionLost;
+    }
 
     return [success, failed];
   }

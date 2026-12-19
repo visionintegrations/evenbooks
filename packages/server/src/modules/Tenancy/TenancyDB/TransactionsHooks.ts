@@ -29,11 +29,18 @@ function checkIsTransaction(maybeTrx) {
 }
 
 /**
- * Wait for a transaction to be complete.
+ * Wait for a transaction to be complete. A savepoint is complete once all of
+ * its parent transactions are: releasing it commits nothing.
  * @param {import('objection').TransactionOrKnex} [trx]
  */
 export async function waitForTransaction(trx) {
-  return Promise.resolve(checkIsTransaction(trx) ? trx.executionPromise : null);
+  for (
+    let current = trx;
+    checkIsTransaction(current);
+    current = current.parentTransaction
+  ) {
+    await current.executionPromise;
+  }
 }
 
 /**

@@ -36,11 +36,12 @@ export class ImportFilePreview {
       isolationLevel: 'read uncommitted',
     });
 
-    const meta = await this.importFile.import(importId, trx);
-
-    // Rollback the successed transaction.
-    await trx.rollback();
-
-    return meta;
+    try {
+      return await this.importFile.import(importId, trx);
+    } finally {
+      // The error makes the transaction reject, so the callbacks registered
+      // with `runAfterTransaction` do not run for the discarded rows.
+      await trx.rollback(new Error('The import preview is rolled back.'));
+    }
   }
 }
