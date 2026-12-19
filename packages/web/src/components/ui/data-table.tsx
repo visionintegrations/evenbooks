@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import {
   flexRender,
   getCoreRowModel,
@@ -162,12 +162,26 @@ export function DataTable<T>({
   useEffect(() => {
     onPageRowIds?.(JSON.parse(pageIds) as string[]);
   }, [pageIds, onPageRowIds]);
+  // On a phone the table is wider than the screen and scrolls sideways. The inline editor must not scroll with it:
+  // it is pinned to the left edge at the width of the visible box (--dt-view), so every label and field shows.
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [viewWidth, setViewWidth] = useState(0);
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || !renderExpanded) return;
+    const measure = () => setViewWidth(el.clientWidth);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [renderExpanded]);
   const cellPad = compact ? 'px-3 py-1' : 'px-3 py-2';
   const visibleCount = table.getVisibleLeafColumns().length;
 
   return (
     <div>
-      <div className="relative overflow-x-auto rounded-md border border-border bg-surface">
+      <div ref={scrollRef} className="relative overflow-x-auto rounded-md border border-border bg-surface">
         <table className="w-full border-collapse text-sm" aria-label={ariaLabel}>
           <thead>
             {table.getHeaderGroups().map((hg) => (
@@ -274,8 +288,13 @@ export function DataTable<T>({
                   </tr>
                   {row.getIsExpanded() && renderExpanded ? (
                     <tr className="border-b border-border bg-surface-2">
-                      <td colSpan={visibleCount} className="px-3 pb-4 pt-1">
-                        {renderExpanded(row)}
+                      <td colSpan={visibleCount} className="px-3 pb-4 pt-1 max-md:p-0">
+                        <div
+                          className="max-md:sticky max-md:left-0 max-md:box-border max-md:w-[var(--dt-view,100%)] max-md:px-3 max-md:pb-4 max-md:pt-1"
+                          style={viewWidth ? ({ '--dt-view': `${viewWidth}px` } as CSSProperties) : undefined}
+                        >
+                          {renderExpanded(row)}
+                        </div>
                       </td>
                     </tr>
                   ) : null}
