@@ -6,6 +6,8 @@ import { TenantModel } from '@/modules/System/models/TenantModel';
 import { TenantDBManager } from '@/modules/TenantDBManager/TenantDBManager';
 import { events } from '@/common/events/events';
 import { WorkspacesError } from '../Workspaces.constants';
+import { DeleteWorkspaceQueueJobPayload } from '../Workspaces.types';
+import { CompanyDeletionService } from '@/modules/ob/CompanyDeletion/CompanyDeletion.service';
 import { TenantSuspensionService } from '@/modules/ob/TenantSuspension/TenantSuspension.service';
 
 @Injectable()
@@ -21,26 +23,29 @@ export class DeleteWorkspaceService {
     private readonly tenantDBManager: TenantDBManager,
     private readonly eventEmitter: EventEmitter2,
     private readonly suspensions: TenantSuspensionService,
+    private readonly companyDeletion: CompanyDeletionService,
   ) {}
 
   /**
    * Deletes a workspace (organization). Only the owner of the workspace
    * is permitted to delete it.
+   * - Deletes the tenant row (cascades to what belongs to it).
    * - Drops the physical tenant database.
-   * - Deletes the tenant row (cascades to user_tenants).
+   *
+   * Evenbooks: safe to run again. After an attempt that deleted the row, only
+   * the database is left to drop.
    */
-  async deleteWorkspace(userId: number, organizationId: string): Promise<void> {
+  async deleteWorkspace(job: DeleteWorkspaceQueueJobPayload): Promise<void> {
+    const { userId, organizationId } = job;
     const tenant = await this.tenantModel.query().findOne({ organizationId });
 
     if (!tenant) {
-      throw new ServiceError(WorkspacesError.WORKSPACE_NOT_FOUND);
-    }
-    const membership = await this.userTenantModel
-      .query()
-      .findOne({ userId, tenantId: tenant.id });
-
-    if (!membership || membership.role !== 'owner') {
-      throw new ServiceError(WorkspacesError.NOT_WORKSPACE_OWNER);
+      // A job from before it had these can't tell whose database it is.
+      if (!job.tenantId || !job.databaseName) {
+        throw new ServiceError(WorkspacesError.WORKSPACE_NOT_FOUND);
+      }
+      await this.finish(job);
+      return;
     }
     // Evenbooks: suspending a company locks its row too, and cancels the
     // deletion. So either the company is deleted before it can be suspended,
@@ -50,30 +55,62 @@ export class DeleteWorkspaceService {
         .query(trx)
         .findById(tenant.id)
         .forUpdate();
-      if (!locked) {
-        throw new ServiceError(WorkspacesError.WORKSPACE_NOT_FOUND);
-      }
-      if (!locked.isDeleting || (await this.suspensions.find(tenant.id, trx))) {
+      // Gone: another job of the company deleted it, and drops its database.
+      if (
+        !locked?.isDeleting ||
+        (await this.suspensions.find(tenant.id, trx))
+      ) {
         return false;
       }
-      // Delete the tenant row — cascades to user_tenants via FK. Before the
-      // database, so nothing is dropped when the row can't be deleted.
+      const membership = await this.userTenantModel
+        .query(trx)
+        .findOne({ userId, tenantId: tenant.id });
+
+      if (!membership || membership.role !== 'owner') {
+        throw new ServiceError(WorkspacesError.NOT_WORKSPACE_OWNER);
+      }
+      await this.companyDeletion.assertNoPaidSubscription(tenant.id, trx);
+      await this.companyDeletion.releaseUsers(tenant.id, trx);
+
+      // Delete the tenant row — cascades via FK. The metadata has no FK.
+      await locked.$relatedQuery('metadata', trx).delete();
       await this.tenantModel.query(trx).deleteById(tenant.id);
 
-      // Drop the physical tenant database if it exists.
-      await this.tenantDBManager.dropDatabaseIfExists();
+      // Before the commit: after a crash only the job names the database too.
+      this.logger.log(
+        `Deleting company ${tenant.id}. Its database ${this.tenantDBManager.getDatabaseName(tenant)} is dropped next.`,
+      );
       return true;
     });
     if (!deleted) {
       this.logger.log(`The deletion of company ${tenant.id} was cancelled.`);
       return;
     }
-
-    // Emit workspace deleted event.
-    await this.eventEmitter.emitAsync(events.workspace.deleted, {
-      organizationId,
+    await this.finish({
+      // Not the one of the job, which can be in another case.
+      organizationId: tenant.organizationId,
       userId,
       tenantId: tenant.id,
+      databaseName: this.tenantDBManager.getDatabaseName(tenant),
     });
+  }
+
+  /**
+   * Evenbooks: what is left after the commit. The books must not be gone while
+   * the company is still there, and a drop waits for every open transaction in
+   * the database.
+   */
+  private async finish(job: DeleteWorkspaceQueueJobPayload): Promise<void> {
+    const { organizationId, userId, tenantId } = job;
+    try {
+      await this.companyDeletion.dropDatabase(job);
+    } finally {
+      // The company is gone, whether or not its database is.
+      await this.eventEmitter.emitAsync(events.workspace.deleted, {
+        organizationId,
+        userId,
+        tenantId,
+      });
+    }
   }
 }

@@ -9,6 +9,10 @@ It has these calls:
   last backup.
 - `GET` and `PUT /api/ob/system/company-creation`: whether new companies can be created (see below).
 - `PUT /api/ob/system/companies/:id/suspend` and `/reactivate`: stop and restore access to one company (see below).
+- `GET /api/ob/system/feedback` and `POST /api/ob/system/feedback/:id/resend`: the messages users sent, and sending one
+  to GitHub again (see below).
+- `GET /api/ob/system/mail` and `POST /api/ob/system/mail/test`: how email is set up, the last failures, and a test
+  message to yourself (see below).
 
 **The web page for it is not built yet.** For now you reach it with an API client.
 
@@ -57,10 +61,34 @@ Both calls answer with:
 
 If the server cannot read the setting, it refuses new sign-ups until it can. Signed-in users can still add a company.
 
+## When an owner deletes a company
+
+The company, its database, subscriptions, API keys, invitations, imports and bank connections are deleted.
+
+- Users who are members of another company stay. Those who started in the deleted one start in another company of theirs.
+- Users who are in no other company are deleted too, with people who were invited to it and have not accepted. They are
+  signed out, and can sign up or be invited again with the same email.
+- A system admin whose user is deleted this way gets a new user id when they sign up again. Change the id in
+  `SYSTEM_ADMIN_EMAILS` and restart the server, or they have no access.
+
+- A company with a subscription that a payment provider still bills for is refused with
+  `WORKSPACE_HAS_ACTIVE_SUBSCRIPTION`. A cancelled subscription counts until its paid period ends. A trial at the
+  provider counts too, because it is billed when it ends. A trial that only exists in Evenbooks does not count.
+- The deletion is tried up to 5 times, over about 2.5 minutes. If it still fails, nothing is deleted, and the company
+  can be used again. A refusal, such as a paid subscription, is not tried again.
+- A company that is marked as being deleted while nothing deletes it any more, for example after Redis lost its data, can
+  be used again within about 5 minutes. The server checks this at startup and every 5 minutes, and changes nothing while
+  it can't read the queue.
+- If the database of such a company no longer exists, the company can't be used again. The server queues its deletion
+  again instead, once, and tries it up to 10 times over about 85 minutes. A refusal is not tried again. If that fails
+  too, the company stays marked, and the server log has the reason. Fix it, suspend and reactivate the company, which
+  cancels the deletion, and let the owner ask again.
+- If only its database can't be dropped, that is tried again too. After the last failure the server log has an error with
+  the name of the database. Check that no company uses it, and drop it by hand.
+
 ## Suspending a company
 
-**Leave this off for now.** Deleting a company is not finished yet. `SYSTEM_ADMIN_SUSPEND_ENABLED=true` allows it, after
-a restart.
+This is off by default. `SYSTEM_ADMIN_SUSPEND_ENABLED=true` allows it, after a restart.
 
 `PUT /api/ob/system/companies/:id/suspend` with `{ "reason": "...", "confirm": "Company name" }` stops access to the
 company at once. `PUT /api/ob/system/companies/:id/reactivate`, with the same fields, restores it. No data is changed.
@@ -129,6 +157,54 @@ in the system database, never its books, and a plan must stay correct during a s
 
 Stripe's `account.updated` is not held either. It only reports whether a connected Stripe account can take card
 payments: it is about the connection, not about a payment, and posts nothing to the books.
+
+## Feedback
+
+`GET /api/ob/system/feedback` lists the messages from the [feedback button](FEEDBACK.md), newest first. `?page=` starts at
+1; `?page_size=` is 25 unless you set it, up to 100. The answer has `feedback`, `page`, `page_size`, `total` and
+`sending_configured` (`false` while the GitHub settings are not set). A message is the user's own text, so it can hold
+business details.
+
+`POST /api/ob/system/feedback/:id/resend` sends a message again when `can_resend` is `true`: its `state` is `failed` or
+`unknown`, or it is still `pending` after the automatic tries ended. Send `{ "attempts": 5 }`, with the `attempts` the
+list shows. It goes up with every send, so a double click or an old page can't send the message twice.
+
+`unknown` means GitHub may already have the issue. Look for its `reference` in the issues first. If there is none, send
+`"checked": true` as well. The answer has `id`, `state` and `queued`. When `queued` is `false`, the message goes out with
+the next sweep, within about 20 minutes.
+
+Refusals: `FEEDBACK_NOT_CONFIGURED`, `FEEDBACK_NOT_FOUND`, `ALREADY_SENT`, `IN_PROGRESS`, `FEEDBACK_CHANGED` (load the
+list again), `CHECK_REQUIRED`.
+
+## Mail
+
+`GET /api/ob/system/mail` shows `configured`, `host`, `port`, `secure`, `from_domain` and the last 50 `failures`. It never
+shows the user name or password, nor the full From address, which is often the user name too.
+
+Each failure has `failed_at`, `error_code`, `smtp_status` (the number the mail server gave, if any) and
+`recipient_domain`. They are in `ob_mail_failures` in the system database, which keeps the newest 200. An email that is
+tried three times can have three rows. The address, subject, text and the mail server's own words are not stored. In a
+burst of failures some are left out. Recording never changes whether an email is sent or tried again.
+
+`POST /api/ob/system/mail/test` sends a short message to your own address; there is no way to choose another. You can send
+three per fixed 10-minute window. The count starts again at each clock boundary, not 10 minutes after your first test,
+so you may be refused soon after a window opens, and allowed right after it ends. It answers `{ "sent": true }`, or one of these codes:
+
+| Code                     | Meaning                                                                                           |
+| ------------------------ | ------------------------------------------------------------------------------------------------- |
+| `MAIL_NOT_CONFIGURED`    | `MAIL_HOST` is empty.                                                                             |
+| `TOO_MANY_TESTS`         | Wait for the next 10-minute window (up to 10 minutes).                                            |
+| `LIMIT_UNAVAILABLE`      | Redis can't be reached, so the limit can't be checked.                                            |
+| `MAIL_LOGIN_FAILED`      | The mail server refused the user name or password.                                                |
+| `MAIL_CONNECTION_FAILED` | The mail server can't be reached. Check the host and port.                                        |
+| `MAIL_TIMED_OUT`         | No answer within 20 seconds. The message may still arrive.                                        |
+| `MAIL_TLS_FAILED`        | No secure connection (also `MAIL_SECURE=true` on a plain port). Check `MAIL_SECURE` and the port. |
+| `MAIL_ADDRESS_REFUSED`   | The mail server refused the sender or the recipient.                                              |
+| `MAIL_MESSAGE_REFUSED`   | The mail server refused the message.                                                              |
+| `MAIL_FAILED`            | Another cause.                                                                                    |
+
+The last seven are also the values of `error_code`. A test that fails has two rows in the audit: the request, and the
+failure with its code.
 
 ## Finding your user id
 

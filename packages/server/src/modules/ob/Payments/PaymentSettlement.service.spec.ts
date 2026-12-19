@@ -110,6 +110,7 @@ const refundStub = (
 const build = (opts: {
   route?: unknown;
   owner?: unknown;
+  tenantQuery?: () => unknown;
   createPayment?: () => Promise<unknown>;
   /** M7c: the verified event (null = verified but not acted on). */
   event?: unknown;
@@ -254,7 +255,11 @@ const build = (opts: {
           [],
         ),
     } as any,
-    { query: () => chain({ id: 1, organizationId: 'org-1' }, []) } as any,
+    {
+      query:
+        opts.tenantQuery ??
+        (() => chain({ id: 1, organizationId: 'org-1' }, [])),
+    } as any,
     {
       query: () => chain('owner' in opts ? opts.owner : { id: 11 }, []),
     } as any,
@@ -292,6 +297,27 @@ describe('PaymentSettlementService review fixes', () => {
     expect(err.getStatus()).toBe(HttpStatus.CONFLICT);
     expect(err.errorType).toBe('WEBHOOK_UNKNOWN_REF');
     expect(Logger.prototype.error).toHaveBeenCalled();
+  });
+
+  it('acknowledges an event of a deleted company, logged at error with the event id', async () => {
+    const { s, uow } = build({ tenantQuery: () => chain(undefined, []) });
+    await expect(webhook(s)).resolves.toEqual({
+      received: true,
+      result: 'ignored',
+    });
+    expect(uow.withTransaction).not.toHaveBeenCalled();
+    expect(Logger.prototype.error).toHaveBeenCalledWith(
+      expect.stringMatching(/ event \S+ is for the deleted company 1\./),
+    );
+  });
+
+  it('does not acknowledge an event when the company cannot be read', async () => {
+    const { s } = build({
+      tenantQuery: () => ({
+        findById: () => Promise.reject(new Error('no database')),
+      }),
+    });
+    await expect(webhook(s)).rejects.toThrow('no database');
   });
 
   it('refuses to act when the organization has no active user', async () => {

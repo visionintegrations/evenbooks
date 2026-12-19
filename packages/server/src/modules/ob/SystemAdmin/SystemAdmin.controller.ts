@@ -3,8 +3,11 @@ import {
   Controller,
   Get,
   Header,
+  HttpCode,
   Param,
+  Post,
   Put,
+  Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
@@ -20,6 +23,8 @@ import { SystemAdminAccessService } from './SystemAdminAccess.service';
 import { SystemCompaniesService } from './SystemCompanies.service';
 import { SystemCompanyCreationService } from './SystemCompanyCreation.service';
 import { SystemCompanySuspensionService } from './SystemCompanySuspension.service';
+import { SystemFeedbackService } from './SystemFeedback.service';
+import { SystemMailService } from './SystemMail.service';
 import { SystemStatusService } from './SystemStatus.service';
 
 /**
@@ -37,6 +42,8 @@ export class SystemAdminController {
     private readonly status: SystemStatusService,
     private readonly companyCreation: SystemCompanyCreationService,
     private readonly companySuspension: SystemCompanySuspensionService,
+    private readonly feedback: SystemFeedbackService,
+    private readonly mail: SystemMailService,
     private readonly access: SystemAdminAccessService,
   ) {}
 
@@ -100,5 +107,40 @@ export class SystemAdminController {
       organizationId,
       body,
     });
+  }
+
+  @Get('feedback')
+  @Header('Cache-Control', 'no-store')
+  @SystemAdminAction('feedback.list')
+  getFeedback(@Query() query: Record<string, unknown>) {
+    return this.feedback.list(query);
+  }
+
+  @Post('feedback/:id/resend')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @SystemAdminWriteRoute()
+  resendFeedback(
+    @Req() req: Request,
+    @Param('id') feedbackId: string,
+    @Body() body: unknown,
+  ) {
+    return this.feedback.resend(this.access.getActor(req)!, feedbackId, body);
+  }
+
+  @Get('mail')
+  @Header('Cache-Control', 'no-store')
+  @SystemAdminAction('mail.view')
+  getMail() {
+    return this.mail.get();
+  }
+
+  // Takes no recipient: the message goes to the admin's own address only.
+  @Post('mail/test')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @SystemAdminWriteRoute()
+  sendTestMail(@Req() req: Request) {
+    return this.mail.sendTest(this.access.getActor(req)!);
   }
 }

@@ -1,4 +1,5 @@
 import { EventEmitter2, EventEmitterModule } from '@nestjs/event-emitter';
+import { Logger } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { ClsService } from 'nestjs-cls';
 import type Stripe from 'stripe';
@@ -13,6 +14,7 @@ import { StripeWebhooksSubscriber } from './StripeWebhooksSubscriber';
 describe('Stripe invoice payment checkout webhook', () => {
   const createPaymentReceived = jest.fn();
   const hold = jest.fn();
+  const findTenant = jest.fn();
   const checkoutSession = {
     id: 'cs_invoice',
     metadata: { tenantId: '13', saleInvoiceId: '42' },
@@ -26,12 +28,7 @@ describe('Stripe invoice payment checkout webhook', () => {
   beforeEach(async () => {
     createPaymentReceived.mockReset();
     hold.mockReset().mockResolvedValue(false);
-    const tenantQuery = {
-      findOne: jest.fn().mockReturnThis(),
-      throwIfNotFound: jest
-        .fn()
-        .mockResolvedValue({ id: 13, organizationId: 'org' }),
-    };
+    findTenant.mockReset().mockResolvedValue({ id: 13, organizationId: 'org' });
     const userQuery = {
       findOne: jest.fn().mockReturnThis(),
       modify: jest.fn().mockReturnThis(),
@@ -48,7 +45,10 @@ describe('Stripe invoice payment checkout webhook', () => {
         },
         { provide: ClsService, useValue: { set: jest.fn() } },
         { provide: SystemUser.name, useValue: { query: () => userQuery } },
-        { provide: TenantModel.name, useValue: { query: () => tenantQuery } },
+        {
+          provide: TenantModel.name,
+          useValue: { query: () => ({ findOne: findTenant }) },
+        },
         { provide: PaymentIntegration.name, useValue: {} },
         { provide: HeldWebhooksService, useValue: { hold } },
       ],
@@ -101,6 +101,24 @@ describe('Stripe invoice payment checkout webhook', () => {
         stripePaymentIntentId: 'pi_invoice',
       },
     });
+  });
+
+  it('acknowledges an event of a deleted company, and logs its id', async () => {
+    const error = jest.spyOn(Logger.prototype, 'error').mockReturnValue();
+    findTenant.mockResolvedValueOnce(undefined);
+    await emitCheckout(checkoutSession);
+
+    expect(error.mock.calls).toEqual([
+      [expect.stringContaining('evt_invoice is for the deleted company 13.')],
+    ]);
+    expect(hold).not.toHaveBeenCalled();
+    expect(createPaymentReceived).not.toHaveBeenCalled();
+    error.mockRestore();
+  });
+
+  it('answers with the error when the company cannot be read', async () => {
+    findTenant.mockRejectedValueOnce(new Error('no database'));
+    await expect(emitCheckout(checkoutSession)).rejects.toThrow('no database');
   });
 
   it('answers with the error when an event cannot be stored', async () => {
