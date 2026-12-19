@@ -177,7 +177,8 @@ sudo systemctl start evenbooks-backup.service && journalctl -u evenbooks-backup 
 
 **Use a current `rclone`.** Ubuntu 24.04 packages 1.60.1, whose uploads Cloudflare R2 rejects with `501 Not Implemented`.
 Install the official build (1.76.1 is known to work) from [rclone.org/downloads](https://rclone.org/downloads/), then
-check it with `sudo rclone version`. For R2, set `RCLONE_CONFIG_OFFSITE_PROVIDER=Cloudflare`.
+check it with `sudo rclone version`. For R2, set `RCLONE_CONFIG_OFFSITE_PROVIDER=Cloudflare`, and add
+`RCLONE_CONFIG_OFFSITE_NO_CHECK_BUCKET=true` when the key is limited to one bucket.
 
 **Make the key pair with a classic `age` key** (`age1...`, as above). Ubuntu 24.04 packages `age` 1.1.1, which cannot
 use newer key types.
