@@ -204,6 +204,7 @@ export const BillPaymentMeta = {
           fieldType: 'relation',
           relationModel: 'Bill',
           relationImportMatch: 'billNumber',
+          relationImportParty: 'vendorId',
           required: true,
           importHint: 'bill_payment.field.bill_hint',
         },

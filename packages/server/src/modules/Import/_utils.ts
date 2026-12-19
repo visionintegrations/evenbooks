@@ -30,6 +30,7 @@ import {
   addRowErrors,
   getRowErrors,
   ImportMatchError,
+  partyName,
 } from '../ob/common/importRowErrors';
 
 export const ERRORS = {
@@ -310,7 +311,8 @@ export const getResourceColumns = (resourceColumns: {
 
 export type ModelResolver = (modelName: string) => any;
 
-// Prases the given object value based on the field key type.
+// Prases the given object value based on the field key type. `row` has the
+// values of the row that are parsed already.
 export const valueParser =
   (
     fields: ResourceMetaFieldsMap,
@@ -318,7 +320,12 @@ export const valueParser =
     trx?: Knex.Transaction,
     date1904 = false,
   ) =>
-  async (value: any, key: string, group = '') => {
+  async (
+    value: any,
+    key: string,
+    group = '',
+    row: Record<string, any> = {},
+  ) => {
     let _value = value;
 
     const fieldKey = key.includes('.') ? key.split('.')[0] : key;
@@ -355,7 +362,14 @@ export const valueParser =
       const name = String(value ?? '').trim();
       if (!name) return undefined;
 
+      // The bill or invoice of a payment belongs to the vendor or customer of
+      // the row. Without one the row is refused for that already.
+      const partyKey = field.relationImportParty;
+      if (partyKey && isNil(row[partyKey])) return undefined;
+
       const relationQuery = RelationModel.query(trx);
+      if (partyKey) relationQuery.where(partyKey, row[partyKey]);
+
       const relationKeys = castArray(field?.relationImportMatch);
 
       // One raw condition: a nested `where` callback would apply the own scope of
@@ -366,13 +380,17 @@ export const valueParser =
       );
       const matches = await relationQuery.limit(2);
       if (matches.length !== 1) {
-        throw new ImportMatchError(name, matches.length > 1);
+        throw new ImportMatchError(
+          name,
+          matches.length > 1,
+          partyKey && partyName(partyKey),
+        );
       }
       _value = matches[0].id;
     } else if (field.fieldType === 'collection') {
       const ObjectFieldKey = key.includes('.') ? key.split('.')[1] : key;
       const _valueParser = valueParser(fields, modelResolver, trx, date1904);
-      _value = await _valueParser(value, ObjectFieldKey, fieldKey);
+      _value = await _valueParser(value, ObjectFieldKey, fieldKey, row);
     }
     return _value;
   };

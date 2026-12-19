@@ -1,5 +1,5 @@
 import * as bluebird from 'bluebird';
-import { castArray, isUndefined, pickBy, set } from 'lodash';
+import { castArray, isUndefined, pickBy, set, sortBy } from 'lodash';
 import { Knex } from 'knex';
 import { Injectable } from '@nestjs/common';
 import { ImportMappingAttr, ResourceMetaFieldsMap } from './interfaces';
@@ -24,6 +24,7 @@ import {
   parentFieldKey,
   setParentName,
 } from '../ob/common/importParentRows';
+import { inheritParty } from '../ob/common/importPartyRows';
 
 @Injectable()
 export class ImportFileDataTransformer {
@@ -46,10 +47,15 @@ export class ImportFileDataTransformer {
     const sanitizedData = sanitizeSheetData(data);
 
     // Map the sheet columns key with the given map.
-    const mappedDTOs = this.mapSheetColumns(
+    const sheetDTOs = this.mapSheetColumns(
       sanitizedData,
       importFile.mappingParsed,
     );
+    const { importAggregateBy, importAggregateParty } =
+      this.resource.getResourceMeta(importFile.resource);
+    const mappedDTOs = importAggregateParty
+      ? inheritParty(sheetDTOs, importAggregateBy, importAggregateParty)
+      : sheetDTOs;
     const parentKey = parentFieldKey(importableFields, importFile.resource);
     // Parse the mapped sheet values.
     const parsedValues = await this.parseExcelValues(
@@ -59,6 +65,7 @@ export class ImportFileDataTransformer {
       date1904,
       importFile.mappingParsed,
       parentKey,
+      importAggregateParty,
     );
     // A parent that is not in the books may be another row of the file.
     if (parentKey) {
@@ -134,6 +141,7 @@ export class ImportFileDataTransformer {
    * @param {Record<string, any>} valueDTOS -
    * @param {ImportMappingAttr[]} mapping - Names the sheet columns in errors.
    * @param {string} parentKey - The field of the parent, which may be in the file.
+   * @param {string} partyKey - The vendor or customer field, read before the others.
    * @returns {Record<string, any>}
    */
   public async parseExcelValues(
@@ -143,6 +151,7 @@ export class ImportFileDataTransformer {
     date1904 = false,
     mapping: ImportMappingAttr[] = [],
     parentKey?: string,
+    partyKey?: string,
   ): Promise<Record<string, any>[]> {
     // Create a model resolver function that uses ResourceService
     const modelResolver = (modelName: string) => {
@@ -158,29 +167,32 @@ export class ImportFileDataTransformer {
         (value, key) => !isUndefined(fields[getFieldKey(key)]),
       );
       // Keys of mapped values. key structure: `group.key` or `key`.
-      const keys = Object.keys(_valueDTO);
+      const keys = sortBy(Object.keys(_valueDTO), (key) => key !== partyKey);
 
       // Map the object values.
       return bluebird.reduce(
         keys,
         async (acc, key) => {
-          const parsedValue = await _valueParser(_valueDTO[key], key).catch(
-            (error) => {
-              if (!(error instanceof ImportMatchError)) throw error;
-              const column = mappedColumn(mapping, key);
-              if (key === parentKey && !error.ambiguous) {
-                setParentName(acc, key, column, error.value);
-                return undefined;
-              }
-              addRowErrors(acc, [
-                {
-                  errorCode: 'ValidationError',
-                  errorMessage: `Column "${column}": ${error.message}`,
-                },
-              ]);
+          const parsedValue = await _valueParser(
+            _valueDTO[key],
+            key,
+            '',
+            acc,
+          ).catch((error) => {
+            if (!(error instanceof ImportMatchError)) throw error;
+            const column = mappedColumn(mapping, key);
+            if (key === parentKey && !error.ambiguous) {
+              setParentName(acc, key, column, error.value);
               return undefined;
-            },
-          );
+            }
+            addRowErrors(acc, [
+              {
+                errorCode: 'ValidationError',
+                errorMessage: `Column "${column}": ${error.message}`,
+              },
+            ]);
+            return undefined;
+          });
           const parsedKey = await _keyParser(key);
 
           set(acc, parsedKey, parsedValue);

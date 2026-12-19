@@ -569,4 +569,102 @@ describe('Import bills and receipts (e2e)', () => {
       [`Under known ${id}`, `Known ${id}`],
     ]);
   });
+
+  it('matches a paid bill or invoice within the vendor or customer', async () => {
+    const id = faker.string.alphanumeric(8);
+    const [v1, v2] = [`Pay A ${id}`, `Pay B ${id}`];
+    await createVendor(v1);
+    await createVendor(v2);
+    const bills = await previewAndImport(
+      'Bill',
+      billsCsv([
+        `P-${id},2012-06-01,2012-07-01,${v1},T,${itemName},,1,10,text`,
+        `P-${id},2012-06-01,2012-07-01,${v2},T,${itemName},,1,20,text`,
+        `Q-${id},2012-06-01,2012-07-01,${v2},T,${itemName},,1,30,text`,
+        `R-${id},2012-06-01,2012-07-01,${v1},T,${itemName},,1,40,text`,
+      ]),
+      billMapping,
+    );
+    expect(bills).toEqual({ created: 4, messages: [] });
+
+    const payments = await previewAndImport(
+      'BillPayment',
+      [
+        'Bill,Amount,No.,Date,Vendor,Account',
+        `P-${id},20,BP1-${id},2012-06-02,${v2},Petty Cash`,
+        // The second line of a payment may leave the header cells blank.
+        `Q-${id},30,BP1-${id},,,`,
+        `R-${id},40,BP2-${id},2012-06-02,${v2},Petty Cash`,
+      ].join('\n'),
+      [
+        { group: 'entries', from: 'Bill', to: 'billId' },
+        { group: 'entries', from: 'Amount', to: 'paymentAmount' },
+        { from: 'No.', to: 'paymentNumber' },
+        { from: 'Date', to: 'payment_date', dateFormat: 'YYYY-MM-DD' },
+        { from: 'Vendor', to: 'vendorId' },
+        { from: 'Account', to: 'paymentAccountId' },
+      ],
+    );
+    expect(payments).toEqual({
+      created: 1,
+      messages: [`Column "Bill": nothing matches "R-${id}" for this vendor.`],
+    });
+    const paid = await withKnex(async (knex) => {
+      const [rows] = await knex.raw(
+        'SELECT AMOUNT AS amount, PAYMENT_AMOUNT AS paid FROM BILLS WHERE BILL_NUMBER LIKE ? ORDER BY ID',
+        [`%-${id}`],
+      );
+      return rows.map((r: any) => [Number(r.amount), Number(r.paid)]);
+    });
+    expect(paid).toEqual([
+      [10, 0],
+      [20, 20],
+      [30, 30],
+      [40, 0],
+    ]);
+
+    // Invoice numbers are unique in the books, so another customer's invoice
+    // matches nothing.
+    const customer = await createCustomer(`Payer ${id}`);
+    const [other] = await withKnex(async (knex) => {
+      const [rows] = await knex.raw(
+        'SELECT ID AS id FROM CONTACTS WHERE DISPLAY_NAME = ?',
+        [customerName],
+      );
+      return rows;
+    });
+    const invoice = (no: string, customerId: number) =>
+      post('/sale-invoices', {
+        customerId,
+        invoiceDate: '2012-06-01',
+        dueDate: '2012-07-01',
+        invoiceNo: no,
+        delivered: true,
+        entries: [{ index: 1, itemId, quantity: 1, rate: 10 }],
+      });
+    await invoice(`I1-${id}`, customer.id);
+    await invoice(`I2-${id}`, other.id);
+    const received = await previewAndImport(
+      'PaymentReceived',
+      [
+        'Invoice,Amount,No.,Date,Customer,Account',
+        `I1-${id},10,PR1-${id},2012-06-02,Payer ${id},Petty Cash`,
+        `I2-${id},10,PR2-${id},2012-06-02,Payer ${id},Petty Cash`,
+      ].join('\n'),
+      [
+        { group: 'entries', from: 'Invoice', to: 'invoiceId' },
+        { group: 'entries', from: 'Amount', to: 'paymentAmount' },
+        { from: 'No.', to: 'paymentReceiveNo' },
+        { from: 'Date', to: 'paymentDate', dateFormat: 'YYYY-MM-DD' },
+        { from: 'Customer', to: 'customerId' },
+        { from: 'Account', to: 'depositAccountId' },
+      ],
+    );
+    expect(received).toEqual({
+      created: 1,
+      messages: [
+        `Column "Invoice": nothing matches "I2-${id}" for this customer.`,
+      ],
+    });
+  });
 });

@@ -190,6 +190,7 @@ export const PaymentReceivedMeta = {
           fieldType: 'relation',
           relationModel: 'SaleInvoice',
           relationImportMatch: 'invoiceNo',
+          relationImportParty: 'customerId',
           required: true,
           importHint: 'payment_receive.field.invoice_hint',
         },

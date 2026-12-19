@@ -1,4 +1,4 @@
-import { groupBy, uniq } from 'lodash';
+import { groupBy, uniq, uniqBy } from 'lodash';
 import { ImportMappingAttr } from '@/modules/Import/interfaces';
 
 /**
@@ -19,14 +19,20 @@ export class ImportMatchError extends Error {
   constructor(
     public readonly value: string,
     public readonly ambiguous: boolean,
+    party?: string,
   ) {
+    const scope = party ? ` for this ${party}` : '';
     super(
       ambiguous
-        ? `"${value}" matches more than one record.`
-        : `nothing matches "${value}".`,
+        ? `"${value}" matches more than one record${scope}.`
+        : `nothing matches "${value}"${scope}.`,
     );
   }
 }
+
+/** `vendorId` -> `vendor`. */
+export const partyName = (partyKey: string): string =>
+  partyKey.replace(/Id$/, '');
 
 /** The sheet column mapped to the given field key (`key` or `group.key`). */
 export const mappedColumn = (
@@ -39,9 +45,13 @@ export const mappedColumn = (
 export const getRowErrors = (row: Row): ImportRowError[] =>
   row[IMPORT_ROW_ERRORS] ?? [];
 
+/** The lines of a document may share an error, which is then told once. */
 export const addRowErrors = (row: Row, errors: ImportRowError[]): void => {
   if (errors.length > 0) {
-    row[IMPORT_ROW_ERRORS] = [...getRowErrors(row), ...errors];
+    row[IMPORT_ROW_ERRORS] = uniqBy(
+      [...getRowErrors(row), ...errors],
+      'errorMessage',
+    );
   }
 };
 
@@ -67,7 +77,7 @@ export const addNumberClashErrors = (
       addRowErrors(doc, [
         {
           errorCode: 'ValidationError',
-          errorMessage: `Column "${mappedColumn(mapping, numberKey)}": "${doc[numberKey]}" is used for more than one ${partyKey.replace(/Id$/, '')} in this file.`,
+          errorMessage: `Column "${mappedColumn(mapping, numberKey)}": "${doc[numberKey]}" is used for more than one ${partyName(partyKey)} in this file.`,
         },
       ]),
     );

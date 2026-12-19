@@ -166,6 +166,8 @@ export interface IModelMetaRelationField2 {
   fieldType: 'relation';
   relationModel: string;
   importableRelationLabel: string | string[];
+  /** The vendor or customer field of the row the record has to belong to. */
+  relationImportParty?: string;
 }
 
 export type IModelMetaField2 = IModelMetaFieldCommon2 &
