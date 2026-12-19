@@ -6,6 +6,7 @@ import { TenantModel } from '@/modules/System/models/TenantModel';
 import { TenantDBManager } from '@/modules/TenantDBManager/TenantDBManager';
 import { events } from '@/common/events/events';
 import { WorkspacesError } from '../Workspaces.constants';
+import { CompanyDeletionService } from '@/modules/ob/CompanyDeletion/CompanyDeletion.service';
 import { TenantSuspensionService } from '@/modules/ob/TenantSuspension/TenantSuspension.service';
 
 @Injectable()
@@ -21,13 +22,14 @@ export class DeleteWorkspaceService {
     private readonly tenantDBManager: TenantDBManager,
     private readonly eventEmitter: EventEmitter2,
     private readonly suspensions: TenantSuspensionService,
+    private readonly companyDeletion: CompanyDeletionService,
   ) {}
 
   /**
    * Deletes a workspace (organization). Only the owner of the workspace
    * is permitted to delete it.
+   * - Deletes the tenant row (cascades to what belongs to it).
    * - Drops the physical tenant database.
-   * - Deletes the tenant row (cascades to user_tenants).
    */
   async deleteWorkspace(userId: number, organizationId: string): Promise<void> {
     const tenant = await this.tenantModel.query().findOne({ organizationId });
@@ -42,6 +44,8 @@ export class DeleteWorkspaceService {
     if (!membership || membership.role !== 'owner') {
       throw new ServiceError(WorkspacesError.NOT_WORKSPACE_OWNER);
     }
+    const databaseName = this.tenantDBManager.getDatabaseName(tenant);
+
     // Evenbooks: suspending a company locks its row too, and cancels the
     // deletion. So either the company is deleted before it can be suspended,
     // or the deletion sees here that it was cancelled.
@@ -56,17 +60,33 @@ export class DeleteWorkspaceService {
       if (!locked.isDeleting || (await this.suspensions.find(tenant.id, trx))) {
         return false;
       }
-      // Delete the tenant row — cascades to user_tenants via FK. Before the
-      // database, so nothing is dropped when the row can't be deleted.
+      await this.companyDeletion.assertNoPaidSubscription(tenant.id, trx);
+      await this.companyDeletion.moveUsers(tenant.id, trx);
+
+      // Delete the tenant row — cascades via FK. The metadata has no FK.
+      await locked.$relatedQuery('metadata', trx).delete();
       await this.tenantModel.query(trx).deleteById(tenant.id);
 
-      // Drop the physical tenant database if it exists.
-      await this.tenantDBManager.dropDatabaseIfExists();
+      // Before the commit: after a crash nothing else names the database.
+      this.logger.log(
+        `Deleting company ${tenant.id}. Its database ${databaseName} is dropped next.`,
+      );
       return true;
     });
     if (!deleted) {
       this.logger.log(`The deletion of company ${tenant.id} was cancelled.`);
       return;
+    }
+
+    // Drop the physical tenant database if it exists. Only after the commit:
+    // the books must not be gone while the company is still there, and a drop
+    // waits for every open transaction in the database.
+    try {
+      await this.tenantDBManager.dropDatabaseOf(tenant);
+    } catch (error) {
+      this.logger.error(
+        `Company ${tenant.id} is deleted, but its database ${databaseName} could not be dropped. Drop it by hand. ${(error as Error)?.message}`,
+      );
     }
 
     // Emit workspace deleted event.

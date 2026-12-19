@@ -42,6 +42,7 @@ describe('the company in the path', () => {
       queue,
       emitter,
       suspensions,
+      { assertNoPaidSubscription: async () => {}, release: jest.fn() } as any,
     );
     const actions = {
       inactivate: () => workspace.inactivateWorkspace(9, 'org'),

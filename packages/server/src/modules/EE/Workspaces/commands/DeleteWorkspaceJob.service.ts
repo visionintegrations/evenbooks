@@ -1,4 +1,4 @@
-import { Queue } from 'bullmq';
+import { Job, Queue } from 'bullmq';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Inject, Injectable } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
@@ -11,6 +11,7 @@ import {
 } from '../Workspaces.types';
 import { events } from '@/common/events/events';
 import { WorkspacesError } from '../Workspaces.constants';
+import { CompanyDeletionService } from '@/modules/ob/CompanyDeletion/CompanyDeletion.service';
 import { TenantSuspensionService } from '@/modules/ob/TenantSuspension/TenantSuspension.service';
 
 interface DeleteWorkspaceResult {
@@ -33,6 +34,8 @@ export class DeleteWorkspaceJobService {
     private readonly eventEmitter: EventEmitter2,
 
     private readonly suspensions: TenantSuspensionService,
+
+    private readonly companyDeletion: CompanyDeletionService,
   ) {}
 
   /**
@@ -77,22 +80,39 @@ export class DeleteWorkspaceJobService {
     // Mark the tenant as being deleted.
     await this.tenantModel.transaction(async (trx) => {
       // Evenbooks: suspending locks the row too, so it is checked again here.
-      await this.tenantModel
+      const locked = await this.tenantModel
         .query(trx)
-        .select('id')
+        .select('id', 'isDeleting')
         .findById(tenant.id)
         .forUpdate();
+      if (!locked) {
+        throw new ServiceError(WorkspacesError.WORKSPACE_NOT_FOUND);
+      }
+      // Of two requests at once only one gets the job, so that only its
+      // failure gives the company back.
+      if (locked.isDeleting) {
+        throw new ServiceError(WorkspacesError.WORKSPACE_DELETING);
+      }
       await this.suspensions.assertTenantNotSuspended(tenant.id, trx);
+      await this.companyDeletion.assertNoPaidSubscription(tenant.id, trx);
       await this.tenantModel.query(trx).findById(tenant.id).patch({
         isDeleting: true,
       });
     });
 
     // Enqueue the deletion job.
-    const job = await this.deleteWorkspaceQueue.add('delete-workspace', {
-      organizationId,
-      userId,
-    } as DeleteWorkspaceQueueJobPayload);
+    let job: Job;
+    try {
+      job = await this.deleteWorkspaceQueue.add('delete-workspace', {
+        organizationId,
+        userId,
+      } as DeleteWorkspaceQueueJobPayload);
+    } catch (error) {
+      // Evenbooks: if the job was added after all, it finds the deletion
+      // cancelled.
+      await this.companyDeletion.release(organizationId);
+      throw error;
+    }
 
     return {
       jobId: job.id!,

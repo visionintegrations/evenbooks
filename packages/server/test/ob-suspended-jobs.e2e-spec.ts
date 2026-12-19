@@ -129,7 +129,7 @@ describe('Evenbooks jobs of a suspended company (e2e)', () => {
     expect(await token()).toBeUndefined();
   });
 
-  it('can be asked to delete one company many times at once', async () => {
+  it('can be asked to delete one company many times at once, and does it once', async () => {
     // More than the connections in the system pool.
     const REQUESTS = 12;
     const owner = { userId: authenticatedUserId, tenantId };
@@ -153,11 +153,16 @@ describe('Evenbooks jobs of a suspended company (e2e)', () => {
       eventEmitter: { emitAsync },
     }) as DeleteWorkspaceJobService;
 
-    await Promise.all(
+    const answers = await Promise.allSettled(
       Array.from({ length: REQUESTS }, () =>
         asked.initiateDelete(authenticatedUserId!, organizationId),
       ),
     );
-    expect(add).toHaveBeenCalledTimes(REQUESTS);
+    const refused = answers.filter((answer) => answer.status === 'rejected');
+    expect(refused).toHaveLength(REQUESTS - 1);
+    for (const { reason } of refused) {
+      expect(reason).toMatchObject({ errorType: 'WORKSPACE_DELETING' });
+    }
+    expect(add).toHaveBeenCalledTimes(1);
   });
 });
