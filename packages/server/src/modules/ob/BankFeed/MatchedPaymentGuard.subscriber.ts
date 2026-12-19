@@ -6,6 +6,7 @@ import { events } from '@/common/events/events';
 import { MatchedBankTransaction } from '@/modules/BankingMatching/models/MatchedBankTransaction';
 import type { IBankTransactionMatchingEventPayload } from '@/modules/BankingMatching/types';
 import type { IBillPaymentEventEditedPayload } from '@/modules/BillPayments/types/BillPayments.types';
+import type { IExpenseEventEditPayload } from '@/modules/Expenses/Expenses.types';
 import type { IPaymentReceivedEditedPayload } from '@/modules/PaymentReceived/types/PaymentReceived.types';
 import { ServiceError } from '@/modules/Items/ServiceError';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
@@ -22,9 +23,9 @@ import {
 } from './undoReversal.utils';
 
 /**
- * Evenbooks C1: keeps a bank match and its payment consistent.
+ * Evenbooks C1: keeps a bank match and its payment (or expense) consistent.
  *
- * - A matched payment keeps its amount, currency, rate, account and date; other fields stay editable.
+ * - A matched payment or expense keeps its amount, currency, rate, account and date; other fields stay editable.
  *   Deleting is refused by the engine's matching guards and voiding by the A1 bank checks.
  * - One match cannot hold the same record twice, nor an invoice (bill) together with a payment already
  *   applied to it: undoing the match would take that payment for one the match created, and void it.
@@ -82,6 +83,28 @@ export class MatchedPaymentGuardSubscriber {
     );
   }
 
+  @OnEvent(events.expenses.onEdited, { suppressErrors: false })
+  async guardExpenseEdited({
+    oldExpense,
+    expense,
+    trx,
+  }: IExpenseEventEditPayload) {
+    const read = (e: typeof expense): PaymentBankFields => ({
+      amount: e.totalAmount,
+      currencyCode: e.currencyCode,
+      exchangeRate: e.exchangeRate,
+      accountId: e.paymentAccountId,
+      date: e.paymentDate,
+    });
+    await this.assertUnchanged(
+      'Expense',
+      oldExpense.id,
+      read(oldExpense),
+      read(expense),
+      trx,
+    );
+  }
+
   @OnEvent(events.bankMatch.onMatching, { suppressErrors: false })
   async guardMatchSelection({
     matchedTransactions,
@@ -116,7 +139,7 @@ export class MatchedPaymentGuardSubscriber {
     if (matched) {
       throw new ServiceError(
         'DOCUMENT_MATCHED_TO_BANK',
-        'The payment is matched to a bank transaction. Unmatch it before changing its amount, account or date.',
+        'The transaction is matched to a bank transaction. Unmatch it before changing its amount, account or date.',
         { referenceType, referenceId },
         HttpStatus.BAD_REQUEST,
       );

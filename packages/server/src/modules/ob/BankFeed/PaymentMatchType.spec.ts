@@ -231,6 +231,35 @@ describe('C1 matched payment guard', () => {
     ).toBe('DOCUMENT_MATCHED_TO_BANK');
   });
 
+  it('covers expenses', async () => {
+    const expense = {
+      id: 9,
+      totalAmount: 30,
+      currencyCode: 'USD',
+      exchangeRate: 1,
+      paymentAccountId: 10,
+      paymentDate: '2026-12-01',
+    };
+    const editExpense = (matched: unknown, patch: object) =>
+      codeOf(
+        guard(matched).guardExpenseEdited({
+          oldExpense: expense,
+          expense: { ...expense, ...patch },
+        } as any),
+      );
+    for (const patch of [
+      { totalAmount: 31 },
+      { paymentAccountId: 11 },
+      { paymentDate: '2026-12-02' },
+    ]) {
+      expect(await editExpense({ id: 1 }, patch)).toBe(
+        'DOCUMENT_MATCHED_TO_BANK',
+      );
+      expect(await editExpense(undefined, patch)).toBeNull();
+    }
+    expect(await editExpense({ id: 1 }, { description: 'memo' })).toBeNull();
+  });
+
   it('refuses duplicates and an invoice with a payment already applied to it', async () => {
     const trx: any = () => ({
       whereIn: () => ({
