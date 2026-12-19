@@ -167,6 +167,7 @@ import { ObInventoryAdjustmentsModule } from '../ob/InventoryAdjustments/ObInven
 import { ObFormStylesModule } from '../ob/FormStyles/FormStyles.module';
 import { ObFxModule } from '../ob/Fx/Fx.module';
 import { ObCompaniesModule } from '../ob/Companies/Companies.module';
+import { ObHeldWebhooksModule } from '../ob/HeldWebhooks/HeldWebhooks.module';
 import { ObSystemAdminModule } from '../ob/SystemAdmin/SystemAdmin.module';
 
 @Module({
@@ -380,6 +381,7 @@ import { ObSystemAdminModule } from '../ob/SystemAdmin/SystemAdmin.module';
     ObFxModule,
     ObCompaniesModule,
     ObSystemAdminModule,
+    ObHeldWebhooksModule,
   ],
   controllers: [AppController],
   providers: [

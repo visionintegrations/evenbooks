@@ -14,11 +14,13 @@ import { CreatePaymentReceiveStripePayment } from './CreatePaymentReceivedStripe
 import { SaleInvoicesModule } from '../SaleInvoices/SaleInvoices.module';
 import { PaymentsReceivedModule } from '../PaymentReceived/PaymentsReceived.module';
 import { TenancyModule } from '../Tenancy/Tenancy.module';
+import { ObTenantSuspensionModule } from '@/modules/ob/TenantSuspension/TenantSuspension.module';
 import { StripeInvoicePaymentReceiptRepository } from './repositories/StripeInvoicePaymentReceipt.repository';
 
 @Module({
   imports: [
     TenancyModule,
+    ObTenantSuspensionModule,
     AccountsModule,
     PaymentsReceivedModule,
     forwardRef(() => SaleInvoicesModule),
@@ -35,7 +37,11 @@ import { StripeInvoicePaymentReceiptRepository } from './repositories/StripeInvo
     SeedStripeAccountsOnOAuthGrantedSubscriber,
     StripeWebhooksSubscriber,
   ],
-  exports: [StripePaymentService, GetStripeAuthorizationLinkService],
+  exports: [
+    StripePaymentService,
+    GetStripeAuthorizationLinkService,
+    StripeWebhooksSubscriber,
+  ],
   controllers: [StripeIntegrationController, StripePaymentWebhooksController],
 })
 export class StripePaymentModule {}

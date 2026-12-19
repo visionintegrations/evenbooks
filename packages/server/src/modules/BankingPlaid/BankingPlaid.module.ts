@@ -2,6 +2,7 @@ import { BullBoardModule } from '@bull-board/nestjs';
 import { BullMQAdapter } from '@bull-board/api/bullMQAdapter';
 import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
+import { ObTenantSuspensionModule } from '@/modules/ob/TenantSuspension/TenantSuspension.module';
 import { SocketModule } from '../Socket/Socket.module';
 import { PlaidUpdateTransactionsOnItemCreatedSubscriber } from './subscribers/PlaidUpdateTransactionsOnItemCreatedSubscriber';
 import { PlaidUpdateTransactions } from './command/PlaidUpdateTransactions';
@@ -33,6 +34,7 @@ const models = [RegisterTenancyModel(PlaidItem)];
 @Module({
   imports: [
     TenancyModule,
+    ObTenantSuspensionModule,
     SocketModule,
     PlaidModule,
     AccountsModule,
@@ -69,7 +71,7 @@ const models = [RegisterTenancyModel(PlaidItem)];
     PlaidUpdateTransactionsOnItemCreatedSubscriber,
     RecognizeSyncedBankTranasctionsSubscriber,
   ],
-  exports: [...models],
+  exports: [...models, PlaidApplication, SetupPlaidItemTenantService],
   controllers: [BankingPlaidController, BankingPlaidWebhooksController],
 })
 export class BankingPlaidModule {}

@@ -57,9 +57,8 @@ If the server cannot read the setting, it refuses new companies until it can.
 
 ## Suspending a company
 
-**Leave this off for now.** It does not cover everything yet: payment webhooks of a suspended
-company still work. `SYSTEM_ADMIN_SUSPEND_ENABLED=true`
-allows it, after a restart.
+**Leave this off for now.** Deleting a company is not finished yet. `SYSTEM_ADMIN_SUSPEND_ENABLED=true` allows it, after
+a restart.
 
 `PUT /api/ob/system/companies/:id/suspend` with `{ "reason": "...", "confirm": "Company name" }` stops access to the
 company at once. `PUT /api/ob/system/companies/:id/reactivate`, with the same fields, restores it. No data is changed.
@@ -99,6 +98,30 @@ Three things differ:
 
 Waiting jobs live in Redis only, and `backup.py` does not include Redis. After a restore, or if Redis loses its data,
 the jobs that were waiting are gone.
+
+Payment and bank notices that arrive from a provider while a company is suspended are checked, stored, and applied
+after the reactivation:
+
+- Nothing changes in the books while the company is suspended. A customer who finishes paying on the provider's page
+  has paid, and the payment is posted after the reactivation.
+- Each notice is applied once, however often the provider sends it. The notices of one payment are applied in the order
+  they happened, also those that arrive while older ones still wait.
+- A payment gets the date it was made, or the first day after the closing date if the books are closed for that date.
+  A payment from the older Stripe invoice checkout also moves to the first day that a lock on sales allows.
+- A notice that can't be applied is kept and tried again: after a minute at first, then less often, at least every
+  6 hours. Reactivating again tries at once. The server log has the provider's event id and a short error code.
+- If the server cannot read whether the company is suspended, or cannot store the notice, it answers 503, so the
+  provider sends it again.
+- Stored notices are in `ob_held_webhooks` in the system database, with only what applying them needs, and are deleted
+  once applied. They are never shown.
+- The list of companies has `held_events` for each company, with two counts: `waiting`, and `failed` for those that
+  could not be applied yet. A `failed` count that stays after a reactivation needs a look at the server log.
+
+The notices about Evenbooks subscriptions (`webhooks/stripe-billing`) are not held. They change the plan of the company
+in the system database, never its books, and a plan must stay correct during a suspension.
+
+Stripe's `account.updated` is not held either. It only reports whether a connected Stripe account can take card
+payments: it is about the connection, not about a payment, and posts nothing to the books.
 
 ## Finding your user id
 

@@ -44,6 +44,10 @@ export const JOBS_NOT_HELD: Record<string, JobRule> = {
     reason:
       'Run later, its amounts could count twice. The job is dropped, and the company is marked to be rebuilt.',
   },
+  'ob-held-webhooks': {
+    reason:
+      'The replay checks the suspension before each event, and the scan skips suspended companies.',
+  },
 
   // For every company: these skip the suspended ones themselves.
   'idempotency-cleanup': {

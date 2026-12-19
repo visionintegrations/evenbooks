@@ -7,6 +7,7 @@ import * as journals from '@/modules/EE/RecurringJournals/RecurringJournal.types
 import { DeleteWorkspaceQueue } from '@/modules/EE/Workspaces/Workspaces.types';
 import * as cost from '@/modules/InventoryCost/types/InventoryCost.types';
 import * as feedback from '@/modules/ob/Feedback/Feedback.constants';
+import * as held from '@/modules/ob/HeldWebhooks/HeldWebhooksQueue.service';
 import * as recurring from '@/modules/ob/RecurringTransactions/RecurringTransactions.types';
 import * as reports from '@/modules/ob/ReportSchedules/ReportSchedules.types';
 import * as invoices from '@/modules/RecurringInvoices/RecurringInvoice.types';
@@ -24,6 +25,7 @@ const NO_ORGANIZATION_ID = [
   'modules/Idempotency/IdempotencyCleanup.processor.ts',
   'modules/InventoryCost/processors/WriteInventoryTransactionsGLEntries.processor.ts',
   'modules/ob/Feedback/Feedback.processor.ts',
+  'modules/ob/HeldWebhooks/HeldWebhooks.processor.ts',
 ];
 /** Work that runs on a timer or a worker outside `@Processor`. */
 const OTHER_BACKGROUND_WORK = [
@@ -79,6 +81,7 @@ describe('which jobs wait while a company is suspended', () => {
         journals.RECURRING_JOURNALS_QUEUE,
         recurring.OB_RECURRING_QUEUE,
         reports.OB_REPORT_SCHEDULE_QUEUE,
+        held.OB_HELD_WEBHOOKS_QUEUE,
       ].sort(),
     );
     expect(PLAID_QUEUE).toBe(UpdateBankingPlaidTransitionsQueueJob);
