@@ -36,4 +36,4 @@ export function validateName(firstName: string, lastName: string): NameErrors {
 }
 
 /** Shown on the sign-in page when the new token couldn't be stored after a password change. */
-export const PASSWORD_CHANGED_SIGN_IN = 'Password changed. Sign in with your new password.';
+export const PASSWORD_CHANGED_SIGN_IN = 'Password changed. Sign in again.';

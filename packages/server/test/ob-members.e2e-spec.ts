@@ -9,6 +9,7 @@ import { TenantModel } from '../src/modules/System/models/TenantModel';
 import { SystemKnexConnection } from '../src/modules/System/SystemDB/SystemDB.constants';
 import { TenantUser } from '../src/modules/Tenancy/TenancyModels/models/TenantUser.model';
 import { TwoFactorService } from '../src/modules/Auth/two-factor/TwoFactor.service';
+import { UserWebAuthnCredential } from '../src/modules/Auth/two-factor/models/UserWebAuthnCredential.model';
 import { generateTotpCode } from '../src/modules/Auth/two-factor/totp';
 import { ObAuthEvent } from '../src/modules/ob/Security/models/ObAuthEvent.model';
 
@@ -956,7 +957,46 @@ describe('Change your own password (e2e)', () => {
     await as(member.token)(http().get('/users')).expect(200);
   });
 
-  it('ends old sessions and pending challenges, keeps API keys, and returns a working token', async () => {
+  it('ends the old session and returns a working token when two-step is off', async () => {
+    const member = await inviteMember('p5a-pw-plain');
+
+    await sleep(5);
+    const res = await changePassword(member.token, {
+      current_password: PASSWORD,
+      new_password: 'P5a-new-password-2',
+    }).expect(200);
+    expect(res.body.changed).toBe(true);
+    expect(res.body.sign_in_required).toBe(false);
+    expect(res.body.token).toBeTruthy();
+
+    await as(member.token)(http().get('/users')).expect(401);
+    await as(String(res.body.token))(http().get('/users')).expect(200);
+  });
+
+  it('asks for sign-in again when a security key is registered', async () => {
+    const member = await inviteMember('p5a-pw-key');
+    await app
+      .get<typeof UserWebAuthnCredential>(UserWebAuthnCredential.name)
+      .query()
+      .insert({
+        userId: member.systemUserId,
+        name: 'Test key',
+        credentialId: uniqueEmail('credential'),
+        publicKey: 'test-public-key',
+        counter: 0,
+        backedUp: false,
+      });
+
+    await sleep(5);
+    const res = await changePassword(member.token, {
+      current_password: PASSWORD,
+      new_password: 'P5a-new-password-2',
+    }).expect(200);
+    expect(res.body).toEqual({ changed: true, sign_in_required: true });
+    await as(member.token)(http().get('/users')).expect(401);
+  });
+
+  it('with two-step on: ends old sessions and pending challenges, keeps API keys, and asks for sign-in again', async () => {
     const member = await inviteMember('p5a-pw-change', ADMIN_ROLE_ID);
     const newPassword = 'P5a-new-password-2';
 
@@ -972,7 +1012,10 @@ describe('Change your own password (e2e)', () => {
     // challenge left pending.
     const twoFactor = app.get(TwoFactorService);
     const { secret } = await twoFactor.startSetup(member.systemUserId);
-    await twoFactor.confirmSetup(member.systemUserId, generateTotpCode(secret));
+    const recoveryCodes = await twoFactor.confirmSetup(
+      member.systemUserId,
+      generateTotpCode(secret),
+    );
     const first = await signin(member.email).expect(201);
     expect(first.body.two_factor_required).toBe(true);
     const finished = await http()
@@ -991,13 +1034,10 @@ describe('Change your own password (e2e)', () => {
       current_password: PASSWORD,
       new_password: newPassword,
     }).expect(200);
-    expect(res.body.changed).toBe(true);
-    const newToken = String(res.body.token);
-    expect(newToken).toBeTruthy();
+    expect(res.body).toEqual({ changed: true, sign_in_required: true });
 
-    // The old session is dead, the returned one works.
+    // The old session is dead.
     await as(oldToken)(http().get('/users')).expect(401);
-    await as(newToken)(http().get('/users')).expect(200);
 
     // The challenge started before the change cannot be finished.
     await http()
@@ -1019,6 +1059,17 @@ describe('Change your own password (e2e)', () => {
     await signin(member.email).expect(401);
     const fresh = await signin(member.email, newPassword).expect(201);
     expect(fresh.body.two_factor_required).toBe(true);
+    expect(fresh.body.access_token).toBeFalsy();
+    const signedIn = await http()
+      .post('/auth/signin/2fa')
+      .send({
+        challenge_token: fresh.body.challenge_token,
+        recovery_code: recoveryCodes[0],
+      })
+      .expect(201);
+    await as(String(signedIn.body.access_token))(http().get('/users')).expect(
+      200,
+    );
 
     const event = await ObAuthEvent.query()
       .where({ event: 'password_changed', userId: member.systemUserId })

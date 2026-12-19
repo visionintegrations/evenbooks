@@ -179,10 +179,10 @@ Errors: service errors `{ errors: [{ type, message }] }` via `parseApiError` →
 
 ### New in P5a
 
-| Call                                                                     | Request                                                             | Success                                                                                                                                                                                                                                              | Errors                                                                                 |
-| ------------------------------------------------------------------------ | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `POST /api/ob/auth/password` (tenant-agnostic, throttled like `/auth/*`) | `{ currentPassword, newPassword }` (new: 10-128, `IsValidPassword`) | `{ changed: true, token }`; in one transaction: new hash, `revokeUserTokens` (PR #67), open reset tokens deleted (API keys untouched); then a new token issued after the revocation, same lifetime class as the caller's; records `password_changed` | `CURRENT_PASSWORD_INVALID`, `PASSWORD_UNCHANGED` (new equals current), 400 length, 429 |
-| `is_owner` on `GET /api/users` rows                                      |                                                                     | added by an `ob/Members` interceptor (`OwnerFlagInterceptor`) from `user_tenants.role = 'owner'` for this company                                                                                                                                    |                                                                                        |
+| Call                                                                     | Request                                                             | Success                                                                                                                                                                                                                                                                                                                                                                          | Errors                                                                                 |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `POST /api/ob/auth/password` (tenant-agnostic, throttled like `/auth/*`) | `{ currentPassword, newPassword }` (new: 10-128, `IsValidPassword`) | `{ changed: true, signInRequired: false, token }`, or `{ changed: true, signInRequired: true }` without a token when two-step is on; in one transaction: new hash, `revokeUserTokens` (PR #67), open reset tokens deleted (API keys untouched); then, without two-step, a new token issued after the revocation, same lifetime class as the caller's; records `password_changed` | `CURRENT_PASSWORD_INVALID`, `PASSWORD_UNCHANGED` (new equals current), 400 length, 429 |
+| `is_owner` on `GET /api/users` rows                                      |                                                                     | added by an `ob/Members` interceptor (`OwnerFlagInterceptor`) from `user_tenants.role = 'owner'` for this company                                                                                                                                                                                                                                                                |                                                                                        |
 
 Guarded upstream routes get these new refusals (`ServiceError`, 400 unless noted): `MEMBERS_ADMIN_REQUIRED` (403),
 `CANNOT_DELETE_SELF`, `MEMBER_OUTRANKS_YOU` (403: a non-owner admin acting on the owner), `OWNER_CANNOT_BE_REMOVED`,
@@ -335,8 +335,8 @@ and no secrets. Unit specs for `MemberManagementGuard` rules and
 9. Your own role changed by an admin while you are signed in: the engine purges its ability cache
    (`PurgeUserAbilityCache`); the web drops its cache on the next 403 and on sign-in.
 10. Password change: wrong current password shows on that field. Success keeps this tab signed in with the new
-    token; other tabs and devices hit 401 and sign out; API keys keep working; two-step users are not asked for a
-    code in this tab, but are on their next sign-in elsewhere.
+    token; other tabs and devices hit 401 and sign out; API keys keep working; two-step users get no
+    new token: this tab goes to sign-in too, with "Password changed. Sign in again."
 11. Accounts created through Google sign-in may have no usable password. Build step for P5a: check what the
     engine stores for them; if there is none, `CURRENT_PASSWORD_INVALID` comes back and the form points to
     "Forgot password?" to set one.
@@ -392,7 +392,7 @@ Playwright (live engine, CI web e2e job with Mailpit):
 7. `POST /api/ob/auth/password` checks the current password and length; on success it sets
    `users.tokens_valid_after` and ends pending two-step challenges through PR #67's `revokeUserTokens` (not a
    copy) and deletes open reset tokens, leaves the user's API keys working, and returns a working token issued after the
-   revocation; the old token gets 401 and the old password fails (server e2e).
+   revocation, or `signInRequired` and no token when two-step is on; the old token gets 401 and the old password fails (server e2e).
 8. Invites, resends, cancellations, role changes, deletes, deactivations, activations, role mutations and password
    changes each write one `ob_auth_events` row with actor, target, the acting admin's company and a detail of
    ids and role names only (server e2e).

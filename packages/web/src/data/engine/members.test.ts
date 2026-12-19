@@ -222,10 +222,23 @@ describe('engine members calls (wire shape)', () => {
     const calls = stubEngine((req) =>
       path(req) === '/api/ob/auth/password' ? { body: { changed: true, token: 'new-tok' } } : undefined,
     );
-    expect(await E.changePassword('old-pass-123', 'new-pass-456')).toEqual({ token: 'new-tok' });
+    expect(await E.changePassword('old-pass-123', 'new-pass-456')).toEqual({
+      token: 'new-tok',
+      signInRequired: false,
+    });
     expect(calls[0]).toMatchObject({
       method: 'POST',
       body: { currentPassword: 'old-pass-123', newPassword: 'new-pass-456' },
+    });
+  });
+
+  it('says when a password change needs a new sign-in', async () => {
+    stubEngine((req) =>
+      path(req) === '/api/ob/auth/password' ? { body: { changed: true, sign_in_required: true } } : undefined,
+    );
+    expect(await E.changePassword('old-pass-123', 'new-pass-456')).toEqual({
+      token: null,
+      signInRequired: true,
     });
   });
 

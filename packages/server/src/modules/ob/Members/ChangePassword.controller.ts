@@ -39,7 +39,7 @@ export class ObChangePasswordController {
   @AuthThrottle()
   @ApiOperation({
     summary:
-      'Change your own password; ends your other sessions and returns a new token',
+      'Change your own password; ends your sessions and returns a new token, or signInRequired when two-step is on',
   })
   async changePassword(@Body() body: ChangePasswordDto, @Req() req: Request) {
     if (getAuthApiKey(req.headers?.authorization || '')) {

@@ -80,4 +80,6 @@ export interface CurrentUser {
 export interface ChangePasswordResult {
   /** The new session token issued after every older one was revoked; absent if the engine sent none. */
   token: string | null;
+  /** True when two-step is on: there is no new token, and the person signs in again. */
+  signInRequired: boolean;
 }

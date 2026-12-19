@@ -1,7 +1,7 @@
 /**
  * Change password (design/m8-p5-users-profile.md Decision 4). The engine ends every other session and returns a new
- * token for this tab, which is swapped into the session so the page keeps working. If that fails, the person signs
- * in again with the new password.
+ * token for this tab, which is swapped into the session so the page keeps working. When two-step is on there is
+ * no new token (`signInRequired`), and the person signs in again; the same happens if the swap fails.
  */
 import { useState } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
@@ -74,9 +74,9 @@ export function ChangePasswordForm() {
 
   const save = useMutation({
     mutationFn: () => membersDs().changePassword(form.currentPassword, form.newPassword),
-    onSuccess: ({ token }) => {
+    onSuccess: ({ token, signInRequired }) => {
       markChanged(true);
-      if (!swapToken(token)) {
+      if (signInRequired || !swapToken(token)) {
         markChanged(false);
         signOut();
         setSigninNotice(PASSWORD_CHANGED_SIGN_IN);
@@ -171,7 +171,8 @@ export function ChangePasswordForm() {
         </button>
       </label>
       <p className="text-xs text-muted">
-        Changing it signs you out everywhere else, but not in this tab. API keys you made keep working.
+        Changing it signs you out everywhere else. If you use two-step verification, you also sign in again
+        here. API keys you made keep working.
       </p>
       {formLevel ? <FormAlert>{formLevel}</FormAlert> : null}
       <div className="flex gap-2">
