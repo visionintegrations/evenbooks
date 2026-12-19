@@ -6,7 +6,7 @@ import { Knex } from 'knex';
 import { AppModule } from '../src/modules/App/App.module';
 import { TwoFactorService } from '../src/modules/Auth/two-factor/TwoFactor.service';
 import { generateTotpCode } from '../src/modules/Auth/two-factor/totp';
-import { MAIL_TRANSPORTER_PROVIDER } from '../src/modules/Mail/Mail.constants';
+import { MAIL_TEST_TRANSPORT_FACTORY } from '../src/modules/ob/SystemAdmin/SystemMail.service';
 import { FEEDBACK_ISSUE_CLIENT } from '../src/modules/ob/Feedback/Feedback.service';
 import { GithubIssueError } from '../src/modules/ob/Feedback/GithubIssueClient';
 import {
@@ -44,7 +44,8 @@ type User = {
 let app: NestExpressApplication;
 let knex: Knex;
 let admin: User;
-let sendMail: jest.SpyInstance;
+// The test mail has its own transport; the spec's factory hands out this stub.
+const sendMail = jest.fn();
 const opened: string[] = [];
 const spies: jest.SpyInstance[] = [];
 const createIssue = jest.fn();
@@ -126,13 +127,15 @@ beforeAll(async () => {
   const fixture = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(FEEDBACK_ISSUE_CLIENT)
     .useValue({ createIssue })
+    .overrideProvider(MAIL_TEST_TRANSPORT_FACTORY)
+    .useValue(() => ({ sendMail, close: jest.fn() }))
     .compile();
   app = fixture.createNestApplication<NestExpressApplication>();
   app.setGlobalPrefix('/api');
   app.set('trust proxy', 1);
   await app.init();
   knex = app.get<Knex>(SystemKnexConnection);
-  sendMail = jest.spyOn(app.get(MAIL_TRANSPORTER_PROVIDER), 'sendMail');
+  sendMail.mockResolvedValue({ rejected: [] });
 
   admin = await signup();
   Object.assign(process.env, {
