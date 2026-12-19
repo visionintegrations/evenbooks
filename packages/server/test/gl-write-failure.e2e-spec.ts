@@ -4,6 +4,9 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import { ClsService } from 'nestjs-cls';
 import request = require('supertest');
 import { events } from '@/common/events/events';
+import { BillPaymentBillSync } from '@/modules/BillPayments/commands/BillPaymentBillSync.service';
+import { RefundSyncCreditNoteBalanceService } from '@/modules/CreditNoteRefunds/commands/RefundSyncCreditNoteBalance';
+import { LandedCostSyncCostTransactions } from '@/modules/EE/BillLandedCosts/commands/LandedCostSyncCostTransactions.service';
 import { LedgerEntriesStorageService } from '@/modules/Ledger/LedgerEntriesStorage.service';
 import { InvoiceCostGLEntriesSubscriber } from '@/modules/SaleInvoices/subscribers/InvoiceCostGLEntriesSubscriber';
 import { SaleReceiptCostGLEntriesSubscriber } from '@/modules/SaleReceipts/subscribers/SaleReceiptCostGLEntriesSubscriber';
@@ -52,6 +55,7 @@ describe('Failed ledger write rolls the document back (e2e)', () => {
   let customerId: number;
   let vendorId: number;
   let itemId: number;
+  let inventoryItemId: number;
 
   beforeAll(async () => {
     await cancelTransactionsLock();
@@ -261,6 +265,218 @@ describe('Failed ledger write rolls the document back (e2e)', () => {
       expect(spy).toHaveBeenCalledTimes(2);
       expect(res.status).toBe(500);
       expect(await readState(document, no)).toEqual(before);
+    });
+  });
+
+  // Documents that also move an amount of the document they settle: the failed
+  // request must leave that amount alone too. The `sync` is what moves it.
+  describe('documents that settle another document', () => {
+    type SyncTarget = { service: any; method: string };
+
+    const send = async (path: string, body: Record<string, any>) => {
+      const res = await request(app.getHttpServer())
+        .post(path)
+        .set(authHeaders())
+        .send(body);
+      expect({ path, status: res.status, body: res.body }).toMatchObject({
+        status: 201,
+      });
+      return Number((res.body.data ?? res.body).id);
+    };
+
+    beforeAll(async () => {
+      await request(app.getHttpServer())
+        .put('/settings')
+        .set(authHeaders())
+        .send({
+          options: [{ group: 'features', key: 'landed_cost', value: 1 }],
+        })
+        .expect(200);
+      inventoryItemId = await send('/items', {
+        name: `GL failure ${faker.string.alphanumeric(12)}`,
+        type: 'inventory',
+        sellable: true,
+        purchasable: true,
+        sellAccountId: 1026,
+        costAccountId: 1019,
+        inventoryAccountId: 1007,
+        costPrice: 100,
+        sellPrice: 100,
+      });
+    });
+
+    const firstEntryId = async (billId: number): Promise<number> =>
+      withTenant(async (knex) => {
+        const [rows] = await knex.raw(
+          "SELECT ID AS id FROM ITEMS_ENTRIES WHERE REFERENCE_TYPE = 'Bill' AND REFERENCE_ID = ?",
+          [billId],
+        );
+        return rows[0].id;
+      });
+    const createBill = (entry: Record<string, any> = {}) =>
+      send('/bills', {
+        ...documents.bill.body(faker.string.alphanumeric(12), 100),
+        entries: [{ ...lines(100)[0], ...entry }],
+      });
+
+    /** Every row the request may touch; a rollback keeps all of them. */
+    const snapshot = (
+      tables: string[],
+      settled: { table: string; id: number; column: string },
+    ) =>
+      withTenant(async (knex) => {
+        const rows = async (sql: string, bindings: any[]) =>
+          (await knex.raw(sql, bindings))[0];
+        const counts = {};
+        for (const table of [...tables, 'accounts_transactions']) {
+          const [{ count }] = await rows('SELECT COUNT(*) AS count FROM ??', [
+            table,
+          ]);
+          counts[table] = Number(count);
+        }
+        const [{ amount }] = await rows(
+          'SELECT ?? AS amount FROM ?? WHERE ID = ?',
+          [settled.column, settled.table, settled.id],
+        );
+        return {
+          counts,
+          settledAmount: Number(amount),
+          accounts: await rows(
+            'SELECT ID, AMOUNT FROM ACCOUNTS ORDER BY ID',
+            [],
+          ),
+          contacts: await rows(
+            'SELECT ID, BALANCE FROM CONTACTS WHERE ID IN (?, ?) ORDER BY ID',
+            [customerId, vendorId],
+          ),
+        };
+      });
+
+    const cases: Record<
+      string,
+      {
+        tables: string[];
+        sync: SyncTarget;
+        prepare: () => Promise<{
+          settled: { table: string; id: number; column: string };
+          path: string;
+          body: Record<string, any>;
+        }>;
+      }
+    > = {
+      'payment made': {
+        tables: ['bills_payments', 'bills_payments_entries'],
+        sync: {
+          service: BillPaymentBillSync,
+          method: 'saveChangeBillsPaymentAmount',
+        },
+        prepare: async () => {
+          const id = await createBill();
+          return {
+            settled: { table: 'bills', id, column: 'payment_amount' },
+            path: '/bill-payments',
+            body: {
+              vendorId,
+              paymentAccountId: 1000,
+              paymentDate: '2023-01-02',
+              paymentNumber: faker.string.alphanumeric(12),
+              branchId: 1,
+              entries: [{ billId: id, paymentAmount: 40 }],
+            },
+          };
+        },
+      },
+      'credit note refund': {
+        tables: ['refund_credit_note_transactions'],
+        sync: {
+          service: RefundSyncCreditNoteBalanceService,
+          method: 'incrementCreditNoteRefundAmount',
+        },
+        prepare: async () => {
+          const id = await send(
+            '/credit-notes',
+            documents['credit note'].body(faker.string.alphanumeric(12), 100),
+          );
+          return {
+            settled: { table: 'credit_notes', id, column: 'refunded_amount' },
+            path: `/credit-notes/${id}/refunds`,
+            body: {
+              fromAccountId: 1000,
+              amount: 40,
+              exchangeRate: 1,
+              referenceNo: faker.string.alphanumeric(12),
+              date: '2023-01-02',
+            },
+          };
+        },
+      },
+      'landed cost': {
+        tables: ['bill_located_costs', 'bill_located_cost_entries'],
+        sync: {
+          service: LandedCostSyncCostTransactions,
+          method: 'incrementLandedCostAmount',
+        },
+        prepare: async () => {
+          const goods = { itemId: inventoryItemId };
+          const costBillId = await createBill({ ...goods, landedCost: true });
+          const billId = await createBill(goods);
+          const costEntryId = await firstEntryId(costBillId);
+          return {
+            settled: {
+              table: 'items_entries',
+              id: costEntryId,
+              column: 'allocated_cost_amount',
+            },
+            path: `/landed-cost/bills/${billId}/allocate`,
+            body: {
+              transactionId: costBillId,
+              transactionType: 'Bill',
+              transactionEntryId: costEntryId,
+              allocationMethod: 'value',
+              description: 'GL failure test',
+              items: [{ entryId: await firstEntryId(billId), cost: 40 }],
+            },
+          };
+        },
+      },
+    };
+
+    const failOnSync = ({ service, method }: SyncTarget) =>
+      jest
+        .spyOn(app.get(service, { strict: false }) as any, method)
+        .mockRejectedValue(new Error(FAILURE));
+
+    describe.each(Object.keys(cases))('%s', (name) => {
+      const { tables, sync, prepare } = cases[name];
+
+      it.each([
+        ['ledger write', failOnSecondLedgerEntry, 2],
+        ['amount sync', () => failOnSync(sync), 1],
+      ])(
+        'a failed %s fails the request and saves nothing',
+        async (_failure, forceFailure, calls) => {
+          const { settled, path, body } = await prepare();
+          const before = await snapshot(tables, settled);
+          expect(before.settledAmount).toBe(0);
+          const spy = forceFailure();
+
+          const res = await request(app.getHttpServer())
+            .post(path)
+            .set(authHeaders())
+            .send(body);
+
+          expect(spy).toHaveBeenCalledTimes(calls);
+          expect(res.status).toBe(500);
+          expect(await snapshot(tables, settled)).toEqual(before);
+
+          // The same request saves once nothing fails any more.
+          spy.mockRestore();
+          await send(path, body);
+          const saved = await snapshot(tables, settled);
+          expect(saved.settledAmount).toBe(40);
+          expect(saved.counts[tables[0]]).toBe(before.counts[tables[0]] + 1);
+        },
+      );
     });
   });
 
