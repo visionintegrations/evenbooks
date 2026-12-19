@@ -660,6 +660,12 @@ const newTypeRoute = createRoute({
     return <PlaceholderPage path={`/new/${type}`} />;
   },
 });
+/** System admin (slice 1): own lazy bundle, linked from nowhere. */
+const systemRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/system',
+  component: lazyRouteComponent(() => import('@/features/system/SystemPage'), 'SystemPage'),
+});
 const splatRoute = createRoute({
   getParentRoute: () => appLayout,
   path: '$',
@@ -1242,6 +1248,7 @@ const routeTree = rootRoute.addChildren([
     ...reportScheduleRoutes,
     ...findFixAppRoutes,
     ...p8AppRoutes,
+    systemRoute,
     splatRoute,
   ]),
   formLayout.addChildren([
