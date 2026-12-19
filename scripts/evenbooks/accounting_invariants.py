@@ -2085,6 +2085,154 @@ except RuntimeError as e:
     check("C1u undo-as-reversal checks ran without an API error", False, str(e)[:300])
 
 
+# --- C1m --- Find match offers recorded payments; matching links, never posts (docs/evenbooks/design/c1-bank-feed.md)
+# Self-contained: c1m_* helpers only; reads the shared seed (auth, d, cust_id, vend_id, item_id) and the a4_get /
+# a5_balance / c1_* helpers. Keep edits inside this section.
+def c1m_offered(line_id):
+    """Recorded payments Find match offers for a line, as 'Type:id'."""
+    res = call("GET", f"/ob/bank-feed/transactions/{line_id}/matches", auth=auth)
+    rows = (a4_get(res, "perfect_matches") or []) + (a4_get(res, "possible_matches") or [])
+    keys = [f"{a4_get(r, 'transaction_type')}:{a4_get(r, 'transaction_id')}" for r in rows]
+    return sorted(k for k in keys if k.startswith(("BillPayment:", "PaymentReceive:")))
+
+
+def c1m_line(account_id, amount, tag, label):
+    name = f"C1M {label} {tag}"
+    call("POST", "/ob/bank-feed/imports", {"accountId": account_id, "content": c1_ofx([
+        (d, amount, f"C1M-{label}-{tag}", name)])}, auth)
+    return a4_get(c1_line(account_id, "review", name), "id")
+
+
+def c1m_match(line_id, ref_type, ref_id):
+    return c1_err("POST", f"/ob/bank-feed/transactions/{line_id}/match",
+                  {"matches": [{"referenceType": ref_type, "referenceId": ref_id}]})
+
+
+def c1m_checks():
+    tag = secrets.token_hex(3)
+    new_bank = lambda name: a4_get(call("POST", "/accounts", {"name": f"{name} {tag}", "accountType": "bank",
+                                                              "currencyCode": "USD"}, auth), "id")
+    bank_id, other_id = new_bank("C1M Checking"), new_bank("C1M Other")
+    cust = a4_get(call("POST", "/customers", {"customerType": "business", "displayName": f"C1M Customer {tag}", "currencyCode": "USD"}, auth), "id")
+    vend = a4_get(call("POST", "/vendors", {"displayName": f"C1M Vendor {tag}", "currencyCode": "USD"}, auth), "id")
+
+    docs = {}  # payment id -> its invoice or bill id
+
+    def received(account_id, amount, no):
+        inv = call("POST", "/sale-invoices", {"customerId": cust, "invoiceDate": d, "dueDate": d, "delivered": True,
+                                              "invoiceNo": f"C1M-I-{no}-{tag}",
+                                              "entries": [{"index": 1, "itemId": item_id, "rate": 500,
+                                                           "quantity": 1}]}, auth)
+        res = call("POST", "/payments-received", {
+            "customerId": cust, "paymentDate": d, "depositAccountId": account_id,
+            "paymentReceiveNo": f"C1M-R-{no}-{tag}",
+            "entries": [{"index": 1, "invoiceId": a4_get(inv, "id"), "paymentAmount": amount}]}, auth)
+        docs[a4_get(res, "id")] = a4_get(inv, "id")
+        return a4_get(res, "id")
+
+    def paid(account_id, amount, no):
+        bill = call("POST", "/bills", {"vendorId": vend, "billDate": d, "dueDate": d, "billNumber": f"C1M-B-{no}-{tag}",
+                                       "open": True, "entries": [{"index": 1, "itemId": item_id, "rate": 500,
+                                                                  "quantity": 1}]}, auth)
+        res = call("POST", "/bill-payments", {
+            "vendorId": vend, "paymentDate": d, "paymentAccountId": account_id,
+            "paymentNumber": f"C1M-P-{no}-{tag}",
+            "entries": [{"index": 1, "billId": a4_get(bill, "id"), "paymentAmount": amount}]}, auth)
+        docs[a4_get(res, "id")] = a4_get(bill, "id")
+        return a4_get(res, "id")
+
+    # 1. Each type is offered on its own account and direction, and on no other account or direction.
+    rec, pay = received(bank_id, 120, "1"), paid(bank_id, 75, "1")
+    rec_else, pay_else = received(other_id, 120, "2"), paid(other_id, 75, "2")
+    money_in = c1m_line(bank_id, "120.00", tag, "IN")
+    money_out = c1m_line(bank_id, "-75.00", tag, "OUT")
+    got_in, got_out = c1m_offered(money_in), c1m_offered(money_out)
+    check("C1m money in offers the payment received on that account only",
+          got_in == [f"PaymentReceive:{rec}"], f"{got_in} want {rec} (not {rec_else})")
+    check("C1m money out offers the bill payment on that account only",
+          got_out == [f"BillPayment:{pay}"], f"{got_out} want {pay} (not {pay_else})")
+    errs = [c1m_match(money_in, "PaymentReceive", rec_else), c1m_match(money_out, "BillPayment", pay_else),
+            c1m_match(money_out, "PaymentReceive", rec), c1m_match(money_in, "BillPayment", pay)]
+    check("C1m a payment of another account or the wrong direction is refused when sent anyway",
+          all(e is not None for e in errs)
+          and c1m_offered(money_in) == got_in and c1m_offered(money_out) == got_out, str(errs))
+
+    # 2. Undeposited Funds and voided payments are not offered. `rec` and `pay` are still unmatched on this account, and
+    # Find match lists candidates of any amount, so both stay in every list below.
+    uf_id = a4_get(call("GET", "/ob/undeposited-funds", auth=auth), "id")
+    held = received(uf_id, 45, "3")
+    held_line = c1m_line(bank_id, "45.00", tag, "UF")
+    check("C1m a payment held in Undeposited Funds is not offered",
+          c1m_offered(held_line) == [f"PaymentReceive:{rec}"], f"{c1m_offered(held_line)} held={held}")
+    void_rec, void_pay = received(bank_id, 61, "4"), paid(bank_id, 62, "4")
+    vin, vout = c1m_line(bank_id, "61.00", tag, "VIN"), c1m_line(bank_id, "-62.00", tag, "VOUT")
+    before = (c1m_offered(vin), c1m_offered(vout))
+    call("POST", f"/payments-received/{void_rec}/void", {"reason": "C1M"}, auth)
+    call("POST", f"/bill-payments/{void_pay}/void", {"reason": "C1M"}, auth)
+    after = (c1m_offered(vin), c1m_offered(vout))
+    check("C1m a voided payment is no longer offered",
+          before == (sorted([f"PaymentReceive:{rec}", f"PaymentReceive:{void_rec}"]),
+                     sorted([f"BillPayment:{pay}", f"BillPayment:{void_pay}"]))
+          and after == ([f"PaymentReceive:{rec}"], [f"BillPayment:{pay}"]),
+          f"before={before} after={after}")
+
+    # 3. A match adds no ledger entry, a second match is refused, editing the matched payment is refused.
+    for label, make, ref_type, route, amount, sign in (
+            ("R", received, "PaymentReceive", "payments-received", 80, "80.00"),
+            ("P", paid, "BillPayment", "bill-payments", 80, "-80.00")):
+        pid = make(bank_id, amount, f"5{label}")
+        line1 = c1m_line(bank_id, sign, tag, f"M1{label}")
+        line2 = c1m_line(bank_id, sign, tag, f"M2{label}")
+        legs, bank0, tb0 = c1u_legs(ref_type, pid), a5_balance(bank_id), c1_tb()
+        err = c1m_match(line1, ref_type, pid)
+        legs1, bank1, tb1 = c1u_legs(ref_type, pid), a5_balance(bank_id), c1_tb()
+        check(f"C1m matching a {ref_type} succeeds and adds no ledger entry or bank movement",
+              err is None and len(legs) >= 2 and legs1 == legs and near(bank1, bank0) and tb1 == tb0,
+              f"{err} legs {legs}->{legs1} bank {bank0}->{bank1}")
+        again = c1m_match(line2, ref_type, pid)
+        check(f"C1m a second match of the same {ref_type} is refused",
+              again is not None and "BANK_FEED_MATCH_ALREADY_MATCHED" in again and pid_not_offered(line2, ref_type, pid),
+              f"{again}")
+        # Edit the matched payment's amount through the same fields the create used.
+        if ref_type == "PaymentReceive":
+            body = {"customerId": cust, "paymentDate": d, "depositAccountId": bank_id,
+                    "paymentReceiveNo": f"C1M-R-5{label}-{tag}",
+                    "entries": [{"index": 1, "invoiceId": docs[pid], "paymentAmount": 90}]}
+        else:
+            body = {"vendorId": vend, "paymentDate": d, "paymentAccountId": bank_id,
+                    "paymentNumber": f"C1M-P-5{label}-{tag}",
+                    "entries": [{"index": 1, "billId": docs[pid], "paymentAmount": 90}]}
+        edit = c1_err("PUT", f"/{route}/{pid}", body)
+        check(f"C1m editing the amount of a matched {ref_type} is refused and the ledger is unchanged",
+              edit is not None and "DOCUMENT_MATCHED_TO_BANK" in edit and c1u_legs(ref_type, pid) == legs
+              and near(a5_balance(bank_id), bank0), f"{edit}")
+
+    # 4. Editing the amount of a matched expense is refused.
+    exp_body = lambda amt: {"referenceNo": f"C1M-E-{tag}", "paymentDate": d, "paymentAccountId": bank_id,
+                            "publish": True,
+                            "categories": [{"index": 1, "expenseAccountId": acct("Rent"), "amount": amt}]}
+    exp_id = a4_get(call("POST", "/expenses", exp_body(33.33), auth), "id")
+    exp_line = c1m_line(bank_id, "-33.33", tag, "EXP")
+    exp_legs, exp_bank = c1u_legs("Expense", exp_id), a5_balance(bank_id)
+    merr = c1m_match(exp_line, "Expense", exp_id)
+    edit = c1_err("PUT", f"/expenses/{exp_id}", exp_body(40))
+    check("C1m editing the amount of a matched expense is refused and the ledger is unchanged",
+          merr is None and edit is not None and "DOCUMENT_MATCHED_TO_BANK" in edit
+          and c1u_legs("Expense", exp_id) == exp_legs and near(a5_balance(bank_id), exp_bank), f"{merr} {edit}")
+    tb = c1_tb()
+    check("C1m trial balance still balances", near(tb[0], tb[1]), str(tb))
+
+
+def pid_not_offered(line_id, ref_type, ref_id):
+    return f"{ref_type}:{ref_id}" not in c1m_offered(line_id)
+
+
+try:
+    c1m_checks()
+except RuntimeError as e:
+    check("C1m match-a-payment checks ran without an API error", False, str(e)[:300])
+
+
 # --- C1u-2 --- cancel write-off and landed-cost removal reverse the ledger, never delete it
 def c1u2_due(inv_id):
     return float(a4_get(call("GET", f"/sale-invoices/{inv_id}", auth=auth), "due_amount") or 0)

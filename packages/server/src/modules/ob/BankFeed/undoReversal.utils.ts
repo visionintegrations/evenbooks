@@ -2,6 +2,7 @@
  * Evenbooks C1u: pure helpers for undoing bank-feed categorizations and matches by voiding, never
  * deleting. See docs/evenbooks/design/c1-undo-as-reversal.md.
  */
+import type { Knex } from 'knex';
 
 /** Engine reference type of the document `DELETE /banking/categorize/:id` used to delete. */
 export const CASHFLOW_REFERENCE = 'CashflowTransaction';
@@ -91,6 +92,31 @@ export function matchCreatedPayments(
     }
     for (const id of created) {
       result.push({ referenceType: pair.paymentType, referenceId: id });
+    }
+  }
+  return result;
+}
+
+/** What the linked payments of each pair pay. No query when the rows hold no payment. */
+export async function paymentApplications(
+  rows: Array<{ referenceType: string; referenceId: number }>,
+  db: Knex,
+): Promise<PaymentApplication[]> {
+  const result: PaymentApplication[] = [];
+  for (const pair of MATCH_CREATED_PAYMENTS) {
+    const ids = rows
+      .filter((r) => r.referenceType === pair.paymentType)
+      .map((r) => Number(r.referenceId));
+    if (!ids.length) continue;
+    const entries = await db(pair.entriesTable)
+      .whereIn(pair.paymentKey, ids)
+      .select(pair.paymentKey, pair.documentKey);
+    for (const e of entries) {
+      result.push({
+        paymentType: pair.paymentType,
+        paymentId: Number(e[pair.paymentKey]),
+        documentId: Number(e[pair.documentKey]),
+      });
     }
   }
   return result;
