@@ -100,8 +100,10 @@ export class SystemCompanySuspensionService {
             HttpStatus.CONFLICT,
           );
         }
-        const ownId = await this.findOwnCompanyId(actor, organizationId, trx);
+        // First, before any plain read: the first one fixes what every later
+        // plain read in this transaction sees, so it must come after the wait.
         const id = await this.lockCompany(companyId, trx);
+        const ownId = await this.findOwnCompanyId(actor, organizationId, trx);
         if (isSuspend && id === ownId) {
           throw new SystemAdminWriteRefused(
             'OWN_COMPANY',

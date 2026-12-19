@@ -139,6 +139,8 @@ import { ObTenantSuspensionModule } from '@/modules/ob/TenantSuspension/TenantSu
     ...models,
     TwoFactorService,
     AuthSocketAuthorizationService,
+    // Evenbooks: payment links check who opens a link that is not shared.
+    AuthApiKeyAuthorizeService,
     // Evenbooks: system admin checks the session before the global guards run.
     JwtModule,
     MfaMethodRegistry,

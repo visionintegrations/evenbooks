@@ -105,6 +105,7 @@ export class GetWorkspacesService {
       currentOrganizationId,
       logoUris,
       financialTotals,
+      suspendedTenantIds: suspended,
     });
     return transformer.work(memberships) as WorkspaceDto[];
   }

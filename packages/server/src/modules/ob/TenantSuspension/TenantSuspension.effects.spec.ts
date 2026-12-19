@@ -109,7 +109,10 @@ describe('the list of companies', () => {
       .mockResolvedValue('https://example.com/logo');
 
     const list = await service.getWorkspaces(9);
-    expect(list).toHaveLength(2);
+    expect(list.map((row) => [row.organizationId, row.isSuspended])).toEqual([
+      ['org-1', true],
+      ['org-2', false],
+    ]);
     expect(presign.mock.calls).toEqual([['logo-2']]);
     expect(financials.getTotals.mock.calls).toEqual([[['org-2']]]);
   });

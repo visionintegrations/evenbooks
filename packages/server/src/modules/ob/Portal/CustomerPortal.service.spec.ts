@@ -37,14 +37,14 @@ const build = (opts: {
   voided?: boolean;
 }) => {
   const invoiceCalls: Call[] = [];
-  const cls = { set: jest.fn() };
+  const company = { enter: jest.fn() };
   const publicInvoices = {
     invoiceView: jest.fn(() => Promise.resolve({ ok: true })),
     startPayment: jest.fn(() => Promise.resolve({ redirectUrl: 'r' })),
   };
   const statements = { preview: jest.fn(() => Promise.resolve({})) };
   const s = new CustomerPortalService(
-    cls as any,
+    company as any,
     {
       getTenantMetadata: () =>
         Promise.resolve({ timezone: 'UTC', baseCurrency: 'USD' }),
@@ -83,7 +83,7 @@ const build = (opts: {
     } as any,
     { query: () => chain({ id: 1, organizationId: 'org-1' }, []) } as any,
   );
-  return { s, cls, invoiceCalls, publicInvoices, statements };
+  return { s, company, invoiceCalls, publicInvoices, statements };
 };
 
 const status = async (p: Promise<unknown>) => {
@@ -94,9 +94,12 @@ const status = async (p: Promise<unknown>) => {
 
 describe('CustomerPortalService scoping', () => {
   it('reads an invoice only through the link customer, sent invoices only', async () => {
-    const { s, cls, invoiceCalls, publicInvoices } = build({});
+    const { s, company, invoiceCalls, publicInvoices } = build({});
     await s.invoice(TOKEN, 3);
-    expect(cls.set).toHaveBeenCalledWith('organizationId', 'org-1');
+    expect(company.enter).toHaveBeenCalledWith(
+      { id: 1, organizationId: 'org-1' },
+      expect.any(Function),
+    );
     expect(invoiceCalls).toContainEqual({
       m: 'where',
       args: ['customerId', 4],

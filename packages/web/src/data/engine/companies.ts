@@ -15,15 +15,22 @@ export interface RawWorkspace {
   isBuildRunning?: boolean;
   isDeleting?: boolean;
   isActive?: boolean;
+  isSuspended?: boolean;
   buildJobId?: string | number | null;
   metadata?: { name?: string | null; baseCurrency?: string | null } | null;
 }
 
-/** Companies the user can open now: built, not being deleted and active. The engine's order is kept. */
+/** Companies the user can open now: built, not being deleted, active and not suspended. The engine's order is kept. */
 export function mapWorkspaces(rows: RawWorkspace[]): Organization[] {
   return rows
     .filter(
-      (w) => w.organizationId && w.isReady && !w.isBuildRunning && !w.isDeleting && w.isActive !== false,
+      (w) =>
+        w.organizationId &&
+        w.isReady &&
+        !w.isBuildRunning &&
+        !w.isDeleting &&
+        w.isActive !== false &&
+        !w.isSuspended,
     )
     .map((w) => ({
       id: String(w.organizationId),

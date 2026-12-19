@@ -57,8 +57,8 @@ If the server cannot read the setting, it refuses new companies until it can.
 
 ## Suspending a company
 
-**Leave this off for now.** It does not cover everything yet: public links (customer portal, invoice and payment
-links), payment webhooks and background jobs of a suspended company still work. `SYSTEM_ADMIN_SUSPEND_ENABLED=true`
+**Leave this off for now.** It does not cover everything yet: payment webhooks and background jobs of a
+suspended company still work. `SYSTEM_ADMIN_SUSPEND_ENABLED=true`
 allows it, after a restart.
 
 `PUT /api/ob/system/companies/:id/suspend` with `{ "reason": "...", "confirm": "Company name" }` stops access to the
@@ -81,6 +81,10 @@ While a company is suspended, its members and API keys get a 403 with the code `
 use their other companies. Open dashboards are
 disconnected, invitations to the company can't be accepted, and its owner can't inactivate, activate or delete it from
 another company. A member of several companies is signed in to one that is not suspended.
+
+Public links of a suspended company (customer portal, shared invoices and estimates, payment links and payment status)
+answer 404, the same as a link that is not available, and change nothing. The answer does not say why. They work again
+after reactivation. If the server cannot read whether a company is suspended, they answer 503.
 
 ## Finding your user id
 

@@ -2,6 +2,7 @@ import { randomBytes } from 'crypto';
 import { HttpStatus } from '@nestjs/common';
 import * as moment from 'moment';
 import { ServiceError } from '@/modules/Items/ServiceError';
+import type { PublicCompanyService } from '@/modules/ob/TenantSuspension/PublicCompany.service';
 
 /**
  * Evenbooks M7a: one resolver for every public share token (B2 estimates, M7 invoices, M7b portal).
@@ -35,8 +36,8 @@ export interface ResolveTokenDeps {
   findTenant(
     tenantId: number,
   ): Promise<{ id: number; organizationId: string } | null | undefined>;
-  /** Switches the request to the tenant (CLS `organizationId`). */
-  setOrganization(organizationId: string): void;
+  /** Switches the request to the tenant, unless it is suspended. */
+  company: Pick<PublicCompanyService, 'enter'>;
 }
 
 export interface ResolveTokenErrors {
@@ -49,7 +50,8 @@ const notFound = (type: string) =>
 
 /**
  * Resolves a public token of one of `types`, checks expiry and switches CLS to the link's tenant.
- * 404 for a malformed, unknown or wrong-type token; 410 for an expired one.
+ * 404 for a malformed, unknown or wrong-type token, and for a suspended company; 410 for an
+ * expired one.
  */
 export async function resolvePublicToken(
   token: unknown,
@@ -76,7 +78,6 @@ export async function resolvePublicToken(
     );
   }
   const tenant = await deps.findTenant(link.tenantId);
-  if (!tenant) throw notFound(nf);
-  deps.setOrganization(tenant.organizationId);
+  await deps.company.enter(tenant, () => notFound(nf));
   return link;
 }

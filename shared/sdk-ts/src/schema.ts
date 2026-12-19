@@ -24741,6 +24741,7 @@ export interface components {
             isBuildRunning: boolean;
             isDeleting: boolean;
             isActive: boolean;
+            isSuspended: boolean;
             buildJobId?: string;
             role: string;
             isDefault?: boolean;

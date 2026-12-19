@@ -18,6 +18,7 @@ export class WorkspaceTransformer extends Transformer<UserTenant> {
       'isBuildRunning',
       'isDeleting',
       'isActive',
+      'isSuspended',
       'buildJobId',
       'metadata',
       'isDefault',
@@ -77,6 +78,16 @@ export class WorkspaceTransformer extends Transformer<UserTenant> {
    */
   protected isActive = (membership: UserTenant): boolean => {
     return membership.tenant?.isActive ?? false;
+  };
+
+  /**
+   * Evenbooks: whether the operator suspended this company.
+   */
+  protected isSuspended = (membership: UserTenant): boolean => {
+    return (
+      this.options?.suspendedTenantIds?.has(Number(membership.tenantId)) ??
+      false
+    );
   };
 
   /**
@@ -179,6 +190,7 @@ export class WorkspaceTransformer extends Transformer<UserTenant> {
       isBuildRunning: this.isBuildRunning(membership),
       isDeleting: this.isDeleting(membership),
       isActive: this.isActive(membership),
+      isSuspended: this.isSuspended(membership),
       buildJobId: this.buildJobId(membership),
       role: membership.role,
       isDefault: this.isDefault(membership),

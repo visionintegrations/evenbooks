@@ -72906,6 +72906,9 @@
           "isActive": {
             "type": "boolean"
           },
+          "isSuspended": {
+            "type": "boolean"
+          },
           "buildJobId": {
             "type": "string"
           },
@@ -72943,6 +72946,7 @@
           "isBuildRunning",
           "isDeleting",
           "isActive",
+          "isSuspended",
           "role"
         ]
       },

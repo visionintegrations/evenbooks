@@ -1,19 +1,23 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { SaleInvoicePdf } from '../SaleInvoices/queries/SaleInvoicePdf.service';
 import { PaymentLink } from './models/PaymentLink';
-import { ClsService } from 'nestjs-cls';
 import { TenantModel } from '../System/models/TenantModel';
-import { assertPaymentLinkAccessible } from './payment-link.utils';
 // Evenbooks M7e (B1)
 import { TenantModelProxy } from '../System/models/TenantBaseModel';
 import { SaleInvoice } from '../SaleInvoices/models/SaleInvoice';
-import { assertInvoicePublic } from '../ob/Portal/InvoiceShareGuard';
+import {
+  assertInvoicePublic,
+  paymentLinkNotFound,
+} from '../ob/Portal/InvoiceShareGuard';
+import { PaymentLinkAccessService } from '../ob/Portal/PaymentLinkAccess.service';
+import { PublicCompanyService } from '../ob/TenantSuspension/PublicCompany.service';
 
 @Injectable()
 export class GetPaymentLinkInvoicePdf {
   constructor(
     private readonly getSaleInvoicePdfService: SaleInvoicePdf,
-    private readonly clsService: ClsService,
+    private readonly access: PaymentLinkAccessService,
+    private readonly company: PublicCompanyService,
 
     @Inject(PaymentLink.name)
     private readonly paymentLinkModel: typeof PaymentLink,
@@ -41,17 +45,15 @@ export class GetPaymentLinkInvoicePdf {
       .throwIfNotFound();
 
     const saleInvoiceId = paymentLink.resourceId;
-    const callerOrganizationId = this.clsService.get<string>('organizationId');
     const tenant = await this.systemTenantModel
       .query()
-      .findById(paymentLink.tenantId);
+      .findById(paymentLink.tenantId)
+      .throwIfNotFound();
 
-    assertPaymentLinkAccessible(
-      paymentLink,
-      tenant.organizationId,
-      callerOrganizationId,
-    );
-    this.clsService.set('organizationId', tenant.organizationId);
+    // Evenbooks: a link that is not shared is for members of its company.
+    await this.access.assertAccessible(paymentLink, tenant.organizationId);
+    // Evenbooks: switches to the company, unless it is suspended.
+    await this.company.enter(tenant, paymentLinkNotFound);
     // Evenbooks M7e (B1): a draft or voided invoice is not public.
     await assertInvoicePublic(
       await this.saleInvoiceModel().query().findById(saleInvoiceId),
