@@ -57,9 +57,8 @@ If the server cannot read the setting, it refuses new companies until it can.
 
 ## Suspending a company
 
-**Leave this off for now.** It does not cover everything yet: payment webhooks and background jobs of a
-suspended company still work. `SYSTEM_ADMIN_SUSPEND_ENABLED=true`
-allows it, after a restart.
+**Leave this off for now.** It does not cover everything yet: background jobs of a suspended company still
+run. `SYSTEM_ADMIN_SUSPEND_ENABLED=true` allows it, after a restart.
 
 `PUT /api/ob/system/companies/:id/suspend` with `{ "reason": "...", "confirm": "Company name" }` stops access to the
 company at once. `PUT /api/ob/system/companies/:id/reactivate`, with the same fields, restores it. No data is changed.
@@ -85,6 +84,24 @@ another company. A member of several companies is signed in to one that is not s
 Public links of a suspended company (customer portal, shared invoices and estimates, payment links and payment status)
 answer 404, the same as a link that is not available, and change nothing. The answer does not say why. They work again
 after reactivation. If the server cannot read whether a company is suspended, they answer 503.
+
+Payment and bank notices that arrive from a provider while a company is suspended are checked, stored, and applied
+after the reactivation:
+
+- Nothing changes in the books while the company is suspended. A customer who finishes paying on the provider's page
+  has paid, and the payment is posted after the reactivation.
+- Each notice is applied once, however often the provider sends it. The notices of one payment are applied in the order
+  they happened, also those that arrive while older ones still wait.
+- A payment gets the date it was made, or the first open day if the books are closed for that date.
+- A notice that can't be applied is kept and tried again: after a minute at first, then less often, at least every
+  6 hours. Reactivating again tries at once. The server log has the provider's event id and a short error code.
+- If the server cannot read whether the company is suspended, or cannot store the notice, it answers 503, so the
+  provider sends it again.
+- Stored notices are in `ob_held_webhooks` in the system database, with only what applying them needs, and are deleted
+  once applied. The system admin pages and API do not show them.
+
+The notices about Evenbooks subscriptions (`webhooks/stripe-billing`) are not held. They change the plan of the company
+in the system database, never its books, and a plan must stay correct during a suspension.
 
 ## Finding your user id
 

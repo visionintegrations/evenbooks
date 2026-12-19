@@ -64,6 +64,9 @@ export const errorCode = (error: unknown): string => {
  * reactivation looks for stored events, or not held. The lock is released
  * before the event is applied, so an event that was let through just before a
  * suspend finishes, like any other request.
+ *
+ * `webhooks/stripe-billing` does not ask: it changes the company's plan in the
+ * system database, never its books, and the plan must stay correct.
  */
 @Injectable()
 export class HeldWebhooksService {
