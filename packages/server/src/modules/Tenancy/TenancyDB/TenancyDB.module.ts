@@ -8,6 +8,7 @@ import { ConfigService } from '@nestjs/config';
 import { DATE_ONLY_COLUMNS_OPTIONS } from '@/common/constants/database.constants';
 import { TENANCY_DB_CONNECTION } from './TenancyDB.constants';
 import { UnitOfWork } from './UnitOfWork.service';
+import { LostTransactionGuardClient } from '@/modules/ob/LostTransaction/LostTransactionGuardClient';
 
 const lruCache = new LRUCache();
 
@@ -25,8 +26,10 @@ export const tenancyDatabaseConnectionFactory =
     if (cachedInstance) {
       return cachedInstance;
     }
+    const client = configService.get('tenantDatabase.client');
     const knexInstance = knex({
-      client: configService.get('tenantDatabase.client'),
+      // Evenbooks: nothing is saved on its own once a transaction is lost.
+      client: client === 'mysql' ? (LostTransactionGuardClient as any) : client,
       connection: {
         host: configService.get('tenantDatabase.host'),
         port: configService.get('tenantDatabase.port'),
