@@ -1,4 +1,12 @@
-// Evenbooks: deleting a company, from the request to its database.
+// Evenbooks: deleting a company, from the request to its database. The test
+// payment provider must be on before the app boots (init-app-test boots it).
+process.env.OB_PAYMENTS_TEST_PROVIDER = 'true';
+const PROVIDER_SECRET = 'deletion-e2e-test-provider-secret';
+process.env.OB_PAYMENTS_TEST_WEBHOOK_SECRET = PROVIDER_SECRET;
+
+import { createHmac } from 'crypto';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { events } from '@/common/events/events';
 import { Logger } from '@nestjs/common';
 import { getQueueToken } from '@nestjs/bullmq';
 import { SchedulerRegistry } from '@nestjs/schedule';
@@ -385,6 +393,149 @@ describe('Deleting a company (e2e)', () => {
       expect(await userRow(owner.userId)).toBeDefined();
     });
   });
+
+  it('closes the links, the API keys and the payment notices of the company', async () => {
+    // A company that is really set up.
+    const owner = await signup();
+    const as = (call: request.Test) =>
+      call
+        .set('Authorization', `Bearer ${owner.token}`)
+        .set('organization-id', owner.organizationId);
+    const post = async (path: string, body: object = {}) => {
+      const res = await as(http().post(path)).send(body);
+      expect([path, res.status < 300, res.body]).toEqual([
+        path,
+        true,
+        res.body,
+      ]);
+      return res.body;
+    };
+    await post('/organization/build', {
+      name: 'Deleted Co',
+      location: 'US',
+      baseCurrency: 'USD',
+      timezone: 'America/New_York',
+      fiscalYear: 'january',
+      language: 'en',
+    });
+    for (let i = 0; i < 90; i++) {
+      if ((await companyRow(owner)).seededAt) break;
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    }
+    const accounts = await as(http().get('/accounts')).expect(200);
+    const accountId = (type: string) =>
+      (accounts.body.accounts ?? accounts.body.data ?? accounts.body).find(
+        (account: any) => account.account_type === type,
+      ).id;
+    const customer = await post('/customers', {
+      displayName: 'Deletion customer',
+      customerType: 'business',
+      currencyCode: 'USD',
+    });
+    const item = await post('/items', {
+      name: 'Deletion item',
+      type: 'service',
+      sellable: true,
+      sellAccountId: accountId('income'),
+      sellPrice: 100,
+    });
+    const invoice = await post('/sale-invoices', {
+      customerId: customer.id,
+      invoiceDate: '2026-01-10',
+      dueDate: '2026-02-10',
+      invoiceNo: 'DEL-1',
+      delivered: true,
+      entries: [{ index: 1, itemId: item.id, quantity: 1, rate: 100 }],
+    });
+    const { token } = await post(`/ob/invoices/${invoice.id}/share-link`);
+    const { link } = await post(`/sale-invoices/${invoice.id}/generate-link`, {
+      publicity: 'public',
+    });
+    const portal = await post(`/ob/customers/${customer.id}/portal-link`);
+    const links = [
+      `/ob/public/invoices/${token}`,
+      `/ob/public/portal/${portal.token}`,
+      `/payment-links/${link.split('/payment/')[1]}/invoice`,
+    ];
+    const { key } = await post('/api-keys/generate', { name: 'Test' });
+    const pay = () =>
+      http()
+        .post(`/ob/public/invoices/${token}/pay`)
+        .send({ amount: '40', method: 'card' });
+    const started = await pay();
+    const providerRef = started.body.redirect_url.split('/pay/test/')[1];
+
+    const opens = async () => {
+      const statuses: number[] = [];
+      for (const path of links) statuses.push((await http().get(path)).status);
+      const byKey = http().get('/accounts');
+      statuses.push((await byKey.set('Authorization', `Bearer ${key}`)).status);
+      return statuses;
+    };
+    const deliver = (id: string) => {
+      const body = JSON.stringify({
+        id,
+        type: 'payment.succeeded',
+        providerRef,
+        amountMinor: 4000,
+        currency: 'USD',
+        paidAt: new Date().toISOString(),
+        method: 'card',
+      });
+      const t = Math.floor(Date.now() / 1000);
+      const v1 = createHmac('sha256', PROVIDER_SECRET)
+        .update(`${t}.${body}`)
+        .digest('hex');
+      return http()
+        .post('/ob/payments/webhooks/test')
+        .set('Content-Type', 'application/json')
+        .set('x-ob-test-signature', `t=${t},v1=${v1}`)
+        .send(body);
+    };
+    expect(await opens()).toEqual([200, 200, 200, 200]);
+
+    // The owner deletes it from another company of theirs.
+    const other = await addCompany(owner.userId);
+    const { organizationId } = other;
+    await ask({ ...owner, organizationId }, owner).expect(200);
+    expect(await runJob(owner, owner)).toBeNull();
+    expect(await databaseExists(owner)).toBe(false);
+
+    expect(await opens()).toEqual([404, 404, 404, 401]);
+    expect((await pay()).status).toBe(404);
+    const error = jest.spyOn(Logger.prototype, 'error');
+    const eventId = `evt_${unique()}`;
+    const notice = await deliver(eventId);
+    expect([notice.status, notice.body.result]).toEqual([200, 'ignored']);
+    // The older Stripe checkout, after its signature was checked.
+    const stripeId = `evt_${unique()}`;
+    await app.get(ClsService).run(() =>
+      app
+        .get(EventEmitter2)
+        .emitAsync(events.stripeWebhooks.onCheckoutSessionCompleted, {
+          event: {
+            id: stripeId,
+            created: Math.floor(Date.now() / 1000),
+            data: {
+              object: {
+                id: 'cs_deleted',
+                metadata: {
+                  tenantId: String(owner.id),
+                  saleInvoiceId: String(invoice.id),
+                },
+                amount_total: 4000,
+                payment_intent: 'pi_deleted',
+              },
+            },
+          },
+        }),
+    );
+    for (const id of [eventId, stripeId]) {
+      expect(error).toHaveBeenCalledWith(
+        expect.stringContaining(`${id} is for the deleted company ${owner.id}`),
+      );
+    }
+  }, 180000);
 
   describe('a paid subscription', () => {
     it('refuses the request', async () => {
