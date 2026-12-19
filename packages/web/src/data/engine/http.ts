@@ -236,7 +236,9 @@ export type ObPath =
   | '/api/ob/fx/revaluations'
   | '/api/ob/fx/revaluations/{id}/void'
   | '/api/ob/feedback'
-  | '/api/ob/feedback/status';
+  | '/api/ob/feedback/status'
+  | '/api/ob/system/companies'
+  | '/api/ob/system/status';
 
 export type EnginePath = keyof paths | ObPath;
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
