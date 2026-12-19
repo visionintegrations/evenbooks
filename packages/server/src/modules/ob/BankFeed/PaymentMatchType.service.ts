@@ -93,7 +93,9 @@ abstract class PaymentMatchType
       .where(`${table}.${accountColumn}`, filter.accountId)
       .onBuild((q: any) => {
         if (filter.aroundDate) {
-          q.orderByRaw(`ABS(DATEDIFF(${table}.payment_date, ?))`, [
+          // `??`, so the name goes through the tenant connection's identifier mapping.
+          q.orderByRaw('ABS(DATEDIFF(??, ?))', [
+            `${table}.payment_date`,
             ymd(filter.aroundDate),
           ]);
         }
