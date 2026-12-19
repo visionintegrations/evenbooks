@@ -2088,12 +2088,17 @@ except RuntimeError as e:
 # --- C1m --- Find match offers recorded payments; matching links, never posts (docs/evenbooks/design/c1-bank-feed.md)
 # Self-contained: c1m_* helpers only; reads the shared seed (auth, d, cust_id, vend_id, item_id) and the a4_get /
 # a5_balance / c1_* helpers. Keep edits inside this section.
-def c1m_offered(line_id):
-    """Recorded payments Find match offers for a line, as 'Type:id'."""
+def c1m_offered(line_id, *types):
+    """Records of the given types (recorded payments by default) Find match offers for a line, as 'Type:id'."""
     res = call("GET", f"/ob/bank-feed/transactions/{line_id}/matches", auth=auth)
     rows = (a4_get(res, "perfect_matches") or []) + (a4_get(res, "possible_matches") or [])
-    keys = [f"{a4_get(r, 'transaction_type')}:{a4_get(r, 'transaction_id')}" for r in rows]
-    return sorted(k for k in keys if k.startswith(("BillPayment:", "PaymentReceive:")))
+    keys = [(a4_get(r, "reference_type") or a4_get(r, "transaction_type"), a4_get(r, "transaction_id")) for r in rows]
+    return sorted(f"{t}:{i}" for t, i in keys if t in (types or ("BillPayment", "PaymentReceive")))
+
+
+def c1m_review(account_id):
+    """Ids of the account's lines in For review."""
+    return {a4_get(x, "id") for x in c1_lines(account_id, "review")}
 
 
 def c1m_line(account_id, amount, tag, label):
@@ -2219,6 +2224,70 @@ def c1m_checks():
     check("C1m editing the amount of a matched expense is refused and the ledger is unchanged",
           merr is None and edit is not None and "DOCUMENT_MATCHED_TO_BANK" in edit
           and c1u_legs("Expense", exp_id) == exp_legs and near(a5_balance(bank_id), exp_bank), f"{merr} {edit}")
+    # 5. An expense matches once, and only on the account it was paid from.
+    def expense(account_id, amount, no):
+        return a4_get(call("POST", "/expenses", {
+            "referenceNo": f"C1M-E-{no}-{tag}", "paymentDate": d, "paymentAccountId": account_id, "publish": True,
+            "categories": [{"index": 1, "expenseAccountId": acct("Rent"), "amount": amount}]}, auth), "id")
+
+    exp_again = c1m_match(c1m_line(bank_id, "-33.33", tag, "EXP2"), "Expense", exp_id)
+    check("C1m a second match of the same expense is refused",
+          exp_again is not None and "BANK_FEED_MATCH_ALREADY_MATCHED" in exp_again, str(exp_again))
+    own_exp, else_exp = expense(bank_id, 34, "6"), expense(other_id, 34, "7")
+    own_line = c1m_line(bank_id, "-34.00", tag, "OWN")
+    got = c1m_offered(own_line, "Expense")
+    else_err = c1m_match(own_line, "Expense", else_exp)
+    check("C1m an expense of another account is neither offered nor matchable",
+          f"Expense:{own_exp}" in got and f"Expense:{else_exp}" not in got and else_err is not None
+          and "BANK_FEED_MATCH_ACCOUNT_MISMATCH" in else_err, f"{got} {else_err}")
+
+    # 6. Undoing one line of a 60 + 40 match releases both lines and keeps the recorded payment.
+    for ref_type, make, sign in (("PaymentReceive", received, ""), ("BillPayment", paid, "-")):
+        pid = make(bank_id, 100, f"8{ref_type[0]}")
+        pair = [c1m_line(bank_id, f"{sign}{amt}.00", tag, f"G{amt}{ref_type[0]}") for amt in (60, 40)]
+        legs, bank0, tb0 = c1u_legs(ref_type, pid), a5_balance(bank_id), c1_tb()
+        gerr = c1_err("POST", "/banking/matching/match", {
+            "uncategorizedTransactions": pair,
+            "matchedTransactions": [{"referenceType": ref_type, "referenceId": pid}]})
+        held_ids = c1m_review(bank_id)
+        uerr = c1_err("POST", f"/ob/bank-feed/transactions/{pair[0]}/undo", {})
+        check(f"C1m undoing a 60 + 40 match of a {ref_type} releases both lines and keeps the payment",
+              gerr is None and not held_ids & set(pair) and uerr is None and set(pair) <= c1m_review(bank_id)
+              and len(legs) >= 2 and c1u_legs(ref_type, pid) == legs and near(a5_balance(bank_id), bank0)
+              and c1_tb() == tb0 and not pid_not_offered(pair[0], ref_type, pid), f"{gerr} {uerr}")
+
+    # 7. The totals have to be equal to the cent.
+    cent_pay, cent_exp = received(bank_id, 46, "9"), expense(bank_id, 47, "9")
+    cents = [c1m_match(c1m_line(bank_id, "46.01", tag, "CENTR"), "PaymentReceive", cent_pay),
+             c1m_match(c1m_line(bank_id, "-46.99", tag, "CENTE"), "Expense", cent_exp)]
+    check("C1m a match that is one cent off is refused", all(e is not None for e in cents), str(cents))
+
+    # 8. A bank transaction matches once; a transfer once on each of its two accounts.
+    def cashflow(kind, account_id, credit_id, amount, no):
+        return a4_get(call("POST", "/banking/transactions", {
+            "date": d, "transactionNumber": f"C1M-T-{no}-{tag}", "transactionType": kind, "description": "C1M",
+            "amount": amount, "cashflowAccountId": account_id, "creditAccountId": credit_id, "publish": True},
+            auth), "id")
+
+    cf = "CashflowTransaction"
+    equity = next(a["id"] for a in accounts if a4_get(a, "account_type") == "equity")
+    owner = cashflow("owner_contribution", bank_id, equity, 35, "1")
+    cf1, cf2 = c1m_line(bank_id, "35.00", tag, "CF1"), c1m_line(bank_id, "35.00", tag, "CF2")
+    cf_else = c1m_line(other_id, "35.00", tag, "CFE")
+    was = [f"{cf}:{owner}" in c1m_offered(x, cf) for x in (cf1, cf2, cf_else)]
+    legs, bank0, tb0 = c1u_legs(cf, owner), a5_balance(bank_id), c1_tb()
+    errs = [c1m_match(x, cf, owner) for x in (cf_else, cf1, cf2)]
+    check("C1m a bank transaction matches only once, on its own account, and posts nothing",
+          was == [True, True, False] and errs[0] is not None and "BANK_FEED_MATCH_ACCOUNT_MISMATCH" in errs[0]
+          and errs[1] is None and errs[2] is not None and "BANK_FEED_MATCH_ALREADY_MATCHED" in errs[2]
+          and f"{cf}:{owner}" not in c1m_offered(cf2, cf) and c1u_legs(cf, owner) == legs
+          and near(a5_balance(bank_id), bank0) and c1_tb() == tb0, f"{was} {errs}")
+    move = cashflow("transfer_to_account", bank_id, other_id, 70, "2")
+    sides = [c1m_match(c1m_line(acc, amt, tag, f"TR{i}"), cf, move) for i, (acc, amt) in enumerate(
+        ((bank_id, "-70.00"), (bank_id, "-70.00"), (other_id, "70.00"), (other_id, "70.00")))]
+    check("C1m a transfer matches once on each of its two accounts",
+          sides[0] is None and sides[2] is None
+          and all(e is not None and "BANK_FEED_MATCH_ALREADY_MATCHED" in e for e in (sides[1], sides[3])), str(sides))
     tb = c1_tb()
     check("C1m trial balance still balances", near(tb[0], tb[1]), str(tb))
 
