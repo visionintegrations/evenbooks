@@ -426,9 +426,19 @@ describe('M3 report parser: hostile title rows', () => {
     expect(detectReportType('Accounts Payable Aging Summary')).toBe('ap-aging');
   });
 
+  it('refuses an upload whose first line is huge, quickly', () => {
+    const csv = Buffer.from(`"${huge}"\nTrial Balance\n\n,Debit,Credit\n`);
+    const started = Date.now();
+    expect(errorCode(() => parseReport('trial-balance', csv))).toBe(
+      'TIEOUT_FILE_INVALID',
+    );
+    expect(Date.now() - started).toBeLessThan(2000);
+  });
+
+  // Only the first line has a byte cap, so a huge title cell can still reach the parser below it.
   it('parses an upload whose title cell is huge without hanging', () => {
     const csv = Buffer.from(
-      `"${huge}"\nTrial Balance\nAs of December 31, 2025\n\n,Debit,Credit\nChecking,100.00,\nEquity,,100.00\nTOTAL,100.00,100.00\n`,
+      `Example Company\n"${huge}"\nTrial Balance\nAs of December 31, 2025\n\n,Debit,Credit\nChecking,100.00,\nEquity,,100.00\nTOTAL,100.00,100.00\n`,
     );
     const started = Date.now();
     const parsed = parseReport('trial-balance', csv);

@@ -129,6 +129,13 @@ class Balance {
   }
 }
 
+/** The company's tenant database name: the company name itself lives in the system database. */
+function companyLabel(knex: Knex): string {
+  const conn: any = (knex.client as any)?.config?.connection;
+  const name = typeof conn === 'object' ? conn?.database : undefined;
+  return name ? `company database ${name}` : 'company database (unknown)';
+}
+
 export async function up(knex: Knex): Promise<void> {
   const accounts: Row[] = await knex('accounts')
     .select('id', 'account_type', 'currency_code', 'amount', 'seeded_at')
@@ -205,7 +212,7 @@ export async function up(knex: Knex): Promise<void> {
     if (undecided.length > 0) {
       // eslint-disable-next-line no-console
       console.warn(
-        `${table}: ${undecided.length} cached balance(s) not recomputed, the ` +
+        `${companyLabel(knex)}: ${table}: ${undecided.length} cached balance(s) not recomputed, the ` +
           `base currency is unknown (ids: ${undecided.slice(0, MAX_IDS).join(', ')}` +
           `${undecided.length > MAX_IDS ? ', ...' : ''}).`,
       );

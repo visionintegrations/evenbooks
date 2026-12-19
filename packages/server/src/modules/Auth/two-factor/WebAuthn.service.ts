@@ -1,3 +1,4 @@
+import type { TransactionOrKnex } from 'objection';
 import * as crypto from 'crypto';
 import {
   HttpStatus,
@@ -230,9 +231,12 @@ export class WebAuthnService {
   /**
    * Whether the user has at least one registered security key or passkey.
    */
-  public async hasCredentials(userId: number): Promise<boolean> {
+  public async hasCredentials(
+    userId: number,
+    trx?: TransactionOrKnex,
+  ): Promise<boolean> {
     const row = await this.credentialModel
-      .query()
+      .query(trx)
       .where('userId', userId)
       .select('id')
       .first();

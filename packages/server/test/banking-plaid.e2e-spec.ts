@@ -27,6 +27,7 @@ import { UserTenant } from '@/modules/System/models/UserTenant.model';
 import { SystemKnexConnection } from '@/modules/System/SystemDB/SystemDB.constants';
 import { SystemDatabaseModule } from '@/modules/System/SystemDB/SystemDB.module';
 import { SystemModelsModule } from '@/modules/System/SystemModels/SystemModels.module';
+import { TenantSuspensionService } from '@/modules/ob/TenantSuspension/TenantSuspension.service';
 import { TenancyContext } from '@/modules/Tenancy/TenancyContext.service';
 import { TENANCY_DB_CONNECTION } from '@/modules/Tenancy/TenancyDB/TenancyDB.constants';
 import { TenancyDatabaseModule } from '@/modules/Tenancy/TenancyDB/TenancyDB.module';
@@ -112,6 +113,11 @@ describe('Plaid sync workspace resolution', () => {
           useValue: { isRequiredForTenant },
         },
         { provide: MfaMethodRegistry, useValue: { hasAnyEnrolled: jest.fn() } },
+        {
+          // No company is suspended here.
+          provide: TenantSuspensionService,
+          useValue: { findSuspendedIds: async () => new Set<number>() },
+        },
       ],
     }).compile();
     app = module.createNestApplication();

@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import type { TransactionOrKnex } from 'objection';
 import { TwoFactorMethodUnavailableException } from '../TwoFactor.exceptions';
 import { RecoveryCodeMfaMethod } from './RecoveryCodeMfaMethod';
 import { TotpMfaMethod } from './TotpMfaMethod';
@@ -76,9 +77,12 @@ export class MfaMethodRegistry {
   /**
    * Whether the user has at least one method, used by the enforcement guard.
    */
-  public async hasAnyEnrolled(userId: number): Promise<boolean> {
+  public async hasAnyEnrolled(
+    userId: number,
+    trx?: TransactionOrKnex,
+  ): Promise<boolean> {
     for (const provider of this.providers.values()) {
-      if (await provider.isEnrolled(userId)) {
+      if (await provider.isEnrolled(userId, trx)) {
         return true;
       }
     }

@@ -49,9 +49,9 @@ export function LoginPage() {
   // Passkeys (G36): offered only where the browser can use them.
   const [passkeys] = useState(() => browserSupportsWebAuthn());
   const [passkeyBusy, setPasskeyBusy] = useState(false);
-  // Same query (and cache key) as the sign-up page: offer "Create company" only when the engine allows sign-up.
+  // Same query (and cache key) as the sign-up page: offer "Create company" only when the engine allows sign-up, if only for some emails.
   const meta = useQuery({ queryKey: ['auth-meta'], queryFn: authMeta, staleTime: 60_000 });
-  const signupOpen = meta.data ? !meta.data.signupDisabled : false;
+  const signupOpen = meta.data ? !meta.data.signupDisabled || meta.data.signupHasExceptions : false;
   const {
     register,
     handleSubmit,
