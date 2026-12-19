@@ -16,36 +16,50 @@ export class InventoryAdjustmentInventoryTransactionsSubscriber {
   ) {}
 
   /**
-   * Handles writing inventory transactions once the quick adjustment created.
+   * Handles writing inventory transactions once the quick adjustment created
+   * as published, or once a draft is published. Evenbooks: a draft has no stock
+   * effect. Overriding replaces the rows older versions wrote for a draft.
    * @param {IInventoryAdjustmentEventPublishedPayload} payload
    * @param {IInventoryAdjustmentEventCreatedPayload} payload -
    */
   @OnEvent(events.inventoryAdjustment.onQuickCreated, {
     suppressErrors: false,
   })
+  @OnEvent(events.inventoryAdjustment.onPublished, { suppressErrors: false })
   public async handleWriteInventoryTransactionsOncePublished({
     inventoryAdjustment,
     trx,
   }:
     | IInventoryAdjustmentEventPublishedPayload
     | IInventoryAdjustmentEventCreatedPayload) {
+    // Can't continue if the inventory adjustment is still a draft.
+    if (!inventoryAdjustment.isPublished) return;
+
     await this.inventoryTransactions.writeInventoryTransactions(
       inventoryAdjustment,
-      false,
+      true,
       trx,
     );
   }
 
   /**
    * Handles rewriting the inventory transactions once the inventory adjustment
-   * edited.
+   * edited. Evenbooks: a draft has none, so drop any rows it was given.
    * @param {IInventoryAdjustmentEditedPayload} payload -
    */
   @OnEvent(events.inventoryAdjustment.onEdited, { suppressErrors: false })
   public async handleRewriteInventoryTransactionsOnceEdited({
+    inventoryAdjustmentId,
     inventoryAdjustment,
     trx,
   }: IInventoryAdjustmentEditedPayload) {
+    if (!inventoryAdjustment.isPublished) {
+      await this.inventoryTransactions.revertInventoryTransactions(
+        inventoryAdjustmentId,
+        trx,
+      );
+      return;
+    }
     await this.inventoryTransactions.writeInventoryTransactions(
       inventoryAdjustment,
       true,
@@ -55,18 +69,14 @@ export class InventoryAdjustmentInventoryTransactionsSubscriber {
 
   /**
    * Handles reverting invetory transactions once the inventory adjustment deleted.
+   * Evenbooks: also for a draft, older versions wrote stock for drafts.
    * @param {IInventoryAdjustmentEventDeletedPayload} payload -
    */
   @OnEvent(events.inventoryAdjustment.onDeleted, { suppressErrors: false })
   public async handleRevertInventoryTransactionsOnceDeleted({
     inventoryAdjustmentId,
-    oldInventoryAdjustment,
     trx,
   }: IInventoryAdjustmentEventDeletedPayload) {
-    // Can't continue if the inventory adjustment is not published.
-    if (!oldInventoryAdjustment.isPublished) {
-      return;
-    }
     // Reverts the inventory transactions of adjustment transaction.
     await this.inventoryTransactions.revertInventoryTransactions(
       inventoryAdjustmentId,
