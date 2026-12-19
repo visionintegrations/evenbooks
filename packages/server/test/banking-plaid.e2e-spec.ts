@@ -296,10 +296,12 @@ describe('Plaid sync workspace resolution', () => {
       expect(cls.get('organizationId')).toBe('secondary');
       expect(cls.get('userId')).toBeUndefined();
     });
+    const hold = jest.fn().mockResolvedValue(false);
     const controller = new BankingPlaidWebhooksController(
       { webhooks } as any,
       service,
       { verifyWebhook: jest.fn() } as any,
+      { hold } as any,
     );
 
     await cls.run(async () => {
@@ -317,6 +319,15 @@ describe('Plaid sync workspace resolution', () => {
       );
       expect(cls.get('organizationId')).toBe('primary');
       expect(cls.get('userId')).toBe(42);
+
+      // Held for a suspended company: nothing is fetched now.
+      hold.mockResolvedValueOnce(true);
+      await controller.webhooks({} as any, 'signature', {
+        itemId: plaidItemId,
+        webhookType: 'TRANSACTIONS',
+        webhookCode: 'SYNC_UPDATES_AVAILABLE',
+      });
+      expect(webhooks).toHaveBeenCalledTimes(1);
     });
   });
 

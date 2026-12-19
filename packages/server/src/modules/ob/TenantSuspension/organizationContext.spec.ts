@@ -18,7 +18,7 @@ const ALLOWED = [
   'modules/Organization/commands/BuildOrganization.service.ts',
   'modules/UsersModule/commands/AcceptInviteUser.service.ts',
 
-  // Webhooks: do not check a suspension yet.
+  // Webhooks: they ask `HeldWebhooksService.hold` first.
   'modules/StripePayment/subscribers/StripeWebhooksSubscriber.ts',
   'modules/ob/Payments/PaymentSettlement.service.ts',
 
@@ -47,7 +47,7 @@ const ALLOWED = [
 const SETS =
   /\.set\(\s*(['"`])organizationId\1|\b(?:cls|clsService)\??\.runWith\(/;
 
-// Plaid: runs a webhook with a context of its own.
+// Plaid: runs a webhook with a context of its own, and asks `hold` there.
 const RUNS_WITH = [
   'modules/BankingPlaid/command/SetupPlaidItemTenant.service.ts',
 ];

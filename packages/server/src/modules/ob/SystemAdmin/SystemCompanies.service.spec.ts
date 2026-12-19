@@ -48,6 +48,7 @@ describe('SystemCompaniesService creation date', () => {
       query(users),
       query(plans),
       { findAll: async () => new Map() } as any,
+      { countByTenant: async () => new Map() } as any,
     );
 
   it('falls back to the membership row, the first user, then the subscription', async () => {

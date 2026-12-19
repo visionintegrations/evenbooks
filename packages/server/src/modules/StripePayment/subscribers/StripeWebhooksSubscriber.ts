@@ -11,6 +11,19 @@ import { PaymentIntegration } from '../models/PaymentIntegration.model';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
 import { TenantModel } from '@/modules/System/models/TenantModel';
 import { SystemUser } from '@/modules/System/models/SystemUser';
+import { HeldWebhooksService } from '@/modules/ob/TenantSuspension/HeldWebhooks.service';
+
+export const HELD_STRIPE_CHECKOUT_SOURCE = 'stripe_checkout';
+
+/** A completed checkout of an invoice: what posting its payment needs. */
+export interface StripeCheckoutPayment {
+  saleInvoiceId: number;
+  /** In cents. */
+  amountMinor: number;
+  stripeEventId: string;
+  stripeCheckoutSessionId: string;
+  stripePaymentIntentId: string | null;
+}
 
 @Injectable()
 export class StripeWebhooksSubscriber {
@@ -28,6 +41,8 @@ export class StripeWebhooksSubscriber {
 
     @Inject(TenantModel.name)
     private readonly tenantModel: typeof TenantModel,
+
+    private readonly heldWebhooks: HeldWebhooksService,
   ) {}
 
   /**
@@ -59,6 +74,32 @@ export class StripeWebhooksSubscriber {
       .findOne({ id: tenantId })
       .throwIfNotFound();
 
+    const payment: StripeCheckoutPayment = {
+      saleInvoiceId,
+      amountMinor: amount,
+      stripeEventId: event.id,
+      stripeCheckoutSessionId: session.id,
+      stripePaymentIntentId:
+        typeof paymentIntent === 'string'
+          ? paymentIntent
+          : (paymentIntent?.id ?? null),
+    };
+    const held = await this.heldWebhooks.hold({
+      tenantId: tenant.id,
+      source: HELD_STRIPE_CHECKOUT_SOURCE,
+      eventId: event.id,
+      orderKey: `${HELD_STRIPE_CHECKOUT_SOURCE}:${session.id}`,
+      occurredAt: new Date(event.created * 1000),
+      payload: payment,
+    });
+    if (held) return;
+
+    await this.actAsActiveUser(tenant);
+    await this.postCheckoutPayment(payment);
+  }
+
+  /** Switches the context to the company and one of its active users. */
+  async actAsActiveUser(tenant: TenantModel): Promise<void> {
     const user = await this.systemUserModel
       .query()
       .findOne({
@@ -69,16 +110,17 @@ export class StripeWebhooksSubscriber {
 
     this.clsService.set('organizationId', tenant.organizationId);
     this.clsService.set('userId', user.id);
+  }
 
+  /** Posts the payment in the current company, once per checkout. */
+  async postCheckoutPayment(
+    { amountMinor, ...payment }: StripeCheckoutPayment,
+    paymentDate?: string,
+  ): Promise<void> {
     await this.createPaymentReceiveStripePayment.createPaymentReceived({
-      saleInvoiceId,
-      paidAmount: amount / 100,
-      stripeEventId: event.id,
-      stripeCheckoutSessionId: session.id,
-      stripePaymentIntentId:
-        typeof paymentIntent === 'string'
-          ? paymentIntent
-          : (paymentIntent?.id ?? null),
+      ...payment,
+      paidAmount: amountMinor / 100,
+      paymentDate,
     });
   }
 

@@ -10,6 +10,8 @@ import type { StripeInvoicePaymentIdentity } from './repositories/StripeInvoiceP
 interface StripeInvoicePayment extends StripeInvoicePaymentIdentity {
   saleInvoiceId: number;
   paidAmount: number;
+  /** Evenbooks: set when the payment is applied later than it was made. */
+  paymentDate?: string;
 }
 
 @Injectable()
@@ -28,6 +30,7 @@ export class CreatePaymentReceiveStripePayment {
   async createPaymentReceived({
     saleInvoiceId,
     paidAmount,
+    paymentDate,
     ...identity
   }: StripeInvoicePayment): Promise<void> {
     return this.uow.withTransaction(async (trx: Knex.Transaction) => {
@@ -47,7 +50,7 @@ export class CreatePaymentReceiveStripePayment {
 
       const paymentReceivedDTO = {
         customerId: invoice.customerId,
-        paymentDate: new Date(),
+        paymentDate: paymentDate ?? new Date(),
         amount: paidAmount,
         exchangeRate: 1,
         referenceNo: '',

@@ -213,9 +213,15 @@ describe('System admin API (e2e)', () => {
       'last_sign_in_at',
       'state',
       'suspension',
+      'held_events',
     ];
     for (const row of res.body.companies) {
       expect(allowed).toEqual(expect.arrayContaining(Object.keys(row)));
+      // Counts only: nothing of the held notices themselves.
+      expect(row.held_events).toEqual({
+        waiting: expect.any(Number),
+        failed: expect.any(Number),
+      });
     }
   });
 

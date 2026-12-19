@@ -6,6 +6,10 @@ import { PlanSubscription } from '@/modules/Subscription/models/PlanSubscription
 import { SystemUser } from '@/modules/System/models/SystemUser';
 import { UserTenant } from '@/modules/System/models/UserTenant.model';
 import {
+  HeldWebhookCounts,
+  HeldWebhooksService,
+} from '@/modules/ob/TenantSuspension/HeldWebhooks.service';
+import {
   TenantSuspension,
   TenantSuspensionService,
 } from '@/modules/ob/TenantSuspension/TenantSuspension.service';
@@ -26,6 +30,8 @@ export interface SystemCompany {
   state: SystemCompanyState;
   /** Set while the operator has the company suspended, whatever its state. */
   suspension: TenantSuspension | null;
+  /** Provider events that are not applied yet: how many, never what they say. */
+  heldEvents: HeldWebhookCounts;
 }
 
 const companyState = (tenant: TenantModel): SystemCompanyState => {
@@ -74,6 +80,7 @@ export class SystemCompaniesService {
     @Inject(PlanSubscription.name)
     private readonly subscriptionModel: typeof PlanSubscription,
     private readonly suspensions: TenantSuspensionService,
+    private readonly heldWebhooks: HeldWebhooksService,
   ) {}
 
   async list(): Promise<SystemCompany[]> {
@@ -85,6 +92,7 @@ export class SystemCompaniesService {
       userDates,
       planDates,
       suspensionOf,
+      heldEventsOf,
     ] = await Promise.all([
       this.tenantModel
         .query()
@@ -125,6 +133,7 @@ export class SystemCompaniesService {
         .whereNotNull('tenantId')
         .groupBy('tenantId'),
       this.suspensions.findAll(),
+      this.heldWebhooks.countByTenant(),
     ]);
     const byTenant = <T>(rows: any[], value: (row: any) => T) =>
       new Map<number, T>(rows.map((row) => [Number(row.tenantId), value(row)]));
@@ -151,6 +160,7 @@ export class SystemCompaniesService {
         lastSignInAt: lastSignInOf.get(id) ?? null,
         state: companyState(tenant),
         suspension: suspensionOf.get(id) ?? null,
+        heldEvents: heldEventsOf.get(id) ?? { waiting: 0, failed: 0 },
       };
     });
   }

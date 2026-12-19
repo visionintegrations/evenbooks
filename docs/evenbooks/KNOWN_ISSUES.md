@@ -328,6 +328,13 @@ the failed address beside the sent one); see `design/m8-classic-e2e-port.md`. Th
 - The Settings -> Payments page should show Stripe as "not configured" when its keys are missing (the settings API
   already lists it with `enabled: false`).
 
+## Suspending a company
+
+- **Required before `SYSTEM_ADMIN_SUSPEND_ENABLED` is turned on:** a check in
+  `scripts/evenbooks/accounting_invariants.py` that suspends a company, sends a payment notice, reactivates the company
+  and finds one balanced payment. The script works over the API, where suspending is off by default, so the check
+  can't run there yet. Until then `packages/server/test/ob-held-webhooks.e2e-spec.ts` covers it.
+
 ## M7b customer portal
 
 - Portal view tracking is built (M7e): `ob_portal_views` and the invoice "Viewed" line. It is best effort: a beacon
