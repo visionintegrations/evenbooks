@@ -6,6 +6,8 @@ import { Button } from '@/components/ui/button';
 import { Label, Select } from '@/components/ui/input';
 import { Badge, Card } from '@/components/ui/misc';
 import { Loading, LoadError } from '@/components/ui/query-state';
+import { q } from '@/data/queries';
+import { isUndepositedFunds } from '@/lib/accounts';
 import { bq } from '@/data/banking/queries';
 import { useIsSampleData } from '@/data/use-sample-data';
 import { formatDate } from '@/lib/dates';
@@ -16,7 +18,14 @@ export function ReconcileStartPage() {
   const search = useSearch({ strict: false }) as { accountId?: string };
   const navigate = useNavigate();
   const sample = useIsSampleData();
-  const accounts = useQuery(bq.accounts());
+  const feedAccounts = useQuery(bq.accounts());
+  // The feed list carries no slug; the chart of accounts does. Undeposited Funds is never reconciled.
+  const chart = useQuery(q.accounts());
+  const hidden = new Set((chart.data ?? []).filter(isUndepositedFunds).map((a) => a.id));
+  const accounts = {
+    data: feedAccounts.data && chart.data ? feedAccounts.data.filter((a) => !hidden.has(a.id)) : undefined,
+    isError: feedAccounts.isError,
+  };
   const [picked, setPicked] = useState<string>(search.accountId ?? '');
   const accountId = picked || accounts.data?.[0]?.id || '';
   const recs = useQuery(bq.reconciliations(accountId));
@@ -44,7 +53,7 @@ export function ReconcileStartPage() {
       </p>
 
       {accounts.isError ? (
-        <LoadError error={accounts.error} onRetry={() => void accounts.refetch()} className="mt-4" />
+        <LoadError error={feedAccounts.error} onRetry={() => void feedAccounts.refetch()} className="mt-4" />
       ) : !accounts.data ? (
         <Loading />
       ) : (

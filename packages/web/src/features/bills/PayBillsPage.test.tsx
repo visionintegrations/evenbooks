@@ -194,3 +194,33 @@ describe('<PayBillsPage /> multi-currency (M8-FX slice 3)', () => {
     expect(payBills).not.toHaveBeenCalled();
   }, 20_000);
 });
+
+describe('<PayBillsPage /> payment account list', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('never offers Undeposited Funds (by slug) but keeps bank and petty cash accounts', async () => {
+    resetMockState();
+    vi.spyOn(mockSource, 'preferences').mockResolvedValue({} as Preferences);
+    vi.spyOn(mockSource, 'openBills').mockResolvedValue([]);
+    vi.spyOn(mockSource, 'accounts').mockResolvedValue([
+      checking,
+      { ...checking, id: 'pc', name: 'Petty Cash', accountType: 'cash' },
+      // A renamed system account: only the slug identifies it.
+      {
+        ...checking,
+        id: 'uf',
+        name: 'Customer clearing',
+        accountType: 'cash',
+        system: true,
+        slug: 'undeposited-funds',
+      },
+    ]);
+    renderRoute(() => <PayBillsPage />, { routePath: '/pay-bills' });
+    const select = await screen.findByLabelText('Payment account', {}, WAIT);
+    const names = within(select)
+      .getAllByRole('option')
+      .map((o) => o.textContent);
+    expect(names).toEqual(expect.arrayContaining(['Checking', 'Petty Cash']));
+    expect(names).not.toContain('Customer clearing');
+  });
+});

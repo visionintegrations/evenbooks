@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mockSource } from '@/mocks/api';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { resetMockBanking } from '@/mocks/banking';
@@ -88,5 +89,25 @@ describe('Reconcile', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Undo this reconciliation?' });
     await user.click(within(dialog).getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(row).toHaveTextContent('Undone'));
+  });
+
+  describe('account picker', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    it('does not offer Undeposited Funds (identified by slug) to reconcile', async () => {
+      const chart = await mockSource.accounts();
+      vi.spyOn(mockSource, 'accounts').mockResolvedValue([
+        ...chart.filter((a) => a.id !== 'ba2'),
+        { ...chart[0]!, id: 'ba2', name: 'Renamed clearing', slug: 'undeposited-funds' },
+      ]);
+      renderAt('/reconcile?accountId=ba1', pages);
+      const select = await screen.findByLabelText('Account');
+      await waitFor(() => expect(within(select).getAllByRole('option').length).toBeGreaterThan(0));
+      const names = within(select)
+        .getAllByRole('option')
+        .map((o) => o.textContent);
+      expect(names).toContain('Business Checking');
+      expect(names).not.toContain('Business Savings');
+    });
   });
 });
