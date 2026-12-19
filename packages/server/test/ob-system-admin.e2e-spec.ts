@@ -639,7 +639,10 @@ describe('System admin API (e2e)', () => {
       });
       const use = (path: string) =>
         http().get(path).set('Authorization', `Bearer ${key}`);
-      expect((await use('/api/accounts')).status).not.toBe(401);
+      // Accepted: the answer is about a company that is not set up yet.
+      expect(errorType(await use('/api/accounts'))).toBe(
+        'TENANT.DATABASE.NOT.INITALIZED',
+      );
 
       await suspend(member).expect(200);
       expect(result(await use('/api/accounts'))).toEqual(SUSPENDED);
