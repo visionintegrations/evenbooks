@@ -166,7 +166,7 @@ export const CreditNoteMeta = {
     customerId: {
       name: 'credit_note.field.customer',
       fieldType: 'relation',
-      relationModel: 'Contact',
+      relationModel: 'Customer',
       relationImportMatch: 'displayName',
       required: true,
     },

@@ -142,7 +142,7 @@ export const PaymentReceivedMeta = {
     customerId: {
       name: 'payment_receive.field.customer',
       fieldType: 'relation',
-      relationModel: 'Contact',
+      relationModel: 'Customer',
       relationImportMatch: ['displayName'],
       required: true,
     },

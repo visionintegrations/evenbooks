@@ -154,7 +154,7 @@ export const BillPaymentMeta = {
     vendorId: {
       name: 'bill_payment.field.vendor',
       fieldType: 'relation',
-      relationModel: 'Contact',
+      relationModel: 'Vendor',
       relationImportMatch: ['displayName'],
       required: true,
     },

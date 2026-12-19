@@ -193,7 +193,7 @@ export const SaleReceiptMeta = {
     customerId: {
       name: 'receipt.field.customer',
       fieldType: 'relation',
-      relationModel: 'Contact',
+      relationModel: 'Customer',
       relationImportMatch: 'displayName',
       required: true,
     },

@@ -179,7 +179,7 @@ export const VendorCreditMeta = {
     vendorId: {
       name: 'vendor_credit.field.vendor',
       fieldType: 'relation',
-      relationModel: 'Contact',
+      relationModel: 'Vendor',
       relationImportMatch: 'displayName',
       required: true,
     },

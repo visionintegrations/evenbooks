@@ -222,7 +222,7 @@ export const SaleInvoiceMeta = {
     customerId: {
       name: 'invoice.field.customer',
       fieldType: 'relation',
-      relationModel: 'Contact',
+      relationModel: 'Customer',
       relationImportMatch: 'displayName',
       required: true,
     },

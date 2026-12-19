@@ -193,7 +193,7 @@ export const SaleEstimateMeta = {
     customerId: {
       name: 'estimate.field.customer',
       fieldType: 'relation',
-      relationModel: 'Contact',
+      relationModel: 'Customer',
       relationImportMatch: ['displayName'],
       required: true,
     },
