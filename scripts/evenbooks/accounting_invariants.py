@@ -6206,10 +6206,19 @@ def m7s_checks():
              "amountMinor": 7000, "currency": cur, "paidAt": paid_at, "method": "card"}
     delivery = m7s_sign(secret, event)
     held = []
-    suspended = False
+
+    def payment_count():
+        # Every customer payment, so a second posting that became customer credit is seen too.
+        st, res = a6_call("GET", "/payments-received?page=1&page_size=1")
+        total = (res.get("pagination") or {}).get("total") if st == 200 else None
+        if total is None:
+            raise RuntimeError(f"could not count the payments: {st} {str(res)[:120]}")
+        return int(total)
+
+    before = payment_count()
+    rst = None
     try:
         sst, sres = suspend()
-        suspended = True
         # Whatever the way of suspending, our own calls must now be refused: proves the right company is suspended.
         probe, pbody = a6_call("GET", "/customers")
         if sst != 200 or probe != 403:
@@ -6217,8 +6226,8 @@ def m7s_checks():
             return
         held = [m7_deliver(delivery) for _ in range(2)]
     finally:
-        if suspended:
-            rst, _ = reactivate()
+        # Also when the suspend call failed: it may have taken effect.
+        rst, _ = reactivate()
     payment_id = None
     for _ in range(60 if use_admin else 80):  # a minute's scan runs the replay when the row was removed directly
         try:
@@ -6249,14 +6258,15 @@ def m7s_checks():
     waiting = None
     if use_sql:
         waiting = m7s_sql(f"SELECT COUNT(*) FROM OB_HELD_WEBHOOKS WHERE tenant_id = {tenant_id};")[0][0]
+    added = payment_count() - before
     check(f"{name}: held while suspended, one balanced payment after the reactivation, replay is a duplicate",
           all(c == 200 and r.get("result") == "held" for c, r in held) and payment_id is not None
           and balanced and near(dr, 70) and near(m7_due(inv), 0) and len(paid) == 1
-          and isinstance(payments, list) and len(payments) == 1
+          and isinstance(payments, list) and len(payments) == 1 and added == 1 and rst == 200
           and again[0] == 200 and again[1].get("result") == "duplicate" and waiting in (None, "0"),
           f"held={[(c, r.get('result')) for c, r in held]} payment={payment_id} dr={dr} cr={cr} "
           f"payments={len(payments) if isinstance(payments, list) else payments} again={again[1].get('result')} "
-          f"left={waiting}")
+          f"left={waiting} added={added} reactivate={rst}")
 
 
 m7s_checks()

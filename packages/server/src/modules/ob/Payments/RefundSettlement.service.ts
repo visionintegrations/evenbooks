@@ -206,11 +206,12 @@ export class RefundSettlementService {
 
     if (kind === 'void') {
       if (heldDate) {
-        // The void reverses on the payment's day.
+        // The void reverses on the payment's day. If the payment is gone, the
+        // void below refuses, and the refund is flagged for review.
         const payment = await this.paymentModel()
           .query(trx)
           .findById(paymentId!);
-        await heldDate(event.paidAt, ymd(payment!.paymentDate));
+        if (payment) await heldDate(event.paidAt, ymd(payment.paymentDate));
       }
       try {
         await this.voids.voidDocument(
