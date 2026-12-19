@@ -6,6 +6,7 @@ import {
   Bell,
   Menu,
   CircleHelp,
+  MessageSquarePlus,
   Keyboard,
   LogOut,
   Moon,
@@ -37,7 +38,7 @@ import { HUBS } from './nav';
 import { useShell } from './shell-state';
 import { CompanySwitcher } from './CompanySwitcher';
 import { GearMenu } from './GearMenu';
-import { FeedbackButton } from './FeedbackButton';
+import { FeedbackButton, FeedbackDialog, useFeedbackAvailable } from './FeedbackButton';
 import { useIsDesktop } from '@/lib/use-media-query';
 import { NewMenu } from './NewMenu';
 import { useIsSampleData } from '@/data/use-sample-data';
@@ -190,6 +191,12 @@ function GlobalSearch({ autoFocus, onDone }: { autoFocus?: boolean; onDone?: () 
             }}
             onFocus={() => setOpen(true)}
             onKeyDown={(e) => {
+              // The phone search takeover: Escape leaves it (the results list closes with it).
+              if (e.key === 'Escape' && onDone) {
+                setOpen(false);
+                onDone();
+                return;
+              }
               if (e.key === 'Enter' && results[0]) {
                 void navigate({ to: results[0].to });
                 setOpen(false);
@@ -303,6 +310,9 @@ function UserMenu() {
   const [theme, , toggle] = useTheme();
   const { setShortcutsOpen, setHelpOpen } = useShell();
   const navigate = useNavigate();
+  const feedbackOn = useFeedbackAvailable();
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const notifications = useQuery(q.notifications()).data ?? [];
   // The signed-in person's name (sample data: the fixture user); the email until it loads.
   const me = useQuery(membersQ.me());
   const firstName = me.data?.firstName ?? (session?.mode === 'api' ? '' : CURRENT_USER.firstName);
@@ -312,51 +322,77 @@ function UserMenu() {
     `${firstName.charAt(0)}${lastName.charAt(0)}`.toUpperCase() ||
     (session?.email ?? '?').charAt(0).toUpperCase();
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        className="flex size-10 shrink-0 items-center md:ml-1 md:size-9 justify-center rounded-full bg-primary text-sm font-semibold text-primary-fg"
-        aria-label="Your profile"
-      >
-        {initials}
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-64">
-        <div className="px-2 py-2">
-          <p className="font-semibold" data-testid="profile-menu-name">
-            {fullName || session?.email}
-          </p>
-          <p className="text-xs text-muted">{session?.email ?? CURRENT_USER.email}</p>
-        </div>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={() => void navigate({ to: '/account/profile' })}>
-          <UserRound /> Profile
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => void navigate({ to: '/account/security' })}>
-          <ShieldCheck /> Sign-in &amp; security
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          onSelect={(e) => {
-            e.preventDefault();
-            toggle();
-          }}
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          className="flex size-10 shrink-0 items-center md:ml-1 md:size-9 justify-center rounded-full bg-primary text-sm font-semibold text-primary-fg"
+          aria-label="Your profile"
         >
-          {theme === 'dark' ? <Sun /> : <Moon />} {theme === 'dark' ? 'Light theme' : 'Dark theme'}
-        </DropdownMenuItem>
-        <DropdownMenuItem className="md:hidden" onSelect={() => setHelpOpen(true)}>
-          <CircleHelp /> Help
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => setShortcutsOpen(true)}>
-          <Keyboard /> Keyboard shortcuts
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem
-          onSelect={() => {
-            signOut();
-            void navigate({ to: '/login' });
-          }}
+          {initials}
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          align="end"
+          collisionPadding={4}
+          className="max-h-[var(--radix-dropdown-menu-content-available-height)] w-64 max-w-[calc(100vw-0.5rem)] overflow-y-auto"
         >
-          <LogOut /> Sign out
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+          <div className="px-2 py-2">
+            <p className="font-semibold" data-testid="profile-menu-name">
+              {fullName || session?.email}
+            </p>
+            <p className="text-xs text-muted">{session?.email ?? CURRENT_USER.email}</p>
+          </div>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={() => void navigate({ to: '/account/profile' })}>
+            <UserRound /> Profile
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => void navigate({ to: '/account/security' })}>
+            <ShieldCheck /> Sign-in &amp; security
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            onSelect={(e) => {
+              e.preventDefault();
+              toggle();
+            }}
+          >
+            {theme === 'dark' ? <Sun /> : <Moon />} {theme === 'dark' ? 'Light theme' : 'Dark theme'}
+          </DropdownMenuItem>
+          <DropdownMenuItem className="md:hidden" onSelect={() => setHelpOpen(true)}>
+            <CircleHelp /> Help
+          </DropdownMenuItem>
+          {feedbackOn ? (
+            <DropdownMenuItem className="md:hidden" onSelect={() => setFeedbackOpen(true)}>
+              <MessageSquarePlus /> Send feedback
+            </DropdownMenuItem>
+          ) : null}
+          <DropdownMenuItem onSelect={() => setShortcutsOpen(true)}>
+            <Keyboard /> Keyboard shortcuts
+          </DropdownMenuItem>
+          <div className="md:hidden">
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel>Notifications ({notifications.length})</DropdownMenuLabel>
+            {notifications.length === 0 ? (
+              <p className="px-2 py-1.5 text-sm text-subtle">No notifications</p>
+            ) : (
+              notifications.map((n) => (
+                <div key={n.id} className="flex flex-col gap-0.5 px-2 py-1.5 text-sm">
+                  <span>{n.text}</span>
+                  <span className="text-xs text-subtle">{n.when}</span>
+                </div>
+              ))
+            )}
+          </div>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            onSelect={() => {
+              signOut();
+              void navigate({ to: '/login' });
+            }}
+          >
+            <LogOut /> Sign out
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {feedbackOn ? <FeedbackDialog open={feedbackOpen} onClose={() => setFeedbackOpen(false)} /> : null}
+    </>
   );
 }

@@ -77,7 +77,11 @@ export function CompanySwitcher() {
         </span>
         <ChevronDown className="size-4 shrink-0 text-muted" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-72">
+      <DropdownMenuContent
+        align="start"
+        collisionPadding={4}
+        className="max-h-[var(--radix-dropdown-menu-content-available-height)] w-72 max-w-[calc(100vw-0.5rem)] overflow-y-auto"
+      >
         <DropdownMenuLabel>Switch company</DropdownMenuLabel>
         {companies.map((o) => (
           <DropdownMenuItem

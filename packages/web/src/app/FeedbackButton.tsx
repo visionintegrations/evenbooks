@@ -17,7 +17,8 @@ import { useInFlight } from '@/lib/use-in-flight';
 
 const MAX = 2000;
 
-export function FeedbackButton() {
+/** True when the server has feedback on (never in sample-data mode). Shared by the button and the phone menu entry. */
+export function useFeedbackAvailable(): boolean {
   const sample = isSampleData();
   const status = useQuery({
     queryKey: ['feedback', 'status'],
@@ -26,8 +27,13 @@ export function FeedbackButton() {
     staleTime: Infinity,
     retry: false,
   });
+  return !sample && status.data === true;
+}
+
+export function FeedbackButton() {
+  const available = useFeedbackAvailable();
   const [open, setOpen] = useState(false);
-  if (sample || status.data !== true) return null;
+  if (!available) return null;
   return (
     <>
       <button

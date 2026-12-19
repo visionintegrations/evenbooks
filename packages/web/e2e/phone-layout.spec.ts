@@ -122,3 +122,131 @@ test('no sideways scroll: sign-in', async ({ page }) => {
   await shot(page, 'login');
   expect(await overflow(page)).toBeLessThanOrEqual(0);
 });
+
+/** Everything the open dialog holds can be reached: fields and buttons scroll into view and stay inside the width. */
+async function expectDialogReachable(page: Page, dialog: ReturnType<Page['getByRole']>) {
+  const vp = page.viewportSize()!;
+  const box = await dialog.boundingBox();
+  expect(box!.x).toBeGreaterThanOrEqual(0);
+  expect(box!.x + box!.width).toBeLessThanOrEqual(vp.width + 0.5);
+  expect(box!.y + box!.height).toBeLessThanOrEqual(vp.height + 0.5);
+  // No sideways scrolling inside the dialog either.
+  expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  const controls = dialog.locator('input:visible, select:visible, textarea:visible, button:visible');
+  const n = await controls.count();
+  for (let i = 0; i < n; i++) {
+    const c = controls.nth(i);
+    await c.scrollIntoViewIfNeeded();
+    const b = (await c.boundingBox())!;
+    expect(b.x).toBeGreaterThanOrEqual(-0.5);
+    expect(b.x + b.width).toBeLessThanOrEqual(vp.width + 0.5);
+    expect(b.y).toBeGreaterThanOrEqual(-0.5);
+    expect(b.y + b.height).toBeLessThanOrEqual(vp.height + 0.5);
+  }
+  // The last control in the dialog is the submit/next button: it can be tapped.
+  await controls.last().scrollIntoViewIfNeeded();
+  await expect(controls.last()).toBeVisible();
+}
+
+async function expectInViewport(page: Page, locator: ReturnType<Page['locator']>) {
+  const vp = page.viewportSize()!;
+  const b = (await locator.boundingBox())!;
+  expect(b.x).toBeGreaterThanOrEqual(0);
+  expect(b.x + b.width).toBeLessThanOrEqual(vp.width + 0.5);
+  expect(b.y).toBeGreaterThanOrEqual(0);
+  expect(b.y + b.height).toBeLessThanOrEqual(vp.height + 0.5);
+}
+
+for (const height of [844, 450]) {
+  test.describe(`at height ${height}`, () => {
+    test.use({ viewport: { width: Number(process.env.PHONE_W ?? 390), height } });
+
+    test('the settings menu fits the screen and scrolls', async ({ page }) => {
+      await signIn(page);
+      await page.goto('/');
+      await page.getByRole('button', { name: 'Settings' }).click();
+      const menu = page.getByRole('dialog', { name: 'Settings menu' });
+      await expect(menu).toBeVisible();
+      await expectInViewport(page, menu);
+      await shot(page, `gear-${height}`);
+      // Last link is reachable by scrolling the menu, and 40px tall.
+      const last = menu.getByRole('link', { name: 'Your account' });
+      await last.scrollIntoViewIfNeeded();
+      await expectInViewport(page, last);
+      expect((await last.boundingBox())!.height).toBeGreaterThanOrEqual(40);
+      await last.click();
+      await expect(page).toHaveURL(/\/account\/profile/);
+      await expect(menu).toHaveCount(0);
+    });
+
+    test('account menu fits and lists notifications', async ({ page }) => {
+      await signIn(page);
+      await page.goto('/');
+      await page.getByRole('button', { name: 'Your profile' }).click();
+      const menu = page.getByRole('menu');
+      await expect(menu).toBeVisible();
+      await expect(menu.getByRole('menuitem', { name: 'Help' })).toBeVisible();
+      await expect(menu.getByText(/^Notifications \(\d+\)$/)).toBeAttached();
+      await expectInViewport(page, menu);
+      await shot(page, `account-${height}`);
+      await menu.getByText(/^Notifications \(\d+\)$/).scrollIntoViewIfNeeded();
+      await menu.getByRole('menuitem', { name: 'Sign out' }).scrollIntoViewIfNeeded();
+      await expect(menu.getByRole('menuitem', { name: 'Sign out' })).toBeInViewport();
+    });
+
+    test('company switcher list fits', async ({ page }) => {
+      await signIn(page);
+      await page.goto('/');
+      await page.getByRole('button', { name: /Switch company/ }).click();
+      const list = page.getByRole('menu');
+      await expect(list).toBeVisible();
+      await expectInViewport(page, list);
+      await shot(page, `company-switcher-${height}`);
+    });
+
+    test('search takeover opens and Escape closes it', async ({ page }) => {
+      await signIn(page);
+      await page.goto('/');
+      await page.getByRole('button', { name: 'Search' }).click();
+      const box = page.getByRole('combobox', { name: 'Search' });
+      await box.fill('a');
+      await shot(page, `search-${height}`);
+      expect(await overflow(page)).toBeLessThanOrEqual(0);
+      await page.keyboard.press('Escape');
+      await expect(box).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Search' })).toBeVisible();
+    });
+
+    test('new account dialog is reachable', async ({ page }) => {
+      await signIn(page);
+      await page.goto('/chart-of-accounts');
+      await page.getByRole('button', { name: 'New account' }).click();
+      const dialog = page.getByRole('dialog', { name: 'New account' });
+      await expect(dialog).toBeVisible();
+      await shot(page, `account-form-${height}`);
+      await expectDialogReachable(page, dialog);
+    });
+
+    test('upload wizard is reachable', async ({ page }) => {
+      await signIn(page);
+      await page.goto('/banking');
+      const upload = page.getByRole('button', { name: /Upload from file/ }).first();
+      await upload.click();
+      const dialog = page.getByRole('dialog', { name: 'Upload transactions from a file' });
+      await expect(dialog).toBeVisible();
+      await shot(page, `upload-wizard-${height}`);
+      await expectDialogReachable(page, dialog);
+    });
+
+    test('a date picker opens inside the screen', async ({ page }) => {
+      await signIn(page);
+      await page.goto('/invoices/new');
+      const date = page.getByLabel(/Invoice date/i).first();
+      await date.scrollIntoViewIfNeeded();
+      await date.click();
+      await page.waitForTimeout(300);
+      await shot(page, `datepicker-${height}`);
+      expect(await overflow(page)).toBeLessThanOrEqual(0);
+    });
+  });
+}
