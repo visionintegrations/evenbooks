@@ -129,17 +129,24 @@ export class TenantSuspensionService {
     return tenants.filter(({ id }) => !ids.has(Number(id)));
   }
 
-  async assertTenantNotSuspended(tenantId: number): Promise<void> {
-    const ids = await this.findSuspendedIds([tenantId]);
+  /** With `trx` when the caller is in a transaction: it needs no second connection. */
+  async assertTenantNotSuspended(
+    tenantId: number,
+    trx?: Knex.Transaction,
+  ): Promise<void> {
+    const ids = await this.findSuspendedIds([tenantId], trx);
     if (ids.size) throw suspended();
   }
 
   /** Which of these companies are suspended. */
-  async findSuspendedIds(tenantIds: number[]): Promise<Set<number>> {
+  async findSuspendedIds(
+    tenantIds: number[],
+    trx?: Knex.Transaction,
+  ): Promise<Set<number>> {
     if (!tenantIds.length) return new Set();
     const rows = await this.read(() =>
       this.suspensionModel
-        .query()
+        .query(trx)
         .select('tenantId')
         .whereIn('tenantId', tenantIds),
     );

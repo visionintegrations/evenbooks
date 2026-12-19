@@ -82,7 +82,7 @@ export class DeleteWorkspaceJobService {
         .select('id')
         .findById(tenant.id)
         .forUpdate();
-      await this.suspensions.assertTenantNotSuspended(tenant.id);
+      await this.suspensions.assertTenantNotSuspended(tenant.id, trx);
       await this.tenantModel.query(trx).findById(tenant.id).patch({
         isDeleting: true,
       });

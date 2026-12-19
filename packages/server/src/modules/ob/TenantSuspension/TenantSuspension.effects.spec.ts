@@ -9,12 +9,13 @@ import { SocketGateway } from '@/modules/Socket/Socket.gateway';
 const suspensions = {
   findSuspendedIds: async (ids: number[]) =>
     new Set(ids.filter((id) => id === 1)),
-  assertTenantNotSuspended: async (id: number) => {
+  assertTenantNotSuspended: jest.fn(async (id: number, _trx?: unknown) => {
     if (id === 1) throw new Error('COMPANY_SUSPENDED');
-  },
+  }),
 } as any;
 
 describe('the company in the path', () => {
+  const trx = {};
   const build = (id: number, role = 'owner') => {
     const patch = jest.fn(async () => 1);
     const tenants = {
@@ -23,7 +24,7 @@ describe('the company in the path', () => {
         findById: () => ({ patch }),
         select: () => ({ findById: () => ({ forUpdate: async () => ({}) }) }),
       }),
-      transaction: (run: any) => run({}),
+      transaction: (run: any) => run(trx),
     } as any;
     const membership: any = Promise.resolve({ role });
     membership.withGraphFetched = () => membership;
@@ -63,6 +64,14 @@ describe('the company in the path', () => {
     const { actions, patch } = build(2);
     await actions[action]();
     expect(patch).toHaveBeenCalledTimes(1);
+  });
+
+  it('checks it on the connection that holds the lock', async () => {
+    suspensions.assertTenantNotSuspended.mockClear();
+    await build(2).actions.delete();
+    const calls = suspensions.assertTenantNotSuspended.mock.calls;
+    expect(calls).toHaveLength(2);
+    expect(calls[1][1]).toBe(trx);
   });
 
   it.each(ACTIONS)('tells only the owner, on %s', async (action) => {
