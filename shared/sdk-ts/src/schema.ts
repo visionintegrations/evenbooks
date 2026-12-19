@@ -1541,7 +1541,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get the Bigcapital Cloud plan catalog */
+        /** Get the plan catalog */
         get: operations["SubscriptionsController_getPlans"];
         put?: never;
         post?: never;
@@ -10714,7 +10714,7 @@ export interface components {
             secret: string;
             /**
              * @description otpauth:// URI to show as a QR code.
-             * @example otpauth://totp/Bigcapital:user%40example.com?secret=JBSWY3DPEHPK3PXP&issuer=Bigcapital&algorithm=SHA1&digits=6&period=30
+             * @example otpauth://totp/Evenbooks:user%40example.com?secret=JBSWY3DPEHPK3PXP&issuer=Evenbooks&algorithm=SHA1&digits=6&period=30
              */
             otpauthUrl: string;
         };
@@ -24217,7 +24217,7 @@ export interface components {
              */
             features: components["schemas"]["DashboardFeatureResponseDto"][];
             /**
-             * @description Whether the app is running on Bigcapital Cloud
+             * @description Whether the app is running as a hosted cloud deployment
              * @example true
              */
             isBigcapitalCloud: boolean;
@@ -39233,7 +39233,7 @@ export interface operations {
                      *         }
                      *       ],
                      *       "meta": {
-                     *         "organization_name": "BIGCAPITAL, INC",
+                     *         "organization_name": "MAPLE STREET SUPPLY, INC",
                      *         "base_currency": "USD",
                      *         "date_format": "DD MMM yyyy",
                      *         "is_cost_compute_running": false,
@@ -40063,7 +40063,7 @@ export interface operations {
                      *         "previous_year_percentage_change": false
                      *       },
                      *       "meta": {
-                     *         "organization_name": "BIGCAPITAL, INC",
+                     *         "organization_name": "MAPLE STREET SUPPLY, INC",
                      *         "base_currency": "USD",
                      *         "date_format": "DD MMM yyyy",
                      *         "is_cost_compute_running": false,
@@ -41426,7 +41426,7 @@ export interface operations {
                      *         }
                      *       ],
                      *       "meta": {
-                     *         "organization_name": "BIGCAPITAL, INC",
+                     *         "organization_name": "MAPLE STREET SUPPLY, INC",
                      *         "base_currency": "USD",
                      *         "date_format": "DD MMM yyyy",
                      *         "is_cost_compute_running": false,
@@ -42103,7 +42103,7 @@ export interface operations {
                      *         ]
                      *       },
                      *       "meta": {
-                     *         "organization_name": "BIGCAPITAL, INC",
+                     *         "organization_name": "MAPLE STREET SUPPLY, INC",
                      *         "base_currency": "USD",
                      *         "date_format": "DD MMM yyyy",
                      *         "is_cost_compute_running": false,
@@ -42509,7 +42509,7 @@ export interface operations {
                      *         }
                      *       },
                      *       "meta": {
-                     *         "organization_name": "BIGCAPITAL, INC",
+                     *         "organization_name": "MAPLE STREET SUPPLY, INC",
                      *         "base_currency": "USD",
                      *         "date_format": "DD MMM yyyy",
                      *         "is_cost_compute_running": false,
@@ -42729,7 +42729,7 @@ export interface operations {
                      *         "none_zero": false
                      *       },
                      *       "meta": {
-                     *         "organization_name": "BIGCAPITAL, INC",
+                     *         "organization_name": "MAPLE STREET SUPPLY, INC",
                      *         "base_currency": "USD",
                      *         "date_format": "DD MMM yyyy",
                      *         "is_cost_compute_running": false,
@@ -43209,7 +43209,7 @@ export interface operations {
                      *         }
                      *       ],
                      *       "meta": {
-                     *         "organization_name": "BIGCAPITAL, INC",
+                     *         "organization_name": "MAPLE STREET SUPPLY, INC",
                      *         "base_currency": "USD",
                      *         "date_format": "DD MMM yyyy",
                      *         "is_cost_compute_running": false,
@@ -43519,7 +43519,7 @@ export interface operations {
                      *         }
                      *       ],
                      *       "meta": {
-                     *         "organizationName": "BIGCAPITAL, INC",
+                     *         "organizationName": "MAPLE STREET SUPPLY, INC",
                      *         "baseCurrency": "USD",
                      *         "dateFormat": "DD MMM yyyy",
                      *         "isCostComputeRunning": false,
@@ -43964,7 +43964,7 @@ export interface operations {
                      *         "basis": "cash"
                      *       },
                      *       "meta": {
-                     *         "organization_name": "BIGCAPITAL, INC",
+                     *         "organization_name": "MAPLE STREET SUPPLY, INC",
                      *         "base_currency": "USD",
                      *         "date_format": "DD MMM yyyy",
                      *         "is_cost_compute_running": false,
@@ -44096,7 +44096,7 @@ export interface operations {
                      *         "showDifferencePercentage": true
                      *       },
                      *       "meta": {
-                     *         "organizationName": "Bigcapital, Inc.",
+                     *         "organizationName": "Maple Street Supply, Inc.",
                      *         "baseCurrency": "USD",
                      *         "dateFormat": "YYYY MMM DD",
                      *         "sheetName": "Budget vs actual",
