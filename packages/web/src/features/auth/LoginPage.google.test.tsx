@@ -69,3 +69,22 @@ describe('<LoginPage /> Google sign-in (G37)', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });
+
+describe('<LoginPage /> "Create company" link', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([
+    ['sign-up is open', { signup_disabled: false }, true],
+    ['it is closed but some emails are let in', { signup_disabled: true, signup_has_exceptions: true }, true],
+    ['it is closed to everyone', { signup_disabled: true, signup_has_exceptions: false }, false],
+  ])('when %s', async (_, body, shown) => {
+    stubEngine(() => ({ body }));
+    const { client } = renderPage();
+    await waitFor(() => expect(client.getQueryState(['auth-meta'])?.status).toBe('success'));
+    if (shown) {
+      expect(await screen.findByRole('link', { name: 'Create company' })).toHaveAttribute('href', '/signup');
+    } else {
+      expect(screen.queryByRole('link', { name: 'Create company' })).not.toBeInTheDocument();
+    }
+  });
+});

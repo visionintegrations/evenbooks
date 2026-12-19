@@ -20,11 +20,12 @@ import { publicRequest, request } from './http';
 const seg = (s: string) => encodeURIComponent(s);
 
 export async function authMeta(): Promise<AuthMeta> {
-  const raw = await publicRequest<{ signupDisabled?: boolean; googleEnabled?: boolean }>(
-    'GET',
-    '/api/auth/meta',
-  );
-  return { signupDisabled: Boolean(raw?.signupDisabled), googleEnabled: Boolean(raw?.googleEnabled) };
+  const raw = await publicRequest<Partial<AuthMeta>>('GET', '/api/auth/meta');
+  return {
+    signupDisabled: Boolean(raw?.signupDisabled),
+    signupHasExceptions: Boolean(raw?.signupHasExceptions),
+    googleEnabled: Boolean(raw?.googleEnabled),
+  };
 }
 
 /** Creates the user (and an empty company). The engine returns no session: sign in afterwards. */

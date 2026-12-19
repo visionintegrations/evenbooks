@@ -38,7 +38,7 @@ export class ReconciliationStatusPdfInjectable {
     const { table, meta } = await this.reconciliationStatusTable.table(query);
     const mode = getReconciliationReportStatusLabel(this.i18n, meta.status);
 
-    // TableSheetPdf HTML-escapes every cell value before rendering.
+    // Cell values stay plain text: the PDF template renders them as text.
     const pdfTable = mapCellValues(table, (cell) =>
       localizeReconciliationStatusCell(this.i18n, cell),
     );

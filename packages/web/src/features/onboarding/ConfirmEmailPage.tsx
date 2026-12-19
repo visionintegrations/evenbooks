@@ -9,8 +9,9 @@ import { useSession } from '@/lib/auth/session';
 import { AuthCard, ErrorBanner, Spinner } from './auth-layout';
 
 /**
- * Reads `token` and `email` from a raw query string. The engine mails the email unencoded, so a `+` in the
- * address must survive: decode with `decodeURIComponent` only (URLSearchParams would turn `+` into a space).
+ * Reads `token` and `email` from a raw query string. Links mailed by older versions carry the email unencoded,
+ * so a `+` in the address must survive: decode with `decodeURIComponent` only (URLSearchParams would turn `+`
+ * into a space).
  */
 export function readConfirmationLink(search: string): { token: string; email: string } {
   const out: Record<string, string> = {};

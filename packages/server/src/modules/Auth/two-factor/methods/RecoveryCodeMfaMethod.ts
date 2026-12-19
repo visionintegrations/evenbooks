@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import type { TransactionOrKnex } from 'objection';
 import { TwoFactorService } from '../TwoFactor.service';
 import { WebAuthnService } from '../WebAuthn.service';
 import type { MfaCredential, MfaMethodProvider } from './MfaMethod.types';
@@ -18,15 +19,15 @@ export class RecoveryCodeMfaMethod implements MfaMethodProvider {
     private readonly webAuthnService: WebAuthnService,
   ) {}
 
-  async isEnrolled(userId: number): Promise<boolean> {
+  async isEnrolled(userId: number, trx?: TransactionOrKnex): Promise<boolean> {
     const hasPrimary =
-      (await this.twoFactorService.isEnabled(userId)) ||
-      (await this.webAuthnService.hasCredentials(userId));
+      (await this.twoFactorService.isEnabled(userId, trx)) ||
+      (await this.webAuthnService.hasCredentials(userId, trx));
 
     if (!hasPrimary) {
       return false;
     }
-    return this.twoFactorService.hasRecoveryCodes(userId);
+    return this.twoFactorService.hasRecoveryCodes(userId, trx);
   }
 
   verify(userId: number, credential: MfaCredential): Promise<boolean> {

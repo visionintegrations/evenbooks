@@ -109,7 +109,7 @@ describe('ChangePasswordService', () => {
 
     expect(result).toEqual({ changed: true, signInRequired: true });
     expect(result).not.toHaveProperty('token');
-    expect(hasAnyEnrolled).toHaveBeenCalledWith(7);
+    expect(hasAnyEnrolled).toHaveBeenCalledWith(7, trx);
     expect(signToken).not.toHaveBeenCalled();
     // The password is still changed, the sessions ended and the event written.
     expect(calls).toContain('patch:trx');

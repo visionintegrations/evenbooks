@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import type { TransactionOrKnex } from 'objection';
 import { TwoFactorChallengeInvalidException } from '../TwoFactor.exceptions';
 import { WebAuthnService } from '../WebAuthn.service';
 import type {
@@ -17,8 +18,8 @@ export class WebAuthnMfaMethod implements MfaMethodProvider {
 
   constructor(private readonly webAuthnService: WebAuthnService) {}
 
-  isEnrolled(userId: number): Promise<boolean> {
-    return this.webAuthnService.hasCredentials(userId);
+  isEnrolled(userId: number, trx?: TransactionOrKnex): Promise<boolean> {
+    return this.webAuthnService.hasCredentials(userId, trx);
   }
 
   prepare(

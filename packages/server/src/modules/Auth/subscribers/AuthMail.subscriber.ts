@@ -35,6 +35,10 @@ export class AuthMailSubscriber {
   async handleSignupSendVerificationMail(
     payload: IAuthSignedUpEventPayload | ISignUpConfigmResendedEventPayload,
   ) {
+    // Evenbooks: no token means there is nothing to confirm (email confirmation
+    // is off, or Google already verified the address), so no mail is sent.
+    if (!payload.user.verifyToken) return;
+
     try {
       await this.sendSignupVerificationMailQueue.add(
         SendSignupVerificationMailJob,

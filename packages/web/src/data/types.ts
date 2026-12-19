@@ -1745,6 +1745,8 @@ export interface LinkedPurchaseOrder {
 
 export interface AuthMeta {
   signupDisabled: boolean;
+  /** Sign-up is disabled, but some emails are still let in. The server never says which. */
+  signupHasExceptions: boolean;
   googleEnabled: boolean;
 }
 
