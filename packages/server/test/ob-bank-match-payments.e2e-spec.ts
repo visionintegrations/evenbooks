@@ -327,3 +327,203 @@ describe('Evenbooks C1 match a recorded payment (e2e)', () => {
     },
   );
 });
+
+/** An expense paid from a bank account. */
+const createExpense = async (accountId: number, amount: number) => {
+  const category = await api().post('/accounts', {
+    name: `C1M Cost ${uniq()}`,
+    accountType: 'expense',
+  });
+  expect(OK).toContain(category.status);
+  const dto = (c: {
+    amount?: number;
+    accountId?: number;
+    date?: string;
+    description?: string;
+  }) => ({
+    referenceNo: 'C1M',
+    description: c.description ?? '',
+    paymentDate: c.date ?? today,
+    paymentAccountId: c.accountId ?? accountId,
+    exchangeRate: 1,
+    publish: true,
+    branchId: 1,
+    categories: [
+      {
+        index: 1,
+        expenseAccountId: Number(body(category).id),
+        amount: c.amount ?? amount,
+      },
+    ],
+  });
+  const res = await api().post('/expenses', dto({}));
+  expect(res.status).toBe(201);
+  const id = Number(body(res).id);
+  return {
+    id,
+    type: 'Expense' as const,
+    edit: async (c: Parameters<typeof dto>[0]) =>
+      api().put(`/expenses/${id}`, dto(c)),
+  };
+};
+
+type Matchable = { id: number; type: string };
+
+/** The engine's match endpoint, which takes several bank lines at once. */
+const matchLines = (lineIds: number[], p: Matchable, type = p.type) =>
+  api().post('/banking/matching/match', {
+    uncategorizedTransactions: lineIds,
+    matchedTransactions: [{ referenceType: type, referenceId: p.id }],
+  });
+
+/** Ids of an account's lines in one bank-feed tab. */
+const linesIn = async (accountId: number, status: 'review' | 'categorized') => {
+  const res = await api().get(
+    `/ob/bank-feed/transactions?account_id=${accountId}&status=${status}`,
+  );
+  expect(res.status).toBe(200);
+  return body(res)
+    .transactions.map((l: any) => Number(l.id))
+    .sort((a: number, b: number) => a - b);
+};
+
+const reviewCount = async (accountId: number) =>
+  Number(
+    pick(
+      body(await api().get(`/accounts/${accountId}`)),
+      'uncategorizedTransactions',
+    ),
+  );
+
+const KINDS = [
+  ['PaymentReceive', customerPayment, 1],
+  ['BillPayment', billPayment, -1],
+  ['Expense', createExpense, -1],
+] as const;
+
+describe('Evenbooks C1 one record, one match (e2e)', () => {
+  beforeAll(async () => {
+    await cancelLock();
+  });
+
+  it.each(KINDS)(
+    'releases every line of a group when one is unmatched, and keeps the %s',
+    async (type, create, sign) => {
+      for (const release of ['unmatch', 'undo'] as const) {
+        const bankId = await bankAccount('C1M Group');
+        const record = await create(bankId, 100);
+        const first = await importLine(bankId, (60 * sign).toFixed(2));
+        const second = await importLine(bankId, (40 * sign).toFixed(2));
+        // A match of its own on the same account is not part of the group.
+        const other = await create(bankId, 25);
+        const otherLine = await importLine(bankId, (25 * sign).toFixed(2));
+        expect(OK).toContain((await matchLines([otherLine], other)).status);
+
+        const tb = await trialBalance();
+        expect(OK).toContain(
+          (await matchLines([first, second], record)).status,
+        );
+        expect(await linesIn(bankId, 'review')).toEqual([]);
+        expect(await reviewCount(bankId)).toBe(0);
+
+        const res =
+          release === 'unmatch'
+            ? await api().patch(`/banking/matching/unmatch/${first}`, {})
+            : await api().post(`/ob/bank-feed/transactions/${first}/undo`, {});
+        expect(OK).toContain(res.status);
+        expect(await linesIn(bankId, 'review')).toEqual([first, second]);
+        expect(await linesIn(bankId, 'categorized')).toEqual([otherLine]);
+        expect(await reviewCount(bankId)).toBe(2);
+
+        // The record was there before the match: still posted, and free to match again.
+        expect(await balance(bankId)).toBe(12500 * sign);
+        expect(await trialBalance()).toEqual(tb);
+        expect(
+          await legCount({ id: record.id, type } as unknown as Payment),
+        ).toBeGreaterThanOrEqual(2);
+        expect(OK).toContain(
+          (await matchLines([first, second], record)).status,
+        );
+      }
+    },
+  );
+
+  it('matches an expense once, whatever the spelling of its type', async () => {
+    const bankId = await bankAccount('C1M Once');
+    const expense = await createExpense(bankId, 30);
+    const first = await importLine(bankId, '-30.00');
+    const second = await importLine(bankId, '-30.00');
+    expect(OK).toContain(
+      (await matchLines([first], expense, 'expense ')).status,
+    );
+    for (const type of ['Expense', 'expense', 'Expense ']) {
+      const again = await matchLines([second], expense, type);
+      expect(again.status).toBe(400);
+      expect(errorType(again)).toBe('BANK_FEED_MATCH_ALREADY_MATCHED');
+    }
+    expect(await linesIn(bankId, 'review')).toEqual([second]);
+  });
+
+  it.each(KINDS)(
+    'lets one of two simultaneous matches of the same %s through',
+    async (_type, create, sign) => {
+      const bankId = await bankAccount('C1M Race');
+      for (let round = 0; round < 4; round += 1) {
+        const record = await create(bankId, 30);
+        const lines = [
+          await importLine(bankId, (30 * sign).toFixed(2)),
+          await importLine(bankId, (30 * sign).toFixed(2)),
+        ];
+        const results = await Promise.all(
+          lines.map((id) => matchLines([id], record)),
+        );
+        expect(results.filter((r) => OK.includes(r.status))).toHaveLength(1);
+        const refused = results.find((r) => !OK.includes(r.status));
+        expect(refused.status).toBe(400);
+        expect(errorType(refused)).toBe('BANK_FEED_MATCH_ALREADY_MATCHED');
+        expect(await linesIn(bankId, 'review')).toHaveLength(round + 1);
+      }
+    },
+  );
+
+  it('keeps the amount, account and date of a matched expense', async () => {
+    const bankId = await bankAccount('C1M Expense');
+    const otherId = await bankAccount('C1M Expense Move');
+    const expense = await createExpense(bankId, 33.33);
+    const lineId = await importLine(bankId, '-33.33');
+    expect(OK).toContain((await matchLines([lineId], expense)).status);
+    const tb = await trialBalance();
+
+    for (const change of [
+      { amount: 40 },
+      { accountId: otherId },
+      { date: '2020-01-15' },
+    ]) {
+      const edited = await expense.edit(change);
+      expect(edited.status).toBe(400);
+      expect(errorType(edited)).toBe('DOCUMENT_MATCHED_TO_BANK');
+    }
+    expect(await balance(bankId)).toBe(-3333);
+    expect(await trialBalance()).toEqual(tb);
+    expect(OK).toContain((await expense.edit({ description: 'Memo' })).status);
+
+    const undo = await api().patch(`/banking/matching/unmatch/${lineId}`, {});
+    expect(OK).toContain(undo.status);
+    expect(OK).toContain((await expense.edit({ amount: 40 })).status);
+    expect(await balance(bankId)).toBe(-4000);
+  });
+
+  it('refuses a match that is one cent off', async () => {
+    const bankId = await bankAccount('C1M Cent');
+    const expense = await createExpense(bankId, 8.1);
+    const off = await importLine(bankId, '-8.11');
+    const res = await matchLines([off], expense);
+    expect(res.status).toBe(400);
+    expect(errorType(res)).toBe('TOTAL_MATCHING_TRANSACTIONS_INVALID');
+    const exact = [
+      await importLine(bankId, '-5.40'),
+      await importLine(bankId, '-2.70'),
+    ];
+    expect(OK).toContain((await matchLines(exact, expense)).status);
+  });
+});

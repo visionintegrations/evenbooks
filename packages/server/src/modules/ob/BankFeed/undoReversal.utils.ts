@@ -51,6 +51,14 @@ export interface MatchRow {
   referenceId: number;
 }
 
+/**
+ * Whether lines linked to this record were matched together. A record is matched once, so its lines
+ * are one group. An invoice or bill is not: each match pays what is due at the time, so it can have
+ * been matched more than once. The payment each of those matches created identifies its group.
+ */
+export const isGroupReference = (row: MatchRow): boolean =>
+  !MATCH_CREATED_PAYMENTS.some((p) => p.documentType === row.referenceType);
+
 /** One payment entry: payment `paymentId` of `paymentType` pays document `documentId`. */
 export interface PaymentApplication {
   paymentType: string;

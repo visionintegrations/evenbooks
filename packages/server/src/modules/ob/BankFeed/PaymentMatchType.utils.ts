@@ -3,8 +3,14 @@
  * lines. Money is compared in integer cents / milli-units, never as floats.
  */
 import * as moment from 'moment';
-import { centsToNumber, homeCents, toCents } from '@/modules/ob/Fx/fx-money';
+import {
+  centsToNumber,
+  homeCents,
+  toUnits,
+  unitsToNumber,
+} from '@/modules/ob/Fx/fx-money';
 import { BankFeedError } from './BankFeed.errors';
+import { moneyScale } from './matchTotals';
 import { toMilli } from './money';
 
 export const BILL_PAYMENT_MATCH_TYPE = 'BillPayment';
@@ -33,7 +39,10 @@ export function paymentBankAmount(
 ): number | null {
   const account = accountCurrency || homeCurrency;
   const currency = payment.currencyCode || homeCurrency;
-  if (currency === account) return centsToNumber(toCents(payment.amount));
+  if (currency === account) {
+    const scale = moneyScale(currency);
+    return unitsToNumber(toUnits(payment.amount, scale), scale);
+  }
   if (account !== homeCurrency || !Number(payment.exchangeRate)) return null;
   return centsToNumber(homeCents(payment.amount, payment.exchangeRate));
 }

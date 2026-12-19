@@ -21,6 +21,12 @@ export const api = () => ({
       .set('organization-id', orgainzationId)
       .set('Authorization', AuthorizationHeader)
       .send(body),
+  patch: (url: string, body: object) =>
+    request(app.getHttpServer())
+      .patch(url)
+      .set('organization-id', orgainzationId)
+      .set('Authorization', AuthorizationHeader)
+      .send(body),
   delete: (url: string) =>
     request(app.getHttpServer())
       .delete(url)
