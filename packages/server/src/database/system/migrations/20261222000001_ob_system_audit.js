@@ -7,8 +7,14 @@
  *
  * Idempotent: a re-run on a DB where it already ran is a no-op.
  */
+// The knex name mapper upper-cases table names but not the argument of hasTable, and the lookup is
+// case-sensitive on some servers, so look for both.
+const hasAudit = async (knex) =>
+  (await knex.schema.hasTable('ob_system_audit')) ||
+  (await knex.schema.hasTable('OB_SYSTEM_AUDIT'));
+
 exports.up = async (knex) => {
-  if (!(await knex.schema.hasTable('ob_system_audit'))) {
+  if (!(await hasAudit(knex))) {
     await knex.schema.createTable('ob_system_audit', (table) => {
       table.bigIncrements();
       table.integer('user_id').unsigned().notNullable();
