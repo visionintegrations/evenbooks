@@ -4,6 +4,7 @@ import {
   IRefundVendorCreditCreatedPayload,
   IRefundVendorCreditDeletedPayload,
 } from '../types/VendorCreditRefund.types';
+import { IVendorCreditEditedPayload } from '@/modules/VendorCredit/types/VendorCredit.types';
 import { Injectable } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
 
@@ -41,6 +42,22 @@ export class RefundVendorCreditGLEntriesSubscriber {
   }: IRefundVendorCreditDeletedPayload) {
     await this.refundVendorCreditGLEntries.revertRefundVendorCreditGLEntries(
       refundCreditId,
+      trx,
+    );
+  }
+
+  /**
+   * Evenbooks: rewrites the cash basis entries of the refunds once the refunded
+   * vendor credit edited.
+   * @param {IVendorCreditEditedPayload} payload -
+   */
+  @OnEvent(events.vendorCredit.onEdited, { suppressErrors: false })
+  async rewriteRefundsCashGLEntriesOnceEdited({
+    vendorCredit,
+    trx,
+  }: IVendorCreditEditedPayload) {
+    await this.refundVendorCreditGLEntries.rewriteRefundsCashGLEntries(
+      vendorCredit.id,
       trx,
     );
   }

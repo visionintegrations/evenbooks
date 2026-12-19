@@ -14,9 +14,12 @@ describe('C2 tax return lock: sales receipts and credit memos (P4a)', () => {
       assertOpen: jest.fn(async (hits: TaxHit[]) => {
         calls.push(hits);
       }),
-      postedHits: jest.fn(async () => POSTED),
+      postedHits: jest.fn(async (_type: string, ids: number[]) =>
+        ids.length ? POSTED : [],
+      ),
       invoicePostedHits: jest.fn(async () => []),
       entryRateIds: jest.fn(async () => rates),
+      creditNoteRefunds: jest.fn(async () => [] as any[]),
     };
     return { sub: new SalesTaxPeriodLockSubscriber(lock), lock, calls };
   };
@@ -138,6 +141,25 @@ describe('C2 tax return lock: sales receipts and credit memos (P4a)', () => {
       expect(calls[0]).toEqual(POSTED);
       expect(calls[1]).toEqual([
         { taxRateId: 10, date: '2026-04-02', basis: 'accrual' },
+      ]);
+    });
+
+    it('edit also checks the cash tax of its refunds before and after', async () => {
+      const { sub, lock, calls } = setup();
+      lock.creditNoteRefunds.mockResolvedValue([{ id: 8, date: '2026-05-01' }]);
+      await sub.onCreditNoteEditing({ oldCreditNote: { id: 4 }, trx } as any);
+      await sub.onCreditNoteEdited({
+        creditNote: { id: 4, creditNoteDate: '2026-04-02', openedAt: 'x' },
+        trx,
+      } as any);
+      expect(lock.postedHits).toHaveBeenCalledWith(
+        'RefundCreditNote',
+        [8],
+        trx,
+      );
+      expect(calls[1]).toEqual([
+        { taxRateId: 10, date: '2026-04-02', basis: 'accrual' },
+        { taxRateId: 10, date: '2026-05-01', basis: 'cash' },
       ]);
     });
 
