@@ -412,10 +412,50 @@ describe('valueParser', () => {
       await expect(parser('KG', 'unit')).resolves.toBe('kg');
     });
 
-    it('should leave an unknown value unmapped', async () => {
+    it('should refuse an unknown value', async () => {
       const parser = valueParser(enumFields, () => null);
 
-      await expect(parser('stone', 'unit')).resolves.toBeUndefined();
+      await expect(parser('stone', 'unit')).rejects.toThrow(
+        '"stone" is not one of the choices.',
+      );
+      await expect(parser(5, 'unit')).rejects.toThrow('"5" is not one of');
+    });
+
+    it.each(['', ' ', null, undefined])(
+      'should leave a blank value (%p) empty',
+      async (value) => {
+        const parser = valueParser(enumFields, () => null);
+
+        await expect(parser(value, 'unit')).resolves.toBeUndefined();
+      },
+    );
+  });
+
+  describe('boolean field', () => {
+    const parser = valueParser(
+      { open: { fieldType: 'boolean', name: 'Open' } } as any,
+      () => null,
+    );
+
+    it.each(['yes', 'TRUE', ' Y ', 't', '1', 1, true])(
+      'should read %p as yes',
+      async (value) => {
+        await expect(parser(value, 'open')).resolves.toBe(true);
+      },
+    );
+
+    it.each(['No', 'false', 'N', 'f', '0', 0, false])(
+      'should read %p as no',
+      async (value) => {
+        await expect(parser(value, 'open')).resolves.toBe(false);
+      },
+    );
+
+    it('should refuse any other value and leave a blank one empty', async () => {
+      await expect(parser('Delivered', 'open')).rejects.toThrow(
+        '"Delivered" is not yes or no.',
+      );
+      await expect(parser(' ', 'open')).resolves.toBeUndefined();
     });
   });
 

@@ -16,6 +16,7 @@ import { CurrencyParsingDTOs } from './_constants';
 import {
   addNumberClashErrors,
   addRowErrors,
+  ImportCellError,
   ImportMatchError,
   mappedColumn,
 } from '../ob/common/importRowErrors';
@@ -179,9 +180,13 @@ export class ImportFileDataTransformer {
             '',
             acc,
           ).catch((error) => {
-            if (!(error instanceof ImportMatchError)) throw error;
+            if (!(error instanceof ImportCellError)) throw error;
             const column = mappedColumn(mapping, key);
-            if (key === parentKey && !error.ambiguous) {
+            if (
+              key === parentKey &&
+              error instanceof ImportMatchError &&
+              !error.ambiguous
+            ) {
               setParentName(acc, key, column, error.value);
               return undefined;
             }

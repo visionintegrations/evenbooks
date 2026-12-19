@@ -667,4 +667,42 @@ describe('Import bills and receipts (e2e)', () => {
       ],
     });
   });
+
+  it('refuses unknown yes/no values and unknown choices', async () => {
+    const id = faker.string.alphanumeric(8);
+    const bill = (no: string, open: string) =>
+      `B${no}-${id},2012-06-01,2012-07-01,${vendorName},${open},${itemName},,1,10,text`;
+    const bills = await previewAndImport(
+      'Bill',
+      billsCsv([
+        bill('1', 'YES'),
+        bill('2', 'n'),
+        bill('3', '1'),
+        bill('4', ''),
+        bill('5', 'Delivered'),
+      ]),
+      billMapping,
+    );
+    expect(bills).toEqual({
+      created: 4,
+      messages: ['Column "Open": "Delivered" is not yes or no.'],
+    });
+
+    const accounts = await previewAndImport(
+      'Account',
+      [
+        'Name,Kind',
+        `Known kind ${id},EXPENSE`,
+        `Unknown kind ${id},Spaceship`,
+      ].join('\n'),
+      [
+        { from: 'Name', to: 'name' },
+        { from: 'Kind', to: 'accountType' },
+      ],
+    );
+    expect(accounts).toEqual({
+      created: 1,
+      messages: ['Column "Kind": "Spaceship" is not one of the choices.'],
+    });
+  });
 });

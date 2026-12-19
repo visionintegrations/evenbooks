@@ -29,6 +29,7 @@ import { IModelMetaField, IModelMetaField2 } from '@/interfaces/Model';
 import {
   addRowErrors,
   getRowErrors,
+  ImportCellError,
   ImportMatchError,
   partyName,
 } from '../ob/common/importRowErrors';
@@ -333,18 +334,30 @@ export const valueParser =
 
     // Parses the boolean value.
     if (field.fieldType === 'boolean') {
-      _value = parseBoolean(value);
+      const text = String(value ?? '').trim();
+      if (!text) return undefined;
+
+      _value = parseBoolean(text);
+      if (_value === null) {
+        throw new ImportCellError(`"${text}" is not yes or no.`);
+      }
 
       // Parses the enumeration value.
     } else if (field.fieldType === 'enumeration') {
       const options = get(field, 'options', []);
-      const lowered = value?.toLowerCase();
+      const text = String(value ?? '').trim();
+      if (!text) return undefined;
+
+      const lowered = text.toLowerCase();
       // Matches the localized label first, then the raw key (what an export
       // writes for enumerations without a formatted accessor).
       const option =
         options.find((option) => option.label?.toLowerCase() === lowered) ??
         options.find((option) => option.key?.toLowerCase() === lowered);
-      _value = get(option, 'key');
+      if (!option) {
+        throw new ImportCellError(`"${text}" is not one of the choices.`);
+      }
+      _value = option.key;
       // Parses the numeric value.
     } else if (field.fieldType === 'number') {
       _value = multiNumberParse(value);

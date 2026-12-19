@@ -14,8 +14,11 @@ export interface ImportRowError {
 
 type Row = Record<string | symbol, any>;
 
+/** A cell of the file that can not be read. The message is a row error. */
+export class ImportCellError extends Error {}
+
 /** A name in the file that matches no record, or more than one. */
-export class ImportMatchError extends Error {
+export class ImportMatchError extends ImportCellError {
   constructor(
     public readonly value: string,
     public readonly ambiguous: boolean,
