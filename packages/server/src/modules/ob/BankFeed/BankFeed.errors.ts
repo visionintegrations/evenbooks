@@ -11,6 +11,8 @@ export enum BankFeedError {
   BANK_FEED_TOO_MANY_COLUMNS = 'BANK_FEED_TOO_MANY_COLUMNS',
   BANK_FEED_MATCH_ALREADY_MATCHED = 'BANK_FEED_MATCH_ALREADY_MATCHED',
   BANK_FEED_MATCH_ACCOUNT_MISMATCH = 'BANK_FEED_MATCH_ACCOUNT_MISMATCH',
+  BANK_FEED_MATCH_DUPLICATE = 'BANK_FEED_MATCH_DUPLICATE',
+  BANK_FEED_MATCH_PAYMENT_OF_DOCUMENT = 'BANK_FEED_MATCH_PAYMENT_OF_DOCUMENT',
   BANK_FEED_FORMAT_UNKNOWN = 'BANK_FEED_FORMAT_UNKNOWN',
   BANK_FEED_OFX_INVALID = 'BANK_FEED_OFX_INVALID',
   BANK_FEED_CSV_MAPPING_INVALID = 'BANK_FEED_CSV_MAPPING_INVALID',
@@ -41,9 +43,12 @@ const MESSAGES: Record<BankFeedError, string> = {
   BANK_FEED_FILE_EMPTY: 'The file has no transactions.',
   BANK_FEED_FILE_TOO_LARGE: 'The file is larger than 5 MB.',
   BANK_FEED_MATCH_ALREADY_MATCHED:
-    'That deposit is already matched to another bank transaction.',
+    'That record is already matched to another bank transaction.',
   BANK_FEED_MATCH_ACCOUNT_MISMATCH:
-    'A deposit can only match money in on the bank account it was deposited to.',
+    'A record can only match money in or out of the bank account it was recorded on.',
+  BANK_FEED_MATCH_DUPLICATE: 'The same record is selected more than once.',
+  BANK_FEED_MATCH_PAYMENT_OF_DOCUMENT:
+    'Match either the invoice or bill, or a payment already applied to it, not both.',
   BANK_FEED_TOO_MANY_COLUMNS: 'The CSV file has more than 50 columns.',
   BANK_FEED_TOO_MANY_ROWS:
     'The file has more than 10,000 transactions. Split it into smaller date ranges.',

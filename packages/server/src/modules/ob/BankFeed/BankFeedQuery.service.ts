@@ -12,6 +12,15 @@ import { FEED_ACCOUNT_TYPES } from './BankFeedCommon.service';
 import { BankFeedRulesApplier } from './BankFeedRulesApplier.service';
 import { BankDepositMatchType } from './BankDepositMatchType.service';
 import { CreditCardCreditMatchType } from './CreditCardCreditMatchType.service';
+import {
+  BillPaymentMatchType,
+  PaymentReceivedMatchType,
+} from './PaymentMatchType.service';
+import {
+  matchCreatedPayments,
+  MatchRow,
+  paymentApplications,
+} from './undoReversal.utils';
 import { ObBankFeedImport } from './models/ObBankFeedImport.model';
 import { ObBankFeedLine } from './models/ObBankFeedLine.model';
 import { ObBankFeedPosting } from './models/ObBankFeedPosting.model';
@@ -19,6 +28,8 @@ import { BANK_FEED_POSTING_REFERENCE, classifyFeedLine } from './posting.utils';
 import { toMilli } from './money';
 import { MatchTransactionsTypesRegistry } from '@/modules/BankingMatching/commands/MatchTransactionsTypesRegistry';
 import { matchDocumentLabel } from './reconcile.utils';
+
+const matchKey = (m: MatchRow) => `${m.referenceType}:${m.referenceId}`;
 
 const ymd = (d: any) =>
   d instanceof Date ? moment(d).format('YYYY-MM-DD') : String(d).slice(0, 10);
@@ -31,6 +42,8 @@ export class BankFeedQueryService {
     private readonly getMatched: GetMatchedTransactions,
     private readonly depositMatches: BankDepositMatchType,
     private readonly cardCreditMatches: CreditCardCreditMatchType,
+    private readonly billPaymentMatches: BillPaymentMatchType,
+    private readonly paymentMatches: PaymentReceivedMatchType,
     @Inject(Account.name)
     private readonly accountModel: TenantModelProxy<typeof Account>,
     @Inject(UncategorizedBankTransaction.name)
@@ -227,6 +240,7 @@ export class BankFeedQueryService {
             ? postingBy.get(r.categorizeRefId)
             : null;
         const matches = (r as any).matchedBankTransactions || [];
+        const created = await this.createdPaymentKeys(matches);
         out.push({
           ...base,
           result: posting
@@ -255,7 +269,9 @@ export class BankFeedQueryService {
                     matches.map(async (m: any) => ({
                       referenceType: m.referenceType,
                       referenceId: m.referenceId,
-                      label: await this.matchLabel(m),
+                      label: created.has(matchKey(m))
+                        ? null
+                        : await this.matchLabel(m),
                     })),
                   ),
                 }
@@ -272,7 +288,16 @@ export class BankFeedQueryService {
     return { transactions: out };
   }
 
-  /** Match candidates: the engine's (invoices, bills, expenses, journals, cashflow) + A5 deposits. */
+  /** Payments the engine created for a matched invoice or bill: side effects, shown without a label. */
+  private async createdPaymentKeys(matches: MatchRow[]): Promise<Set<string>> {
+    if (matches.length < 2) return new Set();
+    const applications = await paymentApplications(
+      matches,
+      this.matchedModel().knex(),
+    );
+    return new Set(matchCreatedPayments(matches, applications).map(matchKey));
+  }
+
   /**
    * "Invoice INV-2001" for a matched record of a registered match type. Records the engine creates
    * as a side effect (the payment of a matched invoice) have no label, so the screen shows the
@@ -289,6 +314,12 @@ export class BankFeedQueryService {
     }
     if (!service) return null;
     try {
+      if (service.matchedNumber) {
+        return matchDocumentLabel(
+          m.referenceType,
+          await service.matchedNumber(m.referenceId),
+        );
+      }
       const pojo: any = await service.getMatchedTransaction(m.referenceId);
       return matchDocumentLabel(
         m.referenceType,
@@ -299,6 +330,11 @@ export class BankFeedQueryService {
     }
   }
 
+  /**
+   * Match candidates: the engine's (invoices, bills, expenses, journals, cashflow) plus the Evenbooks
+   * ones recorded on the line's own account. Money in: deposits, card credits and customer payments;
+   * money out: bill payments.
+   */
   public async matches(lineId: number) {
     const line = await this.uncategorizedModel().query().findById(lineId);
     if (!line) throw bankFeedError(BankFeedError.BANK_FEED_LINE_NOT_FOUND);
@@ -306,8 +342,8 @@ export class BankFeedQueryService {
       [lineId],
       {} as any,
     );
-    // Evenbooks money-in documents (A5 deposits, M8 P2 card credits) on the line's account.
-    const deposits =
+    const near = { accountId: line.accountId, aroundDate: line.date };
+    const recorded =
       toMilli(line.amount) > 0
         ? [
             ...(await this.depositMatches.getMatchedTransactions({
@@ -316,14 +352,17 @@ export class BankFeedQueryService {
             ...(await this.cardCreditMatches.getMatchedTransactions({
               accountId: line.accountId,
             })),
+            ...(await this.paymentMatches.getMatchedTransactions(near)),
           ]
-        : [];
+        : await this.billPaymentMatches.getMatchedTransactions(near);
     const amount = Number(line.amount);
     const date = ymd(line.date);
-    const perfect = deposits.filter(
-      (d: any) => toMilli(d.amount) === toMilli(amount) && d.date === date,
+    // Candidate amounts are unsigned; a money-out line is negative.
+    const perfect = recorded.filter(
+      (d: any) =>
+        toMilli(d.amount) === Math.abs(toMilli(amount)) && d.date === date,
     );
-    const possible = deposits.filter((d: any) => !perfect.includes(d));
+    const possible = recorded.filter((d: any) => !perfect.includes(d));
     return {
       totalPending: amount,
       perfectMatches: [...perfect, ...(engine.perfectMatches || [])],

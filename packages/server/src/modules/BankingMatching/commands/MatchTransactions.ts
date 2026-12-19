@@ -85,6 +85,7 @@ export class MatchBankTransactions {
       const foundMatchedTransaction =
         await getMatchedTransactionsService.getMatchedTransaction(
           matchedTransaction.referenceId,
+          trx,
         );
       if (!foundMatchedTransaction) {
         throw new ServiceError(ERRORS.RESOURCE_ID_MATCHING_TRANSACTION_INVALID);
@@ -98,7 +99,7 @@ export class MatchBankTransactions {
 
     if (validatationResult.errors?.length > 0) {
       const error = validatationResult.errors.map((er) => er.raw)[0];
-      throw new ServiceError(error);
+      throw error instanceof ServiceError ? error : new ServiceError(error);
     }
     // Calculate the total given matching transactions.
     const totalMatchedTranasctions = sumMatchTranasctions(

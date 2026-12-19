@@ -20,6 +20,11 @@ import { ObBankFeedLine } from './models/ObBankFeedLine.model';
 import { ObBankFeedPosting } from './models/ObBankFeedPosting.model';
 import { ObBankFeedPostingLine } from './models/ObBankFeedPostingLine.model';
 import { ObBankRuleSettings } from './models/ObBankRuleSettings.model';
+import {
+  BillPaymentMatchType,
+  PaymentReceivedMatchType,
+} from './PaymentMatchType.service';
+import { MatchedPaymentGuardSubscriber } from './MatchedPaymentGuard.subscriber';
 import { BankFeedCommonService } from './BankFeedCommon.service';
 import { BankFeedImportService } from './BankFeedImport.service';
 import { BankFeedPostingService } from './BankFeedPosting.service';
@@ -86,6 +91,9 @@ const models = [
     BankRuleSettingsService,
     BankDepositMatchType,
     CreditCardCreditMatchType,
+    BillPaymentMatchType,
+    PaymentReceivedMatchType,
+    MatchedPaymentGuardSubscriber,
     ReconcileExtrasService,
     BankFeedUncategorizeSubscriber,
     ReconcileAuditSubscriber,
