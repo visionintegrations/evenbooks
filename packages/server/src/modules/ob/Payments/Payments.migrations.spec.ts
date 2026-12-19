@@ -28,6 +28,13 @@ const fakeKnex = (tables: string[], indexes: string[]) => {
     };
     return b;
   });
+  knex.raw = jest.fn((_sql: string, [t]: string[]) =>
+    tables.includes(t)
+      ? Promise.resolve([[{ 1: 1 }]])
+      : Promise.reject(
+          Object.assign(new Error('no table'), { code: 'ER_NO_SUCH_TABLE' }),
+        ),
+  );
   knex.schema = schema;
   return { knex, schema };
 };
