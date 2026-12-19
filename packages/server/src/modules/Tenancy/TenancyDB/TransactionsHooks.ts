@@ -63,3 +63,14 @@ export function runAfterTransaction(trx, callback) {
     },
   );
 }
+
+/**
+ * Roll back a transaction whose work was only a trial run. Rolling back with an
+ * error makes the transaction reject; without one it counts as complete and the
+ * `runAfterTransaction` callbacks of the discarded work would run.
+ * @param {import('knex').Knex.Transaction} trx
+ * @returns {Promise<void>}
+ */
+export async function rollbackTrialRun(trx) {
+  await trx.rollback(new Error('The trial run is rolled back.'));
+}

@@ -4,6 +4,7 @@ import { ImportFilePreviewPOJO } from './interfaces';
 import { ImportFileProcess } from './ImportFileProcess';
 import { ImportAls } from './ImportALS';
 import { TENANCY_DB_CONNECTION } from '../Tenancy/TenancyDB/TenancyDB.constants';
+import { rollbackTrialRun } from '../Tenancy/TenancyDB/TransactionsHooks';
 
 @Injectable()
 export class ImportFilePreview {
@@ -39,9 +40,7 @@ export class ImportFilePreview {
     try {
       return await this.importFile.import(importId, trx);
     } finally {
-      // The error makes the transaction reject, so the callbacks registered
-      // with `runAfterTransaction` do not run for the discarded rows.
-      await trx.rollback(new Error('The import preview is rolled back.'));
+      await rollbackTrialRun(trx);
     }
   }
 }

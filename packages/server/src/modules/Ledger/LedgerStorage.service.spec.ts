@@ -3,6 +3,8 @@ import { Ledger } from './Ledger';
 import { LedgerStorageService } from './LedgerStorage.service';
 import { LedegrAccountsStorage } from './LedgetAccountStorage.service';
 import { LedgerContactsBalanceStorage } from './LedgerContactStorage.service';
+import { createOfflineKnex, hooksSettled } from '../ob/TrialRun/testing';
+import { rollbackTrialRun } from '../Tenancy/TenancyDB/TransactionsHooks';
 
 describe('LedgerStorageService', () => {
   it('rejects deleting a journal entry that is part of a reconciliation', async () => {
@@ -102,6 +104,48 @@ describe('LedgerStorageService', () => {
     const ledger = ledgerAccountsBalance.saveAccountsBalance.mock.calls[0][0];
     expect(ledger.getEntries()).toEqual([]);
     expect(ledgerClickHouseSink.onLedgerDeleted).toHaveBeenCalledWith([]);
+  });
+
+  it('syncs the deleted entries to the analytics store after the commit only', async () => {
+    const rows = [{ accountId: 10, credit: 0, debit: 100, basis: 'accrual' }];
+    const rowsQuery: any = {
+      whereIn: () => rowsQuery,
+      forUpdate: () => rowsQuery,
+      select: jest.fn().mockResolvedValue(rows),
+    };
+    const reconciliationQuery: any = {
+      whereIn: () => reconciliationQuery,
+      select: () => reconciliationQuery,
+      first: jest.fn().mockResolvedValue(undefined),
+    };
+    const ledgerClickHouseSink = { onLedgerDeleted: jest.fn() };
+    const service = new LedgerStorageService(
+      { saveContactsBalance: jest.fn() } as any,
+      { saveAccountsBalance: jest.fn() } as any,
+      { deleteEntries: jest.fn() } as any,
+      (() => ({ query: () => rowsQuery })) as any,
+      (() => ({ query: () => reconciliationQuery })) as any,
+      ledgerClickHouseSink as any,
+      new EventEmitter2(),
+    );
+    const ledger = new Ledger([{ entryId: 1 } as any]);
+    const { db } = createOfflineKnex();
+
+    const trialRun = await db.transaction();
+    await service.delete(ledger, trialRun);
+    await rollbackTrialRun(trialRun);
+    await hooksSettled();
+    expect(ledgerClickHouseSink.onLedgerDeleted).not.toHaveBeenCalled();
+
+    const trx = await db.transaction();
+    await service.delete(ledger, trx);
+    await hooksSettled();
+    expect(ledgerClickHouseSink.onLedgerDeleted).not.toHaveBeenCalled();
+    await trx.commit();
+    await hooksSettled();
+    expect(ledgerClickHouseSink.onLedgerDeleted).toHaveBeenCalledTimes(1);
+    expect(ledgerClickHouseSink.onLedgerDeleted).toHaveBeenCalledWith(rows);
+    await db.destroy();
   });
   describe('commit propagates balance-update failures', () => {
     // Evenbooks made the account/contact balance updates sequential (the upstream
