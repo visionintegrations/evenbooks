@@ -8,6 +8,7 @@ import { ConfigService } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { JwtModule, JwtService } from '@nestjs/jwt';
+import { RedisService } from '@liaoliaots/nestjs-redis';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import knexFactory from 'knex';
@@ -18,6 +19,13 @@ import { AuthModule } from '@/modules/Auth/Auth.module';
 import { MfaMethodRegistry } from '@/modules/Auth/two-factor/methods/MfaMethodRegistry.service';
 import { UserTwoFactor } from '@/modules/Auth/two-factor/models/UserTwoFactor.model';
 import { UserWebAuthnCredential } from '@/modules/Auth/two-factor/models/UserWebAuthnCredential.model';
+import { MAIL_TRANSPORTER_PROVIDER } from '@/modules/Mail/Mail.constants';
+import {
+  FEEDBACK_ENV,
+  FeedbackService,
+} from '@/modules/ob/Feedback/Feedback.service';
+import { ObFeedbackModule } from '@/modules/ob/Feedback/Feedback.module';
+import { ObFeedback } from '@/modules/ob/Feedback/models/ObFeedback.model';
 import { SystemKnexConnection } from '@/modules/System/SystemDB/SystemDB.constants';
 import { SystemUser } from '@/modules/System/models/SystemUser';
 import { TenantMetadata } from '@/modules/System/models/TenantMetadataModel';
@@ -25,6 +33,7 @@ import { TenantModel } from '@/modules/System/models/TenantModel';
 import { PlanSubscription } from '@/modules/Subscription/models/PlanSubscription';
 import { UserTenant } from '@/modules/System/models/UserTenant.model';
 import { ObSystemAdminModule } from './SystemAdmin.module';
+import { MAIL_TEST_TIMEOUT_MS } from './SystemMail.service';
 
 /**
  * The module over HTTP with the real models and query builder. Only the
@@ -65,6 +74,14 @@ let memberOf: number[];
 let app: NestExpressApplication;
 let prefixed: NestExpressApplication;
 let jwt: JwtService;
+/** The stored feedback and mail failures, as in the database. */
+let feedback: Record<string, any>[];
+let mailFailures: Record<string, any>[];
+let feedbackEnv: Record<string, string>;
+/** The answer of Redis to a count. */
+let incr: jest.Mock;
+const enqueue = jest.fn();
+const sendMail = jest.fn();
 const migrateList = jest.fn();
 const emit = jest.fn();
 
@@ -90,6 +107,21 @@ function answer({ sql, bindings }: Stmt): any {
     return /where/i.test(sql)
       ? suspended.filter((row) => bindings.includes(row.tenant_id))
       : suspended;
+  }
+  if (/^select count.* from `ob_feedback`/i.test(sql)) {
+    return [{ count: feedback.length }];
+  }
+  if (/from `ob_feedback` where/i.test(sql)) {
+    return feedback.filter((row) => bindings.includes(row.id));
+  }
+  if (/from `ob_feedback`/i.test(sql)) return feedback;
+  if (/^update `ob_feedback`/i.test(sql)) {
+    const row = feedback.find(({ id }) => bindings.includes(id))!;
+    row.status = bindings[0];
+    return { affectedRows: 1 };
+  }
+  if (/from `ob_mail_failures`/i.test(sql)) {
+    return /^select/i.test(sql) ? mailFailures : { affectedRows: 0 };
   }
   // No company here is being deleted.
   if (/^update `tenants` set/i.test(sql)) return { affectedRows: 0 };
@@ -202,12 +234,22 @@ const twoFactorModels = [UserTwoFactor, UserWebAuthnCredential];
       },
     },
     { provide: EventEmitter2, useValue: { emit } },
+    {
+      provide: RedisService,
+      useValue: {
+        getOrThrow: () => ({
+          incr: (key: string) => incr(key),
+          expire: jest.fn(),
+        }),
+      },
+    },
     ...systemModels.map((model) => ({ provide: model.name, useValue: model })),
   ],
   exports: [
     ConfigService,
     SystemKnexConnection,
     EventEmitter2,
+    RedisService,
     ...systemModels.map((model) => model.name),
   ],
 })
@@ -233,6 +275,32 @@ class FakeSystemModule {}
 })
 class FakeAuthModule {}
 
+/** The real service without its queue, which needs Redis. */
+@Module({
+  providers: [
+    {
+      provide: FEEDBACK_ENV,
+      useValue: () => feedbackEnv,
+    },
+    {
+      provide: FeedbackService,
+      inject: [FEEDBACK_ENV],
+      useFactory: (env: any) =>
+        new FeedbackService(
+          ObFeedback,
+          {} as any,
+          env,
+          {} as any,
+          {} as any,
+          {} as any,
+          { enqueue } as any,
+        ),
+    },
+  ],
+  exports: [FeedbackService],
+})
+class FakeFeedbackModule {}
+
 /** Like the app's global guards: says 401 to a request without a session. */
 class SessionGuard implements CanActivate {
   canActivate(context: any): boolean {
@@ -251,6 +319,10 @@ async function createApp(prefix?: string) {
   })
     .overrideModule(AuthModule)
     .useModule(FakeAuthModule)
+    .overrideModule(ObFeedbackModule)
+    .useModule(FakeFeedbackModule)
+    .overrideProvider(MAIL_TRANSPORTER_PROVIDER)
+    .useValue({ sendMail })
     .compile();
   const created = fixture.createNestApplication<NestExpressApplication>({
     logger: false,
@@ -284,6 +356,15 @@ beforeEach(() => {
   stored = null;
   suspended = [];
   memberOf = [2];
+  feedback = [];
+  mailFailures = [];
+  feedbackEnv = {
+    FEEDBACK_GITHUB_TOKEN: 'github-secret',
+    FEEDBACK_GITHUB_REPO: 'owner/name',
+  };
+  incr = jest.fn().mockResolvedValue(1);
+  enqueue.mockReset().mockResolvedValue(undefined);
+  sendMail.mockReset().mockResolvedValue({ rejected: [] });
   emit.mockReset();
   migrateList
     .mockReset()
@@ -343,6 +424,8 @@ const PATHS = [
   '/ob/system/companies',
   '/ob/system/status',
   '/ob/system/company-creation',
+  '/ob/system/feedback',
+  '/ob/system/mail',
 ];
 
 /** Each refusal alone: everything else about the request is right. */
@@ -978,4 +1061,352 @@ describe('suspending a company', () => {
     expect(log.some((s) => /^commit/i.test(s.sql))).toBe(false);
     expect(emit).not.toHaveBeenCalled();
   });
+});
+
+describe('feedback', () => {
+  const AT = new Date('2026-03-01T00:00:00Z');
+  const ROW = {
+    id: 7,
+    tenant_id: 1,
+    user_id: 30,
+    kind: 'problem',
+    message: 'It broke \\u{1f600}',
+    page: '/invoices/:id',
+    app_version: '1.0.0',
+    reference: 'abcdef0123456789',
+    status: 'failed',
+    attempts: 5,
+    issue_number: null,
+    last_error: 'github_401',
+    created_at: AT,
+    updated_at: AT,
+    sent_at: null,
+  };
+  const resend = (body: any, id: number | string = 7) =>
+    call(`/ob/system/feedback/${id}/resend`, { method: 'post' }).send(body);
+  const updates = () => log.filter((s) => /^update `ob_feedback`/i.test(s.sql));
+
+  it('lists the rows with the listed fields only', async () => {
+    feedback = [{ ...ROW, token: 'row-secret' }];
+    const res = await call('/ob/system/feedback?page=2&page_size=10').expect(
+      200,
+    );
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(res.body).toEqual({
+      sendingConfigured: true,
+      feedback: [
+        {
+          id: 7,
+          kind: 'problem',
+          message: 'It broke \u{1F600}',
+          page: '/invoices/:id',
+          appVersion: '1.0.0',
+          companyId: 1,
+          userId: 30,
+          state: 'failed',
+          attempts: 5,
+          lastError: 'github_401',
+          issueNumber: null,
+          reference: 'abcdef0123456789',
+          canResend: true,
+          createdAt: AT.toISOString(),
+          updatedAt: AT.toISOString(),
+          sentAt: null,
+        },
+      ],
+      page: 2,
+      pageSize: 10,
+      total: 1,
+    });
+    expect(res.text).not.toMatch(/secret/);
+    const select = log.find((s) =>
+      /^select `?.*from `ob_feedback`.*limit/i.test(s.sql),
+    )!;
+    expect(select.sql).toMatch(/order by `id` desc/i);
+    expect(select.bindings).toEqual([10, 10]);
+  });
+
+  it.each(['?page=0&page_size=-1', '?page=x&page_size=1.5', '?page[]=2', ''])(
+    'uses the first page for %j',
+    async (query) => {
+      const res = await call(`/ob/system/feedback${query}`).expect(200);
+      expect(res.body).toMatchObject({ page: 1, pageSize: 25, total: 0 });
+    },
+  );
+
+  it('limits the page size', async () => {
+    const res = await call('/ob/system/feedback?page_size=5000').expect(200);
+    expect(res.body.pageSize).toBe(100);
+  });
+
+  it('releases a failed row with its audit row, then queues it', async () => {
+    feedback = [{ ...ROW }];
+    enqueue.mockImplementation(async () => {
+      // A job that ran now would see the change.
+      expect(log.some((s) => /^commit/i.test(s.sql))).toBe(true);
+    });
+    const res = await resend({ attempts: 5 }).expect(200);
+
+    expect(res.body).toEqual({ id: 7, state: 'pending', queued: true });
+    expect(enqueue).toHaveBeenCalledTimes(1);
+    expect(enqueue).toHaveBeenCalledWith(7);
+    expect(updates()).toHaveLength(1);
+    expect(log.some((s) => /ob_feedback.*for update/i.test(s.sql))).toBe(true);
+    expect(inserts()[0].bindings).toEqual(
+      expect.arrayContaining(['allowed', 'feedback.resend', '7']),
+    );
+  });
+
+  it('queues once for a double click', async () => {
+    feedback = [{ ...ROW }];
+    await resend({ attempts: 5 }).expect(200);
+    const res = await resend({ attempts: 5 }).expect(409);
+    expect(res.body.errors[0].type).toBe('IN_PROGRESS');
+    expect(enqueue).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks to look on GitHub first when the outcome is unknown', async () => {
+    feedback = [{ ...ROW, status: 'unknown', attempts: 1 }];
+    const res = await resend({ attempts: 1 }).expect(409);
+    expect(res.body.errors[0].type).toBe('CHECK_REQUIRED');
+    expect(updates()).toEqual([]);
+    await resend({ attempts: 1, checked: true }).expect(200);
+    expect(enqueue).toHaveBeenCalledTimes(1);
+  });
+
+  it.each<[string, object, object, number, string]>([
+    ['a running send', { status: 'posting' }, {}, 409, 'IN_PROGRESS'],
+    ['a waiting row', { status: 'pending' }, {}, 409, 'IN_PROGRESS'],
+    [
+      'a sent row',
+      { status: 'sent', issue_number: 3 },
+      {},
+      409,
+      'ALREADY_SENT',
+    ],
+    [
+      'an issue that was not recorded well',
+      { status: 'unknown', issue_number: 3 },
+      { checked: true },
+      409,
+      'ALREADY_SENT',
+    ],
+    [
+      'a send that ended since',
+      { status: 'unknown', attempts: 6 },
+      { checked: true },
+      409,
+      'FEEDBACK_CHANGED',
+    ],
+    ['no count', {}, { attempts: undefined }, 409, 'FEEDBACK_CHANGED'],
+    ['a removed row', { id: 8 }, {}, 404, 'FEEDBACK_NOT_FOUND'],
+  ])('refuses and records %s', async (_name, row, body, status, code) => {
+    feedback = [{ ...ROW, ...row }];
+    const res = await resend({ attempts: 5, ...body }).expect(status);
+    expect(res.body.errors[0].type).toBe(code);
+    expect(updates()).toEqual([]);
+    expect(enqueue).not.toHaveBeenCalled();
+    expect(inserts()).toHaveLength(1);
+    expect(inserts()[0].bindings).toEqual(
+      expect.arrayContaining(['refused', 'feedback.resend', code]),
+    );
+  });
+
+  it('refuses an id that is not a number', async () => {
+    const res = await resend({ attempts: 5 }, '7x').expect(404);
+    expect(res.body.errors[0].type).toBe('FEEDBACK_NOT_FOUND');
+  });
+
+  it('releases a waiting row that the sweep has given up on', async () => {
+    feedback = [{ ...ROW, status: 'pending', attempts: 15 }];
+    await resend({ attempts: 15 }).expect(200);
+  });
+
+  it('refuses when sending is not set up', async () => {
+    feedbackEnv = {};
+    feedback = [{ ...ROW }];
+    const res = await resend({ attempts: 5 }).expect(409);
+    expect(res.body.errors[0].type).toBe('FEEDBACK_NOT_CONFIGURED');
+    const list = await call('/ob/system/feedback').expect(200);
+    expect(list.body.sendingConfigured).toBe(false);
+  });
+
+  it('says when the row waits for the sweep', async () => {
+    feedback = [{ ...ROW }];
+    enqueue.mockRejectedValue(new Error('gone'));
+    const res = await resend({ attempts: 5 }).expect(200);
+    expect(res.body.queued).toBe(false);
+  });
+
+  it('queues nothing when the audit row cannot be written', async () => {
+    feedback = [{ ...ROW }];
+    failOn = /^insert into `ob_system_audit`/i;
+    await resend({ attempts: 5 }).expect(500);
+    expect(enqueue).not.toHaveBeenCalled();
+  });
+});
+
+describe('mail', () => {
+  const sendTest = (body: any = {}) =>
+    call('/ob/system/mail/test', { method: 'post' }).send(body);
+
+  beforeEach(() => {
+    Object.assign(settings, {
+      'mail.host': 'smtp.example.com',
+      'mail.port': 587,
+      'mail.secure': false,
+      'mail.username': 'mail-user-secret',
+      'mail.password': 'mail-password-secret',
+      'mail.from.address': 'login-secret@books.example.com',
+    });
+  });
+
+  it('shows the settings and the last failures, without the account', async () => {
+    const at = new Date('2026-03-01T00:00:00Z');
+    mailFailures = [
+      {
+        id: 3,
+        error_code: 'MAIL_ADDRESS_REFUSED',
+        smtp_status: 550,
+        recipient_domain: 'customer.example',
+        created_at: at,
+        subject: 'row-secret',
+      },
+    ];
+    const res = await call('/ob/system/mail').expect(200);
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(res.body).toEqual({
+      configured: true,
+      host: 'smtp.example.com',
+      port: 587,
+      secure: false,
+      fromDomain: 'books.example.com',
+      failures: [
+        {
+          failedAt: at.toISOString(),
+          errorCode: 'MAIL_ADDRESS_REFUSED',
+          smtpStatus: 550,
+          recipientDomain: 'customer.example',
+        },
+      ],
+    });
+    expect(res.text).not.toMatch(/secret/);
+  });
+
+  it('says when mail is not set up, also for a test', async () => {
+    for (const name of ['host', 'port', 'from.address']) {
+      delete settings[`mail.${name}`];
+    }
+    expect((await call('/ob/system/mail').expect(200)).body).toEqual({
+      configured: false,
+      host: null,
+      port: null,
+      secure: false,
+      fromDomain: null,
+      failures: [],
+    });
+    const res = await sendTest().expect(409);
+    expect(res.body.errors[0].type).toBe('MAIL_NOT_CONFIGURED');
+    expect(incr).not.toHaveBeenCalled();
+    expect(sendMail).not.toHaveBeenCalled();
+  });
+
+  it('sends the test to the own address only, after recording it', async () => {
+    sendMail.mockImplementation(async () => {
+      expect(inserts().pop()!.bindings).toEqual(
+        expect.arrayContaining(['allowed', 'mail.test']),
+      );
+      expect(log.some((s) => /^commit/i.test(s.sql))).toBe(true);
+      return {};
+    });
+    const res = await sendTest({
+      to: 'other@example.com',
+      email: 'other@example.com',
+      cc: 'other@example.com',
+    }).expect(200);
+
+    expect(res.body).toEqual({ sent: true });
+    expect(sendMail).toHaveBeenCalledTimes(1);
+    expect(sendMail.mock.calls[0][0]).toMatchObject({
+      to: 'Admin@example.com',
+      cc: undefined,
+      bcc: undefined,
+    });
+    expect(JSON.stringify(sendMail.mock.calls)).not.toContain('other@');
+  });
+
+  it('answers a failed test with a code, and records it', async () => {
+    sendMail.mockRejectedValue(
+      Object.assign(new Error('535 mail-user-secret denied'), {
+        code: 'EAUTH',
+        responseCode: 535,
+      }),
+    );
+    const res = await sendTest().expect(422);
+    expect(res.body.errors[0].type).toBe('MAIL_LOGIN_FAILED');
+    expect(res.text).not.toMatch(/secret|535/);
+    const audits = inserts().filter((s) => /ob_system_audit/i.test(s.sql));
+    expect(audits).toHaveLength(2);
+    expect(audits[1].bindings).toEqual(
+      expect.arrayContaining(['refused', 'mail.test', 'MAIL_LOGIN_FAILED']),
+    );
+    await flush();
+    expect(inserts().some((s) => /into `ob_mail_failures`/i.test(s.sql))).toBe(
+      true,
+    );
+    expect(JSON.stringify(log)).not.toContain('mail-user-secret');
+  });
+
+  it('does not wait for minutes for a silent mail server', async () => {
+    sendMail.mockReturnValue(new Promise(() => undefined));
+    const realSetTimeout = global.setTimeout;
+    const spy = jest
+      .spyOn(global, 'setTimeout')
+      .mockImplementation(((run: any, ms: number, ...args: any[]) =>
+        realSetTimeout(
+          run,
+          ms === MAIL_TEST_TIMEOUT_MS ? 5 : ms,
+          ...args,
+        )) as any);
+    try {
+      const res = await sendTest().expect(422);
+      expect(res.body.errors[0].type).toBe('MAIL_TIMED_OUT');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it.each<[string, () => Promise<number>, number, string]>([
+    ['too many', async () => 4, 429, 'TOO_MANY_TESTS'],
+    [
+      'a limit that cannot be read',
+      async () => Promise.reject(new Error('gone')),
+      503,
+      'LIMIT_UNAVAILABLE',
+    ],
+  ])('refuses and records %s', async (_name, count, status, code) => {
+    incr.mockImplementation(count);
+    const res = await sendTest().expect(status);
+    expect(res.body.errors[0].type).toBe(code);
+    expect(sendMail).not.toHaveBeenCalled();
+    expect(inserts()[0].bindings).toEqual(
+      expect.arrayContaining(['refused', 'mail.test', code]),
+    );
+  });
+
+  it('sends nothing when the audit row cannot be written', async () => {
+    failOn = /^insert into `ob_system_audit`/i;
+    await sendTest().expect(500);
+    expect(sendMail).not.toHaveBeenCalled();
+  });
+
+  it.each(['/ob/system/mail/test', '/ob/system/feedback/7/resend'])(
+    'refuses a POST to %s by another user like an unknown route',
+    async (path) => {
+      settings.SYSTEM_ADMIN_EMAILS = '13:admin@example.com';
+      await expectUnknown(path, { method: 'post' });
+      expect(sendMail).not.toHaveBeenCalled();
+      expect(enqueue).not.toHaveBeenCalled();
+    },
+  );
 });

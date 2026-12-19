@@ -22,8 +22,8 @@ token with access to that single repository only and no other permission. If eit
 1. The message is stored in `ob_feedback` (system database) first, with the company and user ids kept only there.
 2. A queue job sends it to `https://api.github.com/repos/<repo>/issues` (fixed host, 10 second timeout, redirects not
    followed). Failures retry with backoff. A row that has an issue number is never sent again.
-3. A sweep every 15 minutes re-queues rows that were never queued or that failed. `FeedbackService.resendUnsent(ids?)`
-   is the hook for a later admin "resend" action.
+3. A sweep every 15 minutes re-queues rows that were never queued or that failed. The operator can
+   send one again with the [system admin API](SYSTEM_ADMIN.md#feedback).
 4. Duplicate protection. Each row has a random opaque reference (not a row, user or company id) printed as
    `_Reference: <hex>_` at the end of the issue body. Once GitHub may already have created the issue (a timeout or
    reset after the request went out, a 5xx other than 503, a 201 whose body cannot be read, a failure saving the issue number, a worker

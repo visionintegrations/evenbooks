@@ -6,6 +6,9 @@ import {
 } from '@nestjs/common';
 import { AuthModule } from '@/modules/Auth/Auth.module';
 import { ObCompanyCreationModule } from '@/modules/ob/CompanyCreation/CompanyCreation.module';
+import { ObFeedbackModule } from '@/modules/ob/Feedback/Feedback.module';
+import { ObMailFailuresModule } from '@/modules/ob/MailFailures/MailFailures.module';
+import { MailModule } from '@/modules/Mail/Mail.module';
 import { ObAuthEvent } from '@/modules/ob/Security/models/ObAuthEvent.model';
 import { ObTenantSuspensionModule } from '@/modules/ob/TenantSuspension/TenantSuspension.module';
 import { InjectSystemModel } from '@/modules/System/SystemModels/SystemModels.module';
@@ -19,15 +22,26 @@ import { SystemAdminWriteService } from './SystemAdminWrite.service';
 import { SystemCompaniesService } from './SystemCompanies.service';
 import { SystemCompanyCreationService } from './SystemCompanyCreation.service';
 import { SystemCompanySuspensionService } from './SystemCompanySuspension.service';
+import { SystemFeedbackService } from './SystemFeedback.service';
+import { SystemMailService } from './SystemMail.service';
+import { SystemMailTestLimiter } from './SystemMailTestLimiter.service';
 import { SystemStatusService } from './SystemStatus.service';
 
 /**
- * Evenbooks system admin: companies, status, the company creation switch
- * and suspending a company, for the operator of the installation. Off until it is configured. See
+ * Evenbooks system admin: companies, status, the company creation switch,
+ * suspending a company, feedback and mail, for the operator of the
+ * installation. Off until it is configured. See
  * docs/evenbooks/SYSTEM_ADMIN.md.
  */
 @Module({
-  imports: [AuthModule, ObCompanyCreationModule, ObTenantSuspensionModule],
+  imports: [
+    AuthModule,
+    MailModule,
+    ObCompanyCreationModule,
+    ObFeedbackModule,
+    ObMailFailuresModule,
+    ObTenantSuspensionModule,
+  ],
   controllers: [SystemAdminController],
   providers: [
     InjectSystemModel(ObSystemAudit),
@@ -39,6 +53,9 @@ import { SystemStatusService } from './SystemStatus.service';
     SystemCompaniesService,
     SystemCompanyCreationService,
     SystemCompanySuspensionService,
+    SystemFeedbackService,
+    SystemMailService,
+    SystemMailTestLimiter,
     SystemStatusService,
   ],
 })
