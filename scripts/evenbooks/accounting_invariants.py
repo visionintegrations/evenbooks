@@ -9474,9 +9474,12 @@ def aging_asof_followup_checks(fc):
 try:
     aging_asof_checks()
     aging_asof_followup_checks(fx_ctx["fc"])
-    cb_fx_checks(fx_ctx["fc"])
 except Exception as e:  # reported as a failed check
     check("aging as of: checks ran without an error", False, f"{type(e).__name__}: {e}"[:300])
+try:  # its own try: a failure here must not hide, or be hidden by, the checks above
+    cb_fx_checks(fx_ctx["fc"])
+except Exception as e:  # reported as a failed check
+    check("foreign-currency checks ran without an error", False, f"{type(e).__name__}: {e}"[:300])
 # ---- end aging as of a past date ----
 
 if os.environ.get("EVENBOOKS_SHOW_CREDENTIALS"):

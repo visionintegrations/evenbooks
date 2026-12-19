@@ -531,4 +531,65 @@ describe('B4 RecurringGenerator', () => {
       });
     });
   });
+
+  describe('catching up several missed dates (today is 2026-12-13)', () => {
+    const missed = ['2026-12-10', '2026-12-11', '2026-12-12', '2026-12-13'];
+    const cases = [
+      {
+        txnType: 'invoice',
+        dateField: 'invoiceDate',
+        payload: {
+          customerId: 3,
+          invoiceDate: '2026-12-10',
+          dueDate: '2026-12-10',
+          entries: [{ index: 1, itemId: 1, quantity: 1, rate: 100 }],
+        },
+      },
+      {
+        txnType: 'journal_entry',
+        dateField: 'date',
+        payload: {
+          date: '2026-12-10',
+          entries: [
+            { index: 1, accountId: 1, debit: 50 },
+            { index: 2, accountId: 2, credit: 50 },
+          ],
+        },
+      },
+    ];
+
+    it.each(cases)(
+      'posts a $txnType once per missed date, dated on it, and a second run adds nothing',
+      async ({ txnType, dateField, payload }) => {
+        const {
+          generator,
+          created: txns,
+          store,
+        } = setup({
+          txnType,
+          frequency: 'day',
+          startDate: '2026-12-10',
+          nextDate: '2026-12-10',
+          triggerDate: '2026-12-10',
+          payload: JSON.stringify(payload),
+        } as any);
+
+        await generator.generateDue();
+        expect(txns.map((c) => c.date)).toEqual(missed);
+        expect(txns.map((c) => c.payload[dateField])).toEqual(missed);
+        expect(new Set(txns.map((c) => c.key)).size).toBe(missed.length);
+        expect(store.runs).toHaveLength(missed.length);
+        expect(store.templates.get(1)).toMatchObject({
+          previousDate: '2026-12-13',
+          nextDate: '2026-12-14',
+          occurrencesCount: missed.length,
+        });
+
+        await generator.generateDue();
+        expect(txns).toHaveLength(missed.length);
+        expect(store.runs).toHaveLength(missed.length);
+        expect(store.templates.get(1).occurrencesCount).toBe(missed.length);
+      },
+    );
+  });
 });

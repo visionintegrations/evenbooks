@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { getSession, setSession } from '@/lib/auth/session';
 import { renderRoute } from '@/test/render-route';
 import { stubEngine } from '@/test/stub-engine';
@@ -155,5 +155,31 @@ describe('My profile', () => {
     });
     expect(sessionStorage.getItem('evenbooks.password-changed')).toBeNull();
     expect(screen.getByRole('button', { name: 'Change password' })).toBeInTheDocument();
+  });
+  it('keeps the "Password changed" note for the full minute, then removes it (fake timers)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      sessionStorage.setItem(
+        'evenbooks.password-changed',
+        JSON.stringify({ at: Date.now(), email: 'robin.ash@example.test' }),
+      );
+      engine(() => ({ body: {} }));
+      renderRoute(ProfilePage, { routePath: '/account/profile' });
+      expect(await screen.findByText('Password changed')).toBeInTheDocument();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(55_000);
+      });
+      expect(screen.getByText('Password changed')).toBeInTheDocument();
+      expect(sessionStorage.getItem('evenbooks.password-changed')).not.toBeNull();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(6_000);
+      });
+      expect(screen.queryByText('Password changed')).not.toBeInTheDocument();
+      expect(sessionStorage.getItem('evenbooks.password-changed')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

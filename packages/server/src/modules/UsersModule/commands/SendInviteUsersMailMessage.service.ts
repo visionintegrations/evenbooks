@@ -35,9 +35,9 @@ export class SendInviteUsersMailMessage {
       .setTo(invite.email)
       .setAttachments([
         {
-          filename: 'bigcapital.png',
+          filename: 'evenbooks-logo.png',
           path: root,
-          cid: 'bigcapital_logo',
+          cid: 'evenbooks_logo',
         },
       ])
       .setData({
