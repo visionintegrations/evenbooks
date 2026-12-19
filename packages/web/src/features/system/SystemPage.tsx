@@ -17,6 +17,7 @@ import {
 } from '@/data/engine/system-admin';
 import { ApiError } from '@/lib/api/errors';
 import { PlaceholderPage } from '@/features/placeholder/PlaceholderPage';
+import { AppNameSection } from './AppNameSection';
 import { CompanyCreationSection } from './CompanyCreationSection';
 import { FeedbackSection } from './FeedbackSection';
 import { MailSection } from './MailSection';
@@ -71,6 +72,7 @@ export function SystemPage() {
         )}
       </section>
       <CompanyCreationSection />
+      <AppNameSection />
       <FeedbackSection />
       <MailSection />
     </div>

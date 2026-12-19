@@ -8,6 +8,7 @@ It has these calls:
 - `GET /api/ob/system/status`: the Evenbooks version, whether database migrations are up to date, and the result of the
   last backup.
 - `GET` and `PUT /api/ob/system/company-creation`: whether new companies can be created (see below).
+- `GET` and `PUT /api/ob/system/app-name`: the program display name (see "Program name" below).
 - `PUT /api/ob/system/companies/:id/suspend` and `/reactivate`: stop and restore access to one company (see below).
 - `GET /api/ob/system/feedback` and `POST /api/ob/system/feedback/:id/resend`: the messages users sent, and sending one
   to GitHub again (see below).
@@ -284,3 +285,19 @@ Table `ob_system_audit` in the system database, one row per use or refusal:
   admin has their own.
 
 A call that cannot be recorded is not answered. The table holds no company data.
+
+## Program name
+
+The admin page has a "Program name" section. `PUT /api/ob/system/app-name` with `{ "name": "Acme Books", "reason": "..." }`
+changes the name users see (default `Evenbooks`); `{ "name": null, "reason": "..." }` goes back to the default. The name
+is stored in `ob_system_settings` (`app_name`) and every change is audited (`app_name.set`).
+
+- 1 to 40 characters once trimmed; no control or line-break characters, no `<` or `>`. Otherwise the change is refused
+  and recorded (`NAME_INVALID`).
+- Shown in the app (sidebar, document title, help, import, tie-out, banking, settings), on sign-in pages (via
+  `GET /api/auth/meta`, field `appName`), in email subjects and bodies (escaped), the authenticator app issuer, the passkey
+  display name and the recovery-code file.
+- If it cannot be read, the default is used; sign-in never fails because of it.
+- Never changed by it: the passkey relying-party ID, token issuer/audience, package, environment and database names, and the
+  source/license link.
+- Set it before people turn on two-step sign-in: authenticator apps keep the name they were set up with.

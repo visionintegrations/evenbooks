@@ -1,3 +1,4 @@
+import { recoveryCodesFileName } from '@/utils/appName';
 import { Button, Callout, Intent } from '@blueprintjs/core';
 import React from 'react';
 import intl from 'react-intl-universal';
@@ -41,7 +42,7 @@ export function TwoFactorRecoveryCodes({
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'evenbooks-recovery-codes.txt';
+    link.download = recoveryCodesFileName();
     document.body.appendChild(link);
     link.click();
     link.remove();

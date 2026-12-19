@@ -1,3 +1,4 @@
+import { DEFAULT_APP_NAME } from '../AppName/AppName.service';
 /**
  * Evenbooks M7.4e: the HTML body of a scheduled report email. All user text (subject, note, report name,
  * report cells) is escaped; the body never carries links or remote images.
@@ -64,6 +65,8 @@ export interface BodyInput {
   note?: string | null;
   attachmentNames: string[];
   tableHtml?: string;
+  /** The program's display name; the default when missing. */
+  appName?: string;
 }
 
 export function emailHtml(input: BodyInput): string {
@@ -79,7 +82,7 @@ export function emailHtml(input: BodyInput): string {
     `<p><strong>${escapeHtml(input.reportName)}</strong><br>${escapeHtml(input.periodLabel)}</p>`,
     input.tableHtml ?? '',
     files,
-    '<p style="color:#666;font-size:12px">This report was sent on a schedule from Evenbooks.</p>',
+    `<p style="color:#666;font-size:12px">This report was sent on a schedule from ${escapeHtml(input.appName ?? DEFAULT_APP_NAME)}.</p>`,
     '</div>',
   ].join('');
 }

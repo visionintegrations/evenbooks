@@ -31,6 +31,7 @@ import {
 } from '@/modules/ob/Security/Security.constants';
 import { revokeUserTokens } from '@/modules/ob/Security/tokenRevocation';
 import { revokeUserApiKeys } from '@/modules/ob/Security/apiKeyAccess';
+import { AppNameService } from '@/modules/ob/AppName/AppName.service';
 import { ApiKeyModel } from '../models/ApiKey.model';
 
 export interface TwoFactorSecondFactor {
@@ -86,6 +87,9 @@ export class TwoFactorService {
     // Evenbooks M8c: always provided by the Auth module; unit tests may omit it.
     @Inject(ApiKeyModel.name)
     private readonly apiKeyModel?: typeof ApiKeyModel,
+
+    @Optional()
+    private readonly appNameService?: AppNameService,
   ) {}
 
   /**
@@ -144,7 +148,10 @@ export class TwoFactorService {
     } else {
       await this.userTwoFactorModel.query().insert({ userId, ...pending });
     }
-    const issuer = this.configService.get<string>('twoFactor.issuer');
+    // The admin's program name, when set; display only (the label of the entry).
+    const issuer =
+      (await this.appNameService?.getCustom()) ??
+      this.configService.get<string>('twoFactor.issuer');
 
     return {
       secret,

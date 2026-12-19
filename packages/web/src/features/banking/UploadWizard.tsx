@@ -1,3 +1,4 @@
+import { useAppName } from '@/lib/app-name';
 import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
@@ -32,6 +33,7 @@ export function UploadWizard({
   accounts: FeedAccount[];
   defaultAccountId: string;
 }) {
+  const appName = useAppName();
   const qc = useQueryClient();
   const toast = useToast();
   const [step, setStep] = useState<Step>('file');
@@ -237,7 +239,7 @@ export function UploadWizard({
           <div className="grid grid-cols-1 gap-3">
             <p className="text-sm">
               {preview.total} transaction{preview.total === 1 ? '' : 's'} found
-              {preview.duplicates ? ` · ${preview.duplicates} already in Evenbooks (skipped)` : ''}
+              {preview.duplicates ? ` · ${preview.duplicates} already in ${appName} (skipped)` : ''}
               {preview.statementBalance !== null
                 ? ` · statement balance ${formatMoney(preview.statementBalance, { symbol: true })}`
                 : ''}

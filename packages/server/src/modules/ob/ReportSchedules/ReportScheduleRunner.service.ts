@@ -1,4 +1,10 @@
-import { ForbiddenException, Inject, Injectable, Logger } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Inject,
+  Injectable,
+  Logger,
+  Optional,
+} from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import * as moment from 'moment';
 import { ClsService } from 'nestjs-cls';
@@ -37,6 +43,7 @@ import {
   pastEndDate,
   toIso,
 } from './schedule';
+import { AppNameService } from '../AppName/AppName.service';
 import { emailHtml } from './emailBody';
 import {
   AbilityLike,
@@ -120,6 +127,7 @@ export class ReportScheduleRunner {
     private readonly renderer: ReportRenderer,
     private readonly auditLog: AuditLogService,
     private readonly cls: ClsService,
+    @Optional() private readonly appNameService?: AppNameService,
   ) {}
 
   /** Sends every active schedule due on or before `asOf` (default: today in the org timezone). */
@@ -687,6 +695,7 @@ export class ReportScheduleRunner {
           note: schedule.note,
           attachmentNames: result.attachmentNames,
           tableHtml: rendered.tableHtml,
+          appName: await this.appNameService?.get(),
         }),
         attachments: rendered.attachments,
       });

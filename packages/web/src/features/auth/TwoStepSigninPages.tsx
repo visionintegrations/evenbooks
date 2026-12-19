@@ -1,3 +1,4 @@
+import { useAppName } from '@/lib/app-name';
 /**
  * The second step of signing in (M8b, design/m8-security-mfa.md §2.3 and §2.8):
  * - `/login/verify`: a passkey (G36) when the engine offers one, a code from the authenticator app, or a recovery
@@ -39,6 +40,7 @@ import { completeSigninWithPasskey } from '@/lib/auth/passkey-api';
 import { browserSupportsWebAuthn, passkeyCancelled, PASSKEY_TEXT } from '@/lib/auth/webauthn';
 import { safeRedirect } from '@/lib/safe-redirect';
 import { AuthenticatorSetup, CodeField, RecoveryCodesPanel } from '@/features/security/two-step-parts';
+import { AppName } from '@/components/brand/AppName';
 
 /** Codes that mean "this sign-in is over, start again". */
 const RESTART_CODES = ['TWO_FACTOR_CHALLENGE_INVALID'];
@@ -160,7 +162,9 @@ export function VerifyPage() {
             </>
           )
         ) : mode === 'code' ? (
-          <>Open your authenticator app and enter the 6-digit code it shows for Evenbooks.</>
+          <>
+            Open your authenticator app and enter the 6-digit code it shows for <AppName />.
+          </>
         ) : (
           <>
             Enter one of the recovery codes you saved when you set up two-step verification. Each code works
@@ -268,6 +272,7 @@ async function warnIfFewCodesLeft(toast: ReturnType<typeof useToast>) {
 }
 
 export function SetupPage() {
+  const appName = useAppName();
   const navigate = useNavigate();
   const search = useSearch({ strict: false }) as { redirect?: string };
   const challenge = usePendingChallenge('setup');
@@ -367,7 +372,7 @@ export function SetupPage() {
           saved={state.saved}
           onSavedChange={(saved) => dispatch({ type: 'toggleSaved', saved })}
           onDone={() => dispatch({ type: 'finish' })}
-          doneLabel="Continue to Evenbooks"
+          doneLabel={`Continue to ${appName}`}
         />
       ) : null}
       {state.step === 'done' ? <Loading label="Signing you in…" /> : null}

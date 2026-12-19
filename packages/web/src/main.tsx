@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { RouterProvider } from '@tanstack/react-router';
+import { AppNameSync } from '@/lib/AppNameSync';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ShortcutProvider } from '@/lib/shortcuts/provider';
 import { ToastProvider } from '@/components/ui/toast';
@@ -32,6 +33,7 @@ createRoot(document.getElementById('root')!).render(
     <QueryClientProvider client={queryClient}>
       <ShortcutProvider>
         <ToastProvider>
+          <AppNameSync />
           <RouterProvider router={router} />
         </ToastProvider>
       </ShortcutProvider>

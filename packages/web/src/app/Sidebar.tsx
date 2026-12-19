@@ -4,6 +4,7 @@ import { ChevronDown, ChevronRight, PanelLeftClose, PanelLeftOpen } from 'lucide
 import { LogoMark } from '@/components/brand/Logo';
 import { cn } from '@/lib/cn';
 import { useLocalStorage } from '@/lib/use-local-storage';
+import { useAppName } from '@/lib/app-name';
 import { HUBS, MORE_APPS_ICON, RAIL, type NavHub } from './nav';
 import { NewMenu } from './NewMenu';
 
@@ -20,6 +21,7 @@ const linkBase =
  */
 export function Sidebar({ variant = 'rail' }: { variant?: 'rail' | 'drawer' }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const appName = useAppName();
   const [storedCollapsed, setCollapsed] = useLocalStorage('evenbooks.nav.collapsed', false);
   const drawer = variant === 'drawer';
   const collapsed = !drawer && storedCollapsed;
@@ -110,10 +112,10 @@ export function Sidebar({ variant = 'rail' }: { variant?: 'rail' | 'drawer' }) {
         )}
       >
         <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-white text-[#3730a3]">
-          <LogoMark className="size-6" title="Evenbooks" />
+          <LogoMark className="size-6" title={appName} />
         </span>
         {!collapsed ? (
-          <span className="text-[17px] font-bold tracking-tight text-white">Evenbooks</span>
+          <span className="text-[17px] font-bold tracking-tight text-white">{appName}</span>
         ) : null}
       </div>
       {drawer ? null : (

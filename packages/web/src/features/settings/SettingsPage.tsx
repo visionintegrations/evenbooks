@@ -47,6 +47,7 @@ import {
   UnavailableRow,
   useSettingsEdit,
 } from './SettingsSection';
+import { AppName } from '@/components/brand/AppName';
 
 /** Account and settings (spec §7): vertical tabs, section-at-a-time editing, Done. */
 export function SettingsPage() {
@@ -389,7 +390,9 @@ function UsageTab() {
                 ? String(dims.data.classes.options.length + dims.data.locations.options.length)
                 : '…'}
             </SettingRow>
-            <SettingRow label="Limits">None. Evenbooks has no plan limits.</SettingRow>
+            <SettingRow label="Limits">
+              None. <AppName /> has no plan limits.
+            </SettingRow>
           </>
         }
       />

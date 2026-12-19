@@ -3,7 +3,7 @@
   <head>
     <meta name="viewport" content="width=device-width" />
     <meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
-    <title>Evenbooks | Reset your password</title>
+    <title>{{ appName }} | Reset your password</title>
     <style>
       /* -------------------------------------
           GLOBAL RESETS
@@ -337,14 +337,6 @@
       }
       
     
-      [data-icon="bigcapital"] path {
-        fill: #004dd0;
-      }
-
-      [data-icon='bigcapital'] .path-1,
-      [data-icon='bigcapital'] .path-13 {
-        fill: #2d95fd;
-      }
     </style>
   </head>
   <body class="">
@@ -364,15 +356,15 @@
                     <tr>
                       <td>
                         <p class="align-center">
-                          <img src="cid:evenbooks_logo" />
+                          <strong style="font-size:22px">{{ appName }}</strong>
                         </p>
                         
                         <hr />
                         
                         <p class="align-center">
-                          <h3>Join {{ organizationName }} on Evenbooks</h3>
+                          <h3>Join {{ organizationName }} on {{ appName }}</h3>
                         </p>
-                        <p class="mgb-1x">{{ fullName }} ({{ email }}) has invited you to join the Evenbooks workspace {{ organizationName }}. Join now to start collaborating!</p>
+                        <p class="mgb-1x">{{ fullName }} ({{ email }}) has invited you to join the {{ appName }} workspace {{ organizationName }}. Join now to start collaborating!</p>
                         <p class="mgb-2-5x">Accept invitation The link blow to reset your password.</p>
                         
                         <table role="presentation" border="0" cellpadding="0" cellspacing="0" class="btn btn-primary">
@@ -405,7 +397,7 @@
               <table role="presentation" border="0" cellpadding="0" cellspacing="0">
                 <tr>
                   <td class="content-block powered-by">
-                    Sent by Evenbooks
+                    Sent by {{ appName }}
                   </td>
                 </tr>
               </table>

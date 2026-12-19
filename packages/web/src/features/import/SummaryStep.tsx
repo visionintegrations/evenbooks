@@ -4,6 +4,7 @@ import { Button, buttonVariants } from '@/components/ui/button';
 import { nextStep } from './import-logic';
 import { rowErrorText } from './messages';
 import type { ImportStep, QboCommitResult } from './types';
+import { AppName } from '@/components/brand/AppName';
 
 function Count({ label, value }: { label: string; value: number }) {
   return (
@@ -33,7 +34,7 @@ export function SummaryStep({
       <p className="flex items-center gap-2 text-sm" role="status">
         <CheckCircle2 className="size-5 text-positive" aria-hidden />
         <span>
-          {saved} of {result.totalRows} {step.noun} {saved === 1 ? 'is' : 'are'} now in Evenbooks.
+          {saved} of {result.totalRows} {step.noun} {saved === 1 ? 'is' : 'are'} now in <AppName />.
         </span>
       </p>
       <dl className="grid grid-cols-2 gap-2 sm:grid-cols-5" aria-label="Import results">

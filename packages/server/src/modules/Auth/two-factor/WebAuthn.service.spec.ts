@@ -22,7 +22,10 @@ jest.mock('@simplewebauthn/server', () => ({
 describe('WebAuthnService', () => {
   const mockedWebAuthn = simplewebauthn as jest.Mocked<typeof simplewebauthn>;
 
-  const createFixture = (configValues: Record<string, string> = {}) => {
+  const createFixture = (
+    configValues: Record<string, string> = {},
+    customAppName: { current: string | null } = { current: null },
+  ) => {
     const credentials: any[] = [];
     const challenges: any[] = [];
     let nextCredId = 1;
@@ -263,7 +266,7 @@ describe('WebAuthnService', () => {
 
     const configMap: Record<string, any> = {
       'app.baseUrl': 'https://books.example.com',
-      'twoFactor.issuer': 'Bigcapital',
+      'twoFactor.issuer': 'Acme Books',
       'google.enabled': true,
       ...configValues,
     };
@@ -278,6 +281,9 @@ describe('WebAuthnService', () => {
       twoFactorService,
       policyService,
       configService,
+      undefined,
+      undefined,
+      { getCustom: async () => customAppName.current } as any,
     );
 
     return {
@@ -322,7 +328,7 @@ describe('WebAuthnService', () => {
 
       expect(service.resolveRpConfig()).toEqual({
         rpID: 'accounting.example.org',
-        rpName: 'Bigcapital',
+        rpName: 'Acme Books',
         expectedOrigin: 'https://accounting.example.org',
       });
     });
@@ -347,11 +353,49 @@ describe('WebAuthnService', () => {
   });
 
   describe('registration', () => {
+    it('shows the admin program name as the passkey rpName, and never changes the rp ID', async () => {
+      const name = { current: null as string | null };
+      const { service } = createFixture(
+        { 'app.baseUrl': 'https://books.example.com' },
+        name,
+      );
+      mockedWebAuthn.generateRegistrationOptions.mockResolvedValue({
+        challenge: 'c',
+      } as any);
+
+      await service.startRegistration(7, {
+        reauth: { password: 'valid-pass' },
+      });
+      expect(
+        mockedWebAuthn.generateRegistrationOptions,
+      ).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          rpName: 'Acme Books',
+          rpID: 'books.example.com',
+        }),
+      );
+
+      // The admin changes the name: the next registration carries it, with the same rp ID.
+      name.current = 'Acme Books';
+      await service.startRegistration(7, {
+        reauth: { password: 'valid-pass' },
+      });
+      expect(
+        mockedWebAuthn.generateRegistrationOptions,
+      ).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          rpName: 'Acme Books',
+          rpID: 'books.example.com',
+        }),
+      );
+      expect(service.resolveRpConfig().rpID).toBe('books.example.com');
+    });
+
     it('generates options, verifies attestation, stores credential, and returns recovery codes on first MFA enrollment', async () => {
       const { service, credentials, twoFactorService } = createFixture();
       mockedWebAuthn.generateRegistrationOptions.mockResolvedValue({
         challenge: 'reg-challenge-123',
-        rp: { id: 'books.example.com', name: 'Bigcapital' },
+        rp: { id: 'books.example.com', name: 'Acme Books' },
       } as any);
       mockedWebAuthn.verifyRegistrationResponse.mockResolvedValue({
         verified: true,
@@ -448,7 +492,7 @@ describe('WebAuthnService', () => {
       twoFactorService.isEnabled.mockResolvedValue(true);
       mockedWebAuthn.generateRegistrationOptions.mockResolvedValue({
         challenge: 'reg-after-totp',
-        rp: { id: 'books.example.com', name: 'Bigcapital' },
+        rp: { id: 'books.example.com', name: 'Acme Books' },
       } as any);
 
       const started = await service.startRegistration(7, {
@@ -486,7 +530,7 @@ describe('WebAuthnService', () => {
       } as any);
       mockedWebAuthn.generateRegistrationOptions.mockResolvedValue({
         challenge: 'reg-second-key',
-        rp: { id: 'books.example.com', name: 'Bigcapital' },
+        rp: { id: 'books.example.com', name: 'Acme Books' },
       } as any);
 
       const reauth = await service.startRegisterReauth(7);
@@ -514,7 +558,7 @@ describe('WebAuthnService', () => {
       });
       mockedWebAuthn.generateRegistrationOptions.mockResolvedValue({
         challenge: 'reg-replacement-key',
-        rp: { id: 'books.example.com', name: 'Bigcapital' },
+        rp: { id: 'books.example.com', name: 'Acme Books' },
       } as any);
       mockedWebAuthn.verifyRegistrationResponse.mockResolvedValue({
         verified: true,
@@ -626,7 +670,7 @@ describe('WebAuthnService', () => {
       });
       mockedWebAuthn.generateRegistrationOptions.mockResolvedValue({
         challenge: 'reg-google-plus-totp',
-        rp: { id: 'books.example.com', name: 'Bigcapital' },
+        rp: { id: 'books.example.com', name: 'Acme Books' },
       } as any);
 
       // A mistyped TOTP code must NOT consume the Google proof so retry succeeds
@@ -724,7 +768,7 @@ describe('WebAuthnService', () => {
 
       mockedWebAuthn.generateRegistrationOptions.mockResolvedValue({
         challenge: 'reg-google-first',
-        rp: { id: 'books.example.com', name: 'Bigcapital' },
+        rp: { id: 'books.example.com', name: 'Acme Books' },
       } as any);
       mockedWebAuthn.verifyRegistrationResponse.mockResolvedValue({
         verified: true,
@@ -790,7 +834,7 @@ describe('WebAuthnService', () => {
       } as any);
       mockedWebAuthn.generateRegistrationOptions.mockResolvedValue({
         challenge: 'reg-add-revoke',
-        rp: { id: 'books.example.com', name: 'Bigcapital' },
+        rp: { id: 'books.example.com', name: 'Acme Books' },
       } as any);
       mockedWebAuthn.verifyRegistrationResponse.mockResolvedValue({
         verified: true,
@@ -853,7 +897,7 @@ describe('WebAuthnService', () => {
       const { service, twoFactorService } = createFixture();
       mockedWebAuthn.generateRegistrationOptions.mockResolvedValue({
         challenge: 'reg-pre-mfa',
-        rp: { id: 'books.example.com', name: 'Bigcapital' },
+        rp: { id: 'books.example.com', name: 'Acme Books' },
       } as any);
 
       const started = await service.startRegistration(7, {
@@ -1616,7 +1660,7 @@ describe('WebAuthnService', () => {
       const { service, credentials } = createFixture();
       mockedWebAuthn.generateRegistrationOptions.mockResolvedValue({
         challenge: 'setup-chal-1',
-        rp: { id: 'books.example.com', name: 'Bigcapital' },
+        rp: { id: 'books.example.com', name: 'Acme Books' },
       } as any);
 
       await service.startRegistration(7, {

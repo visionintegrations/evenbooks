@@ -1,5 +1,10 @@
-import { HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { HttpStatus, Inject, Injectable, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import {
+  AppNameService,
+  DEFAULT_APP_NAME,
+} from '@/modules/ob/AppName/AppName.service';
+import { escapeHtml } from '@/modules/ob/ReportSchedules/emailBody';
 import { Mail } from '@/modules/Mail/Mail';
 import {
   addressDomain,
@@ -74,6 +79,7 @@ export class SystemMailService {
     private readonly limiter: SystemMailTestLimiter,
     private readonly writes: SystemAdminWriteService,
     private readonly audit: SystemAdminAuditService,
+    @Optional() private readonly appNameService?: AppNameService,
   ) {}
 
   async get(): Promise<SystemMail> {
@@ -109,11 +115,12 @@ export class SystemMailService {
       if (refusal) throw refusal;
     });
 
+    const appName = (await this.appNameService?.get()) ?? DEFAULT_APP_NAME;
     const mail = new Mail()
       .setTo(actor.email)
-      .setSubject('Evenbooks test message')
+      .setSubject(`${appName} test message`)
       .setContent(
-        '<p>This is a test message from your Evenbooks server. Email works.</p>',
+        `<p>This is a test message from your ${escapeHtml(appName)} server. Email works.</p>`,
       );
     // Its own transport: short timeouts, and closed when the test is over, so
     // a silent mail server does not hold a connection of the shared one.

@@ -71,6 +71,8 @@ export interface IAuthGetMetaPOJO {
   signupDisabled: boolean;
   signupHasExceptions: boolean;
   googleEnabled: boolean;
+  /** The program's display name, for pages shown before sign-in. */
+  appName: string;
 }
 
 export interface IAuthSignUpVerifingEventPayload {

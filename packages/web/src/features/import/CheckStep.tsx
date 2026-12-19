@@ -9,6 +9,7 @@ import { canCommit, issuesCsv, missingColumns, summarise } from './import-logic'
 import { ColumnMapTable } from './ColumnMapTable';
 import { PreviewTable, type PreviewFilter } from './PreviewTable';
 import type { ImportStep, QboPlan } from './types';
+import { AppName } from '@/components/brand/AppName';
 
 export interface CheckStepProps {
   step: ImportStep;
@@ -95,7 +96,7 @@ export function CheckStep({
         </dl>
         <p className="mt-2 text-xs text-muted">
           “Update” changes a record imported before from this source; “Link existing” connects a record that
-          is already in Evenbooks with the same name, without changing it.
+          is already in <AppName /> with the same name, without changing it.
         </p>
       </section>
 

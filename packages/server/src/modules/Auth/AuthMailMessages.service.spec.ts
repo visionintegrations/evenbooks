@@ -44,6 +44,34 @@ describe('account mails', () => {
     expect(html).not.toMatch(/bigcapital\.ly/i);
   });
 
+  it('uses the program name in the subject and the body, escaped', () => {
+    const name = 'Tom & <Jerry> "Books"';
+    const m = messages();
+    const verify = m.signupVerificationMail('a@example.test', 'Pat', 't', name);
+    const reset = m.resetPasswordMessage(
+      { email: 'a@example.test', firstName: 'Pat', lastName: 'A' } as any,
+      't',
+      name,
+    );
+    for (const mail of [verify, reset]) {
+      expect(mail.subject).toContain(name);
+      expect(mail.html).toContain('Tom &amp; &lt;Jerry&gt;');
+      expect(mail.html).not.toContain('<Jerry>');
+      expect(mail.html).not.toMatch(/bigcapital|cid:/i);
+      expect(mail.attachments ?? []).toHaveLength(0);
+    }
+  });
+
+  it('defaults to Evenbooks in the mail', () => {
+    const { subject, html } = messages().signupVerificationMail(
+      'a@example.test',
+      'Pat',
+      't',
+    );
+    expect(subject).toBe('Evenbooks - Verify your email');
+    expect(html).toContain('Sent by Evenbooks');
+  });
+
   it('links the invitation mail to the web app accept page', async () => {
     const send = jest.fn();
     await new SendInviteUsersMailMessage(

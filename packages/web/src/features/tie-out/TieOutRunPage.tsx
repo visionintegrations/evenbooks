@@ -1,3 +1,4 @@
+import { useAppName } from '@/lib/app-name';
 import { Fragment, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useRouter } from '@tanstack/react-router';
@@ -35,6 +36,7 @@ import {
   type ResultTab,
   localDay,
 } from './tie-out-logic';
+import { AppName } from '@/components/brand/AppName';
 
 /** Tie-out results (`/tie-out/$runId`). */
 export function TieOutRunPage() {
@@ -64,6 +66,7 @@ function TieOutResults() {
 }
 
 function Results({ run }: { run: TieOutRun }) {
+  const appName = useAppName();
   const qc = useQueryClient();
   const navigate = useNavigate();
   const toast = useToast();
@@ -182,7 +185,7 @@ function Results({ run }: { run: TieOutRun }) {
           </dl>
         </Card>
         <Card>
-          <CardHeader title="Compared with Evenbooks" />
+          <CardHeader title={`Compared with ${appName}`} />
           <dl className="grid grid-cols-[8rem_1fr] gap-x-3 gap-y-1 px-4 pb-3 pt-2 text-sm">
             <dt className="text-muted">Period</dt>
             <dd>{periodText(run, formatDate)}</dd>
@@ -196,7 +199,7 @@ function Results({ run }: { run: TieOutRun }) {
             <dd>{formatDate(localDay(String(run.createdAt)))}</dd>
           </dl>
           <p className="px-4 pb-3 text-xs text-muted">
-            Evenbooks amounts are worked out again from your books each time you open this comparison.
+            <AppName /> amounts are worked out again from your books each time you open this comparison.
           </p>
         </Card>
       </div>
@@ -252,8 +255,8 @@ function Results({ run }: { run: TieOutRun }) {
       {mappable.length && tab !== 'differences' ? (
         <div className="mt-3 flex flex-wrap items-center gap-4 rounded-md border border-border bg-surface-2 px-4 py-3">
           <p className="text-sm text-muted">
-            Pick the matching Evenbooks {contactReport ? info.subject.toLowerCase() : 'account'} for unmatched
-            lines, then compare again.
+            Pick the matching <AppName /> {contactReport ? info.subject.toLowerCase() : 'account'} for
+            unmatched lines, then compare again.
           </p>
           <label className="flex items-center gap-2 text-sm">
             <Checkbox checked={remember} onCheckedChange={(c) => setRemember(c === true)} />
@@ -306,9 +309,11 @@ function Results({ run }: { run: TieOutRun }) {
 
       {tab !== 'differences' && run.unmatchedEvenbooks.length ? (
         <>
-          <h2 className="mt-6 text-lg font-semibold">In Evenbooks but not in the QuickBooks file</h2>
+          <h2 className="mt-6 text-lg font-semibold">
+            In <AppName /> but not in the QuickBooks file
+          </h2>
           <p className="text-sm text-muted">
-            These have an amount in Evenbooks but no line in the uploaded report. Map a QuickBooks line to
+            These have an amount in <AppName /> but no line in the uploaded report. Map a QuickBooks line to
             them above, or look for a missing or renamed{' '}
             {contactReport ? info.subject.toLowerCase() : 'account'}.
           </p>
@@ -317,7 +322,7 @@ function Results({ run }: { run: TieOutRun }) {
               <thead>
                 <tr className="border-b border-border bg-surface-2 text-xs font-semibold uppercase tracking-wide text-muted">
                   <th scope="col" className="px-3 py-2 text-left">
-                    Evenbooks {info.subject.toLowerCase()}
+                    <AppName /> {info.subject.toLowerCase()}
                   </th>
                   {run.columns.map((c) => (
                     <th key={c} scope="col" className="px-3 py-2 text-right">
@@ -407,7 +412,7 @@ function AmountHeader({
             QuickBooks
           </th>
           <th scope="col" className={cn(th, 'text-right')}>
-            Evenbooks
+            <AppName />
           </th>
           <th scope="col" className={cn(th, 'text-right')}>
             Difference

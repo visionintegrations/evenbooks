@@ -24,6 +24,7 @@ import { formatMoney, type Cents } from '@/lib/money';
 import { cn } from '@/lib/cn';
 import { useLocalStorage } from '@/lib/use-local-storage';
 import { CURRENT_USER } from '@/mocks/fixtures/company';
+import { AppName } from '@/components/brand/AppName';
 
 const WIDGETS = [
   { id: 'bank', label: 'Bank accounts' },
@@ -212,7 +213,9 @@ export function DashboardPage() {
                               <dd className="num text-right">
                                 {a.bankBalance === null ? '—' : m(a.bankBalance)}
                               </dd>
-                              <dt className="text-muted">In Evenbooks</dt>
+                              <dt className="text-muted">
+                                In <AppName />
+                              </dt>
                               <dd className="num text-right">{m(a.booksBalance)}</dd>
                             </dl>
                             {a.updated ? (

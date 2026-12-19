@@ -10,6 +10,7 @@ import { useWatchImmediate } from '../hooks';
 import { AppIntlProvider } from './AppIntlProvider';
 import { withDashboardActions } from '@/containers/Dashboard/withDashboardActions';
 import { useSplashLoading } from '@/hooks/state';
+import { useAppName, withAppName } from '@/utils/appName';
 
 const SUPPORTED_LOCALES = [
   { name: 'English', value: 'en' },
@@ -81,7 +82,7 @@ function transformMomentLocale(currentLocale) {
  * @param {string} currentLocale
  * @returns {{ isLoading: boolean }}
  */
-function useAppLoadLocales(currentLocale) {
+function useAppLoadLocales(currentLocale, appName) {
   const [startLoading, stopLoading] = useSplashLoading();
   const [isLoading, setIsLoading] = React.useState(true);
 
@@ -92,7 +93,12 @@ function useAppLoadLocales(currentLocale) {
         return intl.init({
           currentLocale,
           locales: {
-            [currentLocale]: results,
+            [currentLocale]: Object.fromEntries(
+              Object.entries(results).map(([key, value]) => [
+                key,
+                typeof value === 'string' ? withAppName(value, appName) : value,
+              ]),
+            ),
           },
         });
       })
@@ -101,7 +107,7 @@ function useAppLoadLocales(currentLocale) {
         moment.locale(transformMomentLocale(currentLocale));
         setIsLoading(false);
       });
-  }, [currentLocale, stopLoading]);
+  }, [currentLocale, appName, stopLoading]);
 
   // Watches the value to start/stop splash screen.
   useWatchImmediate(
@@ -143,6 +149,7 @@ function useAppYupLoadLocales(currentLocale) {
 function AppIntlLoader({ children }) {
   // Retrieve the current locale.
   const currentLocale = getCurrentLocal();
+  const appName = useAppName();
 
   // Detarmines the document direction based on the given locale.
   const isRTL = rtlDetect.isRtlLang(currentLocale);
@@ -155,13 +162,16 @@ function AppIntlLoader({ children }) {
     useAppYupLoadLocales(currentLocale);
 
   // Loads application locales of the given locale.
-  const { isLoading: isAppLocalesLoading } = useAppLoadLocales(currentLocale);
+  const { isLoading: isAppLocalesLoading } = useAppLoadLocales(
+    currentLocale,
+    appName,
+  );
 
   // Detarmines whether the app locales loading.
   const isLoading = isAppYupLocalesLoading || isAppLocalesLoading;
 
   return (
-    <AppIntlProvider currentLocale={currentLocale} isRTL={isRTL}>
+    <AppIntlProvider key={appName} currentLocale={currentLocale} isRTL={isRTL}>
       {isLoading ? null : children}
     </AppIntlProvider>
   );

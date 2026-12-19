@@ -1,5 +1,6 @@
 import { AlertCircle, Check } from 'lucide-react';
 import type { ImportStep } from './types';
+import { AppName } from '@/components/brand/AppName';
 
 /**
  * Which file heading each Evenbooks field was matched to (read-only: matching is by heading). A missing
@@ -11,7 +12,9 @@ export function ColumnMapTable({ step, columns }: { step: ImportStep; columns: R
     <table className="w-full max-w-2xl text-sm" aria-label="Column matching">
       <thead>
         <tr className="border-b border-border text-left text-xs uppercase tracking-wide text-muted">
-          <th className="py-1.5 pr-4 font-semibold">Evenbooks field</th>
+          <th className="py-1.5 pr-4 font-semibold">
+            <AppName /> field
+          </th>
           <th className="py-1.5 font-semibold">Column in your file</th>
         </tr>
       </thead>

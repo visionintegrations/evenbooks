@@ -1,4 +1,5 @@
 import { DOCS_URL, FEEDBACK_URL } from './links';
+import { AppName } from '@/components/brand/AppName';
 
 /** Gear → Feedback: where to report a problem or suggest an improvement. */
 export function FeedbackPage() {
@@ -6,8 +7,8 @@ export function FeedbackPage() {
     <div className="mx-auto max-w-2xl px-6 py-5">
       <h1 className="text-2xl font-semibold tracking-tight">Feedback</h1>
       <p className="mt-3 text-sm">
-        Evenbooks is open source and built in the open. If something is broken, confusing or missing, tell us:
-        every report is read, and good ideas often come from people moving over from another product.
+        <AppName /> is open source and built in the open. If something is broken, confusing or missing, tell
+        us: every report is read, and good ideas often come from people moving over from another product.
       </p>
       <ul className="mt-4 space-y-3 text-sm">
         <li>

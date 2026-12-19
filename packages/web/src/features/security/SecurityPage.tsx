@@ -27,6 +27,7 @@ import {
 import { PasskeysSection, passkeysKey } from './PasskeysSection';
 import { ReauthDialog } from './ReauthDialog';
 import { AuthenticatorSetup, RecoveryCodesPanel } from './two-step-parts';
+import { AppName } from '@/components/brand/AppName';
 
 export const securityKeys = {
   status: ['security', 'two-step-status'] as const,
@@ -55,7 +56,7 @@ export function SecurityPage() {
       <div>
         <h1 className="text-2xl font-semibold">Sign-in &amp; security</h1>
         <p className="mt-1 text-sm text-muted">
-          How you sign in to Evenbooks. These settings follow you to every company you belong to.
+          How you sign in to <AppName />. These settings follow you to every company you belong to.
         </p>
       </div>
       {session?.mode !== 'api' ? (
@@ -87,7 +88,7 @@ function TwoStepSection() {
   return (
     <Section title="Two-step verification" icon={<ShieldCheck />}>
       <p className="text-sm text-muted">
-        After your password, Evenbooks asks for a 6-digit code from an authenticator app on your phone.
+        After your password, <AppName /> asks for a 6-digit code from an authenticator app on your phone.
         Someone who learns your password still can’t get in.
       </p>
       {status.isPending ? <Loading /> : null}
@@ -296,8 +297,8 @@ function SignOutEverywhereSection() {
   return (
     <Section title="Sign out everywhere" icon={<LogOut />}>
       <p className="text-sm text-muted">
-        Lost a device, or signed in on a shared computer? End every Evenbooks session on every device at once,
-        including this one.
+        Lost a device, or signed in on a shared computer? End every <AppName /> session on every device at
+        once, including this one.
       </p>
       <Button className="mt-3" onClick={() => setOpen(true)}>
         Sign out everywhere

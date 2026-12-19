@@ -26,6 +26,7 @@ import {
   type SetupDates,
   localDay,
 } from './tie-out-logic';
+import { AppName } from '@/components/brand/AppName';
 
 /** Shown in demo sessions: tie-out compares real books, so there is nothing to run on sample data. */
 export function TieOutNeedsCompany() {
@@ -36,7 +37,7 @@ export function TieOutNeedsCompany() {
         <p className="font-medium">Sign in to a company to use this</p>
         <p className="mt-1 text-sm text-muted">
           Tie-out compares a report you exported from QuickBooks Online with the same report from your
-          Evenbooks books. The sample company has no imported books to compare, so sign in with your own
+          <AppName /> books. The sample company has no imported books to compare, so sign in with your own
           company to try it.
         </p>
       </div>
@@ -107,8 +108,8 @@ function TieOutSetup() {
     <div className="mx-auto max-w-[1100px] px-6 py-5">
       <h1 className="text-2xl font-semibold tracking-tight">Tie out to QuickBooks reports</h1>
       <p className="mt-1 max-w-3xl text-sm text-muted">
-        Check that your books in Evenbooks agree with QuickBooks Online after a move. Upload a report you
-        exported from QuickBooks and we compare it line by line with the same Evenbooks report, to the cent.
+        Check that your books in <AppName /> agree with QuickBooks Online after a move. Upload a report you
+        exported from QuickBooks and we compare it line by line with the same <AppName /> report, to the cent.
         Nothing in your books changes.
       </p>
 

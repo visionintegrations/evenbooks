@@ -1,3 +1,4 @@
+import { DEFAULT_APP_NAME } from '@/lib/app-name';
 /**
  * Two-step sign-in (M8b, design/m8-security-mfa.md §2.2-2.8): pure helpers shared by the sign-in code page, the
  * setup page and the Sign-in & security page. No network calls here (see `two-step-api.ts`).
@@ -114,10 +115,24 @@ export function formatSecret(secret: string): string {
   return (secret.replace(/\s+/g, '').match(/.{1,4}/g) ?? []).join(' ');
 }
 
+/** File name of the download, from the program name: `my-books-recovery-codes.txt`. */
+export function recoveryCodesFileName(appName: string = DEFAULT_APP_NAME): string {
+  const slug = appName
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, '-')
+    .replace(/^-+|-+$/g, '');
+  return `${slug || 'evenbooks'}-recovery-codes.txt`;
+}
+
 /** Text of the downloadable recovery-code file. */
-export function recoveryCodesText(codes: string[], email?: string, now = new Date()): string {
+export function recoveryCodesText(
+  codes: string[],
+  email?: string,
+  now = new Date(),
+  appName: string = DEFAULT_APP_NAME,
+): string {
   return [
-    'Evenbooks recovery codes',
+    `${appName} recovery codes`,
     email ? `Account: ${email}` : null,
     `Created: ${now.toISOString().slice(0, 10)}`,
     '',
