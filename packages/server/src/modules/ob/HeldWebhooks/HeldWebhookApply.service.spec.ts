@@ -1,3 +1,4 @@
+import { TransactionsLockingGuard } from '@/modules/TransactionsLocking/guards/TransactionsLockingGuard';
 import { HeldWebhookApplyService } from './HeldWebhookApply.service';
 
 const TENANT = { id: 1 } as any;
@@ -13,6 +14,12 @@ describe('applying a held provider event', () => {
     run(),
   );
   let closingDate: string | null;
+  let lockingType: string;
+  let locks: Record<string, object>;
+  const lockingRepo = {
+    getTransactionsLockingType: async () => lockingType,
+    getTransactionsLocking: async (group: string) => locks[group] ?? {},
+  } as any;
   const service = new HeldWebhookApplyService(
     settlement as any,
     stripe as any,
@@ -22,6 +29,8 @@ describe('applying a held provider event', () => {
       getTenantMetadata: async () => ({ timezone: 'America/New_York' }),
     } as any,
     { getClosingDate: async () => ({ closingDate }) } as any,
+    new TransactionsLockingGuard(lockingRepo),
+    lockingRepo,
   );
   const apply = (source: string, payload: object) =>
     service.apply(TENANT, {
@@ -33,6 +42,8 @@ describe('applying a held provider event', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     closingDate = null;
+    lockingType = 'partial';
+    locks = {};
   });
 
   it('settles a payment event under its provider', async () => {
@@ -65,6 +76,97 @@ describe('applying a held provider event', () => {
       '2026-04-01',
     );
   });
+
+  const lock = (lockToDate: string, unlock: object = {}) => ({
+    isEnabled: true,
+    lockToDate,
+    unlockFromDate: null,
+    unlockToDate: null,
+    ...unlock,
+  });
+  // Paid on 2026-03-01 in the company's time zone.
+  it.each([
+    ['a sales lock', { sales: lock('2026-03-31') }, {}, '2026-04-01'],
+    [
+      'a sales lock that ended',
+      { sales: lock('2026-02-28') },
+      {},
+      '2026-03-01',
+    ],
+    ['a purchases lock', { purchases: lock('2026-03-31') }, {}, '2026-03-01'],
+    [
+      'a sales lock that is off',
+      { sales: { ...lock('2026-03-31'), isEnabled: false } },
+      {},
+      '2026-03-01',
+    ],
+    [
+      'a lock of everything, which replaces the sales lock',
+      { all: lock('2026-03-31'), sales: lock('2026-05-31') },
+      { type: 'all' },
+      '2026-04-01',
+    ],
+    [
+      'a lock of everything that a later sales lock replaced',
+      { all: lock('2026-05-31'), sales: lock('2026-03-31') },
+      {},
+      '2026-04-01',
+    ],
+    [
+      'the later of the closing date and a sales lock',
+      { sales: lock('2026-04-30') },
+      { closing: '2026-03-31' },
+      '2026-05-01',
+    ],
+    [
+      'the closing date when the sales lock ends first',
+      { sales: lock('2026-03-15') },
+      { closing: '2026-03-31' },
+      '2026-04-01',
+    ],
+    [
+      'an open period in the lock that starts later',
+      {
+        sales: lock('2026-03-31', {
+          unlockFromDate: '2026-03-10',
+          unlockToDate: '2026-03-12',
+        }),
+      },
+      {},
+      '2026-03-10',
+    ],
+    [
+      'an open period in the lock that has the day',
+      {
+        sales: lock('2026-03-31', {
+          unlockFromDate: '2026-02-25',
+          unlockToDate: '2026-03-12',
+        }),
+      },
+      {},
+      '2026-03-01',
+    ],
+    [
+      'an open period in the lock that is over',
+      {
+        sales: lock('2026-03-31', {
+          unlockFromDate: '2026-02-01',
+          unlockToDate: '2026-02-12',
+        }),
+      },
+      {},
+      '2026-04-01',
+    ],
+  ])(
+    'dates a checkout on the first open day: %s',
+    async (_name, active, { type, closing }: any, expected) => {
+      locks = active;
+      lockingType = type ?? 'partial';
+      closingDate = closing ?? null;
+      await apply('stripe_checkout', {});
+      expect(stripe.postCheckoutPayment).toHaveBeenLastCalledWith({}, expected);
+    },
+  );
 
   it('fetches what is new for a bank connection', async () => {
     await apply('plaid', {
