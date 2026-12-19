@@ -63,17 +63,26 @@ export class TenantSuspensionService {
 
   /**
    * Suspends a company. One that is suspended already keeps its first date and
-   * reason. The caller holds a lock on the company's row.
+   * reason. A deletion that waits or is about to start is cancelled: after a
+   * reactivation the owner has to ask again. The caller holds a lock on the
+   * company's row, as `DeleteWorkspaceService` does while it deletes.
+   * @returns whether a deletion was cancelled.
    */
   async suspend(
     tenantId: number,
     { by, reason }: { by: number; reason: string },
     trx: Knex.Transaction,
-  ): Promise<void> {
-    if (await this.find(tenantId, trx)) return;
-    await this.suspensionModel
+  ): Promise<{ deletionCancelled: boolean }> {
+    if (!(await this.find(tenantId, trx))) {
+      await this.suspensionModel
+        .query(trx)
+        .insert({ tenantId, suspendedBy: by, suspendedAt: new Date(), reason });
+    }
+    const cancelled = await this.tenantModel
       .query(trx)
-      .insert({ tenantId, suspendedBy: by, suspendedAt: new Date(), reason });
+      .where({ id: tenantId, isDeleting: true })
+      .patch({ isDeleting: false });
+    return { deletionCancelled: cancelled > 0 };
   }
 
   async reactivate(tenantId: number, trx: Knex.Transaction): Promise<void> {

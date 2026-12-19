@@ -21,7 +21,9 @@ describe('the company in the path', () => {
       query: () => ({
         findOne: async () => ({ id }),
         findById: () => ({ patch }),
+        select: () => ({ findById: () => ({ forUpdate: async () => ({}) }) }),
       }),
+      transaction: (run: any) => run({}),
     } as any;
     const membership: any = Promise.resolve({ role });
     membership.withGraphFetched = () => membership;

@@ -91,6 +91,8 @@ function answer({ sql, bindings }: Stmt): any {
       ? suspended.filter((row) => bindings.includes(row.tenant_id))
       : suspended;
   }
+  // No company here is being deleted.
+  if (/^update `tenants` set/i.test(sql)) return { affectedRows: 0 };
   if (/from `tenants` where/i.test(sql)) {
     return [1, 2]
       .filter((id) => bindings.includes(id) || bindings.includes(`org-${id}`))

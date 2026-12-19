@@ -15,6 +15,7 @@ import {
   fitText,
   MAX_REASON_LENGTH,
   SystemAdminActor,
+  SystemAdminAuditService,
 } from './SystemAdminAudit.service';
 import {
   SystemAdminWriteRefused,
@@ -41,6 +42,7 @@ export class SystemCompanySuspensionService {
     private readonly config: ConfigService,
     private readonly suspensions: TenantSuspensionService,
     private readonly writes: SystemAdminWriteService,
+    private readonly audit: SystemAdminAuditService,
     @Inject(TenantModel.name)
     private readonly tenantModel: typeof TenantModel,
     @Inject(TenantMetadata.name)
@@ -60,11 +62,19 @@ export class SystemCompanySuspensionService {
       request,
       async (id, trx) => {
         const reason = (request.body as { reason: string }).reason.trim();
-        await this.suspensions.suspend(
+        const { deletionCancelled } = await this.suspensions.suspend(
           id,
           { by: actor.userId, reason: fitText(reason, MAX_REASON_LENGTH)! },
           trx,
         );
+        if (deletionCancelled) {
+          const action = 'companies.cancel_delete';
+          await this.audit.recordWrite(
+            actor,
+            { action, target: String(id), reason },
+            trx,
+          );
+        }
       },
     );
     // After the commit: a dropped dashboard that reconnects is refused.
