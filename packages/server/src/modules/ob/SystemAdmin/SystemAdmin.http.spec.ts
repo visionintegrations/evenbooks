@@ -58,16 +58,47 @@ let log: Stmt[];
 let failOn: RegExp | null;
 /** The stored company creation setting; null when it was never set. */
 let stored: string | null;
+/** The suspended companies, and the companies the admin belongs to. */
+let suspended: Record<string, any>[];
+let memberOf: number[];
 let app: NestExpressApplication;
 let prefixed: NestExpressApplication;
 let jwt: JwtService;
 const migrateList = jest.fn();
 
-function answer({ sql }: Stmt): any {
+function answer({ sql, bindings }: Stmt): any {
   if (failOn?.test(sql)) throw new Error('database gone');
   if (/^(begin|commit|rollback)/i.test(sql)) return {};
   if (/from `ob_system_settings`/i.test(sql)) {
     return stored === null ? [] : [{ value: stored }];
+  }
+  if (/^insert into `ob_tenant_suspensions`/i.test(sql)) {
+    const columns = /\((.*?)\)/.exec(sql)![1].replace(/`/g, '').split(', ');
+    suspended.push(
+      Object.fromEntries(
+        columns.map((name, i) => [name.toLowerCase(), bindings[i]]),
+      ),
+    );
+  }
+  if (/^delete from `ob_tenant_suspensions`/i.test(sql)) {
+    suspended = suspended.filter((row) => !bindings.includes(row.tenant_id));
+    return { affectedRows: 1 };
+  }
+  if (/from `ob_tenant_suspensions`/i.test(sql)) {
+    return /where/i.test(sql)
+      ? suspended.filter((row) => bindings.includes(row.tenant_id))
+      : suspended;
+  }
+  if (/from `tenants` where/i.test(sql)) {
+    return [1, 2]
+      .filter((id) => bindings.includes(id) || bindings.includes(`org-${id}`))
+      .map((id) => ({ id }));
+  }
+  if (/from `tenants_metadata` where/i.test(sql)) {
+    return bindings.includes(1) ? [{ name: 'One' }] : [];
+  }
+  if (/from `user_tenants` where/i.test(sql)) {
+    return memberOf.some((id) => bindings.includes(id)) ? [{ id: 1 }] : [];
   }
   if (/^insert/i.test(sql)) return { insertId: 1, affectedRows: 1 };
   if (
@@ -235,6 +266,8 @@ beforeEach(() => {
   log = [];
   failOn = null;
   stored = null;
+  suspended = [];
+  memberOf = [2];
   migrateList
     .mockReset()
     .mockResolvedValue([[{ name: 'a' }, { name: 'b' }], []]);
@@ -489,6 +522,9 @@ describe('a refused request gets the answer of an unknown route', () => {
     ['PUT', '/ob/system/status', 'put'],
     ['the switch', '/ob/system/company-creation', 'put'],
     ['POST to the switch', '/ob/system/company-creation', 'post'],
+    ['suspend', '/ob/system/companies/1/suspend', 'put'],
+    ['reactivate', '/ob/system/companies/1/reactivate', 'put'],
+    ['GET to suspend', '/ob/system/companies/1/suspend', 'get'],
     ['DELETE', '/ob/system/companies', 'delete'],
     ['OPTIONS', '/ob/system/companies', 'options'],
   ];
@@ -560,6 +596,7 @@ describe('an allowed request', () => {
       memberCount: 0,
       lastSignInAt: null,
       createdAt: '2026-01-01T00:00:00.000Z',
+      suspension: null,
     };
     expect(res.headers['cache-control']).toBe('no-store');
     expect(res.body).toEqual({
@@ -571,6 +608,7 @@ describe('an allowed request', () => {
           memberCount: 3,
           lastSignInAt: '2026-02-01T00:00:00.000Z',
           state: 'active',
+          suspension: null,
         },
         { ...base, id: 2, state: 'inactive' },
         { ...base, id: 3, state: 'deleting' },
@@ -766,5 +804,147 @@ describe('the company creation switch', () => {
   it('stores a reason the column can hold', async () => {
     await put({ state: 'closed', reason: 'Busy \u{1F600}' }).expect(200);
     expect(inserts()[1].bindings).toContain('Busy \uFFFD');
+  });
+});
+
+describe('suspending a company', () => {
+  const BODY = { reason: 'Unpaid', confirm: 'One' };
+  const put = (
+    action: 'suspend' | 'reactivate',
+    body: any = BODY,
+    { id = '1', org = 'org-2' }: { id?: string; org?: string } = {},
+  ) =>
+    call(`/ob/system/companies/${id}/${action}`, {
+      method: 'put',
+      headers: { 'organization-id': org || undefined },
+    }).send(body);
+  const audited = () => inserts().pop()!;
+
+  beforeEach(() => {
+    settings.SYSTEM_ADMIN_SUSPEND_ENABLED = 'true';
+  });
+
+  it('suspends and reactivates, each with its audit row', async () => {
+    const res = await put('suspend').expect(200);
+    const suspension = { suspendedAt: expect.any(String), reason: 'Unpaid' };
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(res.body).toEqual({ id: 1, suspension });
+    expect(suspended).toMatchObject([
+      { tenant_id: 1, suspended_by: 12, reason: 'Unpaid' },
+    ]);
+    const lock = log.findIndex((s) =>
+      /from `tenants`.*for update/i.test(s.sql),
+    );
+    const write = log.findIndex((s) => /^insert/i.test(s.sql));
+    expect(lock).toBeGreaterThan(-1);
+    expect(lock).toBeLessThan(write);
+    expect(log.filter((s) => /^(begin|commit)/i.test(s.sql))).toHaveLength(2);
+    expect(audited().bindings).toEqual(
+      expect.arrayContaining([
+        12,
+        IP,
+        'allowed',
+        'companies.suspend',
+        '1',
+        'Unpaid',
+      ]),
+    );
+
+    // Beside the state, not instead of it.
+    const list = await call('/ob/system/companies').expect(200);
+    expect(list.body.companies[0]).toMatchObject({
+      state: 'active',
+      suspension,
+    });
+    expect(list.body.companies[1].suspension).toBeNull();
+
+    const back = await put('reactivate').expect(200);
+    expect(back.body).toEqual({ id: 1, suspension: null });
+    expect(suspended).toEqual([]);
+    expect(audited().bindings).toContain('companies.reactivate');
+  });
+
+  it('is safe to repeat and keeps the first reason', async () => {
+    await put('suspend').expect(200);
+    const again = await put('suspend', { ...BODY, reason: 'Later' });
+    expect([again.status, again.body.suspension.reason]).toEqual([
+      200,
+      'Unpaid',
+    ]);
+    expect(suspended).toHaveLength(1);
+    expect(audited().bindings).toContain('Later');
+
+    await put('reactivate').expect(200);
+    await put('reactivate').expect(200);
+  });
+
+  it.each([
+    ['no reason', { confirm: 'One' }, {}, 400, 'REASON_REQUIRED'],
+    ['no name', { reason: 'Why' }, {}, 400, 'CONFIRMATION_MISMATCH'],
+    [
+      'a name in another case',
+      { ...BODY, confirm: 'one' },
+      {},
+      400,
+      'CONFIRMATION_MISMATCH',
+    ],
+    ['no header', BODY, { org: '' }, 400, 'ORGANIZATION_REQUIRED'],
+    ['an unknown header', BODY, { org: 'org-9' }, 400, 'ORGANIZATION_REQUIRED'],
+    [
+      'the header of a company of others',
+      BODY,
+      { org: 'org-1' },
+      400,
+      'ORGANIZATION_REQUIRED',
+    ],
+    ['an unknown company', BODY, { id: '99' }, 404, 'COMPANY_NOT_FOUND'],
+    ['an id that is no number', BODY, { id: '1x' }, 404, 'COMPANY_NOT_FOUND'],
+  ])(
+    'refuses and records %s, both ways',
+    async (_name, body, options, status, code) => {
+      for (const action of ['suspend', 'reactivate'] as const) {
+        const res = await put(action, body, options);
+        expect([res.status, res.body.errors[0].type]).toEqual([status, code]);
+        expect(audited().bindings).toEqual(
+          expect.arrayContaining(['refused', `companies.${action}`, code]),
+        );
+      }
+      expect(suspended).toEqual([]);
+    },
+  );
+
+  it('cannot suspend the own company', async () => {
+    const own = { reason: 'Why', confirm: '2' };
+    const res = await put('suspend', own, { id: '2' }).expect(409);
+    expect(res.body.errors[0].type).toBe('OWN_COMPANY');
+    expect(suspended).toEqual([]);
+  });
+
+  it('takes the id as the name of a company without one', async () => {
+    memberOf = [1];
+    const body = { reason: 'Why', confirm: '2' };
+    await put('suspend', body, { id: '2', org: 'org-1' }).expect(200);
+    expect(suspended).toMatchObject([{ tenant_id: 2 }]);
+  });
+
+  it.each([undefined, '', 'false', '1', 'TRUE'])(
+    'is off when the setting is %p, but reactivating still works',
+    async (value) => {
+      suspended = [{ tenant_id: 1, reason: 'Old', suspended_at: new Date() }];
+      settings.SYSTEM_ADMIN_SUSPEND_ENABLED = value;
+      const res = await put('suspend').expect(409);
+      expect(res.body.errors[0].type).toBe('SUSPEND_DISABLED');
+      expect(audited().bindings).toContain('SUSPEND_DISABLED');
+
+      await put('reactivate').expect(200);
+      expect(suspended).toEqual([]);
+    },
+  );
+
+  it('is rolled back when the audit row cannot be written', async () => {
+    failOn = /^insert into `ob_system_audit`/i;
+    await put('suspend').expect(500);
+    expect(log.some((s) => /^rollback/i.test(s.sql))).toBe(true);
+    expect(log.some((s) => /^commit/i.test(s.sql))).toBe(false);
   });
 });

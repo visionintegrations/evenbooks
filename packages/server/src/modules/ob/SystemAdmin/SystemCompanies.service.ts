@@ -5,6 +5,10 @@ import { TenantModel } from '@/modules/System/models/TenantModel';
 import { PlanSubscription } from '@/modules/Subscription/models/PlanSubscription';
 import { SystemUser } from '@/modules/System/models/SystemUser';
 import { UserTenant } from '@/modules/System/models/UserTenant.model';
+import {
+  TenantSuspension,
+  TenantSuspensionService,
+} from '@/modules/ob/TenantSuspension/TenantSuspension.service';
 
 export type SystemCompanyState =
   | 'active'
@@ -20,6 +24,8 @@ export interface SystemCompany {
   memberCount: number;
   lastSignInAt: Date | null;
   state: SystemCompanyState;
+  /** Set while the operator has the company suspended, whatever its state. */
+  suspension: TenantSuspension | null;
 }
 
 const companyState = (tenant: TenantModel): SystemCompanyState => {
@@ -67,50 +73,59 @@ export class SystemCompaniesService {
     private readonly userModel: typeof SystemUser,
     @Inject(PlanSubscription.name)
     private readonly subscriptionModel: typeof PlanSubscription,
+    private readonly suspensions: TenantSuspensionService,
   ) {}
 
   async list(): Promise<SystemCompany[]> {
-    const [tenants, names, members, signIns, userDates, planDates] =
-      await Promise.all([
-        this.tenantModel
-          .query()
-          .select(
-            'id',
-            'createdAt',
-            'initializedAt',
-            'seededAt',
-            'buildJobId',
-            'isDeleting',
-            'isInactive',
-          )
-          .orderBy('id', 'asc'),
-        this.metadataModel.query().select('tenantId', 'name'),
-        this.userTenantModel
-          .query()
-          .select('tenantId')
-          .count('id as total')
-          .min('createdAt as firstAt')
-          .groupBy('tenantId'),
-        this.authEventModel
-          .query()
-          .select('tenantId')
-          .max('createdAt as lastAt')
-          .where('event', 'signin_succeeded')
-          .whereNotNull('tenantId')
-          .groupBy('tenantId'),
-        this.userModel
-          .query()
-          .select('tenantId')
-          .min('createdAt as firstAt')
-          .whereNotNull('tenantId')
-          .groupBy('tenantId'),
-        this.subscriptionModel
-          .query()
-          .select('tenantId')
-          .min('createdAt as firstAt')
-          .whereNotNull('tenantId')
-          .groupBy('tenantId'),
-      ]);
+    const [
+      tenants,
+      names,
+      members,
+      signIns,
+      userDates,
+      planDates,
+      suspensionOf,
+    ] = await Promise.all([
+      this.tenantModel
+        .query()
+        .select(
+          'id',
+          'createdAt',
+          'initializedAt',
+          'seededAt',
+          'buildJobId',
+          'isDeleting',
+          'isInactive',
+        )
+        .orderBy('id', 'asc'),
+      this.metadataModel.query().select('tenantId', 'name'),
+      this.userTenantModel
+        .query()
+        .select('tenantId')
+        .count('id as total')
+        .min('createdAt as firstAt')
+        .groupBy('tenantId'),
+      this.authEventModel
+        .query()
+        .select('tenantId')
+        .max('createdAt as lastAt')
+        .where('event', 'signin_succeeded')
+        .whereNotNull('tenantId')
+        .groupBy('tenantId'),
+      this.userModel
+        .query()
+        .select('tenantId')
+        .min('createdAt as firstAt')
+        .whereNotNull('tenantId')
+        .groupBy('tenantId'),
+      this.subscriptionModel
+        .query()
+        .select('tenantId')
+        .min('createdAt as firstAt')
+        .whereNotNull('tenantId')
+        .groupBy('tenantId'),
+      this.suspensions.findAll(),
+    ]);
     const byTenant = <T>(rows: any[], value: (row: any) => T) =>
       new Map<number, T>(rows.map((row) => [Number(row.tenantId), value(row)]));
 
@@ -135,6 +150,7 @@ export class SystemCompaniesService {
         memberCount: membersOf.get(id) ?? 0,
         lastSignInAt: lastSignInOf.get(id) ?? null,
         state: companyState(tenant),
+        suspension: suspensionOf.get(id) ?? null,
       };
     });
   }

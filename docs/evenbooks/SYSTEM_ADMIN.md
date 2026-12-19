@@ -4,10 +4,11 @@ A small API for the person who runs an Evenbooks installation (the operator). It
 It has these calls:
 
 - `GET /api/ob/system/companies`: every company on this installation, with its name, creation date, number of members,
-  last sign-in and state. It reads the system database only and never opens a company's books.
+  last sign-in, state, and whether it is suspended. It reads the system database only and never opens a company's books.
 - `GET /api/ob/system/status`: the Evenbooks version, whether database migrations are up to date, and the result of the
   last backup.
 - `GET` and `PUT /api/ob/system/company-creation`: whether new companies can be created (see below).
+- `PUT /api/ob/system/companies/:id/suspend` and `/reactivate`: stop and restore access to one company (see below).
 
 **The web page for it is not built yet.** For now you reach it with an API client.
 
@@ -17,13 +18,14 @@ It is off until you configure it. Nothing is exposed on a default install.
 
 Set these in `.env`. The first three are all required; while any is empty or malformed, the whole API stays off.
 
-| Setting                     | Meaning                                                                                                                           |
-| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `SYSTEM_ADMIN_EMAILS`       | Who may use it, as `userId:email`, comma separated. Example: `12:admin@example.com`.                                              |
-| `SYSTEM_ADMIN_HOST`         | The host name the admin API is reached by, such as `admin.example.com`. Requests for any other host are refused.                  |
-| `SYSTEM_ADMIN_ALLOWED_IPS`  | Addresses allowed in, as comma-separated IPv4 or IPv6 ranges, such as `203.0.113.7/32`. A range of all addresses is not accepted. |
-| `SYSTEM_BACKUP_STATUS_FILE` | Optional. Path, inside the server container, of the status file the backup job writes. Empty shows backup status as unknown.      |
-| `EVENBOOKS_VERSION`         | Optional. The release version to show. The compose file passes it on. Empty shows the version as unknown.                         |
+| Setting                        | Meaning                                                                                                                           |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| `SYSTEM_ADMIN_EMAILS`          | Who may use it, as `userId:email`, comma separated. Example: `12:admin@example.com`.                                              |
+| `SYSTEM_ADMIN_HOST`            | The host name the admin API is reached by, such as `admin.example.com`. Requests for any other host are refused.                  |
+| `SYSTEM_ADMIN_ALLOWED_IPS`     | Addresses allowed in, as comma-separated IPv4 or IPv6 ranges, such as `203.0.113.7/32`. A range of all addresses is not accepted. |
+| `SYSTEM_BACKUP_STATUS_FILE`    | Optional. Path, inside the server container, of the status file the backup job writes. Empty shows backup status as unknown.      |
+| `SYSTEM_ADMIN_SUSPEND_ENABLED` | Optional. `true` allows suspending a company. Anything else refuses it. Reactivating always works.                                |
+| `EVENBOOKS_VERSION`            | Optional. The release version to show. The compose file passes it on. Empty shows the version as unknown.                         |
 
 ## Closing company creation
 
@@ -51,6 +53,31 @@ Both calls answer with:
 | `has_exceptions` | `true` when `SIGNUP_ALLOWED_EMAILS` or `SIGNUP_ALLOWED_DOMAINS` let some emails in. |
 
 If the server cannot read the setting, it refuses new companies until it can.
+
+## Suspending a company
+
+**Leave this off for now.** It does not cover everything yet: public links (customer portal, invoice and payment
+links), payment webhooks and background jobs of a suspended company still work. `SYSTEM_ADMIN_SUSPEND_ENABLED=true`
+allows it, after a restart.
+
+`PUT /api/ob/system/companies/:id/suspend` with `{ "reason": "...", "confirm": "Company name" }` stops access to the
+company at once. `PUT /api/ob/system/companies/:id/reactivate`, with the same fields, restores it. No data is changed.
+
+- `:id` is the `id` from the list of companies.
+- `reason` is required, up to 255 characters.
+- `confirm` is the company's name exactly as the list shows it. For a company without a name, type its id.
+- The `organization-id` header is required: the company you are signed in to. You must be a member of it, and you
+  cannot suspend it.
+- Both are safe to repeat. Suspending a suspended company keeps the first date and reason.
+
+Both answer with the company's `id` and `suspension`: `null`, or `suspended_at` and `reason`. The list of companies has
+the same `suspension` field, separate from `state`.
+
+A refused change answers with one of these codes, and is recorded: `REASON_REQUIRED`, `REASON_TOO_LONG`,
+`SUSPEND_DISABLED`, `ORGANIZATION_REQUIRED`, `COMPANY_NOT_FOUND`, `OWN_COMPANY`, `CONFIRMATION_MISMATCH`.
+
+While a company is suspended, its members and API keys get a 403 with the code `COMPANY_SUSPENDED`. Members can still
+use their other companies.
 
 ## Finding your user id
 

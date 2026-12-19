@@ -246,12 +246,12 @@ export class SystemAdminAuditService {
 
 const storable = ({ action, target, reason }: SystemAdminWriteEntry) => ({
   action,
-  target: fit(target, MAX_TARGET_LENGTH),
-  reason: fit(reason, MAX_REASON_LENGTH),
+  target: fitText(target, MAX_TARGET_LENGTH),
+  reason: fitText(reason, MAX_REASON_LENGTH),
 });
 
 /** Fits the column: its length, and only characters of up to three bytes. */
-const fit = (text: string | null, length: number): string | null =>
+export const fitText = (text: string | null, length: number): string | null =>
   text?.replace(/[\u{10000}-\u{10FFFF}]/gu, '\uFFFD').slice(0, length) ?? null;
 
 /** A fixed length, so the throttle key fits its column for any address. */

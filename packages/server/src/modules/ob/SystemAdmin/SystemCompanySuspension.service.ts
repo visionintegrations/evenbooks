@@ -1,0 +1,173 @@
+import { HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { Knex } from 'knex';
+import { TenantMetadata } from '@/modules/System/models/TenantMetadataModel';
+import { TenantModel } from '@/modules/System/models/TenantModel';
+import { UserTenant } from '@/modules/System/models/UserTenant.model';
+import {
+  TenantSuspension,
+  TenantSuspensionService,
+} from '@/modules/ob/TenantSuspension/TenantSuspension.service';
+import {
+  fitText,
+  MAX_REASON_LENGTH,
+  SystemAdminActor,
+} from './SystemAdminAudit.service';
+import {
+  SystemAdminWriteRefused,
+  SystemAdminWriteService,
+} from './SystemAdminWrite.service';
+
+export interface SystemCompanySuspension {
+  id: number;
+  suspension: TenantSuspension | null;
+}
+
+/** As it was sent: checked here, not by a DTO, so a refusal is recorded. */
+export interface SystemCompanySuspensionRequest {
+  companyId: string;
+  /** The `organization-id` header: the company the admin is signed in to. */
+  organizationId: unknown;
+  body: unknown;
+}
+
+/** The system admin's suspend and reactivate. Both are safe to repeat. */
+@Injectable()
+export class SystemCompanySuspensionService {
+  constructor(
+    private readonly config: ConfigService,
+    private readonly suspensions: TenantSuspensionService,
+    private readonly writes: SystemAdminWriteService,
+    @Inject(TenantModel.name)
+    private readonly tenantModel: typeof TenantModel,
+    @Inject(TenantMetadata.name)
+    private readonly metadataModel: typeof TenantMetadata,
+    @Inject(UserTenant.name)
+    private readonly userTenantModel: typeof UserTenant,
+  ) {}
+
+  suspend(actor: SystemAdminActor, request: SystemCompanySuspensionRequest) {
+    return this.change('companies.suspend', actor, request, async (id, trx) => {
+      const reason = (request.body as { reason: string }).reason.trim();
+      await this.suspensions.suspend(
+        id,
+        { by: actor.userId, reason: fitText(reason, MAX_REASON_LENGTH)! },
+        trx,
+      );
+    });
+  }
+
+  /** Never depends on the setting, so a suspended company can't get stuck. */
+  reactivate(actor: SystemAdminActor, request: SystemCompanySuspensionRequest) {
+    return this.change('companies.reactivate', actor, request, (id, trx) =>
+      this.suspensions.reactivate(id, trx),
+    );
+  }
+
+  private change(
+    action: 'companies.suspend' | 'companies.reactivate',
+    actor: SystemAdminActor,
+    { companyId, organizationId, body }: SystemCompanySuspensionRequest,
+    apply: (tenantId: number, trx: Knex.Transaction) => Promise<void>,
+  ): Promise<SystemCompanySuspension> {
+    const { reason, confirm } = (body ?? {}) as Record<string, unknown>;
+
+    return this.writes.run(
+      actor,
+      { action, target: companyId, reason },
+      async (trx) => {
+        const isSuspend = action === 'companies.suspend';
+        if (isSuspend && !this.isSuspendEnabled()) {
+          throw new SystemAdminWriteRefused(
+            'SUSPEND_DISABLED',
+            'Suspending companies is turned off in the server settings.',
+            HttpStatus.CONFLICT,
+          );
+        }
+        const ownId = await this.findOwnCompanyId(actor, organizationId, trx);
+        const id = await this.lockCompany(companyId, trx);
+        if (isSuspend && id === ownId) {
+          throw new SystemAdminWriteRefused(
+            'OWN_COMPANY',
+            'You cannot suspend the company you are signed in to.',
+            HttpStatus.CONFLICT,
+          );
+        }
+        await this.assertConfirmed(id, confirm, trx);
+        await apply(id, trx);
+        return { id, suspension: await this.suspensions.find(id, trx) };
+      },
+    );
+  }
+
+  private isSuspendEnabled(): boolean {
+    const raw = this.config.get('SYSTEM_ADMIN_SUSPEND_ENABLED');
+    return String(raw ?? '').trim() === 'true';
+  }
+
+  /** The session holds no company, so the request must name one of the admin's. */
+  private async findOwnCompanyId(
+    actor: SystemAdminActor,
+    organizationId: unknown,
+    trx: Knex.Transaction,
+  ): Promise<number> {
+    const tenant =
+      typeof organizationId === 'string' && organizationId
+        ? await this.tenantModel
+            .query(trx)
+            .select('id')
+            .findOne({ organizationId })
+        : undefined;
+    const membership =
+      tenant &&
+      (await this.userTenantModel
+        .query(trx)
+        .select('id')
+        .findOne({ userId: actor.userId, tenantId: tenant.id }));
+    if (!membership) {
+      throw new SystemAdminWriteRefused(
+        'ORGANIZATION_REQUIRED',
+        'Send the organization-id header of the company you are signed in to.',
+      );
+    }
+    return Number(tenant!.id);
+  }
+
+  /** Locks the company's row, so two changes to it run one after the other. */
+  private async lockCompany(
+    companyId: string,
+    trx: Knex.Transaction,
+  ): Promise<number> {
+    const id = /^[1-9]\d{0,14}$/.test(companyId) ? Number(companyId) : null;
+    const tenant =
+      id !== null &&
+      (await this.tenantModel.query(trx).select('id').findById(id).forUpdate());
+    if (!tenant) {
+      throw new SystemAdminWriteRefused(
+        'COMPANY_NOT_FOUND',
+        'There is no company with this id.',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+    return Number(tenant.id);
+  }
+
+  /** A company that is not set up yet has no name: its id is typed instead. */
+  private async assertConfirmed(
+    id: number,
+    confirm: unknown,
+    trx: Knex.Transaction,
+  ): Promise<void> {
+    const metadata = await this.metadataModel
+      .query(trx)
+      .select('name')
+      .findOne({ tenantId: id });
+    const expected = metadata?.name?.trim() || String(id);
+    if (typeof confirm !== 'string' || confirm.trim() !== expected) {
+      throw new SystemAdminWriteRefused(
+        'CONFIRMATION_MISMATCH',
+        'Type the name of the company exactly as it is shown.',
+      );
+    }
+  }
+}
