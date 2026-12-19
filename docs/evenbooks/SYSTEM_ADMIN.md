@@ -61,10 +61,34 @@ Both calls answer with:
 
 If the server cannot read the setting, it refuses new sign-ups until it can. Signed-in users can still add a company.
 
+## When an owner deletes a company
+
+The company, its database, subscriptions, API keys, invitations, imports and bank connections are deleted.
+
+- Users who are members of another company stay. Those who started in the deleted one start in another company of theirs.
+- Users who are in no other company are deleted too, with people who were invited to it and have not accepted. They are
+  signed out, and can sign up or be invited again with the same email.
+- A system admin whose user is deleted this way gets a new user id when they sign up again. Change the id in
+  `SYSTEM_ADMIN_EMAILS` and restart the server, or they have no access.
+
+- A company with a subscription that a payment provider still bills for is refused with
+  `WORKSPACE_HAS_ACTIVE_SUBSCRIPTION`. A cancelled subscription counts until its paid period ends. A trial at the
+  provider counts too, because it is billed when it ends. A trial that only exists in Evenbooks does not count.
+- The deletion is tried up to 5 times, over about 2.5 minutes. If it still fails, nothing is deleted, and the company
+  can be used again. A refusal, such as a paid subscription, is not tried again.
+- A company that is marked as being deleted while nothing deletes it any more, for example after Redis lost its data, can
+  be used again within about 5 minutes. The server checks this at startup and every 5 minutes, and changes nothing while
+  it can't read the queue.
+- If the database of such a company no longer exists, the company can't be used again. The server queues its deletion
+  again instead, once, and tries it up to 10 times over about 85 minutes. A refusal is not tried again. If that fails
+  too, the company stays marked, and the server log has the reason. Fix it, suspend and reactivate the company, which
+  cancels the deletion, and let the owner ask again.
+- If only its database can't be dropped, that is tried again too. After the last failure the server log has an error with
+  the name of the database. Check that no company uses it, and drop it by hand.
+
 ## Suspending a company
 
-**Leave this off for now.** Deleting a company is not finished yet. `SYSTEM_ADMIN_SUSPEND_ENABLED=true` allows it, after
-a restart.
+This is off by default. `SYSTEM_ADMIN_SUSPEND_ENABLED=true` allows it, after a restart.
 
 `PUT /api/ob/system/companies/:id/suspend` with `{ "reason": "...", "confirm": "Company name" }` stops access to the
 company at once. `PUT /api/ob/system/companies/:id/reactivate`, with the same fields, restores it. No data is changed.

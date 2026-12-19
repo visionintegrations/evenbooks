@@ -31,6 +31,8 @@ const NO_ORGANIZATION_ID = [
 const OTHER_BACKGROUND_WORK = [
   // Temporary uploads expire after an hour for everyone. Opens no books.
   'modules/Import/jobs/ImportDeleteExpiredFilesJob.ts',
+  // Only undoes the mark of a deletion, in the system database.
+  'modules/ob/CompanyDeletion/CompanyDeletionSweep.service.ts',
 ];
 
 const READS_COMPANY =
