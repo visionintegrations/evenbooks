@@ -423,9 +423,22 @@ export function PayBillsPage() {
               ))}
             </div>
           ) : null}
-          <div className="mt-6 relative overflow-x-auto rounded-md border border-border bg-surface">
-            <table className="w-full min-w-[820px] border-collapse text-sm" aria-label="Open bills">
-              <thead>
+          <div className="mt-6 flex items-center gap-2 text-sm md:hidden">
+            <Checkbox
+              id="pb-select-all-phone"
+              aria-label="Pay all open bills"
+              checked={allSelected}
+              onCheckedChange={(c) => setBoth(tickAll(bills, c === true, credits))}
+            />
+            <label htmlFor="pb-select-all-phone">Select all bills</label>
+          </div>
+          <div className="mt-2 relative rounded-md border border-border bg-surface md:mt-6 md:overflow-x-auto">
+            <table
+              role="table"
+              className="w-full border-collapse text-sm md:min-w-[820px] max-md:block"
+              aria-label="Open bills"
+            >
+              <thead role="rowgroup" className="max-md:hidden">
                 <tr className="border-b border-border bg-surface-2 text-left text-xs font-semibold uppercase tracking-wide text-muted">
                   <th className="h-9 w-10 pl-3">
                     <Checkbox
@@ -447,10 +460,10 @@ export function PayBillsPage() {
                   <th className="w-40 px-2 text-right">Payment</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup" className="max-md:block">
                 {bills.length === 0 ? (
                   <tr>
-                    <td colSpan={showHome ? 8 : 7} className="px-3 py-6 text-center text-muted">
+                    <td role="cell" colSpan={showHome ? 8 : 7} className="px-3 py-6 text-center text-muted">
                       No open bills. Bills you enter show here until they are paid.
                     </td>
                   </tr>
@@ -458,8 +471,12 @@ export function PayBillsPage() {
                   bills.map((b) => {
                     const label = b.billNo || `from ${b.vendorName}`;
                     return (
-                      <tr key={b.id} className="border-b border-border last:border-b-0">
-                        <td className="pl-3">
+                      <tr
+                        key={b.id}
+                        role="row"
+                        className={`border-b border-border last:border-b-0 ${PHONE_ROW}`}
+                      >
+                        <td role="cell" className="pl-3 max-md:row-span-4 max-md:p-0 max-md:pt-1">
                           <Checkbox
                             aria-label={`Pay bill ${label}`}
                             checked={selected(b.id)}
@@ -476,18 +493,44 @@ export function PayBillsPage() {
                             }
                           />
                         </td>
-                        <td className="px-2 py-1.5">{b.vendorName}</td>
-                        <td className="px-2">{b.billNo}</td>
-                        <td className={`num px-2 ${b.dueDate < todayIso() ? 'text-danger' : ''}`}>
+                        <td
+                          role="cell"
+                          className="px-2 py-1.5 max-md:col-span-2 max-md:p-0 max-md:font-medium"
+                        >
+                          {b.vendorName}
+                        </td>
+                        <td role="cell" data-label="Ref no." className={`px-2 ${PHONE_CELL}`}>
+                          {b.billNo}
+                        </td>
+                        <td
+                          role="cell"
+                          data-label="Due date"
+                          className={`num px-2 ${PHONE_CELL} ${b.dueDate < todayIso() ? 'text-danger' : ''}`}
+                        >
                           {formatDate(b.dueDate)}
                         </td>
-                        <td className="num px-2 text-right">{money(b.balance)}</td>
+                        <td
+                          role="cell"
+                          data-label="Open balance"
+                          className={`num px-2 text-right ${PHONE_CELL} max-md:text-left`}
+                        >
+                          {money(b.balance)}
+                        </td>
                         {showHome ? (
-                          <td className="num px-2 text-right" data-testid="balance-home">
+                          <td
+                            role="cell"
+                            className={`num px-2 text-right ${PHONE_CELL} max-md:col-span-2 max-md:text-left`}
+                            data-label={`Open balance (${home})`}
+                            data-testid="balance-home"
+                          >
                             {fxDocs.get(b.id) ? moneyIn(fxDocs.get(b.id)!.dueHome, home) : '—'}
                           </td>
                         ) : null}
-                        <td className="px-2 py-1">
+                        <td
+                          role="cell"
+                          data-label="Credit applied"
+                          className={`px-2 py-1 ${PHONE_CELL} max-md:p-0 max-md:empty:hidden`}
+                        >
                           {hasCredit(b.vendorId) || creditTexts[b.id] ? (
                             <Input
                               aria-label={`Credit applied to bill ${label}`}
@@ -502,7 +545,11 @@ export function PayBillsPage() {
                             />
                           ) : null}
                         </td>
-                        <td className="px-2 py-1">
+                        <td
+                          role="cell"
+                          data-label="Payment"
+                          className={`px-2 py-1 ${PHONE_CELL} max-md:col-span-2 max-md:p-0`}
+                        >
                           <Input
                             aria-label={`Payment for bill ${label}`}
                             inputMode="decimal"
@@ -562,6 +609,13 @@ export function PayBillsPage() {
     </form>
   );
 }
+
+// Phone (under md): each bill is a small card instead of a wide table row, so the open balance, credit applied and
+// the payment box sit next to the checkbox with no sideways scrolling. Desktop keeps the table unchanged.
+const PHONE_ROW =
+  'max-md:grid max-md:grid-cols-[2rem_1fr_1fr] max-md:items-start max-md:gap-x-3 max-md:gap-y-2 max-md:px-3 max-md:py-3';
+const PHONE_CELL =
+  'max-md:block max-md:p-0 max-md:before:block max-md:before:text-xs max-md:before:text-muted max-md:before:content-[attr(data-label)]';
 
 /**
  * fx-3b: the preview request of each foreign vendor's payment on Pay bills: the lines that carry a rate, grouped by

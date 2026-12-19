@@ -250,3 +250,85 @@ for (const height of [844, 450]) {
     });
   });
 }
+
+test('pay bills: each bill shows its balance, credit and payment box beside the checkbox', async ({
+  page,
+}) => {
+  await signIn(page);
+  // The sample company has no open bills: enter one, then reach Pay bills without a reload (the sample data lives in memory).
+  await page.goto('/bills/new');
+  const vendor = page.getByRole('combobox', { name: 'Vendor' });
+  await vendor.click();
+  await vendor.fill('Lakeside');
+  await page.getByRole('option', { name: 'Lakeside Linen Supply' }).click();
+  await page.locator('#bill-no').fill('PH-1');
+  const category = page.getByRole('combobox', { name: 'Category, line 1' });
+  await category.click();
+  await category.fill('Rent');
+  await page.locator('[role=option]').first().click();
+  await page.getByLabel('Amount, line 1').fill('120');
+  await page.getByRole('button', { name: 'Save and close' }).click();
+  await page.getByRole('button', { name: 'Pay bills' }).click();
+  await expect(page).toHaveURL(/\/pay-bills/);
+  const table = page.getByRole('table', { name: 'Open bills' });
+  const tick = table.getByRole('checkbox', { name: /^Pay bill / });
+  await expect(tick).toBeVisible();
+  await shot(page, 'pay-bills-phone');
+  const row = table.locator('tbody tr').first();
+  const pay = row.getByRole('textbox', { name: /^Payment for bill/ });
+  for (const loc of [tick, pay, row.getByRole('cell').filter({ hasText: '120.00' }).first()]) {
+    await loc.scrollIntoViewIfNeeded();
+    await expectInViewport(page, loc);
+  }
+  // Ticking fills the payment box without any sideways scrolling.
+  await tick.click();
+  await expect(pay).not.toHaveValue('');
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
+  expect(
+    await page.evaluate(() => document.querySelector('table')!.parentElement!.scrollWidth),
+  ).toBeLessThanOrEqual(
+    await page.evaluate(() => document.querySelector('table')!.parentElement!.clientWidth),
+  );
+  await expectInViewport(page, page.getByRole('button', { name: 'Save and close' }));
+});
+
+test('bank feed: the opened row editor is fully visible, Categorize, Find match and transfer', async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.goto('/banking');
+  await page.getByRole('button', { name: 'View' }).first().click();
+  const editor = page.getByRole('group', { name: 'How to record this bank line' });
+  await expect(editor).toBeVisible();
+  // Scroll the table sideways first: the editor must stay pinned to the screen, not move with the columns.
+  const scrolled = await editor.evaluate((node) => {
+    const box = node.closest('table')!.parentElement!;
+    box.scrollLeft = box.scrollWidth;
+    return box.scrollLeft;
+  });
+  expect(scrolled).toBeGreaterThan(0);
+  const pinned = (await editor.boundingBox())!;
+  expect(pinned.x).toBeGreaterThanOrEqual(-0.5);
+  expect(pinned.x + pinned.width).toBeLessThanOrEqual(page.viewportSize()!.width + 0.5);
+  const vp = page.viewportSize()!;
+  const inside = async (loc: ReturnType<Page['locator']>) => {
+    await loc.scrollIntoViewIfNeeded();
+    const b = (await loc.boundingBox())!;
+    expect(b.x).toBeGreaterThanOrEqual(-0.5);
+    expect(b.x + b.width).toBeLessThanOrEqual(vp.width + 0.5);
+  };
+  await inside(editor);
+  for (const label of ['Category', 'Memo']) await inside(page.locator('label', { hasText: label }).first());
+  await inside(page.getByRole('button', { name: 'Add', exact: true }).last());
+  await shot(page, 'bank-editor-categorize');
+  await page.getByRole('radio', { name: 'Find match' }).check();
+  await expect(page.getByText(/Records found|No records match/)).toBeVisible();
+  await inside(page.getByText(/Records found|No records match/));
+  await inside(page.getByRole('button', { name: 'Match' }));
+  await shot(page, 'bank-editor-match');
+  await page.getByRole('radio', { name: 'Record as transfer' }).check();
+  await inside(page.getByText('Record as transfer').first());
+  await inside(page.getByRole('button', { name: 'Transfer' }));
+  await shot(page, 'bank-editor-transfer');
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
+});
