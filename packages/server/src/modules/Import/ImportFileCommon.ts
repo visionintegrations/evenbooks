@@ -51,12 +51,20 @@ export class ImportFileCommon {
 
     // Every row runs in its own savepoint, so a failed row leaves nothing behind
     // in the transaction that all the rows share.
-    const importRow = async (rowDTO) =>
-      trx
-        ? trx.transaction(async (rowTrx) =>
-            importable.importable(rowDTO, rowTrx),
-          )
-        : importable.importable(rowDTO);
+    const importRow = async (rowDTO) => {
+      if (!trx) return importable.importable(rowDTO);
+
+      // Knex ignores error 1305 of its own savepoints, so a savepoint around
+      // the row tells whether the transaction is still there after the row.
+      await trx.raw('SAVEPOINT import_row');
+      try {
+        return await trx.transaction(async (rowTrx) =>
+          importable.importable(rowDTO, rowTrx),
+        );
+      } finally {
+        await trx.raw('RELEASE SAVEPOINT import_row');
+      }
+    };
 
     const importAsync = async (objectDTO, index: number): Promise<void> => {
       const context: ImportableContext = {
