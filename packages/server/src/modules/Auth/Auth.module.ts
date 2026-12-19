@@ -69,6 +69,7 @@ import { TwoFactorEnforcementGuard } from './two-factor/TwoFactorEnforcement.gua
 import { TwoFactorController } from './two-factor/TwoFactor.controller';
 import { WebAuthnController } from './two-factor/WebAuthn.controller';
 import { OrganizationTwoFactorController } from './two-factor/OrganizationTwoFactor.controller';
+import { ObCompanyCreationModule } from '../ob/CompanyCreation/CompanyCreation.module';
 
 const models = [
   InjectSystemModel(PasswordReset),
@@ -120,6 +121,7 @@ const models = [
     }),
     TenantDBManagerModule,
     TenancyModule,
+    ObCompanyCreationModule,
     BullModule.registerQueue({ name: SendResetPasswordMailQueue }),
     BullModule.registerQueue({ name: SendSignupVerificationMailQueue }),
     BullBoardModule.forFeature({

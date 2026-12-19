@@ -1,5 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { createHash } from 'crypto';
+import { Knex } from 'knex';
 import { ObSystemAudit } from './models/ObSystemAudit.model';
 
 export type SystemAdminRefusal =
@@ -17,6 +18,17 @@ export interface SystemAdminActor {
   email: string;
   ip: string;
 }
+
+/** A change as it goes into the audit. */
+export interface SystemAdminWriteEntry {
+  action: string;
+  target: string | null;
+  reason: string | null;
+}
+
+/** The sizes of the columns. */
+export const MAX_REASON_LENGTH = 255;
+const MAX_TARGET_LENGTH = 120;
 
 const HOUR_MS = 60 * 60 * 1000;
 
@@ -71,6 +83,35 @@ export class SystemAdminAuditService {
       outcome: 'allowed',
       action,
       reason,
+      createdAt: new Date(),
+    });
+  }
+
+  /** A change that is made, in the change's own transaction. */
+  async recordWrite(
+    actor: SystemAdminActor,
+    entry: SystemAdminWriteEntry,
+    trx: Knex.Transaction,
+  ): Promise<void> {
+    await this.auditModel.query(trx).insert({
+      ...actor,
+      ...storable(entry),
+      outcome: 'allowed',
+      createdAt: new Date(),
+    });
+  }
+
+  /** A change by an admin that is not made. Throws when it can't be written. */
+  async recordRefusedWrite(
+    actor: SystemAdminActor,
+    entry: SystemAdminWriteEntry,
+    refusalCode: string,
+  ): Promise<void> {
+    await this.auditModel.query().insert({
+      ...actor,
+      ...storable(entry),
+      outcome: 'refused',
+      refusalCode,
       createdAt: new Date(),
     });
   }
@@ -130,6 +171,8 @@ export class SystemAdminAuditService {
       this.auditModel
         .query()
         .where('outcome', 'refused')
+        // Refused changes are not refused access.
+        .whereNull('refusalCode')
         .where('createdAt', '>=', new Date(hour * HOUR_MS));
     const isListed = listed.has(userId);
     const perUser: Limit = {
@@ -200,6 +243,16 @@ export class SystemAdminAuditService {
     }
   }
 }
+
+const storable = ({ action, target, reason }: SystemAdminWriteEntry) => ({
+  action,
+  target: fit(target, MAX_TARGET_LENGTH),
+  reason: fit(reason, MAX_REASON_LENGTH),
+});
+
+/** Fits the column: its length, and only characters of up to three bytes. */
+const fit = (text: string | null, length: number): string | null =>
+  text?.replace(/[\u{10000}-\u{10FFFF}]/gu, '\uFFFD').slice(0, length) ?? null;
 
 /** A fixed length, so the throttle key fits its column for any address. */
 const hashIp = (ip: string): string =>

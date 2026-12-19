@@ -1,4 +1,5 @@
 import { AuthSignupService } from './AuthSignup.service';
+import { CompanyCreationService } from '@/modules/ob/CompanyCreation/CompanyCreation.service';
 import { ERRORS } from '../Auth.constants';
 
 describe('AuthSignupService', () => {
@@ -33,6 +34,11 @@ describe('AuthSignupService', () => {
       tenantsManager as any,
       { set: jest.fn() } as any,
       systemUserModel as any,
+      // No stored setting: the server settings decide.
+      new CompanyCreationService(
+        configService as any,
+        { query: () => ({ findOne: async () => undefined }) } as any,
+      ),
     );
     return { service, insert, tenantsManager };
   };

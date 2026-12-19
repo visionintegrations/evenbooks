@@ -57,6 +57,15 @@ export const ROUTE_PERMISSION_ALLOW_LIST: RoutePermissionAllowListEntry[] = [
       'GET /organization/build/:buildJobId',
     ],
   ),
+  ...entries(
+    'Operator only, outside any company: SystemAdminMiddleware and SystemAdminGuard',
+    [
+      'GET /ob/system/companies',
+      'GET /ob/system/status',
+      'GET /ob/system/company-creation',
+      'PUT /ob/system/company-creation',
+    ],
+  ),
   // Company configuration that every member's screens read (no amounts).
   ...entries('Configuration read used by every screen; no amounts', [
     'GET /ob/attachments/status',

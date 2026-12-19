@@ -12,6 +12,7 @@ import { Test } from '@nestjs/testing';
 import knexFactory from 'knex';
 import { knexSnakeCaseMappers, Model } from 'objection';
 import request = require('supertest');
+import Mysql2Client = require('knex/lib/dialects/mysql2');
 import { AuthModule } from '@/modules/Auth/Auth.module';
 import { MfaMethodRegistry } from '@/modules/Auth/two-factor/methods/MfaMethodRegistry.service';
 import { UserTwoFactor } from '@/modules/Auth/two-factor/models/UserTwoFactor.model';
@@ -55,6 +56,8 @@ let appSince: Date | string | null;
 let keysSince: (Date | null)[];
 let log: Stmt[];
 let failOn: RegExp | null;
+/** The stored company creation setting; null when it was never set. */
+let stored: string | null;
 let app: NestExpressApplication;
 let prefixed: NestExpressApplication;
 let jwt: JwtService;
@@ -62,6 +65,10 @@ const migrateList = jest.fn();
 
 function answer({ sql }: Stmt): any {
   if (failOn?.test(sql)) throw new Error('database gone');
+  if (/^(begin|commit|rollback)/i.test(sql)) return {};
+  if (/from `ob_system_settings`/i.test(sql)) {
+    return stored === null ? [] : [{ value: stored }];
+  }
   if (/^insert/i.test(sql)) return { insertId: 1, affectedRows: 1 };
   if (
     /group by/i.test(sql) &&
@@ -105,22 +112,25 @@ function answer({ sql }: Stmt): any {
   throw new Error(`Unexpected query: ${sql}`);
 }
 
-function recordingKnex() {
-  const knex = knexFactory({
-    client: 'mysql2',
-    ...knexSnakeCaseMappers({ upperCase: true }),
-  });
-  const client: any = knex.client;
-  client.acquireConnection = async () => ({});
-  client.releaseConnection = async () => undefined;
-  client._query = async (_connection: any, obj: any) => {
+/** A class, because a transaction makes its own client from it. */
+class RecordingClient extends Mysql2Client {
+  async acquireConnection() {
+    return {};
+  }
+  async releaseConnection() {}
+  async _query(_connection: any, obj: any) {
     const stmt = { sql: obj.sql as string, bindings: obj.bindings as any[] };
     log.push(stmt);
     obj.response = [answer(stmt), []];
     return obj;
-  };
-  return knex;
+  }
 }
+
+const recordingKnex = () =>
+  knexFactory({
+    client: RecordingClient as any,
+    ...knexSnakeCaseMappers({ upperCase: true }),
+  });
 
 const systemModels = [
   SystemUser,
@@ -141,7 +151,10 @@ const twoFactorModels = [UserTwoFactor, UserWebAuthnCredential];
     },
     {
       provide: SystemKnexConnection,
-      useValue: { migrate: { list: migrateList } },
+      useValue: {
+        migrate: { list: migrateList },
+        transaction: (run: any) => Model.knex().transaction(run),
+      },
     },
     ...systemModels.map((model) => ({ provide: model.name, useValue: model })),
   ],
@@ -221,6 +234,7 @@ beforeEach(() => {
   keysSince = [];
   log = [];
   failOn = null;
+  stored = null;
   migrateList
     .mockReset()
     .mockResolvedValue([[{ name: 'a' }, { name: 'b' }], []]);
@@ -275,7 +289,11 @@ async function expectUnknown(path: string, options: Call = {}) {
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 20));
 const inserts = () => log.filter((s) => /^insert/i.test(s.sql));
-const PATHS = ['/ob/system/companies', '/ob/system/status'];
+const PATHS = [
+  '/ob/system/companies',
+  '/ob/system/status',
+  '/ob/system/company-creation',
+];
 
 /** Each refusal alone: everything else about the request is right. */
 const REFUSALS: [string, string | null, () => Call | void][] = [
@@ -469,6 +487,8 @@ describe('a refused request gets the answer of an unknown route', () => {
     ['a double slash', '/ob/system//companies', 'get'],
     ['POST', '/ob/system/companies', 'post'],
     ['PUT', '/ob/system/status', 'put'],
+    ['the switch', '/ob/system/company-creation', 'put'],
+    ['POST to the switch', '/ob/system/company-creation', 'post'],
     ['DELETE', '/ob/system/companies', 'delete'],
     ['OPTIONS', '/ob/system/companies', 'options'],
   ];
@@ -628,5 +648,123 @@ describe('an allowed request', () => {
   it('gets the usual answer for a route that does not exist', async () => {
     await expectUnknown('/ob/system/nothing');
     await expectUnknown('/ob/system');
+  });
+});
+
+describe('the company creation switch', () => {
+  const PATH = '/ob/system/company-creation';
+  const put = (body: any) => call(PATH, { method: 'put' }).send(body);
+  const OPEN = {
+    state: 'open',
+    setting: 'open',
+    forcedByEnv: false,
+    hasExceptions: false,
+  };
+  const statements = () =>
+    log
+      .map(
+        (s) => /^(begin|commit|rollback|insert into `\w+`)/i.exec(s.sql)?.[0],
+      )
+      .filter(Boolean)
+      .map((sql) => sql!.toLowerCase());
+  const SETTINGS_ROW = 'insert into `ob_system_settings`';
+  const AUDIT_ROW = 'insert into `ob_system_audit`';
+
+  it('is open when it was never set, and shows the environment', async () => {
+    const res = await call(PATH).expect(200);
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(res.body).toEqual(OPEN);
+    expect(inserts()[0].bindings).toContain('company_creation.view');
+
+    settings.signupRestrictions = { disabled: true, allowedEmails: ['a@b.c'] };
+    stored = 'open';
+    expect((await call(PATH).expect(200)).body).toEqual({
+      state: 'closed',
+      setting: 'open',
+      forcedByEnv: true,
+      hasExceptions: true,
+    });
+  });
+
+  it('writes the change and its audit row in one transaction', async () => {
+    const res = await put({ state: 'closed', reason: ' Too busy ' }).expect(
+      200,
+    );
+
+    expect(res.body).toEqual({ ...OPEN, state: 'closed', setting: 'closed' });
+    expect(statements()).toEqual([
+      expect.stringMatching(/^begin/),
+      SETTINGS_ROW,
+      AUDIT_ROW,
+      expect.stringMatching(/^commit/),
+    ]);
+    expect(inserts()[1].bindings).toEqual(
+      expect.arrayContaining([
+        12,
+        IP,
+        'allowed',
+        'company_creation.set',
+        'closed',
+        'Too busy',
+      ]),
+    );
+  });
+
+  it.each([
+    ['no reason', { state: 'closed' }, 'REASON_REQUIRED'],
+    ['a blank reason', { state: 'closed', reason: '  ' }, 'REASON_REQUIRED'],
+    [
+      'a reason of another type',
+      { state: 'closed', reason: {} },
+      'REASON_REQUIRED',
+    ],
+    [
+      'a long reason',
+      { state: 'closed', reason: 'x'.repeat(256) },
+      'REASON_TOO_LONG',
+    ],
+    ['no state', { reason: 'Why' }, 'STATE_INVALID'],
+    ['another state', { state: 'ajar', reason: 'Why' }, 'STATE_INVALID'],
+    ['a list', [], 'REASON_REQUIRED'],
+  ])('refuses and records %s', async (_name, body, code) => {
+    const res = await put(body).expect(400);
+
+    expect(res.body.errors[0].type).toBe(code);
+    expect(statements()).not.toContain(SETTINGS_ROW);
+    expect(inserts()).toHaveLength(1);
+    expect(inserts()[0].bindings).toEqual(
+      expect.arrayContaining(['refused', 'company_creation.set', code]),
+    );
+  });
+
+  it('cannot open what the environment keeps closed, but can close it', async () => {
+    settings.signupRestrictions = { disabled: true };
+    const res = await put({ state: 'open', reason: 'Why' }).expect(409);
+    expect(res.body.errors[0].type).toBe('FORCED_BY_ENV');
+    expect(inserts()[0].bindings).toContain('FORCED_BY_ENV');
+
+    await put({ state: 'closed', reason: 'Why' }).expect(200);
+  });
+
+  it('changes nothing when the audit row cannot be written', async () => {
+    failOn = /^insert into `ob_system_audit`/i;
+    await put({ state: 'closed', reason: 'Why' }).expect(500);
+
+    expect(statements().some((sql) => sql.startsWith('rollback'))).toBe(true);
+    expect(statements().some((sql) => sql.startsWith('commit'))).toBe(false);
+  });
+
+  it('records a change that fails', async () => {
+    failOn = /^insert into `ob_system_settings`/i;
+    await put({ state: 'closed', reason: 'Why' }).expect(500);
+
+    expect(inserts().pop()!.bindings).toEqual(
+      expect.arrayContaining(['refused', 'company_creation.set', 'failed']),
+    );
+  });
+
+  it('stores a reason the column can hold', async () => {
+    await put({ state: 'closed', reason: 'Busy \u{1F600}' }).expect(200);
+    expect(inserts()[1].bindings).toContain('Busy \uFFFD');
   });
 });
