@@ -527,3 +527,57 @@ describe('Evenbooks C1 one record, one match (e2e)', () => {
     expect(OK).toContain((await matchLines(exact, expense)).status);
   });
 });
+
+/** Everything Find match offers for a line, as `Type:id` of the record. */
+const offeredRecords = async (lineId: number) => {
+  const res = await api().get(`/ob/bank-feed/transactions/${lineId}/matches`);
+  expect(res.status).toBe(200);
+  return [
+    ...pick(body(res), 'perfectMatches'),
+    ...pick(body(res), 'possibleMatches'),
+  ].map(
+    (r) =>
+      `${pick(r, 'referenceType') ?? pick(r, 'transactionType')}:${pick(r, 'transactionId')}`,
+  );
+};
+
+describe('Evenbooks C1 an expense matches on its own account (e2e)', () => {
+  it('offers and matches only expenses paid from the account of the line', async () => {
+    const bankId = await bankAccount('C1M Own');
+    const otherId = await bankAccount('C1M Elsewhere');
+    const own = await createExpense(bankId, 55);
+    const elsewhere = await createExpense(otherId, 55);
+    const lineId = await importLine(bankId, '-55.00');
+    const otherLine = await importLine(otherId, '-55.00');
+
+    const expenses = async (id: number) =>
+      (await offeredRecords(id)).filter((k) => k.startsWith('Expense:'));
+    expect(await expenses(lineId)).toEqual([`Expense:${own.id}`]);
+    expect(await expenses(otherLine)).toEqual([`Expense:${elsewhere.id}`]);
+
+    for (const res of [
+      await match(lineId, elsewhere as any),
+      await matchLines([lineId], elsewhere),
+    ]) {
+      expect(res.status).toBe(400);
+      expect(errorType(res)).toBe('BANK_FEED_MATCH_ACCOUNT_MISMATCH');
+    }
+    expect(await linesIn(bankId, 'review')).toEqual([lineId]);
+    expect(OK).toContain((await match(lineId, own as any)).status);
+    expect(OK).toContain((await match(otherLine, elsewhere as any)).status);
+  });
+
+  it('refuses an expense for a group with a line of another account', async () => {
+    const bankId = await bankAccount('C1M Mixed A');
+    const otherId = await bankAccount('C1M Mixed B');
+    const expense = await createExpense(bankId, 100);
+    const lines = [
+      await importLine(bankId, '-60.00'),
+      await importLine(otherId, '-40.00'),
+    ];
+    const res = await matchLines(lines, expense);
+    expect(res.status).toBe(400);
+    expect(errorType(res)).toBe('BANK_FEED_MATCH_ACCOUNT_MISMATCH');
+    expect(await linesIn(bankId, 'review')).toEqual([lines[0]]);
+  });
+});

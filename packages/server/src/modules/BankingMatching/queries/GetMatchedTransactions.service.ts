@@ -1,6 +1,6 @@
 import * as R from 'ramda';
 import * as moment from 'moment';
-import { first, sumBy } from 'lodash';
+import { first, sumBy, uniq } from 'lodash';
 import { PromisePool } from '@supercharge/promise-pool';
 import { Inject, Injectable } from '@nestjs/common';
 import {
@@ -66,10 +66,12 @@ export class GetMatchedTransactions {
       ? this.registered.filter((item) => item.type === filter.transactionType)
       : this.registered;
 
+    // An expense belongs to the account it was paid from.
+    const accountIds = uniq(uncategorizedTransactions.map((t) => t.accountId));
     const matchedTransactions = await PromisePool.withConcurrency(2)
       .for(filtered)
       .process(async ({ type: _type, service }) => {
-        return service.getMatchedTransactions(filter);
+        return service.getMatchedTransactions({ ...filter, accountIds });
       });
     const { perfectMatches, possibleMatches } = this.groupMatchedResults(
       uncategorizedTransactions,
