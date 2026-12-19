@@ -391,7 +391,19 @@ export const valueParser =
         `(${relationKeys.map(() => 'LOWER(TRIM(??)) = LOWER(?)').join(' OR ')})`,
         relationKeys.flatMap((relationKey: string) => [relationKey, name]),
       );
-      const matches = await relationQuery.limit(2);
+      // The tenant collation also equates accents (u and ü); the candidates
+      // are narrowed here: the exact spelling wins, a difference in letter case
+      // alone still matches, and an accent-only match is refused.
+      const candidates = await relationQuery.limit(50);
+      const sameOf = (fold: (text: string) => string) =>
+        candidates.filter((candidate) =>
+          relationKeys.some(
+            (relationKey: string) =>
+              fold(String(candidate[relationKey] ?? '').trim()) === fold(name),
+          ),
+        );
+      let matches = sameOf((text) => text);
+      if (!matches.length) matches = sameOf((text) => text.toLowerCase());
       if (matches.length !== 1) {
         throw new ImportMatchError(
           name,
@@ -475,6 +487,15 @@ export const getFieldKey = (input: string) => {
  *   { id: 2, name: 'Jane', entries: ['entry2'] },
  * ];
  */
+/**
+ * A numeric cell and the same number typed as text are one document number.
+ * Case is ignored like the number clash check does.
+ */
+const normalizeDocumentNumber = (value: unknown): string =>
+  String(value ?? '')
+    .trim()
+    .toLowerCase();
+
 export function aggregate(
   input: Array<any>,
   comparatorAttr: string,
@@ -490,7 +511,8 @@ export function aggregate(
     const existingEntry = findLast(
       acc,
       (entry) =>
-        entry[comparatorAttr] === curr[comparatorAttr] &&
+        normalizeDocumentNumber(entry[comparatorAttr]) ===
+          normalizeDocumentNumber(curr[comparatorAttr]) &&
         (!partyAttr ||
           isNil(entry[partyAttr]) ||
           isNil(curr[partyAttr]) ||

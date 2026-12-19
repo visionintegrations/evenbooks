@@ -59,16 +59,20 @@ export class BillsValidators {
    */
   public async validateBillNumberExists(
     vendorId: number,
-    billNumber?: string,
+    billNumber?: string | number,
     notBillId?: number,
     trx?: Knex.Transaction,
   ) {
     if (!billNumber) return;
 
+    // An Excel numeric cell arrives as a number; MySQL then compares the column
+    // as a number and 1001 would clash with "1001-A".
+    const billNumberText = String(billNumber);
+
     const foundBills = await this.billModel()
       .query(trx)
       .where('vendor_id', vendorId)
-      .where('bill_number', billNumber)
+      .where('bill_number', billNumberText)
       .onBuild((builder) => {
         if (notBillId) {
           builder.whereNot('id', notBillId);

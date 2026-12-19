@@ -2,6 +2,30 @@ import { aggregate, parseDate, valueParser } from './_utils';
 import { addRowErrors, getRowErrors } from '../ob/common/importRowErrors';
 
 describe('aggregate', () => {
+  describe('document number normalisation', () => {
+    it('should group a numeric cell with the same number as text', () => {
+      const input = [
+        { no: 1001, vendor: 1, entries: ['a'] },
+        { no: '1001', vendor: 1, entries: ['b'] },
+        { no: ' 1001 ', vendor: 1, entries: ['c'] },
+      ];
+
+      const result = aggregate(input, 'no', 'entries', 'vendor');
+
+      expect(result).toHaveLength(1);
+      expect(result[0].entries).toEqual(['a', 'b', 'c']);
+    });
+
+    it('should not merge the same number of different parties', () => {
+      const input = [
+        { no: 1001, vendor: 1, entries: ['a'] },
+        { no: '1001', vendor: 2, entries: ['b'] },
+      ];
+
+      expect(aggregate(input, 'no', 'entries', 'vendor')).toHaveLength(2);
+    });
+  });
+
   describe('basic aggregation', () => {
     it('should aggregate entries with matching comparator attribute', () => {
       const input = [
@@ -468,7 +492,7 @@ describe('valueParser', () => {
         relationImportMatch: ['name', 'code'],
       },
     };
-    const parserOf = (matches: { id: number }[]) => {
+    const parserOf = (matches: Record<string, any>[]) => {
       const query = {
         whereRaw: jest.fn(),
         limit: jest.fn().mockResolvedValue(matches),
@@ -478,9 +502,30 @@ describe('valueParser', () => {
     };
 
     it('should return the id of the one match', async () => {
-      await expect(parserOf([{ id: 7 }]).parser('A', 'itemId')).resolves.toBe(
-        7,
-      );
+      await expect(
+        parserOf([{ id: 7, name: 'A' }]).parser('A', 'itemId'),
+      ).resolves.toBe(7);
+    });
+
+    it('should prefer the exact spelling over a case or accent variant', async () => {
+      const rows = [
+        { id: 1, name: 'Müller' },
+        { id: 2, name: 'muller' },
+        { id: 3, name: 'Muller' },
+      ];
+      await expect(parserOf(rows).parser('Muller', 'itemId')).resolves.toBe(3);
+    });
+
+    it('should match a difference in letter case only', async () => {
+      await expect(
+        parserOf([{ id: 4, name: 'ACME' }]).parser('acme', 'itemId'),
+      ).resolves.toBe(4);
+    });
+
+    it('should refuse a match that differs by accents only', async () => {
+      await expect(
+        parserOf([{ id: 1, name: 'Muller' }]).parser('Müller', 'itemId'),
+      ).rejects.toThrow('nothing matches "Müller".');
     });
 
     it('should refuse a value that matches nothing', async () => {
@@ -491,7 +536,10 @@ describe('valueParser', () => {
 
     it('should refuse a value that matches more than one record', async () => {
       await expect(
-        parserOf([{ id: 7 }, { id: 8 }]).parser('A', 'itemId'),
+        parserOf([
+          { id: 7, name: 'A' },
+          { id: 8, name: 'A' },
+        ]).parser('A', 'itemId'),
       ).rejects.toThrow('"A" matches more than one record.');
     });
 

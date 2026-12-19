@@ -40,6 +40,12 @@ function ImportFilePreviewContent() {
             your file are ready to be imported.
           </Callout>
 
+          {importPreview.draftNotice && (
+            <Callout intent={Intent.WARNING}>
+              {importPreview.draftNotice}
+            </Callout>
+          )}
+
           <ImportFilePreviewImported />
           <ImportFilePreviewSkipped />
           <ImportFilePreviewUnmapped />
