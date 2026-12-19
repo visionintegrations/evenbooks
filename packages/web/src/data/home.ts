@@ -63,11 +63,13 @@ export interface HomeData {
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-async function section<T>(read: () => Promise<T>): Promise<Section<T>> {
+export async function section<T>(read: () => Promise<T>): Promise<Section<T>> {
   try {
     return { status: 'ok', data: await read() };
   } catch (e) {
-    if (e instanceof ApiError && e.status === 403) return { status: 'denied' };
+    // A suspended company is a 403 too, but not a missing permission: say what it is.
+    if (e instanceof ApiError && e.status === 403 && !e.codes.includes('COMPANY_SUSPENDED'))
+      return { status: 'denied' };
     return { status: 'error', message: e instanceof Error ? e.message : 'Could not load this.' };
   }
 }

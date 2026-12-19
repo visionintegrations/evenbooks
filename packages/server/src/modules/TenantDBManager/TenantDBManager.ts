@@ -8,6 +8,9 @@ import { TenantModel } from '../System/models/TenantModel';
 import { TenancyContext } from '../Tenancy/TenancyContext.service';
 import { TENANCY_DB_CONNECTION } from '../Tenancy/TenancyDB/TenancyDB.constants';
 
+/** Of MySQL and MariaDB: the database does not exist. */
+const ER_BAD_DB_ERROR = 1049;
+
 @Injectable()
 export class TenantDBManager {
   static knexCache: { [key: string]: Knex } = {};
@@ -27,7 +30,7 @@ export class TenantDBManager {
    * Retrieves the tenant database name.
    * @return {string}
    */
-  private getDatabaseName(tenant: TenantModel) {
+  public getDatabaseName(tenant: Pick<TenantModel, 'organizationId'>) {
     return sanitizeDatabaseName(
       `${this.configService.get('tenantDatabase.dbNamePrefix')}${tenant.organizationId}`,
     );
@@ -35,10 +38,11 @@ export class TenantDBManager {
 
   /**
    * Determines the tenant database weather exists.
+   * @param {TenantModel} of - Evenbooks: another tenant than the current one.
    * @return {Promise<boolean>}
    */
-  public async databaseExists() {
-    const tenant = await this.tenancyContext.getTenant();
+  public async databaseExists(of?: Pick<TenantModel, 'organizationId'>) {
+    const tenant = of ?? (await this.tenancyContext.getTenant());
     const databaseName = this.getDatabaseName(tenant);
 
     const results = await this.systemKnex.raw(
@@ -47,6 +51,25 @@ export class TenantDBManager {
         '"',
     );
     return results[0].length > 0;
+  }
+
+  /**
+   * Evenbooks: whether the server says that there is no such database. Throws
+   * on any other error. `databaseExists` also answers no for a database that
+   * our user has lost its rights to.
+   */
+  public async isDatabaseMissing(
+    tenant: Pick<TenantModel, 'organizationId'>,
+  ): Promise<boolean> {
+    try {
+      await this.systemKnex.raw(
+        `SHOW CREATE DATABASE ${this.getDatabaseName(tenant)}`,
+      );
+      return false;
+    } catch (error) {
+      if ((error as { errno?: number })?.errno === ER_BAD_DB_ERROR) return true;
+      throw error;
+    }
   }
 
   /**
@@ -87,6 +110,16 @@ export class TenantDBManager {
     const databaseName = this.getDatabaseName(tenant);
 
     await this.systemKnex.raw(`DROP DATABASE IF EXISTS ${databaseName}`);
+  }
+
+  /**
+   * Evenbooks: drops the database of a tenant whose row is gone already, so it
+   * can't be looked up any more.
+   */
+  public async dropDatabaseOf(tenant: Pick<TenantModel, 'organizationId'>) {
+    await this.systemKnex.raw(
+      `DROP DATABASE IF EXISTS ${this.getDatabaseName(tenant)}`,
+    );
   }
 
   /**

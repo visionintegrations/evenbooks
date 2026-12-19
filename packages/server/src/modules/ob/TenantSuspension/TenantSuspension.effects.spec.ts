@@ -42,6 +42,8 @@ describe('the company in the path', () => {
       queue,
       emitter,
       suspensions,
+      { assertNoPaidSubscription: async () => {} } as any,
+      { getDatabaseName: () => 'db' } as any,
     );
     const actions = {
       inactivate: () => workspace.inactivateWorkspace(9, 'org'),

@@ -188,9 +188,9 @@ export class ItemReorderPointNotificationService {
       .setTo(recipient)
       .setAttachments([
         {
-          filename: 'bigcapital.png',
+          filename: 'evenbooks-logo.png',
           path: logoPath,
-          cid: 'bigcapital_logo',
+          cid: 'evenbooks_logo',
         },
       ])
       .setData({

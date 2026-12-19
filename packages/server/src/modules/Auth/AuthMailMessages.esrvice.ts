@@ -28,9 +28,9 @@ export class AuthenticationMailMesssages {
       .setTo(user.email)
       .setAttachments([
         {
-          filename: 'bigcapital.png',
+          filename: 'evenbooks-logo.png',
           path: path.join(global.__static_dirname, `/images/bigcapital.png`),
-          cid: 'bigcapital_logo',
+          cid: 'evenbooks_logo',
         },
       ])
       .setData({
@@ -65,9 +65,9 @@ export class AuthenticationMailMesssages {
       .setTo(email)
       .setAttachments([
         {
-          filename: 'bigcapital.png',
+          filename: 'evenbooks-logo.png',
           path: path.join(global.__static_dirname, `/images/bigcapital.png`),
-          cid: 'bigcapital_logo',
+          cid: 'evenbooks_logo',
         },
       ])
       .setData({ verifyUrl, fullName });
