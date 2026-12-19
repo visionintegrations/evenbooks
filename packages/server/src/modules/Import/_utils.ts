@@ -24,6 +24,7 @@ import { ResourceMetaFieldsMap } from './interfaces';
 import { multiNumberParse } from '@/utils/multi-number-parse';
 import { ServiceError } from '../Items/ServiceError';
 import { IModelMetaField, IModelMetaField2 } from '@/interfaces/Model';
+import { ImportMatchError } from '../ob/common/importRowErrors';
 
 export const ERRORS = {
   RESOURCE_NOT_IMPORTABLE: 'RESOURCE_NOT_IMPORTABLE',
@@ -344,16 +345,24 @@ export const valueParser =
       if (!RelationModel) {
         throw new Error(`The relation model of ${key} field is not exist.`);
       }
+      // A blank cell is not a name; it never matches a record with a blank code.
+      const name = String(value ?? '').trim();
+      if (!name) return undefined;
+
       const relationQuery = RelationModel.query(trx);
       const relationKeys = castArray(field?.relationImportMatch);
 
-      relationQuery.where(function () {
-        relationKeys.forEach((relationKey: string) => {
-          this.orWhereRaw('LOWER(??) = LOWER(?)', [relationKey, value]);
-        });
-      });
-      const result = await relationQuery.first();
-      _value = get(result, 'id');
+      // One raw condition: a nested `where` callback would apply the own scope of
+      // the vendor and customer models inside the OR, and match all of them.
+      relationQuery.whereRaw(
+        `(${relationKeys.map(() => 'LOWER(TRIM(??)) = LOWER(?)').join(' OR ')})`,
+        relationKeys.flatMap((relationKey: string) => [relationKey, name]),
+      );
+      const matches = await relationQuery.limit(2);
+      if (matches.length !== 1) {
+        throw new ImportMatchError(name, matches.length > 1);
+      }
+      _value = matches[0].id;
     } else if (field.fieldType === 'collection') {
       const ObjectFieldKey = key.includes('.') ? key.split('.')[1] : key;
       const _valueParser = valueParser(fields, modelResolver, trx, date1904);

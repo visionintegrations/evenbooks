@@ -15,6 +15,7 @@ import { ServiceError } from '../Items/ServiceError';
 import { ImportModelShape } from './models/Import';
 import { ImportableRegistry } from './ImportableRegistry';
 import { isTransactionLostError } from '../ob/LostTransaction/lostTransaction';
+import { getRowErrors } from '../ob/common/importRowErrors';
 
 // MySQL `ER_SP_DOES_NOT_EXIST`.
 const SAVEPOINT_DOES_NOT_EXIST = 1305;
@@ -79,6 +80,13 @@ export class ImportFileCommon {
         rowNumber,
         uniqueValue,
       };
+      // Errors found while reading the row: a name that matches nothing.
+      const rowErrors = getRowErrors(objectDTO);
+      if (rowErrors.length > 0) {
+        const error = rowErrors.map((er) => ({ ...er, ...errorContext }));
+        failed.push({ index, error });
+        return;
+      }
       try {
         // Validate the DTO object before passing it to the service layer.
         await this.importFileValidator.validateData(

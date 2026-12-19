@@ -370,4 +370,51 @@ describe('valueParser', () => {
       await expect(parser('stone', 'unit')).resolves.toBeUndefined();
     });
   });
+
+  describe('relation field', () => {
+    const relationFields: any = {
+      itemId: {
+        fieldType: 'relation',
+        name: 'Item',
+        relationModel: 'Item',
+        relationImportMatch: ['name', 'code'],
+      },
+    };
+    const parserOf = (matches: { id: number }[]) => {
+      const query = {
+        whereRaw: jest.fn(),
+        limit: jest.fn().mockResolvedValue(matches),
+      };
+      const model = { query: jest.fn(() => query) };
+      return { model, parser: valueParser(relationFields, () => model) };
+    };
+
+    it('should return the id of the one match', async () => {
+      await expect(parserOf([{ id: 7 }]).parser('A', 'itemId')).resolves.toBe(
+        7,
+      );
+    });
+
+    it('should refuse a value that matches nothing', async () => {
+      await expect(parserOf([]).parser(' A ', 'itemId')).rejects.toThrow(
+        'nothing matches "A".',
+      );
+    });
+
+    it('should refuse a value that matches more than one record', async () => {
+      await expect(
+        parserOf([{ id: 7 }, { id: 8 }]).parser('A', 'itemId'),
+      ).rejects.toThrow('"A" matches more than one record.');
+    });
+
+    it.each(['', '  ', null, undefined])(
+      'should leave a blank value (%p) empty without a search',
+      async (value) => {
+        const { model, parser } = parserOf([{ id: 7 }]);
+
+        await expect(parser(value, 'itemId')).resolves.toBeUndefined();
+        expect(model.query).not.toHaveBeenCalled();
+      },
+    );
+  });
 });

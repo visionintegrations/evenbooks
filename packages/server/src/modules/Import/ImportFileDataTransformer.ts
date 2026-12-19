@@ -13,6 +13,11 @@ import {
 } from './_utils';
 import { ResourceService } from '../Resource/ResourceService';
 import { CurrencyParsingDTOs } from './_constants';
+import {
+  addRowErrors,
+  ImportMatchError,
+  mappedColumn,
+} from '../ob/common/importRowErrors';
 
 @Injectable()
 export class ImportFileDataTransformer {
@@ -45,6 +50,7 @@ export class ImportFileDataTransformer {
       mappedDTOs,
       trx,
       date1904,
+      importFile.mappingParsed,
     );
     const aggregateValues = this.aggregateParsedValues(
       importFile.resource,
@@ -102,6 +108,7 @@ export class ImportFileDataTransformer {
    * Parses sheet values before passing to the service layer.
    * @param {ResourceMetaFieldsMap} fields -
    * @param {Record<string, any>} valueDTOS -
+   * @param {ImportMappingAttr[]} mapping - Names the sheet columns in errors.
    * @returns {Record<string, any>}
    */
   public async parseExcelValues(
@@ -109,6 +116,7 @@ export class ImportFileDataTransformer {
     valueDTOs: Record<string, any>[],
     trx?: Knex.Transaction,
     date1904 = false,
+    mapping: ImportMappingAttr[] = [],
   ): Promise<Record<string, any>[]> {
     // Create a model resolver function that uses ResourceService
     const modelResolver = (modelName: string) => {
@@ -130,7 +138,18 @@ export class ImportFileDataTransformer {
       return bluebird.reduce(
         keys,
         async (acc, key) => {
-          const parsedValue = await _valueParser(_valueDTO[key], key);
+          const parsedValue = await _valueParser(_valueDTO[key], key).catch(
+            (error) => {
+              if (!(error instanceof ImportMatchError)) throw error;
+              addRowErrors(acc, [
+                {
+                  errorCode: 'ValidationError',
+                  errorMessage: `Column "${mappedColumn(mapping, key)}": ${error.message}`,
+                },
+              ]);
+              return undefined;
+            },
+          );
           const parsedKey = await _keyParser(key);
 
           set(acc, parsedKey, parsedValue);
