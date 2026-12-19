@@ -201,6 +201,10 @@ the failed address beside the sent one); see `design/m8-classic-e2e-port.md`. Th
   - Invoices and bills whose remaining balance is only tax (or adjustment) are now listed; they were missing before,
     also as of today, because the old filter compared settlements with the pre-tax subtotal.
   - A statement still shows a payment's unapplied credit after it was returned by an online refund (open).
+  - A voided invoice or bill leaves every back-dated report, aging and balance sheet alike, because the void removes its
+    ledger rows; a report dated before the void no longer shows it. Both agree with each other (checked by the invariants).
+  - Not checked: foreign-currency expenses and credits (not on main), and an online refund after the as-of date (needs a
+    live payment provider).
 
 ## B4 recurring transactions
 

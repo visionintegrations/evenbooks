@@ -25,12 +25,18 @@ interface SettlementSource {
   field: keyof LaterSettlements;
   sign: 1n | -1n;
   /** Rows of { docId, amount } dated after the date. */
-  rows: (db: Knex, asOf: string) => PromiseLike<any[]>;
+  rows: (db: Knex, asOf: string) => any;
+  /** The column holding the document id, so a contact filter can reach it. */
+  docColumn: string;
 }
 
 const DOCUMENTS = {
-  invoice: { table: 'sales_invoices', date: 'invoice_date' },
-  bill: { table: 'bills', date: 'bill_date' },
+  invoice: {
+    table: 'sales_invoices',
+    date: 'invoice_date',
+    contact: 'customer_id',
+  },
+  bill: { table: 'bills', date: 'bill_date', contact: 'vendor_id' },
 } as const;
 
 /** Settlements kept in a child table, dated by its parent document. */
@@ -48,6 +54,7 @@ const entriesSource = (
 ): SettlementSource => ({
   field,
   sign: 1n,
+  docColumn: `e.${cfg.docId}`,
   rows: (db, asOf) =>
     db(`${cfg.entries} as e`)
       .join(`${cfg.parent} as p`, 'p.id', `e.${cfg.parentId}`)
@@ -78,6 +85,7 @@ const SETTLEMENTS: Record<OpenDocumentKind, SettlementSource[]> = {
     {
       field: 'payments',
       sign: 1n,
+      docColumn: 'a.invoice_id',
       rows: (db, asOf) =>
         db('ob_customer_deposit_allocations as a')
           .where('a.type', 'invoice')
@@ -89,6 +97,7 @@ const SETTLEMENTS: Record<OpenDocumentKind, SettlementSource[]> = {
       // An online refund lowers `payment_amount` by its applied part, on the refund date.
       field: 'payments',
       sign: -1n,
+      docColumn: 'i.invoice_id',
       rows: (db, asOf) =>
         db('ob_payment_refunds as r')
           .join('ob_payment_intents as i', 'i.id', 'r.intent_id')
@@ -121,15 +130,29 @@ const SETTLEMENTS: Record<OpenDocumentKind, SettlementSource[]> = {
 export const asOfDate = (value?: Date | string | null): string =>
   moment(value ?? undefined).format('YYYY-MM-DD');
 
-/** Settlements dated after `asOf`, per document id. */
+/**
+ * Settlements dated after `asOf`, per document id. With `contactIds`, only those of documents of
+ * these customers or vendors are read; the documents asked for later are the same ones, so the
+ * result for them is unchanged.
+ */
 export async function settlementsAfter(
   db: Knex,
   kind: OpenDocumentKind,
   asOf: string,
+  contactIds?: number[] | null,
 ): Promise<Map<number, LaterSettlements>> {
   const map = new Map<number, LaterSettlements>();
   for (const source of SETTLEMENTS[kind]) {
-    for (const row of await source.rows(db, asOf)) {
+    let query = source.rows(db, asOf);
+    if (contactIds) {
+      query = query.whereIn(
+        source.docColumn,
+        db(DOCUMENTS[kind].table)
+          .select('id')
+          .whereIn(DOCUMENTS[kind].contact, contactIds),
+      );
+    }
+    for (const row of await query) {
       const id = Number(row.docId);
       const entry = map.get(id) ?? { payments: ZERO, credits: ZERO };
       entry[source.field] += source.sign * toMilli(row.amount);
@@ -191,15 +214,17 @@ export function openDocumentsAsOfQuery(
 
 /**
  * The invoices or bills open on `asOf`, with balances as of that date.
- * `scope` adds the caller's filters (contacts, branches).
+ * `scope` adds the caller's filters (contacts, branches). Pass the same contact ids as
+ * `contactIds` so only their settlements are read.
  */
 export async function openDocumentsAsOf<T = any>(
   model: any,
   kind: OpenDocumentKind,
   asOf: string,
   scope: (query: any) => void = () => undefined,
+  contactIds?: number[] | null,
 ): Promise<T[]> {
-  const later = await settlementsAfter(model.knex(), kind, asOf);
+  const later = await settlementsAfter(model.knex(), kind, asOf, contactIds);
   const docs: any[] = await openDocumentsAsOfQuery(model.query(), kind, asOf, [
     ...later.keys(),
   ]).onBuild(scope);
