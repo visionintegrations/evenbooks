@@ -686,7 +686,9 @@ export function parseApiError(status: number, body: unknown): ApiError {
   const b = (body ?? {}) as { errors?: ServiceErrorItem[]; message?: unknown };
   const fieldErrors: FieldErrors = {};
   // The throttler answers `{ statusCode: 429, message: 'ThrottlerException: ...' }`; say it in our words.
-  if (status === 429) return new ApiError(TOO_MANY_ATTEMPTS, status);
+  // A 429 that carries service errors (the system test mail limit) keeps its code.
+  if (status === 429 && !(Array.isArray(b.errors) && b.errors.length))
+    return new ApiError(TOO_MANY_ATTEMPTS, status);
 
   if (Array.isArray(b.errors) && b.errors.length) {
     const codes = b.errors.map((e) => e.type ?? '').filter(Boolean);
