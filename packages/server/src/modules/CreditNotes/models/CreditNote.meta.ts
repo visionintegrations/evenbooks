@@ -21,6 +21,7 @@ export const CreditNoteMeta = {
   importAggregator: 'group',
   importAggregateOn: 'entries',
   importAggregateBy: 'creditNoteNumber',
+  importAggregateParty: 'customerId',
 
   print: {
     pageTitle: 'Credit Notes',

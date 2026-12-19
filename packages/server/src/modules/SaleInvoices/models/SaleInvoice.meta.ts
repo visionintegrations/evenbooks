@@ -13,6 +13,8 @@ export const SaleInvoiceMeta = {
   importAggregator: 'group',
   importAggregateOn: 'entries',
   importAggregateBy: 'invoiceNo',
+  importAggregateParty: 'customerId',
+  importAggregateUnique: true,
 
   print: {
     pageTitle: 'Sale invoices',

@@ -140,6 +140,10 @@ export interface IModelMeta {
   importAggregator?: string;
   importAggregateOn?: string;
   importAggregateBy?: string;
+  /** The vendor or customer field: rows of different ones are never merged. */
+  importAggregateParty?: string;
+  /** The books allow each `importAggregateBy` number only once. */
+  importAggregateUnique?: boolean;
 
   print?: IModelPrintMeta;
 

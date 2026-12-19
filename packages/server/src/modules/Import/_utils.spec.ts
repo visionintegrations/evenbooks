@@ -1,4 +1,5 @@
 import { aggregate, parseDate, valueParser } from './_utils';
+import { addRowErrors, getRowErrors } from '../ob/common/importRowErrors';
 
 describe('aggregate', () => {
   describe('basic aggregation', () => {
@@ -282,6 +283,53 @@ describe('aggregate', () => {
       expect(result).toHaveLength(1);
       expect(result[0].entries).toEqual([]);
     });
+  });
+});
+
+describe('aggregate with a vendor or customer attribute', () => {
+  const row = (no: any, vendorId: any, entry: string) => ({
+    no,
+    vendorId,
+    entries: [entry],
+  });
+  const run = (rows: any[]) =>
+    aggregate(rows, 'no', 'entries', 'vendorId').map((bill) => [
+      bill.vendorId,
+      bill.entries,
+    ]);
+
+  it('should not merge rows of different vendors', () => {
+    expect(
+      run([row('1', 10, 'a'), row('1', 20, 'b'), row('1', 10, 'c')]),
+    ).toEqual([
+      [10, ['a', 'c']],
+      [20, ['b']],
+    ]);
+  });
+
+  it('should add a row with a blank vendor to the last bill of the number', () => {
+    expect(
+      run([row('1', 10, 'a'), row('1', 20, 'b'), row('1', undefined, 'c')]),
+    ).toEqual([
+      [10, ['a']],
+      [20, ['b', 'c']],
+    ]);
+  });
+
+  it('should not merge rows with a blank number', () => {
+    expect(run([row('', 10, 'a'), row('', 10, 'b')])).toHaveLength(2);
+  });
+
+  it('should keep the errors of a merged row', () => {
+    const second = row('1', undefined, 'b');
+    addRowErrors(second, [{ errorCode: 'ValidationError', errorMessage: 'x' }]);
+    const [bill] = aggregate(
+      [row('1', 10, 'a'), second],
+      'no',
+      'entries',
+      'vendorId',
+    );
+    expect(getRowErrors(bill)).toHaveLength(1);
   });
 });
 

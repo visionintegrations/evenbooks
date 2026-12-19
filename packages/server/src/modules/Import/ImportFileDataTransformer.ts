@@ -14,6 +14,7 @@ import {
 import { ResourceService } from '../Resource/ResourceService';
 import { CurrencyParsingDTOs } from './_constants';
 import {
+  addNumberClashErrors,
   addRowErrors,
   ImportMatchError,
   mappedColumn,
@@ -55,6 +56,7 @@ export class ImportFileDataTransformer {
     const aggregateValues = this.aggregateParsedValues(
       importFile.resource,
       parsedValues,
+      importFile.mappingParsed,
     );
     return aggregateValues;
   }
@@ -68,6 +70,7 @@ export class ImportFileDataTransformer {
   public aggregateParsedValues(
     resourceName: string,
     parsedData: Record<string, any>[],
+    mapping: ImportMappingAttr[] = [],
   ): Record<string, any>[] {
     let _value = parsedData;
     const meta = this.resource.getResourceMeta(resourceName);
@@ -77,7 +80,16 @@ export class ImportFileDataTransformer {
         _value,
         meta.importAggregateBy,
         meta.importAggregateOn,
+        meta.importAggregateParty,
       );
+      if (meta.importAggregateUnique) {
+        addNumberClashErrors(
+          _value,
+          meta.importAggregateBy,
+          meta.importAggregateParty,
+          mapping,
+        );
+      }
     }
     return _value;
   }

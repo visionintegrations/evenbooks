@@ -21,6 +21,7 @@ export const VendorCreditMeta = {
   importAggregator: 'group',
   importAggregateOn: 'entries',
   importAggregateBy: 'vendorCreditNumber',
+  importAggregateParty: 'vendorId',
 
   print: {
     pageTitle: 'Vendor Credits',

@@ -13,6 +13,8 @@ export const SaleEstimateMeta = {
   importAggregator: 'group',
   importAggregateOn: 'entries',
   importAggregateBy: 'estimateNumber',
+  importAggregateParty: 'customerId',
+  importAggregateUnique: true,
 
   print: {
     pageTitle: 'Sale Estimates',

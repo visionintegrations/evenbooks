@@ -13,6 +13,8 @@ export const BillPaymentMeta = {
   importAggregator: 'group',
   importAggregateOn: 'entries',
   importAggregateBy: 'paymentNumber',
+  importAggregateParty: 'vendorId',
+  importAggregateUnique: true,
   fields: {
     vendor: {
       name: 'bill_payment.field.vendor',

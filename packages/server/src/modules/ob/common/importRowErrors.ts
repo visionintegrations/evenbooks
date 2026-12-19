@@ -1,3 +1,4 @@
+import { groupBy, uniq } from 'lodash';
 import { ImportMappingAttr } from '@/modules/Import/interfaces';
 
 /**
@@ -42,4 +43,32 @@ export const addRowErrors = (row: Row, errors: ImportRowError[]): void => {
   if (errors.length > 0) {
     row[IMPORT_ROW_ERRORS] = [...getRowErrors(row), ...errors];
   }
+};
+
+/**
+ * Refuses the documents that share a number: after the grouping of the rows
+ * they belong to different vendors or customers, and the number has to be
+ * unique. All of them are refused, the file does not tell which one is right.
+ */
+export const addNumberClashErrors = (
+  documents: Row[],
+  numberKey: string,
+  partyKey: string,
+  mapping: ImportMappingAttr[],
+): void => {
+  const byNumber: Record<string, Row[]> = groupBy(
+    documents.filter((doc) => doc[numberKey]),
+    (doc) => String(doc[numberKey]).toLowerCase(),
+  );
+  Object.values(byNumber)
+    .filter((docs) => uniq(docs.map((doc) => doc[partyKey])).length > 1)
+    .flat()
+    .forEach((doc) =>
+      addRowErrors(doc, [
+        {
+          errorCode: 'ValidationError',
+          errorMessage: `Column "${mappedColumn(mapping, numberKey)}": "${doc[numberKey]}" is used for more than one ${partyKey.replace(/Id$/, '')} in this file.`,
+        },
+      ]),
+    );
 };

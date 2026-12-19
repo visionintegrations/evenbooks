@@ -9,6 +9,8 @@ export const PaymentReceivedMeta = {
   importAggregator: 'group',
   importAggregateOn: 'entries',
   importAggregateBy: 'paymentReceiveNo',
+  importAggregateParty: 'customerId',
+  importAggregateUnique: true,
 
   fields: {
     customer: {

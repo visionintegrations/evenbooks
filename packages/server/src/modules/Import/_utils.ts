@@ -18,13 +18,19 @@ import {
   head,
   split,
   last,
+  findLast,
+  isNil,
 } from 'lodash';
 import * as pluralize from 'pluralize';
 import { ResourceMetaFieldsMap } from './interfaces';
 import { multiNumberParse } from '@/utils/multi-number-parse';
 import { ServiceError } from '../Items/ServiceError';
 import { IModelMetaField, IModelMetaField2 } from '@/interfaces/Model';
-import { ImportMatchError } from '../ob/common/importRowErrors';
+import {
+  addRowErrors,
+  getRowErrors,
+  ImportMatchError,
+} from '../ob/common/importRowErrors';
 
 export const ERRORS = {
   RESOURCE_NOT_IMPORTABLE: 'RESOURCE_NOT_IMPORTABLE',
@@ -418,6 +424,8 @@ export const getFieldKey = (input: string) => {
  * @param {Array} input - The array of objects to be aggregated.
  * @param {string} comparatorAttr - The attribute of the objects used for comparison to aggregate.
  * @param {string} groupOn - The attribute of the objects where the grouped entries will be pushed.
+ * @param {string} partyAttr - The vendor or customer attribute. Rows of different parties are not
+ * merged; a row with a blank party belongs to the last object with the same comparator attribute.
  * @returns {Array} - The aggregated array of objects.
  *
  * @example
@@ -440,19 +448,27 @@ export function aggregate(
   input: Array<any>,
   comparatorAttr: string,
   groupOn: string,
+  partyAttr?: string,
 ): Array<Record<string, any>> {
   return input.reduce((acc, curr) => {
     // Skip aggregation if the current item doesn't have the comparator attribute
-    if (curr[comparatorAttr] === undefined || curr[comparatorAttr] === null) {
+    if (isNil(curr[comparatorAttr]) || curr[comparatorAttr] === '') {
       acc.push({ ...curr });
       return acc;
     }
-    const existingEntry = acc.find(
-      (entry) => entry[comparatorAttr] === curr[comparatorAttr],
+    const existingEntry = findLast(
+      acc,
+      (entry) =>
+        entry[comparatorAttr] === curr[comparatorAttr] &&
+        (!partyAttr ||
+          isNil(entry[partyAttr]) ||
+          isNil(curr[partyAttr]) ||
+          entry[partyAttr] === curr[partyAttr]),
     );
 
     if (existingEntry) {
       existingEntry[groupOn].push(...curr[groupOn]);
+      addRowErrors(existingEntry, getRowErrors(curr));
     } else {
       acc.push({ ...curr });
     }

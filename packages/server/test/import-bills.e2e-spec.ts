@@ -225,4 +225,244 @@ describe('Import bills and receipts (e2e)', () => {
     });
     expect(state).toEqual({ amount: 250, lines: 2, debit: 250, credit: 250 });
   });
+
+  // Matching of names, and grouping of rows into documents.
+  const post = async (path: string, body: object) => {
+    const res = await request(app.getHttpServer())
+      .post(path)
+      .set(authHeaders())
+      .send(body);
+    expect(res.status).toBe(201);
+    return res.body;
+  };
+  const createVendor = (displayName: string) =>
+    post('/vendors', { displayName });
+  const createCustomer = (displayName: string) =>
+    post('/customers', {
+      customerType: 'business',
+      currencyCode: 'USD',
+      displayName,
+    });
+
+  const billMapping = [
+    { from: 'Bill No.', to: 'billNumber' },
+    { from: 'Date', to: 'billDate', dateFormat: 'YYYY-MM-DD' },
+    { from: 'Due Date', to: 'dueDate', dateFormat: 'YYYY-MM-DD' },
+    { from: 'Supplier', to: 'vendorId' },
+    { from: 'Open', to: 'open' },
+    { group: 'entries', from: 'Product', to: 'itemId' },
+    { group: 'entries', from: 'Cost Acct', to: 'costAccountId' },
+    { group: 'entries', from: 'Quantity', to: 'quantity' },
+    { group: 'entries', from: 'Rate', to: 'rate' },
+    { group: 'entries', from: 'Text', to: 'description' },
+  ];
+  const billsCsv = (rows: string[]) =>
+    [
+      'Bill No.,Date,Due Date,Supplier,Open,Product,Cost Acct,Quantity,Rate,Text',
+      ...rows,
+    ].join('\n');
+
+  const receiptMapping = [
+    { from: 'Receipt No.', to: 'receiptNumber' },
+    { from: 'Date', to: 'receiptDate', dateFormat: 'YYYY-MM-DD' },
+    { from: 'Customer', to: 'customerId' },
+    { from: 'Deposit To', to: 'depositAccountId' },
+    { from: 'Closed', to: 'closed' },
+    { group: 'entries', from: 'Item', to: 'itemId' },
+    { group: 'entries', from: 'Quantity', to: 'quantity' },
+    { group: 'entries', from: 'Rate', to: 'rate' },
+  ];
+  const receiptsCsv = (rows: string[]) =>
+    [
+      'Receipt No.,Date,Customer,Deposit To,Closed,Item,Quantity,Rate',
+      ...rows,
+    ].join('\n');
+
+  // The preview and the import have to tell the same.
+  const previewAndImport = async (
+    resource: string,
+    csv: string,
+    mapping: any[],
+  ) => {
+    const importId = await upload(resource, csv, mapping);
+    const preview = await request(app.getHttpServer())
+      .get(`/import/${importId}/preview`)
+      .set(authHeaders())
+      .expect(200);
+    const res = await request(app.getHttpServer())
+      .post(`/import/${importId}/import`)
+      .set(authHeaders())
+      .expect(201);
+    expect(res.body).toEqual(preview.body);
+    return {
+      created: res.body.created_count as number,
+      messages: res.body.errors.map((e: any) => e.error_message) as string[],
+    };
+  };
+
+  const documents = (table: string, numberColumn: string, number: string) =>
+    withKnex(async (knex) => {
+      const [rows] = await knex.raw(
+        `SELECT D.AMOUNT AS amount, C.DISPLAY_NAME AS name, C.CONTACT_SERVICE AS service
+           FROM ${table} D
+           JOIN CONTACTS C ON C.ID = D.${
+             table === 'SALES_RECEIPTS' ? 'CUSTOMER_ID' : 'VENDOR_ID'
+           }
+          WHERE D.${numberColumn} = ? ORDER BY D.ID`,
+        [number],
+      );
+      return rows.map((row: any) => ({ ...row, amount: Number(row.amount) }));
+    });
+
+  it('refuses names that match nothing, naming the column and the value', async () => {
+    const id = faker.string.alphanumeric(8);
+    const row = (no: string, vendor: string, item: string, account: string) =>
+      `N${no}-${id},2012-06-01,2012-07-01,${vendor},T,${item},${account},1,10,text`;
+    const { created, messages } = await previewAndImport(
+      'Bill',
+      billsCsv([
+        row('1', vendorName, 'No Such Item', ''),
+        row('2', vendorName, itemName, 'No Such Account'),
+        row('3', 'No Such Vendor', itemName, ''),
+        // Case and spaces around the name do not matter; blanks are allowed.
+        row('4', ` ${vendorName.toUpperCase()} `, ` ${itemName} `, ''),
+      ]),
+      billMapping,
+    );
+    expect(messages).toEqual([
+      'Column "Product": nothing matches "No Such Item".',
+      'Column "Cost Acct": nothing matches "No Such Account".',
+      'Column "Supplier": nothing matches "No Such Vendor".',
+    ]);
+    expect(created).toBe(1);
+    expect(await documents('BILLS', 'BILL_NUMBER', `N2-${id}`)).toEqual([]);
+    expect(await documents('BILLS', 'BILL_NUMBER', `N4-${id}`)).toEqual([
+      { amount: 10, name: vendorName, service: 'vendor' },
+    ]);
+  });
+
+  it('refuses a name that matches more than one record', async () => {
+    const id = faker.string.alphanumeric(8);
+    const item = {
+      type: 'service',
+      purchasable: true,
+      sellable: true,
+      costPrice: 10,
+      sellPrice: 10,
+      costAccountId: 1019,
+      sellAccountId: 1026,
+    };
+    await post('/items', { ...item, name: `Twin ${id}` });
+    await post('/items', { ...item, name: `Other ${id}`, code: `Twin ${id}` });
+
+    const { created, messages } = await previewAndImport(
+      'Bill',
+      billsCsv([
+        `T-${id},2012-06-01,2012-07-01,${vendorName},T,Twin ${id},,1,10,text`,
+      ]),
+      billMapping,
+    );
+    expect(created).toBe(0);
+    expect(messages).toEqual([
+      `Column "Product": "Twin ${id}" matches more than one record.`,
+    ]);
+  });
+
+  it('matches vendors for bills and customers for receipts', async () => {
+    const id = faker.string.alphanumeric(8);
+    const [a, b] = [`Same A ${id}`, `Same B ${id}`];
+    await createCustomer(a);
+    await createVendor(a);
+    await createVendor(b);
+    await createCustomer(b);
+
+    const bill = await previewAndImport(
+      'Bill',
+      billsCsv([`S-${id},2012-06-01,2012-07-01,${a},T,${itemName},,1,10,text`]),
+      billMapping,
+    );
+    expect(bill).toEqual({ created: 1, messages: [] });
+    expect(await documents('BILLS', 'BILL_NUMBER', `S-${id}`)).toEqual([
+      { amount: 10, name: a, service: 'vendor' },
+    ]);
+
+    const receipt = await previewAndImport(
+      'SaleReceipt',
+      receiptsCsv([`S-${id},2012-06-01,${b},Petty Cash,T,${itemName},1,10`]),
+      receiptMapping,
+    );
+    expect(receipt).toEqual({ created: 1, messages: [] });
+    expect(
+      await documents('SALES_RECEIPTS', 'RECEIPT_NUMBER', `S-${id}`),
+    ).toEqual([{ amount: 10, name: b, service: 'customer' }]);
+  });
+
+  it('never merges rows of different vendors or customers', async () => {
+    const id = faker.string.alphanumeric(8);
+    const [v2, c2] = [`Second Vendor ${id}`, `Second Customer ${id}`];
+    await createVendor(v2);
+    await createCustomer(c2);
+
+    // Bill numbers are unique in the books, so the clash is an error. The bill
+    // whose second line leaves the header cells blank still gets both lines.
+    const bills = await previewAndImport(
+      'Bill',
+      billsCsv([
+        `M-${id},2012-06-01,2012-07-01,${vendorName},T,${itemName},,1,10,text`,
+        `M-${id},2012-06-01,2012-07-01,${v2},T,${itemName},,1,20,text`,
+        `K-${id},2012-06-01,2012-07-01,${v2},T,${itemName},,1,10,text`,
+        `K-${id},,,,,${itemName},,1,5,text`,
+      ]),
+      billMapping,
+    );
+    const clash = (column: string, no: string, party: string) =>
+      `Column "${column}": "${no}" is used for more than one ${party} in this file.`;
+    expect(bills).toEqual({
+      created: 1,
+      messages: Array(2).fill(clash('Bill No.', `M-${id}`, 'vendor')),
+    });
+    expect(await documents('BILLS', 'BILL_NUMBER', `M-${id}`)).toEqual([]);
+    expect(await documents('BILLS', 'BILL_NUMBER', `K-${id}`)).toEqual([
+      { amount: 15, name: v2, service: 'vendor' },
+    ]);
+
+    const receipts = await previewAndImport(
+      'SaleReceipt',
+      receiptsCsv([
+        `M-${id},2012-06-01,${customerName},Petty Cash,T,${itemName},1,10`,
+        `M-${id},2012-06-01,${c2},Petty Cash,T,${itemName},1,20`,
+      ]),
+      receiptMapping,
+    );
+    expect(receipts).toEqual({
+      created: 0,
+      messages: Array(2).fill(clash('Receipt No.', `M-${id}`, 'customer')),
+    });
+
+    // Vendor credit numbers are not unique in the books: two credits.
+    const credits = await previewAndImport(
+      'VendorCredit',
+      [
+        'No.,Date,Vendor,Open,Item,Quantity,Rate',
+        `M-${id},2012-06-01,${vendorName},T,${itemName},1,10`,
+        `M-${id},2012-06-01,${v2},T,${itemName},1,20`,
+      ].join('\n'),
+      [
+        { from: 'No.', to: 'vendorCreditNumber' },
+        { from: 'Date', to: 'vendorCreditDate', dateFormat: 'YYYY-MM-DD' },
+        { from: 'Vendor', to: 'vendorId' },
+        { from: 'Open', to: 'open' },
+        { group: 'entries', from: 'Item', to: 'itemId' },
+        { group: 'entries', from: 'Quantity', to: 'quantity' },
+        { group: 'entries', from: 'Rate', to: 'rate' },
+      ],
+    );
+    expect(credits).toEqual({ created: 2, messages: [] });
+    expect(
+      await documents('VENDOR_CREDITS', 'VENDOR_CREDIT_NUMBER', `M-${id}`),
+    ).toEqual([
+      { amount: 10, name: vendorName, service: 'vendor' },
+      { amount: 20, name: v2, service: 'vendor' },
+    ]);
+  });
 });
