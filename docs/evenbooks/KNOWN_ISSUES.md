@@ -341,8 +341,19 @@ the failed address beside the sent one); see `design/m8-classic-e2e-port.md`. Th
   `EVENBOOKS_ADMIN_EMAIL`, `EVENBOOKS_ADMIN_PASSWORD` and `EVENBOOKS_ADMIN_HOST` (a system admin, with this machine in
   `SYSTEM_ADMIN_ALLOWED_IPS` and the flag on). Without them it prints `[SKIP]`, and CI does not set them.
 - **Not covered by the script:** the admin path (suspend over the API) has not been run here, only the direct-row path.
-  A payment held while the books are closed through today (`BOOKS_CLOSED_THROUGH_TODAY`), refunds, and closing dates
-  or locks are covered by `packages/server/test/ob-held-webhooks.e2e-spec.ts` only.
+  Refunds, the older Stripe checkout, closing dates and locks are covered by tests only:
+  - `packages/server/test/ob-held-webhooks.e2e-spec.ts`: a held payment, a held refund (part and all of the payment)
+    and a held older Stripe checkout each wait while the books are closed through today
+    (`BOOKS_CLOSED_THROUGH_TODAY`), and post once, today, when the closing date is removed. The older checkout also
+    waits for a lock on sales through today. All three post today when an open period (partial unlock) of the closing
+    date has today; there the refund is of a part only. A held refund of a payment dated tomorrow, part or all,
+    waits (`PAYMENT_DATED_IN_FUTURE`).
+  - Unit tests with a set clock only (`HeldWebhookApply.service.spec.ts`): a wait that ends because the next day
+    starts, the company's time zone at midnight, and an open period that is over or yet to start.
+- **Live and held notices can get different days:** a live payment or refund ignores an open period of the closing date
+  and is dated the first day after the closing date, also when that day is in the future. A held one uses the open period.
+- **A lock on sales only moves the older Stripe checkout.** A payment from the current checkout that falls in such a lock
+  is refused by the engine and flagged for review, held or live.
 
 ## M7b customer portal
 
