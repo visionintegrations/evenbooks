@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import type { Knex } from 'knex';
 import { faker } from '@faker-js/faker';
 import { ClsService } from 'nestjs-cls';
+import * as XLSX from 'xlsx';
 import request = require('supertest');
 import { TENANCY_DB_CONNECTION } from '@/modules/Tenancy/TenancyDB/TenancyDB.constants';
 import { app, orgainzationId } from './init-app-test';
@@ -61,14 +62,21 @@ describe('Import bills and receipts (e2e)', () => {
     rmSync(uploadsDirname, { recursive: true, force: true });
   });
 
-  const upload = async (resource: string, csv: string, mapping: any[]) => {
+  const upload = async (
+    resource: string,
+    csv: string | Buffer,
+    mapping: any[],
+    filename = 'file.csv',
+  ) => {
     const res = await request(app.getHttpServer())
       .post('/import/file')
       .set(authHeaders())
       .field('resource', resource)
       .attach('file', Buffer.from(csv), {
-        filename: 'file.csv',
-        contentType: 'text/csv',
+        filename,
+        contentType: filename.endsWith('.xlsx')
+          ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+          : 'text/csv',
       })
       .expect(200);
     const importId = res.body.import.import_id;
@@ -283,10 +291,11 @@ describe('Import bills and receipts (e2e)', () => {
   // The preview and the import have to tell the same.
   const previewAndImport = async (
     resource: string,
-    csv: string,
+    csv: string | Buffer,
     mapping: any[],
+    filename?: string,
   ) => {
-    const importId = await upload(resource, csv, mapping);
+    const importId = await upload(resource, csv, mapping, filename);
     const preview = await request(app.getHttpServer())
       .get(`/import/${importId}/preview`)
       .set(authHeaders())
@@ -704,5 +713,111 @@ describe('Import bills and receipts (e2e)', () => {
       created: 1,
       messages: ['Column "Kind": "Spaceship" is not one of the choices.'],
     });
+  });
+
+  it('matches a vendor by exact spelling, then by case, and refuses an accent-only match', async () => {
+    const id = faker.string.alphanumeric(8);
+    await createVendor(`Muller ${id}`);
+    const row = (no: string, vendor: string) =>
+      `M${no}-${id},2012-06-01,2012-07-01,${vendor},T,${itemName},,1,10,text`;
+
+    const first = await previewAndImport(
+      'Bill',
+      billsCsv([row('1', `Müller ${id}`), row('2', `MULLER ${id}`)]),
+      billMapping,
+    );
+    // The database collation equates u and ü; the import does not.
+    expect(first.messages).toEqual([
+      `Column "Supplier": nothing matches "Müller ${id}".`,
+    ]);
+    expect(first.created).toBe(1);
+    expect(await documents('BILLS', 'BILL_NUMBER', `M1-${id}`)).toEqual([]);
+    expect(await documents('BILLS', 'BILL_NUMBER', `M2-${id}`)).toEqual([
+      { amount: 10, name: `Muller ${id}`, service: 'vendor' },
+    ]);
+
+    // With both spellings on file, each name finds its own vendor.
+    await createVendor(`Müller ${id}`);
+    const second = await previewAndImport(
+      'Bill',
+      billsCsv([row('3', `Müller ${id}`), row('4', `Muller ${id}`)]),
+      billMapping,
+    );
+    expect(second.messages).toEqual([]);
+    expect((await documents('BILLS', 'BILL_NUMBER', `M3-${id}`))[0].name).toBe(
+      `Müller ${id}`,
+    );
+    expect((await documents('BILLS', 'BILL_NUMBER', `M4-${id}`))[0].name).toBe(
+      `Muller ${id}`,
+    );
+  });
+
+  it('accepts a numeric bill number beside the same vendor\'s "1001-A"', async () => {
+    const id = faker.string.numeric(6);
+    const vendor = await createVendor(`Numeric ${id}`);
+    await post('/bills', {
+      vendorId: vendor.id,
+      billNumber: `${id}-A`,
+      billDate: '2012-06-01',
+      dueDate: '2012-07-01',
+      entries: [{ index: 1, itemId, quantity: 1, rate: 10 }],
+    });
+    // An Excel numeric cell reaches the import as a number, a CSV cell as text.
+    const sheet = XLSX.utils.aoa_to_sheet([
+      [
+        'Bill No.',
+        'Date',
+        'Due Date',
+        'Supplier',
+        'Open',
+        'Product',
+        'Cost Acct',
+        'Quantity',
+        'Rate',
+        'Text',
+      ],
+      [
+        Number(id),
+        '2012-06-01',
+        '2012-07-01',
+        `Numeric ${id}`,
+        'T',
+        itemName,
+        '',
+        1,
+        10,
+        'text',
+      ],
+    ]);
+    const book = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(book, sheet, 'Sheet1');
+    const { created, messages } = await previewAndImport(
+      'Bill',
+      XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }),
+      billMapping,
+      'file.xlsx',
+    );
+    expect(messages).toEqual([]);
+    expect(created).toBe(1);
+    expect(await documents('BILLS', 'BILL_NUMBER', id)).toHaveLength(1);
+  });
+
+  it('tells how many documents will be drafts, also when the cell is blank', async () => {
+    const id = faker.string.alphanumeric(8);
+    const row = (no: string, open: string) =>
+      `D${no}-${id},2012-06-01,2012-07-01,${vendorName},${open},${itemName},,1,10,text`;
+    const importId = await upload(
+      'Bill',
+      billsCsv([row('1', 'T'), row('2', ''), row('2', ''), row('3', 'F')]),
+      billMapping,
+    );
+    const preview = await request(app.getHttpServer())
+      .get(`/import/${importId}/preview`)
+      .set(authHeaders())
+      .expect(200);
+    // Three bills, one of them with two lines: two are drafts.
+    expect(preview.body.created_count).toBe(3);
+    expect(preview.body.draft_count).toBe(2);
+    expect(preview.body.draft_notice).toContain('2 of 3 bills');
   });
 });

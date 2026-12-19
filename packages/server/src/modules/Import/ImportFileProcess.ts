@@ -96,7 +96,11 @@ export class ImportFileProcess {
       errors,
       unmappedColumns: unmappedColumns,
       unmappedColumnsCount: unmappedColumns.length,
-      ...getImportDraftNotice(resource, mapping, createdCount),
+      ...getImportDraftNotice(
+        resource,
+        mapping,
+        successedImport.map((oper) => allData[oper.index]),
+      ),
     };
   }
 }

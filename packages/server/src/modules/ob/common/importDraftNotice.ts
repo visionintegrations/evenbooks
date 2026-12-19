@@ -12,12 +12,15 @@ const POSTING_FIELD: Record<string, { field: string; noun: string }> = {
 
 /**
  * Tells how many of the imported documents will be drafts, in plain words.
- * Returns null when the resource has no draft state or the column is mapped.
+ * `documents` are the documents that will be saved (one per document, not per
+ * line of the file). A document is a draft when its posting field is not true,
+ * whether the column is unmapped or the cell is blank or "no". Returns null
+ * when the resource has no draft state or no document is a draft.
  */
 export const getImportDraftNotice = (
   resource: string,
   mapping: ImportMappingAttr[],
-  createdCount: number,
+  documents: Record<string, any>[],
 ): { draftCount: number; draftNotice: string } | null => {
   const rule =
     POSTING_FIELD[
@@ -25,16 +28,24 @@ export const getImportDraftNotice = (
         .replace(/[^a-z]/gi, '')
         .toLowerCase()
     ];
-  if (!rule || createdCount <= 0) return null;
-  if (mapping.some((attr) => !attr.group && attr.to === rule.field))
-    return null;
+  if (!rule || documents.length === 0) return null;
 
-  const many =
-    createdCount === 1
-      ? `1 of the ${rule.noun}`
-      : `All ${createdCount} ${rule.noun}`;
+  const mapped = mapping.some((attr) => !attr.group && attr.to === rule.field);
+  const draftCount = documents.filter(
+    (doc) => doc?.[rule.field] !== true,
+  ).length;
+  if (draftCount === 0) return null;
+
+  const total = documents.length;
+  const subject =
+    draftCount === total
+      ? `All ${total} ${rule.noun}`
+      : `${draftCount} of ${total} ${rule.noun}`;
+  const reason = mapped
+    ? `The "${rule.field}" cell of those is blank or no.`
+    : `To post them on import, map a column to "${rule.field}".`;
   return {
-    draftCount: createdCount,
-    draftNotice: `${many} will be saved as drafts. Drafts do not post to the books until they are opened. To post them on import, map a column to "${rule.field}".`,
+    draftCount,
+    draftNotice: `${subject} will be saved as drafts. Drafts do not post to the books until they are opened. ${reason}`,
   };
 };
