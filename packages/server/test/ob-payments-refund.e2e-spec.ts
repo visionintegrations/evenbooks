@@ -10,6 +10,8 @@ import request = require('supertest');
 import { faker } from '@faker-js/faker';
 import { app, AuthorizationHeader, orgainzationId } from './init-app-test';
 import { expectBalanced, fetchLegs, getBaseCurrency } from './_utils/gl';
+import { TenantConnectionFactory } from '../src/modules/Analytics/services/TenantConnectionFactory';
+import { up as flagVoidedPayments } from '../src/database/tenant/migrations/20261231120300_ob_flag_voided_online_payments_rerun';
 
 let customerId: number;
 let itemId: number;
@@ -544,5 +546,64 @@ describe('Evenbooks online payment refunds (e2e)', () => {
     );
     expect(again.body.result).toBe('ignored');
     expect(await dueOf(invoiceId)).toBe(30);
+  });
+
+  it('the voided-payment backfill flags only unreviewed, unrefunded payments, and is idempotent', async () => {
+    const reason = 'payment voided; refund at provider not issued';
+    const voidedInvoice = await createInvoice(70);
+    const voided = await payOnline(voidedInvoice, '70');
+    const res = await authed(
+      api().post(`/payments-received/${voided.paymentId}/void`),
+    ).send({ reason: 'Backfill test' });
+    expect([200, 201]).toContain(res.status);
+    const refundedInvoice = await createInvoice(60);
+    const refunded = await payOnline(refundedInvoice, '60');
+    expect((await refund(refunded.intentId)).status).toBe(200);
+    const liveInvoice = await createInvoice(50);
+    const live = await payOnline(liveInvoice, '50');
+
+    const knex = app
+      .get(TenantConnectionFactory, { strict: false })
+      .createTenantKnex(orgainzationId);
+    try {
+      // As if voided before the subscriber existed: no flag and no note.
+      await knex('ob_payment_intents')
+        .where({ id: voided.intentId })
+        .update({ needs_review: false, review_reason: null });
+
+      await flagVoidedPayments(knex);
+      expect(await intentOf(voidedInvoice, voided.intentId)).toMatchObject({
+        status: 'succeeded',
+        needs_review: true,
+        review_reason: reason,
+      });
+      expect(await intentOf(refundedInvoice, refunded.intentId)).toMatchObject({
+        status: 'refunded',
+        needs_review: false,
+      });
+      expect(await intentOf(liveInvoice, live.intentId)).toMatchObject({
+        status: 'succeeded',
+        needs_review: false,
+      });
+
+      // A reviewer clears the flag: a re-run does not raise it again, even without a note.
+      const resolved = await authed(
+        api().post(`/ob/payments/intents/${voided.intentId}/resolve`),
+      ).send({ note: 'Refunded at the provider' });
+      expect([200, 201]).toContain(resolved.status);
+      await flagVoidedPayments(knex);
+      expect(await intentOf(voidedInvoice, voided.intentId)).toMatchObject({
+        needs_review: false,
+      });
+      await knex('ob_payment_intents')
+        .where({ id: voided.intentId })
+        .update({ review_reason: null });
+      await flagVoidedPayments(knex);
+      expect(await intentOf(voidedInvoice, voided.intentId)).toMatchObject({
+        needs_review: false,
+      });
+    } finally {
+      await knex.destroy();
+    }
   });
 });
