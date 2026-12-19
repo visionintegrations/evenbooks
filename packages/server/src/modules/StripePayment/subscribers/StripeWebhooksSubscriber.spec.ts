@@ -6,11 +6,13 @@ import { events } from '@/common/events/events';
 import { SystemUser } from '@/modules/System/models/SystemUser';
 import { TenantModel } from '@/modules/System/models/TenantModel';
 import { CreatePaymentReceiveStripePayment } from '../CreatePaymentReceivedStripePayment';
+import { HeldWebhooksService } from '@/modules/ob/TenantSuspension/HeldWebhooks.service';
 import { PaymentIntegration } from '../models/PaymentIntegration.model';
 import { StripeWebhooksSubscriber } from './StripeWebhooksSubscriber';
 
 describe('Stripe invoice payment checkout webhook', () => {
   const createPaymentReceived = jest.fn();
+  const hold = jest.fn();
   const checkoutSession = {
     id: 'cs_invoice',
     metadata: { tenantId: '13', saleInvoiceId: '42' },
@@ -23,6 +25,7 @@ describe('Stripe invoice payment checkout webhook', () => {
 
   beforeEach(async () => {
     createPaymentReceived.mockReset();
+    hold.mockReset().mockResolvedValue(false);
     const tenantQuery = {
       findOne: jest.fn().mockReturnThis(),
       throwIfNotFound: jest
@@ -47,6 +50,7 @@ describe('Stripe invoice payment checkout webhook', () => {
         { provide: SystemUser.name, useValue: { query: () => userQuery } },
         { provide: TenantModel.name, useValue: { query: () => tenantQuery } },
         { provide: PaymentIntegration.name, useValue: {} },
+        { provide: HeldWebhooksService, useValue: { hold } },
       ],
     }).compile();
     await module.init();
@@ -59,7 +63,11 @@ describe('Stripe invoice payment checkout webhook', () => {
 
   const emitCheckout = (session: Partial<Stripe.Checkout.Session>) =>
     emitter.emitAsync(events.stripeWebhooks.onCheckoutSessionCompleted, {
-      event: { id: 'evt_invoice', data: { object: session } },
+      event: {
+        id: 'evt_invoice',
+        created: 1767225600,
+        data: { object: session },
+      },
     });
 
   it('passes provider identifiers to the payment write', async () => {
@@ -72,6 +80,33 @@ describe('Stripe invoice payment checkout webhook', () => {
       stripeCheckoutSessionId: 'cs_invoice',
       stripePaymentIntentId: 'pi_invoice',
     });
+  });
+
+  it('posts nothing for an event that is held', async () => {
+    hold.mockResolvedValueOnce(true);
+    await emitCheckout(checkoutSession);
+
+    expect(createPaymentReceived).not.toHaveBeenCalled();
+    expect(hold).toHaveBeenCalledWith({
+      tenantId: 13,
+      source: 'stripe_checkout',
+      eventId: 'evt_invoice',
+      orderKey: 'stripe_checkout:cs_invoice',
+      occurredAt: new Date('2026-01-01T00:00:00Z'),
+      payload: {
+        saleInvoiceId: 42,
+        amountMinor: 1250,
+        stripeEventId: 'evt_invoice',
+        stripeCheckoutSessionId: 'cs_invoice',
+        stripePaymentIntentId: 'pi_invoice',
+      },
+    });
+  });
+
+  it('answers with the error when an event cannot be stored', async () => {
+    hold.mockRejectedValueOnce(new Error('not stored'));
+    await expect(emitCheckout(checkoutSession)).rejects.toThrow('not stored');
+    expect(createPaymentReceived).not.toHaveBeenCalled();
   });
 
   it('propagates payment failures to the webhook controller for retry', async () => {

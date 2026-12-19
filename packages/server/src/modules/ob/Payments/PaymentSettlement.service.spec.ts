@@ -254,6 +254,7 @@ const build = (opts: {
     {
       query: () => chain('owner' in opts ? opts.owner : { id: 11 }, []),
     } as any,
+    { hold: () => Promise.resolve(false) } as any,
   );
   return {
     s,

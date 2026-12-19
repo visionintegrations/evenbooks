@@ -5,6 +5,7 @@ import { Knex } from 'knex';
 import { TenantMetadata } from '@/modules/System/models/TenantMetadataModel';
 import { TenantModel } from '@/modules/System/models/TenantModel';
 import { UserTenant } from '@/modules/System/models/UserTenant.model';
+import { HeldWebhooksService } from '@/modules/ob/TenantSuspension/HeldWebhooks.service';
 import {
   TENANT_SUSPENDED_EVENT,
   TenantSuspendedPayload,
@@ -40,6 +41,7 @@ export class SystemCompanySuspensionService {
   constructor(
     private readonly config: ConfigService,
     private readonly suspensions: TenantSuspensionService,
+    private readonly heldWebhooks: HeldWebhooksService,
     private readonly writes: SystemAdminWriteService,
     @Inject(TenantModel.name)
     private readonly tenantModel: typeof TenantModel,
@@ -74,10 +76,22 @@ export class SystemCompanySuspensionService {
   }
 
   /** Never depends on the setting, so a suspended company can't get stuck. */
-  reactivate(actor: SystemAdminActor, request: SystemCompanySuspensionRequest) {
-    return this.change('companies.reactivate', actor, request, (id, trx) =>
-      this.suspensions.reactivate(id, trx),
+  async reactivate(
+    actor: SystemAdminActor,
+    request: SystemCompanySuspensionRequest,
+  ) {
+    const result = await this.change(
+      'companies.reactivate',
+      actor,
+      request,
+      async (id, trx) => {
+        await this.suspensions.reactivate(id, trx);
+        await this.heldWebhooks.retryNow(id, trx);
+      },
     );
+    // After the commit. If this is lost, the scheduled scan finds the events.
+    this.heldWebhooks.announce(result.id);
+    return result;
   }
 
   private change(

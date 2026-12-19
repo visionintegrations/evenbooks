@@ -43,3 +43,12 @@ export const UpdateBankingPlaidTransitionsQueueJob =
 export interface PlaidFetchTransitonsEventPayload {
   plaidItemId: string;
 }
+
+/** Evenbooks: a webhook of a suspended company, as it is held. */
+export const HELD_PLAID_SOURCE = 'plaid';
+
+export interface HeldPlaidWebhook {
+  itemId: string;
+  webhookType: string;
+  webhookCode: string;
+}

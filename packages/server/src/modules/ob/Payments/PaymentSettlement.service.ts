@@ -13,6 +13,7 @@ import { SaleInvoice } from '@/modules/SaleInvoices/models/SaleInvoice';
 import { CreatePaymentReceivedService } from '@/modules/PaymentReceived/commands/CreatePaymentReceived.serivce';
 import { AuditLogService } from '@/modules/EE/AuditLogs/AuditLog.service';
 import { ClosingDateService } from '../BooksClosing/ClosingDate.service';
+import { HeldWebhooksService } from '../TenantSuspension/HeldWebhooks.service';
 import { VoidDocumentService } from '../Void/VoidDocument.service';
 import { ObPaymentIntent } from './models/ObPaymentIntent.model';
 import {
@@ -54,8 +55,19 @@ export { ONLINE_PAYMENT_AUDIT_SUBJECT } from './RefundSettlement.service';
 
 export interface WebhookOutcome {
   received: true;
-  result: PaymentEventResult | 'duplicate';
+  /** `held`: stored, and applied later (see HeldWebhooksService). */
+  result: PaymentEventResult | 'duplicate' | 'held';
   paymentReceivedId?: number | null;
+}
+
+/** The source of a held event, before the provider id. */
+export const HELD_PAYMENT_SOURCE = 'payments:';
+
+/** A verified event as it is held: what `settleEvent` needs. */
+export interface HeldPaymentEvent {
+  intentId: number;
+  event: ProviderEvent;
+  payloadSha256: string;
 }
 
 const nowSql = () => moment().format('YYYY-MM-DD HH:mm:ss');
@@ -124,6 +136,8 @@ export class PaymentSettlementService {
 
     @Inject(SystemUser.name)
     private readonly systemUserModel: typeof SystemUser,
+
+    private readonly heldWebhooks: HeldWebhooksService,
   ) {}
 
   /** Verifies and settles one webhook delivery. Bad signature -> 400; unknown provider -> 404. */
@@ -185,8 +199,28 @@ export class PaymentSettlementService {
         HttpStatus.CONFLICT,
       );
     }
-    await this.actAsOrganizationOwner(tenant);
     const sha = createHash('sha256').update(rawBody).digest('hex');
+    const payload: HeldPaymentEvent = {
+      intentId: route.intentId,
+      event,
+      payloadSha256: sha,
+    };
+    const held = await this.heldWebhooks.hold({
+      tenantId: tenant.id,
+      source: `${HELD_PAYMENT_SOURCE}${provider.id}`,
+      eventId: event.eventId,
+      orderKey: `intent:${route.intentId}`,
+      occurredAt: new Date(event.paidAt),
+      payload,
+    });
+    if (held) {
+      // Now, not when it is applied: a refund made at the provider arrives under one of these.
+      if (event.type === 'payment.succeeded') {
+        await this.recordAltRoutes(provider.id, route.intentId, event);
+      }
+      return { received: true, result: 'held' };
+    }
+    await this.actAsOrganizationOwner(tenant);
     return this.settleEvent(provider.id, route.intentId, event, sha);
   }
 
