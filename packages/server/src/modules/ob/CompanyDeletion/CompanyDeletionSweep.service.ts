@@ -40,6 +40,8 @@ export const REQUEUED_JOB_OPTIONS: JobsOptions = {
 export class CompanyDeletionSweep implements OnApplicationBootstrap {
   private readonly logger = new Logger(CompanyDeletionSweep.name);
   private running: Promise<void> | null = null;
+  /** Failed jobs already warned about, once per server process. */
+  private readonly warnedFailed = new Set<string>();
 
   constructor(
     @Inject(TenantModel.name)
@@ -98,7 +100,23 @@ export class CompanyDeletionSweep implements OnApplicationBootstrap {
       QUEUE_READ_TIMEOUT_MS,
       'Reading the deletion job',
     );
-    if (earlier) return;
+    if (earlier) {
+      // Waiting or active: it will run. Failed: it stays failed until someone acts.
+      if (
+        await withTimeout(
+          earlier.isFailed(),
+          QUEUE_READ_TIMEOUT_MS,
+          'Reading the deletion job state',
+        )
+      ) {
+        if (this.warnedFailed.has(jobId)) return;
+        this.warnedFailed.add(jobId);
+        this.logger.warn(
+          `The deletion of company ${job.tenantId} has failed (job ${jobId}) and needs an operator.`,
+        );
+      }
+      return;
+    }
     await withTimeout(
       this.queue.add('delete-workspace', job, {
         ...REQUEUED_JOB_OPTIONS,

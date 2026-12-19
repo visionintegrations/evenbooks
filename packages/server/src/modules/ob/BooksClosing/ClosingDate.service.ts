@@ -300,7 +300,24 @@ export class ClosingDateService implements ClosingDateOverrideHook {
       config,
       lock,
       req.headers,
-      (plain, hash) => bcrypt.compare(plain, hash),
+      async (plain, hash) => {
+        // A request carries one password. Remember a rejection (never an
+        // acceptance) for this organization and hash, so later checks in the
+        // same request refuse without running bcrypt again.
+        const org = this.cls.get('organizationId') ?? '-';
+        const rejected = this.cls.get('obClosingRejected');
+        if (
+          rejected &&
+          rejected.org === org &&
+          rejected.hash === hash &&
+          rejected.plain === plain
+        ) {
+          return false;
+        }
+        const ok = await bcrypt.compare(plain, hash);
+        if (!ok) this.cls.set('obClosingRejected', { org, hash, plain });
+        return ok;
+      },
     );
     if (decision.outcome === 'engine') return false;
 
@@ -325,7 +342,12 @@ export class ClosingDateService implements ClosingDateOverrideHook {
       return true;
     }
     if (decision.error === 'CLOSING_DATE_PASSWORD_INVALID') {
-      await this.passwordLimiter.recordFailure(limiterKey);
+      // One wrong password counts once per request, however many dates the
+      // request checks; every check still refuses.
+      if (!this.cls.get('obClosingFailureCounted')) {
+        this.cls.set('obClosingFailureCounted', true);
+        await this.passwordLimiter.recordFailure(limiterKey);
+      }
       await this.recordQuietly('closing_date_override_failed', metadata);
     }
     throw new ServiceError(

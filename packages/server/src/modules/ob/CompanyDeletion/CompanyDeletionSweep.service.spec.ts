@@ -88,7 +88,7 @@ describe('the sweep for abandoned deletions', () => {
 
   describe('a company whose database is gone', () => {
     const payload = { organizationId: 'a', userId: 9, tenantId: 1 };
-    const requeue = async (getJob: jest.Mock) => {
+    const requeue = async (getJob: jest.Mock, sweeps = 1) => {
       const add = jest.fn(async () => ({}));
       const tenants = {
         query: () => ({
@@ -98,15 +98,17 @@ describe('the sweep for abandoned deletions', () => {
       const failures: unknown[] = [];
       const release = async (_id: string, _is: unknown, finish: any) =>
         finish(payload).catch((thrown: unknown) => failures.push(thrown));
-      await new CompanyDeletionSweep(
+      const sweep = new CompanyDeletionSweep(
         tenants as any,
         { getJobs: async () => [], getJob, add } as any,
         { release } as any,
-      ).sweep();
+      );
+      for (let i = 0; i < sweeps; i++) await sweep.sweep();
       return { add, failures };
     };
+    let warn: jest.SpyInstance;
     beforeEach(() => {
-      jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+      warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
     });
 
     it('is queued again, with an id of its own', async () => {
@@ -127,10 +129,35 @@ describe('the sweep for abandoned deletions', () => {
     });
 
     it('is not queued a second time', async () => {
-      const getJob = jest.fn(async () => ({ id: 'requeue-1' }));
+      const getJob = jest.fn(async () => ({
+        id: 'requeue-1',
+        isFailed: async () => false,
+      }));
       const { add } = await requeue(getJob);
       expect(getJob).toHaveBeenCalledWith('requeue-1');
       expect(add).not.toHaveBeenCalled();
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    it('warns that an operator is needed when the earlier job failed', async () => {
+      const getJob = jest.fn(async () => ({
+        id: 'requeue-1',
+        isFailed: async () => true,
+      }));
+      const { add } = await requeue(getJob);
+      expect(add).not.toHaveBeenCalled();
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0][0]).toContain('needs an operator');
+    });
+
+    it('warns once per failed job, not on every sweep', async () => {
+      const getJob = jest.fn(async () => ({
+        id: 'requeue-1',
+        isFailed: async () => true,
+      }));
+      await requeue(getJob, 3);
+      expect(getJob).toHaveBeenCalledTimes(3);
+      expect(warn).toHaveBeenCalledTimes(1);
     });
 
     it('is not queued when the queue cannot say whether it was', async () => {
