@@ -131,7 +131,14 @@ const models = [
       adapter: BullMQAdapter,
     }),
   ],
-  exports: [...models, TwoFactorService, AuthSocketAuthorizationService],
+  exports: [
+    ...models,
+    TwoFactorService,
+    AuthSocketAuthorizationService,
+    // Evenbooks: system admin checks the session before the global guards run.
+    JwtModule,
+    MfaMethodRegistry,
+  ],
   providers: [
     ...models,
     LocalStrategy,

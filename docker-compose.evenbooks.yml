@@ -39,6 +39,8 @@ services:
       # One reverse proxy (Envoy) sits in front of the server; see TRUST_PROXY in .env.example.
       - TRUST_PROXY=${TRUST_PROXY:-1}
       - SYSTEM_BACKUP_STATUS_FILE=/backup-status/backup-status.json
+      # Shown in the system admin status (docs/evenbooks/SYSTEM_ADMIN.md). Bump with the images.
+      - EVENBOOKS_VERSION=${EVENBOOKS_VERSION:-1.0.0}
     labels:
       - "com.centurylinklabs.watchtower.enable=false"
     # The backup scripts' status file; mount the directory (the file is replaced atomically). Created empty if missing.
