@@ -7,7 +7,10 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import { events } from '@/common/events/events';
 import { ModelObject } from 'objection';
 import { InventoryTransaction } from '../InventoryCost/models/InventoryTransaction';
-import { IInventoryCostLotsGLEntriesWriteEvent } from '../InventoryCost/types/InventoryCost.types';
+import {
+  IInventoryCostEntriesWrittenPayload,
+  IInventoryCostLotsGLEntriesWriteEvent,
+} from '../InventoryCost/types/InventoryCost.types';
 import { InventoryComputeCostService } from '../InventoryCost/commands/InventoryComputeCost.service';
 
 @Injectable()
@@ -120,9 +123,13 @@ export class SaleInvoicesCost {
   /**
    * Writes cost GL entries from the inventory cost lots.
    * @param {Date} startingDate - Starting date.
+   * @param {IInventoryCostEntriesWrittenPayload} writtenPayload - Passed on once the entries are written.
    * @returns {Promise<void>}
    */
-  public writeCostLotsGLEntries = async (startingDate: Date) => {
+  public writeCostLotsGLEntries = async (
+    startingDate: Date,
+    writtenPayload: IInventoryCostEntriesWrittenPayload = {},
+  ) => {
     await this.uow.withTransaction(async (trx: Knex.Transaction) => {
       // Triggers event `onInventoryCostLotsGLEntriesBeforeWrite`.
       await this.eventPublisher.emitAsync(
@@ -144,7 +151,7 @@ export class SaleInvoicesCost {
     // Signal that cost entries have been written so cost_compute_running can be set to false.
     await this.eventPublisher.emitAsync(
       events.inventory.onInventoryCostEntriesWritten,
-      {},
+      writtenPayload,
     );
   };
 }

@@ -29,11 +29,18 @@ function checkIsTransaction(maybeTrx) {
 }
 
 /**
- * Wait for a transaction to be complete.
+ * Wait for a transaction to be complete. A savepoint is complete once all of
+ * its parent transactions are: releasing it commits nothing.
  * @param {import('objection').TransactionOrKnex} [trx]
  */
 export async function waitForTransaction(trx) {
-  return Promise.resolve(checkIsTransaction(trx) ? trx.executionPromise : null);
+  for (
+    let current = trx;
+    checkIsTransaction(current);
+    current = current.parentTransaction
+  ) {
+    await current.executionPromise;
+  }
 }
 
 /**
@@ -55,4 +62,15 @@ export function runAfterTransaction(trx, callback) {
       // Ignore transaction error
     },
   );
+}
+
+/**
+ * Roll back a transaction whose work was only a trial run. Rolling back with an
+ * error makes the transaction reject; without one it counts as complete and the
+ * `runAfterTransaction` callbacks of the discarded work would run.
+ * @param {import('knex').Knex.Transaction} trx
+ * @returns {Promise<void>}
+ */
+export async function rollbackTrialRun(trx) {
+  await trx.rollback(new Error('The trial run is rolled back.'));
 }

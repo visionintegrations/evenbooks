@@ -1,6 +1,7 @@
 import { Injectable, Inject } from '@nestjs/common';
 import { Knex } from 'knex';
 import { TENANCY_DB_CONNECTION } from '../Tenancy/TenancyDB/TenancyDB.constants';
+import { rollbackTrialRun } from '../Tenancy/TenancyDB/TransactionsHooks';
 import { DeleteManualJournalService } from './commands/DeleteManualJournal.service';
 
 @Injectable()
@@ -39,7 +40,7 @@ export class ValidateBulkDeleteManualJournalsService {
         }
       }
 
-      await trx.rollback();
+      await rollbackTrialRun(trx);
 
       return {
         deletableCount: deletableIds.length,
@@ -48,7 +49,7 @@ export class ValidateBulkDeleteManualJournalsService {
         nonDeletableIds,
       };
     } catch (error) {
-      await trx.rollback();
+      await rollbackTrialRun(trx);
       throw error;
     }
   }

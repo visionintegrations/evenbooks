@@ -3,7 +3,10 @@ import { OnEvent } from '@nestjs/event-emitter';
 import { events } from '@/common/events/events';
 import { CreateNotificationService } from '../commands/CreateNotification.service';
 import { SocketGateway } from '@/modules/Socket/Socket.gateway';
-import { IComputeItemCostJobCompletedPayload } from '@/modules/InventoryCost/types/InventoryCost.types';
+import {
+  IComputeItemCostJobFailedPayload,
+  IInventoryCostEntriesWrittenPayload,
+} from '@/modules/InventoryCost/types/InventoryCost.types';
 
 @Injectable()
 export class InventoryCostNotificationsSubscriber {
@@ -13,36 +16,66 @@ export class InventoryCostNotificationsSubscriber {
   ) {}
 
   /**
-   * Handles the item cost calculation completion event.
-   * Creates a notification and emits it via Socket.IO.
-   * @param {IComputeItemCostJobCompletedPayload} payload - Event payload
+   * Notifies the user once the cost entries of the item are written.
+   * @param {IInventoryCostEntriesWrittenPayload} payload - Event payload
    */
-  @OnEvent(events.inventory.onComputeItemCostJobCompleted)
-  async handleCostCalculationCompleted(
-    payload: IComputeItemCostJobCompletedPayload & {
-      userId?: number;
-      organizationId?: number;
-    },
-  ) {
+  @OnEvent(events.inventory.onInventoryCostEntriesWritten)
+  async handleCostEntriesWritten(payload: IInventoryCostEntriesWrittenPayload) {
+    const { itemId, userId, startingDate } = payload;
+    if (!itemId) return;
+
+    await this.notify(userId, {
+      title: 'Cost Calculation Complete',
+      message: `Item cost calculation has been completed successfully for item #${itemId}.`,
+      type: 'success',
+      metadata: {
+        itemId,
+        startingDate,
+        event: 'inventory.costCalculationCompleted',
+      },
+    });
+  }
+
+  /**
+   * Notifies the user once the cost job has failed for the last time.
+   * @param {IComputeItemCostJobFailedPayload} payload - Event payload
+   */
+  @OnEvent(events.inventory.onComputeItemCostJobFailed)
+  async handleCostCalculationFailed(payload: IComputeItemCostJobFailedPayload) {
     const { itemId, userId, startingDate } = payload;
 
+    await this.notify(userId, {
+      title: 'Cost Calculation Failed',
+      message: `The cost of item #${itemId} could not be calculated. Its cost entries may be out of date.`,
+      type: 'error',
+      metadata: {
+        itemId,
+        startingDate,
+        event: 'inventory.costCalculationFailed',
+      },
+    });
+  }
+
+  /**
+   * Stores the notification and emits it via Socket.IO.
+   */
+  private async notify(
+    userId: number | undefined,
+    notice: {
+      title: string;
+      message: string;
+      type: 'success' | 'error';
+      metadata: Record<string, any>;
+    },
+  ) {
     try {
-      // Create notification in database
       const notification =
         await this.createNotificationService.createNotification({
           userId: userId ?? null,
-          title: 'Cost Calculation Complete',
-          message: `Item cost calculation has been completed successfully for item #${itemId}.`,
-          type: 'success',
           category: 'inventory',
-          metadata: {
-            itemId,
-            startingDate,
-            event: 'inventory.costCalculationCompleted',
-          },
+          ...notice,
         });
 
-      // Emit real-time notification via Socket.IO
       this.socketGateway.emitNotification(userId ?? null, notification);
     } catch (error) {
       console.error(

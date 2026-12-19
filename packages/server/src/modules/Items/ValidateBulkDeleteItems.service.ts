@@ -1,6 +1,7 @@
 import { Injectable, Inject } from '@nestjs/common';
 import { Knex } from 'knex';
 import { TENANCY_DB_CONNECTION } from '../Tenancy/TenancyDB/TenancyDB.constants';
+import { rollbackTrialRun } from '../Tenancy/TenancyDB/TransactionsHooks';
 import { DeleteItemService } from './DeleteItem.service';
 import { ModelHasRelationsError } from '@/common/exceptions/ModelHasRelations.exception';
 
@@ -56,7 +57,7 @@ export class ValidateBulkDeleteItemsService {
       }
 
       // Always rollback the transaction to ensure no changes are persisted
-      await trx.rollback();
+      await rollbackTrialRun(trx);
 
       return {
         deletableCount: deletableIds.length,
@@ -66,7 +67,7 @@ export class ValidateBulkDeleteItemsService {
       };
     } catch (error) {
       // Rollback in case of any error
-      await trx.rollback();
+      await rollbackTrialRun(trx);
       throw error;
     }
   }

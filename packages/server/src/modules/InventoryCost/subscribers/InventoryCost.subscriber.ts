@@ -60,6 +60,9 @@ export class InventoryCostSubscriber {
    */
   @OnEvent(events.inventory.onInventoryTransactionsCreated)
   async markGlobalSettingsComputeItems({}) {
+    // A preview schedules no cost job, so nothing would reset the state.
+    if (this.importAls.isImportPreview) return;
+
     await this.inventoryService.markItemsCostComputeRunning(true);
   }
 
@@ -77,15 +80,20 @@ export class InventoryCostSubscriber {
   @OnEvent(events.inventory.onComputeItemCostJobCompleted, {
     suppressErrors: false,
   })
-  async onComputeItemCostJobFinished({
-    startingDate,
-  }: IComputeItemCostJobCompletedPayload) {
+  async onComputeItemCostJobFinished(
+    payload: IComputeItemCostJobCompletedPayload,
+  ) {
+    const { startingDate } = payload;
+
     // Convert startingDate to Date if it's a string
     const startingDateObj =
       startingDate instanceof Date ? startingDate : new Date(startingDate);
 
     // Write GL entries for inventory cost lots after cost computation completes
-    await this.saleInvoicesCost.writeCostLotsGLEntries(startingDateObj);
+    await this.saleInvoicesCost.writeCostLotsGLEntries(
+      startingDateObj,
+      payload,
+    );
   }
 
   /**
