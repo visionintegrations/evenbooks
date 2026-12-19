@@ -112,6 +112,36 @@ describe('Evenbooks provider events of a suspended company (e2e)', () => {
     return res.body.result as string;
   };
 
+  /** The old Stripe webhook, after it checked the signature. */
+  const emitCheckout = (
+    invoiceId: number,
+    amount: number,
+    paidAt: string,
+    id = faker.string.alphanumeric(16),
+  ) =>
+    app.get(ClsService).run(() =>
+      app
+        .get(EventEmitter2)
+        .emitAsync(events.stripeWebhooks.onCheckoutSessionCompleted, {
+          event: {
+            id: `evt_${id}`,
+            created: Math.floor(new Date(paidAt).getTime() / 1000),
+            data: {
+              object: {
+                id: `cs_${id}`,
+                metadata: {
+                  tenantId: String(tenantId),
+                  saleInvoiceId: String(invoiceId),
+                },
+                amount_total: amount * 100,
+                payment_intent: `pi_${id}`,
+              },
+            },
+          },
+        }),
+    );
+
+  const held = () => app.get(HeldWebhooksService, { strict: false });
   const suspend = (trx: Knex = knex) =>
     trx('ob_tenant_suspensions').insert({
       tenantId,
@@ -342,32 +372,10 @@ describe('Evenbooks provider events of a suspended company (e2e)', () => {
   it('posts a held invoice checkout of the old Stripe webhook once', async () => {
     const invoiceId = await createInvoice(170);
     const id = faker.string.alphanumeric(16);
-    const emit = () =>
-      app.get(ClsService).run(() =>
-        app
-          .get(EventEmitter2)
-          .emitAsync(events.stripeWebhooks.onCheckoutSessionCompleted, {
-            event: {
-              id: `evt_${id}`,
-              created: Math.floor(Date.now() / 1000),
-              data: {
-                object: {
-                  id: `cs_${id}`,
-                  metadata: {
-                    tenantId: String(tenantId),
-                    saleInvoiceId: String(invoiceId),
-                  },
-                  amount_total: 17000,
-                  payment_intent: `pi_${id}`,
-                },
-              },
-            },
-          }),
-      );
     await queue.pause();
     await suspend();
-    await emit();
-    await emit();
+    await emitCheckout(invoiceId, 170, new Date().toISOString(), id);
+    await emitCheckout(invoiceId, 170, new Date().toISOString(), id);
     expect(await heldRows()).toMatchObject([{ source: 'stripe_checkout' }]);
     await reactivate();
     expect(await dueAmount(invoiceId)).toBe(170);
@@ -390,6 +398,205 @@ describe('Evenbooks provider events of a suspended company (e2e)', () => {
         payments[0].payment_receive_id ?? payments[0].id,
       ),
     );
+  });
+
+  /** Closed books or a lock, and back to how the other tests need it. */
+  const withLock = async (
+    [setPath, setBody]: [string, object],
+    [clearPath, clearBody]: [string, object] | [string],
+    run: () => Promise<void>,
+  ) => {
+    await authed(api().put(setPath)).send(setBody).expect(200);
+    try {
+      await run();
+    } finally {
+      await (
+        clearBody
+          ? authed(api().put(clearPath)).send(clearBody)
+          : authed(api().delete(clearPath))
+      ).expect(200);
+    }
+  };
+  /** The ledger rows of a transaction: their days, and what they add up to. */
+  const ledger = async (referenceType: string, referenceId: number) => {
+    const prefix = process.env.TENANT_DB_NAME_PERFIX ?? 'bigcapital_tenant_';
+    const [rows] = await knex.raw(
+      `SELECT DATE_FORMAT(DATE, '%Y-%m-%d') AS day, CREDIT AS credit, DEBIT AS debit
+        FROM \`${prefix}${orgainzationId}\`.ACCOUNTS_TRANSACTIONS
+        WHERE REFERENCE_TYPE = ? AND REFERENCE_ID = ?`,
+      [referenceType, referenceId],
+    );
+    const sum = (key: string) =>
+      rows.reduce((total: number, row: any) => total + Number(row[key]), 0);
+    return {
+      days: [...new Set(rows.map((row: any) => row.day))],
+      debit: sum('debit'),
+      credit: sum('credit'),
+    };
+  };
+  const PAID_AT = '2026-03-30T16:00:00.000Z';
+  const REFUNDED_AT = '2026-04-03T16:00:00.000Z';
+
+  it.each([
+    ['part of it', 80],
+    ['all of it', 200],
+  ])('applies a held payment and then its refund of %s', async (_n, back) => {
+    const checkout = await openCheckout(200);
+    const paid = {
+      ...checkout.event('payment.succeeded'),
+      paidAt: PAID_AT,
+    };
+    const refunded = {
+      ...checkout.event('refund.succeeded'),
+      paidAt: REFUNDED_AT,
+      amountMinor: back * 100,
+      refundId: `tr_${faker.string.alphanumeric(16)}`,
+    };
+    await queue.pause();
+    await suspend();
+    // Delivered in the wrong order.
+    expect(await deliver(refunded)).toBe('held');
+    expect(await deliver(paid)).toBe('held');
+    await reactivate();
+    expect(await dueAmount(checkout.invoiceId)).toBe(200);
+    await replay();
+    expect(await heldRows()).toEqual([]);
+    const order = await recorded(paid.id, refunded.id);
+    expect(order.map(([id]: string[]) => id)).toEqual([paid.id, refunded.id]);
+    expect(order[0][1]).toBe('posted');
+    expect(await dueAmount(checkout.invoiceId)).toBe(back);
+
+    const { id, status, payment_received_id } = await checkout.intent();
+    const payment = await ledger('PaymentReceive', payment_received_id);
+    if (back === 200) {
+      // The payment is voided: its rows and their reversal.
+      expect(status).toBe('refunded');
+      expect(payment).toMatchObject({ debit: 400, credit: 400 });
+      expect(payment.days).toContain('2026-03-30');
+    } else {
+      expect(payment).toEqual({
+        days: ['2026-03-30'],
+        debit: 200,
+        credit: 200,
+      });
+      const prefix = process.env.TENANT_DB_NAME_PERFIX ?? 'bigcapital_tenant_';
+      const [[row]] = await knex.raw(
+        `SELECT ID AS id FROM \`${prefix}${orgainzationId}\`.OB_PAYMENT_REFUNDS
+          WHERE INTENT_ID = ?`,
+        [id],
+      );
+      expect(await ledger('ObPaymentRefund', row.id)).toEqual({
+        days: ['2026-04-03'],
+        debit: back,
+        credit: back,
+      });
+    }
+    // Again: nothing changes.
+    expect(await deliver(paid)).toBe('duplicate');
+    expect(await deliver(refunded)).toBe('duplicate');
+    expect(await dueAmount(checkout.invoiceId)).toBe(back);
+  });
+
+  it('posts a held payment after the closing date when the books are closed', async () => {
+    const checkout = await openCheckout(210);
+    const paid = {
+      ...checkout.event('payment.succeeded'),
+      paidAt: PAID_AT,
+    };
+    await queue.pause();
+    await suspend();
+    expect(await deliver(paid)).toBe('held');
+    await reactivate();
+    await withLock(
+      ['/closing-date', { closingDate: '2026-03-31', mode: 'warn' }],
+      ['/closing-date'],
+      replay,
+    );
+    expect(await heldRows()).toEqual([]);
+    await expectOnePayment(checkout, 210);
+    const { payment_received_id } = await checkout.intent();
+    expect(await ledger('PaymentReceive', payment_received_id)).toEqual({
+      days: ['2026-04-01'],
+      debit: 210,
+      credit: 210,
+    });
+  });
+
+  it('posts a held invoice checkout after a lock on sales', async () => {
+    const invoiceId = await createInvoice(220);
+    await queue.pause();
+    await suspend();
+    await emitCheckout(invoiceId, 220, PAID_AT);
+    await reactivate();
+    await withLock(
+      [
+        '/transactions-locking/lock',
+        { module: 'sales', lockToDate: '2026-03-31', reason: 'Test' },
+      ],
+      [
+        '/transactions-locking/cancel-lock',
+        { module: 'sales', reason: 'Test' },
+      ],
+      replay,
+    );
+    expect(await heldRows()).toEqual([]);
+    expect(await dueAmount(invoiceId)).toBe(0);
+    const { body } = await authed(
+      api().get(`/sale-invoices/${invoiceId}/payments`),
+    ).expect(200);
+    const payments = body.data ?? body;
+    expect(payments).toHaveLength(1);
+    const paymentId = payments[0].payment_receive_id ?? payments[0].id;
+    expect(await ledger('PaymentReceive', paymentId)).toEqual({
+      days: ['2026-04-01'],
+      debit: 220,
+      credit: 220,
+    });
+  });
+
+  it('counts the events that wait and fail, for the operator', async () => {
+    const checkout = await openCheckout(230);
+    await queue.pause();
+    await suspend();
+    await deliver(checkout.event('payment.failed', 60));
+    await deliver(checkout.event('payment.succeeded'));
+    const counts = async () =>
+      (await held().countByTenant()).get(tenantId) ?? null;
+    expect(await counts()).toEqual({ waiting: 2, failed: 0 });
+    await held().recordFailure((await heldRows())[0], new Error('x'));
+    expect(await counts()).toEqual({ waiting: 1, failed: 1 });
+    await reactivate();
+    await replay();
+    expect(await counts()).toBeNull();
+  });
+
+  it('makes failed events due while one of them is deleted', async () => {
+    const checkout = await openCheckout(240);
+    await queue.pause();
+    await suspend();
+    await deliver(checkout.event('payment.failed'));
+    const [row] = await heldRows();
+    await held().recordFailure(row, new Error('x'));
+
+    // `remove`, stopped after it locked the row and before its index entries.
+    const trx = await knex.transaction();
+    let retried: Promise<void>;
+    try {
+      await trx('ob_held_webhooks')
+        .select('id')
+        .where({ id: row.id })
+        .forUpdate();
+      retried = held().retryNow(tenantId);
+      retried.catch(() => undefined);
+      await sleep(1000);
+      await trx('ob_held_webhooks').where({ id: row.id }).del();
+      await trx.commit();
+    } catch (error) {
+      await trx.rollback();
+      throw error;
+    }
+    await retried;
+    expect(await heldRows()).toEqual([]);
   });
 
   it('the migration completes a run that stopped, and can run again', async () => {

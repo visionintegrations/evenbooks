@@ -36,6 +36,14 @@ export interface WebhookToHold {
   unordered?: boolean;
 }
 
+/** What the operator sees of the held events of a company. */
+export interface HeldWebhookCounts {
+  /** Not tried yet, or behind a failed one. */
+  waiting: number;
+  /** Tried, could not be applied, and tried again later. */
+  failed: number;
+}
+
 const MINUTE = 60 * 1000;
 const MAX_RETRY_DELAY = 6 * 60 * MINUTE;
 
@@ -116,13 +124,46 @@ export class HeldWebhooksService {
     this.eventEmitter.emit(HELD_WEBHOOKS_READY_EVENT, payload);
   }
 
-  /** Makes every failed event of a company due at once. */
+  /**
+   * Makes every failed event of a company due at once. Updates by id, so it
+   * locks a row before its index entries, as `remove` does: in the opposite
+   * order the two can deadlock.
+   */
   async retryNow(tenantId: number, trx?: Knex.Transaction): Promise<void> {
+    const rows = await this.heldModel
+      .query(trx)
+      .select('id')
+      .where({ tenantId })
+      .whereNotNull('nextAttemptAt');
+    if (!rows.length) return;
     await this.heldModel
       .query(trx)
-      .where({ tenantId })
-      .whereNotNull('nextAttemptAt')
+      .whereIn(
+        'id',
+        rows.map((row) => row.id),
+      )
       .patch({ nextAttemptAt: null });
+  }
+
+  /** How many events each company has here. Companies without any are left out. */
+  async countByTenant(): Promise<Map<number, HeldWebhookCounts>> {
+    const rows = (await this.heldModel
+      .query()
+      .select('tenantId', 'status')
+      .count('id as total')
+      .groupBy('tenantId', 'status')) as unknown as {
+      tenantId: number;
+      status: ObHeldWebhook['status'];
+      total: number | string;
+    }[];
+    const counts = new Map<number, HeldWebhookCounts>();
+    for (const { tenantId, status, total } of rows) {
+      const id = Number(tenantId);
+      const count = counts.get(id) ?? { waiting: 0, failed: 0 };
+      count[status] = Number(total);
+      counts.set(id, count);
+    }
+    return counts;
   }
 
   /** The companies that are not suspended and have an event that is due. */

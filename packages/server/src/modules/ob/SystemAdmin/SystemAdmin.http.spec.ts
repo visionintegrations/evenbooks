@@ -92,6 +92,15 @@ function answer({ sql, bindings }: Stmt): any {
       : suspended;
   }
   if (/^update `ob_held_webhooks`/i.test(sql)) return { affectedRows: 0 };
+  if (/from `ob_held_webhooks`.*group by/i.test(sql)) {
+    return [
+      { tenant_id: 1, status: 'waiting', total: 3 },
+      { tenant_id: 1, status: 'failed', total: 1 },
+    ];
+  }
+  if (/^select `id` from `ob_held_webhooks`/i.test(sql)) {
+    return [{ id: 7 }, { id: 9 }];
+  }
   if (/from `tenants` where/i.test(sql)) {
     return [1, 2]
       .filter((id) => bindings.includes(id) || bindings.includes(`org-${id}`))
@@ -603,6 +612,7 @@ describe('an allowed request', () => {
       lastSignInAt: null,
       createdAt: '2026-01-01T00:00:00.000Z',
       suspension: null,
+      heldEvents: { waiting: 0, failed: 0 },
     };
     expect(res.headers['cache-control']).toBe('no-store');
     expect(res.body).toEqual({
@@ -615,6 +625,7 @@ describe('an allowed request', () => {
           lastSignInAt: '2026-02-01T00:00:00.000Z',
           state: 'active',
           suspension: null,
+          heldEvents: { waiting: 3, failed: 1 },
         },
         { ...base, id: 2, state: 'inactive' },
         { ...base, id: 3, state: 'deleting' },
@@ -871,7 +882,7 @@ describe('suspending a company', () => {
     // Failed events of the company are due again, in the same transaction.
     const due = log.findIndex((s) => /^update `ob_held_webhooks`/i.test(s.sql));
     const commits = log.flatMap((s, i) => (/^commit/i.test(s.sql) ? [i] : []));
-    expect(log[due].bindings).toEqual([null, 1]);
+    expect(log[due].bindings).toEqual([null, 7, 9]);
     expect(due).toBeGreaterThan(commits.at(-2)!);
     expect(due).toBeLessThan(commits.at(-1)!);
     // Only suspending drops the live dashboards; only reactivating replays.

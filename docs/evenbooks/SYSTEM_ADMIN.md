@@ -92,16 +92,22 @@ after the reactivation:
   has paid, and the payment is posted after the reactivation.
 - Each notice is applied once, however often the provider sends it. The notices of one payment are applied in the order
   they happened, also those that arrive while older ones still wait.
-- A payment gets the date it was made, or the first open day if the books are closed for that date.
+- A payment gets the date it was made, or the first day after the closing date if the books are closed for that date.
+  A payment from the older Stripe invoice checkout also moves to the first day that a lock on sales allows.
 - A notice that can't be applied is kept and tried again: after a minute at first, then less often, at least every
   6 hours. Reactivating again tries at once. The server log has the provider's event id and a short error code.
 - If the server cannot read whether the company is suspended, or cannot store the notice, it answers 503, so the
   provider sends it again.
 - Stored notices are in `ob_held_webhooks` in the system database, with only what applying them needs, and are deleted
-  once applied. The system admin pages and API do not show them.
+  once applied. They are never shown.
+- The list of companies has `held_events` for each company, with two counts: `waiting`, and `failed` for those that
+  could not be applied yet. A `failed` count that stays after a reactivation needs a look at the server log.
 
 The notices about Evenbooks subscriptions (`webhooks/stripe-billing`) are not held. They change the plan of the company
 in the system database, never its books, and a plan must stay correct during a suspension.
+
+Stripe's `account.updated` is not held either. It only reports whether a connected Stripe account can take card
+payments: it is about the connection, not about a payment, and posts nothing to the books.
 
 ## Finding your user id
 
