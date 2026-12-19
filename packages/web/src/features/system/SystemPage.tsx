@@ -198,12 +198,11 @@ function CompanyTable({ rows }: { rows: SystemCompany[] }) {
                 <td className="py-2 pr-3 text-right tabular-nums">{c.memberCount}</td>
                 <td className="py-2 pr-3">{dateTime(c.lastSignInAt, 'Never')}</td>
                 <td className="py-2 pr-3">
-                  {STATE_LABEL[c.state] ?? 'Unknown'}
                   {c.suspension ? (
-                    <Badge tone="danger" className="ml-2">
-                      Suspended
-                    </Badge>
-                  ) : null}
+                    <Badge tone="danger">Suspended</Badge>
+                  ) : (
+                    (STATE_LABEL[c.state] ?? 'Unknown')
+                  )}
                 </td>
                 <td className="py-2 text-right">
                   {c.suspension ? (

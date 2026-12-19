@@ -8,6 +8,7 @@ import { TopBar } from './TopBar';
 import { ShortcutsDialog } from './ShortcutsDialog';
 import { HelpPanel } from './HelpPanel';
 import { useShell } from './shell-state';
+import { SuspendedGate } from './SuspendedGate';
 
 /** Global navigation shortcuts (spec 9.1). Form-scoped ones are registered by the forms. */
 export function useGlobalShortcuts() {
@@ -31,6 +32,14 @@ export function useGlobalShortcuts() {
 
 /** Authenticated layout: sidebar + top bar + routed page. */
 export function AppShell() {
+  return (
+    <SuspendedGate>
+      <Shell />
+    </SuspendedGate>
+  );
+}
+
+function Shell() {
   useGlobalShortcuts();
   const desktop = useIsDesktop();
   const { navOpen, setNavOpen } = useShell();
@@ -70,6 +79,14 @@ export function AppShell() {
 
 /** Full-screen layout for transaction forms (they slide over the app in QBO). Shortcuts still work. */
 export function FormLayout() {
+  return (
+    <SuspendedGate>
+      <FormFrame />
+    </SuspendedGate>
+  );
+}
+
+function FormFrame() {
   useGlobalShortcuts();
   return (
     <div className="h-full">

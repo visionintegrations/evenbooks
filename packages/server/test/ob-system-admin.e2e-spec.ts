@@ -674,23 +674,32 @@ describe('System admin API (e2e)', () => {
       return Promise.all(sent);
     };
 
-    it('applies a reactivate and a suspend that overlap in order', async () => {
-      await suspend(member).expect(200);
+    // The database may wake the waiting requests in either order, so these
+    // accept exactly the two serial outcomes and nothing in between.
+    it('applies a reactivate and a suspend that overlap as one after the other', async () => {
+      const initial = await suspend(member).expect(200);
+      const before = initial.body.suspension.reason;
       const [reactivated, again] = await overlap(
         () => reactivate(member),
         () => suspend(member, { reason: 'Again' }),
       );
-      expect([reactivated.status, reactivated.body.suspension]).toEqual([
-        200,
-        null,
-      ]);
-      expect([again.status, again.body.suspension?.reason]).toEqual([
-        200,
-        'Again',
-      ]);
-      expect(await knex('ob_tenant_suspensions')).toMatchObject([
-        { tenantId: member.tenantId, reason: 'Again' },
-      ]);
+      expect(reactivated.status).toBe(200);
+      expect(again.status).toBe(200);
+      const rows = await knex('ob_tenant_suspensions');
+      if (reactivated.body.suspension === null && again.body.suspension) {
+        // Reactivate first, then suspend: the new reason stands.
+        expect(again.body.suspension.reason).toBe('Again');
+        expect(rows).toMatchObject([
+          { tenantId: member.tenantId, reason: 'Again' },
+        ]);
+      } else {
+        // Suspend first (it keeps the old reason), then reactivate: lifted.
+        expect([
+          reactivated.body.suspension,
+          again.body.suspension?.reason,
+        ]).toEqual([null, before]);
+        expect(rows).toHaveLength(0);
+      }
     });
 
     it('keeps the first of two suspends that overlap', async () => {
@@ -698,13 +707,17 @@ describe('System admin API (e2e)', () => {
         () => suspend(member, { reason: 'First' }),
         () => suspend(member, { reason: 'Second' }),
       );
-      expect(
-        answers.map((res) => [res.status, res.body.suspension?.reason]),
-      ).toEqual([
-        [200, 'First'],
-        [200, 'First'],
+      const reasons = answers.map((res) => [
+        res.status,
+        res.body.suspension?.reason,
       ]);
-      expect(await knex('ob_tenant_suspensions')).toHaveLength(1);
+      // Whichever request the database wakes first wins; both report it.
+      expect(reasons[0][0]).toBe(200);
+      expect(reasons[0]).toEqual(reasons[1]);
+      expect(['First', 'Second']).toContain(reasons[0][1]);
+      expect(await knex('ob_tenant_suspensions')).toMatchObject([
+        { tenantId: member.tenantId, reason: reasons[0][1] },
+      ]);
     });
 
     describe('that is being deleted', () => {
