@@ -34,7 +34,8 @@ describe('GithubIssueClient', () => {
   });
 
   it.each([
-    [500, true],
+    [503, true],
+    [500, false],
     [429, true],
     [403, true],
     [401, false],
@@ -58,6 +59,30 @@ describe('GithubIssueClient', () => {
       );
     },
   );
+
+  it.each([500, 502, 504])(
+    'a %s may follow a created issue: one post, flagged unknown',
+    async (status) => {
+      const fetchImpl = jest
+        .fn()
+        .mockResolvedValue({ status, json: async () => ({}) });
+      const err = await new GithubIssueClient(config, fetchImpl)
+        .createIssue(issue)
+        .catch((e) => e);
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+      expect(err).toMatchObject({ retryable: false, maybeAccepted: true });
+    },
+  );
+
+  it('a 503 is retried and not flagged unknown', async () => {
+    const err = await new GithubIssueClient(
+      config,
+      jest.fn().mockResolvedValue({ status: 503, json: async () => ({}) }),
+    )
+      .createIssue(issue)
+      .catch((e) => e);
+    expect(err).toMatchObject({ retryable: true, maybeAccepted: false });
+  });
 
   it('retries a refused connection or DNS failure: nothing was sent', async () => {
     for (const code of ['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN']) {

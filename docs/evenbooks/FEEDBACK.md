@@ -26,10 +26,10 @@ token with access to that single repository only and no other permission. If eit
    is the hook for a later admin "resend" action.
 4. Duplicate protection. Each row has a random opaque reference (not a row, user or company id) printed as
    `_Reference: <hex>_` at the end of the issue body. Once GitHub may already have created the issue (a timeout or
-   reset after the request went out, a 201 whose body cannot be read, a failure saving the issue number, a worker
+   reset after the request went out, a 5xx other than 503, a 201 whose body cannot be read, a failure saving the issue number, a worker
    crash while posting) the row goes to the terminal status `unknown`: the sweep skips it and the queue does not retry
    it. Search the issue tracker for the reference; if there is no issue, resend by id
-   (`resendUnsent([id])` moves an `unknown` row back to pending). Refused connections, DNS errors, 5xx, 429 and 403
+   (`resendUnsent([id])` moves an `unknown` row back to pending). Refused connections, DNS errors, 503, 429 and 403
    prove nothing was created and are retried. `Retry-After` is honoured (capped at 10 minutes). A worker crash
    before the request leaves the row in `sending`; the sweep reclaims it after 10 minutes. The sweep takes the oldest
    rows first.

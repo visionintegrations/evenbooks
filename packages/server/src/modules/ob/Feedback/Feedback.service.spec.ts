@@ -229,6 +229,30 @@ describe('FeedbackService', () => {
     expect(client.createIssue).not.toHaveBeenCalled();
   });
 
+  it('posts nothing when the sending -> posting update matches no row', async () => {
+    const { service, rows, client } = setup();
+    await service.submit(input);
+    const model = (service as any).feedbackModel;
+    const orig = model.query;
+    model.query = () => {
+      const b = orig();
+      const f = b.findById;
+      b.findById = (id: number) => {
+        const q = f(id);
+        const t = q.then;
+        q.then = (res: any, rej: any) =>
+          t((v: any) => {
+            rows[0].status = 'unknown';
+            return res(v);
+          }, rej);
+        return q;
+      };
+      return b;
+    };
+    await service.send(rows[0].id);
+    expect(client.createIssue).not.toHaveBeenCalled();
+  });
+
   it('retries a retryable failure once, then one issue', async () => {
     const { service, rows, client } = setup();
     client.createIssue
@@ -311,5 +335,32 @@ describe('FeedbackService', () => {
     );
     expect(await service.resendUnsent()).toBe(2);
     expect(queue.enqueue.mock.calls.map((c) => c[0]).sort()).toEqual([1, 2]);
+  });
+
+  it('sweep leaves fresh sending/posting rows and moves stale ones', async () => {
+    const { service, rows } = setup();
+    const stale = new Date(Date.now() - 11 * 60 * 1000);
+    const fresh = new Date(Date.now() - 2 * 60 * 1000);
+    const mk = (id: number, status: string, updatedAt: Date) => ({
+      id,
+      status,
+      attempts: 1,
+      issueNumber: null,
+      updatedAt,
+    });
+    rows.push(
+      mk(1, 'sending', fresh),
+      mk(2, 'posting', fresh),
+      mk(3, 'sending', stale),
+      mk(4, 'posting', stale),
+    );
+    await service.resendUnsent();
+    expect(rows[0].status).toBe('sending');
+    expect(rows[1].status).toBe('posting');
+    expect(rows[3]).toMatchObject({
+      status: 'unknown',
+      lastError: 'stale_posting',
+    });
+    expect(rows[2].status).not.toBe('sending');
   });
 });

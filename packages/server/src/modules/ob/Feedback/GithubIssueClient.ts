@@ -131,8 +131,12 @@ export class GithubIssueClient implements IssueClient {
     }
     // 403 can be a secondary rate limit, so it is retried (a bad token keeps
     // failing and ends as "failed" after the last attempt).
+    // A 5xx other than 503 can come from a proxy after GitHub created the
+    // issue, so it is not retried: the row becomes "unknown". 503 means the
+    // service was unavailable and is retried.
+    const maybeAccepted = res.status >= 500 && res.status !== 503;
     const retryable =
-      res.status === 429 || res.status === 403 || res.status >= 500;
+      res.status === 429 || res.status === 403 || res.status === 503;
     let retryAfterMs: number | undefined;
     if (retryable) {
       try {
@@ -144,7 +148,7 @@ export class GithubIssueClient implements IssueClient {
     throw new GithubIssueError(
       `github_${res.status}`,
       retryable,
-      false,
+      maybeAccepted,
       retryAfterMs,
     );
   }
