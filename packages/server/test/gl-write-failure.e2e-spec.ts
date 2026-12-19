@@ -79,8 +79,6 @@ describe('Failed ledger write rolls the document back (e2e)', () => {
       key: string;
       referenceType: string;
       body: (no: string, amount: number) => Record<string, any>;
-      /** Overrides for the document the edit test starts from. */
-      editFrom?: Record<string, any>;
     }
   > = {
     bill: {
@@ -156,9 +154,6 @@ describe('Failed ledger write rolls the document back (e2e)', () => {
         entries: lines(rate),
         ...location,
       }),
-      // The edit publishes a draft: an edit of an already open credit note
-      // does not reach the ledger writer (its edited payload has no openedAt).
-      editFrom: { open: false },
     },
     'vendor credit': {
       path: '/vendor-credits',
@@ -245,10 +240,7 @@ describe('Failed ledger write rolls the document back (e2e)', () => {
 
     it('edit: the request fails and the old document and journal stay', async () => {
       const no = faker.string.alphanumeric(12);
-      const created = await post({
-        ...document.body(no, 100),
-        ...document.editFrom,
-      }).expect(201);
+      const created = await post(document.body(no, 100)).expect(201);
       const before = await readState(document, no);
       expect(before.rows).toHaveLength(1);
       const spy = failOnSecondLedgerEntry();

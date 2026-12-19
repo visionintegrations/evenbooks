@@ -44,8 +44,9 @@ export class CreditNoteInventoryTransactionsSubscriber {
     creditNote,
     trx,
   }: ICreditNoteEditedPayload) {
-    // Can't continue if the credit note is open yet.
-    if (!creditNote.isOpen) return;
+    // Can't continue if the credit note is still a draft. Evenbooks: not `isOpen`,
+    // a fully used credit note keeps its stock movements and can be edited.
+    if (!creditNote.isPublished) return;
 
     await this.inventoryTransactions.editInventoryTransactions(
       creditNote.id,

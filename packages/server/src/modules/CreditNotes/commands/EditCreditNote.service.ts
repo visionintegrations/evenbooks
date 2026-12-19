@@ -61,9 +61,11 @@ export class EditCreditNoteService {
       } as ICreditNoteEditingPayload);
 
       // Saves the credit note graph to the storage.
+      // Evenbooks: fetch the stored row, the DTO has no `openedAt` when the
+      // note is already open and the edited handlers would take it for a draft.
       const creditNote = await this.creditNoteModel()
         .query(trx)
-        .upsertGraph({
+        .upsertGraphAndFetch({
           id: creditNoteId,
           ...creditNoteModel,
         });
