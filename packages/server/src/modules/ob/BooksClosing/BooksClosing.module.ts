@@ -14,6 +14,8 @@ import { ClosingDateService } from './ClosingDate.service';
 import { ClosingDatePasswordLimiter } from './ClosingDatePasswordLimiter';
 import { ClosingDateController } from './ClosingDate.controller';
 import { CLOSING_DATE_OVERRIDE } from './ClosingDateOverride';
+import { TransactionsLockingGuard } from '@/modules/TransactionsLocking/guards/TransactionsLockingGuard';
+import { RefundedCreditClosingDateSubscriber } from './RefundedCreditClosingDate.subscriber';
 
 @Global()
 @Module({
@@ -28,6 +30,8 @@ import { CLOSING_DATE_OVERRIDE } from './ClosingDateOverride';
       useClass: TransactionsLockingPermissionInterceptor,
     },
     TransactionsLockingRepository,
+    TransactionsLockingGuard,
+    RefundedCreditClosingDateSubscriber,
     AuthorizationGuard,
     PermissionGuard,
   ],
