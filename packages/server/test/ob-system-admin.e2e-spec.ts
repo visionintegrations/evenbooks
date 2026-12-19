@@ -627,10 +627,77 @@ describe('System admin API (e2e)', () => {
       ]);
     });
 
+    /** Holds the company's row until both changes wait for it, in this order. */
+    const overlap = async (
+      first: () => request.Test,
+      second: () => request.Test,
+    ) => {
+      const waiting = async (count: number) => {
+        for (let i = 0; i < 200; i++) {
+          const [rows] = await knex.raw(
+            "SELECT COUNT(*) AS n FROM information_schema.innodb_trx WHERE trx_state = 'LOCK WAIT'",
+          );
+          if (Number(rows[0].n ?? rows[0].N) >= count) return;
+          // The server refreshes this table at most every 100 ms.
+          await new Promise((resolve) => setTimeout(resolve, 150));
+        }
+        throw new Error(`${count} changes did not wait for the company`);
+      };
+      const holder = await knex.transaction();
+      const sent: Promise<request.Response>[] = [];
+      try {
+        await holder('tenants')
+          .where({ id: member.tenantId })
+          .forUpdate()
+          .first();
+        for (const start of [first, second]) {
+          sent.push(Promise.resolve(start()));
+          await waiting(sent.length);
+        }
+      } finally {
+        await holder.rollback();
+      }
+      return Promise.all(sent);
+    };
+
+    it('applies a reactivate and a suspend that overlap in order', async () => {
+      await suspend(member).expect(200);
+      const [reactivated, again] = await overlap(
+        () => reactivate(member),
+        () => suspend(member, { reason: 'Again' }),
+      );
+      expect([reactivated.status, reactivated.body.suspension]).toEqual([
+        200,
+        null,
+      ]);
+      expect([again.status, again.body.suspension?.reason]).toEqual([
+        200,
+        'Again',
+      ]);
+      expect(await knex('ob_tenant_suspensions')).toMatchObject([
+        { tenantId: member.tenantId, reason: 'Again' },
+      ]);
+    });
+
+    it('keeps the first of two suspends that overlap', async () => {
+      const answers = await overlap(
+        () => suspend(member, { reason: 'First' }),
+        () => suspend(member, { reason: 'Second' }),
+      );
+      expect(
+        answers.map((res) => [res.status, res.body.suspension?.reason]),
+      ).toEqual([
+        [200, 'First'],
+        [200, 'First'],
+      ]);
+      expect(await knex('ob_tenant_suspensions')).toHaveLength(1);
+    });
+
     it('refuses an API key of the company', async () => {
       const key = `bc_${randomBytes(16).toString('hex')}`;
       await knex('api_keys').insert({
         keyHash: createHash('sha256').update(key).digest('hex'),
+        keyPrefix: key.slice(0, 8),
         name: 'Test',
         userId: member.id,
         tenantId: member.tenantId,
@@ -638,7 +705,10 @@ describe('System admin API (e2e)', () => {
       });
       const use = (path: string) =>
         http().get(path).set('Authorization', `Bearer ${key}`);
-      expect((await use('/api/accounts')).status).not.toBe(401);
+      // Accepted: the answer is about a company that is not set up yet.
+      expect(errorType(await use('/api/accounts'))).toBe(
+        'TENANT.DATABASE.NOT.INITALIZED',
+      );
 
       await suspend(member).expect(200);
       expect(result(await use('/api/accounts'))).toEqual(SUSPENDED);
