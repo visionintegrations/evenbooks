@@ -47904,6 +47904,10 @@
             "type": "boolean",
             "description": "Whether signup is disabled"
           },
+          "signupHasExceptions": {
+            "type": "boolean",
+            "description": "Whether some emails can still sign up while it is disabled"
+          },
           "googleEnabled": {
             "type": "boolean",
             "description": "Whether sign-in with Google is enabled"
@@ -47911,6 +47915,7 @@
         },
         "required": [
           "signupDisabled",
+          "signupHasExceptions",
           "googleEnabled"
         ]
       },

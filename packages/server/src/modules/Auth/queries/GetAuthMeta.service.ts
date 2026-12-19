@@ -15,10 +15,14 @@ export class GetAuthMetaService {
    * @returns {Promise<IAuthGetMetaPOJO>}
    */
   public async getAuthMeta(): Promise<IAuthGetMetaPOJO> {
-    const { state } = await this.companyCreation.getState();
+    const { state, setting, hasExceptions } =
+      await this.companyCreation.getState();
 
     return {
       signupDisabled: state === 'closed',
+      // Only whether there are any, never which. No when the setting is unreadable.
+      signupHasExceptions:
+        state === 'closed' && setting !== 'unknown' && hasExceptions,
       googleEnabled: this.configService.get<boolean>('google.enabled') ?? false,
     };
   }

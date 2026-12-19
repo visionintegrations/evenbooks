@@ -69,6 +69,7 @@ export interface IAuthSendedResetPassword {
 
 export interface IAuthGetMetaPOJO {
   signupDisabled: boolean;
+  signupHasExceptions: boolean;
   googleEnabled: boolean;
 }
 

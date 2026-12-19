@@ -103,6 +103,46 @@ describe('<SignupPage />', () => {
     expect(screen.queryByRole('button', { name: 'Create company' })).not.toBeInTheDocument();
   });
 
+  it('keeps the form, with a note, when sign-up is off but some emails are let in', async () => {
+    const user = userEvent.setup();
+    const calls = stubEngine((req) =>
+      path(req) === '/api/auth/meta'
+        ? { body: M.metaSignupExceptions }
+        : { status: 400, body: M.error('SIGNUP_RESTRICTED_NOT_ALLOWED') },
+    );
+    renderPage();
+    expect(
+      await screen.findByText(/New accounts are limited to approved email addresses/),
+    ).toBeInTheDocument();
+    await fill(user);
+    await user.click(screen.getByRole('button', { name: 'Create company' }));
+    expect(
+      await screen.findByText('This server doesn’t accept sign-ups from that email.'),
+    ).toBeInTheDocument();
+    expect(calls.some((c) => c.path === '/api/auth/signup')).toBe(true);
+  });
+
+  it('shows no note while sign-up is open', async () => {
+    stubEngine(() => ({ body: M.meta }));
+    renderPage();
+    await screen.findByLabelText('Email');
+    expect(screen.queryByText(/limited to approved email addresses/)).not.toBeInTheDocument();
+  });
+
+  it('SIGNUP_RESTRICTED says new accounts are off, not that the email is wrong', async () => {
+    const user = userEvent.setup();
+    stubEngine((req) =>
+      path(req) === '/api/auth/meta' ? { body: M.meta } : { status: 400, body: M.error('SIGNUP_RESTRICTED') },
+    );
+    renderPage();
+    await fill(user);
+    await user.click(screen.getByRole('button', { name: 'Create company' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'New accounts are turned off on this server. Ask your administrator for an invitation.',
+    );
+    expect(screen.getByLabelText('Email')).not.toHaveAttribute('aria-invalid', 'true');
+  });
+
   it('EMAIL_EXISTS lands on the email field with sign-in and reset links', async () => {
     const user = userEvent.setup();
     stubEngine((req) =>

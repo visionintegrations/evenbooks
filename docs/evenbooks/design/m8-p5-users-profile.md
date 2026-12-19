@@ -32,13 +32,15 @@ company owner or stops a user deleting themselves.
    `tokens_valid_after`, ends pending two-step challenges) and deletes the user's open password-reset tokens in
    the same transaction. **API keys are not revoked:** they are separate credentials for integrations, and
    revoking them on a password change would break those integrations silently; the user revokes a key on its own
-   when it leaks. The endpoint then returns a **new
+   when it leaks. Whether the user has two-step on
+   is read in that transaction too. **Without two-step**, the endpoint returns a **new
    token issued after the revocation** (`AuthSigninService.signToken`, same lifetime class as the token that made
    the call: 1 day or 30 days), and the web app swaps it into the session. This is the "silent sign-in again",
-   done by the engine rather than by calling `signin()` from the browser: it needs no second password send, cannot
-   be interrupted by a two-step challenge mid-page (the caller already holds a session that passed two-step and
-   has just re-proved the password), and leaves Banking's `signin.ts` untouched. If the swap fails the web app
-   falls back to `/login` with the notice "Password changed. Sign in with your new password."
+   done by the engine rather than by calling `signin()` from the browser: it needs no second password send and leaves
+   Banking's `signin.ts` untouched. **With two-step on**, the endpoint returns `signInRequired: true` and no
+   token: the web app ends the session and goes to `/login`, where the person signs in with the new password and
+   their second step. The web app does the same if the swap fails. In both cases `/login` shows the notice
+   "Password changed. Sign in again."
 5. **A user's email is read-only once their invitation is accepted**, for the user and for admins. (A pending
    invite's email can't be edited either: cancel and invite again.)
 6. **Make owner (ownership transfer) is out of scope;** recorded as a follow-up.
@@ -137,8 +139,10 @@ Title **My profile**. Sections, each with its own Edit/Save like Account and set
    allowed for every role by the P5a guard). Updates the menu header immediately.
 2. **Email**: read-only, "This is the email you sign in with." (Decision 5.)
 3. **Password**: **Change password** opens Current password, New password ("at least 10 characters", show/hide),
-   Confirm new password, **Save password**, and the note "You'll be signed out on your other devices. Your API
-   keys keep working." On success the page stays open with "Password changed" (Decision 4).
+   Confirm new password, **Save password**, and a note that changing it signs you out everywhere else, that
+   with two-step verification you also sign in again here, and that your API keys keep working. On success
+   without two-step the page stays open and shows "Password changed" for a minute; with two-step on you go to
+   `/login` (Decision 4).
 4. A link card **Sign-in & security**: "Two-step verification, passkeys and signing out of other devices" to
    `/account/security`.
 
