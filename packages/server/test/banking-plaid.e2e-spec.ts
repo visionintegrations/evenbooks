@@ -262,7 +262,8 @@ describe('Plaid sync workspace resolution', () => {
       app.get(TenancyContext),
       { add } as unknown as Queue,
     );
-    const sync = await trx.transaction();
+    // Its own root transaction: a savepoint inside the test's transaction never commits.
+    const sync = await app.get<Knex>(SystemKnexConnection).transaction();
     const updateTransactions = jest.fn(async () => {
       expect(cls.get('organizationId')).toBe('secondary');
       expect(cls.get('userId')).toBeUndefined();
