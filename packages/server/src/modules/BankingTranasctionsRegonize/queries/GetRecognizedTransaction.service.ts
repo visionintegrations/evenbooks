@@ -25,6 +25,7 @@ export class GetRecognizedTransactionService {
       await this.uncategorizedBankTransactionModel()
         .query()
         .findById(uncategorizedTransactionId)
+        .whereNotNull('recognizedTransactionId')
         .withGraphFetched('matchedBankTransactions')
         .withGraphFetched('recognizedTransaction.assignAccount')
         .withGraphFetched('recognizedTransaction.bankRule')

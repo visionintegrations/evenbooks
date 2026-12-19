@@ -2113,7 +2113,7 @@ def c1m_checks():
     new_bank = lambda name: a4_get(call("POST", "/accounts", {"name": f"{name} {tag}", "accountType": "bank",
                                                               "currencyCode": "USD"}, auth), "id")
     bank_id, other_id = new_bank("C1M Checking"), new_bank("C1M Other")
-    cust = a4_get(call("POST", "/customers", {"displayName": f"C1M Customer {tag}", "currencyCode": "USD"}, auth), "id")
+    cust = a4_get(call("POST", "/customers", {"customerType": "business", "displayName": f"C1M Customer {tag}", "currencyCode": "USD"}, auth), "id")
     vend = a4_get(call("POST", "/vendors", {"displayName": f"C1M Vendor {tag}", "currencyCode": "USD"}, auth), "id")
 
     docs = {}  # payment id -> its invoice or bill id
