@@ -55,38 +55,22 @@ describe('whether a company may be created', () => {
   const LISTED = { allowedEmails: [EMAIL] };
   const DOMAIN = { allowedDomains: ['example.test'] };
   const OTHER = { allowedDomains: ['other.test'] };
-  // setting, environment, sign-up answer, add-a-company answer
-  const CASES: [string | null | Error, object, string | null, string | null][] =
-    [
-      [null, {}, null, null],
-      ['open', {}, null, null],
-      ['closed', {}, 'SIGNUP_RESTRICTED', 'COMPANY_CREATION_CLOSED'],
-      ['closed', LISTED, null, null],
-      ['closed', DOMAIN, null, null],
-      [
-        'closed',
-        OTHER,
-        'SIGNUP_RESTRICTED_NOT_ALLOWED',
-        'COMPANY_CREATION_CLOSED',
-      ],
-      ['open', OTHER, null, null],
-      ['open', FORCED, 'SIGNUP_RESTRICTED', 'COMPANY_CREATION_CLOSED'],
-      [null, { ...FORCED, ...LISTED }, null, null],
-      [
-        gone(),
-        {},
-        'COMPANY_CREATION_UNAVAILABLE',
-        'COMPANY_CREATION_UNAVAILABLE',
-      ],
-      [
-        'nonsense',
-        LISTED,
-        'COMPANY_CREATION_UNAVAILABLE',
-        'COMPANY_CREATION_UNAVAILABLE',
-      ],
-    ];
+  // setting, environment, sign-up answer
+  const CASES: [string | null | Error, object, string | null][] = [
+    [null, {}, null],
+    ['open', {}, null],
+    ['closed', {}, 'SIGNUP_RESTRICTED'],
+    ['closed', LISTED, null],
+    ['closed', DOMAIN, null],
+    ['closed', OTHER, 'SIGNUP_RESTRICTED_NOT_ALLOWED'],
+    ['open', OTHER, null],
+    ['open', FORCED, 'SIGNUP_RESTRICTED'],
+    [null, { ...FORCED, ...LISTED }, null],
+    [gone(), {}, 'COMPANY_CREATION_UNAVAILABLE'],
+    ['nonsense', LISTED, 'COMPANY_CREATION_UNAVAILABLE'],
+  ];
 
-  it.each(CASES)('%s with %j', async (value, env, signup, company) => {
+  it.each(CASES)('%s with %j', async (value, env, signup) => {
     const { service } = build(value, env);
     const typeOf = (run: Promise<void>) =>
       run.then(
@@ -94,7 +78,6 @@ describe('whether a company may be created', () => {
         (error) => error.errorType,
       );
     expect(await typeOf(service.assertSignupAllowed(EMAIL))).toBe(signup);
-    expect(await typeOf(service.assertCompanyAllowed(EMAIL))).toBe(company);
   });
 });
 
@@ -146,7 +129,7 @@ describe('whether the sign-up page says some emails are let in', () => {
   });
 });
 
-describe('each way to create a company asks first', () => {
+describe('sign-up asks first', () => {
   const REFUSED = ['closed', gone()];
 
   it.each(REFUSED)('sign-up and Google sign-up: %s', async (value) => {
@@ -171,29 +154,42 @@ describe('each way to create a company asks first', () => {
     expect(users.query).not.toHaveBeenCalled();
     expect(tenants.createTenant).not.toHaveBeenCalled();
   });
+});
 
-  it.each(REFUSED)('adding a company: %s', async (value) => {
-    const { service } = build(value);
-    const knex = { transaction: jest.fn() };
-    const queue = { add: jest.fn() };
-    const users = {
-      query: () => ({
-        findById: () => ({ throwIfNotFound: async () => ({ email: EMAIL }) }),
-      }),
+describe('a signed-in user adding another company', () => {
+  const FORCED = { disabled: true };
+  const WAYS: [string, string | null | Error, object][] = [
+    ['closed by the setting', 'closed', {}],
+    ['closed by the environment', 'open', FORCED],
+    ['closed by both', 'closed', FORCED],
+    ['the setting cannot be read', gone(), {}],
+    ['the stored value is not valid', 'nonsense', {}],
+  ];
+
+  it.each(WAYS)('is not refused: %s', async (_name, value, env) => {
+    const { config, service } = build(value, env);
+    const knex = {
+      transaction: jest.fn(async () => ({ id: 7, organizationId: 'org' })),
     };
+    const queue = { add: jest.fn(async () => ({ id: 'job-1' })) };
+    const events = { emitAsync: jest.fn() };
     const create = new CreateWorkspaceService(
       {} as any,
       knex as any,
       {} as any,
-      {} as any,
+      events as any,
       queue as any,
-      users as any,
-      service,
     );
-    await expect(create.createWorkspace(1, {} as any)).rejects.toHaveProperty(
+    await expect(create.createWorkspace(1, {} as any)).resolves.toEqual({
+      organizationId: 'org',
+      jobId: 'job-1',
+    });
+    expect(queue.add).toHaveBeenCalledTimes(1);
+
+    // The same person signing up as new is still refused.
+    await expect(service.assertSignupAllowed(EMAIL)).rejects.toHaveProperty(
       'errorType',
     );
-    expect(knex.transaction).not.toHaveBeenCalled();
-    expect(queue.add).not.toHaveBeenCalled();
+    expect(config).toBeDefined();
   });
 });

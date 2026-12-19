@@ -26,7 +26,6 @@ import { S3Module } from '@/modules/S3/S3.module';
 import { WorkspaceDeletedSubscriber } from './subscribers/WorkspaceDeleted.subscriber';
 import { WorkspacesFinancialsService } from './queries/WorkspacesFinancials.service';
 import { AnalyticsCoreModule } from '@/modules/Analytics/AnalyticsCore.module';
-import { ObCompanyCreationModule } from '@/modules/ob/CompanyCreation/CompanyCreation.module';
 import { CompanyDeletionService } from '@/modules/ob/CompanyDeletion/CompanyDeletion.service';
 import { CompanyDeletionSweep } from '@/modules/ob/CompanyDeletion/CompanyDeletionSweep.service';
 import { ApiKeyModel } from '@/modules/Auth/models/ApiKey.model';
@@ -44,8 +43,6 @@ import { ObTenantSuspensionModule } from '@/modules/ob/TenantSuspension/TenantSu
     SocketModule,
     S3Module,
     AnalyticsCoreModule,
-    ObCompanyCreationModule,
-    ObTenantSuspensionModule,
   ],
   controllers: [WorkspacesController],
   providers: [

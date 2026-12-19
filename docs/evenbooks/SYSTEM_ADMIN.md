@@ -29,20 +29,22 @@ Set these in `.env`. The first three are all required; while any is empty or mal
 
 ## Closing company creation
 
-`PUT /api/ob/system/company-creation` with `{ "state": "closed", "reason": "..." }` stops new companies on the whole
+`PUT /api/ob/system/company-creation` with `{ "state": "closed", "reason": "..." }` stops new sign-ups on the whole
 installation, at once and without a restart. `"open"` allows them again. A reason of up to 255 characters is required.
 Until you set it, company creation is open.
 
 While it is closed:
 
-- sign-up, Google sign-up and "Add a company" are refused, and the sign-up page has no form;
+- sign-up and Google sign-up are refused, and the sign-up page has no form;
+- a user who is already signed in can still add another company ("Add a company"), which needs a verified email and stays
+  within the company limit and one build at a time;
 - existing companies and users are not affected, and a company that was already created can still be set up;
 - invitations to an existing company can still be accepted;
 - emails and domains in `SIGNUP_ALLOWED_EMAILS` and `SIGNUP_ALLOWED_DOMAINS` are still let in. The sign-up page then keeps its form
   and says that only approved emails are accepted; it never shows the list.
 
 `SIGNUP_DISABLED=true` in `.env` always wins: company creation is closed, and `"open"` is refused with
-`FORCED_BY_ENV` until you change `.env` and restart the server. It also stops existing users from adding a company.
+`FORCED_BY_ENV` until you change `.env` and restart the server. Signed-in users can still add a company.
 
 Both calls answer with:
 
@@ -53,7 +55,7 @@ Both calls answer with:
 | `forced_by_env`  | `true` when `SIGNUP_DISABLED=true` keeps it closed.                                 |
 | `has_exceptions` | `true` when `SIGNUP_ALLOWED_EMAILS` or `SIGNUP_ALLOWED_DOMAINS` let some emails in. |
 
-If the server cannot read the setting, it refuses new companies until it can.
+If the server cannot read the setting, it refuses new sign-ups until it can. Signed-in users can still add a company.
 
 ## When an owner deletes a company
 

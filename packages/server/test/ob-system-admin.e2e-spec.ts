@@ -417,25 +417,26 @@ describe('System admin API (e2e)', () => {
     const signupDisabled = async () =>
       (await http().get('/api/auth/meta').expect(200)).body.signup_disabled;
 
-    const expectAllRefused = async (
-      signup: [number, string],
-      company: [number, string],
-    ) => {
+    // New people are refused; a signed-in user may still add a company.
+    const expectSignupRefusedOnly = async (signup: [number, string]) => {
       const before = await tenantCount();
       const signedUp = await signUp();
       expect([signedUp.status, errorType(signedUp)]).toEqual(signup);
       await expect(googleSignUp()).rejects.toMatchObject({
         errorType: signup[1],
       });
-      const added = await addCompany();
-      expect([added.status, errorType(added)]).toEqual(company);
       expect(await tenantCount()).toBe(before);
+
+      // No worker runs here: treat earlier companies as built, so "one build at a time" does not apply.
+      await knex('tenants')
+        .whereNull('built_at')
+        .update({ built_at: knex.fn.now() });
+      const added = await addCompany();
+      expect([added.status, errorType(added)]).toEqual([200, undefined]);
+      expect(await tenantCount()).toBe(before + 1);
       expect(await signupDisabled()).toBe(true);
     };
-    const CLOSED: [[number, string], [number, string]] = [
-      [400, 'SIGNUP_RESTRICTED'],
-      [403, 'COMPANY_CREATION_CLOSED'],
-    ];
+    const CLOSED: [number, string] = [400, 'SIGNUP_RESTRICTED'];
     const UNAVAILABLE: [number, string] = [503, 'COMPANY_CREATION_UNAVAILABLE'];
 
     beforeEach(() => knex('ob_system_settings').del());
@@ -454,11 +455,11 @@ describe('System admin API (e2e)', () => {
       expect((await googleSignUp()).id).toBeTruthy();
     });
 
-    it('closes every way to create a company, and opens them again', async () => {
+    it('closes sign-up but not adding a company, and opens it again', async () => {
       const closed = await put(PATH, { state: 'closed', reason: 'Full' });
       expect(closed.status).toBe(200);
       expect(closed.body).toMatchObject({ state: 'closed', setting: 'closed' });
-      await expectAllRefused(...CLOSED);
+      await expectSignupRefusedOnly(CLOSED);
 
       await put(PATH, { state: 'open', reason: 'Room again' }).expect(200);
       expect(await signupDisabled()).toBe(false);
@@ -525,16 +526,16 @@ describe('System admin API (e2e)', () => {
         });
         const res = await put(PATH, { state: 'open', reason: 'Room' });
         expect([res.status, errorType(res)]).toEqual([409, 'FORCED_BY_ENV']);
-        await expectAllRefused(...CLOSED);
+        await expectSignupRefusedOnly(CLOSED);
       } finally {
         restrictions.disabled = false;
       }
       expect(await signupDisabled()).toBe(false);
     });
 
-    it('refuses when the setting cannot be read; the migration is repeatable', async () => {
+    it('refuses sign-up when the setting cannot be read; the migration is repeatable', async () => {
       await settingsMigration.down(knex);
-      await expectAllRefused(UNAVAILABLE, UNAVAILABLE);
+      await expectSignupRefusedOnly(UNAVAILABLE);
 
       await settingsMigration.up(knex);
       await settingsMigration.up(knex);
