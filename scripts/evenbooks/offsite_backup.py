@@ -187,7 +187,7 @@ def ping(cfg, suffix="", body=""):
 
 
 def prune(cfg, now=None, log=print):
-    now = now or dt.datetime.utcnow()
+    now = now or dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
     rclone = _cmd(cfg, "RCLONE_CMD", "rclone")
     names = list(remote_sizes(cfg))
     doomed = select_delete(names, now, int(cfg.get("BACKUP_KEEP_DAYS", 14)), int(cfg.get("BACKUP_KEEP_MONTHS", 6)))
