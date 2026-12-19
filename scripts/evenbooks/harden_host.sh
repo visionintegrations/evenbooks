@@ -141,7 +141,12 @@ else
       die "sshd config invalid; nothing was reloaded"
     fi
     if [ "$SKIP_SYSTEM" = 0 ]; then
-      # Keep the current port open before moving SSH to another one.
+      # Ubuntu 24.04 starts sshd from ssh.socket, which listens on port 22 and ignores `Port` in sshd_config.
+      # For another port, switch to the plain service. Open the new port first so the session survives.
+      if [ "$SSH_PORT" != 22 ] && systemctl is-enabled ssh.socket >/dev/null 2>&1; then
+        ufw allow "${SSH_PORT}/tcp" >/dev/null 2>&1 || true
+        systemctl disable --now ssh.socket && systemctl enable --now ssh
+      fi
       systemctl reload ssh 2>/dev/null || systemctl reload sshd
     fi
     [ "$SKIP_SYSTEM" = 0 ] && say "sshd reloaded. KEEP THIS SESSION OPEN and test a new one: ssh ${USER_NAME}@<host>"
