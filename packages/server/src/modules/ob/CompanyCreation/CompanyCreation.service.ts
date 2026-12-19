@@ -10,7 +10,6 @@ export type CompanyCreationSetting = 'open' | 'closed';
 export const COMPANY_CREATION_SETTING = 'company_creation';
 
 export const COMPANY_CREATION_ERRORS = {
-  CLOSED: 'COMPANY_CREATION_CLOSED',
   UNAVAILABLE: 'COMPANY_CREATION_UNAVAILABLE',
 };
 
@@ -36,9 +35,9 @@ export const isCompanyCreationSetting = (
 ): value is CompanyCreationSetting => value === 'open' || value === 'closed';
 
 /**
- * Whether new companies may be created on this installation. The one check
- * behind every way to create one: sign-up, Google sign-up and adding a company.
- * Accepting an invitation creates no company and does not ask. See
+ * Whether new people may sign up on this installation. The one check
+ * behind the ways a new person gets in: sign-up and Google sign-up. A signed-in
+ * user adding another company, and accepting an invitation, do not ask. See
  * docs/evenbooks/SYSTEM_ADMIN.md.
  */
 @Injectable()
@@ -65,18 +64,6 @@ export class CompanyCreationService {
       throw new ServiceError(
         ERRORS.SIGNUP_RESTRICTED,
         'The sign-up is disabled',
-      );
-    }
-  }
-
-  /** Refuses a further company for a user who already has an account. */
-  async assertCompanyAllowed(email: string): Promise<void> {
-    if ((await this.check(email)) !== 'allowed') {
-      throw new ServiceError(
-        COMPANY_CREATION_ERRORS.CLOSED,
-        'New companies cannot be created on this server right now.',
-        undefined,
-        HttpStatus.FORBIDDEN,
       );
     }
   }
