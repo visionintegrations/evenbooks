@@ -1,6 +1,5 @@
 import { Injectable } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
-import { Knex } from 'knex';
 import { events } from '@/common/events/events';
 import { ICashflowTransactionUncategorizingPayload } from '@/modules/BankingCategorize/types/BankingCategorize.types';
 import { IBankTransactionUnmatchingEventPayload } from '@/modules/BankingMatching/types';
@@ -10,9 +9,8 @@ import { VOID_DOCUMENTS_BY_TYPE } from '../Void/VoidDocuments.registry';
 import {
   CASHFLOW_REFERENCE,
   cashflowTransactionsToVoid,
-  MATCH_CREATED_PAYMENTS,
   matchCreatedPayments,
-  PaymentApplication,
+  paymentApplications,
 } from './undoReversal.utils';
 
 /**
@@ -63,7 +61,7 @@ export class UndoReversalSubscriber {
     const rows = await trx('matchedBankTransactions')
       .where('uncategorizedTransactionId', lineId)
       .select('referenceType', 'referenceId');
-    const applications = await this.paymentApplications(rows, trx);
+    const applications = await paymentApplications(rows, trx);
     const created = matchCreatedPayments(rows, applications);
     if (!created.length) return;
 
@@ -112,29 +110,5 @@ export class UndoReversalSubscriber {
         trx,
       );
     }
-  }
-
-  private async paymentApplications(
-    rows: Array<{ referenceType: string; referenceId: number }>,
-    trx: Knex.Transaction,
-  ): Promise<PaymentApplication[]> {
-    const result: PaymentApplication[] = [];
-    for (const pair of MATCH_CREATED_PAYMENTS) {
-      const ids = rows
-        .filter((r) => r.referenceType === pair.paymentType)
-        .map((r) => Number(r.referenceId));
-      if (!ids.length) continue;
-      const entries = await trx(pair.entriesTable)
-        .whereIn(pair.paymentKey, ids)
-        .select(pair.paymentKey, pair.documentKey);
-      for (const e of entries) {
-        result.push({
-          paymentType: pair.paymentType,
-          paymentId: Number(e[pair.paymentKey]),
-          documentId: Number(e[pair.documentKey]),
-        });
-      }
-    }
-    return result;
   }
 }
