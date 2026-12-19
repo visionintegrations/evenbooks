@@ -1,10 +1,13 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Knex } from 'knex';
 import { TenantMetadata } from '@/modules/System/models/TenantMetadataModel';
 import { TenantModel } from '@/modules/System/models/TenantModel';
 import { UserTenant } from '@/modules/System/models/UserTenant.model';
 import {
+  TENANT_SUSPENDED_EVENT,
+  TenantSuspendedPayload,
   TenantSuspension,
   TenantSuspensionService,
 } from '@/modules/ob/TenantSuspension/TenantSuspension.service';
@@ -44,17 +47,30 @@ export class SystemCompanySuspensionService {
     private readonly metadataModel: typeof TenantMetadata,
     @Inject(UserTenant.name)
     private readonly userTenantModel: typeof UserTenant,
+    private readonly eventEmitter: EventEmitter2,
   ) {}
 
-  suspend(actor: SystemAdminActor, request: SystemCompanySuspensionRequest) {
-    return this.change('companies.suspend', actor, request, async (id, trx) => {
-      const reason = (request.body as { reason: string }).reason.trim();
-      await this.suspensions.suspend(
-        id,
-        { by: actor.userId, reason: fitText(reason, MAX_REASON_LENGTH)! },
-        trx,
-      );
-    });
+  async suspend(
+    actor: SystemAdminActor,
+    request: SystemCompanySuspensionRequest,
+  ) {
+    const result = await this.change(
+      'companies.suspend',
+      actor,
+      request,
+      async (id, trx) => {
+        const reason = (request.body as { reason: string }).reason.trim();
+        await this.suspensions.suspend(
+          id,
+          { by: actor.userId, reason: fitText(reason, MAX_REASON_LENGTH)! },
+          trx,
+        );
+      },
+    );
+    // After the commit: a dropped dashboard that reconnects is refused.
+    const payload: TenantSuspendedPayload = { tenantId: result.id };
+    this.eventEmitter.emit(TENANT_SUSPENDED_EVENT, payload);
+    return result;
   }
 
   /** Never depends on the setting, so a suspended company can't get stuck. */

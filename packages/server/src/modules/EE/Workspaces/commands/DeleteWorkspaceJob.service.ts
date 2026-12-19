@@ -11,6 +11,7 @@ import {
 } from '../Workspaces.types';
 import { events } from '@/common/events/events';
 import { WorkspacesError } from '../Workspaces.constants';
+import { TenantSuspensionService } from '@/modules/ob/TenantSuspension/TenantSuspension.service';
 
 interface DeleteWorkspaceResult {
   jobId: string | number;
@@ -30,6 +31,8 @@ export class DeleteWorkspaceJobService {
     private readonly deleteWorkspaceQueue: Queue,
 
     private readonly eventEmitter: EventEmitter2,
+
+    private readonly suspensions: TenantSuspensionService,
   ) {}
 
   /**
@@ -56,6 +59,8 @@ export class DeleteWorkspaceJobService {
     if (!membership || membership.role !== 'owner') {
       throw new ServiceError(WorkspacesError.NOT_WORKSPACE_OWNER);
     }
+    // Evenbooks: the guard checks the company in the header, not this one.
+    await this.suspensions.assertTenantNotSuspended(tenant.id);
 
     // Check if workspace is already being deleted.
     if (tenant.isDeleting) {

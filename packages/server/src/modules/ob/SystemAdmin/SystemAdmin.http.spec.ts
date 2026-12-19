@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { JwtModule, JwtService } from '@nestjs/jwt';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
@@ -65,6 +66,7 @@ let app: NestExpressApplication;
 let prefixed: NestExpressApplication;
 let jwt: JwtService;
 const migrateList = jest.fn();
+const emit = jest.fn();
 
 function answer({ sql, bindings }: Stmt): any {
   if (failOn?.test(sql)) throw new Error('database gone');
@@ -187,11 +189,13 @@ const twoFactorModels = [UserTwoFactor, UserWebAuthnCredential];
         transaction: (run: any) => Model.knex().transaction(run),
       },
     },
+    { provide: EventEmitter2, useValue: { emit } },
     ...systemModels.map((model) => ({ provide: model.name, useValue: model })),
   ],
   exports: [
     ConfigService,
     SystemKnexConnection,
+    EventEmitter2,
     ...systemModels.map((model) => model.name),
   ],
 })
@@ -268,6 +272,7 @@ beforeEach(() => {
   stored = null;
   suspended = [];
   memberOf = [2];
+  emit.mockReset();
   migrateList
     .mockReset()
     .mockResolvedValue([[{ name: 'a' }, { name: 'b' }], []]);
@@ -862,6 +867,8 @@ describe('suspending a company', () => {
     expect(back.body).toEqual({ id: 1, suspension: null });
     expect(suspended).toEqual([]);
     expect(audited().bindings).toContain('companies.reactivate');
+    // Only suspending drops the live dashboards.
+    expect(emit.mock.calls).toEqual([['ob.tenant.suspended', { tenantId: 1 }]]);
   });
 
   it('is safe to repeat and keeps the first reason', async () => {
@@ -946,5 +953,6 @@ describe('suspending a company', () => {
     await put('suspend').expect(500);
     expect(log.some((s) => /^rollback/i.test(s.sql))).toBe(true);
     expect(log.some((s) => /^commit/i.test(s.sql))).toBe(false);
+    expect(emit).not.toHaveBeenCalled();
   });
 });

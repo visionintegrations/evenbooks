@@ -11,6 +11,10 @@ import { OnEvent } from '@nestjs/event-emitter';
 import { JsonWebTokenError } from '@nestjs/jwt';
 import { events } from '@/common/events/events';
 import { AuthSocketAuthorizationService } from '../Auth/commands/AuthSocketAuthorization.service';
+import {
+  TENANT_SUSPENDED_EVENT,
+  type TenantSuspendedPayload,
+} from '@/modules/ob/TenantSuspension/TenantSuspension.service';
 import type {
   ITenantUserDeletedPayload,
   ITenantUserInactivatedPayload,
@@ -104,6 +108,12 @@ export class SocketGateway
     if (tenantUser.systemUserId) {
       this.server.in(userRoom(tenantUser.systemUserId)).disconnectSockets(true);
     }
+  }
+
+  /** Evenbooks: drops every dashboard of a company that was suspended. */
+  @OnEvent(TENANT_SUSPENDED_EVENT)
+  disconnectTenant({ tenantId }: TenantSuspendedPayload) {
+    this.server.in(tenantRoom(tenantId)).disconnectSockets(true);
   }
 
   /** Signals a successful Plaid sync without sending transaction data. */

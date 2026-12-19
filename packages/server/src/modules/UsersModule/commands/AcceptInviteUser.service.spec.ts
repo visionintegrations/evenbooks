@@ -21,10 +21,12 @@ describe('AcceptInviteUserService', () => {
     foundInvite = invite,
     foundTenant = tenant,
     systemUser = { id: 10 },
+    isSuspended = false,
   }: {
     foundInvite?: typeof invite | null;
     foundTenant?: typeof tenant | null;
     systemUser?: { id: number } | null;
+    isSuspended?: boolean;
   } = {}) => {
     const inviteQuery = {
       modify: jest.fn().mockReturnThis(),
@@ -76,6 +78,11 @@ describe('AcceptInviteUserService', () => {
       eventEmitter as any,
       cls as any,
       systemKnex as any,
+      {
+        assertTenantNotSuspended: async () => {
+          if (isSuspended) throw new Error('COMPANY_SUSPENDED');
+        },
+      } as any,
     );
 
     return {
@@ -174,5 +181,20 @@ describe('AcceptInviteUserService', () => {
       });
       expect(userTenantQuery.insert).not.toHaveBeenCalled();
     });
+  });
+
+  it('refuses an invite to a suspended company and keeps it', async () => {
+    const { service, inviteQuery, userTenantQuery, eventEmitter } =
+      buildService({ isSuspended: true });
+
+    await expect(
+      service.acceptInvite('invite-token', { password: 'x' } as any),
+    ).rejects.toThrow('COMPANY_SUSPENDED');
+    await expect(service.checkInvite('invite-token')).rejects.toThrow(
+      'COMPANY_SUSPENDED',
+    );
+    expect(inviteQuery.delete).not.toHaveBeenCalled();
+    expect(userTenantQuery.insert).not.toHaveBeenCalled();
+    expect(eventEmitter.emitAsync).not.toHaveBeenCalled();
   });
 });

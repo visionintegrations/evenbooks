@@ -27,6 +27,7 @@ import { WorkspaceDeletedSubscriber } from './subscribers/WorkspaceDeleted.subsc
 import { WorkspacesFinancialsService } from './queries/WorkspacesFinancials.service';
 import { AnalyticsCoreModule } from '@/modules/Analytics/AnalyticsCore.module';
 import { ObCompanyCreationModule } from '@/modules/ob/CompanyCreation/CompanyCreation.module';
+import { ObTenantSuspensionModule } from '@/modules/ob/TenantSuspension/TenantSuspension.module';
 
 @Module({
   imports: [
@@ -40,6 +41,7 @@ import { ObCompanyCreationModule } from '@/modules/ob/CompanyCreation/CompanyCre
     S3Module,
     AnalyticsCoreModule,
     ObCompanyCreationModule,
+    ObTenantSuspensionModule,
   ],
   controllers: [WorkspacesController],
   providers: [

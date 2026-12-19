@@ -26,6 +26,7 @@ import {
   OB_AUTH_EVENTS,
   ObSigninFailedPayload,
 } from '@/modules/ob/Security/Security.constants';
+import { TenantSuspensionService } from '@/modules/ob/TenantSuspension/TenantSuspension.service';
 
 @Injectable()
 export class AuthSigninService {
@@ -42,6 +43,7 @@ export class AuthSigninService {
     private readonly jwtService: JwtService,
     private readonly clsService: ClsService,
     private readonly eventEmitter: EventEmitter2,
+    private readonly suspensions: TenantSuspensionService,
   ) {}
 
   /**
@@ -127,48 +129,33 @@ export class AuthSigninService {
    *  1. Their explicit default workspace (`defaultTenantId`).
    *  2. Their initial/legacy workspace (`tenantId`).
    *  3. The first active workspace they have a membership in.
+   * Evenbooks: a company that isn't suspended goes first. When all are, the
+   * user still gets in and is told so by each request.
    * Returns null when the user has no active workspace available.
    */
   async resolveSigninTenant(user: SystemUser): Promise<TenantModel | null> {
-    if (user.defaultTenantId) {
-      const tenant = await this.tryGetActiveTenantForUser(
-        user.id,
-        user.defaultTenantId,
-      );
-      if (tenant) return tenant;
-    }
-    if (user.tenantId) {
-      const tenant = await this.tryGetActiveTenantForUser(
-        user.id,
-        user.tenantId,
-      );
-      if (tenant) return tenant;
-    }
     const memberships = await this.userTenantModel
       .query()
       .where('userId', user.id)
       .withGraphFetched('tenant')
       .orderBy('id', 'asc');
 
-    const active = memberships.find((m) => m.tenant?.isActive);
-    return active?.tenant ?? null;
-  }
+    const active = memberships
+      .map((membership) => membership.tenant)
+      .filter((tenant) => tenant?.isActive);
+    const preferred = [user.defaultTenantId, user.tenantId]
+      .map((id) => id && active.find((t) => Number(t.id) === Number(id)))
+      .filter((tenant): tenant is TenantModel => !!tenant);
+    const candidates = [...preferred, ...active];
 
-  /**
-   * Returns the tenant only when the user is a member and the tenant is active.
-   */
-  private async tryGetActiveTenantForUser(
-    userId: number,
-    tenantId: number,
-  ): Promise<TenantModel | null> {
-    const membership = await this.userTenantModel
-      .query()
-      .where({ userId, tenantId })
-      .withGraphFetched('tenant')
-      .first();
-
-    if (!membership?.tenant?.isActive) return null;
-    return membership.tenant;
+    if (active.length < 2) return candidates[0] ?? null;
+    const suspended = await this.suspensions.findSuspendedIds(
+      active.map((tenant) => Number(tenant.id)),
+    );
+    return (
+      candidates.find((tenant) => !suspended.has(Number(tenant.id))) ??
+      candidates[0]
+    );
   }
 
   /**

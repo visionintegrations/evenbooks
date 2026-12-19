@@ -3,6 +3,7 @@ import { ServiceError } from '@/modules/Items/ServiceError';
 import { UserTenant } from '@/modules/System/models/UserTenant.model';
 import { TenantModel } from '@/modules/System/models/TenantModel';
 import { WorkspacesError } from '../Workspaces.constants';
+import { TenantSuspensionService } from '@/modules/ob/TenantSuspension/TenantSuspension.service';
 
 @Injectable()
 export class InactivateWorkspaceService {
@@ -12,6 +13,8 @@ export class InactivateWorkspaceService {
 
     @Inject(TenantModel.name)
     private readonly tenantModel: typeof TenantModel,
+
+    private readonly suspensions: TenantSuspensionService,
   ) {}
 
   /**
@@ -49,6 +52,8 @@ export class InactivateWorkspaceService {
         'Only the workspace owner can inactivate the workspace',
       );
     }
+    // Evenbooks: the guard checks the company in the header, not this one.
+    await this.suspensions.assertTenantNotSuspended(tenant.id);
     await this.tenantModel.query().findById(tenant.id).patch({
       isInactive: true,
     });
@@ -89,7 +94,8 @@ export class InactivateWorkspaceService {
         'Only the workspace owner can reactivate the workspace',
       );
     }
-
+    // Evenbooks: the guard checks the company in the header, not this one.
+    await this.suspensions.assertTenantNotSuspended(tenant.id);
     await this.tenantModel.query().findById(tenant.id).patch({
       isInactive: false,
     });

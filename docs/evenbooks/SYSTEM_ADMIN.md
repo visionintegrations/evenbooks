@@ -77,7 +77,9 @@ A refused change answers with one of these codes, and is recorded: `REASON_REQUI
 `SUSPEND_DISABLED`, `ORGANIZATION_REQUIRED`, `COMPANY_NOT_FOUND`, `OWN_COMPANY`, `CONFIRMATION_MISMATCH`.
 
 While a company is suspended, its members and API keys get a 403 with the code `COMPANY_SUSPENDED`. Members can still
-use their other companies.
+use their other companies. Open dashboards are
+disconnected, invitations to the company can't be accepted, and its owner can't inactivate, activate or delete it from
+another company. A member of several companies is signed in to one that is not suspended.
 
 ## Finding your user id
 

@@ -10,7 +10,11 @@ describe('AuthSigninService', () => {
   const userId = 42;
   const user = { id: userId, email: 'owner@corp.com', active: true } as any;
 
-  const createService = (foundUser: any = user) => {
+  const createService = (
+    foundUser: any = user,
+    memberships: any[] = [],
+    suspendedIds: number[] = [],
+  ) => {
     const findOne = jest.fn(() => ({
       throwIfNotFound: async () => {
         if (!foundUser) {
@@ -28,16 +32,64 @@ describe('AuthSigninService', () => {
     const eventEmitter = {
       emitAsync: jest.fn().mockResolvedValue([]),
     } as any;
+    const membershipQuery: any = {
+      where: () => membershipQuery,
+      withGraphFetched: () => membershipQuery,
+      orderBy: async () => memberships,
+    };
     const service = new AuthSigninService(
       systemUserModel,
       {} as any,
-      {} as any,
+      { query: () => membershipQuery } as any,
       jwtService,
       clsService,
       eventEmitter,
+      { findSuspendedIds: async () => new Set(suspendedIds) } as any,
     );
     return { service, findOne, clsService, jwtService, eventEmitter };
   };
+
+  describe('resolveSigninTenant', () => {
+    const member = (id: number, isActive = true) => ({
+      tenant: { id, isActive },
+    });
+    const all = [member(1), member(2), member(3)];
+
+    it.each([
+      ['the default company', all, [], { defaultTenantId: 3, tenantId: 2 }, 3],
+      ['then the first company', all, [], { tenantId: 2 }, 2],
+      ['then any company', all, [], {}, 1],
+      [
+        'no inactive company',
+        [member(1, false), member(2)],
+        [],
+        { defaultTenantId: 1 },
+        2,
+      ],
+      ['no company of others', all, [], { defaultTenantId: 9 }, 1],
+      [
+        'the next one when the default is suspended',
+        all,
+        [3],
+        { defaultTenantId: 3, tenantId: 2 },
+        2,
+      ],
+      ['one that is not suspended', all, [1, 2], { tenantId: 2 }, 3],
+      [
+        'the usual one when all are suspended',
+        all,
+        [1, 2, 3],
+        { tenantId: 2 },
+        2,
+      ],
+      ['the only one, suspended', [member(1)], [1], {}, 1],
+      ['none', [member(1, false)], [], {}, undefined],
+    ])('picks %s', async (_name, memberships, suspended, fields, expected) => {
+      const { service } = createService(user, memberships, suspended);
+      const tenant = await service.resolveSigninTenant({ ...user, ...fields });
+      expect(tenant?.id).toBe(expected);
+    });
+  });
 
   describe('signin', () => {
     it.each([true, 1])(

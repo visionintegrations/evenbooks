@@ -71,6 +71,7 @@ const realAuth = (opts: {
     policy as any,
     mfa as any,
     systemUserModel as any,
+    { findSuspendedIds: async () => new Set() } as any,
   );
 };
 

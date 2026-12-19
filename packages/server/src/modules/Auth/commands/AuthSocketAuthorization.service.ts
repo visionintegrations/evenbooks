@@ -6,6 +6,7 @@ import { isTokenRevoked } from '@/modules/ob/Security/tokenRevocation';
 import type { JwtPayload } from '../Auth.interfaces';
 import { TwoFactorPolicyService } from '../two-factor/TwoFactorPolicy.service';
 import { MfaMethodRegistry } from '../two-factor/methods/MfaMethodRegistry.service';
+import { TenantSuspensionService } from '@/modules/ob/TenantSuspension/TenantSuspension.service';
 
 @Injectable()
 export class AuthSocketAuthorizationService {
@@ -17,6 +18,7 @@ export class AuthSocketAuthorizationService {
     private readonly mfaMethods: MfaMethodRegistry,
     @Inject(SystemUser.name)
     private readonly systemUserModel: typeof SystemUser,
+    private readonly suspensions: TenantSuspensionService,
   ) {}
 
   /** Verifies the dashboard session and resolves its selected workspace outside HTTP guards. */
@@ -47,6 +49,13 @@ export class AuthSocketAuthorizationService {
       });
 
     if (!membership?.tenant?.isActive) {
+      throw new UnauthorizedException();
+    }
+    // Evenbooks: no live updates for a suspended company.
+    const suspended = await this.suspensions.findSuspendedIds([
+      membership.tenantId,
+    ]);
+    if (suspended.size) {
       throw new UnauthorizedException();
     }
     // Evenbooks M8a: the same session revocation as the HTTP API.
