@@ -330,10 +330,19 @@ the failed address beside the sent one); see `design/m8-classic-e2e-port.md`. Th
 
 ## Suspending a company
 
-- **Required before `SYSTEM_ADMIN_SUSPEND_ENABLED` is turned on:** a check in
-  `scripts/evenbooks/accounting_invariants.py` that suspends a company, sends a payment notice, reactivates the company
-  and finds one balanced payment. The script works over the API, where suspending is off by default, so the check
-  can't run there yet. Until then `packages/server/test/ob-held-webhooks.e2e-spec.ts` covers it.
+- **Before `SYSTEM_ADMIN_SUSPEND_ENABLED` is turned on:** run `scripts/evenbooks/accounting_invariants.py` against that
+  server with the settings below, and see `m7_suspended_company_holds_then_posts_once` pass, not `[SKIP]`. The check
+  suspends the company, sends a signed test-provider payment notice twice (both answer `held`), reactivates, and finds
+  one balanced payment, the invoice paid, and a replay answering `duplicate`. It also proves the right company is
+  suspended: the script's own calls must answer 403 first. It needs the test payment provider and
+  `EVENBOOKS_TEST_WEBHOOK_SECRET` (the server's `OB_PAYMENTS_TEST_WEBHOOK_SECRET`), plus one way to suspend:
+  `EVENBOOKS_DB_EXEC` (a command that reads SQL on stdin against the system database; it inserts and deletes the
+  `ob_tenant_suspensions` row, works with the flag off, and waits for the one-minute scan to replay), or
+  `EVENBOOKS_ADMIN_EMAIL`, `EVENBOOKS_ADMIN_PASSWORD` and `EVENBOOKS_ADMIN_HOST` (a system admin, with this machine in
+  `SYSTEM_ADMIN_ALLOWED_IPS` and the flag on). Without them it prints `[SKIP]`, and CI does not set them.
+- **Not covered by the script:** the admin path (suspend over the API) has not been run here, only the direct-row path.
+  A payment held while the books are closed through today (`BOOKS_CLOSED_THROUGH_TODAY`), refunds, and closing dates
+  or locks are covered by `packages/server/test/ob-held-webhooks.e2e-spec.ts` only.
 
 ## M7b customer portal
 
