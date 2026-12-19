@@ -18,8 +18,23 @@ const hasIndex = async (knex, table, indexName) => {
   return !!rows;
 };
 
+/**
+ * Whether a table exists, whatever its case. Not knex.schema.hasTable(): its information_schema
+ * binding skips the engine's identifier mapper. `??` goes through the same mapper as the builder.
+ */
+const tableExists = async (knex, name) => {
+  try {
+    await knex.raw('SELECT 1 FROM ?? LIMIT 0', [name]);
+    return true;
+  } catch (e) {
+    const code = e && (e.code || (e.nativeError && e.nativeError.code));
+    if (code === 'ER_NO_SUCH_TABLE') return false;
+    throw e;
+  }
+};
+
 exports.up = async (knex) => {
-  if (!(await knex.schema.hasTable('ob_payment_routes'))) {
+  if (!(await tableExists(knex, 'ob_payment_routes'))) {
     await knex.schema.createTable('ob_payment_routes', (table) => {
       table.increments();
       table.string('provider', 20).notNullable();
