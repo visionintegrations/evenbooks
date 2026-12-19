@@ -77,11 +77,11 @@ export class MetableDBStore
   async save(trx?: Knex.Transaction) {
     this.validateStoreIsLoaded();
 
-    await Promise.all([
-      this.saveUpdated(this.metadata, trx),
-      this.saveDeleted(this.metadata, trx),
-      this.saveInserted(this.metadata, trx),
-    ]);
+    // Sequential on purpose: parallel writes each take a pooled connection
+    // and can deadlock against each other.
+    await this.saveUpdated(this.metadata, trx);
+    await this.saveDeleted(this.metadata, trx);
+    await this.saveInserted(this.metadata, trx);
   }
 
   /**
@@ -89,23 +89,17 @@ export class MetableDBStore
    * @param {IMetadata[]} metadata -
    * @returns {Promise}
    */
-  saveUpdated(metadata: IMetadata[], trx?: Knex.Transaction) {
+  async saveUpdated(metadata: IMetadata[], trx?: Knex.Transaction) {
     const updated = metadata.filter((m) => m._markAsUpdated === true);
-    const opers = [];
 
-    updated.forEach((meta) => {
-      const updateOper = this.repository
-        .update(
-          { [this.VALUE_COLUMN]: meta.value },
-          { ...this.extraQuery(meta) },
-          trx,
-        )
-        .then(() => {
-          meta._markAsUpdated = false;
-        });
-      opers.push(updateOper);
-    });
-    return Promise.all(opers);
+    for (const meta of updated) {
+      await this.repository.update(
+        { [this.VALUE_COLUMN]: meta.value },
+        { ...this.extraQuery(meta) },
+        trx,
+      );
+      meta._markAsUpdated = false;
+    }
   }
 
   /**
@@ -113,23 +107,15 @@ export class MetableDBStore
    * @param {IMetadata[]} metadata -
    * @returns {Promise}
    */
-  saveDeleted(metadata: IMetadata[], trx?: Knex.Transaction) {
+  async saveDeleted(metadata: IMetadata[], trx?: Knex.Transaction) {
     const deleted = metadata.filter(
       (m: IMetadata) => m._markAsDeleted === true,
     );
-    const opers: Array<Promise<void>> = [];
 
-    if (deleted.length > 0) {
-      deleted.forEach((meta) => {
-        const deleteOper = this.repository
-          .deleteBy({ ...this.extraQuery(meta) }, trx)
-          .then(() => {
-            meta._markAsDeleted = false;
-          });
-        opers.push(deleteOper);
-      });
+    for (const meta of deleted) {
+      await this.repository.deleteBy({ ...this.extraQuery(meta) }, trx);
+      meta._markAsDeleted = false;
     }
-    return Promise.all(opers);
   }
 
   /**
@@ -137,24 +123,20 @@ export class MetableDBStore
    * @param {IMetadata[]} metadata -
    * @returns {Promise}
    */
-  saveInserted(metadata: IMetadata[], trx?: Knex.Transaction) {
+  async saveInserted(metadata: IMetadata[], trx?: Knex.Transaction) {
     const inserted = metadata.filter(
       (m: IMetadata) => m._markAsInserted === true,
     );
-    const opers: Array<Promise<void>> = [];
 
-    inserted.forEach((meta) => {
+    for (const meta of inserted) {
       const insertData = {
         [this.KEY_COLUMN]: meta.key,
         [this.VALUE_COLUMN]: meta.value,
         ...this.transfromMetaExtraColumns(meta),
       };
-      const insertOper = this.repository.create(insertData, trx).then(() => {
-        meta._markAsInserted = false;
-      });
-      opers.push(insertOper);
-    });
-    return Promise.all(opers);
+      await this.repository.create(insertData, trx);
+      meta._markAsInserted = false;
+    }
   }
 
   /**
