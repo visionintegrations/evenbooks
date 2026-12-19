@@ -10701,6 +10701,8 @@ export interface components {
         AuthMetaResponseDto: {
             /** @description Whether signup is disabled */
             signupDisabled: boolean;
+            /** @description Whether some emails can still sign up while it is disabled */
+            signupHasExceptions: boolean;
             /** @description Whether sign-in with Google is enabled */
             googleEnabled: boolean;
         };

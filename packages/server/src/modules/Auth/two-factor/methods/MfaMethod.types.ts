@@ -1,3 +1,5 @@
+import type { TransactionOrKnex } from 'objection';
+
 export const MFA_METHOD_IDS = [
   'totp',
   'recovery_code',
@@ -42,7 +44,7 @@ export interface MfaMethodProvider {
   readonly kind: MfaMethodKind;
 
   /** Whether the user can use this method to sign in. */
-  isEnrolled(userId: number): Promise<boolean>;
+  isEnrolled(userId: number, trx?: TransactionOrKnex): Promise<boolean>;
 
   /** Checks the credential of this method. */
   verify(

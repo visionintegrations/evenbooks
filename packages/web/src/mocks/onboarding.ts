@@ -6,6 +6,7 @@
 export const mockOnboarding = {
   meta: { signup_disabled: false, google_enabled: false },
   metaSignupDisabled: { signup_disabled: true, google_enabled: false },
+  metaSignupExceptions: { signup_disabled: true, signup_has_exceptions: true, google_enabled: false },
   signupCreated: { user_id: 11, tenant_id: 21, organization_id: 'org-new' },
   signin: { access_token: 'tok-new', organization_id: 'org-new', tenant_id: 21, user_id: 11 },
   accountVerified: {

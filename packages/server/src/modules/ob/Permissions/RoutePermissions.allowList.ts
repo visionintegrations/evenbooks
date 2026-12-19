@@ -107,12 +107,17 @@ export const ROUTE_PERMISSION_ALLOW_LIST: RoutePermissionAllowListEntry[] = [
     'GET /ob/dimensions/settings',
     'GET /ob/fx/settings',
     'GET /ob/fx/rates',
+    'GET /ob/fx/rates/resolve',
     'GET /ob/classes',
     'GET /ob/locations',
     'GET /ob/fiscal-year',
     'GET /ob/tie-out/context',
     'GET /ob/mail/status',
   ]),
+  ...entries(
+    'Feedback: any signed-in user; the company is recorded only for members',
+    ['GET /ob/feedback/status', 'POST /ob/feedback'],
+  ),
   // Handlers that check the member's abilities themselves (subject depends on the request).
   ...entries(
     'AI assistant: the service checks the report abilities of the member',

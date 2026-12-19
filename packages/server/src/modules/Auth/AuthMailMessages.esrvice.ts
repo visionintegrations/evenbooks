@@ -55,7 +55,9 @@ export class AuthenticationMailMesssages {
    */
   signupVerificationMail(email: string, fullName: string, token: string) {
     const baseURL = this.configService.get('app.baseUrl');
-    const verifyUrl = `${baseURL}/auth/email_confirmation?token=${token}&email=${email}`;
+    // Evenbooks: encoded, so an address with `+` or `&` survives the link.
+    const query = `token=${encodeURIComponent(token)}&email=${encodeURIComponent(email)}`;
+    const verifyUrl = `${baseURL}/auth/email_confirmation?${query}`;
 
     return new Mail()
       .setSubject('Evenbooks - Verify your email')

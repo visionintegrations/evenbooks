@@ -139,4 +139,21 @@ describe('My profile', () => {
     expect(await screen.findByRole('button', { name: 'Change password' })).toBeInTheDocument();
     expect(screen.queryByText('Password changed')).not.toBeInTheDocument();
   });
+
+  it('clears the "Password changed" note after a minute on the page', async () => {
+    const mark = (ago: number) =>
+      sessionStorage.setItem(
+        'evenbooks.password-changed',
+        JSON.stringify({ at: Date.now() - ago, email: 'robin.ash@example.test' }),
+      );
+    engine(() => ({ body: {} }));
+    mark(59_500);
+    renderRoute(ProfilePage, { routePath: '/account/profile' });
+    expect(await screen.findByText('Password changed')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText('Password changed')).not.toBeInTheDocument(), {
+      timeout: 3000,
+    });
+    expect(sessionStorage.getItem('evenbooks.password-changed')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Change password' })).toBeInTheDocument();
+  });
 });
