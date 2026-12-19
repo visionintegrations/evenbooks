@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { TenancyModule } from '@/modules/Tenancy/Tenancy.module';
+import { ObTenantSuspensionModule } from '@/modules/ob/TenantSuspension/TenantSuspension.module';
 import { InjectSystemModel } from '@/modules/System/SystemModels/SystemModels.module';
 import { PaymentLink } from '@/modules/PaymentLinks/models/PaymentLink';
 import { SaleInvoicesModule } from '@/modules/SaleInvoices/SaleInvoices.module';
@@ -28,6 +29,7 @@ import { AuthModule } from '@/modules/Auth/Auth.module';
 @Module({
   imports: [
     TenancyModule,
+    ObTenantSuspensionModule,
     SaleInvoicesModule,
     ObPaymentsModule,
     ObEstimatesModule,

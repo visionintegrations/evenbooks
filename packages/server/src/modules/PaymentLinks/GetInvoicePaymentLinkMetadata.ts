@@ -6,7 +6,11 @@ import { TransformerInjectable } from '../Transformer/TransformerInjectable.serv
 import { PaymentLink } from './models/PaymentLink';
 import { assertPaymentLinkAccessible } from './payment-link.utils';
 // Evenbooks M7e (B1)
-import { assertInvoicePublic } from '../ob/Portal/InvoiceShareGuard';
+import {
+  assertInvoicePublic,
+  paymentLinkNotFound,
+} from '../ob/Portal/InvoiceShareGuard';
+import { PublicCompanyService } from '../ob/TenantSuspension/PublicCompany.service';
 import { GetInvoicePaymentLinkMetaTransformer } from '../SaleInvoices/queries/GetInvoicePaymentLink.transformer';
 import { TenantModel } from '../System/models/TenantModel';
 
@@ -15,6 +19,7 @@ export class GetInvoicePaymentLinkMetadata {
   constructor(
     private readonly transformer: TransformerInjectable,
     private readonly clsService: ClsService,
+    private readonly company: PublicCompanyService,
 
     @Inject(SaleInvoice.name)
     private readonly saleInvoiceModel: TenantModelProxy<typeof SaleInvoice>,
@@ -48,7 +53,8 @@ export class GetInvoicePaymentLinkMetadata {
       tenant.organizationId,
       callerOrganizationId,
     );
-    this.clsService.set('organizationId', tenant.organizationId);
+    // Evenbooks: switches to the company, unless it is suspended.
+    await this.company.enter(tenant, paymentLinkNotFound);
     // this.clsService.set('userId', paymentLink.userId);
 
     const invoice = await this.saleInvoiceModel()

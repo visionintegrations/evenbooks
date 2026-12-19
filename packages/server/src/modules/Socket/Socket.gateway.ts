@@ -66,6 +66,7 @@ export class SocketGateway
         organizationId,
       );
       client.data.expiresAt = expiresAt;
+      client.data.tenantId = tenantId;
       await client.join([userRoom(userId), tenantRoom(tenantId)]);
     } catch (error) {
       if (
@@ -92,6 +93,22 @@ export class SocketGateway
     const timer = setTimeout(() => client.conn.close(), delay);
     client.once('disconnect', () => clearTimeout(timer));
     this.logger.log(`Client connected: ${client.id}`);
+    void this.dropIfSuspended(client);
+  }
+
+  /**
+   * Evenbooks: `disconnectTenant` doesn't reach a socket that is still being
+   * authorized, so a company suspended in between is checked once more here,
+   * where it does. When that can't be read, the client has to connect again.
+   */
+  private async dropIfSuspended(client: Socket): Promise<void> {
+    try {
+      if (await this.auth.isSuspended(client.data.tenantId)) {
+        client.disconnect(true);
+      }
+    } catch {
+      client.conn.close();
+    }
   }
 
   /** Logs when Socket.IO removes a disconnected dashboard from its rooms. */

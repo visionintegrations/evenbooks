@@ -10,7 +10,11 @@ import { ModelObject } from 'objection';
 import { ConfigService } from '@nestjs/config';
 import { assertPaymentLinkAccessible } from './payment-link.utils';
 // Evenbooks M7e (B1)
-import { assertInvoicePublic } from '../ob/Portal/InvoiceShareGuard';
+import {
+  assertInvoicePublic,
+  paymentLinkNotFound,
+} from '../ob/Portal/InvoiceShareGuard';
+import { PublicCompanyService } from '../ob/TenantSuspension/PublicCompany.service';
 
 const origin = 'http://localhost';
 
@@ -20,6 +24,7 @@ export class CreateInvoiceCheckoutSession {
     private readonly stripePaymentService: StripePaymentService,
     private readonly configService: ConfigService,
     private readonly clsService: ClsService,
+    private readonly company: PublicCompanyService,
 
     @Inject(SaleInvoice.name)
     private readonly saleInvoiceModel: TenantModelProxy<typeof SaleInvoice>,
@@ -59,8 +64,8 @@ export class CreateInvoiceCheckoutSession {
       callerOrganizationId,
     );
 
-    // Resolves the tenant database of the payment link owner.
-    this.clsService.set('organizationId', tenant.organizationId);
+    // Evenbooks: switches to the company, unless it is suspended.
+    await this.company.enter(tenant, paymentLinkNotFound);
 
     // Retrieves the invoice from associated payment link.
     const invoice = await this.saleInvoiceModel()

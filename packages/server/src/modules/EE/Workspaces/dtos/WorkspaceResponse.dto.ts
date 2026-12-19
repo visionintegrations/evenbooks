@@ -17,6 +17,8 @@ export class WorkspaceDto {
   @ApiProperty() isBuildRunning: boolean;
   @ApiProperty() isDeleting: boolean;
   @ApiProperty() isActive: boolean;
+  /** Evenbooks: suspended by the operator; it can't be opened. */
+  @ApiProperty() isSuspended: boolean;
   @ApiPropertyOptional() buildJobId?: string;
   @ApiProperty() role: 'owner' | 'member';
   @ApiPropertyOptional() isDefault?: boolean;

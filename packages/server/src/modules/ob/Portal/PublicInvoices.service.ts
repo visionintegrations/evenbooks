@@ -1,9 +1,9 @@
 import { randomBytes } from 'crypto';
 import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { ClsService } from 'nestjs-cls';
 import * as moment from 'moment';
 import { ServiceError } from '@/modules/Items/ServiceError';
+import { PublicCompanyService } from '@/modules/ob/TenantSuspension/PublicCompany.service';
 import { TenancyContext } from '@/modules/Tenancy/TenancyContext.service';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
 import { TenantModel } from '@/modules/System/models/TenantModel';
@@ -52,7 +52,7 @@ export class PublicInvoicesService {
   private readonly logger = new Logger(PublicInvoicesService.name);
 
   constructor(
-    private readonly cls: ClsService,
+    private readonly company: PublicCompanyService,
     private readonly tenancyContext: TenancyContext,
     private readonly configService: ConfigService,
     private readonly settings: PaymentsSettingsService,
@@ -84,7 +84,7 @@ export class PublicInvoicesService {
           .findOne('linkId', t)
           .whereIn('resourceType', types) as any,
       findTenant: (id) => this.tenantModel.query().findById(id) as any,
-      setOrganization: (orgId) => this.cls.set('organizationId', orgId),
+      company: this.company,
     });
   }
 
@@ -405,24 +405,17 @@ export class PublicInvoicesService {
     const tenant = route
       ? await this.tenantModel.query().findById(route.tenantId)
       : null;
-    if (!route || !tenant) {
-      throw new ServiceError(
+    const notFound = () =>
+      new ServiceError(
         PAYMENT_ERRORS.INTENT_NOT_FOUND,
         'Payment not found.',
         null,
         HttpStatus.NOT_FOUND,
       );
-    }
-    this.cls.set('organizationId', tenant.organizationId);
+    if (!route) throw notFound();
+    await this.company.enter(tenant, notFound);
     const intent = await this.intentModel().query().findById(route.intentId);
-    if (!intent) {
-      throw new ServiceError(
-        PAYMENT_ERRORS.INTENT_NOT_FOUND,
-        'Payment not found.',
-        null,
-        HttpStatus.NOT_FOUND,
-      );
-    }
+    if (!intent) throw notFound();
     const status =
       intent.status === 'succeeded'
         ? 'succeeded'

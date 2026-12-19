@@ -1,6 +1,7 @@
 import { randomBytes } from 'crypto';
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { ServiceError } from '@/modules/Items/ServiceError';
+import { PublicCompanyService } from '@/modules/ob/TenantSuspension/PublicCompany.service';
 import { TenancyContext } from '@/modules/Tenancy/TenancyContext.service';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
 import { TenantModel } from '@/modules/System/models/TenantModel';
@@ -45,6 +46,8 @@ export class TestCheckoutService {
 
     @Inject(TenantModel.name)
     private readonly tenantModel: typeof TenantModel,
+
+    private readonly company: PublicCompanyService,
   ) {}
 
   private notFound() {
@@ -68,6 +71,7 @@ export class TestCheckoutService {
       ? await this.tenantModel.query().findById(route.tenantId)
       : null;
     if (!route || !tenant) throw this.notFound();
+    await this.company.enter(tenant, () => this.notFound());
     await this.settlement.actAsOrganizationOwner(tenant);
     const intent = await this.intentModel().query().findById(route.intentId);
     if (!intent) throw this.notFound();

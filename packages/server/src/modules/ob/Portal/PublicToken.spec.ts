@@ -18,7 +18,12 @@ const deps = (link: any, tenant: any = { id: 7, organizationId: 'org7' }) => {
     d: {
       findLink,
       findTenant: jest.fn(async () => tenant),
-      setOrganization: set,
+      company: {
+        enter: async (t: any, notFound: () => Error) => {
+          if (!t) throw notFound();
+          set(t.organizationId);
+        },
+      },
     },
   };
 };

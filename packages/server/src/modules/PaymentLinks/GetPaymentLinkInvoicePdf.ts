@@ -7,13 +7,18 @@ import { assertPaymentLinkAccessible } from './payment-link.utils';
 // Evenbooks M7e (B1)
 import { TenantModelProxy } from '../System/models/TenantBaseModel';
 import { SaleInvoice } from '../SaleInvoices/models/SaleInvoice';
-import { assertInvoicePublic } from '../ob/Portal/InvoiceShareGuard';
+import {
+  assertInvoicePublic,
+  paymentLinkNotFound,
+} from '../ob/Portal/InvoiceShareGuard';
+import { PublicCompanyService } from '../ob/TenantSuspension/PublicCompany.service';
 
 @Injectable()
 export class GetPaymentLinkInvoicePdf {
   constructor(
     private readonly getSaleInvoicePdfService: SaleInvoicePdf,
     private readonly clsService: ClsService,
+    private readonly company: PublicCompanyService,
 
     @Inject(PaymentLink.name)
     private readonly paymentLinkModel: typeof PaymentLink,
@@ -51,7 +56,8 @@ export class GetPaymentLinkInvoicePdf {
       tenant.organizationId,
       callerOrganizationId,
     );
-    this.clsService.set('organizationId', tenant.organizationId);
+    // Evenbooks: switches to the company, unless it is suspended.
+    await this.company.enter(tenant, paymentLinkNotFound);
     // Evenbooks M7e (B1): a draft or voided invoice is not public.
     await assertInvoicePublic(
       await this.saleInvoiceModel().query().findById(saleInvoiceId),

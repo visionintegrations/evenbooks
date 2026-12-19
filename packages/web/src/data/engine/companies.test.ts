@@ -60,6 +60,7 @@ describe('companies from GET /api/workspaces (G24)', () => {
         ws({ organization_id: 'building', is_ready: false, is_build_running: true }),
         ws({ organization_id: 'deleting', is_deleting: true }),
         ws({ organization_id: 'inactive', is_active: false }),
+        ws({ organization_id: 'suspended', is_suspended: true }),
         ws({ organization_id: 'ok' }),
       ]),
     );

@@ -21,6 +21,11 @@ export class AuthSocketAuthorizationService {
     private readonly suspensions: TenantSuspensionService,
   ) {}
 
+  /** Evenbooks: whether the operator suspended the company. */
+  async isSuspended(tenantId: number): Promise<boolean> {
+    return (await this.suspensions.findSuspendedIds([tenantId])).size > 0;
+  }
+
   /** Verifies the dashboard session and resolves its selected workspace outside HTTP guards. */
   async authorize(token: unknown, organizationId: unknown) {
     if (
@@ -52,10 +57,7 @@ export class AuthSocketAuthorizationService {
       throw new UnauthorizedException();
     }
     // Evenbooks: no live updates for a suspended company.
-    const suspended = await this.suspensions.findSuspendedIds([
-      membership.tenantId,
-    ]);
-    if (suspended.size) {
+    if (await this.isSuspended(membership.tenantId)) {
       throw new UnauthorizedException();
     }
     // Evenbooks M8a: the same session revocation as the HTTP API.

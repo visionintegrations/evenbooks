@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { TenancyModule } from '@/modules/Tenancy/Tenancy.module';
+import { ObTenantSuspensionModule } from '@/modules/ob/TenantSuspension/TenantSuspension.module';
 import { RegisterTenancyModel } from '@/modules/Tenancy/TenancyModels/Tenancy.module';
 import { InjectSystemModel } from '@/modules/System/SystemModels/SystemModels.module';
 import { PaymentLink } from '@/modules/PaymentLinks/models/PaymentLink';
@@ -33,7 +34,13 @@ const models = [
  * fix and progress invoicing. See docs/evenbooks/design/b2-estimates.md.
  */
 @Module({
-  imports: [TenancyModule, SaleInvoicesModule, ObFxModule, ...models],
+  imports: [
+    TenancyModule,
+    ObTenantSuspensionModule,
+    SaleInvoicesModule,
+    ObFxModule,
+    ...models,
+  ],
   controllers: [
     ObEstimatesController,
     ObInvoiceEstimateController,

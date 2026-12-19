@@ -9,12 +9,14 @@ import { StripePaymentModule } from '../StripePayment/StripePayment.module';
 import { SaleInvoicesModule } from '../SaleInvoices/SaleInvoices.module';
 import { GetInvoicePaymentLinkMetadata } from './GetInvoicePaymentLinkMetadata';
 import { TenancyModule } from '../Tenancy/Tenancy.module';
+import { ObTenantSuspensionModule } from '../ob/TenantSuspension/TenantSuspension.module';
 
 const models = [InjectSystemModel(PaymentLink)];
 
 @Module({
   imports: [
     TenancyModule,
+    ObTenantSuspensionModule,
     forwardRef(() => StripePaymentModule),
     forwardRef(() => SaleInvoicesModule),
   ],

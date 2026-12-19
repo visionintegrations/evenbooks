@@ -1,8 +1,8 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { ClsService } from 'nestjs-cls';
 import * as moment from 'moment-timezone';
 import { ServiceError } from '@/modules/Items/ServiceError';
+import { PublicCompanyService } from '@/modules/ob/TenantSuspension/PublicCompany.service';
 import { TenancyContext } from '@/modules/Tenancy/TenancyContext.service';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
 import { TenantModel } from '@/modules/System/models/TenantModel';
@@ -45,7 +45,7 @@ const notFound = () =>
 @Injectable()
 export class CustomerPortalService {
   constructor(
-    private readonly cls: ClsService,
+    private readonly company: PublicCompanyService,
     private readonly tenancyContext: TenancyContext,
     private readonly configService: ConfigService,
     private readonly publicInvoices: PublicInvoicesService,
@@ -85,7 +85,7 @@ export class CustomerPortalService {
             .findOne('linkId', t)
             .whereIn('resourceType', types) as any,
         findTenant: (id) => this.tenantModel.query().findById(id) as any,
-        setOrganization: (orgId) => this.cls.set('organizationId', orgId),
+        company: this.company,
       },
     );
     const customer = await this.customerModel()

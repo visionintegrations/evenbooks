@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { TransactionsLockingGuard } from '@/modules/TransactionsLocking/guards/TransactionsLockingGuard';
 import { TransactionsLockingRepository } from '@/modules/TransactionsLocking/TransactionsLockingRepository';
 import { TenancyModule } from '@/modules/Tenancy/Tenancy.module';
+import { ObTenantSuspensionModule } from '@/modules/ob/TenantSuspension/TenantSuspension.module';
 import { RegisterTenancyModel } from '@/modules/Tenancy/TenancyModels/Tenancy.module';
 import { InjectSystemModel } from '@/modules/System/SystemModels/SystemModels.module';
 import { PaymentLink } from '@/modules/PaymentLinks/models/PaymentLink';
@@ -52,6 +53,7 @@ const models = [
 @Module({
   imports: [
     TenancyModule,
+    ObTenantSuspensionModule,
     SettingsModule,
     LedgerModule,
     AuditLogsModule,

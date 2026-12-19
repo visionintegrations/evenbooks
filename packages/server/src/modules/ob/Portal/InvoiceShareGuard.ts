@@ -34,16 +34,20 @@ export async function isInvoiceShareable(
   }
 }
 
+/** The answer for a link with no public invoice behind it. */
+export const paymentLinkNotFound = () =>
+  new ServiceError(
+    'PAYMENT_LINK_NOT_FOUND',
+    'Link not found.',
+    null,
+    HttpStatus.NOT_FOUND,
+  );
+
 /** 404 (the same answer as an unknown link) unless the invoice is sent and not voided. */
 export async function assertInvoicePublic(
   invoice: PublicInvoiceLike | null | undefined,
 ): Promise<void> {
   if (!(await isInvoiceShareable(invoice))) {
-    throw new ServiceError(
-      'PAYMENT_LINK_NOT_FOUND',
-      'Link not found.',
-      null,
-      HttpStatus.NOT_FOUND,
-    );
+    throw paymentLinkNotFound();
   }
 }

@@ -1,7 +1,6 @@
 import * as moment from 'moment';
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { ClsService } from 'nestjs-cls';
 import { Knex } from 'knex';
 import { sumBy } from 'lodash';
 import { UnitOfWork } from '@/modules/Tenancy/TenancyDB/UnitOfWork.service';
@@ -13,6 +12,8 @@ import { SaleInvoice } from '@/modules/SaleInvoices/models/SaleInvoice';
 import { Customer } from '@/modules/Customers/models/Customer';
 import { PaymentLink } from '@/modules/PaymentLinks/models/PaymentLink';
 import { ServiceError } from '@/modules/Items/ServiceError';
+import { ClsService } from 'nestjs-cls';
+import { PublicCompanyService } from '@/modules/ob/TenantSuspension/PublicCompany.service';
 import { resolvePublicToken } from '../Portal/PublicToken';
 import { EstimateLinksService } from './EstimateLinks.service';
 import {
@@ -47,6 +48,7 @@ export class EstimateStatusService {
     private readonly links: EstimateLinksService,
     private readonly uow: UnitOfWork,
     private readonly cls: ClsService,
+    private readonly company: PublicCompanyService,
     private readonly tenancyContext: TenancyContext,
     private readonly configService: ConfigService,
 
@@ -314,7 +316,7 @@ export class EstimateStatusService {
             .findOne('linkId', t)
             .whereIn('resourceType', types) as any,
         findTenant: (id) => this.systemTenantModel.query().findById(id) as any,
-        setOrganization: (orgId) => this.cls.set('organizationId', orgId),
+        company: this.company,
       },
       {
         notFound: ERRORS.ESTIMATE_LINK_NOT_FOUND,
