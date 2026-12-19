@@ -4,25 +4,23 @@ type Subscription = {
   stripeSubscriptionId?: string | null;
   lemonSubscriptionId?: string | null;
   stripeStatus?: string | null;
-  trialEndsAt?: Date | string | null;
   endsAt?: Date | string | null;
 };
 
-/** Stripe collects, or tries to collect, for these. */
-const PAID_STATUSES = ['active', 'past_due', 'unpaid'];
+/** Stripe never bills again for these. Any other status can still lead to a bill. */
+const ENDED_STATUSES = ['canceled', 'incomplete_expired'];
 
 /**
- * Whether a payment provider still bills for the subscription. One that is
- * cancelled counts until its period ends. A trial does not.
+ * Whether a payment provider still bills for the subscription, or will. One
+ * that is cancelled counts until its period ends. So does a trial at the
+ * provider, which starts to bill when it ends. A trial that only exists here
+ * does not count.
  */
 export const isPaidSubscription = (subscription: Subscription): boolean => {
-  const { stripeSubscriptionId, lemonSubscriptionId, stripeStatus } =
+  const { stripeSubscriptionId, lemonSubscriptionId, stripeStatus, endsAt } =
     subscription;
   if (!stripeSubscriptionId && !lemonSubscriptionId) return false;
-  if (stripeStatus) return PAID_STATUSES.includes(stripeStatus);
-
-  const { trialEndsAt, endsAt } = subscription;
-  if (trialEndsAt && moment().isBefore(trialEndsAt)) return false;
+  if (stripeStatus) return !ENDED_STATUSES.includes(stripeStatus);
   return !endsAt || moment().isBefore(endsAt);
 };
 

@@ -15,6 +15,10 @@ describe('a subscription that stops the deletion of its company', () => {
       'active whatever the dates here say',
       { ...stripe, stripeStatus: 'active', endsAt: past, trialEndsAt: future },
     ],
+    ['incomplete', { ...stripe, stripeStatus: 'incomplete' }],
+    ['paused', { ...stripe, stripeStatus: 'paused' }],
+    ['a trial at the provider', { ...stripe, stripeStatus: 'trialing' }],
+    ['a trial with no status', { ...lemon, trialEndsAt: future }],
     ['with no status yet', { ...stripe, endsAt: future }],
     ['with no end', { ...lemon, endsAt: null }],
     [
@@ -29,10 +33,12 @@ describe('a subscription that stops the deletion of its company', () => {
     ['free', { endsAt: future }],
     ['free without an end', {}],
     ['a local trial', { trialEndsAt: future, endsAt: future }],
-    ['a trial at the provider', { ...stripe, stripeStatus: 'trialing' }],
-    ['a trial with no status', { ...lemon, trialEndsAt: future }],
     ['cancelled', { ...stripe, stripeStatus: 'canceled', endsAt: future }],
     ['never paid', { ...stripe, stripeStatus: 'incomplete_expired' }],
+    [
+      'ended, whatever its trial says',
+      { ...lemon, endsAt: past, trialEndsAt: future },
+    ],
     ['ended', { ...lemon, endsAt: past, canceledAt: past }],
   ])('not one that is %s', (_name, subscription) => {
     expect(isPaidSubscription(subscription)).toBe(false);

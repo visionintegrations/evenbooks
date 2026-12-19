@@ -61,8 +61,9 @@ The company, its database, subscriptions, API keys, invitations, imports and ban
 Users who started in it start in another company they are a member of. Without one they can't sign in until they are
 added to a company.
 
-- A company with an active paid subscription is refused with `WORKSPACE_HAS_ACTIVE_SUBSCRIPTION`. A cancelled subscription
-  counts until its paid period ends. A trial does not count.
+- A company with a subscription that a payment provider still bills for is refused with
+  `WORKSPACE_HAS_ACTIVE_SUBSCRIPTION`. A cancelled subscription counts until its paid period ends. A trial at the
+  provider counts too, because it is billed when it ends. A trial that only exists in Evenbooks does not count.
 - If the deletion fails, nothing is deleted, and the company can be used again.
 - If only its database can't be dropped, the server log has an error with the name of the database. Drop it by hand.
 
