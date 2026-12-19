@@ -1,3 +1,4 @@
+import { Knex } from 'knex';
 import { Inject, Injectable, Scope } from '@nestjs/common';
 // import { IAccountDTO, IAccount, IAccountCreateDTO } from './Accounts.types';
 // import AccountTypesUtils from '@/lib/AccountTypes';
@@ -65,9 +66,10 @@ export class CommandAccountValidators {
   public async getParentAccountOrThrowError(
     accountId: number,
     notAccountId?: number,
+    trx?: Knex.Transaction,
   ) {
     const parentAccount = await this.accountModel()
-      .query()
+      .query(trx)
       .findById(accountId)
       .onBuild((query) => {
         if (notAccountId) {
@@ -88,9 +90,10 @@ export class CommandAccountValidators {
   public async isAccountCodeUniqueOrThrowError(
     accountCode: string,
     notAccountId?: number,
+    trx?: Knex.Transaction,
   ) {
     const account = await this.accountModel()
-      .query()
+      .query(trx)
       .where('code', accountCode)
       .onBuild((query) => {
         if (notAccountId) {
@@ -127,9 +130,10 @@ export class CommandAccountValidators {
   public async validateAccountNameUniquiness(
     accountName: string,
     notAccountId?: number,
+    trx?: Knex.Transaction,
   ) {
     const foundAccount = await this.accountModel()
-      .query()
+      .query(trx)
       .findOne('name', accountName)
       .onBuild((query) => {
         if (notAccountId) {
@@ -226,8 +230,14 @@ export class CommandAccountValidators {
    * Validates the max depth level of accounts chart.
    * @param {number} parentAccountId - Parent account id.
    */
-  public async validateMaxParentAccountDepthLevels(parentAccountId: number) {
-    const accountsGraph = await this.accountRepository.getDependencyGraph();
+  public async validateMaxParentAccountDepthLevels(
+    parentAccountId: number,
+    trx?: Knex.Transaction,
+  ) {
+    const accountsGraph = await this.accountRepository.getDependencyGraph(
+      undefined,
+      trx,
+    );
     const parentDependantsIds = accountsGraph.dependantsOf(parentAccountId);
 
     if (parentDependantsIds.length >= MAX_ACCOUNTS_CHART_DEPTH) {

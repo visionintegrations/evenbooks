@@ -1,5 +1,5 @@
 import * as bluebird from 'bluebird';
-import { isUndefined, pickBy, set } from 'lodash';
+import { castArray, isUndefined, pickBy, set } from 'lodash';
 import { Knex } from 'knex';
 import { Injectable } from '@nestjs/common';
 import { ImportMappingAttr, ResourceMetaFieldsMap } from './interfaces';
@@ -19,6 +19,11 @@ import {
   ImportMatchError,
   mappedColumn,
 } from '../ob/common/importRowErrors';
+import {
+  linkParentRows,
+  parentFieldKey,
+  setParentName,
+} from '../ob/common/importParentRows';
 
 @Injectable()
 export class ImportFileDataTransformer {
@@ -45,6 +50,7 @@ export class ImportFileDataTransformer {
       sanitizedData,
       importFile.mappingParsed,
     );
+    const parentKey = parentFieldKey(importableFields, importFile.resource);
     // Parse the mapped sheet values.
     const parsedValues = await this.parseExcelValues(
       importableFields,
@@ -52,7 +58,13 @@ export class ImportFileDataTransformer {
       trx,
       date1904,
       importFile.mappingParsed,
+      parentKey,
     );
+    // A parent that is not in the books may be another row of the file.
+    if (parentKey) {
+      const { relationImportMatch } = importableFields[parentKey] as any;
+      linkParentRows(parsedValues, mappedDTOs, castArray(relationImportMatch));
+    }
     const aggregateValues = this.aggregateParsedValues(
       importFile.resource,
       parsedValues,
@@ -121,6 +133,7 @@ export class ImportFileDataTransformer {
    * @param {ResourceMetaFieldsMap} fields -
    * @param {Record<string, any>} valueDTOS -
    * @param {ImportMappingAttr[]} mapping - Names the sheet columns in errors.
+   * @param {string} parentKey - The field of the parent, which may be in the file.
    * @returns {Record<string, any>}
    */
   public async parseExcelValues(
@@ -129,6 +142,7 @@ export class ImportFileDataTransformer {
     trx?: Knex.Transaction,
     date1904 = false,
     mapping: ImportMappingAttr[] = [],
+    parentKey?: string,
   ): Promise<Record<string, any>[]> {
     // Create a model resolver function that uses ResourceService
     const modelResolver = (modelName: string) => {
@@ -153,10 +167,15 @@ export class ImportFileDataTransformer {
           const parsedValue = await _valueParser(_valueDTO[key], key).catch(
             (error) => {
               if (!(error instanceof ImportMatchError)) throw error;
+              const column = mappedColumn(mapping, key);
+              if (key === parentKey && !error.ambiguous) {
+                setParentName(acc, key, column, error.value);
+                return undefined;
+              }
               addRowErrors(acc, [
                 {
                   errorCode: 'ValidationError',
-                  errorMessage: `Column "${mappedColumn(mapping, key)}": ${error.message}`,
+                  errorMessage: `Column "${column}": ${error.message}`,
                 },
               ]);
               return undefined;

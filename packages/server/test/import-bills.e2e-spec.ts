@@ -465,4 +465,63 @@ describe('Import bills and receipts (e2e)', () => {
       { amount: 20, name: v2, service: 'vendor' },
     ]);
   });
+
+  it('creates accounts under parents of the same file, in any order', async () => {
+    const id = faker.string.alphanumeric(8);
+    const mapping = [
+      { from: 'Name', to: 'name' },
+      { from: 'Code', to: 'code' },
+      { from: 'Kind', to: 'accountType' },
+      { from: 'Parent', to: 'parentAccountId' },
+    ];
+    const row = (name: string, parent: string, kind = 'Expense') =>
+      `${name} ${id},,${kind},${parent && `${parent} ${id}`}`;
+    const existing = await post('/accounts', {
+      name: `Known ${id}`,
+      accountType: 'expense',
+    });
+    expect(existing.id).toBeDefined();
+
+    const { created, messages } = await previewAndImport(
+      'Account',
+      [
+        'Name,Code,Kind,Parent',
+        row('Grandchild', 'child'),
+        row('Child', 'Top'),
+        row('Top', ''),
+        row('Under known', 'Known'),
+        row('Orphan', 'Missing'),
+        row('Cycle A', 'Cycle B'),
+        row('Cycle B', 'Cycle A'),
+        row('Self', 'Self'),
+        row('Under a failed row', 'Orphan'),
+      ].join('\n'),
+      mapping,
+    );
+    expect(messages).toEqual([
+      `Column "Parent": nothing matches "Missing ${id}".`,
+      `Column "Parent": "Cycle B ${id}" is, through its own parents, a child of this row.`,
+      `Column "Parent": "Cycle A ${id}" is, through its own parents, a child of this row.`,
+      `Column "Parent": "Self ${id}" is, through its own parents, a child of this row.`,
+      `Column "Parent": "Orphan ${id}" (row 5) was not imported.`,
+    ]);
+    expect(created).toBe(4);
+
+    const tree = await withKnex(async (knex) => {
+      const [rows] = await knex.raw(
+        `SELECT A.NAME AS name, P.NAME AS parent FROM ACCOUNTS A
+           LEFT JOIN ACCOUNTS P ON P.ID = A.PARENT_ACCOUNT_ID
+          WHERE A.NAME LIKE ? ORDER BY A.NAME`,
+        [`% ${id}`],
+      );
+      return rows.map((r: any) => [r.name, r.parent]);
+    });
+    expect(tree).toEqual([
+      [`Child ${id}`, `Top ${id}`],
+      [`Grandchild ${id}`, `Child ${id}`],
+      [`Known ${id}`, null],
+      [`Top ${id}`, null],
+      [`Under known ${id}`, `Known ${id}`],
+    ]);
+  });
 });

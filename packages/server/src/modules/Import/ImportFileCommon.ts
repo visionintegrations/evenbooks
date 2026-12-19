@@ -16,6 +16,11 @@ import { ImportModelShape } from './models/Import';
 import { ImportableRegistry } from './ImportableRegistry';
 import { isTransactionLostError } from '../ob/LostTransaction/lostTransaction';
 import { getRowErrors } from '../ob/common/importRowErrors';
+import {
+  parentsFirst,
+  resolveParentRow,
+  setCreatedId,
+} from '../ob/common/importParentRows';
 
 // MySQL `ER_SP_DOES_NOT_EXIST`.
 const SAVEPOINT_DOES_NOT_EXIST = 1305;
@@ -73,6 +78,8 @@ export class ImportFileCommon {
         rowIndex: index,
         import: importFile,
       };
+      // The parent of the row may be a row that was imported before it.
+      resolveParentRow(objectDTO);
       const transformedDTO = importable.transform(objectDTO, context);
       const rowNumber = index + 1;
       const uniqueValue = getUniqueImportableValue(resourceFields, objectDTO);
@@ -97,6 +104,7 @@ export class ImportFileCommon {
           // Run the importable function and listen to the errors.
           const data = await importRow(transformedDTO);
           success.push({ index, data });
+          setCreatedId(objectDTO, data);
         } catch (err) {
           // The database dropped the whole transaction (a deadlock or a lost
           // connection does), and with it the rows that were already imported.
@@ -134,10 +142,13 @@ export class ImportFileCommon {
       }
     };
     // One row at a time: savepoints of one transaction can not overlap.
-    for (const [index, objectDTO] of parsedData.entries()) {
+    for (const [index, objectDTO] of parentsFirst(parsedData)) {
       await importAsync(objectDTO, index);
       if (transactionLost) throw transactionLost;
     }
+
+    // Report the errors in the order of the file.
+    failed.sort((a, b) => a.index - b.index);
 
     return [success, failed];
   }
