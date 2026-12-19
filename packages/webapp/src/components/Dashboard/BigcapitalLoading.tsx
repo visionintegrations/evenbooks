@@ -10,7 +10,7 @@ interface BigcapitalLoadingProps {
 }
 
 /**
- * Bigcapital logo loading.
+ * Logo loading.
  */
 export default function BigcapitalLoading({
   className,
