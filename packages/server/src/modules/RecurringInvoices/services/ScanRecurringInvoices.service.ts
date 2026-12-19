@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { TenantModel } from '@/modules/System/models/TenantModel';
 import { SystemUser } from '@/modules/System/models/SystemUser';
 import { UserTenant } from '@/modules/System/models/UserTenant.model';
+import { TenantSuspensionService } from '@/modules/ob/TenantSuspension/TenantSuspension.service';
 import { RecurringInvoicesQueue } from './RecurringInvoicesQueue.service';
 
 @Injectable()
@@ -19,6 +20,7 @@ export class ScanRecurringInvoices {
 
     @Inject(UserTenant.name)
     private readonly userTenantModel: typeof UserTenant,
+    private readonly suspensions: TenantSuspensionService,
   ) {}
 
   /**
@@ -36,7 +38,8 @@ export class ScanRecurringInvoices {
         builder.where('isDeleting', false).orWhereNull('isDeleting');
       });
 
-    for (const tenant of tenants) {
+    // Evenbooks: a suspended company catches up after it is reactivated.
+    for (const tenant of await this.suspensions.withoutSuspended(tenants)) {
       const user = await this.findTenantUser(tenant.id);
 
       if (!user) {

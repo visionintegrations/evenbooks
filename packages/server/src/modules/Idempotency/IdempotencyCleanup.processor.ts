@@ -4,6 +4,7 @@ import type { OnApplicationBootstrap } from '@nestjs/common';
 import type { Queue } from 'bullmq';
 import { TenantConnectionFactory } from '../Analytics/services/TenantConnectionFactory';
 import { TenantModel } from '../System/models/TenantModel';
+import { TenantSuspensionService } from '../ob/TenantSuspension/TenantSuspension.service';
 import {
   IDEMPOTENCY_EXPIRATION_CUTOFF_SQL,
   IDEMPOTENT_REQUESTS_TABLE,
@@ -24,6 +25,7 @@ export class IdempotencyCleanupProcessor
     @InjectQueue(IDEMPOTENCY_CLEANUP_QUEUE) private readonly queue: Queue,
     @Inject(TenantModel.name) private readonly tenantModel: typeof TenantModel,
     private readonly tenantConnectionFactory: TenantConnectionFactory,
+    private readonly suspensions: TenantSuspensionService,
   ) {
     super();
   }
@@ -53,6 +55,10 @@ export class IdempotencyCleanupProcessor
 
     for (const { organizationId } of tenants) {
       try {
+        // Evenbooks: cleaned up by the first run after it is reactivated.
+        if (await this.suspensions.isOrganizationSuspended(organizationId)) {
+          continue;
+        }
         await this.deleteExpiredRequests(organizationId);
       } catch (error) {
         this.logger.error(

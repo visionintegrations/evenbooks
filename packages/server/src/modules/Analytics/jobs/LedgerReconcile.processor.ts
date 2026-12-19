@@ -10,6 +10,7 @@ import {
 import { LedgerAnalyticsSyncService } from '../services/LedgerAnalyticsSync.service';
 import { LedgerAnalyticsDirtySet } from '../services/LedgerAnalyticsDirtySet.service';
 import { ClickHouseSchemaService } from '../services/ClickHouseSchema.service';
+import { TenantSuspensionService } from '@/modules/ob/TenantSuspension/TenantSuspension.service';
 import { DATE_ONLY_COLUMNS_OPTIONS } from '@/common/constants/database.constants';
 
 @Processor({ name: LedgerAnalyticsReconcileQueue })
@@ -21,6 +22,7 @@ export class LedgerReconcileProcessor extends WorkerHost {
     private readonly configService: ConfigService,
     private readonly dirtySet: LedgerAnalyticsDirtySet,
     private readonly schemaService: ClickHouseSchemaService,
+    private readonly suspensions: TenantSuspensionService,
   ) {
     super();
   }
@@ -59,6 +61,8 @@ export class LedgerReconcileProcessor extends WorkerHost {
     );
 
     for (const organizationId of dirtyOrganizations) {
+      // Evenbooks: stays marked until it is reactivated.
+      if (!(await this.mayOpen(organizationId))) continue;
       await this.reconcileOrganization(organizationId);
       await this.dirtySet.unmark(organizationId);
     }
@@ -76,10 +80,27 @@ export class LedgerReconcileProcessor extends WorkerHost {
         .select('organizationId as organizationId');
 
       for (const tenant of tenants) {
+        // Evenbooks: marked, so it is rebuilt soon after it is reactivated.
+        if (!(await this.mayOpen(tenant.organizationId))) {
+          await this.dirtySet.mark(tenant.organizationId);
+          continue;
+        }
         await this.reconcileOrganization(tenant.organizationId);
       }
     } finally {
       await systemKnex.destroy();
+    }
+  }
+
+  /**
+   * Evenbooks: whether the books of the organization may be opened: not while
+   * it is suspended, or when that can't be read.
+   */
+  private async mayOpen(organizationId: string): Promise<boolean> {
+    try {
+      return !(await this.suspensions.isOrganizationSuspended(organizationId));
+    } catch {
+      return false;
     }
   }
 

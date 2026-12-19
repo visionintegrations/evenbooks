@@ -22,7 +22,7 @@ const ALLOWED = [
   'modules/StripePayment/subscribers/StripeWebhooksSubscriber.ts',
   'modules/ob/Payments/PaymentSettlement.service.ts',
 
-  // Jobs: do not check a suspension yet.
+  // Jobs: held by `TenantJobGate` (see tenantJobs.spec.ts).
   'modules/BankingTranasctionsRegonize/jobs/RecognizeTransactionsJob.ts',
   'modules/CreditNotes/processors/SendCreditNoteMail.processor.ts',
   'modules/EE/RecurringJournals/processors/RecurringJournals.processor.ts',
@@ -52,6 +52,17 @@ const RUNS_WITH = [
   'modules/BankingPlaid/command/SetupPlaidItemTenant.service.ts',
 ];
 
+// Opens the database of a company without CLS.
+const OPENS = /\b(?:createTenantKnex|getTenantKnex)\(/;
+const OPENS_IN = [
+  'modules/Analytics/services/TenantConnectionFactory.ts', // Defines them.
+  'modules/Analytics/jobs/LedgerSync.processor.ts', // Held by `TenantJobGate`.
+  // Its callers check: LedgerReconcileProcessor, and a command that the
+  // operator runs by hand.
+  'modules/Analytics/services/LedgerAnalyticsSync.service.ts',
+  'modules/Idempotency/IdempotencyCleanup.processor.ts', // Checks each company.
+];
+
 const SRC = join(__dirname, '../../..');
 
 const sourceFiles = (dir: string): string[] =>
@@ -69,6 +80,13 @@ describe('switching a request to a company', () => {
     expect(`cls.set(\n  "organizationId",\n  id)`).toMatch(SETS);
     expect(`this.clsService.runWith(context, run)`).toMatch(SETS);
     expect(`this.cls.get('organizationId')`).not.toMatch(SETS);
+  });
+
+  it('opens a company database directly in the listed files only', () => {
+    const found = sourceFiles(SRC)
+      .filter((path) => OPENS.test(readFileSync(path, 'utf8')))
+      .map((path) => relative(SRC, path).replace(/\\/g, '/'));
+    expect(found.sort()).toEqual([...OPENS_IN].sort());
   });
 
   it('happens in the listed files only', () => {

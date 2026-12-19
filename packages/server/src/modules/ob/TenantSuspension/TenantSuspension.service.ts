@@ -95,6 +95,11 @@ export class TenantSuspensionService {
   }
 
   async assertOrganizationNotSuspended(organizationId: string): Promise<void> {
+    if (await this.isOrganizationSuspended(organizationId)) throw suspended();
+  }
+
+  /** Throws when it can't be read, so a caller never takes that for "no". */
+  async isOrganizationSuspended(organizationId: string): Promise<boolean> {
     // The database compares the id, the same way as the membership check.
     const suspension = await this.read(() =>
       this.suspensionModel
@@ -106,7 +111,13 @@ export class TenantSuspensionService {
         )
         .first(),
     );
-    if (suspension) throw suspended();
+    return !!suspension;
+  }
+
+  /** The companies a scheduled scan may work on. Throws when it can't be read. */
+  async withoutSuspended<T extends { id: number }>(tenants: T[]): Promise<T[]> {
+    const ids = await this.findSuspendedIds(tenants.map(({ id }) => id));
+    return tenants.filter(({ id }) => !ids.has(Number(id)));
   }
 
   async assertTenantNotSuspended(tenantId: number): Promise<void> {
