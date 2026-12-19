@@ -221,6 +221,7 @@ function registerRows(rec: MockRec): ReconcileRow[] {
         type: l.amount < 0 ? 'Expense' : 'Deposit',
         refNo: String(index + 1),
         memo: l.payee ?? l.description,
+        payee: null,
         payment: l.amount < 0 ? -l.amount : 0,
         deposit: l.amount > 0 ? l.amount : 0,
         checked: rec.checked.includes(key),

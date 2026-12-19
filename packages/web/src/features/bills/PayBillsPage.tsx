@@ -17,7 +17,7 @@ import { ds } from '@/data/source';
 import { vcq } from '@/data/vendor-credits';
 import { useIsSampleData } from '@/data/use-sample-data';
 import { errorMessage } from '@/lib/api/errors';
-import { accountTree, CHECK_PAYMENT_TYPES } from '@/lib/accounts';
+import { accountTree, CHECK_PAYMENT_TYPES, isUndepositedFunds } from '@/lib/accounts';
 import { formatDate, todayIso } from '@/lib/dates';
 import { formatTotals, moneyIn, totalsByCurrency } from '@/lib/fx';
 import { formatMoney, parseMoney } from '@/lib/money';
@@ -99,7 +99,9 @@ export function PayBillsPage() {
   const payAccounts = useMemo(
     () =>
       accountTree(
-        (accounts.data ?? []).filter((a) => a.active && CHECK_PAYMENT_TYPES.includes(a.accountType)),
+        (accounts.data ?? []).filter(
+          (a) => a.active && CHECK_PAYMENT_TYPES.includes(a.accountType) && !isUndepositedFunds(a),
+        ),
         accounts.data ?? [],
       ),
     [accounts.data],

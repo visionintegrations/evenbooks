@@ -47,6 +47,10 @@ export const EXPENSE_PAYMENT_TYPES = ['bank', 'cash', 'credit-card'];
 /** Check and Pay bills: bank accounts only (the engine's bill payment also takes cash). */
 export const CHECK_PAYMENT_TYPES = ['bank', 'cash'];
 
+/** The engine's stable slug for the Undeposited Funds system account (never matched by display name). */
+export const UNDEPOSITED_FUNDS_SLUG = 'undeposited-funds';
+export const isUndepositedFunds = (a: { slug?: string | null }) => a.slug === UNDEPOSITED_FUNDS_SLUG;
+
 export interface AccountRow extends Account {
   depth: number;
   /** "Parent:Child" (QBO full name). */

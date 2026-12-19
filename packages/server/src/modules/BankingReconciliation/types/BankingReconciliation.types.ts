@@ -39,6 +39,8 @@ export interface IBankReconciliationTransactionRow {
   transactionNumber: string | null;
   referenceNumber: string | null;
   note: string | null;
+  /** Customer or vendor display name; null when none or when the document names several. */
+  payeeName: string | null;
   credit: number;
   debit: number;
   currencyCode: string | null;
