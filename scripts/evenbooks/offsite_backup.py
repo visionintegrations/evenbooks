@@ -36,6 +36,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import threading
 import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -80,7 +81,10 @@ def select_delete(names, now, keep_days=14, keep_months=6, keep_newest=3):
     """Names to delete. Keeps: the newest few, everything younger than keep_days, and the first object of each
     month for keep_months months. Names that are not ours are never returned."""
     stamped = sorted(((parse_stamp(n), n) for n in names if parse_stamp(n)), reverse=True)
-    keep = {n for _, n in stamped[:keep_newest]}
+    keep = set()
+    for kind in ("backup", "env"):  # the newest few of each kind, so one kind cannot crowd the other out
+        of_kind = [n for _, n in stamped if NAME_RE.match(n).group(1) == kind]
+        keep.update(of_kind[:keep_newest])
     day_cut = now - dt.timedelta(days=keep_days)
     month_cut = now - dt.timedelta(days=30 * keep_months)
     first_of_month = {}
@@ -113,6 +117,13 @@ def upload_encrypted(cfg, source_path, remote_name):
         enc = subprocess.Popen(age + ["-r", cfg["BACKUP_AGE_RECIPIENT"]], stdin=src, stdout=subprocess.PIPE,
                                stderr=subprocess.PIPE)
         up = subprocess.Popen(rclone + ["rcat", dest], stdin=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+        errs = {}
+
+        def drain(key, proc):  # read stderr concurrently so neither child can block on a full pipe
+            errs[key] = proc.stderr.read()
+        readers = [threading.Thread(target=drain, args=(k, p), daemon=True) for k, p in (("age", enc), ("up", up))]
+        for t in readers:
+            t.start()
         total = 0
         try:
             while True:
@@ -121,18 +132,25 @@ def upload_encrypted(cfg, source_path, remote_name):
                     break
                 total += len(chunk)
                 up.stdin.write(chunk)
-        except BrokenPipeError:
+        except OSError:  # includes BrokenPipeError: rclone stopped reading
             pass
         finally:
             try:
                 up.stdin.close()
-            except BrokenPipeError:
+            except OSError:
                 pass
-        enc_err, up_err = enc.stderr.read(), up.stderr.read()
-        if enc.wait() != 0:
-            raise OffsiteError(f"age failed: {enc_err.decode(errors='replace').strip()}")
-        if up.wait() != 0:
+        up_rc = up.wait()
+        if up_rc != 0 and enc.poll() is None:
+            enc.kill()  # nobody is reading its output any more; do not wait for it
+        enc_rc = enc.wait()
+        enc.stdout.close()
+        for t in readers:
+            t.join(10)
+        enc_err, up_err = errs.get("age", b""), errs.get("up", b"")
+        if up_rc != 0:
             raise OffsiteError(f"rclone rcat failed: {up_err.decode(errors='replace').strip()}")
+        if enc_rc != 0:
+            raise OffsiteError(f"age failed: {enc_err.decode(errors='replace').strip()}")
     remote_size = remote_sizes(cfg).get(remote_name)
     if remote_size != total:
         raise OffsiteError(f"{remote_name}: uploaded {total} bytes but the remote reports {remote_size}")
