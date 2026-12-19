@@ -243,7 +243,7 @@ failed`), `kind` (`void | document | none`, null until confirmed), `deposit_acco
 - `ob_payment_fees`: `id`, `intent_id` UNIQUE, `payment_received_id`, `fee_account_id`, `deposit_account_id`,
   `amount DECIMAL(13,3)`, `currency_code`, `fee_date`, `provider_fee_ref VARCHAR(100)`, `voided_at`, `voided_by`,
   `void_reason`, timestamps.
-- Upstream files: none expected. `UPSTREAM_DIFF.md` gets a line only if that changes.
+- Upstream files: none expected. the git history gets a line only if that changes.
 
 ## Web: Refund action (`packages/web`)
 

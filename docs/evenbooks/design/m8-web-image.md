@@ -118,7 +118,7 @@ return page is a web page, so no redirect sits between the engine and the `#frag
 | `.github/workflows/web-image.yml`         | Evenbooks | New PR check: build the web image (no push), run it, curl `/`, a deep route and an asset.                            |
 | `docs/evenbooks/INSTALL.md`, `UPGRADE.md` | Evenbooks | `EVENBOOKS_WEB_IMAGE`, `web` in the `up` and `pull` lists, how to try the preview listener.                          |
 | `packages/web/README.md`                  | Evenbooks | "Production image" section.                                                                                          |
-| `docs/evenbooks/UPSTREAM_DIFF.md`         | Evenbooks | Row for `envoy.yaml`.                                                                                                |
+| the git history                           | Evenbooks | Row for `envoy.yaml`.                                                                                                |
 
 Test plan:
 
@@ -143,7 +143,7 @@ Test plan:
 | `packages/webapp/Dockerfile`                                           | upstream  | `ARG VITE_BASE_PATH=/` passed to the build as `ENV`.                                                |
 | `packages/web/src/lib/auth/session.ts` (+ test)                        | Evenbooks | Mirror the session into classic's cookies; clear them on sign-out.                                  |
 | `.github/workflows/web-image.yml`                                      | Evenbooks | Job: `VITE_BASE_PATH=/classic/ pnpm build:webapp`, check `dist/index.html` uses `/classic/assets/`. |
-| `docs/evenbooks/UPSTREAM_DIFF.md`                                      | Evenbooks | One row for the seven classic files.                                                                |
+| the git history                                                        | Evenbooks | One row for the seven classic files.                                                                |
 
 `services/auth-session.ts` stays as is on purpose: its `/auth/login` reaches Envoy and, after PR 3, lands on the
 web sign-in page. `GlobalErrors.tsx` (`/preferences/billing`) is hosted-only and left alone.
@@ -201,7 +201,7 @@ As built (PR 2):
 | `README.md`                                                                                                        | upstream  | Layout and the `up` list.                                                                         |
 | `docs/evenbooks/INSTALL.md`, `UPGRADE.md`, `KNOWN_ISSUES.md`, `ROADMAP.md`                                         | Evenbooks | New layout; upgrade note; classic Playwright runs at `/` in CI only.                              |
 | `AGENTS.md`, `packages/web/README.md`                                                                              | Evenbooks | `packages/webapp` row: served at `/classic`.                                                      |
-| `docs/evenbooks/UPSTREAM_DIFF.md`                                                                                  | Evenbooks | Rows for `envoy.yaml`, the Dockerfile default and `README.md`.                                    |
+| the git history                                                                                                    | Evenbooks | Rows for `envoy.yaml`, the Dockerfile default and `README.md`.                                    |
 
 Port 80 routes, in order:
 
@@ -277,7 +277,7 @@ As built (PR 3):
 
 ## Upstream files touched
 
-Eight distinct files, each gets an `UPSTREAM_DIFF.md` row:
+Eight distinct files, each gets a note in the commit message:
 
 1. `docker/envoy/envoy.yaml` (PR 1, PR 3; already in the log)
 2. `packages/webapp/Dockerfile` (PR 2, PR 3)

@@ -11,7 +11,7 @@ Each workstream follows the same process:
 4. An independent agent reviews the PR, then it is merged.
 
 Server work lives in `packages/server/src/modules/ob/` unless it must extend an engine module (log those edits in
-UPSTREAM_DIFF). Every new accounting rule adds checks to `scripts/evenbooks/accounting_invariants.py`.
+the git history). Every new accounting rule adds checks to `scripts/evenbooks/accounting_invariants.py`.
 
 Status: ☐ todo · ◐ in progress · ☑ done
 

@@ -18,7 +18,7 @@ What we copy is **familiarity, not trade dress**. Evenbooks has its own name, lo
 layout, workflow and vocabulary match what a QuickBooks user expects. "QuickBooks" appears only in factual
 statements ("import from QuickBooks Online"). This keeps the public repo safe from trademark and trade-dress claims.
 
-## Decision: fork Bigcapital's engine, build a new QuickBooks-familiar front end
+## Decision: fork the upstream engine, build a new QuickBooks-familiar front end
 
 ### Evidence (hands-on evaluation, 2026-12-12)
 
@@ -50,7 +50,7 @@ statements ("import from QuickBooks Online"). This keeps the public repo safe fr
 
 | Option                                                                                                                    | Verdict                                                                                                                                                                                                                                                  |
 | ------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A. Use Bigcapital as-is                                                                                                   | Not QuickBooks-familiar, and too many gaps.                                                                                                                                                                                                              |
+| A. Use the engine as-is                                                                                                   | Not QuickBooks-familiar, and too many gaps.                                                                                                                                                                                                              |
 | B. Fork and re-skin the existing front end                                                                                | 3,270 files of Zoho-style screens: still feels foreign, and the result would be a half-rewrite anyway.                                                                                                                                                   |
 | **C. Fork, keep the server (engine + API), build a new front end shaped like QuickBooks, add the missing server modules** | **Chosen.** Reuses the hardest and most error-prone part (the general ledger, inventory costing, 20+ reports, banking) and puts our effort where the switching experience lives. The server stays close to upstream, so we can keep pulling their fixes. |
 | D. Greenfield                                                                                                             | Months spent rebuilding a ledger and reports that already work and already tie out. Keep it only as a fallback if the server's data model blocks a must-have feature.                                                                                    |
@@ -58,7 +58,7 @@ statements ("import from QuickBooks Online"). This keeps the public repo safe fr
 ## Architecture (target)
 
 ```
-evenbooks/                     (fork of bigcapitalhq/bigcapital, renamed, AGPL-3.0)
+evenbooks/                     (fork of the upstream engine, renamed, AGPL-3.0)
   packages/server              upstream engine + new modules (Evenbooks-owned code under src/modules/ob/)
   packages/web                 NEW QuickBooks-familiar React app (TypeScript, Vite, Tailwind + Radix/shadcn,
                                TanStack Query/Table, React Hook Form + Zod, generated API client from the OpenAPI spec)
@@ -71,7 +71,7 @@ evenbooks/                     (fork of bigcapitalhq/bigcapital, renamed, AGPL-3
 
 Rules:
 
-- Upstream files are edited only when unavoidable, and each edit is logged in `docs/UPSTREAM_DIFF.md`.
+- Upstream files are edited only when unavoidable, and each edit is noted in the commit message.
 - A monthly upstream sync goes through its own PR.
 - Money is stored as fixed decimals, never floats. Posted entries are voided or reversed, never deleted.
 
@@ -79,7 +79,7 @@ Rules:
 
 | #   | Phase                                              | Main deliverables                                                                                                                                                                                                                                                                                                                                                                   | Gate                                                                                                   |
 | --- | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| 0   | **Foundation**                                     | Private repo `visionintegrations/evenbooks`, forked with history. Rebrand all user-visible "Bigcapital" strings. Telemetry (PostHog/New Relic) off by default. CI (lint, unit, e2e, invariants). `AGENTS.md`. ADR-001 (this decision). Dev stack with one command.                                                                                                                  | CI green, app boots as Evenbooks.                                                                      |
+| 0   | **Foundation**                                     | Private repo `visionintegrations/evenbooks`, forked with history. Rename all user-visible upstream product names to Evenbooks. Telemetry (PostHog/New Relic) off by default. CI (lint, unit, e2e, invariants). `AGENTS.md`. ADR-001 (this decision). Dev stack with one command.                                                                                                    | CI green, app boots as Evenbooks.                                                                      |
 | 1   | **QuickBooks parity spec + design**                | `docs/UX_PARITY_SPEC.md`: QuickBooks Online's information architecture screen by screen (nav, "+ New" menu, every form's fields and order, list columns, report center, banking tabs, settings, keyboard shortcuts, terminology), each mapped to Evenbooks routes and APIs. `docs/GAP_ANALYSIS.md` verified hands-on. Design system plus clickable mockups of about 12 key screens. | **the maintainer approves the mockups.** Ideally a QuickBooks-experienced bookkeeper reviews them too. |
 | 2   | **New web app: core**                              | App shell (left nav, "+ New", global search, company switcher, dark/light), Dashboard. Sales: invoices, estimates, sales receipts, receive payment, credit memos, refunds, customers. Expenses: expenses, checks, bills, pay bills, vendor credits, vendors. Chart of accounts, journal entries. Products & services. Every screen backed by existing APIs.                         | Playwright e2e for every flow, and the old UI no longer needed for daily work.                         |
 | 3   | **New web app: banking + reports**                 | Banking "For Review / Categorized / Excluded" tabs, rules, reconcile workflow + reports, transfers, deposits. Reports center with QuickBooks report names and layouts, customize panel, drill-down, export, memorized reports.                                                                                                                                                      | Invariant suite green, and reports drill down to the cent.                                             |

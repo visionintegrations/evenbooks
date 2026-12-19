@@ -1,4 +1,4 @@
-# ADR-0001: Fork Bigcapital's engine and build a new QuickBooks-familiar front end
+# ADR-0001: Fork the upstream engine and build a new QuickBooks-familiar front end
 
 - **Status:** Accepted, 2026-12-12
 - **Deciders:** project owner (visionintegrations), with an AI-assisted evaluation
@@ -10,14 +10,14 @@ feature parity (minus payroll) and must be publishable as open source.
 
 ## Options
 
-1. Use an existing open-source product as-is: Bigcapital, Akaunting, Frappe Books, ERPNext/Odoo, Invoice Ninja, GnuCash.
-2. Fork Bigcapital and re-skin its existing UI.
-3. **Fork Bigcapital, keep its server, build a new front end, add the missing server modules.**
+1. Use an existing open-source product as-is: the upstream engine, Akaunting, Frappe Books, ERPNext/Odoo, Invoice Ninja, GnuCash.
+2. Fork the engine and re-skin its existing UI.
+3. **Fork the engine, keep its server, build a new front end, add the missing server modules.**
 4. Greenfield.
 
 ## Evaluation evidence (2026-12-12)
 
-- Bigcapital is actively maintained and AGPL-3.0. Its server is about 90 NestJS modules covering ledger, sales,
+- The engine is actively maintained and AGPL-3.0. Its server is about 90 NestJS modules covering ledger, sales,
   purchases, inventory, banking (Plaid, rules, matching, reconciliation), recurring invoices, budgets, audit logs,
   transaction locking, webhooks, Stripe payment links and 20+ reports.
 - Ran it in Docker and seeded a company through the API. Trial balance debits = credits, and A/R and A/P aging
@@ -33,6 +33,7 @@ feature parity (minus payroll) and must be publishable as open source.
 ## Decision
 
 Option 3.
+
 - The engine (the hardest part to make correct) is reused.
 - Effort goes to the QuickBooks-familiar UI, the missing modules and the QuickBooks migration.
 - Upstream stays mergeable because Evenbooks code lives in new packages/modules.
@@ -44,4 +45,4 @@ Option 3.
   (greenfield remains the fallback).
 - **Open-core risk:** upstream's `modules/EE/` "may be enterprise-only". Everything in our fork today is AGPL, but
   future upstream EE features may not arrive. Plan on building what we need.
-- Monthly upstream sync PRs, then re-run `rebrand.py`, then the invariant suite.
+- Monthly upstream sync PRs, then check user-visible names, then the invariant suite.

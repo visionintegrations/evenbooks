@@ -8,7 +8,7 @@ runs classic under `/classic` behind Envoy; `packages/web/e2e/classic-handoff.sp
 
 ## Upstream e2e failures (inherited)
 
-These Playwright tests also fail on upstream `bigcapitalhq/bigcapital` `develop`. That was checked on 2026-12-12
+These Playwright tests also fail on the upstream engine's `develop` branch. That was checked on 2026-12-12
 against upstream's own E2E runs, which show the same 8 failures with 223 passing. Evenbooks PRs are judged on "no
 new failures". Fix these when we rebuild the affected screens, or pick up upstream's fix during a sync.
 
@@ -78,7 +78,7 @@ the failed address beside the sent one); see `design/m8-classic-e2e-port.md`. Th
     Concurrent deposit transactions deadlocked in the engine's GL balance updates (`ACCOUNTS` vs `CONTACTS` rows).
     The engine's `async.queue` in `LedgetAccountStorage`/`LedgerContactStorage` swallowed the deadlock, so the
     request carried on in a transaction InnoDB had already rolled back, and the re-read found no deposit (404). Both
-    queues are now sequential loops that reject (UPSTREAM_DIFF). B1 now creates and commits the default account
+    queues are now sequential loops that reject (the git history). B1 now creates and commits the default account
     before the deposit transaction opens, under the named lock. Each deposit transaction locks its account and customer
     rows first, in id order. A remaining deadlock or lock wait timeout re-runs the transaction (3 attempts in all),
     then becomes 409 `CUSTOMER_DEPOSIT_BUSY`.
@@ -223,7 +223,7 @@ the failed address beside the sent one); see `design/m8-classic-e2e-port.md`. Th
 - The processor spec should assert that a `userId` in the job payload is ignored (the template creator is used).
 - Add an integration test for the creator gate (only a user who can create the transaction type can own the template).
 - `viewable()` needs a guard for an unknown `txnType`.
-- The recurring row in `UPSTREAM_DIFF.md` is out of date order; move it to its place.
+- The recurring row in the git history is out of date order; move it to its place.
 
 ## M7a online payments
 
@@ -263,7 +263,7 @@ the failed address beside the sent one); see `design/m8-classic-e2e-port.md`. Th
   `EditBillEntryDto` / `EditExpenseCategoryDto`, sent by the web), but invoices don't: the web sends no invoice entry
   ids and `ItemEntryDto` has no `id`, so the server can't tell which invoice line was removed. Deleting one of two
   Markup lines with the same description but different accounts gives the remaining line the wrong account. Fix: the
-  same pattern on the invoice edit DTO and web invoice form (an upstream file: add an `UPSTREAM_DIFF.md` row).
+  same pattern on the invoice edit DTO and web invoice form (an upstream file: add a note in the commit message).
 - **e2e leaves the setting on:** the `ob-billables` e2e spec turns the billable expenses feature setting on and does
   not turn it off afterwards, so later specs on the same tenant run with it on.
 

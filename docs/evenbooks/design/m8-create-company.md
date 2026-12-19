@@ -113,7 +113,7 @@ One small Evenbooks module, no upstream edits beyond registering it:
     working for a user at or over the limit.
 - The rules live in pure functions (`Companies.rules.ts`: `companyCreationRefusal`, `summarizeOwnedCompanies`,
   `maxCompaniesPerUser`, route matching) with unit specs.
-- Register `ObCompaniesModule` in `App.module.ts` (one line, plus a row in `docs/evenbooks/UPSTREAM_DIFF.md`); the env
+- Register `ObCompaniesModule` in `App.module.ts` (one line, plus a note in the commit message); the env
   var is documented in `.env.example` and `docs/evenbooks/INSTALL.md`.
 - No migration, no new route, no change to `RoutePermissions.allowList.ts` (the route is already listed there).
 - Web shows the codes as plain messages on the form ("Confirm your email before adding a company.",
@@ -168,7 +168,7 @@ Acceptance criteria:
   (`create-company.spec.ts`, invite step after Add a company)".
 - `ROADMAP.md`, the Team Core M8 web-parity entry only: add "Add a company (switcher and Switch company page, build
   progress, switch in, optional invite step; per-user limit `EVENBOOKS_MAX_COMPANIES_PER_USER`)".
-- `UPSTREAM_DIFF.md`: the `App.module.ts` registration row.
+- the git history: the `App.module.ts` registration row.
 
 ## Decisions (were open questions)
 

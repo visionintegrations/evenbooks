@@ -44,7 +44,7 @@ The engine queues invoice/estimate mail (BullMQ) and the HTTP call returns befor
   (`StatementsPdfService`, optional), sends synchronously through `MailTransporter`, and records a `statement` row.
   Errors: `MAIL_NOT_CONFIGURED` (422), `MAIL_RECIPIENT_REQUIRED` (400), transport failure `MAIL_SEND_FAILED` (502).
   Permissions: the B3 statement save rights (view customer, invoice, payment + edit customer).
-- Upstream edits: `App.module.ts` registers the module (one line in UPSTREAM_DIFF).
+- Upstream edits: `App.module.ts` registers the module (one line in the git history).
 
 No accounting entries: sending and printing post nothing, so no invariant check is added.
 

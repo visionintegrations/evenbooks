@@ -18,7 +18,7 @@ gap rows that are not obviously part of the product and asked for a decision on 
 The product goal (`PLAN.md`) is that someone who keeps their books in QuickBooks Online can move to Evenbooks without
 relearning their workflow. The target is small businesses; the first design partners are in event services and
 equipment rental. A feature earns a place in the new app if that user expects to find it, or if leaving it out stops
-them from switching. A feature that only exists because the engine is a Bigcapital fork does not.
+them from switching. A feature that only exists because the engine is a fork of the upstream engine does not.
 
 Each decision also has to say what happens to companies that already used the feature through the classic UI, since
 those screens go away at 1.0.

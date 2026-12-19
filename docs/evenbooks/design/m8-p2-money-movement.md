@@ -223,7 +223,7 @@ re-deposit, so P2 adds only what is new):
 
 ## 6. Slicing
 
-One PR (preferred), in this order: (1) `ob/CreditCardCredits` engine, tests first, plus `UPSTREAM_DIFF.md` only if an
+One PR (preferred), in this order: (1) `ob/CreditCardCredits` engine, tests first, plus the git history only if an
 upstream file is touched (none expected; module registration is in the ob module list); (2) invariant `p2_checks`;
 (3) web data layer + vitest; (4) Bank deposit form; (5) Transfer + pay-down form; (6) Card credit form;
 (7) menu/dashboard wiring, Playwright spec; (8) ROADMAP M8 row: M8b merged (#71), P2 done. If review load is too

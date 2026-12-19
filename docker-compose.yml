@@ -1,5 +1,5 @@
 # WARNING!
-# This is a development version of THE Bigcapital docker-compose.yml file.
+# This is a development version of the docker-compose file.
 # Avoid using this file in your production environment.
 # We're exposing here sensitive ports and mounting code volumes for rapid development and debugging of the server stack.
 

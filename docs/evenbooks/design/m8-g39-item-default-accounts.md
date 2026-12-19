@@ -23,7 +23,7 @@ The keys already exist in group `items` (`packages/server/src/constants/metable-
 
 The web reads them with `GET /api/settings` and writes them with `PUT /api/settings` (`{ options: [{ group, key,
 value }] }`) through the existing `PREFERENCE_KEYS` table in `packages/web/src/data/engine/settings.ts`. Ids go to
-the engine as numbers; an empty choice saves `null`. No upstream file is edited, so `UPSTREAM_DIFF.md` is unchanged.
+the engine as numbers; an empty choice saves `null`. No upstream file is edited, so the git history is unchanged.
 
 ## Settings section
 

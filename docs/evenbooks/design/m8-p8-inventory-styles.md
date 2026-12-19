@@ -99,7 +99,7 @@ adjustment'`), so every upstream validation, event and subscriber runs. Any fail
    resource defaults) and fixed sample lines. Read-only; requires an authenticated tenant user. The web shows it in
    a sandboxed iframe (`sandbox=""`, `srcdoc`), so no script runs. `companyLogoKey` is resolved to a presigned URL
    the same way the engine does for PDFs.
-4. **Registration:** `App.module.ts` imports the two modules (one UPSTREAM_DIFF line). No migrations.
+4. **Registration:** `App.module.ts` imports the two modules (a note in the commit message). No migrations.
 
 ## Web (packages/web)
 
@@ -179,7 +179,7 @@ Item "Shelf bracket", inventory, purchase cost 5.00; adjustment account "Invento
 ## Upstream files touched
 
 - `packages/server/src/modules/App/App.module.ts` (register `ObInventoryAdjustmentsModule`, `ObFormStylesModule`).
-  One UPSTREAM_DIFF row.
+  One the git history row.
 
 ## Acceptance criteria
 

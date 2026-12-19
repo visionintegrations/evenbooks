@@ -39,8 +39,8 @@ Contributions via pull requests are much appreciated. Once the approach is agree
 
 ## Contribute to Backend
 
-- Clone the `bigcapital` repository and `cd` into `bigcapital` directory.
-- Create `.env` file by copying `.env.example` file to `.env`. (The ``.env.example`` file has all the necessary values of variables to start development directly).
+- Clone the repository and `cd` into its directory.
+- Create `.env` file by copying `.env.example` file to `.env`. (The `.env.example` file has all the necessary values of variables to start development directly).
 
 ```
 cp .env.example .env
@@ -97,7 +97,7 @@ pnpm run dev:server
 
 **[`^top^`](#)**
 
-----
+---
 
 ## Contribute to Frontend
 
@@ -130,7 +130,7 @@ There are many other ways to get involved with the community and to participate 
 - Use the product, submitting GitHub issues when a problem is found.
 - Help code review pull requests and participate in issue threads.
 - Submit a new feature request as an issue.
-- Help answer questions on forums such as Bigcapital Community Discord Channel.
+- Help answer questions in the project's discussions.
 - Tell others about the project on Twitter, your blog, etc.
 
 **[`^top^`](#)**

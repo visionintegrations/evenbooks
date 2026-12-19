@@ -74,7 +74,7 @@ The register reads the Evenbooks transaction report, which already does what a r
 - Permissions: the engine's `Attachment` subject (View for list and file, Create for link, Delete for unlink and
   delete). Errors: `ATTACHMENT_NOT_FOUND` (404), `ATTACHMENT_MODEL_INVALID` (400), `ATTACHMENT_RECORD_NOT_FOUND`
   (404), `ATTACHMENT_ALREADY_LINKED` (409).
-- Upstream edits: `App.module.ts` registers the module (one line in UPSTREAM_DIFF).
+- Upstream edits: `App.module.ts` registers the module (one line in the git history).
 
 ### Web
 
