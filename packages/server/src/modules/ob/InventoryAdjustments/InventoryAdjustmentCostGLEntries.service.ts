@@ -48,7 +48,7 @@ export class InventoryAdjustmentCostGLEntries {
     private readonly tenantKnex: () => Knex,
   ) {}
 
-  @OnEvent(events.inventory.onCostLotsGLEntriesWrite)
+  @OnEvent(events.inventory.onCostLotsGLEntriesWrite, { suppressErrors: false })
   async onCostLotsGLEntriesWrite({
     startingDate,
     trx,

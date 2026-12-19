@@ -74,7 +74,9 @@ export class InventoryCostSubscriber {
   /**
    * Handle run writing the journal entries once the compute items jobs completed.
    */
-  @OnEvent(events.inventory.onComputeItemCostJobCompleted)
+  @OnEvent(events.inventory.onComputeItemCostJobCompleted, {
+    suppressErrors: false,
+  })
   async onComputeItemCostJobFinished({
     startingDate,
   }: IComputeItemCostJobCompletedPayload) {
