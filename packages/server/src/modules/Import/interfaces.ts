@@ -52,6 +52,10 @@ export interface ImportFilePreviewPOJO {
   errors: ImportInsertError[];
   unmappedColumns: string[];
   unmappedColumnsCount: number;
+  /** Documents that will be saved as drafts (not posted), when known. */
+  draftCount?: number;
+  /** Plain-language notice about the drafts. */
+  draftNotice?: string;
 }
 
 export interface ImportOperSuccess {

@@ -1,6 +1,7 @@
 import { chain } from 'lodash';
 import { Knex } from 'knex';
 import { Inject, Injectable } from '@nestjs/common';
+import { getImportDraftNotice } from '../ob/common/importDraftNotice';
 import { ERRORS, getUnmappedSheetColumns, readImportFile } from './_utils';
 import { ImportFileCommon } from './ImportFileCommon';
 import { ImportFileDataTransformer } from './ImportFileDataTransformer';
@@ -95,6 +96,7 @@ export class ImportFileProcess {
       errors,
       unmappedColumns: unmappedColumns,
       unmappedColumnsCount: unmappedColumns.length,
+      ...getImportDraftNotice(resource, mapping, createdCount),
     };
   }
 }
