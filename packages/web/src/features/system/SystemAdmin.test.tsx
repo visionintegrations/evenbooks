@@ -254,6 +254,8 @@ describe('System page: suspend and reactivate', () => {
     open();
     const table = await screen.findByRole('table', { name: 'Companies' });
     expect(within(table).getByText('Suspended', { selector: 'span.inline-flex' })).toBeInTheDocument();
+    // One state chip only: a suspended company is not also "Active".
+    expect(within(table).queryByText('Active')).not.toBeInTheDocument();
     expect(within(table).queryByRole('button', { name: /^Suspend/ })).toBeNull();
     await user.click(within(table).getByRole('button', { name: 'Reactivate Birch Cafe' }));
     const dialog = screen.getByRole('dialog');
