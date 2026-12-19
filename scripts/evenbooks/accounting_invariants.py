@@ -2157,12 +2157,13 @@ def c1m_checks():
           all(e is not None for e in errs)
           and c1m_offered(money_in) == got_in and c1m_offered(money_out) == got_out, str(errs))
 
-    # 2. Undeposited Funds and voided payments are not offered.
+    # 2. Undeposited Funds and voided payments are not offered. `rec` and `pay` are still unmatched on this account, and
+    # Find match lists candidates of any amount, so both stay in every list below.
     uf_id = a4_get(call("GET", "/ob/undeposited-funds", auth=auth), "id")
     held = received(uf_id, 45, "3")
     held_line = c1m_line(bank_id, "45.00", tag, "UF")
-    check("C1m a payment held in Undeposited Funds is not offered", c1m_offered(held_line) == [],
-          str(c1m_offered(held_line)))
+    check("C1m a payment held in Undeposited Funds is not offered",
+          c1m_offered(held_line) == [f"PaymentReceive:{rec}"], f"{c1m_offered(held_line)} held={held}")
     void_rec, void_pay = received(bank_id, 61, "4"), paid(bank_id, 62, "4")
     vin, vout = c1m_line(bank_id, "61.00", tag, "VIN"), c1m_line(bank_id, "-62.00", tag, "VOUT")
     before = (c1m_offered(vin), c1m_offered(vout))
@@ -2170,7 +2171,9 @@ def c1m_checks():
     call("POST", f"/bill-payments/{void_pay}/void", {"reason": "C1M"}, auth)
     after = (c1m_offered(vin), c1m_offered(vout))
     check("C1m a voided payment is no longer offered",
-          before == ([f"PaymentReceive:{void_rec}"], [f"BillPayment:{void_pay}"]) and after == ([], []),
+          before == (sorted([f"PaymentReceive:{rec}", f"PaymentReceive:{void_rec}"]),
+                     sorted([f"BillPayment:{pay}", f"BillPayment:{void_pay}"]))
+          and after == ([f"PaymentReceive:{rec}"], [f"BillPayment:{pay}"]),
           f"before={before} after={after}")
 
     # 3. A match adds no ledger entry, a second match is refused, editing the matched payment is refused.
