@@ -9,6 +9,7 @@ import { Item } from '../../Items/models/Item';
 import { SETTINGS_PROVIDER } from '../../Settings/Settings.types';
 import { SettingsStore } from '../../Settings/SettingsStore';
 import {
+  ComputeItemCostJobRetry,
   ComputeItemCostQueue,
   ComputeItemCostQueueJob,
 } from '../types/InventoryCost.types';
@@ -138,6 +139,7 @@ export class InventoryComputeCostService {
         userId,
       },
       {
+        ...ComputeItemCostJobRetry,
         jobId, // Custom job ID
         delay: debounceTime, // Delay execution by 1 minute
       },

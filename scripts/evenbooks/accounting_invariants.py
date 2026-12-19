@@ -9482,6 +9482,96 @@ except Exception as e:  # reported as a failed check
     check("foreign-currency checks ran without an error", False, f"{type(e).__name__}: {e}"[:300])
 # ---- end aging as of a past date ----
 
+# ---- Edited documents keep their ledger in step ----
+# Each posted document type that can be edited: the ledger entries balance and equal the document, when it is created and
+# again after an edit of the open document. The edit changes the amount, the lines and the date and leaves the post flag
+# out, as a client may. A journal that was not rewritten still balances, so the total and the date are compared too.
+def edit_gl_state(ref_type, ref_id):
+    """(debits, credits, dates) of the accrual entries posted for one document."""
+    rows = call("GET", f"/reports/transactions-by-reference?referenceType={ref_type}&referenceId={ref_id}"
+                       "&basis=accrual", auth=auth).get("transactions") or []
+    day = lambda v: str((v or {}).get("date") if isinstance(v, dict) else v)[:10]
+    return (round(sum(m7_amt(r.get("debit")) for r in rows), 2), round(sum(m7_amt(r.get("credit")) for r in rows), 2),
+            sorted({day(r.get("date")) for r in rows}))
+
+
+def edit_gl_checks():
+    tag = secrets.token_hex(3)
+    d0, d1 = a4_add_days(d, -1), d
+    new_id = lambda path, body: a4_get(call("POST", path, body, auth), "id")
+    cust = new_id("/customers", {"customerType": "business", "displayName": f"Edit GL Customer {tag}",
+                                 "currencyCode": "USD"})
+    vend = new_id("/vendors", {"displayName": f"Edit GL Vendor {tag}", "currencyCode": "USD"})
+    stock = new_id("/items", {"name": f"Edit GL Stock {tag}", "type": "inventory", "sellable": True,
+                              "purchasable": True, "sellPrice": 20, "costPrice": 10,
+                              "sellAccountId": acct("Sales of Product Income"),
+                              "costAccountId": acct("Cost of Goods Sold"),
+                              "inventoryAccountId": acct("Inventory Asset")})
+    rent, supplies = acct("Rent"), acct("Office expenses")
+    # Created: 1 x 100.00. Edited: 2 x 125.50 + 1 x 30.00 = 281.00.
+    old, new = [(1, 100)], [(2, 125.5), (1, 30)]
+    items = lambda rows: [{"index": i, "itemId": item_id, "quantity": n, "rate": r}
+                          for i, (n, r) in enumerate(rows, 1)]
+    inv = new_id("/sale-invoices", {"customerId": cust, "invoiceDate": d0, "dueDate": d, "delivered": True,
+                                    "invoiceNo": f"EGL-PI-{tag}", "entries": items(new)})
+    bill = new_id("/bills", {"vendorId": vend, "billDate": d0, "dueDate": d, "open": True, "exchangeRate": 1,
+                             "billNumber": f"EGL-PB-{tag}", "entries": items(new)})
+    total = lambda rows: round(sum(n * r for n, r in rows), 2)
+    # name, path, edit path, ledger reference type, post flag, body(date, rows)
+    cases = [
+        ("invoice", "/sale-invoices", "/sale-invoices", "SaleInvoice", "delivered", lambda day, rows: {
+            "customerId": cust, "invoiceDate": day, "dueDate": d, "invoiceNo": f"EGL-I-{tag}", "entries": items(rows)}),
+        ("sales receipt", "/sale-receipts", "/sale-receipts", "SaleReceipt", "closed", lambda day, rows: {
+            "customerId": cust, "receiptDate": day, "depositAccountId": bank["id"], "receiptNumber": f"EGL-R-{tag}",
+            "entries": items(rows)}),
+        ("credit note", "/credit-notes", "/credit-notes", "CreditNote", "open", lambda day, rows: {
+            "customerId": cust, "creditNoteDate": day, "creditNoteNumber": f"EGL-C-{tag}", "entries": items(rows)}),
+        ("bill", "/bills", "/bills", "Bill", "open", lambda day, rows: {
+            "vendorId": vend, "billDate": day, "dueDate": d, "billNumber": f"EGL-B-{tag}", "exchangeRate": 1,
+            "entries": items(rows)}),
+        ("vendor credit", "/vendor-credits", "/vendor-credits", "VendorCredit", "open", lambda day, rows: {
+            "vendorId": vend, "vendorCreditDate": day, "vendorCreditNumber": f"EGL-V-{tag}", "exchangeRate": 1,
+            "entries": items(rows)}),
+        ("expense", "/expenses", "/expenses", "Expense", "publish", lambda day, rows: {
+            "referenceNo": f"EGL-E-{tag}", "paymentDate": day, "paymentAccountId": bank["id"], "exchangeRate": 1,
+            "categories": [{"index": i, "expenseAccountId": rent, "amount": n * r}
+                           for i, (n, r) in enumerate(rows, 1)]}),
+        ("journal entry", "/manual-journals", "/manual-journals", "Journal", "publish", lambda day, rows: {
+            "date": day, "journalNumber": f"EGL-J-{tag}",
+            "entries": [{"index": 1, "accountId": rent, "debit": total(rows), "credit": 0},
+                        {"index": 2, "accountId": supplies, "debit": 0, "credit": total(rows)}]}),
+        ("payment received", "/payments-received", "/payments-received", "PaymentReceive", None, lambda day, rows: {
+            "customerId": cust, "paymentDate": day, "depositAccountId": bank["id"], "exchangeRate": 1,
+            "paymentReceiveNo": f"EGL-P-{tag}", "entries": [{"invoiceId": inv, "paymentAmount": total(rows)}]}),
+        ("bill payment", "/bill-payments", "/bill-payments", "BillPayment", None, lambda day, rows: {
+            "vendorId": vend, "paymentDate": day, "paymentAccountId": bank["id"], "exchangeRate": 1,
+            "paymentNumber": f"EGL-BP-{tag}", "entries": [{"billId": bill, "paymentAmount": total(rows)}]}),
+        # An edit without the flag keeps a published adjustment published.
+        ("inventory adjustment", "/inventory-adjustments/quick", "/inventory-adjustments", "InventoryAdjustment",
+         "publish", lambda day, rows: {
+            "date": day, "type": "increment", "adjustmentAccountId": rent, "reason": "Edit GL",
+            "referenceNo": f"EGL-A-{tag}", "itemId": stock, "quantity": 1, "cost": total(rows), "publish": False}),
+    ]
+    for name, path, edit_path, ref_type, flag, body in cases:
+        try:
+            doc = new_id(path, {**body(d0, old), **({flag: True} if flag else {})})
+            got = edit_gl_state(ref_type, doc)
+            check(f"edit GL: a new {name} posts balanced entries equal to the document",
+                  near(got[0], 100) and near(got[1], 100) and got[2] == [d0], f"#{doc} {got} want 100.00 on {d0}")
+            call("PUT", f"{edit_path}/{doc}", body(d1, new), auth)
+            got = edit_gl_state(ref_type, doc)
+            check(f"edit GL: an edited open {name} has balanced entries equal to the new document",
+                  near(got[0], 281) and near(got[1], 281) and got[2] == [d1], f"#{doc} {got} want 281.00 on {d1}")
+        except Exception as e:  # one type must not hide the others
+            check(f"edit GL: {name} checks ran without an error", False, f"{type(e).__name__}: {e}"[:300])
+
+
+try:
+    edit_gl_checks()
+except Exception as e:  # reported as a failed check
+    check("edit GL: checks ran without an error", False, f"{type(e).__name__}: {e}"[:300])
+# ---- end edited documents keep their ledger in step ----
+
 if os.environ.get("EVENBOOKS_SHOW_CREDENTIALS"):
     print("\ncredentials for UI login:", email, pw)
 passed = sum(ok for _, ok, _ in results)

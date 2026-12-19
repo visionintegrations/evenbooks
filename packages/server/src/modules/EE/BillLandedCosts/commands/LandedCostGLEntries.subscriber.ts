@@ -14,7 +14,7 @@ export class LandedCostGLEntriesSubscriber {
    * Writes GL entries once landed cost transaction created.
    * @param {IAllocatedLandedCostCreatedPayload} payload -
    */
-  @OnEvent(billLandedCostEvents.onCreated)
+  @OnEvent(billLandedCostEvents.onCreated, { suppressErrors: false })
   async writeGLEntriesOnceLandedCostCreated({
     billLandedCost,
     trx,

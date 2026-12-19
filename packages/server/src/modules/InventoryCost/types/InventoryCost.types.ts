@@ -29,6 +29,13 @@ export interface IInventoryTransactionFromItemsEntries {
 export const ComputeItemCostQueue = 'ComputeItemCostQueue';
 export const ComputeItemCostQueueJob = 'ComputeItemCostQueueJob';
 
+// Running the job again is safe: it replaces the item's cost lots and the cost
+// entries from the starting date on.
+export const ComputeItemCostJobRetry = {
+  attempts: 3,
+  backoff: { type: 'exponential', delay: 5000 },
+};
+
 export const WriteInventoryTransactionsGLEntriesQueue =
   'WriteInventoryTransactionsGLEntriesQueue';
 export const WriteInventoryTransactionsGLEntriesQueueJob =
@@ -131,4 +138,14 @@ export interface IComputeItemCostJobStartedPayload {
 export interface IComputeItemCostJobCompletedPayload {
   startingDate: Date | string;
   itemId: number;
+  organizationId?: string;
+  userId?: number;
 }
+
+/** Emitted once the job has used its last attempt. */
+export type IComputeItemCostJobFailedPayload =
+  IComputeItemCostJobCompletedPayload;
+
+/** The item fields are set when a cost job wrote the entries. */
+export type IInventoryCostEntriesWrittenPayload =
+  Partial<IComputeItemCostJobCompletedPayload>;

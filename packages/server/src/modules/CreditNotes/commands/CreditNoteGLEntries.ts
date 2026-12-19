@@ -46,12 +46,14 @@ export class CreditNoteGLEntries {
     const ARAccount =
       await this.accountRepository.findOrCreateAccountReceivable(
         creditNoteWithItems.currencyCode,
+        {},
+        trx,
       );
     const discountAccount =
-      await this.accountRepository.findOrCreateDiscountAccount({});
+      await this.accountRepository.findOrCreateDiscountAccount({}, trx);
 
     const adjustmentAccount =
-      await this.accountRepository.findOrCreateOtherChargesAccount({});
+      await this.accountRepository.findOrCreateOtherChargesAccount({}, trx);
 
     // Evenbooks P4a (D1): find or create the tax payable account, as invoices do.
     const taxPayableAccount =
