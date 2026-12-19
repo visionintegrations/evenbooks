@@ -79,4 +79,4 @@ for key in EVENBOOKS_SERVER_IMAGE EVENBOOKS_WEB_IMAGE EVENBOOKS_WEBAPP_IMAGE EVE
 done
 echo "done"
 REMOTE
-echo "Next on the server: cd $REMOTE_DIR && docker compose pull --ignore-buildable && docker compose up -d <services>  (see DEPLOY_TUNNEL.md)"
+echo "Next on the server: cd $REMOTE_DIR && docker compose pull garage gotenberg proxy cloudflared && docker compose up -d <services>  (see DEPLOY_TUNNEL.md)"

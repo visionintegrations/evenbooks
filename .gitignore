@@ -25,3 +25,4 @@ evenbooks-backup-*.tar
 
 # Cloudflare Tunnel token for docker-compose.tunnel.yml
 .env.cloudflared
+site.env

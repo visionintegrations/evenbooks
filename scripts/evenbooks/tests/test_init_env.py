@@ -47,6 +47,27 @@ class InitEnvTest(unittest.TestCase):
             init_env.write_private(p, "A=1\n")
             self.assertEqual(stat.S_IMODE(os.stat(p).st_mode), 0o600)
 
+    def test_custom_keys_in_existing_env_survive(self):
+        out = init_env.parse_kv(init_env.build(EXAMPLE, {"MY_CUSTOM_FLAG": "keep me"}, self.site))
+        self.assertEqual(out["MY_CUSTOM_FLAG"], "keep me")
+
+    def test_failed_write_keeps_old_file_and_leaves_no_temp(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, ".env")
+            init_env.write_private(p, "OLD=1\n")
+            real = os.replace
+
+            def boom(*a, **k):
+                raise OSError("disk full")
+            os.replace = boom
+            try:
+                with self.assertRaises(OSError):
+                    init_env.write_private(p, "NEW=2\n")
+            finally:
+                os.replace = real
+            self.assertEqual(open(p).read(), "OLD=1\n")
+            self.assertEqual(os.listdir(d), [".env"])
+
 
 if __name__ == "__main__":
     unittest.main()

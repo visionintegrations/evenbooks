@@ -72,7 +72,8 @@ On the server, write a small file with the settings that are not secret, then le
 
 ```bash
 cd /srv/evenbooks
-cat > /root/site.env <<'EOF'
+install -m 600 /dev/null site.env   # in /srv/evenbooks, owned by deploy, ignored by git
+cat > site.env <<'EOF'
 BASE_URL=https://books.example.com
 MAIL_HOST=smtp.example.com
 MAIL_PORT=587
@@ -81,7 +82,7 @@ MAIL_USERNAME=smtp-user
 MAIL_FROM_NAME=Books
 MAIL_FROM_ADDRESS=books@example.com
 EOF
-python3 scripts/evenbooks/init_env.py --site /root/site.env --signup open --ask MAIL_PASSWORD --cloudflared
+python3 scripts/evenbooks/init_env.py --site site.env --signup open --ask MAIL_PASSWORD --cloudflared
 ```
 
 It generates the JWT, encryption and database secrets, writes `.env` with mode 600, asks for the SMTP password and the
@@ -105,7 +106,7 @@ ships an encrypted copy, step 9).
 
 ```bash
 cd /srv/evenbooks
-docker compose pull --ignore-buildable
+docker compose pull garage gotenberg proxy cloudflared   # the stock images; the rest were shipped in step 3
 docker compose up -d redis mysql garage gotenberg
 bash scripts/evenbooks/garage_init.sh        # once: file storage layout, bucket and keys written to .env
 docker compose up -d database_migration server webapp web proxy cloudflared
@@ -116,7 +117,7 @@ Open `https://books.example.com`, pass Access, and sign up. **That first account
 close sign-up and restart the server:
 
 ```bash
-python3 scripts/evenbooks/init_env.py --site /root/site.env --signup closed
+python3 scripts/evenbooks/init_env.py --site site.env --signup closed
 docker compose up -d server
 ```
 
@@ -223,17 +224,18 @@ For a rebuilt server, or to go back before a bad update. Use the same compose pr
 # on your computer, fetch and decrypt (private key stays with you):
 rclone cat offsite:your-bucket/evenbooks/evenbooks-backup-<stamp>.tar.age | age -d -i evenbooks-backup.key > backup.tar
 rclone cat offsite:your-bucket/evenbooks/evenbooks-env-<stamp>.env.age    | age -d -i evenbooks-backup.key > env.restored
-scp backup.tar env.restored deploy@VPS:/srv/evenbooks/   # then delete both locally
+ssh deploy@VPS 'install -d -m 700 ~/restore'     # outside the repo
+scp backup.tar env.restored deploy@VPS:restore/   # then delete both locally
 ```
 
-On a fresh server, do steps 1 to 3 (files and images) and put `env.restored` in place as `.env` (and write
+On a fresh server, do steps 1 to 3 (files and images) and install `env.restored` as `.env` (`install -m 600 ~/restore/env.restored /srv/evenbooks/.env`) and write
 `.env.cloudflared` again; the tunnel token is not in the backup). Then:
 
 ```bash
 cd /srv/evenbooks
 docker compose up -d mysql garage                   # only these two
 docker compose stop garage
-python3 scripts/evenbooks/restore.py backup.tar --force
+python3 scripts/evenbooks/restore.py ~/restore/backup.tar --force
 docker compose up -d redis gotenberg garage database_migration server webapp web proxy cloudflared
 ```
 
@@ -242,7 +244,7 @@ into a project name different from the one that made the backup (for example to 
 the original running), always add `--storage-volume <project>_garage`: without it the files go to the archive's
 original volume name.** It refuses a non-empty target unless you pass `--force`.
 
-Delete `backup.tar` and `env.restored` from the server afterwards.
+Delete `~/restore` from the server afterwards (`shred -u ~/restore/* && rmdir ~/restore`).
 
 ## What is not covered
 

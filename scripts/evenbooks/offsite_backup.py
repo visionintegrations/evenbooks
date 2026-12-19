@@ -241,6 +241,7 @@ def restore_test(cfg, identity, object_name=None, log=print):
     name = object_name or max(names, key=parse_stamp)
     if name not in names:
         raise OffsiteError(f"{name} is not on the remote")
+    project = cfg.get("BACKUP_PROJECT", "evenbooks")
     work = tempfile.mkdtemp(prefix="evenbooks-restoretest-", dir=cfg.get("BACKUP_LOCAL_DIR") or None)
     try:
         plain = os.path.join(work, "restore.tar")
@@ -256,7 +257,6 @@ def restore_test(cfg, identity, object_name=None, log=print):
                 raise OffsiteError(f"decrypt failed (wrong key?): {dec_err.decode(errors='replace').strip()}")
             if dl.wait() != 0:
                 raise OffsiteError("download failed: " + dl.stderr.read().decode(errors="replace").strip())
-        project = cfg.get("BACKUP_PROJECT", "evenbooks")
         proc = subprocess.run([sys.executable, os.path.join(HERE, "restore.py"), plain, "--project", project,
                                "--target-prefix", "restoretest_", "--storage-volume", "restoretest_garage",
                                "--force"], capture_output=True, text=True)
@@ -264,11 +264,14 @@ def restore_test(cfg, identity, object_name=None, log=print):
         ok = proc.returncode == 0 and "verify: OK" in proc.stdout
         if not ok:
             print(proc.stderr.strip()[-800:], file=sys.stderr)
-        cleanup_restore_test(project, log)
         if not ok:
             raise OffsiteError("restore test FAILED")
         log(f"restore test OK for {name}")
     finally:
+        try:
+            cleanup_restore_test(project, log)
+        except Exception as e:  # never mask the real failure; say what is left to remove by hand
+            print(f"warning: cleanup of restoretest_* failed: {e}", file=sys.stderr)
         shutil.rmtree(work, ignore_errors=True)
 
 
