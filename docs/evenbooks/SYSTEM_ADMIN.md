@@ -73,6 +73,10 @@ The company, its database, subscriptions, API keys, invitations, imports and ban
 - A company that is marked as being deleted while nothing deletes it any more, for example after Redis lost its data, can
   be used again within about 5 minutes. The server checks this at startup and every 5 minutes, and changes nothing while
   it can't read the queue.
+- If the database of such a company no longer exists, the company can't be used again. The server queues its deletion
+  again instead, once, and tries it up to 10 times over about 85 minutes. A refusal is not tried again. If that fails
+  too, the company stays marked, and the server log has the reason. Fix it, suspend and reactivate the company, which
+  cancels the deletion, and let the owner ask again.
 - If only its database can't be dropped, that is tried again too. After the last failure the server log has an error with
   the name of the database. Check that no company uses it, and drop it by hand.
 

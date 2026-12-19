@@ -87,7 +87,8 @@ export class DeleteWorkspaceService {
       return;
     }
     await this.finish({
-      organizationId,
+      // Not the one of the job, which can be in another case.
+      organizationId: tenant.organizationId,
       userId,
       tenantId: tenant.id,
       databaseName: this.tenantDBManager.getDatabaseName(tenant),

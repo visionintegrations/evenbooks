@@ -36,8 +36,6 @@ import {
   WorkspaceDto,
 } from './dtos/WorkspaceResponse.dto';
 import { WorkspaceBuildJobResponseDto } from './dtos/WorkspaceBuildJobResponse.dto';
-import { ServiceError } from '@/modules/Items/ServiceError';
-import { WorkspacesError } from './Workspaces.constants';
 
 @ApiTags('Workspaces')
 @Controller('workspaces')
@@ -139,15 +137,10 @@ export class WorkspacesController {
     const userId = this.cls.get<number>('userId');
     const currentOrganizationId = this.cls.get<string>('organizationId');
 
-    if (organizationId === currentOrganizationId) {
-      throw new ServiceError(
-        WorkspacesError.CANNOT_DELETE_CURRENT_ORGANIZATION,
-        'Cannot delete the current organization',
-      );
-    }
     return this.deleteWorkspaceJobService.initiateDelete(
       userId,
       organizationId,
+      currentOrganizationId,
     );
   }
 

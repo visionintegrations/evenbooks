@@ -53,17 +53,33 @@ export class DeleteWorkspaceJobService {
    * Initiates a workspace deletion by enqueueing a job.
    * Only the owner can delete a workspace.
    * @param {number} userId - The user id requesting deletion.
-   * @param {string} organizationId - The organization id to delete.
+   * @param {string} requestedId - The organization id to delete, as typed.
+   * @param {string} currentId - The organization id the request is made from.
    * @returns {Promise<DeleteWorkspaceResult>} - Returns the job id and organization id.
    */
   async initiateDelete(
     userId: number,
-    organizationId: string,
+    requestedId: string,
+    currentId?: string,
   ): Promise<DeleteWorkspaceResult> {
-    const tenant = await this.tenantModel.query().findOne({ organizationId });
+    const tenant = await this.tenantModel
+      .query()
+      .findOne({ organizationId: requestedId });
 
     if (!tenant) {
       throw new ServiceError(WorkspacesError.WORKSPACE_NOT_FOUND);
+    }
+    // Evenbooks: the database of the system ignores case, and the name of a
+    // company's database doesn't. So only the stored id is used from here.
+    const { organizationId } = tenant;
+    const current =
+      currentId &&
+      (await this.tenantModel.query().findOne({ organizationId: currentId }));
+    if (current && current.id === tenant.id) {
+      throw new ServiceError(
+        WorkspacesError.CANNOT_DELETE_CURRENT_ORGANIZATION,
+        'Cannot delete the current organization',
+      );
     }
 
     const membership = await this.userTenantModel

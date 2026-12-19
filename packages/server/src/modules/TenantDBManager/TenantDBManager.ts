@@ -8,6 +8,9 @@ import { TenantModel } from '../System/models/TenantModel';
 import { TenancyContext } from '../Tenancy/TenancyContext.service';
 import { TENANCY_DB_CONNECTION } from '../Tenancy/TenancyDB/TenancyDB.constants';
 
+/** Of MySQL and MariaDB: the database does not exist. */
+const ER_BAD_DB_ERROR = 1049;
+
 @Injectable()
 export class TenantDBManager {
   static knexCache: { [key: string]: Knex } = {};
@@ -48,6 +51,25 @@ export class TenantDBManager {
         '"',
     );
     return results[0].length > 0;
+  }
+
+  /**
+   * Evenbooks: whether the server says that there is no such database. Throws
+   * on any other error. `databaseExists` also answers no for a database that
+   * our user has lost its rights to.
+   */
+  public async isDatabaseMissing(
+    tenant: Pick<TenantModel, 'organizationId'>,
+  ): Promise<boolean> {
+    try {
+      await this.systemKnex.raw(
+        `SHOW CREATE DATABASE ${this.getDatabaseName(tenant)}`,
+      );
+      return false;
+    } catch (error) {
+      if ((error as { errno?: number })?.errno === ER_BAD_DB_ERROR) return true;
+      throw error;
+    }
   }
 
   /**

@@ -218,6 +218,61 @@ describe('Deleting a company (e2e)', () => {
     expect(await companyRow(owner)).toMatchObject({ isDeleting: 0 });
   });
 
+  describe('an id that is typed in another case', () => {
+    const typed = (company: Company): Company => ({
+      ...company,
+      organizationId: company.organizationId.toUpperCase(),
+    });
+
+    it('deletes the books of the company too', async () => {
+      const owner = await signup();
+      const company = await addCompany(owner.userId);
+      const { body } = await ask(owner, typed(company)).expect(200);
+      expect(body.organizationId ?? body.organization_id).toBe(
+        company.organizationId,
+      );
+      const [, job] = add.mock.calls[0];
+      expect(job).toMatchObject({
+        organizationId: company.organizationId,
+        databaseName: databaseOf(company),
+      });
+      expect(await runJob(owner, company, undefined, job)).toBeNull();
+      expect(await companyRow(company)).toBeUndefined();
+      expect(await databaseExists(company)).toBe(false);
+    });
+
+    it('does not matter to a job that has it', async () => {
+      const owner = await signup();
+      const company = await addCompany(owner.userId);
+      await ask(owner, company).expect(200);
+      expect(await runJob(owner, typed(company))).toBeNull();
+      expect(await companyRow(company)).toBeUndefined();
+      expect(await databaseExists(company)).toBe(false);
+    });
+
+    it('is still the open company, which is refused', async () => {
+      const owner = await signup();
+      const upper = typed(owner).organizationId;
+      expect(upper).not.toBe(owner.organizationId);
+      for (const [header, path] of [
+        [owner.organizationId, owner.organizationId],
+        [owner.organizationId, upper],
+        [upper, owner.organizationId],
+      ]) {
+        const { status, body } = await ask(
+          { ...owner, organizationId: header },
+          { ...owner, organizationId: path },
+        );
+        expect([status, body.errors?.[0]?.type]).toEqual([
+          400,
+          'CANNOT_DELETE_CURRENT_ORGANIZATION',
+        ]);
+      }
+      expect(add).not.toHaveBeenCalled();
+      expect(await companyRow(owner)).toMatchObject({ isDeleting: 0 });
+    });
+  });
+
   describe('the users of the company', () => {
     it('go to another company they are a member of', async () => {
       const owner = await signup();
@@ -641,18 +696,6 @@ describe('Deleting a company (e2e)', () => {
       expect((await signin(owner.email)).status).toBe(201);
     });
 
-    it('keeps a company marked when its database is gone', async () => {
-      const owner = await signup();
-      const company = await addCompany(owner.userId);
-      await ask(owner, company).expect(200);
-      await knex.raw(`DROP DATABASE ${databaseOf(company)}`);
-      jest
-        .spyOn(DeleteWorkspaceService.prototype, 'deleteWorkspace')
-        .mockRejectedValue(new Error('x'));
-      expect(await runJob(owner, company)).toBeInstanceOf(Error);
-      expect(await companyRow(company)).toMatchObject({ isDeleting: 1 });
-    });
-
     it('tries the drop again, and names the database after the last failure', async () => {
       const owner = await signup();
       const company = await addCompany(owner.userId);
@@ -825,6 +868,85 @@ describe('Deleting a company (e2e)', () => {
       expect(await companyRow(company)).toMatchObject({ isDeleting: 1 });
       jest.restoreAllMocks();
       await sweep.sweep();
+    });
+
+    describe('finds a company whose database is gone', () => {
+      const until = async (done: () => Promise<boolean>) => {
+        for (let i = 0; i < 100 && !(await done()); i++) {
+          await new Promise((resolve) => setTimeout(resolve, 200));
+        }
+        expect(await done()).toBe(true);
+      };
+      const withoutDatabase = async () => {
+        const { owner, company } = await marked();
+        await knex.raw(`DROP DATABASE ${databaseOf(company)}`);
+        return { owner, company, jobId: `requeue-${company.id}` };
+      };
+
+      it('and finishes the deletion that failed', async () => {
+        const { owner, company, jobId } = await withoutDatabase();
+        const run = jest
+          .spyOn(DeleteWorkspaceService.prototype, 'deleteWorkspace')
+          .mockRejectedValue(new Error('x'));
+        expect(await runJob(owner, company)).toBeInstanceOf(Error);
+        // Not given back: it has no books.
+        expect(await companyRow(company)).toMatchObject({ isDeleting: 1 });
+        run.mockRestore();
+
+        // By the worker of the app, from the real queue.
+        add.mockRestore();
+        await sweep.sweep();
+        await until(async () => !(await companyRow(company)));
+        await until(async () => !(await queue.getJob(jobId)));
+        expect(await userRow(owner.userId)).toMatchObject({
+          tenantId: owner.id,
+        });
+      });
+
+      it('and queues the deletion only once when that fails', async () => {
+        const { company, jobId } = await withoutDatabase();
+        await subscribe(company.id, PAID);
+        add.mockRestore();
+        const added = jest.spyOn(queue, 'add');
+        await sweep.sweep();
+        await until(
+          async () => !!(await (await queue.getJob(jobId))?.isFailed()),
+        );
+        const error = jest.spyOn(Logger.prototype, 'error');
+        await sweep.sweep();
+        await sweep.sweep();
+        expect(added).toHaveBeenCalledTimes(1);
+        expect(error).not.toHaveBeenCalled();
+        expect(await companyRow(company)).toMatchObject({ isDeleting: 1 });
+        await knex('tenants')
+          .where({ id: company.id })
+          .update({ isDeleting: false });
+        await (await queue.getJob(jobId))!.remove();
+      });
+
+      it('and does nothing when its job was added while it looked', async () => {
+        const { company } = await withoutDatabase();
+        jest
+          .spyOn(queue, 'getJobs')
+          .mockResolvedValueOnce([])
+          .mockResolvedValue([{ data: company } as any]);
+        await sweep.sweep();
+        expect(add).not.toHaveBeenCalled();
+        expect(await companyRow(company)).toMatchObject({ isDeleting: 1 });
+        await knex('tenants').where({ id: company.id }).del();
+      });
+
+      it('but not when the server does not say that it is gone', async () => {
+        const { company } = await withoutDatabase();
+        const look = jest
+          .spyOn(TenantDBManager.prototype, 'isDatabaseMissing')
+          .mockRejectedValue(new Error('connect ECONNREFUSED'));
+        await sweep.sweep();
+        expect(look).toHaveBeenCalled();
+        expect(add).not.toHaveBeenCalled();
+        expect(await companyRow(company)).toMatchObject({ isDeleting: 1 });
+        await knex('tenants').where({ id: company.id }).del();
+      });
     });
   });
 

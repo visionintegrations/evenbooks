@@ -6,19 +6,35 @@ import {
   OnApplicationBootstrap,
 } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
-import { Queue } from 'bullmq';
-import { DeleteWorkspaceQueue } from '@/modules/EE/Workspaces/Workspaces.types';
+import { JobsOptions, Queue } from 'bullmq';
+import { ADD_JOB_TIMEOUT_MS } from '@/modules/EE/Workspaces/commands/DeleteWorkspaceJob.service';
+import {
+  DeleteWorkspaceQueue,
+  DeleteWorkspaceQueueJobPayload,
+} from '@/modules/EE/Workspaces/Workspaces.types';
 import { TenantModel } from '@/modules/System/models/TenantModel';
 import { CompanyDeletionService } from './CompanyDeletion.service';
 import { withTimeout } from './withTimeout';
 
 export const COMPANY_DELETION_SWEEP = 'ob-company-deletion-sweep';
 export const QUEUE_READ_TIMEOUT_MS = 10 * 1000;
+/**
+ * Of a deletion that is queued again. It is only done once, so the last attempt
+ * is about 85 minutes after the first. A failed job stays, and its id keeps
+ * another one from being added.
+ */
+export const REQUEUED_JOB_OPTIONS: JobsOptions = {
+  attempts: 10,
+  backoff: { type: 'exponential', delay: 10 * 1000 },
+  removeOnComplete: true,
+  removeOnFail: false,
+};
 
 /**
  * Gives back companies that are marked as being deleted while no job will
  * delete them: the server died at the wrong moment, or Redis lost the job.
- * When the queue can't be read, nothing is given back.
+ * One whose database is gone can't be used again, so its deletion is queued
+ * again instead. When the queue can't be read, nothing is changed.
  */
 @Injectable()
 export class CompanyDeletionSweep implements OnApplicationBootstrap {
@@ -69,8 +85,31 @@ export class CompanyDeletionSweep implements OnApplicationBootstrap {
       await this.companyDeletion.release(
         organizationId,
         async () => !(await this.findLive()).has(organizationId),
+        (job) => this.requeue(job),
       );
     }
+  }
+
+  /** Once for a company: not when an earlier one has failed. */
+  private async requeue(job: DeleteWorkspaceQueueJobPayload): Promise<void> {
+    const jobId = `requeue-${job.tenantId}`;
+    const earlier = await withTimeout(
+      this.queue.getJob(jobId),
+      QUEUE_READ_TIMEOUT_MS,
+      'Reading the deletion job',
+    );
+    if (earlier) return;
+    await withTimeout(
+      this.queue.add('delete-workspace', job, {
+        ...REQUEUED_JOB_OPTIONS,
+        jobId,
+      }),
+      ADD_JOB_TIMEOUT_MS,
+      'Adding the deletion job',
+    );
+    this.logger.warn(
+      `The database of company ${job.tenantId} is gone. Its deletion is queued again, as job ${jobId}.`,
+    );
   }
 
   /**

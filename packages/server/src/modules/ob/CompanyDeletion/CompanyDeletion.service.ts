@@ -165,10 +165,13 @@ export class CompanyDeletionService {
    * deletion failed.
    * @param isAbandoned - asked while the company's row is locked. The company
    * stays marked when it answers no, or throws.
+   * @param finish - what to do, under the same lock, with a company whose books
+   * are gone: its deletion can only be finished.
    */
   async release(
     organizationId: string,
     isAbandoned: () => Promise<boolean> = async () => true,
+    finish?: (job: DeleteWorkspaceQueueJobPayload) => Promise<void>,
   ): Promise<void> {
     try {
       const tenant = await this.tenantModel.query().findOne({ organizationId });
@@ -176,12 +179,12 @@ export class CompanyDeletionService {
 
       // A company that was never set up has no database to lose. Checked before
       // the lock, because it needs a connection of its own.
-      if (
-        tenant.initializedAt &&
-        !(await this.tenantDBManager.databaseExists(tenant))
-      ) {
+      const isGone =
+        !!tenant.initializedAt &&
+        (await this.tenantDBManager.isDatabaseMissing(tenant));
+      if (isGone && !finish) {
         this.logger.error(
-          `Company ${tenant.id} stays marked as being deleted: its database ${this.tenantDBManager.getDatabaseName(tenant)} does not exist.`,
+          `Company ${tenant.id} stays marked as being deleted: its database ${this.tenantDBManager.getDatabaseName(tenant)} does not exist. The server queues its deletion again, unless it has done that before.`,
         );
         return;
       }
@@ -192,6 +195,10 @@ export class CompanyDeletionService {
           .findById(tenant.id)
           .forUpdate();
         if (!locked?.isDeleting || !(await isAbandoned())) return false;
+        if (isGone) {
+          await finish!(await this.describeJob(tenant, trx));
+          return false;
+        }
         await this.tenantModel
           .query(trx)
           .findById(tenant.id)
@@ -208,6 +215,24 @@ export class CompanyDeletionService {
         `Could not restore the company ${organizationId} after its deletion failed: ${(error as Error)?.message}`,
       );
     }
+  }
+
+  /** The job that deletes the company, in the name of an owner. */
+  private async describeJob(
+    tenant: TenantModel,
+    trx: Knex.Transaction,
+  ): Promise<DeleteWorkspaceQueueJobPayload> {
+    const owner = await this.userTenantModel
+      .query(trx)
+      .orderBy('id', 'asc')
+      .findOne({ tenantId: tenant.id, role: 'owner' });
+    return {
+      organizationId: tenant.organizationId,
+      // Nobody's id: without an owner the job is refused, and says why.
+      userId: owner?.userId ?? 0,
+      tenantId: tenant.id,
+      databaseName: this.tenantDBManager.getDatabaseName(tenant),
+    };
   }
 
   /**

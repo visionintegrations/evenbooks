@@ -85,4 +85,60 @@ describe('the sweep for abandoned deletions', () => {
     await sweep.sweep();
     expect(released).toEqual(['a', 'b']);
   });
+
+  describe('a company whose database is gone', () => {
+    const payload = { organizationId: 'a', userId: 9, tenantId: 1 };
+    const requeue = async (getJob: jest.Mock) => {
+      const add = jest.fn(async () => ({}));
+      const tenants = {
+        query: () => ({
+          select: () => ({ where: async () => [{ organizationId: 'a' }] }),
+        }),
+      };
+      const failures: unknown[] = [];
+      const release = async (_id: string, _is: unknown, finish: any) =>
+        finish(payload).catch((thrown: unknown) => failures.push(thrown));
+      await new CompanyDeletionSweep(
+        tenants as any,
+        { getJobs: async () => [], getJob, add } as any,
+        { release } as any,
+      ).sweep();
+      return { add, failures };
+    };
+    beforeEach(() => {
+      jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+    });
+
+    it('is queued again, with an id of its own', async () => {
+      const { add } = await requeue(jest.fn(async () => undefined));
+      expect(add.mock.calls).toEqual([
+        [
+          'delete-workspace',
+          payload,
+          {
+            jobId: 'requeue-1',
+            attempts: 10,
+            backoff: { type: 'exponential', delay: 10000 },
+            removeOnComplete: true,
+            removeOnFail: false,
+          },
+        ],
+      ]);
+    });
+
+    it('is not queued a second time', async () => {
+      const getJob = jest.fn(async () => ({ id: 'requeue-1' }));
+      const { add } = await requeue(getJob);
+      expect(getJob).toHaveBeenCalledWith('requeue-1');
+      expect(add).not.toHaveBeenCalled();
+    });
+
+    it('is not queued when the queue cannot say whether it was', async () => {
+      const { add, failures } = await requeue(
+        jest.fn().mockRejectedValue(new Error('no redis')),
+      );
+      expect(add).not.toHaveBeenCalled();
+      expect(failures).toHaveLength(1);
+    });
+  });
 });
