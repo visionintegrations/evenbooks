@@ -135,6 +135,40 @@ describe('settlementsAfter', () => {
   });
 });
 
+describe('settlementsAfter limited to contacts', () => {
+  it('gives the same result for the contact and adds a contact filter to every source', async () => {
+    const tables = {
+      payment_receives_entries: [{ docId: 1, amount: '50.100' }],
+      ob_customer_deposit_allocations: [{ docId: 1, amount: '20.000' }],
+      ob_payment_refunds: [{ docId: 1, amount: '5.000' }],
+      credit_note_applied_invoice: [{ docId: 1, amount: '30.000' }],
+    };
+    const all = fakeDb(tables);
+    const limited = fakeDb(tables);
+    const full = await settlementsAfter(all.db, 'invoice', '2026-01-31');
+    const some = await settlementsAfter(limited.db, 'invoice', '2026-01-31', [
+      9,
+    ]);
+    expect(some).toEqual(full);
+    // One extra sub-query per source reads the customer's invoice ids.
+    expect(
+      limited.calls.filter((c) => c.table === 'sales_invoices'),
+    ).toHaveLength(4);
+    expect(all.calls.filter((c) => c.table === 'sales_invoices')).toHaveLength(
+      0,
+    );
+  });
+
+  it('filters bills by vendor', async () => {
+    const { db, calls } = fakeDb({
+      bills_payments_entries: [{ docId: 7, amount: 10 }],
+    });
+    const map = await settlementsAfter(db, 'bill', '2026-01-31', [3]);
+    expect(map.get(7)).toEqual({ payments: 10_000n, credits: 0n });
+    expect(calls.filter((c) => c.table === 'bills')).toHaveLength(2);
+  });
+});
+
 describe('creditUsesAfter', () => {
   it('adds up applications to later invoices and later refunds', async () => {
     const { db } = fakeDb({
