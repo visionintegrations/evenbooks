@@ -31,7 +31,10 @@ import {
 } from '@/modules/ob/Security/Security.constants';
 import { revokeUserTokens } from '@/modules/ob/Security/tokenRevocation';
 import { revokeUserApiKeys } from '@/modules/ob/Security/apiKeyAccess';
-import { AppNameService } from '@/modules/ob/AppName/AppName.service';
+import {
+  AppNameService,
+  DEFAULT_APP_NAME,
+} from '@/modules/ob/AppName/AppName.service';
 import { ApiKeyModel } from '../models/ApiKey.model';
 
 export interface TwoFactorSecondFactor {
@@ -150,8 +153,9 @@ export class TwoFactorService {
     }
     // The admin's program name, when set; display only (the label of the entry).
     const issuer =
-      (await this.appNameService?.getCustom()) ??
-      this.configService.get<string>('twoFactor.issuer');
+      (await this.appNameService?.getCustom()) ||
+      this.configService.get<string>('twoFactor.issuer') ||
+      DEFAULT_APP_NAME;
 
     return {
       secret,
