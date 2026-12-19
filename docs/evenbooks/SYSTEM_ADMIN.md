@@ -55,10 +55,20 @@ Both calls answer with:
 
 If the server cannot read the setting, it refuses new companies until it can.
 
+## When an owner deletes a company
+
+The company, its database, subscriptions, API keys, invitations, imports and bank connections are deleted. Its users stay.
+Users who started in it start in another company they are a member of. Without one they can't sign in until they are
+added to a company.
+
+- A company with an active paid subscription is refused with `WORKSPACE_HAS_ACTIVE_SUBSCRIPTION`. A cancelled subscription
+  counts until its paid period ends. A trial does not count.
+- If the deletion fails, nothing is deleted, and the company can be used again.
+- If only its database can't be dropped, the server log has an error with the name of the database. Drop it by hand.
+
 ## Suspending a company
 
-**Leave this off for now.** Deleting a company is not finished yet. `SYSTEM_ADMIN_SUSPEND_ENABLED=true` allows it, after
-a restart.
+This is off by default. `SYSTEM_ADMIN_SUSPEND_ENABLED=true` allows it, after a restart.
 
 `PUT /api/ob/system/companies/:id/suspend` with `{ "reason": "...", "confirm": "Company name" }` stops access to the
 company at once. `PUT /api/ob/system/companies/:id/reactivate`, with the same fields, restores it. No data is changed.
