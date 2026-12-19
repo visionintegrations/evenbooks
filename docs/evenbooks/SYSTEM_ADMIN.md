@@ -14,7 +14,9 @@ It has these calls:
 - `GET /api/ob/system/mail` and `POST /api/ob/system/mail/test`: how email is set up, the last failures, and a test
   message to yourself (see below).
 
-**The web page for it is not built yet.** For now you reach it with an API client.
+**The web page** is at `/system` in the new app. Nothing links to it: type the address on the admin host name. It has sections for status, companies (with Suspend and Reactivate), company creation, feedback (with Resend) and email (with a test message). When the server refuses you, the page looks like any unknown address.
+
+The page cannot tell in advance whether `SYSTEM_ADMIN_SUSPEND_ENABLED` is on: the API has no field for it. The first Suspend that the server refuses with `SUSPEND_DISABLED` turns the Suspend buttons off until the page is reloaded. Reactivate always works. It also cannot tell which company is your own, so `OWN_COMPANY` shows after you try.
 
 It is off until you configure it. Nothing is exposed on a default install.
 

@@ -383,6 +383,13 @@ const KNOWN: Record<string, { field?: string; message: string }> = {
   COMPANY_LIMIT_REACHED: {
     message: 'You’ve reached the most companies one sign-in can own here. Ask your administrator.',
   },
+  COMPANY_CREATION_UNAVAILABLE: {
+    message: 'Adding companies can’t be checked right now. Try again in a few minutes.',
+  },
+  COMPANY_SUSPENDED: {
+    message:
+      'This company is suspended by the person who runs this server. Choose another company, or ask them to restore it.',
+  },
   COMPANY_BUILD_IN_PROGRESS: { message: 'Another company is still being set up. Wait for it to finish.' },
   COMPANY_CREATE_BUSY: { message: 'A company is already being added for you. Try again in a moment.' },
   SIGNED_IN_SESSION_REQUIRED: { message: 'Sign in to add or change companies.' },
@@ -679,7 +686,9 @@ export function parseApiError(status: number, body: unknown): ApiError {
   const b = (body ?? {}) as { errors?: ServiceErrorItem[]; message?: unknown };
   const fieldErrors: FieldErrors = {};
   // The throttler answers `{ statusCode: 429, message: 'ThrottlerException: ...' }`; say it in our words.
-  if (status === 429) return new ApiError(TOO_MANY_ATTEMPTS, status);
+  // A 429 that carries service errors (the system test mail limit) keeps its code.
+  if (status === 429 && !(Array.isArray(b.errors) && b.errors.length))
+    return new ApiError(TOO_MANY_ATTEMPTS, status);
 
   if (Array.isArray(b.errors) && b.errors.length) {
     const codes = b.errors.map((e) => e.type ?? '').filter(Boolean);

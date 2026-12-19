@@ -1,11 +1,12 @@
 /**
- * System admin, slice 1 (docs: system admin design): the operator's read-only view of the installation.
+ * System admin (docs/evenbooks/SYSTEM_ADMIN.md): the operator's view and switches for the installation.
  * Nothing links here. When the engine answers 404 the page shows the app's ordinary not-found screen.
  */
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowDown, ArrowUp } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/misc';
 import { Input, Label } from '@/components/ui/input';
 import { Loading, LoadError } from '@/components/ui/query-state';
 import {
@@ -16,10 +17,15 @@ import {
 } from '@/data/engine/system-admin';
 import { ApiError } from '@/lib/api/errors';
 import { PlaceholderPage } from '@/features/placeholder/PlaceholderPage';
+import { CompanyCreationSection } from './CompanyCreationSection';
+import { FeedbackSection } from './FeedbackSection';
+import { MailSection } from './MailSection';
+import { SuspendDialog } from './SuspendDialog';
 import {
   PAGE_SIZE,
   STATE_LABEL,
   backupLabel,
+  companyLabel,
   dateTime,
   fileSize,
   filterAndSort,
@@ -64,6 +70,9 @@ export function SystemPage() {
           <CompanyTable rows={companies.data} />
         )}
       </section>
+      <CompanyCreationSection />
+      <FeedbackSection />
+      <MailSection />
     </div>
   );
 }
@@ -106,6 +115,13 @@ function CompanyTable({ rows }: { rows: SystemCompany[] }) {
   const [search, setSearch] = useState('');
   const [sort, setSort] = useState<Sort>({ key: 'name', dir: 'asc' });
   const [page, setPage] = useState(0);
+  const [action, setAction] = useState<{ company: SystemCompany; mode: 'suspend' | 'reactivate' } | null>(
+    null,
+  );
+  // The dialog follows the company by id, so a reload shows its current name.
+  const actionCompany = action ? (rows.find((r) => r.id === action.company.id) ?? action.company) : null;
+  // Nothing tells us up front whether the server allows suspending; its first refusal does.
+  const [suspendOff, setSuspendOff] = useState(false);
   const shown = useMemo(() => filterAndSort(rows, search, sort), [rows, search, sort]);
   const pages = Math.max(1, Math.ceil(shown.length / PAGE_SIZE));
   const current = Math.min(page, pages - 1);
@@ -129,46 +145,99 @@ function CompanyTable({ rows }: { rows: SystemCompany[] }) {
           }}
         />
       </div>
-      <table className="w-full text-sm" aria-label="Companies">
-        <thead className="text-left text-xs text-muted">
-          <tr>
-            {COLUMNS.map((c) => (
-              <th
-                key={c.key}
-                scope="col"
-                aria-sort={sort.key === c.key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}
-                className={`py-1.5 pr-3 font-medium ${c.align === 'right' ? 'text-right' : ''}`}
-              >
-                <button
-                  type="button"
-                  onClick={() => toggle(c.key)}
-                  className="inline-flex items-center gap-1 rounded hover:text-fg focus-visible:outline focus-visible:outline-2"
+      {suspendOff ? (
+        <p role="status" className="rounded-md border border-border bg-surface-2 px-3 py-2 text-sm">
+          Suspending companies is turned off in the server settings, so it isn’t available here. Reactivating
+          still works.
+        </p>
+      ) : null}
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[720px] text-sm" aria-label="Companies">
+          <thead className="text-left text-xs text-muted">
+            <tr>
+              {COLUMNS.map((c) => (
+                <th
+                  key={c.key}
+                  scope="col"
+                  aria-sort={sort.key === c.key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}
+                  className={`py-1.5 pr-3 font-medium ${c.align === 'right' ? 'text-right' : ''}`}
                 >
-                  {c.label}
-                  {sort.key === c.key ? (
-                    sort.dir === 'asc' ? (
-                      <ArrowUp className="size-3" aria-hidden />
-                    ) : (
-                      <ArrowDown className="size-3" aria-hidden />
-                    )
-                  ) : null}
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => toggle(c.key)}
+                    className="inline-flex items-center gap-1 rounded hover:text-fg focus-visible:outline focus-visible:outline-2"
+                  >
+                    {c.label}
+                    {sort.key === c.key ? (
+                      sort.dir === 'asc' ? (
+                        <ArrowUp className="size-3" aria-hidden />
+                      ) : (
+                        <ArrowDown className="size-3" aria-hidden />
+                      )
+                    ) : null}
+                  </button>
+                </th>
+              ))}
+              <th scope="col" className="py-1.5 font-medium">
+                <span className="sr-only">Actions</span>
               </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-border">
-          {slice.map((c) => (
-            <tr key={c.id}>
-              <td className="py-2 pr-3 font-medium">{c.name ?? 'Unknown'}</td>
-              <td className="py-2 pr-3">{dateTime(c.createdAt)}</td>
-              <td className="py-2 pr-3 text-right tabular-nums">{c.memberCount}</td>
-              <td className="py-2 pr-3">{dateTime(c.lastSignInAt, 'Never')}</td>
-              <td className="py-2 pr-3">{STATE_LABEL[c.state] ?? 'Unknown'}</td>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody className="divide-y divide-border">
+            {slice.map((c) => (
+              <tr key={c.id}>
+                <td className="py-2 pr-3 font-medium">
+                  {c.name ?? 'Unknown'}
+                  {c.suspension ? (
+                    <span className="block text-xs font-normal text-muted">
+                      Suspended {dateTime(c.suspension.suspendedAt)}: {c.suspension.reason}
+                    </span>
+                  ) : null}
+                </td>
+                <td className="py-2 pr-3">{dateTime(c.createdAt)}</td>
+                <td className="py-2 pr-3 text-right tabular-nums">{c.memberCount}</td>
+                <td className="py-2 pr-3">{dateTime(c.lastSignInAt, 'Never')}</td>
+                <td className="py-2 pr-3">
+                  {STATE_LABEL[c.state] ?? 'Unknown'}
+                  {c.suspension ? (
+                    <Badge tone="danger" className="ml-2">
+                      Suspended
+                    </Badge>
+                  ) : null}
+                </td>
+                <td className="py-2 text-right">
+                  {c.suspension ? (
+                    <Button
+                      size="sm"
+                      aria-label={`Reactivate ${companyLabel(c)}`}
+                      onClick={() => setAction({ company: c, mode: 'reactivate' })}
+                    >
+                      Reactivate
+                    </Button>
+                  ) : (
+                    <Button
+                      size="sm"
+                      disabled={suspendOff}
+                      aria-label={`Suspend ${companyLabel(c)}`}
+                      onClick={() => setAction({ company: c, mode: 'suspend' })}
+                    >
+                      Suspend
+                    </Button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {action && actionCompany ? (
+        <SuspendDialog
+          company={actionCompany}
+          mode={action.mode}
+          onClose={() => setAction(null)}
+          onSuspendOff={() => setSuspendOff(true)}
+        />
+      ) : null}
       {shown.length === 0 ? <p className="text-sm text-muted">No companies match that search.</p> : null}
       {pages > 1 ? (
         <nav aria-label="Companies pages" className="flex items-center gap-3 text-sm">

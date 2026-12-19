@@ -238,7 +238,14 @@ export type ObPath =
   | '/api/ob/feedback'
   | '/api/ob/feedback/status'
   | '/api/ob/system/companies'
-  | '/api/ob/system/status';
+  | '/api/ob/system/status'
+  | '/api/ob/system/company-creation'
+  | '/api/ob/system/companies/{id}/suspend'
+  | '/api/ob/system/companies/{id}/reactivate'
+  | '/api/ob/system/feedback'
+  | '/api/ob/system/feedback/{id}/resend'
+  | '/api/ob/system/mail'
+  | '/api/ob/system/mail/test';
 
 export type EnginePath = keyof paths | ObPath;
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
