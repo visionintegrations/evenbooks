@@ -22,11 +22,14 @@ export const STATE_LABEL: Record<SystemCompanyState, string> = {
   not_set_up: 'Not set up',
 };
 
-export function dateTime(iso: string | null, empty = 'Unknown'): string {
+export function dateTime(iso: string | null, empty = 'Unknown', withZone = false): string {
   if (!iso) return empty;
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return empty;
-  return d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  return d.toLocaleString(undefined, {
+    dateStyle: 'medium',
+    timeStyle: withZone ? 'long' : 'short',
+  });
 }
 
 export function fileSize(bytes: number | null): string {
@@ -57,6 +60,7 @@ export function filterAndSort(rows: SystemCompany[], search: string, sort: Sort)
       const t = r[sort.key] ? Date.parse(r[sort.key]!) : NaN;
       return Number.isNaN(t) ? null : t;
     }
+    if (sort.key === 'state') return (STATE_LABEL[r.state] ?? 'Unknown').toLowerCase();
     return r[sort.key];
   };
   return [...kept].sort((a, b) => {

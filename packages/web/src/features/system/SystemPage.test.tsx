@@ -95,6 +95,22 @@ describe('System page', () => {
     expect(screen.queryByText('System status')).toBeNull();
   });
 
+  it('shows nothing page-specific before access is settled, then not-found on a 404', async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((r) => (release = r));
+    stubEngine(async () => {
+      await gate;
+      return { status: 404, body: { message: 'Not Found' } };
+    });
+    renderRoute(SystemPage, { routePath: '/system' });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByRole('heading')).toBeNull();
+    expect(screen.queryByText(/Loading/)).toBeNull();
+    release();
+    expect(await screen.findByText(/isn’t built yet/)).toBeInTheDocument();
+    expect(screen.queryByText('System status')).toBeNull();
+  });
+
   it('shows an error with retry for a non-404 failure', async () => {
     engine({ companiesStatus: 500, companies: { message: 'boom' } });
     renderRoute(SystemPage, { routePath: '/system' });

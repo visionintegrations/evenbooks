@@ -7,10 +7,12 @@ import { expect, test, type Page, type Route } from '@playwright/test';
 const json = (route: Route, body: unknown, status = 200) =>
   route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 
-async function mockEngine(page: Page, systemStatus: number) {
+async function mockEngine(page: Page, systemStatus: number, delayMs = 0) {
   await page.route(
     (url) => url.pathname.startsWith('/api/'),
-    (route) => {
+    async (route) => {
+      if (delayMs && new URL(route.request().url()).pathname.startsWith('/api/ob/system/'))
+        await new Promise((r) => setTimeout(r, delayMs));
       const path = new URL(route.request().url()).pathname;
       if (path === '/api/auth/account')
         return json(route, {
@@ -73,9 +75,13 @@ test('System page shows companies and an out-of-date backup', async ({ page }) =
 });
 
 test('System page looks like any unknown address when the engine says 404', async ({ page }) => {
-  await mockEngine(page, 404);
+  await mockEngine(page, 404, 800);
   await signIn(page);
   await page.goto('/system');
+  // Until the engine answers, nothing page-specific shows.
+  await page.waitForTimeout(300);
+  await expect(page.getByRole('heading', { name: 'System' })).toHaveCount(0);
+  await expect(page.getByText('Loading…')).toHaveCount(0);
   await expect(page.getByText(/isn’t built yet/)).toBeVisible();
   await expect(page.getByRole('heading', { name: 'System status' })).toHaveCount(0);
   await expect(page.getByRole('table')).toHaveCount(0);

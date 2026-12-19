@@ -34,6 +34,9 @@ export function SystemPage() {
   const companies = useQuery({ queryKey: ['system', 'companies'], queryFn: listSystemCompanies, ...noRetry });
   const status = useQuery({ queryKey: ['system', 'status'], queryFn: getSystemStatus, ...noRetry });
   if (isNotFound(companies.error) || isNotFound(status.error)) return <PlaceholderPage path="/system" />;
+  // Nothing page-specific shows until access is settled: one answer in, or both answers failed some other way.
+  const settled = companies.isSuccess || status.isSuccess || (!companies.isPending && !status.isPending);
+  if (!settled) return <div aria-hidden />;
   return (
     <div className="mx-auto max-w-[1080px] space-y-6 px-6 py-5">
       <h1 className="text-2xl font-semibold tracking-tight">System</h1>
@@ -84,7 +87,7 @@ function StatusPanel({ status }: { status: SystemStatus }) {
       <dd>
         <span className={bad ? 'font-semibold text-danger' : undefined}>{label}</span>
         {label === 'Out of date' ? ' (last run succeeded, but over 48 hours ago)' : ''}
-        {b.finishedAt ? <>, finished {dateTime(b.finishedAt)}</> : null}
+        {b.finishedAt ? <>, finished {dateTime(b.finishedAt, 'Unknown', true)}</> : null}
         {b.sizeBytes !== null ? <>, {fileSize(b.sizeBytes)}</> : null}
       </dd>
     </dl>
