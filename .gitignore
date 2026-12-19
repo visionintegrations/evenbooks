@@ -22,3 +22,7 @@ e2e/.auth/
 # Evenbooks: backup archives hold every ledger; keep them out of git (write them outside the checkout)
 backups/
 evenbooks-backup-*.tar
+
+# Cloudflare Tunnel token for docker-compose.tunnel.yml
+.env.cloudflared
+site.env

@@ -1,0 +1,13 @@
+[Unit]
+Description=Evenbooks nightly encrypted offsite backup
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/srv/evenbooks
+Environment=BACKUP_ENV_FILE=/srv/evenbooks/.env
+# Needs root or the docker group; the config holds the offsite credentials (mode 600) and the PUBLIC age key only.
+ExecStart=/usr/bin/python3 /srv/evenbooks/scripts/evenbooks/offsite_backup.py run --config /etc/evenbooks/backup.env
+TimeoutStartSec=2h
+Nice=10
