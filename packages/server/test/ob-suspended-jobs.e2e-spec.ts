@@ -132,11 +132,11 @@ describe('Evenbooks jobs of a suspended company (e2e)', () => {
   it('can be asked to delete one company many times at once', async () => {
     // More than the connections in the system pool.
     const REQUESTS = 12;
-    await knex('user_tenants').insert({
-      userId: authenticatedUserId,
-      tenantId,
-      role: 'owner',
-    });
+    const owner = { userId: authenticatedUserId, tenantId };
+    // Removed first: the suite runs a failed test again.
+    await knex('user_tenants').where(owner).del();
+    await knex('tenants').where({ id: tenantId }).update({ isDeleting: false });
+    await knex('user_tenants').insert({ ...owner, role: 'owner' });
     // All of them are past the checks before any of them takes the lock.
     let waiting = 0;
     let open = () => {};
