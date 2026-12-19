@@ -56,7 +56,7 @@ const RUNS_WITH = [
 const OPENS = /\b(?:createTenantKnex|getTenantKnex)\(/;
 const OPENS_IN = [
   'modules/Analytics/services/TenantConnectionFactory.ts', // Defines them.
-  'modules/Analytics/jobs/LedgerSync.processor.ts', // Held by `TenantJobGate`.
+  'modules/Analytics/jobs/LedgerSync.processor.ts', // Checks the company.
   // Its callers check: LedgerReconcileProcessor, and a command that the
   // operator runs by hand.
   'modules/Analytics/services/LedgerAnalyticsSync.service.ts',

@@ -9,6 +9,7 @@ import { LedgerAnalyticsSyncService } from '../services/LedgerAnalyticsSync.serv
 import { TenantConnectionFactory } from '../services/TenantConnectionFactory';
 import { LedgerAnalyticsDirtySet } from '../services/LedgerAnalyticsDirtySet.service';
 import { ClickHouseSchemaService } from '../services/ClickHouseSchema.service';
+import { TenantSuspensionService } from '@/modules/ob/TenantSuspension/TenantSuspension.service';
 
 @Processor({ name: LedgerAnalyticsSyncQueue })
 export class LedgerSyncProcessor extends WorkerHost {
@@ -19,6 +20,7 @@ export class LedgerSyncProcessor extends WorkerHost {
     private readonly tenantConnectionFactory: TenantConnectionFactory,
     private readonly dirtySet: LedgerAnalyticsDirtySet,
     private readonly schemaService: ClickHouseSchemaService,
+    private readonly suspensions: TenantSuspensionService,
   ) {
     super();
   }
@@ -33,6 +35,13 @@ export class LedgerSyncProcessor extends WorkerHost {
     if (!this.schemaService.isEnabled()) return;
 
     const { organizationId, deltas, accountIds } = job.data;
+
+    // Evenbooks: dropped, not held. The rebuild after the reactivation reads
+    // these amounts from the books, and a held job would add them once more.
+    if (!(await this.mayRun(organizationId))) {
+      await this.dirtySet.markOrThrow(organizationId);
+      return;
+    }
 
     try {
       if (accountIds.length > 0) {
@@ -52,8 +61,9 @@ export class LedgerSyncProcessor extends WorkerHost {
           );
         }
       }
+      // Evenbooks: a marked organization stays marked. Only a rebuild restores
+      // the amounts of the other jobs that were dropped or failed.
       await this.syncService.insertLedgerDeltas(organizationId, deltas);
-      await this.dirtySet.unmark(organizationId);
     } catch (error) {
       this.logger.warn(
         `Failed to sync ledger deltas of org ${organizationId}: ${error.message}`,
@@ -61,6 +71,15 @@ export class LedgerSyncProcessor extends WorkerHost {
       // Mark the organization as dirty so the reconcile job rebuilds it.
       await this.dirtySet.mark(organizationId);
       throw error;
+    }
+  }
+
+  /** Evenbooks: not while it is suspended, or when that can't be read. */
+  private async mayRun(organizationId: string): Promise<boolean> {
+    try {
+      return !(await this.suspensions.isOrganizationSuspended(organizationId));
+    } catch {
+      return false;
     }
   }
 }

@@ -35,6 +35,16 @@ export const JOBS_NOT_HELD: Record<string, JobRule> = {
     reason: 'The processor does nothing.',
   },
 
+  // For a company: these check the suspension themselves.
+  'delete-workspace': {
+    reason:
+      'Suspending cancels the deletion. The job checks that under the lock on the company, and does nothing.',
+  },
+  'ledger-analytics-sync': {
+    reason:
+      'Run later, its amounts could count twice. The job is dropped, and the company is marked to be rebuilt.',
+  },
+
   // For every company: these skip the suspended ones themselves.
   'idempotency-cleanup': {
     reason: 'Goes over all companies, and skips suspended ones itself.',
@@ -51,6 +61,10 @@ export const JOBS_NOT_HELD: Record<string, JobRule> = {
 
 /** Its jobs name a bank connection instead of a company. */
 export const PLAID_QUEUE = 'update-banking-plaid-transitions-query';
+
+/** Whether the job says which company it is for. */
+export const namesCompany = ({ queueName, data }: JobInfo): boolean =>
+  !!(queueName === PLAID_QUEUE ? data?.plaidItemId : data?.organizationId);
 
 export const isNotHeld = (job: JobInfo): boolean => {
   const rule = Object.prototype.hasOwnProperty.call(

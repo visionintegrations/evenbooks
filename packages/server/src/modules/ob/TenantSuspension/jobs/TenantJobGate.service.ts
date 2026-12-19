@@ -1,13 +1,15 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { DelayedError, Job } from 'bullmq';
+import { DelayedError, Job, UnrecoverableError } from 'bullmq';
 import { SystemPlaidItem } from '@/modules/BankingPlaid/models/SystemPlaidItem';
 import { TenantSuspensionService } from '../TenantSuspension.service';
 import { TenantAwareWorker } from './TenantAwareWorker';
-import { isNotHeld, PLAID_QUEUE } from './tenantJobs';
+import { isNotHeld, namesCompany, PLAID_QUEUE } from './tenantJobs';
 
 /** How soon a waiting job looks again. */
 export const SUSPENDED_RECHECK_MS = 5 * 60 * 1000;
 export const UNREADABLE_RECHECK_MS = 30 * 1000;
+/** How long a job that names no company waits before it fails. */
+export const UNNAMED_FAILS_AFTER_MS = 60 * 60 * 1000;
 
 const MOVE_TRIES = 3;
 const MOVE_PAUSE_MS = 200;
@@ -15,7 +17,8 @@ const MOVE_PAUSE_MS = 200;
 /**
  * Holds the jobs of a suspended company. `TenantAwareWorker` asks before every
  * job: one that has to wait goes back to the queue as a delayed job, which
- * uses up none of its attempts, and looks again later.
+ * uses up none of its attempts, and looks again later. A job that doesn't say
+ * which company it is for never runs: it waits for an hour, then fails.
  */
 @Injectable()
 export class TenantJobGate {
@@ -30,7 +33,10 @@ export class TenantJobGate {
     TenantAwareWorker.gate = this;
   }
 
-  /** Returns when the job may run. Otherwise delays it and throws `DelayedError`. */
+  /**
+   * Returns when the job may run. Otherwise delays it and throws
+   * `DelayedError`, or fails it for good when it names no company.
+   */
   async pass(job: Job, token?: string): Promise<void> {
     const wait = await this.waitFor(job);
     if (!wait) return;
@@ -40,6 +46,7 @@ export class TenantJobGate {
 
   private async waitFor(job: Job): Promise<number> {
     if (isNotHeld(job)) return 0;
+    if (!namesCompany(job)) return this.waitUnnamed(job);
     try {
       return (await this.isSuspended(job)) ? SUSPENDED_RECHECK_MS : 0;
     } catch (error) {
@@ -48,6 +55,18 @@ export class TenantJobGate {
       );
       return UNREADABLE_RECHECK_MS;
     }
+  }
+
+  private waitUnnamed(job: Job): number {
+    const problem = `Job ${job.id} of ${job.queueName} does not say for which company it is`;
+    if (Date.now() - job.timestamp < UNNAMED_FAILS_AFTER_MS) {
+      this.logger.error(`${problem}, so it waits.`);
+      return SUSPENDED_RECHECK_MS;
+    }
+    this.logger.error(`${problem}, so it fails.`);
+    // Kept with the failed jobs, whatever its queue does with them.
+    job.opts.removeOnFail = false;
+    throw new UnrecoverableError('It does not say for which company it is.');
   }
 
   private async isSuspended(job: Job): Promise<boolean> {
@@ -59,9 +78,9 @@ export class TenantJobGate {
       const ids = await this.suspensions.findSuspendedIds([item.tenantId]);
       return ids.size > 0;
     }
-    const organizationId = job.data?.organizationId;
-    if (!organizationId) throw new Error('it does not say for which company');
-    return this.suspensions.isOrganizationSuspended(String(organizationId));
+    return this.suspensions.isOrganizationSuspended(
+      String(job.data.organizationId),
+    );
   }
 
   /**

@@ -1,36 +1,36 @@
-// Evenbooks: the jobs of a suspended company wait in the real queue, and run after it is reactivated.
+// Evenbooks: the jobs of a suspended company wait in a real queue, and run after it is reactivated.
 import { getQueueToken } from '@nestjs/bullmq';
 import { Job, Queue } from 'bullmq';
 import { Knex } from 'knex';
-import { DeleteWorkspaceService } from '@/modules/EE/Workspaces/commands/DeleteWorkspace.service';
 import { DeleteWorkspaceQueue } from '@/modules/EE/Workspaces/Workspaces.types';
+import { TenantAwareWorker } from '@/modules/ob/TenantSuspension/jobs/TenantAwareWorker';
+import { UNNAMED_FAILS_AFTER_MS } from '@/modules/ob/TenantSuspension/jobs/TenantJobGate.service';
 import { TenantSuspensionService } from '@/modules/ob/TenantSuspension/TenantSuspension.service';
 import { SystemKnexConnection } from '@/modules/System/SystemDB/SystemDB.constants';
-import { app, authenticatedUserId, orgainzationId } from './init-app-test';
+import { app, authenticatedUserId } from './init-app-test';
 
+/**
+ * The queue and the company are this suite's own. A job in a queue of the app
+ * can be taken by any other server on the same Redis, where nothing is mocked,
+ * and the other suites share the test company.
+ */
 describe('Evenbooks jobs of a suspended company (e2e)', () => {
+  const organizationId = `jobs-${Date.now()}`;
+  const run = jest.fn(async (_job: Job) => 'done');
   let knex: Knex;
   let tenantId: number;
   let queue: Queue;
-  let deleted: jest.SpyInstance;
+  let worker: TenantAwareWorker;
 
   const reactivate = () =>
     knex('ob_tenant_suspensions').where({ tenantId }).del();
-  const suspend = async () => {
-    await reactivate();
-    await knex('ob_tenant_suspensions').insert({
+  const suspend = () =>
+    knex('ob_tenant_suspensions').insert({
       tenantId,
       suspendedBy: authenticatedUserId,
       suspendedAt: new Date(),
       reason: 'Test',
     });
-  };
-  const addJob = () =>
-    queue.add(
-      'delete-workspace',
-      { organizationId: orgainzationId, userId: authenticatedUserId },
-      { attempts: 2 },
-    );
   /** The job, once it is in the state and was started this many times. */
   const reaches = async (id: string, state: string, started: number) => {
     for (let i = 0; i < 100; i++) {
@@ -45,53 +45,68 @@ describe('Evenbooks jobs of a suspended company (e2e)', () => {
 
   beforeAll(async () => {
     knex = app.get<Knex>(SystemKnexConnection, { strict: false });
-    const tenant = await knex('tenants')
-      .where({ organizationId: orgainzationId })
-      .first();
-    tenantId = Number(tenant.id);
-    queue = app.get<Queue>(getQueueToken(DeleteWorkspaceQueue), {
+    [tenantId] = await knex('tenants').insert({ organizationId });
+    const { connection } = app.get<Queue>(getQueueToken(DeleteWorkspaceQueue), {
       strict: false,
-    });
+    }).opts;
+    const name = `ob-test-${organizationId}`;
+    queue = new Queue(name, { connection });
+    // The same worker class as every processor of the app, with its gate.
+    worker = new TenantAwareWorker(name, run, { connection });
+    await worker.waitUntilReady();
   });
-  beforeEach(() => {
-    // The other suites share this company: it is never really deleted.
-    deleted = jest
-      .spyOn(DeleteWorkspaceService.prototype, 'deleteWorkspace')
-      .mockResolvedValue(undefined);
-  });
+  beforeEach(() => run.mockClear());
   afterEach(async () => {
-    await reactivate();
     jest.restoreAllMocks();
+    await reactivate();
+  });
+  afterAll(async () => {
+    await worker?.close();
+    await queue?.obliterate({ force: true });
+    await queue?.close();
+    await knex('tenants').where({ id: tenantId }).del();
   });
 
-  it('does not delete it while suspended, and uses up no attempts', async () => {
+  it('does not run it while suspended, and uses up no attempts', async () => {
     await suspend();
-    const { id } = await addJob();
+    const { id } = await queue.add('x', { organizationId }, { attempts: 2 });
     const CHECKS = 12;
     for (let n = 1; n <= CHECKS; n++) {
       const job = await reaches(id!, 'delayed', n);
       expect(job.attemptsMade).toBe(0);
-      expect(deleted).not.toHaveBeenCalled();
+      expect(run).not.toHaveBeenCalled();
       if (n === CHECKS) await reactivate();
       await job.promote();
     }
     const done = await reaches(id!, 'completed', CHECKS + 1);
     expect(done.attemptsStarted).toBe(CHECKS + 1);
-    expect(deleted).toHaveBeenCalledTimes(1);
-    await done.remove();
+    expect(run).toHaveBeenCalledTimes(1);
   });
 
   it('waits when the suspension cannot be read', async () => {
     const read = jest
       .spyOn(TenantSuspensionService.prototype, 'isOrganizationSuspended')
       .mockRejectedValue(new Error('unavailable'));
-    const { id } = await addJob();
+    const { id } = await queue.add('x', { organizationId }, { attempts: 2 });
     const job = await reaches(id!, 'delayed', 1);
     expect(job.attemptsMade).toBe(0);
-    expect(deleted).not.toHaveBeenCalled();
+    expect(run).not.toHaveBeenCalled();
     read.mockRestore();
     await job.promote();
-    await (await reaches(id!, 'completed', 2)).remove();
-    expect(deleted).toHaveBeenCalledTimes(1);
+    await reaches(id!, 'completed', 2);
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it('never runs a job that names no company: it waits, then fails and is kept', async () => {
+    const opts = { attempts: 3, removeOnFail: true };
+    const fresh = await queue.add('x', {}, opts);
+    await reaches(fresh.id!, 'delayed', 1);
+
+    const timestamp = Date.now() - UNNAMED_FAILS_AFTER_MS;
+    const old = await queue.add('x', {}, { ...opts, timestamp });
+    const failed = await reaches(old.id!, 'failed', 1);
+    expect(failed.attemptsStarted).toBe(1);
+    expect(failed.failedReason).toMatch(/which company/);
+    expect(run).not.toHaveBeenCalled();
   });
 });

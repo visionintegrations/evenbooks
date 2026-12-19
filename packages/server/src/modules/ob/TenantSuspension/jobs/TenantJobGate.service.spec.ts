@@ -1,17 +1,19 @@
 import { BullExplorer } from '@nestjs/bullmq/dist/bull.explorer';
-import { DelayedError, Worker } from 'bullmq';
+import { DelayedError, UnrecoverableError, Worker } from 'bullmq';
 import { LedgerReconcileProcessor } from '@/modules/Analytics/jobs/LedgerReconcile.processor';
+import { LedgerSyncProcessor } from '@/modules/Analytics/jobs/LedgerSync.processor';
 import { IdempotencyCleanupProcessor } from '@/modules/Idempotency/IdempotencyCleanup.processor';
 import { TenantSuspensionService } from '../TenantSuspension.service';
 import { behindGate, TenantAwareWorker } from './TenantAwareWorker';
 import {
   SUSPENDED_RECHECK_MS,
   TenantJobGate,
+  UNNAMED_FAILS_AFTER_MS,
   UNREADABLE_RECHECK_MS,
 } from './TenantJobGate.service';
 import { PLAID_QUEUE } from './tenantJobs';
 
-const NOW = 1_000_000;
+const NOW = 1_000_000_000;
 
 const build = ({
   suspended = async () => true,
@@ -31,6 +33,8 @@ const build = ({
     queueName: 'any-new-queue',
     name: 'x',
     data: { organizationId: 'org-1' } as any,
+    opts: { removeOnFail: true } as any,
+    timestamp: NOW,
     moveToDelayed: jest.fn(async () => undefined),
   };
   const work = () => behindGate(gate, run)(job as any, 'token');
@@ -65,23 +69,36 @@ describe('the jobs of a suspended company', () => {
     expect(run).not.toHaveBeenCalled();
   });
 
-  it('wait when the suspension or the company cannot be read', async () => {
-    const unreadable = build({
+  it('wait when the suspension cannot be read', async () => {
+    const { work, job, run } = build({
       suspended: async () => {
         throw new Error('down');
       },
     });
-    const unnamed = build();
-    unnamed.job.data = {};
-    for (const { work, job, run } of [unreadable, unnamed]) {
-      await expect(work()).rejects.toBeInstanceOf(DelayedError);
-      expect(job.moveToDelayed).toHaveBeenCalledWith(
-        NOW + UNREADABLE_RECHECK_MS,
-        'token',
-      );
-      expect(run).not.toHaveBeenCalled();
-    }
+    await expect(work()).rejects.toBeInstanceOf(DelayedError);
+    expect(job.moveToDelayed).toHaveBeenCalledWith(
+      NOW + UNREADABLE_RECHECK_MS,
+      'token',
+    );
+    expect(run).not.toHaveBeenCalled();
   });
+
+  it.each(['any-new-queue', PLAID_QUEUE])(
+    'of %s wait for an hour, then fail and are kept, when they name no company',
+    async (queueName) => {
+      const { work, job, run } = build({ suspended: async () => false });
+      Object.assign(job, { queueName, data: {} });
+      job.timestamp = NOW - UNNAMED_FAILS_AFTER_MS + 1;
+      await expect(work()).rejects.toBeInstanceOf(DelayedError);
+      expect(job.moveToDelayed).toHaveBeenCalledTimes(1);
+
+      job.timestamp = NOW - UNNAMED_FAILS_AFTER_MS;
+      await expect(work()).rejects.toBeInstanceOf(UnrecoverableError);
+      expect(job.opts.removeOnFail).toBe(false);
+      expect(job.moveToDelayed).toHaveBeenCalledTimes(1);
+      expect(run).not.toHaveBeenCalled();
+    },
+  );
 
   it('do not fail when they cannot be delayed', async () => {
     const { work, job, run } = build();
@@ -161,6 +178,13 @@ describe('scheduled work over all companies', () => {
     expect(sync.rebuildOrganization.mock.calls).toEqual([['org-1']]);
     expect(dirty.unmark.mock.calls).toEqual([['org-1']]);
 
+    // Not rebuilt after all: it stays marked.
+    (processor as any).logger = { log: jest.fn(), warn: jest.fn() };
+    sync.rebuildOrganization.mockRejectedValueOnce(new Error('down'));
+    await processor.process({ data: {} } as any);
+    expect(dirty.unmark).toHaveBeenCalledTimes(1);
+    sync.rebuildOrganization.mockClear();
+
     const rows = ORGS.map((organizationId) => ({ organizationId }));
     const knex = Object.assign(
       () => ({ whereNotNull: () => ({ select: async () => rows }) }),
@@ -168,8 +192,67 @@ describe('scheduled work over all companies', () => {
     );
     (processor as any).initSystemKnex = () => knex;
     await processor.process({ data: { all: true } } as any);
-    expect(sync.rebuildOrganization).toHaveBeenCalledTimes(2);
+    expect(sync.rebuildOrganization).toHaveBeenCalledTimes(1);
     expect(dirty.mark.mock.calls).toEqual([['org-2'], ['org-3']]);
+  });
+
+  it('counts the ledger of a suspended company once: by the rebuild', async () => {
+    const BOOKS = 100;
+    const ledger = new Map<string, number>();
+    const marked = new Set<string>();
+    let suspended = true;
+    const dirty = {
+      list: async () => [...marked],
+      mark: async (id: string) => void marked.add(id),
+      markOrThrow: jest.fn(async (id: string) => void marked.add(id)),
+      unmark: async (id: string) => void marked.delete(id),
+    };
+    const add = async (id: string, deltas: { debit: number }[]) => {
+      const sum = deltas.reduce((total, { debit }) => total + debit, 0);
+      ledger.set(id, (ledger.get(id) ?? 0) + sum);
+    };
+    const sync = {
+      insertLedgerDeltas: jest.fn(add),
+      rebuildOrganization: async (id: string) => void ledger.set(id, BOOKS),
+    };
+    const schema = { isEnabled: () => true } as any;
+    const status = { isOrganizationSuspended: async () => suspended } as any;
+    const syncJob = new LedgerSyncProcessor(
+      sync as any,
+      {} as any,
+      dirty as any,
+      schema,
+      status,
+    );
+    const reconcileJob = new LedgerReconcileProcessor(
+      sync as any,
+      {} as any,
+      dirty as any,
+      schema,
+      status,
+    );
+    const post = (debit: number) =>
+      syncJob.process({
+        data: { organizationId: 'org', deltas: [{ debit }], accountIds: [] },
+      } as any);
+
+    // Its amounts are in the books already.
+    await post(BOOKS);
+    expect(sync.insertLedgerDeltas).not.toHaveBeenCalled();
+    await reconcileJob.process({ data: {} } as any);
+    expect([ledger.size, [...marked]]).toEqual([0, ['org']]);
+
+    // A new amount after the reactivation does not take the mark away.
+    suspended = false;
+    await post(0);
+    expect([...marked]).toEqual(['org']);
+    await reconcileJob.process({ data: {} } as any);
+    expect([ledger.get('org'), marked.size]).toEqual([BOOKS, 0]);
+
+    // The job is not lost quietly when the company can't be marked.
+    suspended = true;
+    dirty.markOrThrow.mockRejectedValueOnce(new Error('redis'));
+    await expect(post(1)).rejects.toThrow('redis');
   });
 
   it('cleans up open companies only', async () => {

@@ -4,6 +4,7 @@ import * as ledger from '@/modules/Analytics/Analytics.constants';
 import * as auth from '@/modules/Auth/Auth.constants';
 import { UpdateBankingPlaidTransitionsQueueJob } from '@/modules/BankingPlaid/types/BankingPlaid.types';
 import * as journals from '@/modules/EE/RecurringJournals/RecurringJournal.types';
+import { DeleteWorkspaceQueue } from '@/modules/EE/Workspaces/Workspaces.types';
 import * as cost from '@/modules/InventoryCost/types/InventoryCost.types';
 import * as feedback from '@/modules/ob/Feedback/Feedback.constants';
 import * as recurring from '@/modules/ob/RecurringTransactions/RecurringTransactions.types';
@@ -71,6 +72,8 @@ describe('which jobs wait while a company is suspended', () => {
         auth.SendSignupVerificationMailQueue,
         cost.WriteInventoryTransactionsGLEntriesQueue,
         'idempotency-cleanup',
+        DeleteWorkspaceQueue,
+        ledger.LedgerAnalyticsSyncQueue,
         ledger.LedgerAnalyticsReconcileQueue,
         invoices.RECURRING_INVOICES_QUEUE,
         journals.RECURRING_JOURNALS_QUEUE,

@@ -63,8 +63,11 @@ export class LedgerReconcileProcessor extends WorkerHost {
     for (const organizationId of dirtyOrganizations) {
       // Evenbooks: stays marked until it is reactivated.
       if (!(await this.mayOpen(organizationId))) continue;
-      await this.reconcileOrganization(organizationId);
-      await this.dirtySet.unmark(organizationId);
+      const rebuilt = await this.reconcileOrganization(organizationId);
+      // Evenbooks: stays marked when it failed, or was suspended meanwhile.
+      if (rebuilt && (await this.mayOpen(organizationId))) {
+        await this.dirtySet.unmark(organizationId);
+      }
     }
   }
 
@@ -107,14 +110,19 @@ export class LedgerReconcileProcessor extends WorkerHost {
   /**
    * Rebuilds the given organization data in ClickHouse.
    * @param {string} organizationId
+   * @returns {Promise<boolean>} - Evenbooks: whether it was rebuilt.
    */
-  private async reconcileOrganization(organizationId: string): Promise<void> {
+  private async reconcileOrganization(
+    organizationId: string,
+  ): Promise<boolean> {
     try {
       await this.syncService.rebuildOrganization(organizationId);
+      return true;
     } catch (error) {
       this.logger.warn(
         `Failed to reconcile org ${organizationId}: ${error.message}`,
       );
+      return false;
     }
   }
 

@@ -25,6 +25,17 @@ export class LedgerAnalyticsDirtySet {
   }
 
   /**
+   * Evenbooks: marks the organization, and throws when it can't, for a caller
+   * that has no other way to restore its amounts.
+   * @param {string} organizationId
+   */
+  public async markOrThrow(organizationId: string): Promise<void> {
+    await this.redisService
+      .getOrThrow()
+      .sadd(LEDGER_ANALYTICS_DIRTY_SET_KEY, organizationId);
+  }
+
+  /**
    * Removes the given organization from the dirty set.
    * @param {string} organizationId
    */
